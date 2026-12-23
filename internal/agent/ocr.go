@@ -75,7 +75,9 @@ func ocrIn(at place) *Agent {
 		}
 		return p + "/" + m
 	}
-	writeMagpie := func(ref string) error {
+	// writeMagpie, setOwn and leave are each some of one change's edits of
+	// file, the config in onceThen.
+	writeMagpie := func(file, ref string) error {
 		kvs := []edit.KV{
 			{Path: ocrEntry + ".protocol", Value: "openai"},
 			{Path: ocrEntry + ".url", Value: at.v1()},
@@ -84,11 +86,11 @@ func ocrIn(at place) *Agent {
 		if ref != "" {
 			kvs = append(kvs, edit.KV{Path: ocrEntry + ".model", Value: ref})
 		}
-		return edit.SetJSON(path, kvs...)
+		return edit.SetJSON(file, kvs...)
 	}
 	// setOwn makes provider/model of the user's own the one in use, as
 	// `ocr config model` does: the top-level model and the entry's.
-	setOwn := func(v string) error {
+	setOwn := func(file, v string) error {
 		p, m, _ := strings.Cut(v, "/")
 		s := section(p)
 		if p == magpieID || s == "" {
@@ -98,16 +100,23 @@ func ocrIn(at place) *Agent {
 		if m != "" {
 			kvs = append(kvs, edit.KV{Path: "model", Value: m}, edit.KV{Path: s + "." + gjson.Escape(p) + ".model", Value: m})
 		}
-		return edit.SetJSON(path, kvs...)
+		return edit.SetJSON(file, kvs...)
 	}
-	leave := func() error {
-		forget(key+":provider", key+":model")
-		if err := edit.DelJSON(path, ocrEntry); err != nil {
+	// putBack sets the top-level k to v, or takes it out for "".
+	putBack := func(file, k, v string) error {
+		if v == "" {
+			return edit.DelJSON(file, k)
+		}
+		return edit.SetJSON(file, edit.KV{Path: k, Value: v})
+	}
+	leave := func(file string, then func(func())) error {
+		then(func() { forget(key+":provider", key+":model") })
+		if err := edit.DelJSON(file, ocrEntry); err != nil {
 			return err
 		}
 		// custom_providers made for magpie's alone goes with it
-		if r, ok := edit.GetJSONRaw(path, "custom_providers"); ok && strings.Join(strings.Fields(r), "") == "{}" {
-			return edit.DelJSON(path, "custom_providers")
+		if r, ok := edit.GetJSONRaw(file, "custom_providers"); ok && strings.Join(strings.Fields(r), "") == "{}" {
+			return edit.DelJSON(file, "custom_providers")
 		}
 		return nil
 	}
@@ -123,7 +132,7 @@ func ocrIn(at place) *Agent {
 			if !edit.HasJSON(path, ocrEntry) {
 				return nil
 			}
-			return writeMagpie("")
+			return writeMagpie(path, "")
 		},
 		Check: func() string {
 			if get("provider") != magpieID {
@@ -156,19 +165,20 @@ func ocrIn(at place) *Agent {
 							key + ":model":    get("model"),
 						})
 					}
-					if err := writeMagpie(ref); err != nil {
-						return err
-					}
-					return edit.SetJSON(path, edit.KV{Path: "provider", Value: magpieID})
+					return edit.Once(path, func(file string) error {
+						if err := writeMagpie(file, ref); err != nil {
+							return err
+						}
+						return edit.SetJSON(file, edit.KV{Path: "provider", Value: magpieID})
+					})
 				}
 				if v != "" {
-					if err := setOwn(v); err != nil {
-						return err
-					}
-					if onMagpie {
-						return leave()
-					}
-					return nil
+					return onceThen(path, func(file string, then func(func())) error {
+						if err := setOwn(file, v); err != nil || !onMagpie {
+							return err
+						}
+						return leave(file, then)
+					})
 				}
 				if !onMagpie {
 					return edit.DelJSON(path, "provider", "model")
@@ -177,21 +187,18 @@ func ocrIn(at place) *Agent {
 				// come back, where OCR still has the provider
 				saved := stashLoad()
 				p, m := saved[key+":provider"], saved[key+":model"]
-				if p != "" && p != magpieID && section(p) != "" {
-					if err := edit.SetJSON(path, edit.KV{Path: "provider", Value: p}); err != nil {
+				if p == magpieID || section(p) == "" {
+					p = ""
+				}
+				return onceThen(path, func(file string, then func(func())) error {
+					if err := putBack(file, "provider", p); err != nil {
 						return err
 					}
-				} else if err := edit.DelJSON(path, "provider"); err != nil {
-					return err
-				}
-				if m != "" {
-					if err := edit.SetJSON(path, edit.KV{Path: "model", Value: m}); err != nil {
+					if err := putBack(file, "model", m); err != nil {
 						return err
 					}
-				} else if err := edit.DelJSON(path, "model"); err != nil {
-					return err
-				}
-				return leave()
+					return leave(file, then)
+				})
 			},
 			Options: func(c map[string]string) []Option {
 				return withVia(ocrOwnModels(path, c["model"]), ocrID, magpieID+"/")

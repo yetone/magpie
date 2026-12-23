@@ -35,7 +35,6 @@ var severalWrites = []string{
 	"nanobot",
 	"oi",
 	"omp",
-	"open-code-review",
 	"openchamber",
 	"opencode",
 	"openmausbot",
