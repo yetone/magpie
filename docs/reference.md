@@ -2808,13 +2808,20 @@ each of these groups ordered by the share used.
   time window sends a member first at its hours, and a Pause rule leaves
   one out at its hours. The Routing page says why the first went first:
   "costs least on Ollama now — $0.150 in, $0.600 out a million tokens".
+- **Free quota by expiry** (routing groups only): the accounts on a free
+  plan, or whose model costs nothing there, go first, the one whose free
+  quota is lost soonest first: at its next reset, or when its credits
+  expire if sooner. For an account that also has weekly or monthly quota,
+  its 5-hour reset doesn't count. A paid one takes requests only when no
+  free one has quota left, the paid as Quota first orders them.
 - **Free, then cheapest** (routing groups only): the accounts on a free
   plan, or whose model costs nothing there, go first, the one whose free
-  quota is lost soonest first. Once no free one has quota left, the member
-  whose model costs least now goes first, priced as Cheapest first prices
-  it; of those that cost the same, the one whose allowance renews or
-  expires soonest. One with no known price goes after every priced one,
-  and a used-up one last. The Routing page says why the first went first:
+  quota is lost soonest first, as Free quota by expiry tells it. Once no
+  free one has quota left, the member whose model costs least now goes
+  first, priced as Cheapest first prices it; of those that cost the same,
+  the one whose allowance is lost soonest. One with no known price goes
+  after every priced one, and a used-up one last. The Routing page says
+  why the first went first:
   "its free quota is lost soonest, in 1d 2h", or "costs least on relay now
   — $0.500 in, $1.000 out a million tokens".
 - **Small context first** (routing groups only): each request goes to the

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -193,5 +194,93 @@ func TestGroupCountsFreeCreditsOnAPaidPlan(t *testing.T) {
 	share["qoder"] = usage(`{"name":"Total credits","used":30,"resetsAt":"` + at(20*24*time.Hour) + `"},{"name":"Credits","used":30,"aside":true},{"name":"Add-on credits","used":100,"aside":true,"free":true}`)
 	if got, _, _ := order(); got[0] != "wb" {
 		t.Errorf("free credits used up: %v, want the free plan alone first", got)
+	}
+}
+
+// asterwyx on X: a token plan's five hours only limit how fast its month
+// is spent, so their reset loses nothing. Free quota by expiry and Free,
+// then cheapest go by when the month (or the week) ends, the Routing page
+// says that same time, and a five-hour window with nothing longer beside
+// it is still lost at its own reset. Each pair is asked listed either way
+// round.
+func TestFreeQuotaIsNotLostAtAFiveHourCapsReset(t *testing.T) {
+	old := allowances
+	defer func() { allowances = old }()
+	share := map[string]provider.Allowance{}
+	allowances = func(string) map[string]provider.Allowance { return share }
+	const model = "gpt-5.6-sol"
+	now := time.Now()
+	five, week, month := 5*time.Hour, 7*24*time.Hour, 30*24*time.Hour
+	win := func(span time.Duration, left, in float64) provider.Limit {
+		l := provider.Limit{Used: 100 - left, Span: span}
+		if in > 0 {
+			l.Resets = now.Add(time.Duration(in * float64(time.Hour)))
+		}
+		return l
+	}
+	spark := win(week, 90, 1)
+	spark.Model = "spark"
+	cases := []struct {
+		name         string
+		a, b         provider.Allowance
+		first        string  // the one asked first
+		lostA, lostB float64 // hours until each loses something, 0: not said
+	}{
+		{"five hours nearly over, the month far: the one whose month ends sooner",
+			provider.Allowance{win(five, 90, .5), win(month, 40, 360)},
+			provider.Allowance{win(five, 100, 0), win(month, 40, 120)}, "b", 360, 120},
+		{"the month's last ten hours",
+			provider.Allowance{win(five, 100, 0), win(month, 30, 480)},
+			provider.Allowance{win(five, 100, 0), win(month, 30, 10)}, "b", 480, 10},
+		{"five hours and month beside a week",
+			provider.Allowance{win(five, 50, 2), win(month, 90, 480)},
+			provider.Allowance{win(week, 50, 48)}, "b", 480, 48},
+		{"five hours alone are lost at their reset",
+			provider.Allowance{win(week, 50, 48)},
+			provider.Allowance{win(five, 50, 3)}, "b", 48, 3},
+		{"five hours and week",
+			provider.Allowance{win(five, 50, 1), win(week, 50, 100)},
+			provider.Allowance{win(five, 50, 4), win(week, 50, 30)}, "b", 100, 30},
+		{"the month tells no reset: nothing is known to be lost",
+			provider.Allowance{win(five, 50, 1), win(month, 50, 0)},
+			provider.Allowance{win(five, 50, 4), win(month, 50, 700)}, "b", 0, 700},
+		{"the other's week counts another model only",
+			provider.Allowance{win(five, 50, 4), win(week, 50, 30)},
+			provider.Allowance{win(five, 50, 3), spark}, "b", 30, 3},
+	}
+	for ci, c := range cases {
+		share = map[string]provider.Allowance{"a": c.a, "b": c.b}
+		for _, r := range []string{provider.FreeExpiring, provider.FreeCheapest} {
+			for _, users := range [][]string{{"a", "b"}, {"b", "a"}} {
+				id := fmt.Sprintf("cap%d%s%s", ci, users[0], r)
+				var cs []candidate
+				for _, u := range users {
+					cs = append(cs, candidate{p: provider.Provider{ID: id, Account: &provider.Account{Agent: "codex", User: u, Plan: "Free"}}, model: model, rest: id + "#" + u})
+				}
+				p := provider.Provider{ID: provider.GroupPrefix + id, Routing: r}
+				got, wg := weigh(p, cs, model, provider.Chat)
+				if got[0].p.Account.User != c.first {
+					t.Errorf("%s, %s, listed %v: %s went first, want %s", c.name, r, users, got[0].p.Account.User, c.first)
+				}
+				// the page's times, and the order they were sorted by
+				said := map[string]time.Time{}
+				for _, x := range got {
+					w := weighed(x, p, wg, false, provider.Chat)
+					want := map[string]float64{"a": c.lostA, "b": c.lostB}[x.p.Account.User]
+					switch {
+					case want == 0 && w.Expires != nil:
+						t.Errorf("%s, %s: the page says %s loses quota in %v, want no time", c.name, r, x.p.Account.User, w.Expires.Sub(now))
+					case want > 0 && (w.Expires == nil || w.Expires.Sub(now.Add(time.Duration(want*float64(time.Hour)))).Abs() > time.Minute):
+						t.Errorf("%s, %s: the page says %s loses quota at %v, want in %vh", c.name, r, x.p.Account.User, w.Expires, want)
+					}
+					if w.Expires != nil {
+						said[x.p.Account.User] = *w.Expires
+					}
+				}
+				if f, s := said[got[0].p.Account.User], said[got[1].p.Account.User]; f.IsZero() || !s.IsZero() && s.Before(f) {
+					t.Errorf("%s, %s: the page's times %v don't tell the order", c.name, r, said)
+				}
+			}
+		}
 	}
 }

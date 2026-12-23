@@ -133,6 +133,11 @@ type QuotaWindow struct {
 	Span  time.Duration `json:"-"`
 	Model string        `json:"-"`
 	Aside bool          `json:"aside,omitempty"`
+	// part is what the whole window is of the plan's month (1), as the
+	// vendor's docs tell it, on a plan whose usage gives percents only
+	// (OpenCode Go's 5 hours, 20% of the month): ShortRatio weighs the
+	// windows by it. Zero when not told.
+	part float64
 	// Apart is set on a window whose money is not the card's Balance,
 	// though it is in the same currency: Vercel's Token Pass, in dollars
 	// beside the team's AI Gateway credits (readVercelPass). Its left is

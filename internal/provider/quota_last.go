@@ -41,6 +41,7 @@ type lastWindow struct {
 	// pools ("Claude & GPT"), so one is kept and read back as it was told
 	Models    []string `json:"models,omitempty"`
 	NotModels []string `json:"notModels,omitempty"`
+	Part      float64  `json:"part,omitempty"` // QuotaWindow.part
 }
 
 func lastQuotasPath() string { return filepath.Join(filepath.Dir(Path()), "quotas.json") }
@@ -95,7 +96,7 @@ func keepLast(q SubscriptionQuota, user string) SubscriptionQuota {
 			if w.matches != nil && w.models == nil && w.notModels == nil {
 				return q // a pool that can't be written down isn't kept
 			}
-			e.Spans = append(e.Spans, lastWindow{w.Span, w.Model, w.Aside, w.models, w.notModels})
+			e.Spans = append(e.Spans, lastWindow{w.Span, w.Model, w.Aside, w.models, w.notModels, w.part})
 		}
 		e.Q.Error = ""
 		e.Q.AsOf = nil
@@ -217,7 +218,7 @@ func (c *lastQuotasT) reported(key string) (SubscriptionQuota, bool) {
 	for i := range out.Windows {
 		if i < len(e.Spans) {
 			sp := e.Spans[i]
-			out.Windows[i].Span, out.Windows[i].Model, out.Windows[i].Aside = sp.Span, sp.Model, sp.Aside
+			out.Windows[i].Span, out.Windows[i].Model, out.Windows[i].Aside, out.Windows[i].part = sp.Span, sp.Model, sp.Aside, sp.Part
 			out.Windows[i].matches, out.Windows[i].models, out.Windows[i].notModels = windowMatches(sp.Models, sp.NotModels)
 		}
 	}

@@ -39,7 +39,7 @@ func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 		if len(q.Windows) > 0 && !isAgyCard(q) {
 			q.Routing = make([]lastWindow, len(q.Windows))
 			for j, w := range q.Windows {
-				q.Routing[j] = lastWindow{Span: w.Span, Model: w.Model, Aside: w.Aside}
+				q.Routing[j] = lastWindow{Span: w.Span, Model: w.Model, Aside: w.Aside, Part: w.part}
 			}
 			q.ToldOutlasts = q.From == "" || q.ToldOutlasts
 		}
@@ -61,7 +61,7 @@ func withRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 			ws := make([]QuotaWindow, len(q.Windows))
 			for j, w := range q.Windows {
 				r := q.Routing[j]
-				w.Span, w.Model, w.Aside = r.Span, r.Model, r.Aside
+				w.Span, w.Model, w.Aside, w.part = r.Span, r.Model, r.Aside, r.Part
 				if w.Span == 0 {
 					w.Span = windowSpan(w)
 				}

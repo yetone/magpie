@@ -17,16 +17,16 @@ func TestFreeCheapestSpendsFreeThenCheapest(t *testing.T) {
 	seats := []Seat{
 		// renews soonest of all and dearest: Smart's first, here the
 		// last paid one
-		{Key: "dear", Known: true, Used: 10, Soon: []time.Time{at(1)}, Priced: true, Cost: 15},
-		{Key: "same-late", Known: true, Used: 10, Soon: []time.Time{at(90)}, Priced: true, Cost: 3},
-		{Key: "free-late", Known: true, FreePlan: true, Used: 40, Soon: []time.Time{at(72)}, Priced: true, Cost: 3},
-		{Key: "unpriced", Known: true, Used: 10, Soon: []time.Time{at(2)}},
+		{Key: "dear", Known: true, Used: 10, Lost: at(1), Priced: true, Cost: 15},
+		{Key: "same-late", Known: true, Used: 10, Lost: at(90), Priced: true, Cost: 3},
+		{Key: "free-late", Known: true, FreePlan: true, Used: 40, Lost: at(72), Priced: true, Cost: 3},
+		{Key: "unpriced", Known: true, Used: 10, Lost: at(2)},
 		{Key: "same-soon", Known: true, Used: 50, Lapse: at(20), Priced: true, Cost: 3 + 1e-9},
 		{Key: "free-soon", Known: true, Free: true, Used: 70, Lapse: at(20), Priced: true},
 		{Key: "same-untold", Priced: true, Cost: 3},
 		{Key: "cheapest", Priced: true, Cost: 0.6},
-		{Key: "free-spent", FreePlan: true, Spent: true, Soon: []time.Time{at(3)}},
-		{Key: "paid-spent", Known: true, Used: 100, Soon: []time.Time{at(4)}, Priced: true, Cost: 0.1},
+		{Key: "free-spent", FreePlan: true, Spent: true, Lost: at(3)},
+		{Key: "paid-spent", Known: true, Used: 100, Lost: at(4), Priced: true, Cost: 0.1},
 	}
 	var got []string
 	for _, i := range Apply(FreeCheapest, "group/x", seats) {

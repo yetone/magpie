@@ -49,6 +49,11 @@ type Seat struct {
 	// it by the next one, as what that leaves at its reset is lost
 	// (#5639). 0 for every account whose windows don't tell their counts.
 	Unreached int
+	// Lost is when the first of what its windows have left is lost
+	// (Allowance.LostAt): the first renewal of Soon, a five-hour cap of a
+	// longer window left out. Zero when not known. Free quota by expiry
+	// goes by it (Expires).
+	Lost time.Time
 	// Lapse is when the soonest of what it has left is lost, apart from
 	// its windows' renewals (Allowance.Lapse): zero when not told. Smart
 	// goes by it when Soon ties.

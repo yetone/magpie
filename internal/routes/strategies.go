@@ -646,8 +646,9 @@ var FreeFirst = Strategy{ByFree: true, Order: func(_ string, seats []Seat) []int
 // or its account's plan is a free one (FreePlan). The order is:
 //
 //   - the free seats with quota left, by when it is lost first, to the
-//     hour (Expires: the soonest of its windows' renewals and of its
-//     credits' lapse); one that tells neither after those that do, those
+//     hour (Expires: the soonest of its windows' renewals, a five-hour
+//     cap of a longer window left out, and of its credits' lapse); one
+//     that tells neither after those that do, those
 //     alike in their listed order;
 //   - the paid seats with quota left, as Smart orders them;
 //   - the used up, free or paid (a known window all but used up, or
@@ -731,17 +732,14 @@ func soonerLost(a, b Seat) int {
 	return x.Compare(y)
 }
 
-// Expires is when the soonest of what a seat has left is lost: the first
-// of its windows' renewals (Soon) and its credits' lapse (Lapse), zero
-// when it tells neither.
+// Expires is when the soonest of what a seat has left is lost: at its
+// windows' renewal (Lost) or its credits' lapse (Lapse), zero when it
+// tells neither. The Routing page's time is this one too.
 func Expires(s Seat) time.Time {
-	var t time.Time
-	for _, x := range append(slices.Clip(s.Soon), s.Lapse) {
-		if !x.IsZero() && (t.IsZero() || x.Before(t)) {
-			t = x
-		}
+	if s.Lost.IsZero() || !s.Lapse.IsZero() && s.Lapse.Before(s.Lost) {
+		return s.Lapse
 	}
-	return t
+	return s.Lost
 }
 
 // Cheapest sends a request where its model costs least at the request's

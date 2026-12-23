@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 	"time"
@@ -148,5 +149,78 @@ func TestRoutedAllowanceKeepsWholes(t *testing.T) {
 	// 20:1 measured: 12 / 20 / 4.5h
 	if p, _ := a.Pace("gpt-5.6-sol", now); math.Abs(p-12/20.0/4.5) > 1e-9 {
 		t.Fatalf("pace %v, want the measured 1:20's %v", p, 12/20.0/4.5)
+	}
+}
+
+// OpenCode Go tells percents only, and its docs what each window is of the
+// month: the five hours 20%, the week 50%. ShortRatio goes by that, from a
+// fresh reading, from one kept over a restart and from another magpie's
+// card, and only where both windows have it: counts told in one unit come
+// first, and a vendor with neither keeps the ratio it had.
+func TestShortRatioByGosDocs(t *testing.T) {
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	_, ws, err := readOpenCodeGo([]byte(`{"usage":{
+		"rolling":{"status":"ok","percent":50,"resetsAt":"2026-12-02T02:00:00.000Z"},
+		"weekly":{"status":"ok","percent":10,"resetsAt":"2026-12-05T00:00:00.000Z"},
+		"monthly":{"status":"ok","percent":40,"resetsAt":"2026-12-04T00:00:00.000Z"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(from string, a Allowance) {
+		t.Helper()
+		if len(a) != 3 {
+			t.Fatalf("%s: %d windows", from, len(a))
+		}
+		if m, w := ShortRatio(a[2], a[0]), ShortRatio(a[1], a[0]); !near(m, 5) || !near(w, 2.5) {
+			t.Errorf("%s: a month holds %v five-hours and a week %v, want 5 and 2.5", from, m, w)
+		}
+	}
+	check("fresh", allowanceOf(ws, now))
+
+	card := SubscriptionQuota{Provider: "opencode-go", Name: "OpenCode Go", User: "k", Kind: "subscription", Windows: ws}
+	b, err := json.Marshal(ToldRouting([]SubscriptionQuota{card}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var peer []SubscriptionQuota
+	if err := json.Unmarshal(b, &peer); err != nil {
+		t.Fatal(err)
+	}
+	if got := withRouting(peer); len(got) != 1 {
+		t.Fatalf("another magpie's card: %d", len(got))
+	} else {
+		check("another magpie's card", allowanceOf(got[0].Windows, now))
+	}
+
+	isolate(t)
+	forget := func() {
+		lastQuotas.Lock()
+		lastQuotas.m, lastQuotas.loaded = nil, false
+		lastQuotas.Unlock()
+	}
+	forget()
+	t.Cleanup(forget)
+	keepLast(card, "k")
+	forget() // magpie started again: read from disk
+	lastQuotas.Lock()
+	lastQuotas.load()
+	kept, ok := lastQuotas.reported("opencode-go/k")
+	lastQuotas.Unlock()
+	if !ok {
+		t.Fatal("the card wasn't kept")
+	}
+	check("kept over a restart", allowanceOf(kept.Windows, now))
+
+	told := Limit{Span: 7 * 24 * time.Hour, part: .5, Of: 900, Unit: "requests"}
+	if r := ShortRatio(told, Limit{Span: 5 * time.Hour, part: .2, Of: 100, Unit: "requests"}); !near(r, 9) {
+		t.Errorf("counts told in one unit: %v, want 9", r)
+	}
+	if r := ShortRatio(told, Limit{Span: 5 * time.Hour}); !near(r, 7) {
+		t.Errorf("only one window's share told: %v, want 7", r)
+	}
+	kimi := Allowance{{Span: 7 * 24 * time.Hour}, {Span: 5 * time.Hour}}
+	if r := ShortRatio(kimi[0], kimi[1]); !near(r, 7) {
+		t.Errorf("a vendor that tells neither: %v, want 7", r)
 	}
 }
