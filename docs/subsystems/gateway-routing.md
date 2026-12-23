@@ -5842,7 +5842,10 @@ that model, never a bare 404) and hasn't listed since.
 - Settings › Models has one quiet line with the day (`AudioEnding`,
   `PickEnding`; `endsLine` in `visionpref.js`) under a picked model that
   has one, and under Automatic only while nothing set up would take over
-  that day. A group has none. With OpenAI alone after 2027-01-06, the row,
+  that day. A group has none. Under a pick past its day it says to pick
+  another while Automatic has one to give (`speechToTextAuto`,
+  `textToSpeechAuto`, `imageGenAuto`), else to add a provider, as the call
+  bar does (`endedSaid`). With OpenAI alone after 2027-01-06, the row,
   Quick check and the routes say `speechEndedSaid`.
 
 `TestOpenAIEndsAreDays`, `TestARetiredModelComesBackWithTheList`,

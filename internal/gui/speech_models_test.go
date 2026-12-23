@@ -148,10 +148,18 @@ func TestSpeechRowsSayTheLastDay(t *testing.T) {
 	}) {
 		t.Fatalf("missing %q, listed %+v", s.TextToSpeechMissing, s.TextToSpeechModels)
 	}
-	// and with nothing else to read aloud with, Automatic's row says why
+	// the row says to pick another one while Automatic has one, else to add
+	// a provider (visionpref.js), as a request that fails is answered
+	if s.SpeechToTextAuto != "b/whisper-1" || s.TextToSpeechAuto != "b/voxtral-tts" {
+		t.Fatalf("automatic hears with %q and speaks with %q, want B's", s.SpeechToTextAuto, s.TextToSpeechAuto)
+	}
 	if err := provider.Delete("b"); err != nil {
 		t.Fatal(err)
 	}
+	if s := settingsState(); s.SpeechToTextAuto != "" || s.TextToSpeechAuto != "" {
+		t.Fatalf("automatic hears with %q and speaks with %q, want nothing", s.SpeechToTextAuto, s.TextToSpeechAuto)
+	}
+	// and with nothing else to read aloud with, Automatic's row says why
 	pick("", "", "")
 	want("nothing left", nil, &gateway.Ending{Day: "2027-01-06", Past: true}, nil)
 }
