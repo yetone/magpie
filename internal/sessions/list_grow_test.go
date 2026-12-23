@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -584,36 +583,37 @@ func TestListGrownKeepsCallersRows(t *testing.T) {
 }
 
 // TestListGrownCheaply: a session written to between two listings costs its
-// own row, not every session's (#2278).
+// own row, not every session's (#2278). The rows made are counted, not the
+// objects: those are the whole process's, and reading the folder and the
+// cache's save behind the listing made more of them than the bar left on
+// Linux (#11189).
 func TestListGrownCheaply(t *testing.T) {
-	if raceOn {
-		t.Skip("the race detector allocates of its own")
-	}
 	claude, codex := setup(t)
 	w := &statsWorld{t: t, r: rand.New(rand.NewPCG(1, 2278)), claude: claude, codex: codex, now: time.Now().Add(-time.Minute)}
-	// enough of them that what a pass makes whatever changed is little of it
-	for range 1500 {
+	const others = 40
+	for range others {
 		w.save(w.begin(false, nil))
 	}
 	f := w.begin(false, nil)
 	w.save(f)
 	listSessions(All)
-	made := func(read func()) uint64 {
-		var a, z runtime.MemStats
-		runtime.ReadMemStats(&a)
+	made := func(read func()) int {
+		mu.Lock()
+		was := rowsMade
+		mu.Unlock()
 		read()
-		runtime.ReadMemStats(&z)
-		return z.Mallocs - a.Mallocs
+		mu.Lock()
+		defer mu.Unlock()
+		return rowsMade - was
 	}
-	full := made(func() { listInFull(All) })
-	grown := ^uint64(0)
+	if n := made(func() { listInFull(All) }); n <= others {
+		t.Fatalf("%d rows made listing every session, want over %d", n, others)
+	}
 	for range 5 {
 		w.turn(f)
 		w.save(f)
-		grown = min(grown, made(func() { listSessions(All) }))
-	}
-	t.Logf("%d objects for a session that grew, %d for every one", grown, full)
-	if grown*3 > full {
-		t.Fatalf("%d objects made for a session that grew, %d listing every one", grown, full)
+		if n := made(func() { listSessions(All) }); n != 1 {
+			t.Fatalf("%d rows made for one session that grew, want 1", n)
+		}
 	}
 }

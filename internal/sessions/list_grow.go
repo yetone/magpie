@@ -30,6 +30,10 @@ func listFromOf(files []file) listFrom {
 		identities: codexIdentitySnapshot(files), taskTitles: codexSubagentTaskTitles(files)}
 }
 
+// rowsMade counts the rows assembled for a listing (row), for the tests:
+// what a poll costs is told by them. Guarded by mu.
+var rowsMade int
+
 // row is the row of the session key, of groups' files: a copy of it, or the
 // session it branched from, is named only when it is among them.
 func (from *listFrom) row(key string, groups map[string][]file, copyIDs map[string][]string, price func(string) *catalog.Price,
@@ -37,6 +41,7 @@ func (from *listFrom) row(key string, groups map[string][]file, copyIDs map[stri
 	if from.copies[key] != "" || len(groups[key]) == 0 {
 		return Session{}, false
 	}
+	rowsMade++
 	s, ok := assemble(groups[key], price, titles, orca)
 	if !ok {
 		return s, false
