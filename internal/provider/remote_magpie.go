@@ -293,7 +293,7 @@ func (p Provider) customRoots() []string {
 	}
 	path := b.Path
 	for _, u := range []string{customCut("chat", p.Chat), customCut("responses", p.Responses), customCut("anthropic", p.Anthropic),
-		customCut("gemini", p.Gemini), customCut("decide", p.Decide), customCut("", p.MediaURL), customCut("", p.ModelsURL), customCut("", p.BalanceURL)} {
+		customCut("gemini", p.Gemini), customCut("decide", p.Decide), customCut("", p.Decisions), customCut("", p.MediaURL), customCut("", p.ModelsURL), customCut("", p.BalanceURL)} {
 		e, err := url.Parse(u)
 		if u == "" || err != nil || !strings.EqualFold(e.Scheme, b.Scheme) || !strings.EqualFold(hostPort(e), hostPort(b)) {
 			continue

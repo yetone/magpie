@@ -56,6 +56,7 @@ func TestCustomRootsMapEveryEndpoint(t *testing.T) {
 	p := Provider{ID: "relay", Key: "sk-x", BaseAPI: "chat",
 		Chat: "https://a.example.com/v1", Responses: "https://a.example.com/v1", Anthropic: "https://a.example.com",
 		Gemini: "https://a.example.com/v1beta", Decide: "https://a.example.com/v1", MediaURL: "https://a.example.com/api/v3",
+		Decisions: "https://a.example.com/openai/v1",
 		ModelsURL: "https://a.example.com/v1/models?all=1", BalanceURL: "https://a.example.com/user/balance",
 		// another host's, not under the roots: it goes where it was set
 	}
@@ -66,6 +67,7 @@ func TestCustomRootsMapEveryEndpoint(t *testing.T) {
 		"https://a.example.com/v1/messages/count_tokens",
 		"https://a.example.com/v1beta/models/gemini-2.5-pro:streamGenerateContent",
 		"https://a.example.com/v1/systemone",
+		"https://a.example.com/openai/v1/decisions",
 		"https://a.example.com/v1/embeddings",
 		"https://a.example.com/api/v3/images/generations",
 		"https://a.example.com/v1/models",
@@ -106,6 +108,19 @@ func TestCustomRootsMapEveryEndpoint(t *testing.T) {
 		q = normalize(q)
 		if got := swapped(t, q.failoverRoots(), "https://a.example.com/openai/v1/chat/completions"); got != c.want {
 			t.Errorf("%s: sent to %s, want %s", c.typed, got, c.want)
+		}
+	}
+
+	// the Decisions URL alone under another path of the host: it goes to
+	// the backup too, not only what is under Chat's
+	dec := Provider{ID: "dec", Key: "sk-x", Chat: "https://a.example.com/v1", Decisions: "https://a.example.com/openai/v1", Addresses: []string{"https://b.example.com/v1"}}
+	dec = normalize(dec)
+	for ask, want := range map[string]string{
+		"https://a.example.com/openai/v1/decisions": "https://b.example.com/openai/v1/decisions",
+		"https://a.example.com/v1/chat/completions": "https://b.example.com/v1/chat/completions",
+	} {
+		if got := swapped(t, dec.failoverRoots(), ask); got != want {
+			t.Errorf("with a Decisions URL, %s went to %q, want %s", ask, got, want)
 		}
 	}
 
