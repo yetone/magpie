@@ -303,9 +303,10 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-tag.warn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* what a check for updates found, beside a skill's name */
 .lib-row .name .lib-tag { height: 17px; padding: 0 6px; margin-left: 7px; font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0)); vertical-align: 1px; }
-/* a tag that can be clicked wraps under a long name instead of being cut off
-   by its ellipsis, where a narrow window or a long translation needs it */
-.lib-row .name:has(> .lib-tag.link) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+/* a tag that can be clicked, and any of an MCP server's (#5512), wraps under
+   a long name instead of being cut off by its ellipsis, where a narrow
+   window or a long translation needs it */
+.lib-row .name:has(> .lib-tag.link), .lib-server .name:has(> .lib-tag) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 /* a skill's tags are read whole (#5512): its name gives way first, cut
    short, and a tag that still doesn't fit goes on a line under it. That
    line takes the description's room, so a check that adds its tag moves no
