@@ -36,6 +36,7 @@
 
 import * as Live from "./live.js";
 import { madeOnce, callerOf } from "./groups.js";
+import { COMMENTS_CSS, COMMENTS_MARKUP, talk } from "./linkcomments.js";
 
 export const SITE = "https://usemagpie.ai";
 export const CONTENT = "a.usemagpie.ai";
@@ -97,6 +98,9 @@ const COLUMNS = [
   // whether the link takes comments: 1 or 0, and nothing on a share made
   // before there was a switch (live.js commented)
   ["comments", "INTEGER"],
+  // which version of the artifact this one is, as its magpie counts them
+  // (the link counts its own from 1); 0 when it didn't say
+  ["artifact_version", "INTEGER NOT NULL DEFAULT 0"],
 ];
 async function migrate(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
@@ -232,6 +236,8 @@ async function version(req) {
   // the owner's word on comments; none leaves a share's as it is
   if (meta.comments != null && typeof meta.comments !== "boolean") return { error: "comments is true or false", status: 400 };
   const comments = meta.comments ?? null;
+  const made = meta.artifactVersion ?? 0;
+  if (!Number.isInteger(made) || made < 0 || made > 1e9) return { error: "artifactVersion is the artifact's version, a whole number", status: 400 };
   // the page's data, for a share that keeps it here: [{path, data,
   // version?, updated?}], as magpie's store dumps it
   let data = null;
@@ -247,7 +253,7 @@ async function version(req) {
     }
     if (!Array.isArray(data)) return { error: "the data part is a list of documents", status: 400 };
   }
-  return { title, description, files, bytes, caps, owner, comments, data };
+  return { title, description, files, bytes, caps, owner, comments, made, data };
 }
 
 async function putVersion(bucket, id, n, files) {
@@ -301,7 +307,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   if (!one) {
     // what the site does beyond sharing a page, for a magpie to ask before
     // it offers it: a site from before this answers 405
-    if (req.method === "GET") return json({ comments: !!(env.LIVE && env.LIVE_KEY) });
+    if (req.method === "GET") return json({ comments: !!(env.LIVE && env.LIVE_KEY), pins: !!(env.LIVE && env.LIVE_KEY) });
     if (req.method !== "POST") return refuse(405, "POST shares a page");
     if (await held(db, req, now)) return refuse(429, `at most ${RATE} shares or updates an hour; try again later`);
     const v = await version(req);
@@ -313,8 +319,8 @@ export async function api(req, env, ctx, now = Date.now()) {
       // be opened
       if (v.data && v.caps.db) await Live.seed(env, id, v.caps, v.data);
       await db
-        .prepare("INSERT INTO shares (id, token, title, description, version, files, bytes, created, updated, caps, owner_id, comments) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9, ?10)")
-        .bind(id, await sha256(token), v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, JSON.stringify(v.caps), v.owner, v.comments ? 1 : 0)
+        .prepare("INSERT INTO shares (id, token, title, description, version, files, bytes, created, updated, caps, owner_id, comments, artifact_version) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11)")
+        .bind(id, await sha256(token), v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, JSON.stringify(v.caps), v.owner, v.comments ? 1 : 0, v.made)
         .run();
     } catch (e) {
       ctx.waitUntil(dropPrefix(bucket, `${id}/`));
@@ -330,6 +336,10 @@ export async function api(req, env, ctx, now = Date.now()) {
   if (!row) return refuse(404, "no such shared page: it was taken down");
   if (!(await authorized(req, env, row))) return refuse(403, "that isn't this page's token");
   if (req.method === "DELETE") {
+    // ?comments=<seq>: only while that is still the last of its comments,
+    // which go with it
+    const seq = new URL(req.url).searchParams.get("comments");
+    if (seq != null && !(await Live.sealed(env, id, /^\d{1,15}$/.test(seq) ? +seq : -1))) return refuse(409, "a comment was written since; read them again");
     await db.batch([db.prepare("DELETE FROM shares WHERE id = ?1").bind(id), db.prepare("DELETE FROM blobs WHERE share = ?1").bind(id)]);
     ctx.waitUntil(dropPrefix(bucket, `${id}/`));
     ctx.waitUntil(Live.drop(env, id));
@@ -355,8 +365,8 @@ export async function api(req, env, ctx, now = Date.now()) {
   // whether a share from before the switch takes comments is told by the
   // capabilities this version replaces, so it is written down with it
   const done = await db
-    .prepare("UPDATE shares SET version = ?1, title = ?2, description = ?3, files = ?4, bytes = ?5, updated = ?6, caps = ?9, comments = COALESCE(?10, comments, ?11) WHERE id = ?7 AND version = ?8 RETURNING comments")
-    .bind(n, v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, id, row.version, JSON.stringify(v.caps), v.comments == null ? null : +v.comments, +Live.commented(row))
+    .prepare("UPDATE shares SET version = ?1, title = ?2, description = ?3, files = ?4, bytes = ?5, updated = ?6, caps = ?9, comments = COALESCE(?10, comments, ?11), artifact_version = ?12 WHERE id = ?7 AND version = ?8 RETURNING comments")
+    .bind(n, v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, id, row.version, JSON.stringify(v.caps), v.comments == null ? null : +v.comments, +Live.commented(row), v.made)
     .first();
   if (!done) {
     // taken down, or another update won, while this one went up
@@ -571,6 +581,8 @@ export async function page(req, env) {
   const rest = sub.split("/").map(encodeURIComponent).join("/") + url.search;
   const src = `https://${CONTENT}/${m[1]}/${row.version}/${rest}`;
   const cfg = invited ? { id: m[1], key, path: rest } : { id: m[1], key };
+  // the comments' places are on the page itself, not on a file of its
+  if (!sub) cfg.main = true;
   const report = `mailto:${REPORT_TO}?subject=${encodeURIComponent("Report a shared page: " + m[1])}&body=${encodeURIComponent(shareURL(m[1]) + "\n\nWhat's wrong with it:\n")}`;
   const said = invited ? HIDDEN : row;
   const title = esc(said.title), desc = esc(said.description || "");
@@ -602,16 +614,16 @@ a:hover,.me:hover{color:var(--fg)}
 .brand img{width:16px;height:16px}
 @media (prefers-color-scheme:dark){.brand img{filter:invert(1)}}
 iframe{flex:1;width:100%;border:0}
-${live ? LIVE_CSS : ""}</style>
+${live ? LIVE_CSS : ""}${comments ? COMMENTS_CSS : ""}</style>
 </head>
 <body>
-<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button>${comments ? `<button class="cmt-btn" type="button" hidden>Comments</button>` : ""}${own ? `<button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button>` : ""}<button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
-<iframe${invited ? "" : ` src="${esc(live ? src + "#magpie-share=" + key : src)}"`} title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
-${comments ? `<aside class="cmt-drawer" hidden><div class="cmt-head"><strong>Comments</strong><button class="cmt-close" type="button">×</button></div><div class="cmt-list"></div><form class="cmt-form"><input class="cmt-in" maxlength="2000" placeholder="Add a comment"><button type="submit">Post</button></form></aside>
+<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button>${comments ? `<button class="cmt-btn" type="button" hidden></button>` : ""}${own ? `<button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button>` : ""}<button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a class="report" href="${esc(report)}">Report</a></header>
+${comments ? `<div class="stage"><div class="view">` : ""}<iframe${invited ? "" : ` src="${esc(live ? src + "#magpie-share=" + key : src)}"`} title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
+${comments ? `<div class="pins"></div></div>${COMMENTS_MARKUP}</div>
 ` : ""}${live ? `<div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
 <div class="qr-modal" hidden><div class="qr-card"><div class="qr-svg"></div><div class="qr-url"></div><button class="qr-close" type="button">Close</button></div></div>
 <form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
-<script nonce="${nonce}">var __name = (f) => f, qrMatrix = ${qrMatrix.toString()};(${shell.toString()})(${JSON.stringify(cfg).replace(/</g, "\\u003c")})</script>
+<script nonce="${nonce}">var __name = (f) => f, qrMatrix = ${qrMatrix.toString()}${comments ? `, talk = ${talk.toString()}` : ""};(${shell.toString()})(${JSON.stringify(cfg).replace(/</g, "\\u003c")})</script>
 ` : ""}</body>
 </html>
 `;
@@ -636,15 +648,7 @@ const LIVE_CSS = `.me,.cmt-btn,.remix-btn,.qr-btn,.follow-tag{flex:none;font:inh
 .peers{display:flex;align-items:center}
 .peers button{display:grid;place-items:center;width:22px;height:22px;margin-left:-6px;border-radius:50%;border:2px solid var(--bg);background:var(--line);color:var(--fg);font-size:10px;font-weight:600;padding:0;cursor:pointer}
 .peers button.on{outline:2px solid #0a84ff;outline-offset:1px}
-.cmt-drawer{position:fixed;top:40px;right:0;bottom:0;width:300px;z-index:2;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-6px 0 24px rgba(0,0,0,.14)}
-.cmt-drawer[hidden]{display:none}
-.cmt-head{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
-.cmt-list{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
-.cmt-item{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px}
-.cmt-item b{display:block;margin-bottom:2px}
-.cmt-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}
-.cmt-form input{flex:1;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg)}
-.cmt-form button,.gate button,.qr-modal button,.cmt-close{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+.gate button,.qr-modal button{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
 .gate,.qr-modal{position:fixed;inset:40px 0 0 0;z-index:3;display:grid;place-items:center;background:rgba(0,0,0,.45)}
 .gate[hidden],.qr-modal[hidden]{display:none}
 .gate-card,.qr-card{width:min(360px,90vw);padding:20px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
@@ -772,13 +776,21 @@ export function qrMatrix(text) {
 // by name, or by a code emailed to them when the site sends mail (the
 // session's mail), opens a session (live.js), shows who else has the page open,
 // and holds the one socket, which it relays to the frame:
-//   frame → here  {magpie: "artifact-share", type: "hello", key} + a port
+//   frame → here  {magpie: "artifact-share", type: "hello", key, picks} + a port
 //   on the port:
 //   frame → here  {magpie: "artifact-share", type: "live", msg} a room message
 //                 {magpie: "artifact-share", type: "bye"} as it goes
 //   here → frame  {magpie: "artifact-share", type: "session", api, token, viewer, caps}
 //                 {magpie: "artifact-share", type: "live", msg} from the socket,
 //                 and {t: "open"} or {t: "closed"} as it comes and goes
+// The session goes to a page that has a use for it (its caps). Comments on
+// the link are on the same port, with a runtime that says picks, and say
+// nothing of what is written or by whom:
+//   here → frame  {type: "mode", on} to pick a place, {type: "pins", list} of
+//                 {id, path, x, y}, {type: "reveal", path} to scroll to one
+//   frame → here  {type: "compose", anchor, label, quote} the place picked,
+//                 {type: "placed", map} where the pins are, {type: "hover"} and
+//                 {type: "drag-box"} with a rect or null, {type: "escape"}
 // The frame's origin is opaque, and a link in the frame opens another page
 // in that same window, at the same opaque origin, so neither the origin
 // nor the window tells the page's document from another. The frame is
@@ -787,6 +799,8 @@ export function qrMatrix(text) {
 // only that document holds. One that says hello without the key (the page
 // reloaded itself, or another page) gets the frame opened again, at a new
 // key.
+// cfg is {id, key}, path for an invited share, and main when the frame is
+// the share's index.html, the one file whose places a comment can name.
 // The link's page runs shell's source alone, without the bundle's
 // helpers: wrangler keeps names, so esbuild may name each inner function
 // with __name, which the page's script defines as nothing.
@@ -815,6 +829,7 @@ export function shell(cfg) {
   mail.placeholder = MAIL;
   digits.placeholder = CODE;
   sheet.querySelector(".out").textContent = OUT;
+  document.querySelector(".report").textContent = { en: "Report", zh: "举报", "zh-tw": "檢舉", ja: "報告", de: "Melden" }[lang];
   let pending = null; // an emailed code's challenge, and the name typed
   const store = {
     get(k) {
@@ -834,17 +849,20 @@ export function shell(cfg) {
   let code = (location.hash.match(/(?:^#|&)owner=([A-Za-z0-9_-]+)/) || [])[1] || "";
   let invite = (location.hash.match(/(?:^#|&)invite=([A-Za-z0-9_-]+)/) || [])[1] || "";
   if (code || invite) history.replaceState(null, "", location.pathname + location.search);
-  const cmtBtn = document.querySelector(".cmt-btn"), cmtDrawer = document.querySelector(".cmt-drawer");
-  const cmtList = cmtDrawer && cmtDrawer.querySelector(".cmt-list"), cmtForm = cmtDrawer && cmtDrawer.querySelector(".cmt-form");
   const remixBtn = document.querySelector(".remix-btn"), qrBtn = document.querySelector(".qr-btn"), followTag = document.querySelector(".follow-tag");
   const gate = document.querySelector(".gate"), qrModal = document.querySelector(".qr-modal");
   let session = null, port = null, ws = null, wait = 1000, timer = 0, renewal = 0, followingPeer = "";
   const toFrame = (m) => port && port.postMessage(Object.assign({ magpie: TAG }, m));
-  const give = () => session && toFrame({ type: "session", api: session.api, token: session.token, viewer: session.viewer, caps: session.caps });
+  // a page with no use for a session isn't told who is looking at it
+  const give = () => session && Object.keys(session.caps || {}).length && toFrame({ type: "session", api: session.api, token: session.token, viewer: session.viewer, caps: session.caps });
   const drop = () => {
     if (port) port.close();
     port = null;
+    if (comments) comments.bye();
   };
+  // the comments, on a link that takes them (linkcomments.js, whose talk
+  // the page has beside this)
+  const comments = document.querySelector(".cmt-btn") && window.talk({ id: ID, lang, toFrame, signIn: () => show(true) });
 
   // the page's address as a QR code; null when it is too long for one
   function drawQR(text) {
@@ -860,35 +878,6 @@ export function shell(cfg) {
     return pic;
   }
 
-  async function loadComments() {
-    if (!session || !cmtList) return;
-    const r = await fetch("/api/shares/" + ID + "/rt/comments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: session.token, op: "list" }) }).catch(() => null);
-    if (!r || !r.ok) return;
-    const j = await r.json();
-    cmtList.replaceChildren();
-    for (const th of j.threads || []) {
-      const box = document.createElement("div");
-      box.className = "cmt-item";
-      const first = (th.comments && th.comments[0]) || {};
-      const b = document.createElement("b");
-      b.textContent = (first.authorName || "Viewer") + (th.resolved ? " (Resolved)" : "");
-      const p = document.createElement("div");
-      p.textContent = first.text || "";
-      box.append(b, p);
-      cmtList.append(box);
-    }
-  }
-  if (cmtBtn && cmtDrawer) {
-    cmtBtn.addEventListener("click", () => { cmtDrawer.hidden = !cmtDrawer.hidden; if (!cmtDrawer.hidden) loadComments(); });
-    cmtDrawer.querySelector(".cmt-close").addEventListener("click", () => { cmtDrawer.hidden = true; });
-    cmtForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const inp = cmtForm.querySelector(".cmt-in"), text = inp.value.trim();
-      if (!text || !session) return;
-      const r = await fetch("/api/shares/" + ID + "/rt/comments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: session.token, op: "create", text }) }).catch(() => null);
-      if (r && r.ok) { inp.value = ""; loadComments(); }
-    });
-  }
   if (remixBtn) {
     remixBtn.addEventListener("click", async () => {
       const cmd = "magpie artifacts import " + location.origin + "/a/" + ID;
@@ -957,7 +946,6 @@ export function shell(cfg) {
       base = got.content + cfg.path;
       frame.src = base + "#magpie-share=" + key;
     }
-    if (cmtBtn) cmtBtn.hidden = !session.comments;
     if (remixBtn) remixBtn.hidden = false;
     if (qrBtn) qrBtn.hidden = false;
     if (session.ownerKey) store.set(OWNER, session.ownerKey);
@@ -965,6 +953,8 @@ export function shell(cfg) {
     else if (v && !v.signed && !session.viewer.owner && !session.viewer.guest) store.set(VISITOR, Object.assign({}, v, { signed: true }));
     bar();
     give();
+    if (comments && !session.comments) comments.off();
+    else if (comments) comments.session(session);
     // the token ends at exp: a new one ten minutes before, and a socket
     // that carries it (the old one's claims end with it)
     clearTimeout(renewal);
@@ -988,9 +978,9 @@ export function shell(cfg) {
   }
 
   function connect() {
-    if (session.socket === false) return;
+    if (session.socket === false) return comments && comments.down();
     let up = false;
-    const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/shares/" + ID + "/rt/live?t=" + encodeURIComponent(session.token);
+    const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/shares/" + ID + "/rt/live?t=" + encodeURIComponent(session.commentToken || session.token);
     try {
       ws = new WebSocket(url);
     } catch {
@@ -1001,6 +991,7 @@ export function shell(cfg) {
       wait = 1000;
       if (session.viewer.id) ws.send(JSON.stringify({ t: "join", room: BAR }));
       toFrame({ type: "live", msg: { t: "open" } });
+      if (comments) comments.up();
     };
     ws.onmessage = (e) => {
       let m;
@@ -1011,13 +1002,10 @@ export function shell(cfg) {
       }
       if (m.t === "version") return location.reload();
       if (m.t === "comments") {
-        // the owner stopped comments, or asked for them on a page that
-        // was opened without
-        if (m.on === false && cmtBtn) {
-          cmtBtn.hidden = cmtDrawer.hidden = true;
-          cmtList.replaceChildren();
-        } else if (m.on && (!cmtBtn || cmtBtn.hidden)) location.reload();
-        else if (cmtDrawer && !cmtDrawer.hidden) loadComments();
+        // the owner asked for comments on a page opened without, or
+        // stopped them
+        if (m.on && !(comments && session.comments)) return location.reload();
+        if (comments) typeof m.on === "boolean" ? m.on || comments.off() : comments.heard(m);
         return;
       }
       if (m.room === BAR) return heard(m);
@@ -1028,6 +1016,7 @@ export function shell(cfg) {
       seen.clear();
       showPeers();
       toFrame({ type: "live", msg: { t: "closed" } });
+      if (comments) comments.down();
       if (e.code === 4000) return location.reload();
       if (e.code === 4001) return location.reload();
       // refused at once: the session may have been ended, so another is
@@ -1058,13 +1047,14 @@ export function shell(cfg) {
       const d = p.data;
       if (!d || d.magpie !== TAG || p.target !== port) return;
       if (d.type === "bye") return drop();
-      if (d.type !== "live") return;
+      if (d.type !== "live") return comments && comments.framed(d);
       const m = d.msg;
       if (!m || typeof m !== "object" || m.room === BAR || !ws || ws.readyState !== 1) return;
       ws.send(JSON.stringify(m));
     };
     give();
     if (ws && ws.readyState === 1) toFrame({ type: "live", msg: { t: "open" } });
+    if (comments) comments.hello(!!e.data.picks && !!cfg.main);
   });
 
   // who else has the page open, by the names they signed in with
@@ -1144,7 +1134,11 @@ export function shell(cfg) {
     requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.remove("in")));
   }
   me.addEventListener("click", () => show(sheet.hidden));
-  addEventListener("keydown", (e) => e.key === "Escape" && show(false));
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    if (!sheet.hidden) show(false);
+    else if (comments) comments.esc();
+  });
   addEventListener("pointerdown", (e) => !sheet.hidden && !sheet.contains(e.target) && e.target !== me && show(false));
   const say = (input, words) => {
     input.setCustomValidity(words);
@@ -1188,6 +1182,7 @@ export function shell(cfg) {
     if (!r || !r.ok) return say(field, FAIL);
     const got = await r.json();
     store.set(VISITOR, { key: v ? v.key : got.key, name: got.name, signed: !!(v && v.signed) });
+    if (comments && session && session.comments) comments.named();
     location.reload();
   });
   sheet.querySelector(".out").addEventListener("click", async () => {

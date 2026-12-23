@@ -822,7 +822,8 @@ Sending to the agent:
   owner, and is believed for 25 minutes, a little longer than a run may
   take.
 - Not on usemagpie.ai: a shared copy has no shell and `comments`
-  resolves null.
+  resolves null, whether or not its link takes comments ([Comments on a
+  link](#comments-on-a-link)).
 
 ### Comments by version
 
@@ -858,8 +859,8 @@ version its thread isn't on. A thread without `here` is on every version.
 
 The agents' own reads aren't by version: `artifact_comments` gives every
 thread, with its `version` and `run`, and `read_artifact` counts them all.
-A shared copy keeps one page and its own comments, so it has none of
-this.
+A link's comments are its own and by version too, more simply
+([Comments on a link](#comments-on-a-link)).
 
 ### Downloads
 
@@ -1409,9 +1410,60 @@ other way round.
   away (`{t: "comments", on: false}`). What was written stays on the site:
   the share's own token still lists, resolves and deletes it, and adds
   nothing.
-- `GET /api/shares` says what the site can do, `{comments: true}` once
-  `LIVE` and `LIVE_KEY` are there. A site from before it answers 405. A
-  magpie asks before it offers comments, so either half can go out first.
+- `GET /api/shares` says what the site can do: `comments` and `pins`
+  (what follows) once `LIVE` and `LIVE_KEY` are there. A site from before
+  it answers 405. A magpie asks before it offers comments, so either half
+  can go out first.
+
+What the link's page does with them (asked for by GeorgeGogoC on X), in
+[site/linkcomments.js](../../site/linkcomments.js), beside `shell`:
+
+- A visitor is asked for a name when they choose to comment or to sign in,
+  never on opening the link: whoever only reads is asked for nothing. With
+  one, a click on the page or an area dragged on it is what the next
+  comment is about; with nothing picked it is about the whole page. The
+  button in the list's head (`.cmt-pick`) stops the picking, and the page's
+  own buttons work again with the list open; a list opened by a pin starts
+  that way. Comments show at once to everyone with the page open, over the
+  share's socket (`{t: "comments", …}`), and are read whole only when it
+  opens.
+- Who wrote one is the server's word: `owner`, from the session, is drawn
+  before the name as its own mark, and everyone else is a visitor whatever
+  they typed. Text goes in as text, a link in it included. A name loses
+  its control and direction characters, and is set apart in a `<bdi>`.
+- The page itself is in its frame, of another origin, and learns nothing
+  it could read a comment from or write one with: over the share's port it
+  gets `mode`, `pins` (ids, element paths and points) and `reveal`, and
+  sends `compose`, `placed`, `hover`, `drag-box` and `escape`
+  (`pinsFromLink` and `toPins` in runtime.js). The comments' own token,
+  `commentToken`, stays with the link's page. `rt/comments` refuses a
+  request that names another origin, `null` included; magpie's own name
+  none. What `compose` says of a place is the page's word, so its label
+  and quote are cut and shown as text.
+- A share made before this has a runtime that can't be asked for pins
+  (its hello lacks `picks`): its comments are on the whole page until it
+  is shared again. So are those on a file beside index.html (`cfg.main`):
+  a comment doesn't say which file it is on.
+- Each is on the artifact's version it was written on. The number comes
+  with the page (`artifactVersion`; without one the link counts its own),
+  and a comment sent for a version the link has left is refused
+  (409 `changed`) and stays in its box. The page loads again when a version
+  comes; what was being written, the place picked and the open thread are
+  kept in `sessionStorage`. Older versions' comments fold under Other
+  versions.
+- Bounds (live.js): 2,000 characters a comment, 1,000 comments a link and
+  200 of one visitor's, 300 writes an hour an address, 80 characters of a
+  place's label and 512 of its quote. A visitor deletes their own; the
+  owner deletes any, or all of one visitor's (`purge`). Whoever started a
+  thread resolves it, or the owner.
+- `list` answers `seq`, a count of all that was written, resolved or
+  deleted, and `on`, whether the link takes comments now. A caller that
+  gives the `seq` it has gets `same: true` and no threads when nothing
+  changed, so the owner's magpie can ask often. Taking a link down with
+  `?comments=<seq>` is refused (409) when one was written since, so none
+  is deleted before it was copied.
+- `node site/linkcomments.browser.mjs [screenshot-dir]` runs all of it in
+  Chromium and WebKit. CI has no browsers for it.
 
 ### Live sharing
 

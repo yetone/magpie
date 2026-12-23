@@ -60,7 +60,20 @@
 //   {t: "msg", room, topic, data, from}
 //   {t: "changed", paths}        documents this viewer can read
 //   {t: "version", n}            a new version: every view reloads
+//   {t: "comments", on}          the owner asked for comments, or stopped them
 //   {t: "error", ref?, code, message}
+//
+// Comments (POST <api>/comments) are the link's page's own, and never the
+// frame's: whoever wrote the shared page wrote its scripts, and those hold
+// the session's token. The session answers a second token for comments
+// (commentToken, the claim c), which the link's page keeps to itself. A
+// call without that claim is refused, one from another origin too, and only
+// a socket opened with it hears what is written:
+//   {t: "comments", thread}         a new one
+//   {t: "comments", id, reply}      a reply in thread id
+//   {t: "comments", id, resolved}
+//   {t: "comments", gone}           a thread's id, or a reply's
+//   {t: "comments", purged}         everything by that viewer's id
 
 import { LEVEL, parseRules, canRead, Store } from "./livedb.js";
 import { madeOnce, callerOf } from "./groups.js";
@@ -126,6 +139,10 @@ const SHARE_ROLES = {
 const VALID_ROLES = ["view", "comment", "interact", "edit", "admin"];
 const MAX_REQUESTS = 500; // access requests a share keeps
 const MAX_COMMENTS = 1000; // comments a share holds, replies among them
+const MAX_BY = 200; // of them, one visitor's
+const MAX_COMMENT = 2000; // characters in one
+const MAX_LABEL = 80, MAX_QUOTE = 512; // characters, of the spot it is on
+const MAX_ANCHOR = 1024; // bytes, an element's path
 // what server keeps for a share, as magpie does on the user's computer
 // (internal/artifact/server_sync.go): state, texts and files together, one
 // text, and the journal's newest
@@ -171,7 +188,7 @@ async function hmac(env) {
 
 // mint signs a viewer's claims: s the share, v their id ("" for nobody
 // signed in), n their name, l their level, g guest, a the agent, e when
-// it ends
+// it ends, c for the link's page's own token, which comments take
 export async function mint(env, claims) {
   const body = b64u(enc(JSON.stringify(claims)));
   const sig = await crypto.subtle.sign("HMAC", await hmac(env), enc(body));
@@ -212,6 +229,30 @@ function cleanName(s) {
   if (typeof s !== "string") return "";
   // no control, format or private-use characters, and a name's length
   return s.replace(/[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu, "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+}
+
+// cleanText is a comment as it is kept: plain text, with its lines, and
+// nothing that hides or turns around what is read
+const cleanText = (s) =>
+  typeof s === "string" ? cut(s.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}|\p{Co}|[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu, "").trim(), MAX_COMMENT) : "";
+// cut is s's first n characters, never half of a surrogate pair
+const cut = (s, n) => s.slice(0, n).replace(/[\ud800-\udbff]$/, "");
+const cleanLine = (s, n) => cut(cleanText(s).replace(/\s+/g, " "), n);
+
+// spotOf is where on the page a new thread is: the element's path and a
+// point in it, or an area, with a few words that name it; null for the page
+// as a whole, and undefined for one that isn't a spot
+function spotOf(b) {
+  const a = b.anchor;
+  if (a == null) return null;
+  if (typeof a !== "object" || typeof a.path !== "string" || !a.path || /[\p{Cc}\p{Cf}]/u.test(a.path) || enc(a.path).length > MAX_ANCHOR) return undefined;
+  const at = { path: a.path };
+  for (const k of ["x", "y", "w", "h"]) {
+    if (a[k] == null && (k === "w" || k === "h")) continue;
+    if (typeof a[k] !== "number" || !(a[k] >= 0 && a[k] <= 1)) return undefined;
+    at[k] = a[k];
+  }
+  return { anchor: at, label: cleanLine(b.label, MAX_LABEL), quote: cleanLine(b.quote, MAX_QUOTE) };
 }
 
 const bearer = (req) => (req.headers.get("Authorization") || "").match(/^Bearer\s+(\S+)$/)?.[1] || "";
@@ -350,6 +391,13 @@ async function commenting(env, id, on) {
   if (!env.LIVE) return;
   await toLive(env, id, "commenting", { body: JSON.stringify({ on }) });
 }
+// sealed stops a link's comments just before it is taken down, so none is
+// written after its owner copied them. seq is what they were told with the
+// copy; false says something was written since.
+export async function sealed(env, id, seq) {
+  if (!env.LIVE) return true;
+  return (await toLive(env, id, "seal", { body: JSON.stringify({ seq }) })).ok;
+}
 export async function drop(env, id) {
   if (!env.LIVE) return;
   await toLive(env, id, "drop", {});
@@ -369,7 +417,15 @@ export async function drop(env, id) {
 }
 
 async function shareRow(db, id) {
-  return db.prepare("SELECT token, title, version, caps, owner_id, owner_name, access, default_role, epoch, comments FROM shares WHERE id = ?1").bind(id).first();
+  return db.prepare("SELECT token, title, version, caps, owner_id, owner_name, access, default_role, epoch, comments, artifact_version FROM shares WHERE id = ?1").bind(id).first();
+}
+// ownerOf is the id a share's owner has on it: one is made the first time
+// they open or answer it
+async function ownerOf(db, id, row) {
+  if (row.owner_id) return row.owner_id;
+  const oid = viewerID();
+  await db.prepare("UPDATE shares SET owner_id = ?1 WHERE id = ?2 AND owner_id IS NULL").bind(oid, id).run();
+  return (await shareRow(db, id))?.owner_id || oid;
 }
 // tighter is the write that ends what a share's sessions were given: the
 // tokens and the content addresses out there are of an epoch before. It
@@ -727,12 +783,7 @@ export async function api(req, env, ctx, now = Date.now()) {
 
     let viewer, effRole, perms;
     if (owner) {
-      let oid = row.owner_id;
-      if (!oid) {
-        oid = viewerID();
-        await db.prepare("UPDATE shares SET owner_id = ?1 WHERE id = ?2 AND owner_id IS NULL").bind(oid, id).run();
-        oid = (await shareRow(db, id))?.owner_id || oid;
-      }
+      const oid = await ownerOf(db, id, row);
       const name = visitor?.name || row.owner_name || "";
       if (visitor && visitor.name !== row.owner_name) await db.prepare("UPDATE shares SET owner_name = ?1 WHERE id = ?2").bind(visitor.name, id).run();
       effRole = "owner";
@@ -754,15 +805,18 @@ export async function api(req, env, ctx, now = Date.now()) {
       viewer = { id: "", name: "", level: "view", guest: false, owner: false };
     }
     const exp = now + TOKEN_TTL;
-    const token = await mint(env, { s: id, v: viewer.id, n: viewer.name, l: LEVEL[viewer.level], r: effRole, g: viewer.guest, e: exp, k: row.epoch || 0 });
+    const say = { s: id, v: viewer.id, n: viewer.name, l: LEVEL[viewer.level], r: effRole, g: viewer.guest, e: exp, k: row.epoch || 0 };
+    const token = await mint(env, say);
     // an invited share's page says neither its title nor where its content
     // is (shares.js page): who may see it is told here
     const shown = accessMode === "invited" ? { title: row.title, content: `https://${CONTENT}/${id}/${row.version}-${await contentKey(env, id, row)}/` } : {};
     const comments = commented(row);
     perms = { ...perms, canComment: perms.canComment && comments };
+    // for the link's page alone, which never hands it to the frame
+    const commentToken = comments ? await mint(env, { ...say, c: 1 }) : undefined;
     // a socket is for a page with something live, or a viewer the bar shows
     const socket = live(caps) || comments || !!viewer.id;
-    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
+    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, commentToken, version: row.version, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
   }
 
   // the frame's runtime: the token in the body, or for the socket in the
@@ -778,9 +832,13 @@ export async function api(req, env, ctx, now = Date.now()) {
     if (!c) return rtError(401, "expired", "the session ended; open the page again");
     // a signed-in viewer is in the bar's room on any page
     if (!live(caps) && !commented(row) && !c.v) return rtError(403, "not_granted", "the page declares none of db, room and user");
-    return toLive(env, id, "live", { method: "GET", viewer: { id: c.v, name: c.n, level: c.l, guest: !!c.g, exp: c.e, at: await placeOf(req) }, caps, headers: { Upgrade: "websocket" } });
+    return toLive(env, id, "live", { method: "GET", viewer: { id: c.v, name: c.n, level: c.l, guest: !!c.g, exp: c.e, at: await placeOf(req), comments: c.c === 1 }, caps, headers: { Upgrade: "websocket" } });
   }
   if (req.method !== "POST") return rtError(405, "invalid_argument", "POST");
+  // comments are the link's page's: the frame is of no origin ("null"),
+  // and another site's page has its own
+  const from = what === "rt/comments" ? req.headers.get("Origin") : null;
+  if (from != null && from !== url.origin && from !== SITE) return json({ error: { code: "not_permitted", message: "comments are written on the link's page" } }, 403);
   const b = await bodyOf(req);
   if (!b || typeof b !== "object") return rtError(400, "invalid_argument", "the body isn't JSON");
   let viewer;
@@ -788,16 +846,26 @@ export async function api(req, env, ctx, now = Date.now()) {
   else {
     const c = await claims(b.t);
     if (!c) return rtError(401, "expired", "the session ended; open the page again");
+    if (what === "rt/comments" && !commented(row)) return rtError(403, "comments_off", "this page doesn't take comments");
+    // each token is good for its own: the frame's writes no comment, and
+    // the link's page's reaches nothing of the page's
+    if ((what === "rt/comments") !== (c.c === 1)) return rtError(403, "not_permitted", what === "rt/comments" ? "comments are written on the link's page; open it again" : "that token is for comments");
     viewer = { id: c.v, name: c.n, level: c.l, role: c.r || (c.l >= LEVEL.interact ? "interact" : "view"), guest: !!c.g };
   }
   if (what === "rt/comments") {
     delete b.t;
+    const no = (status, code, message) => json({ error: { code, message } }, status);
     // stopped, a link shows none and takes none. Its own token still reads
     // what was written, and clears it; it adds nothing either.
-    if (!commented(row) && !(viewer.agent && ["list", "resolve", "delete"].includes(b.op || "list"))) return rtError(403, "comments_off", "this page doesn't take comments");
+    if (!commented(row) && !(viewer.agent && ["list", "resolve", "delete", "purge"].includes(b.op || "list"))) return no(403, "comments_off", "this page doesn't take comments");
     // each one written reaches every open page
-    if (!viewer.agent && (b.op || "list") !== "list" && (await held(db, req, now, "comments", 300))) return rtError(429, "rate_limited", "too many comments from here this hour; try again later");
-    return cors(await toLive(env, id, "comments", { viewer, caps, body: JSON.stringify(b) }));
+    if (!viewer.agent && (b.op || "list") !== "list" && (await held(db, req, now, "comments", 300))) return no(429, "rate_limited", "too many comments from here this hour; try again later");
+    // the owner answering from their own magpie, before they ever opened it
+    if (viewer.agent && !viewer.id && b.op === "reply") viewer.id = row.owner_id = await ownerOf(db, id, row);
+    if (viewer.agent) viewer.name = row.owner_name || "";
+    // who the owner is and which version is up are the share's row's to say
+    Object.assign(viewer, { owner: row.owner_id || "", n: row.version, v: row.artifact_version || 0, on: commented(row) });
+    return toLive(env, id, "comments", { viewer, caps, body: JSON.stringify(b) });
   }
   if (what === "rt/profiles") {
     const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === "string" && x.length <= 64).slice(0, 200) : [];
@@ -864,6 +932,11 @@ export class ShareLive {
     this.sql.exec("CREATE TABLE IF NOT EXISTS server_texts (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS server_files (name TEXT PRIMARY KEY, content_type TEXT NOT NULL, body TEXT NOT NULL, size INTEGER NOT NULL, updated INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS share_comments (id TEXT PRIMARY KEY, parent TEXT NOT NULL DEFAULT '', author_id TEXT NOT NULL, author_name TEXT NOT NULL, text TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
+    // where a thread is, and on which version: the link's own count (n) and
+    // the artifact's (v, 0 when its magpie didn't say). A comment from
+    // before has none of them.
+    const has = new Set(this.sql.exec("PRAGMA table_info(share_comments)").toArray().map((c) => c.name));
+    for (const [c, t] of [["anchor", "TEXT"], ["label", "TEXT"], ["quote", "TEXT"], ["n", "INTEGER"], ["v", "INTEGER"]]) if (!has.has(c)) this.sql.exec(`ALTER TABLE share_comments ADD COLUMN ${c} ${t}`);
     // pages whose socket went while this object was away are gone
     const open = ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.sid).filter(Boolean);
     this.sql.exec("DELETE FROM live_members WHERE sid NOT IN (SELECT value FROM json_each(?))", JSON.stringify(open));
@@ -884,6 +957,15 @@ export class ShareLive {
     this.capsText = text;
     this.rulesFor = null;
     this.sql.exec("INSERT INTO live_meta (k, v) VALUES ('caps', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", text);
+  }
+  meta(k, v) {
+    if (v === undefined) return this.sql.exec("SELECT v FROM live_meta WHERE k = ?", k).toArray()[0]?.v;
+    this.sql.exec("INSERT INTO live_meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, v);
+  }
+  // commentSeq counts what was written to the comments, so a copy of them
+  // knows whether it is still all of them
+  commentSeq() {
+    return +(this.meta("comments") || 0);
   }
   // held: the page's data was seeded here, so the share keeps it
   held() {
@@ -956,6 +1038,14 @@ export class ShareLive {
           this.everyone({ t: "comments", on: !!on });
           return json({ ok: true });
         }
+        case "seal": {
+          const { seq } = await req.json();
+          if (seq !== this.commentSeq()) return json({ error: { code: "changed", message: "a comment was written since" } }, 409);
+          // for a minute: a link that wasn't taken down after all takes
+          // comments again
+          this.meta("sealed", String(Date.now() + 60_000));
+          return json({ ok: true });
+        }
         case "drop":
           this.closeAll({ t: "error", code: "revoked", message: "the page isn't shared any more" }, 4001, "unshared");
           await this.ctx.storage.deleteAll();
@@ -984,7 +1074,7 @@ export class ShareLive {
     if (viewer.id) tags.push("v:" + viewer.id);
     if (viewer.at) tags.push("at:" + viewer.at);
     this.ctx.acceptWebSocket(pair[1], tags);
-    pair[1].serializeAttachment({ sid, id: viewer.id || "", n: cleanName(viewer.name), o: viewer.level >= LEVEL.owner, level: viewer.level | 0, guest: !!viewer.guest, exp: viewer.exp || 0 });
+    pair[1].serializeAttachment({ sid, id: viewer.id || "", n: cleanName(viewer.name), o: viewer.level >= LEVEL.owner, level: viewer.level | 0, guest: !!viewer.guest, exp: viewer.exp || 0, c: !!viewer.comments });
     pair[1].send(JSON.stringify({ t: "hi", sid }));
     return pair[0];
   }
@@ -1000,10 +1090,11 @@ export class ShareLive {
     this.sql.exec("DELETE FROM live_members");
   }
 
-  // everyone sends msg to every open page
-  everyone(msg) {
+  // everyone sends msg to every open page, or to those that hear comments
+  everyone(msg, comments) {
     const text = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
+      if (comments && !ws.deserializeAttachment()?.c) continue;
       try {
         ws.send(text);
       } catch {}
@@ -1028,61 +1119,91 @@ export class ShareLive {
     this.everyone({ t: "server", seq });
   }
 
+  // handleComments is the link's comments. Who wrote one, whether they are
+  // the owner, and the version it is about are the server's word; the rest
+  // is what a stranger typed, and is only ever text.
   handleComments(viewer, body) {
     const op = String(body?.op || "list");
     const role = viewer?.agent ? "owner" : (viewer?.role || (viewer?.level >= LEVEL.interact ? "interact" : "view"));
     const canComment = !!SHARE_ROLES[role]?.canComment;
     const isAdmin = role === "admin" || role === "owner";
-    const broadcast = () => this.everyone({ t: "comments" });
+    const no = (status, code, message) => json({ error: { code, message } }, status);
+    const tell = (msg) => {
+      this.meta("comments", String(this.commentSeq() + 1));
+      this.everyone({ t: "comments", ...msg }, true);
+    };
+    if (op !== "list" && Date.now() < +(this.meta("sealed") || 0)) return no(403, "comments_off", "the page is being taken down");
+    const count = (where, ...of) => this.sql.exec("SELECT COUNT(*) AS n FROM share_comments" + where, ...of).one().n;
+    const commentOf = (r) => ({ id: r.id, authorId: r.author_id, authorName: r.author_name, owner: !!viewer.owner && r.author_id === viewer.owner, text: r.text, at: r.created });
+    const threadOf = (r) => {
+      const { text, at, ...who } = commentOf(r);
+      const th = { ...who, resolved: !!r.resolved, created: r.created, here: r.n == null || r.n === viewer.n || (!!viewer.v && r.v === viewer.v), version: r.v || 0, comments: [commentOf(r)] };
+      if (r.anchor) Object.assign(th, { anchor: JSON.parse(r.anchor), label: r.label || "", quote: r.quote || "" });
+      return th;
+    };
     if (op === "list") {
-      const rows = this.sql.exec("SELECT id, parent, author_id, author_name, text, resolved, created FROM share_comments ORDER BY created ASC LIMIT ?", MAX_COMMENTS).toArray();
-      const threads = [];
-      const byId = new Map();
-      for (const r of rows) {
-        if (!r.parent) {
-          const th = { id: r.id, authorId: r.author_id, authorName: r.author_name, resolved: !!r.resolved, created: r.created, comments: [{ id: r.id, authorId: r.author_id, authorName: r.author_name, text: r.text, at: r.created }] };
+      // the owner's magpie asks each minute, with the seq it has
+      const said = { seq: this.commentSeq(), on: !!viewer.on };
+      if (body.seq === said.seq) return json({ ...said, same: true });
+      const threads = [], byId = new Map();
+      for (const r of this.sql.exec("SELECT * FROM share_comments ORDER BY created ASC, rowid ASC LIMIT ?", MAX_COMMENTS).toArray()) {
+        if (r.parent) byId.get(r.parent)?.comments.push(commentOf(r));
+        else {
+          const th = threadOf(r);
           byId.set(r.id, th);
           threads.push(th);
-        } else {
-          const th = byId.get(r.parent);
-          if (th) th.comments.push({ id: r.id, authorId: r.author_id, authorName: r.author_name, text: r.text, at: r.created });
         }
       }
-      return json({ threads });
+      return json({ ...said, threads });
     }
     if (op === "create" || op === "reply") {
-      if (!canComment || !viewer?.id) return json({ error: { code: "not_permitted", message: "comment role required" } }, 403);
-      const text = typeof body.text === "string" ? body.text.trim().slice(0, 2000) : "";
-      if (!text) return json({ error: { code: "invalid_argument", message: "comment text is required" } }, 400);
+      if (!canComment || !viewer?.id) return no(403, "not_permitted", "comment role required");
+      const text = cleanText(body.text);
+      if (!text) return no(400, "invalid_argument", "comment text is required");
       const parent = op === "reply" ? String(body.thread || "") : "";
-      if (parent && !this.sql.exec("SELECT 1 FROM share_comments WHERE id = ? AND parent = ''", parent).toArray().length)
-        return json({ error: { code: "not_found", message: "thread not found" } }, 404);
-      if (this.sql.exec("SELECT COUNT(*) AS n FROM share_comments").one().n >= MAX_COMMENTS)
-        return json({ error: { code: "limit_reached", message: `a shared page holds ${MAX_COMMENTS} comments at most; delete some first` } }, 429);
+      if (op === "reply" && !this.sql.exec("SELECT 1 FROM share_comments WHERE id = ? AND parent = ''", parent).toArray().length) return no(404, "not_found", "thread not found");
+      // a spot is on the page its writer saw
+      if (!parent && body.version != null && body.version !== viewer.n) return no(409, "changed", "the page has a new version; open it again");
+      const spot = parent ? null : spotOf(body);
+      if (spot === undefined) return no(400, "invalid_argument", "an anchor is an element's path and a point in it, each 0 to 1");
+      if (count("") >= MAX_COMMENTS) return no(429, "limit_reached", `a shared page holds ${MAX_COMMENTS} comments at most; delete some first`);
+      if (!isAdmin && count(" WHERE author_id = ?", viewer.id) >= MAX_BY) return no(429, "limit_reached", `one visitor has ${MAX_BY} comments on a page at most`);
       const cid = viewerID(), now = Date.now();
-      this.sql.exec("INSERT INTO share_comments (id, parent, author_id, author_name, text, resolved, created) VALUES (?, ?, ?, ?, ?, 0, ?)", cid, parent, viewer.id, viewer.name || "", text, now);
-      broadcast();
-      return json({ id: cid, threadId: parent || cid });
+      this.sql.exec(
+        "INSERT INTO share_comments (id, parent, author_id, author_name, text, resolved, created, anchor, label, quote, n, v) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
+        cid, parent, viewer.id, cleanName(viewer.name), text, now, spot && JSON.stringify(spot.anchor), spot && spot.label, spot && spot.quote, viewer.n ?? null, viewer.v || 0,
+      );
+      const row = this.sql.exec("SELECT * FROM share_comments WHERE id = ?", cid).one();
+      const said = parent ? { id: parent, reply: commentOf(row) } : { thread: threadOf(row) };
+      tell(said);
+      return json({ ...said, id: cid, threadId: parent || cid });
     }
-    if (op === "resolve") {
+    if (op === "resolve" || op === "delete") {
       const tid = String(body.thread || "");
-      const row = this.sql.exec("SELECT author_id FROM share_comments WHERE id = ? AND parent = ''", tid).toArray()[0];
-      if (!row) return json({ error: { code: "not_found", message: "thread not found" } }, 404);
-      if (!isAdmin && row.author_id !== viewer?.id) return json({ error: { code: "not_permitted", message: "only the author or owner may resolve" } }, 403);
-      this.sql.exec("UPDATE share_comments SET resolved = ? WHERE id = ?", body.resolved ? 1 : 0, tid);
-      broadcast();
-      return json({ resolved: !!body.resolved });
-    }
-    if (op === "delete") {
-      const tid = String(body.thread || "");
-      const row = this.sql.exec("SELECT author_id FROM share_comments WHERE id = ?", tid).toArray()[0];
-      if (!row) return json({ error: { code: "not_found", message: "comment not found" } }, 404);
-      if (!isAdmin && row.author_id !== viewer?.id) return json({ error: { code: "not_permitted", message: "only the author or owner may delete" } }, 403);
+      const row = this.sql.exec("SELECT author_id, parent FROM share_comments WHERE id = ?", tid).toArray()[0];
+      if (!row || (op === "resolve" && row.parent)) return no(404, "not_found", op === "resolve" ? "thread not found" : "comment not found");
+      if (!isAdmin && row.author_id !== viewer?.id) return no(403, "not_permitted", `only the author or owner may ${op}`);
+      if (op === "resolve") {
+        this.sql.exec("UPDATE share_comments SET resolved = ? WHERE id = ?", body.resolved ? 1 : 0, tid);
+        tell({ id: tid, resolved: !!body.resolved });
+        return json({ resolved: !!body.resolved });
+      }
       this.sql.exec("DELETE FROM share_comments WHERE id = ? OR parent = ?", tid, tid);
-      broadcast();
+      tell({ gone: tid });
       return json({ deleted: true });
     }
-    return json({ error: { code: "invalid_argument", message: "unknown comments op" } }, 400);
+    // everything one visitor wrote, and what was said under it
+    if (op === "purge") {
+      const who = String(body.author || "");
+      if (!isAdmin) return no(403, "not_permitted", "only the owner may delete a visitor's comments");
+      if (!who || who === viewer.owner) return no(400, "invalid_argument", "author is a visitor's id");
+      const had = count("");
+      this.sql.exec("DELETE FROM share_comments WHERE author_id = ?1 OR parent IN (SELECT id FROM share_comments WHERE author_id = ?1)", who);
+      const deleted = had - count("");
+      if (deleted) tell({ purged: who });
+      return json({ deleted });
+    }
+    return no(400, "invalid_argument", "unknown comments op");
   }
 
   // serverWrite makes a write to server's tables, all of it or none: one
