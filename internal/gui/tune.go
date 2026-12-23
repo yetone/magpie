@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"math/bits"
 	"net/http"
 	"slices"
 	"sort"
@@ -187,11 +188,17 @@ type tuneState struct {
 
 // tuneOf works the advice out of the calls the agents' files hold.
 func tuneOf(cs []sessions.Call, days int, home string) tuneState {
-	by := map[string][]tune.Call{}
-	for _, c := range cs {
-		if c.Agent == "claude" || c.Agent == "codex" {
-			by[c.Agent] = append(by[c.Agent], tune.FromCalls([]sessions.Call{c})...)
+	of := map[string][]tune.Call{}
+	for i := range cs {
+		if a := cs[i].Agent; a == "claude" || a == "codex" {
+			if c, ok := tune.FromCall(&cs[i]); ok {
+				of[a] = append(of[a], c)
+			}
 		}
+	}
+	by := map[string]tune.Calls{}
+	for a, c := range of {
+		by[a] = tune.Calls{c}
 	}
 	return adviseOf(by, days, home)
 }
@@ -241,7 +248,7 @@ func tuneTargetFor(id string) (tuneTarget, error) {
 }
 
 // adviseOf is tuneOf from each agent's calls made tune's already.
-func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
+func adviseOf(by map[string]tune.Calls, days int, home string) tuneState {
 	out := tuneState{Days: days, Agents: []tuneAgent{}}
 	weigh := pricedWeights(settings.Load())
 	// each Claude Code and Codex its own card. A WSL distro's reads and
@@ -258,7 +265,7 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 			// the cache this Claude Code keeps, with or without calls
 			// read here, its way back to 5 minutes with it
 			here := claude.TuneCacheHere()
-			if in.key == "claude" && len(calls) == 0 && (hasWSLClaude || !tuneClaudeHere(home)) {
+			if in.key == "claude" && calls.Len() == 0 && (hasWSLClaude || !tuneClaudeHere(home)) {
 				// this computer's with no calls, beside a WSL distro's or
 				// with no Claude Code installed here: a cache nothing set
 				// here is no Claude Code of this computer's, only a folder
@@ -277,23 +284,28 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 			}
 			kept = here
 		}
-		if len(calls) == 0 && len(kept) == 0 {
+		if calls.Len() == 0 && len(kept) == 0 {
 			continue
 		}
-		ta := tuneAgent{Agent: in.key, Calls: len(calls), Advice: []tuneAdvice{}}
+		ta := tuneAgent{Agent: in.key, Calls: calls.Len(), Advice: []tuneAdvice{}}
 		switch {
 		case hasClaude:
-			models := map[string][]tune.Call{}
-			var main, side []tune.Call
-			for _, c := range calls {
-				models[c.Model] = append(models[c.Model], c)
-				if c.Sub {
-					side = append(side, c)
-				} else {
-					main = append(main, c)
+			models := map[tune.Name]*tuneModel{}
+			for _, r := range calls {
+				var tm *tuneModel
+				for i := range r {
+					c := &r[i]
+					if i == 0 || c.Model != r[i-1].Model {
+						if tm = models[c.Model]; tm == nil {
+							tm = &tuneModel{}
+							models[c.Model] = tm
+						}
+					}
+					tm.most, tm.long = max(tm.most, int(c.Prompt)), tm.long || c.Long
 				}
 			}
-			for m, mc := range models {
+			for name, tm := range models {
+				m := name.String()
 				s, err := claude.TuneRead(agent.TuneCompact, m)
 				if err != nil {
 					continue
@@ -310,16 +322,10 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 					window = 1000000
 					def = claudeAuto1MCompact
 				}
-				maxPrompt := 0
-				for _, c := range mc {
-					if c.Prompt > maxPrompt {
-						maxPrompt = c.Prompt
-					}
-					if c.Prompt > 200000 || (c.Long && !disable1M) {
-						window = 1000000
-					}
+				if tm.most > 200000 || (tm.long && !disable1M) {
+					window = 1000000
 				}
-				if def > 0 && maxPrompt > def {
+				if def > 0 && tm.most > def {
 					// Observed prompts already went past 400K without compacting
 					// (e.g. Claude Code < v2.1.334, resumed >400K session, or
 					// raised window): don't report 400K as Now.
@@ -327,6 +333,7 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 				}
 				cur, _ := strconv.Atoi(s.Value)
 				o := tune.CompactOpts{Min: 100000, Max: 1000000, Step: 10000, Reserve: 33000, Window: window, Current: cur, Default: def, Weigh: weigh}
+				mc := calls.Of(func(c *tune.Call) bool { return c.Model == name })
 				if r := tune.Compact(mc, o); r != nil {
 					ta.Advice = append(ta.Advice, tuneAdvice{Knob: agent.TuneCompact, Model: m, Setting: s, Compact: r})
 				}
@@ -335,14 +342,15 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 				return ta.Advice[i].Compact.Facts.Calls > ta.Advice[j].Compact.Facts.Calls
 			})
 			for _, k := range []struct {
-				knob  string
-				calls []tune.Call
-			}{{agent.TuneCache, main}, {agent.TuneSubCache, side}} {
+				knob string
+				sub  bool
+			}{{agent.TuneCache, false}, {agent.TuneSubCache, true}} {
 				s, err := claude.TuneRead(k.knob, "")
 				if err != nil {
 					continue
 				}
-				if r := tune.CacheTTL(k.calls, s.Value, weigh); r != nil {
+				part := calls.Of(func(c *tune.Call) bool { return c.Sub == k.sub })
+				if r := tune.CacheTTL(part, s.Value, weigh); r != nil {
 					ta.Advice = append(ta.Advice, tuneAdvice{Knob: k.knob, Setting: s, TTL: r})
 				}
 			}
@@ -453,17 +461,20 @@ func pricedWeights(st settings.Settings) tune.Weigh {
 // 412K (zhemu on Discord). Codex's own models, outside magpie's catalog,
 // run to the window Codex's catalog gives them (codexcat.OwnWindow, 272K
 // when it has none) or the largest prompt seen.
-func codexWindow(calls []tune.Call, st settings.Settings, entries []provider.Entry, find func(string) (provider.Group, []provider.Member, bool)) (window, told int, own string, apart []tuneOwn) {
+func codexWindow(calls tune.Calls, st settings.Settings, entries []provider.Entry, find func(string) (provider.Group, []provider.Member, bool)) (window, told int, own string, apart []tuneOwn) {
 	byID := make(map[string]provider.Entry, len(entries))
 	for _, e := range entries {
 		byID[strings.ToLower(e.ID)] = e
 	}
-	peak := map[string]int{}
-	for _, c := range calls {
-		peak[c.Model] = max(peak[c.Model], c.Prompt)
+	peak := map[tune.Name]int{}
+	for _, r := range calls {
+		for i := range r {
+			peak[r[i].Model] = max(peak[r[i].Model], int(r[i].Prompt))
+		}
 	}
 	unknown, moved, held := false, false, 0
-	for m, p := range peak {
+	for name, p := range peak {
+		m := name.String()
 		e, ok := byID[strings.TrimPrefix(m, "magpie/")]
 		switch {
 		case !ok:
@@ -671,7 +682,7 @@ func tuneChange(id, knob, model string, change func(tuneTarget) error) (agent.Tu
 // were ~500 MB at once, a second of CPU each time): a small server went
 // down with the tab open (Yayoi_no_yume on X). Now a file is read again
 // only when it changed, one at a time, and what is kept of a call is
-// tune's ~100 bytes.
+// tune's 40 bytes and its message's 8.
 var tuneKept = struct {
 	sync.Mutex
 	files map[string]tuneFile
@@ -682,11 +693,34 @@ type tuneFile struct {
 	mod   time.Time
 	agent string // tuneCallsKey's
 	calls []tune.Call
-	// msgs: each of its calls' message, hashed, the failed ones too; at
-	// is where calls[i]'s own is
-	msgs []uint64
-	at   []int
+	// msgs is each of calls' message, hashed, 0 for one that names none;
+	// failed is those of the calls tune leaves out
+	msgs, failed []uint64
 }
+
+// tuneModel is what a model's calls say of the window it is run to.
+type tuneModel struct {
+	most int  // its longest prompt
+	long bool // one was asked for with [1m]
+}
+
+// msgSet is a set of message hashes, none of them 0: a table of as many
+// again free as taken, made once for all it will hold.
+type msgSet []uint64
+
+func newMsgSet(n int) msgSet { return make(msgSet, 1<<bits.Len(uint(2*n))) }
+
+func (s msgSet) slot(m uint64) *uint64 {
+	// msgHash sets the lowest bit of each
+	for i := m >> 1; ; i++ {
+		if p := &s[i&uint64(len(s)-1)]; *p == m || *p == 0 {
+			return p
+		}
+	}
+}
+
+func (s msgSet) has(m uint64) bool { return *s.slot(m) == m }
+func (s msgSet) add(m uint64)      { *s.slot(m) = m }
 
 // tuneAnswer is the advice last given. Working it out goes over every
 // call of the range, a week's 300k of them half a second of CPU and a few
@@ -732,7 +766,7 @@ func msgHash(s string) uint64 {
 // tuneCallsSince is each agent's calls since, as sessions.Calls has them:
 // a message a resumed Claude Code session copied is the earlier file's.
 // A WSL distro's Claude Code's are under its own id (tuneCallsKey).
-func tuneCallsSince(since time.Time) map[string][]tune.Call {
+func tuneCallsSince(since time.Time) map[string]tune.Calls {
 	var srcs []sessions.CallSource
 	for _, s := range sessions.CallSources() {
 		if (s.Agent == "claude" || s.Agent == "codex") && !s.Modified.Before(since) {
@@ -760,14 +794,16 @@ func tuneCallsSince(since time.Time) map[string][]tune.Call {
 		}
 		f := tuneFile{size: s.Size, mod: s.Modified, agent: key}
 		cs := sessions.ReadCallSource(s)
-		f.msgs = make([]uint64, len(cs))
-		for i, c := range cs {
-			f.msgs[i] = msgHash(c.Msg)
-			if tc := tune.FromCalls(cs[i : i+1]); len(tc) == 1 {
-				f.calls = append(f.calls, tc[0])
-				f.at = append(f.at, i)
+		f.calls, f.msgs = make([]tune.Call, 0, len(cs)), make([]uint64, 0, len(cs))
+		for i := range cs {
+			m := msgHash(cs[i].Msg)
+			if c, ok := tune.FromCall(&cs[i]); ok {
+				f.calls, f.msgs = append(f.calls, c), append(f.msgs, m)
+			} else if m != 0 {
+				f.failed = append(f.failed, m)
 			}
 		}
+		f.calls, f.msgs = slices.Clip(f.calls), slices.Clip(f.msgs)
 		tuneKept.files[s.Path] = f
 	}
 	for p := range tuneKept.files {
@@ -775,24 +811,36 @@ func tuneCallsSince(since time.Time) map[string][]tune.Call {
 			delete(tuneKept.files, p)
 		}
 	}
-	by := map[string][]tune.Call{}
-	seen := map[uint64]bool{}
+	n := 0
 	for _, s := range srcs {
 		f := tuneKept.files[s.Path]
-		for i, c := range f.calls {
-			if m := f.msgs[f.at[i]]; m != 0 && seen[m] || c.Time.Before(since) {
-				continue
-			}
-			by[f.agent] = append(by[f.agent], c)
-		}
-		for _, m := range f.msgs {
-			if m != 0 {
-				seen[m] = true
-			}
-		}
+		n += len(f.msgs) + len(f.failed)
 	}
-	for _, cs := range by {
-		slices.SortStableFunc(cs, func(a, b tune.Call) int { return b.Time.Compare(a.Time) })
+	from, seen, by := tune.Nanos(since), newMsgSet(n), map[string]tune.Calls{}
+	for _, s := range srcs {
+		f := tuneKept.files[s.Path]
+		// the calls the range counts, as the parts of the file's between
+		// those it doesn't: nothing is copied, and a file is written over
+		// by a new one, never in place
+		run := -1
+		for i, m := range f.msgs {
+			switch on := f.calls[i].At >= from && (m == 0 || !seen.has(m)); {
+			case on && run < 0:
+				run = i
+			case !on && run >= 0:
+				by[f.agent], run = append(by[f.agent], f.calls[run:i:i]), -1
+			}
+		}
+		if run >= 0 {
+			by[f.agent] = append(by[f.agent], f.calls[run:])
+		}
+		for _, ms := range [2][]uint64{f.msgs, f.failed} {
+			for _, m := range ms {
+				if m != 0 {
+					seen.add(m)
+				}
+			}
+		}
 	}
 	return by
 }

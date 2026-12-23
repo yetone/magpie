@@ -14,59 +14,175 @@
 package tune
 
 import (
+	"cmp"
+	"math"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
 )
 
-// Call is one model call of an agent's conversation, as tune replays it.
+// Call is one model call of an agent's conversation, as tune replays it. A
+// range holds hundreds of thousands (510k over 30 days on one Mac), kept
+// while the Context tab may ask again: 40 bytes each, with no pointer for
+// the collector to follow.
 type Call struct {
-	Time   time.Time
-	Stream string // the conversation it is in: its file, a subagent's its own
-	Sub    bool   // a subagent's, a workflow's or a helper's, not the main conversation
-	Model  string // as the agent asked for it, without [1m]
-	Long   bool   // asked for with the long context ([1m])
-	Prompt int    // the prompt, all of it: input, cache read and cache write
-	Out    int
-	Wrote  int // of Prompt, written to the cache
-	Wrote1 int // of Wrote, kept an hour
+	At     int64 // when, in Unix nanoseconds
+	Prompt int32 // the prompt, all of it: input, cache read and cache write
+	Out    int32
+	Wrote  int32 // of Prompt, written to the cache
+	Wrote1 int32 // of Wrote, kept an hour
 	// Compact is how long a compaction kept the agent waiting, in ms, on the
 	// call its file tells it with; 0 when none or the agent doesn't say
-	Compact int64
+	Compact int32
+	Stream  Name // the conversation it is in: its file, a subagent's its own
+	Model   Name // as the agent asked for it, without [1m]
+	Sub     bool // a subagent's, a workflow's or a helper's, not the main conversation
+	Long    bool // asked for with the long context ([1m])
+}
+
+// Calls are calls in runs, each run a stretch of one file's in the file's
+// order. The runs are parts of what the caller holds: nothing here writes to
+// them.
+type Calls [][]Call
+
+// Len is how many calls the runs hold.
+func (cs Calls) Len() int {
+	n := 0
+	for _, r := range cs {
+		n += len(r)
+	}
+	return n
+}
+
+// Of is the calls keep says yes to, still parts of the same runs.
+func (cs Calls) Of(keep func(*Call) bool) Calls {
+	var out Calls
+	for _, r := range cs {
+		from := -1
+		for i := range r {
+			switch on := keep(&r[i]); {
+			case on && from < 0:
+				from = i
+			case !on && from >= 0:
+				out, from = append(out, r[from:i:i]), -1
+			}
+		}
+		if from >= 0 {
+			out = append(out, r[from:len(r):len(r)])
+		}
+	}
+	return out
+}
+
+// Name is a conversation's or a model's name as a number: a range's calls
+// name a few thousand files and a few dozen models.
+type Name uint32
+
+var names = struct {
+	sync.RWMutex
+	ids map[string]Name
+	all []string
+}{ids: map[string]Name{"": 0}, all: []string{""}}
+
+// NameOf is s's number, the same for as long as magpie runs.
+func NameOf(s string) Name {
+	names.RLock()
+	n, ok := names.ids[s]
+	names.RUnlock()
+	if ok {
+		return n
+	}
+	names.Lock()
+	defer names.Unlock()
+	if n, ok := names.ids[s]; ok {
+		return n
+	}
+	s = strings.Clone(s) // often cut from a file's text
+	n = Name(len(names.all))
+	names.ids[s], names.all = n, append(names.all, s)
+	return n
+}
+
+func (n Name) String() string {
+	names.RLock()
+	defer names.RUnlock()
+	return names.all[n]
+}
+
+// small is n as a call keeps it. No call has two billion tokens, and none
+// waits 24 days: a file that says so is broken, and is read as the most.
+func small[T int | int64](n T) int32 { return int32(min(max(n, math.MinInt32), math.MaxInt32)) }
+
+// Nanos is t as a call keeps it, a time no int64 of nanoseconds holds (a
+// call that names none) before every other.
+func Nanos(t time.Time) int64 {
+	if y := t.Year(); y < 1678 || y > 2261 {
+		return math.MinInt64
+	}
+	return t.UnixNano()
+}
+
+// after is how long after p a call was made; one whose time isn't known is
+// as long before the others as can be.
+func (c *Call) after(p *Call) time.Duration {
+	if p.At == math.MinInt64 && c.At > p.At {
+		return math.MaxInt64
+	}
+	return time.Duration(c.At - p.At)
+}
+
+// newest is the latest of calls, the first of those made at one time.
+func newest(cs Calls) *Call {
+	var c *Call
+	for _, r := range cs {
+		for i := range r {
+			if c == nil || r[i].At > c.At {
+				c = &r[i]
+			}
+		}
+	}
+	return c
 }
 
 // FromCalls makes tune's calls of an agent's calls read from its files,
 // leaving out those that failed or carried no prompt.
 func FromCalls(cs []sessions.Call) []Call {
 	out := make([]Call, 0, len(cs))
-	for _, c := range cs {
-		p := c.Input + c.CacheRead + c.CacheWrite
-		if c.Error != "" || p <= 0 {
-			continue
+	for i := range cs {
+		if c, ok := FromCall(&cs[i]); ok {
+			out = append(out, c)
 		}
-		m, long := c.Requested, false
-		if m == "" {
-			m = c.Model
-		}
-		if strings.HasSuffix(strings.ToLower(m), "[1m]") {
-			m, long = m[:len(m)-4], true
-		}
-		stream := c.File
-		if stream == "" {
-			stream = c.Agent + "/" + c.Session
-		}
-		out = append(out, Call{
-			Time: c.Time, Stream: stream, Model: strings.ToLower(m), Long: long,
-			Sub:    strings.Contains(filepath.ToSlash(c.File), "/subagents/"),
-			Prompt: p, Out: c.Output, Wrote: c.CacheWrite, Wrote1: c.CacheWrite1h,
-			Compact: c.Compact,
-		})
 	}
 	return out
+}
+
+// FromCall is FromCalls of one, false when it is left out.
+func FromCall(c *sessions.Call) (Call, bool) {
+	p := c.Input + c.CacheRead + c.CacheWrite
+	if c.Error != "" || p <= 0 {
+		return Call{}, false
+	}
+	m, long := c.Requested, false
+	if m == "" {
+		m = c.Model
+	}
+	if n := len(m) - len("[1m]"); n >= 0 && strings.EqualFold(m[n:], "[1m]") {
+		m, long = m[:n], true
+	}
+	stream := c.File
+	if stream == "" {
+		stream = c.Agent + "/" + c.Session
+	}
+	return Call{
+		At: Nanos(c.Time), Stream: NameOf(stream), Model: NameOf(strings.ToLower(m)), Long: long,
+		Sub:    strings.Contains(filepath.ToSlash(c.File), "/subagents/"),
+		Prompt: small(p), Out: small(c.Output), Wrote: small(c.CacheWrite), Wrote1: small(c.CacheWrite1h),
+		Compact: small(c.Compact),
+	}, true
 }
 
 // Weights is what a vendor charges for each kind of token against one of
@@ -195,11 +311,13 @@ const (
 
 // took is the median seconds a compaction took of those the calls time,
 // and how many that is; 0 when fewer than minTimed are.
-func took(cs []Call) (int, int) {
+func took(ss [][]Call) (int, int) {
 	var ms []int
-	for _, c := range cs {
-		if c.Compact > 0 {
-			ms = append(ms, int(c.Compact))
+	for _, s := range ss {
+		for i := range s {
+			if n := s[i].Compact; n > 0 {
+				ms = append(ms, int(n))
+			}
 		}
 	}
 	if len(ms) < minTimed {
@@ -208,63 +326,127 @@ func took(cs []Call) (int, int) {
 	return (median(ms) + 500) / 1000, len(ms)
 }
 
-// streams groups calls by the conversation they are in, each oldest first.
-func streams(cs []Call) [][]Call {
-	by := map[string][]Call{}
-	for _, c := range cs {
-		by[c.Stream] = append(by[c.Stream], c)
+// streams groups calls by the conversation they are in, each oldest first,
+// in the order of their names. A conversation that is one run already in
+// order, as nearly every file is, stays the caller's: only one in several
+// runs, or out of order, is copied.
+func streams(cs Calls) [][]Call {
+	type stream struct {
+		name string
+		n    int
+		runs [][]Call
 	}
-	keys := make([]string, 0, len(by))
-	for k := range by {
-		keys = append(keys, k)
+	at := make(map[Name]int, len(cs))
+	var all []stream
+	for _, r := range cs {
+		for i := 0; i < len(r); {
+			j := i + 1
+			for j < len(r) && r[j].Stream == r[i].Stream {
+				j++
+			}
+			k, ok := at[r[i].Stream]
+			if !ok {
+				k = len(all)
+				at[r[i].Stream] = k
+				all = append(all, stream{name: r[i].Stream.String()})
+			}
+			all[k].n += j - i
+			all[k].runs = append(all[k].runs, r[i:j:j])
+			i = j
+		}
 	}
-	sort.Strings(keys)
-	out := make([][]Call, 0, len(keys))
-	for _, k := range keys {
-		s := by[k]
-		slices.SortStableFunc(s, func(a, b Call) int { return a.Time.Compare(b.Time) })
-		out = append(out, s)
+	slices.SortFunc(all, func(a, b stream) int { return strings.Compare(a.name, b.name) })
+	older := func(a, b Call) int { return cmp.Compare(a.At, b.At) }
+	out := make([][]Call, len(all))
+	for i, s := range all {
+		one := s.runs[0]
+		if len(s.runs) > 1 {
+			one = make([]Call, 0, s.n)
+			for _, r := range s.runs {
+				one = append(one, r...)
+			}
+		}
+		if !slices.IsSortedFunc(one, older) {
+			if len(s.runs) == 1 {
+				one = slices.Clone(one)
+			}
+			slices.SortStableFunc(one, older)
+		}
+		out[i] = one
 	}
 	return out
 }
 
-func compacted(prev, cur int) bool { return prev >= dropFrom && float64(cur) < dropShare*float64(prev) }
+func compacted(prev, cur int32) bool {
+	return prev >= dropFrom && float64(cur) < dropShare*float64(prev)
+}
 
+// median is the middle one of xs, which it puts in another order.
 func median(xs []int) int {
 	if len(xs) == 0 {
 		return 0
 	}
-	s := slices.Clone(xs)
-	slices.Sort(s)
-	return s[len(s)/2]
+	// only the half the middle is in is looked at again, not all of xs put
+	// in order: a range's growths are as many as its calls
+	k, lo, hi := len(xs)/2, 0, len(xs)-1
+	for lo < hi {
+		p, i, j := xs[lo+(hi-lo)/2], lo, hi
+		for i <= j {
+			for xs[i] < p {
+				i++
+			}
+			for xs[j] > p {
+				j--
+			}
+			if i <= j {
+				xs[i], xs[j] = xs[j], xs[i]
+				i++
+				j--
+			}
+		}
+		switch {
+		case k <= j:
+			hi = j
+		case k >= i:
+			lo = i
+		default:
+			return xs[k]
+		}
+	}
+	return xs[k]
 }
 
 // observe reads, from an agent's own calls, how its conversations grow
 // and what its compactions came to.
 func observe(ss [][]Call) Facts {
 	var f Facts
-	var peaks, afters, growths, reworks []int
+	n := 0
+	for _, s := range ss {
+		n += len(s)
+	}
+	var peaks, afters, reworks, cuts []int
+	growths := make([]int, 0, n)
 	for _, s := range ss {
 		f.Streams++
 		f.Calls += len(s)
-		var ds []int
-		cuts := []int{}
+		ds := growths[len(growths):]
+		cuts = cuts[:0]
 		for i := 1; i < len(s); i++ {
 			if compacted(s[i-1].Prompt, s[i].Prompt) {
-				peaks = append(peaks, s[i-1].Prompt)
-				afters = append(afters, s[i].Prompt)
+				peaks = append(peaks, int(s[i-1].Prompt))
+				afters = append(afters, int(s[i].Prompt))
 				cuts = append(cuts, i)
 				continue
 			}
-			if d := s[i].Prompt - s[i-1].Prompt; d >= 0 {
+			if d := int(s[i].Prompt) - int(s[i-1].Prompt); d >= 0 {
 				ds = append(ds, d)
 			}
 		}
 		if len(cuts) > 0 {
 			f.Sessions++
 		}
+		growths = growths[:len(growths)+len(ds)] // ds is its end
 		g := median(ds)
-		growths = append(growths, ds...)
 		// what the calls after a compaction read back beyond the stream's
 		// usual growth: the files and results the summary left out
 		for _, at := range cuts {
@@ -272,7 +454,7 @@ func observe(ss [][]Call) Facts {
 			if end >= len(s) {
 				continue
 			}
-			extra := s[end].Prompt - s[at].Prompt - reworkCalls*g
+			extra := int(s[end].Prompt) - int(s[at].Prompt) - reworkCalls*g
 			ok := true
 			for j := at + 1; j <= end; j++ {
 				if compacted(s[j-1].Prompt, s[j].Prompt) {
@@ -294,42 +476,116 @@ func observe(ss [][]Call) Facts {
 func base(ss [][]Call) int {
 	var firsts []int
 	for _, s := range ss {
-		firsts = append(firsts, s[0].Prompt)
+		firsts = append(firsts, int(s[0].Prompt))
 	}
 	return median(firsts)
 }
 
-// replayCompact is what the streams would have cost compacting at
-// threshold: each call's prompt grows by what it grew by, a compaction
-// is made when it would pass the threshold, and the agent's own
-// compactions in the files are left out, the prompt after them going on
-// from where it was. A compaction reads the whole prompt, writes a summary
-// (after less base, as output), the next call writes the summary to the
-// cache, and the calls after it read back rework.
-func replayCompact(ss [][]Call, threshold, after, b, rework int, prices map[string]Weights) (float64, int, int) {
-	cost, n, over := 0.0, 0, 0
-	summary := max(0, after-b)
+// replay is the streams made ready to be costed at one threshold after
+// another: a model with a 1M window is tried at some 90 of them.
+type replay struct {
+	streams []replayed
+	steps   []step
+	weights []Weights
+}
+
+// replayed is a stream: what it cost had nothing compacted it, and the
+// prompt it ends at, its longest, the same at every threshold that holds it.
+type replayed struct {
+	steps []step
+	whole float64
+	peak  int
+}
+
+// step is a call: what its prompt grew by, the first call's its whole
+// prompt, what it wrote, and whose weights it is costed at.
+type step struct {
+	grew, out int32
+	w         int32
+}
+
+func newReplay(ss [][]Call, prices map[Name]Weights) *replay {
+	n := 0
 	for _, s := range ss {
-		w := prices[s[0].Model]
-		ctx := s[0].Prompt
-		cost += float64(ctx)*w.Write + float64(s[0].Out)*w.Out
+		n += len(s)
+	}
+	r := &replay{streams: make([]replayed, len(ss)), steps: make([]step, 0, n)}
+	at := make(map[Name]int32, len(prices))
+	for m, w := range prices {
+		at[m] = int32(len(r.weights))
+		r.weights = append(r.weights, w)
+	}
+	for k, s := range ss {
+		from := len(r.steps)
+		w, model := at[s[0].Model], s[0].Model
+		one := step{grew: s[0].Prompt, out: s[0].Out, w: w}
+		r.steps = append(r.steps, one)
+		ctx := int(one.grew)
+		whole := r.first(one)
 		for i := 1; i < len(s); i++ {
-			w = prices[s[i].Model]
+			if s[i].Model != model {
+				w, model = at[s[i].Model], s[i].Model
+			}
 			d := s[i].Prompt - s[i-1].Prompt
 			if d < 0 || compacted(s[i-1].Prompt, s[i].Prompt) {
 				d = 0
 			}
-			if ctx+d > threshold && ctx > after {
-				cost += float64(ctx)*w.Read + float64(summary)*w.Out + float64(summary+rework)*w.Write
-				ctx = after + rework
-				n++
-			}
+			one := step{grew: d, out: s[i].Out, w: w}
+			r.steps = append(r.steps, one)
+			whole += r.next(one, ctx)
+			ctx += int(d)
+		}
+		r.streams[k] = replayed{steps: r.steps[from:], whole: whole, peak: ctx}
+	}
+	return r
+}
+
+func (r *replay) first(s step) float64 {
+	w := &r.weights[s.w]
+	return float64(s.grew)*w.Write + float64(s.out)*w.Out
+}
+
+// next is what a call after ctx tokens of prompt cost.
+func (r *replay) next(s step, ctx int) float64 {
+	w := &r.weights[s.w]
+	return float64(ctx)*w.Read + float64(s.grew)*w.Write + float64(s.out)*w.Out
+}
+
+// at is what the streams would have cost compacting at threshold: each
+// call's prompt grows by what it grew by, a compaction is made when it would
+// pass the threshold, and the agent's own compactions in the files are left
+// out, the prompt after them going on from where it was. A compaction reads
+// the whole prompt, writes a summary (after less base, as output), the next
+// call writes the summary to the cache, and the calls after it read back
+// rework.
+func (r *replay) at(threshold, after, b, rework int) (float64, int, int) {
+	cost, n, over := 0.0, 0, 0
+	summary := max(0, after-b)
+	for i := range r.streams {
+		s := &r.streams[i]
+		if s.peak <= threshold {
+			cost += s.whole
+			continue
+		}
+		ctx := int(s.steps[0].grew)
+		one := r.first(s.steps[0])
+		for _, c := range s.steps[1:] {
+			d := int(c.grew)
 			if ctx+d > threshold {
-				over++
+				if ctx > after {
+					w := &r.weights[c.w]
+					one += float64(ctx)*w.Read + float64(summary)*w.Out + float64(summary+rework)*w.Write
+					ctx = after + rework
+					n++
+				}
+				if ctx+d > threshold {
+					over++
+				}
 			}
-			cost += float64(ctx)*w.Read + float64(d)*w.Write + float64(s[i].Out)*w.Out
+			one += r.next(c, ctx)
 			ctx += d
 		}
+		cost += one
 	}
 	return cost, n, over
 }
@@ -337,21 +593,28 @@ func replayCompact(ss [][]Call, threshold, after, b, rework int, prices map[stri
 // Compact advises the window to compact at for the calls of an
 // agent, or nil when there is too little to go on: a few calls, or none
 // that ever came near a window.
-func Compact(cs []Call, o CompactOpts) *Compaction {
+func Compact(cs Calls, o CompactOpts) *Compaction {
 	ss := streams(cs)
 	f := observe(ss)
 	if f.Calls < 50 || f.Streams == 0 {
 		return nil
 	}
-	model := cs[0].Model
-	prices := make(map[string]Weights)
+	model := newest(cs).Model.String()
+	prices := make(map[Name]Weights)
 	var wrote, wrote1 int
-	for _, c := range cs {
-		if _, ok := prices[c.Model]; !ok {
-			prices[c.Model] = o.Weigh.of(c.Model)
+	for _, s := range ss {
+		last := ^Name(0)
+		for i := range s {
+			c := &s[i]
+			if c.Model != last {
+				last = c.Model
+				if _, ok := prices[last]; !ok {
+					prices[last] = o.Weigh.of(last.String())
+				}
+			}
+			wrote += int(c.Wrote)
+			wrote1 += int(c.Wrote1)
 		}
-		wrote += c.Wrote
-		wrote1 += c.Wrote1
 	}
 	if wrote > 0 {
 		f.Hour = float64(wrote1) / float64(wrote)
@@ -398,13 +661,14 @@ func Compact(cs []Call, o CompactOpts) *Compaction {
 	// over: it keeps at least half the summary's size, or twenty calls'
 	// growth, free over it
 	floor := max(o.Min, roundUp(after+max(after/2, 20*f.Growth)+o.Reserve, o.Step))
-	f.Took, f.Timed = took(cs)
+	f.Took, f.Timed = took(ss)
 	if f.Took == 0 {
 		f.Timed = 0
 	}
 	r := &Compaction{Model: model, Current: cur, Window: o.Window, Facts: f}
+	again := newReplay(ss, prices)
 	run := func(v int) Point {
-		c, n, _ := replayCompact(ss, max(after+1, v-o.Reserve), after, b, rework, prices)
+		c, n, _ := again.at(max(after+1, v-o.Reserve), after, b, rework)
 		return Point{Value: v, Cost: c, Compacts: n, Wait: n * f.Took}
 	}
 	now := run(cur)
@@ -457,7 +721,7 @@ func Compact(cs []Call, o CompactOpts) *Compaction {
 	if r.Cost <= 0 || (r.Cost-r.Low)/r.Cost < sameCost {
 		r.Best, r.Low, r.WaitBest = cur, r.Cost, r.Wait
 	}
-	_, _, over := replayCompact(ss, max(after+1, r.Best-o.Reserve), after, b, rework, prices)
+	_, _, over := again.at(max(after+1, r.Best-o.Reserve), after, b, rework)
 	f.Long = float64(over) / float64(max(1, f.Calls))
 	r.Facts = f
 	return r
@@ -506,9 +770,18 @@ type TTL struct {
 // prompt again.
 func replayTTL(ss [][]Call, ttl time.Duration, hour bool, weigh Weigh) float64 {
 	cost := 0.0
+	prices := map[Name]Weights{}
 	for _, s := range ss {
-		for i, call := range s {
-			w := weigh.of(call.Model)
+		var w Weights
+		for i := range s {
+			call := &s[i]
+			if i == 0 || call.Model != s[i-1].Model {
+				var ok bool
+				if w, ok = prices[call.Model]; !ok {
+					w = weigh.of(call.Model.String())
+					prices[call.Model] = w
+				}
+			}
 			write := w.Write
 			if hour {
 				write = w.Write1h
@@ -520,7 +793,7 @@ func replayTTL(ss [][]Call, ttl time.Duration, hour bool, weigh Weigh) float64 {
 			}
 			p := s[i-1].Prompt
 			switch {
-			case call.Time.Sub(s[i-1].Time) > ttl, compacted(p, c):
+			case call.after(&s[i-1]) > ttl, compacted(p, c):
 				cost += float64(c) * write
 			case c >= p:
 				cost += float64(p)*w.Read + float64(c-p)*write
@@ -537,7 +810,7 @@ func replayTTL(ss [][]Call, ttl time.Duration, hour bool, weigh Weigh) float64 {
 // on. current is the one set, "" when nothing sets one, and tune takes
 // it from what the calls' cache writes were kept for. weigh prices the
 // calls; nil weighs them at WeightsFor.
-func CacheTTL(cs []Call, current string, weigh Weigh) *TTL {
+func CacheTTL(cs Calls, current string, weigh Weigh) *TTL {
 	ss := streams(cs)
 	f := observe(ss)
 	if f.Calls < 50 {
@@ -545,14 +818,15 @@ func CacheTTL(cs []Call, current string, weigh Weigh) *TTL {
 	}
 	var wrote, wrote1, gaps, quick, pause int
 	for _, s := range ss {
-		for i, c := range s {
-			wrote += c.Wrote
-			wrote1 += c.Wrote1
+		for i := range s {
+			c := &s[i]
+			wrote += int(c.Wrote)
+			wrote1 += int(c.Wrote1)
 			if i == 0 {
 				continue
 			}
 			gaps++
-			switch g := c.Time.Sub(s[i-1].Time); {
+			switch g := c.after(&s[i-1]); {
 			case g <= 5*time.Minute:
 				quick++
 			case g <= time.Hour:

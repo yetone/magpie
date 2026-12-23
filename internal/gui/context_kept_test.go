@@ -180,7 +180,7 @@ func TestTuneReadsAFileOnce(t *testing.T) {
 	}
 	since := time.Now().AddDate(0, 0, -7)
 	byFile := tuneCallsSince(since)
-	if n := len(byFile["claude"]); n != 70 {
+	if n := byFile["claude"].Len(); n != 70 {
 		t.Fatalf("%d calls, want 70 (the two copied once)", n)
 	}
 	whole := tuneOf(sessions.Calls(since), 7, "")

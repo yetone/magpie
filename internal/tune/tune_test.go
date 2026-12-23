@@ -13,7 +13,7 @@ func session(id string, t0 time.Time, n, start, grow, at, after int, gap time.Du
 	var out []Call
 	p := start
 	for i := 0; i < n; i++ {
-		c := Call{Time: t0.Add(time.Duration(i) * gap), Stream: id, Model: "claude-opus-5-5", Prompt: p, Out: 800, Wrote: grow}
+		c := Call{At: t0.Add(time.Duration(i) * gap).UnixNano(), Stream: NameOf(id), Model: NameOf("claude-opus-5-5"), Prompt: int32(p), Out: 800, Wrote: int32(grow)}
 		if wrote1 {
 			c.Wrote1 = c.Wrote
 		}
@@ -45,7 +45,7 @@ func TestCompactLongSessionsGoSmaller(t *testing.T) {
 	})
 	o := claudeOpts
 	o.Window, o.Current = 1000000, 1000000
-	r := Compact(cs, o)
+	r := Compact(Calls{cs}, o)
 	if r == nil {
 		t.Fatal("no advice")
 	}
@@ -65,7 +65,7 @@ func TestCompactShortSessionsKeepCurrent(t *testing.T) {
 	})
 	o := claudeOpts
 	o.Window = 200000
-	r := Compact(cs, o)
+	r := Compact(Calls{cs}, o)
 	if r == nil {
 		t.Fatal("no advice")
 	}
@@ -77,7 +77,7 @@ func TestCompactShortSessionsKeepCurrent(t *testing.T) {
 // Too few calls to go on: no advice at all.
 func TestCompactNeedsCalls(t *testing.T) {
 	cs := session("s", time.Now(), 20, 20000, 2000, 0, 0, time.Minute, false)
-	if r := Compact(cs, claudeOpts); r != nil {
+	if r := Compact(Calls{cs}, claudeOpts); r != nil {
 		t.Fatalf("advice from 20 calls: %+v", r)
 	}
 }
@@ -88,7 +88,7 @@ func TestCacheTTLPausesWantAnHour(t *testing.T) {
 	cs := many(4, func(id string, t0 time.Time) []Call {
 		return session(id, t0, 40, 30000, 3000, 0, 0, 20*time.Minute, false)
 	})
-	r := CacheTTL(cs, "", nil)
+	r := CacheTTL(Calls{cs}, "", nil)
 	if r == nil || r.Current != "5m" || r.Best != "1h" || r.Low >= r.Cost {
 		t.Fatalf("got %+v, want 5m → 1h", r)
 	}
@@ -103,7 +103,7 @@ func TestCacheTTLQuickWantsFiveMinutes(t *testing.T) {
 	cs := many(4, func(id string, t0 time.Time) []Call {
 		return session(id, t0, 40, 30000, 3000, 0, 0, 20*time.Second, true)
 	})
-	r := CacheTTL(cs, "", nil)
+	r := CacheTTL(Calls{cs}, "", nil)
 	if r == nil || r.Current != "1h" || r.Best != "5m" {
 		t.Fatalf("got %+v, want 1h (read from the writes) → 5m", r)
 	}
@@ -117,7 +117,7 @@ func TestCompactSettingCappedByWindow(t *testing.T) {
 	})
 	o := claudeOpts
 	o.Window, o.Current = 200000, 500000
-	r := Compact(cs, o)
+	r := Compact(Calls{cs}, o)
 	if r == nil || r.Current != 200000 || r.Window != 200000 {
 		t.Fatalf("got %+v, want current 200000", r)
 	}
@@ -135,7 +135,7 @@ func TestCompactCurveCountsCompactions(t *testing.T) {
 	})
 	o := claudeOpts
 	o.Window, o.Current = 1000000, 1000000
-	r := Compact(cs, o)
+	r := Compact(Calls{cs}, o)
 	if r == nil {
 		t.Fatal("no advice")
 	}
@@ -159,7 +159,7 @@ func timed(cs []Call, n int, ms int64) []Call {
 	out := append([]Call(nil), cs...)
 	for i := 1; i < len(out) && n > 0; i++ {
 		if out[i].Stream == out[i-1].Stream && compacted(out[i-1].Prompt, out[i].Prompt) {
-			out[i].Compact = ms
+			out[i].Compact = int32(ms)
 			n--
 		}
 	}
@@ -179,8 +179,8 @@ func TestCompactTimedWaitsLeast(t *testing.T) {
 	for _, cur := range []int{1000000, 600000, 150000} {
 		o := claudeOpts
 		o.Window, o.Current = 1000000, cur
-		plain := Compact(cs, o)
-		r := Compact(timed(cs, 4, 61400), o)
+		plain := Compact(Calls{cs}, o)
+		r := Compact(Calls{timed(cs, 4, 61400)}, o)
 		if plain == nil || r == nil {
 			t.Fatal("no advice")
 		}
@@ -223,7 +223,7 @@ func TestCompactTimedWaitsLeast(t *testing.T) {
 	// timed, it stays where the wait doesn't grow
 	o := claudeOpts
 	o.Window, o.Current = 1000000, 1000000
-	plain, r := Compact(cs, o), Compact(timed(cs, 4, 61400), o)
+	plain, r := Compact(Calls{cs}, o), Compact(Calls{timed(cs, 4, 61400)}, o)
 	if compactsAt(plain, plain.Best) <= compactsAt(r, 1000000) {
 		t.Fatalf("fixture: untimed %d makes %d compactions, no more than %d now", plain.Best, compactsAt(plain, plain.Best), compactsAt(r, 1000000))
 	}
@@ -249,8 +249,8 @@ func TestCompactUntimedUnchanged(t *testing.T) {
 	})
 	o := claudeOpts
 	o.Window, o.Current = 1000000, 1000000
-	plain := Compact(cs, o)
-	few := Compact(timed(cs, 2, 61400), o)
+	plain := Compact(Calls{cs}, o)
+	few := Compact(Calls{timed(cs, 2, 61400)}, o)
 	if plain == nil || few == nil {
 		t.Fatal("no advice")
 	}
@@ -276,7 +276,7 @@ func TestCompactUnknownWindowCapsNothing(t *testing.T) {
 		return session(id, t0, 80, 20000, 5000, 0, 0, 20*time.Second, false)
 	})
 	o := CompactOpts{Min: 50000, Max: 1000000, Step: 10000}
-	r := Compact(cs, o)
+	r := Compact(Calls{cs}, o)
 	if r == nil {
 		t.Fatal("no advice")
 	}
@@ -293,11 +293,11 @@ func TestCacheTTLWeighedAtTheProvidersPrice(t *testing.T) {
 	cs := many(4, func(id string, t0 time.Time) []Call {
 		return session(id, t0, 40, 30000, 3000, 0, 0, 20*time.Second, true)
 	})
-	if r := CacheTTL(cs, "", nil); r == nil || r.Best != "5m" {
+	if r := CacheTTL(Calls{cs}, "", nil); r == nil || r.Best != "5m" {
 		t.Fatalf("at the maker's weights got %+v, want 1h → 5m", r)
 	}
 	copilot := func(string) Weights { return Weights{Read: 0.05, Write: 1.25, Write1h: 1.25, Out: 5} }
-	r := CacheTTL(cs, "", copilot)
+	r := CacheTTL(Calls{cs}, "", copilot)
 	if r == nil || r.Current != "1h" || r.Best != "1h" || r.Hour > r.Short {
 		t.Fatalf("at an hour priced as 5 minutes got %+v, want it left on 1h", r)
 	}
@@ -312,13 +312,13 @@ func TestCompactDefaultCurrent(t *testing.T) {
 	})
 	o := claudeOpts
 	o.Window, o.Default = 1000000, 400000
-	r := Compact(uncompacted, o)
+	r := Compact(Calls{uncompacted}, o)
 	if r == nil || r.Current != 400000 || r.Window != 1000000 {
 		t.Fatalf("uncompacted with Default 400K = %+v; want Current=400000 Window=1000000", r)
 	}
 
 	o.Current = 600000
-	r = Compact(uncompacted, o)
+	r = Compact(Calls{uncompacted}, o)
 	if r == nil || r.Current != 600000 {
 		t.Fatalf("explicit Current 600K = %+v; want Current=600000", r)
 	}
@@ -327,7 +327,7 @@ func TestCompactDefaultCurrent(t *testing.T) {
 		return session(id, t0, 220, 30000, 5000, 567000, 60000, 30*time.Second, false)
 	})
 	o.Current = 0
-	r = Compact(compacted, o)
+	r = Compact(Calls{compacted}, o)
 	if r == nil || r.Current < 550000 {
 		t.Fatalf("observed >=3 compactions near 567K = %+v; want observed threshold ~600K, not Default 400K", r)
 	}
@@ -337,7 +337,7 @@ func TestCompactPerCallModelWeights(t *testing.T) {
 	calls := func(model string) []Call {
 		cs := session("codex/"+model, time.Time{}, 25, 10000, 1000, 0, 0, time.Minute, false)
 		for i := range cs {
-			cs[i].Model, cs[i].Out = model, 0
+			cs[i].Model, cs[i].Out = NameOf(model), 0
 		}
 		return cs
 	}
@@ -349,7 +349,7 @@ func TestCompactPerCallModelWeights(t *testing.T) {
 		return w
 	}}
 	a, b := calls("a"), calls("b")
-	ab, ba := Compact(append(a, b...), o), Compact(append(b, a...), o)
+	ab, ba := Compact(Calls{append(a, b...)}, o), Compact(Calls{append(b, a...)}, o)
 	if ab == nil || ba == nil {
 		t.Fatal("missing compaction advice")
 	}
@@ -364,7 +364,7 @@ func TestCompactPerCallModelWeights(t *testing.T) {
 
 func TestCompactSwitchModelWithinStream(t *testing.T) {
 	cs := session("codex", time.Time{}, 50, 10000, 1000, 0, 0, time.Minute, true)
-	cs[49].Model = "new"
+	cs[49].Model = NameOf("new")
 	o := CompactOpts{Min: 50000, Max: 100000, Step: 10000, Weigh: func(model string) Weights {
 		if model == "new" {
 			return Weights{Read: 0.5, Write: 1, Write1h: 3, Out: 2}
@@ -373,7 +373,7 @@ func TestCompactSwitchModelWithinStream(t *testing.T) {
 	}}
 	// First 49 calls: 58K written, 10K through 57K read, 800 output each.
 	want := 58000*2 + 0.1*48*33500 + 49*800*5 + 58000*0.5 + 1000*3 + 800*2
-	if r := Compact(cs, o); r == nil || r.Cost != want {
+	if r := Compact(Calls{cs}, o); r == nil || r.Cost != want {
 		t.Fatalf("got %+v, want cost %v", r, want)
 	}
 }
@@ -381,10 +381,10 @@ func TestCompactSwitchModelWithinStream(t *testing.T) {
 func TestCacheTTLSwitchModelWithinStream(t *testing.T) {
 	cs := session("claude", time.Time{}, 50, 10000, 0, 0, 0, time.Minute, false)
 	for i := 1; i < len(cs); i++ {
-		cs[i].Model = "copilot/claude"
-		cs[i].Time = cs[0].Time.Add(2*time.Hour + time.Duration(i-1)*time.Minute)
+		cs[i].Model = NameOf("copilot/claude")
+		cs[i].At = cs[0].At + int64(2*time.Hour+time.Duration(i-1)*time.Minute)
 		if i >= 2 {
-			cs[i].Time = cs[i].Time.Add(9 * time.Minute) // one ten-minute gap
+			cs[i].At += int64(9 * time.Minute) // one ten-minute gap
 		}
 	}
 	weigh := func(model string) Weights {
@@ -393,12 +393,12 @@ func TestCacheTTLSwitchModelWithinStream(t *testing.T) {
 		}
 		return WeightsFor(model)
 	}
-	if r := CacheTTL(cs, "5m", weigh); r == nil || r.Short != 61000 || r.Hour != 56500 || r.Best != "1h" {
+	if r := CacheTTL(Calls{cs}, "5m", weigh); r == nil || r.Short != 61000 || r.Hour != 56500 || r.Best != "1h" {
 		t.Fatalf("got %+v, want 5m=61000, 1h=56500, best=1h", r)
 	}
 	// Even inside both TTLs, the new model cannot reuse the old cache.
-	cs[0].Time = cs[1].Time.Add(-time.Minute)
-	if r := CacheTTL(cs, "5m", weigh); r == nil || r.Short != 61000 || r.Hour != 56500 {
+	cs[0].At = cs[1].At - int64(time.Minute)
+	if r := CacheTTL(Calls{cs}, "5m", weigh); r == nil || r.Short != 61000 || r.Hour != 56500 {
 		t.Fatalf("model switch reused a cache: %+v", r)
 	}
 }

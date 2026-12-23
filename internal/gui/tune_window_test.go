@@ -155,6 +155,11 @@ func TestTuneClaudeNative1MDefaultsTo400K(t *testing.T) {
 		}
 	}
 
+	// Asked for with [1m], they have the 1M window with no prompt past 200K.
+	if a := compactOf(home, "claude-opus-4-6[1m]", 30); a.Compact.Window != 1000000 || top(a) != 1000000 {
+		t.Errorf("claude-opus-4-6[1m]: window=%d top=%d; want 1000000, 1000000", a.Compact.Window, top(a))
+	}
+
 	// Native 1M model whose prompts already went past 400K without compacting
 	// (e.g. older Claude Code or resumed >400K session): don't claim Now 400K.
 	past := compactOf(home, "claude-opus-5-5", 80) // prompts to 415K
@@ -180,5 +185,41 @@ func TestTuneClaudeNative1MDefaultsTo400K(t *testing.T) {
 	dis := compactOf(disHome, "claude-opus-5-5", 30)
 	if dis.Compact.Window != 200000 || dis.Compact.Current != 200000 || top(dis) != 200000 {
 		t.Errorf("CLAUDE_CODE_DISABLE_1M_CONTEXT=1: window=%d current=%d top=%d; want 200000, 200000, 200000", dis.Compact.Window, dis.Compact.Current, top(dis))
+	}
+}
+
+// The main conversation's cache and the subagents' are each advised on from
+// their own calls: twenty minutes between a main one's and seconds between a
+// subagent's want an hour for the one and five minutes for the other.
+func TestTuneCacheAdviceIsEachPartsOwn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	var cs []sessions.Call
+	add := func(file string, n int, gap time.Duration) {
+		t0 := time.Now().Add(-72 * time.Hour)
+		for i := range n {
+			c := sessions.Call{Time: t0.Add(time.Duration(i) * gap), Agent: "claude", Session: "s", Model: "claude-opus-5-5", File: file}
+			c.Input, c.CacheRead, c.CacheWrite, c.Output = 5, 30000+3000*i, 3000, 800
+			cs = append(cs, c)
+		}
+	}
+	add("/sessions/s.jsonl", 160, 20*time.Minute)
+	for i := range 4 {
+		add(fmt.Sprintf("/sessions/s/subagents/agent-%d.jsonl", i), 45, 10*time.Second)
+	}
+	calls := map[string]int{}
+	best := map[string]string{}
+	for _, ag := range tuneOf(cs, 7, t.TempDir()).Agents {
+		for _, a := range ag.Advice {
+			if a.TTL != nil {
+				calls[a.Knob], best[a.Knob] = a.TTL.Facts.Calls, a.TTL.Best
+			}
+		}
+	}
+	if calls[agent.TuneCache] != 160 || calls[agent.TuneSubCache] != 180 {
+		t.Errorf("worked out from %v calls, want 160 of the main conversation and 180 of the subagents", calls)
+	}
+	if best[agent.TuneCache] != "1h" || best[agent.TuneSubCache] != "5m" {
+		t.Errorf("advises %v, want 1h for the main conversation and 5m for the subagents", best)
 	}
 }
