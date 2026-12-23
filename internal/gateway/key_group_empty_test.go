@@ -94,6 +94,7 @@ func TestKeyGroupWithNothingLeaksNothing(t *testing.T) {
 			{"GET", "/v1/models/" + model, ""},
 			{"POST", "/v1/images/generations", `{"model":"` + model + `","prompt":"a cat"}`},
 			{"GET", "/v1/realtime?model=" + model, ""},
+			{"POST", "/v1/realtime/sd", `{"session":{"model":"` + model + `"}}`},
 		}
 	}
 	lists := []req{

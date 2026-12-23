@@ -206,13 +206,14 @@ func (p Provider) decisionUnlisted(model string) bool {
 
 // servesUnlisted says p serves model though no list of its can name it:
 // codex-auto-review on a Codex account (codexOwnHidden), the vendor's
-// decision model beside its chat models (decisionUnlisted), and Codex's
-// dictation model (CodexTranscriber). An account's list lets each through
+// decision model beside its chat models (decisionUnlisted), Codex's
+// dictation model (CodexTranscriber), and ChatGPT's desktop models
+// (SkydiveModel). An account's list lets each through
 // (listServes), and a routing group keeps it as a member (unpicked,
 // unlistedInLive): the provider's own list leaves it out, never the
 // vendor's serving.
 func (p Provider) servesUnlisted(model string) bool {
-	return codexOwnHidden(p, model) || p.decisionUnlisted(model) || p.TranscribesCodex() && p.OwnModelID(model) == CodexTranscriber
+	return codexOwnHidden(p, model) || p.decisionUnlisted(model) || p.TranscribesCodex() && p.OwnModelID(model) == CodexTranscriber || p.skydives(model)
 }
 
 // codexOwnHidden says model is one a Codex account serves that its list

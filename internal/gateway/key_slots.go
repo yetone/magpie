@@ -93,6 +93,8 @@ var keySlotRoutes = map[string]keySlotKind{
 	"GET /v1/realtime":              keySlotEager, // a session holds its slot while it lasts
 	"GET /realtime":                 keySlotEager,
 	"GET " + voiceLivePath:          keySlotEager,
+	"POST /v1/realtime/sd":          keySlotEager, // the offer alone: the session goes past magpie
+	"POST /realtime/sd":             keySlotEager,
 	"POST /v1/videos":               keySlotEager,
 	"POST /videos":                  keySlotEager,
 	// DeepSeek's chat page: a turn's rounds go through the Messages

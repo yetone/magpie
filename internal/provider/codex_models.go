@@ -428,7 +428,7 @@ func (a *Account) Lists(model string) bool {
 	if a.plugin != nil {
 		return a.pluginLists(model)
 	}
-	if a.Agent == "codex" && model == CodexTranscriber {
+	if a.Agent == "codex" && (model == CodexTranscriber || SkydiveModel(model)) {
 		return true
 	}
 	if a.Agent == "claude" {
