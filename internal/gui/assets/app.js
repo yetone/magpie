@@ -14219,7 +14219,8 @@ function renameIn(at, own, hint, save) {
     else renderProviders();
   };
   i.className = "rename-in";
-  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); };
+  // the redraw puts the focus on the name, which this Enter would open again
+  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); done(true); } else if (e.key === "Escape") done(false); };
   i.onblur = () => done(true);
   at.replaceWith(i);
   i.focus();
@@ -14908,7 +14909,8 @@ function keyWeight(p, k, w, total, path = "keys/weight", body = { id: p.id, ref:
       if (keep && n >= 1 && n <= 1000 && n !== w) accountAction(path, { ...body, weight: n }, t("{key} weighs {n}", { key: keyShown(k), n }));
       else renderProviders();
     };
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") save(true); else if (e.key === "Escape") save(false); };
+    // Enter's default would press the weight the redraw focuses (renameIn)
+    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); save(true); } else if (e.key === "Escape") save(false); };
     i.onblur = () => save(true);
     b.replaceWith(i);
     i.focus(NO_SCROLL);

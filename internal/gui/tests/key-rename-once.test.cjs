@@ -120,6 +120,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
 
+    // the redraw gives the focus to the name in the box's place, and this
+    // same Enter pressed it: the box was open again
+    test(`${engine} ${lang}: Enter on the name as it was closes the box`, async (t) => {
+      const { page, errors } = await open(t);
+      await rename(page);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator(".editor .accts .rename-in").count(), 0, "Enter opened the box again");
+      assert.equal(await name(page).textContent(), "Key 1");
+      assert.equal(await renames(page), 0);
+      assert.deepEqual(errors, []);
+    });
+
     test(`${engine} ${lang}: Enter again before the save answers sends nothing more`, async (t) => {
       const { page, f, errors } = await open(t);
       let answer;

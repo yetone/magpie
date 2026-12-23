@@ -186,6 +186,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await own.fill("2");
         await own.press("Enter");
         await page.locator("#codexResetLeadRow button.reset-lead").waitFor();
+        await page.waitForTimeout(150);
+        assert.equal(await page.locator(".proto-menu").count(), 0, "Enter opened the menu again");
         assert.equal(posts.length, 3, "2 isn't posted");
         assert.equal(await page.locator("#status.err").textContent(), await page.evaluate((lang) => I18N[lang]?.["Minutes is a whole number from 3 to 1440"] || "Minutes is a whole number from 3 to 1440", lang));
         assert.equal((await page.locator("#codexResetLeadRow .rl-say > .on").textContent()).trim(), await say(page, lang, 7));

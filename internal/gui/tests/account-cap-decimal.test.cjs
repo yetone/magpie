@@ -142,6 +142,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((w) => document.querySelector("#status")?.textContent === w, bad);
         await page.waitForTimeout(150);
         assert.equal(posts.length, n, "99.95 posted");
+        assert.equal(await page.locator(".proto-menu").count(), 0, "Enter opened the cap's menu again");
         for (const no of ["100", "0.05"]) {
           await (await other(pill("me@example.com"))).click();
           typed = row("me@example.com").locator("input.acap-in");
