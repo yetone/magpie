@@ -155,6 +155,22 @@ func stashSave(kv map[string]string) error {
 	return stashWrite(m)
 }
 
+// onceThen is edit.Once for a change magpie records in the stash: what fn
+// hands to then runs once the file is written, so a write that fails leaves
+// no record of what isn't in the file.
+func onceThen(path string, fn func(file string, then func(func())) error) error {
+	var after []func()
+	if err := edit.Once(path, func(file string) error {
+		return fn(file, func(f func()) { after = append(after, f) })
+	}); err != nil {
+		return err
+	}
+	for _, f := range after {
+		f()
+	}
+	return nil
+}
+
 // forget drops stashed values without restoring them.
 func forget(keys ...string) {
 	if keys = genForget(keys); len(keys) == 0 {

@@ -208,9 +208,9 @@ func kimiSecStashed(path string) string {
 }
 
 // kimiSecWrite writes [secondary_model] from was to now, each key in place,
-// the user's other keys and comments kept. An effort the new pool can't
-// take goes first and a new one last, so Kimi, which reads the file as it
-// changes, never meets one its pool refuses.
+// the user's other keys and comments kept. path is the config in
+// edit.Once, so Kimi, which reads the file as it changes, meets the
+// section whole.
 func kimiSecWrite(path string, was, now kimiSec) error {
 	if was.Effort != "" && was.Effort != now.Effort {
 		if err := edit.DelTOMLKey(path, kimiSecondary, "default_effort"); err != nil {
@@ -364,39 +364,50 @@ func kimiSecDropEmpty(path string) error {
 }
 
 // kimiSubagentFields are the subagents' model, pool and effort, for the new
-// Kimi Code. wired reports whether magpie's provider is in the config: a
-// magpie model can go in only then, its table there. join, where there is
-// one, puts magpie's provider and models in beside the lead the user is on,
-// for a magpie model set while they aren't: switched on again after the
-// lead was one of the user's own and the subagents magpie's, the
-// subagents go back on magpie's model with the lead kept (yingxianyu on X).
-func kimiSubagentFields(path string, wired func() bool, join func() error, own func(string) []Option) []Field {
+// Kimi Code. wired reports whether magpie's provider is in the config file
+// it is given: a magpie model can go in only then, its table there. join,
+// where there is one, puts magpie's provider and models in that file beside
+// the lead the user is on, for a magpie model set while they aren't:
+// switched on again after the lead was one of the user's own and the
+// subagents magpie's, the subagents go back on magpie's model with the lead
+// kept (yingxianyu on X); then is onceThen's.
+func kimiSubagentFields(path string, wired func(file string) bool, join func(file string, then func(func())) error, own func(string) []Option) []Field {
 	read := func() (kimiSec, map[string]kimiModelInfo) {
 		s, m, _ := kimiDoc(path)
 		return s, m
 	}
-	// joinFor joins magpie when names has one of its models and it isn't in
-	joinFor := func(names ...string) error {
-		if join == nil || wired() || !slices.ContainsFunc(names, func(k string) bool { return strings.HasPrefix(k, magpieID+"/") }) {
-			return nil
-		}
-		return join()
-	}
-	// check refuses a name Kimi would not resolve: one of magpie's whose
-	// table isn't there (not connected, or gone from the catalog)
-	check := func(models map[string]kimiModelInfo, names ...string) error {
-		for _, k := range names {
-			if !strings.HasPrefix(k, magpieID+"/") {
-				continue
+	magpies := func(k string) bool { return strings.HasPrefix(k, magpieID+"/") }
+	// change writes [secondary_model] as to makes it of what it was, once,
+	// with magpie joined first when names, the models going in, has one of
+	// its own and it isn't in
+	change := func(names []string, to func(was kimiSec, models map[string]kimiModelInfo) (kimiSec, error)) error {
+		return onceThen(path, func(file string, then func(func())) error {
+			if join != nil && !wired(file) && slices.ContainsFunc(names, magpies) {
+				if err := join(file, then); err != nil {
+					return err
+				}
 			}
-			if _, ok := models[k]; !ok || !wired() {
-				return fmt.Errorf("pick a model through magpie for Kimi Code first; its subagents can then run on one of magpie's")
+			was, models, _ := kimiDoc(file)
+			// a name Kimi would not resolve is refused: one of magpie's
+			// whose table isn't there (not connected, or gone from the
+			// catalog)
+			for _, k := range names {
+				if _, ok := models[k]; magpies(k) && (!ok || !wired(file)) {
+					return fmt.Errorf("pick a model through magpie for Kimi Code first; its subagents can then run on one of magpie's")
+				}
 			}
-		}
-		return nil
+			now, err := to(was, models)
+			if err != nil {
+				return err
+			}
+			if err := kimiSecWrite(file, was, now); err != nil {
+				return err
+			}
+			return kimiSecDropEmpty(file)
+		})
 	}
 	options := func() []Option {
-		if wired() {
+		if wired(path) {
 			return withVia(own(""), "kimi", magpieID+"/")
 		}
 		return own("")
@@ -407,22 +418,16 @@ func kimiSubagentFields(path string, wired func() bool, join func() error, own f
 		Key: "subagent_model", Label: "subagent model", Quiet: true,
 		Get: func() string { s, _ := read(); return s.def() },
 		Set: func(v string) error {
-			if err := joinFor(v); err != nil {
-				return err
-			}
-			was, models := read()
-			now := was
-			if v == "" {
-				now = kimiSec{}
-			} else {
-				if err := check(models, v); err != nil {
-					return err
+			return change([]string{v}, func(was kimiSec, models map[string]kimiModelInfo) (kimiSec, error) {
+				if v == "" {
+					return kimiSec{}, nil
 				}
-				if strings.HasPrefix(v, magpieID+"/") {
+				if magpies(v) {
 					kimiSecStash(path, was)
 				}
 				// as Kimi's own /secondary-model: the default, and into a
 				// pool there is, its description empty
+				now := was
 				now.Default, now.Legacy = v, ""
 				if was.Pool != nil {
 					now.Pool = maps.Clone(was.Pool)
@@ -430,12 +435,8 @@ func kimiSubagentFields(path string, wired func() bool, join func() error, own f
 						now.Pool[v] = ""
 					}
 				}
-			}
-			now = kimiSecFit(now, models)
-			if err := kimiSecWrite(path, was, now); err != nil {
-				return err
-			}
-			return kimiSecDropEmpty(path)
+				return kimiSecFit(now, models), nil
+			})
 		},
 		Options: func(map[string]string) []Option { return options() },
 	}, {
@@ -456,18 +457,13 @@ func kimiSubagentFields(path string, wired func() bool, join func() error, own f
 					names = append(names, k)
 				}
 			}
-			if err := joinFor(names...); err != nil {
-				return err
-			}
-			was, models := read()
-			if err := check(models, names...); err != nil {
-				return err
-			}
-			now := was
-			if len(names) == 0 {
-				now.Pool = nil
-			} else {
-				if slices.ContainsFunc(names, func(k string) bool { return strings.HasPrefix(k, magpieID+"/") }) {
+			return change(names, func(was kimiSec, models map[string]kimiModelInfo) (kimiSec, error) {
+				now := was
+				if len(names) == 0 {
+					now.Pool = nil
+					return kimiSecFit(now, models), nil
+				}
+				if slices.ContainsFunc(names, magpies) {
 					kimiSecStash(path, was)
 				}
 				now.Pool = map[string]string{}
@@ -480,12 +476,8 @@ func kimiSubagentFields(path string, wired func() bool, join func() error, own f
 				if now.Default == "" {
 					now.Default, now.Legacy = now.Legacy, ""
 				}
-			}
-			now = kimiSecFit(now, models)
-			if err := kimiSecWrite(path, was, now); err != nil {
-				return err
-			}
-			return kimiSecDropEmpty(path)
+				return kimiSecFit(now, models), nil
+			})
 		},
 		Options: func(map[string]string) []Option { return options() },
 	}, {
@@ -495,22 +487,20 @@ func kimiSubagentFields(path string, wired func() bool, join func() error, own f
 		Get: func() string { s, _ := read(); return s.Effort },
 		Set: func(v string) error {
 			v = strings.ToLower(strings.TrimSpace(v))
-			was, models := read()
-			if v != "" {
-				l := kimiPoolLevels(was.pool(), models)
-				if l == nil {
-					return fmt.Errorf("pick a subagent model for Kimi Code first; with none, its subagents think as the lead does")
+			return change(nil, func(was kimiSec, models map[string]kimiModelInfo) (kimiSec, error) {
+				if v != "" {
+					l := kimiPoolLevels(was.pool(), models)
+					if l == nil {
+						return was, fmt.Errorf("pick a subagent model for Kimi Code first; with none, its subagents think as the lead does")
+					}
+					if !slices.Contains(l, v) {
+						return was, fmt.Errorf("Kimi Code's subagent models take %s, not %q: it would refuse to start a session", strings.Join(l, ", "), v)
+					}
 				}
-				if !slices.Contains(l, v) {
-					return fmt.Errorf("Kimi Code's subagent models take %s, not %q: it would refuse to start a session", strings.Join(l, ", "), v)
-				}
-			}
-			now := was
-			now.Effort = v
-			if err := kimiSecWrite(path, was, now); err != nil {
-				return err
-			}
-			return kimiSecDropEmpty(path)
+				now := was
+				now.Effort = v
+				return now, nil
+			})
 		},
 		Options: func(map[string]string) []Option {
 			s, models := read()
@@ -522,7 +512,7 @@ func kimiSubagentFields(path string, wired func() bool, join func() error, own f
 // kimiSubagents are kimiSubagentFields for the new Kimi Code; kimi-cli has
 // no subagent pool, and a stopped WSL distro's (cold) has none until it runs
 // again: each of the three reads the config, which would start it (#3896).
-func kimiSubagents(path string, legacy, cold bool, wired func() bool, join func() error) []Field {
+func kimiSubagents(path string, legacy, cold bool, wired func(string) bool, join func(string, func(func())) error) []Field {
 	if legacy || cold {
 		return nil
 	}

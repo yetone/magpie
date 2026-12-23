@@ -32,7 +32,6 @@ var severalWrites = []string{
 	"grok",
 	"hermes",
 	"kigi",
-	"kimi",
 	"mimocode",
 	"minimax-code",
 	"morph",
