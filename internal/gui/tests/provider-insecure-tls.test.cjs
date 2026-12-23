@@ -5,7 +5,11 @@
 // certificate" and a note of the risk. It opens as saved, Save posts it,
 // and Fetch models before a Save asks with it. One at an http:// address,
 // a preset's and a signed-in account have no such row, and a preset's
-// Save never sends it. Every language, wide and narrow.
+// Save never sends it. With chat at http://, a Decisions URL, an Image and
+// video URL or a backup address at https:// is one of its own too
+// (provider.UncheckedHosts): the row is there, and a Save that changes
+// nothing keeps it, HTTP/1.1 only and the client certificate. Every
+// language, wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -21,6 +25,12 @@ const base = {
 const vllm = { ...base, id: "vllm", name: "LAN vLLM", chat: "https://192.168.1.20:8443/v1", takesInsecureTLS: true, insecureTLS: false };
 const kept = { ...base, id: "kept", name: "Kept Box", chat: "https://ollama.corp.example/v1", takesInsecureTLS: true, insecureTLS: true };
 const plain = { ...base, id: "plain", name: "Plain Box", chat: "http://192.168.1.21:8000/v1", takesInsecureTLS: true };
+const mine = { ...base, chat: "http://192.168.1.21:8000/v1", takesInsecureTLS: true, insecureTLS: true, takesHTTP1: true, http1: true, takesClientCert: true, clientCert: "/me/client.pem", clientKey: "/me/client-key.pem", serverCA: "/me/ca.pem", takesAddresses: true };
+const beside = [
+  { ...mine, id: "at-decisions", name: "At Decisions", decisions: "https://dec.box.lan/v1", takesDecisions: true },
+  { ...mine, id: "at-media", name: "At Media", mediaURL: "https://media.box.lan/v3" },
+  { ...mine, id: "at-backup", name: "At Backup", addresses: ["https://backup.box.lan/v1"] },
+];
 const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", key: { set: true, masked: "sk-…one" }, takesInsecureTLS: false };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
@@ -31,7 +41,7 @@ const codex = {
 
 function serve(lang, posts) {
   const providers = {
-    providers: [vllm, kept, plain, openai, codex],
+    providers: [vllm, kept, plain, ...beside, openai, codex],
     presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }],
     excluded: [], gateway: { running: true, window: true },
   };
@@ -133,6 +143,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(saved.body.id, "kept");
         assert.equal(saved.body.insecureTLS, false);
         assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: one whose only https:// address is not a chat one keeps its TLS settings through a Save`, async (t) => {
+        for (const p of beside) {
+          const { page, errors, posts, w } = await open(t, p.name);
+          assert.equal(await row(page, w).isVisible(), true, p.name);
+          assert.equal(await box(page, w).isChecked(), true, p.name);
+          await page.locator(".editor .client-cert").waitFor({ state: "attached" });
+          const { body } = await save(page, posts, w);
+          assert.equal(body.id, p.id);
+          for (const k of ["insecureTLS", "http1", "clientCert", "clientKey", "serverCA"]) assert.equal(body[k], p[k], p.name + ": " + k);
+          assert.deepEqual(errors, []);
+        }
       });
 
       test(`${engine} ${lang} ${width}: http://, a preset's and a sign-in's have no row, and a preset's Save sends none`, async (t) => {

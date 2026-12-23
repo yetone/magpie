@@ -7,7 +7,11 @@
 // verification is off, and "Verify it again" clears it. A preset pointed at
 // a server of the user's own takes one too (LM Studio at https://lms.box.lan,
 // "建议对别的自签名域名也生效"), with no client certificate. None at http://
-// or at a vendor's own address. Every language, 1100px and 420px, Chromium and WebKit; no
+// or at a vendor's own address. The address may be any the pin is for
+// (provider.PinHosts): with chat at http://, a Decisions URL, an Image and
+// video URL or a backup address at https:// has the row too, and a pin saved
+// for it is kept by a Save that changes nothing, cleared by one that leaves
+// no such address. Every language, 1100px and 420px, Chromium and WebKit; no
 // backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -39,6 +43,17 @@ const pinned = { ...base, id: "pinned", name: "Pinned Box", chat: "https://pinne
 const plain = { ...base, id: "plain", name: "Plain Box", chat: "http://192.168.1.21:8000/v1", takesClientCert: true };
 const lms = { ...base, id: "lmstudio", name: "LM Studio Box", preset: "lmstudio", icon: "lmstudio", chat: "https://lms.box.lan/v1", takesClientCert: false, takesServerPin: true };
 const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", takesClientCert: false };
+// chat at http://, and one https:// address the pin is for beside it
+const LAN = "http://192.168.1.21:8000/v1";
+const mine = { ...base, chat: LAN, takesClientCert: true, takesInsecureTLS: true, takesAddresses: true };
+const beside = [
+  { ...mine, id: "at-decisions", name: "At Decisions", decisions: "https://dec.box.lan/v1", takesDecisions: true, takesServerPin: true, serverPin: PINNED },
+  { ...mine, id: "at-media", name: "At Media", mediaURL: "https://media.box.lan/v3", takesServerPin: true, serverPin: PINNED },
+  { ...mine, id: "at-backup", name: "At Backup", addresses: ["https://backup.box.lan/v1"], takesServerPin: true, serverPin: PINNED },
+  { ...base, id: "at-preset", name: "At Preset", preset: "openai", chat: "https://api.openai.example/v1", decisions: "https://dec.box.lan/v1", takesDecisions: true, takesClientCert: false, takesServerPin: true, serverPin: PINNED },
+];
+const unpinned = { ...mine, id: "unpinned", name: "Unpinned Box", decisions: "http://192.168.1.21:8000/v1", takesDecisions: true };
+const key = { ...base, id: "key", name: "Own Key", preset: "openai", chat: "https://api.openai.example/v1", takesDecisions: true, takesClientCert: false };
 
 const en = {
   row: "Server certificate",
@@ -53,7 +68,7 @@ const en = {
 
 function server(lang, posts, peek) {
   const providers = {
-    providers: [remote, own, pinned, plain, lms, openai],
+    providers: [remote, own, pinned, plain, lms, openai, ...beside, unpinned, key],
     presets: [
       { id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true },
       { id: "remote-magpie", name: "Remote magpie", kind: "magpie", icon: "magpie", chat: "", added: true },
@@ -104,6 +119,9 @@ async function save(page, posts) {
   for (let i = 0; i < 50 && posts.length === n; i++) await page.waitForTimeout(50);
   return posts.at(-1);
 }
+
+// every fold around e opened
+const unfold = (l) => l.evaluate((e) => { for (let d = e; (d = d.parentElement?.closest("details"));) d.open = true; });
 
 async function fits(page, box, width) {
   const bad = await box.evaluate((b, width) => {
@@ -178,6 +196,89 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
       }
     }
+
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+      for (const width of [1100, 420]) {
+        for (const p of beside) {
+          await t.test(`${lang} ${width}px ${p.name}: a pin for its one https:// address is shown, and a Save that changes nothing keeps it`, async () => {
+            const { page, errors, posts } = await open(browser, lang, p.name, width);
+            const box = page.locator(".editor .server-pin");
+            await box.waitFor();
+            assert.equal((await box.locator(".pin-fp").textContent()).trim(), colon(PINNED));
+            await fits(page, box, width);
+            const saved = await save(page, posts);
+            assert.equal(saved.action, "save");
+            assert.equal(saved.body.id, p.id);
+            assert.equal(saved.body.serverPin, PINNED, "the pin is kept");
+            assert.deepEqual(errors, []);
+            await page.context().close();
+          });
+        }
+
+        await t.test(`${lang} ${width}px: a Decisions address typed at https:// brings the row, trusted and saved with it`, async () => {
+          const seen = { host: "dec.box.lan", sha256: SHA, subject: "dec.box.lan", issuer: "dec.box.lan", notAfter: "2027-11-10T00:00:00Z", checks: false, why: WHY };
+          const { page, errors, posts, adv } = await open(browser, lang, "Unpinned Box", width, { seen });
+          const url = page.locator(".editor input.decisions-url");
+          await url.waitFor({ state: "attached" });
+          await adv.evaluate((d) => { d.open = true; });
+          await unfold(url);
+          const box = page.locator(".editor .server-pin");
+          await box.waitFor({ state: "attached" });
+          assert.equal(await box.isVisible(), false, "none with every address at http://");
+          await url.fill("https://dec.box.lan/v1");
+          await box.waitFor();
+          // left, as its reader would: a field typed in is held where it is,
+          // and a scroll that isn't the reader's is put back (modalPin)
+          await url.blur();
+          await box.locator(".pin-peek").click();
+          await box.locator(".pin-trust").click();
+          await box.locator(".pin-off").waitFor();
+          const peeked = posts.find((p) => p.action === "peekcert");
+          assert.equal(peeked.body.decisions, "https://dec.box.lan/v1", "the address typed is the one asked");
+          await fits(page, box, width);
+          const saved = await save(page, posts);
+          assert.equal(saved.body.decisions, "https://dec.box.lan/v1");
+          assert.equal(saved.body.serverPin, SHA);
+          assert.deepEqual(errors, []);
+          await page.context().close();
+        });
+      }
+    }
+
+    await t.test("the last https:// address taken out takes its pin with it", async () => {
+      for (const [name, field] of [["At Decisions", "input.decisions-url"], ["At Media", "input.media-url"], ["At Backup", "textarea.other-addresses"]]) {
+        const { page, errors, posts } = await open(browser, "en", name, 1100);
+        const url = page.locator(".editor " + field);
+        await url.waitFor({ state: "attached" });
+        await unfold(url);
+        await url.fill("");
+        const saved = await save(page, posts);
+        assert.equal(saved.body.serverPin, "", name + ": no address of the user's own is left for it");
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
+    });
+
+    await t.test("an OpenAI key's Decisions address at the user's own server takes a pin, the vendor's none", async () => {
+      const { page, errors, posts, adv } = await open(browser, "zh", "Own Key", 420);
+      const row = page.locator(".editor .eps .ep").filter({ has: page.locator(".ep-at") });
+      const box = page.locator(".editor .server-pin");
+      await row.locator(".key-edit").click();
+      await adv.evaluate((d) => { d.open = true; });
+      assert.equal(await box.isVisible(), false, "none at the vendor's own addresses");
+      const url = page.locator(".editor input.decisions-url");
+      await url.fill("https://dec.box.lan/v1");
+      await url.press("Enter");
+      await box.waitFor();
+      await row.locator(".key-edit").click();
+      await url.fill("https://api.openai.example/v1");
+      await url.press("Enter");
+      await box.waitFor({ state: "hidden" });
+      const saved = await save(page, posts);
+      assert.equal("serverPin" in saved.body, false, "nothing to pin at the vendor's");
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
 
     await t.test("a pinned one says so, and Verify it again clears it", async () => {
       const { page, errors, posts, adv } = await open(browser, "zh", "Pinned Box", 420);

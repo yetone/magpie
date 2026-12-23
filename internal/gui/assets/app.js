@@ -7721,6 +7721,9 @@ function field(label, control, hint, lead) {
   fieldInputs(l, control);
   return [l, wrap];
 }
+// shownWhile gives what shows a field while on() holds and hides it when it
+// doesn't.
+const shownWhile = (row, on) => () => { for (const e of row) e.style.display = on() ? "" : "none"; };
 // a field's inputs named by its label, and described by its hint: a screen
 // reader reads the hint, not the lead it repeats
 function fieldInputs(l, control) {
@@ -9901,7 +9904,7 @@ function drawEditor(p, presetID) {
     url.oninput = () => {
       draft[apiField[draft.api]] = url.value;
       if (carried) { draft[carried.from] = carried.value; carried = null; fillEndpoints(); }
-      showSearch(); showLocal(); showTLS(); showAuth(); showCompaction(); showSocket();
+      showSearch(); showLocal(); showAuth(); showCompaction(); showSocket();
     };
     const urlWrap = el("div", "stack");
     urlWrap.append(seg, url);
@@ -10300,7 +10303,7 @@ function drawEditor(p, presetID) {
     const [stk, scb] = tick(t("Searches the web by itself"), !!draft.searches);
     scb.onchange = () => { draft.searches = scb.checked; };
     const row = field(t("Web search"), stk, t("For a relay in front of Anthropic's or OpenAI's API: Claude Code's WebSearch and Codex's web_search and web.run go to it as sent, not through magpie's search. magpie doesn't automatically search with it for other models, but you can name it as the searcher."));
-    showSearch = () => { for (const e of row) e.style.display = searchable() ? "" : "none"; };
+    showSearch = shownWhile(row, searchable);
     showSearch();
     advIn.append(...row);
   }
@@ -10319,7 +10322,7 @@ function drawEditor(p, presetID) {
     const seg = segs([["", t("Both")], ["x-api-key", "x-api-key"], ["bearer", "Authorization: Bearer"]], draft.authHeader || "", (v) => { draft.authHeader = v; });
     seg.classList.add("auth-header");
     const row = field(t("Key header"), seg, t("Which header the API key goes in on the Anthropic API. Most services take both; pick one for a service that refuses the two together. magpie also switches to one by itself when a service says so."));
-    showAuth = () => { for (const e of row) e.style.display = twoKeyHeaders() ? "" : "none"; };
+    showAuth = shownWhile(row, twoKeyHeaders);
     showAuth();
     advIn.append(...row);
   }
@@ -10333,7 +10336,8 @@ function drawEditor(p, presetID) {
   }
 
   const addressOf = (k) => (draft[k] ?? (isNew && pr ? pr[k] : "")) || "";
-  const addresses = () => ["chat", "responses", "anthropic", "gemini", "decide", "decisions"].map(addressOf);
+  // every address it is asked at (provider.UncheckedHosts)
+  const addresses = () => [...["chat", "responses", "anthropic", "gemini", "decide", "decisions"].map(addressOf), draft.mediaURL ?? p?.mediaURL, ...draft.addresses || []];
   // another magpie masks by its own Settings (CrazyMouse_TT on X)
   const remote = (p?.preset || pr?.id) === "remote-magpie";
   advIn.append(...unmaskRow(t(remote ? "The other magpie gets requests as written and masks them by its own Settings › Privacy & Security. Off, they are masked here first." : "For a model running on this computer or your local network: secrets, personal data and your masked words go to it as written. Leave it off for a local relay or proxy that passes requests on to a vendor."), () => remote ? [] : addresses()));
@@ -10342,12 +10346,15 @@ function drawEditor(p, presetID) {
   const tlsTakes = () => custom && (!p || !!p.takesInsecureTLS);
   const http1Takes = () => p ? !!p.takesHTTP1 : custom || remote;
   const onHTTPS = () => addresses().some((u) => /^\s*https:\/\//i.test(u));
+  // whichever field an address is typed in; one blurred as the editor
+  // closes has no draft
+  ed.addEventListener("input", () => draft && showTLS());
   if (tlsTakes()) {
     const [ctk, ccb] = tick(t("Don't check its certificate"), !!draft.insecureTLS);
     ctk.classList.add("insecure-tls");
     ccb.onchange = () => { draft.insecureTLS = ccb.checked; };
     const row = field(t("Certificate"), ctk, t("For your own server with a self-signed certificate or one from your company's CA. magpie then can't tell it from another machine answering at its address: turn it on only on a network you trust."), t("Turn it on only on a network you trust."));
-    showTLS = () => { for (const e of row) e.style.display = onHTTPS() ? "" : "none"; };
+    showTLS = shownWhile(row, onHTTPS);
     showTLS();
     ed.append(...row);
   }
@@ -10356,7 +10363,7 @@ function drawEditor(p, presetID) {
   const certTakes = () => p ? !!p.takesClientCert : (custom || remote);
   // an editor closed before the import is in (#6216) has no draft, or
   // another editor's: no rows for it
-  advImport("", import("./tlscerts.js"), (at) => tlsCertRows({ p, pr, draft, at, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }));
+  advImport("", import("./tlscerts.js"), (at) => tlsCertRows({ p, pr, draft, at, certTakes, http1Takes, onHTTPS, addresses, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }));
   // Responses over WebSocket (#5781, #10767), its row in socketrow.js, which
   // hands back socketable without the vendors that have none, for save too
   let socketable = () => /^\s*https?:\/\//i.test(addressOf("responses"));
@@ -10645,7 +10652,7 @@ function drawEditor(p, presetID) {
       const add = (label, key, ph, hint) => {
         if (apiField[draft.api] === key) return;
         const i = input(draft[key], ph, "url");
-        i.oninput = () => { draft[key] = i.value; if (carried?.from === key) carried = null; showSearch(); showLocal(); showTLS(); showAuth(); showCompaction(); showSocket(); draft.onModelPrefs?.(); };
+        i.oninput = () => { draft[key] = i.value; if (carried?.from === key) carried = null; showSearch(); showLocal(); showAuth(); showCompaction(); showSocket(); draft.onModelPrefs?.(); };
         eps.append(...field(t(label), i, t(hint)));
       };
       add("OpenAI URL", "chat", "https://…/v1", "if the vendor also serves chat completions");
@@ -10942,7 +10949,7 @@ function nativeCompactionField(show, chatgpt = false) {
   const row = chatgpt
     ? field(t("Compaction"), ntk, t("Codex's compaction is asked of this provider as Codex sent it, and the summary it seals goes back to Codex unchanged. Off, magpie writes the summary. A conversation compacted this way continues on the ChatGPT account that compacted it, or on another of your ChatGPT accounts when that one can't: another provider is refused with an error, never sent without the context."), t("A conversation compacted this way continues only on your ChatGPT accounts."))
     : field(t("Compaction"), ntk, t("Codex's compaction is asked of this provider as Codex sent it, and the summary it seals goes back to Codex unchanged. Off, magpie writes the summary. A conversation compacted this way continues only on this provider and account: another is refused with an error, never sent without the context."), t("A conversation compacted this way continues only on this provider and account."));
-  const refresh = () => { for (const e of row) e.style.display = show() ? "" : "none"; };
+  const refresh = shownWhile(row, show);
   refresh();
   return [row, refresh];
 }

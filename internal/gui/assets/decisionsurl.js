@@ -72,6 +72,8 @@ window.decisionsAt = function (draft, p, src) {
       if (document.activeElement === f) return;
       const url = decisionsBase(f.value);
       draft.decisions = url === shown ? was : url;
+      // the rows that go by it (Server certificate) read it again
+      cell.dispatchEvent(new Event("input", { bubbles: true }));
       // a result for the address before isn't this one's
       if (at() !== shown) { const res = cell.nextElementSibling; res.className = "res"; res.replaceChildren(); if (res.nextElementSibling?.classList.contains("copy")) res.nextElementSibling.remove(); }
       const pen = show();
@@ -90,7 +92,7 @@ window.decisionsRow = function (draft) {
   const f = input(draft.decisions, draft.chat || OPENAI, "url");
   f.classList.add("decisions-url");
   f.oninput = () => { draft.decisions = f.value; };
-  f.onchange = () => { f.value = draft.decisions = decisionsBase(f.value); };
+  f.onchange = () => { f.value = decisionsBase(f.value); f.dispatchEvent(new Event("input", { bubbles: true })); };
   return field(t("Decisions URL"), f, t("Where this key asks OpenAI's Decisions API. Empty, it goes where chat does."));
 };
 

@@ -4795,6 +4795,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				p = *old
 			}
 			p = withCerts(typed(p, in, req.Decisions, req.Proxy, req.InsecureTLS, req.HTTP1), &p, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)
+			if req.MediaURL != nil {
+				p.MediaURL = *req.MediaURL
+			}
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 			defer cancel()
 			seen, err := p.PeekServerCert(ctx)
