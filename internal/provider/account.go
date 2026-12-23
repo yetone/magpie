@@ -2528,13 +2528,14 @@ func (tp copilotTokenPrices) apply(m *catalog.Model) {
 	m.Price = p
 }
 
-// copilotListPrice is what Copilot's own /models listed the model at for
-// this account (billing.token_prices), with its long-context tier.
-func (p Provider) copilotListPrice(model string) (catalog.Price, bool) {
+// copilotListPrice is what Copilot's own /models listed its model of the
+// id own at for this account (billing.token_prices), with its long-context
+// tier.
+func (p Provider) copilotListPrice(own string) (catalog.Price, bool) {
 	if p.ID != "copilot" {
 		return catalog.Price{}, false
 	}
-	for _, m := range p.liveByID(model) {
+	for _, m := range p.liveByOwnID(own) {
 		if m.Price != nil {
 			return *m.Price, true
 		}

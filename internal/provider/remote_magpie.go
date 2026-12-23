@@ -403,13 +403,13 @@ func (p Provider) listHeadersAt(u string) map[string]string {
 	return h
 }
 
-// remotePrice is what a remote magpie's list said the model costs there,
-// if it said.
-func (p Provider) remotePrice(model string) (catalog.Price, bool) {
+// remotePrice is what a remote magpie's list said its model of the id own
+// costs there, if it said.
+func (p Provider) remotePrice(own string) (catalog.Price, bool) {
 	if !p.IsRemoteMagpie() {
 		return catalog.Price{}, false
 	}
-	for _, m := range p.liveByID(model) {
+	for _, m := range p.liveByOwnID(own) {
 		if m.Price != nil {
 			return *m.Price, true
 		}
@@ -420,7 +420,7 @@ func (p Provider) remotePrice(model string) (catalog.Price, bool) {
 // RemotePriced reports whether the model's list price is the one a remote
 // magpie's list gave, for the editor to say whose it is.
 func (p Provider) RemotePriced(model string) bool {
-	_, ok := p.remotePrice(model)
+	_, ok := p.remotePrice(p.OwnModelID(model))
 	return ok
 }
 

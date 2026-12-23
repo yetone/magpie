@@ -1,11 +1,20 @@
 package provider
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/filememo"
+)
 
 // The Providers page asks PeakOf of every model of every list: a model no
 // vendor bills by the hour is answered without parsing the provider's
 // URLs, and the ones billed so still are.
 func TestPeakOfPlainModelsAllocateNothing(t *testing.T) {
+	prefsHome(t)
+	// as the page asks: under the request's holds (gui's held), which the
+	// ids the user lists models by are read from
+	defer Hold()()
+	defer filememo.Hold()()
 	gw := Provider{ID: "og", Chat: "https://opencode.ai/zen/go/v1", Responses: "https://opencode.ai/zen/go/v1"}
 	if n := testing.AllocsPerRun(100, func() { gw.PeakOf("glm-5.1") }); n != 0 {
 		t.Fatalf("PeakOf of a model billed one price allocated %v times", n)

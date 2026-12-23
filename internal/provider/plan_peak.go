@@ -96,7 +96,7 @@ func (p Provider) workBuddyDeepSeekPeak(model string) bool {
 	default:
 		return false
 	}
-	m := strings.TrimSpace(model)
+	m := strings.TrimSpace(p.OwnModelID(model))
 	if i := strings.LastIndexByte(m, '/'); i >= 0 {
 		m = m[i+1:]
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/filememo"
 )
 
 // The GLM Coding Plan's peak hours are 14:00 to 18:00 UTC+8, Monday to
@@ -103,6 +104,7 @@ func TestPlanPeakUntil(t *testing.T) {
 }
 
 func TestCreditPeakOf(t *testing.T) {
+	prefsHome(t)
 	wb := Provider{ID: "workbuddy", Chat: pluginBase + "workbuddy/v1"}
 	wbAI := Provider{ID: WorkBuddyAIID, Chat: pluginBase + WorkBuddyAIID + "/v1"}
 	relay := Provider{ID: "relay", Chat: "https://relay.example/v1"}
@@ -124,7 +126,10 @@ func TestCreditPeakOf(t *testing.T) {
 	if got := (Provider{ID: "workbuddy", Chat: "https://copilot.tencent.com/v2"}).CreditPeakOf("deepseek-v4.1-flash"); got != catalog.PeakWeekdays {
 		t.Fatalf("workbuddy direct url: %q, want %q", got, catalog.PeakWeekdays)
 	}
-	// Providers page polls ask this of every model of every provider: zero allocs.
+	// Providers page polls ask this of every model of every provider, under
+	// the request's holds (gui's held): zero allocs.
+	defer Hold()()
+	defer filememo.Hold()()
 	if n := testing.AllocsPerRun(100, func() { relay.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
 		t.Fatalf("relay CreditPeakOf allocated %v times", n)
 	}

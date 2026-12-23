@@ -332,20 +332,29 @@ func (p Provider) liveByID(model string) []catalog.Model {
 	// a model listed by an id the user gave it is in the vendor's list
 	// under its own (SetModelID)
 	own := p.OwnModelID(model)
-	ms := catalog.LiveByIDShared(p.ID, own)
 	if own == model {
-		if len(ms) == 0 && p.foldsEfforts() {
-			// a relay's effort family, whose own id it may not list:
-			// its default member's (effort_variants.go)
-			return p.liveFamily(model)
-		}
-		return ms
+		return p.liveByOwnID(model)
 	}
-	out := slices.Clone(ms)
+	out := slices.Clone(catalog.LiveByIDShared(p.ID, own))
 	for i := range out {
 		out[i].ID = model
 	}
 	return out
+}
+
+// liveByOwnID is liveByID of the provider's own id, the one its vendor is
+// asked for: not of the model the user lists by it (ownListPriceIn).
+func (p Provider) liveByOwnID(own string) []catalog.Model {
+	if !p.lists() {
+		return nil
+	}
+	ms := catalog.LiveByIDShared(p.ID, own)
+	if len(ms) == 0 && p.foldsEfforts() {
+		// a relay's effort family, whose own id it may not list: its
+		// default member's (effort_variants.go)
+		return p.liveFamily(own)
+	}
+	return ms
 }
 
 // lists says whether the provider's fetched list is its own to read: not
@@ -3207,28 +3216,34 @@ func (p Provider) listPrice(model string) (catalog.Price, bool, int) {
 // Argon at Antigravity's original price on an Antigravity route, and under
 // its own ids anywhere (antigravityOriginal).
 func (p Provider) listPriceIn(c priceCats, model string) (catalog.Price, bool, int) {
-	if own := p.OwnModelID(model); own != model {
+	own := p.OwnModelID(model)
+	if own != model {
 		// a model listed by an id the user gave it is priced as the
 		// provider's own id of it first, then as the id it is listed by
 		if pr, ok, from := p.ownListPriceIn(c, own); ok {
 			return p.atOriginal(model, pr), true, from
 		}
 	}
-	return p.ownListPriceIn(c, model)
+	return p.listPriceAs(c, model, own)
 }
 
-// ownListPriceIn is listPriceIn of model as the provider's own id, the one
+// ownListPriceIn is listPriceIn of own as the provider's own id, the one
 // its vendor is asked for, not as an id the user lists another of its
 // models by: the own id a listed model is priced as, and the model another
 // is priced from (factoryFastPrice, grokFastPrice, openDesignSamePrice,
 // mythosFable). Read as a listed id, deepseek-v4.1-flash, which Open
 // Design's deepseek-v4.1-flash-eco is priced from, was -eco itself where
 // the user lists -eco by it, priced so round and round until the stack
-// ran out (#8962, Lstions). A look at the vendor's own list (liveByID)
-// still reads it as a listed id; that prices nothing, so it doesn't go
-// round.
-func (p Provider) ownListPriceIn(c priceCats, model string) (catalog.Price, bool, int) {
-	pr, ok, from := p.listPriceBase(c, model)
+// ran out (#8962, Lstions).
+func (p Provider) ownListPriceIn(c priceCats, own string) (catalog.Price, bool, int) {
+	return p.listPriceAs(c, own, own)
+}
+
+// listPriceAs prices the provider's model of its own id own by the name
+// model. What the vendor's fetched list or its plugin says of a model is
+// said by own; every other price goes by the name.
+func (p Provider) listPriceAs(c priceCats, model, own string) (catalog.Price, bool, int) {
+	pr, ok, from := p.listPriceBase(c, model, own)
 	if ok {
 		pr = p.atOriginal(model, pr)
 	}
@@ -3255,15 +3270,15 @@ func (p Provider) atOriginal(model string, pr catalog.Price) catalog.Price {
 	return agyScoped(model, pr)
 }
 
-// listPriceBase is ownListPriceIn before Antigravity's original prices.
-func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool, int) {
-	if pr, ok := p.remotePrice(model); ok {
+// listPriceBase is listPriceAs before Antigravity's original prices.
+func (p Provider) listPriceBase(c priceCats, model, own string) (catalog.Price, bool, int) {
+	if pr, ok := p.remotePrice(own); ok {
 		return pr, true, pricedOwn
 	}
-	if pr, ok := p.copilotListPrice(model); ok {
+	if pr, ok := p.copilotListPrice(own); ok {
 		return pr, true, pricedOwn
 	}
-	if c.cline && p.clineFree(model) || c.kilo && p.kiloFree(model) || p.codexReviewFree(model) {
+	if c.cline && p.clineFree(own) || c.kilo && p.kiloFree(own) || p.codexReviewFree(model) {
 		// served at no cost: not at the price of the model it is free of
 		return catalog.Price{}, true, pricedOwn
 	}
@@ -3302,10 +3317,10 @@ func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool,
 	if pr, ok := p.vendorListPrice(model); ok {
 		return pr, true, pricedOwn
 	}
-	if pr, ok := p.pluginListPrice(model); ok {
+	if pr, ok := p.pluginListPrice(own); ok {
 		return pr, true, pricedOwn
 	}
-	if p.pluginFree(model) {
+	if p.pluginFree(own) {
 		return catalog.Price{}, true, pricedOwn
 	}
 	if f, ok := mythosFable(model); ok && !c.base {
@@ -3362,36 +3377,36 @@ func (p Provider) vendorListPrice(model string) (catalog.Price, bool) {
 	return catalog.PricedBy([]string{c}, model)
 }
 
-// pluginListPrice is the price the plugin serving p lists model at
+// pluginListPrice is the price the plugin serving p lists its model own at
 // (pluginPrice): Devin's own, from GetCliModelConfigs, for its SWE models
 // that no catalog has. Only where no catalog prices the model, as with
 // pluginFree, so no price a catalog gave changes.
-func (p Provider) pluginListPrice(model string) (catalog.Price, bool) {
+func (p Provider) pluginListPrice(own string) (catalog.Price, bool) {
 	pp, ok := PluginOf(p.ID)
 	if !ok {
 		return catalog.Price{}, false
 	}
-	m, ok := pluginModel(pp, model)
+	m, ok := pluginOwnModel(pp, own)
 	if !ok {
 		return catalog.Price{}, false
 	}
 	return pluginPrice(m)
 }
 
-// pluginFree is whether the plugin serving p lists model as one its plan
-// serves at no cost (plugin.Model.Free): Devin's SWE-2, which Devin gives
+// pluginFree is whether the plugin serving p lists its model own as one its
+// plan serves at no cost (plugin.Model.Free): Devin's SWE-2, which Devin gives
 // the "Free" cost tier and no allowance counts, Qoder's and WorkBuddy's
 // x0 models. Such a model is the vendor's own, sold per token nowhere, so
 // no catalog prices it, and without this its calls showed no cost at all
 // (太陽と向日葵 on Discord, on SWE-2 after Devin's quota was used up).
 // Only where no list price is known: a free model a catalog prices keeps
 // that price, as it did.
-func (p Provider) pluginFree(model string) bool {
+func (p Provider) pluginFree(own string) bool {
 	pp, ok := PluginOf(p.ID)
 	if !ok {
 		return false
 	}
-	m, ok := pluginModel(pp, model)
+	m, ok := pluginOwnModel(pp, own)
 	return ok && m.Free
 }
 
@@ -4221,8 +4236,8 @@ func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalo
 		// a new-api relay's own price for the model, read from it, times
 		// the key's group ratio and top-up rate: what the relay bills,
 		// which its list's or maker's price times a rate is not (cheez_ai
-		// on X)
-		if pr, ok := relayPriceOf(p.ID, model); ok {
+		// on X), by the id the relay is asked for it by
+		if pr, ok := relayPriceOf(p.ID, p.OwnModelID(model)); ok {
 			return pr.Times(p.relayRate), true
 		}
 	}

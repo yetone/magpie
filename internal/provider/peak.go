@@ -55,9 +55,10 @@ var peakBills = []peakBill{
 // none is told by its preset or id. A plugin's base (plugin://) names no
 // vendor, so the Command Code plan its plugin serves is told by its id
 // (treeman on Discord: its DeepSeek models showed no peak hours). Empty
-// for any other provider or model.
+// for any other provider or model. A model listed by an id the user gave
+// it is billed as the provider's own id of it.
 func (p Provider) PeakOf(model string) catalog.Peak {
-	m := strings.ToLower(strings.TrimSpace(model))
+	m := strings.ToLower(strings.TrimSpace(p.OwnModelID(model)))
 	m = m[strings.LastIndexByte(m, '/')+1:]
 	// the model first: the Providers page asks this of every model of
 	// every list, and few are billed by the hour, while telling a vendor by

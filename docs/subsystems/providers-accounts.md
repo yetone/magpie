@@ -1083,10 +1083,13 @@ it is priced from once (`basePriceIn`), so no setting or table sends a price
 round in a circle (`TestPriceNeverGoesRound`). Read as a listed id, `-eco` as
 `deepseek-v4.1-flash` was priced from itself until the stack ran out, and a
 model whose own id another is listed by was priced as that other (#8962,
-Lstions; `TestOpenDesignEcoListedAsFlashPriced`, `TestOwnIDPricedAsItself`). A
-look at the vendor's own list (`liveByID`: a remote magpie's and Copilot's
-prices, Cline's and Kilo's free models) still reads it as that, and finds the
-other model's entry; it prices nothing, so it doesn't go round.
+Lstions; `TestOpenDesignEcoListedAsFlashPriced`, `TestOwnIDPricedAsItself`).
+What the vendor's own list says of a price (a remote magpie's, Copilot's,
+Cline's and Kilo's free models, a plugin's, a new-api relay's price page) and
+the hours it bills double in (`PeakOf`) are read by the own id alone
+(`listPriceAs`, `liveByOwnID`, `pluginOwnModel`;
+`TestOwnIDPricedFromTheVendorsList`). A price the user set is for the id they
+list the model by.
 Account allowances, routing
 caps and near-cap checks match the provider's own id (`candidate.windowsModel`)
 while a key's quota groups keep the listed id. The ledger uses the source
