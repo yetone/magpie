@@ -1122,7 +1122,21 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			p.Page = b
+			ext := strings.ToLower(filepath.Ext(where))
+			if ext == ".jsx" || ext == ".tsx" {
+				base := filepath.Base(where)
+				wrapped, werr := artifact.WrapStandaloneJSX(base, string(b), a.Title)
+				if werr != nil {
+					return "", werr
+				}
+				p.Page = wrapped
+				if p.Files == nil {
+					p.Files = map[string][]byte{}
+				}
+				p.Files[base] = b
+			} else {
+				p.Page = b
+			}
 		case p.ID == "":
 			return "", errors.New("give the page: file_path (a local .html file) or html")
 		}
@@ -1889,6 +1903,29 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		ct = "text/html; charset=utf-8"
 	}
 	isHTML := strings.HasPrefix(ct, "text/html")
+	// Transparently compile .jsx/.tsx/.ts supporting scripts on serve (unless ?raw=1).
+	if !page && !isHTML && artifact.IsTranspilableScript(name) && r.URL.Query().Get("raw") != "1" {
+		src, rerr := io.ReadAll(io.LimitReader(f, artifact.MaxPage+1))
+		if rerr != nil {
+			http.Error(w, "the artifact can't be read: "+rerr.Error(), http.StatusInternalServerError)
+			return
+		}
+		if len(src) > artifact.MaxPage {
+			http.Error(w, "script too large to compile", http.StatusRequestEntityTooLarge)
+			return
+		}
+		compiled, cerr := artifact.TransformJSX(name, string(src))
+		if cerr != nil {
+			http.Error(w, cerr.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", "text/javascript; charset=utf-8")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, compiled)
+		return
+	}
 	// any other file is served from the disk as it is, a range at a
 	// time: a version's file may be up to artifact.MaxFile, and a video
 	// asks for many ranges

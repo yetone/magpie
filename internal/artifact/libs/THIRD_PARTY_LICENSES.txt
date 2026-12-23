@@ -394,3 +394,32 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+================================================================================
+React & ReactDOM v18.3.1 (react.js, react-dom.js)
+https://react.dev/
+License: MIT (Copyright (c) Meta Platforms, Inc. and affiliates.)
+
+Sucrase v3.35.0 (jsx.js)
+https://github.com/alangpierce/sucrase
+License: MIT (Copyright (c) 2018-present Alan Pierce)
+
+Twind CDN v1.0.8 (tailwind.js)
+https://twind.style/
+License: MIT (Copyright (c) Sastan / Twind Contributors)
+
+Lucide v0.469.0 (lucide.js)
+https://lucide.dev/
+License: ISC (Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.)
+
+D3 v7.9.0 (d3.js)
+https://d3js.org/
+License: ISC (Copyright 2010-2024 Mike Bostock)
+
+Three.js r170 (three.js)
+https://threejs.org/
+License: MIT (Copyright © 2010-2024 three.js authors)
+
+KaTeX v0.16.21 (katex.js, katex.css)
+https://katex.org/
+License: MIT (Copyright (c) 2013-2024 Khan Academy and other contributors)

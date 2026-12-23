@@ -33,6 +33,12 @@ var bundledLibsFS embed.FS
 //go:embed marked_safe.js
 var markedSafe []byte
 
+// jsxRunner is appended to jsx.js (Sucrase) as it is served, giving pages
+// window.MagpieJSX, window.LucideReact, and automatic <script type="text/tsx"> execution.
+//
+//go:embed jsx_runner.js
+var jsxRunner []byte
+
 var decompressedLibCache sync.Map // canonical name -> []byte
 
 // LibEntry describes one offline library or font served under /a/_libs/.
@@ -49,10 +55,19 @@ type LibEntry struct {
 
 var bundledLibMeta = map[string]struct{ version, global, desc string }{
 	"chart.js":            {"4.5.0", "Chart / MagpieChart", "Full Chart.js 4.5.0 UMD (bar, line, pie, doughnut, radar, polarArea, scatter, bubble)"},
+	"d3.js":               {"7.9.0", "d3", "Full D3 7.9.0 data visualization library (scales, shapes, layouts, transitions, SVG)"},
 	"grid.js":             {"5.0.2", "gridjs / MagpieGrid", "Full Grid.js 5.0.2 UMD plus MagpieGrid sortable/filterable CSV table wrapper"},
 	"grid.css":            {"5.0.2", "", "Grid.js 5.0.2 mermaid theme stylesheet"},
+	"jsx.js":              {"3.35.0", "Sucrase / MagpieJSX / LucideReact", "Sucrase 3.35.0 JSX/TSX/TypeScript compiler plus auto-runner for <script type='text/tsx|text/jsx|text/babel'> and LucideReact icon proxy"},
+	"katex.js":            {"0.16.21", "katex", "Full KaTeX 0.16.21 LaTeX math renderer"},
+	"katex.css":           {"0.16.21", "", "KaTeX 0.16.21 offline stylesheet (zero external font fetches)"},
+	"lucide.js":           {"0.469.0", "lucide", "Full Lucide 0.469.0 UMD icon set (1500+ SVG icons)"},
 	"mermaid.js":          {"11.17.2", "mermaid / MagpieMermaid", "Full Mermaid 11.17.2 diagram renderer (flowchart, sequence, gantt, class, state, ER, mindmap, timeline)"},
 	"marked.js":           {"15.0.12", "marked / MagpieMarked", "Full Marked 15.0.12 GFM Markdown parser, safe for text from others: raw HTML comes out as text (bare tags such as <br> aside), a javascript: link as its text"},
+	"react.js":            {"18.3.1", "React", "React 18.3.1 production UMD"},
+	"react-dom.js":        {"18.3.1", "ReactDOM", "ReactDOM 18.3.1 production UMD (createRoot / render)"},
+	"tailwind.js":         {"1.0.8", "twind", "Twind 1.0.8 live Tailwind CSS v3 utility compiler (zero CDN)"},
+	"three.js":            {"0.170.0", "THREE", "Full Three.js r170 WebGL 3D graphics engine"},
 	"fonts.css":           {"1.0", "", "Offline @font-face declarations for Inter, DM Sans, and Space Grotesk"},
 	"inter.woff2":         {"4.0", "", "Inter variable webfont (SIL OFL 1.1)"},
 	"dm-sans.woff2":       {"4.0", "", "DM Sans variable webfont (SIL OFL 1.1)"},
@@ -116,6 +131,8 @@ func readBundledLibBytes(canonical string) ([]byte, error) {
 	}
 	if canonical == "marked.js" {
 		raw = append(raw, markedSafe...)
+	} else if canonical == "jsx.js" {
+		raw = append(raw, jsxRunner...)
 	}
 	decompressedLibCache.Store(canonical, raw)
 	return raw, nil

@@ -1686,9 +1686,17 @@ usemagpie.ai, so its visitors use it together
   - Seven built-in starter studios matching Claude Artifacts' type
     ecosystem: `docs`, `slides`, `design`, `sheets`, `data`, `whiteboard`,
     and `3d` — each with recommended capabilities, real upstream gzip-embedded
-    offline libraries (`Chart.js 4.5.0`, `Grid.js 5.0.2 + CSS`, `Mermaid 11.17.2`,
+    offline libraries (`React 18.3.1`, `ReactDOM 18.3.1`, `Sucrase 3.35.0` JSX/TSX
+    compiler + `<script type="text/tsx">` runner + `LucideReact` proxy,
+    `Twind 1.0.8` Tailwind CSS v3, `Lucide 0.469.0`, `D3 7.9.0`, `Three.js r170`,
+    `KaTeX 0.16.21`, `Chart.js 4.5.0`, `Grid.js 5.0.2 + CSS`, `Mermaid 11.17.2`,
     `Marked 15.0.12`) and SIL OFL fonts (`Inter`, `DM Sans`, `Space Grotesk`),
     design conventions, and working zero-CDN interactive starter studios.
+  - Server-side `.jsx`/`.tsx`/`.ts` transpilation (`internal/artifact/jsx.go`,
+    powered by embedded Sucrase inside in-process `moejs` with SHA-256 caching)
+    compiles supporting `.jsx`/`.tsx`/`.ts` files on serve and auto-wraps
+    standalone React `.jsx`/`.tsx` `file_path` publishes into offline React +
+    Tailwind + Lucide HTML apps.
   - Exposed through `artifact_guide` (`type` / `capabilities: ["types"]`),
     `publish_artifact` (`type`), `POST /api/artifacts/new`, `magpie
     artifacts types` / `magpie artifacts new <type> [title]`, and Work ›
