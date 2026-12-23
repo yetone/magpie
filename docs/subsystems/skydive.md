@@ -55,7 +55,7 @@ beside them, then `ended`.
 ## The account
 
 With several ChatGPT accounts signed in, the gateway chooses one for each
-session
+session, and those on the same plan take turns
 ([A Skydive session's offer](gateway-routing.md#a-skydive-sessions-offer)).
 The page's "ChatGPT account" names one instead (`settings.Skydive.Account`, its
 login id), which the client sends as `X-Magpie-Account` (`offer`,

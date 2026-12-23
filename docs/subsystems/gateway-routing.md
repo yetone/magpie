@@ -6210,9 +6210,34 @@ its backend's origin (`Provider.SkydiveURL`: `https://chatgpt.com/realtime/sd`,
 not under `/backend-api/codex`), byte for byte, with the account's
 `Authorization` and `ChatGPT-Account-Id`, `X-Skydive-Preview: 1` and a
 `User-Agent` of its own: none of Codex's headers, which this isn't, and none
-of the caller's (`TestSkydiveOffer`). Accounts on Pro are asked first, then a
-workspace's, then the rest, none left out, since which plans have it is
-OpenAI's to change (`skydiveOrder`, `TestSkydivePlanFirst`).
+of the caller's (`TestSkydiveOffer`).
+
+Every ChatGPT account that is on can take a session. A session stays on the
+account that answered its offer, so the account is chosen once, here
+(`skydiveOrder`), by these in turn:
+
+1. Its plan: Pro's and a workspace's before the rest, which are still asked,
+   since which plans have Skydive is OpenAI's to change.
+2. One that rests, or whose allowance is used up, is behind the others of
+   those plans, a used-up Pro behind a workspace with room. Of several that
+   rest only the one back soonest is asked (`probeOne`).
+3. Pro's before a workspace's (`TestSkydivePlanFirst`).
+4. One routing keeps behind another (its credits last, signed out), or one
+   low on its allowance, is behind those that aren't. Under In turn being low
+   doesn't matter, as for a chat (`TestSkydiveTurnsByAllowance`).
+5. The one whose last session is longest ago: accounts on the same plan take
+   turns (`TestSkydiveTakesTurns`).
+
+Turns are taken under the routings that spread conversations
+(`skydiveTakesTurns`: Quota first, Least used first, Use before expiry) and In
+turn. Under any other, the user chose an order, and it is kept within a plan
+(`TestSkydiveTurnsByRouting`). A turn is Skydive's own, since every chat moves
+In turn's round on: `sticks` keeps when each account last had one, under
+`codex/skydive|<account>`, for both models together, and a restart goes on
+from there. It is taken when the account is chosen, under the lock it is
+chosen under, so offers at the same moment go to accounts of their own
+(`TestSkydiveTurnsAtOnce`). An account that refused has had its turn
+(`TestSkydiveTurnRefused`).
 
 A 401, 402, 403, 429 or 5xx goes on to the next account; any other refusal is
 about the offer and is answered at once (`skydiveNext`,
@@ -6222,9 +6247,10 @@ about the offer and is answered at once (`skydiveNext`,
 `X-Magpie-Account` names the one account to ask, as it does for a chat
 (`pinTo`): one that rests, is unknown or isn't the key's to use is refused,
 and no other is asked in its place (`TestSkydiveOnTheAccountNamed`,
-`TestSkydiveKeyNamesItsOwnAccounts`). A caller on this computer without a key,
-the user's own client, is told in that header which account answered, so it can
-show that account's allowance while the session lasts; a key's caller isn't.
+`TestSkydiveKeyNamesItsOwnAccounts`). A session on it is its turn too. A caller
+on this computer without a key, the user's own client, is told in that header
+which account answered, so it can show that account's allowance while the
+session lasts; a key's caller isn't.
 
 ## A Responses request that names the response it follows
 
