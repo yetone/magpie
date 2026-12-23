@@ -180,7 +180,7 @@ func draftUser(ask DraftAsk, ms []rated, ds []Entry, missing []string, groups []
 		e := m.e
 		fmt.Fprintf(&b, "%s | %s | %s", e.ID, cmp.Or(e.Name, e.Model), e.Provider.Name)
 		in, out := 0.0, m.out
-		if pr, ok := MakerPrice(e.Model); ok {
+		if pr, ok := makerPriceIn(st, e.Provider.ID, e.Model); ok {
 			in = pr.Input
 		} else if pr, ok := priceOf(st, *e.Provider, true, e.Model, time.Time{}); ok {
 			in = pr.Input

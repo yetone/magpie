@@ -150,7 +150,7 @@ func ratedIn(entries []Entry) []rated {
 			continue
 		}
 		r := rated{e: e}
-		if pr, ok := MakerPrice(e.Model); ok {
+		if pr, ok := makerPriceIn(s, e.Provider.ID, e.Model); ok {
 			r.out, r.maker = pr.Output, true
 		} else if pr, ok := priceOf(s, *e.Provider, true, e.Model, time.Time{}); ok {
 			// without a rate window's rate (#2463): a template weighs how

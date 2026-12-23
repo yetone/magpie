@@ -28,6 +28,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/magpie/internal/lastgood"
 )
 
 // v2Kinds are the kinds of model read from models.dev's v2 catalog, as
@@ -284,7 +286,13 @@ func (m v2Model) price() (*Price, bool) {
 // readV2 is the v2 models Sync kept, by provider, or none when it has
 // none or can't be read: v1 answers alone, as before.
 func readV2(d *catalogReader) map[string]v2Provider {
-	return readPieces(v2Source(), d.v2, nil)
+	if m := readPieces(V2Path(), d.v2, nil); len(m) > 0 {
+		return m
+	}
+	if m := readPieces(lastgood.Bak(V2Path()), d.v2, nil); len(m) > 0 {
+		return m
+	}
+	return readPieces(embeddingsPath(), d.v2, nil)
 }
 
 // addV2 gives each provider of the v1 catalog all the v2 embedding and

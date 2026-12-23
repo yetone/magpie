@@ -9,21 +9,24 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 )
 
+// tierCatalog is models.dev's bytes for gpt-6.1-sol, gpt-6.2-sol and
+// claude-opus-5-5.
+const tierCatalog = `{"openai":{"id":"openai","models":{` +
+	`"gpt-6.1-sol":{"id":"gpt-6.1-sol","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"tiers":[{"input":4,"output":15,"cache_read":0.2,"cache_write":5,"tier":{"type":"context","size":272000}}]},"experimental":{"modes":{"fast":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"provider":{"body":{"service_tier":"priority"}}},"flex":{"cost":{"input":1,"output":5,"cache_read":0.05},"provider":{"body":{"service_tier":"flex"}}},"ultrafast":{"cost":{"input":12,"output":60,"cache_read":0.6,"cache_write":15},"provider":{"body":{"service_tier":"ultrafast"}}}}}},` +
+	`"gpt-6.2-sol":{"id":"gpt-6.2-sol","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"tiers":[{"input":4,"output":15,"cache_read":0.2,"cache_write":5,"tier":{"type":"context","size":272000}}]},"experimental":{"modes":{"fast":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"provider":{"body":{"service_tier":"priority"}}},"ultrafast":{"provider":{"body":{"service_tier":"ultrafast"}}}}}}}},` +
+	`"anthropic":{"id":"anthropic","models":{` +
+	`"claude-opus-5-5":{"id":"claude-opus-5-5","cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"experimental":{"modes":{"fast":{"cost":{"input":8,"output":40,"cache_read":0.4,"cache_write":10},"provider":{"body":{"speed":"fast"},"headers":{"anthropic-beta":"fast-mode-2026-02-01"}}}}}}}}}`
+
 // FunnyPartMent on X: the ChatGPT subscription's cost has to carry the
 // long-context rate and Fast's and Ultrafast's multiples. The ledger did
 // (6c31af7ad); the Requests page, its sum and the heatmap price the
 // gateway's raw blocks instead (blockPricer), which asked for the price
 // without the call's tier, so a Fast call there cost what a standard one
 // did. Each call here is priced on the page, in the page's sum and in the
-// heatmap as the ledger prices it. The catalog is models.dev's bytes for
-// gpt-6.1-sol, gpt-6.2-sol and claude-opus-5-5.
+// heatmap as the ledger prices it.
 func TestRequestsPagePricesTheTier(t *testing.T) {
 	pageHome(t)
-	if err := os.WriteFile(catalog.CachePath(), []byte(`{"openai":{"id":"openai","models":{`+
-		`"gpt-6.1-sol":{"id":"gpt-6.1-sol","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"tiers":[{"input":4,"output":15,"cache_read":0.2,"cache_write":5,"tier":{"type":"context","size":272000}}]},"experimental":{"modes":{"fast":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"provider":{"body":{"service_tier":"priority"}}},"flex":{"cost":{"input":1,"output":5,"cache_read":0.05},"provider":{"body":{"service_tier":"flex"}}},"ultrafast":{"cost":{"input":12,"output":60,"cache_read":0.6,"cache_write":15},"provider":{"body":{"service_tier":"ultrafast"}}}}}},`+
-		`"gpt-6.2-sol":{"id":"gpt-6.2-sol","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"tiers":[{"input":4,"output":15,"cache_read":0.2,"cache_write":5,"tier":{"type":"context","size":272000}}]},"experimental":{"modes":{"fast":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"provider":{"body":{"service_tier":"priority"}}},"ultrafast":{"provider":{"body":{"service_tier":"ultrafast"}}}}}}}},`+
-		`"anthropic":{"id":"anthropic","models":{`+
-		`"claude-opus-5-5":{"id":"claude-opus-5-5","cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"experimental":{"modes":{"fast":{"cost":{"input":8,"output":40,"cache_read":0.4,"cache_write":10},"provider":{"body":{"speed":"fast"},"headers":{"anthropic-beta":"fast-mode-2026-02-01"}}}}}}}}}`), 0o600); err != nil {
+	if err := os.WriteFile(catalog.CachePath(), []byte(tierCatalog), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	catalog.Reset()

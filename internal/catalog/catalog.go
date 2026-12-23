@@ -24,6 +24,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -827,11 +828,12 @@ func readCatalog() {
 	// kept apart (media.go), whichever v1 is read, or none
 	v2 := readV2(d)
 	setMedia(v2)
-	// magpie's own copy, OpenCode's, then the one magpie ships with
-	// (bundled.go): a file that can't be read or parsed is passed over for
-	// the next, never read as no catalog
+	// magpie's own, the copy kept of it (last_good.go), OpenCode's, then
+	// the one magpie ships with (bundled.go): a file that can't be read or
+	// parsed is passed over for the next, never read as no catalog
 	for _, read := range []func() map[string]mdProvider{
 		func() map[string]mdProvider { return providersAt(d, CachePath()) },
+		func() map[string]mdProvider { return providersAt(d, lastgood.Bak(CachePath())) },
 		func() map[string]mdProvider { return providersAt(d, opencodeCache()) },
 		func() map[string]mdProvider { return providersIn(d, bundledCatalog()) },
 	} {
@@ -1090,6 +1092,23 @@ func TierTimes(model, tier string, at time.Time) (float64, int) {
 		}
 	}
 	return x, n
+}
+
+// TierEra is a time at which TierTimes gives era of model's rates in tier,
+// for a cache that kept which one a call was billed at to ask for it again;
+// false when there is no such rate.
+func TierEra(model, tier string, era int) (time.Time, bool) {
+	rates := tierTimes[[2]string{bareID(model), strings.ToLower(strings.TrimSpace(tier))}]
+	if era < 0 || era >= len(rates) {
+		return time.Time{}, false
+	}
+	if at := rates[era].From; !at.IsZero() {
+		return at, true
+	}
+	if era+1 < len(rates) {
+		return rates[era+1].From.Add(-time.Second), true
+	}
+	return time.Now(), true
 }
 
 // planTierTimes are the multiples of a model's Standard rate that a ChatGPT

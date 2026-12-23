@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/lastgood"
 )
 
 // The catalogs as models.dev served them on 11-23, cut to openrouter,
@@ -149,6 +151,7 @@ func TestEmbeddingModelsKeptWhenV2Fails(t *testing.T) {
 	}
 
 	os.Remove(V2Path())
+	os.Remove(lastgood.Bak(V2Path())) // the copy answers for it else (last_good.go)
 	Reset()
 	if _, ok := PricedBy([]string{"openrouter"}, "qwen/qwen3-embedding-8b"); ok {
 		t.Fatal("priced with no v2 file kept")

@@ -413,6 +413,40 @@ lists a session's models by the model asked. Verification:
 `TestNexusAutoSpeedsByTheModelItPicked`, `TestSettledCountedAsVersioned`,
 `usage-picked-model.test.cjs`, `usage-speed-picked.test.cjs`.
 
+The rows of the Requests page and the sums of finished days (page-v1.json,
+heat-v1.json, requests-v1.bin) hold the prices they were counted at. What
+they asked is kept beside them (`catalog_asks.go`, catalog-asks-v1.json),
+and they are counted again when one of those questions is answered
+otherwise. It is asked once more when the catalog's files change and by
+each new build (`catalog.Build`, in `catalog.DiskKey`), so a magpie that
+prices what the one before had no price for corrects the days already
+counted without anyone raising a number. "No price" is an answer as a price
+is. A magpie that serves pages does both behind them (`prices_aside.go`,
+`usage.PricesAside`): it shows the figures from before, asks two seconds
+later, and only when an answer differs counts the rows, the open pages and
+the heatmap again beside them, under the new name, and shows them once all
+are there. A command that prints and ends asks and counts itself. What
+can't be read is no answer (`provider.PricesUnread`, `catalog.Unread`):
+settings.json, providers.json or plugins.json that doesn't parse, a catalog
+file gone or broken with its copy, a plugin list never given, a provider's
+kept list. Nothing is counted then, the build isn't taken as asked, and it
+is asked again after 15 seconds, doubling up to ten minutes. A plugin host
+that isn't up, or another computer's magpie that is away, answers from its
+last list. Meanwhile the asks hold a `held` question, so a magpie that
+quits halfway asks again at its next start, and an older one, which doesn't
+know the question, counts again once. Money limits are counted from the
+calls at today's prices, never from these sums. Two builds of a tree have
+one version: each is told apart by its own file's size and time, and where
+that can't be read the second asks nothing until the catalog changes.
+Verification: `TestPricesAskedBehindThePage`,
+`TestAnUpdateThatPricesTheSameCountsNothing`,
+`TestPricesThatCannotBeReadAreAskedLater`, `TestQuitWhilePricesAreAsked`,
+`TestCatalogChangedWhileDaysAreCounted`, `TestTheMagpieBeforeCountsOnce`,
+`TestTierPricesAreAsked`, `TestFinishedDaysPricedByTheNewRules`,
+`TestNewRulesCountedAfterAQuit`,
+`TestNewRulesPriceTheCallsOfAGoneSession`, `TestUnreadableCatalogChangesNoSum`,
+`TestMainNamesTheBuildForPrices`.
+
 Claude Code's sessions are read from every folder it is run in
 (`appdir.ClaudeHomes`, `sessions.ClaudeDirs`): `$CLAUDE_CONFIG_DIR` or
 `~/.claude`, a folder beside it or in the home folder whose name starts with

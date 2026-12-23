@@ -2894,7 +2894,7 @@ func (p Provider) listedFree(c priceCats, model string, pr catalog.Price, ok boo
 	switch {
 	case !ok || !zeroPrice(pr):
 		return false
-	case from == pricedMaker:
+	case from == pricedMaker, from == pricedDated:
 		// its maker gives it away (Zhipu's glm-4.7-flash): a relay that
 		// serves it may not
 		return false
@@ -3150,7 +3150,9 @@ var makerCatalogs = sync.OnceValue(func() []string {
 // (pluginListPrice), else, when the
 // plugin says the plan serves it free, costs nothing (pluginFree). Codex's
 // auto-review through the Codex subscription costs nothing too, as OpenAI
-// serves it a ChatGPT sign-in (codexReviewFree).
+// serves it a ChatGPT sign-in (codexReviewFree). Last, a dated snapshot of
+// a DeepSeek model none of those prices is at DeepSeek's price for the
+// model (datedPriceIn).
 func (p Provider) ListPrice(model string) (catalog.Price, bool) {
 	pr, ok, _ := p.listPrice(model)
 	return pr, ok
@@ -3158,11 +3160,14 @@ func (p Provider) ListPrice(model string) (catalog.Price, bool) {
 
 // Where ListPrice found a price: p's own word (its catalog, its plugin,
 // its vendor's code), the catalog p names, or the model's maker's
-// catalog, which says nothing of what p charges.
+// catalog, which says nothing of what p charges. pricedDated is DeepSeek's
+// price for the model a snapshot no list names is of (datedPriceIn), which
+// the model the user said it is the same as goes before (SaidBeforeDated).
 const (
 	pricedOwn = iota
 	pricedCatalog
 	pricedMaker
+	pricedDated
 )
 
 // Pricer prices a provider's models as ListPrice and PricedFree do, with
@@ -3179,9 +3184,10 @@ type Pricer struct {
 func (p Provider) Pricer() Pricer { return Pricer{p, p.priceCatsOf()} }
 
 // Prices is model's ListPrice on the Pricer's provider, and its
-// PricedFree under s.
+// PricedFree under s. A price that only a snapshot's undated name has isn't
+// listed where the user said what the model is the same as (listPriceSaid).
 func (r Pricer) Prices(s settings.Settings, model string) (list catalog.Price, listed, free bool) {
-	pr, ok, from := r.p.listPriceIn(r.c, model)
+	pr, ok, from := r.p.listPriceSaid(s, r.c, model)
 	if up, set := userPrice(s, r.p, model); set {
 		free = zeroPrice(up)
 	} else {
@@ -3224,7 +3230,31 @@ func (p Provider) listPriceIn(c priceCats, model string) (catalog.Price, bool, i
 			return p.atOriginal(model, pr), true, from
 		}
 	}
-	return p.listPriceAs(c, model, own)
+	if pr, ok, from := p.listPriceAs(c, model, own); ok {
+		return pr, true, from
+	}
+	if pr, ok := p.datedPriceIn(c, own); ok {
+		return pr, true, pricedDated
+	}
+	if own != model {
+		if pr, ok := p.datedPriceIn(c, model); ok {
+			return pr, true, pricedDated
+		}
+	}
+	return catalog.Price{}, false, pricedOwn
+}
+
+// listPriceSaid is listPriceIn under the settings: none where all it finds
+// is a snapshot's undated name's price (pricedDated) and the user said what
+// the model is the same as, whose price is then the one (SamePriceIn).
+func (p Provider) listPriceSaid(s settings.Settings, c priceCats, model string) (catalog.Price, bool, int) {
+	pr, ok, from := p.listPriceIn(c, model)
+	if ok && from == pricedDated {
+		if _, said := SamePriceIn(s, p.ID, model); said {
+			return catalog.Price{}, false, pricedOwn
+		}
+	}
+	return pr, ok, from
 }
 
 // ownListPriceIn is listPriceIn of own as the provider's own id, the one
@@ -3550,6 +3580,88 @@ func (p Provider) openDesignSamePrice(c priceCats, model string) (catalog.Price,
 	return pr, ok
 }
 
+// datedPriceIn is the price of a dated snapshot no list prices, the last
+// one looked for: p's own vendor's, an extra name taken out of the id
+// first where the vendor says it is the same model (openDesignSame: Open
+// Design's deepseek-v4.1-flash-eco-1214 is deepseek-v4.1-flash-1214 as its
+// -eco is V4.1 Flash, gaubeebangeel on X), else DeepSeek's (datedPrice).
+func (p Provider) datedPriceIn(c priceCats, model string) (catalog.Price, bool) {
+	if p.PluginProvider() == "opendesign" {
+		m := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "opendesign/")
+		if name, date, ok := catalog.Snapshot(m); ok {
+			if base, ok := openDesignSame[name]; ok {
+				model = base + "-" + date
+				if pr, ok, _ := p.basePriceIn(c, model); ok {
+					return pr, true
+				}
+			}
+		}
+	}
+	return datedPrice(model)
+}
+
+// datedPrice is DeepSeek's own price for the model a dated snapshot is of,
+// by any name it is priced by: deepseek-v4.1-flash-1214 at DeepSeek's
+// deepseek-v4.1-flash until models.dev says which model the snapshot is
+// (its canonical_model_id, catalog.PricedBy). Open Design and the relays
+// serve a release by its date on the day DeepSeek puts it out, and its
+// calls had no estimated cost until models.dev, and this magpie's copy of
+// it, had caught up (gaubeebangeel on X).
+//
+// DeepSeek only: its API sells no dated id, a name there is its newest
+// release at one price. Another vendor's snapshot can have a price of its
+// own (gpt-4o-2024-05-13 at twice gpt-4o, TestDashedSnapshotIsNotPriced).
+// And only a date: -0000, -turbo, -exp and -eco name another model.
+func datedPrice(model string) (catalog.Price, bool) {
+	_, pr, ok := datedPriced(model)
+	return pr, ok
+}
+
+// snapshotPriced is catalog.SnapshotPriced, a variable for the tests that
+// price as a magpie without it did (priced_days_test.go).
+var snapshotPriced = catalog.SnapshotPriced
+
+// datedPriced is datedPrice and the name it is the price of.
+func datedPriced(model string) (string, catalog.Price, bool) {
+	// asked for every model nothing prices, on each Providers poll: the
+	// names only for what may be DeepSeek's
+	if !strings.Contains(strings.ToLower(model), "deepseek") {
+		return "", catalog.Price{}, false
+	}
+	var buf [4]string
+	for _, m := range pricedNamesTo(buf[:0], model) {
+		if pr, name, ok := snapshotPriced(deepSeekCatalog, m); ok {
+			return name, pr, true
+		}
+	}
+	return "", catalog.Price{}, false
+}
+
+// SaidBeforeDated is the price of the model the user said providerID's
+// model is the same as (SamePriceIn), where that goes before its maker's:
+// where MakerPrice finds none but the price a snapshot's undated name has
+// (datedPrice). A name without its date is magpie's guess, and what the
+// user said was all there was to price the model by.
+func SaidBeforeDated(s settings.Settings, providerID, model string) (catalog.Price, bool) {
+	if _, ok := datedPrice(model); !ok {
+		return catalog.Price{}, false
+	}
+	if _, ok := makerPriceListed(model); ok {
+		return catalog.Price{}, false
+	}
+	return SamePriceIn(s, providerID, model)
+}
+
+// makerPriceIn is MakerPrice under the settings: the price of the model the
+// user said providerID's model is the same as where that goes before it
+// (SaidBeforeDated).
+func makerPriceIn(s settings.Settings, providerID, model string) (catalog.Price, bool) {
+	if pr, ok := SaidBeforeDated(s, providerID, model); ok {
+		return pr, true
+	}
+	return MakerPrice(model)
+}
+
 // GrokFastTimes is how many times its model's price xAI sells a Grok
 // model's fast variant at (grokFastPrice, MakerPrice): xAI's "twice the
 // price" (above), and Grok Build 1.0.112's own model list, which describes
@@ -3698,8 +3810,18 @@ func kimiCodeAPIOf(id string) (string, bool) {
 // A Claude model no catalog lists is at Anthropic's price as it told
 // Claude Code (claudeCodePrice), as ListPrice prices it for the anthropic
 // provider: Anthropic makes it, so that is its maker's price, and a call
-// made from Claude Code itself is not left unpriced (hagimix on X).
+// made from Claude Code itself is not left unpriced (hagimix on X). A
+// dated snapshot of a DeepSeek model nothing lists is at DeepSeek's price
+// for the model, last (datedPrice).
 func MakerPrice(model string) (catalog.Price, bool) {
+	if pr, ok := makerPriceListed(model); ok {
+		return pr, true
+	}
+	return datedPrice(model)
+}
+
+// makerPriceListed is MakerPrice without datedPrice.
+func makerPriceListed(model string) (catalog.Price, bool) {
 	// on the stack: every listed model of every provider is priced on each
 	// Providers poll, and most have one or two names
 	var buf [4]string
@@ -3719,7 +3841,7 @@ func MakerPrice(model string) (catalog.Price, bool) {
 		}
 	}
 	if f, ok := mythosFable(model); ok {
-		return MakerPrice(f)
+		return makerPriceListed(f)
 	}
 	// Grok Build's fast variant at twice its model's price, as its own
 	// model list says ("Fast variant. 2x the price.") and a Grok account's
@@ -3728,7 +3850,7 @@ func MakerPrice(model string) (catalog.Price, bool) {
 	// Every name it is priced by, so at an effort too.
 	for _, m := range names {
 		if base, ok := GrokBuildFast(m); ok {
-			if pr, ok := MakerPrice(base); ok {
+			if pr, ok := makerPriceListed(base); ok {
 				return pr.Times(GrokFastTimes), true
 			}
 		}
@@ -3867,6 +3989,9 @@ func MakerPeak(model string, pr catalog.Price) catalog.Peak {
 			}
 			return ""
 		}
+	}
+	if ds, ok := datedPrice(model); ok && ds.Same(pr) {
+		return catalog.PeakDeepSeek
 	}
 	return ""
 }
@@ -4205,6 +4330,9 @@ func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalo
 			return catalog.Price{}, true
 		}
 		pr, ok := MakerPrice(model)
+		if _, said := SaidBeforeDated(s, id, model); said {
+			ok = false // at the model they said it is, below
+		}
 		if ok && p.servedByAntigravity() {
 			pr = atLeastOriginal(model, pr)
 		}
@@ -4241,9 +4369,9 @@ func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalo
 			return pr.Times(p.relayRate), true
 		}
 	}
-	pr, ok := p.ListPrice(model)
+	pr, ok, _ := p.listPriceSaid(s, p.priceCatsOf(), model)
 	if !ok {
-		pr, ok = MakerPrice(model)
+		pr, ok = makerPriceListed(model)
 		if ok && p.servedByAntigravity() {
 			pr = atLeastOriginal(model, pr)
 		}
@@ -4777,6 +4905,9 @@ func PricedName(model string) string {
 		if _, ok := MakerPrice(f); ok {
 			return PricedName(f)
 		}
+	}
+	if name, _, ok := datedPriced(model); ok {
+		return name
 	}
 	return n[len(n)-1]
 }

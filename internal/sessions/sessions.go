@@ -3360,6 +3360,11 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 			return pr, true
 		}
 	}
+	// the model the user said it is priced like goes before a price only its
+	// name without a snapshot's date has, as in the ledger
+	if pr, ok := provider.SaidBeforeDated(s, "", bare); ok {
+		return pr, true
+	}
 	// a Grok id at an effort (grok-4.7-high) at its model's price, and a
 	// version spelled with a dot (Copilot's claude-opus-4.6) at its maker's
 	// claude-opus-4-6

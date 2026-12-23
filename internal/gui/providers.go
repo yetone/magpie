@@ -1990,9 +1990,11 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		if listed {
 			price := list
 			j.List, j.RemoteList = &price, p.RemotePriced(m.ID)
-		} else if pr, ok := provider.MakerPrice(m.ID); ok {
-			price := pr
-			j.List = &price
+		} else if _, said := provider.SaidBeforeDated(held, p.ID, m.ID); !said {
+			if pr, ok := provider.MakerPrice(m.ID); ok {
+				price := pr
+				j.List = &price
+			}
 		}
 		if j.List != nil {
 			// an off-peak price, doubled at peak hours: the editor says so

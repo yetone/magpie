@@ -78,3 +78,39 @@ func TestPriceOfMakerCatalogModels(t *testing.T) {
 		t.Errorf("priceOf(hy4std) = %+v; want unpriced until linked", pr)
 	}
 }
+
+// A dated DeepSeek snapshot nothing lists is counted at DeepSeek's price for
+// the model, in DeepSeek's hours (gaubeebangeel on X), and at the model the
+// user said it is priced like when they said one.
+func TestPriceOfADatedDeepSeek(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), []byte(`{"deepseek":{"id":"deepseek","models":{
+	    "deepseek-v4.1-flash":{"id":"deepseek-v4.1-flash","cost":{"input":0.15,"output":0.6}},
+	    "deepseek-v4-pro":{"id":"deepseek-v4-pro","cost":{"input":0.66,"output":1.98}}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	for _, m := range []string{"deepseek-v4.1-flash-1214", "gone/deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-20261214"} {
+		if pr, ok := priceOf(settings.Load(), m); !ok || pr.Input != 0.15 || pr.Output != 0.6 {
+			t.Errorf("priceOf(%q) = %+v, %v; want DeepSeek's $0.15/$0.6", m, pr, ok)
+		}
+	}
+	if pr, _ := priceOf(settings.Load(), "deepseek-v4.1-flash-1214"); pr.Peak != catalog.PeakDeepSeek {
+		t.Errorf("peak %q, want DeepSeek's", pr.Peak)
+	}
+	if pr, ok := priceOf(settings.Load(), "deepseek-v4.1-flash-0000"); ok {
+		t.Errorf("-0000 priced %+v", pr)
+	}
+	if err := provider.SetPriceLike("deepseek-v4.1-flash-1214", "deepseek-v4-pro"); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"deepseek-v4.1-flash-1214", "gone/deepseek-v4.1-flash-1214"} {
+		if pr, ok := priceOf(settings.Load(), m); !ok || pr.Input != 0.66 {
+			t.Errorf("priceOf(%q) = %+v, %v; want the V4 Pro the user said it is priced like", m, pr, ok)
+		}
+	}
+}

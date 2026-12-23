@@ -80,12 +80,17 @@ func bundledCatalog() []byte {
 // when the copy was taken: Stale says so once it is a day old, and the
 // fetch that follows replaces it. A sync in progress is left to finish,
 // and a copy that can't be written is still read from the binary (load).
-// It is cheap when there is nothing to do, a stat or two.
+// It is cheap when there is nothing to do, a stat or two. A file that is
+// gone is written again from the copy kept of it (last_good.go), when that
+// is the newer: it is what load reads until then.
 func Seed() {
 	if !bundledOn || !seedWanted() {
 		return // nothing unpacked when the file there is newer
 	}
-	b := bundledCatalog()
+	b, at := copyOf(CachePath())
+	if b == nil || at.Before(bundledAt) || there(CachePath()) {
+		b, at = bundledCatalog(), bundledAt
+	}
 	if b == nil {
 		return
 	}
@@ -99,10 +104,11 @@ func Seed() {
 		return
 	}
 	had := Source() != ""
-	if err := writeWhole(CachePath(), b, bundledAt); err != nil {
+	if err := writeWhole(CachePath(), b, at); err != nil {
 		log.Println("catalog: shipped copy:", err)
 		return
 	}
+	keepCopy(CachePath(), b)
 	if had {
 		// an older catalog was read before: the copy answers now
 		Reset()

@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/lastgood"
 )
 
 // LabsPath is where Sync keeps models.dev's lab catalog (models.json),
@@ -45,7 +47,10 @@ func labsURL() string {
 // has none or can't be read: the provider catalog answers alone, as it did
 // before there was one.
 func readLabs(d *catalogReader) map[string]mdModel {
-	return readPieces(LabsPath(), d.labs, nil)
+	if m := readPieces(LabsPath(), d.labs, nil); len(m) > 0 {
+		return m
+	}
+	return readPieces(lastgood.Bak(LabsPath()), d.labs, nil)
 }
 
 // syncLabs fetches the lab catalog into LabsPath, written whole through a

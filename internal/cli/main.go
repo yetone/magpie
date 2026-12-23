@@ -50,6 +50,7 @@ import (
 	"github.com/yetone/magpie/internal/tui"
 	"github.com/yetone/magpie/internal/tuihelper"
 	"github.com/yetone/magpie/internal/update"
+	stats "github.com/yetone/magpie/internal/usage"
 )
 
 // version is the root main package's, set at build time
@@ -275,7 +276,7 @@ var (
 
 // Main runs magpie with os.Args, at the version the build was stamped with.
 func Main(v string) {
-	version = v
+	version, catalog.Build = v, v
 	// before anything looks a name up: on Android, Go's resolver finds no
 	// resolv.conf and asks this machine's port 53, where nothing answers
 	// (#2872)
@@ -482,10 +483,13 @@ func run(args []string) error {
 	// in the background: that ask started a plugin host the command left
 	// behind as it exited, beside the running gateway's (#7146)
 	listed := plugin.ListInBackground(servesPages(args))
+	// nor does it leave a new catalog's prices to be asked behind it
+	aside := stats.PricesAside(servesPages(args))
 	defer func() {
 		agent.SyncCatalogSettled()
 		catalog.Changed = was
 		plugin.ListInBackground(listed)
+		stats.PricesAside(aside)
 	}()
 	// claude-magpie (claude_launch_cli.go): every argument after run is
 	// claude's, --help too

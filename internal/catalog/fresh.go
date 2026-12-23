@@ -43,6 +43,7 @@ var (
 // one magpie ships with (bundled.go).
 func KeepFresh() {
 	keeping.Store(true)
+	keepCopies()
 	var retry time.Duration
 	for {
 		wait := freshEvery

@@ -515,7 +515,11 @@ func apiPricer() func(Record) *catalog.Price {
 		return p
 	}
 	one := func(providerID, model string) *catalog.Price {
-		v, ok := provider.MakerPrice(model)
+		// what the user said it is, where that goes before its maker's
+		v, ok := provider.SaidBeforeDated(st, providerID, model)
+		if !ok {
+			v, ok = provider.MakerPrice(model)
+		}
 		if !ok || v.Cost(1e6, 1e6, 0, 0) == 0 {
 			ok = false
 			if p := find(providerID); p != nil {
