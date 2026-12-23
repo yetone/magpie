@@ -24,7 +24,9 @@ import (
 var codexAsideMu sync.Mutex
 
 // codexAsidePath is the record: a Codex folder to the hash of the sign-in
-// in it that the user removed from magpie (codexAsideKey).
+// in it that the user removed from magpie (codexAsideKey), and pi's
+// auth.json to the hash of the account removed that pi is signed in to
+// (keepPiOwnRemoved).
 func codexAsidePath() string {
 	return filepath.Join(filepath.Dir(Path()), "codex-homes-removed.json")
 }
@@ -69,6 +71,11 @@ func setCodexAside(dir string, auth []byte) error {
 	if key == "" {
 		return nil
 	}
+	return editCodexAside(func(m map[string]string) { m[filepath.Clean(dir)] = key })
+}
+
+// editCodexAside changes the record of removed sign-ins by edit.
+func editCodexAside(edit func(map[string]string)) error {
 	codexAsideMu.Lock()
 	defer codexAsideMu.Unlock()
 	m, err := readCodexAside()
@@ -76,7 +83,7 @@ func setCodexAside(dir string, auth []byte) error {
 		// a record that doesn't parse is kept aside, then begun again
 		m = map[string]string{}
 	}
-	m[filepath.Clean(dir)] = key
+	edit(m)
 	out, err := json.MarshalIndent(m, "", "  ")
 	if err == nil {
 		err = lastgood.KeepUnparsed(codexAsidePath(), lastgood.Into[map[string]string])

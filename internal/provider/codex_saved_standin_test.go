@@ -17,8 +17,8 @@ import (
 // itself serves the Codex provider (ErEbus on Discord: the pool given to
 // Pi and other agents, Codex itself never signed in). It is renewed in
 // magpie's own copy, nothing written where Codex keeps its sign-in, and
-// one Pi's login is on or one with no refresh token is never the one
-// serving.
+// one with no refresh token is never the one serving, and one Pi's login is
+// on only with no other.
 func TestCodexSavedStandInWithoutLocalLogin(t *testing.T) {
 	isolate(t)
 	home := t.TempDir()
@@ -65,16 +65,15 @@ func TestCodexSavedStandInWithoutLocalLogin(t *testing.T) {
 	soon := time.Now().Add(time.Minute) // inside the renewal window
 	later := time.Now().Add(48 * time.Hour)
 
-	// Pi's own login, and one with nothing to renew it by: still signed out
+	// one with nothing to renew it by, and one off: still signed out
 	if err := writeLogins([]savedLogin{
-		{Agent: "codex", User: "pi@example.com", On: true, Pi: true, Auth: auth("pi@example.com", "acct-pi", "r-pi", later)},
 		{Agent: "codex", User: "bare@example.com", On: true, Auth: auth("bare@example.com", "acct-bare", "", later)},
 		{Agent: "codex", User: "off@example.com", On: false, Auth: auth("off@example.com", "acct-off", "r-off", later)},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if p, ok := codexAccount(home); ok {
-		t.Fatalf("served by %+v with only Pi's, an unrenewable and an off account", p.Account)
+		t.Fatalf("served by %+v with only an unrenewable and an off account", p.Account)
 	}
 	signedOut := func() bool {
 		for _, x := range Excluded() {
@@ -86,6 +85,17 @@ func TestCodexSavedStandInWithoutLocalLogin(t *testing.T) {
 	}
 	if !signedOut() {
 		t.Fatal("Codex signed out with no account to serve it isn't said")
+	}
+
+	// Pi's own login alone: it serves, renewed in Pi's file (piRenew)
+	if err := writeLogins([]savedLogin{
+		{Agent: "codex", User: "bare@example.com", On: true, Auth: auth("bare@example.com", "acct-bare", "", later)},
+		{Agent: "codex", User: "pi@example.com", On: true, Pi: true, Auth: auth("pi@example.com", "acct-pi", "r-pi", later)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := codexAccount(home); !ok || p.Account == nil || p.Account.User != "pi@example.com" || signedOut() {
+		t.Fatalf("with Pi's login alone: served %v by %+v, signed out %v", ok, p.Account, signedOut())
 	}
 
 	// two accounts magpie renews: the first on serves, the second behind it

@@ -138,7 +138,7 @@ func syncPiReadBack() {
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	ls := readLogins()
-	if piReadBack(ls) {
+	if ls, changed := piReadBack(ls); changed {
 		if err := writeLogins(ls); err == nil {
 			loginsSeenAt.Store(0)
 		}

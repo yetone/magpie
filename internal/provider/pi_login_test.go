@@ -356,7 +356,11 @@ func TestPiLoginRefusals(t *testing.T) {
 		t.Fatal("pi's auth.json written")
 	}
 
-	// pi's own sign-in to an account magpie doesn't have is never lost
+	// pi's own sign-in to an account magpie doesn't list, removed from it
+	// by the user, is never lost
+	_ = editCodexAside(func(m map[string]string) {
+		m[filepath.Clean(path)] = codexGoneHash("other@example.com\x00acct-x")
+	})
 	m := readPi(t, path)
 	m[piProvider], _ = json.Marshal(map[string]any{"type": "oauth", "refresh": "theirs", "accountId": "acct-x",
 		"access": fakeJWT(map[string]any{"https://api.openai.com/profile": map[string]any{"email": "other@example.com"}})})

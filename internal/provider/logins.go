@@ -11,6 +11,7 @@ package provider
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -623,7 +624,12 @@ func codexWho(auth json.RawMessage) (email, workspace string) {
 		if ws == "" {
 			ws = claimString(id, "https://api.openai.com/auth", "chatgpt_account_id")
 		}
-		return [2]string{claimString(id, "email"), ws}
+		// one from Pi's own login has no ID token (addPiOwn)
+		email := claimString(id, "email")
+		if email == "" {
+			email = piProfileEmail(jwtClaims(a.Tokens.AccessToken))
+		}
+		return [2]string{email, ws}
 	})
 	return w[0], w[1]
 }
@@ -1231,9 +1237,10 @@ func rememberLogins(force bool) {
 		changed = true
 	}
 	// the account pi's own login uses, brought up to the tokens pi
-	// renewed it to (pi_login.go)
-	if piReadBack(ls) {
-		changed = true
+	// renewed it to (pi_login.go), or saved when it is one the user
+	// signed pi in to themselves (pi_own_login.go)
+	if kept, moved := piReadBack(ls); moved {
+		ls, changed = kept, true
 	}
 	// every magpie run from a terminal is a new process, which the 30
 	// seconds above don't hold for: one that would only move Seen on, and
@@ -1683,6 +1690,11 @@ func switchSavedLogin(agent, user string) (from string, _ error) {
 			return "", err
 		}
 	}
+	if agent == "codex" {
+		if err := codexFetchIDToken(context.Background(), user); err != nil {
+			return "", err
+		}
+	}
 	// not while a saved account is being refreshed: the agent would be
 	// given the refresh token that refresh is spending
 	savedTokenMu.Lock()
@@ -2042,6 +2054,12 @@ func forgetLogin(agent, user string) (signedOut bool, err error) {
 				in, _ := codexLoginIn(home)
 				if err := setCodexAside(home, in.Auth); err != nil {
 					return false, fmt.Errorf("removing %s, signed in to Codex in %s: %w", l.User, home, err)
+				}
+			}
+			if agent == "codex" {
+				// nor listed again from Pi, signed in to it
+				if err := keepPiOwnRemoved(l); err != nil {
+					return false, fmt.Errorf("removing %s, signed in to in Pi: %w", l.User, err)
 				}
 			}
 		}

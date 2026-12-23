@@ -75,6 +75,11 @@ func readPiAuth(path string) (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parsePiAuth(path, b)
+}
+
+// parsePiAuth reads b, pi's auth.json at path.
+func parsePiAuth(path string, b []byte) (map[string]json.RawMessage, error) {
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	if len(bytes.TrimSpace(b)) == 0 {
 		return map[string]json.RawMessage{}, nil
@@ -129,7 +134,7 @@ func piSameAccount(l savedLogin, c piCred) bool {
 	if u, v := tokenUser(c.Access), tokenUser(a.Tokens.AccessToken); u != "" && v != "" {
 		return u == v
 	}
-	pe := claimString(jwtClaims(c.Access), "https://api.openai.com/profile", "email")
+	pe := piProfileEmail(jwtClaims(c.Access))
 	return email != "" && strings.EqualFold(email, pe)
 }
 
@@ -244,33 +249,52 @@ func lockPi(path string) (func(), error) {
 	}, nil
 }
 
-// piReadBack brings the saved account pi uses up to pi's tokens, and
-// takes the mark off one pi no longer uses: pi signed in to another, or
-// out. Run under loginsMu with ls read under it; true when ls changed.
-// A file that doesn't read changes nothing: pi may be writing it.
-func piReadBack(ls []savedLogin) bool {
-	i := pickSaved(ls, func(l savedLogin) bool { return l.Agent == "codex" && l.Pi })
-	if i < 0 {
-		return false
-	}
+// piReadBack brings the saved account pi uses up to pi's tokens, takes
+// the mark off one pi no longer uses (pi signed in to another, or out),
+// and saves the account pi was signed in to by the user themselves
+// (addPiOwn). Run under loginsMu with ls read under it; true when ls
+// changed. A file that doesn't read changes nothing: pi may be writing it.
+func piReadBack(ls []savedLogin) ([]savedLogin, bool) {
 	path := PiAuthPath()
 	if path == "" {
-		return false
+		return ls, false
 	}
-	m, err := readPiAuth(path)
-	if err != nil {
-		return false
+	m, known := piAuthNow(path)
+	if !known {
+		return ls, false
 	}
 	c, ok := piLoginOf(m)
-	if !ok || !piSameAccount(ls[i], c) {
+	changed := false
+	if i := pickSaved(ls, func(l savedLogin) bool { return l.Agent == "codex" && l.Pi }); i >= 0 {
+		if ok && piSameAccount(ls[i], c) {
+			ls[i].Auth, changed = withPiTokens(ls[i].Auth, c)
+			return ls, changed
+		}
 		ls[i].Pi = false
-		return true
+		changed = true
 	}
-	auth, changed := withPiTokens(ls[i].Auth, c)
-	if changed {
-		ls[i].Auth = auth
+	if !ok {
+		dropPiOwnRemoved(nil)
+		return ls, changed
 	}
-	return changed
+	i := pickSaved(ls, func(l savedLogin) bool { return l.Agent == "codex" && piSameAccount(l, c) })
+	if i < 0 {
+		dropPiOwnRemoved(&c)
+		ls, added := addPiOwn(ls, c)
+		return ls, changed || added
+	}
+	// magpie's own sign-in to the account, or Codex's, is apart from pi's:
+	// each has a refresh token of its own. One token in both is pi's to
+	// renew, unless Codex has it.
+	var a codexAuth
+	if l := ls[i]; json.Unmarshal(l.Auth, &a) == nil && a.Tokens.RefreshToken == c.Refresh && c.Refresh != "" && !l.AccessOnly {
+		if _, held := heldByCodex(l); !held && codexHeldIn(l) == "" {
+			ls[i].Pi = true
+			ls[i].Auth, _ = withPiTokens(l.Auth, c)
+			changed = true
+		}
+	}
+	return ls, changed
 }
 
 // piHolds says pi is signed in to the saved account l, which magpie gave
@@ -479,15 +503,20 @@ func SetPiLogin(user string, on bool) error {
 	}
 	if has && pickSaved(ls, func(s savedLogin) bool { return s.Agent == "codex" && piSameAccount(s, cur) }) < 0 {
 		// pi's own sign-in to an account magpie doesn't have: written
-		// over, it would be lost
-		who := cmp.Or(claimString(jwtClaims(cur.Access), "https://api.openai.com/profile", "email"), "a ChatGPT account magpie doesn't have")
-		return fmt.Errorf("Pi is signed in to %s itself: add that account to magpie first, or sign Pi out of it (/logout in Pi)", who)
+		// over, it would be lost, so it is saved first
+		var kept bool
+		if ls, kept = addPiOwn(ls, cur); !kept {
+			who := cmp.Or(piProfileEmail(jwtClaims(cur.Access)), "a ChatGPT account magpie doesn't have")
+			return fmt.Errorf("Pi is signed in to %s itself: add that account to magpie first, or sign Pi out of it (/logout in Pi)", who)
+		}
 	}
 	e, err := piEntry(l.Auth, m[piProvider])
 	if err != nil {
 		return fmt.Errorf("%s: %w", l.User, err)
 	}
-	ls[i].Pi = true
+	for j := range ls {
+		ls[j].Pi = j == i
+	}
 	if err := writeLogins(ls); err != nil {
 		return err
 	}
