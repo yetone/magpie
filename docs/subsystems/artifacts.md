@@ -1712,6 +1712,13 @@ usemagpie.ai, so its visitors use it together
     compiles supporting `.jsx`/`.tsx`/`.ts` files on serve and auto-wraps
     standalone React `.jsx`/`.tsx` `file_path` publishes into offline React +
     Tailwind + Lucide HTML apps.
+    A page, a stranger's imported one too, may ask for any number of these at
+    once, so two compile at a time (`jsxTurns`; the rest wait, at most 15 s),
+    a compile ends with its request, a source is at most 2 MiB (413; `?raw=1`
+    has the file itself), and what is kept is at most 32 MiB of code, with
+    the sources that don't compile. A `.ts` that isn't text is a video's
+    segment and is served as it is (`serveCompiledScript`). A component's
+    text never ends the inline script it is wrapped in.
   - Exposed through `artifact_guide` (`type` / `capabilities: ["types"]`),
     `publish_artifact` (`type`), `POST /api/artifacts/new`, `magpie
     artifacts types` / `magpie artifacts new <type> [title]`, and Work ›

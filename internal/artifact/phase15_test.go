@@ -97,7 +97,7 @@ export default function Counter({ initial = 1 }: Props) {
   );
 }
 `
-	compiled, err := TransformJSX("Counter.tsx", src)
+	compiled, err := TransformJSX(t.Context(), "Counter.tsx", src)
 	if err != nil {
 		t.Fatalf("TransformJSX failed: %v", err)
 	}
@@ -109,13 +109,13 @@ export default function Counter({ initial = 1 }: Props) {
 	}
 
 	// Second call hits cache identically.
-	compiled2, err := TransformJSX("Counter.tsx", src)
+	compiled2, err := TransformJSX(t.Context(), "Counter.tsx", src)
 	if err != nil || compiled2 != compiled {
 		t.Fatalf("cached TransformJSX mismatch: err=%v", err)
 	}
 
 	// WrapStandaloneJSX produces complete offline HTML with auto-detected d3.js + React + Tailwind + Lucide.
-	wrapped, err := WrapStandaloneJSX("Counter.tsx", src, "My Counter <Demo>")
+	wrapped, err := WrapStandaloneJSX(t.Context(), "Counter.tsx", src, "My Counter <Demo>")
 	if err != nil {
 		t.Fatalf("WrapStandaloneJSX failed: %v", err)
 	}

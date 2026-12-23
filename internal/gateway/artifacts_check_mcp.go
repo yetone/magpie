@@ -407,19 +407,15 @@ func artifactPreviewHandler(art *artifact.Artifact, v *artifact.Version, theme s
 			return
 		}
 		if !page && artifact.IsTranspilableScript(p) && r.URL.Query().Get("raw") != "1" {
-			src, err := os.ReadFile(where)
+			f, err := os.Open(where)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			compiled, err := artifact.TransformJSX(p, string(src))
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			defer f.Close()
+			if serveCompiledScript(w, r, p, f) {
 				return
 			}
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-			_, _ = io.WriteString(w, compiled)
-			return
 		}
 		http.ServeFile(w, r, where)
 	}), home, nil

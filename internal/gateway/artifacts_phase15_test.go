@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,3 +82,72 @@ export default function Widget() {
 		t.Fatalf("preview .tsx transpile failed: code=%d ct=%q body=%s", rrPrev.Code, rrPrev.Header().Get("Content-Type"), rrPrev.Body.String())
 	}
 }
+
+// A script compiled as it is served loads as a module in the page, whose
+// origin is opaque; a video's .ts segment is served as it is; and a compile
+// ends with its request.
+func TestArtifactCompiledScriptServed(t *testing.T) {
+	fresh(t)
+	h := New().Handler()
+	segment := append([]byte{0x47, 0x40, 0x00, 0x10, 0x00}, bytes.Repeat([]byte{0xff}, 183)...)
+	a, err := artifact.PublishPage(artifact.Publish{
+		Page: []byte("<!doctype html><title>T</title><script type=module src=app.tsx></script>"),
+		Files: map[string][]byte{
+			"app.tsx":  []byte("export const n: number = 1;"),
+			"gone.tsx": []byte("export const gone: number = 1;"),
+			"bad.tsx":  []byte("const x: = <div"),
+			"clip.ts":  segment,
+			"long.ts":  []byte("export const long = `" + strings.Repeat("x", artifactScriptTooLong) + "`;"),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ph, home, err := artifactPreviewHandler(a, a.Latest(), "light")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []struct {
+		name, base string
+		h          http.Handler
+	}{
+		{"gateway", "http://127.0.0.1:3425" + ArtifactPagePath + a.ID + "/", h},
+		{"preview", "http://127.0.0.1:1234" + home, ph},
+	} {
+		get := func(ctx context.Context, name string) *httptest.ResponseRecorder {
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, at.base+name, nil)
+			req.RemoteAddr = "127.0.0.1:54321"
+			req.Header.Set("Origin", "null")
+			rr := httptest.NewRecorder()
+			at.h.ServeHTTP(rr, req)
+			return rr
+		}
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+		if rr := get(gone, "gone.tsx"); strings.Contains(rr.Body.String(), "const gone") {
+			t.Errorf("%s: gone.tsx was compiled for a request that is gone", at.name)
+		}
+		rr := get(t.Context(), "app.tsx")
+		if rr.Code != http.StatusOK || strings.Contains(rr.Body.String(), ": number") || !strings.Contains(rr.Body.String(), "const n") {
+			t.Errorf("%s: app.tsx: %d %s", at.name, rr.Code, rr.Body)
+		}
+		if o := rr.Header().Get("Access-Control-Allow-Origin"); o != "*" {
+			t.Errorf("%s: app.tsx for the page's origin: Access-Control-Allow-Origin %q", at.name, o)
+		}
+		if rr := get(t.Context(), "clip.ts"); rr.Code != http.StatusOK || !bytes.Equal(rr.Body.Bytes(), segment) {
+			t.Errorf("%s: clip.ts: %d, %d bytes, want the segment itself", at.name, rr.Code, rr.Body.Len())
+		}
+		if rr := get(t.Context(), "bad.tsx"); rr.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: bad.tsx: %d", at.name, rr.Code)
+		}
+		if rr := get(t.Context(), "long.ts"); rr.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: long.ts: %d", at.name, rr.Code)
+		}
+		if rr := get(t.Context(), "long.ts?raw=1"); rr.Code != http.StatusOK || rr.Body.Len() < artifactScriptTooLong {
+			t.Errorf("%s: long.ts?raw=1: %d, %d bytes", at.name, rr.Code, rr.Body.Len())
+		}
+	}
+}
+
+// over the 2 MiB a script to compile may be
+const artifactScriptTooLong = 2<<20 + 1

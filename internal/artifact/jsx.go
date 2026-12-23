@@ -28,20 +28,52 @@ import (
 const (
 	jsxCompileTimeout = 8 * time.Second
 	jsxCompileHeap    = 64 << 20
-	jsxCacheMax       = 256
+	// MaxScriptSource is the most a .jsx, .tsx or .ts file may hold to be
+	// compiled.
+	MaxScriptSource = 2 << 20
+	jsxCacheMax     = 256
+	jsxCacheBytes   = 32 << 20
+	jsxCacheOne     = 8 << 20
 )
+
+// jsxTurns has a place for each compile that runs: one takes a core for up to
+// jsxCompileTimeout and jsxCompileHeap of memory, and a page may ask for any
+// number of its files at once, and leave before they are done.
+var jsxTurns = make(chan struct{}, 2)
+
+// takeJSXTurn waits for one of jsxTurns' places, at most endpointTimeout.
+func takeJSXTurn(ctx context.Context) (func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, endpointTimeout)
+	defer cancel()
+	select {
+	case jsxTurns <- struct{}{}:
+		return func() { <-jsxTurns }, nil
+	case <-ctx.Done():
+		return nil, errors.New("too many scripts of artifacts are being compiled; try again")
+	}
+}
+
+// jsxResult is a source's compiled code, or why it doesn't compile: known
+// till until when that was the time it took, for good (zero) otherwise.
+type jsxResult struct {
+	code  string
+	err   error
+	until time.Time
+}
 
 var (
 	sucraseOnce   sync.Once
 	sucraseProg   *moejs.Script
 	sucraseLoadEr error
 
-	jsxCacheMu sync.Mutex
-	jsxCache   = map[string]string{}
+	jsxCacheMu   sync.Mutex
+	jsxCache     = map[string]jsxResult{}
+	jsxCacheHeld int // the bytes of jsxCache's code
 
 	jsxOfflineImportRe = lazyre.New(`(?m)^[ \t]*import\s+([\s\S]*?)\s+from\s+["']([^"']+)["']\s*;?[ \t]*$`)
 	jsxExportDefaultRe = lazyre.New(`(?m)^[ \t]*export[ \t]+default[ \t]+`)
 	jsxNamedExportRe   = lazyre.New(`(?m)^[ \t]*export[ \t]+((?:async[ \t]+)?(?:function|const|let|var|class)\b)`)
+	jsxScriptEndRe     = lazyre.New(`(?i)</(script)`)
 	jsxAsAliasRe       = lazyre.New(`\b([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)\b`)
 )
 
@@ -135,12 +167,43 @@ func rewriteOfflineModuleImports(code string) string {
 	})
 }
 
+func jsxCached(key string) (jsxResult, bool) {
+	jsxCacheMu.Lock()
+	defer jsxCacheMu.Unlock()
+	hit, ok := jsxCache[key]
+	if ok && !hit.until.IsZero() && time.Now().After(hit.until) {
+		return jsxResult{}, false
+	}
+	return hit, ok
+}
+
+func jsxKeep(key string, res jsxResult) {
+	if len(res.code) > jsxCacheOne {
+		return
+	}
+	jsxCacheMu.Lock()
+	defer jsxCacheMu.Unlock()
+	drop := func(k string) {
+		jsxCacheHeld -= len(jsxCache[k].code)
+		delete(jsxCache, k)
+	}
+	drop(key)
+	for k := range jsxCache {
+		if len(jsxCache) < jsxCacheMax && jsxCacheHeld+len(res.code) <= jsxCacheBytes {
+			break
+		}
+		drop(k)
+	}
+	jsxCache[key] = res
+	jsxCacheHeld += len(res.code)
+}
+
 // TransformJSX compiles a .jsx, .tsx, or .ts source string into standard
 // browser JavaScript (React.createElement classic runtime, TypeScript types
-// stripped, offline library imports rewritten).
-func TransformJSX(filename, src string) (string, error) {
-	if len(src) > MaxPage {
-		return "", fmt.Errorf("source exceeds %d bytes", MaxPage)
+// stripped, offline library imports rewritten). It stops when ctx ends.
+func TransformJSX(ctx context.Context, filename, src string) (string, error) {
+	if len(src) > MaxScriptSource {
+		return "", fmt.Errorf("a script to compile is at most %d MiB", MaxScriptSource>>20)
 	}
 	ext := strings.ToLower(filepath.Ext(filename))
 	transforms := []string{"typescript", "jsx"}
@@ -149,79 +212,81 @@ func TransformJSX(filename, src string) (string, error) {
 	}
 	sum := sha256.Sum256([]byte(ext + "\x00" + src))
 	key := hex.EncodeToString(sum[:])
-
-	jsxCacheMu.Lock()
-	if hit, ok := jsxCache[key]; ok {
-		jsxCacheMu.Unlock()
-		return hit, nil
+	if hit, ok := jsxCached(key); ok {
+		return hit.code, hit.err
 	}
-	jsxCacheMu.Unlock()
+	done, err := takeJSXTurn(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	// another request may have compiled it while this one waited
+	if hit, ok := jsxCached(key); ok {
+		return hit.code, hit.err
+	}
+	cctx, cancel := context.WithTimeout(ctx, jsxCompileTimeout)
+	defer cancel()
+	code, refused, err := compileJSX(cctx, filename, src, transforms)
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err() // whoever asked left: nothing learned
+	case err == nil, refused && cctx.Err() == nil:
+		jsxKeep(key, jsxResult{code: code, err: err})
+	case refused:
+		jsxKeep(key, jsxResult{err: err, until: time.Now().Add(time.Minute)})
+	}
+	return code, err
+}
 
+// compileJSX runs Sucrase over src. refused: the source is why it failed.
+func compileJSX(ctx context.Context, filename, src string, transforms []string) (code string, refused bool, err error) {
 	prog, err := loadSucraseScript()
 	if err != nil {
-		return "", fmt.Errorf("failed to load embedded Sucrase compiler: %w", err)
+		return "", false, fmt.Errorf("failed to load embedded Sucrase compiler: %w", err)
 	}
-
 	pre := rewriteOfflineModuleImports(src)
 	vm := moejs.NewRuntime(moejs.Options{MutableIntrinsics: true, MaxDynamicSource: -1, MemoryLimit: jsxCompileHeap})
-	ctx, cancel := context.WithTimeout(context.Background(), jsxCompileTimeout)
-	defer cancel()
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			vm.Interrupt(ctx.Err())
-		}
-	}()
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt(ctx.Err()) })
+	defer stop()
 
 	if _, err := vm.RunScript(prog); err != nil {
-		return "", fmt.Errorf("sucrase init error: %w", err)
+		return "", false, fmt.Errorf("sucrase init error: %w", err)
 	}
 	srcJSON, _ := json.Marshal(pre)
 	trJSON, _ := json.Marshal(transforms)
 	callSrc := fmt.Sprintf(`Sucrase.transform(%s, { transforms: %s, jsxRuntime: "classic", production: true }).code`, string(srcJSON), string(trJSON))
 	callProg, err := moejs.CompileScript("compile-jsx.js", callSrc)
 	if err != nil {
-		return "", err
+		return "", true, err
 	}
 	val, err := vm.RunScript(callProg)
 	if err != nil {
-		return "", fmt.Errorf("JSX/TSX compile error in %s: %w", filename, err)
+		return "", true, fmt.Errorf("JSX/TSX compile error in %s: %w", filename, err)
 	}
 	compiled := val.String()
 	if compiled == "" && strings.TrimSpace(src) != "" {
-		return "", errors.New("JSX/TSX compiler returned empty output")
+		return "", true, errors.New("JSX/TSX compiler returned empty output")
 	}
-
-	jsxCacheMu.Lock()
-	if len(jsxCache) >= jsxCacheMax {
-		for k := range jsxCache {
-			delete(jsxCache, k)
-			break
-		}
-	}
-	jsxCache[key] = compiled
-	jsxCacheMu.Unlock()
-	return compiled, nil
+	return compiled, false, nil
 }
 
 // WrapStandaloneJSX compiles a standalone React .jsx or .tsx component into a
 // complete offline HTML5 artifact page wired with React 18, ReactDOM, Twind
 // (Tailwind CSS), Lucide icons, and any additional offline libs imported by src.
-func WrapStandaloneJSX(filename, src, title string) ([]byte, error) {
+func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte, error) {
 	// Capture default export into globalThis.__MagpieApp and strip remaining named exports
 	// so the compiled component runs cleanly inside a classic <script> with zero CDN.
 	adapted := jsxExportDefaultRe.ReplaceAllString(src, "globalThis.__MagpieApp = ")
 	adapted = jsxNamedExportRe.ReplaceAllString(adapted, "$1")
-	compiled, err := TransformJSX(filename, adapted)
+	compiled, err := TransformJSX(ctx, filename, adapted)
 	if err != nil {
 		return nil, err
 	}
-	// Escape </script> inside inline JS safely.
-	safeJS := strings.ReplaceAll(compiled, "</script>", `<\/script>`)
-	safeJS = strings.ReplaceAll(safeJS, "</SCRIPT>", `<\/SCRIPT>`)
+	// Text in the component never ends the script it is in: a browser takes
+	// </script in any case, with anything after it, and reads on past the
+	// script's end after <!--.
+	safeJS := jsxScriptEndRe.ReplaceAllString(compiled, `<\/$1`)
+	safeJS = strings.ReplaceAll(safeJS, "<!--", `\x3c!--`)
 
 	if strings.TrimSpace(title) == "" {
 		title = strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
