@@ -70,8 +70,8 @@ const (
 	// open is heard only when the file is closed, and Codex holds its
 	// rollout open for the whole session.
 	listedFor = 2 * time.Minute
-	// hotFor is how long after one of its files was written a folder is
-	// listed on every read: a session being written may hold its file
+	// hotFor is how long after it was written a file is asked after on
+	// every read of its folder: a session being written may hold its file
 	// open, and nothing is heard of it until it closes.
 	hotFor = 15 * time.Minute
 	// trustFor is how long after a Watch a listing is taken as current: a
@@ -314,12 +314,12 @@ func watchedDir(dir string) bool {
 	return false
 }
 
-// mark records l, a listing begun at seq, as current as of then, or, with
+// mark records l, a listing begun at seq and began, as current as of then, or, with
 // seq 0, as nothing the watch vouches for. Every listing Stats makes is
 // marked, so an array used again for another folder's listing, or freed
 // and its address given to another, never keeps an earlier one's word:
 // the address is kept, not the array.
-func mark(l Listing, seq uint64) {
+func mark(l Listing, seq uint64, began time.Time) {
 	if cap(l) == 0 {
 		return
 	}
@@ -339,47 +339,125 @@ func mark(l Listing, seq uint64) {
 			newest = max(newest, e.Mod)
 		}
 	}
-	watched.at[key] = listed{seq, time.Now(), newest}
+	watched.at[key] = listed{seq, began, newest}
 }
 
 // current is whether l, dir's last listing, is still what dir holds: the
-// watch has heard of no change in dir since l was listed.
+// watch has heard of no change in dir since l was listed. l is the
+// caller's alone: a file in it that may be held open is asked after by
+// itself, and what it is now is put in l.
 func current(dir string, l Listing) bool {
 	if cap(l) == 0 {
 		return false
 	}
-	watched.Lock()
-	defer watched.Unlock()
-	if !watched.active || !watchedDir(dir) {
-		return false
-	}
-	at, ok := watched.at[uintptr(unsafe.Pointer(unsafe.SliceData(l[:cap(l)])))]
-	if !ok || at.seq <= watched.since || at.seq <= watched.all || time.Since(at.when) > listedFor || time.Since(watched.synced) > trustFor {
-		return false
-	}
-	if time.Since(time.Unix(0, at.newest)) < hotFor {
-		return false
-	}
+	key := uintptr(unsafe.Pointer(unsafe.SliceData(l[:cap(l)])))
 	dir = filepath.Clean(dir)
-	if watched.dirty[dir] >= at.seq {
+	var held [8]string // the folders above dir, and dir, that may be others now
+	moved := held[:0]
+	watched.Lock()
+	at, ok := watched.at[key]
+	if !ok || !unheard(dir, at) {
+		watched.Unlock()
 		return false
 	}
-	// a change in a folder above dir, up to its root's own, is word of a
-	// change in dir: a folder renamed in whole under dir's name is heard
-	// only in the folder that holds it, and Codex appends history.jsonl,
-	// in the root, at each prompt while the rollout it writes stays open
-	// and unheard
+	// a change in a folder above dir may be word of a change in dir: a
+	// folder renamed in whole under its name is heard only in the folder
+	// that holds it
 	for _, r := range watched.roots {
 		for _, top := range [2]string{r.given, r.real} {
 			if !within(dir, top) {
 				continue
 			}
 			for p := dir; len(p) > len(top); p = filepath.Dir(p) {
-				if watched.dirty[filepath.Dir(p)] >= at.seq {
+				in := filepath.Dir(p)
+				if watched.dirty[in] < at.seq {
+					continue
+				}
+				// in the root itself it is taken as one: Codex appends
+				// history.jsonl there at each prompt, while the rollout it
+				// writes stays open and unheard
+				if len(in) <= len(top) {
+					watched.Unlock()
 					return false
+				}
+				if !slices.Contains(moved, p) {
+					moved = append(moved, p)
 				}
 			}
 		}
+	}
+	watched.Unlock()
+	// Anything else written in the folder above changed nothing here: a
+	// session of a Claude Code project appended to had every folder under
+	// the project listed again, each session's subagents among them, 6,366
+	// files of one session on every Sessions poll (#2278). A folder renamed
+	// or moved is one whose own change time moved.
+	for _, p := range moved {
+		if changedSince(p, at.when) {
+			return false
+		}
+	}
+	return hotStill(dir, l, key, at)
+}
+
+// unheard is whether a listing at of dir can be taken as it was, by what
+// the watch has heard of dir itself. watched is held.
+func unheard(dir string, at listed) bool {
+	return watched.active && watchedDir(dir) &&
+		at.seq > watched.since && at.seq > watched.all && at.seq > watched.dirty[dir] &&
+		time.Since(at.when) <= listedFor && time.Since(watched.synced) <= trustFor
+}
+
+// changedSince is whether folder p changed since at, a rename of it
+// included, or can't be read.
+func changedSince(p string, at time.Time) bool {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return true
+	}
+	// a second either way: a file system may keep whole seconds
+	return changeTime(fi).After(at.Add(-time.Second))
+}
+
+// hotStill asks after each file of l, dir's listing, written within
+// hotFor, whose writes since may be unheard, and puts what it is now in l.
+// It is false when dir is better listed again: so many of them are hot, or
+// one can't be read. The others are as they were listed: the watch hears
+// of a file that is closed.
+func hotStill(dir string, l Listing, key uintptr, at listed) bool {
+	hot := time.Now().Add(-hotFor).UnixNano()
+	if at.newest <= hot {
+		return true
+	}
+	n := 0
+	for _, e := range l {
+		if e.Mode == 0 && e.Mod > hot {
+			n++
+		}
+	}
+	if n > max(4, len(l)/4) {
+		return false // listing it costs less than asking after each
+	}
+	newest := at.newest
+	for i := range l {
+		e := &l[i]
+		if e.Mode != 0 || e.Mod <= hot {
+			continue
+		}
+		fi, err := os.Lstat(dir + string(filepath.Separator) + e.Name)
+		if err != nil || !fi.Mode().IsRegular() {
+			return false
+		}
+		e.Size, e.Mod = fi.Size(), fi.ModTime().UnixNano()
+		newest = max(newest, e.Mod)
+	}
+	if newest != at.newest {
+		watched.Lock()
+		if now, ok := watched.at[key]; ok && now == at {
+			now.newest = newest
+			watched.at[key] = now
+		}
+		watched.Unlock()
 	}
 	return true
 }

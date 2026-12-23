@@ -64,6 +64,7 @@ import (
 	"os"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -99,6 +100,15 @@ func devOf(fi os.FileInfo) uint64 {
 		return uint64(st.Dev)
 	}
 	return 0
+}
+
+// changeTime is when fi's folder last changed: an entry of it, or its own
+// name or place.
+func changeTime(fi os.FileInfo) time.Time {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return time.Unix(st.Ctimespec.Unix())
+	}
+	return time.Now()
 }
 
 //export direntHeard

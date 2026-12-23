@@ -5,6 +5,7 @@ package dirent
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -42,6 +43,10 @@ func sizeOf(t *testing.T, root, dir, name string) (int64, bool) {
 	return s.Size, ok
 }
 
+// settled waits until the folders just made are older than a listing by
+// more than the second a change time may be out by, as a user's are.
+func settled() { time.Sleep(1100 * time.Millisecond) }
+
 // quiet is whether dir is no longer read, after a few reads to settle.
 func quiet(t *testing.T, root, dir string) bool {
 	t.Helper()
@@ -66,6 +71,7 @@ func dayFolder(t *testing.T) (root, day, rollout string) {
 		t.Fatal(err)
 	}
 	aged(t, rollout)
+	settled()
 	Watch(root)
 	t.Cleanup(Forget)
 	return root, day, rollout
@@ -254,4 +260,200 @@ func TestFolderReplacedWholeIsReadAgain(t *testing.T) {
 	if !quiet(t, root, day) {
 		t.Fatal("the new folder was read on every Stats after it settled")
 	}
+}
+
+// A write in the folder above, as a session of a Claude Code project
+// appended to beside its sessions' own folders, has none of the folders
+// under it read again: every Sessions poll listed every subagents folder
+// of the project being worked in, 6,366 files of one session (#2278).
+func TestWriteAboveKeepsFoldersUnder(t *testing.T) {
+	root, subagents, session := projectFolder(t)
+	if !quiet(t, root, subagents) {
+		t.Fatal("an unchanged watched folder was read again")
+	}
+	for i := range 5 {
+		appendTo(t, session, "{}\n")
+		Watch(root)
+		if _, read := statsOf(t, subagents); read {
+			t.Fatalf("append %d to a session: its project's subagents folder was read again", i)
+		}
+		fi, _ := os.Stat(session)
+		if n, _ := sizeOf(t, root, filepath.Dir(session), "s.jsonl"); n != fi.Size() {
+			t.Fatalf("append %d: read %d bytes, the session has %d", i, n, fi.Size())
+		}
+	}
+	appendTo(t, filepath.Join(subagents, "agent-a.jsonl"), "{}\n")
+	if n, _ := sizeOf(t, root, subagents, "agent-a.jsonl"); n != 6 {
+		t.Fatalf("a subagent's write: read %d bytes, the file has 6", n)
+	}
+}
+
+// A folder between the root and the one read, renamed in whole or moved
+// away, written in there and put back, has the folders under it read
+// again: what happened to it elsewhere was heard nowhere.
+func TestFolderAboveMovedIsReadAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		move func(t *testing.T, sid, away string)
+	}{
+		{"put back", func(t *testing.T, sid, away string) {
+			if err := os.Rename(sid, away); err != nil {
+				t.Fatal(err)
+			}
+			appendTo(t, filepath.Join(away, "subagents", "agent-a.jsonl"), "{}\n")
+			aged(t, filepath.Join(away, "subagents", "agent-a.jsonl"))
+			if err := os.Rename(away, sid); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another", func(t *testing.T, sid, away string) {
+			if err := os.MkdirAll(filepath.Join(away, "subagents"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a := filepath.Join(away, "subagents", "agent-a.jsonl")
+			if err := os.WriteFile(a, []byte("{}\n{}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			aged(t, a)
+			if err := os.Rename(sid, sid+".old"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(away, sid); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, subagents, _ := projectFolder(t)
+			if !quiet(t, root, subagents) {
+				t.Fatal("an unchanged watched folder was read again")
+			}
+			tc.move(t, filepath.Dir(subagents), filepath.Join(t.TempDir(), "sid"))
+			if n, _ := sizeOf(t, root, subagents, "agent-a.jsonl"); n != 6 {
+				t.Fatalf("read %d bytes, the file has 6", n)
+			}
+		})
+	}
+}
+
+// Of a folder with a file written lately only that file is asked after,
+// and what an unheard write to it made of it is seen; one with many such
+// files is listed.
+func TestHotFolderAsksAfterItsHotFile(t *testing.T) {
+	root, day, rollout := dayFolder(t)
+	names := make([]string, 60)
+	for i := range names {
+		names[i] = filepath.Join(day, "rollout-b"+strconv.Itoa(i)+".jsonl")
+		if err := os.WriteFile(names[i], nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		aged(t, names[i])
+	}
+	f, err := os.OpenFile(rollout, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	f.WriteString("{}\n")
+	statsAfter(t, root, day)
+	for i := range 20 {
+		f.WriteString("{}\n")
+		fi, _ := os.Stat(rollout)
+		l, read := statsAfter(t, root, day)
+		if read {
+			t.Fatalf("write %d: the folder was listed for its one hot file", i)
+		}
+		s, _ := l.Get("rollout-a.jsonl")
+		if s.Size != fi.Size() || !s.ModTime().Equal(fi.ModTime()) {
+			t.Fatalf("write %d to the open file: read %d bytes of %v, the file has %d of %v", i, s.Size, s.ModTime(), fi.Size(), fi.ModTime())
+		}
+	}
+	for _, n := range names[:len(names)/2] {
+		if err := os.Chtimes(n, time.Now(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	statsAfter(t, root, day)
+	if _, read := statsAfter(t, root, day); !read {
+		t.Fatal("half the folder's files were asked after one by one")
+	}
+}
+
+// A file written all along is asked after for as long as it is, though it
+// was written lately only once when its folder was listed; and one made
+// since, and still open, is in the next listing.
+func TestHotFileStaysHot(t *testing.T) {
+	root, day, rollout := dayFolder(t)
+	f, err := os.OpenFile(rollout, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// at the listing it is about to be a file written long ago
+	if err := os.Chtimes(rollout, time.Now(), time.Now().Add(-hotFor+2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	statsAfter(t, root, day)
+	statsAfter(t, root, day)
+	until := time.Now().Add(2500 * time.Millisecond)
+	for i := 0; time.Now().Before(until); i++ {
+		f.WriteString("{}\n")
+		fi, _ := os.Stat(rollout)
+		l, _ := statsAfter(t, root, day)
+		if s, _ := l.Get("rollout-a.jsonl"); s.Size != fi.Size() {
+			t.Fatalf("write %d to the open file: read %d bytes, the file has %d", i, s.Size, fi.Size())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	g, err := os.Create(filepath.Join(day, "rollout-new.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	g.WriteString("{}\n")
+	if l, _ := statsAfter(t, root, day); len(l) != 2 {
+		t.Fatalf("a file made and still open isn't in the listing: %d entries", len(l))
+	}
+}
+
+// statsAfter is statsOf dir after a Watch of root.
+func statsAfter(t *testing.T, root, dir string) (Listing, bool) {
+	t.Helper()
+	Watch(root)
+	return statsOf(t, dir)
+}
+
+func appendTo(t *testing.T, path, s string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(s)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// projectFolder is a watched root with a Claude Code project in it: a
+// session's file, and another session's folder of subagents.
+func projectFolder(t *testing.T) (root, subagents, session string) {
+	t.Helper()
+	root = t.TempDir()
+	project := filepath.Join(root, "-work")
+	subagents = filepath.Join(project, "sid", "subagents")
+	if err := os.MkdirAll(subagents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	session = filepath.Join(project, "s.jsonl")
+	for _, p := range []string{session, filepath.Join(subagents, "agent-a.jsonl")} {
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		aged(t, p)
+	}
+	settled()
+	Watch(root)
+	t.Cleanup(Forget)
+	return root, subagents, session
 }

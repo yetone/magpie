@@ -80,7 +80,7 @@ func Stats(dir string) (Listing, bool) {
 		}
 		return old, true
 	}
-	seq := begin(dir)
+	seq, began := begin(dir), time.Now()
 	reads.Add(1)
 	l, ok := stats(dir, room, old)
 	if old != nil {
@@ -92,7 +92,7 @@ func Stats(dir string) (Listing, bool) {
 		return nil, false
 	}
 	slices.SortFunc(l, func(a, b Entry) int { return cmp.Compare(a.Name, b.Name) })
-	mark(l, seq)
+	mark(l, seq, began)
 	return l, true
 }
 
