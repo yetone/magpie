@@ -21,17 +21,20 @@ import (
 
 // ---- Anthropic Messages -----------------------------------------------------
 
+// blockSource is where a picture, a video or a document of a block is.
+type blockSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data,omitempty"`
+	URL       string `json:"url,omitempty"`
+}
+
 type aBlock struct {
 	Type string `json:"type"`
 	// text
 	Text string `json:"text,omitempty"`
 	// image
-	Source *struct {
-		Type      string `json:"type"`
-		MediaType string `json:"media_type,omitempty"`
-		Data      string `json:"data,omitempty"`
-		URL       string `json:"url,omitempty"`
-	} `json:"source,omitempty"`
+	Source *blockSource `json:"source,omitempty"`
 	// tool_use
 	ID    string          `json:"id,omitempty"`
 	Name  string          `json:"name,omitempty"`
@@ -48,30 +51,9 @@ type aBlock struct {
 	// sealed: a redacted_thinking or ServerBlock as the upstream wrote it,
 	// which goes back as it came (Part.Sealed, #1445, #9689)
 	sealed json.RawMessage
-}
-
-// MarshalJSON writes a thinking block's text even when it is empty.
-// Messages requires the field: a signed block with no text (Claude Code's
-// thinking when its display is omitted) sent without it is refused,
-// "messages.N.content.0.thinking.thinking: Field required" (#1447). Every
-// other block keeps its omitempty fields.
-func (b aBlock) MarshalJSON() ([]byte, error) {
-	type plain aBlock
-	if len(b.sealed) > 0 {
-		return b.sealed, nil
-	}
-	if b.Type != "thinking" {
-		return json.Marshal(plain(b))
-	}
-	// a thinking block always says its signature, empty for one magpie
-	// sends unsigned (noReasoning, or a turn's thinking replayed): the
-	// Messages API schema has it as a string, and OpenRouter's endpoint
-	// turns a block without one away (#2883)
-	return json.Marshal(struct {
-		plain
-		Thinking  string `json:"thinking"`
-		Signature string `json:"signature"`
-	}{plain(b), b.Thinking, b.Signature})
+	// holds: the blocks of a tool_result built here with images in it. One
+	// with neither these nor Content answers with its Text.
+	holds []aBlock
 }
 
 // ephemeral marks a prompt-cache breakpoint.
@@ -1577,24 +1559,13 @@ func withOutputEffort(body []byte, levels []string) []byte {
 // imageBlock is an image as an Anthropic block: inline, or by its URL.
 func imageBlock(p Part) aBlock {
 	b := aBlock{Type: "image"}
-	b.Source = &struct {
-		Type      string `json:"type"`
-		MediaType string `json:"media_type,omitempty"`
-		Data      string `json:"data,omitempty"`
-		URL       string `json:"url,omitempty"`
-	}{}
+	b.Source = &blockSource{}
 	if p.URL != "" && p.Data == "" {
 		b.Source.Type, b.Source.URL = "url", p.URL
 	} else {
 		b.Source.Type, b.Source.MediaType, b.Source.Data = "base64", p.MediaType, p.Data
 	}
 	return b
-}
-
-// aMessage is one message of a request built for a Messages upstream.
-type aMessage struct {
-	Role    string   `json:"role"`
-	Content []aBlock `json:"content"`
 }
 
 // interruptedTool is what an unanswered call gets, as pairToolMessages and
@@ -1631,37 +1602,29 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 		// asked for in words
 		r = r.inSystem()
 	}
-	var msgs []aMessage
-	push := func(role string, blocks []aBlock) {
-		if len(blocks) == 0 {
-			return
-		}
-		if n := len(msgs); n > 0 && msgs[n-1].Role == role && role != "system" {
-			msgs[n-1].Content = append(msgs[n-1].Content, blocks...)
-			return
-		}
-		msgs = append(msgs, aMessage{Role: role, Content: blocks})
-	}
+	turns := newTurnBlocks(r.Messages)
+	var results, rest []aBlock // the message's in hand
 	for _, m := range r.Messages {
-		var results, rest []aBlock
-		for _, p := range m.Parts {
+		results, rest = results[:0], rest[:0]
+		for i := range m.Parts {
+			p := &m.Parts[i]
 			switch p.Kind {
 			case Text:
 				if strings.TrimSpace(p.Text) != "" {
 					rest = append(rest, aBlock{Type: "text", Text: p.Text, CacheControl: partMark(p.cache)})
 				}
 			case File:
-				if isVideo(p) && !r.videoOff {
-					b := videoBlock(p)
+				if isVideo(*p) && !r.videoOff {
+					b := videoBlock(*p)
 					b.CacheControl = partMark(p.cache)
 					rest = append(rest, b)
 					break
 				}
-				if isAudio(p) && p.Data != "" && r.audioOn && m.Role == "user" {
+				if isAudio(*p) && p.Data != "" && r.audioOn && m.Role == "user" {
 					// the video block's shape under its own type, the
 					// user's and inline: agy-cli's plugin takes no sound
 					// by its address, nor one in the model's turn
-					b := imageBlock(p)
+					b := imageBlock(*p)
 					b.Type, b.CacheControl = "audio", partMark(p.cache)
 					rest = append(rest, b)
 					break
@@ -1670,41 +1633,36 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 					// the file itself, in Messages' own tongue (#5452): a
 					// base64 document takes a PDF only, so any other file
 					// is still told of rather than turned away with a 400
-					rest = append(rest, aBlock{Type: "document", Source: &struct {
-						Type      string `json:"type"`
-						MediaType string `json:"media_type,omitempty"`
-						Data      string `json:"data,omitempty"`
-						URL       string `json:"url,omitempty"`
-					}{Type: "base64", MediaType: p.MediaType, Data: p.Data}})
+					rest = append(rest, aBlock{Type: "document", Source: &blockSource{Type: "base64", MediaType: p.MediaType, Data: p.Data}})
 				} else {
-					rest = append(rest, aBlock{Type: "text", Text: attachmentText(p)})
+					rest = append(rest, aBlock{Type: "text", Text: attachmentText(*p)})
 				}
 			case Image:
-				b := imageBlock(p)
+				b := imageBlock(*p)
 				b.CacheControl = partMark(p.cache)
 				rest = append(rest, b)
 			case ToolCall:
 				// Anthropic takes a tool_use id only of [A-Za-z0-9_-]:
 				// another vendor's call (Devin's "Bash:0#…") goes as
 				// anthropicOutID makes it, its result named the same
-				rest = append(rest, aBlock{Type: "tool_use", ID: anthropicOutID(p.ID), Name: p.Name, Input: argsOf(p), CacheControl: partMark(p.cache)})
+				rest = append(rest, aBlock{Type: "tool_use", ID: anthropicOutID(p.ID), Name: p.Name, Input: argsOf(*p), CacheControl: partMark(p.cache)})
 			case ToolResult:
-				c, _ := json.Marshal(p.Text)
-				if raw := resultAsSent(r, p); raw != nil {
+				b := aBlock{Type: "tool_result", ToolUseID: anthropicOutID(p.CallID), IsError: p.IsError, CacheControl: partMark(p.cache)}
+				if raw := resultAsSent(r, *p); raw != nil {
 					// ToolSearch's answer, as Claude Code sent it
-					c = raw
+					b.Content = raw
 				} else if len(p.Images) > 0 {
 					// a tool_result holds images beside its text
-					var blocks []aBlock
 					if strings.TrimSpace(p.Text) != "" {
-						blocks = append(blocks, aBlock{Type: "text", Text: p.Text})
+						b.holds = append(b.holds, aBlock{Type: "text", Text: p.Text})
 					}
 					for _, im := range p.Images {
-						blocks = append(blocks, imageBlock(im))
+						b.holds = append(b.holds, imageBlock(im))
 					}
-					c, _ = json.Marshal(blocks)
+				} else {
+					b.Text = p.Text
 				}
-				results = append(results, aBlock{Type: "tool_result", ToolUseID: anthropicOutID(p.CallID), Content: c, IsError: p.IsError, CacheControl: partMark(p.cache)})
+				results = append(results, b)
 			case Thinking:
 				if p.sealedBy(sealAnthropic) {
 					rest = append(rest, aBlock{Type: "redacted_thinking", sealed: p.Sealed})
@@ -1733,12 +1691,12 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 			// relayed request goes (shapeTurnSystem)
 			role = "user"
 		}
-		push(role, append(results, rest...))
+		turns.add(role, results, rest)
 	}
 	// a conversation a client left with its exchange broken — a call whose
 	// turn was interrupted, a result whose call it dropped — is mended, as
 	// the Chat and Responses paths mend theirs, where Anthropic refuses it
-	msgs = pairToolBlocks(msgs)
+	msgs := pairToolBlocks(turns.done())
 	// Anthropic caches a prompt only up to a block marked for it, which a
 	// request from another API (Codex's, a Chat client's) never has: the
 	// conversation so far is marked at its last block, so the next turn,
@@ -1790,7 +1748,7 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 	} else if r.System != "" {
 		// the tools and system prompt, the same every turn, are cached
 		// apart from the conversation
-		out["system"] = []aBlock{{Type: "text", Text: r.System, CacheControl: systemMark}}
+		out["system"] = []any{&aBlock{Type: "text", Text: r.System, CacheControl: systemMark}}
 	}
 	maxTokens := r.MaxTokens
 	if maxTokens <= 0 {
@@ -1957,27 +1915,23 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 // well-formed exchange is built exactly as it was.
 func pairToolBlocks(msgs []aMessage) []aMessage {
 	out := make([]aMessage, 0, len(msgs))
-	var pending []string          // the calls of the assistant message in hand
-	open := map[string]bool{}     // which of them stand
-	answered := map[string]bool{} // pending calls a result answered
+	var pending []string // the calls of the assistant message in hand
 
 	// synthetic is a call's missing result
 	synthetic := func(id string) aBlock {
-		c, _ := json.Marshal(interruptedTool)
-		return aBlock{Type: "tool_result", ToolUseID: id, Content: c, IsError: true}
+		return aBlock{Type: "tool_result", ToolUseID: id, Text: interruptedTool, IsError: true}
 	}
 	// closeExchange answers the calls still open and ends the exchange
 	closeExchange := func() {
-		var blocks []aBlock
-		for _, id := range pending {
-			if !answered[id] {
-				blocks = append(blocks, synthetic(id))
-			}
+		if len(pending) == 0 {
+			return
 		}
-		if len(blocks) > 0 {
-			out = append(out, aMessage{Role: "user", Content: blocks})
+		blocks := make([]aBlock, len(pending))
+		for i, id := range pending {
+			blocks[i] = synthetic(id)
 		}
-		pending, open, answered = nil, map[string]bool{}, map[string]bool{}
+		out = append(out, aMessage{Role: "user", Content: blocks})
+		pending = pending[:0]
 	}
 	for _, m := range msgs {
 		if m.Role == "system" {
@@ -1988,10 +1942,9 @@ func pairToolBlocks(msgs []aMessage) []aMessage {
 		}
 		if m.Role == "assistant" {
 			closeExchange()
-			for _, b := range m.Content {
-				if b.Type == "tool_use" {
+			for i := range m.Content {
+				if b := &m.Content[i]; b.Type == "tool_use" {
 					pending = append(pending, b.ID)
-					open[b.ID] = true
 				}
 			}
 			// words written after a call go before it (callsLast): a
@@ -2000,31 +1953,41 @@ func pairToolBlocks(msgs []aMessage) []aMessage {
 			out = append(out, m)
 			continue
 		}
+		if answersCalls(m.Content, pending) {
+			out = append(out, aMessage{Role: "user", Content: m.Content})
+			pending = pending[:0]
+			continue
+		}
+		open := make(map[string]bool, len(pending)) // the calls no result answered yet
+		for _, id := range pending {
+			open[id] = true
+		}
 		var kept, rest []aBlock
 		for _, b := range m.Content {
 			if b.Type != "tool_result" {
 				rest = append(rest, b)
 				continue
 			}
-			if !open[b.ToolUseID] {
+			unanswered, called := open[b.ToolUseID]
+			if !called {
 				// answers no call of the exchange in hand — one another
 				// request carried, that closed already, or never there
 				rest = append(rest, resultSaid(b)...)
 				continue
 			}
-			if answered[b.ToolUseID] {
+			if !unanswered {
 				continue // a second answer: the first stands
 			}
-			answered[b.ToolUseID] = true
+			open[b.ToolUseID] = false
 			kept = append(kept, b)
 		}
 		for _, id := range pending {
-			if !answered[id] {
+			if open[id] {
 				kept = append(kept, synthetic(id))
 			}
 		}
 		out = append(out, aMessage{Role: "user", Content: append(kept, rest...)})
-		pending, open, answered = nil, map[string]bool{}, map[string]bool{}
+		pending = pending[:0]
 	}
 	closeExchange()
 	return out
@@ -2041,8 +2004,11 @@ func pairToolBlocks(msgs []aMessage) []aMessage {
 // DeepSeek's own Anthropic API sets Request.serverBlocks, so other
 // upstreams never carry sealed non-thinking blocks and stay unchanged.
 func blocksCallsLast(blocks []aBlock) []aBlock {
+	if callsLastAlready(blocks) {
+		return blocks
+	}
 	var head, calls []aBlock
-	called, moved := false, false
+	called := false
 	for _, b := range blocks {
 		switch {
 		case b.Type == "tool_use":
@@ -2053,15 +2019,11 @@ func blocksCallsLast(blocks []aBlock) []aBlock {
 		case b.Type == "thinking" || b.Type == "redacted_thinking" || len(b.sealed) > 0:
 			calls = append(calls, b)
 		default:
-			moved = true
 			if b.Type == "text" && strings.TrimSpace(b.Text) == "" {
 				continue
 			}
 			head = append(head, b)
 		}
-	}
-	if !moved {
-		return blocks
 	}
 	return append(head, calls...)
 }
@@ -2069,8 +2031,11 @@ func blocksCallsLast(blocks []aBlock) []aBlock {
 // resultSaid is what a tool_result that answers no call keeps: its text as
 // a text block, its images beside it as they came.
 func resultSaid(b aBlock) []aBlock {
-	var s string
-	if len(b.Content) > 0 && json.Unmarshal(b.Content, &s) == nil {
+	if len(b.holds) > 0 {
+		return b.holds
+	}
+	s := b.Text
+	if len(b.Content) == 0 || json.Unmarshal(b.Content, &s) == nil {
 		if strings.TrimSpace(s) == "" {
 			s = "Tool result received."
 		}

@@ -2467,7 +2467,11 @@ func marshalBody(out map[string]any, spent string) ([]byte, error) {
 				return nil, err
 			}
 			if k == spent {
-				if it, ok := list.Index(j).Interface().(bodyItem); ok {
+				at := list.Index(j)
+				if at.Kind() != reflect.Interface {
+					at = at.Addr()
+				}
+				if it, ok := at.Interface().(bodyItem); ok {
 					it.spend()
 				}
 				list.Index(j).SetZero()
