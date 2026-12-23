@@ -388,10 +388,10 @@ func TestSkydiveShortcut(t *testing.T) {
 	}
 }
 
-// The page offers the ChatGPT accounts signed in, by the names the user
-// gave them, and what is chosen stays with the other choices.
-func TestSkydiveAccountChosen(t *testing.T) {
-	s := newSky(t)
+// skyAccounts signs two ChatGPT accounts in: a@example.com, called Work, and
+// b@example.com.
+func skyAccounts(t *testing.T) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -411,6 +411,13 @@ func TestSkydiveAccountChosen(t *testing.T) {
 	}
 	provider.ForgetAccounts()
 	t.Cleanup(provider.ForgetAccounts)
+}
+
+// The page offers the ChatGPT accounts signed in, by the names the user
+// gave them, and what is chosen stays with the other choices.
+func TestSkydiveAccountChosen(t *testing.T) {
+	s := newSky(t)
+	skyAccounts(t)
 	s.ok("/api/skydive/prefs", `{"speed":"fast"}`)
 	id := provider.LoginID("codex", "b@example.com")
 	st := s.ok("/api/skydive/prefs", `{"account":"`+id+`"}`)
@@ -698,5 +705,66 @@ func TestSkydiveBootSaysWhereItIs(t *testing.T) {
 		if got := strings.Contains(rec.Body.String(), `"skydive":true`); rec.Code != http.StatusOK || got != c.want {
 			t.Errorf("%s: %d, says %v", c.name, rec.Code, got)
 		}
+	}
+}
+
+// The window that gets the keyboard has a session connected with the user's
+// choices, before a word is typed; so have the words, when that one is gone.
+// What changes those choices ends it.
+func TestSkydiveConnectsAhead(t *testing.T) {
+	s := newSky(t)
+	skyAccounts(t)
+	keys := func() { s.desk.window([]uint32{42}, true, false); s.desk.window([]uint32{42}, true, true) }
+	keys() // off
+	s.ok("/api/skydive/on", `{"on":true}`)
+	s.ok("/api/skydive/prefs", `{"instructions":"Be brief.","folder":"/tmp/x"}`)
+	s.desk.window([]uint32{42}, true, false)
+	time.Sleep(20 * time.Millisecond)
+	if s.eng.runs != 0 {
+		t.Fatalf("told %s with nobody at it", s.eng.done())
+	}
+	s.host.take()
+	s.desk.window([]uint32{42}, true, true)
+	s.orders("ahead")
+	want := skydive.Config{Model: skydive.ModelDefault, Speed: skydive.Balanced, Instructions: "Be brief.", Folder: "/tmp/x", Composer: []uint32{42}}
+	if got := s.eng.config(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("connected with %+v", got)
+	}
+	s.desk.window([]uint32{42, 43}, true, true) // it has had the keyboard all along
+	s.ok("/api/skydive/do", `{"do":"ahead"}`)
+	s.orders("ahead composer+ ahead")
+	if got := s.host.take(); got != "" {
+		t.Errorf("the host did %q", got)
+	}
+	s.ok("/api/skydive/prefs", `{"account":"`+provider.LoginID("codex", "b@example.com")+`"}`)
+	s.ok("/api/skydive/prefs", `{"instructions":"Be brief."}`) // as it was
+	s.ok("/api/skydive/forget", `{}`)
+	s.orders("ahead composer+ ahead end end")
+	// another model is asked by its own requests
+	s.ok("/api/skydive/prefs", `{"by":"openai/gpt-6.2"}`)
+	s.ok("/api/skydive/do", `{"do":"ahead"}`)
+	keys()
+	s.orders("ahead composer+ ahead end end end composer composer+")
+	s.ok("/api/skydive/prefs", `{"by":""}`)
+	s.ok("/api/skydive/do", `{"do":"text","text":"Open Notes"}`)
+	s.orders("ahead composer+ ahead end end end composer composer+ end start composer+ text:Open Notes")
+	keys() // while one is on
+	s.ok("/api/skydive/prefs", `{"instructions":"Other"}`)
+	s.ok("/api/skydive/forget", `{}`)
+	time.Sleep(20 * time.Millisecond)
+	if v := s.ok("/api/skydive", "").View; v.State != skydive.Connecting {
+		t.Errorf("the session is %s", v.State)
+	}
+}
+
+// Without a ChatGPT account there is nothing to connect.
+func TestSkydiveNothingAhead(t *testing.T) {
+	s := newSky(t)
+	s.ok("/api/skydive/on", `{"on":true}`)
+	s.desk.window([]uint32{42}, true, true)
+	s.ok("/api/skydive/do", `{"do":"ahead"}`)
+	time.Sleep(20 * time.Millisecond)
+	if s.eng.runs != 0 {
+		t.Errorf("told %s", s.eng.done())
 	}
 }

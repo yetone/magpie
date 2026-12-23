@@ -273,7 +273,15 @@
     return ask("voice", on ? { on } : { on, stay: true }); // back to typing, the keyboard stays
   };
 
-  text.addEventListener("input", () => { fault = null; grow(); draw(); });
+  // the session connects while the words are typed; one that waited too long
+  // for them is gone, and another is asked for
+  let ahead = 0;
+  text.addEventListener("input", () => {
+    fault = null; grow(); draw();
+    if (live() || !now?.on || !text.value.trim() || Date.now() - ahead < 30e3) return;
+    ahead = Date.now();
+    call("/api/skydive/do", { do: "ahead" }).catch(() => {}); // the words have it connect if this can't
+  });
   text.addEventListener("keydown", (e) => {
     // the Return that ends a word in an input method isn't one to send
     if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;

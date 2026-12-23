@@ -21,8 +21,9 @@ function desk(boot = {}) {
     view: { state: "idle", used: -1, grants: [1, 1, 2] },
     set(v) { d.view = { ...d.view, ...v }; d.seq++; wake.splice(0).forEach((f) => f()); },
     state: () => (d.available ? { available: true, on: true, shown: true, shortcut: "Ctrl+Space", prefs: d.prefs, byName: d.byName, view: { ...d.view, seq: d.seq } } : { available: false }),
-    // the asks but for the reads of the permissions and the window's height
-    did: () => d.asked.filter((a) => a.do !== "status" && a.do !== "fit").map(({ do: what, stay, ...rest }) => [what, ...Object.values(rest)].join(":") + (stay ? "+stay" : "")),
+    // the asks but for the reads of the permissions, the window's height and
+    // the connecting ahead
+    did: () => d.asked.filter((a) => !["status", "fit", "ahead"].includes(a.do)).map(({ do: what, stay, ...rest }) => [what, ...Object.values(rest)].join(":") + (stay ? "+stay" : "")),
     async route(route) {
       const req = route.request(), url = new URL(req.url());
       if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: "en", theme: "light", ...boot })};` });
@@ -121,6 +122,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await until(() => d.tall === 52, "small again");
       await text.press("Escape");
       await until(() => d.did().at(-1) === "hide");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await t.test("the session connects while the words are typed", async () => {
+      const d = desk(), page = await open(browser, d);
+      const text = page.locator("#text"), aheads = () => d.asked.filter((a) => a.do === "ahead").length;
+      await text.fill("  ");
+      assert.equal(aheads(), 0, "nothing is typed yet");
+      await text.fill("");
+      await text.pressSequentially("Open Notes");
+      await until(aheads);
+      await text.pressSequentially(" and write");
+      assert.equal(aheads(), 1, "once for all of it");
+      // long after, that one is gone
+      await page.evaluate(() => { const was = Date.now; Date.now = () => was() + 31e3; });
+      await text.pressSequentially("!");
+      await until(() => aheads() === 2);
+      assert.equal(await text.inputValue(), "Open Notes and write!");
+      // with a session on there is nothing to connect
+      d.set({ state: "ready" });
+      await said(page, "Ready for the next task");
+      await page.evaluate(() => { const was = Date.now; Date.now = () => was() + 31e3; });
+      await text.pressSequentially("?");
+      await page.waitForTimeout(100);
+      assert.equal(aheads(), 2);
       assert.deepEqual(page.errors, []);
       await page.context().close();
     });

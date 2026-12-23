@@ -57,6 +57,33 @@ beside them, then `ended`.
   `computer.stop` goes on being shown it: ChatGPT ends one only for a client
   that keeps [what it remembers](#what-is-remembered). A display chosen meanwhile is told of
   with the next task (`TestDisplayChangesWhileNothingIsAsked`).
+- **ChatGPT's session is connected before it is asked for**: when the window
+  gets the keyboard, and again as words are typed if that one is gone
+  (`skydiveDesk.ahead`, order `ahead`, `Engine.connectAhead`;
+  `TestSkydiveConnectsAhead`). Connecting took 2.3s of the 2.9s before the
+  first command (measured). Until it is asked for, the screen isn't captured,
+  the user's input isn't watched, nothing is sent, and no view shows it; the
+  client only logs one that fails (`TestAhead`, `TestClientAhead`). The offer
+  carries what every session's does: the instructions, the folder, and, when
+  the server asks, [what is remembered](#what-is-remembered). So these reach
+  OpenAI when the window is opened, not when the first task is given.
+  - The next `start` takes it over if it was offered with the same model,
+    display, drawing tools and context (`unasked.fits`,
+    `TestAheadOfAnother`); one that wasn't is ended and another offered. A
+    choice changed on the page, or what is remembered forgotten, ends it at
+    once (`skydiveDesk.unasked`).
+  - Nobody asks for it within a minute: it ends (`aheadFor`). One that fails
+    is not tried again for 5 minutes (`aheadAgain`); a `start` is, at once,
+    and says what is wrong.
+  - It never asks macOS for a permission, and there is none for another model
+    (`TestAheadOfNothing`).
+  - It isn't begun before the capture runs, so a capture that fails then is
+    still tried again with the same words (`arrived`,
+    `TestClientAheadNoPicture`).
+  - The account's use may be read before the task comes. It is kept until
+    then, and a task given past half of it waits, paused (`Client.reading`).
+  - The gateway counts one nobody asked for as any session: a row in
+    Requests without tokens.
 - `working` lasts while commands come and for 6s after (`atWork`).
 - Commands are done one after another. What came of them is told in events of
   up to 16 (`atOnce`): the server confirms each event with a failure in it and
@@ -257,7 +284,8 @@ another model is chosen: that one can't hear.
 
 ## Lock order
 
-`turn`, `words`, then `life` or `sound`, then `mu`, in the engine. Nothing that
+`turn`, `words`, then `life` or `sound`, then `mu`, in the engine. `life` is held over a whole start or end, so that a session connected ahead is
+either taken over or ended (`TestAheadAskedAtTheEnd`). Nothing that
 macOS answers is waited for under `mu`. The `Executor` posts each key, button
 and move with its own `mu` held, after a look at the context, so a stop finds
 either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
