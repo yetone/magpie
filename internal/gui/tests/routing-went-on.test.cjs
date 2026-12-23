@@ -11,7 +11,9 @@
 // says the agent got the earlier error (Try.Earlier). A member slow to
 // begin again and again (小八 on Discord) says its model rests there. The
 // only one, let go at its FirstToken and asked again (uk.jent on Discord),
-// says it was asked again, not that the request went on.
+// says it was asked again, not that the request went on. A try whose reply
+// limit went to reasoning alone (gaubeebangeel on X) says the limit didn't
+// fit, not that it was past what the window had left.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -79,6 +81,15 @@ const routes = [{
     { id: slow.id, model: slow.model, start: at(5), done: true, status: 200, ms: 2000 },
   ],
   done: true, status: 200, ms: 32000,
+}, {
+  // all of the reply limit went to reasoning, and of the larger one too
+  id: 98, seq: 98, time: at(6), agent: "claude", model: "group/v", provider: "antigravity", order: [agA, agB],
+  tries: [
+    { id: agA.id, model: agA.model, start: at(6), done: true, status: 502, ms: 20000, fail: "room", error: "Antigravity: cut at its length" },
+    { id: agA.id, model: agA.model, start: at(6), done: true, status: 502, ms: 60000, fail: "room", error: "Antigravity: cut at its length" },
+    { id: agB.id, model: agB.model, start: at(6), done: true, status: 200, ms: 4000 },
+  ],
+  done: true, status: 200, ms: 84000,
 }];
 
 function serve(lang) {
@@ -113,19 +124,19 @@ function serve(lang) {
 const want = {
   en: { went: "and the request goes on to b@example.com before any of the reply reaches Claude Code", gets: ["wouldn't fix", "so Claude Code gets"], passed: "passed to", row: "went on to the next",
     left: "nobody is left to try, so Claude Code gets the error", on: "goes on to", earlier: "Claude Code gets the error an earlier try gave",
-    rests: "It rests 1 min for claude-sonnet-4-6 alone", calm: "so it doesn't rest", again: "asked again once, on a new connection" },
+    rests: "It rests 1 min for claude-sonnet-4-6 alone", calm: "so it doesn't rest", again: "asked again once, on a new connection", room: "502 · reply limit didn't fit · went on" },
   zh: { went: "请求在回复到达 Claude Code 前转给 b@example.com", gets: ["换账号也无法解决", "Claude Code 收到此错误"], passed: "已交给", row: "已转给下一个",
     left: "且无其他可试，Claude Code 收到此错误", on: "转给", earlier: "Claude Code 收到的是此前某次尝试的错误",
-    rests: "连续 2 次", calm: "不休息", again: "于新连接上重问了一次" },
+    rests: "连续 2 次", calm: "不休息", again: "于新连接上重问了一次", room: "502 · 回复上限不合适 ·" },
   "zh-TW": { went: "請求在回覆到達 Claude Code 前轉給 b@example.com", gets: ["換帳號也無法解決", "Claude Code 收到此錯誤"], passed: "已交給", row: "已轉給下一個",
     left: "且無其他可試，Claude Code 收到此錯誤", on: "轉給", earlier: "Claude Code 收到的是先前某次嘗試的錯誤",
-    rests: "連續 2 次", calm: "不休息", again: "於新連線上重問了一次" },
+    rests: "連續 2 次", calm: "不休息", again: "於新連線上重問了一次", room: "502 · 回覆上限不合適 ·" },
   ja: { went: "リクエストは b@example.com に回ります", gets: ["別のアカウントでも解決しない", "Claude Code に届きます"], passed: "渡しました", row: "次に回しました",
     left: "他に試せる相手がいないため、Claude Code にエラーが届きます", on: "に回ります", earlier: "それより前の試行のエラー",
-    rests: "2 回続いた", calm: "休止しません", again: "新しい接続で 1 回だけ問い合わせ直し" },
+    rests: "2 回続いた", calm: "休止しません", again: "新しい接続で 1 回だけ問い合わせ直し", room: "502 · 応答上限が合わない ·" },
   de: { went: "die Anfrage geht an b@example.com, bevor etwas von der Antwort Claude Code erreicht", gets: ["nicht beheben würde", "daher erhält Claude Code ihn"], passed: "übergeben", row: "an den nächsten weitergegeben",
     left: "es bleibt niemand zum Versuchen, daher erhält Claude Code den Fehler", on: "geht an", earlier: "Claude Code erhält den Fehler eines früheren Versuchs",
-    rests: "2-mal hintereinander", calm: "daher pausiert es nicht", again: "einmal über eine neue Verbindung erneut gefragt" },
+    rests: "2-mal hintereinander", calm: "daher pausiert es nicht", again: "einmal über eine neue Verbindung erneut gefragt", room: "502 · Antwortlimit passte nicht ·" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -199,6 +210,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ag = steps.find((s) => s.includes("Slowpoke (") && s.includes("30"));
         assert(ag, JSON.stringify(steps));
         assert(ag.includes(w.again) && !ag.includes(w.on) && !ag.includes(w.left), ag);
+
+        // all of its reply limit was reasoning: the row says it didn't fit
+        await stepsOf(6);
+        const room = await page.locator(".rt-accts li").filter({ hasText: "a@example.com" }).first().locator("em").first().textContent();
+        assert(room.includes(w.room), room);
 
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
         assert.deepEqual(errors, []);
