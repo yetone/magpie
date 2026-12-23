@@ -214,6 +214,9 @@ var (
 	// Is one of them, with its own words
 	ErrTooLarge = errors.New("too large to publish")
 	ErrInvalid  = errors.New("not publishable")
+	// ErrAgentsFile is a page's own publish refused for a file only an
+	// agent publishes (pageMayWrite)
+	ErrAgentsFile = errors.New("only an agent publishes this file")
 )
 
 // leftFor is how old a version's folder is that meta.json doesn't have,
@@ -555,6 +558,11 @@ func PublishPage(p Publish) (*Artifact, error) {
 	if len(caps) == 0 {
 		caps = nil
 	}
+	if p.Agent == PageAgent {
+		if err := pageMayWrite(caps, files, from, removed); err != nil {
+			return nil, err
+		}
+	}
 	contract := strings.TrimSpace(p.Contract)
 	if contract == "" && prev != nil {
 		contract = prev.Contract
@@ -653,8 +661,8 @@ func PublishPage(p Publish) (*Artifact, error) {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(dst, b, 0o600); err != nil {
-			return nil, err
+		if err := writeNew(dst, b); err != nil {
+			return nil, sameName(f, err)
 		}
 		size += int64(len(b))
 	}
@@ -665,7 +673,7 @@ func PublishPage(p Publish) (*Artifact, error) {
 		}
 		got, err := copyIn(src, dst)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
+			return nil, sameName(f, err)
 		}
 		// the file may have grown since it was looked at
 		if err := fileFits(f, got); err != nil {
@@ -719,6 +727,49 @@ func PublishPage(p Publish) (*Artifact, error) {
 	}
 	notifyVersion(a.ID, n)
 	return a, nil
+}
+
+// pageMayWrite refuses, in a page's own publish, the files an endpoint may
+// run: that code is given the artifact's secrets (ctx.env), so a page that
+// could write it would read them, and so would whatever got into the page.
+// They are refused whether or not endpoints is declared yet, or a page could
+// leave one for the day an agent declares it.
+func pageMayWrite(caps Capabilities, files map[string][]byte, from map[string]string, removed map[string]bool) error {
+	names := slices.Concat(mapKeys(files), slices.Collect(maps.Keys(from)), slices.Collect(maps.Keys(removed)))
+	slices.Sort(names)
+	for _, h := range endpointHandlers(caps) {
+		for _, f := range names {
+			if strings.EqualFold(f, h) {
+				return fmt.Errorf("%w: %s is what the artifact's endpoints run, with its secrets", ErrAgentsFile, f)
+			}
+		}
+	}
+	return nil
+}
+
+// writeNew writes b to dst, which isn't there yet. Where names differ only
+// by case are one file, as on macOS and Windows, dst may be a file kept from
+// the version before under its other name: a link to that version's own file,
+// which writing over it would change.
+func writeNew(dst string, b []byte) error {
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(b)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// sameName is err, of writing the version's file f, in words when another of
+// its files already has that name here.
+func sameName(f string, err error) error {
+	if errors.Is(err, fs.ErrExist) {
+		return refuse(ErrInvalid, fmt.Errorf("%s: the version has another file this computer's disk takes for the same name", f))
+	}
+	return fmt.Errorf("%s: %w", f, err)
 }
 
 func cleanSessionContext(s string) string {

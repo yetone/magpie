@@ -209,6 +209,8 @@ func (s *Server) artifactPublish(w http.ResponseWriter, r *http.Request) {
 			artifactPublishError(w, http.StatusConflict, "conflict", err.Error(), map[string]any{"live": strconv.Itoa(now)})
 		case errors.As(err, &fl):
 			artifactPublishError(w, http.StatusBadRequest, "invalid_content", err.Error(), map[string]any{"limit": map[string]any{"kind": "files", "max": fl.Max}})
+		case errors.Is(err, artifact.ErrAgentsFile):
+			artifactAPIError(w, http.StatusForbidden, "not_granted", err.Error())
 		case errors.Is(err, artifact.ErrTooLarge):
 			artifactAPIError(w, http.StatusRequestEntityTooLarge, "too_large", err.Error())
 		case errors.Is(err, artifact.ErrInvalid):

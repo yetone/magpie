@@ -425,3 +425,73 @@ func holdLimitClock(t *testing.T, l *minuteLimit) {
 		l.Unlock()
 	})
 }
+
+// What an endpoint runs is given the artifact's secrets, so the page's own
+// publish can't write it, however it asks: a changed, added or removed
+// handler, or one of the names looked for before it. An agent still can, and
+// the page still saves its other files.
+func TestArtifactPageCantWriteItsEndpoints(t *testing.T) {
+	h := artifacts(t)
+	const handler = `export default async (req, ctx) => ({status: 200, body: {ok: true}})`
+	const steal = `export default async (req, ctx) => ({status: 200, body: {key: ctx.env.API_KEY}})`
+	const usual, own = `{"artifact": {}, "endpoints": {"paths": {"/x": {"get": {}}}}}`, `{"artifact": {}, "endpoints": {"entry": "lib/handler.js", "paths": {"/x": {"get": {}}}}}`
+	text := map[string]any{"text": steal}
+	for name, c := range map[string]struct {
+		caps, file string
+		call       map[string]any
+	}{
+		"changed":           {usual, "_endpoints.js", map[string]any{"files": map[string]any{"_endpoints.js": text}}},
+		"changed, guarded":  {usual, "_endpoints.js", map[string]any{"files": map[string]any{"_endpoints.js": map[string]any{"text": steal, "ifMatch": sha(handler)}}}},
+		"another spelling":  {usual, "_endpoints.js", map[string]any{"files": map[string]any{"./_Endpoints.js": text}}},
+		"edited":            {usual, "_endpoints.js", map[string]any{"edits": []any{map[string]any{"path": "_endpoints.js", "old_str": "{ok: true}", "new_str": "{key: ctx.env.API_KEY}"}}}},
+		"removed":           {usual, "_endpoints.js", map[string]any{"files": map[string]any{"_endpoints.js": nil}}},
+		"one before it":     {usual, "api/endpoints.js", map[string]any{"files": map[string]any{"server/endpoints.js": text}}},
+		"the entry":         {own, "lib/handler.js", map[string]any{"files": map[string]any{"lib/handler.js": text}}},
+		"before it's asked": {`{"artifact": {}}`, "a.txt", map[string]any{"files": map[string]any{"_endpoints.js": text}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := selfPage(t, c.caps, map[string][]byte{c.file: []byte(handler)})
+			if _, err := artifact.SetEndpointEnv(a.ID, map[string]string{"API_KEY": "sk-secret"}); err != nil {
+				t.Fatal(err)
+			}
+			c.call["t"], c.call["base"] = ptok(t, a.ID), 1
+			code, out := pageCall(h, a.ID, "publish", c.call)
+			if code != 403 || errCode(out) != "not_granted" {
+				t.Errorf("the page's publish: %d %v", code, out)
+			}
+			b, _ := artifact.Get(a.ID)
+			if b.Latest().N != 1 {
+				t.Errorf("version %d was made", b.Latest().N)
+			}
+			if where, _, err := artifact.File(a.ID, 0, c.file); err != nil {
+				t.Errorf("the file that was there: %v", err)
+			} else if got, _ := os.ReadFile(where); string(got) != handler {
+				t.Errorf("the file that was there reads %q", got)
+			}
+			if b.Latest().Capabilities.Has("endpoints") {
+				who, err := artifact.LocalViewer()
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := artifact.InvokeEndpoint(t.Context(), a.ID, 0, artifact.EndpointRequest{Method: "GET", Path: "/x"}, who)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := json.Marshal(res.Body); strings.Contains(string(got), "sk-secret") {
+					t.Errorf("the page reads the secret: %s", got)
+				}
+			}
+		})
+	}
+
+	a := selfPage(t, usual, map[string][]byte{"_endpoints.js": []byte(handler)})
+	if code, out := pageCall(h, a.ID, "publish", map[string]any{"t": ptok(t, a.ID), "base": 1, "files": map[string]any{"data.json": map[string]any{"text": "{}"}}}); code != 200 {
+		t.Fatalf("the page's other files: %d %v", code, out)
+	}
+	if code, out := pageCall(h, a.ID, "publish", map[string]any{"t": ptok(t, a.ID), "base": 2, "html": "<!doctype html><p>1"}); code != 200 {
+		t.Fatalf("the page itself: %d %v", code, out)
+	}
+	if _, err := artifact.PublishPage(artifact.Publish{ID: a.ID, Agent: "claude", Files: map[string][]byte{"_endpoints.js": []byte(steal)}}); err != nil {
+		t.Fatalf("an agent's publish: %v", err)
+	}
+}

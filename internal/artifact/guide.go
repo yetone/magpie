@@ -65,7 +65,7 @@ Declare {"artifact": {}} ({"artifact": {"publish": false}} keeps the page from s
   await artifact.metadata([id1, id2])              // {ref: {id, title, type}}
   await artifact.search("plan", {cursor})          // when search: true declared: {entries: [{id, title, type}], cursor?}
 Embed the state as data in the page you publish (JSON in a <script type="application/json">, each < written \u003c) and render from it; never serialize the live DOM. Publish after a viewer's action, never on load, and batch quick edits into one publish.
-Codes: conflict (another view published first: this view reloads to it; don't retry), not_granted, invalid_content, too_large (a publish carries at most 64 MiB: save big files over several; a file is at most 512 MiB, an HTML one 16 MiB, a version 1 GiB), revoked.`},
+Codes: conflict (another view published first: this view reloads to it; don't retry), not_granted (also for the script the page's endpoints run: only you publish it), invalid_content, too_large (a publish carries at most 64 MiB: save big files over several; a file is at most 512 MiB, an HTML one 16 MiB, a version 1 GiB), revoked.`},
 	{"assets", `assets: files people add to the page (images, video, PDF, fonts, CSV, text; 20 MiB each).
 Declare {"assets": {}}.
   const assets = await claude.use("assets")

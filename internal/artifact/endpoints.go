@@ -146,21 +146,27 @@ func MatchEndpointPath(paths map[string]map[string]json.RawMessage, method, reqP
 	return nil, false
 }
 
+// endpointHandlers is the files an artifact with caps may run as its
+// endpoints' handler, the first that is there: EndpointsConfig.Entry, then
+// the usual names.
+func endpointHandlers(caps Capabilities) []string {
+	var names []string
+	if raw, ok := caps["endpoints"]; ok {
+		if cfg, err := ParseEndpointsConfig(raw); err == nil && cfg.Entry != "" {
+			names = append(names, cfg.Entry)
+		}
+	}
+	return append(names, "_endpoints.js", "endpoints.js", "server/endpoints.js", "api/endpoints.js")
+}
+
 // EndpointHandlerFile locates the endpoint script file inside version n of
-// artifact id, honoring EndpointsConfig.Entry or standard defaults.
+// artifact id (endpointHandlers).
 func EndpointHandlerFile(a *Artifact, n int) (name string, src string, err error) {
 	v := a.Version(n)
 	if v == nil {
 		return "", "", ErrNotFound
 	}
-	var candidates []string
-	if raw, ok := v.Capabilities["endpoints"]; ok {
-		if cfg, perr := ParseEndpointsConfig(raw); perr == nil && cfg.Entry != "" {
-			candidates = append(candidates, cfg.Entry)
-		}
-	}
-	candidates = append(candidates, "_endpoints.js", "endpoints.js", "server/endpoints.js", "api/endpoints.js")
-	for _, c := range candidates {
+	for _, c := range endpointHandlers(v.Capabilities) {
 		p, _, ferr := File(a.ID, v.N, c)
 		if ferr != nil {
 			continue

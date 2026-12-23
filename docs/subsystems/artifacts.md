@@ -36,6 +36,10 @@ Rules:
   one removes it. With `Base` set, a publish over a newer version is
   refused (`ErrConflict`), so an agent never writes over a change it
   didn't read.
+- A file given now is written only where none is (`writeNew`, `copyIn`).
+  Where names differing by case are one file (macOS, Windows), writing
+  `DATA.json` beside a kept `data.json` would write through its link, over
+  every version that has it; it is refused (`ErrInvalid`).
 - The title is the page's own `<title>` (`PageTitle`), else the one given.
 - Sizes: a page up to `MaxPage` (16 MiB), an HTML file beside it the
   same (both are read whole to put the runtime in each time they are
@@ -1726,6 +1730,10 @@ usemagpie.ai, so its visitors use it together
     Teredo) is refused too. A fake-IP resolver's answer (Clash's TUN) is
     dialled; the same address written in the URL is not. Each redirect is
     judged again. An `env.json` that can't be read fails the call.
+    A page's own publish can't add, change or remove any file the endpoints
+    may run (`endpointHandlers`: `entry`, then the usual names), declared or
+    not: it would read `ctx.env` through it (`pageMayWrite`, `ErrAgentsFile`,
+    `not_granted`). An agent's publish can.
   - `server` supports `baseSeq` Operational Transformation for concurrent text
     splices (local + Cloudflare ShareLive), plus `server.lazy`, `server.digest`,
     `server.capture`, and `server.follow`. Shared `rt/endpoints` adds query
