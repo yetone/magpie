@@ -17,10 +17,10 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 function desk(boot = {}) {
   let wake = [];
   const d = {
-    seq: 1, asked: [], reads: 0, refuse: "", on: false, shortcut: "Ctrl+Space", prefs: {},
+    seq: 1, asked: [], reads: 0, refuse: "", on: false, shortcut: "Ctrl+Space", prefs: {}, accounts: undefined,
     view: { state: "idle", used: -1, grants: [1, 1, 2], displays: [{ id: 1, name: "", main: true }] },
     set(v) { d.view = { ...d.view, ...v }; d.seq++; wake.splice(0).forEach((f) => f()); },
-    state: () => ({ available: true, on: d.on, shown: false, shortcut: d.shortcut, prefs: d.prefs, view: { ...d.view, seq: d.seq } }),
+    state: () => ({ available: true, on: d.on, shown: false, shortcut: d.shortcut, prefs: d.prefs, view: { ...d.view, seq: d.seq }, accounts: d.accounts }),
     did: () => d.asked.filter((a) => a.do !== "status").map((a) => JSON.stringify(a)),
     async route(route) {
       const req = route.request(), url = new URL(req.url());
@@ -221,6 +221,44 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await page.context().close();
     });
 
+    await t.test("the ChatGPT account, where there is more than one", async () => {
+      const d = desk({ skydive: true });
+      d.on = true;
+      const work = { id: "a1", user: "me@example.com", name: "Work", plan: "pro" }, home = { id: "b2", user: "home@example.com", name: "home@example.com", plan: "plus" };
+      d.accounts = [work];
+      const page = await start(browser, d);
+      await openPage(page);
+      const pick = page.locator('#skyPage [data-at="account"]'), opts = page.locator("#protoMenu button, .proto-menu button");
+      const menu = async (n) => { await pick.click(); await until("the menu", async () => (await opts.count()) === n); return (await opts.allTextContents()).map((x) => x.trim()); };
+      assert.equal(await pick.count(), 0, "one account: nothing to choose");
+      d.accounts = [work, home];
+      d.set({}); // the other is signed in while the page is open
+      await until("the row", async () => (await pick.count()) === 1);
+      assert.equal((await pick.textContent()).trim(), "Automatic");
+      assert.deepEqual(await menu(3), ["Automatic", "Work · Pro", "home@example.com · Plus"]);
+      await opts.nth(2).click();
+      await until("the account", () => d.did().at(-1) === '{"account":"b2"}');
+      await until("it shows", async () => (await pick.textContent()).trim() === "home@example.com · Plus");
+      // signed out since, it is still what is chosen, and can be given up
+      d.accounts = [work];
+      d.set({});
+      await until("it is gone", async () => (await pick.textContent()).trim() === "An account that isn't signed in");
+      assert.deepEqual(await menu(3), ["Automatic", "Work · Pro", "An account that isn't signed in"]);
+      await opts.nth(0).click();
+      await until("any account", () => d.did().at(-1) === '{"account":""}');
+      await until("nothing to choose again", async () => (await pick.count()) === 0);
+      // Hide accounts hides it here too
+      d.accounts = [work, home];
+      d.prefs = { account: "b2" };
+      await page.evaluate(() => localStorage.setItem("magpie.maskEmails", "1"));
+      await page.reload();
+      await page.waitForSelector("#nav button.on");
+      await openPage(page);
+      await until("the account is hidden", async () => !/home@example/.test(await pick.textContent()) && /Plus/.test(await pick.textContent()));
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await t.test("left, it asks nothing more", async () => {
       const d = desk({ skydive: true });
       d.on = true;
@@ -243,7 +281,8 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         d.on = true;
         d.view.grants = [2, 0, 0];
         d.view.displays = [{ id: 1, name: "", main: true }, { id: 7, name: "" }];
-        d.prefs = { folder: "/Users/me/Documents/A rather long folder/and one more in it/Skydive" };
+        d.prefs = { folder: "/Users/me/Documents/A rather long folder/and one more in it/Skydive", account: "gone" };
+        d.accounts = [{ id: "a", user: "me@example.com", name: "me@example.com", plan: "pro" }];
         const page = await start(browser, d, { viewport: { width, height: 900 }, colorScheme: "light" });
         await openPage(page);
         await page.locator("#skyPage details > summary").click();

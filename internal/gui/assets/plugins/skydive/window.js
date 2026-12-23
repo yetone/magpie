@@ -79,6 +79,9 @@
   // ended is why there is no session any more, for one the user didn't end.
   function ended(v) {
     const status = v.reason === "refused" ? +(/^HTTP (\d+)/.exec(v.error)?.[1] || 0) : 0;
+    // magpie's own no to the account chosen on the Skydive page: signed out
+    // since, resting or past its cap. No other is asked in its place.
+    if (status && v.error.includes("X-Magpie-Account:")) return t("The ChatGPT account chosen for Skydive can't be used for now. Choose another on magpie's Skydive page.");
     if (v.reason === "usage" || status === 402 || status === 429) return t("Your ChatGPT allowance is used up for now");
     if (status === 404) return t("Skydive needs a ChatGPT account. Sign one in on magpie's Providers page.");
     if (status === 401 || status === 403) return t("ChatGPT didn't open a session: this account's plan or region may not have Skydive");

@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -51,12 +52,16 @@ func TestSpawnKeepsKeysOut(t *testing.T) {
 }
 
 func TestOffer(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var path, auth, body string
+	var named []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := make([]byte, 100)
 		n, _ := r.Body.Read(b)
 		path, auth, body = r.URL.Path, r.Header.Get("Authorization"), string(b[:n])
+		named = append(named, strings.Join(r.Header.Values(gateway.AccountHeader), " "))
 		w.Header().Set(gateway.AccountHeader, "codex/7")
+		w.Header().Set("Connection", "close") // none is left open for the ask after srv.Close
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, "answer")
 	}))
@@ -68,6 +73,16 @@ func TestOffer(t *testing.T) {
 	}
 	if path != "/realtime/sd" || auth != "Bearer "+gateway.OwnKeyFor("skydive") || body != `{"o":1}` {
 		t.Errorf("asked %s with %q and %q", path, auth, body)
+	}
+	// the account chosen on the Skydive page, from the next offer on
+	for _, id := range []string{"abc", ""} {
+		if err := settings.SetSkydivePrefs(settings.SkydivePrefs{Account: id}); err != nil {
+			t.Fatal(err)
+		}
+		offer(t.Context(), "{}")
+	}
+	if got := strings.Join(named, ","); got != ",codex/abc," {
+		t.Errorf("named the accounts %q", got)
 	}
 	srv.Close()
 	if r := offer(t.Context(), "{}"); r.Status != http.StatusBadGateway || !strings.Contains(r.Body, "refused") {

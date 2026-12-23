@@ -1,18 +1,23 @@
 package gui
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 )
@@ -379,6 +384,52 @@ func TestSkydiveShortcut(t *testing.T) {
 	if st := s.ok("/api/skydive", ""); st.Shortcut != "" || st.Taken != s.host.held {
 		t.Errorf("said %+v", st)
 	}
+}
+
+// The page offers the ChatGPT accounts signed in, by the names the user
+// gave them, and what is chosen stays with the other choices.
+func TestSkydiveAccountChosen(t *testing.T) {
+	s := newSky(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", "")
+	auth := func(user, plan string) map[string]any {
+		return map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{"account_id": "acct-" + plan, "refresh_token": "r-" + plan,
+			"access_token": skyJWT(map[string]any{"exp": time.Now().Add(time.Hour).Unix()}),
+			"id_token":     skyJWT(map[string]any{"email": user, "https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": plan}})}}
+	}
+	saved, _ := json.Marshal([]map[string]any{
+		{"agent": "codex", "user": "a@example.com", "on": true, "seen": time.Now(), "plan": "pro", "auth": auth("a@example.com", "pro")},
+		{"agent": "codex", "user": "b@example.com", "on": false, "seen": time.Now(), "plan": "plus", "auth": auth("b@example.com", "plus")},
+	})
+	if err := errors.Join(os.MkdirAll(filepath.Dir(provider.Path()), 0o700), os.WriteFile(filepath.Join(filepath.Dir(provider.Path()), "logins.json"), saved, 0o600),
+		provider.SetAccountName("codex", "a@example.com", "Work")); err != nil {
+		t.Fatal(err)
+	}
+	provider.ForgetAccounts()
+	t.Cleanup(provider.ForgetAccounts)
+	s.ok("/api/skydive/prefs", `{"speed":"fast"}`)
+	id := provider.LoginID("codex", "b@example.com")
+	st := s.ok("/api/skydive/prefs", `{"account":"`+id+`"}`)
+	if st.Prefs.Account != id || st.Prefs.Speed != "fast" {
+		t.Errorf("kept %+v", st.Prefs)
+	}
+	want := []skydiveAccount{{provider.LoginID("codex", "a@example.com"), "a@example.com", "Work", "pro"}, {id, "b@example.com", "b@example.com", "plus"}}
+	if !slices.Equal(st.Accounts, want) {
+		t.Errorf("offers %+v, want %+v", st.Accounts, want)
+	}
+	if _, err := s.ask("/api/skydive/prefs", `{"account":"a\r\nb"}`); err == "" {
+		t.Error("took two lines for an account")
+	}
+	if st := s.ok("/api/skydive/prefs", `{"account":""}`); st.Prefs.Account != "" {
+		t.Errorf("Automatic is %+v", st.Prefs)
+	}
+}
+
+func skyJWT(claims map[string]any) string {
+	b, _ := json.Marshal(claims)
+	return "h." + base64.RawURLEncoding.EncodeToString(b) + ".s"
 }
 
 func TestSkydiveFolderChosen(t *testing.T) {

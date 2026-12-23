@@ -1991,6 +1991,11 @@ type SkydivePrefs struct {
 	// Model is "" for the default model, "fastest" for the one ChatGPT
 	// gives its largest plan.
 	Model string `json:"model,omitempty"`
+	// Account is the ChatGPT account its sessions are opened on, by its
+	// login's id (provider.LoginID); "" leaves it to magpie. One signed
+	// out since stays chosen: its sessions are refused, not opened on
+	// another's allowance.
+	Account string `json:"account,omitempty"`
 	// Speed is how the pointer and keys go: "" (balanced), "deliberate"
 	// or "fast".
 	Speed string `json:"speed,omitempty"`
@@ -2025,6 +2030,8 @@ func (p SkydivePrefs) Check() error {
 		return fmt.Errorf("%q isn't a Skydive model", p.Model)
 	case p.Speed != "" && p.Speed != "deliberate" && p.Speed != "fast":
 		return fmt.Errorf("%q isn't a Skydive speed", p.Speed)
+	case len(p.Account) > 200 || strings.ContainsFunc(p.Account, func(r rune) bool { return r <= ' ' || r > '~' }):
+		return fmt.Errorf("%.40q isn't an account's id", p.Account)
 	case len(p.Instructions) > SkydiveInstructionsMost:
 		return errors.New("These instructions are too long")
 	}

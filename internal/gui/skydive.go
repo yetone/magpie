@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/skydive/live"
@@ -431,13 +432,36 @@ type skydiveJSON struct {
 	Taken     string                 `json:"shortcutTaken,omitempty"`
 	Prefs     *settings.SkydivePrefs `json:"prefs,omitempty"`
 	View      *skydive.View          `json:"view,omitempty"`
+	// Accounts are the ChatGPT accounts a session can be opened on.
+	Accounts []skydiveAccount `json:"accounts,omitempty"`
+}
+
+// skydiveAccount is one of them. ID is what SkydivePrefs.Account keeps;
+// Name is what the user calls it, User where they gave it no name.
+type skydiveAccount struct {
+	ID   string `json:"id"`
+	User string `json:"user"`
+	Name string `json:"name"`
+	Plan string `json:"plan,omitempty"`
+}
+
+// skydiveAccounts are the ChatGPT accounts signed in, those Codex passes
+// over too: one chosen by name is asked whether Codex uses it or not. One
+// that has to be signed in again is left out.
+func skydiveAccounts() (out []skydiveAccount) {
+	for _, l := range provider.Logins("codex") {
+		if l.Lapsed == "" {
+			out = append(out, skydiveAccount{ID: provider.LoginID("codex", l.User), User: l.User, Name: provider.AccountShownOf("codex", l.User), Plan: l.Plan})
+		}
+	}
+	return out
 }
 
 func (d *skydiveDesk) state(v skydive.View) skydiveJSON {
-	s := settings.Load()
+	s, accounts := settings.Load(), skydiveAccounts()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return skydiveJSON{Available: true, On: s.Skydive, Shown: d.shown, Shortcut: d.bound, Taken: d.taken, Prefs: &s.SkydivePrefs, View: &v}
+	return skydiveJSON{Available: true, On: s.Skydive, Shown: d.shown, Shortcut: d.bound, Taken: d.taken, Prefs: &s.SkydivePrefs, View: &v, Accounts: accounts}
 }
 
 // here is the app behind the page's windows, or nil where Skydive doesn't

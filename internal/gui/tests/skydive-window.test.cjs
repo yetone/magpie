@@ -163,6 +163,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator("#say").getAttribute("title"), "HTTP 403: no Skydive");
       for (const [v, s] of [
         [{ reason: "refused", error: "HTTP 404: x" }, "Skydive needs a ChatGPT account. Sign one in on magpie's Providers page."],
+        [{ reason: "refused", error: 'HTTP 404: X-Magpie-Account: no account "gone" serves this model' }, "The ChatGPT account chosen for Skydive can't be used for now. Choose another on magpie's Skydive page."],
+        [{ reason: "refused", error: "HTTP 429: X-Magpie-Account: a@example.com rests until 2026-12-24T01:00:00Z (quota); no other account is tried in its place" }, "The ChatGPT account chosen for Skydive can't be used for now. Choose another on magpie's Skydive page."],
         [{ reason: "refused", error: "HTTP 500: broken" }, "The session ended: HTTP 500: broken"],
         [{ reason: "usage", error: "x" }, "Your ChatGPT allowance is used up for now"],
         [{ reason: "idle", error: "" }, "Ended, as nothing was asked for a while"],

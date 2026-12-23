@@ -28,6 +28,7 @@ window.skydivePage = (() => {
   // an answer that left before a newer one came is dropped
   function take(a) {
     if (now?.view && a.view && a.view.seq < now.view.seq) return;
+    window.noteAccounts?.(a.accounts); // for Hide accounts
     now = a;
     draw();
   }
@@ -165,6 +166,18 @@ window.skydivePage = (() => {
       [["default", t("Default")], ["fastest", t("Fastest")]], p.model || "default", (v) => set({ model: v === "default" ? "" : v }, true)));
     list.append(pick(t("Action speed"), t("How quickly it moves the mouse and types"),
       [["deliberate", t("Deliberate")], ["balanced", t("Balanced")], ["fast", t("Fast")]], p.speed || "balanced", (v) => set({ speed: v }, true)));
+    // one account is no choice; one chosen before and signed out since is
+    // still what is chosen, and its sessions are refused until it changes
+    const who = now.accounts || [];
+    if (who.length > 1 || p.account) {
+      const plan = (a) => a.plan && planName(a.plan).replace(/^./, (c) => c.toUpperCase());
+      const opts = [{ v: "", name: t("Automatic") }, ...who.map((a) => ({ v: a.id, name: [a.name, plan(a)].filter(Boolean).join(" · ") }))];
+      if (p.account && !who.some((a) => a.id === p.account)) opts.push({ v: p.account, name: t("An account that isn't signed in") });
+      const m = ui.menu(opts, p.account || "", "", (v) => set({ account: v }));
+      m.dataset.at = "account";
+      m.setAttribute("aria-label", t("ChatGPT account"));
+      list.append(ui.row(t("ChatGPT account"), "", m));
+    }
     const all = now.view?.displays || [];
     if (all.length > 1 || p.display) {
       const name = (d, i) => d.name || t("Display {n}", { n: i + 1 });
@@ -235,7 +248,7 @@ window.skydivePage = (() => {
     return list;
   }
 
-  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.view?.displays, missing(), [...tried], rec]);
+  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.view?.displays, now.accounts, missing(), [...tried], rec]);
   function draw(again) {
     const box = $("#skyPage");
     if (!box || !now) return;

@@ -52,6 +52,17 @@ beside them, then `ended`.
 - A capture macOS doesn't start in time is tried once more in a new process
   (`Client.afresh`, `TestClientNoPicture`).
 
+## The account
+
+With several ChatGPT accounts signed in, the gateway chooses one for each
+session
+([A Skydive session's offer](gateway-routing.md#a-skydive-sessions-offer)).
+The page's "ChatGPT account" names one instead (`settings.Skydive.Account`, its
+login id), which the client sends as `X-Magpie-Account` (`offer`,
+`TestOffer`). The row is there only with more than one account, or with one
+chosen (`TestSkydiveAccountChosen`). When the one chosen can't be used, no
+other is asked, and the window says to choose another.
+
 ## The user comes first
 
 - The user's own mouse or keyboard ends the command being done and holds the

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 )
 
@@ -68,6 +69,9 @@ func offer(ctx context.Context, body string) skydive.Reply {
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+gateway.OwnKeyFor("skydive"))
+	if id := settings.Load().SkydivePrefs.Account; id != "" {
+		r.Header.Set(gateway.AccountHeader, "codex/"+id)
+	}
 	res, err := loopback.Do(r)
 	if err != nil {
 		return fail(err)

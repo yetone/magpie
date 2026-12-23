@@ -109,17 +109,21 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		turnAway(st, msg)
 		return
 	}
-	tries, code, msg := s.onKeys(r, p, model, asked)
+	tries, pl, code, msg := s.onKeysPlanned(r, p, model, asked)
+	keyWho, accHeld := accountHolds(r)
+	if pin := strings.TrimSpace(r.Header.Get(AccountHeader)); pin != "" {
+		// the one account named, and no other in its place, as a chat's
+		_, keyHeld := keyHolds(r)
+		tries, _, code, msg = pinTo(pin, tries, pl, provider.Chat, !keyHeld && !accHeld, pinScopeOf(r))
+	} else if code == 0 && accHeld {
+		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !accountAllowed(keyWho, c) })
+		if len(tries) == 0 {
+			code, msg = http.StatusForbidden, keyAccountsError(keyWho, asked)
+		}
+	}
 	if code != 0 {
 		turnAway(code, msg)
 		return
-	}
-	if keyWho, held := accountHolds(r); held {
-		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !accountAllowed(keyWho, c) })
-		if len(tries) == 0 {
-			turnAway(http.StatusForbidden, keyAccountsError(keyWho, asked))
-			return
-		}
 	}
 	// of those resting, only the one back soonest (#1799)
 	tries = skydiveOrder(probeOne(tries))
