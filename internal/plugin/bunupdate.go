@@ -304,8 +304,11 @@ func pruneBuns(s bunState) {
 }
 
 // KeepBunUpdated looks for a newer Bun a little after magpie starts, then
-// every bunEvery, while there are plugins to run on it.
+// every bunEvery, while there are plugins to run on it. One this magpie
+// has outgrown is replaced at once: until it is, no page's service runs,
+// and what asks HasBun first leaves the plugins alone.
 func KeepBunUpdated(ctx context.Context) {
+	replaceOutgrownBun(ctx)
 	t := time.NewTimer(2 * time.Minute)
 	defer t.Stop()
 	for {
@@ -314,6 +317,7 @@ func KeepBunUpdated(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		replaceOutgrownBun(ctx) // again, when the first download failed
 		if len(Load().Plugins) > 0 && HasBun() {
 			// no bound on the whole: a slow download still moving
 			// finishes, and one that stops sending is ended by
@@ -324,4 +328,14 @@ func KeepBunUpdated(ctx context.Context) {
 		}
 		t.Reset(bunEvery)
 	}
+}
+
+// replaceOutgrownBun downloads BunVersion when there are plugins to run
+// and only Buns older than it here (bunOutgrown).
+func replaceOutgrownBun(ctx context.Context) {
+	if len(Load().Plugins) == 0 || !bunOutgrown() {
+		return
+	}
+	// run logs how the download went
+	_, _ = Bun(ctx)
 }

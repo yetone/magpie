@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/source"
 	"github.com/yetone/magpie/internal/stall"
+	"github.com/yetone/magpie/internal/update"
 )
 
 // BunVersion is the Bun magpie downloads to run plugins with the first
@@ -273,6 +274,29 @@ func HasBun() bool {
 	bunMu.Lock()
 	defer bunMu.Unlock()
 	return haveBun(inUseLocked())
+}
+
+// bunOutgrown is whether the Buns magpie downloaded here are all older
+// than it runs now: a magpie update raised BunVersion past them, and
+// nothing has downloaded the new one yet. HasBun is false then too, but
+// unlike on a machine that never had a Bun, plugins ran here before the
+// update, so the one that replaces theirs is downloaded without asking.
+func bunOutgrown() bool {
+	if os.Getenv("MAGPIE_BUN") != "" {
+		return false
+	}
+	bunMu.Lock()
+	defer bunMu.Unlock()
+	if haveBun(inUseLocked()) {
+		return false
+	}
+	es, _ := os.ReadDir(bunRoot())
+	for _, e := range es {
+		if v := e.Name(); e.IsDir() && bunVersionRe.MatchString(v) && update.Newer(BunVersion, v) && haveBun(v) {
+			return true
+		}
+	}
+	return false
 }
 
 func downloadBun(ctx context.Context, version, exe string) error {
