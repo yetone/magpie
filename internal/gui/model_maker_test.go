@@ -2,6 +2,9 @@ package gui
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -23,6 +26,7 @@ func TestProviderModelsSayTheirMaker(t *testing.T) {
 		{ID: "gpt-6.1"},
 		{ID: "claude-opus-5-5"},
 		{ID: "us.anthropic.claude-sonnet-4-5-20250929-v1:0", Name: "Claude Sonnet 4.5"},
+		{ID: "global.zai.glm-5.4", Name: "global.zai.glm-5.4"},
 		{ID: "deepseek/deepseek-v4.1"},
 		{ID: "Qwen3.8-Max"},
 		{ID: "glm-plan", Name: "GLM-5.3"},
@@ -32,6 +36,7 @@ func TestProviderModelsSayTheirMaker(t *testing.T) {
 	}
 	want := map[string]string{
 		"gpt-6.1": "openai", "claude-opus-5-5": "claude-color", "us.anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-color",
+		"global.zai.glm-5.4":     "zhipu-color",
 		"deepseek/deepseek-v4.1": "deepseek-color", "Qwen3.8-Max": "qwen-color", "glm-plan": "zhipu-color", "llama-4-maverick": "",
 	}
 	got := map[string]string{}
@@ -42,6 +47,80 @@ func TestProviderModelsSayTheirMaker(t *testing.T) {
 		if g, ok := got[id]; !ok || g != maker {
 			t.Errorf("%s: maker %q (listed %v), want %q", id, g, ok, maker)
 		}
+	}
+}
+
+// Amazon Bedrock's built-in models are under their makers and by their
+// names, as one added by hand beside them is, and a name the user gave one
+// is kept: Claude Fable 5.2 was global.anthropic.claude-fable-5-2 under
+// Other, renamed or not (#11164, hohopat1 on X). Both in the provider's
+// editor and in an agent's list.
+func TestBedrockModelsSayTheirMakerAndName(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	// as models.dev has them
+	if err := os.WriteFile(catalog.CachePath(), []byte(`{"amazon-bedrock":{"id":"amazon-bedrock","models":{
+	  "global.anthropic.claude-fable-5-2":{"id":"global.anthropic.claude-fable-5-2","name":"Claude Fable 5.2 (Global)"},
+	  "global.anthropic.claude-opus-5-5":{"id":"global.anthropic.claude-opus-5-5","name":"Claude Opus 5.5 (Global)"},
+	  "global.anthropic.claude-opus-9":{"id":"global.anthropic.claude-opus-9","name":"Claude Opus 9 (Global)"},
+	  "deepseek.v3.2":{"id":"deepseek.v3.2","name":"DeepSeek-V3.2"}}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	p, err := provider.FromPreset("bedrock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key = "k"
+	// one added by hand, not in the preset
+	p.Models = append(slices.Clone(provider.Preset("bedrock").Models), "global.anthropic.claude-opus-9")
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelName("bedrock/global.anthropic.claude-opus-5-5", "My Opus"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := provider.Find("bedrock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	editor := map[string]modelJSON{}
+	for _, m := range providerInfo(*saved, nil).Models {
+		editor[m.ID] = m
+		if m.Maker == "" {
+			t.Errorf("the editor's %s has no maker", m.ID)
+		}
+	}
+	a, err := agent.Find("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]agentModelJSON{}
+	for _, m := range agentModelList(a) {
+		if id, ok := strings.CutPrefix(m.ID, "bedrock/"); ok {
+			listed[id] = m
+		}
+	}
+	for _, w := range []struct{ id, name, maker string }{
+		{"global.anthropic.claude-fable-5-2", "Claude Fable 5.2 (Global)", "claude-color"},
+		{"global.anthropic.claude-opus-9", "Claude Opus 9 (Global)", "claude-color"},
+		{"deepseek.v3.2", "DeepSeek-V3.2", "deepseek-color"},
+		{"global.anthropic.claude-opus-5-5", "My Opus", "claude-color"},
+	} {
+		if m := editor[w.id]; m.Name != w.name || m.Maker != w.maker {
+			t.Errorf("the editor's %s: %q under %q, want %q under %q", w.id, m.Name, m.Maker, w.name, w.maker)
+		}
+		if m := listed[w.id]; m.Name != w.name || m.Maker != w.maker {
+			t.Errorf("Claude Code's %s: %q under %q, want %q under %q", w.id, m.Name, m.Maker, w.name, w.maker)
+		}
+	}
+	// what the renamed one goes back to
+	if m := editor["global.anthropic.claude-opus-5-5"]; m.Default != "Claude Opus 5.5 (Global)" {
+		t.Errorf("Opus 5.5's own name is %q", m.Default)
 	}
 }
 

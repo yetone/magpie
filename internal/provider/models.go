@@ -166,9 +166,11 @@ func (p Provider) listed() []catalog.Model {
 		}
 	}
 	if len(known) == 0 {
-		// a plan's models, before its list was fetched
+		// a plan's models, before its list was fetched, or the preset's of
+		// a vendor with none (Bedrock's), given by their ids: named as a
+		// fetched list is, and as one the user adds beside them (#11164)
 		if ms := p.planModels(nil); len(ms) > 0 {
-			return ms
+			return catalog.NamedOwned(ms)
 		}
 	}
 	n := 0

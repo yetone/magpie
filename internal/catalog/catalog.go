@@ -2827,6 +2827,11 @@ func unprofiled(b string) (string, bool) {
 	return "", false
 }
 
+// Unprofiled is a Bedrock inference profile's id without its geography
+// (global.anthropic.claude-fable-5-2 is anthropic.claude-fable-5-2), and
+// whether it had one. id is lowercase, without a provider's "…/" prefix.
+func Unprofiled(id string) (string, bool) { return unprofiled(id) }
+
 // The APIs a model Serves is made for.
 const (
 	ServesEmbedding     = "embedding"

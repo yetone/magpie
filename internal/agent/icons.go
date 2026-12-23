@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -25,6 +26,15 @@ var byFamily = []struct{ prefix, icon string }{
 	{"minimax", "minimax-color"},
 	{"mimo", "mimocode"}, {"xiaomi", "mimocode"},
 	{"step", "stepfun"},
+}
+
+// byVendor is the logo of the maker Bedrock's ids name before a model
+// (anthropic.claude-opus-5-5, zai.glm-5), for the makers byFamily has a
+// logo of. Amazon, Meta, NVIDIA and Writer have none there, as their
+// models on any other provider don't.
+var byVendor = map[string]string{
+	"anthropic": "claude-color", "openai": "openai", "google": "gemini-color", "deepseek": "deepseek-color", "xai": "xai",
+	"moonshotai": "kimi", "moonshot": "kimi", "zai": "zhipu-color", "qwen": "qwen-color", "mistral": "mistral-color", "minimax": "minimax-color",
 }
 
 // providerIcon is the logo of a models.dev provider itself, which for one
@@ -59,7 +69,15 @@ func modelIcon(catalogID, modelID string) string {
 			return f.icon
 		}
 	}
-	return ""
+	// Bedrock's ids name the maker before the model, an inference profile's
+	// its geography before that (global.anthropic.claude-fable-5-2, #11164).
+	// Only a maker's whole name counts: gpt-6.3, qwen3.5 and the like have a
+	// "." of their own, and nothing is cut there
+	if rest, ok := catalog.Unprofiled(id); ok {
+		id = rest
+	}
+	vendor, _, _ := strings.Cut(id, ".")
+	return byVendor[vendor]
 }
 
 // ownSubIcons is how a picker of agent's draws a model of the subscription

@@ -824,7 +824,12 @@ The provider editor draws a provider's models by maker, the newest first
 (WJaunita45604 on X). `/api/providers` gives each model its `maker`: the
 logo the agents' pickers draw by it (`agent.ModelIcon` on its id, else its
 name; `modelMaker` in [`model_maker.go`](../../internal/gui/model_maker.go),
-which an agent's model list asks too), empty for one magpie doesn't know. [`modelorder.js`](../../internal/gui/assets/modelorder.js),
+which an agent's model list asks too), empty for one magpie doesn't know.
+Amazon Bedrock's ids say the maker before the model, an inference profile's
+its geography before that (`global.anthropic.claude-fable-5-2`), and are
+known by it (`byVendor`; `TestModelIconOfBedrockIDs`,
+`TestCatalogBedrockModelsHaveAMaker`, #11164); its built-in models are named
+as models.dev names them, as one added by hand is. [`modelorder.js`](../../internal/gui/assets/modelorder.js),
 imported with advgroups.js as the Providers page first draws (which the
 editor waits for, #7051), puts each maker's models under its
 name (Anthropic, OpenAI, Google, DeepSeek, xAI, Qwen, Moonshot AI, Zhipu,
