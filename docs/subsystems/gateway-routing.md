@@ -6251,24 +6251,39 @@ keyboard over WebRTC (`skydive` in
 offer, `{"session":{"type":"skydive","model":"sd-fast",…},"transport":{"type":"webrtc","sdp":…}}`,
 and the 201's `transport.sdp` is ChatGPT's answer, naming the gateway where it
 named OpenAI: the picture, the sound and the model's commands go through the
-gateway too ([below](#what-a-skydive-session-is-carried-by)). They are sealed
-between the client and OpenAI, so the gateway can end a session and say how
-much went through it, but **what a session says can't be read, counted or
-masked by the gateway**. What follows from that:
+gateway too ([below](#what-a-skydive-session-is-carried-by)), which is each
+side's far end and so has what they say in the clear. What follows:
 
 - It is off until the user turns it on (`settings.Skydive`, `SetSkydive`; the
   computer's own, `KeepOwn`), and a settings file that can't be read is off:
   403, and nothing is sent (`TestSkydiveOffAsksNobody`).
-- A gateway key with a limit, or whose requests are masked, is refused with
-  why (`skydiveBarred`, its issuer's too). So are one held to other models
-  or accounts, as on every route (`TestSkydiveKeys`). Any other model
-  the offer of a key held to some names is taken out of it (`heldBody`,
+- A gateway key with a limit is refused with why, since ChatGPT doesn't say
+  what a session uses, and so is one whose requests are set to be masked,
+  since the picture can't be (`skydiveBarred`, its issuer's too). So are one
+  held to other models or accounts, as on every route (`TestSkydiveKeys`). Any
+  other model the offer of a key held to some names is taken out of it (`heldBody`,
   `TestSkydiveHeldKeyNamesNoOtherModel`).
-- The user's own masking is **not** applied to `session.context`: the model's
-  words come back on the data channel, where no placeholder could be given
-  its value back.
+- The user's own masking covers the words: the offer's `session` but for its
+  `type`, `model` and `computer` (`maskSession`), and each message the client
+  sends as it goes on (`maskMessage`). What ChatGPT says has the values back,
+  so a masked address is typed as the user wrote it. The results of the
+  model's commands go unmasked, since they come many times a second and have
+  no words in them: `skydivePlain` takes one only if it has nothing but the
+  fields and the names it knows (`TestSkydivePlain`). A message that can't be
+  masked isn't sent, and the client is told so in an `error` of the type
+  `magpie` (`TestSkydiveMasked`). **The picture and the sound are never
+  masked.** The Privacy page's record has one entry for each message with a
+  value in it, of the kind `skydive`.
 - The usage log has a row for the session's start (operation `skydive`, no
   tokens). What it used shows in the account's allowance alone.
+- With Show request content on, the call has the offer's `session` as its
+  request and, as the session goes on, what it said as its reply
+  (`skydiveNotes`, [`skydive_notes.go`](../../internal/gateway/skydive_notes.go)):
+  a line for each message typed, command, label, safety check and error,
+  within `callBodyLimit`, in memory as every call's bodies are. It is as
+  ChatGPT had it, so a masked value isn't in it. The picture and the sound
+  are never kept. magpie's log has how many messages and commands there were
+  and none of the words.
 
 `session.model` must be one of ChatGPT's desktop models (`SkydiveModel`:
 `sd-…`), else 400, as is a session that names two (JSON takes a key twice,
@@ -6276,7 +6291,8 @@ and what was checked must be what is sent; of two `session`s the last alone
 goes on); no model list names them, since a chat can't ask for one
 (`TestSkydiveModelNamed`). The offer goes to a ChatGPT account of Codex's, at
 its backend's origin (`Provider.SkydiveURL`: `https://chatgpt.com/realtime/sd`,
-not under `/backend-api/codex`), byte for byte, with the account's
+not under `/backend-api/codex`), as the client wrote it but for the SDP, which
+is the gateway's own, and what is masked, with the account's
 `Authorization` and `ChatGPT-Account-Id`, `X-Skydive-Preview: 1` and a
 `User-Agent` of its own: none of Codex's headers, which this isn't, and none
 of the caller's (`TestSkydiveOffer`).
@@ -6323,19 +6339,51 @@ session lasts; a key's caller isn't.
 
 ### What a Skydive session is carried by
 
-ChatGPT's answer lists the addresses its media server is reached at, as ICE
-candidates. The gateway opens a UDP socket of its own for each
-([`internal/skydive/relay`](../../internal/skydive/relay/relay.go)), gives the
-client those in their place ([`skydive_relay.go`](../../internal/gateway/skydive_relay.go),
-`carry`), and carries every packet between the two. It ends no DTLS and holds
-no key of the session's, so what it carries is as sealed as it was, and an
-account can't be changed under a session that runs. The rest of the answer
-stays as it was (`TestSkydiveCarried`, `TestAnswer`).
+The gateway is the far end of both sides
+([`internal/skydive/bridge`](../../internal/skydive/bridge/bridge.go),
+[`skydive_open.go`](../../internal/gateway/skydive_open.go)). ChatGPT is asked
+with an offer of the gateway's, made from the client's for each account asked,
+and the client is given an answer of the gateway's, made from ChatGPT's
+(`TestSkydiveRead`). Each side has ICE, DTLS and SRTP keys with the gateway and
+none with the other. Between them:
+
+- A picture's or a sound's packet is opened with one side's key and sealed with
+  the other's, in place, in the order it came: nothing is decoded, held for a
+  whole picture, or allocated (`TestCross`, `TestCrossAllocates`). RTCP goes the
+  same way, so a lost packet is asked for from the side that sent it.
+- A data channel's message goes on once the gateway has it whole and has
+  noted and masked it. Media doesn't wait for one.
+
+`go test -run - -bench Session ./internal/skydive/bridge` compares going
+direct, sealed through the relay, and through the bridge.
+
+Where the gateway can't be the far end, the session is **carried sealed**
+([`internal/skydive/relay`](../../internal/skydive/relay/relay.go),
+[`skydive_relay.go`](../../internal/gateway/skydive_relay.go), `carry`), and the
+log says why: ChatGPT is asked with the client's own offer, the addresses its
+answer names are given the client as the gateway's own, a UDP socket for each,
+and the packets are carried as they come (`TestSkydiveCarried`, `TestAnswer`).
+The gateway can then end the session and say how much went through it, not
+what. So go:
+
+- an offer the bridge doesn't know: no data channel, say (`ErrShape`);
+- a client behind a tunnel or a proxy, and one that asked at an address other
+  than the one its request came in at, as through a container's published port
+  (`skydiveMapped`), since only the gateway's port gets through there;
+- another computer whose packets didn't come within 6s of its answer
+  (`skydiveNoShow`), for a day or until one's do: in a sealed session it has
+  OpenAI's own addresses too (`TestSkydiveOutOfReach`).
+
+With masking on, none of these is carried sealed: the last is tried again, and
+the others are refused with 403 (`TestSkydiveCantBeRead`).
+
+An account can't be changed under a session that runs. What the client is told,
+in either way:
 
 | Client | Told | Packets taken from |
 | --- | --- | --- |
 | On this computer (`FromThisComputer`) | 127.0.0.1, and for a browser, which may have no socket there, each IPv4 address of the computer's | This computer |
-| Elsewhere | The address it reached the gateway at, then OpenAI's own at half their priority, since a firewall may let the gateway's port alone through | The IP that sent the offer |
+| Elsewhere | The address it reached the gateway at. In a sealed session then OpenAI's own at half their priority, since a firewall may let the gateway's port alone through | The IP that sent the offer |
 | Behind a tunnel or a proxy, or on `magpie web`'s port | ChatGPT's answer as it came: no UDP of its reaches the gateway | |
 
 `TestSkydiveDoors` holds the table. A port forward such as `ssh -L` looks like

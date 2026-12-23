@@ -37,7 +37,7 @@ function maskWho(id, kind) {
   return { name: x?.name || id || t("Unknown"), icon: x?.icon };
 }
 // what a request was, beside a chat (gateway's noteMasked)
-const MASK_WHAT = { search: "Web search", image: "Image", video: "Video", decide: "System One", embeddings: "Embeddings", audio: "Audio" };
+const MASK_WHAT = { search: "Web search", image: "Image", video: "Video", decide: "System One", embeddings: "Embeddings", audio: "Audio", skydive: "Skydive" };
 // maskDayName: Today, Yesterday or the date a masked request went on
 function maskDayName(when) {
   const d = new Date(when), now = new Date();

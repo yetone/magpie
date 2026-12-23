@@ -703,6 +703,9 @@ type Call struct {
 	// maskIn: the request went as written (unredactedRoute) with masking
 	// on, so an observer is handed its body masked here, not as it went
 	maskIn *laterMasked
+	// told: what a Skydive session says as it goes on, for its reply
+	// (skydive_open.go)
+	told *skydiveNotes
 	// refused: magpie answered the call itself before any provider was
 	// asked (a model disabled or left unticked, one it doesn't know, a
 	// key's limits), so app.log has its line once an hour at most
@@ -928,7 +931,7 @@ func (s *Server) RouteCall(route int64) (Call, bool) {
 	}
 	for i := len(s.recent) - 1; i >= 0; i-- {
 		if route != 0 && s.recent[i].Route == route {
-			return s.recent[i], true
+			return s.recent[i].withTold(), true
 		}
 	}
 	return Call{}, false
@@ -944,7 +947,7 @@ func (s *Server) RecentCall(id uint64) (Call, bool) {
 	}
 	for _, c := range s.recent {
 		if c.ID == id {
-			return c, true
+			return c.withTold(), true
 		}
 	}
 	return Call{}, false

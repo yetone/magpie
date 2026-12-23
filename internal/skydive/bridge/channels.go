@@ -1,0 +1,191 @@
+package bridge
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/pion/sctp"
+)
+
+const (
+	// maxMessage is the longest message taken on; what an end takes is
+	// said in its description, which the other has.
+	maxMessage = 16 << 20
+	// behind is how much waits for an end that is slower than the other.
+	behind = 1 << 20
+)
+
+// channels are the data channels open, each a stream of the client's and
+// one of ChatGPT's with the same number.
+type channels struct {
+	mu   sync.Mutex
+	on   map[uint16]*channel
+	from [2]sync.WaitGroup // what reads the client's, and ChatGPT's
+}
+
+type channel struct {
+	client, far *sctp.Stream
+	done        chan struct{} // both ways are over
+
+	mu    sync.Mutex
+	label string
+}
+
+// accept takes the channels e opens, until e has left: one that says so
+// here may not say it again below.
+func (b *Bridge) accept(e *end) {
+	for {
+		s, err := e.assoc.AcceptStream()
+		if err != nil {
+			b.over(e, errLeft)
+			return
+		}
+		b.pair(e, s)
+	}
+}
+
+// pair has s, one of e's, go on to the other end.
+func (b *Bridge) pair(e *end, s *sctp.Stream) {
+	c := &b.channels
+	id := s.StreamIdentifier()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ch := c.on[id]; ch != nil {
+		if ch.client == s || ch.far == s {
+			return // the other end's, answered
+		}
+		// its number is used again: the one before is over in a moment
+		c.mu.Unlock()
+		select {
+		case <-ch.done:
+		case <-time.After(2 * time.Second):
+		case <-b.ctx.Done():
+		}
+		c.mu.Lock()
+	}
+	other := &b.client
+	if e == other {
+		other = &b.far
+	}
+	t, err := other.assoc.OpenStream(id, sctp.PayloadTypeWebRTCBinary)
+	if err != nil {
+		_ = s.Close()
+		return
+	}
+	ch := &channel{client: s, far: t, done: make(chan struct{})}
+	if e == &b.far {
+		ch.client, ch.far = t, s
+	}
+	if c.on == nil {
+		c.on = map[uint16]*channel{}
+	}
+	c.on[id] = ch
+	var both sync.WaitGroup
+	both.Add(2)
+	c.from[0].Add(1)
+	c.from[1].Add(1)
+	b.wg.Go(func() { defer both.Done(); defer c.from[0].Done(); b.tell(ch, true) })
+	b.wg.Go(func() { defer both.Done(); defer c.from[1].Done(); b.tell(ch, false) })
+	b.wg.Go(func() {
+		both.Wait()
+		c.mu.Lock()
+		if c.on[id] == ch {
+			delete(c.on, id)
+		}
+		c.mu.Unlock()
+		close(ch.done)
+	})
+}
+
+// tell takes the messages of one end on ch to the other until it closes
+// the channel, which it then is to the other too.
+func (b *Bridge) tell(ch *channel, up bool) {
+	from, to := ch.far, ch.client
+	if up {
+		from, to = to, from
+	}
+	defer to.Close()
+	buf := make([]byte, 64<<10)
+	for {
+		n, kind, err := from.ReadSCTP(buf)
+		if errors.Is(err, io.ErrShortBuffer) && len(buf) < maxMessage {
+			buf = make([]byte, 2*len(buf))
+			continue
+		}
+		if err != nil {
+			return
+		}
+		p := buf[:n]
+		switch kind {
+		case sctp.PayloadTypeWebRTCDCEP:
+			ch.opened(p)
+		case sctp.PayloadTypeWebRTCString, sctp.PayloadTypeWebRTCBinary:
+			if b.o.Message != nil {
+				on, back := b.o.Message(Message{Up: up, Channel: ch.name(), Text: kind == sctp.PayloadTypeWebRTCString, Data: append([]byte(nil), p...)})
+				if len(back) > 0 {
+					if _, err := from.WriteSCTP(back, kind); err != nil {
+						return
+					}
+				}
+				if p = on; len(p) == 0 {
+					continue
+				}
+			}
+		}
+		for to.BufferedAmount() > behind {
+			if !pause(b.ctx, 5*time.Millisecond) {
+				return
+			}
+		}
+		if _, err := to.WriteSCTP(p, kind); err != nil {
+			return
+		}
+	}
+}
+
+func (ch *channel) name() string {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	return ch.label
+}
+
+// opened reads the message that opens a channel (RFC 8832), which says how
+// its messages are to be sent, by the Bridge too.
+func (ch *channel) opened(p []byte) {
+	if len(p) < 12 || p[0] != 3 {
+		return
+	}
+	if n := int(binary.BigEndian.Uint16(p[8:])); len(p) >= 12+n {
+		ch.mu.Lock()
+		ch.label = string(p[12 : 12+n])
+		ch.mu.Unlock()
+	}
+	how := sctp.ReliabilityTypeReliable
+	switch p[1] & 0x7f {
+	case 1:
+		how = sctp.ReliabilityTypeRexmit
+	case 2:
+		how = sctp.ReliabilityTypeTimed
+	}
+	for _, s := range []*sctp.Stream{ch.client, ch.far} {
+		s.SetReliabilityParams(p[1]&0x80 != 0, how, binary.BigEndian.Uint32(p[4:]))
+	}
+}
+
+// drained waits until all the end that left had said is on its way to the
+// other, d at most.
+func (c *channels) drained(client bool, d time.Duration) {
+	n := 1
+	if client {
+		n = 0
+	}
+	done := make(chan struct{})
+	go func() { c.from[n].Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(d):
+	}
+}

@@ -106,7 +106,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await page.locator('#nav [data-view="skydive"]').click();
       await page.waitForSelector("#skyPage .row.pref");
       assert.deepEqual(await names(page), ["Let ChatGPT use this Mac"]);
-      assert.match(await page.locator("#skyPage .usage-note").textContent(), /masking doesn't cover/);
+      assert.match(await page.locator("#skyPage .usage-note").textContent(), /what you type is masked\. The screen and your voice aren't/);
       assert.deepEqual(d.asked, [], "off, the engine isn't started to look");
       const sw = page.getByRole("switch", { name: "Let ChatGPT use this Mac" });
       await sw.click();

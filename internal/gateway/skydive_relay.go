@@ -1,13 +1,15 @@
 package gateway
 
-// A Skydive session's picture, sound and commands go through the gateway:
-// the answer ChatGPT gives names OpenAI's addresses, and the client is
-// handed the gateway's own in their place (internal/skydive/relay). So a
-// client reaches ChatGPT the way its other requests do: by the proxy set
-// for the account, and until Skydive or its key is turned off.
+// A Skydive session's picture, sound and commands go through the gateway,
+// so a client reaches ChatGPT the way its other requests do: by the proxy
+// set for the account, and until Skydive or its key is turned off.
 //
-// What is carried stays sealed between the client and OpenAI: the gateway
-// can end a session and say how much went through it, not what.
+// The gateway is each side's other end (skydive_open.go), so it reads what
+// is said. Where it can't be, since the client's packets don't reach it or
+// its offer is one it doesn't know, the session is carried sealed: the
+// answer ChatGPT gives names OpenAI's addresses, the client is handed the
+// gateway's own in their place (internal/skydive/relay), and the gateway
+// can end the session and say how much went through it, not what.
 
 import (
 	"context"
@@ -35,11 +37,40 @@ import (
 // set since; a test looks sooner.
 var skydiveLook = 5 * time.Second
 
-// skydiveRelays are the sessions the gateway carries now.
+// skydiveRelays are the sessions that go through the gateway now.
 type skydiveRelays struct {
 	mu    sync.Mutex
-	on    map[*skyrelay.Relay]bool
+	on    map[skydiveCloser]bool
 	ended bool
+	// deaf are the other computers whose packets didn't reach the gateway,
+	// and until when that is taken to be so
+	deaf map[netip.Addr]time.Time
+}
+
+// skydiveCloser is a session's relay or bridge.
+type skydiveCloser interface{ Close() }
+
+var errSkydiveEnding = errors.New("magpie is restarting")
+
+// add keeps c until gone, for end to close; false when the gateway is
+// ending, and c is the caller's to close.
+func (s *skydiveRelays) add(c skydiveCloser) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended {
+		return false
+	}
+	if s.on == nil {
+		s.on = map[skydiveCloser]bool{}
+	}
+	s.on[c] = true
+	return true
+}
+
+func (s *skydiveRelays) gone(c skydiveCloser) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.on, c)
 }
 
 // open starts one for answer and gives the answer the client is to have.
@@ -47,14 +78,12 @@ func (s *skydiveRelays) open(answer string, o skyrelay.Options) (string, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
-		return "", errors.New("magpie is restarting")
+		return "", errSkydiveEnding
 	}
 	var r *skyrelay.Relay
 	told := o.Ended
 	o.Ended = func(st skyrelay.Stats) {
-		s.mu.Lock()
-		delete(s.on, r)
-		s.mu.Unlock()
+		s.gone(r)
 		if told != nil {
 			told(st)
 		}
@@ -64,7 +93,7 @@ func (s *skydiveRelays) open(answer string, o skyrelay.Options) (string, error) 
 		return "", err
 	}
 	if r = opened; s.on == nil {
-		s.on = map[*skyrelay.Relay]bool{}
+		s.on = map[skydiveCloser]bool{}
 	}
 	s.on[r] = true
 	return sdp, nil
@@ -74,7 +103,7 @@ func (s *skydiveRelays) open(answer string, o skyrelay.Options) (string, error) 
 func (s *skydiveRelays) end() {
 	s.mu.Lock()
 	s.ended = true
-	var on []*skyrelay.Relay
+	var on []skydiveCloser
 	for r := range s.on {
 		on = append(on, r)
 	}
@@ -85,7 +114,7 @@ func (s *skydiveRelays) end() {
 }
 
 // carry has the gateway carry the session body, ChatGPT's answer on c's
-// account, describes, and gives the body for r's client. It is body as it
+// account, describes, sealed, and gives the body for r's client. It is body as it
 // came where nothing can be carried: a client a tunnel stands before, which
 // no packet reaches, or an answer that names no address.
 func (s *skydiveRelays) carry(r *http.Request, c candidate, body []byte) ([]byte, error) {
@@ -94,20 +123,11 @@ func (s *skydiveRelays) carry(r *http.Request, c candidate, body []byte) ([]byte
 		log.Printf("skydive: a session on %s isn't carried by the gateway: its client came through a tunnel or a proxy, which carries no WebRTC", c.label())
 		return body, nil
 	}
-	out := skydiveOut(context.WithoutCancel(r.Context()), c.p)
-	proxy, only, err := out()
-	o.NoUDP = only || err != nil
-	o.Dial = func(ctx context.Context, addr string) (net.Conn, error) {
-		proxy, _, err := out() // asked anew: a group's proxy may be another by now
-		if err != nil {
-			return nil, err
-		}
-		return netproxy.DialVia(ctx, proxy, addr)
-	}
-	who := access.Caller(r.Context())
+	var proxied bool
+	o.NoUDP, proxied, o.Dial = skydiveGoesOut(r, c)
 	o.Look = skydiveLook
-	o.Live = func() bool { return settings.Shared().Skydive && (who.KeyID == "" || access.Current(who)) }
-	o.Ended = func(st skyrelay.Stats) { log.Printf("skydive: %s", skydiveCarried(c.label(), proxy != nil, st)) }
+	o.Live = skydiveLive(r)
+	o.Ended = func(st skyrelay.Stats) { s.carried(r, c, proxied, st) }
 	carried, err := skydiveAnswered(body, func(sdp string) (string, error) { return s.open(sdp, o) })
 	if errors.Is(err, skyrelay.ErrNoAddress) {
 		log.Printf("skydive: a session on %s isn't carried by the gateway: %v", c.label(), err)
@@ -117,6 +137,14 @@ func (s *skydiveRelays) carry(r *http.Request, c candidate, body []byte) ([]byte
 		return nil, fmt.Errorf("magpie couldn't carry the session: %w", err)
 	}
 	return carried, nil
+}
+
+// carried is told once a session carried sealed is over.
+func (s *skydiveRelays) carried(r *http.Request, c candidate, proxied bool, st skyrelay.Stats) {
+	if st.Out > 0 {
+		s.heard(skydiveClient(r), true) // so its next is one the gateway reads
+	}
+	log.Printf("skydive: %s", skydiveCarried(c.label(), proxied, st))
 }
 
 // skydiveDoors is where r's client reaches the relay, and from where; not
@@ -160,6 +188,27 @@ func skydiveDoors(r *http.Request) (skyrelay.Options, bool) {
 		From: func(_, src netip.Addr) bool { return src == client },
 		Keep: true,
 	}, true
+}
+
+// skydiveLive says whether r's session may go on: Skydive is on, and its
+// key may still be used.
+func skydiveLive(r *http.Request) func() bool {
+	who := access.Caller(r.Context())
+	return func() bool { return settings.Shared().Skydive && (who.KeyID == "" || access.Current(who)) }
+}
+
+// skydiveGoesOut is how r's session on c's account goes out: over TCP
+// alone or not, whether a proxy has that, and what dials it.
+func skydiveGoesOut(r *http.Request, c candidate) (noUDP, proxied bool, dial func(context.Context, string) (net.Conn, error)) {
+	out := skydiveOut(context.WithoutCancel(r.Context()), c.p)
+	proxy, only, err := out()
+	return only || err != nil, proxy != nil, func(ctx context.Context, addr string) (net.Conn, error) {
+		proxy, _, err := out() // asked anew: a group's proxy may be another by now
+		if err != nil {
+			return nil, err
+		}
+		return netproxy.DialVia(ctx, proxy, addr)
+	}
 }
 
 // skydiveOut is how a session on p's account goes out: the proxy its offer

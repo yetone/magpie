@@ -5,8 +5,8 @@
 //
 // The session is signalled through magpie's gateway (POST /realtime/sd),
 // which picks the ChatGPT account and signs the request. The media and the
-// data channel go through the gateway too (package relay), sealed between
-// this engine and OpenAI.
+// data channel go through the gateway too, which is the far end this engine
+// connects to (package bridge).
 //
 // The engine runs as a process of its own (Main), so a crash in the
 // capture or the encoder never takes the gateway with it, stopping it is

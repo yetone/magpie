@@ -67,6 +67,23 @@ func redactedHits(ctx context.Context, w http.ResponseWriter, body []byte) (http
 	if m == nil {
 		return w, body, func() {}, maskHits{}, err
 	}
+	masked, h, err := maskJSONHits(ctx, m, body)
+	if err != nil {
+		return w, body, func() {}, maskHits{}, err
+	}
+	// put back even when this request masked nothing: a conversation
+	// the vendor holds part of (Codex's compaction, sealed in
+	// encrypted_content, a session kept on the vendor's side) has
+	// placeholders a turn of only new, unmasked words doesn't carry, and
+	// the model writes them back in its answer
+	rw, done := m.Writer(w)
+	done = toldBack(rw, done, &h)
+	return rw, masked, done, h, nil
+}
+
+// maskJSONHits is body, a JSON one, masked by m, maskingFor's for ctx, and
+// what it swapped: body itself when that is nothing.
+func maskJSONHits(ctx context.Context, m gwmw.Masker, body []byte) ([]byte, maskHits, error) {
 	type out struct {
 		b []byte
 		h maskHits
@@ -91,19 +108,12 @@ func redactedHits(ctx context.Context, w http.ResponseWriter, body []byte) (http
 		err = blocked(o.h)
 	}
 	if err != nil {
-		return w, body, func() {}, maskHits{}, err
+		return nil, maskHits{}, err
 	}
 	if o.h.n == 0 { // only values sent as written: told, nothing masked
 		o.b = body
 	}
-	// put back even when this request masked nothing: a conversation
-	// the vendor holds part of (Codex's compaction, sealed in
-	// encrypted_content, a session kept on the vendor's side) has
-	// placeholders a turn of only new, unmasked words doesn't carry, and
-	// the model writes them back in its answer
-	rw, done := m.Writer(w)
-	done = toldBack(rw, done, &o.h)
-	return rw, o.b, done, o.h, nil
+	return o.b, o.h, nil
 }
 
 // toldBack is done, which then tells the request's record what rw put

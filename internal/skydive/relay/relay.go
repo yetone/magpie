@@ -5,7 +5,8 @@
 //
 // It carries packets and reads none. The two ends agree on their keys with
 // each other (DTLS), over the relay as they would without it, so what is
-// said, seen and done stays between them.
+// said, seen and done stays between them. Package bridge is for a session
+// the gateway reads; this one is for those it can't be the far end of.
 package relay
 
 import (
@@ -144,6 +145,37 @@ func readCandidate(line string) (c candidate, ok bool) {
 		}
 	}
 	return c, false
+}
+
+// Far is an address an answer names for its far side.
+type Far struct {
+	TCP      bool
+	Addr     string // host:port
+	Priority uint32
+}
+
+func (f Far) String() string { return far{f.TCP, f.Addr}.String() }
+
+// Reachable are the addresses answer says its far side is reached at, those
+// for TCP alone when noUDP is set and there are any.
+func Reachable(answer string, noUDP bool) []Far {
+	var all, tcp []Far
+	seen := map[far]bool{}
+	for l := range strings.SplitSeq(answer, "\n") {
+		c, ok := readCandidate(strings.TrimRight(l, "\r"))
+		if !ok || seen[c.far] || len(all) == maxFar {
+			continue
+		}
+		seen[c.far] = true
+		f := Far{c.tcp, c.addr, c.priority}
+		if all = append(all, f); c.tcp {
+			tcp = append(tcp, f)
+		}
+	}
+	if noUDP && len(tcp) > 0 {
+		return tcp
+	}
+	return all
 }
 
 // Open starts a relay for the session answer describes and gives the answer

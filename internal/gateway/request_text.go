@@ -59,6 +59,8 @@ func withoutText(c Call) Call {
 	c.RequestBody, c.ResponseBody = "", ""
 	c.RequestTruncated, c.ResponseTruncated = false, false
 	c.maskIn = nil
+	c.told.forget()
+	c.told = nil
 	return c
 }
 

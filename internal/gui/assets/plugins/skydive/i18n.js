@@ -75,7 +75,7 @@ magpie.strings({
     "Unless you name another folder": "除非你说了别的文件夹",
     "Let ChatGPT see Skydive's window": "让 ChatGPT 看到 Skydive 窗口",
     "Off, the window is left out of the picture": "关闭时，画面里不会有这个窗口",
-    "The screen, your voice and your words are encrypted all the way to ChatGPT, so magpie's masking doesn't cover them.": "屏幕画面、你的声音和你说的话一路加密发到 ChatGPT，magpie 的脱敏对它们不起作用。",
+    "With masking on, what you type is masked. The screen and your voice aren't.": "打开脱敏后，你输入的文字会脱敏，屏幕画面和声音不会。",
   },
   "zh-TW": {
     "Talk to Skydive": "對 Skydive 說話",
@@ -151,7 +151,7 @@ magpie.strings({
     "Unless you name another folder": "除非你說了別的資料夾",
     "Let ChatGPT see Skydive's window": "讓 ChatGPT 看到 Skydive 視窗",
     "Off, the window is left out of the picture": "關閉時，畫面裡不會有這個視窗",
-    "The screen, your voice and your words are encrypted all the way to ChatGPT, so magpie's masking doesn't cover them.": "螢幕畫面、你的聲音和你說的話一路加密傳到 ChatGPT，magpie 的脫敏對它們不起作用。",
+    "With masking on, what you type is masked. The screen and your voice aren't.": "開啟脫敏後，你輸入的文字會脫敏，螢幕畫面和聲音不會。",
   },
   ja: {
     "Talk to Skydive": "Skydive に話しかける",
@@ -227,7 +227,7 @@ magpie.strings({
     "Unless you name another folder": "別のフォルダを指定しないかぎり",
     "Let ChatGPT see Skydive's window": "Skydive のウインドウも ChatGPT に見せる",
     "Off, the window is left out of the picture": "オフのときは、送る画面にこのウインドウは入りません",
-    "The screen, your voice and your words are encrypted all the way to ChatGPT, so magpie's masking doesn't cover them.": "画面、音声、入力した言葉は暗号化されたまま ChatGPT に届くため、magpie のマスキングは適用されません。",
+    "With masking on, what you type is masked. The screen and your voice aren't.": "マスキングをオンにすると、入力した文字はマスキングされます。画面と音声は対象外です。",
   },
   de: {
     "Talk to Skydive": "Mit Skydive sprechen",
@@ -303,7 +303,7 @@ magpie.strings({
     "Unless you name another folder": "Sofern Sie keinen anderen Ordner nennen",
     "Let ChatGPT see Skydive's window": "ChatGPT das Skydive-Fenster sehen lassen",
     "Off, the window is left out of the picture": "Wenn aus, fehlt das Fenster im Bild",
-    "The screen, your voice and your words are encrypted all the way to ChatGPT, so magpie's masking doesn't cover them.": "Bildschirm, Stimme und Worte gehen durchgehend verschlüsselt an ChatGPT, daher greift die Maskierung von magpie hier nicht.",
+    "With masking on, what you type is masked. The screen and your voice aren't.": "Bei aktiver Maskierung wird maskiert, was Sie eingeben. Bildschirm und Stimme nicht.",
   },
   ko: {
     "Talk to Skydive": "Skydive에게 말하기",
@@ -379,6 +379,6 @@ magpie.strings({
     "Unless you name another folder": "다른 폴더를 말하지 않으면",
     "Let ChatGPT see Skydive's window": "ChatGPT에 Skydive 창 보여 주기",
     "Off, the window is left out of the picture": "끄면 이 창은 화면에서 빠져요",
-    "The screen, your voice and your words are encrypted all the way to ChatGPT, so magpie's masking doesn't cover them.": "화면, 목소리, 입력한 말은 암호화된 채로 ChatGPT까지 전송되므로 magpie의 마스킹이 적용되지 않아요.",
+    "With masking on, what you type is masked. The screen and your voice aren't.": "마스킹을 켜면 입력한 글은 마스킹돼요. 화면과 목소리는 마스킹되지 않아요.",
   },
 });

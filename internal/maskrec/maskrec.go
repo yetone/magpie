@@ -93,7 +93,7 @@ type Record struct {
 	Key      int64     `json:"key"` // unique, later records larger
 	Time     time.Time `json:"t"`
 	Route    int64     `json:"route,omitempty"` // its route in the trace, where it has one
-	What     string    `json:"what"`            // chat, search, image, video, embeddings, audio, count
+	What     string    `json:"what"`            // chat, search, image, video, embeddings, audio, skydive, count
 	Agent    string    `json:"agent,omitempty"`
 	Session  string    `json:"session,omitempty"`
 	Provider string    `json:"provider,omitempty"`

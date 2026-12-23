@@ -93,7 +93,7 @@ var keySlotRoutes = map[string]keySlotKind{
 	"GET /v1/realtime":              keySlotEager, // a session holds its slot while it lasts
 	"GET /realtime":                 keySlotEager,
 	"GET " + voiceLivePath:          keySlotEager,
-	"POST /v1/realtime/sd":          keySlotEager, // the offer alone: the session goes past magpie
+	"POST /v1/realtime/sd":          keySlotEager, // the offer alone: the session goes on after it
 	"POST /realtime/sd":             keySlotEager,
 	"POST /v1/videos":               keySlotEager,
 	"POST /videos":                  keySlotEager,
