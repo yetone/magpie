@@ -689,6 +689,9 @@ test("contributors: each language's page gets its own table, and keeps its line 
         asked.push(p);
         const m = p.match(/^\/contributors\/(en|zh|ja)$/);
         if (m) return fragments ? new Response(renderWall(data, m[1]), { headers: { "Content-Type": "text/html" } }) : new Response("nf", { status: 404 });
+        // nothing else of the wall: a checkout the site was deployed from
+        // has the built one on disk
+        if (p.startsWith("/contributors/")) return new Response("nf", { status: 404 });
         try { return new Response(readFileSync(page(p), "utf8"), { headers: { "Content-Type": "text/html; charset=utf-8" } }); } catch { return new Response("nf", { status: 404 }); }
       },
     },
