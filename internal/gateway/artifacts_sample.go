@@ -368,7 +368,30 @@ var artifactSampleQueue = &sampleQueue{m: map[string]*sampleSlots{}}
 // enter waits for a turn of artifact id's: release ends it. ok is false
 // when too many wait already; err when ctx ends first.
 func (q *sampleQueue) enter(ctx context.Context, id string) (release func(), ok bool, err error) {
+	t := q.join(id)
+	if t == nil {
+		return nil, false, nil
+	}
+	if err := t.wait(ctx); err != nil {
+		t.done()
+		return nil, true, err
+	}
+	return t.done, true, nil
+}
+
+// queuedSample is a place in an artifact's queue: running, or waiting.
+type queuedSample struct {
+	q       *sampleQueue
+	s       *sampleSlots
+	running bool
+	left    bool
+}
+
+// join takes a place in artifact id's queue, nil when too many wait
+// already. Its done must be called, whether wait was or not.
+func (q *sampleQueue) join(id string) *queuedSample {
 	q.Lock()
+	defer q.Unlock()
 	s := q.m[id]
 	if s == nil {
 		s = &sampleSlots{run: make(chan struct{}, artifactSampleRunning)}
@@ -376,26 +399,46 @@ func (q *sampleQueue) enter(ctx context.Context, id string) (release func(), ok 
 	}
 	select {
 	case s.run <- struct{}{}:
-		q.Unlock()
-		return func() { <-s.run }, true, nil
+		return &queuedSample{q: q, s: s, running: true}
 	default:
 	}
 	if s.waiting >= artifactSampleWaiting {
-		q.Unlock()
-		return nil, false, nil
+		return nil
 	}
 	s.waiting++
-	q.Unlock()
-	defer func() {
-		q.Lock()
-		s.waiting--
-		q.Unlock()
-	}()
+	return &queuedSample{q: q, s: s}
+}
+
+// wait returns when it is t's turn, or with ctx's error when ctx ends
+// first.
+func (t *queuedSample) wait(ctx context.Context) error {
+	if t.running {
+		return nil
+	}
 	select {
-	case s.run <- struct{}{}:
-		return func() { <-s.run }, true, nil
+	case t.s.run <- struct{}{}:
+		t.q.Lock()
+		t.s.waiting--
+		t.running = true
+		t.q.Unlock()
+		return nil
 	case <-ctx.Done():
-		return nil, true, ctx.Err()
+		return ctx.Err()
+	}
+}
+
+// done gives t's place to the next.
+func (t *queuedSample) done() {
+	t.q.Lock()
+	defer t.q.Unlock()
+	if t.left {
+		return
+	}
+	t.left = true
+	if t.running {
+		<-t.s.run
+	} else {
+		t.s.waiting--
 	}
 }
 

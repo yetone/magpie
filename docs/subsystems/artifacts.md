@@ -340,7 +340,17 @@ Declaring:
 - Persistent AI threads (`session`): `POST /a/<ref>/_api/session` (`list`,
   `warm`, `send`, `stop`) and `GET /a/<ref>/_api/session/events` (SSE) keep
   per-artifact threads in `<artifact>/sessions.json` and stream assistant
-  replies through the gateway's Messages routing under `SampleAgent`.
+  replies through the gateway's Messages routing under `SampleAgent`. A turn
+  goes on after the page is closed, so it spends the page's `sample` calls a
+  minute and waits in the same queue (2 running, 6 waiting, more refused with
+  `rate_limited`), and carries the newest 256 KiB of its thread.
+- What the viewer (`shell.js`) shows of a page's devices is what the frame's
+  `allow` holds, never what the page says it uses. A device given or taken
+  back opens the page again (`openAgain`), for `allow` counts from the next
+  navigation. Setting `src` at an address with a `#part` is none, so there
+  the frame is taken out and put in again.
+- `paste.read()` is answered only right after the viewer's click
+  (`navigator.userActivation`), allowed before or not.
 
 On the page:
 

@@ -185,7 +185,7 @@ Codes (on emit, presence, join, and on's and onPeers' onError): invalid_argument
 Declare {"paste": {}}.
   const paste = await claude.use("paste")   // null in a shared copy or outside the viewer
   const {text, image, imageAlt} = await paste.read()   // image is a Blob when present
-Codes: empty (nothing to paste), not_granted, unavailable.`},
+Codes: empty (nothing to paste), not_granted (refused, or read() not called from a click), unavailable.`},
 	{"network", `network: declares external origins the page reaches (disclosed to the viewer in Permissions).
 Declare {"network": {"origins": ["https://api.example.com"]}} (up to 32 http/https origins).
   const net = await claude.use("network")

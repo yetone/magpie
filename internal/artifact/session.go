@@ -198,7 +198,8 @@ func SessionUpdate(id, msgID string, fn func(*SessionMessage)) error {
 	}
 	fn(&all[idx])
 	if len(all[idx].Text) > MaxSessionMsgBytes {
-		all[idx].Text = all[idx].Text[:MaxSessionMsgBytes]
+		// cut between characters, not in one
+		all[idx].Text = strings.ToValidUTF8(all[idx].Text[:MaxSessionMsgBytes], "")
 	}
 	return writeSessionMessages(id, all)
 }

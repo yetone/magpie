@@ -274,7 +274,6 @@
       case "hello":
         pageThere = true;
         pageFollows = !!d.follows;
-        pageDeclaredDevs = Array.isArray(d.devices) ? d.devices : [];
         toPage({ type: "hi", grants: grantsOf(), delegated: activeDelegated.slice(), theme: curTheme, followUI: true });
         drawHWPill();
         if (hotPending) {
@@ -480,11 +479,21 @@
   });
 
   // -- hot reload handoff -----------------------------------------------
+  // openAgain opens the page afresh. At an address with a #part, setting
+  // src only scrolls there: the page would run on, with the version and
+  // the devices it was opened with. There the frame is put in again, which
+  // opens it with what it is allowed now; elsewhere src does, and the page
+  // shows until the next one does.
+  function openAgain() {
+    var up = frame.parentNode, next = frame.nextSibling, part = location.hash;
+    if (part) up.removeChild(frame);
+    frame.src = C.src + part;
+    if (part) up.insertBefore(frame, next);
+  }
   function hotReload(newVer, hard, prevVer) {
-    var src = C.src + location.hash;
     if (hard || !pageThere) {
       hotPending = null;
-      frame.src = src;
+      openAgain();
       return;
     }
     if (!prevVer) prevVer = shown;
@@ -503,7 +512,7 @@
           focus: snap.focus || null
         };
       }
-      frame.src = src;
+      openAgain();
     };
     var timer = setTimeout(function () { go({ handoff: "snapshot_timeout", data: {} }); }, 900);
     hotWait = { gen: gen, done: function (d) { clearTimeout(timer); go(d); } };
@@ -1736,9 +1745,11 @@
     midi: "MIDI", motion: "Motion sensors", screenshare: "Screen share", speech: "Speech recognition"
   };
   var pAsk = null, pCool = 0, devAsk = null, devCool = 0;
-  var hwPill = null, pageDeclaredDevs = [], uiHello = false;
+  var hwPill = null, uiHello = false;
   function drawHWPill() {
-    var active = pageDeclaredDevs.filter(function (c) { return devGrantOf(c) === "granted"; });
+    // what the frame was handed, not what the page says it uses: a page
+    // that leaves its camera out of its hello has it all the same
+    var active = activeDelegated.slice();
     if (!active.length) {
       if (hwPill) { hwPill.remove(); hwPill = null; }
       return;
@@ -1748,13 +1759,14 @@
       hwPill = el("button", "hw-pill", [el("span", "dot"), el("span", "hw-lbl")]);
       hwPill.type = "button";
       hwPill.addEventListener("click", function () {
-        if (!perms) openPerms(0, { devices: pageDeclaredDevs.slice(), dictation: false, comments: false, files: false, mcp: false });
+        if (!perms) openPerms(0, { devices: [], dictation: false, comments: false, files: false, mcp: false });
       });
       ui.appendChild(hwPill);
     }
     hwPill.querySelector(".hw-lbl").textContent = labels;
     hwPill.title = t("Permissions") + ": " + labels;
   }
+  drawHWPill(); // there before the page says anything, or if it never does
   function askPaste() {
     if (pAsk) return pAsk.p;
     if (saving || dAsk || fAsk || cAsk || mAsk || devAsk || perms) return Promise.resolve("dismissed");
@@ -1804,6 +1816,10 @@
       if (a !== "granted") {
         return done({ error: { code: "not_granted", message: a === "denied" ? "the viewer did not allow clipboard access" : "the viewer did not answer" } });
       }
+      // allowed is not at any time: a page reads what the viewer copied
+      // when they click for it, not whatever they copy while it is open
+      var ua = navigator.userActivation;
+      if (ua && !ua.isActive) return done({ error: { code: "not_granted", message: "the clipboard is read when the viewer clicks: call paste.read() from the click" } });
       var cb = navigator.clipboard;
       if (!cb) return done({ error: { code: "unavailable", message: "clipboard API unavailable" } });
       var readAll = typeof cb.read === "function"
@@ -1877,10 +1893,16 @@
   function devAskFor(list) {
     var want = list.filter(function (c) { return DEV_CAPS.indexOf(c) >= 0 && devGrantOf(c) === "prompt"; });
     if (!want.length || Date.now() < devCool) return Promise.resolve(false);
-    var grantedAny = false;
+    var grantedAny = false, closed = false;
     return want.reduce(function (p, cap) {
       return p.then(function () {
-        return askDevice(cap).then(function (a) { if (a === "granted") grantedAny = true; });
+        // a device named twice isn't asked for again over the answer it
+        // got, nor anything more once the viewer closed a question
+        if (closed || devGrantOf(cap) !== "prompt") return;
+        return askDevice(cap).then(function (a) {
+          if (a === "granted") grantedAny = true;
+          else if (a === "dismissed") closed = true;
+        });
       });
     }, Promise.resolve()).then(function () { return grantedAny; });
   }
@@ -1975,9 +1997,11 @@
       setPGrant(g);
       toPage({ type: "grants", grants: grantsOf() });
     });
-    if (Array.isArray(serves.devices)) {
-      serves.devices.forEach(function (cap) {
-        if (DEV_CAPS.indexOf(cap) < 0) return;
+    // what the page has is always there to take back, named by it or not
+    var devs = Array.isArray(serves.devices) ? serves.devices : [];
+    devs = DEV_CAPS.filter(function (cap) { return devs.indexOf(cap) >= 0 || activeDelegated.indexOf(cap) >= 0; });
+    if (devs.length) {
+      devs.forEach(function (cap) {
         row(t(DEV_NAMES[cap] || cap), function () { return devGrantOf(cap); }, function (g) {
           var was = devGrantOf(cap);
           setDevGrant(cap, g);
@@ -2384,7 +2408,8 @@
       }, function (e) { flash(e.message); });
     }));
     m.appendChild(menuItem("shield", t("Permissions & storage"), function () {
-      openPerms(0, { devices: pageDeclaredDevs.slice(), dictation: true, paste: true, comments: true, files: true, mcp: true });
+      // the devices the viewer has answered for, whatever the page says it uses
+      openPerms(0, { devices: DEV_CAPS.filter(function (c) { return devGrantOf(c) !== "prompt"; }), dictation: true, paste: true, comments: true, files: true, mcp: true });
     }));
     m.appendChild(menuItem("trash", t("Delete"), confirmDeleteArtifact, true));
 

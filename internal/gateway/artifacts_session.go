@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,7 +38,6 @@ type sessionRun struct {
 var (
 	sessionRunsMu sync.Mutex
 	sessionRuns   = map[string]*sessionRun{} // key: artID + "\x00" + thread
-	sessionLimit  = newMinuteLimit(artifactSampleMost)
 )
 
 func sessionRunKey(artID, thread string) string { return artID + "\x00" + thread }
@@ -163,8 +164,21 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 			artifactAPIError(w, http.StatusBadRequest, "invalid_request", "message text is too large")
 			return
 		}
-		if !sessionLimit.allow(a.ID) {
-			artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", "too many session messages this minute")
+		// a turn is a model call of the page's, as claude.use("sample")'s
+		// are: both spend the same minute's calls and wait in one queue
+		turn := artifactSampleQueue.join(a.ID)
+		if turn == nil {
+			artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("%d calls of this page are running and %d waiting", artifactSampleRunning, artifactSampleWaiting))
+			return
+		}
+		running := false
+		defer func() {
+			if !running {
+				turn.done()
+			}
+		}()
+		if !artifactSamples.allow(a.ID) {
+			artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page asks at most %d times a minute", artifactSampleMost))
 			return
 		}
 		shown := catalogFor(sampleInner(r, nil))
@@ -202,8 +216,8 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 		// Build conversation history for this thread up to userMsg.
 		history, _ := artifact.SessionMessages(a.ID, c.Thread)
 		var msgs []map[string]any
-		for _, m := range history {
-			if m.ID == asstMsg.ID || strings.TrimSpace(m.Text) == "" {
+		for _, m := range sessionHistory(history, asstMsg.ID) {
+			if strings.TrimSpace(m.Text) == "" {
 				continue
 			}
 			role := m.Role
@@ -230,9 +244,10 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 		})
 
 		host := r.Host
-		runCtx, cancel := context.WithTimeout(context.Background(), artifactSampleRound)
+		runCtx, cancel := context.WithCancel(context.Background())
 		registerSessionRun(a.ID, c.Thread, asstMsg.ID, cancel)
-		go s.runSessionTurn(runCtx, cancel, a.ID, c.Thread, asstMsg.ID, host, reqBody)
+		running = true
+		go s.runSessionTurn(runCtx, cancel, turn, a.ID, c.Thread, asstMsg.ID, host, reqBody)
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"id":               asstMsg.ID,
@@ -245,9 +260,36 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) runSessionTurn(ctx context.Context, cancel context.CancelFunc, artID, thread, msgID, host string, body []byte) {
+// sessionHistory is what of a thread a turn sends the model: the newest
+// messages before upTo, the reply being written, that fit in what one
+// claude.use("sample") call may carry, starting with the viewer's.
+func sessionHistory(all []artifact.SessionMessage, upTo string) []artifact.SessionMessage {
+	if i := slices.IndexFunc(all, func(m artifact.SessionMessage) bool { return m.ID == upTo }); i >= 0 {
+		all = all[:i]
+	}
+	from, size := len(all), 0
+	for from > 0 && size+len(all[from-1].Text) <= artifactSampleText {
+		from--
+		size += len(all[from].Text)
+	}
+	if from > 0 {
+		for from < len(all) && all[from].Role != "user" {
+			from++
+		}
+	}
+	return all[from:]
+}
+
+func (s *Server) runSessionTurn(ctx context.Context, cancel context.CancelFunc, turn *queuedSample, artID, thread, msgID, host string, body []byte) {
 	defer cancel()
 	defer clearSessionRun(artID, thread, msgID)
+	defer turn.done()
+	if turn.wait(ctx) != nil {
+		_ = artifact.SessionUpdate(artID, msgID, func(m *artifact.SessionMessage) { m.Status = "stopped" })
+		return
+	}
+	ctx, end := context.WithTimeout(ctx, artifactSampleRound)
+	defer end()
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "/v1/messages", nil)
 	req.Host = host
