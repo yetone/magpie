@@ -1281,6 +1281,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	kv("responses", p.Responses)
 	kv("anthropic", p.Anthropic)
 	kv("gemini", p.Gemini)
+	if p.Decide != p.Chat {
+		kv("decide", p.Decide)
+	}
 	kv("decisions", p.Decisions)
 	if p.Searches {
 		kv("search", "by itself"+muted.Render("  a client's web search goes to it as sent"))

@@ -106,3 +106,32 @@ func TestTencentOldRegionAtCLI(t *testing.T) {
 		t.Fatalf("region=enterprise: %s %s", p.Chat, p.Anthropic)
 	}
 }
+
+// provider show prints the System One URL a decide= gave, the only
+// address a decision-only provider has; one asked where chat goes (Ollama,
+// a Remote magpie) isn't said twice.
+func TestProviderShowDecide(t *testing.T) {
+	groupsHome(t)
+	show := func(p provider.Provider) string {
+		t.Helper()
+		out, err := printed(t, func() error { return showProviderAsking(p, false) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(strings.Fields(labelled(out, "decide")), " ")
+	}
+	c := provider.Provider{ID: "my-decider", Name: "My Decider"}
+	if err := applyPairs(&c, []string{"decide=https://decide.example.com/v1", "models=my-decision-model", "key=sk-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := show(c); got != "decide https://decide.example.com/v1" {
+		t.Errorf("a decision-only provider's show says %q of its address", got)
+	}
+	const chat = "http://127.0.0.1:1/v1"
+	if got := show(provider.Provider{ID: "a", Name: "A", Chat: chat, Decide: chat}); got != "" {
+		t.Errorf("chat's own address said again: %q", got)
+	}
+	if got := show(provider.Provider{ID: "a", Name: "A", Chat: chat}); got != "" {
+		t.Errorf("none set, said %q", got)
+	}
+}
