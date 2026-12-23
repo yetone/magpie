@@ -148,7 +148,8 @@ as" (#3897).
   from `GET /api/skydive?seen=N`, a read that waits for the next change,
   which `leave` ends. `InUse` is Skydive's own switch, so it can't be
   turned off under a shortcut that still opens it. The floating window
-  beside it (`window.html`) is no part of the page: the app opens it.
+  beside it (`window.html`) is no part of the page: the app opens it
+  ([Skydive](skydive.md)).
 - **Routing** (`plugins/routing`, `Client: i18n.js, routing.css,
   client.js`): the page that was `routing.js`, Essential. Its part's `html`
   is the page's head and boxes that were index.html's; the rest of the page

@@ -1,0 +1,123 @@
+# Skydive
+
+A client for ChatGPT's desktop model, which watches a Mac's screen and uses
+its mouse and keyboard. The user types or says a task in a small window that
+floats over the others. The session's offer goes through magpie's gateway on
+a ChatGPT account; the picture, the sound and the model's commands go between
+the engine and OpenAI directly
+([A Skydive session's offer](gateway-routing.md#a-skydive-sessions-offer)).
+
+Only in a Mac build with cgo (`skydive.Available`). It is off until the user
+turns it on.
+
+## Parts
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Engine | [`internal/skydive`](../../internal/skydive): `engine.go`, `exec.go`, `drawing.go`, `peer.go`, `native_darwin.*` | A process of its own, magpie's binary run as `skydive-engine` (`EngineCommand`). Captures the screen and the microphone, holds the WebRTC connection, does the commands, watches the user's own input. |
+| Client | `client.go`, [`live`](../../internal/skydive/live) | In the app. Starts the engine, posts its offer to the gateway, keeps the `View` that the window shows, reads the allowance. |
+| Window | [`internal/gui/skydive.go`](../../internal/gui/skydive.go), `skydive_darwin.go`, `assets/plugins/skydive/window.*` | A floating panel that doesn't take the front app's place, its shortcut, and when an unused session ends. |
+| Page | [Plugin runtime](plugin-runtime.md), `plugins/skydive` | The switch, the permissions and the settings. |
+
+The engine speaks JSON lines, `Order` in on stdin and `Note` out on stdout.
+It holds no secret and does no HTTP: the client posts the offer. Its
+environment is stripped of keys (`TestSpawnKeepsKeysOut`). It is a process of
+its own since macOS reads the Screen Recording grant once a process, and a
+hung capture can then be ended without the app.
+
+`/api/skydive…` answers only the app's own windows (`skydiveDesk.from`,
+`appPageOnly`): not a browser's page, `magpie web` or another computer
+(`TestSkydiveOnlyInItsWindow`).
+
+## A session
+
+`connecting → ready ⇄ working`, with `yielding`, `reviewing` and `paused`
+beside them, then `ended`.
+
+- What the user types is held until the model has `session.created` and a
+  whole picture of the right display, or 2s have gone by (`begin`, `say`;
+  `TestTaskWaitsForThePicture`, `TestWordsWaitForThePicture`). Texts go in the
+  order they were typed.
+- `working` lasts while commands come and for 6s after (`atWork`).
+- Commands are done one after another. What came of them is told in events of
+  up to 16 (`atOnce`): the server confirms each event with a failure in it and
+  refuses those past about 35 not yet confirmed, which were lost when a stop
+  gave up 59 commands at once (`TestManyResults`).
+- `session.context` has the date, the picture's size, the folder to save in,
+  the user's own instructions, and that the model is to ask with a label before it sends,
+  buys or deletes. It names neither magpie nor a limit of the vendor's.
+- `computer.confirm` (a timed "about to do this") is drawn when it comes, but
+  the server hasn't sent it: of the extensions the client declared it kept
+  `hangup` alone.
+- A capture macOS doesn't start in time is tried once more in a new process
+  (`Client.afresh`, `TestClientNoPicture`).
+
+## The user comes first
+
+- The user's own mouse or keyboard ends the command being done and holds the
+  model off for 0.8s (moved, scrolled), 1.2s (clicked) or 1.5s (typed), and
+  commands decided on before that are given up (`Input`, `allowed`;
+  `TestTakeover`). Input in the Skydive window doesn't count
+  (`TestComposerIsNoTakeover`).
+- Stop is the window's button, Esc twice within a second, or
+  Cmd+Shift+Period. It holds from that moment: nothing decided on before it is
+  done after "Keep going" (`TestStop`, `TestStopStaysAStop`). No picture is
+  sent while it is stopped (`TestPausedShowsNoScreen`).
+- In a password field macOS shows no key to the event tap (secure input), so
+  Esc isn't heard there. Cmd+Shift+Period is a hot key for as long as that
+  lasts (`watchSecure`).
+- The session ends when the Mac is locked, sleeps or goes to another user
+  (`Away`).
+- At half of the account's fuller window it is paused until the user says to
+  go on (`usagePause`).
+- One that waits is ended: 1 minute with the window hidden, 5 with it shown,
+  10 while it listens or is paused (`skydiveIdle`). The engine's process stays
+  1 minute with no session.
+
+## Displays
+
+The model sees one display. Choosing another, or a change of the arrangement,
+takes the picture again (`look`); commands are refused meanwhile, for their
+coordinates are of the old picture (`TestOtherDisplay`, `TestDisplaysChange`,
+`TestStopWhileTheDisplayChanges`). The Skydive window is left out of the
+picture unless the user shows it.
+
+## An engine that ends or hangs
+
+- stdin ending ends it: it lets go of what it holds and is gone within 3s
+  (`childEnd`). The client kills one still there after 5s (`closeIn`).
+- After a stop or an end it has 6s to say anything (`answerIn`). One that
+  doesn't is killed and the session ends as `crashed`
+  (`TestClientEngineHangs`).
+- A key a dead process held stays down in macOS. After a crash or a kill a
+  new engine gets the one order `letgo`, which lets go of every key and button
+  that is down (`TestClientEngineCrashes`). macOS doesn't say who holds a key,
+  so one the user holds just then comes up too.
+
+## macOS's permissions
+
+Screen Recording and Accessibility are needed, the microphone for voice. macOS
+gives them to magpie, not to the engine alone, so what magpie starts, an agent
+included, can use them too (#11191). The page says so under the list. The microphone
+is asked for on the first use of voice, and the question may stand while the
+session goes on (`TestMicrophoneQuestionStands`).
+
+## Lock order
+
+`turn`, `words`, then `life` or `sound`, then `mu`, in the engine. Nothing that
+macOS answers is waited for under `mu`. The `Executor` posts each key, button
+and move with its own `mu` held, after a look at the context, so a stop finds
+either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
+
+## Not covered
+
+ChatGPT's memory and task recordings, sound the server sends, and thumbnails
+of the displays (a menu names them). Windows and Linux have no engine.
+
+## Verify
+
+- `go test -race ./internal/skydive/... && go test -run Skydive ./internal/gui ./internal/gateway`
+- `skydive-page.test.cjs`, `skydive-window.test.cjs` in `internal/gui/tests`
+- The native half (capture, event tap, key posting) has no test: it needs the
+  grants and a real session. Try it on a Mac that may be typed on, for a model
+  that misses its window types into the one behind.
