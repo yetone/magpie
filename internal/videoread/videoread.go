@@ -1,10 +1,11 @@
 // Package videoread takes still frames and sound out of a video file on
 // this computer, for a model that sees pictures and hears sound but takes no
 // video. macOS decodes with AVFoundation, through osascript, so a build
-// without cgo reads the same; Windows and Linux with the user's own ffmpeg.
-// magpie carries no decoder of its own. The decoding is always another
-// process's, held to a time and a memory limit, and ends with the caller's
-// context: a video is a stranger's file, and a decoder is where one bites.
+// without cgo reads the same, and with the user's own ffmpeg what that
+// can't; Windows and Linux with ffmpeg alone. magpie carries no decoder of
+// its own and installs none. The decoding is always another process's, held
+// to a time and a memory limit, and ends with the caller's context: a video
+// is a stranger's file, and a decoder is where one bites.
 package videoread
 
 import (
@@ -79,6 +80,7 @@ type Clip struct {
 	SoundCut  bool    // WAV ends before Got does, at MaxSound
 	SoundLost string  // the sound couldn't be decoded, and why
 	Washed    bool    // an HDR video whose colours couldn't be brought to SDR
+	NoFFmpeg  bool    // ffmpeg might decode what is missing, and isn't installed
 }
 
 // Range is a stretch of a video, in seconds, and the frames taken of it a
@@ -113,9 +115,16 @@ type decoder interface {
 	sound(ctx context.Context, from, length float64) ([]byte, error)
 }
 
+// maker makes a decoder for an opened video.
+type maker = func(*source) (decoder, error)
+
+// errKind is a decoder's answer to a container or a codec it can't read:
+// another decoder may.
+var errKind = errors.New("this kind of video can't be decoded")
+
 // Read reads what ask asks for of the video at path, an absolute one.
 func Read(ctx context.Context, path string, ask Ask) (*Clip, error) {
-	return readWith(ctx, path, ask, systemDecoder)
+	return readWith(ctx, path, ask, systemDecoders...)
 }
 
 // source is a video opened and judged: every process that decodes it opens
@@ -128,7 +137,7 @@ type source struct {
 	dir   string // a folder of this read's own, gone with it
 }
 
-func readWith(ctx context.Context, path string, ask Ask, decode func(*source) (decoder, error)) (*Clip, error) {
+func readWith(ctx context.Context, path string, ask Ask, decoders ...maker) (*Clip, error) {
 	if err := ask.check(); err != nil {
 		return nil, err
 	}
@@ -151,11 +160,7 @@ func readWith(ctx context.Context, path string, ask Ask, decode func(*source) (d
 		}
 		return nil, err
 	}
-	d, err := decode(src)
-	if err != nil {
-		return nil, err
-	}
-	c, err := read(ctx, d, ask)
+	c, err := readFirst(ctx, src, ask, decoders)
 	if err != nil && ctx.Err() != nil {
 		return nil, context.Cause(ctx)
 	}
@@ -163,6 +168,45 @@ func readWith(ctx context.Context, path string, ask Ask, decode func(*source) (d
 		return nil, errReplaced
 	}
 	return c, err
+}
+
+// readFirst reads src with the first of decoders that decodes all that was
+// asked for. The next is tried on a kind of video the one before it can't
+// read, and for pictures or sound it couldn't decode; what it gives is taken
+// when it lacks less and nothing the other had. All are held to the one ctx.
+func readFirst(ctx context.Context, src *source, ask Ask, decoders []maker) (*Clip, error) {
+	var best *Clip
+	var why error
+	for _, decode := range decoders {
+		var c *Clip
+		d, err := decode(src)
+		if err == nil {
+			c, err = read(ctx, d, ask)
+		}
+		switch {
+		case err == nil && (best == nil || c.lacksLess(best)):
+			best = c
+		case best == nil:
+			why = err
+		case errors.Is(err, errNoFFmpeg):
+			best.NoFFmpeg = true
+		}
+		if best == nil && !errors.Is(err, errKind) || best != nil && best.whole() || ctx.Err() != nil {
+			break
+		}
+	}
+	if best == nil {
+		return nil, why
+	}
+	return best, nil
+}
+
+// whole is whether all that was read could be decoded.
+func (c *Clip) whole() bool { return c.Missing == 0 && c.SoundLost == "" }
+
+func (c *Clip) lacksLess(than *Clip) bool {
+	mute, was := c.SoundLost != "", than.SoundLost != ""
+	return c.Missing <= than.Missing && (was || !mute) && (c.Missing < than.Missing || was && !mute)
 }
 
 var errReplaced = errors.New("another file took its place while it was being read: try again")

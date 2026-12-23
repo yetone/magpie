@@ -162,6 +162,7 @@ func TestNotARegularFile(t *testing.T) {
 
 // scripts puts an ffmpeg and an ffprobe in dir that write down what they are
 // asked, and answer that any video is two pictures and two seconds of sound.
+// Like the real one, this ffmpeg fails when its sound's file is there already.
 func scripts(t *testing.T, dir string) (log string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -170,7 +171,7 @@ func scripts(t *testing.T, dir string) (log string) {
 	log = filepath.Join(t.TempDir(), "log")
 	for name, says := range map[string]string{
 		"ffprobe": `case "$*" in *packet=*) printf '0.0,0.0,K__\n1.0,1.0,___\n';; *) echo '{"streams":[{"index":0,"codec_type":"video","width":2,"height":2},{"index":1,"codec_type":"audio"}],"format":{"duration":"2.0"}}';; esac`,
-		"ffmpeg":  `for last; do :; done; case "$last" in *%d.jpg) for i in 1 2; do echo jpeg > "${last%%%d.jpg}$i.jpg"; done;; *) head -c 64000 /dev/zero > "$last";; esac`,
+		"ffmpeg":  `for last; do :; done; case "$last" in *%d.jpg) for i in 1 2; do echo jpeg > "${last%%%d.jpg}$i.jpg"; done;; *) [ ! -e "$last" ] && head -c 64000 /dev/zero > "$last";; esac`,
 	} {
 		body := "#!/bin/sh\n{ echo \"" + name + "\"; for a; do printf '%s\\n' \"$a\"; done; echo; } >> '" + log + "'\n" + says + "\n"
 		p := filepath.Join(dir, name)
@@ -180,6 +181,25 @@ func scripts(t *testing.T, dir string) (log string) {
 		t.Cleanup(func() { os.Remove(p) }) // dir may be one every test looks in
 	}
 	return log
+}
+
+// macOS leaves the sound it had written when it gives up partway: ffmpeg's
+// goes beside it.
+func TestSoundBesideWhatMacOSLeft(t *testing.T) {
+	dir := t.TempDir()
+	scripts(t, dir)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	src := opened(t)
+	if err := os.WriteFile(filepath.Join(src.dir, "sound"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newFFmpeg(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.sound(t.Context(), 0, 2); err != nil || len(got) != 64000 {
+		t.Errorf("%d bytes of sound: %v", len(got), err)
+	}
 }
 
 // An AVI says when a frame is decoded, not when it comes on screen, and

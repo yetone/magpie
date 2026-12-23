@@ -5201,15 +5201,26 @@ a prompt, and Codex's own `video_read` is still relayed as it was sent.
   and what else that Mac decodes, with references to other files forbidden;
   the user's own `ffmpeg` and `ffprobe` on Windows and Linux, told the
   demuxer the bytes call for, the `file` protocol only and no external
-  references. Without them the tool says that it needs ffmpeg. Media
-  Foundation isn't used, and macOS says that it can't decode WebM or, on
-  most Macs, AV1. Rotation is applied and HDR is brought to sRGB; an ffmpeg
-  too old to do that has the text say the colours look pale.
-- **Bounds:** two reads decode at a time, each at most 100 s in all and
-  2 GiB a process (`tree.RSS`), and the process ends with the request.
+  references. Both are found with `proc.FindTool`, so an app opened from
+  Finder has Homebrew's too. magpie installs neither; without them the tool
+  says what they would do. Media Foundation isn't used. Rotation is applied
+  and HDR is brought to sRGB; an ffmpeg too old to do that has the text say
+  the colours look pale.
+- **ffmpeg on macOS** comes second (`readFirst`): for a video macOS can't
+  read (WebM, MKV, AV1 on most Macs), and for one it reads in part, a
+  picture or the sound left out (a Mac that decodes AV1 may still give only
+  its key frames; MP3 or DTS in an MP4 is a track macOS doesn't even list,
+  which `source.tracks` finds). It reads the same opened file again, within
+  the same limits, and its answer is taken only when it has all the first
+  had and more. No other failure starts it. Where it isn't installed, a
+  partial answer says that it might read the rest.
+- **Bounds:** two reads decode at a time, each at most 100 s in all, both
+  decoders together, and 2 GiB a process (`tree.RSS`), and the process ends
+  with the request.
 
 Covered by [`internal/videoread`](../../internal/videoread/videoread_test.go)'s
-tests, each on both decoders where they are there, `TestReadVideo*`,
+tests, each on both decoders where they are there, with the choice between
+the two on fake ones everywhere; `TestReadVideo*`,
 `TestHubVideoRefusal`, `TestHeldFromVideo`, `TestVideoSays`,
 `TestVisionBridgeReadsVideoPaths`, `TestVisionBridgeEndsACancelledCall`,
 `TestRunGivesNoHeldKeyReadVideo` and `TestToolSavesAVideosFramesAndSound`.

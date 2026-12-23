@@ -268,5 +268,8 @@ func videoSays(c *videoread.Clip) string {
 		}
 		say(" It may not have reached you: some apps and models drop audio. If you can't hear it, say that the video has sound you couldn't hear, and don't describe speech, music or noise.")
 	}
+	if c.NoFFmpeg {
+		say("\nmacOS decoded this, and not all of it. With ffmpeg and ffprobe installed on this Mac, read_video might read the rest.")
+	}
 	return b.String()
 }

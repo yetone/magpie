@@ -37,8 +37,6 @@ func newFFmpeg(s *source) (decoder, error) {
 	return d, nil
 }
 
-var errNoFFmpeg = errors.New("reading a video on this computer needs ffmpeg, and it isn't installed: install ffmpeg (with ffprobe), have it on the PATH, and try again")
-
 // maxPackets is the most ffprobe may say: every packet of a day of 60 fps
 // video is under it.
 const maxPackets = 128 << 20
@@ -308,7 +306,7 @@ func (d *ffmpeg) sound(ctx context.Context, from, length float64) ([]byte, error
 	if from > 0 {
 		args = append(args, "-ss", seconds(from))
 	}
-	to := filepath.Join(d.src.dir, "sound")
+	to := filepath.Join(d.src.dir, "pcm") // a file of its own: it doesn't write over one
 	args = append(args, "-i", "file:"+d.src.path, "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", seconds(length),
 		// sound that starts late in the range starts as late in what is given
 		"-af", "aresample="+strconv.Itoa(soundRate)+":async=1:first_pts=0",

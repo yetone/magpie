@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // The sound given starts where the range does, whether what macOS decoded
@@ -38,19 +40,27 @@ func TestPicturesMacOSCannotDecode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{recoded(t, "avc1", "zz01"), avi} {
-		if _, err := readWith(t.Context(), p, Ask{}, systemDecoder); err != errMacKind {
+		if _, err := readWith(t.Context(), p, Ask{}, newAVFoundation); err != errKind {
 			t.Errorf("%s: ended with %v", filepath.Base(p), err)
 		}
 	}
 }
 
 // Sound in a codec macOS doesn't know, whether it lists that track or not,
-// is said to be there.
+// is said to be there; ffmpeg reads it where there is one.
 func TestSoundMacOSCannotDecode(t *testing.T) {
-	for _, p := range []string{recoded(t, "mp4a", "zz01"), asMP3(t)} {
-		c := mustRead(t, p, Ask{}, systemDecoder)
-		if len(c.Frames) != 8 || !c.HasSound || c.WAV != nil || c.SoundLost != errMacSound.Error() {
-			t.Errorf("%s: %d frames, sound %v, lost %q", filepath.Base(p), len(c.Frames), c.HasSound, c.SoundLost)
+	asFromFinder(t)
+	paths := []string{recoded(t, "mp4a", "zz01"), asMP3(t)}
+	for _, p := range paths {
+		c := mustRead(t, p, Ask{}, systemDecoders...)
+		if len(c.Frames) != 8 || !c.HasSound || c.WAV != nil || c.SoundLost != errMacSound.Error() || !c.NoFFmpeg {
+			t.Errorf("%s: %d frames, sound %v, lost %q, ffmpeg said missing: %v", filepath.Base(p), len(c.Frames), c.HasSound, c.SoundLost, c.NoFFmpeg)
+		}
+	}
+	scripts(t, proc.SystemDirs("/opt/homebrew/bin")[0])
+	for _, p := range paths {
+		if c := mustRead(t, p, Ask{}, systemDecoders...); len(c.WAV) != wavHeader+64000 || c.SoundLost != "" || c.NoFFmpeg {
+			t.Errorf("%s: %d bytes of sound, lost %q", filepath.Base(p), len(c.WAV), c.SoundLost)
 		}
 	}
 }

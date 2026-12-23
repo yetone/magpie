@@ -365,7 +365,9 @@ func TestVideoSays(t *testing.T) {
 			[]string{"3 of the times read show the same picture", "2 of the pictures couldn't be decoded", "HDR"}, nil},
 		"no sound track":      {one(func(c *videoread.Clip) { c.HasSound, c.WAV = false, nil }), []string{"with no sound track"}, []string{"may not have reached you", "in this range"}},
 		"none in this range":  {one(func(c *videoread.Clip) { c.WAV = nil }), []string{"no sound in this range"}, []string{"may not have reached you"}},
-		"sound not decodable": {one(func(c *videoread.Clip) { c.WAV, c.SoundLost = nil, "no such codec" }), []string{"couldn't be decoded (no such codec)", "don't describe it"}, []string{"may not have reached you"}},
+		"sound not decodable": {one(func(c *videoread.Clip) { c.WAV, c.SoundLost = nil, "no such codec" }), []string{"couldn't be decoded (no such codec)", "don't describe it"}, []string{"may not have reached you", "ffmpeg"}},
+		"some, with no ffmpeg": {one(func(c *videoread.Clip) { c.Missing, c.NoFFmpeg = 2, true }),
+			[]string{"2 of the pictures couldn't be decoded", "With ffmpeg and ffprobe installed on this Mac, read_video might read the rest"}, nil},
 	} {
 		got := videoSays(c.clip)
 		for _, s := range c.has {

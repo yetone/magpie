@@ -714,11 +714,12 @@ looks at the whole video first and then at a short part at a higher rate. The
 frames stay in the conversation and are sent again with each turn, so they
 use up allowance as pictures do. Whether the sound reaches the model is up to
 the agent and the model: some drop audio. It reads MP4, MOV, MKV, WebM and
-AVI, on macOS those macOS itself can decode (H.264 and HEVC; not WebM), on
-Windows and Linux with `ffmpeg` and `ffprobe`, which have to be installed and
-on the `PATH`. It needs no image recognition model, and only an agent on the
-computer magpie runs on can use it, with a gateway key that isn't held to
-models, accounts or a spend limit.
+AVI. macOS decodes an MP4 or MOV with H.264 or HEVC itself; what it can't
+(WebM, MKV, and AV1 on most Macs) is read with your own `ffmpeg` and
+`ffprobe` when they are installed, from Homebrew too. Windows and Linux need
+both, on the `PATH`. magpie never installs them. It needs no image
+recognition model, and only an agent on the computer magpie runs on can use
+it, with a gateway key that isn't held to models, accounts or a spend limit.
 
 WorkBuddy's daily check-in (签到), in WorkBuddy (China) and, since its 5.12.5
 (plugin 0.2.71), WorkBuddy AI, is pressed from the app's Usage card

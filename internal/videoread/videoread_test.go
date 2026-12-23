@@ -23,13 +23,11 @@ import (
 // frame it is; even.mp4 is silent but for a tone from 2 to 3 seconds, and
 // late.mp4's sound track begins, with its tone, at 1.5.
 
-type maker = func(*source) (decoder, error)
-
-// eachDecoder runs f with every decoder this machine has: the system's own,
-// and ffmpeg on a Mac that has it, which decodes for Windows and Linux.
+// eachDecoder runs f with every decoder this machine has, each by itself:
+// macOS's own, and ffmpeg where it is installed.
 func eachDecoder(t *testing.T, f func(t *testing.T, decode maker)) {
 	if runtime.GOOS == "darwin" {
-		t.Run("avfoundation", func(t *testing.T) { f(t, systemDecoder) })
+		t.Run("avfoundation", func(t *testing.T) { f(t, systemDecoders[0]) })
 	}
 	t.Run("ffmpeg", func(t *testing.T) { needFFmpeg(t); f(t, newFFmpeg) })
 }
@@ -52,9 +50,9 @@ func clip(t *testing.T, name string) string {
 
 func num(v float64) *float64 { return &v }
 
-func mustRead(t *testing.T, path string, ask Ask, decode maker) *Clip {
+func mustRead(t *testing.T, path string, ask Ask, decoders ...maker) *Clip {
 	t.Helper()
-	c, err := readWith(t.Context(), path, ask, decode)
+	c, err := readWith(t.Context(), path, ask, decoders...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +235,7 @@ func TestWebM(t *testing.T) {
 		for _, name := range []string{"clip.webm", "live.webm"} { // live.webm doesn't say how long it is
 			c, err := readWith(t.Context(), clip(t, name), Ask{End: num(3), FPS: num(2)}, decode)
 			if strings.HasSuffix(t.Name(), "avfoundation") {
-				if err == nil || !strings.Contains(err.Error(), "macOS can't decode this kind") {
+				if err != errKind {
 					t.Errorf("%s: %v", name, err)
 				}
 				continue
@@ -483,11 +481,13 @@ type fake struct {
 	size  int          // each frame's bytes
 	bad   map[int]bool // the frames that don't decode
 	mute  error
+	not   error // probe's answer
+	dark  error // frames'
 	asked []float64
 	heard [2]float64
 }
 
-func (f *fake) probe(context.Context) (info, error) { return f.info, nil }
+func (f *fake) probe(context.Context) (info, error) { return f.info, f.not }
 
 func (f *fake) frames(_ context.Context, times []float64) ([]Frame, error) {
 	f.asked = times
@@ -497,7 +497,7 @@ func (f *fake) frames(_ context.Context, times []float64) ([]Frame, error) {
 			got[i].JPEG = make([]byte, max(1, f.size))
 		}
 	}
-	return got, nil
+	return got, f.dark
 }
 
 func (f *fake) sound(_ context.Context, from, length float64) ([]byte, error) {
@@ -561,6 +561,83 @@ func TestWhatCouldNotBeDecodedIsSaid(t *testing.T) {
 	f := &fake{info: info{duration: 8, sound: true}, bad: map[int]bool{2: true, 3: true}, mute: errors.New("no such codec")}
 	if c := f.read(t, Ask{}); len(c.Frames) != 6 || c.Missing != 2 || c.WAV != nil || c.SoundLost != "no such codec" {
 		t.Errorf("%d frames, %d missing, %d bytes of sound, lost %q", len(c.Frames), c.Missing, len(c.WAV), c.SoundLost)
+	}
+}
+
+// The next decoder is tried on a video the first can't read, or not all of,
+// and on no other failure; and what it gives is taken only when it has all
+// the first had, and more.
+func TestNextDecoderReadsWhatTheFirstCannot(t *testing.T) {
+	eight := info{duration: 8, width: 2, height: 2, sound: true}
+	first, second := func(f fake) *fake { f.info, f.size = eight, 1; return &f }, func(f fake) *fake { f.info, f.size = eight, 2; return &f }
+	lost, other, two := errors.New("no such codec"), errors.New("out of memory"), map[int]bool{2: true, 3: true}
+	for name, x := range map[string]struct {
+		first, second *fake
+		none          error // there is no second decoder
+		tried         bool
+		took          int // whose clip
+		err           error
+		noFFmpeg      bool
+	}{
+		"all of it":                      {first: first(fake{}), took: 1},
+		"not its kind":                   {first: first(fake{not: errKind}), second: second(fake{}), tried: true, took: 2},
+		"no picture":                     {first: first(fake{dark: errKind}), second: second(fake{}), tried: true, took: 2},
+		"some pictures":                  {first: first(fake{bad: two}), second: second(fake{}), tried: true, took: 2},
+		"no sound":                       {first: first(fake{mute: lost}), second: second(fake{}), tried: true, took: 2},
+		"no more pictures":               {first: first(fake{bad: two}), second: second(fake{bad: two}), tried: true, took: 1},
+		"fewer pictures":                 {first: first(fake{mute: lost}), second: second(fake{bad: two}), tried: true, took: 1},
+		"more pictures and no sound":     {first: first(fake{bad: two}), second: second(fake{mute: lost}), tried: true, took: 1},
+		"some, and the second fails":     {first: first(fake{bad: two}), second: second(fake{not: other}), tried: true, took: 1},
+		"some, and there is no second":   {first: first(fake{bad: two}), none: errNoFFmpeg, tried: true, took: 1, noFFmpeg: true},
+		"another failure":                {first: first(fake{not: other}), err: other},
+		"neither its kind":               {first: first(fake{not: errKind}), second: second(fake{not: other}), tried: true, err: other},
+		"not its kind, and no second":    {first: first(fake{not: errKind}), none: errNoFFmpeg, tried: true, err: errNoFFmpeg},
+		"partly, neither with any sound": {first: first(fake{bad: two, mute: lost}), second: second(fake{mute: lost}), tried: true, took: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var a, b *source
+			c, err := readWith(t.Context(), clip(t, "even.mp4"), Ask{},
+				func(s *source) (decoder, error) { a = s; return x.first, nil },
+				func(s *source) (decoder, error) { b = s; return x.second, x.none })
+			if err != x.err || (b != nil) != x.tried || b != nil && b != a {
+				t.Fatalf("ended with %v, the second tried: %v, over the same file: %v", err, b != nil, a == b)
+			}
+			if err == nil && (len(c.Frames[0].JPEG) != x.took || c.NoFFmpeg != x.noFFmpeg) {
+				t.Errorf("took decoder %d's, want %d's; ffmpeg said missing: %v", len(c.Frames[0].JPEG), x.took, c.NoFFmpeg)
+			}
+		})
+	}
+}
+
+// Once the request has ended or the time is up nothing more is started, and
+// what was decoded by then is kept.
+func TestNextDecoderHasTheSameTime(t *testing.T) {
+	for name, x := range map[string]struct {
+		in   int // the decoder it ends in
+		want error
+	}{"first": {1, context.Canceled}, "second": {2, nil}} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			partly := &fake{info: info{duration: 8, width: 2, height: 2}, bad: map[int]bool{1: true}}
+			tried := 0
+			at := func(n int) maker {
+				return func(*source) (decoder, error) {
+					if tried = n; n == x.in {
+						cancel()
+						return nil, errKind
+					}
+					return partly, nil
+				}
+			}
+			c, err := readWith(ctx, clip(t, "even.mp4"), Ask{}, at(1), at(2), func(*source) (decoder, error) {
+				t.Error("one more was started")
+				return partly, nil
+			})
+			if err != x.want || tried != x.in || err == nil && len(c.Frames) != 7 {
+				t.Errorf("ended with %v in decoder %d", err, tried)
+			}
+		})
 	}
 }
 

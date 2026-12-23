@@ -10,7 +10,13 @@ import (
 	"strconv"
 )
 
-var systemDecoder = func(s *source) (decoder, error) { return &avFoundation{src: s}, nil }
+// systemDecoders are macOS's own, and the user's ffmpeg, when they have it,
+// for what that can't read: WebM, MKV, and AV1 on most Macs.
+var systemDecoders = []maker{newAVFoundation, newFFmpeg}
+
+var errNoFFmpeg = errors.New("macOS can't decode this kind of video (WebM, MKV, and on most Macs AV1). read_video could read it with ffmpeg and ffprobe, and this Mac doesn't have both: install ffmpeg, or convert the video to an H.264 or HEVC MP4")
+
+func newAVFoundation(s *source) (decoder, error) { return &avFoundation{src: s}, nil }
 
 // avFoundation decodes with macOS's own AVFoundation, through osascript.
 // The script is the same for every video: what differs goes to it as
@@ -125,7 +131,7 @@ func (d *avFoundation) probe(ctx context.Context) (info, error) {
 	video, sound := d.src.tracks()
 	if said.Video == 0 {
 		if k := d.src.kind; video || k == matroska || k == avi {
-			return info{}, errMacKind
+			return info{}, errKind
 		}
 		return info{}, errNoVideo
 	}
@@ -133,10 +139,7 @@ func (d *avFoundation) probe(ctx context.Context) (info, error) {
 	return info{duration: said.Duration, width: said.Width, height: said.Height, sound: said.Audio > 0 || sound}, nil
 }
 
-var (
-	errMacKind  = errors.New("macOS can't decode this kind of video (MKV and WebM, and AV1 on most Macs): convert it to an H.264 or HEVC MP4 first")
-	errMacSound = errors.New("macOS can't decode its sound track")
-)
+var errMacSound = errors.New("macOS can't decode its sound track")
 
 func (d *avFoundation) frames(ctx context.Context, times []float64) ([]Frame, error) {
 	args := []string{d.src.dir, strconv.Itoa(MaxEdge)}
@@ -165,7 +168,7 @@ func (d *avFoundation) frames(ctx context.Context, times []float64) ([]Frame, er
 		got[i], some = Frame{At: f.At, JPEG: b}, true
 	}
 	if !some {
-		return nil, errMacKind
+		return nil, errKind
 	}
 	return got, nil
 }

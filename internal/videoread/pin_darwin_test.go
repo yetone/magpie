@@ -16,11 +16,11 @@ func TestDiskWithoutInodeNames(t *testing.T) {
 	set(t, &byInode, func(*syscall.Stat_t) string { return "/.vol/none" })
 	p := filepath.Join(t.TempDir(), "a.mp4")
 	copyFile(t, clip(t, "even.mp4"), p)
-	if c := mustRead(t, p, Ask{}, systemDecoder); len(c.Frames) != 8 || c.WAV == nil {
+	if c := mustRead(t, p, Ask{}, newAVFoundation); len(c.Frames) != 8 || c.WAV == nil {
 		t.Errorf("%d frames, %d bytes of sound", len(c.Frames), len(c.WAV))
 	}
 	set(t, &copyLimit, 1000)
-	if _, err := readWith(t.Context(), p, Ask{}, systemDecoder); err == nil || !strings.Contains(err.Error(), "own disk") {
+	if _, err := readWith(t.Context(), p, Ask{}, newAVFoundation); err == nil || !strings.Contains(err.Error(), "own disk") {
 		t.Errorf("ended with %v", err)
 	}
 }
@@ -39,7 +39,7 @@ func TestNothingIsCopiedBeforeItsTurn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	go func() {
-		_, err := readWith(ctx, p, Ask{}, systemDecoder)
+		_, err := readWith(ctx, p, Ask{}, systemDecoders...)
 		ended <- err
 	}()
 	// long enough for the old order to have copied it, which it did at once
