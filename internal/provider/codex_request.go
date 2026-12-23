@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -547,7 +549,9 @@ func codexBodyOf(m map[string]any) []byte {
 	}
 
 	// the client's instructions go first as a developer message, Codex's
-	// in their place — unless they are Codex's, from Codex itself. A
+	// in their place — unless they are Codex's, or Codex sent them: its
+	// own request's (Codex before 0.162) may be the user's
+	// model_instructions_file, which it sends with no prompt beside it. A
 	// Responses Lite turn (Codex 0.165 on) carries its system prompt as
 	// developer items in input and no instructions at all; Codex's added
 	// to it sent the prompt twice, ~4K more input tokens a request
@@ -557,11 +561,14 @@ func codexBodyOf(m map[string]any) []byte {
 		codex = codexInstructions(model)
 	}
 	if strings.TrimSpace(own) != "" {
-		if firstLine(own) == firstLine(codex) {
+		if codexOwnBody(m) || firstLine(own) == firstLine(codex) {
 			codex = own
 		} else {
 			input = append([]any{DeveloperMessage(own)}, input...)
 		}
+	} else if codex != "" && promptInInput(m, input, codex) {
+		codex = ""
+		delete(m, "instructions")
 	}
 	if codex != "" && InstructionsAfterInput(model) {
 		// GPT-6.2 reads top-level instructions after the input, so they
@@ -716,6 +723,70 @@ func codexOwnBody(m map[string]any) bool {
 	meta, _ := m["client_metadata"].(map[string]any)
 	id, _ := meta["x-codex-installation-id"].(string)
 	return id != ""
+}
+
+// promptInInput says m's input already carries the prompt Codex sends:
+// Codex 0.162 on puts it first in the input, a developer message, on every
+// model, Lite or not, with no instructions beside it. codexLite knows it
+// only on a turn that still has Lite's marks: a routing group's never goes
+// with them, and one that came through a provider at a magpie's address
+// (this one's own, or another computer's) lost them on the way (fromLite),
+// so codex's instructions went on top of the same 17,730 characters
+// (sleepy_bin_cat on X).
+//
+// It is known by where it sits, a message of its own before anything the
+// user or the model said, and by what it says: Codex's prompt by its first
+// line, as a client's instructions are; or, in Codex's own request, whose
+// prompt may be the user's model_instructions_file, by Codex's own word for
+// it, its mark (model.base_instructions) or, where the marks are gone (a
+// model or a provider without Lite gets none), its id (codexBaseID). Any
+// other developer message is text of a client's or a user's own
+// (developer_instructions in config.toml can come first, and alone), and
+// Codex's prompt still goes with it: the prompt twice costs tokens, none at
+// all is another agent.
+func promptInInput(m map[string]any, input []any, codex string) bool {
+	own := codexOwnBody(m)
+	for _, raw := range input {
+		it, _ := raw.(map[string]any)
+		if it["type"] == "additional_tools" {
+			continue
+		}
+		if it["role"] != "developer" {
+			return false
+		}
+		text, ok := it["content"].(string)
+		if parts, _ := it["content"].([]any); len(parts) == 1 {
+			p, _ := parts[0].(map[string]any)
+			text, ok = p["text"].(string)
+		}
+		if !ok || text == "" {
+			continue // the context, several parts in one message
+		}
+		if firstLine(text) == firstLine(codex) {
+			return true
+		}
+		if !own {
+			continue
+		}
+		meta, _ := it["internal_chat_message_metadata_passthrough"].(map[string]any)
+		if kinds, _ := meta["content_item_kinds"].([]any); slices.Contains(kinds, any("model.base_instructions")) {
+			return true
+		}
+		ids, _ := m["client_metadata"].(map[string]any)
+		thread, _ := ids["thread_id"].(string)
+		if id, _ := it["id"].(string); thread != "" && id == codexBaseID(thread, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// codexBaseID is the id Codex gives the message with its base instructions
+// in the chat thread: made from the text and the thread, the same on every
+// request (thread-context-ids' id_by_content in codex-rs, since 0.162 on
+// every model). Every other message's id is made from the time.
+func codexBaseID(thread, text string) string {
+	return "msg_" + uuid.NewSHA1(uuid.NewSHA1(uuid.NameSpaceOID, []byte(thread)), []byte(text)).String()
 }
 
 // codexKeptID says Codex's own input item goes with its id, as Codex sends

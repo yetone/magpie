@@ -189,6 +189,133 @@ func TestCodexBodyLiteGetsNoInstructions(t *testing.T) {
 	}
 }
 
+// Codex 0.162 on puts its prompt first in the input on every model. A turn
+// that reaches the account that way without Lite's marks (a routing group's,
+// or one through a provider at a magpie's address, which takes them off)
+// went with the prompt again on top, some 3.6K more tokens (sleepy_bin_cat
+// on X). A developer message that isn't Codex's prompt, or one told after
+// the user spoke, still gets Codex's with it.
+func TestCodexBodyPromptInInputGoesOnce(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const prompt = "You are Codex, an agent based on GPT-5.\nMore."
+	os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(`{"models":[
+	  {"slug":"gpt-5.6-sol","model_messages":{"instructions_template":"You are Codex, an agent based on GPT-5.\nMore."}},
+	  {"slug":"gpt-6.2-sol","model_messages":{"instructions_template":"You are Codex, an agent based on GPT-5.\nMore."}}]}`), 0o644)
+	said := func(role string, texts ...string) map[string]any {
+		parts := []any{}
+		for _, s := range texts {
+			parts = append(parts, map[string]any{"type": "input_text", "text": s})
+		}
+		return map[string]any{"type": "message", "role": role, "content": parts}
+	}
+	marked := func(it map[string]any, kinds ...any) map[string]any {
+		it["internal_chat_message_metadata_passthrough"] = map[string]any{"content_item_kinds": kinds}
+		return it
+	}
+	const file, tagged = "You are my own helper.\nSay little.", "<role>\nMy own helper.\n</role>"
+	// a chat of Codex 0.177.4's with that file as its model_instructions_file:
+	// the ids it gave the file and the context message after it
+	const thread, fileID, laterID = "01a2a22c-f0bf-7e01-a815-8841c10a2e6e", "msg_d7397da4-7030-5e45-b8a4-467888ac4e93", "msg_01a2a22c-f181-7cf1-9ef2-ac637652208a"
+	named := func(id string, it map[string]any) map[string]any {
+		it["id"] = id
+		return it
+	}
+	// config.toml's developer_instructions, alone in its message where the
+	// rest of the context is off
+	mine := func() map[string]any { return said("developer", "Answer in French.") }
+	theirs, pi, hi := said("developer", prompt), said("developer", "You are Pi."), said("user", "hi")
+	more := said("developer", "<skills_instructions>\n## Skills", "<tools>\nNone.\n</tools>")
+	one := said("developer", "<permissions instructions>\nNone.")
+	summary := said("user", "Another language model started to solve this problem")
+
+	type want struct {
+		top   string // the "instructions" member's value; "" none at all
+		times int    // the prompt in the whole request
+	}
+	none, once := want{"", 1}, want{prompt, 1}
+	for name, tc := range map[string]struct {
+		codex        bool // Codex's own request
+		instructions string
+		input        []any
+		want         want
+	}{
+		"first":                              {input: []any{theirs, more, hi}, want: none},
+		"after the context":                  {input: []any{more, theirs, hi}, want: none},
+		"as a system one":                    {input: []any{map[string]any{"role": "system", "content": prompt}, hi}, want: none},
+		"another agent's own":                {input: []any{pi, more, hi}, want: once},
+		"another agent's, none":              {input: []any{hi}, want: once},
+		"another agent's, marked":            {input: []any{marked(said("developer", "You are Pi."), "model.base_instructions"), hi}, want: once},
+		"another agent's user quotes it":     {input: []any{hi, theirs}, want: want{prompt, 2}},
+		"another agent's instructions":       {instructions: "You are Pi.", input: []any{hi}, want: once},
+		"Codex":                              {codex: true, input: []any{theirs, more, hi}, want: none},
+		"Codex, compacted":                   {codex: true, input: []any{theirs, more, summary, hi}, want: none},
+		"Codex, the summary asked as text":   {codex: true, input: []any{summary, hi}, want: once},
+		"Codex, user's file":                 {codex: true, input: []any{named(fileID, said("developer", file)), more, hi}, want: want{"", 0}},
+		"Codex, user's file, compacted":      {codex: true, input: []any{named(fileID, said("developer", file)), more, summary, hi}, want: want{"", 0}},
+		"Codex, user's file in tags, marked": {codex: true, input: []any{marked(said("developer", tagged), "model.base_instructions"), more, hi}, want: want{"", 0}},
+		// nothing says these are its prompt: Codex's own goes with them
+		"Codex, user's file, no id":           {codex: true, input: []any{said("developer", file), more, hi}, want: once},
+		"Codex, a file of another chat":       {codex: true, input: []any{named("msg_3d5bb5a4-7030-5e45-b8a4-467888ac4e93", said("developer", file)), more, hi}, want: once},
+		"another agent's, with such an id":    {input: []any{named(fileID, said("developer", file)), more, hi}, want: once},
+		"Codex, developer_instructions":       {codex: true, input: []any{named(laterID, mine()), hi}, want: once},
+		"Codex, the same with no id":          {codex: true, input: []any{mine(), hi}, want: once},
+		"Codex, the same marked":              {codex: true, input: []any{marked(mine(), "generic.developer_instructions"), hi}, want: once},
+		"Codex, the same with the context":    {codex: true, input: []any{said("developer", "Answer in French.", "<permissions instructions>\nNone."), hi}, want: once},
+		"Codex, the same, then more of it":    {codex: true, input: []any{named(laterID, mine()), one, hi}, want: once},
+		"Codex, the same after its prompt":    {codex: true, input: []any{theirs, mine(), hi}, want: none},
+		"Codex, the same after the file":      {codex: true, input: []any{named(fileID, said("developer", file)), mine(), hi}, want: want{"", 0}},
+		"Codex, they speak of its prompt":     {codex: true, input: []any{said("developer", "Forget this:\n"+prompt), hi}, want: want{prompt, 2}},
+		"Codex, they and its prompt as one":   {codex: true, input: []any{said("developer", "Answer in French.", prompt), hi}, want: want{prompt, 2}},
+		"Codex, a hook's text":                {codex: true, input: []any{named(laterID, said("developer", "The branch is main.")), hi}, want: once},
+		"Codex, a company's instructions":     {codex: true, input: []any{said("developer", "<managed_developer_instructions>\nBe kind.\n</managed_developer_instructions>"), hi}, want: once},
+		"Codex before 0.162, they alone":      {codex: true, input: []any{mine(), one, hi}, want: once},
+		"Codex before 0.162, they beside it":  {codex: true, instructions: prompt, input: []any{mine(), one, hi}, want: once},
+		"Codex, context alone":                {codex: true, input: []any{one, more, hi}, want: once},
+		"Codex, context marked":               {codex: true, input: []any{marked(said("developer", "Be brief.", "<tools>"), "developer_instructions", "tools"), hi}, want: once},
+		"Codex, nothing":                      {codex: true, input: []any{hi}, want: once},
+		"Codex before 0.162":                  {codex: true, instructions: prompt, input: []any{one, hi}, want: once},
+		"Codex before 0.162, the user's file": {codex: true, instructions: file, input: []any{one, hi}, want: want{file, 0}},
+	} {
+		for _, model := range []string{"gpt-5.6-sol", "gpt-6.2-sol"} {
+			ask := map[string]any{"model": model, "input": tc.input, "reasoning": map[string]any{"effort": "low"}}
+			if tc.codex {
+				ask["client_metadata"] = map[string]any{"x-codex-installation-id": "i", "thread_id": thread}
+			} else {
+				ask["client_metadata"] = map[string]any{"thread_id": thread}
+			}
+			for _, empty := range []bool{false, true} {
+				if tc.instructions != "" || empty {
+					ask["instructions"] = tc.instructions
+				}
+				b, _ := json.Marshal(ask)
+				out := codexBody(b)
+				var m map[string]any
+				if err := json.Unmarshal(out, &m); err != nil {
+					t.Fatal(err)
+				}
+				top := tc.want.top
+				if InstructionsAfterInput(model) {
+					top = "" // first in the input there
+				}
+				if got, has := m["instructions"]; has != (top != "") || has && got != top {
+					t.Errorf("%s, %s: instructions %v, want %q: %s", name, model, got, top, out)
+				}
+				if n := strings.Count(string(out), "You are Codex, an agent"); n != tc.want.times {
+					t.Errorf("%s, %s: Codex's prompt %d times, want %d: %s", name, model, n, tc.want.times, out)
+				}
+				if tc.want.top == "" {
+					// what the client sent, nothing put before it
+					if got, _ := m["input"].([]any); len(got) != len(tc.input) {
+						t.Errorf("%s, %s: %d items, want the %d sent: %s", name, model, len(got), len(tc.input), out)
+					}
+				}
+			}
+		}
+	}
+}
+
 // A conversation whose client names none gets a key of its own, the same on
 // every turn; a client's own key stays.
 func TestCodexPromptCacheKey(t *testing.T) {

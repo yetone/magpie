@@ -4,6 +4,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +38,17 @@ func (h *poolHeard) last(t *testing.T) (http.Header, []byte) {
 // answers with reply's headers set.
 func heardBackend(t *testing.T, reply http.Header) *poolHeard {
 	t.Helper()
+	heard, url := heardUpstream(t, reply)
+	was := provider.CodexBase
+	provider.CodexBase = url + "/backend-api/codex"
+	t.Cleanup(func() { provider.CodexBase = was })
+	return heard
+}
+
+// heardUpstream is a Responses upstream that keeps every turn it is sent
+// and answers "pong", with reply's headers set, at the address it gives.
+func heardUpstream(t *testing.T, reply http.Header) (*poolHeard, string) {
+	t.Helper()
 	heard := &poolHeard{}
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -59,13 +72,11 @@ func heardBackend(t *testing.T, reply http.Header) *poolHeard {
 		io.WriteString(w, sse(
 			`data: {"type":"response.created","response":{"id":"r1","model":"`+modelOf(b)+`"}}`,
 			`data: {"type":"response.output_text.delta","delta":"pong"}`,
+			`data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","role":"assistant","id":"msg_1","status":"completed","content":[{"type":"output_text","text":"pong"}]}}`,
 			`data: {"type":"response.completed","response":{"id":"r1","model":"`+modelOf(b)+`","usage":{"input_tokens":7,"output_tokens":1}}}`))
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	return heard
+	return heard, up.URL
 }
 
 // codexHistory is a conversation as Codex 0.179 sends it on its next
@@ -137,6 +148,68 @@ func TestCodexPoolTurnSentAsCodexSendsIt(t *testing.T) {
 	for i, it := range gjson.GetBytes(b, "input").Array() {
 		if it.Get("id").Exists() {
 			t.Errorf("another agent's item %d went with id %s", i, it.Get("id"))
+		}
+	}
+}
+
+// A routing group's turn reached its ChatGPT member with Codex's prompt
+// twice: Codex 0.162 on puts it first in the input, and codexBody put it in
+// instructions as well (sleepy_bin_cat on X's token counts led to it). It
+// goes as Codex sent it now, on a first turn, a later one, one after a
+// compaction and in the summary asked for one, and a member that isn't
+// ChatGPT is sent what it was.
+func TestGroupTurnCarriesCodexPromptOnce(t *testing.T) {
+	const prompt = "You are Codex, an agent based on GPT-5. You and the user share a workspace."
+	const base = `{"type":"message","role":"developer","id":"msg_0a","content":[{"type":"input_text","text":"` + prompt + `\nMore."}]},` +
+		`{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\nNone."},{"type":"input_text","text":"<tools>\nNone."}]},`
+	const summary = `{"type":"message","role":"user","content":[{"type":"input_text","text":"Another language model started to solve this problem"}]},`
+	codexSignedIn(t, "spare@example.com")
+	os.WriteFile(filepath.Join(os.Getenv("HOME"), ".codex", "models_cache.json"), []byte(`{"models":[
+	  {"slug":"gpt-5.6-sol","model_messages":{"instructions_template":"`+prompt+`\nMore."}},
+	  {"slug":"gpt-6.2-sol","model_messages":{"instructions_template":"`+prompt+`\nMore."}}]}`), 0o600)
+	heard := heardBackend(t, nil)
+	other, url := heardUpstream(t, nil)
+	if err := provider.Save(provider.Provider{ID: "other", Name: "Other", Responses: url, Key: "sk-any", Models: []string{"m"}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, members := range map[string][]string{"sol": {"codex/gpt-5.6-sol", "other/m"}, "new": {"codex/gpt-6.2-sol", "other/m"}, "far": {"other/m", "codex/gpt-5.6-sol"}} {
+		if err := provider.SaveGroup(provider.Group{ID: id, Name: id, Members: members, Routing: provider.Ordered}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New()
+	for _, group := range []string{"sol", "new", "far"} {
+		for name, input := range map[string]string{
+			"first":     base + userPing,
+			"later":     base + codexHistory,
+			"compacted": base + summary + userPing,
+			"summary":   base + codexHistory + `,{"type":"compaction_trigger"}`,
+		} {
+			req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"group/`+group+`","stream":true,"store":false,`+
+				`"client_metadata":{"x-codex-installation-id":"11111111-2222-3333-4444-555555555555"},"input":[`+input+`]}`))
+			req.Header.Set("Authorization", "Bearer chatgpt-token")
+			req.Header.Set("chatgpt-account-id", "acct-1")
+			req.Header.Set("User-Agent", "codex_cli_rs/0.177.4 (Mac OS 26.2.0; arm64) Apple_Terminal/455")
+			req.Header.Set("originator", "codex_cli_rs")
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("%s, %s: %d %s", group, name, rec.Code, rec.Body)
+			}
+			went := heard
+			if group == "far" {
+				went = other
+			}
+			_, b := went.last(t)
+			if n := strings.Count(string(b), prompt); n != 1 {
+				t.Errorf("%s, %s: Codex's prompt went %d times: %s", group, name, n, b)
+			}
+			if got := gjson.GetBytes(b, "instructions"); got.Exists() {
+				t.Errorf("%s, %s: instructions %q, and Codex sent none", group, name, got)
+			}
+			if got := gjson.GetBytes(b, "input.0.content.0.text").String(); !strings.HasPrefix(got, prompt) {
+				t.Errorf("%s, %s: the input opens with %q, not Codex's prompt", group, name, got)
+			}
 		}
 	}
 }
