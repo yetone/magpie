@@ -3,6 +3,8 @@
 package update
 
 import (
+	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,12 +152,16 @@ func TestInstallFailingKeepsTheAppInPlace(t *testing.T) {
 
 // helperEnv has this test binary, copied into an app, run as the magpie
 // still running the old version (a `magpie web` beside the app).
-const helperEnv = "MAGPIE_TEST_RETIRED_RUNNING"
+const (
+	helperEnv = "MAGPIE_TEST_RETIRED_RUNNING"
+	helperUp  = "running from the old app"
+)
 
 func TestRetiredHelper(t *testing.T) {
 	if os.Getenv(helperEnv) == "" {
 		t.Skip("the process TestRetiredKeptWhileRunFrom runs from the old app")
 	}
+	fmt.Println(helperUp)
 	time.Sleep(time.Minute)
 }
 
@@ -181,10 +187,20 @@ func TestRetiredKeptWhileRunFrom(t *testing.T) {
 	}
 	web := exec.Command(exe, "-test.run=^TestRetiredHelper$")
 	web.Env = append(os.Environ(), helperEnv+"=1")
+	said, err := web.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := web.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer web.Process.Kill()
+	// Start returns before macOS has checked the program, and it kills one
+	// whose file is moved meanwhile: nothing then ran from the old app, and
+	// it was rightly removed (#8046)
+	if line, err := bufio.NewReader(said).ReadString('\n'); strings.TrimSpace(line) != helperUp {
+		t.Fatalf("the process to run from the old app said %q: %v", line, err)
+	}
 	staged := filepath.Join(stageDir(apps), stagedName)
 	app(t, staged, "new")
 	if err := Install(staged, bundle); err != nil {
