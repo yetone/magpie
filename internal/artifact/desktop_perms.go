@@ -74,7 +74,12 @@ func RequiredDesktopTier(module, method string) DesktopTier {
 	switch module {
 	case "childProcess", "pty":
 		return DesktopTierFull
-	case "shell", "globalShortcut":
+	case "shell", "globalShortcut", "dialog":
+		return DesktopTierApp
+	case "clipboard":
+		if method == "writeText" {
+			return DesktopTierDefault
+		}
 		return DesktopTierApp
 	case "window":
 		// a window the clicks go through, or one on every desktop, lies over

@@ -64,3 +64,17 @@ func TestParseMacAccelerator(t *testing.T) {
 		t.Fatal("expected invalid key to fail")
 	}
 }
+
+func TestParseWinAccelerator(t *testing.T) {
+	vk, mods, ok := parseWinAccelerator("CommandOrControl+Shift+K")
+	if !ok || vk != 'K' || mods != (winModControl|winModShift|winModNoRepeat) {
+		t.Fatalf("CommandOrControl+Shift+K -> vk=0x%x mods=0x%x ok=%v", vk, mods, ok)
+	}
+	vk, mods, ok = parseWinAccelerator("Alt+F12")
+	if !ok || vk != 0x7B || mods != (winModAlt|winModNoRepeat) {
+		t.Fatalf("Alt+F12 -> vk=0x%x mods=0x%x ok=%v", vk, mods, ok)
+	}
+	if _, _, ok := parseWinAccelerator("Ctrl+BogusKey"); ok {
+		t.Fatal("expected invalid key to fail")
+	}
+}

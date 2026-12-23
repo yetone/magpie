@@ -164,3 +164,72 @@ func parseMacAccelerator(accel string) (keyCode uint32, mods uint32, ok bool) {
 	}
 	return code, mods, true
 }
+
+// Win32 RegisterHotKey modifier masks.
+const (
+	winModAlt      uint32 = 0x0001
+	winModControl  uint32 = 0x0002
+	winModShift    uint32 = 0x0004
+	winModWin      uint32 = 0x0008
+	winModNoRepeat uint32 = 0x4000
+)
+
+var winSpecialVK = map[string]uint32{
+	"backspace": 0x08, "tab": 0x09, "return": 0x0D, "enter": 0x0D,
+	"escape": 0x1B, "esc": 0x1B, "space": 0x20,
+	"pageup": 0x21, "pagedown": 0x22, "end": 0x23, "home": 0x24,
+	"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+	"delete": 0x2E,
+	"f1":     0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75,
+	"f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B,
+	";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF,
+	"`": 0xC0, "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE,
+}
+
+// parseWinAccelerator parses an Electron/Claude shortcut string such as
+// "CommandOrControl+Shift+K" into a Win32 virtual-key code and RegisterHotKey
+// modifier flags.
+func parseWinAccelerator(accel string) (vk uint32, mods uint32, ok bool) {
+	parts := strings.Split(accel, "+")
+	if len(parts) == 0 {
+		return 0, 0, false
+	}
+	var keyPart string
+	for _, raw := range parts {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		switch p {
+		case "commandorcontrol", "cmdorctrl", "ctrl", "control":
+			mods |= winModControl
+		case "cmd", "command", "meta", "super":
+			mods |= winModWin
+		case "alt", "option", "opt":
+			mods |= winModAlt
+		case "shift":
+			mods |= winModShift
+		default:
+			if keyPart != "" {
+				return 0, 0, false
+			}
+			keyPart = p
+		}
+	}
+	if keyPart == "" {
+		return 0, 0, false
+	}
+	if len(keyPart) == 1 {
+		c := keyPart[0]
+		if c >= 'a' && c <= 'z' {
+			return uint32(c - 'a' + 'A'), mods | winModNoRepeat, true
+		}
+		if c >= '0' && c <= '9' {
+			return uint32(c), mods | winModNoRepeat, true
+		}
+	}
+	if code, exists := winSpecialVK[keyPart]; exists {
+		return code, mods | winModNoRepeat, true
+	}
+	return 0, 0, false
+}

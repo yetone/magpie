@@ -1726,12 +1726,17 @@ usemagpie.ai, so its visitors use it together
 
 ## Deep-Parity Capabilities (Phases 7–12)
 
-- **Native `desktop` OS APIs & Unix PTY (`internal/gateway/artifacts_desktop*.go`,
+- **Native `desktop` OS APIs & Cross-Platform PTY (`internal/gateway/artifacts_desktop*.go`,
   `internal/gui/artifact_desktop*.go`)**:
   - Real Unix PTY allocation (`/dev/ptmx` via `golang.org/x/sys/unix` with
-    `TIOCSWINSZ` resize and clean signal/FD shutdown), OS notifications via
-    argv-only `proc.CommandContext`, macOS AppKit window/screen/dock/menu/drag-region
-    and Carbon global hotkey bridge, and tier-downgrade cleanup.
+    `TIOCSWINSZ` resize) and native Windows ConPTY (`CreatePseudoConsole` +
+    `ResizePseudoConsole` + kill-on-close Job Object via `golang.org/x/sys/windows`),
+    argv/env-only native OS notifications, native file dialogs (`desktop.dialog`:
+    `showOpenDialog`/`showSaveDialog`, App tier) and clipboard (`desktop.clipboard`:
+    `writeText` Default tier, `readText`/`clear`/`readImage` App tier),
+    macOS AppKit/Carbon + Windows Win32 (`SetLayeredWindowAttributes`,
+    `RegisterHotKey`/`WM_HOTKEY` loop, `TrackPopupMenuEx`, `FlashWindowEx`) +
+    Linux D-Bus Unity badge/`xdotool`/`zenity` native host bridges, and tier-downgrade cleanup.
 - **Shared Viewer Shell Parity, Shared `sample` & GUI Access Manager
   (`site/shares.js`, `site/live.js`, `internal/artifact/share.go`,
   `internal/gui/artifacts.go`, `plugins/library/artifacts.js`)**:

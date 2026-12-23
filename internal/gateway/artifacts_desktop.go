@@ -367,6 +367,10 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, handleDesktopApp(st, c.Method, c.Args))
 	case "tray":
 		writeJSON(w, http.StatusOK, handleDesktopTray(st, c.Method, c.Args))
+	case "dialog":
+		writeJSON(w, http.StatusOK, handleDesktopDialog(r.Context(), c.Method, c.Args))
+	case "clipboard":
+		writeJSON(w, http.StatusOK, handleDesktopClipboard(r.Context(), c.Method, c.Args))
 	case "install":
 		writeJSON(w, http.StatusOK, handleDesktopInstall(st, a, cfg, c.Method))
 	default:

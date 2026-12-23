@@ -3,6 +3,9 @@
 package gui
 
 import (
+	"runtime"
+	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -11,31 +14,337 @@ import (
 )
 
 var (
-	user32DesktopDLL = windows.NewLazySystemDLL("user32.dll")
-	procGetCursorPos = user32DesktopDLL.NewProc("GetCursorPos")
+	user32DesktopDLL              = windows.NewLazySystemDLL("user32.dll")
+	deskProcGetCursorPos          = user32DesktopDLL.NewProc("GetCursorPos")
+	deskProcGetWindowLongPtrW     = user32DesktopDLL.NewProc("GetWindowLongPtrW")
+	deskProcSetWindowLongPtrW     = user32DesktopDLL.NewProc("SetWindowLongPtrW")
+	deskProcSetLayeredWindowAttrs = user32DesktopDLL.NewProc("SetLayeredWindowAttributes")
+	deskProcRegisterHotKey        = user32DesktopDLL.NewProc("RegisterHotKey")
+	deskProcUnregisterHotKey      = user32DesktopDLL.NewProc("UnregisterHotKey")
+	deskProcGetMessageW           = user32DesktopDLL.NewProc("GetMessageW")
+	deskProcPostThreadMessageW    = user32DesktopDLL.NewProc("PostThreadMessageW")
+	deskProcCreatePopupMenu       = user32DesktopDLL.NewProc("CreatePopupMenu")
+	deskProcAppendMenuW           = user32DesktopDLL.NewProc("AppendMenuW")
+	deskProcTrackPopupMenuEx      = user32DesktopDLL.NewProc("TrackPopupMenuEx")
+	deskProcDestroyMenu           = user32DesktopDLL.NewProc("DestroyMenu")
+	deskProcGetForegroundWindow   = user32DesktopDLL.NewProc("GetForegroundWindow")
+	deskProcSetForegroundWindow   = user32DesktopDLL.NewProc("SetForegroundWindow")
+	deskProcFlashWindowEx         = user32DesktopDLL.NewProc("FlashWindowEx")
+	kernel32DesktopDLL            = windows.NewLazySystemDLL("kernel32.dll")
+	deskProcGetCurrentThreadID    = kernel32DesktopDLL.NewProc("GetCurrentThreadId")
+)
+
+const (
+	winGWLExStyle      = ^uintptr(19) // -20 (GWL_EXSTYLE)
+	winWSExLayered     = 0x00080000
+	winLWAAlpha        = 0x00000002
+	winWMHotKey        = 0x0312
+	winWMApp           = 0x8000
+	winMFString        = 0x0000
+	winMFSeparator     = 0x0800
+	winMFGrayed        = 0x0001
+	winMFPopup         = 0x0010
+	winTPMReturnCmd    = 0x0100
+	winTPMNonotify     = 0x0080
+	winFlashWAll       = 0x00000003
+	winFlashWTimerNoFG = 0x0000000C
 )
 
 type winPoint struct {
 	X, Y int32
 }
 
-func setArtifactWindowAllWorkspaces(unsafe.Pointer, bool)                          {}
-func setArtifactWindowTransparent(unsafe.Pointer, bool)                            {}
-func setArtifactWindowOpacity(unsafe.Pointer, float64)                             {}
-func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any)                {}
-func clearArtifactWindowDragRegions(unsafe.Pointer)                                {}
-func nativeSetDockBadge(string) error                                              { return nil }
-func nativeSetDockIcon([]byte) error                                               { return nil }
-func nativePopupMenu(string, []map[string]any, gateway.DesktopEventSink) error     { return nil }
-func nativeRegisterShortcut(string, string, string, gateway.DesktopEventSink) bool { return false }
-func nativeUnregisterShortcut(string, string)                                      {}
-func nativeUnregisterAllShortcuts(string)                                          {}
+type winMsg struct {
+	HWnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      winPoint
+}
+
+type winFlashInfo struct {
+	CbSize    uint32
+	HWnd      uintptr
+	DwFlags   uint32
+	UCount    uint32
+	DwTimeout uint32
+}
+
+func setArtifactWindowAllWorkspaces(unsafe.Pointer, bool)           {}
+func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any) {}
+func clearArtifactWindowDragRegions(unsafe.Pointer)                 {}
+func nativeSetDockIcon([]byte) error                                { return nil }
+
+func setArtifactWindowTransparent(hwnd unsafe.Pointer, on bool) {
+	if hwnd == nil {
+		return
+	}
+	ex, _, _ := deskProcGetWindowLongPtrW.Call(uintptr(hwnd), winGWLExStyle)
+	if on {
+		_, _, _ = deskProcSetWindowLongPtrW.Call(uintptr(hwnd), winGWLExStyle, ex|winWSExLayered)
+		_, _, _ = deskProcSetLayeredWindowAttrs.Call(uintptr(hwnd), 0, 245, winLWAAlpha)
+	} else {
+		_, _, _ = deskProcSetLayeredWindowAttrs.Call(uintptr(hwnd), 0, 255, winLWAAlpha)
+		_, _, _ = deskProcSetWindowLongPtrW.Call(uintptr(hwnd), winGWLExStyle, ex&^winWSExLayered)
+	}
+}
+
+func setArtifactWindowOpacity(hwnd unsafe.Pointer, opacity float64) {
+	if hwnd == nil {
+		return
+	}
+	if opacity < 0 {
+		opacity = 0
+	}
+	if opacity > 1 {
+		opacity = 1
+	}
+	ex, _, _ := deskProcGetWindowLongPtrW.Call(uintptr(hwnd), winGWLExStyle)
+	if opacity < 1 {
+		_, _, _ = deskProcSetWindowLongPtrW.Call(uintptr(hwnd), winGWLExStyle, ex|winWSExLayered)
+	}
+	alpha := uintptr(uint8(opacity*255 + 0.5))
+	_, _, _ = deskProcSetLayeredWindowAttrs.Call(uintptr(hwnd), 0, alpha, winLWAAlpha)
+}
 
 func nativeCursorScreenPoint() (int, int, bool) {
 	var pt winPoint
-	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	r, _, _ := deskProcGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	if r == 0 {
 		return 0, 0, false
 	}
 	return int(pt.X), int(pt.Y), true
+}
+
+func nativeSetDockBadge(badge string) error {
+	if strings.TrimSpace(badge) == "" {
+		return nil
+	}
+	hwnd, _, _ := deskProcGetForegroundWindow.Call()
+	if hwnd == 0 {
+		return nil
+	}
+	fi := winFlashInfo{
+		CbSize:  uint32(unsafe.Sizeof(winFlashInfo{})),
+		HWnd:    hwnd,
+		DwFlags: winFlashWAll | winFlashWTimerNoFG,
+		UCount:  3,
+	}
+	_, _, _ = deskProcFlashWindowEx.Call(uintptr(unsafe.Pointer(&fi)))
+	return nil
+}
+
+func buildWinPopupMenu(items []map[string]any, nextID *uint32, idMap map[uint32]string) uintptr {
+	hmenu, _, _ := deskProcCreatePopupMenu.Call()
+	if hmenu == 0 {
+		return 0
+	}
+	for _, it := range items {
+		typ, _ := it["type"].(string)
+		if typ == "separator" {
+			_, _, _ = deskProcAppendMenuW.Call(hmenu, winMFSeparator, 0, 0)
+			continue
+		}
+		label, _ := it["label"].(string)
+		if label == "" {
+			continue
+		}
+		lblPtr, err := windows.UTF16PtrFromString(label)
+		if err != nil {
+			continue
+		}
+		var flags uintptr = winMFString
+		if en, ok := it["enabled"].(bool); ok && !en {
+			flags |= winMFGrayed
+		}
+		if sub, ok := it["submenu"].([]any); ok && len(sub) > 0 {
+			subItems := make([]map[string]any, 0, len(sub))
+			for _, x := range sub {
+				if m, ok := x.(map[string]any); ok {
+					subItems = append(subItems, m)
+				}
+			}
+			subMenu := buildWinPopupMenu(subItems, nextID, idMap)
+			if subMenu != 0 {
+				_, _, _ = deskProcAppendMenuW.Call(hmenu, flags|winMFPopup, subMenu, uintptr(unsafe.Pointer(lblPtr)))
+			}
+			continue
+		}
+		*nextID++
+		cid := *nextID
+		if clickID, ok := it["click"].(string); ok && clickID != "" {
+			idMap[cid] = clickID
+		}
+		_, _, _ = deskProcAppendMenuW.Call(hmenu, flags, uintptr(cid), uintptr(unsafe.Pointer(lblPtr)))
+	}
+	return hmenu
+}
+
+func nativePopupMenu(handleID string, items []map[string]any, sink gateway.DesktopEventSink) error {
+	if len(items) == 0 {
+		return nil
+	}
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		var nextID uint32 = 100
+		idMap := map[uint32]string{}
+		hmenu := buildWinPopupMenu(items, &nextID, idMap)
+		if hmenu == 0 {
+			return
+		}
+		defer deskProcDestroyMenu.Call(hmenu)
+		var pt winPoint
+		_, _, _ = deskProcGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+		hwnd, _, _ := deskProcGetForegroundWindow.Call()
+		if hwnd != 0 {
+			_, _, _ = deskProcSetForegroundWindow.Call(hwnd)
+		}
+		chosen, _, _ := deskProcTrackPopupMenuEx.Call(hmenu, winTPMReturnCmd|winTPMNonotify, uintptr(pt.X), uintptr(pt.Y), hwnd, 0)
+		if chosen != 0 && sink != nil {
+			if clickID, ok := idMap[uint32(chosen)]; ok {
+				sink(handleID, "click", clickID)
+			}
+		}
+	}()
+	return nil
+}
+
+// Win32 global hotkey loop (RegisterHotKey must run on the thread that reads WM_HOTKEY).
+type winHotkeyEntry struct {
+	id       int32
+	artID    string
+	accel    string
+	handleID string
+	sink     gateway.DesktopEventSink
+}
+
+type winHotkeyOp struct {
+	register bool
+	id       int32
+	vk, mods uint32
+	done     chan bool
+}
+
+var (
+	winHKOnce   sync.Once
+	winHKMu     sync.Mutex
+	winHKNextID int32 = 1
+	winHKByID         = map[int32]*winHotkeyEntry{}
+	winHKByKey        = map[string]*winHotkeyEntry{}
+	winHKOps    chan winHotkeyOp
+	winHKTID    uint32
+)
+
+func ensureWinHotkeyLoop() {
+	winHKOnce.Do(func() {
+		winHKOps = make(chan winHotkeyOp, 32)
+		ready := make(chan struct{})
+		go func() {
+			runtime.LockOSThread()
+			tid, _, _ := deskProcGetCurrentThreadID.Call()
+			winHKMu.Lock()
+			winHKTID = uint32(tid)
+			winHKMu.Unlock()
+			close(ready)
+			var msg winMsg
+			for {
+				ret, _, _ := deskProcGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+				if int32(ret) <= 0 {
+					return
+				}
+				switch msg.Message {
+				case winWMHotKey:
+					id := int32(msg.WParam)
+					winHKMu.Lock()
+					e := winHKByID[id]
+					winHKMu.Unlock()
+					if e != nil && e.sink != nil {
+						e.sink(e.handleID, "pressed", e.accel)
+					}
+				case winWMApp:
+					for {
+						select {
+						case op := <-winHKOps:
+							if op.register {
+								r, _, _ := deskProcRegisterHotKey.Call(0, uintptr(op.id), uintptr(op.mods), uintptr(op.vk))
+								op.done <- (r != 0)
+							} else {
+								_, _, _ = deskProcUnregisterHotKey.Call(0, uintptr(op.id))
+								op.done <- true
+							}
+						default:
+							goto drained
+						}
+					}
+				drained:
+				}
+			}
+		}()
+		<-ready
+	})
+}
+
+func sendWinHotkeyOp(op winHotkeyOp) bool {
+	ensureWinHotkeyLoop()
+	winHKOps <- op
+	winHKMu.Lock()
+	tid := winHKTID
+	winHKMu.Unlock()
+	_, _, _ = deskProcPostThreadMessageW.Call(uintptr(tid), winWMApp, 0, 0)
+	return <-op.done
+}
+
+func nativeRegisterShortcut(artID, accel, handleID string, sink gateway.DesktopEventSink) bool {
+	vk, mods, ok := parseWinAccelerator(accel)
+	if !ok {
+		return false
+	}
+	nativeUnregisterShortcut(artID, accel)
+
+	winHKMu.Lock()
+	id := winHKNextID
+	winHKNextID++
+	winHKMu.Unlock()
+
+	if !sendWinHotkeyOp(winHotkeyOp{register: true, id: id, vk: vk, mods: mods, done: make(chan bool, 1)}) {
+		return false
+	}
+	entry := &winHotkeyEntry{id: id, artID: artID, accel: accel, handleID: handleID, sink: sink}
+	winHKMu.Lock()
+	winHKByID[id] = entry
+	winHKByKey[artID+"\x00"+accel] = entry
+	winHKMu.Unlock()
+	return true
+}
+
+func nativeUnregisterShortcut(artID, accel string) {
+	key := artID + "\x00" + accel
+	winHKMu.Lock()
+	e := winHKByKey[key]
+	if e != nil {
+		delete(winHKByKey, key)
+		delete(winHKByID, e.id)
+	}
+	winHKMu.Unlock()
+	if e != nil {
+		sendWinHotkeyOp(winHotkeyOp{register: false, id: e.id, done: make(chan bool, 1)})
+	}
+}
+
+func nativeUnregisterAllShortcuts(artID string) {
+	var victims []*winHotkeyEntry
+	winHKMu.Lock()
+	for k, e := range winHKByKey {
+		if e.artID == artID {
+			victims = append(victims, e)
+			delete(winHKByKey, k)
+			delete(winHKByID, e.id)
+		}
+	}
+	winHKMu.Unlock()
+	for _, e := range victims {
+		sendWinHotkeyOp(winHotkeyOp{register: false, id: e.id, done: make(chan bool, 1)})
+	}
 }

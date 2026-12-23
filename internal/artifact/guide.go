@@ -252,6 +252,7 @@ Declare {"desktop": {}} (optional {"title": "...", "width": 1000, "height": 700}
   const d = await claude.use("desktop")
   await d.fs.writeFile("state.json", "{}"); await d.os.platform(); await d.window.setBounds({width: 900, height: 640})
   await d.notification.show({title: "Done", body: "Saved"}); await d.screen.getAllDisplays()
+  await d.dialog.showOpenDialog({title: "Pick", multiple: true}); await d.clipboard.writeText("hi")
   await d.shell.openPath(p); await d.globalShortcut.register("CmdOrCtrl+Shift+K", fn)
   await d.Menu.setApplicationMenu([...]); await d.tray.set({title: "App"}); await d.app.dock.setBadge("3")
   d.childProcess.exec("echo hi"); d.pty.spawn("sh", []); await d.install.request()

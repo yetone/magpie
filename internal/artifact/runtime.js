@@ -5762,6 +5762,8 @@
       shell: wrapMethods("shell", "openPath showItemInFolder trashItem"),
       window: wrapMethods("window", "setOptions getOptions place show hide getBounds setBounds print setIgnoreMouseEvents setVisibleOnAllWorkspaces setDraggableRegions"),
       notification: wrapMethods("notification", "show"),
+      dialog: wrapMethods("dialog", "showOpenDialog showSaveDialog"),
+      clipboard: wrapMethods("clipboard", "readText writeText clear readImage"),
       screen: wrapMethods("screen", "getCursorScreenPoint getAllDisplays"),
       install: wrapMethods("install", "state request"),
       permissions: freeze({
