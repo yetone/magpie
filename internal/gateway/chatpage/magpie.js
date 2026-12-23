@@ -89,12 +89,12 @@
   // link says so.
   var FILES = "/mcp/magpie/image/files/";
   var WORDS = {
-    en: { gone: "Images are kept for an hour; this one has expired.", draw: "To draw images, pick a model in magpie: Settings › Models › Images" },
-    zh: { gone: "图片只保留一小时，这张已过期。", draw: "要生成图片，请在 magpie 的 设置 › 模型 › 图像 中选择模型" },
-    "zh-TW": { gone: "圖片只保留一小時，這張已過期。", draw: "要生成圖片，請在 magpie 的 設定 › 模型 › 影像 中選擇模型" },
-    ja: { gone: "画像は 1 時間だけ保存されます。この画像は期限切れです。", draw: "画像を生成するには、magpie の 設定 › モデル › 画像 でモデルを選んでください" },
-    de: { gone: "Bilder werden eine Stunde lang aufbewahrt; dieses ist abgelaufen.", draw: "Zum Erzeugen von Bildern ein Modell in magpie wählen: Einstellungen › Modelle › Bilder" },
-    ko: { gone: "이미지는 1시간만 보관돼요. 이 이미지는 만료됐어요.", draw: "이미지를 생성하려면 magpie의 설정 › 모델 › 이미지에서 모델을 선택해 주세요" },
+    en: { gone: "Images are kept for an hour; this one has expired.", draw: "To draw images, pick a model in magpie: Settings › Models › Images", group: "Routing group" },
+    zh: { gone: "图片只保留一小时，这张已过期。", draw: "要生成图片，请在 magpie 的 设置 › 模型 › 图像 中选择模型", group: "路由组" },
+    "zh-TW": { gone: "圖片只保留一小時，這張已過期。", draw: "要生成圖片，請在 magpie 的 設定 › 模型 › 影像 中選擇模型", group: "路由組" },
+    ja: { gone: "画像は 1 時間だけ保存されます。この画像は期限切れです。", draw: "画像を生成するには、magpie の 設定 › モデル › 画像 でモデルを選んでください", group: "ルーティンググループ" },
+    de: { gone: "Bilder werden eine Stunde lang aufbewahrt; dieses ist abgelaufen.", draw: "Zum Erzeugen von Bildern ein Modell in magpie wählen: Einstellungen › Modelle › Bilder", group: "Weiterleitungsgruppe" },
+    ko: { gone: "이미지는 1시간만 보관돼요. 이 이미지는 만료됐어요.", draw: "이미지를 생성하려면 magpie의 설정 › 모델 › 이미지에서 모델을 선택해 주세요", group: "라우팅 그룹" },
   };
   // The page speaks zh-CN or en-US (its <html lang>): its Chinese is in
   // Traditional characters where the browser is, and its English is
@@ -170,14 +170,22 @@
   // know what model it's using?"): chatpage.go's chatByTo leaves a
   // .magpie-by with the model's id at the end of the reply's actions, and
   // its name is written here, the picker's name for it once the list is
-  // read, else the id (a model no longer listed).
-  var names = {};
+  // read, else the id (a model no longer listed). One that shares its name
+  // with another model says its provider too.
+  var models = Object.create(null);
+  function byOf(m) { return m.group ? words().group : m.by || ""; }
+  function nameOf(id) {
+    var m = models[id];
+    if (!m) return id;
+    var by = m.shared && byOf(m);
+    return m.name + (by ? " · " + by : "");
+  }
   var by = document.createElement("style");
   by.textContent = ".magpie-by{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#8e8e93);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;cursor:default}";
   document.head.appendChild(by);
   function label(s) {
     var id = s.getAttribute("data-model") || "";
-    var text = names[id] || id;
+    var text = nameOf(id);
     if (s.textContent !== text) s.textContent = text;
   }
   function labels(root) {
@@ -201,13 +209,16 @@
     "#magpie-model button{all:unset;box-sizing:border-box;cursor:pointer}",
     "#magpie-model .mm-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;max-width:260px;color:#3a3a3c;color:light-dark(#3a3a3c,#e5e5ea);background:transparent;transition:background-color .15s ease}",
     "#magpie-model .mm-btn span{line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    "#magpie-model .mm-btn .mm-by{flex:none;max-width:110px}",
     "#magpie-model .mm-btn svg{flex:none;opacity:.6}",
     "@media (hover:hover) and (pointer:fine){#magpie-model .mm-btn:hover{background:rgba(127,127,127,.12)}}",
     "#magpie-model .mm-btn:active{transform:scale(.97)}",
-    "#magpie-model .mm-menu{position:absolute;top:36px;right:0;min-width:220px;max-width:min(360px,calc(100vw - 24px));max-height:min(420px,calc(100vh - 72px));overflow:auto;padding:4px;border-radius:10px;background:#fff;background:light-dark(#fff,#2c2c2e);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 8px 28px rgba(0,0,0,.16);transform-origin:top right;opacity:0;transform:scale(.95);transition:opacity .15s cubic-bezier(.23,1,.32,1),transform .15s cubic-bezier(.23,1,.32,1);pointer-events:none}",
+    "#magpie-model .mm-menu{position:absolute;top:36px;right:0;min-width:220px;max-width:min(420px,calc(100vw - 68px));max-height:min(420px,calc(100vh - 72px));overflow:auto;padding:4px;border-radius:10px;background:#fff;background:light-dark(#fff,#2c2c2e);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 8px 28px rgba(0,0,0,.16);transform-origin:top right;opacity:0;transform:scale(.95);transition:opacity .15s cubic-bezier(.23,1,.32,1),transform .15s cubic-bezier(.23,1,.32,1);pointer-events:none}",
     "#magpie-model.open .mm-menu{opacity:1;transform:none;pointer-events:auto;transition-duration:.2s}",
     "#magpie-model .mm-item{display:flex;align-items:center;gap:8px;width:100%;padding:5px 10px;border-radius:6px;color:#1c1c1e;color:light-dark(#1c1c1e,#f2f2f7)}",
     "#magpie-model .mm-item span{flex:1;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    "#magpie-model .mm-item .mm-by{flex:none;max-width:45%}",
+    "#magpie-model .mm-by{font-size:12px;color:#8e8e93;color:light-dark(#6e6e73,#98989d)}",
     "#magpie-model .mm-item:hover,#magpie-model .mm-item:focus-visible{background:rgba(127,127,127,.14)}",
     "#magpie-model .mm-item .mm-on{visibility:hidden}",
     "#magpie-model .mm-item[aria-checked=true] .mm-on{visibility:visible}",
@@ -228,7 +239,13 @@
 
   function mount(list) {
     if (!list.data || !list.data.length || document.getElementById("magpie-model")) return;
-    list.data.forEach(function (m) { names[m.id] = m.display_name || m.id; });
+    var named = Object.create(null);
+    list.data.forEach(function (m) {
+      var name = m.display_name || m.id, key = name.toLowerCase();
+      models[m.id] = { name: name, by: m.by, group: m.group };
+      (named[key] = named[key] || []).push(models[m.id]);
+    });
+    Object.keys(named).forEach(function (k) { named[k].forEach(function (m) { m.shared = named[k].length > 1; }); });
     labels(document.body);
     var current = list.data.some(function (m) { return m.id === picked; }) ? picked : list["default"];
     var style = el("style");
@@ -240,22 +257,20 @@
     btn.setAttribute("aria-haspopup", "menu");
     btn.setAttribute("aria-expanded", "false");
     var name = el("span");
+    var by = el("span", "mm-by");
     btn.appendChild(name);
     btn.insertAdjacentHTML("beforeend", chevron);
     var menu = el("div", "mm-menu");
     menu.setAttribute("role", "menu");
-    var shown = function (id) {
-      var m = list.data.filter(function (x) { return x.id === id; })[0];
-      return (m && (m.display_name || m.id)) || id;
-    };
     list.data.forEach(function (m) {
       var it = el("button", "mm-item");
       it.setAttribute("role", "menuitemradio");
       it.dataset.id = m.id;
       it.title = m.id;
       var s = el("span");
-      s.textContent = m.display_name || m.id;
+      s.textContent = models[m.id].name;
       it.appendChild(s);
+      if (m.group || m.by) it.appendChild(el("span", "mm-by"));
       it.insertAdjacentHTML("beforeend", check);
       it.addEventListener("click", function () {
         current = m.id;
@@ -267,17 +282,25 @@
       });
       menu.appendChild(it);
     });
+    // the menu says every model's provider; the button only where the name
+    // alone could be another model's
     function draw() {
-      name.textContent = shown(current);
+      var m = models[current] || { name: current };
+      name.textContent = m.name;
+      by.textContent = m.shared ? byOf(m) : "";
+      if (by.textContent) name.after(by); else by.remove();
       btn.title = current;
       menu.querySelectorAll(".mm-item").forEach(function (it) {
         it.setAttribute("aria-checked", String(it.dataset.id === current));
+        var of = it.querySelector(".mm-by");
+        if (of) of.textContent = byOf(models[it.dataset.id]);
       });
     }
     function toggle(open) {
       box.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
       if (open) {
+        draw(); // in the language the page is in now
         if (note) note.textContent = words().draw;
         var on = menu.querySelector('[aria-checked="true"]');
         if (on) { on.scrollIntoView({ block: "nearest" }); on.focus(); }

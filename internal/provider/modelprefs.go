@@ -1074,6 +1074,17 @@ func (e Entry) labelParts() (name, by string, said bool) {
 	return name, by, e.Default != "" && strings.Contains(strings.ToLower(name), strings.ToLower(by))
 }
 
+// ProviderLabel is the provider's name as Label writes it after the
+// model's, for a list that shows the two apart (the chat page's picker):
+// "" for a routing group, and for a name of the user's own that carries it
+// already.
+func (e Entry) ProviderLabel() string {
+	if _, by, said := e.labelParts(); !said && e.Group == "" {
+		return by
+	}
+	return ""
+}
+
 // upstream is the provider a Remote magpie's model is served by there,
 // when its upstream names are on and that magpie's list said which; ""
 // otherwise (a magpie from before magpie_by says none).

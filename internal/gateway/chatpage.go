@@ -276,10 +276,17 @@ const chatModelCookie = "magpie_chat_model"
 
 // chatPageModels lists the models the caller may chat with, for the
 // page's picker, and checks the key the page was given (the page's own
-// GET /models). images says the models are given generate_image
-// (chatDraws); without it the picker says where an image model is set.
+// GET /models). by is the provider that serves the model, which the
+// picker writes beside its name: several serve one of the same name (big
+// fish on Discord). It is left out where the name says it already, and a
+// routing group says group instead. A caller the gateway is shared with
+// isn't told the owner's name for a provider (models_told.go), so by is
+// its id there, the one /v1/models gives it as owned_by. images says the
+// models are given generate_image (chatDraws); without it the picker says
+// where an image model is set.
 func (s *Server) chatPageModels(w http.ResponseWriter, r *http.Request) {
 	shown := catalogFor(r)
+	trimmed := listTrimmed(r)
 	data := make([]map[string]any, 0, len(shown))
 	set := settings.Shared() // Model IDs as names, as magpie's window names models (#8645)
 	for _, e := range shown {
@@ -287,7 +294,17 @@ func (s *Server) chatPageModels(w http.ResponseWriter, r *http.Request) {
 		if set.IDNames {
 			name = e.Shown(set)
 		}
-		data = append(data, map[string]any{"id": e.ID, "object": "model", "display_name": name})
+		m := map[string]any{"id": e.ID, "object": "model", "display_name": name}
+		switch by := e.ProviderLabel(); {
+		case e.Group != "":
+			m["group"] = true
+		case by == "" || name == e.ID: // said by the name
+		case trimmed:
+			m["by"] = e.Provider.ID
+		default:
+			m["by"] = by
+		}
+		data = append(data, m)
 	}
 	_, draws := chatDraws(r)
 	w.Header().Set("Cache-Control", "no-store")
