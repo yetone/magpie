@@ -184,6 +184,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     if (process.env.SHOTS) await page.locator(`${view} .lib-memcard`).screenshot({ path: path.join(process.env.SHOTS, `tidy-alone-${engine}.png`) });
   });
 
+  // a model that thought until its reply limit was gone said nothing a
+  // reader could act on: the row says what may help, whole, in its place
+  test(`${engine}: a tidy the model ran out of room for says what may help`, async (t) => {
+    const says = {
+      en: "Couldn't tidy: the model ran out of room or time before it answered. Another model or a lower thinking level may help.",
+      zh: "未能整理：模型还没给出结果，输出长度或时间就用完了。换个模型，或调低思考强度，可能会好。",
+      "zh-TW": "未能整理：模型還沒給出結果，輸出長度或時間就用完了。換個模型，或調低思考強度，可能會好。",
+      ja: "整理できませんでした：モデルが答えを出す前に、出力の上限か時間を使い切りました。別のモデルか、低めの思考レベルを試してください。",
+      de: "Aufräumen fehlgeschlagen: Dem Modell gingen vor der Antwort Platz oder Zeit aus. Ein anderes Modell oder ein niedrigeres Thinking-Level kann helfen.",
+      ko: "정리하지 못했어요: 모델이 답하기 전에 출력 한도나 시간을 다 썼어요. 다른 모델이나 더 낮은 thinking 수준이 도움이 될 수 있어요.",
+    };
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of Object.keys(says)) for (const width of [980, 420]) {
+      await t.test(`${lang} ${width}`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 860 }, reducedMotion: "reduce" });
+        await page.addInitScript(() => localStorage.setItem("magpie.libTab", "memory"));
+        const dist = { ...distill(), dream: true, dreamError: "dt/small: dt/small spent its whole reply limit and said nothing", dreamSpent: true };
+        await page.route("**/*", server(lang, memories(), [], dist, semantic()));
+        await page.goto("http://magpie.test/");
+        await page.locator('button[data-view="library"]').click();
+        const line = page.locator(`${view} .lib-memdream .sub`);
+        await line.waitFor();
+        assert.equal(await line.count(), 1);
+        assert.equal((await line.textContent()).trim(), says[lang]);
+        assert.ok(await line.evaluate((e) => e.classList.contains("err") && e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1), "the line is cut off");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page scrolls sideways");
+        if (process.env.SHOTS) await page.locator(`${view} .lib-memcard`).screenshot({ path: path.join(process.env.SHOTS, `tidy-${engine}-${lang}-${width}.png`) });
+        // any other failure is told as it was
+        Object.assign(dist, { dreamError: "dt/small: 429: slow down", dreamSpent: false });
+        await page.reload();
+        await page.locator('button[data-view="library"]').click();
+        await line.waitFor();
+        assert.match(await line.textContent(), /429: slow down/);
+        await page.close();
+      });
+    }
+  });
+
   test(engine + ": the Library's Memory tab lists, searches, adds, edits, keeps and deletes memories", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

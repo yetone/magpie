@@ -252,6 +252,54 @@ func SideOffRefused(status int, body []byte) bool {
 	return false
 }
 
+// SideRoom is n, the reply limit a side call's work needs, held to the
+// most model is known to give (outputLimit).
+func SideRoom(model string, n int) int {
+	if p, m, ok := provider.Resolve(model); ok {
+		if most := outputLimit(p, m); most > 0 {
+			return min(n, most)
+		}
+	}
+	return n
+}
+
+// WithSideRoom is a side call's body with the reply limit it names raised
+// to n, and whether it was less: for a call whose thinking grows with what
+// it is shown, at whatever level it is asked (the nightly tidy, #10705).
+func WithSideRoom(proto provider.Protocol, body []byte, n int) ([]byte, bool) {
+	return withMoreOutput(proto, body, n)
+}
+
+// SideRoomRefused reports whether a failed side call's reply (status,
+// body), asked with more room (WithSideRoom), is its provider turning
+// that limit away without naming the one it takes, which the gateway asks
+// again within on its own (refitOverOutput).
+func SideRoomRefused(status int, body []byte) bool {
+	return status >= 400 && !CutVoid(body) && moreRefused.Match(wordsOf(body))
+}
+
+// sideRoomSpent is how unfit remembers a model that spent a side call's
+// room (WithSideRoom) at the level picked for it, and answered with
+// thinking off.
+func sideRoomSpent(model string) string { return "side room\x00" + model }
+
+// SideRoomTaken reports whether a side call at a picked level may give
+// model, in proto's API, room to think in: not when it spent it all
+// before and answered without thinking (SideRoomSpent).
+func (s *Server) SideRoomTaken(proto provider.Protocol, model string) bool {
+	p, m, ok := provider.Resolve(model)
+	return !ok || s.fits(p.ID, sideRoomSpent(m), proto)
+}
+
+// SideRoomSpent remembers, for this process, that model in proto's API
+// spends the room it is given at the level picked and has an answer only
+// with thinking off: glm-5.4 fills any limit at any level (#8874).
+func (s *Server) SideRoomSpent(proto provider.Protocol, model string) {
+	if p, m, ok := provider.Resolve(model); ok {
+		s.markUnfit(p.ID, sideRoomSpent(m), proto)
+	}
+}
+
 // SideDeadline bounds a call magpie makes on its own through the gateway:
 // the vendor has d from each time the request goes out to it, and the
 // whole of it, with waits for a slot or a rest, three times that

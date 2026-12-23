@@ -2423,6 +2423,7 @@ magpie.plugin("library", (ctx) => {
     let line = t("Merges memories that repeat and sets aside ones out of date. What you wrote or pinned stays.");
     let err = false;
     if (d.dreaming) line = t("Tidying…");
+    else if (d.dreamSpent) { line = t("Couldn't tidy: the model ran out of room or time before it answered. Another model or a lower thinking level may help."); err = true; }
     else if (d.dreamError) { line = t("Couldn't tidy: {error}", { error: d.dreamError }); err = true; }
     else if (d.dreamt && d.undone) line = t("Tidied {when} · undone", { when: ago(d.dreamt) });
     else if (d.dreamt && ch.length) line = t("Tidied {when} · {m} merged, {a} set aside", { when: ago(d.dreamt), m: merged, a: aside });

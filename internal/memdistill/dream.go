@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +41,103 @@ const (
 // perAsk caps the memories one request is shown
 var perAsk = 120
 
+const (
+	// replyPerNote is the reply a request may spend on each memory it
+	// shows, thinking counted, which grows with how many there are to
+	// compare: 120 took MiniMax's M3.1-Flash 15447 tokens at low, 14869 of
+	// them thinking, 129 a memory (gzoldou, #10705).
+	replyPerNote = 160
+	// usualNote is how many bytes of text those memories had at most, on
+	// average (9.7k to 14k tokens of prompt for 120, #10705). One of
+	// memory.MaxText is read and compared like several of them.
+	usualNote = 400
+	// leastReply is the room of a tidy of few memories, for the thinking
+	// that comes with any number of them. Nobody measured that: it is the
+	// most a side call is asked for by default already.
+	leastReply = 8192
+)
+
+// replyFor is the reply that notes memories, text bytes of them, need.
+func replyFor(notes, text int) int {
+	return max(notes*replyPerNote, text*replyPerNote/usualNote)
+}
+
+type replyRoomKey struct{}
+
+// ReplyRoom is the reply limit a tidy's request needs for the memories it
+// shows (replyFor, leastReply at least), 0 for a request that isn't a
+// tidy's. It is room for a model that finishes, not what the model can
+// write at most: one that thinks until it is stopped spends all of
+// whatever it is given.
+func ReplyRoom(ctx context.Context) int {
+	n, _ := ctx.Value(replyRoomKey{}).(int)
+	return n
+}
+
+// Cut is why a request has no answer when the model spent the whole of
+// its reply limit, or of the time it had, and said nothing. Asked again
+// it would spend as much, so the nightly tidy leaves one that ends so
+// longer each time (CutTidy).
+type Cut struct{ Err error }
+
+func (c Cut) Error() string { return c.Err.Error() }
+func (c Cut) Unwrap() error { return c.Err }
+
+// mostCut is how many requests of a tidy may be cut before it stops.
+const mostCut = 2
+
+// CutTidy is the last tidy that spent a whole reply limit and got nothing:
+// of which model, level and memories, and how many in a row have.
+type CutTidy struct {
+	At     time.Time `json:"at"`
+	Row    int       `json:"row"`
+	Model  string    `json:"model"`
+	Effort string    `json:"effort,omitempty"`
+	Notes  []string  `json:"notes,omitempty"` // noteKeys
+}
+
+// nights is how many nights c is left before it is tried again: 1, 2, 4,
+// then 7.
+func (c *CutTidy) nights() int {
+	if c.Row > 3 {
+		return 7
+	}
+	return 1 << max(c.Row-1, 0)
+}
+
+// again is whether a tidy with model at effort that would show notes is
+// c's over again. The memories are the same while half of the two together
+// are: conversations being read add a few every day, which a model that
+// couldn't finish the rest won't finish either.
+func (c *CutTidy) again(model, effort string, notes []string) bool {
+	if c.Model != model || c.Effort != effort {
+		return false
+	}
+	both := 0
+	for _, k := range notes {
+		if slices.Contains(c.Notes, k) {
+			both++
+		}
+	}
+	return 2*both >= len(notes)+len(c.Notes)-both
+}
+
+// noteKeys names the memories, as they are written now, of the requests a
+// tidy asks before it stops at mostCut.
+func noteKeys(reqs [][]group) []string {
+	var ks []string
+	for _, req := range reqs[:min(len(reqs), mostCut)] {
+		for _, g := range req {
+			for _, m := range g.ms {
+				h := fnv.New32a()
+				io.WriteString(h, m.ID+"\x00"+m.Text)
+				ks = append(ks, strconv.FormatUint(uint64(h.Sum32()), 36))
+			}
+		}
+	}
+	return ks
+}
+
 var dreaming atomic.Bool
 
 // Dreaming says a tidy is going in this process (Running says so too).
@@ -56,7 +155,8 @@ func SetDream(on bool) (State, error) {
 }
 
 // Dreams says a tidy is due at t: switched on, and none done since the
-// last DreamHour passed (local time), nor since it was switched on.
+// last DreamHour passed (local time), nor since it was switched on. One
+// that was cut is left for its nights (CutTidy).
 func Dreams(s State, t time.Time) bool {
 	if !s.Dream {
 		return false
@@ -66,13 +166,43 @@ func Dreams(s State, t time.Time) bool {
 	if t.Before(at) {
 		at = at.AddDate(0, 0, -1)
 	}
+	if c := s.DreamCut; c != nil && !c.At.Before(at.AddDate(0, 0, 1-c.nights())) {
+		return false
+	}
 	return s.Dreamt.Before(at) && s.DreamSince.Before(at)
 }
 
+// dreamDue is Dreams for the tidy there is to do at t: one cut more than
+// a night ago isn't left any longer when it would be another now
+// (CutTidy.again).
+func dreamDue(s State, auto func() string, t time.Time) bool {
+	c := s.DreamCut
+	if Dreams(s, t) || c == nil {
+		return Dreams(s, t)
+	}
+	s.DreamCut = &CutTidy{At: c.At}
+	if !Dreams(s, t) {
+		return false
+	}
+	model := s.Model
+	if model == "" {
+		model = auto()
+	}
+	reqs, _, err := dreamReqs(s.Tidied, s.asksCap())
+	return err == nil && model != "" && !c.again(model, s.Effort, noteKeys(reqs))
+}
+
 // Dream tidies memory now, switched on or not, with the model picked or
-// auto. A request that fails changes nothing; the error is kept and the
-// tidy is tried again on the next tick.
+// auto: the user's own Tidy now. A request that fails changes nothing; the
+// error is kept and the nightly tidy is tried again on the next tick, or a
+// night later when all it got was cut (Cut).
 func Dream(ctx context.Context, auto string, complete Complete) ([]memory.Change, error) {
+	return dream(ctx, auto, complete, true)
+}
+
+// dream is Dream, by hand or the nightly one: each nightly tidy cut in a
+// row is left longer than the one before (CutTidy).
+func dream(ctx context.Context, auto string, complete Complete, byHand bool) ([]memory.Change, error) {
 	if !running.TryLock() {
 		return nil, ErrRunning
 	}
@@ -94,18 +224,39 @@ func Dream(ctx context.Context, auto string, complete Complete) ([]memory.Change
 	if model == "" {
 		model = auto
 	}
-	plan, tidied, err := ask(ctx, model, st.Effort, st.Tidied, st.asksCap(), complete)
+	reqs, tidied, err := dreamReqs(st.Tidied, st.asksCap())
+	var plan memory.Plan
+	spent := 0
+	if err == nil {
+		plan, spent, err = ask(ctx, model, st.Effort, reqs, tidied, complete)
+	}
 	var cs []memory.Change
 	if err == nil {
 		plan.Before = now().Add(-Unreviewed)
 		cs, err = memory.Tidy(plan)
 	}
 	_, serr := change(func(s *State) {
-		if err != nil {
-			s.DreamError = err.Error()
+		if err == nil {
+			s.Dreamt, s.DreamModel, s.DreamError, s.Changes, s.Undone, s.Tidied = now().UTC(), model, "", cs, false, tidied
+			s.DreamSpent, s.DreamCut = false, nil
 			return
 		}
-		s.Dreamt, s.DreamModel, s.DreamError, s.Changes, s.Undone, s.Tidied = now().UTC(), model, "", cs, false, tidied
+		s.DreamError, s.DreamSpent = err.Error(), errors.As(err, new(Cut))
+		row, notes := 0, noteKeys(reqs)
+		if c := s.DreamCut; c != nil && !byHand && c.again(model, st.Effort, notes) {
+			row = c.Row
+		}
+		switch {
+		case spent > 0:
+			// ended by another failure after a cut: it cost a reply limit,
+			// so not every hour, but it is not one more in the row
+			if s.DreamSpent {
+				row++
+			}
+			s.DreamCut = &CutTidy{At: now().UTC(), Row: max(row, 1), Model: model, Effort: st.Effort, Notes: notes}
+		case byHand && s.DreamCut != nil:
+			s.DreamCut.Row = 1
+		}
 	})
 	return cs, errors.Join(err, serr)
 }
@@ -135,22 +286,37 @@ func Undo() (int, error) {
 // is done).
 const again = 30 * 24 * time.Hour
 
-// ask finds, in code, the memories of each scope that may say the same
-// thing (memory.Alike), and shows the model the groups due: a group of
-// two or more not shown since it last changed, or more than again ago,
-// and a memory alone that was written or last shown more than again ago.
-// A group of the user's own only, or a scope with fewer than two memories
-// or only the user's own, isn't shown. Groups go perAsk memories a request
-// at most, never split, those of two or more first, and a night asks
-// asks requests at most: what is left is due the next night. tidied is
-// when each group (by groupKey) was last shown; ask returns it for the
-// groups there are now, with the ones the model answered marked now. A
-// reply with no answer in it (cut short) marks nothing.
-func ask(ctx context.Context, model, effort string, tidied map[string]time.Time, asks int, complete Complete) (memory.Plan, map[string]time.Time, error) {
-	var p memory.Plan
+// group is memories of a scope that may say the same thing, shown to the
+// model together.
+type group struct {
+	ms    []*memory.Memory
+	key   string
+	since time.Time // last shown, or written when never shown
+}
+
+// size is how many memories the group has, and the bytes of their text.
+func (g group) size() (notes, text int) {
+	for _, m := range g.ms {
+		text += len(m.Text) + len(m.Why)
+	}
+	return len(g.ms), text
+}
+
+// dreamReqs finds, in code, the memories of each scope that may say the same
+// thing (memory.Alike), and puts the groups a tidy shows the model in
+// requests: a group of two or more not shown since it last changed, or
+// more than again ago, and a memory alone that was written or last shown
+// more than again ago. A group of the user's own only, or a scope with
+// fewer than two memories or only the user's own, isn't shown. Groups go
+// perAsk memories a request at most, fewer when they are longer than
+// usual (replyFor), never split, those of two or more first, and a night
+// asks asks requests at most: what is left is due the next night. tidied
+// is when each group (by groupKey) was last shown; it is returned for the
+// groups there are now.
+func dreamReqs(tidied map[string]time.Time, asks int) ([][]group, map[string]time.Time, error) {
 	all, _, err := memory.All()
 	if err != nil {
-		return p, tidied, err
+		return nil, tidied, err
 	}
 	scopes := map[string][]*memory.Memory{}
 	var order []string
@@ -165,11 +331,6 @@ func ask(ctx context.Context, model, effort string, tidied map[string]time.Time,
 	}
 	t := now()
 	next := map[string]time.Time{}
-	type group struct {
-		ms    []*memory.Memory
-		key   string
-		since time.Time // last shown, or written when never shown
-	}
 	var many, alone []group
 	for _, sc := range order {
 		ms := scopes[sc]
@@ -206,32 +367,65 @@ func ask(ctx context.Context, model, effort string, tidied map[string]time.Time,
 	// the memories alone the longest unseen first
 	slices.SortStableFunc(alone, func(a, b group) int { return a.since.Compare(b.since) })
 	var reqs [][]group
-	n := 0
+	notes, text := 0, 0
 	for _, g := range append(many, alone...) {
-		if len(reqs) == 0 || n > 0 && n+len(g.ms) > perAsk {
+		n, b := g.size()
+		if len(reqs) == 0 || notes > 0 && replyFor(notes+n, text+b) > perAsk*replyPerNote {
 			if len(reqs) == asks {
 				break
 			}
-			reqs, n = append(reqs, nil), 0
+			reqs, notes, text = append(reqs, nil), 0, 0
 		}
 		reqs[len(reqs)-1] = append(reqs[len(reqs)-1], g)
-		n += len(g.ms)
+		notes, text = notes+n, text+b
 	}
+	return reqs, next, nil
+}
+
+// ask shows the model each request's groups and gives what to do with
+// them, marking in next the ones it answered as shown now. A reply with no
+// answer in it (cut short) marks nothing. A request cut with nothing said
+// (Cut) is left for the next night and the rest go on, so one the model
+// can't finish neither throws away what was answered nor keeps the others
+// waiting; mostCut ends the asking, as each costs a whole reply limit and
+// a model may spend any. All of them cut is an error. spent is how many
+// were.
+func ask(ctx context.Context, model, effort string, reqs [][]group, next map[string]time.Time, complete Complete) (p memory.Plan, spent int, err error) {
+	t := now()
+	var first error // the first request cut
+	answered := 0
 	for _, req := range reqs {
 		if model == "" {
-			return p, tidied, errors.New("no model to tidy memory with: pick one")
+			return p, spent, errors.New("no model to tidy memory with: pick one")
 		}
 		if ctx.Err() != nil {
-			return p, tidied, ctx.Err()
+			return p, spent, ctx.Err()
 		}
 		var gs [][]*memory.Memory
+		notes, text := 0, 0
 		for _, g := range req {
 			gs = append(gs, g.ms)
+			n, b := g.size()
+			notes, text = notes+n, text+b
 		}
-		reply, err := complete(ctx, model, effort, dreamPrompt, listing(gs))
+		// a group alone in a request can be over what one holds (MaxGroup
+		// long ones); its reply gets no more than another's
+		room := max(leastReply, min(replyFor(notes, text), perAsk*replyPerNote))
+		reply, err := complete(context.WithValue(ctx, replyRoomKey{}, room), model, effort, dreamPrompt, listing(gs))
 		if err != nil {
-			return p, tidied, fmt.Errorf("%s: %w", model, err)
+			err = fmt.Errorf("%s: %w", model, err)
+			if !errors.As(err, new(Cut)) {
+				return p, spent, err
+			}
+			if spent++; spent == 1 {
+				first = err
+			}
+			if spent == mostCut {
+				break
+			}
+			continue
 		}
+		answered++
 		mg, st, ok := plan(reply, slices.Concat(gs...))
 		p.Merges, p.Stale = append(p.Merges, mg...), append(p.Stale, st...)
 		if ok {
@@ -240,7 +434,10 @@ func ask(ctx context.Context, model, effort string, tidied map[string]time.Time,
 			}
 		}
 	}
-	return p, next, nil
+	if answered == 0 {
+		return p, spent, first
+	}
+	return p, spent, nil
 }
 
 // groupKey names a group as it is now: its memories and when each last

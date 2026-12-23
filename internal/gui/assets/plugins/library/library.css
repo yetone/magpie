@@ -1471,6 +1471,8 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 
 /* Memory: the digest switch, a search with its filters, and the memories */
 .lib-memcard { margin-bottom: 12px; }
+/* what stopped a reading or a tidy is read whole: it says what may help */
+.lib-memcard .sub.err { white-space: normal; text-wrap: pretty; }
 /* the Advanced fold between the card and the search bar keeps the card's
    space to the bar (12-20: open, its list sat on the search field) */
 .lib-memmore { margin-bottom: 12px; }

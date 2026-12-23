@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,7 +48,7 @@ func readDistill() (*distillView, error) {
 	if err != nil {
 		return nil, err
 	}
-	st.Done, st.Cursors = nil, nil // the marks and cursors are the run's, not the page's
+	st.Done, st.Cursors, st.DreamCut = nil, nil, nil // the marks and cursors are the run's, not the page's
 	v := &distillView{State: st, Auto: distillAuto(), Models: []modelRef{}, Running: memdistill.Running() && !memdistill.Dreaming(), Dreaming: memdistill.Dreaming(), Ranges: memdistill.Ranges}
 	// a magpie that doesn't serve the gateway can't read or tidy: its
 	// page says which one does instead of offering buttons that fail (#8204)
@@ -108,7 +109,8 @@ func completeThrough(gw func() *gateway.Server) memdistill.Complete {
 }
 
 // distillReplyLimit is a side call's reply limit before room for thinking:
-// the tidy's plan is ~1.2–1.5k tokens.
+// the tidy's plan is ~1.2–1.5k tokens. A tidy that shows many memories
+// has more (memdistill.ReplyRoom).
 const distillReplyLimit = 4096
 
 // sideWait is how long a side call's vendor has to answer each time the
@@ -116,6 +118,19 @@ const distillReplyLimit = 4096
 // on for the whole request, 6 minutes at max (#8874). Past it the call
 // counts as cut.
 var sideWait = 120 * time.Second
+
+// sideWaitTokens is the reply limit sideWait is for, the largest asked of
+// a model by default: a call with more room has as much longer, or a model
+// too slow to write it all in sideWait never could (the tidy that took
+// 15447 tokens took 105 seconds, #10705).
+const sideWaitTokens = 8192
+
+// sideWaitFor is how long a side call with room for a reply of n tokens waits
+// for its vendor, inside the ten minutes the gateway gives any vendor to
+// begin (a whole tidy's request has under five).
+func sideWaitFor(n int) time.Duration {
+	return max(sideWait, (sideWait * time.Duration(n) / sideWaitTokens).Round(time.Second))
+}
 
 // askMode is how a side call asks the model to reason.
 type askMode int
@@ -154,6 +169,17 @@ func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system,
 // A reply cut with nothing said at a picked level, or one that took
 // longer than sideWait, is asked once more with thinking off, at
 // distillReplyLimit and temperature 0, where the model can go without.
+//
+// The nightly tidy's requests say how much room the memories they show
+// need (memdistill.ReplyRoom), and every limit above but that last one is
+// at least that, from the first ask on: at 4096, and at the 8192 of the
+// least level, a model that thinks 15k tokens over 120 memories was cut
+// every night (gzoldou, #10705). It is what the memories need, not what
+// the model can write: glm-5.4 fills any limit. A vendor that turns the
+// larger limit away is asked at the usual one, and a model that spent it
+// at a picked level and then answered with thinking off is not given it
+// at a picked level again (gateway.SideRoomSpent). A call that ends cut
+// or out of time fails with memdistill.Cut.
 func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model, effort, system, user string) (string, error) {
 	if gw == nil {
 		return "", errors.New("the gateway isn't served by this magpie")
@@ -166,7 +192,13 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 			mode = askLeast
 		}
 	}
-	cool, retried := false, false
+	// cool: asked again with thinking off after a picked level; spent: that
+	// level had the tidy's room
+	cool, retried, spent := false, false, false
+	tidy := memdistill.ReplyRoom(ctx) > 0
+	room := gateway.SideRoom(model, memdistill.ReplyRoom(ctx))
+	var last []byte // the ask that was cut, and what it failed with
+	var lastErr error
 	for {
 		body, path, err := askBody(proto, model, distillReplyLimit, system, user)
 		if err != nil {
@@ -180,7 +212,19 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 		case askLeast:
 			body = gateway.WithSideLeast(proto, body, model)
 		}
-		actx := ctx
+		// the room the tidy asks for, where this try has it: not with
+		// thinking off after a picked level, nor at a level that spent it
+		// before while thinking off can still be asked
+		actx, wait, raised := ctx, sideWait, false
+		if !(mode == askOff && cool || mode == askLevel && !gw.SideRoomTaken(proto, model) && gw.SideOffTaken(proto, model)) {
+			body, raised = gateway.WithSideRoom(proto, body, room)
+			wait = sideWaitFor(room)
+		}
+		if retried && bytes.Equal(body, last) {
+			// a model whose levels aren't known, with the room already:
+			// the same words would be cut the same
+			return "", lastErr
+		}
 		if cool {
 			body, err = withTemperature(body, 0)
 			if err != nil {
@@ -190,9 +234,13 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 			// refuses it (gateway.OwnSampling)
 			actx = gateway.OwnSampling(ctx)
 		}
-		rec, timedOut, err := sendAsk(gw, agent, ua, actx, proto, path, body)
+		rec, timedOut, err := sendAsk(gw, agent, ua, actx, proto, path, body, wait)
 		if err != nil {
 			return "", err
+		}
+		if !timedOut && raised && gateway.SideRoomRefused(rec.Code, rec.Body.Bytes()) {
+			room = 0
+			continue
 		}
 		if !timedOut && rec.Code != http.StatusOK && mode == askOff && gateway.SideOffRefused(rec.Code, rec.Body.Bytes()) {
 			// the model must think: from now on at its least
@@ -206,7 +254,7 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 		cut := false
 		switch {
 		case timedOut:
-			cut, failed = true, fmt.Errorf("%s gave no answer in %s", model, sideWait)
+			cut, failed = true, fmt.Errorf("%s gave no answer in %s", model, wait)
 		case rec.Code != http.StatusOK:
 			// the gateway fails a reply cut at its length with no text
 			// (cutVoidFailed) rather than passing it on as max_tokens
@@ -217,11 +265,20 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 				return "", err
 			}
 			cut = stop == "max_tokens" && strings.TrimSpace(text) == ""
+			if cut && tidy {
+				failed = fmt.Errorf("%s spent its whole reply limit and said nothing", model)
+			}
+		}
+		if cut && failed != nil {
+			failed = memdistill.Cut{Err: failed}
+		}
+		if mode == askOff && spent && failed == nil {
+			gw.SideRoomSpent(proto, model)
 		}
 		if !cut || retried {
 			return text, failed
 		}
-		retried = true
+		retried, last, lastErr = true, body, failed
 		switch {
 		case mode == askOff && !timedOut:
 			// it thought with thinking off: at its least, with room for
@@ -229,7 +286,7 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 			gw.SideOffFailed(proto, model)
 			mode = askLeast
 		case mode == askLevel && gw.SideOffTaken(proto, model):
-			mode, cool = askOff, true
+			mode, cool, spent = askOff, true, raised
 		default:
 			// slow with thinking off, which says nothing of its thinking,
 			// or a model that can't go without: left for another time
@@ -238,11 +295,11 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 	}
 }
 
-// sendAsk sends a side call's body through gw as agent, waiting sideWait
+// sendAsk sends a side call's body through gw as agent, waiting wait
 // for the vendor (gateway.SideDeadline): timedOut when that ran out, not
 // ctx.
-func sendAsk(gw *gateway.Server, agent, ua string, ctx context.Context, proto provider.Protocol, path string, body []byte) (*httptest.ResponseRecorder, bool, error) {
-	wctx, cancel := gateway.SideDeadline(ctx, agent+" request", sideWait)
+func sendAsk(gw *gateway.Server, agent, ua string, ctx context.Context, proto provider.Protocol, path string, body []byte, wait time.Duration) (*httptest.ResponseRecorder, bool, error) {
+	wctx, cancel := gateway.SideDeadline(ctx, agent+" request", wait)
 	defer cancel()
 	req, err := http.NewRequestWithContext(wctx, "POST", gateway.URL()+path, strings.NewReader(string(body)))
 	if err != nil {

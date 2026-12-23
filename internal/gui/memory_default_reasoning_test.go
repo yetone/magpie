@@ -23,19 +23,24 @@ import (
 // (#6731). The loopback Chat consumer spends 4142 tokens on default
 // reasoning, as in the report, before it can return the tidy plan, and
 // thinks with no reasoning field sent. The tidy asks with thinking off
-// first (#8874): none where the model has it, no field where it hasn't;
-// a reply cut then is asked again at the model's least level with room.
+// first (#8874): none where the model has it, no field where it hasn't,
+// with room for that much thinking from the first ask on (#10705; it was
+// cut at 4096 before and asked twice). A model whose own default thinks
+// past that room is asked again at its least level, with room for it.
 func TestDreamDefaultReasoningThroughGateway(t *testing.T) {
 	for _, tc := range []struct {
 		name, wantEffort string
 		levels           []string
+		byDefault        int64 // what it thinks with no level sent
 		wantLimit        int64
 		wantAttempts     int
 	}{
-		{"can disable", "none", []string{"none", "low", "high"}, 4096, 1},
-		{"cannot disable", "low", []string{"low", "high"}, 8192, 2},
-		{"high only", "high", []string{"high"}, 28096, 2},
-		{"levels unknown", "", nil, 8192, 2},
+		{"can disable", "none", []string{"none", "low", "high"}, 4142, 8192, 1},
+		{"cannot disable", "", []string{"low", "high"}, 4142, 8192, 1},
+		{"high only", "", []string{"high"}, 4142, 8192, 1},
+		{"levels unknown", "", nil, 4142, 8192, 1},
+		{"cannot disable, thinks more by default", "low", []string{"low", "high"}, 9000, 8192, 2},
+		{"high only, thinks more by default", "high", []string{"high"}, 9000, 28096, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -65,10 +70,14 @@ func TestDreamDefaultReasoningThroughGateway(t *testing.T) {
 				if limit == 0 {
 					limit = q.Get("max_completion_tokens").Int()
 				}
+				thinks := int64(4142)
+				if effort == "" {
+					thinks = tc.byDefault
+				}
 				text, finish, reasoning := `{"stale":[{"id":"n1"}]}`, "stop", "thoughts"
 				if effort == "none" {
 					reasoning = ""
-				} else if limit <= 4142 {
+				} else if limit <= thinks {
 					text, finish = "", "length"
 				}
 				usage := map[string]any{"prompt_tokens": 100, "completion_tokens": 4096, "completion_tokens_details": map[string]any{"reasoning_tokens": 4096}}

@@ -127,9 +127,14 @@ type State struct {
 	DreamSince time.Time `json:"dreamSince,omitzero"`
 	// the last tidy that went through: when, with which model, and what it
 	// changed, undone or not; DreamError is what stopped the last one tried
-	Dreamt     time.Time       `json:"dreamt,omitzero"`
-	DreamModel string          `json:"dreamModel,omitempty"`
-	DreamError string          `json:"dreamError,omitempty"`
+	Dreamt     time.Time `json:"dreamt,omitzero"`
+	DreamModel string    `json:"dreamModel,omitempty"`
+	DreamError string    `json:"dreamError,omitempty"`
+	// DreamSpent: DreamError is the model having said nothing (Cut), which
+	// the page says in its own words. DreamCut is how long the nightly
+	// tidy leaves such a one, nil once a tidy goes through
+	DreamSpent bool            `json:"dreamSpent,omitempty"`
+	DreamCut   *CutTidy        `json:"dreamCut,omitempty"`
 	Changes    []memory.Change `json:"changes,omitempty"`
 	Undone     bool            `json:"undone,omitempty"`
 	// Tidied is when the model was last shown each group of memories
@@ -1334,8 +1339,8 @@ func Keep(ctx context.Context, first, interval time.Duration, auto func() string
 			}
 		}
 		// the tidy has a switch of its own, reading on or off
-		if st, err := Load(); err == nil && Dreams(st, now()) {
-			if _, err := Dream(ctx, auto(), complete); err != nil && !errors.Is(err, ErrRunning) {
+		if st, err := Load(); err == nil && dreamDue(st, auto, now()) {
+			if _, err := dream(ctx, auto(), complete, false); err != nil && !errors.Is(err, ErrRunning) {
 				log.Println("memory: tidying:", err)
 			}
 		}

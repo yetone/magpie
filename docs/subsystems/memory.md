@@ -534,6 +534,17 @@ further (`State.Since`), unless a range is picked.
   `TestSideCallOffThatThinksIsRemembered`,
   `TestSideCallOffRefusedIsRemembered`,
   `TestSideCallChatNoneRefusedIsRemembered`, `TestSideCallWaitIsBounded`).
+  The nightly tidy's requests name how large a reply their memories need
+  (`memdistill.ReplyRoom`, under Dreaming), and every try but the last
+  one, thinking off after a picked level, has at least that
+  (`gateway.WithSideRoom`), held to the model's known output (`SideRoom`)
+  and with as much longer to answer (`sideWaitFor`, 281s for 19200). A
+  provider that turns the larger limit away with no figure is asked at
+  the usual one (`SideRoomRefused`), and a model that spent it at a
+  picked level and then answered with thinking off isn't given it at a
+  picked level again in that process (`SideRoomSpent`,
+  `TestTidyRoomSpentAtALevelIsRemembered`). The other calls ask what they
+  did.
   An artifact page's sample (`WithSideEffort`) keeps its room on every
   API, as it has no second try; Image recognition and the searcher keep
   their own levels (`askVisionWith`, `searchEffort`).
@@ -731,8 +742,36 @@ off until switched on under Memory → Tidy up every night.
   it keeps claude-mem's dates, so it would be archived unseen. Undo keeps
   a merged memory whose member was removed since: it is all that is left
   of it (`TestUntidyKeepsAMergeWhoseMemberWasPruned`).
-- A failed request changes nothing and is kept to show
-  (`TestDreamFailureChangesNothing`).
+- The reply limit follows the memories shown, 160 tokens each
+  (`replyPerNote`): 19200 for 120. Thinking is spent comparing them and
+  counts against it. 120 took gzoldou's MiniMax-M3.1-Flash 15447 tokens at
+  `low`, 129 a memory, 14869 of them thinking (#10705), so at 4096, then
+  8192, every request was cut and no tidy ever finished
+  (`TestTidyOfManyNotesIsAskedOnce`). It isn't the model's maximum:
+  glm-5.4 and others think until they are stopped (#8874), and spend all of
+  whatever they are given (`TestTidyThatNeverAnswersIsBounded`). Fewer
+  memories a request would need less, but more requests of the 20 a night,
+  and nobody has measured that the thinking shrinks with them. That one
+  measurement is all the figure stands on. Around it, not measured: a tidy
+  of few memories has 8192 (`leastReply`), and memories longer than those
+  were (400 bytes each, `usualNote`) count by their text, so fewer go in a
+  request and none has more than 19200
+  (`TestDreamReplyRoomFollowsTheNotes`).
+- A request cut with nothing said, or out of time (`Cut`), is left for the
+  next night and the rest go on; what they answered stands
+  (`TestDreamCutLeavesTheRest`). A second one ends the night's asking. When
+  nothing was answered, the error is kept to show and the nightly tidy is
+  left for a night, then 2, 4 and 7 while it ends so again
+  (`State.DreamCut`, in distill.json;
+  `TestDreamCutIsLeftLongerEachTime`): before, it was asked again every
+  hour, and cut every hour. It starts again from a night with another
+  model or level, when over half of the memories it would show are others,
+  or after Tidy now (`TestDreamCutStartsAgain`). The page then says the
+  model ran out of room or time, in place of the error (`DreamSpent`).
+- A request that fails any other way (a 429, an outage) changes nothing,
+  is kept to show and is tried on the next hourly tick
+  (`TestDreamFailureChangesNothing`). It doesn't make the wait after a cut
+  one longer (`TestDreamFailureDoesNotLengthenTheWait`).
 - What the last tidy did is kept in `distill.json` (`changes`). Undo puts
   it back once (`Untidy`), leaving what the user changed since: a memory
   they brought back or archived, or a merged one they edited
