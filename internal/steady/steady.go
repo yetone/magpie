@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -43,11 +44,74 @@ const errPathNotFound = syscall.Errno(3)
 // windows is whether files behave as Windows' do; a test sets it.
 var windows = runtime.GOOS == "windows"
 
-// stat and readFile are os.Stat and os.ReadFile; a test stands in for them.
+// stat, readFile and rename are os.Stat, os.ReadFile and os.Rename; a test
+// stands in for them.
 var (
 	stat     = os.Stat
 	readFile = os.ReadFile
+	rename   = os.Rename
 )
+
+// gate keeps this process's own readers of a file and its own rename over
+// it apart. On Windows the rename is refused for as long as any reader has
+// the file open, and with requests reading it one after another it can be
+// refused every time it tries: a sign-in's renewed tokens were then not
+// saved. A rename waiting at the gate goes before the readers that come
+// after it. It is held for one try at a time, never while a try's pause
+// lasts, so another program holding the file keeps nobody here waiting.
+type gate struct {
+	sync.RWMutex
+	users int // at the gate now; it goes with the last (gatesMu)
+}
+
+var (
+	gatesMu sync.Mutex
+	gates   = map[string]*gate{}
+)
+
+// at is the gate of the file at p, and what lets go of it.
+func at(p string) (*gate, func()) {
+	p = filepath.Clean(p)
+	gatesMu.Lock()
+	defer gatesMu.Unlock()
+	g := gates[p]
+	if g == nil {
+		g = &gate{}
+		gates[p] = g
+	}
+	g.users++
+	return g, func() {
+		gatesMu.Lock()
+		defer gatesMu.Unlock()
+		if g.users--; g.users == 0 {
+			delete(gates, p)
+		}
+	}
+}
+
+// reading is one try at reading p, at its gate.
+func reading(p string, f func() error) error {
+	if !windows {
+		return f()
+	}
+	g, leave := at(p)
+	defer leave()
+	g.RLock()
+	defer g.RUnlock()
+	return f()
+}
+
+// renaming is one try at a rename over p, at its gate.
+func renaming(p string, f func() error) error {
+	if !windows {
+		return f()
+	}
+	g, leave := at(p)
+	defer leave()
+	g.Lock()
+	defer g.Unlock()
+	return f()
+}
 
 func retry(f func() error) error {
 	err := f()
@@ -88,9 +152,11 @@ func Stat(p string) (fs.FileInfo, error) {
 // it being replaced, waited out.
 func ReadThere(p string) ([]byte, error) {
 	var b []byte
-	err := retryGone(func() (err error) {
-		b, err = readFile(p)
-		return err
+	err := retryGone(func() error {
+		return reading(p, func() (err error) {
+			b, err = readFile(p)
+			return err
+		})
 	})
 	return b, err
 }
@@ -101,9 +167,11 @@ func ReadThere(p string) ([]byte, error) {
 // as it started (a 1.5 MB config.toml read 150 times over).
 func ReadThereInto(p string, buf []byte) ([]byte, error) {
 	var b []byte
-	err := retryGone(func() (err error) {
-		b, err = readInto(p, buf[:0])
-		return err
+	err := retryGone(func() error {
+		return reading(p, func() (err error) {
+			b, err = readInto(p, buf[:0])
+			return err
+		})
 	})
 	return b, err
 }
@@ -133,16 +201,21 @@ var readInto = func(p string, buf []byte) ([]byte, error) {
 // ReadFile is os.ReadFile, waiting out a file being replaced.
 func ReadFile(p string) ([]byte, error) {
 	var b []byte
-	err := retry(func() (err error) {
-		b, err = readFile(p)
-		return err
+	err := retry(func() error {
+		return reading(p, func() (err error) {
+			b, err = readFile(p)
+			return err
+		})
 	})
 	return b, err
 }
 
-// Rename is os.Rename, waiting out a reader holding newpath open.
+// Rename is os.Rename, waiting out a reader holding newpath open: this
+// process's own let it by (gate), another's is tried again.
 func Rename(oldpath, newpath string) error {
-	return retry(func() error { return os.Rename(oldpath, newpath) })
+	return retry(func() error {
+		return renaming(newpath, func() error { return rename(oldpath, newpath) })
+	})
 }
 
 // Sync is (*os.File).Sync; a test stands in for it to make a flush fail.
