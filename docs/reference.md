@@ -3466,6 +3466,36 @@ another only with the key of a gateway shared on the local network. A key
 held to a budget, to some models or to some accounts is told the routes of
 its own requests alone: another key's session answers `route: null`.
 
+To see why one request went where it did (#10922), take its `route_id` from
+`GET /v1/magpie/usage/requests`, `magpie usage --csv` or `usage.jsonl` and
+ask `GET /v1/magpie/route?id=<route id>`, or run `magpie route <route id>`
+(`--json` for the same object). Requests are found while Routing's history
+keeps their day; `&at=<unix seconds>`, when it was, only makes an old one
+quicker to find, and one no longer kept is a 404. `route` is as above, with:
+
+- `order`: every account, key or provider it could go to, in the order they
+  were to be tried, each with `account` (its pin, `<provider>/<id>`, as
+  `/v1/magpie/accounts` lists it), `used` (the percent of its allowance used,
+  when the vendor said), `fallback`, and `rest` when it was sitting out a
+  failure as the request came (`why`, `until`, `status`, `failures`);
+- `left`: those left out, each with `why`: `no_credits`, `usage_unread`,
+  `budget`, `spend_cap`, `spend_unread` (what it spent of either can't be
+  read), `usage_cap`, `usage_pace` (ahead of the pace it is kept to),
+  `model_off`, `not_allowed` (not for the gateway key, agent or group that
+  asked), `no_stand_in`, `context_window`, `not_listed` or `other`;
+- each try's `account`, `error`, `ttft_ms`, `wire` and the `rest` it
+  brought on;
+- `affinity`: whether the conversation was `kept` on who answered it last,
+  and `why`;
+- where the time went: `sent_ms` (until the answering request was sent), and
+  in it `queued_ms`, `retried_ms`, `own_ms` (magpie's own) and `masking_ms`.
+
+`&redact=1` leaves out who each account and key is and masks emails, phone
+numbers, keys, public IP addresses and the user's name in a path in an
+error, for a report others will read; `magpie route` does so unless it is
+given `--accounts`. A key held to a budget, models or accounts is told its
+own requests' tries, and nothing of the accounts.
+
 To show the one in use without a session, `GET /v1/magpie/quotas` (and
 `magpie quota --json`, the same list) has `lastServedAt` on each
 subscription account, plan and key that answered a request through the

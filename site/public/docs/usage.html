@@ -190,7 +190,8 @@ magpie usage --last 24h           # a window ending now (90m, 1.5 days…)
 magpie usage --csv 7d             # every request as CSV
 magpie usage --csv --account &lt;name&gt; 30d
 magpie usage --csv --provider &lt;id&gt; 30d
-magpie usage --agent &lt;id&gt; --key &lt;gateway key&gt; today</pre></div>
+magpie usage --agent &lt;id&gt; --key &lt;gateway key&gt; today
+magpie route &lt;route_id&gt;           # why one request in the CSV went where it did</pre></div>
     <p><code>--last</code> and <code>--days</code> count a window ending now, not from a midnight. <code>--account</code> and <code>--provider</code> keep one account's or one provider's calls; <code>--agent</code>, <code>--key</code> (a gateway key's name or id) and <code>--model</code> keep one agent's, key's or model's. Given together they narrow the summary and the CSV alike. Each CSV row is one request: the model asked for, sent and served, tokens, cost, time, status and account.</p>
     <h2 id="sessions"><a class="anchor" href="#sessions">What each session cost</a></h2>
     <p>The <span class="ui">Sessions</span> page and <code>magpie sessions</code> list the latest Claude Code, Codex, OpenCode, Pi and other agents' sessions with what each cost, filtered by model or project folder:</p>

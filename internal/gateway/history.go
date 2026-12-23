@@ -879,9 +879,17 @@ func foldTally(tallies map[string]*Tally, line []byte) {
 // HistoryRoute searches the request's day and its neighbours (the browser and
 // gateway may use different time zones), without holding up history writes.
 func HistoryRoute(id int64, day time.Time) (Route, bool) {
-	needle := []byte(`"id":` + strconv.FormatInt(id, 10) + `,`)
+	var days []string
 	for _, offset := range []int{0, -1, 1} {
-		want := day.AddDate(0, 0, offset).Format(dayForm)
+		days = append(days, day.AddDate(0, 0, offset).Format(dayForm))
+	}
+	return historyRouteIn(id, days)
+}
+
+// historyRouteIn searches days for the route id, one after another.
+func historyRouteIn(id int64, days []string) (Route, bool) {
+	needle := []byte(`"id":` + strconv.FormatInt(id, 10) + `,`)
+	for _, want := range days {
 		for _, d := range historyFiles(HistoryDir()) { // its numbered files too
 			if d.day != want {
 				continue

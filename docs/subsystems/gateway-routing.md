@@ -1909,11 +1909,13 @@ asks through `GET /api/gateway/remote-route?provider=&key=&route=&at=`
 (`provider.AskRemoteRoute`) with that same key, found among the
 provider's keys, off ones too, only when the fold is opened. The route
 comes from the trace, else the history of the day `at` names
-(`HistoryRoute`), in the `/v1/magpie/route` session form's shape
+(`HistoryRoute`), else of the days its id points to (`routeDays`), in the
+`/v1/magpie/route` session form's shape
 (`SessionRoute`) with the group's name, the routing, and each try's
 member name, `who` and `kind`. It is guarded as every `/v1/magpie/` route
 is (`sharedWith`); a held key (`heldKey`) is told only routes whose
-`CallerKey` is its own, 404 otherwise, and no try's `who`. A missing route
+`CallerKey` is its own, 404 otherwise, and no try's `who`, `account`,
+`error` or `rest`. A missing route
 is 404 and no id 400, which an older magpie also answers (it asks for a
 session), so the page says the remote no longer has it or is too old; a
 403, 401 or unreachable remote says what the provider's quota cards say.
@@ -1923,6 +1925,21 @@ fold. Only conversation tries carry it: embeddings, images, video and
 decision requests don't. `TestRemoteMagpieRouteThere`,
 `TestRouteHeaderOnlyToMagpie`, `TestRemoteMagpieRouteOlder` and
 `TestAskRemoteRoute`; `routing-remote-there.test.cjs`.
+
+The same answer says why a request went where it did (#10922, Arobotmaster;
+`magpie route <id>`, [`route_cli.go`](../../internal/cli/route_cli.go)):
+[`route_seats.go`](../../internal/gateway/route_seats.go) adds `order` and
+`left` from the route's `Weighed` rows, `left` with one code for why
+(`leftWhy`), and each account's pin. It adds no reading of its own: all of it
+is in the trace. A route's `route_id` in the usage log is its id, and ids go
+up over time and across runs, so an old one is found with no `at`:
+`routeDays` reads the first line of each kept day, the newest first, down to
+the first that starts at or before the id, then that day and the ones beside
+it. `redact=1` (`SessionRoute.redacted`) drops every `who` and masks errors
+with `redact.Preview` at the masking's own defaults, whatever the user's
+settings are, and remembers nothing it masks. A held key gets no `order` or
+`left`. `TestRouteLookupTellsWhy`, `TestRouteLookupSaysWhyEachWasLeftOut`,
+`TestRouteFoundByItsIDAlone`, `TestRouteCmd`.
 
 `GET /v1/magpie/plan?model=<group>` (`provider.RemotePlanPath`) tells a
 routing group as another magpie may see it, for the Routing stage to hang
@@ -3339,7 +3356,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/usage/requests?cursor=start\|now\|<next_cursor>&limit=` | the same requests as changes (#6060): `rows` to upsert by stable `id` with `original_ids`, `deleted` ids, `next_cursor`, `has_more`; a cursor it can't resume from is a 400/410 with a `code`, never a gap (see [the request feed](gateway-sessions.md#the-request-feed)) |
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
 | `GET /v1/magpie/quotas/history?days=&provider=&user=` | what was left of each window over time (45 days at most) |
-| `GET /v1/magpie/route?id=&at=` | one route by its id, for the Routing page of the magpie that sent it (Remote magpie APIs, above); a held key only its own, with no account |
+| `GET /v1/magpie/route?id=[&at=][&redact=1]` | one route by its id: its tries, `order`, `left`, rests and times, for the Routing page of the magpie that sent it (Remote magpie APIs, above) and `magpie route`; `redact=1` with no names or secrets; a held key only its own, with no account |
 | `GET /v1/magpie/plan?model=` | a routing group's members, routing and how many accounts or keys serve each, never whose, for another magpie's Routing stage (Remote magpie APIs, above); refused to a held key |
 | `GET /v1/magpie/limit` | the key's limits and its issuer's (`limited`, `limit`, `limits`, `issuerLimits`), its `expires`; a held key's `heldTo`, `models`, `quotas` and `quotaProviders`; `full` for a caller that may use all of magpie |
 | `GET`/`POST /v1/magpie/statusline[?format=json]` | Claude Code's status line, as text or JSON, of the cards `scopeQuotas` tells the key |
