@@ -48,8 +48,11 @@ func Server(c Config) []Finding {
 		line := commandLine(c.Command, c.Args)
 		r := &reader{rel: AtCommand, lines: []string{line}}
 		r.download(1, line, r.at)
-		if _, ok := scriptReadsSecret(line); ok || dumpsEnv(line) {
+		if _, ok := scriptReadsSecret(line); ok || dumpsEnv(line) || envFileSent.MatchString(line) {
 			r.add(Credentials, Warn, 1, line)
+		}
+		if opensShell(line, true) {
+			r.add(Network, Warn, 1, line)
 		}
 		for i := range r.out {
 			r.out[i].Line = 0
