@@ -2793,7 +2793,7 @@
       feed(key, { type: "error", error: e });
     });
   }
-  function poll(key) {
+  function pollTool(key) {
     var w = mwatches[key];
     if (!w) return;
     clearTimeout(w.timer);
@@ -2802,7 +2802,7 @@
     w.list.forEach(function (x) { if (x.every && (!every || x.every < every)) every = x.every; });
     w.every = every;
     if (!every || document.hidden) return;
-    w.timer = setTimeout(function () { refetch(key); poll(key); }, Math.max(every - (Date.now() - (w.last || 0)), 0) || every);
+    w.timer = setTimeout(function () { refetch(key); pollTool(key); }, Math.max(every - (Date.now() - (w.last || 0)), 0) || every);
   }
   document.addEventListener("visibilitychange", function () {
     Object.keys(mwatches).forEach(function (key) {
@@ -2810,7 +2810,7 @@
       if (document.hidden) { clearTimeout(w.timer); w.timer = null; return; }
       // back: catch up on what the poll missed
       if (w.every && Date.now() - (w.last || 0) >= w.every) refetch(key);
-      poll(key);
+      pollTool(key);
     });
   });
   function watchTool(server, tool, input, handler, o) {
@@ -2840,14 +2840,14 @@
       var e = fresh(key), stale = !e || Date.now() - e.at >= p.staleTime;
       if (e) x.send({ type: "data", result: deliver(e.raw, { storedAt: e.at, revalidating: stale }) });
       if (stale) refetch(key);
-      poll(key);
+      pollTool(key);
     }, 0);
     return function () {
       if (x.gone) return;
       x.gone = true;
       mwatchN--;
       w.list.splice(w.list.indexOf(x), 1);
-      if (!w.list.length) { clearTimeout(w.timer); if (mwatches[key] === w) delete mwatches[key]; } else poll(key);
+      if (!w.list.length) { clearTimeout(w.timer); if (mwatches[key] === w) delete mwatches[key]; } else pollTool(key);
     };
   }
   function invalidate(server, tool, input) {
@@ -4396,7 +4396,7 @@
     if (sessPoll) { clearInterval(sessPoll); sessPoll = null; }
     sessCache = null;
   }
-  var session = freeze({
+  var agentSession = freeze({
     open: function (thread) {
       if (thread !== undefined && typeof thread !== "string") throw new TypeError("thread must be a string");
       var th = thread || undefined;
@@ -4705,7 +4705,7 @@
         emit();
         var done = function () { working = false; btn.disabled = false; emit(); };
         if (served.session) {
-          session.open().send(txt).then(done, done);
+          agentSession.open().send(txt).then(done, done);
         } else if (served.comments && !composerOnly) {
           comments.sendToClaude({ anchor: { path: "body", x: 0.5, y: 0.5 }, text: txt }).then(done, done);
         } else {
@@ -4833,7 +4833,7 @@
   // -- claude.use ---------------------------------------------------------
   // what each name is, if this view serves it: a shared copy knows once
   // its session is here
-  var impls = { db: db, user: user, permissions: permissions, artifact: artifact, self: artifact, assets: assets, sample: sample, comments: comments, downloads: downloads, tts: tts, dictation: dictation, mcp: mcp, files: files, room: room, paste: paste, network: network, reads: reads, embed: embed, ui: ui, trace: trace, session: session };
+  var impls = { db: db, user: user, permissions: permissions, artifact: artifact, self: artifact, assets: assets, sample: sample, comments: comments, downloads: downloads, tts: tts, dictation: dictation, mcp: mcp, files: files, room: room, paste: paste, network: network, reads: reads, embed: embed, ui: ui, trace: trace, session: agentSession };
   var memo = {};
   function use(name) {
     name = String(name);

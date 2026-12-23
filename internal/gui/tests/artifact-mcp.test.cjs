@@ -31,8 +31,11 @@ function shellPage(cfg) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>${esc(cfg.title)}</title><style nonce="${nonce}">${shellCSS}</style></head><body><iframe id="page" title="${esc(cfg.title)}" allow="autoplay; clipboard-write; fullscreen"></iframe><div id="ui"></div><script nonce="${nonce}">${shellJS}(${json});</script></body></html>`;
   return { html, nonce };
 }
-function served(page, cfg) {
-  const tag = "<script>" + runtime + "(" + JSON.stringify(cfg).replace(/</g, "\\u003c") + ");</script>";
+function served(page, cfg, floor) {
+  // floor stands in for the least interval a watch reads again at
+  const js = floor ? runtime.replace("MFLOOR = 30000", "MFLOOR = " + floor) : runtime;
+  if (floor) assert.notEqual(js, runtime, "no MFLOOR in runtime.js");
+  const tag = "<script>" + js + "(" + JSON.stringify(cfg).replace(/</g, "\\u003c") + ");</script>";
   return page.replace(/<head>/i, "<head>" + tag);
 }
 
@@ -63,7 +66,7 @@ const MANIFEST = { servers: [
 // a fake magpie: the shell, the page, an empty comments store, and the
 // MCP route with github (list_issues reads, create_issue writes); Linear
 // is in the manifest and not in the Library
-async function fakeMagpie(t, lang, caps) {
+async function fakeMagpie(t, lang, caps, floor) {
   const streams = new Set(), calls = [];
   const site = { calls, n: 0, fail: null, hold: null };
   const server = http.createServer((req, res) => {
@@ -76,7 +79,7 @@ async function fakeMagpie(t, lang, caps) {
         return res.end(html);
       }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP });
-      return res.end(served(PAGE, { api: "/a/x/_api", token: "ptok", caps, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/x/", origin }));
+      return res.end(served(PAGE, { api: "/a/x/_api", token: "ptok", caps, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/x/", origin }, floor));
     }
     if (req.method === "GET" && url.pathname === "/a/x/_api/shell") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
@@ -126,7 +129,7 @@ async function fakeMagpie(t, lang, caps) {
 const launch = (engine) => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
 async function open(t, engine, opts) {
   opts = opts || {};
-  const site = await fakeMagpie(t, opts.lang || "en", opts.caps || { mcp: MANIFEST });
+  const site = await fakeMagpie(t, opts.lang || "en", opts.caps || { mcp: MANIFEST }, opts.floor);
   const browser = await launch(engine);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: opts.viewport || { width: 1200, height: 800 } });
@@ -304,7 +307,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   test(`a watch never asks, replays the cache and follows invalidate (${engine})`, async (t) => {
-    const { page, frame, site } = await open(t, engine);
+    const { page, frame, errors, site } = await open(t, engine);
     await watch(frame, "w0", "github", "list_issues", { q: "w" });
     assert.deepEqual(await events(frame, "w0", 1), [{ type: "error", code: "approval_required" }]);
     assert.equal(await ask(page).count(), 0);
@@ -337,6 +340,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await watch(frame, "w2", "github", "create_issue", {});
     assert.deepEqual(await events(frame, "w2", 1), [{ type: "error", code: "bad_request" }]);
     assert.equal(await frame.evaluate(() => { try { m.watchTool("github", "list_issues", {}, null); return "ok"; } catch (e) { return e.name; } }), "TypeError");
+    assert.deepEqual(errors, []);
+  });
+
+  test(`a watch with refetchInterval reads again by itself, until it is stopped (${engine})`, async (t) => {
+    // the least interval, 30s in the runtime, is 200ms here
+    const { page, frame, errors, site } = await open(t, engine, { grant: "granted", floor: 200 });
+    await watch(frame, "every", "github", "list_issues", { q: "e" }, { refetchInterval: 1 });
+    await watch(frame, "once", "github", "list_issues", { q: "e" });
+    const ev = await events(frame, "every", 4);
+    assert.deepEqual(ev.map((e) => e.type), ev.map(() => "data"));
+    // one of two watches stopped: the other is still read for
+    await frame.evaluate(() => window.stops.once());
+    await events(frame, "every", ev.length + 2);
+    await frame.evaluate(() => window.stops.every());
+    await page.waitForTimeout(300);
+    const n = site.calls.length;
+    await page.waitForTimeout(700);
+    assert.equal(site.calls.length, n, "read again after the last watch stopped");
+    assert.deepEqual(errors, []);
   });
 
   test(`errors reach the page as McpError with their codes (${engine})`, async (t) => {
