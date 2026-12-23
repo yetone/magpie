@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -36,11 +35,7 @@ import (
 // buildVertex is a streamGenerateContent body for Vertex AI, which names the
 // model in its path and has none in here.
 func buildVertex(r *Request, model string) ([]byte, error) {
-	req, err := geminiRequest(r, model, "vertex")
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(req)
+	return marshalBody(geminiRequest(r, model, "vertex"), "")
 }
 
 // vertexThinking is the thinkingConfig a request asks Vertex AI for, which

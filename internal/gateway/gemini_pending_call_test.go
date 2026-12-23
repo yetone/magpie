@@ -280,33 +280,25 @@ func TestGeminiAnsweredCallsUnchanged(t *testing.T) {
 // Antigravity, in the one tool_result turn; a call with no id answered by
 // name is left as it is.
 func TestPairFunctionTurnsShapes(t *testing.T) {
-	call := func(id, name string) map[string]any {
-		fc := map[string]any{"name": name}
-		if id != "" {
-			fc["id"] = id
-		}
-		return map[string]any{"functionCall": fc}
+	call := func(id, name string) geminiPart {
+		return geminiPart{kind: gemCall, id: id, name: name}
 	}
-	resp := func(id, name string) map[string]any {
-		fr := map[string]any{"name": name, "response": map[string]any{"output": "ok"}}
-		if id != "" {
-			fr["id"] = id
-		}
-		return map[string]any{"functionResponse": fr}
+	resp := func(id, name string) geminiPart {
+		return geminiPart{kind: gemResponse, id: id, name: name, key: "output", text: "ok"}
 	}
-	text := map[string]any{"text": "continue"}
-	turn := func(role string, parts ...map[string]any) map[string]any {
-		return map[string]any{"role": role, "parts": parts}
+	text := geminiPart{text: "continue"}
+	turn := func(role string, parts ...geminiPart) geminiTurn {
+		return geminiTurn{role: role, parts: parts}
 	}
-	shape := func(cs []map[string]any) string {
+	shape := func(cs []geminiTurn) string {
 		var out []string
 		for _, c := range cs {
-			s := c["role"].(string) + ":"
-			for _, p := range c["parts"].([]map[string]any) {
-				switch {
-				case p["functionCall"] != nil:
+			s := c.role + ":"
+			for _, p := range c.parts {
+				switch p.kind {
+				case gemCall:
 					s += "C"
-				case p["functionResponse"] != nil:
+				case gemResponse:
 					s += "R"
 				default:
 					s += "T"
@@ -318,15 +310,15 @@ func TestPairFunctionTurnsShapes(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name     string
-		in       []map[string]any
+		in       []geminiTurn
 		agClaude bool
 		want     string
 	}{
-		{"before the user's words", []map[string]any{turn("user", text), turn("model", call("a", "A")), turn("user", text)}, false, "user:T model:C user:R user:T"},
-		{"beside the client's answers", []map[string]any{turn("user", text), turn("model", call("a", "A"), call("b", "B")), turn("user", resp("a", "A")), turn("user", text)}, false, "user:T model:CC user:RR user:T"},
-		{"one tool_result turn on Antigravity's Claude", []map[string]any{turn("user", text), turn("model", call("a", "A")), turn("user", text)}, true, "user:T model:C user:RT"},
-		{"last", []map[string]any{turn("user", text), turn("model", call("a", "A"))}, false, "user:T model:C user:R"},
-		{"no id, answered by name", []map[string]any{turn("user", text), turn("model", call("", "A")), turn("user", resp("", "A")), turn("user", text)}, false, "user:T model:C user:R user:T"},
+		{"before the user's words", []geminiTurn{turn("user", text), turn("model", call("a", "A")), turn("user", text)}, false, "user:T model:C user:R user:T"},
+		{"beside the client's answers", []geminiTurn{turn("user", text), turn("model", call("a", "A"), call("b", "B")), turn("user", resp("a", "A")), turn("user", text)}, false, "user:T model:CC user:RR user:T"},
+		{"one tool_result turn on Antigravity's Claude", []geminiTurn{turn("user", text), turn("model", call("a", "A")), turn("user", text)}, true, "user:T model:C user:RT"},
+		{"last", []geminiTurn{turn("user", text), turn("model", call("a", "A"))}, false, "user:T model:C user:R"},
+		{"no id, answered by name", []geminiTurn{turn("user", text), turn("model", call("", "A")), turn("user", resp("", "A")), turn("user", text)}, false, "user:T model:C user:R user:T"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := shape(pairFunctionTurns(c.in, false, c.agClaude)); got != c.want {

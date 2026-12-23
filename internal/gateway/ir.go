@@ -6,6 +6,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -1195,7 +1196,7 @@ func saidSomething(parts []Part) bool {
 
 // argsOf is a tool call's arguments as a JSON object, never empty.
 func argsOf(p Part) json.RawMessage {
-	if len(p.Args) == 0 || strings.TrimSpace(string(p.Args)) == "" {
+	if len(p.Args) == 0 || len(bytes.TrimSpace(p.Args)) == 0 {
 		return json.RawMessage("{}")
 	}
 	return p.Args

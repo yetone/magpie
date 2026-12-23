@@ -548,6 +548,25 @@ func buildCodeAssist(r *Request, model, agent string) []byte {
 // the request goes out under is the one everything below is shaped from.
 // agent "vertex" is Vertex AI's request (buildVertex).
 func buildCodeAssistSent(r *Request, sent, agent string) []byte {
+	req, err := marshalBody(codeAssistInner(r, sent, agent, true), "")
+	if err != nil {
+		return nil
+	}
+	b := make([]byte, 0, len(`{"model":,"request":}`)+jsonStringSize(sent)+len(req))
+	b = appendJSONString(append(b, `{"model":`...), sent)
+	return append(append(append(b, `,"request":`...), req...), '}')
+}
+
+// codeAssistInner is the request inside the envelope of buildCodeAssistSent.
+// asGiven keeps what a client gave as JSON (a call's arguments, a schema) in
+// the order it gave its keys in, as Code Assist is sent it; otherwise it is
+// as decoding and encoding it again writes it (sortedJSON), as the Gemini
+// API and Vertex AI are sent it.
+func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]any {
+	given := sortedJSON
+	if asGiven {
+		given = func(raw json.RawMessage) json.RawMessage { return raw }
+	}
 	r = responseInstructions(r)
 	ag := agent == "antigravity"
 	vx := agent == "vertex"
@@ -564,37 +583,41 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 		}
 		return unsafeToolID.ReplaceAllString(id, "_")
 	}
-	names := map[string]string{}
-	var contents []map[string]any
+	var names callNames
 	msgs := dropSecondAnswers(r.Messages)
 	if ag {
 		// a model turn that carried its call written out in the text goes
 		// as the answer it repeated (dropPseudoCalls)
 		msgs = dropPseudoCalls(msgs, r.Tools)
 	}
-	for _, m := range msgs {
+	turns := newGeminiTurns(msgs)
+	// parts are what a message says, after the tools' images held back;
+	// both are copied into its turn, and made once for all messages
+	var parts, after []geminiPart
+	for i := range msgs {
+		m := &msgs[i]
 		role := "user"
 		if m.Role == "assistant" {
 			role = "model"
 		}
-		var parts, after []map[string]any // after: tools' images held back
-		toolImage := map[int]bool{}       // which of parts are a tool's images
+		parts, after = parts[:0], after[:0]
 		// signed: a step Gemini signed, whose later calls go without, as
 		// Gemini signs the first (#1445, as chat's #687)
 		signed := false
-		for _, p := range m.Parts {
-			if p.Kind == ToolCall && p.Signature != "" {
+		for j := range m.Parts {
+			if p := &m.Parts[j]; p.Kind == ToolCall && p.Signature != "" {
 				signed = true
 			}
 		}
-		for _, p := range m.Parts {
+		for j := range m.Parts {
+			p := &m.Parts[j]
 			switch p.Kind {
 			case Text:
 				if p.Text != "" || (p.Signature != "" && !claude) {
-					part := map[string]any{"text": p.Text}
-					if p.Signature != "" && !claude {
+					part := geminiPart{text: p.Text}
+					if !claude {
 						// Gemini's signature on its text, back as it gave it
-						part["thoughtSignature"] = p.Signature
+						part.signature = p.Signature
 					}
 					parts = append(parts, part)
 				}
@@ -602,29 +625,25 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 				if p.Data != "" {
 					parts = append(parts, geminiInline(p.MediaType, p.Data))
 				} else if p.URL != "" {
-					parts = append(parts, map[string]any{"fileData": map[string]any{"mimeType": p.MediaType, "fileUri": p.URL}})
+					parts = append(parts, geminiPart{kind: gemFile, name: p.MediaType, text: p.URL})
 				}
 			case ToolCall:
-				names[p.ID] = p.Name
-				call := map[string]any{"name": geminiCallName(p.Name), "args": json.RawMessage(argsOf(p))}
-				if id := toolID(p.ID); id != "" {
-					call["id"] = id
-				}
-				part := map[string]any{"functionCall": call}
+				names.add(p.ID, p.Name)
+				part := geminiPart{kind: gemCall, name: geminiCallName(p.Name), id: toolID(p.ID), args: argsOf(*p), asGiven: asGiven}
 				switch {
 				case claude:
-					part["thoughtSignature"] = skipSignature
+					part.signature = skipSignature
 				case p.Signature != "":
 					// Gemini's own signature, back as it gave it (#1445)
-					part["thoughtSignature"] = p.Signature
+					part.signature = p.Signature
 				case !signed:
-					part["thoughtSignature"] = skipSignature
+					part.signature = skipSignature
 				}
 				parts = append(parts, part)
 			case ToolResult:
 				// the name of the call it answers, else the one the
 				// result carries itself (a Gemini client's), never none
-				name := geminiCallName(names[p.CallID], p.Name)
+				name := geminiCallName(names.of(p.CallID), p.Name)
 				key := "output"
 				switch {
 				case ag:
@@ -632,11 +651,7 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 				case p.IsError:
 					key = "error"
 				}
-				res := map[string]any{"name": name, "response": map[string]any{key: p.Text}}
-				if id := toolID(p.CallID); id != "" {
-					res["id"] = id
-				}
-				parts = append(parts, map[string]any{"functionResponse": res})
+				parts = append(parts, geminiPart{kind: gemResponse, name: name, id: toolID(p.CallID), key: key, text: p.Text})
 				// the images a tool returned follow its response, as Gemini
 				// CLI sends a file it read. Antigravity hands a Claude model
 				// the turn back as Anthropic blocks, where an image between
@@ -644,12 +659,12 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 				// were found without tool_result blocks immediately after"):
 				// there the images wait until every response is in, each
 				// after a line saying whose it is.
-				var ims []map[string]any
+				var ims []geminiPart
 				for _, im := range p.Images {
 					if im.Data != "" {
 						ims = append(ims, geminiInline(im.MediaType, im.Data))
 					} else if im.URL != "" {
-						ims = append(ims, map[string]any{"fileData": map[string]any{"mimeType": im.MediaType, "fileUri": im.URL}})
+						ims = append(ims, geminiPart{kind: gemFile, name: im.MediaType, text: im.URL})
 					}
 				}
 				if ag && claude && len(ims) > 0 {
@@ -657,11 +672,11 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 					if len(ims) > 1 {
 						label = fmt.Sprintf("%d images returned by tool %s (call %s):", len(ims), name, toolID(p.CallID))
 					}
-					after = append(after, map[string]any{"text": label})
+					after = append(after, geminiPart{text: label})
 					after = append(after, ims...)
 				} else {
 					for _, im := range ims {
-						toolImage[len(parts)] = true
+						im.ofTool = true
 						parts = append(parts, im)
 					}
 				}
@@ -671,8 +686,9 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 				if !(ag && claude) {
 					for _, a := range p.Audio {
 						if a.Data != "" {
-							toolImage[len(parts)] = true
-							parts = append(parts, geminiInline(a.MediaType, a.Data))
+							part := geminiInline(a.MediaType, a.Data)
+							part.ofTool = true
+							parts = append(parts, part)
 						}
 					}
 				}
@@ -683,9 +699,9 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 		if len(after) > 0 {
 			// the responses lead the turn, as an Anthropic tool_result
 			// turn has to; what the user said and the tools' images follow
-			var lead, rest []map[string]any
+			var lead, rest []geminiPart
 			for _, part := range parts {
-				if part["functionResponse"] != nil {
+				if part.kind == gemResponse {
 					lead = append(lead, part)
 				} else {
 					rest = append(rest, part)
@@ -699,53 +715,45 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 		// yycsyu: Codex's compaction prompt after a tool's output), and takes
 		// the two as separate turns. A Claude model on Antigravity keeps them
 		// in one, the tool_result turn Anthropic reads them as.
-		var said []map[string]any
 		if role == "user" && !(ag && claude) && hasResponse(parts) {
-			var tools, images []map[string]any
-			for i, part := range parts {
-				switch {
-				case part["functionResponse"] != nil:
-					tools = append(tools, part)
-				case toolImage[i] && !vx:
-					tools = append(tools, part)
-				case toolImage[i]:
-					// Vertex AI turns a response turn with an image in
-					// it away the same way (Codex's view_image: "Viewed
-					// an image", then the 400; Voo_Ler on X): the image
-					// goes in the user turn after the response
-					images = append(images, part)
-				default:
-					said = append(said, part)
+			said := func(p geminiPart) bool { return p.kind != gemResponse && (!p.ofTool || vx) }
+			if slices.ContainsFunc(parts, said) {
+				var tools, images, words []geminiPart
+				for _, part := range parts {
+					switch {
+					case !said(part):
+						tools = append(tools, part)
+					case part.ofTool:
+						// Vertex AI turns a response turn with an image in
+						// it away the same way (Codex's view_image: "Viewed
+						// an image", then the 400; Voo_Ler on X): the image
+						// goes in the user turn after the response
+						images = append(images, part)
+					default:
+						words = append(words, part)
+					}
 				}
-			}
-			said = append(images, said...)
-			parts = tools
-		}
-		for _, ps := range [][]map[string]any{parts, said} {
-			if len(ps) == 0 {
+				turns.add(role, tools)
+				turns.add(role, append(images, words...))
 				continue
 			}
-			if n := len(contents); n > 0 && contents[n-1]["role"] == role && (role != "user" || hasResponse(contents[n-1]["parts"].([]map[string]any)) == hasResponse(ps)) {
-				contents[n-1]["parts"] = append(contents[n-1]["parts"].([]map[string]any), ps...)
-				continue
-			}
-			contents = append(contents, map[string]any{"role": role, "parts": ps})
 		}
+		turns.add(role, parts)
 	}
-	contents = pairFunctionTurns(contents, ag, ag && claude)
-	if len(contents) > 0 && contents[0]["role"] == "model" {
+	contents := pairFunctionTurns(turns.done(), ag, ag && claude)
+	if len(contents) > 0 && contents[0].role == "model" {
 		// Gemini turns away a history that opens with the model's turn
 		// (what an agent's compaction can leave): "function call turn comes
 		// immediately after a user turn". Gemini CLI's hardenHistory puts
 		// this user turn before it, and so does this.
-		contents = append([]map[string]any{{"role": "user", "parts": []map[string]any{{"text": "[Continuing from previous AI thoughts...]"}}}}, contents...)
+		contents = slices.Insert(contents, 0, geminiTurn{role: "user", parts: []geminiPart{{text: "[Continuing from previous AI thoughts...]"}}})
 	}
-	if n := len(contents); n > 0 && contents[n-1]["role"] == "model" {
+	if n := len(contents); n > 0 && contents[n-1].role == "model" {
 		// nor one that ends with it: "Requests ending with a model turn
 		// are not supported" on Vertex AI, Code Assist and Antigravity
 		// alike (yycsyu: Codex compacting on gemini-3.8-flash). A user
 		// turn goes after it, as Gemini CLI keeps its history ending
-		contents = append(contents, map[string]any{"role": "user", "parts": []map[string]any{{"text": modelLastAsk(r)}}})
+		contents = append(contents, geminiTurn{role: "user", parts: []geminiPart{{text: modelLastAsk(r)}}})
 	}
 	req := map[string]any{"contents": contents}
 	if r.System != "" {
@@ -753,27 +761,27 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 	}
 
 	if len(r.Tools) > 0 && r.ToolChoice != "none" {
-		var decls []map[string]any
+		tools := &geminiTools{decls: make([]geminiDecl, 0, len(r.Tools)), key: "parametersJsonSchema", asGiven: asGiven}
+		if ag {
+			tools.key = "parameters"
+		}
 		w := newRefWork() // one bound for the request's schemas together
 		for _, t := range r.Tools {
-			d := map[string]any{"name": geminiFuncName(t.Name)}
-			if t.Description != "" {
-				d["description"] = t.Description
-			}
+			d := geminiDecl{name: geminiFuncName(t.Name), description: t.Description}
 			schema := t.Schema
 			if len(schema) == 0 {
 				schema = json.RawMessage(`{"type":"object","properties":{}}`)
 			}
 			if ag {
-				d["parameters"] = plainSchema(schema)
+				d.schema = plainSchema(schema)
 			} else {
 				// with the $ref loops Vertex AI turns away broken
 				// (ref_loops.go, #9463)
-				d["parametersJsonSchema"] = refLoopsRaw(schema, w)
+				d.schema = refLoopsRaw(schema, w)
 			}
-			decls = append(decls, d)
+			tools.decls = append(tools.decls, d)
 		}
-		req["tools"] = []map[string]any{{"functionDeclarations": decls}}
+		req["tools"] = tools
 		mode := "AUTO"
 		fc := map[string]any{}
 		switch {
@@ -797,7 +805,7 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 			tools = append(tools, map[string]any{"googleSearch": map[string]any{}})
 		}
 		for _, t := range google {
-			tools = append(tools, t)
+			tools = append(tools, given(t))
 		}
 		req["tools"] = tools
 	}
@@ -830,7 +838,7 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 		// the answer as JSON, of the client's schema when it gave one
 		gen["responseMimeType"] = "application/json"
 		if sc := r.Format.schema(); len(sc) > 0 {
-			gen["responseJsonSchema"] = sc
+			gen["responseJsonSchema"] = given(sc)
 		}
 	}
 	if catalog.DrawsID(sent) || r.draws {
@@ -842,13 +850,12 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 		// the size and shape a Gemini client asked its image drawn at, as
 		// it asked them: left out, the model drew at its default size
 		// (#3820)
-		gen["imageConfig"] = r.ImageConfig
+		gen["imageConfig"] = given(r.ImageConfig)
 	}
 	if len(gen) > 0 {
 		req["generationConfig"] = gen
 	}
-	b, _ := json.Marshal(map[string]any{"model": sent, "request": req})
-	return b
+	return req
 }
 
 // googleToolsFor are the client's Google tools (GoogleTools) the model
@@ -870,6 +877,9 @@ func googleToolsFor(r *Request, sent string) []json.RawMessage {
 // same id takes an answer of its own, and a result with no id is left as
 // it is. msgs is not changed: a fallback builds from the same request.
 func dropSecondAnswers(msgs []Message) []Message {
+	if answeredOnce(msgs) {
+		return msgs
+	}
 	var out []Message
 	answered := map[string]bool{}
 	for i, m := range msgs {
@@ -911,6 +921,35 @@ func dropSecondAnswers(msgs []Message) []Message {
 	return out
 }
 
+// answeredOnce says that dropSecondAnswers has nothing to leave out: each
+// result answers a call that waits for one. It is false too for a result
+// that answers no call before it, or one more than slabMost calls back.
+func answeredOnce(msgs []Message) bool {
+	var few [slabMost]string
+	waiting := few[:0]
+	for i := range msgs {
+		for j := range msgs[i].Parts {
+			switch p := &msgs[i].Parts[j]; {
+			case p.Kind == ToolCall && p.ID != "":
+				if slices.Contains(waiting, p.ID) {
+					continue
+				}
+				if len(waiting) == slabMost {
+					waiting = slices.Delete(waiting, 0, 1)
+				}
+				waiting = append(waiting, p.ID)
+			case p.Kind == ToolResult && p.CallID != "" && p.Standalone == nil:
+				at := slices.Index(waiting, p.CallID)
+				if at < 0 {
+					return false
+				}
+				waiting = slices.Delete(waiting, at, at+1)
+			}
+		}
+	}
+	return true
+}
+
 // interruptedToolNote is the result a call left unanswered is answered
 // with, the words the chat build gives such a call (pairToolMessages).
 const interruptedToolNote = "[The result of this tool call is unavailable: the turn was interrupted.]"
@@ -929,25 +968,27 @@ const interruptedToolNote = "[The result of this tool call is unavailable: the t
 // (agClaude) keeps the answer and what the user said in one turn, the
 // tool_result turn Anthropic reads them as. A call with no id counts as
 // answered by a response of its name with no id.
-func pairFunctionTurns(contents []map[string]any, ag, agClaude bool) []map[string]any {
-	if len(contents) == 0 {
-		return contents
+func pairFunctionTurns(contents []geminiTurn, ag, agClaude bool) []geminiTurn {
+	settled := true
+	for i := range contents {
+		if contents[i].role == "model" && !(i+1 < len(contents) && answeredNext(contents[i].parts, contents[i+1].parts)) && holdsCall(contents[i].parts) {
+			settled = false
+			break
+		}
 	}
-	partsOf := func(c map[string]any) []map[string]any {
-		ps, _ := c["parts"].([]map[string]any)
-		return ps
+	if settled {
+		return contents
 	}
 	answered := map[string]bool{}
 	answeredName := map[string]bool{}
-	for _, c := range contents {
-		for _, p := range partsOf(c) {
-			if fr, ok := p["functionResponse"].(map[string]any); ok {
-				if id, _ := fr["id"].(string); id != "" {
-					answered[id] = true
-				} else {
-					name, _ := fr["name"].(string)
-					answeredName[name] = true
-				}
+	for i := range contents {
+		for j := range contents[i].parts {
+			switch p := &contents[i].parts[j]; {
+			case p.kind != gemResponse:
+			case p.id != "":
+				answered[p.id] = true
+			default:
+				answeredName[p.name] = true
 			}
 		}
 	}
@@ -955,39 +996,52 @@ func pairFunctionTurns(contents []map[string]any, ag, agClaude bool) []map[strin
 	if ag {
 		key = "result"
 	}
-	out := make([]map[string]any, 0, len(contents)+1)
+	out := make([]geminiTurn, 0, len(contents)+2)
 	for i, c := range contents {
 		out = append(out, c)
-		if c["role"] != "model" {
+		if c.role != "model" {
 			continue
 		}
-		var synth []map[string]any
-		for _, p := range partsOf(c) {
-			fc, ok := p["functionCall"].(map[string]any)
-			if !ok {
+		var synth []geminiPart
+		for j := range c.parts {
+			p := &c.parts[j]
+			if p.kind != gemCall || p.id != "" && answered[p.id] || p.id == "" && answeredName[p.name] {
 				continue
 			}
-			id, _ := fc["id"].(string)
-			name, _ := fc["name"].(string)
-			if id != "" && answered[id] || id == "" && answeredName[name] {
-				continue
-			}
-			res := map[string]any{"name": geminiCallName(name), "response": map[string]any{key: interruptedToolNote}}
-			if id != "" {
-				res["id"] = id
-			}
-			synth = append(synth, map[string]any{"functionResponse": res})
+			synth = append(synth, geminiPart{kind: gemResponse, name: geminiCallName(p.name), id: p.id, key: key, text: interruptedToolNote})
 		}
 		if len(synth) == 0 {
 			continue
 		}
-		if i+1 < len(contents) && contents[i+1]["role"] == "user" && (agClaude || hasResponse(partsOf(contents[i+1]))) {
-			contents[i+1]["parts"] = append(synth, partsOf(contents[i+1])...)
+		if i+1 < len(contents) && contents[i+1].role == "user" && (agClaude || hasResponse(contents[i+1].parts)) {
+			contents[i+1].parts = append(synth, contents[i+1].parts...)
 			continue
 		}
-		out = append(out, map[string]any{"role": "user", "parts": synth})
+		out = append(out, geminiTurn{role: "user", parts: synth, responds: true})
 	}
 	return out
+}
+
+func holdsCall(parts []geminiPart) bool {
+	return slices.ContainsFunc(parts, func(p geminiPart) bool { return p.kind == gemCall })
+}
+
+// answeredNext says that every call in parts has its answer in next, the
+// turn after. No more than slabMost of next are looked through for each.
+func answeredNext(parts, next []geminiPart) bool {
+	next = next[:min(len(next), slabMost)]
+	for i := range parts {
+		p := &parts[i]
+		if p.kind != gemCall {
+			continue
+		}
+		if !slices.ContainsFunc(next, func(r geminiPart) bool {
+			return r.kind == gemResponse && r.id == p.id && (p.id != "" || r.name == p.name)
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // thinkingConfig says how hard the model should think: a level for
@@ -2122,16 +2176,6 @@ func stopFromGemini(s string) string {
 	}
 	// SAFETY, RECITATION, BLOCKLIST, PROHIBITED_CONTENT, SPII, ...
 	return "filter"
-}
-
-// hasResponse says whether a Gemini turn's parts hold a tool's response.
-func hasResponse(parts []map[string]any) bool {
-	for _, p := range parts {
-		if p["functionResponse"] != nil {
-			return true
-		}
-	}
-	return false
 }
 
 // antigravityRound is ask, a round of magpie's own search for p, told as

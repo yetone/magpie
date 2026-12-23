@@ -144,35 +144,21 @@ func geminiBodyEffort(body []byte) string {
 // {parts:[{text}]}. droid sends no stream field; Factory answers SSE either
 // way, and a client that asked for JSON is given it after the fact.
 func buildGemini(r *Request, model string) ([]byte, error) {
-	req, err := geminiRequest(r, model, "gemini")
-	if err != nil {
-		return nil, err
-	}
+	req := geminiRequest(r, model, "gemini")
 	req["model"] = model
 	return marshalBody(req, "")
 }
 
 // geminiRequest is the request inside the Code Assist envelope that
-// buildCodeAssistSent builds for agent, unwrapped, with no stream field
-// and a systemInstruction with no role.
-func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
-	var wrap struct {
-		Request map[string]any `json:"request"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(buildCodeAssistSent(r, model, agent)))
-	dec.UseNumber()
-	if err := dec.Decode(&wrap); err != nil {
-		return nil, err
-	}
-	if wrap.Request == nil {
-		return nil, fmt.Errorf("empty Gemini request")
-	}
-	if si, ok := wrap.Request["systemInstruction"].(map[string]any); ok {
+// buildCodeAssistSent builds for agent, with a systemInstruction with no
+// role.
+func geminiRequest(r *Request, model, agent string) map[string]any {
+	req := codeAssistInner(r, model, agent, false)
+	if si, ok := req["systemInstruction"].(map[string]any); ok {
 		delete(si, "role")
 	}
-	delete(wrap.Request, "stream")
 	if streamsGeminiArgs(r, model) {
-		if tc, ok := wrap.Request["toolConfig"].(map[string]any); ok {
+		if tc, ok := req["toolConfig"].(map[string]any); ok {
 			if fc, ok := tc["functionCallingConfig"].(map[string]any); ok {
 				fc["streamFunctionCallArguments"] = true
 			}
@@ -184,10 +170,10 @@ func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
 	// rebuilt — magpie's word for a field it sets stands (a draw model's
 	// responseModalities).
 	if len(r.GenConfig) > 0 {
-		gen, ok := wrap.Request["generationConfig"].(map[string]any)
+		gen, ok := req["generationConfig"].(map[string]any)
 		if !ok {
 			gen = map[string]any{}
-			wrap.Request["generationConfig"] = gen
+			req["generationConfig"] = gen
 		}
 		for k, v := range r.GenConfig {
 			if _, set := gen[k]; !set {
@@ -196,9 +182,9 @@ func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
 		}
 	}
 	if r.GeminiServiceTier != "" {
-		wrap.Request["serviceTier"] = r.GeminiServiceTier
+		req["serviceTier"] = r.GeminiServiceTier
 	}
-	return wrap.Request, nil
+	return req
 }
 
 // geminiCamel spells a Gemini request's fields in camelCase. Google's API

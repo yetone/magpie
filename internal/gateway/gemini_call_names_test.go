@@ -96,11 +96,10 @@ func TestGeminiFunctionPartsAlwaysNamed(t *testing.T) {
 		{Role: "user", Parts: []Part{{Kind: ToolResult, Text: "nothing names it"}}},
 	}}
 	for _, agent := range []string{"gemini", "vertex"} {
-		req, err := geminiRequest(r, "gemini-4-neon", agent)
+		body, err := json.Marshal(geminiRequest(r, "gemini-4-neon", agent))
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, _ := json.Marshal(req)
 		if at := namelessFunctionPart(body); at != "" {
 			t.Errorf("%s: %s names nothing: %s", agent, at, gjson.GetBytes(body, "contents").Raw)
 		}

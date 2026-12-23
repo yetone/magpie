@@ -25,7 +25,7 @@ var geminiImageTypes = map[string]bool{
 // goes as a PNG when Go can read it (a GIF's first frame), a type that says
 // nothing is named by its bytes, and one that can't be read is a note, not
 // a refusal of the turn. Files that aren't images go as they are.
-func geminiInline(mediaType, data string) map[string]any {
+func geminiInline(mediaType, data string) geminiPart {
 	mt := strings.ToLower(strings.TrimSpace(mediaType))
 	if i := strings.IndexByte(mt, ';'); i >= 0 {
 		mt = strings.TrimSpace(mt[:i])
@@ -38,17 +38,17 @@ func geminiInline(mediaType, data string) map[string]any {
 		}
 	}
 	if !strings.HasPrefix(mt, "image/") || geminiImageTypes[mt] {
-		return map[string]any{"inlineData": map[string]any{"mimeType": cmp.Or(mt, mediaType), "data": data}}
+		return geminiPart{kind: gemMedia, name: cmp.Or(mt, mediaType), text: data}
 	}
 	if raw, err := base64.StdEncoding.DecodeString(data); err == nil {
 		if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
 			var out bytes.Buffer
 			if png.Encode(&out, img) == nil {
-				return map[string]any{"inlineData": map[string]any{"mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(out.Bytes())}}
+				return geminiPart{kind: gemMedia, name: "image/png", text: base64.StdEncoding.EncodeToString(out.Bytes())}
 			}
 		}
 	}
-	return map[string]any{"text": "[An image of type " + mt + " was left out: Gemini reads PNG, JPEG, WebP, HEIC and HEIF.]"}
+	return geminiPart{text: "[An image of type " + mt + " was left out: Gemini reads PNG, JPEG, WebP, HEIC and HEIF.]"}
 }
 
 // firstChunk is the start of base64 data, a multiple of four characters
