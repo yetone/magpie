@@ -194,8 +194,22 @@ func skydiveServer(t *testing.T) *Server {
 	codexSignedIn(t)
 	skydiveOn(t)
 	s := New()
-	t.Cleanup(s.skydives.end)
+	skydiveBegan = append(skydiveBegan, s.skydives.end)
+	t.Cleanup(skydiveOver)
 	return s
+}
+
+// skydiveBegan end the sessions of each gateway skydiveServer gave.
+var skydiveBegan []func()
+
+// skydiveOver returns once no session is left. One asks again and again
+// whether it may go on, so a test puts what it asks by back only after this:
+// a stand-in for ChatGPT begun after the gateway is cleaned up before it.
+func skydiveOver() {
+	for _, end := range skydiveBegan {
+		end()
+	}
+	skydiveBegan = nil
 }
 
 // skydiveRead are the sessions s reads now.

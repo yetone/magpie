@@ -56,7 +56,10 @@ func skydiveUp(t *testing.T, answer func(acct string) (int, string)) func() []sk
 	t.Cleanup(up.Close)
 	was := provider.CodexBase
 	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	t.Cleanup(func() {
+		skydiveOver()
+		provider.CodexBase = was
+	})
 	return func() []skydiveSeen {
 		mu.Lock()
 		defer mu.Unlock()
