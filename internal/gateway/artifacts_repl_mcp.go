@@ -1,24 +1,16 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/yetone/magpie/internal/artifact"
-	"github.com/yetone/magpie/internal/proc"
 )
 
 // Agent MCP tool `artifact_repl` (non-always-loaded, parity with Claude's
@@ -30,8 +22,11 @@ import (
 const (
 	artifactReplTool        = "artifact_repl"
 	artifactReplMaxSessions = 4
-	artifactReplIdleTTL     = 5 * time.Minute
 )
+
+// artifactReplIdleTTL is how long a session stays after its last call; a
+// variable so a test needn't wait for it.
+var artifactReplIdleTTL = 5 * time.Minute
 
 type replResult struct {
 	Value          any      `json:"value,omitempty"`
@@ -55,138 +50,198 @@ type replSessionKey struct {
 }
 
 type replSessionEntry struct {
-	key    replSessionKey
-	id     string
-	sess   replSession
-	srv    *httptest.Server
-	lastAt time.Time
+	key  replSessionKey
+	id   string
+	sess replSession
+	srv  *httptest.Server
+	ctx  context.Context // ends with the session, and a call in it does too
+	stop context.CancelFunc
+
+	callMu sync.Mutex // one call at a time
 	steps  int
-	callMu sync.Mutex
 	closed bool
+
+	// the pool's, under its mu
+	uses   int // calls that hold it, or wait to
+	lastAt time.Time
+	idle   *time.Timer
 }
 
 func (e *replSessionEntry) teardown() {
+	e.stop()
 	e.callMu.Lock()
 	defer e.callMu.Unlock()
 	if e.closed {
 		return
 	}
 	e.closed = true
-	if e.sess != nil {
-		e.sess.Close()
-	}
-	if e.srv != nil {
-		e.srv.Close()
+	e.sess.Close()
+	e.srv.Close()
+}
+
+func teardownAll(all []*replSessionEntry) {
+	for _, e := range all {
+		e.teardown()
 	}
 }
 
+// eval runs one call in the session, which ends early if the session does.
+func (e *replSessionEntry) eval(ctx context.Context, expression string, waitMs int, out *artifactOut) (*replResult, int, error) {
+	e.callMu.Lock()
+	defer e.callMu.Unlock()
+	if e.closed || e.ctx.Err() != nil {
+		return nil, 0, errReplClosed
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.ctx, cancel)()
+	res, err := e.sess.Eval(ctx, expression, waitMs, out)
+	if err != nil {
+		if e.ctx.Err() != nil {
+			err = errReplClosed
+		}
+		return nil, 0, err
+	}
+	e.steps++
+	return res, e.steps, nil
+}
+
+var errReplClosed = errors.New("repl session was closed; retry")
+
+// replSessionPool keeps the sessions between calls: at most
+// artifactReplMaxSessions browsers, the ones being started included, each
+// closed once no call has used it for artifactReplIdleTTL.
 type replSessionPool struct {
-	mu      sync.Mutex
-	entries map[replSessionKey]*replSessionEntry
-	seq     int64
+	mu       sync.Mutex
+	entries  map[replSessionKey]*replSessionEntry
+	starting map[replSessionKey]chan struct{} // closed once that start is over
+	seq      int64
+	closes   int // how often everything was closed
 }
 
 var (
-	globalReplPool = &replSessionPool{entries: map[replSessionKey]*replSessionEntry{}}
+	globalReplPool = &replSessionPool{
+		entries:  map[replSessionKey]*replSessionEntry{},
+		starting: map[replSessionKey]chan struct{}{},
+	}
 	// artifactReplCDP is a legacy one-shot test hook kept for compatibility with
 	// existing unit tests; when set to a custom function it overrides the pool.
 	artifactReplCDP        func(ctx context.Context, pageURL, expression string, width int, theme string, waitMs int, out *artifactOut) (*replResult, error)
 	artifactReplNewSession = newCDPReplSession
 )
 
-// CloseAllReplSessions tears down every live artifact_repl browser session.
+// CloseAllReplSessions tears down every live artifact_repl browser session,
+// and one being started once it has.
 func CloseAllReplSessions() {
 	globalReplPool.closeAll()
 }
 
 func (p *replSessionPool) closeAll() {
 	p.mu.Lock()
-	all := make([]*replSessionEntry, 0, len(p.entries))
-	for k, e := range p.entries {
-		all = append(all, e)
-		delete(p.entries, k)
-	}
+	p.closes++
+	all := p.takeLocked(func(replSessionKey) bool { return true })
 	p.mu.Unlock()
-	for _, e := range all {
-		e.teardown()
-	}
+	teardownAll(all)
 }
 
 func (p *replSessionPool) closeArtifact(artID, name string) int {
 	p.mu.Lock()
-	var victims []*replSessionEntry
-	for k, e := range p.entries {
-		if k.artID == artID && (name == "" || k.name == name) {
-			victims = append(victims, e)
-			delete(p.entries, k)
-		}
-	}
+	victims := p.takeLocked(func(k replSessionKey) bool {
+		return k.artID == artID && (name == "" || k.name == name)
+	})
 	p.mu.Unlock()
-	for _, e := range victims {
-		e.teardown()
-	}
+	teardownAll(victims)
 	return len(victims)
 }
 
-func (p *replSessionPool) evictLocked(now time.Time) []*replSessionEntry {
-	var victims []*replSessionEntry
+// takeLocked takes the sessions which holds for out of the pool, for the
+// caller to tear down once it has let go of mu.
+func (p *replSessionPool) takeLocked(which func(replSessionKey) bool) []*replSessionEntry {
+	var taken []*replSessionEntry
 	for k, e := range p.entries {
-		if now.Sub(e.lastAt) > artifactReplIdleTTL {
-			victims = append(victims, e)
-			delete(p.entries, k)
+		if which(k) {
+			taken = append(taken, e)
+			p.removeLocked(e)
 		}
 	}
-	for len(p.entries) >= artifactReplMaxSessions {
-		var oldestKey replSessionKey
+	return taken
+}
+
+func (p *replSessionPool) removeLocked(e *replSessionEntry) {
+	delete(p.entries, e.key)
+	if e.idle != nil {
+		e.idle.Stop()
+	}
+}
+
+// roomLocked makes room for one more browser, out of the sessions no call is
+// in, the one unused longest first.
+func (p *replSessionPool) roomLocked() (taken []*replSessionEntry, ok bool) {
+	for len(p.entries)+len(p.starting) >= artifactReplMaxSessions {
 		var oldest *replSessionEntry
-		for k, e := range p.entries {
-			if oldest == nil || e.lastAt.Before(oldest.lastAt) {
-				oldestKey = k
+		for _, e := range p.entries {
+			if e.uses == 0 && (oldest == nil || e.lastAt.Before(oldest.lastAt)) {
 				oldest = e
 			}
 		}
 		if oldest == nil {
-			break
+			return taken, false
 		}
-		victims = append(victims, oldest)
-		delete(p.entries, oldestKey)
+		p.removeLocked(oldest)
+		taken = append(taken, oldest)
 	}
-	return victims
+	return taken, true
 }
 
+// acquire is the session for a call, which has to release it: one that is
+// there, or a new one. Two calls that want the same one share its start.
 func (p *replSessionPool) acquire(ctx context.Context, art *artifact.Artifact, v *artifact.Version, width int, theme, name string, reset bool) (*replSessionEntry, bool, error) {
 	key := replSessionKey{artID: art.ID, version: v.N, width: width, theme: theme, name: name}
-	now := time.Now()
-
-	p.mu.Lock()
-	// Always drop older versions of the same artifact/session name so edits take effect.
-	var toClose []*replSessionEntry
-	for k, e := range p.entries {
-		if k.artID == art.ID && k.name == name && k.version != v.N {
-			toClose = append(toClose, e)
-			delete(p.entries, k)
-		}
-	}
-	if reset {
-		if e, ok := p.entries[key]; ok {
-			toClose = append(toClose, e)
-			delete(p.entries, key)
-		}
-	} else if e, ok := p.entries[key]; ok {
-		if now.Sub(e.lastAt) <= artifactReplIdleTTL {
-			e.lastAt = now
-			p.mu.Unlock()
-			for _, old := range toClose {
-				old.teardown()
+	var id string
+	var closes int
+	for started := make(chan struct{}); id == ""; {
+		p.mu.Lock()
+		// Always drop older versions of the same artifact/session name so edits take effect.
+		old := p.takeLocked(func(k replSessionKey) bool {
+			return k.artID == art.ID && k.name == name && (k.version != v.N || reset && k == key)
+		})
+		if e := p.entries[key]; e != nil {
+			e.uses++
+			if e.idle != nil {
+				e.idle.Stop()
 			}
+			p.mu.Unlock()
+			teardownAll(old)
 			return e, true, nil
 		}
-		toClose = append(toClose, e)
-		delete(p.entries, key)
-	}
-	p.mu.Unlock()
-	for _, old := range toClose {
-		old.teardown()
+		if other := p.starting[key]; other != nil {
+			p.mu.Unlock()
+			teardownAll(old)
+			select {
+			case <-other:
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			}
+			reset = false // what it started is new
+			continue
+		}
+		idle, ok := p.roomLocked()
+		if ok {
+			p.starting[key] = started
+			p.seq++
+			id, closes = fmt.Sprintf("repl_%d", p.seq), p.closes
+			defer func() {
+				p.mu.Lock()
+				delete(p.starting, key)
+				p.mu.Unlock()
+				close(started)
+			}()
+		}
+		p.mu.Unlock()
+		teardownAll(append(old, idle...))
+		if !ok {
+			return nil, false, fmt.Errorf("%d artifact_repl sessions are at work already; try again when one is done", artifactReplMaxSessions)
+		}
 	}
 
 	h, home, err := artifactPreviewHandler(art, v, theme)
@@ -199,36 +254,54 @@ func (p *replSessionPool) acquire(ctx context.Context, art *artifact.Artifact, v
 		srv.Close()
 		return nil, false, err
 	}
+	e := &replSessionEntry{key: key, id: id, sess: sess, srv: srv, uses: 1, lastAt: time.Now()}
+	e.ctx, e.stop = context.WithCancel(context.Background())
 
 	p.mu.Lock()
-	evicted := p.evictLocked(time.Now())
-	p.seq++
-	entry := &replSessionEntry{
-		key:    key,
-		id:     fmt.Sprintf("repl_%d", p.seq),
-		sess:   sess,
-		srv:    srv,
-		lastAt: time.Now(),
+	gone := p.closes != closes
+	if !gone {
+		p.entries[key] = e
 	}
-	p.entries[key] = entry
 	p.mu.Unlock()
-
-	for _, old := range evicted {
-		old.teardown()
+	if gone {
+		e.teardown()
+		return nil, false, errReplClosed
 	}
-	return entry, false, nil
+	return e, false, nil
 }
 
-func (p *replSessionPool) drop(entry *replSessionEntry) {
-	if entry == nil {
-		return
-	}
+// release ends a call's hold on its session, which closes by itself once it
+// has gone unused for artifactReplIdleTTL.
+func (p *replSessionPool) release(e *replSessionEntry) {
 	p.mu.Lock()
-	if cur, ok := p.entries[entry.key]; ok && cur == entry {
-		delete(p.entries, entry.key)
+	defer p.mu.Unlock()
+	e.uses--
+	e.lastAt = time.Now()
+	if e.uses == 0 && p.entries[e.key] == e {
+		e.idle = time.AfterFunc(artifactReplIdleTTL, func() { p.expire(e) })
+	}
+}
+
+func (p *replSessionPool) expire(e *replSessionEntry) {
+	p.mu.Lock()
+	// a call may have come as the timer went off
+	unused := p.entries[e.key] == e && e.uses == 0 && time.Since(e.lastAt) >= artifactReplIdleTTL
+	if unused {
+		p.removeLocked(e)
 	}
 	p.mu.Unlock()
-	entry.teardown()
+	if unused {
+		e.teardown()
+	}
+}
+
+func (p *replSessionPool) drop(e *replSessionEntry) {
+	p.mu.Lock()
+	if p.entries[e.key] == e {
+		p.removeLocked(e)
+	}
+	p.mu.Unlock()
+	e.teardown()
 }
 
 func artifactReplToolDef(ref map[string]any) map[string]any {
@@ -415,6 +488,7 @@ func artifactReplToolCall(ctx context.Context, c *artifactCaller, rawArgs json.R
 	if err != nil {
 		return "", err
 	}
+	defer globalReplPool.release(entry)
 	waitMs := in.WaitMs
 	if waitMs <= 0 {
 		if reused {
@@ -427,30 +501,17 @@ func artifactReplToolCall(ctx context.Context, c *artifactCaller, rawArgs json.R
 		waitMs = 5000
 	}
 
-	entry.callMu.Lock()
-	if entry.closed {
-		entry.callMu.Unlock()
-		return "", errors.New("repl session was closed; retry")
-	}
-	res, evalErr := entry.sess.Eval(rctx, jsExpr, waitMs, out)
-	if evalErr == nil {
-		entry.steps++
-		entry.lastAt = time.Now()
-	}
-	steps := entry.steps
-	sessID := entry.id
-	entry.callMu.Unlock()
-
-	if evalErr != nil {
+	res, steps, err := entry.eval(rctx, jsExpr, waitMs, out)
+	if err != nil {
 		// Drop broken session so the next call recovers cleanly.
 		globalReplPool.drop(entry)
-		return "", evalErr
+		return "", err
 	}
 	b, err := json.MarshalIndent(map[string]any{
 		"id":         art.ID,
 		"version":    v.N,
 		"session":    sessName,
-		"session_id": sessID,
+		"session_id": entry.id,
 		"reused":     reused,
 		"steps":      steps,
 		"action":     action,
@@ -459,17 +520,13 @@ func artifactReplToolCall(ctx context.Context, c *artifactCaller, rawArgs json.R
 	return string(b), err
 }
 
-// cdpReplSession keeps one headless Chrome process and CDP WebSocket open so
+// cdpReplSession keeps one headless browser open at the artifact, so
 // multiple REPL evaluations share live DOM and JavaScript state.
 type cdpReplSession struct {
-	cmd        *exec.Cmd
-	profileDir string
-	conn       *websocket.Conn
-	theme      string
-	nextID     int
-	loaded     bool
-	pageURL    string
-	mu         sync.Mutex
+	browser *headlessBrowser
+	page    *cdpPage
+	theme   string
+	opened  bool
 }
 
 func newCDPReplSession(ctx context.Context, pageURL string, width int, theme string) (replSession, error) {
@@ -477,236 +534,53 @@ func newCDPReplSession(ctx context.Context, pageURL string, width int, theme str
 	if bin == "" {
 		return nil, errors.New("no local Chrome or Chromium binary found for artifact_repl")
 	}
-	profileDir, err := os.MkdirTemp("", "magpie-artifact-repl-*")
+	b, err := startHeadlessBrowser(ctx, bin, pageURL)
 	if err != nil {
 		return nil, err
 	}
-
-	// Browser lifetime spans multiple REPL calls until Close().
-	cmd := proc.CommandContext(context.Background(), bin, previewChromeArgs(profileDir)...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		_ = os.RemoveAll(profileDir)
-		return nil, fmt.Errorf("failed to start headless browser: %w", err)
-	}
-	cleanup := func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-		_ = os.RemoveAll(profileDir)
-	}
-
-	portFile := filepath.Join(profileDir, "DevToolsActivePort")
-	var debugPort string
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(portFile); err == nil {
-			if line, _, ok := strings.Cut(strings.TrimSpace(string(b)), "\n"); ok && line != "" {
-				debugPort = strings.TrimSpace(line)
-				break
-			}
-		}
-		select {
-		case <-ctx.Done():
-			cleanup()
-			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-	if debugPort == "" {
-		cleanup()
-		return nil, fmt.Errorf("headless browser did not expose DevToolsActivePort: %s", strings.TrimSpace(stderr.String()))
-	}
-	wsURL, err := cdpPageWSURL(ctx, debugPort)
-	if err != nil {
-		cleanup()
+	if err := b.page.look(ctx, width, 900, width < 600, theme); err != nil {
+		b.Close()
 		return nil, err
 	}
-	conn, _, err := websocket.Dial(ctx, wsURL, nil)
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	conn.SetReadLimit(32 << 20)
-
-	s := &cdpReplSession{
-		cmd:        cmd,
-		profileDir: profileDir,
-		conn:       conn,
-		theme:      theme,
-		pageURL:    pageURL,
-	}
-	var sinkLogs, sinkErrs []string
-	_, _ = s.cdpCall(ctx, "Page.enable", nil, &sinkLogs, &sinkErrs)
-	_, _ = s.cdpCall(ctx, "Runtime.enable", nil, &sinkLogs, &sinkErrs)
-	_, _ = s.cdpCall(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
-		"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 600,
-	}, &sinkLogs, &sinkErrs)
-	_, _ = s.cdpCall(ctx, "Emulation.setEmulatedMedia", map[string]any{
-		"features": []map[string]string{{"name": "prefers-color-scheme", "value": theme}},
-	}, &sinkLogs, &sinkErrs)
-	return s, nil
-}
-
-func (s *cdpReplSession) cdpCall(ctx context.Context, method string, params any, consoleLogs, pageErrs *[]string) (json.RawMessage, error) {
-	type cdpFrame struct {
-		ID     int             `json:"id"`
-		Method string          `json:"method"`
-		Params json.RawMessage `json:"params"`
-		Result json.RawMessage `json:"result"`
-		Error  *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	s.nextID++
-	id := s.nextID
-	reqObj := map[string]any{"id": id, "method": method}
-	if params != nil {
-		reqObj["params"] = params
-	}
-	b, _ := json.Marshal(reqObj)
-	if err := s.conn.Write(ctx, websocket.MessageText, b); err != nil {
-		return nil, err
-	}
-	for {
-		_, raw, err := s.conn.Read(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var msg cdpFrame
-		if json.Unmarshal(raw, &msg) != nil {
-			continue
-		}
-		if msg.Method == "Runtime.consoleAPICalled" {
-			var p struct {
-				Args []struct {
-					Value       any    `json:"value"`
-					Description string `json:"description"`
-				} `json:"args"`
-			}
-			if json.Unmarshal(msg.Params, &p) == nil && len(*consoleLogs) < 50 {
-				parts := make([]string, 0, len(p.Args))
-				for _, a := range p.Args {
-					if a.Description != "" {
-						parts = append(parts, a.Description)
-					} else if a.Value != nil {
-						parts = append(parts, fmt.Sprint(a.Value))
-					}
-				}
-				*consoleLogs = append(*consoleLogs, strings.Join(parts, " "))
-			}
-			continue
-		}
-		if msg.Method == "Runtime.exceptionThrown" {
-			var p struct {
-				ExceptionDetails struct {
-					Text      string `json:"text"`
-					Exception struct {
-						Description string `json:"description"`
-					} `json:"exception"`
-				} `json:"exceptionDetails"`
-			}
-			if json.Unmarshal(msg.Params, &p) == nil && len(*pageErrs) < 50 {
-				m := p.ExceptionDetails.Exception.Description
-				if m == "" {
-					m = p.ExceptionDetails.Text
-				}
-				*pageErrs = append(*pageErrs, m)
-			}
-			continue
-		}
-		if msg.ID == id {
-			if msg.Error != nil {
-				return nil, errors.New(msg.Error.Message)
-			}
-			return msg.Result, nil
-		}
-	}
+	return &cdpReplSession{browser: b, page: b.page, theme: theme}, nil
 }
 
 func (s *cdpReplSession) Eval(ctx context.Context, expression string, waitMs int, out *artifactOut) (*replResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var consoleLogs, pageErrs []string
-	if !s.loaded {
-		if _, err := s.cdpCall(ctx, "Page.navigate", map[string]any{"url": s.pageURL}, &consoleLogs, &pageErrs); err != nil {
+	if !s.opened {
+		if err := s.page.open(ctx); err != nil {
 			return nil, err
 		}
-		s.loaded = true
+		s.opened = true
 	}
-	if waitMs > 0 {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(time.Duration(waitMs) * time.Millisecond):
-		}
-	}
-	evalRaw, err := s.cdpCall(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    expression,
-		"awaitPromise":  true,
-		"returnByValue": true,
-	}, &consoleLogs, &pageErrs)
+	s.page.pause(ctx, time.Duration(waitMs)*time.Millisecond)
+	got, err := s.page.evaluate(ctx, expression)
 	if err != nil {
 		return nil, err
 	}
-	var evalResp struct {
-		Result struct {
-			Value       any    `json:"value"`
-			Description string `json:"description"`
-		} `json:"result"`
-		ExceptionDetails *struct {
-			Text      string `json:"text"`
-			Exception struct {
-				Description string `json:"description"`
-			} `json:"exception"`
-		} `json:"exceptionDetails"`
-	}
-	_ = json.Unmarshal(evalRaw, &evalResp)
-	if evalResp.ExceptionDetails != nil {
-		msg := evalResp.ExceptionDetails.Exception.Description
-		if msg == "" {
-			msg = evalResp.ExceptionDetails.Text
-		}
-		pageErrs = append(pageErrs, msg)
-	}
-	outRes := &replResult{
-		Value:   evalResp.Result.Value,
-		Console: consoleLogs,
-		Errors:  pageErrs,
-	}
+	var png []byte
 	if out != nil {
-		if shotRaw, serr := s.cdpCall(ctx, "Page.captureScreenshot", map[string]any{"format": "png"}, &consoleLogs, &pageErrs); serr == nil {
-			var shot struct {
-				Data string `json:"data"`
-			}
-			if json.Unmarshal(shotRaw, &shot) == nil && shot.Data != "" {
-				if png, derr := base64.StdEncoding.DecodeString(shot.Data); derr == nil {
-					if saved, werr := out.write("repl-"+s.theme+".png", png, true); werr == nil {
-						outRes.ScreenshotPath = saved
-					}
-				}
-			}
+		if png, err = s.page.screenshot(ctx); errors.Is(err, errLeftArtifact) {
+			return nil, err
 		}
 	}
-	return outRes, nil
+	lines := s.page.take()
+	// what the expression came to may be of where it sent the page
+	if _, err := s.page.here(ctx); err != nil {
+		return nil, err
+	}
+	res := &replResult{Console: lines.console, Errors: lines.thrown}
+	if len(got.Value) > 0 && string(got.Value) != "null" {
+		res.Value = got.Value
+	}
+	if got.Threw != "" {
+		res.Errors = append(res.Errors, got.Threw)
+	}
+	if png != nil {
+		if saved, err := out.write("repl-"+s.theme+".png", png, true); err == nil {
+			res.ScreenshotPath = saved
+		}
+	}
+	return res, nil
 }
 
-func (s *cdpReplSession) Close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.conn != nil {
-		_ = s.conn.CloseNow()
-		s.conn = nil
-	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-		_ = s.cmd.Wait()
-		s.cmd = nil
-	}
-	if s.profileDir != "" {
-		_ = os.RemoveAll(s.profileDir)
-		s.profileDir = ""
-	}
-}
+func (s *cdpReplSession) Close() { s.browser.Close() }

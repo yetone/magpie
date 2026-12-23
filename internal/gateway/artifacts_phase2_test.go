@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -171,58 +170,21 @@ func TestArtifactCheckMCPToolVerifyAndCDPPreview(t *testing.T) {
 		t.Fatalf("preview fallback: %v %s", isErr, said)
 	}
 
-	// Preview via real runCDPSession against a fake loopback CDP WebSocket server
-	fakePNG := base64.StdEncoding.EncodeToString([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
-	cdpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.CloseNow()
-		for {
-			_, raw, err := conn.Read(r.Context())
-			if err != nil {
-				return
-			}
-			var req struct {
-				ID     int    `json:"id"`
-				Method string `json:"method"`
-			}
-			json.Unmarshal(raw, &req)
-			switch req.Method {
-			case "Page.navigate":
-				b, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{"frameId": "f1"}})
-				conn.Write(r.Context(), websocket.MessageText, b)
-				for _, ev := range []map[string]any{
-					{"method": "Runtime.consoleAPICalled", "params": map[string]any{"type": "error", "args": []any{map[string]any{"value": "boom console"}}}},
-					{"method": "Runtime.exceptionThrown", "params": map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught TypeError"}}},
-					{"method": "Page.loadEventFired", "params": map[string]any{}},
-				} {
-					eb, _ := json.Marshal(ev)
-					conn.Write(r.Context(), websocket.MessageText, eb)
-				}
-			case "Runtime.evaluate":
-				res := map[string]any{"result": map[string]any{"value": map[string]any{
-					"title": "Demo", "bodyTextLength": 42, "scrollWidth": 450, "innerWidth": 400,
-					"horizontalOverflow": true, "brokenImages": []string{"/_blob/bad"},
-				}}}
-				b, _ := json.Marshal(map[string]any{"id": req.ID, "result": res})
-				conn.Write(r.Context(), websocket.MessageText, b)
-			case "Page.captureScreenshot":
-				b, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{"data": fakePNG}})
-				conn.Write(r.Context(), websocket.MessageText, b)
-			default:
-				b, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{}})
-				conn.Write(r.Context(), websocket.MessageText, b)
-			}
-		}
-	}))
-	defer cdpSrv.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(cdpSrv.URL, "http")
+	// Preview for real against a fake loopback CDP WebSocket server
+	fakePNG := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	artifactPage := map[string]any{
+		"title": "Demo", "bodyTextLength": 42, "scrollWidth": 450, "innerWidth": 400,
+		"horizontalOverflow": true, "brokenImages": []string{"/_blob/bad"},
+	}
 	origCDP := artifactCheckCDP
 	artifactCheckCDP = func(ctx context.Context, pageURL string, widths []int, theme string, waitMs int, out *artifactOut) ([]previewViewportResult, error) {
-		return runCDPSession(ctx, wsURL, pageURL, widths, theme, 50, out)
+		c := newFakeCDP(t, pageURL)
+		c.value, c.png = artifactPage, fakePNG
+		c.opened = func() {
+			c.say("Runtime.consoleAPICalled", map[string]any{"type": "error", "args": []any{map[string]any{"value": "boom console"}}})
+			c.say("Runtime.exceptionThrown", map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught TypeError"}})
+		}
+		return previewWidths(ctx, c.attached(ctx, pageURL), widths, theme, 50, out)
 	}
 	t.Cleanup(func() { artifactCheckCDP = origCDP })
 

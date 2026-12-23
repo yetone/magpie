@@ -162,7 +162,7 @@ call for good.
 | `read_artifact` | What it is (including `pinned`, `icon`, `session_context`, `contract`, assets and open comment count), its versions and files, its capabilities and how many documents its data holds, and the page as published, one file with `path`, up to 256 files with `paths`, or an uploaded asset with `asset_id`. Supports `out_dir` to write read files or assets to disk. |
 | `artifact_data` | The page's data, as its owner (or simulated at `as_level` `view`/`interact`/`admin`/`owner` with optional `as_user`): `get`, `list`, `query` (with `cursor` pagination), `set`, `update` (supports `{"__delete__": true}` at any object depth; rejected in `set` and arrays), `str_replace`, `delete`, `batch`, and `profiles` (`user_ids`). Supports `if_version` optimistic concurrency, `file_path` bulk import, and `out_dir` JSON export. A write is told to every open view of the page. |
 | `artifact_comments` | Reads, replies to, resolves, reopens, deletes, checks `status`, or long-poll `watch`es viewer comment threads on an artifact ([artifacts_comments_mcp.go](../../internal/gateway/artifacts_comments_mcp.go)). Single-thread reads include local file paths for comment image attachments. |
-| `artifact_check` | Verifies an artifact: `verify` runs static checks (doctype, title, script tag balance, JSON script blocks, broken relative/asset refs, undeclared `claude.use()` calls); `preview` also renders the page in a headless Chromium/Chrome browser over loopback CDP across `widths` and `theme` (`light`/`dark`), capturing console/page/network errors, broken images, horizontal overflow, and optional PNG screenshots in `out_dir`. The page is a model's, so Chrome keeps its own sandbox, and the preview's server, which every page open on this computer can ask, answers only at 127.0.0.1 under a random path (`artifactPreviewHandler`), with a token and a viewer of its own instead of the page's and the user's ([artifacts_check_mcp.go](../../internal/gateway/artifacts_check_mcp.go)). |
+| `artifact_check` | Verifies an artifact: `verify` runs static checks (doctype, title, script tag balance, JSON script blocks, broken relative/asset refs, undeclared `claude.use()` calls); `preview` also renders the page in a headless Chromium/Chrome browser over CDP across `widths` and `theme` (`light`/`dark`), capturing console/page/network errors, broken images, horizontal overflow, and optional PNG screenshots in `out_dir`. The page is a model's, so Chrome keeps its own sandbox, and the preview's server, which every page open on this computer can ask, answers only at 127.0.0.1 under a random path (`artifactPreviewHandler`), with a token and a viewer of its own instead of the page's and the user's. Every answer of it carries the sandbox of an artifact's page, and a page that sends the browser to any other address, magpie's own among them, ends the preview (`errLeftArtifact`): nothing of where it went is evaluated in, told or pictured ([artifacts_check_mcp.go](../../internal/gateway/artifacts_check_mcp.go)). |
 | `artifact_room` | Broadcasts a live event (`send`, `topic` + optional `data` + optional `room`) to all open views of an artifact declaring `room`, or lists live connected `peers` and their presence. |
 | `list_artifacts` | Newest first, with `scope` (`all`, `mine`, `shared`, `pinned`, `files`, `assets`), `query` over title/description/icon, `limit`, and `cursor` pagination. |
 | `open_artifact` | Opens it in the user's browser (`proc.OpenBrowser`). |
@@ -1874,8 +1874,17 @@ usemagpie.ai, so its visitors use it together
     is the one written out furthest (`matchEndpoint`).
   - Non-always-loaded `artifact_repl` MCP tool (`eval`, `query`, `click`,
     `type`, `state`, `close`) backed by a bounded stateful CDP browser session
-    pool (up to 4 tabs, 5m idle TTL, version-bump invalidation, `reset: true`)
-    running against live read-only DB, `/_blob/` assets, and `/a/_libs/*`;
+    pool (up to 4 browsers, the ones being started included; version-bump
+    invalidation, `reset: true`) running against live read-only DB, `/_blob/`
+    assets, and `/a/_libs/*`. A session closes by itself once it is unused for
+    5m, and all of them with the gateway. Each expression runs in the
+    artifact's own document or not at all: an agent away has this tool too,
+    and one expression can send the page to an address only this computer
+    reaches. The browser is spoken to over a pipe
+    ([artifacts_browser.go](../../internal/gateway/artifacts_browser.go)), so
+    no other account of the computer can drive it and it ends when magpie
+    does; on Windows it still listens on a loopback debugging port
+    ([#11273](https://github.com/yetone/magpie/issues/11273));
     persistent `artifact_comments` `unwatch`/`resume_replies`; real-visit error
     telemetry (`POST /a/{ref}/_api/telemetry`) surfaced in `artifact_check`;
     and `publish_artifact` `force`/`overwrite_unread`.

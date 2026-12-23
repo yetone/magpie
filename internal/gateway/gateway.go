@@ -1345,8 +1345,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		provider.FlushClientShapes() // the headers a test asked as Claude Code or Codex goes with
 		flushSticks()                // who answered which conversation, for the next start or the magpie handed over to
 		redact.FlushSent()           // how each text sent was masked, so the next start sends it the same
-		// the MCP servers the hub started end with the gateway
+		// the MCP servers the hub started end with the gateway, and so do the
+		// browsers an agent left open at an artifact
 		StopHub()
+		CloseAllReplSessions()
 	}()
 	for {
 		err := srv.Serve(ln)
