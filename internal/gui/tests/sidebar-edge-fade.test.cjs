@@ -124,7 +124,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Settings closed in a window the list fits: no fade at all
         await page.locator('#nav button[data-view="agents"]').click();
-        await page.waitForFunction(() => !document.querySelector(".nav-sub"));
+        // Settings' own list: the Agents page has tabs of its own there (#8318)
+        await page.waitForFunction(() => !document.querySelector('.nav-sub[data-view="settings"]'));
         await page.setViewportSize({ width: size.width, height: 1000 });
         await page.waitForFunction(() => { const s = document.querySelector(".side-scroll"); return s.scrollHeight <= s.clientHeight + 1; });
         await frames(page);
