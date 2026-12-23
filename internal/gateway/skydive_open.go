@@ -50,6 +50,14 @@ type skydiveRefused struct {
 	error
 }
 
+// skydiveRefusal is the status err is answered with.
+func skydiveRefusal(err error) int {
+	if no := (skydiveRefused{}); errors.As(err, &no) {
+		return no.status
+	}
+	return http.StatusBadGateway
+}
+
 // skydiveTry is one session on one account: asked for, and then going on.
 type skydiveTry struct {
 	s     *skydiveRelays
@@ -158,9 +166,9 @@ func (t *skydiveTry) open(at skyrelay.Options) error {
 		b.Close()
 		return skydiveRefused{maskStatus(err), err}
 	}
-	if !t.s.add(t) {
+	if err := t.s.add(t, skydiveWhose(t.r)); err != nil {
 		b.Close()
-		return skydiveRefused{http.StatusServiceUnavailable, errSkydiveEnding}
+		return err
 	}
 	t.offer = offer
 	return nil

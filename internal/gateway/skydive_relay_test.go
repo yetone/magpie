@@ -220,7 +220,7 @@ func TestSkydiveCarried(t *testing.T) {
 	r.RemoteAddr = "127.0.0.1:50123"
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	if w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "candidate") {
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "candidate") {
 		t.Errorf("a session opened as the gateway ends: %d %s", w.Code, w.Body)
 	}
 }

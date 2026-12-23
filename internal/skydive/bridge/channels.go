@@ -16,6 +16,9 @@ const (
 	maxMessage = 16 << 20
 	// behind is how much waits for an end that is slower than the other.
 	behind = 1 << 20
+	// most is how many channels a session has at once. A client opens one;
+	// each is a buffer and what reads it, and an end could open 65535.
+	most = 16
 )
 
 // channels are the data channels open, each a stream of the client's and
@@ -33,6 +36,9 @@ type channel struct {
 	mu    sync.Mutex
 	label string
 }
+
+// errChannels ends a session of more channels than most.
+const errChannels = "it opened too many channels"
 
 // accept takes the channels e opens, until e has left: one that says so
 // here may not say it again below.
@@ -69,6 +75,11 @@ func (b *Bridge) pair(e *end, s *sctp.Stream) {
 		case <-b.ctx.Done():
 		}
 		c.mu.Lock()
+	}
+	if len(c.on) >= most {
+		_ = s.Close()
+		b.end(nil, errChannels)
+		return
 	}
 	other := &b.client
 	if e == other {

@@ -109,6 +109,8 @@ const (
 	shortest = 600
 	// labels is the longest line shown to the user while the model works.
 	labels = 300
+	// codes is the longest of a client's codes for why it did nothing.
+	codes = 100
 )
 
 // lookWait is how long a picture is waited for: as long as the client may
@@ -128,7 +130,8 @@ type Driver struct {
 	wake   chan struct{}
 
 	mu      sync.Mutex
-	texts   []string // the user's, not yet read
+	texts   []string // the user's, not yet read: no more than the history keeps
+	unread  int      // their bytes
 	halt    bool     // they said to stop
 	turning context.CancelCauseFunc
 	join    turn.Joiner
@@ -190,9 +193,14 @@ func (d *Driver) Hear(msg []byte) {
 			return
 		}
 		if text == turn.StopText {
-			d.texts, d.halt = nil, true
+			d.texts, d.unread, d.halt = nil, 0, true
 		} else {
 			d.texts, d.halt = append(d.texts, text), false
+			d.unread += len(text)
+			for len(d.texts) > 1 && d.unread > words {
+				d.unread -= len(d.texts[0])
+				d.texts = d.texts[1:]
+			}
 		}
 		if d.turning != nil {
 			d.turning(errSaid)
@@ -214,7 +222,7 @@ func (d *Driver) Hear(msg []byte) {
 			}
 			delete(d.waits, r.ID)
 			if r.Status != "succeeded" && d.failed == "" {
-				if d.failed = r.Code; d.failed == "" {
+				if d.failed = cut(r.Code, codes); d.failed == "" {
 					d.failed = "execution_failed"
 				}
 			}
@@ -245,6 +253,7 @@ func (d *Driver) run() {
 // read moves what the user said since into the history, and says whether
 // there is anything to do.
 func (d *Driver) read(first bool) bool {
+	defer d.trim() // here, as the model may not be asked for a long while
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.halt {
@@ -256,7 +265,7 @@ func (d *Driver) read(first bool) bool {
 	for _, t := range d.texts {
 		d.log = append(d.log, line{user: true, text: t})
 	}
-	d.texts = nil
+	d.texts, d.unread = nil, 0
 	return some || !first
 }
 

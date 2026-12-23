@@ -137,11 +137,11 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 		Platform: skydivePlatform(gjson.GetBytes(body, "session.computer.platform").Str),
 		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step,
 	})
-	added := t.s.add(t)
+	err = t.s.add(t, skydiveWhose(r))
 	close(t.ready)
-	if !added {
+	if err != nil {
 		t.Close()
-		turnAway(http.StatusServiceUnavailable, errSkydiveEnding.Error())
+		turnAway(skydiveRefusal(err), err.Error())
 		return
 	}
 

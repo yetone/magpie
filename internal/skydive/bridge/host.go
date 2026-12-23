@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -12,8 +13,9 @@ import (
 	"github.com/pion/sctp"
 )
 
-// takes is the longest message a client is told it may send a Host.
-const takes = "262144"
+// takes is the longest message a client is told it may send a Host. The
+// channel of one that sends a longer is closed.
+const takes = 256 << 10
 
 // Host answers the client's offer itself and starts the session, which has
 // no far end: what the client says on its channels goes to o.Message, whose
@@ -93,6 +95,12 @@ func (b *Bridge) take(s *sctp.Stream) {
 	c, id := &b.channels, s.StreamIdentifier()
 	ch := &channel{client: s, done: make(chan struct{})}
 	c.mu.Lock()
+	if len(c.on) >= most {
+		c.mu.Unlock()
+		_ = s.Close()
+		b.end(nil, errChannels)
+		return
+	}
 	if c.on == nil {
 		c.on = map[uint16]*channel{}
 	}
@@ -120,7 +128,7 @@ func (b *Bridge) listenTo(ch *channel) {
 	buf := make([]byte, 64<<10)
 	for {
 		n, kind, err := ch.client.ReadSCTP(buf)
-		if errors.Is(err, io.ErrShortBuffer) && len(buf) < maxMessage {
+		if errors.Is(err, io.ErrShortBuffer) && len(buf) < takes {
 			buf = make([]byte, 2*len(buf))
 			continue
 		}
@@ -196,7 +204,7 @@ func hosted(offer string, me party, cands []string, starts bool) string {
 			}
 		}
 		if f[0] == "m=application" {
-			out = append(out, "a=sctp-port:5000", "a=max-message-size:"+takes)
+			out = append(out, "a=sctp-port:5000", fmt.Sprintf("a=max-message-size:%d", takes))
 		} else {
 			out = append(out, "a=inactive")
 		}

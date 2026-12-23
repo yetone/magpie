@@ -434,6 +434,40 @@ func TestChannels(t *testing.T) {
 	s.words(t)
 }
 
+// Neither end has more channels at once than a session keeps: one more ends
+// it.
+func TestChannelsAtOnce(t *testing.T) {
+	for name, of := range map[string]func(*session) *webrtc.PeerConnection{
+		"the client's": func(s *session) *webrtc.PeerConnection { return s.client },
+		"ChatGPT's":    func(s *session) *webrtc.PeerConnection { return s.far },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, how{})
+			for _, pc := range []*webrtc.PeerConnection{s.client, s.far} {
+				pc.OnDataChannel(func(*webrtc.DataChannel) {}) // or it closes them
+			}
+			opened := make(chan struct{}, most)
+			opens := func() {
+				t.Helper()
+				d, err := of(s).CreateDataChannel("more", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.OnOpen(func() { opened <- struct{}{} })
+			}
+			for range most - 1 {
+				opens()
+				take(t, opened, "a channel to open")
+			}
+			s.words(t)
+			opens()
+			if st := take(t, s.ended, "the end"); st.Why != errChannels {
+				t.Fatalf("ended as %+v", st)
+			}
+		})
+	}
+}
+
 // what the two ends tell each other of their packets passes too.
 func TestReports(t *testing.T) {
 	s := start(t, how{})

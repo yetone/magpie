@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
 	"github.com/yetone/magpie/internal/skydive/turn"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -323,6 +324,82 @@ func TestSkydiveByModelTurnedAway(t *testing.T) {
 	skydiveEnds(t, s, 0)
 	if n := len(eye.all()); n != 0 {
 		t.Errorf("a model was asked %d times", n)
+	}
+}
+
+// skydiveSham is a session that isn't one.
+type skydiveSham struct{ _ int }
+
+func (*skydiveSham) Close() {}
+
+// A key has so many sessions at once, and all together do: an offer that
+// names another model asks nobody, so it would cost its sender nothing to
+// fill the gateway with them. One issued under a key counts as that key's.
+func TestSkydiveSessionsAtOnce(t *testing.T) {
+	s, _ := skydiveEyed(t, func(int, string) ([]string, int, string) { return []string{skydiveDone}, 0, "" })
+	keys, secrets := newCaller(t, "Team", "Other")
+	if _, err := access.Update("issuer-key", access.Change{Key: keys[0].ID, Issues: true}); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := access.IssueKey(access.Issue{Name: "for one of them", TTL: time.Hour, Issuer: keys[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, offer := skydiveAsksModel(t, "plan/m1", true)
+	_, own := skydiveOffered(t, "")
+	want := func(what string, w *httptest.ResponseRecorder, code int) {
+		t.Helper()
+		if w.Code != code || code >= 300 && !strings.Contains(w.Body.String(), "at once") {
+			t.Fatalf("%s: %d %s, want %d", what, w.Code, w.Body, code)
+		}
+	}
+	var team []*skydiveSham
+	want("the first", skydiveKeyed(s, offer, secrets[0]), 201)
+	want("one of a key issued under it", skydiveKeyed(s, offer, issued.Key), 201)
+	for range skydiveEach - 2 {
+		c := &skydiveSham{}
+		if err := s.skydives.add(c, "key "+keys[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		team = append(team, c)
+	}
+	want("one more than a key has", skydiveKeyed(s, offer, secrets[0]), 429)
+	want("one more, of a key issued under it", skydiveKeyed(s, offer, issued.Key), 429)
+	want("one more, of ChatGPT's own", skydiveKeyed(s, own, secrets[0]), 429)
+	// two that came at once, both let past the first look
+	if err := s.skydives.add(&skydiveSham{}, "key "+keys[0].ID); skydiveRefusal(err) != 429 {
+		t.Errorf("another was added: %v", err)
+	}
+	if _, err := s.skydives.open("", "key "+keys[0].ID, skyrelay.Options{}); skydiveRefusal(err) != 429 {
+		t.Errorf("another was carried: %v", err)
+	}
+	want("another key's", skydiveKeyed(s, offer, secrets[1]), 201)
+	s.skydives.gone(team[0])
+	want("one in the place of one that is over", skydiveKeyed(s, offer, secrets[0]), 201)
+	want("this computer's own", skydivePost(s, offer, nil), 201)
+	s.skydives.mu.Lock()
+	left := skydiveMost - len(s.skydives.on)
+	s.skydives.mu.Unlock()
+	for range left {
+		if err := s.skydives.add(&skydiveSham{}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("one more than all have", skydivePost(s, offer, nil), 503)
+	want("another key's, then", skydiveKeyed(s, offer, secrets[1]), 503)
+}
+
+// Whom a session counts as: its key, or the computer it came from.
+func TestSkydiveWhose(t *testing.T) {
+	from := func(addr string) *http.Request {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:3425/v1/realtime/sd", nil)
+		r.RemoteAddr = addr
+		return r
+	}
+	for addr, want := range map[string]string{"127.0.0.1:5000": "", "192.0.2.7:5000": "from 192.0.2.7", "[::ffff:192.0.2.7]:6000": "from 192.0.2.7"} {
+		if got := skydiveWhose(from(addr)); got != want {
+			t.Errorf("%s: %q, want %q", addr, got, want)
+		}
 	}
 }
 

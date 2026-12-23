@@ -6279,6 +6279,11 @@ account, the masking and the key's limits is of ChatGPT's. What follows:
   held to other models or accounts, as on every route (`TestSkydiveKeys`). Any
   other model the offer of a key held to some names is taken out of it (`heldBody`,
   `TestSkydiveHeldKeyNamesNoOtherModel`).
+- The gateway has at most 64 sessions at once (503), and 16 of them of one key,
+  the keys issued under it counted with it, or of one other computer without a
+  key (429): `skydiveMost`, `skydiveEach`, `skydiveWhose`. An offer beyond that
+  asks no account. Each session has sockets of its own, and one that names
+  another model costs its sender nothing (`TestSkydiveSessionsAtOnce`).
 - The user's own masking covers the words: the offer's `session` but for its
   `type`, `model` and `computer` (`maskSession`), and each message the client
   sends as it goes on (`maskMessage`). What ChatGPT says has the values back,
@@ -6417,6 +6422,12 @@ and none of it can be left out:
   images, when images are masked and there is something to read them with, and
   what is typed is (`TestSkydiveByModelMasked`). It takes a reading of the
   picture at each step.
+
+What a client sends is bounded, since no vendor is there to end the session: 16
+channels at once, as in a session with ChatGPT (`TestHostChannelsAtOnce`,
+`TestChannelsAtOnce`), a message of 256 KB (`TestHostLongMessage`), and what the
+user said that isn't read yet, and the history, as many words as a step sends
+the model (`TestHoldsWhatIsSaidMeanwhile`, `TestHistoryWithoutAnAsk`).
 
 What is refused before the session begins (`TestSkydiveByModelRefused`,
 `TestSkydiveByModelTurnedAway`): Skydive turned off (403), a model not served or

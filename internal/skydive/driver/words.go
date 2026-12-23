@@ -79,7 +79,6 @@ func leading(s string) string {
 // ask is the step's question: what happened so far, and the screen s. same
 // says it is the picture the model saw last.
 func (d *Driver) ask(s *turn.Still, same bool) Ask {
-	d.trim()
 	var sys strings.Builder
 	sys.WriteString(system)
 	if d.o.Platform != "" {

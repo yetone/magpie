@@ -77,6 +77,10 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		turnAway(code, msg)
 		return
 	}
+	if err := s.skydives.room(skydiveWhose(r)); err != nil {
+		turnAway(skydiveRefusal(err), err.Error())
+		return
+	}
 	body, admitted := s.requestBody(w, r, provider.Chat)
 	if !admitted {
 		return
@@ -147,10 +151,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		// (key_model_fields.go)
 		sess, err := s.skydives.begin(r, side, c, heldBody(r, c.p, provider.Chat, c.model, body))
 		if err != nil { // magpie's own: this account isn't asked
-			st := http.StatusBadGateway
-			if no := (skydiveRefused{}); errors.As(err, &no) {
-				st = no.status
-			}
+			st := skydiveRefusal(err)
 			side.end(c.p, c.model, st, err, Usage{})
 			call.Fallback, call.refused = strings.Join(skipped, "; "), i == 0
 			refuse(st, err.Error())

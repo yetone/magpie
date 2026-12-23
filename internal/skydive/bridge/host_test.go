@@ -23,6 +23,12 @@ type hostClient struct {
 
 func hostStart(t testing.TB, o Options, set func(*webrtc.SettingEngine), offered func(string) string) *hostClient {
 	t.Helper()
+	return hostStartAs(t, o, set, offered, nil)
+}
+
+// hostStartAs is hostStart, whose client reads the answer as answered has it.
+func hostStartAs(t testing.TB, o Options, set func(*webrtc.SettingEngine), offered, answered func(string) string) *hostClient {
+	t.Helper()
 	c := &hostClient{pc: peer(t, set), told: make(chan string, 64), open: make(chan string, 4), said: make(chan Message, 64), ended: make(chan Stats, 2)}
 	for _, mime := range []string{webrtc.MimeTypeOpus, webrtc.MimeTypeH264} {
 		tr, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: mime}, mime, mime)
@@ -54,6 +60,9 @@ func hostStart(t testing.TB, o Options, set func(*webrtc.SettingEngine), offered
 		t.Fatal(err)
 	}
 	t.Cleanup(c.b.Close)
+	if answered != nil {
+		answer = answered(answer)
+	}
 	hear(t, c.pc, webrtc.SDPTypeAnswer, answer)
 	return c
 }
@@ -184,5 +193,82 @@ func TestHostAnswerShape(t *testing.T) {
 	}
 	if n := strings.Count(sdp, "a=candidate:"); n != 1 {
 		t.Errorf("%d candidates in\n%s", n, sdp)
+	}
+}
+
+// A client has no more channels at once than a session keeps: one that
+// opens more is let go. One it closed is not counted.
+func TestHostChannelsAtOnce(t *testing.T) {
+	c := hostStart(t, Options{}, nil, nil)
+	take(t, c.open, "the channel to open")
+	opens := func(name string) *webrtc.DataChannel {
+		t.Helper()
+		d, err := c.pc.CreateDataChannel(name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	var last *webrtc.DataChannel
+	for i := range most - 1 {
+		last = opens(fmt.Sprint(i))
+		if got := take(t, c.open, "a channel to open"); got != fmt.Sprint(i) {
+			t.Fatalf("opened %q, want %d", got, i)
+		}
+	}
+	if err := last.Close(); err != nil {
+		t.Fatal(err)
+	}
+	on := func() int {
+		c.b.channels.mu.Lock()
+		defer c.b.channels.mu.Unlock()
+		return len(c.b.channels.on)
+	}
+	for end := time.Now().Add(20 * time.Second); on() >= most; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a channel its client closed is still there")
+		}
+	}
+	opens("again")
+	if got := take(t, c.open, "one in its place"); got != "again" {
+		t.Fatalf("opened %q", got)
+	}
+	opens("one more")
+	if st := take(t, c.ended, "the end"); st.Why != errChannels {
+		t.Fatalf("ended as %+v", st)
+	}
+	if n := on(); n > most {
+		t.Errorf("it had %d channels", n)
+	}
+}
+
+// A message longer than a client was told it may send isn't taken, and its
+// channel is closed.
+func TestHostLongMessage(t *testing.T) {
+	c := hostStartAs(t, Options{}, nil, nil, func(a string) string {
+		told := fmt.Sprintf("a=max-message-size:%d", takes)
+		if !strings.Contains(a, told) {
+			t.Errorf("the answer doesn't say %s", told)
+		}
+		return strings.ReplaceAll(a, told, "a=max-message-size:1000000")
+	})
+	take(t, c.open, "the channel to open")
+	closed := make(chan struct{})
+	c.up.OnClose(func() { close(closed) })
+	if err := c.up.SendText(strings.Repeat("x", takes)); err != nil {
+		t.Fatal(err)
+	}
+	if m := take(t, c.said, "the longest it may send"); len(m.Data) != takes {
+		t.Fatalf("said %d bytes", len(m.Data))
+	}
+	if err := c.up.SendText(strings.Repeat("y", takes+1)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-c.said:
+		t.Fatalf("took %d bytes", len(m.Data))
+	case <-closed:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the channel is still open")
 	}
 }
