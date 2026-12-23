@@ -1,6 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A key pasted over a provider's saved one is tried before a Save (the user:
-// Refresh (now Fetch models) and Test only knew the saved key, and Save closes the editor):
+// A key pasted into a provider's box is tried before a Save (the user:
+// Refresh (now Fetch models) and Test only knew the saved key, and Save closes the editor).
+// The box is for a provider with no key yet; one with keys changes them in Accounts:
 // Fetch models, Test models, a model's own test and the endpoints' Test send the
 // editor's form with typed: true, the new key with it, and the editor stays
 // open with the key still in its box; nothing is saved by them. And a new
@@ -19,9 +20,11 @@ const relay = {
   key: { set: true, masked: "sk-…one" }, keyList: [{ id: "k1", name: "", masked: "sk-…one", on: true, active: true }],
   balanceToken: { takes: false, set: false }, proxy: "",
 };
+const unkeyed = { ...relay, key: { set: false, masked: "" }, keyList: [] };
+const keyed = { ...relay, id: "keyed", name: "Keyed" };
 
 function serve(lang, calls) {
-  const providers = { providers: [relay], presets: [{ id: "relay", name: "Relay", icon: "generic", chat: relay.chat, added: true }], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [unkeyed, keyed], presets: [{ id: "relay", name: "Relay", icon: "generic", chat: relay.chat, added: true }], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -34,7 +37,7 @@ function serve(lang, calls) {
     if (url.pathname.startsWith("/api/provider/")) {
       const body = route.request().postDataJSON();
       calls.push([url.pathname.slice(14), body]);
-      if (url.pathname === "/api/provider/models") return json({ count: 1, provider: relay });
+      if (url.pathname === "/api/provider/models") return json({ count: 1, provider: unkeyed });
       if (url.pathname === "/api/provider/test") return json({ results: body.test ? body.test.map((model) => ({ ok: true, ms: 9, model })) : [{ protocol: "chat", ok: true, ms: 9, model: "gpt-5.1" }] });
     }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -67,7 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (lang === "en") assert.deepEqual(missing, [], "every string has its Chinese");
       await page.locator(".row.provider", { hasText: "Relay" }).click();
       const ed = page.locator(".editor");
-      const key = ed.locator('input[type="password"]').first();
+      const key = ed.locator('input[type="password"]:not(.proxy-credential)').first();
       await key.fill("sk-new-typed");
       const wait = async (n) => { for (let i = 0; i < 60 && calls.length < n; i++) await page.waitForTimeout(50); };
       const form = (b) => ({ typed: b.typed, key: b.key, chat: b.chat, headers: b.headers });
@@ -79,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(form(calls[0][1]), want, "Fetch models asks with the form");
       await page.waitForTimeout(200);
       assert.ok(await ed.isVisible(), "the editor stays open");
-      assert.equal(await ed.locator('input[type="password"]').first().inputValue(), "sk-new-typed", "the key stays typed");
+      assert.equal(await ed.locator('input[type="password"]:not(.proxy-credential)').first().inputValue(), "sk-new-typed", "the key stays typed");
 
       await ed.locator(".mfoot").getByRole("button", { name: w.all, exact: true }).click();
       await wait(2);
@@ -99,12 +102,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await ed.isVisible());
 
       // a provider's new key: the key is focused, the name is optional
+      await page.keyboard.press("Escape");
+      await page.locator("dialog.action-confirm[open] button").last().click();
+      await ed.waitFor({ state: "detached" });
+      await page.locator(".row.provider", { hasText: "Keyed" }).click();
       await ed.getByRole("button", { name: w.addKey }).click();
       const box = page.locator(".editor .acc.adding");
       await box.waitFor();
       await page.waitForTimeout(100);
       assert.equal(await page.evaluate(() => document.activeElement?.type), "password", "the key is focused");
-      assert.ok(await box.locator('input[type="password"]').evaluate((e) => e === document.activeElement));
+      assert.ok(await box.locator('input[type="password"]:not(.proxy-credential)').evaluate((e) => e === document.activeElement));
       const name = box.locator('input:not([type="password"])').first();
       assert.equal(await name.getAttribute("placeholder"), w.name);
       assert.ok((await name.getAttribute("placeholder")).includes(w.optional));
