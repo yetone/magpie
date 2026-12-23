@@ -3,8 +3,10 @@
 // auth.import (marchen_cc on X: WorkBuddy's had no "Import accounts from
 // a file…"). A moved built-in (WorkBuddy) and a plugin's own provider
 // both list it, with the plugin's own words for which file, in the
-// window's language; a plugin with no import lists none. English and
-// Chinese; the API is faked here.
+// window's language; a plugin with no import lists none. The sheets a
+// first sign-in starts with (which way, a question to pick from, a key)
+// offer the file too (Moer on Discord). English and Chinese; the API is
+// faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -19,13 +21,24 @@ const plugin = (id, name, importable) => ({
   ...(importable ? { importable: true, importFrom: from.en, importFroms: { zh: from.zh } } : {}),
 });
 const plugins = [plugin("workbuddy", "WorkBuddy", true), plugin("acme", "Acme", true), plugin("plain", "Plain", false)];
+// none signed in yet: two ways to pick from, a question first, a key
+const fresh = (id, name, importable, methods) => ({ ...plugin(id, name, importable), signedIn: false, models: 0, methods });
+const oauth = (label) => ({ type: "oauth", label });
+const first = [
+  fresh("ways", "Ways", true, [oauth("Google"), oauth("GitHub")]),
+  fresh("asks", "Asks", true, [oauth("Browser")]),
+  fresh("keyed", "Keyed", true, [{ type: "api", label: "API key" }]),
+  fresh("noways", "Noways", false, [oauth("Google"), oauth("GitHub")]),
+  fresh("nokey", "Nokey", false, [{ type: "api", label: "API key" }]),
+];
+const question = { type: "select", key: "site", message: "Which site?", options: [{ label: "One", value: "1" }, { label: "Two", value: "2" }] };
 const row = (id, name) => ({ id, name, icon: "generic", chat: "plugin://" + id + "/v1", models: [], agents: [], key: {},
   account: { agent: id, agentName: name, agentIcon: "generic", user: "a@" + id, logins: [{ user: "a@" + id, active: true, on: true }] } });
 
 function server(lang, posted) {
   const payload = () => ({
     providers: [row("workbuddy", "WorkBuddy"), row("acme", "Acme"), row("plain", "Plain")],
-    presets: [], excluded: [], gateway: { running: true, window: true }, plugins, onPlugins: ["workbuddy"],
+    presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [...plugins, ...first], onPlugins: ["workbuddy"],
   });
   return async (route) => {
     const url = new URL(route.request().url());
@@ -35,6 +48,7 @@ function server(lang, posted) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json(payload());
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
+    if (url.pathname === "/api/plugin-signin/prompt") return json(route.request().postDataJSON().provider === "asks" ? { prompt: question } : {});
     if (url.pathname === "/api/signin/import") {
       posted.push(route.request().postDataJSON());
       return json({ providers: payload(), results: [{ user: "b@workbuddy", status: "added" }] });
@@ -92,6 +106,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posted, [{ agent: "workbuddy", files: ['{"auth":{}}'] }]);
         assert.deepEqual(errors, []);
       });
+    }
+    for (const lang of ["en", "zh"]) {
+      for (const x of first) {
+        await t.test(`${lang}: ${x.name}'s first sign-in ${x.importable ? "offers" : "has no"} file`, async (st) => {
+          const ctx = await browser.newContext({ viewport: { width: 420, height: 800 }, reducedMotion: "reduce" });
+          st.after(() => ctx.close().catch(() => {}));
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", server(lang, []));
+          await page.goto("http://magpie.test/?view=providers");
+          await page.locator("#providers .row[data-id]").first().waitFor();
+          await page.locator("#addProvider").click();
+          await page.locator(`#addSheet .tile[data-pick="${x.name}"] .n`).click();
+          const box = page.locator("#addSheet .signing.plugin-ask");
+          await box.locator(x.methods[0].type === "api" ? "input" : ".choices button").first().waitFor();
+          const imp = box.locator(".acts button", { hasText: lang === "zh" ? "改为从文件导入…" : "Import from a file instead…" });
+          assert.equal(await imp.count(), x.importable ? 1 : 0);
+          if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${x.id}.png`) });
+          if (x.importable) {
+            assert.equal(await imp.getAttribute("title"), from[lang]);
+            const r = await imp.boundingBox();
+            assert.ok(r.x >= 0 && r.x + r.width <= 420, JSON.stringify(r));
+            await imp.click();
+            await page.locator("#addSheet .signing.import textarea").waitFor();
+          }
+          assert.deepEqual(errors, []);
+        });
+      }
     }
   });
 }

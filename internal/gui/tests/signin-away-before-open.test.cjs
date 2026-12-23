@@ -12,6 +12,8 @@
 // page here, as buttons of the sign-in's own row, not a grey link in its
 // text. Nothing is posted until one is pressed. With Settings keeping
 // sign-in pages to their link nothing opens here, so nothing is asked.
+// Moer on Discord: accounts exported from another magpie couldn't come in
+// here, as the sheet offered only signing in; both have Import instead….
 // Claude and ChatGPT, with no account and with one, English, Chinese,
 // Japanese and German, Chromium and WebKit, 1100 and 420 wide. No backend.
 const assert = require("node:assert/strict");
@@ -28,6 +30,13 @@ const away = {
   "zh-TW": "在另一台電腦上登入…",
   ja: "別のコンピュータでサインイン…",
   de: "Auf einem anderen Computer anmelden…",
+};
+const instead = {
+  en: "Import instead…",
+  zh: "改为导入…",
+  "zh-TW": "改為匯入…",
+  ja: "代わりにインポート…",
+  de: "Stattdessen importieren…",
 };
 const copyThere = {
   en: "Copy the link below into a browser on the other computer.",
@@ -118,7 +127,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               assert.equal(await b.evaluate((x) => x.parentElement.classList.contains("signing") && x.classList.contains("text")), true, "a button of the row, not a link in its text");
               const go = box.locator(":scope > button.primary");
               assert.equal(await go.count(), 1);
-              for (const x of [b, go]) {
+              const imp = box.locator(":scope > button.text", { hasText: instead[lang] });
+              assert.equal(await imp.count(), 1, "an account's file comes in from here too");
+              for (const x of [b, go, imp]) {
                 const r = await x.boundingBox();
                 assert.ok(r && r.x >= 0 && r.x + r.width <= width, `inside ${width}: ${JSON.stringify(r)}`);
               }
@@ -151,6 +162,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await box.locator(":scope > button.primary").click();
           await box.locator(".signlink code").waitFor();
           assert.deepEqual(posts, [{ agent: id }]);
+          assert.deepEqual(errors, []);
+        });
+      }
+    }
+    // or takes them from a file, with no sign-in started
+    for (const id of ["claude", "codex"]) {
+      for (const have of [false, true]) {
+        await t.test(`${id} ${have ? "with an account" : "first"}: import opens the file's sheet`, async (st) => {
+          const { ctx, sheet, box, errors, posts } = await open(browser, 1100, "en", id, have, false);
+          st.after(() => ctx.close().catch(() => {}));
+          await box.locator("button", { hasText: instead.en }).click();
+          await sheet.locator(".signing.import textarea").waitFor();
+          assert.deepEqual(posts, []);
           assert.deepEqual(errors, []);
         });
       }

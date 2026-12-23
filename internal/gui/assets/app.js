@@ -12777,6 +12777,13 @@ function importSay(agent) {
   if (pl) return { from: inLang(pl.importFroms, pl.importFrom) || t("Import accounts from a file…") };
   return { from: t("Bring in accounts exported from Antigravity Cockpit, Antigravity Manager or CLIProxyAPI") };
 }
+// importLink: an account another tool, or another magpie, is signed in to
+// comes in from its file. On every sheet a sign-in starts with (Moer on
+// Discord: adding the first one offered only signing in)
+const importLink = (sub, cls = "link", words = t("Import from a file instead…")) => Object.assign(el("button", cls, importSay(sub.agent).instead || words), {
+  title: importSay(sub.agent).from,
+  onclick: () => startImport(sub.agent),
+});
 const importPlugin = (agent) => !/^(factory|codex|claude|antigravity)$/.test(agent) && pluginSubs().find((x) => x.agent == agent && x.importable)?.plugin;
 // the sign-in under way: { id, agent, url, state, installing, error }
 let signing = null;
@@ -13010,10 +13017,12 @@ function renderPluginAsk(sub) {
   const flow = signing;
   const close = el("button", "text", t("Cancel"));
   close.onclick = cancelSignIn;
+  const acts = el("span", "acts");
+  if (sub.importable) acts.append(importLink(sub));
   if (signing.state === "method") {
     tt.append(el("span", "n", t("How do you sign in to {name}?", { name: sub.name })),
       el("span", "s", t("The plugin {spec} signs in and sends {name}'s requests; magpie only passes them on.", { spec: sub.plugin.spec, name: sub.name })));
-    signProxy(sub, tt);
+    signProxy(sub, tt, acts);
     const ch = el("div", "choices");
     box.append(close, ch);
     sub.plugin.methods.forEach((m, i) => {
@@ -13039,7 +13048,6 @@ function renderPluginAsk(sub) {
       ch.append(b);
     }
     if (sub.moved && sub.plugin.methods.length > 1 && !Object.keys(flow.inputs || {}).length) {
-      const acts = tt.appendChild(el("span", "acts"));
       const other = el("button", "link other-ways", t("Other ways to sign in…"));
       other.onclick = () => {
         signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked };
@@ -13047,6 +13055,7 @@ function renderPluginAsk(sub) {
       };
       acts.append(other);
     }
+    if (acts.firstChild) tt.append(acts);
     return box;
   }
   const key = flow.state === "key";
@@ -13082,6 +13091,7 @@ function renderPluginAsk(sub) {
   if (key && sub.plugin?.keysUrl) form.append(keyLink(sub.plugin.keysUrl));
   form.append(go);
   tt.append(form, why);
+  if (acts.firstChild) tt.append(acts);
   box.append(close);
   setTimeout(() => { if (inp.isConnected && !inp.disabled) inp.focus(NO_SCROLL); });
   return box;
@@ -13361,13 +13371,7 @@ function renderSigning(sub) {
     acts().append(codexWay(sub, signing.site === "device", o));
   const away = signing.state === "waiting" && !signing.linkOnly && awayWay(sub);
   if (away) acts().append(away);
-  if (sub.importable) {
-    // an account another tool is signed in to comes in from its file
-    const imp = el("button", "link", importSay(sub.agent).instead || t("Import from a file instead…"));
-    imp.title = importSay(sub.agent).from;
-    imp.onclick = () => startImport(sub.agent);
-    acts().append(imp);
-  }
+  if (sub.importable) acts().append(importLink(sub));
   if (sub.agent === "claude") {
     const tok = el("button", "link", t("Use a setup-token instead…"));
     tok.onclick = () => startClaudeToken();
