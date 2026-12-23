@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,14 +28,28 @@ func (c *sessionTime) on(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// sessionHeld is the clock a test holds, nil while none does.
+var sessionHeld atomic.Pointer[sessionTime]
+
+// sessionClock is set once, before any test, and asks sessionHeld: a
+// socket's request leaves its conversation after the client has seen it
+// end, while its test may be letting the clock go (#11202).
+func init() {
+	sessionClock = func() time.Time {
+		if c := sessionHeld.Load(); c != nil {
+			return c.get()
+		}
+		return time.Now()
+	}
+}
+
 // sessionClockHeld holds sessionClock at a time the test moves, and gives
 // it back after.
 func sessionClockHeld(t *testing.T) *sessionTime {
 	t.Helper()
 	c := &sessionTime{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)}
-	was := sessionClock
-	sessionClock = c.get
-	t.Cleanup(func() { sessionClock = was })
+	was := sessionHeld.Swap(c)
+	t.Cleanup(func() { sessionHeld.Store(was) })
 	return c
 }
 

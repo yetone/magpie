@@ -81,7 +81,12 @@ func sockServer(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	s := New()
 	front := s.Front()
+	// the whole of each request, what Front does after its socket's session
+	// included (a key's conversation let go, #11202)
+	var out sync.WaitGroup
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		out.Add(1)
+		defer out.Done()
 		if v := r.Header.Get("X-Test-Remote"); v != "" {
 			r.RemoteAddr = v
 		}
@@ -92,9 +97,18 @@ func sockServer(t *testing.T) (*Server, *httptest.Server) {
 		r.Header.Del("X-Test-Host")
 		front.ServeHTTP(w, r)
 	}))
-	t.Cleanup(ts.Close)
 	// a socket's handler outlives ts.Close (hijacked): it ends before
-	// the test's folders go
+	// the test's folders, and what the test has changed, go
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		go func() { out.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Error("a request is still being handled 30s after the test")
+		}
+	})
+	t.Cleanup(ts.Close)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
