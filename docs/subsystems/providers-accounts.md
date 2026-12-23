@@ -570,7 +570,13 @@ there, a pasted `/decisions` is dropped as it is on a save
 URL is not OpenAI's says Not set. A custom provider has no Endpoints: one
 with it set has it under More endpoints (`decisionsRow`). A save that
 leaves it out (any other
-provider's editor) keeps it, and an empty one clears it. It is synced
+provider's editor) keeps it, and an empty one clears it. From the terminal
+it is `decisions=` in `magpie provider add` and `set` (`applyPairs`,
+gaudimla, #11134), refused where `TakesDecisions` is false so it is never
+kept for a provider not asked there, and `provider show` prints it
+(`TestProviderDecisionsPair`, `TestProviderDecisionsRefusedWhereNeverAsked`);
+Vertex AI refuses it with every other address Save would clear
+(`TestVertexRefusesEveryAddress`). It is synced
 with the provider's URLs (`keyAndListFields`), counts among its own hosts
 for `InsecureTLS`, a pinned certificate, Only on this device and Send
 requests unmasked, and names the provider by host for old records
