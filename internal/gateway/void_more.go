@@ -28,7 +28,11 @@ import (
 // Not for a request whose own limit is a probe's (cutVoidTokens): Pi's cache
 // keep-alive asks for 1 token, a health check for 16, and a void is what
 // they came for. Nor for a title (replyCheck, #1466) or a provider whose
-// errors go to the client as they are.
+// errors go to the client as they are. Nor for a request of magpie's own
+// (ownCall): memory's tidying and image recognition read the void
+// themselves, ask that model with less thinking or none, and remember it
+// (SideOffFailed, #8874, #8878), which costs less than more room does.
+// Answered here at the larger limit, they never learned it.
 
 const (
 	// voidMoreMost is the most a model whose own limit isn't known is asked
@@ -125,8 +129,8 @@ const (
 // client sent it: the limit it named itself is what says it is no probe,
 // before magpie raises or lowers it (withThinkingRoom gives a request for 1
 // token room to think in).
-func (s *Server) voidTurnOf(ctx context.Context, from provider.Protocol, body []byte, conv string, most int) *voidTurn {
-	if bodyOutput(from, body) <= cutVoidTokens || replyCheck(ctx) != nil {
+func (s *Server) voidTurnOf(r *http.Request, from provider.Protocol, body []byte, conv string, most int) *voidTurn {
+	if bodyOutput(from, body) <= cutVoidTokens || replyCheck(r.Context()) != nil || ownCall(r) {
 		return nil
 	}
 	return &voidTurn{s: s, conv: conv, most: most}

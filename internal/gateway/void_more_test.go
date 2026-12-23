@@ -16,6 +16,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/memdistill"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -691,6 +692,61 @@ func TestVoidMoreLeavesPassedErrorsAndTitles(t *testing.T) {
 	})
 }
 
+// A request of magpie's own is asked once, at its own limit, whichever way
+// it is known, and though an agent's request naming that limit voided there
+// lately: memory and image recognition read the void and ask that model
+// with less thinking (#8874, #8878). An agent's is asked for more, one
+// another computer's magpie passed on too.
+func TestVoidMoreLeavesOwnCalls(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		header http.Header
+		own    bool
+	}{
+		{"a classifier", http.Header{"User-Agent": {RouterAgent}}, true},
+		{"image recognition", http.Header{"User-Agent": {VisionAgent}}, true},
+		{"web search", http.Header{"User-Agent": {SearchAgent}}, true},
+		{"a review", http.Header{"User-Agent": {ReviewAgent}}, true},
+		{"the advisor", http.Header{"User-Agent": {AdvisorAgent}}, true},
+		{"memory", http.Header{"Authorization": {"Bearer " + TokenFor(memdistill.Agent)}}, true},
+		{"memory, over Messages", http.Header{"X-Api-Key": {TokenFor(memdistill.Agent)}}, true},
+		{"a translation", http.Header{"Authorization": {"Bearer " + TokenFor(OwnAgent)}, "User-Agent": {TranslateAgent}}, true},
+		{"a group's draft", http.Header{"Authorization": {"Bearer " + TokenFor(OwnAgent)}, "User-Agent": {GroupDraftAgent}}, true},
+		{"memory of another computer", http.Header{"User-Agent": {"magpie/0.1.7164"}, AgentHeader: {memdistill.Agent}, ViaHeader: {"studio"}}, true},
+		{"pi", http.Header{"User-Agent": {"pi/1.0"}}, false},
+		{"pi of another computer", http.Header{"User-Agent": {"magpie/0.1.7164"}, AgentHeader: {"pi"}, ViaHeader: {"studio"}}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fresh(t)
+			v := &spender{needs: 32768}
+			spenderAt(t, "od", "kimi-k9-lab", v)
+			s := New()
+			ask := func(session string) (int, []int64) {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"od/kimi-k9-lab","max_tokens":4096,"messages":[{"role":"user","content":"tidy this"}]}`))
+				for k, vs := range c.header {
+					req.Header[http.CanonicalHeaderKey(k)] = vs
+				}
+				req.Header.Set("x-session-id", session)
+				s.Handler().ServeHTTP(rec, req)
+				return rec.Code, v.take()
+			}
+			first, status := []int64{4096}, http.StatusBadGateway
+			if !c.own {
+				first, status = []int64{4096, 32768}, http.StatusOK
+			}
+			if code, asked := ask("one"); code != status || !slices.Equal(asked, first) {
+				t.Fatalf("%d, asked for %v; want %d, %v", code, asked, status, first)
+			}
+			askTurnChat(s, "two", "od/kimi-k9-lab", 4096)
+			v.take()
+			if code, asked := ask("three"); code != status || !slices.Equal(asked, first[len(first)-1:]) {
+				t.Fatalf("after an agent's void: %d, asked for %v; want %d, %v", code, asked, status, first[len(first)-1:])
+			}
+		})
+	}
+}
+
 // The ask made after a void failing for another reason: the reply an agent
 // has begun ends as the void it was, and one it has nothing of fails as any
 // does, over to the group's next member.
@@ -797,7 +853,7 @@ func TestVoidMoreIsForItsOwnModel(t *testing.T) {
 	s := New()
 	p, other := provider.Provider{ID: "od", Name: "Open Design"}, provider.Provider{ID: "eyes", Name: "Eyes"}
 	body := []byte(`{"model":"kimi-k9-lab","max_tokens":8192}`)
-	a, _ := s.voidTurnOf(t.Context(), provider.Chat, body, "one", 0).ask(p, "kimi-k9-lab", "od", provider.Chat, body)
+	a, _ := s.voidTurnOf(httptest.NewRequest("POST", "/v1/chat/completions", nil), provider.Chat, body, "one", 0).ask(p, "kimi-k9-lab", "od", provider.Chat, body)
 	ctx := withVoidAsk(t.Context(), a)
 	void := Usage{Output: 8192, Reasoning: 8192}
 	for _, c := range []struct {

@@ -186,6 +186,17 @@ func ownAsked(r *http.Request) bool {
 	return false
 }
 
+// ownCall says r is a request magpie makes of its own rather than an
+// agent's: one held as OwnAgent, or one made in process for an agent's
+// request, a review and an advisor's too, which goes as that agent. An
+// agent's request another magpie passed on is that agent's (ruleAgentOf),
+// though a User-Agent of magpie's sent it here. An image read or a search
+// made there for an agent's request comes as the agent's, and can't be
+// told from it.
+func ownCall(r *http.Request) bool {
+	return ownReview(r) || holdAgent(ruleAgentOf(r)) == OwnAgent
+}
+
 // ownIdentity is who magpie's own ask made for ctx's request is, and
 // whether OwnAgent is set to some accounts: the request's identity
 // before its agent's hold (a gateway key's accounts and limits still

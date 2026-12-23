@@ -4942,7 +4942,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	if isGroup {
 		mostOutput = g.Output
 	}
-	voids := s.voidTurnOf(r.Context(), from, body, stuck, mostOutput)
+	voids := s.voidTurnOf(r, from, body, stuck, mostOutput)
 	// the key or subscription account the last try went to (#557)
 	providerKeyID, providerKeyName, providerAccount := "", "", ""
 	// the native compaction's writer's own failure, told when the other
