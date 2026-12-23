@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -150,13 +149,13 @@ func walkImagesIn(proto provider.Protocol, body []byte, src bool, swap func(imag
 func imageWordIn(proto provider.Protocol, body []byte) bool {
 	switch proto {
 	case provider.Anthropic:
-		return bytes.Contains(body, []byte(`"image"`))
+		return bodyHas(body, `"image"`)
 	case provider.Chat:
-		return bytes.Contains(body, []byte(`"image_url"`))
+		return bodyHas(body, `"image_url"`)
 	case provider.Responses:
-		return bytes.Contains(body, []byte(`"input_image"`))
+		return bodyHas(body, `"input_image"`)
 	case provider.Gemini:
-		return bytes.Contains(body, []byte(`"inlineData"`)) || bytes.Contains(body, []byte(`"fileData"`))
+		return bodyHas(body, `"inlineData"`) || bodyHas(body, `"fileData"`)
 	}
 	return true
 }

@@ -149,6 +149,9 @@ var heldBodies struct {
 	// unq: a held body's long escaped strings as factStringView decoded
 	// them, by the body's first byte, then by where each string starts
 	unq map[*byte]map[*byte]heldString
+	// at: where a held body first holds a needle, or -1, by the body's
+	// first byte (heldIndex)
+	at map[*byte]map[string]int
 }
 
 // heldString is a string value of a held body, decoded: n is its length
@@ -236,6 +239,7 @@ func holdBodyScoped(body []byte, pre *heldLong) func() {
 		delete(heldBodies.facts, key)
 		delete(heldBodies.long, key)
 		delete(heldBodies.unq, key)
+		delete(heldBodies.at, key)
 		next := slices.Delete(slices.Clone(cur), i, i+1)
 		heldBodies.list.Store(&next)
 	}
