@@ -58,6 +58,18 @@ window.endpointTest = async (p, slots) => {
 // asked for (not in it: a draft changed reads as unsaved)
 const tried = new WeakMap();
 
+// testsSaid says on the status line how ids answered a test of them all,
+// results in their order: the first that didn't, with why and how many
+// more, or that each did. The editor's Test models says its own so too.
+window.testsSaid = (ids, results) => {
+  const i = results.findIndex((x) => !x.ok), x = results[i], bad = results.filter((x) => !x.ok).length;
+  // a queued model didn't answer, though it isn't a failure either
+  const k = results.findIndex((x) => x.queued);
+  status(x ? t("{n} of {all} models didn't answer; {model}: {error}", { n: bad, all: ids.length, model: ids[i], error: testSaid(x) })
+    : k >= 0 ? ids[k] + ": " + queuedSaid(results[k])
+    : t("All {n} models answered", { n: ids.length }), x ? "err" : k >= 0 ? "" : "ok");
+};
+
 // addFormTest: the Add form's Test models, its models as picked or typed
 // (draft.extra), each sent a tiny request, as the editor's Test models
 // does; ids, one model's right-click. draw puts the dots on the chips.
@@ -77,13 +89,7 @@ window.addFormTest = async (draw, ids) => {
       const x = r.results[0], api = x.protocol ? apiLabel(x.protocol) : "", took = ledTook(x.ms), model = ids[0], error = testSaid(x);
       status(x.queued ? model + ": " + queuedSaid(x) : x.ok ? (api ? t("{model} answered via {api} in {took}", { model, api, took }) : t("{model} answered in {took}", { model, took }))
         : api ? t("{model} didn't answer via {api}: {error}", { model, api, error }) : t("{model} didn't answer: {error}", { model, error }), x.queued ? "" : x.ok ? "ok" : "err");
-    } else {
-      const i = r.results.findIndex((x) => !x.ok), x = r.results[i], bad = r.results.filter((x) => !x.ok).length;
-      const k = r.results.findIndex((x) => x.queued);
-      status(x ? t("{n} of {all} models didn't answer; {model}: {error}", { n: bad, all: ids.length, model: ids[i], error: testSaid(x) })
-        : k >= 0 ? ids[k] + ": " + queuedSaid(r.results[k])
-        : t("All {n} models answered", { n: ids.length }), x ? "err" : k >= 0 ? "" : "ok");
-    }
+    } else testsSaid(ids, r.results);
   } catch (e) { for (const id of ids) delete got[id]; testErr(e); }
   if (draft === d) draw();
 };
