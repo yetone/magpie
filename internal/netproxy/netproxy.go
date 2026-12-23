@@ -246,6 +246,7 @@ var Elsewhere func(req *http.Request) (res *http.Response, ok bool, err error)
 // is dialed over IPv4 (v4Fallback), and one on the user's own network
 // is given lanDial to connect (lanDialCap).
 func Dispatch(base *http.Transport) http.RoundTripper {
+	held(base)
 	lanDialCap(base)
 	v4Fallback(base)
 	return &dispatch{base: base, own: map[route]*http.Transport{}, moved: Watch()}

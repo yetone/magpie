@@ -98,7 +98,7 @@ func ExplainServer(ctx context.Context, address, msg string) *Why {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	c, err := (&net.Dialer{}).DialContext(ctx, "tcp", w.Addr)
+	c, err := dialTCP(ctx, 0, w.Addr)
 	if err != nil {
 		return w
 	}

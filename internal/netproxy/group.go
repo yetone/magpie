@@ -53,7 +53,7 @@ var GroupSkip, GroupSkipMax = 30 * time.Second, 5 * time.Minute
 var GroupProbeEvery, groupProbeWait = time.Minute, 3 * time.Second
 
 // groupDial connects a measurement to a member; tests replace it.
-var groupDial = (&net.Dialer{}).DialContext
+var groupDial = func(ctx context.Context, _, addr string) (net.Conn, error) { return dialTCP(ctx, 0, addr) }
 
 // groupLog writes a group's moves; tests silence it.
 var groupLog = log.Printf

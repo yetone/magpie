@@ -173,7 +173,7 @@ func DialSOCKS(ctx context.Context, socks *url.URL, addr string) (net.Conn, erro
 	if err != nil || port < 1 || port > 65535 {
 		return nil, fail(fmt.Errorf("bad port %q", portS))
 	}
-	c, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", proxy)
+	c, err := dialTCP(ctx, 15*time.Second, proxy)
 	if err != nil {
 		return nil, fail(err)
 	}

@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -63,6 +64,9 @@ var lanReachHost = func(host string) bool {
 
 // reachDial dials host:port once; swapped in tests.
 var reachDial = func(ctx context.Context, hostport string) error {
+	if err := netguard.Held(hostport); err != nil {
+		return err
+	}
 	c, err := (&net.Dialer{Timeout: reachWait}).DialContext(ctx, "tcp", hostport)
 	if err == nil {
 		c.Close()

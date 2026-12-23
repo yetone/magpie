@@ -305,7 +305,7 @@ func (t *sshTunnel) login(ctx context.Context) (*ssh.Client, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, SSHTimeout)
 	defer cancel()
-	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	raw, err := dialTCP(ctx, 0, addr)
 	if err != nil {
 		return nil, sshWhy(addr, err)
 	}

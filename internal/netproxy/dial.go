@@ -10,9 +10,44 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
+
+// dialTCP connects to addr, wait at most, 0 for as long as ctx: unless
+// the process holds its connections elsewhere (netguard.Hold).
+func dialTCP(ctx context.Context, wait time.Duration, addr string) (net.Conn, error) {
+	if err := netguard.Held(addr); err != nil {
+		return nil, err
+	}
+	return (&net.Dialer{Timeout: wait}).DialContext(ctx, "tcp", addr)
+}
+
+// held has t dial only what the process lets it (netguard.Hold), asked at
+// each dial, of the address it goes to: a proxy's, or a place of a rule's
+// (resolveTLS), as well as a vendor's. A dial that isn't a net.Dialer's own
+// is left as it is: a test's, which takes a vendor's name to its server.
+func held(t *http.Transport) {
+	dial := t.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	} else if reflect.ValueOf(dial).Pointer() != dialerDial {
+		return
+	}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if err := netguard.Held(addr); err != nil {
+			return nil, err
+		}
+		return dial(ctx, network, addr)
+	}
+}
+
+// dialerDial is the code of every net.Dialer's DialContext, the one of
+// http.DefaultTransport and its clones among them.
+var dialerDial = reflect.ValueOf((&net.Dialer{}).DialContext).Pointer()
 
 // DialVia opens a TCP connection to addr (host:port) through the proxy p,
 // for what isn't an HTTP request: a SOCKS5 proxy is asked as DialSOCKS
@@ -20,7 +55,7 @@ import (
 // nil is no proxy.
 func DialVia(ctx context.Context, p *url.URL, addr string) (net.Conn, error) {
 	if p == nil {
-		return (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", addr)
+		return dialTCP(ctx, 15*time.Second, addr)
 	}
 	if IsSOCKS(p) {
 		return DialSOCKS(ctx, p, addr)
@@ -34,7 +69,7 @@ func DialVia(ctx context.Context, p *url.URL, addr string) (net.Conn, error) {
 		proxy = net.JoinHostPort(p.Hostname(), port)
 	}
 	fail := func(err error) error { return fmt.Errorf("proxy connect tcp %s->%s: %w", proxy, addr, err) }
-	c, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", proxy)
+	c, err := dialTCP(ctx, 15*time.Second, proxy)
 	if err != nil {
 		return nil, fail(err)
 	}

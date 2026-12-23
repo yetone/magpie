@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -100,6 +101,9 @@ var nearHost = func(host string) bool {
 
 // dialHost dials one host:port; swapped in tests.
 var dialHost = func(ctx context.Context, hostport string) error {
+	if err := netguard.Held(hostport); err != nil {
+		return err
+	}
 	c, err := (&net.Dialer{Timeout: offlineDial}).DialContext(ctx, "tcp", hostport)
 	if err == nil {
 		c.Close()

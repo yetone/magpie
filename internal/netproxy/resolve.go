@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 type resolveKey struct{}
@@ -68,6 +70,9 @@ var resolveTry = 8 * time.Second
 
 // lookupHost is how a "dns:" place is resolved; swapped in tests.
 var lookupHost = func(ctx context.Context, name string) ([]string, error) {
+	if err := netguard.Held(name); err != nil {
+		return nil, err
+	}
 	return net.DefaultResolver.LookupHost(ctx, name)
 }
 

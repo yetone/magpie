@@ -159,6 +159,9 @@ func vendorClient(p provider.Provider) *http.Client {
 
 // lookupIP resolves a host for a caller's image; a test swaps it.
 var lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
+	if err := netguard.Held(host); err != nil {
+		return nil, err
+	}
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
@@ -185,6 +188,10 @@ func guardDialer(ok func(netip.Addr) bool) *net.Dialer {
 // dialPinned is how a direct request's pinned address is dialled; a test
 // stands a local server in for a TUN behind an address it can't reach.
 var dialPinned = func(ctx context.Context, d *net.Dialer, network, addr string) (net.Conn, error) {
+	// an address d's own rule refuses is told that, below
+	if err := netguard.Held(addr); err != nil && d.Control(network, addr, nil) == nil {
+		return nil, err
+	}
 	return d.DialContext(ctx, network, addr)
 }
 
@@ -270,6 +277,13 @@ func (pt publicTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		})
 		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialPinned(ctx, d, network, addr)
+		}
+	} else {
+		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if err := netguard.Held(addr); err != nil {
+				return nil, err
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
 		}
 	}
 	out := req.Clone(req.Context())

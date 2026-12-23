@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 func TestLocal(t *testing.T) {
@@ -26,6 +28,7 @@ func TestOffline(t *testing.T) {
 	tr := http.DefaultTransport.(*http.Transport)
 	was := tr.DialContext
 	t.Cleanup(func() { tr.DialContext = was })
+	t.Cleanup(netguard.Hold(nil))
 	Offline()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("here")) }))
 	defer srv.Close()
@@ -40,5 +43,12 @@ func TestOffline(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "tests stay off the network") {
 			t.Errorf("models.dev: %v", err)
 		}
+	}
+	// and the connections magpie opens without it (#11244)
+	if err := netguard.Held("api.openai.com:443"); err == nil || !strings.Contains(err.Error(), "tests stay off the network") {
+		t.Errorf("api.openai.com: %v", err)
+	}
+	if err := netguard.Held(srv.Listener.Addr().String()); err != nil {
+		t.Errorf("loopback held: %v", err)
 	}
 }
