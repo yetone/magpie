@@ -61,6 +61,9 @@ var keySurfaceNeither = []string{
 	"POST " + ArtifactPagePath + "{ref}/_api/files",
 	"POST " + ArtifactPagePath + "{ref}/_api/reads", "GET " + ArtifactPagePath + "{ref}/_api/reads/events",
 	"GET " + ArtifactPagePath + "{ref}/_api/session/events",
+	"POST " + ArtifactPagePath + "{ref}/_api/endpoints",
+	"POST " + ArtifactPagePath + "{ref}/_api/server", "GET " + ArtifactPagePath + "{ref}/_api/server/events",
+	"POST " + ArtifactPagePath + "{ref}/_api/desktop", "GET " + ArtifactPagePath + "{ref}/_api/desktop/events",
 	"GET " + ArtifactPagePath + "{ref}/_api/live",
 	"GET " + artifactBlobPath + "{id}", "GET " + BrowserExtensionPath, "GET " + BrowserStatusPath,
 }

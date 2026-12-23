@@ -1,0 +1,519 @@
+package artifact
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/MoeForge/moejs"
+
+	"github.com/yetone/magpie/internal/lazyre"
+)
+
+// Endpoints sandbox (runtime contract 0.2.110): runs an artifact's declared
+// endpoint handler script (and agent run_script invocations) inside an
+// isolated pure-Go moejs JavaScript VM with strict memory (32 MiB) and
+// execution timeout limits, with controlled access to the artifact's db.
+
+const (
+	endpointTimeout = 15 * time.Second
+	endpointHeap    = 32 << 20
+	maxEndpointBody = 64 << 10
+	maxScriptLogs   = 32 << 10
+)
+
+// EndpointRequest is an incoming call to an artifact's endpoint handler.
+type EndpointRequest struct {
+	Method string            `json:"method"`
+	Path   string            `json:"path"`
+	Params map[string]string `json:"params,omitempty"`
+	Query  map[string]string `json:"query,omitempty"`
+	Body   any               `json:"body,omitempty"`
+}
+
+// EndpointResponse is the normalized HTTP-style answer from an endpoint handler.
+type EndpointResponse struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    any               `json:"body"`
+}
+
+// ScriptRunResult is the outcome of running an ad-hoc script against an artifact.
+type ScriptRunResult struct {
+	Result any    `json:"result,omitempty"`
+	Logs   string `json:"logs,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+var (
+	endpointExportDefaultRe = lazyre.New(`(?m)^[ \t]*export[ \t]+default\b[ \t]*`)
+	endpointHeaderNameRe    = lazyre.New(`^[!#$%&'*+.^_` + "`" + `|~0-9A-Za-z-]+$`)
+)
+
+// MatchEndpointPath checks whether method + reqPath matches any declared
+// OpenAPI path template (e.g. "/items/{id}") and extracts path parameters.
+func MatchEndpointPath(paths map[string]map[string]json.RawMessage, method, reqPath string) (map[string]string, bool) {
+	if len(paths) == 0 {
+		return nil, true
+	}
+	method = strings.ToUpper(strings.TrimSpace(method))
+	clean := reqPath
+	if len(clean) > 1 && strings.HasSuffix(clean, "/") {
+		clean = clean[:len(clean)-1]
+	}
+	gotSegs := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	for tmpl, ops := range paths {
+		if !strings.HasPrefix(tmpl, "/") {
+			continue
+		}
+		hasMethod := false
+		for m := range ops {
+			if strings.ToUpper(m) == method {
+				hasMethod = true
+				break
+			}
+		}
+		if !hasMethod {
+			continue
+		}
+		tClean := tmpl
+		if len(tClean) > 1 && strings.HasSuffix(tClean, "/") {
+			tClean = tClean[:len(tClean)-1]
+		}
+		tSegs := strings.Split(strings.TrimPrefix(tClean, "/"), "/")
+		if len(tSegs) != len(gotSegs) {
+			continue
+		}
+		params := map[string]string{}
+		matched := true
+		for i, ts := range tSegs {
+			if strings.HasPrefix(ts, "{") && strings.HasSuffix(ts, "}") && len(ts) > 2 {
+				if gotSegs[i] == "" {
+					matched = false
+					break
+				}
+				params[ts[1:len(ts)-1]] = gotSegs[i]
+			} else if ts != gotSegs[i] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return params, true
+		}
+	}
+	return nil, false
+}
+
+// EndpointHandlerFile locates the endpoint script file inside version n of
+// artifact id, honoring EndpointsConfig.Entry or standard defaults.
+func EndpointHandlerFile(a *Artifact, n int) (name string, src string, err error) {
+	v := a.Version(n)
+	if v == nil {
+		return "", "", ErrNotFound
+	}
+	var candidates []string
+	if raw, ok := v.Capabilities["endpoints"]; ok {
+		if cfg, perr := ParseEndpointsConfig(raw); perr == nil && cfg.Entry != "" {
+			candidates = append(candidates, cfg.Entry)
+		}
+	}
+	candidates = append(candidates, "_endpoints.js", "endpoints.js", "server/endpoints.js", "api/endpoints.js")
+	for _, c := range candidates {
+		p, _, ferr := File(a.ID, v.N, c)
+		if ferr != nil {
+			continue
+		}
+		b, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return "", "", rerr
+		}
+		return c, string(b), nil
+	}
+	return "", "", ErrNotFound
+}
+
+func normalizeHandlerModule(code string) string {
+	// Rewrite leading `export default` into `__epExport =` so plain ES modules run in moejs.
+	if loc := endpointExportDefaultRe.FindStringIndex(code); loc != nil {
+		code = code[:loc[0]] + "globalThis.__epExport = " + code[loc[1]:]
+	}
+	return code
+}
+
+func bindDBHelpers(vm *moejs.Runtime, db *DB) error {
+	if db == nil {
+		return vm.SetGlobal("__magpieDB", map[string]any{})
+	}
+	toJS := func(v any) (moejs.Value, error) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		return vm.ParseJSON(b)
+	}
+	fromJS := func(v moejs.Value) (any, error) {
+		if v.IsNullish() {
+			return nil, nil
+		}
+		b, err := vm.AppendJSON(nil, v)
+		if err != nil {
+			return nil, err
+		}
+		var out any
+		if err := json.Unmarshal(b, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	helpers := map[string]any{
+		"get": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			p := ""
+			if len(args) > 0 && !args[0].IsNullish() {
+				p = args[0].String()
+			}
+			d, err := db.Get(p)
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			if d == nil {
+				return moejs.Null(), nil
+			}
+			return toJS(d)
+		}),
+		"set": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			if len(args) < 2 {
+				return moejs.Undefined(), errors.New("db.set(path, data) requires 2 arguments")
+			}
+			raw, err := fromJS(args[1])
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			m, ok := raw.(map[string]any)
+			if !ok {
+				return moejs.Undefined(), errors.New("db.set data must be a plain object")
+			}
+			if err := db.Set(args[0].String(), m); err != nil {
+				return moejs.Undefined(), err
+			}
+			return moejs.Bool(true), nil
+		}),
+		"update": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			if len(args) < 2 {
+				return moejs.Undefined(), errors.New("db.update(path, data) requires 2 arguments")
+			}
+			raw, err := fromJS(args[1])
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			m, ok := raw.(map[string]any)
+			if !ok {
+				return moejs.Undefined(), errors.New("db.update data must be a plain object")
+			}
+			if err := db.Update(args[0].String(), m); err != nil {
+				return moejs.Undefined(), err
+			}
+			return moejs.Bool(true), nil
+		}),
+		"delete": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			if len(args) < 1 {
+				return moejs.Undefined(), errors.New("db.delete(path) requires a path")
+			}
+			if err := db.Delete(args[0].String()); err != nil {
+				return moejs.Undefined(), err
+			}
+			return moejs.Bool(true), nil
+		}),
+		"query": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			if len(args) < 1 {
+				return moejs.Undefined(), errors.New("db.query(collection, opts?) requires a collection")
+			}
+			q := Query{Collection: args[0].String()}
+			if len(args) > 1 && !args[1].IsNullish() {
+				b, err := vm.AppendJSON(nil, args[1])
+				if err == nil {
+					_ = json.Unmarshal(b, &q)
+					if q.Collection == "" {
+						q.Collection = args[0].String()
+					}
+				}
+			}
+			docs, err := db.Run(q)
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			if docs == nil {
+				docs = []*Doc{}
+			}
+			return toJS(docs)
+		}),
+	}
+	return vm.SetGlobal("__magpieDB", helpers)
+}
+
+func runMoeJSAsync(ctx context.Context, setupCode string, db *DB) (val any, logs string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, endpointTimeout)
+	defer cancel()
+
+	vm := moejs.NewRuntime(moejs.Options{MutableIntrinsics: true, MaxDynamicSource: -1, MemoryLimit: endpointHeap})
+	watch := make(chan struct{})
+	defer close(watch)
+	go func() {
+		select {
+		case <-watch:
+		case <-ctx.Done():
+			vm.Interrupt(ctx.Err())
+		}
+	}()
+
+	var logBuf strings.Builder
+	logFn := moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		parts := make([]string, len(args))
+		for i, a := range args {
+			parts[i] = a.String()
+		}
+		line := strings.Join(parts, " ") + "\n"
+		if logBuf.Len()+len(line) <= maxScriptLogs {
+			logBuf.WriteString(line)
+		}
+		return moejs.Undefined(), nil
+	})
+	_ = vm.SetGlobal("console", map[string]any{"log": logFn, "info": logFn, "warn": logFn, "error": logFn})
+	if err := bindDBHelpers(vm, db); err != nil {
+		return nil, "", err
+	}
+
+	var doneVal []byte
+	var doneErr string
+	settled := false
+	_ = vm.SetGlobal("__epResolve", moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		settled = true
+		if len(args) > 0 && !args[0].IsUndefined() {
+			b, jerr := vm.AppendJSON(nil, args[0])
+			if jerr != nil {
+				doneErr = "handler returned a non-JSON value: " + jerr.Error()
+			} else {
+				doneVal = b
+			}
+		} else {
+			doneVal = []byte("null")
+		}
+		return moejs.Undefined(), nil
+	}))
+	_ = vm.SetGlobal("__epReject", moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		settled = true
+		if len(args) > 0 && !args[0].IsNullish() {
+			doneErr = args[0].String()
+		} else {
+			doneErr = "endpoint handler rejected"
+		}
+		return moejs.Undefined(), nil
+	}))
+
+	prog, cerr := moejs.CompileScript("endpoints.js", setupCode)
+	if cerr != nil {
+		return nil, logBuf.String(), fmt.Errorf("syntax error: %w", cerr)
+	}
+	if _, rerr := vm.RunScript(prog); rerr != nil {
+		return nil, logBuf.String(), rerr
+	}
+	if !settled {
+		return nil, logBuf.String(), errors.New("endpoint promise did not settle synchronously")
+	}
+	if doneErr != "" {
+		return nil, logBuf.String(), errors.New(doneErr)
+	}
+	var out any
+	if len(doneVal) > 0 {
+		if uerr := json.Unmarshal(doneVal, &out); uerr != nil {
+			return nil, logBuf.String(), fmt.Errorf("malformed JSON answer: %w", uerr)
+		}
+	}
+	return out, logBuf.String(), nil
+}
+
+// InvokeEndpoint executes the artifact's endpoint handler for req inside an
+// isolated moejs sandbox with db access scoped to who.
+func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointRequest, who Viewer) (*EndpointResponse, error) {
+	a, err := Get(id)
+	if err != nil {
+		return nil, err
+	}
+	v := a.Version(version)
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	if !v.Capabilities.Has("endpoints") {
+		return nil, fmt.Errorf("not_granted: this version does not declare endpoints")
+	}
+	cfg, err := ParseEndpointsConfig(v.Capabilities["endpoints"])
+	if err != nil {
+		return nil, err
+	}
+	req.Method = strings.ToUpper(strings.TrimSpace(req.Method))
+	if req.Method == "" {
+		req.Method = "GET"
+	}
+	if !endpointMethods[req.Method] {
+		return nil, fmt.Errorf("invalid_request: unsupported method %q", req.Method)
+	}
+	if !strings.HasPrefix(req.Path, "/") || len(req.Path) > 200 {
+		return nil, errors.New("invalid_request: path must start with '/' and be at most 200 chars")
+	}
+	params, ok := MatchEndpointPath(cfg.Paths, req.Method, req.Path)
+	if !ok {
+		return nil, fmt.Errorf("invalid_request: no endpoint for %s %s is declared by this artifact", req.Method, req.Path)
+	}
+	req.Params = params
+
+	_, handlerSrc, herr := EndpointHandlerFile(a, v.N)
+	if herr != nil {
+		if errors.Is(herr, ErrNotFound) {
+			return nil, errors.New("tool_error: no endpoint handler script found (add _endpoints.js or set capabilities.endpoints.entry)")
+		}
+		return nil, herr
+	}
+
+	db, err := OpenDB(a.ID, v.N, who)
+	if err != nil {
+		return nil, err
+	}
+
+	reqJSON, _ := json.Marshal(map[string]any{
+		"method": req.Method,
+		"path":   req.Path,
+		"params": req.Params,
+		"query":  req.Query,
+		"body":   req.Body,
+		"viewer": map[string]any{
+			"id":      who.ID,
+			"level":   who.Level.String(),
+			"isOwner": who.Level >= LevelOwner || who.Agent,
+		},
+	})
+	artJSON, _ := json.Marshal(map[string]any{"id": a.ID, "version": v.N})
+
+	driver := fmt.Sprintf(`
+const module = { exports: {} };
+const exports = module.exports;
+const db = {
+  get: async (p) => __magpieDB.get(p),
+  set: async (p, d) => __magpieDB.set(p, d),
+  update: async (p, d) => __magpieDB.update(p, d),
+  delete: async (p) => __magpieDB.delete(p),
+  query: async (c, o) => __magpieDB.query(c, o),
+};
+%s;
+(async () => {
+  const req = %s;
+  const ctx = { db, artifact: %s, env: {} };
+  const target = globalThis.__epExport || module.exports.default || module.exports;
+  let res;
+  if (typeof target === "function") {
+    res = await target(req, ctx);
+  } else if (target && typeof target.fetch === "function") {
+    res = await target.fetch(req, ctx);
+  } else if (target && typeof target === "object") {
+    const key = req.method + " " + req.path;
+    const fn = target[key] || target[req.path] || target[req.method.toLowerCase()];
+    if (typeof fn === "function") {
+      res = await fn(req, ctx);
+    } else {
+      throw new Error("no handler matched " + key);
+    }
+  } else {
+    throw new Error("endpoint module must export a handler function or { fetch }");
+  }
+  if (res && typeof res === "object" && !Array.isArray(res) && typeof res.status === "number") {
+    return res;
+  }
+  return { status: 200, body: res === undefined ? null : res };
+})().then(__epResolve, (e) => __epReject(e && e.message ? e.message : String(e)));
+`, normalizeHandlerModule(handlerSrc), string(reqJSON), string(artJSON))
+
+	raw, _, rerr := runMoeJSAsync(ctx, driver, db)
+	if rerr != nil {
+		return nil, fmt.Errorf("tool_error: %w", rerr)
+	}
+	return normalizeEndpointResponse(raw)
+}
+
+func normalizeEndpointResponse(raw any) (*EndpointResponse, error) {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return &EndpointResponse{Status: 200, Body: raw}, nil
+	}
+	status := 200
+	if sv, has := m["status"]; has {
+		sf, ok := sv.(float64)
+		if !ok || sf != float64(int(sf)) || int(sf) < 200 || int(sf) > 599 {
+			return nil, errors.New("tool_error: handler returned invalid HTTP status")
+		}
+		status = int(sf)
+	}
+	var hdrs map[string]string
+	if hv, has := m["headers"]; has && hv != nil {
+		hm, ok := hv.(map[string]any)
+		if !ok {
+			return nil, errors.New("tool_error: handler returned malformed headers")
+		}
+		hdrs = map[string]string{}
+		for k, v := range hm {
+			vs, ok := v.(string)
+			if !ok || !endpointHeaderNameRe.MatchString(k) || strings.ContainsAny(vs, "\r\n\x00") {
+				continue
+			}
+			low := strings.ToLower(k)
+			if low == "set-cookie" || low == "set-cookie2" {
+				continue
+			}
+			hdrs[k] = vs
+		}
+	}
+	return &EndpointResponse{Status: status, Headers: hdrs, Body: m["body"]}, nil
+}
+
+// RunEndpointScript executes an ad-hoc JS snippet against artifact id's db
+// (used by agent MCP `artifact_endpoints` action `run_script`).
+func RunEndpointScript(ctx context.Context, id string, version int, code string, args json.RawMessage, who Viewer) (*ScriptRunResult, error) {
+	a, err := Get(id)
+	if err != nil {
+		return nil, err
+	}
+	v := a.Version(version)
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	db, err := OpenDB(a.ID, v.N, who)
+	if err != nil {
+		return nil, err
+	}
+	argsLiteral := "{}"
+	if len(args) > 0 && json.Valid(args) {
+		argsLiteral = string(args)
+	}
+	driver := fmt.Sprintf(`
+const db = {
+  get: async (p) => __magpieDB.get(p),
+  set: async (p, d) => __magpieDB.set(p, d),
+  update: async (p, d) => __magpieDB.update(p, d),
+  delete: async (p) => __magpieDB.delete(p),
+  query: async (c, o) => __magpieDB.query(c, o),
+};
+const args = %s;
+(async () => {
+%s
+})().then(__epResolve, (e) => __epReject(e && e.message ? e.message : String(e)));
+`, argsLiteral, code)
+
+	res, logs, rerr := runMoeJSAsync(ctx, driver, db)
+	out := &ScriptRunResult{Result: res, Logs: logs}
+	if rerr != nil {
+		out.Error = rerr.Error()
+	}
+	return out, nil
+}

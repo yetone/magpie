@@ -55,8 +55,9 @@ type RuntimeConfig struct {
 }
 
 // SharedCaps are the capabilities a shared copy is served on
-// usemagpie.ai: its data, its room, and who is viewing.
-var SharedCaps = []string{"db", "room", "user"}
+// usemagpie.ai: its data, its room, who is viewing, its endpoints, and its
+// sync server.
+var SharedCaps = []string{"db", "room", "user", "endpoints", "server"}
 
 // SharedRuntime is the runtime a shared copy of version v runs (v nil: a
 // page that declares nothing): window.claude is there, so a page written

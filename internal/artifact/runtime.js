@@ -48,6 +48,10 @@
     ui: !!C.caps.ui && !!C.origin && window.parent !== window,
     trace: !!C.caps.trace,
     session: !!C.caps.session,
+    endpoints: !!C.caps.endpoints,
+    server: !!C.caps.server,
+    call: !!C.caps.call && !!C.origin && window.parent !== window,
+    desktop: !!C.caps.desktop && !!C.origin && window.parent !== window,
   };
   if (!C.shared) {
     DEVICE_CAPS.forEach(function (dc) { served[dc] = !!C.caps[dc] && !!C.origin && window.parent !== window; });
@@ -62,8 +66,8 @@
   // capabilities. The frame says hello to its parent, which answers with
   // the session, again when the token is renewed; it relays the room's
   // socket too ({type: "live"}). Only the parent is heard.
-  var ST = "artifact-share", session = null, sessionWait = [], fromShare = null;
-  var waitsSession = C.shared && window.parent !== window && !!(C.caps.db || C.caps.room || C.caps.user);
+  var ST = "artifact-share", session = null, sessionWait = [], fromShare = null, onSharedServer = null;
+  var waitsSession = C.shared && window.parent !== window && !!(C.caps.db || C.caps.room || C.caps.user || C.caps.endpoints || C.caps.server);
   function adopt(s) {
     if (!s || typeof s.api !== "string" || typeof s.token !== "string" || !s.viewer || typeof s.viewer !== "object") return;
     C.api = s.api;
@@ -72,14 +76,16 @@
     session = s;
     if (!first) return;
     var caps = s.caps && typeof s.caps === "object" ? s.caps : {};
-    C.caps = Object.assign({}, C.caps, { db: caps.db, room: caps.room, user: caps.user });
-    ["db", "room", "user"].forEach(function (k) { if (!C.caps[k]) delete C.caps[k]; });
+    C.caps = Object.assign({}, C.caps, { db: caps.db, room: caps.room, user: caps.user, endpoints: caps.endpoints, server: caps.server });
+    ["db", "room", "user", "endpoints", "server"].forEach(function (k) { if (!C.caps[k]) delete C.caps[k]; });
     C.viewer = { id: typeof s.viewer.id === "string" ? s.viewer.id : "", name: typeof s.viewer.name === "string" ? s.viewer.name : "", owner: !!s.viewer.owner, guest: !!s.viewer.guest };
     level = LEVELS[s.viewer.level] != null ? LEVELS[s.viewer.level] : LEVELS.view;
     served.db = !!C.caps.db;
     served.user = !!C.caps.user;
     // nobody signed in isn't in the room
     served.room = !!C.caps.room && !!C.viewer.id;
+    served.endpoints = !!C.caps.endpoints;
+    served.server = !!C.caps.server;
     whoAmI();
     sessionWait.splice(0).forEach(function (f) { f(); });
   }
@@ -1555,6 +1561,18 @@
         case "room-follow-stop":
           if (followCmd) followCmd("stop");
           break;
+        case "call-done":
+          if (callWait[d.req]) callWait[d.req](d);
+          break;
+        case "call-ev":
+          handleCallEvent(d.ev);
+          break;
+        case "desktop-done":
+          if (desktopWait[d.req]) desktopWait[d.req](d);
+          break;
+        case "desktop-ev":
+          handleDesktopEvent(d.ev);
+          break;
         case "abort":
           if (asking[d.id]) asking[d.id].abort();
           break;
@@ -1717,12 +1735,12 @@
       toShell({ type: "hover", rect: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null });
     }, true);
     window.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && (cmode || Object.keys(swait).length || dstate === "starting" || Object.keys(pwait).length || Object.keys(mwait).some(function (k) { return mwait[k].asks; }))) toShell({ type: "escape" });
+      if (e.key === "Escape" && (cmode || Object.keys(swait).length || dstate === "starting" || Object.keys(pwait).length || Object.keys(desktopWait).length || Object.keys(mwait).some(function (k) { return mwait[k].asks; }))) toShell({ type: "escape" });
     }, true);
     window.addEventListener("scroll", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); if (cmode && !ca && hovered) { hovered = null; toShell({ type: "hover", rect: null }); } }, true);
     window.addEventListener("resize", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); });
     var hello = function () {
-      toShell({ type: "hello", follows: follows, devices: declaredDevices });
+      toShell({ type: "hello", follows: follows, devices: declaredDevices, desktop: !!served.desktop });
       if (typeof MutationObserver === "function") {
         new MutationObserver(function () { if (cpins.length) place(); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
       }
@@ -3042,7 +3060,7 @@
     : [];
   var cAsks = served.comments && !composerOnly;
   var anyDevice = declaredDevices.length > 0 && framed;
-  var asksViewer = served.dictation || served.mcp || served.files || cAsks || served.paste || anyDevice || (served.network && netOrigins.length > 0);
+  var asksViewer = served.dictation || served.mcp || served.files || cAsks || served.paste || anyDevice || (served.network && netOrigins.length > 0) || served.desktop;
   function mState(server) {
     if (!served.mcp || !shellUp) return "unavailable";
     if (server === null) {
@@ -3124,6 +3142,7 @@
             files: !!served.files,
             comments: !!cAsks,
             network: netOrigins.slice(),
+            desktop: !!served.desktop,
           }
         });
       }).then(function () {});
@@ -3630,6 +3649,7 @@
       return;
     }
     if (m.t === "changed") return heard(Array.isArray(m.paths) ? m.paths.map(String) : null);
+    if (m.t === "server" && onSharedServer) return onSharedServer(m);
     if (m.t === "error") {
       var code = String(m.code || "upstream_error"), message = String(m.message || code);
       if (m.ref == null) {
@@ -4830,16 +4850,747 @@
     }
   }
 
+  // -- endpoints (contract 0.2.110) ---------------------------------------
+  var epErr = function (code, message) {
+    var e = new Error(message || code);
+    e.name = "EndpointsError";
+    e.code = code;
+    return e;
+  };
+  var endpoints = (function () {
+    var METHODS = { GET: 1, POST: 1, PUT: 1, PATCH: 1, DELETE: 1 };
+    var PATH_RE = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
+    var HDR_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+    var cachedRaw = null, cachedSpec = null, cachedCompiled = null;
+    function getSpec() {
+      var rawCfg = C.caps.endpoints && typeof C.caps.endpoints === "object" ? C.caps.endpoints : {};
+      if (cachedSpec && cachedRaw === rawCfg) return { spec: cachedSpec, compiled: cachedCompiled };
+      cachedRaw = rawCfg;
+      var pathsCopy = {};
+      if (rawCfg.paths && typeof rawCfg.paths === "object" && !Array.isArray(rawCfg.paths)) {
+        try {
+          var parsed = JSON.parse(JSON.stringify(rawCfg.paths));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            Object.keys(parsed).forEach(function (k) {
+              if (parsed[k] && typeof parsed[k] === "object" && !Array.isArray(parsed[k])) pathsCopy[k] = parsed[k];
+            });
+          }
+        } catch (e) {}
+      }
+      var infoObj = rawCfg.info && typeof rawCfg.info === "object" ? rawCfg.info : {};
+      cachedSpec = deepFreeze({
+        openapi: typeof rawCfg.openapi === "string" ? rawCfg.openapi : "3.1.0",
+        info: { title: typeof infoObj.title === "string" ? infoObj.title : "", version: typeof infoObj.version === "string" ? infoObj.version : "" },
+        paths: pathsCopy
+      });
+      cachedCompiled = Object.keys(cachedSpec.paths).filter(function (p) { return p.indexOf("/") === 0; }).map(function (p) {
+        var methods = {};
+        Object.keys(cachedSpec.paths[p] || {}).forEach(function (m) {
+          var up = m.toUpperCase();
+          if (METHODS[up]) methods[up] = 1;
+        });
+        var clean = p.length > 1 && p.slice(-1) === "/" ? p.slice(0, -1) : p;
+        var segs = clean.slice(1).split("/").map(function (s) { return /^\{.+\}$/.test(s) ? null : s; });
+        return { segs: segs, methods: methods };
+      });
+      return { spec: cachedSpec, compiled: cachedCompiled };
+    }
+    function matchesSpec(method, p) {
+      var compiled = getSpec().compiled;
+      if (!compiled.length) return true;
+      var clean = p.length > 1 && p.slice(-1) === "/" ? p.slice(0, -1) : p;
+      var segs = clean.slice(1).split("/");
+      return compiled.some(function (r) {
+        return r.methods[method] && r.segs.length === segs.length && r.segs.every(function (s, i) { return s === null ? segs[i] !== "" : s === segs[i]; });
+      });
+    }
+    function toResponse(raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      var status = raw.status;
+      if (typeof status !== "number" || Math.floor(status) !== status || status < 200 || status > 599) return null;
+      var empty = status === 204 || status === 205 || status === 304;
+      var hdrs = new Headers();
+      if (raw.headers && typeof raw.headers === "object") {
+        Object.keys(raw.headers).forEach(function (k) {
+          var v = raw.headers[k];
+          if (typeof v === "string" && HDR_RE.test(k) && !/^set-cookie2?$/i.test(k) && !/[\r\n\0]/.test(v)) hdrs.append(k, v);
+        });
+      }
+      if (!empty && !hdrs.has("content-type")) hdrs.set("content-type", "application/json");
+      return new Response(empty ? null : JSON.stringify(raw.body === undefined ? null : raw.body), { status: status, headers: hdrs });
+    }
+    return freeze({
+      openapi: function () { return Promise.resolve(getSpec().spec); },
+      fetch: function (p, init) {
+        if (typeof p !== "string" || p.indexOf("/") !== 0) return Promise.reject(epErr("invalid_request", 'path must be a string starting with "/"'));
+        if (p.length > 200) return Promise.reject(epErr("invalid_request", "path exceeds 200 characters"));
+        if (!PATH_RE.test(p)) return Promise.reject(epErr("invalid_request", "path may hold only URL path characters"));
+        if (init !== undefined && (!init || typeof init !== "object" || Array.isArray(init))) return Promise.reject(epErr("invalid_request", "init must be an object"));
+        var o = init || {};
+        var method = o.method === undefined ? "GET" : String(o.method).toUpperCase();
+        if (!METHODS[method]) return Promise.reject(epErr("invalid_request", "method must be GET, POST, PUT, PATCH, or DELETE"));
+        var reqBody = { t: C.token, method: method, path: p };
+        if (o.query !== undefined) {
+          if (!o.query || typeof o.query !== "object" || Array.isArray(o.query)) return Promise.reject(epErr("invalid_request", "query must be a plain object of strings"));
+          var qs = JSON.stringify(o.query), qobj = JSON.parse(qs), qkeys = Object.keys(qobj);
+          if (qkeys.length > 32 || qs.length > 16384 || qkeys.some(function (k) { return !k || k.length > 64 || typeof qobj[k] !== "string"; })) {
+            return Promise.reject(epErr("invalid_request", "query must have at most 32 string entries (<=16 KiB)"));
+          }
+          reqBody.query = qobj;
+        }
+        if (o.body !== undefined) {
+          if (method === "GET") return Promise.reject(epErr("invalid_request", "a GET carries no body"));
+          var bs;
+          try { bs = JSON.stringify(o.body); } catch (e) { return Promise.reject(epErr("invalid_request", "body must be JSON-serializable")); }
+          if (typeof bs !== "string" || bs.length > 65536) return Promise.reject(epErr("invalid_request", "body must be JSON-serializable and <=64 KiB"));
+          reqBody.body = JSON.parse(bs);
+        }
+        if (!matchesSpec(method, p)) return Promise.reject(epErr("invalid_request", "no endpoint for " + method + " " + p + " is declared by this artifact"));
+        var sig = o.signal;
+        if (sig != null && !(sig instanceof AbortSignal)) return Promise.reject(epErr("invalid_request", "signal must be an AbortSignal"));
+        if (sig && sig.aborted) return Promise.reject(epErr("cancelled", "the call was cancelled"));
+        var url = C.shared && session ? session.api + "/endpoints" : C.api + "/endpoints";
+        var tok = C.shared && session ? session.token : C.token;
+        reqBody.t = tok;
+        return fetch(url, { method: "POST", body: JSON.stringify(reqBody), headers: { "Content-Type": "text/plain" }, cache: "no-store", signal: sig }).then(function (r) {
+          return r.json().catch(function () { return { error: { code: "upstream_error", message: "status " + r.status } }; }).then(function (j) {
+            if (j && j.error) throw epErr(j.error.code || "tool_error", j.error.message || "endpoint error");
+            var resp = toResponse(j);
+            if (!resp) throw epErr("tool_error", "handler returned a malformed response");
+            return resp;
+          });
+        }, function (e) {
+          if (e && e.name === "AbortError") throw epErr("cancelled", "the call was cancelled");
+          throw epErr("upstream_error", (e && e.message) || "endpoint unreachable");
+        });
+      }
+    });
+  })();
+
+  // -- server (local-first sync engine, contract 0.2.110) -----------------
+  var server = (function () {
+    var cfg = C.caps.server && typeof C.caps.server === "object" ? C.caps.server : {};
+    var scope = cfg.scope || "artifact";
+    var seq = 0, journal = [], state = {}, computed = {}, texts = {}, files = {}, unsent = [];
+    var syncState = "idle", es = null, syncing = null;
+    var jSubs = new Set(), uSubs = new Set(), cSubs = new Set(), sSubs = new Set(), tSubs = {};
+    var UKEY = "magpie.srv." + (C.id || "local") + ".unsent";
+    try {
+      var saved = localStorage.getItem(UKEY);
+      if (saved) { var parsed = JSON.parse(saved); if (Array.isArray(parsed)) unsent = parsed; }
+    } catch (e) {}
+    function persistUnsent() {
+      try {
+        if (unsent.length) localStorage.setItem(UKEY, JSON.stringify(unsent));
+        else localStorage.removeItem(UKEY);
+      } catch (e) {}
+      uSubs.forEach(function (fn) { try { fn(unsent.slice()); } catch (e) { fail(null, e); } });
+    }
+    function setSyncState(next) {
+      if (syncState === next) return;
+      syncState = next;
+      sSubs.forEach(function (fn) { try { fn(syncState); } catch (e) { fail(null, e); } });
+    }
+    function emitText(k) {
+      if (!tSubs[k]) return;
+      var val = texts[k] || "";
+      tSubs[k].forEach(function (fn) { try { fn(val); } catch (e) { fail(null, e); } });
+    }
+    function applySnap(snap) {
+      if (!snap || typeof snap !== "object") return;
+      if (typeof snap.seq === "number") seq = Math.max(seq, snap.seq);
+      if (snap.state && typeof snap.state === "object") state = snap.state;
+      if (snap.computed && typeof snap.computed === "object") {
+        computed = snap.computed;
+        cSubs.forEach(function (fn) { try { fn(Object.assign({}, computed)); } catch (e) { fail(null, e); } });
+      }
+      if (snap.texts && typeof snap.texts === "object") {
+        var prevTexts = texts;
+        texts = snap.texts;
+        Object.keys(texts).forEach(function (k) { if (prevTexts[k] !== texts[k]) emitText(k); });
+      }
+      if (snap.files && typeof snap.files === "object") files = snap.files;
+      if (Array.isArray(snap.journal) && snap.journal.length) {
+        var known = {};
+        journal.forEach(function (o) { known[o.id] = 1; });
+        var added = [];
+        snap.journal.forEach(function (o) { if (!known[o.id]) { journal.push(o); added.push(o); } });
+        if (added.length) jSubs.forEach(function (fn) { try { fn(added.slice()); } catch (e) { fail(null, e); } });
+      }
+    }
+    function srvPost(body) {
+      var url = C.shared && session ? session.api + "/server" : C.api + "/server";
+      var tok = C.shared && session ? session.token : C.token;
+      return fetch(url, { method: "POST", body: JSON.stringify(Object.assign({ t: tok }, body)), headers: { "Content-Type": "text/plain" }, cache: "no-store" })
+        .then(function (r) {
+          return r.json().catch(function () { return { error: { code: "unavailable", message: "status " + r.status } }; });
+        })
+        .then(function (j) {
+          if (j && j.error) throw dbError(j.error.code || "unavailable", j.error.message || "server error");
+          return j;
+        });
+    }
+    function ensureSSE() {
+      if (C.shared) {
+        onSharedServer = function (m) {
+          if (typeof m.seq === "number" && m.seq > seq) doSync();
+        };
+        return;
+      }
+      if (es || typeof EventSource !== "function") return;
+      es = new EventSource(C.api + "/server/events?t=" + encodeURIComponent(C.token));
+      es.onmessage = function (ev) {
+        try {
+          var m = JSON.parse(ev.data || "{}");
+          if (typeof m.seq === "number" && m.seq > seq) doSync();
+        } catch (e) {}
+      };
+    }
+    function doSync() {
+      if (syncing) return syncing;
+      ensureSSE();
+      setSyncState("syncing");
+      var batch = unsent.slice();
+      syncing = srvPost({ op: batch.length ? "sync" : "get", sinceSeq: seq, ops: batch }).then(function (snap) {
+        if (batch.length) {
+          var sentIds = {};
+          batch.forEach(function (o) { sentIds[o.id] = 1; });
+          unsent = unsent.filter(function (o) { return !sentIds[o.id]; });
+          persistUnsent();
+        }
+        applySnap(snap);
+        setSyncState("synced");
+        return snap;
+      }, function (err) {
+        setSyncState("offline");
+        throw err;
+      }).finally(function () { syncing = null; });
+      return syncing;
+    }
+    function enqueue(op) {
+      var item = Object.assign({ id: "op_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8) }, op);
+      // Optimistic local apply
+      if (item.kind === "text" && item.key && item.textOp) {
+        var cur = texts[item.key] || "";
+        if (typeof item.textOp.set === "string") texts[item.key] = item.textOp.set;
+        else {
+          var idx = Math.max(0, Math.min(cur.length, item.textOp.index | 0));
+          var del = Math.max(0, Math.min(cur.length - idx, item.textOp.delete | 0));
+          texts[item.key] = cur.slice(0, idx) + String(item.textOp.insert || "") + cur.slice(idx + del);
+        }
+        emitText(item.key);
+      } else if ((item.kind === "set" || !item.kind) && item.key) {
+        state[item.key] = item.value;
+      } else if (item.kind === "delete" && item.key) {
+        delete state[item.key];
+      }
+      unsent.push(item);
+      persistUnsent();
+      return doSync().then(function () { return item; }, function () { return item; });
+    }
+    return freeze({
+      scope: scope,
+      sync: doSync,
+      state: function () { return Object.assign({}, state); },
+      onState: function (fn) { sSubs.add(fn); return function () { sSubs.delete(fn); }; },
+      journal: freeze({
+        append: function (op) { return enqueue(op && typeof op === "object" ? op : { kind: "custom", value: op }); },
+        list: function (since) {
+          var s = Number(since) || 0;
+          return journal.filter(function (o) { return (o.seq || 0) > s; });
+        },
+        onAppend: function (fn) { jSubs.add(fn); return function () { jSubs.delete(fn); }; }
+      }),
+      unsent: freeze({
+        list: function () { return unsent.slice(); },
+        count: function () { return unsent.length; },
+        flush: doSync,
+        onChange: function (fn) { uSubs.add(fn); return function () { uSubs.delete(fn); }; }
+      }),
+      computed: freeze({
+        get: function (k) { return computed[k]; },
+        all: function () { return Object.assign({}, computed); },
+        onChange: function (fn) { cSubs.add(fn); return function () { cSubs.delete(fn); }; }
+      }),
+      text: freeze({
+        get: function (k) { return texts[k] || ""; },
+        set: function (k, v) { return enqueue({ kind: "text", key: String(k), textOp: { set: String(v) } }); },
+        splice: function (k, index, delCount, insert) { return enqueue({ kind: "text", key: String(k), textOp: { index: index | 0, delete: delCount | 0, insert: String(insert || "") } }); },
+        onChange: function (k, fn) {
+          k = String(k);
+          (tSubs[k] = tSubs[k] || new Set()).add(fn);
+          return function () { if (tSubs[k]) tSubs[k].delete(fn); };
+        }
+      }),
+      files: freeze({
+        list: function () { return doSync().then(function () { return Object.values(files); }); },
+        put: function (name, data, contentType) {
+          return srvPost({ op: "file_put", name: String(name), text: String(data || ""), contentType: contentType || "text/plain" }).then(function (r) {
+            if (r && r.file) files[r.file.name] = r.file;
+            return r.file;
+          });
+        },
+        get: function (name) { return doSync().then(function () { return files[String(name)] || null; }); },
+        delete: function (name) {
+          return srvPost({ op: "file_delete", name: String(name) }).then(function (r) {
+            delete files[String(name)];
+            return !!(r && r.deleted);
+          });
+        }
+      })
+    });
+  })();
+
+  // -- call (full-duplex voice session, contract 0.2.110) -----------------
+  var callReqN = 0, callWait = {}, handleCallEvent = function () {};
+  var voiceCall = (function () {
+    var curState = "idle", starting = false, activeTools = null, sharedSrc = null;
+    var stateSubs = new Set();
+    var evNames = { user: "onUser", reply: "onReply", replyText: "onReplyText", word: "onWord", record: "onRecord", error: "onError", switch: "onSwitch", closing: "onClosing", share: "onShare", end: "onEnd" };
+    var evSubs = {};
+    Object.keys(evNames).forEach(function (k) { evSubs[k] = new Set(); });
+    function callErr(code, msg) { var e = new Error(msg || code); e.name = "CallError"; e.code = code; return e; }
+    function emit(set, payload) {
+      Array.from(set).forEach(function (fn) { try { fn(payload); } catch (e) { fail(null, e); } });
+    }
+    function setShared(next) {
+      if (sharedSrc && sharedSrc.stream) sharedSrc.stream.getTracks().forEach(function (tr) { tr.stop(); });
+      sharedSrc = next;
+      emit(evSubs.share, { source: next ? next.source : null, stream: next ? next.stream : null });
+    }
+    function setState(st, reason) {
+      if (st === curState) return;
+      curState = st;
+      starting = false;
+      if (st === "idle") {
+        if (activeTools) { activeTools.ctl.abort(); activeTools = null; }
+        setShared(null);
+      }
+      emit(stateSubs, reason === undefined ? { state: st } : { state: st, reason: reason });
+      if (st === "idle") emit(evSubs.end, { reason: reason });
+    }
+    function shellCall(method, args) {
+      return whenShell().then(function (up) {
+        if (!up) throw callErr("unavailable", "calls require Magpie's viewer shell");
+        var req = ++callReqN;
+        return new Promise(function (res, rej) {
+          callWait[req] = function (d) {
+            delete callWait[req];
+            if (d.error) rej(callErr(d.error.code || "unavailable", d.error.message || "call failed"));
+            else res(d.result);
+          };
+          toShell({ type: "call-rpc", req: req, method: method, args: args || [] });
+        });
+      });
+    }
+    function grabSharedFrame() {
+      if (!sharedSrc) return Promise.resolve(null);
+      try {
+        var c = document.createElement("canvas");
+        var el = sharedSrc.el;
+        if (!el) return Promise.resolve(null);
+        var w = el.videoWidth || el.naturalWidth || el.width || 640;
+        var h = el.videoHeight || el.naturalHeight || el.height || 360;
+        var scale = Math.min(1, 1024 / Math.max(w, h, 1));
+        c.width = Math.max(1, Math.round(w * scale));
+        c.height = Math.max(1, Math.round(h * scale));
+        c.getContext("2d").drawImage(el, 0, 0, c.width, c.height);
+        var dataUrl = c.toDataURL("image/jpeg", 0.72);
+        var comma = dataUrl.indexOf(",");
+        return Promise.resolve(comma >= 0 ? { data: dataUrl.slice(comma + 1), mime: "image/jpeg" } : null);
+      } catch (e) { return Promise.resolve(null); }
+    }
+    handleCallEvent = function (ev) {
+      if (!ev || typeof ev !== "object") return;
+      if (ev.type === "state" && typeof ev.state === "string") {
+        setState(ev.state, ev.reason);
+        return;
+      }
+      if (ev.type === "unshared") { setShared(null); return; }
+      if (ev.type === "look") {
+        grabSharedFrame().then(function (f) { if (f) shellCall("frame", [f]).catch(function () {}); });
+        return;
+      }
+      if (ev.type === "tool" && activeTools && ev.name) {
+        var td = activeTools.map[ev.name];
+        var ctl = activeTools.ctl;
+        if (!td) {
+          shellCall("toolResult", [{ id: ev.id, content: "Error: unknown tool " + ev.name, isError: true }]).catch(function () {});
+          return;
+        }
+        Promise.resolve().then(function () { return td.execute(ev.input || {}, { signal: ctl.signal }); }).then(function (val) {
+          var txt = typeof val === "string" ? val : JSON.stringify(val === undefined ? null : val);
+          if (txt.length > 32768) txt = "Error: result too large (" + txt.length + " bytes > 32768)";
+          return shellCall("toolResult", [{ id: ev.id, content: txt, isError: false }]);
+        }, function (err) {
+          return shellCall("toolResult", [{ id: ev.id, content: "Error: " + ((err && err.message) || String(err)), isError: true }]);
+        }).catch(function () {});
+        return;
+      }
+      if (evSubs[ev.type]) {
+        var copy = Object.assign({}, ev);
+        delete copy.type;
+        emit(evSubs[ev.type], copy);
+      }
+    };
+    var ns = {
+      start: function (opts) {
+        if (!opts || typeof opts !== "object" || typeof opts.prompt !== "string" || !opts.prompt.trim()) {
+          return Promise.reject(callErr("invalid_argument", "start takes {prompt, ...options}"));
+        }
+        if (new TextEncoder().encode(opts.prompt).length > 32768) return Promise.reject(callErr("invalid_argument", "prompt is at most 32 KB"));
+        var toolDefs = [], toolMap = {};
+        if (Array.isArray(opts.tools)) {
+          if (opts.tools.length > 16) return Promise.reject(callErr("invalid_argument", "at most 16 tools per call"));
+          for (var i = 0; i < opts.tools.length; i++) {
+            var td = opts.tools[i];
+            if (!td || typeof td.name !== "string" || typeof td.description !== "string" || typeof td.execute !== "function") {
+              return Promise.reject(callErr("invalid_argument", "each tool needs name, description, execute"));
+            }
+            toolMap[td.name] = td;
+            toolDefs.push({ name: td.name, description: td.description, inputSchema: td.inputSchema || { type: "object", properties: {} } });
+          }
+        }
+        if (opts.signal && !(opts.signal instanceof AbortSignal)) return Promise.reject(callErr("invalid_argument", "signal must be an AbortSignal"));
+        if (opts.signal && opts.signal.aborted) return Promise.reject(callErr("ended", "signal already aborted"));
+        var sent = { prompt: opts.prompt, tools: toolDefs };
+        ["language", "voice", "speed", "timeZone", "noTools", "replies", "history", "redial", "opening", "model"].forEach(function (k) {
+          if (opts[k] !== undefined) sent[k] = opts[k];
+        });
+        activeTools = { map: toolMap, ctl: new AbortController() };
+        starting = true;
+        if (opts.signal) opts.signal.addEventListener("abort", function () { ns.end().catch(function () {}); }, { once: true });
+        return shellCall("start", [sent]).catch(function (e) {
+          starting = false;
+          if (curState === "idle" && activeTools) { activeTools.ctl.abort(); activeTools = null; }
+          throw e;
+        });
+      },
+      end: function () { return shellCall("end", []); },
+      active: function () { return curState !== "idle" || starting; },
+      state: function () { return Promise.resolve(curState); },
+      onState: function (fn) {
+        if (typeof fn !== "function") throw new TypeError("handler must be a function");
+        stateSubs.add(fn);
+        if (curState !== "idle") Promise.resolve().then(function () { if (stateSubs.has(fn)) fn({ state: curState }); });
+        return function () { stateSubs.delete(fn); };
+      },
+      share: function (target) {
+        if (target === null) {
+          setShared(null);
+          return shellCall("share", [null]).then(function () { return true; });
+        }
+        var getSrc;
+        if (target === "screen" && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+          getSrc = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 5 } } }).then(function (stream) {
+            var v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = stream; v.play().catch(function () {});
+            return { source: "screen", stream: stream, el: v };
+          });
+        } else if (target === "camera" && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          getSrc = navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 } } }).then(function (stream) {
+            var v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = stream; v.play().catch(function () {});
+            return { source: "camera", stream: stream, el: v };
+          });
+        } else if (target instanceof HTMLCanvasElement || target instanceof HTMLVideoElement || target instanceof HTMLImageElement) {
+          getSrc = Promise.resolve({ source: "app", stream: null, el: target });
+        } else {
+          return Promise.reject(callErr("invalid_argument", 'share takes "screen", "camera", canvas/video/img element, or null'));
+        }
+        return getSrc.then(function (src) {
+          return shellCall("share", [src.source]).then(function (ok) {
+            if (!ok) { if (src.stream) src.stream.getTracks().forEach(function (tr) { tr.stop(); }); return false; }
+            setShared(src);
+            return true;
+          });
+        }, function () {
+          throw callErr("not_granted", "could not share source");
+        });
+      }
+    };
+    ["interrupt", "mute", "holdTurn", "endTurn", "type", "note", "setLanguage", "setVoice", "setSpeed", "canShare"].forEach(function (verb) {
+      ns[verb] = function (arg) { return shellCall(verb, arg === undefined ? [] : [arg]); };
+    });
+    Object.keys(evNames).forEach(function (k) {
+      ns[evNames[k]] = function (fn) {
+        if (typeof fn !== "function") throw new TypeError("handler must be a function");
+        evSubs[k].add(fn);
+        return function () { evSubs[k].delete(fn); };
+      };
+    });
+    return freeze(ns);
+  })();
+
+  // -- desktop (native Magpie window & OS bridge, contract 0.2.110) -------
+  var desktopReqN = 0, desktopWait = {}, handleDesktopEvent = function () {};
+  var desktop = (function () {
+    var handles = {}, hidN = 0;
+    function dErr(e) {
+      var msg = e && e.code ? e.code + ": " + (e.message || "") : (e && e.message) || String(e);
+      var err = new Error(msg);
+      if (e && e.code) err.code = e.code;
+      return err;
+    }
+    function rpc(mod, method) {
+      var args = Array.prototype.slice.call(arguments, 2);
+      return whenShell().then(function (up) {
+        if (!up) throw dErr({ code: "EPERM", message: "desktop requires Magpie's viewer shell" });
+        var req = ++desktopReqN;
+        return new Promise(function (res, rej) {
+          desktopWait[req] = function (d) {
+            delete desktopWait[req];
+            if (d.error) rej(dErr(d.error));
+            else res(d.value);
+          };
+          toShell({ type: "desktop-rpc", req: req, module: mod, method: method, args: args });
+        });
+      });
+    }
+    function allocHandle(prefix, initListeners) {
+      var id = prefix + "-" + (++hidN) + "-" + Math.random().toString(36).slice(2, 7);
+      var map = {};
+      (initListeners || []).forEach(function (pair) { map[pair[0]] = [pair[1]]; });
+      handles[id] = { listeners: map, backlog: {} };
+      return id;
+    }
+    function onHandle(id, ev, fn) {
+      var h = handles[id];
+      if (!h) return;
+      (h.listeners[ev] = h.listeners[ev] || []).push(fn);
+      var back = h.backlog[ev] || [];
+      delete h.backlog[ev];
+      back.forEach(function (p) { dispatchHandle(h, ev, p); });
+    }
+    function dispatchHandle(h, ev, payload) {
+      var ls = h.listeners[ev];
+      if (!ls || !ls.length) return false;
+      var callArgs = ev === "exit" && payload && typeof payload === "object"
+        ? (payload.exitCode !== undefined ? [{ exitCode: payload.exitCode }] : [payload.code, payload.signal])
+        : (ev === "error" ? [dErr(payload)] : [payload]);
+      ls.slice().forEach(function (fn) { try { fn.apply(null, callArgs); } catch (e) { fail(null, e); } });
+      return true;
+    }
+    handleDesktopEvent = function (ev) {
+      if (!ev || typeof ev !== "object" || !handles[ev.id]) return;
+      var h = handles[ev.id];
+      if (!dispatchHandle(h, ev.event, ev.payload)) {
+        (h.backlog[ev.event] = h.backlog[ev.event] || []).push(ev.payload);
+      }
+    };
+    function wrapMethods(mod, names) {
+      var out = {};
+      names.split(" ").forEach(function (m) {
+        out[m] = function () { return rpc.apply(null, [mod, m].concat(Array.prototype.slice.call(arguments))); };
+      });
+      return freeze(out);
+    }
+    var osBase = wrapMethods("os", "platform arch info");
+    var osNS = Object.assign({}, osBase);
+    "release hostname homedir tmpdir username cpus totalmem uptime".split(" ").forEach(function (k) {
+      osNS[k] = function () { return rpc("os", "info").then(function (info) { return info && info[k]; }); };
+    });
+    var shortcuts = {};
+    var menuClickId = "", trayClickId = "";
+    function packMenu(items, cbMap) {
+      if (!Array.isArray(items)) throw new TypeError("A menu template is an array of menu items.");
+      return items.map(function (it) {
+        var copy = Object.assign({}, it);
+        if (typeof it.click === "function") {
+          var cid = "c" + (Object.keys(cbMap).length + 1);
+          cbMap[cid] = it.click;
+          copy.click = cid;
+        }
+        if (Array.isArray(it.submenu)) copy.submenu = packMenu(it.submenu, cbMap);
+        return copy;
+      });
+    }
+    var ns = freeze({
+      fs: wrapMethods("fs", "readFile writeFile appendFile readdir stat lstat exists mkdir rm rmdir rename copyFile realpath"),
+      os: freeze(osNS),
+      shell: wrapMethods("shell", "openPath showItemInFolder trashItem"),
+      window: wrapMethods("window", "setOptions getOptions place show hide getBounds setBounds print setIgnoreMouseEvents setVisibleOnAllWorkspaces setDraggableRegions"),
+      notification: wrapMethods("notification", "show"),
+      screen: wrapMethods("screen", "getCursorScreenPoint getAllDisplays"),
+      install: wrapMethods("install", "state request"),
+      permissions: freeze({
+        state: function (tier) { return tier === undefined ? rpc("permissions", "state") : rpc("permissions", "state", tier); },
+        request: function (tier) { return rpc("permissions", "request", tier || "app"); },
+        manage: function () { return permissions.manage(); }
+      }),
+      childProcess: freeze({
+        exec: function (cmd, opts) { return rpc("childProcess", "exec", cmd, opts); },
+        spawn: function (cmd, args, opts) {
+          var id = allocHandle("cp");
+          var pidP = rpc("childProcess", "spawn", id, cmd, args || [], opts || {}).then(function (r) { return r && r.pid; }, function (e) {
+            handleDesktopEvent({ id: id, event: "error", payload: { message: e.message } });
+            return null;
+          });
+          var onceStarted = function (m) {
+            var rest = Array.prototype.slice.call(arguments, 1);
+            return pidP.then(function () { return rpc.apply(null, ["childProcess", m, id].concat(rest)); });
+          };
+          return {
+            pid: pidP,
+            stdout: { on: function (ev, fn) { if (ev === "data") onHandle(id, "stdout", fn); } },
+            stderr: { on: function (ev, fn) { if (ev === "data") onHandle(id, "stderr", fn); } },
+            stdin: { write: function (d) { return onceStarted("write", d); }, end: function () { return onceStarted("end"); } },
+            on: function (ev, fn) { if (ev === "exit" || ev === "close" || ev === "error") onHandle(id, ev === "close" ? "exit" : ev, fn); },
+            kill: function (sig) { return onceStarted("kill", sig); }
+          };
+        }
+      }),
+      pty: freeze({
+        spawn: function (cmd, args, opts) {
+          var id = allocHandle("pty");
+          var pidP = rpc("pty", "spawn", id, cmd, args || [], opts || {}).then(function (r) { return r && r.pid; }, function (e) {
+            handleDesktopEvent({ id: id, event: "error", payload: { message: e.message } });
+            return null;
+          });
+          var onceStarted = function (m) {
+            var rest = Array.prototype.slice.call(arguments, 1);
+            return pidP.then(function () { return rpc.apply(null, ["pty", m, id].concat(rest)); });
+          };
+          return {
+            pid: pidP,
+            onData: function (fn) { onHandle(id, "data", fn); },
+            onExit: function (fn) { onHandle(id, "exit", fn); },
+            onError: function (fn) { onHandle(id, "error", fn); },
+            write: function (d) { return onceStarted("write", d); },
+            resize: function (cols, rows) { return onceStarted("resize", cols, rows); },
+            kill: function () { return onceStarted("kill"); }
+          };
+        }
+      }),
+      globalShortcut: freeze({
+        register: function (accel, cb) {
+          var id = allocHandle("gs", [["pressed", function () { if (typeof cb === "function") cb(); }]]);
+          return rpc("globalShortcut", "register", id, accel).then(function (ok) {
+            if (ok) { if (shortcuts[accel]) delete handles[shortcuts[accel]]; shortcuts[accel] = id; }
+            else delete handles[id];
+            return ok;
+          });
+        },
+        unregister: function (accel) {
+          return rpc("globalShortcut", "unregister", accel).then(function () {
+            if (shortcuts[accel]) { delete handles[shortcuts[accel]]; delete shortcuts[accel]; }
+          });
+        },
+        unregisterAll: function () {
+          return rpc("globalShortcut", "unregisterAll").then(function () {
+            Object.keys(shortcuts).forEach(function (k) { delete handles[shortcuts[k]]; delete shortcuts[k]; });
+          });
+        }
+      }),
+      Menu: freeze({
+        setApplicationMenu: function (tpl) {
+          if (tpl == null) {
+            return rpc("Menu", "setApplicationMenu", null).then(function (r) { if (menuClickId) { delete handles[menuClickId]; menuClickId = ""; } return r; });
+          }
+          var cbs = {}, items = packMenu(tpl, cbs);
+          var id = allocHandle("menu", [["click", function (ev) { if (ev && cbs[ev.item]) cbs[ev.item](ev); }]]);
+          return rpc("Menu", "setApplicationMenu", id, items).then(function (r) {
+            if (menuClickId) delete handles[menuClickId];
+            menuClickId = id;
+            return r;
+          });
+        },
+        popup: function (tpl) {
+          var cbs = {}, items = packMenu(tpl, cbs);
+          var id = allocHandle("menu", [["click", function (ev) { if (ev && cbs[ev.item]) cbs[ev.item](ev); }]]);
+          return rpc("Menu", "popup", id, items).finally(function () { delete handles[id]; });
+        }
+      }),
+      app: freeze({
+        dock: freeze({
+          setIcon: function (icon) { return rpc("app", "setDockIcon", icon); },
+          setBadge: function (badge) { return rpc("app", "setDockBadge", badge); },
+          setProgress: function () { return Promise.resolve(false); },
+          setMenu: function () { return Promise.resolve(false); }
+        })
+      }),
+      tray: freeze({
+        set: function (opts) {
+          var o = opts && typeof opts === "object" ? Object.assign({}, opts) : {};
+          var cbs = {};
+          var packedMenu = Array.isArray(o.menu) ? packMenu(o.menu, cbs) : o.menu;
+          var onClick = typeof o.click === "function" ? o.click : null;
+          delete o.click;
+          if (o.menu !== undefined) o.menu = packedMenu;
+          var id = allocHandle("tray", [["click", function (ev) { if (ev && cbs[ev.item]) cbs[ev.item](ev); }], ["pressed", function () { if (onClick) onClick(); }]]);
+          return rpc("tray", "set", id, o).then(function (r) {
+            if (trayClickId) delete handles[trayClickId];
+            trayClickId = id;
+            return r;
+          });
+        },
+        remove: function () {
+          return rpc("tray", "remove").then(function () { if (trayClickId) { delete handles[trayClickId]; trayClickId = ""; } });
+        }
+      })
+    });
+    if (served.desktop) {
+      try { window.__claudeDesktop = ns; window.claudeArtifacts = ns; } catch (e) {}
+      // Observe CSS app-region: drag / no-drag elements so frameless desktop windows stay draggable.
+      var dragLast = "", dragScheduled = false;
+      function collectDragRegions() {
+        dragScheduled = false;
+        if (!document.body) return;
+        var regs = [];
+        var all = document.body.querySelectorAll("*");
+        for (var i = 0; i < all.length && regs.length < 128; i++) {
+          var el = all[i];
+          var cs = window.getComputedStyle ? getComputedStyle(el) : null;
+          var ar = cs ? (cs.getPropertyValue("app-region") || cs.getPropertyValue("-webkit-app-region") || cs.getPropertyValue("--app-region") || "").trim().toLowerCase() : "";
+          if (ar !== "drag" && ar !== "no-drag") {
+            var stAttr = el.getAttribute && el.getAttribute("style");
+            if (stAttr) {
+              var sm = /(?:^|;)\s*(?:-webkit-)?app-region\s*:\s*(drag|no-drag)\b/i.exec(stAttr);
+              if (sm) ar = sm[1].toLowerCase();
+            }
+          }
+          if (ar !== "drag" && ar !== "no-drag" && el.getAttribute) {
+            var da = (el.getAttribute("data-app-region") || "").trim().toLowerCase();
+            if (da === "drag" || da === "no-drag") ar = da;
+            else if (el.hasAttribute("data-wails-drag")) ar = "drag";
+          }
+          if (ar !== "drag" && ar !== "no-drag") continue;
+          var r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          regs.push({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), draggable: ar === "drag" });
+        }
+        var key = JSON.stringify(regs);
+        if (key === dragLast) return;
+        var prev = dragLast;
+        dragLast = key;
+        if (regs.length || prev) rpc("window", "setDraggableRegions", regs).catch(function () {});
+      }
+      function scheduleDragRegions() {
+        if (dragScheduled) return;
+        dragScheduled = true;
+        setTimeout(collectDragRegions, 120);
+      }
+      if (typeof MutationObserver === "function") {
+        var initDrag = function () {
+          scheduleDragRegions();
+          if (document.body) new MutationObserver(scheduleDragRegions).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "class"] });
+        };
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initDrag);
+        else initDrag();
+        window.addEventListener("resize", scheduleDragRegions);
+      }
+    }
+    return ns;
+  })();
+
   // -- claude.use ---------------------------------------------------------
   // what each name is, if this view serves it: a shared copy knows once
   // its session is here
-  var impls = { db: db, user: user, permissions: permissions, artifact: artifact, self: artifact, assets: assets, sample: sample, comments: comments, downloads: downloads, tts: tts, dictation: dictation, mcp: mcp, files: files, room: room, paste: paste, network: network, reads: reads, embed: embed, ui: ui, trace: trace, session: agentSession };
+  var impls = { db: db, user: user, permissions: permissions, artifact: artifact, self: artifact, assets: assets, sample: sample, comments: comments, downloads: downloads, tts: tts, dictation: dictation, mcp: mcp, files: files, room: room, paste: paste, network: network, reads: reads, embed: embed, ui: ui, trace: trace, session: agentSession, endpoints: endpoints, server: server, call: voiceCall, desktop: desktop };
   var memo = {};
   function use(name) {
     name = String(name);
     if (!Object.prototype.hasOwnProperty.call(impls, name)) return later(function () { return null; });
     if (memo[name]) return memo[name];
-    var wait = C.shared && (name === "db" || name === "user" || name === "room") ? whenSession(10000) : Promise.resolve();
+    var wait = C.shared && (name === "db" || name === "user" || name === "room" || name === "endpoints" || name === "server") ? whenSession(10000) : Promise.resolve();
     return (memo[name] = wait.then(function () {
       return later(function () {
         if (!served[name]) return null;

@@ -226,6 +226,33 @@ Declare {"session": {}}.
   await chat.send("Summarize the board")
   await chat.stop()
 Codes: invalid_request, rate_limited, unavailable, upstream_error.`},
+	{"endpoints", `endpoints: custom OpenAPI HTTP endpoints backed by a sandboxed JS handler (_endpoints.js or entry) with db access.
+Declare {"endpoints": {"openapi": "3.1.0", "paths": {"/items": {"get": {}, "post": {}}}}}.
+  const ep = await claude.use("endpoints")
+  const spec = await ep.openapi()
+  const res = await ep.fetch("/items", {method: "POST", query: {filter: "open"}, body: {name: "Milk"}})   // standard Response
+Codes: invalid_request, tool_error, cancelled, upstream_error.`},
+	{"server", `server: local-first sync engine with journal, offline unsent queue, computed projections, collaborative text, and scoped files.
+Declare {"server": {}} (optional {"scope": "artifact" | "viewer" | "room", "entry": "_server.js"}).
+  const srv = await claude.use("server")
+  await srv.journal.append({kind: "set", key: "count", value: 1})
+  srv.computed.get("count"); srv.unsent.count(); await srv.sync()
+  await srv.text.splice("notes", 0, 0, "Hello"); srv.text.onChange("notes", fn)
+  await srv.files.put("draft.txt", "hi"); await srv.files.list()`},
+	{"call", `call: full-duplex voice conversation session with page tools, audio/screen/camera sharing, and live events.
+Declare {"call": {}} (optional {"voice": "buttery" | "airy" | "glassy" | "rounded", "canShare": true}).
+  const call = await claude.use("call")
+  await call.start({prompt: "You are a helpful tutor", voice: "buttery", tools: [...]})
+  call.onState(({state}) => ...); call.onUser(fn); call.onReply(fn); call.onReplyText(fn); call.onWord(fn); call.onEnd(fn)
+  await call.type("Hello"); await call.interrupt(); await call.mute(true); await call.share("screen"); await call.end()`},
+	{"desktop", `desktop: native Magpie standalone desktop window & OS bridge with 3-tier permissions (Default / App / Full Computer Access).
+Declare {"desktop": {}} (optional {"title": "...", "width": 1000, "height": 700}).
+  const d = await claude.use("desktop")
+  await d.fs.writeFile("state.json", "{}"); await d.os.platform(); await d.window.setBounds({width: 900, height: 640})
+  await d.notification.show({title: "Done", body: "Saved"}); await d.screen.getAllDisplays()
+  await d.shell.openPath(p); await d.globalShortcut.register("CmdOrCtrl+Shift+K", fn)
+  await d.Menu.setApplicationMenu([...]); await d.tray.set({title: "App"}); await d.app.dock.setBadge("3")
+  d.childProcess.exec("echo hi"); d.pty.spawn("sh", []); await d.install.request()`},
 	{"permissions", `permissions: built in, never declared.
   const p = await claude.use("permissions")
   await p.state("db")          // "granted" for what the page declared, else "unavailable"

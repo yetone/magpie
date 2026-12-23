@@ -252,7 +252,7 @@ const rtError = (status, code, message) => cors(json({ error: { code, message } 
 // live answers whether a share with these capabilities has anything here
 // (user too: a page that asks who is viewing needs the session the link
 // page signs in)
-export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user));
+export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user || caps.endpoints || caps.server));
 
 function stub(env, id) {
   return env.LIVE.get(env.LIVE.idFromName(id));
@@ -322,7 +322,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   const url = new URL(req.url);
   const path = url.pathname;
   const vis = /^\/api\/visitors(\/me|\/email|\/email\/verify)?$/.test(path);
-  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|rt\/db|rt\/profiles|rt\/live)$/);
+  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints)$/);
   if (!vis && !sm) return null;
   if (req.method === "OPTIONS")
     return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "86400" } });
@@ -524,6 +524,16 @@ export async function api(req, env, ctx, now = Date.now()) {
     }
     return cors(json({ profiles }));
   }
+  if (what === "rt/server") {
+    if (!caps.server) return rtError(403, "not_granted", "the page doesn't declare server");
+    delete b.t;
+    return cors(await toLive(env, id, "server", { viewer, caps, body: JSON.stringify(b) }));
+  }
+  if (what === "rt/endpoints") {
+    if (!caps.endpoints) return rtError(403, "not_granted", "the page doesn't declare endpoints");
+    delete b.t;
+    return cors(await toLive(env, id, "endpoints", { viewer, caps, body: JSON.stringify(b) }));
+  }
   if (!caps.db) return rtError(403, "not_granted", "the page doesn't declare db");
   delete b.t;
   return cors(await toLive(env, id, "db", { viewer, caps, body: JSON.stringify(b) }));
@@ -551,6 +561,10 @@ export class ShareLive {
     this.store = new Store(this.sql, (fn) => ctx.storage.transactionSync(fn));
     this.sql.exec("CREATE TABLE IF NOT EXISTS live_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS live_members (sid TEXT NOT NULL, room TEXT NOT NULL, presence TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (sid, room))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS server_ops (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, k TEXT NOT NULL DEFAULT '', payload TEXT NOT NULL, by_id TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS server_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS server_texts (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS server_files (name TEXT PRIMARY KEY, content_type TEXT NOT NULL, body TEXT NOT NULL, size INTEGER NOT NULL, updated INTEGER NOT NULL)");
     // pages whose socket went while this object was away are gone
     const open = ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.sid).filter(Boolean);
     this.sql.exec("DELETE FROM live_members WHERE sid NOT IN (SELECT value FROM json_each(?))", JSON.stringify(open));
@@ -611,6 +625,10 @@ export class ShareLive {
           if (res.changed && res.changed.length) this.changed(res.changed);
           return new Response(JSON.stringify(res.body), { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8" } });
         }
+        case "server":
+          return this.handleServer(viewer, await req.json());
+        case "endpoints":
+          return this.handleEndpoints(viewer, await req.json());
         case "live":
           return this.open(viewer);
         case "seed": {
@@ -685,6 +703,180 @@ export class ShareLive {
           ws.send(JSON.stringify({ t: "changed", paths: mine }));
         } catch {}
     }
+  }
+
+  broadcastServer(seq) {
+    const text = JSON.stringify({ t: "server", seq });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(text);
+      } catch {}
+    }
+  }
+
+  handleServer(viewer, body) {
+    const op = String(body?.op || "get");
+    const now = Date.now();
+    const canWrite = viewer && (viewer.agent || viewer.level >= LEVEL.interact);
+    if (op === "file_put") {
+      if (!canWrite) return json({ error: { code: "not_permitted", message: "sign in to write server files" } }, 403);
+      const name = String(body.name || "").trim();
+      if (!name || name.length > 200 || name.includes("..") || name.startsWith("/") || name.includes("\\"))
+        return json({ error: { code: "invalid_argument", message: "invalid file name" } }, 400);
+      const text = String(body.text || "");
+      const ct = String(body.contentType || "text/plain");
+      if (enc(text).length > 512 << 10) return json({ error: { code: "invalid_argument", message: "file exceeds 512 KiB" } }, 413);
+      this.sql.exec("INSERT INTO server_files (name, content_type, body, size, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET content_type=excluded.content_type, body=excluded.body, size=excluded.size, updated=excluded.updated", name, ct, text, enc(text).length, now);
+      return json({ file: { name, contentType: ct, text, size: enc(text).length, updated: new Date(now).toISOString() } });
+    }
+    if (op === "file_delete") {
+      if (!canWrite) return json({ error: { code: "not_permitted", message: "sign in to delete server files" } }, 403);
+      const name = String(body.name || "").trim();
+      const had = this.sql.exec("SELECT 1 FROM server_files WHERE name = ?", name).toArray().length > 0;
+      if (had) this.sql.exec("DELETE FROM server_files WHERE name = ?", name);
+      return json({ deleted: had });
+    }
+    const ops = Array.isArray(body?.ops) ? body.ops.slice(0, 128) : [];
+    let advanced = false;
+    if ((op === "sync" || op === "push") && ops.length) {
+      if (!canWrite) return json({ error: { code: "not_permitted", message: "sign in to sync server operations" } }, 403);
+      this.ctx.storage.transactionSync(() => {
+        for (const item of ops) {
+          if (!item || typeof item !== "object") continue;
+          const oid = String(item.id || viewerID()).slice(0, 128);
+          if (this.sql.exec("SELECT 1 FROM server_ops WHERE id = ?", oid).toArray().length) continue;
+          const kind = String(item.kind || "set").slice(0, 32);
+          const k = String(item.key || "").slice(0, 200);
+          this.sql.exec("INSERT INTO server_ops (id, kind, k, payload, by_id, at) VALUES (?, ?, ?, ?, ?, ?)", oid, kind, k, JSON.stringify(item), viewer.id || "", now);
+          advanced = true;
+          if (kind === "set" && k) {
+            this.sql.exec("INSERT INTO server_kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, JSON.stringify(item.value ?? null));
+          } else if (kind === "delete" && k) {
+            this.sql.exec("DELETE FROM server_kv WHERE k = ?", k);
+          } else if (kind === "text" && k && item.textOp && typeof item.textOp === "object") {
+            let cur = this.sql.exec("SELECT v FROM server_texts WHERE k = ?", k).toArray()[0]?.v || "";
+            if (typeof item.textOp.set === "string") cur = item.textOp.set;
+            else {
+              const idx = Math.max(0, Math.min(cur.length, item.textOp.index | 0));
+              const del = Math.max(0, Math.min(cur.length - idx, item.textOp.delete | 0));
+              cur = cur.slice(0, idx) + String(item.textOp.insert || "") + cur.slice(idx + del);
+            }
+            this.sql.exec("INSERT INTO server_texts (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, cur);
+          }
+        }
+      });
+    }
+    const since = Math.max(0, Number(body?.sinceSeq) || 0);
+    const maxSeq = this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS m FROM server_ops").one().m;
+    const rows = this.sql.exec("SELECT seq, id, kind, k, payload, by_id, at FROM server_ops WHERE seq > ? ORDER BY seq ASC LIMIT 500", since).toArray();
+    const journal = rows.map((r) => {
+      let p = {};
+      try { p = JSON.parse(r.payload); } catch {}
+      return { ...p, id: r.id, seq: r.seq, kind: r.kind, key: r.k, by: r.by_id, at: new Date(r.at).toISOString() };
+    });
+    const state = {};
+    for (const r of this.sql.exec("SELECT k, v FROM server_kv").toArray()) {
+      try { state[r.k] = JSON.parse(r.v); } catch { state[r.k] = null; }
+    }
+    const texts = {};
+    for (const r of this.sql.exec("SELECT k, v FROM server_texts").toArray()) texts[r.k] = r.v;
+    const files = {};
+    for (const r of this.sql.exec("SELECT name, content_type, body, size, updated FROM server_files").toArray()) {
+      files[r.name] = { name: r.name, contentType: r.content_type, text: r.body, size: r.size, updated: new Date(r.updated).toISOString() };
+    }
+    const computed = { ...state, opCount: maxSeq };
+    if (advanced) this.broadcastServer(maxSeq);
+    return json({ seq: maxSeq, state, computed, texts, files, journal });
+  }
+
+  handleEndpoints(viewer, body) {
+    const cfg = this.caps().endpoints;
+    if (!plain(cfg)) return json({ error: { code: "not_granted", message: "endpoints not declared" } }, 403);
+    const method = String(body?.method || "GET").toUpperCase();
+    const reqPath = String(body?.path || "");
+    if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) || !reqPath.startsWith("/")) {
+      return json({ error: { code: "invalid_request", message: "invalid method or path" } }, 400);
+    }
+    const paths = plain(cfg.paths) ? cfg.paths : {};
+    let params = {}, matched = Object.keys(paths).length === 0, matchedOp = null;
+    const clean = reqPath.length > 1 && reqPath.endsWith("/") ? reqPath.slice(0, -1) : reqPath;
+    const segs = clean.slice(1).split("/");
+    for (const [tmpl, ops] of Object.entries(paths)) {
+      if (!tmpl.startsWith("/") || !plain(ops)) continue;
+      const opSpec = ops[method.toLowerCase()] ?? ops[method];
+      if (opSpec === undefined) continue;
+      const tc = tmpl.length > 1 && tmpl.endsWith("/") ? tmpl.slice(0, -1) : tmpl;
+      const ts = tc.slice(1).split("/");
+      if (ts.length !== segs.length) continue;
+      const p = {};
+      let ok = true;
+      for (let i = 0; i < ts.length; i++) {
+        if (ts[i].startsWith("{") && ts[i].endsWith("}") && ts[i].length > 2) {
+          if (!segs[i]) { ok = false; break; }
+          p[ts[i].slice(1, -1)] = segs[i];
+        } else if (ts[i] !== segs[i]) { ok = false; break; }
+      }
+      if (ok) { params = p; matched = true; matchedOp = opSpec; break; }
+    }
+    if (!matched) {
+      return json({ error: { code: "invalid_request", message: `no endpoint for ${method} ${reqPath}` } }, 404);
+    }
+    const minLevel = method === "GET" ? LEVEL.view : LEVEL.interact;
+    if (!viewer.agent && viewer.level < minLevel) {
+      return json({ error: { code: "not_permitted", message: "sign in to call mutating endpoints" } }, 403);
+    }
+    // Strip forbidden headers helper
+    const cleanHeaders = (raw) => {
+      const out = { "content-type": "application/json" };
+      if (plain(raw)) {
+        for (const [k, v] of Object.entries(raw)) {
+          if (typeof v === "string" && !/^set-cookie2?$/i.test(k) && !/[\r\n\0]/.test(v)) out[k.toLowerCase()] = v;
+        }
+      }
+      return out;
+    };
+    // Declarative static response if operation spec declares x-response
+    if (plain(matchedOp) && plain(matchedOp["x-response"])) {
+      const r = matchedOp["x-response"];
+      return json({ status: Number(r.status) || 200, headers: cleanHeaders(r.headers), body: r.body ?? null });
+    }
+    // Store-backed OpenAPI REST dispatch over ShareLive SQLite Store (ep_<collection>/<id>)
+    const col = "ep_" + (segs[0] || "root").replace(/[^A-Za-z0-9_-]/g, "_");
+    const docId = segs.length >= 2 ? segs.slice(1).join("_").replace(/[^A-Za-z0-9_.-]/g, "_") : "";
+    const rules = parseRules({ rules: [{ path: col, read: "view", write: "interact" }] });
+    const who = { id: viewer.id || "", level: viewer.agent ? LEVEL.owner : viewer.level, agent: !!viewer.agent };
+    const now = Date.now();
+    if (method === "GET") {
+      if (docId) {
+        const res = this.store.call(who, rules, { op: "get", path: `${col}/${docId}` }, now);
+        if (!res.body?.doc) return json({ status: 404, headers: cleanHeaders(), body: { error: "not_found", params } });
+        return json({ status: 200, headers: cleanHeaders(), body: { id: docId, ...res.body.doc.data } });
+      }
+      const res = this.store.call(who, rules, { op: "query", collection: col }, now);
+      const items = (res.body?.docs || []).map((d) => ({ id: d.id, ...d.data }));
+      return json({ status: 200, headers: cleanHeaders(), body: { items, query: body.query || {}, params } });
+    }
+    if (method === "POST") {
+      const id = docId || viewerID();
+      const data = plain(body.body) ? body.body : { value: body.body ?? null };
+      const res = this.store.call(who, rules, { op: "set", path: `${col}/${id}`, data }, now);
+      if (res.status >= 400) return json({ status: res.status, headers: cleanHeaders(), body: res.body });
+      return json({ status: 201, headers: cleanHeaders(), body: { id, ...data } });
+    }
+    if (method === "PUT" || method === "PATCH") {
+      if (!docId) return json({ status: 400, headers: cleanHeaders(), body: { error: "document id required" } });
+      const data = plain(body.body) ? body.body : { value: body.body ?? null };
+      const opName = method === "PUT" ? "set" : "update";
+      const res = this.store.call(who, rules, { op: opName, path: `${col}/${docId}`, data }, now);
+      if (res.status >= 400) return json({ status: res.status, headers: cleanHeaders(), body: res.body });
+      return json({ status: 200, headers: cleanHeaders(), body: { id: docId, ...data } });
+    }
+    if (method === "DELETE") {
+      if (!docId) return json({ status: 400, headers: cleanHeaders(), body: { error: "document id required" } }, 400);
+      this.store.call(who, rules, { op: "delete", path: `${col}/${docId}` }, now);
+      return json({ status: 200, headers: cleanHeaders(), body: { deleted: true, id: docId } });
+    }
+    return json({ status: 405, headers: cleanHeaders(), body: { error: "method_not_allowed" } });
   }
 
   socket(sid) {

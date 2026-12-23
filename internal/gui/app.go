@@ -550,6 +550,7 @@ func Run(version string, showMain bool, link string) error {
 	if Started != nil {
 		h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { Started() })
 	}
+	h.installArtifactDesktopHost()
 
 	onDock = func(s settings.Settings) { h.dock(s, h.MainShown()) }
 	dockOnFullscreen()

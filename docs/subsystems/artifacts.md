@@ -297,13 +297,16 @@ magpie's theme setting (`light` / `dark` / `system`) onto
 `assets`, `sample`, `comments` ([Comments](#comments)), `downloads`, `tts`
 ([Reading aloud](#reading-aloud)), `dictation` ([Dictation](#dictation)),
 `mcp` ([MCP](#mcp)), `files` ([Files](#files)), `room` ([Room](#room)),
-`paste`, `network`, `reads`, `embed`, `ui`, `trace`, `session` and the
+`paste`, `network`, `reads`, `embed`, `ui`, `trace`, `session`, `endpoints`, `server`, `call`, `desktop` and the
 built-in `permissions`
 ([internal/artifact/runtime.js](../../internal/artifact/runtime.js),
 [runtime.go](../../internal/artifact/runtime.go),
 [caps.go](../../internal/artifact/caps.go),
 [db.go](../../internal/artifact/db.go),
 [session.go](../../internal/artifact/session.go),
+[endpoints.go](../../internal/artifact/endpoints.go),
+[server_sync.go](../../internal/artifact/server_sync.go),
+[desktop_perms.go](../../internal/artifact/desktop_perms.go),
 [artifacts_api.go](../../internal/gateway/artifacts_api.go),
 [artifacts_self.go](../../internal/gateway/artifacts_self.go),
 [assets.go](../../internal/artifact/assets.go),
@@ -311,7 +314,13 @@ built-in `permissions`
 [artifacts_assets.go](../../internal/gateway/artifacts_assets.go),
 [artifacts_sample.go](../../internal/gateway/artifacts_sample.go),
 [artifacts_reads.go](../../internal/gateway/artifacts_reads.go),
-[artifacts_session.go](../../internal/gateway/artifacts_session.go)).
+[artifacts_session.go](../../internal/gateway/artifacts_session.go),
+[artifacts_endpoints.go](../../internal/gateway/artifacts_endpoints.go),
+[artifacts_endpoints_mcp.go](../../internal/gateway/artifacts_endpoints_mcp.go),
+[artifacts_server.go](../../internal/gateway/artifacts_server.go),
+[artifacts_call.go](../../internal/gateway/artifacts_call.go),
+[artifacts_desktop.go](../../internal/gateway/artifacts_desktop.go),
+[artifact_desktop.go](../../internal/gui/artifact_desktop.go)).
 
 Declaring:
 
@@ -321,7 +330,7 @@ Declaring:
   keeps the declaration it was published with (`Version.Capabilities`) and
   optional `Version.Contract`.
 - All 32 capability names in contract `0.2.110` are accepted and kept;
-  `ServedCaps` covers the 19 `claude.use()` namespaces above (plus `self`)
+  `ServedCaps` covers the 23 `claude.use()` namespaces above (plus `self`)
   and the 7 browser device permissions (`camera`, `microphone`,
   `geolocation`, `midi`, `motion`, `screenshare`, `speech`), which are
   shimmed in `runtime.js`, consented via `permissions` in `shell.js`, and
@@ -332,7 +341,10 @@ Declaring:
   `sample`'s `images` / `webSearch`, `comments`' `composer_only` /
   `customAnchors`, `room`'s `topics` / `followView`, `network`'s `origins`,
   `reads`' `sources` / `aliases`, `embed`'s `pins` / `frames`, `ui`'s
-  `composer`, and `session`'s `model` / `system` are checked at publish.
+  `composer`, `session`'s `model` / `system`, `endpoints`' OpenAPI `paths`
+  / `entry`, `server`'s `scope` / `entry`, `call`'s `voice` / `language` /
+  `model` / `canShare`, and `desktop`'s window geometry/title options are
+  checked at publish.
 - Cross-artifact read-only data (`reads`): `POST /a/<ref>/_api/reads`
   (`get`/`query`, never mutates) and `GET /a/<ref>/_api/reads/events` (SSE)
   serve live read-only snapshots of another local artifact's `db` declared
@@ -351,6 +363,41 @@ Declaring:
   the frame is taken out and put in again.
 - `paste.read()` is answered only right after the viewer's click
   (`navigator.userActivation`), allowed before or not.
+- Sandboxed HTTP endpoints (`endpoints`): `POST /a/<ref>/_api/endpoints`
+  validates `method`/`path` against the declared OpenAPI `paths`, executes
+  the artifact's handler (`_endpoints.js` or `entry`) inside an isolated
+  pure-Go `moejs` JS sandbox (32 MiB heap limit, 15s timeout) with `db`
+  bindings, strips `Set-Cookie`, and returns `{status, headers, body}`
+  which `runtime.js` wraps in a standard `Response`. The non-always-loaded
+  MCP tool `artifact_endpoints` exposes `get_endpoints`, `call_endpoint`,
+  and `run_script` to agents. Shared copies on `usemagpie.ai` serve
+  `POST /api/shares/<id>/rt/endpoints` backed by `ShareLive`'s SQLite store
+  (and declarative `x-response` definitions).
+- Local-first sync engine (`server`): `POST /a/<ref>/_api/server` and
+  `GET /a/<ref>/_api/server/events` (SSE) persist an idempotent operation
+  journal, materialized `state`, `computed` projections (optionally via
+  `_server.js` reducer in `moejs`), collaborative `texts` (set/splice), and
+  scoped `files` in `<artifact>/server.json`; `runtime.js` queues offline
+  ops in `unsent` (`localStorage`) and flushes automatically. Shared copies
+  on `usemagpie.ai` serve `POST /api/shares/<id>/rt/server` in `ShareLive`
+  SQLite and broadcast `{t: "server", seq}` over the live WebSocket.
+- Full-duplex voice session (`call`): `POST /a/<ref>/_api/call`
+  (shell-token-only) manages voice call sessions (`start`, `turn`,
+  `toolResult`, `config`, `end`) over Magpie's STT/LLM/TTS pipeline with
+  page tool calling and shared screen/camera frames; `shell.js` renders the
+  active `.call-bar` (Mute / Hang up) and relays all 11 contract events.
+- Native desktop bridge (`desktop`): `POST /a/<ref>/_api/desktop` and
+  `GET /a/<ref>/_api/desktop/events` (SSE, shell-token-only) implement the
+  `claude.use("desktop")` surface (`fs`, `os`, `shell`, `window`,
+  `notification`, `screen`, `childProcess`, `pty`, `globalShortcut`, `Menu`,
+  `app.dock`, `tray`, `permissions`, `install`) plus CSS `app-region`
+  draggable-region tracking. Access is enforced across 3 persisted tiers
+  (`desktop_perms.json`): `default` (sandboxed `appdata/`), `app` (adds
+  project `FilesDir`, `shell`, `globalShortcut`), and `full` (Full Computer
+  Access with explicit red-warning confirmation for arbitrary `fs`,
+  `childProcess`, `pty`). In Magpie's Wails v3 desktop build
+  (`internal/gui/artifact_desktop.go`), `install.request()` opens a real
+  native standalone `WebviewWindow` controlled via `DesktopWindowController`.
 
 On the page:
 

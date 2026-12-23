@@ -47,10 +47,11 @@ var DeviceCaps = []string{"camera", "geolocation", "microphone", "midi", "motion
 // them; permissions is built in and never declared. self is artifact's
 // former name, and resolves the same namespace.
 var ServedCaps = []string{
-	"artifact", "assets", "camera", "comments", "db", "dictation",
-	"downloads", "embed", "files", "geolocation", "mcp", "microphone",
-	"midi", "motion", "network", "paste", "reads", "room", "sample",
-	"screenshare", "self", "session", "speech", "trace", "tts", "ui", "user",
+	"artifact", "assets", "call", "camera", "comments", "db", "desktop",
+	"dictation", "downloads", "embed", "endpoints", "files", "geolocation",
+	"mcp", "microphone", "midi", "motion", "network", "paste", "reads",
+	"room", "sample", "screenshare", "self", "server", "session", "speech",
+	"trace", "tts", "ui", "user",
 }
 
 // Capabilities is a version's declaration, by name.
@@ -156,6 +157,26 @@ func ParseCapabilities(raw json.RawMessage) (Capabilities, error) {
 	if v, ok := c["session"]; ok {
 		if _, err := ParseSessionConfig(v); err != nil {
 			return nil, fmt.Errorf("capability session: %w", err)
+		}
+	}
+	if v, ok := c["endpoints"]; ok {
+		if _, err := ParseEndpointsConfig(v); err != nil {
+			return nil, fmt.Errorf("capability endpoints: %w", err)
+		}
+	}
+	if v, ok := c["server"]; ok {
+		if _, err := ParseServerConfig(v); err != nil {
+			return nil, fmt.Errorf("capability server: %w", err)
+		}
+	}
+	if v, ok := c["call"]; ok {
+		if _, err := ParseCallConfig(v); err != nil {
+			return nil, fmt.Errorf("capability call: %w", err)
+		}
+	}
+	if v, ok := c["desktop"]; ok {
+		if _, err := ParseDesktopConfig(v); err != nil {
+			return nil, fmt.Errorf("capability desktop: %w", err)
 		}
 	}
 	for _, name := range []string{"artifact", "self"} {
@@ -1050,4 +1071,127 @@ func (rs *ruleSet) can(v Viewer, segs []string, write bool) bool {
 		need = w
 	}
 	return need != LevelSelf && v.Level >= need
+}
+
+// EndpointsConfig is the endpoints capability's OpenAPI 3.1 + handler declaration.
+type EndpointsConfig struct {
+	OpenAPI string                                `json:"openapi,omitempty"`
+	Info    map[string]string                     `json:"info,omitempty"`
+	Paths   map[string]map[string]json.RawMessage `json:"paths,omitempty"`
+	Entry   string                                `json:"entry,omitempty"`
+}
+
+var endpointMethods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
+
+// ParseEndpointsConfig validates the endpoints capability declaration.
+func ParseEndpointsConfig(raw json.RawMessage) (*EndpointsConfig, error) {
+	c := &EndpointsConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"openapi\": \"3.1.0\", \"paths\": {\"/items\": {\"get\": {}}}}")
+		}
+	}
+	if c.OpenAPI == "" {
+		c.OpenAPI = "3.1.0"
+	}
+	if len(c.Paths) > 64 {
+		return nil, errors.New("endpoints declares at most 64 paths")
+	}
+	for p, ops := range c.Paths {
+		if !strings.HasPrefix(p, "/") || len(p) > 200 {
+			return nil, fmt.Errorf("endpoint path %q must start with '/' and be at most 200 chars", p)
+		}
+		for m := range ops {
+			if !endpointMethods[strings.ToUpper(m)] {
+				return nil, fmt.Errorf("endpoint %s: method %q must be GET, POST, PUT, PATCH or DELETE", p, m)
+			}
+		}
+	}
+	if c.Entry != "" {
+		clean, err := CleanPath(c.Entry)
+		if err != nil {
+			return nil, fmt.Errorf("entry: %w", err)
+		}
+		c.Entry = clean
+	}
+	return c, nil
+}
+
+// ServerConfig is the server capability's local-first sync declaration.
+type ServerConfig struct {
+	Scope     string   `json:"scope,omitempty"`
+	Entry     string   `json:"entry,omitempty"`
+	Computed  []string `json:"computed,omitempty"`
+	TextPaths []string `json:"textPaths,omitempty"`
+	Files     bool     `json:"files,omitempty"`
+}
+
+// ParseServerConfig validates the server capability declaration.
+func ParseServerConfig(raw json.RawMessage) (*ServerConfig, error) {
+	c := &ServerConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"scope\": \"artifact\" | \"viewer\" | \"room\"}")
+		}
+	}
+	if c.Scope == "" {
+		c.Scope = "artifact"
+	}
+	switch c.Scope {
+	case "artifact", "viewer", "room":
+	default:
+		return nil, fmt.Errorf("server scope %q must be artifact, viewer, or room", c.Scope)
+	}
+	if c.Entry != "" {
+		clean, err := CleanPath(c.Entry)
+		if err != nil {
+			return nil, fmt.Errorf("entry: %w", err)
+		}
+		c.Entry = clean
+	}
+	return c, nil
+}
+
+// CallConfig is the call capability's voice session declaration.
+type CallConfig struct {
+	Voice    string `json:"voice,omitempty"`
+	Language string `json:"language,omitempty"`
+	Model    string `json:"model,omitempty"`
+	CanShare bool   `json:"canShare,omitempty"`
+}
+
+// ParseCallConfig validates the call capability declaration.
+func ParseCallConfig(raw json.RawMessage) (*CallConfig, error) {
+	c := &CallConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"voice\": \"buttery\", \"canShare\": true}")
+		}
+	}
+	if c.Voice != "" && !slices.Contains([]string{"buttery", "airy", "glassy", "rounded"}, c.Voice) {
+		return nil, fmt.Errorf("voice %q must be buttery, airy, glassy, or rounded", c.Voice)
+	}
+	return c, nil
+}
+
+// DesktopConfig is the desktop capability's standalone app window & OS bridge declaration.
+type DesktopConfig struct {
+	Title       string   `json:"title,omitempty"`
+	Width       int      `json:"width,omitempty"`
+	Height      int      `json:"height,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
+}
+
+// ParseDesktopConfig validates the desktop capability declaration.
+func ParseDesktopConfig(raw json.RawMessage) (*DesktopConfig, error) {
+	c := &DesktopConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"width\": 1000, \"height\": 700, \"permissions\": [\"app\"]}")
+		}
+	}
+	if c.Width < 0 || c.Width > 7680 || c.Height < 0 || c.Height > 4320 {
+		return nil, errors.New("desktop window dimensions must be positive and within screen bounds")
+	}
+	return c, nil
 }

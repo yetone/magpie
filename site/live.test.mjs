@@ -785,3 +785,113 @@ test("live: sign-ins and shares are counted apart", async () => {
   for (let i = 0; i < 30; i++) await visitor(s, "V" + i);
   await share(s);
 });
+
+test("live: shared server sync persists ops idempotently, splices text, stores files, and broadcasts seq", async () => {
+  const s = setup();
+  const sh = await share(s, { server: { scope: "artifact" }, user: {} }, undefined);
+  const v = await visitor(s, "Alice");
+  const sess = await session(s, sh.id, { visitor: v.key });
+  const anonSess = await session(s, sh.id);
+
+  // Live link page enables the session shell for server-only shares
+  const html = await (await page(req("GET", `/a/${sh.id}`), s.env)).text();
+  assert.match(html, /#magpie-share=/);
+
+  // Anonymous viewer cannot mutate server state
+  const deny = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: anonSess.token, op: "sync", ops: [{ id: "op1", kind: "set", key: "k", value: 1 }] } });
+  assert.equal(deny.status, 403);
+
+  // Connect WebSocket listener to observe {t: "server", seq} broadcast
+  const A = await open(s, sh.id, sess);
+  A.take();
+
+  // Sync ops twice with same op IDs -> strictly idempotent
+  const ops = [
+    { id: "op_set_1", kind: "set", key: "count", value: 42 },
+    { id: "op_txt_1", kind: "text", key: "doc", textOp: { set: "Hello World" } },
+    { id: "op_txt_2", kind: "text", key: "doc", textOp: { index: 5, delete: 6, insert: " Magpie" } },
+  ];
+  const r1 = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: sess.token, op: "sync", sinceSeq: 0, ops } });
+  assert.equal(r1.status, 200);
+  const j1 = await r1.json();
+  assert.equal(j1.seq, 3);
+  assert.equal(j1.state.count, 42);
+  assert.equal(j1.computed.opCount, 3);
+  assert.equal(j1.texts.doc, "Hello Magpie");
+  assert.equal(j1.journal.length, 3);
+  assert.ok(A.take().some((m) => m.t === "server" && m.seq === 3), "broadcasts server seq over WebSocket");
+
+  // Re-sending the same op IDs does not increment seq or duplicate journal rows
+  const r2 = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: sess.token, op: "sync", sinceSeq: 0, ops } });
+  const j2 = await r2.json();
+  assert.equal(j2.seq, 3);
+  assert.equal(j2.journal.length, 3);
+
+  // Scoped files put / get / delete
+  const fp = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: sess.token, op: "file_put", name: "notes.txt", text: "draft 1", contentType: "text/plain" } });
+  assert.equal(fp.status, 200);
+  assert.equal((await fp.json()).file.name, "notes.txt");
+  const fg = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: sess.token, op: "get", sinceSeq: 3 } });
+  assert.equal((await fg.json()).files["notes.txt"].text, "draft 1");
+  const fd = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: sess.token, op: "file_delete", name: "notes.txt" } });
+  assert.equal((await fd.json()).deleted, true);
+});
+
+test("live: shared endpoints match OpenAPI paths, run store CRUD, strip Set-Cookie, and block undeclared routes", async () => {
+  const s = setup();
+  const epCaps = {
+    endpoints: {
+      openapi: "3.1.0",
+      paths: {
+        "/ping": { get: { "x-response": { status: 200, headers: { "X-Custom": "ok", "Set-Cookie": "evil=1" }, body: { pong: true } } } },
+        "/items": { get: {}, post: {} },
+        "/items/{id}": { get: {}, patch: {}, delete: {} },
+      },
+    },
+    user: {},
+  };
+  const sh = await share(s, epCaps, undefined);
+  const v = await visitor(s, "Bob");
+  const sess = await session(s, sh.id, { visitor: v.key });
+  const anonSess = await session(s, sh.id);
+
+  // Declarative GET works even for anonymous viewer, and Set-Cookie is stripped
+  const ping = await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: anonSess.token, method: "GET", path: "/ping" } });
+  assert.equal(ping.status, 200);
+  const pj = await ping.json();
+  assert.equal(pj.status, 200);
+  assert.equal(pj.body.pong, true);
+  assert.equal(pj.headers["x-custom"], "ok");
+  assert.equal(pj.headers["set-cookie"], undefined);
+
+  // Undeclared route is refused
+  const bad = await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: sess.token, method: "GET", path: "/secret" } });
+  assert.equal(bad.status, 404);
+
+  // Anonymous viewer cannot POST
+  const anonPost = await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: anonSess.token, method: "POST", path: "/items", body: { name: "Milk" } } });
+  assert.equal(anonPost.status, 403);
+
+  // Signed-in visitor creates, reads, patches, lists, and deletes item via OpenAPI CRUD
+  const created = await (await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: sess.token, method: "POST", path: "/items", body: { name: "Milk", qty: 1 } } })).json();
+  assert.equal(created.status, 201);
+  assert.equal(created.body.name, "Milk");
+  const itemId = created.body.id;
+
+  const got = await (await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: anonSess.token, method: "GET", path: `/items/${itemId}` } })).json();
+  assert.equal(got.status, 200);
+  assert.equal(got.body.name, "Milk");
+
+  const patched = await (await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: sess.token, method: "PATCH", path: `/items/${itemId}`, body: { qty: 3 } } })).json();
+  assert.equal(patched.status, 200);
+  assert.equal(patched.body.qty, 3);
+
+  const listed = await (await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: anonSess.token, method: "GET", path: "/items" } })).json();
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.items.length, 1);
+  assert.equal(listed.body.items[0].qty, 3);
+
+  const del = await (await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t: sess.token, method: "DELETE", path: `/items/${itemId}` } })).json();
+  assert.equal(del.status, 200);
+  assert.equal(del.body.deleted, true);
+});

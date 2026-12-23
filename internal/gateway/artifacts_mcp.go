@@ -203,9 +203,10 @@ func artifactsMCPTools() []any {
 					},
 					"capabilities": map[string]any{
 						"type": "object",
-						"description": "Declared capabilities ({db:{}, user:{}}): db: JSON store (" + artifactDataTool + "); user: viewer; artifact: self-save; " +
-							"assets: /_blob/; sample: model calls; comments: viewer comments; downloads: file save; tts: speech; dictation: mic-to-text; mcp: Library MCP; files: project dir; room: live presence; " +
-							"paste: clipboard; network: origins; reads: read other db; embed: sub-artifacts; ui: viewer controls; trace: provenance; session: AI threads; plus device perms (camera/microphone/geolocation/midi/motion/display/speech). " +
+						"description": "Declared capabilities ({db:{}, user:{}}): db: store (" + artifactDataTool + "); user: viewer; artifact: self-save; " +
+							"assets: /_blob/; sample: LLM; comments: threads; downloads: save; tts: speech; dictation: STT; mcp: MCP; files: dir; room: live; " +
+							"paste: clipboard; network: origins; reads: other db; embed: sub-pages; ui: controls; trace: tags; session: AI threads; " +
+							"endpoints: HTTP API; server: sync; call: voice; desktop: native app; plus device perms (camera/microphone/geolocation/midi/motion/display/speech). " +
 							"Read " + artifactGuideTool + " first. Omit to keep; {} clears.",
 					},
 					"label":           map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
@@ -227,7 +228,7 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":  artifactGuideTool,
 			"title": "Artifact capabilities guide",
-			"description": "How an artifact's page calls the capabilities publish_artifact declares (db, user, artifact, assets, sample, comments, downloads, tts, dictation, mcp, files, room, paste, network, reads, embed, ui, trace, session, permissions): each call's shape, what it answers and its error codes, as Magpie's page runtime serves them. " +
+			"description": "How an artifact's page calls the capabilities publish_artifact declares (db, user, artifact, assets, sample, comments, downloads, tts, dictation, mcp, files, room, paste, network, reads, embed, ui, trace, session, endpoints, server, call, desktop, permissions): each call's shape, what it answers and its error codes, as Magpie's page runtime serves them. " +
 				"Read it before writing a page that uses one.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -379,6 +380,7 @@ func artifactsMCPTools() []any {
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
+		artifactEndpointsToolDef(ref),
 		map[string]any{
 			"name":  artifactShareTool,
 			"title": "Share artifact",
@@ -752,9 +754,11 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 			said, err = artifactCheckToolCall(r.Context(), c, a)
 		case artifactRoomTool:
 			said, err = artifactRoomToolCall(c, a)
+		case artifactEndpointsTool:
+			said, err = artifactEndpointsToolCall(r.Context(), p.Arguments)
 		default:
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " +
-				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactShareTool, artifactDeleteTool}, ", ")}
+				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactEndpointsTool, artifactShareTool, artifactDeleteTool}, ", ")}
 		}
 		if err != nil {
 			return toolResult(err.Error(), true), nil
