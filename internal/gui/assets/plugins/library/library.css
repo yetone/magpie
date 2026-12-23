@@ -712,7 +712,9 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
    #8550) */
 .modal.lib .dialog:has(> .lib-skillfile) { width: min(max(600px, 56vw), 880px, 100%); height: min(90dvh, 100%); }
 .modal.lib .dialog > .lib-skillfile { flex: 1; }
-.modal.lib .lib-skillfile.framed > .ebody { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; }
+/* .editor too: a narrow web window's own rule starts a body's lines at the
+   left, each as wide as its longest line */
+.modal.lib .editor.lib-skillfile.framed > .ebody { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; }
 .lib-skillbody { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overscroll-behavior: contain; }
 .lib-skillbody > :is(.lib-mdview, .lib-md, .lib-text.lib-skilltext) { flex: 1; width: 100%; min-width: 0; height: 100%; max-height: none; min-height: 0; overscroll-behavior: contain; resize: none; }
 .lib-skillfile .ehead { min-width: 0; }

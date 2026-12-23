@@ -159,6 +159,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await notes.click();
       assert.equal(await scan.locator(".lib-scanitem:not(.warn)").isVisible(), true);
       assert.equal(await sideways(), false, "the findings run past the dialog");
+      // on a phone's width too the findings and the file take the sheet's
+      // width, no more and no less
+      await page.setViewportSize({ width: 360, height: 760 });
+      assert.deepEqual(await ed.locator(".ebody").evaluate((b) => {
+        const s = getComputedStyle(b), w = b.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        return [...b.querySelectorAll(":scope > .lib-scan, :scope > .lib-scanbox, :scope > .lib-skillbody")].filter((e) => Math.abs(e.getBoundingClientRect().width - w) > 1)
+          .map((e) => `${e.className}: ${Math.round(e.getBoundingClientRect().width)}px in ${w}`);
+      }), []);
+      await page.setViewportSize({ width: 520, height: 760 });
       // a finding's place opens that file
       await scan.locator(".lib-scanat", { hasText: ".bin/setup.sh:2" }).click();
       await page.waitForFunction(() => document.querySelector("#modal .lib-filepick")?.textContent.includes(".bin/setup.sh"));
