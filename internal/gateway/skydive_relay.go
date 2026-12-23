@@ -251,7 +251,7 @@ func skydiveDoors(r *http.Request) (skyrelay.Options, bool) {
 func skydiveLive(r *http.Request, c candidate) func() bool {
 	who := access.Caller(r.Context())
 	return func() bool {
-		if _, why := skydiveMay(r, false); why != "" || skydiveMasks(r, c) {
+		if _, why := skydiveMay(r, false); why != "" || skydiveMasks(r, c) != "" {
 			return false
 		}
 		now, ok := access.Lately(who)

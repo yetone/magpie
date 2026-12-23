@@ -6,8 +6,8 @@ package gateway
 // reads goes on, and ends it when it is used up.
 
 import (
+	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -74,21 +74,28 @@ func skydiveNow(r *http.Request) access.Identity {
 	return access.Caller(agentRedacted(r.WithContext(access.WithIdentity(r.Context(), who))).Context())
 }
 
-// skydiveMasks says a session of r's on c's account would be masked if it
-// began now. Whether one is is settled as it begins, so one that isn't is
-// asked again for as long as it goes on: the user who turns masking on
-// means what they say next, and the app has a session waiting before they
-// say anything.
-func skydiveMasks(r *http.Request, c candidate) bool {
+// skydiveMasks is why a session of r's on c's account that isn't masked may
+// not go on: it would be masked, or have been refused for it, if it began
+// now; "" when neither. Whether one is masked is settled as it begins, so
+// one that isn't is asked again for as long as it goes on: the user who
+// turns masking on means what they say next, and the app has a session
+// waiting before they say anything.
+func skydiveMasks(r *http.Request, c candidate) string {
 	if p, err := provider.Find(c.p.ID); err == nil {
 		c.p = *p
 	}
-	return !c.unmasked() && redactionWantedFor(access.WithIdentity(r.Context(), skydiveNow(r)))
+	who := skydiveNow(r)
+	if c.unmasked() || !redactionWantedFor(access.WithIdentity(r.Context(), who)) {
+		return ""
+	}
+	// who may have been set to mask since skydiveMay was asked. Another
+	// session is no way out then.
+	return cmp.Or(skydiveBarred(who), skydiveMasked)
 }
 
-// errSkydiveMasks is why a session that began before masking was turned on
-// is over: ChatGPT has what was said in it as it was written.
-var errSkydiveMasks = errors.New("masking was turned on in magpie after this session began, so it can't go on: start another")
+// skydiveMasked is why a session that began before masking was turned on is
+// over: ChatGPT has what was said in it as it was written.
+const skydiveMasked = "masking was turned on in magpie after this session began, so it can't go on: start another"
 
 // skydiveMay is why a session of r's may not go on, by what the user has
 // set since it began: code is a client's, "rate_limit_exceeded" for the
@@ -128,8 +135,8 @@ func (t *skydiveTry) goesOn() (last []byte, on bool) {
 		t.count(false)
 	}
 	code, why := skydiveMay(t.r, false)
-	if why == "" && t.mask == nil && skydiveMasks(t.r, t.c) {
-		code, why = "session_ended", errSkydiveMasks.Error()
+	if why == "" && t.mask == nil {
+		code, why = "session_ended", skydiveMasks(t.r, t.c)
 	}
 	if why == "" {
 		return nil, true

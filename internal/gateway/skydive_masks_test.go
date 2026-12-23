@@ -162,7 +162,7 @@ func TestSkydiveMasksMeanwhile(t *testing.T) {
 // And nothing said before it is looked at goes out.
 func TestSkydiveMasksAtOnce(t *testing.T) {
 	for name, c := range skydiveMeanwhile {
-		if !strings.Contains(c.why, "turned on") {
+		if c.why == "" {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

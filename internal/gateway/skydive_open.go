@@ -279,8 +279,8 @@ func (t *skydiveTry) maskMessage(msg []byte) ([]byte, error) {
 		return msg, nil
 	}
 	if t.mask == nil {
-		if skydiveMasks(t.r, t.c) { // goesOn is about to end it
-			return nil, errSkydiveMasks
+		if why := skydiveMasks(t.r, t.c); why != "" { // goesOn is about to end it
+			return nil, errors.New(why)
 		}
 		return msg, nil
 	}
