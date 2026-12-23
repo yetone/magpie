@@ -224,26 +224,46 @@ var sends = struct {
 	cancel map[string]context.CancelCauseFunc // by artifact\x00thread
 }{busy: map[string]bool{}, queue: map[string][]sendJob{}, cancel: map[string]context.CancelCauseFunc{}}
 
+// a run this process has no more reads as failed (artifact's atwork.go)
+func init() {
+	artifact.RunHere = func(id, tid string) bool {
+		sends.Lock()
+		defer sends.Unlock()
+		return sends.cancel[id+"\x00"+tid] != nil || slices.ContainsFunc(sends.queue[id], func(q sendJob) bool { return q.thread == tid })
+	}
+}
+
 // sendJob is a thread waiting for its run, and the agent it goes to.
-type sendJob struct{ thread, agent string }
+type sendJob struct {
+	thread, agent string
+	// again: sent while the run before was at work on this very thread
+	again bool
+}
 
 // sendThread sends thread tid of a to agent ag, now or once the run at
 // work on a is done.
 func (s *Server) sendThread(a *artifact.Artifact, tid, ag string) error {
 	sends.Lock()
+	_, at := sends.cancel[a.ID+"\x00"+tid]
 	for i, q := range sends.queue[a.ID] {
 		if q.thread == tid {
 			// sent again while it waits: to the agent picked last
 			sends.queue[a.ID][i].agent = ag
 			sends.Unlock()
+			if at {
+				return nil
+			}
 			return artifact.SetRun(a.ID, tid, &artifact.Run{Agent: ag, State: "waiting", At: time.Now().UTC()})
 		}
 	}
-	if _, at := sends.cancel[a.ID+"\x00"+tid]; at {
+	if at {
+		// its agent is at work, and may have read the thread before this
+		// was said: the thread goes again right after, for what is new
+		sends.queue[a.ID] = slices.Insert(sends.queue[a.ID], 0, sendJob{tid, ag, true})
 		sends.Unlock()
 		return nil
 	}
-	sends.queue[a.ID] = append(sends.queue[a.ID], sendJob{tid, ag})
+	sends.queue[a.ID] = append(sends.queue[a.ID], sendJob{thread: tid, agent: ag})
 	start := !sends.busy[a.ID]
 	if start {
 		sends.busy[a.ID] = true
@@ -268,26 +288,26 @@ func (s *Server) sendThread(a *artifact.Artifact, tid, ag string) error {
 	return err
 }
 
-// stopThread stops thread tid's run, or takes it off the queue.
+// stopThread stops thread tid's run, and takes it off the queue.
 func (s *Server) stopThread(id, tid string) error {
 	sends.Lock()
-	q := sends.queue[id]
-	for i, t := range q {
-		if t.thread == tid {
-			sends.queue[id] = append(q[:i:i], q[i+1:]...)
-			sends.Unlock()
-			return artifact.SetRun(id, tid, nil)
-		}
-	}
+	n := len(sends.queue[id])
+	sends.queue[id] = slices.DeleteFunc(sends.queue[id], func(q sendJob) bool { return q.thread == tid })
+	waited := len(sends.queue[id]) < n
 	cancel := sends.cancel[id+"\x00"+tid]
 	sends.Unlock()
 	if cancel != nil {
-		cancel(nil)
+		cancel(nil) // its run says the end
+		return nil
+	}
+	if waited {
+		return artifact.SetRun(id, tid, nil)
 	}
 	return nil
 }
 
 func (s *Server) sendQueue(id string) {
+	had := map[string]heard{}
 	for {
 		sends.Lock()
 		q := sends.queue[id]
@@ -297,42 +317,101 @@ func (s *Server) sendQueue(id string) {
 			sends.Unlock()
 			return
 		}
-		tid, ag := q[0].thread, q[0].agent
+		job, tid := q[0], q[0].thread
 		sends.queue[id] = q[1:]
 		ctx, cancel := context.WithCancelCause(context.Background())
 		sends.cancel[id+"\x00"+tid] = cancel
 		sends.Unlock()
-		s.sendOne(ctx, id, tid, ag)
+		if !job.again {
+			delete(had, tid)
+		}
+		read, unwritten := s.sendOne(ctx, id, job, had[tid])
+		had[tid] = read
 		cancel(nil)
 		sends.Lock()
 		delete(sends.cancel, id+"\x00"+tid)
 		sends.Unlock()
+		if unwritten != nil {
+			// its end couldn't be saved: it reads as failed from here on
+			artifact.TellRuns(id)
+		}
 	}
 }
 
-// sendOne runs agent ag on thread tid, and posts its answer there.
-func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
+// heard is what the run before had read of its thread, and whether it was
+// done with that; nothing for a thread's first run.
+type heard struct {
+	comments map[string]bool
+	done     bool
+}
+
+// unread is whether something was sent in t that the run hadn't read.
+func (h heard) unread(t artifact.Thread) bool {
+	return slices.ContainsFunc(t.Comments, func(c artifact.Comment) bool { return c.Sent && c.Agent == "" && !h.comments[c.ID] })
+}
+
+// sendsOf are the comments of t a run is to do, in order: those sent since
+// the last answer, and the one a person ended the thread with. What was sent
+// while the run before was at work comes before its answer, and is still to
+// do.
+func sendsOf(t artifact.Thread, before heard) []artifact.Comment {
+	var out []artifact.Comment
+	for i, c := range t.Comments {
+		switch {
+		case before.done && before.comments[c.ID]:
+		case c.Agent != "" && !before.done:
+			out = nil
+		case c.Agent == "" && (c.Sent || before.comments == nil && i == len(t.Comments)-1):
+			out = append(out, c)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	// a thread sent again after an answer: what a person said last
+	for _, c := range slices.Backward(t.Comments) {
+		if c.Agent == "" {
+			return []artifact.Comment{c}
+		}
+	}
+	return t.Comments[max(0, len(t.Comments)-1):]
+}
+
+// sendOne runs job on its thread, and posts the agent's answer there. It
+// returns what the run read of it, and why its end couldn't be saved.
+func (s *Server) sendOne(ctx context.Context, id string, job sendJob, before heard) (heard, error) {
+	tid, ag := job.thread, job.agent
 	ctx, cancel := context.WithTimeout(ctx, sendFor)
 	defer cancel()
+	var t artifact.Thread
 	a, err := artifact.Get(id)
-	if err != nil {
-		return
+	if err == nil {
+		t, err = artifact.GetThread(id, tid)
 	}
-	t, err := artifact.GetThread(id, tid)
 	if err != nil {
-		return
+		// a page that can't be read just now isn't gone: its thread says
+		// so, and can be sent again. One that is gone takes no run.
+		return before, artifact.SetRun(id, tid, &artifact.Run{Agent: ag, State: "failed", Error: oneLineErr(err), At: time.Now().UTC()})
+	}
+	if job.again && !before.unread(t) {
+		return before, nil // the run before had read it all
+	}
+	ask := sendsOf(t, before)
+	read := heard{comments: map[string]bool{}}
+	for _, c := range t.Comments {
+		read.comments[c.ID] = true
 	}
 	run := &artifact.Run{Agent: ag, State: "working", At: time.Now().UTC()}
 	artifact.SetRun(id, tid, run)
-	before := a.Latest().N
-	looked := endWhenGone(ctx, cancel, threadGone(id, tid))
-	answer, err := sendAgent(ctx, a, t, ag)
-	after := before
+	was := a.Latest().N
+	looked := endWhenGone(ctx, cancel, askedGone(id, tid, ask))
+	answer, err := sendAgent(ctx, a, t, ag, ask...)
+	after := was
 	if b, gerr := artifact.Get(id); gerr == nil {
 		after = b.Latest().N
 	}
 	run = &artifact.Run{Agent: ag, State: "done", At: time.Now().UTC()}
-	if after > before {
+	if after > was {
 		run.Version = after
 	}
 	ended := ctx.Err()
@@ -346,13 +425,21 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 		if run.Version == 0 {
 			run = nil
 		}
-		artifact.SetRun(id, tid, run)
-		return
+		return read, artifact.SetRun(id, tid, run)
 	case err != nil && errors.Is(ended, context.Canceled):
 		// this magpie is quitting
 		run.State, run.Error = "failed", why.Error()
 	case err != nil:
 		run.State, run.Error = "failed", oneLineErr(err)
+	default:
+		read.done = true
+		if errors.Is(ended, context.Canceled) {
+			// quitting too, with its agent through: what was sent
+			// meanwhile won't go again by itself
+			if t, terr := artifact.GetThread(id, tid); terr == nil && read.unread(t) {
+				run.State, run.Error = "failed", why.Error()
+			}
+		}
 	}
 	if answer = strings.TrimSpace(answer); answer != "" {
 		if len(answer) > artifact.MaxCommentText {
@@ -360,7 +447,7 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 		}
 		artifact.Reply(id, tid, "agent:"+ag, ag, answer, false)
 	}
-	artifact.SetRun(id, tid, run)
+	return read, artifact.SetRun(id, tid, run)
 }
 
 // goneLook is how often a run looks whether what it is for is still there.
@@ -398,9 +485,9 @@ func pageGone(id string) bool {
 	return errors.Is(err, artifact.ErrNotFound)
 }
 
-// threadGone is whether thread tid was, or its page. It reads the threads
-// again only once they were written.
-func threadGone(id, tid string) func() bool {
+// askedGone is whether thread tid was, or its page, or every comment of it
+// the run is for. It reads the threads again only once they were written.
+func askedGone(id, tid string, ask []artifact.Comment) func() bool {
 	seen := ""
 	return func() bool {
 		stamp := artifact.CommentsStamp(id)
@@ -408,9 +495,14 @@ func threadGone(id, tid string) func() bool {
 			return false
 		}
 		seen = stamp
-		_, err := artifact.GetThread(id, tid)
-		var ce *artifact.CommentError
-		return errors.Is(err, artifact.ErrNotFound) || errors.As(err, &ce) && ce.Code == "not_found"
+		t, err := artifact.GetThread(id, tid)
+		if err != nil {
+			var ce *artifact.CommentError
+			return errors.Is(err, artifact.ErrNotFound) || errors.As(err, &ce) && ce.Code == "not_found"
+		}
+		return len(ask) > 0 && !slices.ContainsFunc(ask, func(c artifact.Comment) bool {
+			return slices.ContainsFunc(t.Comments, func(o artifact.Comment) bool { return o.ID == c.ID })
+		})
 	}
 }
 
@@ -428,7 +520,7 @@ func oneLineErr(err error) string {
 // npm-installed agent (pi.cmd, opencode.cmd) is a batch file, which
 // cmd.exe can't be handed one in (proc's batch). Pi and OpenCode then
 // failed every comment (czr on Discord).
-func sendPrompt(a *artifact.Artifact, t artifact.Thread) string {
+func sendPrompt(a *artifact.Artifact, t artifact.Thread, ask ...artifact.Comment) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "A comment on the page %q (artifact %s, version %d)", a.Title, a.ID, t.Version)
 	// the page wrote the anchor, and the viewer never saw it: it is quoted
@@ -448,18 +540,34 @@ func sendPrompt(a *artifact.Artifact, t artifact.Thread) string {
 	if t.Detail != "" {
 		fmt.Fprintf(&b, "About the spot: %q\n", t.Detail)
 	}
-	if len(t.Comments) > 1 {
+	if len(ask) == 0 {
+		ask = sendsOf(t, heard{})
+	}
+	if len(t.Comments) > len(ask) {
 		b.WriteString("\nThe thread so far:\n")
-		for _, c := range t.Comments[:len(t.Comments)-1] {
+		for _, c := range t.Comments {
+			if slices.ContainsFunc(ask, func(o artifact.Comment) bool { return o.ID == c.ID }) {
+				continue
+			}
 			who := "Person"
 			if c.Agent != "" {
 				who = "You"
 			}
 			fmt.Fprintf(&b, "- %s: %s\n", who, c.Text)
 		}
-		b.WriteString("\nThe latest comment:\n")
+		if len(ask) == 1 {
+			b.WriteString("\nThe latest comment:\n")
+		}
 	}
-	b.WriteString("\n" + t.Comments[len(t.Comments)-1].Text + "\n\n")
+	if len(ask) > 1 {
+		fmt.Fprintf(&b, "\nThe latest comments, %d of them, each to be done:\n", len(ask))
+		for i, c := range ask {
+			fmt.Fprintf(&b, "\nComment %d:\n%s\n", i+1, c.Text)
+		}
+		fmt.Fprintf(&b, "\nChange the page as every one of the comments asks, and publish it again as the same artifact (id %s): read its current version first. Answer one that only asks a question; if none asks for a change, publish nothing. End with a few plain sentences saying what you did for each; they are posted in reply to the comments.", a.ID)
+		return b.String()
+	}
+	b.WriteString("\n" + ask[0].Text + "\n\n")
 	fmt.Fprintf(&b, "Change the page as the comment asks, and publish it again as the same artifact (id %s): read its current version first. If the comment only asks a question, answer it and publish nothing. End with one or two plain sentences saying what you did; they are posted in reply to the comment.", a.ID)
 	return b.String()
 }
@@ -531,7 +639,7 @@ var sendTools = []string{
 }
 
 // sendAgent runs agent on thread t, and is what it said at the end.
-func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, agent string) (string, error) {
+func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, agent string, ask ...artifact.Comment) (string, error) {
 	bin := sendLook(agent)
 	if bin == "" {
 		return "", fmt.Errorf("%s isn't installed", sendAgentNames[agent])
@@ -553,7 +661,7 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 			return "", err
 		}
 	}
-	prompt := sendPrompt(a, t)
+	prompt := sendPrompt(a, t, ask...)
 	var args []string
 	switch agent {
 	case "claude":

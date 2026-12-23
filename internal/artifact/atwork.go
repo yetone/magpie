@@ -54,6 +54,24 @@ func atWork(by string, at time.Time) bool {
 	return err == nil && began.Sub(time.UnixMilli(ms)).Abs() < 5*time.Second
 }
 
+// RunHere is whether this process still has the run of artifact id's thread
+// tid, at work or waiting; the gateway sets it. A run that ended and whose
+// end couldn't be written (a full disk) said its agent was at work until
+// magpie quit, with nothing for Stop to stop.
+var RunHere func(id, tid string) bool
+
+// lost is whether r, thread tid's, says it is at work or waits and isn't.
+func (r *Run) lost(id, tid string) bool {
+	if !r.unended() {
+		return false
+	}
+	return !atWork(r.By, r.At) || r.By == me() && RunHere != nil && !RunHere(id, tid)
+}
+
+// TellRuns has artifact id's viewers read its threads again, for a run that
+// is over with nothing written.
+func TellRuns(id string) { tell(Change{Artifact: id, Comments: true}) }
+
 // QuitEarly is why a run failed whose agent wrote nothing readable, or
 // whose magpie quit. shell.js has it in every language.
 const QuitEarly = "It quit before answering."

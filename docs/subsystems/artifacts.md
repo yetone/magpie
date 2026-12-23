@@ -811,21 +811,30 @@ Sending to the agent:
   (`waiting`); Stop cancels it; at most 20 minutes. What the agent says
   at the end is posted in the thread, and a version it published shows
   in the shell at once.
+- A run is for what a person sent in its thread since the last answer
+  (`sendsOf`): one comment, or several after a run that failed or was
+  stopped, each named in the prompt as to be done. What is sent while the
+  thread's own agent is at work goes in a run right after, before the
+  page's other threads, and asks only for what is new (`sendJob.again`,
+  `heard`). Stop takes that off the queue too.
 - A new send whose run can't be written on its thread, say one deleted
   that moment, is refused and taken off the queue, which goes on with the
   threads behind it (`sendThread`).
 - A run ends within seconds of its thread or page being deleted, whoever
-  deleted it: `endWhenGone` looks every 2 seconds. A thread that can't be
-  read just then is not a deleted one.
+  deleted it, or the last of the comments it is for (`askedGone`):
+  `endWhenGone` looks every 2 seconds. With one of them left it goes on,
+  and so do the page's other threads. A thread that can't be read just then
+  is not a deleted one.
 - A run belongs to the magpie that started it (`Run.By`, its pid and start
   time, never shown to a reader). One that quits stops its runs before it
   waits for their requests, and their threads read as failed, "It quit
   before answering.", with Try again; one that hands the gateway over to
   its update lets them finish, for as long as it lets replies. After a
   crash nobody writes the end, so a run whose magpie is gone reads as
-  failed (`atWork` in atwork.go). A run an older magpie wrote says no
-  owner, and is believed for 25 minutes, a little longer than a run may
-  take.
+  failed (`atWork` in atwork.go). So does one this magpie wrote and has no
+  more, as when its end couldn't be saved on a full disk (`RunHere`). A run
+  an older magpie wrote says no owner, and is believed for 25 minutes, a
+  little longer than a run may take.
 - Not on usemagpie.ai: a shared copy has no shell and `comments`
   resolves null, whether or not its link takes comments ([Comments on a
   link](#comments-on-a-link)).

@@ -334,7 +334,7 @@ func readThreads(id string) ([]Thread, error) {
 		return nil, fmt.Errorf("%s: %w", commentsPath(id), err)
 	}
 	for i, t := range f.Threads {
-		if r := t.Run; r.unended() && !atWork(r.By, r.At) {
+		if r := t.Run; r.lost(id, t.ID) {
 			f.Threads[i].Run = &Run{Agent: r.Agent, State: "failed", Error: QuitEarly, At: r.At}
 		}
 	}
