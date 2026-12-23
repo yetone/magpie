@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -28,10 +29,10 @@ const (
 )
 
 var (
-	// `echo … | base64 -d | bash`
-	decodePiped = lazyre.New(`(?i)` + decode + `\|\s*(sudo\s+)?(?:(` + shells + `|source)\b|(python[0-9.]*|node|perl|ruby|bun|deno)\b([^\n]*))`)
+	// `echo … | base64 -d |`, and what it is piped into
+	decodePiped = lazyre.New(`(?i)` + decode + `\|`)
 	// `eval "$(echo … | base64 -d)"`, `bash <(… | base64 -d)`
-	decodeEval = lazyre.New(`(?i)(\beval|\bsource|\b` + shells + `(\s+-c)?)\s+["']?(\$\(|<\(|` + "`" + `)[^)\n]*` + decode)
+	decodeEval = lazyre.New(`(?i)(\beval|\bsource|\b(` + shells + `|python[0-9.]*|node|perl|ruby|php|bun)(\s+-\w+)*)\s+["']?(\$\(|<\(|` + "`" + `)[^)\n]*` + decode)
 	// `python3 -c "exec(base64.b64decode('…'))"`, and the same in a script
 	codeDecoded = lazyre.New(`\b(exec|eval)\s*\(\s*(compile\s*\(\s*)?([\w.]+\(\s*|__import__\(\s*["']\w+["']\s*\)\.\w+\(\s*)*((base64\.)?(urlsafe_)?(b64|b85|a85|b32|b16)decode\s*\(|__import__\(\s*["']base64["']\s*\)\.\w*decode\s*\(|marshal\.loads\s*\(|bytes\.fromhex\s*\()|\b(eval|(new\s+)?Function)\s*\(\s*((window|globalThis)\.)?(atob\s*\(|Buffer\.from\([^()]*,\s*["'](base64|hex)["']\s*\))`)
 	b64Text     = lazyre.New(`[A-Za-z0-9+/]{16,}={0,2}`)
@@ -41,16 +42,17 @@ var (
 // decodedRun finds a command that decodes Base64 and runs what comes out.
 // What is decoded has to be there to read: a `$SCRIPT` or `{payload}` is
 // how an honest tool carries a script into a container or over ssh.
-func (r *reader) decodedRun(n int, l string) {
+func (r *reader) decodedRun(n int, l string, at func(int) string) {
 	if !strings.Contains(l, "64") && !strings.Contains(l, "atob(") {
 		return
 	}
-	if m := decodePiped.FindStringSubmatch(l); m == nil || m[len(m)-2] != "" && !runsPiped(m[len(m)-1]) {
-		if !decodeEval.MatchString(l) && !codeDecoded.MatchString(l) {
-			return
-		}
+	if !decodedInto(l) && !decodeEval.MatchString(l) && !codeDecoded.MatchString(l) {
+		return
 	}
 	s, ok := readable(l)
+	if !ok {
+		s, ok = readable(commandBefore(n, at))
+	}
 	for _, m := range echoedVar.FindAllStringSubmatch(l, 4) {
 		if ok {
 			break
@@ -64,6 +66,13 @@ func (r *reader) decodedRun(n int, l string) {
 	if fetchRuns(s) {
 		r.add(Download, Warn, n, s)
 	}
+}
+
+// decodedInto is whether l pipes what it decodes into a shell or an
+// interpreter that runs it, as a download is followed (piped.go).
+func decodedInto(l string) bool {
+	p := pipedOn(l)
+	return slices.ContainsFunc(decodePiped.FindAllStringIndex(l, -1), func(m []int) bool { return p.runsAt(m[1]) })
 }
 
 // valueOf is the Base64 text a line of the file gives the variable name.
