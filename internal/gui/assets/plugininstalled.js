@@ -72,8 +72,13 @@ window.pmDrawInstalled = function (ctx) {
     replaceKeeping(body, out);
     return;
   }
-  const outdated = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || (gitBehind(e) && !e.off));
-  pmUpdates(sink, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
+  // one turned off is left at its version: Update all skips it, so the
+  // banner doesn't name or count it (swang20201 on X). Its row still says
+  // what is out, and what that changed
+  const behind = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || gitBehind(e));
+  pmUpdates(sink, { outdated: behind.filter((e) => !e.off), shownName, busy, checking, act, upProg });
+  const ns = behind.filter((e) => onNPM(e.spec)).map((e) => name(e.spec));
+  if (ns.length) cload().then(() => window.pmChanges?.ask(ns)).then((f) => f && drawBody());
   pmIdle(sink, { es, shownName, busy, checking, idleAsk, setIdleAsk, act, SUBS });
   const f = pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody });
   const list = el("div", "list pm-list"), offList = el("div", "list pm-list pm-offlist");
@@ -318,7 +323,7 @@ window.pmIdleChip = function (idle) {
   return c;
 };
 
-window.pmUpdates = function (body, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody }) {
+window.pmUpdates = function (body, { outdated, shownName, busy, checking, act, upProg }) {
   if (!outdated.length) return;
   const bar = el("div", "pm-updates");
   const names = outdated.map(shownName).join(t(", "));
@@ -339,6 +344,4 @@ window.pmUpdates = function (body, { outdated, shownName, busy, checking, act, u
     bar.append(prog);
   }
   body.append(bar);
-  const ns = outdated.filter((e) => onNPM(e.spec)).map((e) => name(e.spec));
-  if (ns.length) cload().then(() => window.pmChanges?.ask(ns)).then((f) => f && drawBody());
 };

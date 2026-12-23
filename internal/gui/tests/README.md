@@ -741,6 +741,15 @@ English and Chinese, Chromium and WebKit.
 waits for the reader, gone once it's updated, and the "Auto-updated" chip on a
 plugin magpie updated by itself.
 
+`plugin-off-update.test.cjs` checks that a plugin turned off isn't offered in
+Installed's "newer version" banner nor counted by its Update all (swang20201
+on X). With updates out only for ones that are off there is no banner and no
+dot, and their rows keep "v1.3.8 out", "New commits" and What's new, after an
+Update all too; with one that is on behind as well, the banner names that one
+alone. Switching one on brings it back in. Every language, 980 and 420 wide,
+Chromium and WebKit; `BROWSER` narrows a run, `ARTIFACT_DIR` keeps
+screenshots.
+
 `plugin-signin.test.cjs` checks a provider an OpenCode plugin signs in to:
 the add sheet lists it under "From plugins"; its sign-in asks the way, the
 method's questions (a pick, then a text the plugin checks), then takes the

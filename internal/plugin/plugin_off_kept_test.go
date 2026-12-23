@@ -61,8 +61,9 @@ func offSandbox(t *testing.T) string {
 // version installed moves to the one the spec names, and what is the user's
 // stays theirs — the plugin's options and whether they turned it off, which
 // an add never changes. Every path that installs an npm package goes through
-// add (Add, Update, Update all, Upgrade), so a plugin turned off came back on
-// with each of them.
+// add (Add, a row's Update, Update all, Upgrade), so a plugin turned off came
+// back on with each of them. Update all now leaves such a plugin alone
+// (TestUpdateLeavesPluginsTurnedOff).
 func TestAddKeepsAnOffPluginOff(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -98,20 +99,23 @@ func TestAddKeepsAnOffPluginOff(t *testing.T) {
 	}
 }
 
-// Update all installs npm's newest of an npm plugin, and rebuilds its
-// entry through add, so a plugin the user turned off is not switched back
-// on by it either.
+// Update all leaves a plugin the user turned off as it is: the version
+// installed, the version its spec pins and off (swang20201 on X: "the
+// plugins that are turned off shouldn't be updated automatically").
 func TestUpdateKeepsAnOffPluginOff(t *testing.T) {
-	offSandbox(t)
+	dir := offSandbox(t)
 	// pinned, and older than the newest, which is the case where Update
-	// installs the newest version and unpins (ba0e2a8a) — through add,
-	// which is where the entry is rebuilt
-	writeList(t, `{"plugins":[{"spec":"`+pkg+`@1.2.3","off":true}]}`)
+	// installs the newest version of one that is on and unpins it
+	// (ba0e2a8a)
+	const spec = pkg + "@1.2.3"
+	writeList(t, `{"plugins":[{"spec":"`+spec+`","off":true}]}`)
 	writeInstalled(t, "1.2.3")
-	// npm's newest, asked of npm; "" is npm not answering
 	old := newestOf
 	t.Cleanup(func() { newestOf = old })
-	newestOf = func(context.Context, string) string { return "1.2.4" }
+	newestOf = func(_ context.Context, name string) string {
+		t.Errorf("npm asked for %s's newest version, which is off", name)
+		return "1.2.4"
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := Update(ctx); err != nil {
@@ -121,8 +125,14 @@ func TestUpdateKeepsAnOffPluginOff(t *testing.T) {
 	if len(l.Plugins) != 1 {
 		t.Fatalf("after Update: %+v, want the one entry", l.Plugins)
 	}
-	if !l.Plugins[0].Off {
-		t.Fatalf("after Update: %+v, want the plugin still off", l.Plugins)
+	if e := l.Plugins[0]; !e.Off || e.Spec != spec {
+		t.Fatalf("after Update: %+v, want %s, still off", e, spec)
+	}
+	if v := Installed(spec); v != "1.2.3" {
+		t.Fatalf("after Update: %s installed, want 1.2.3 as it was", v)
+	}
+	if adds := bunAdds(t, dir); len(adds) > 0 {
+		t.Fatalf("bun installed %q, want nothing", adds)
 	}
 }
 

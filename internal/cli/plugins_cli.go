@@ -27,7 +27,7 @@ import (
 const pluginUsage = `usage: magpie plugin [list] [--json]
        magpie plugin add <name | npm | git | path> install a community plugin by its name (workbuddy, think-tags, Qoder), an OpenCode provider plugin, a pi package or a gateway hook/middleware (opencode-gemini-auth, pi-antigravity, github:owner/repo, ./my-plugin.js, ./alias.middleware.js, ./recall.hooks.ts); npm:<name> is npm's package of a name a community plugin goes by
        magpie plugin rm <name>                     remove one
-       magpie plugin update                        install the newest version of each
+       magpie plugin update                        install the newest version of each one that is on
        magpie plugin on|off <name>                 turn one on or off
        magpie plugin autoupdate <name> [on|off|default] show or set whether magpie updates it by itself (default: the magpie community's do, anyone else's wait for you)
        magpie plugin options <name> [<json> | off] show or set what a plugin is handed: the switches it declares for its provider (as its editor's Plugin options), else a middleware's ctx.options
@@ -93,7 +93,7 @@ func pluginCmd(args []string) error {
 		if err := plugin.Update(ctx); err != nil {
 			return err
 		}
-		fmt.Println(green.Render("✓"), "plugins updated")
+		sayUpdated(plugin.Load().Plugins)
 		provider.HandOver(ctx, false)
 		return listPlugins(ctx, false)
 	case "on", "off":
@@ -1046,6 +1046,29 @@ func sayAgentBack(a *agent.Agent) {
 		return
 	}
 	fmt.Println(faint.Render("  " + a.Name + " is disconnected from magpie, back to what it had before; with the plugin back, connecting it (its switch on the Agents page) puts back the model it was on"))
+}
+
+// sayUpdated says what magpie plugin update went through: the plugins that
+// are on. The ones turned off stay at their versions (plugin.Update).
+func sayUpdated(es []plugin.Entry) {
+	off := 0
+	for _, e := range es {
+		if e.Off {
+			off++
+		}
+	}
+	if off > 0 && off == len(es) {
+		fmt.Println("nothing to update: every plugin is off")
+		return
+	}
+	fmt.Println(green.Render("✓"), "plugins updated")
+	switch off {
+	case 0:
+	case 1:
+		fmt.Println(faint.Render("  1 is off and stays at its version"))
+	default:
+		fmt.Println(faint.Render(fmt.Sprintf("  %d are off and stay at their versions", off)))
+	}
 }
 
 // registryFrom says where the npm registry in use came from.

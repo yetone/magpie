@@ -1007,10 +1007,12 @@ func notPlugin(target string) error {
 // Update does: the page counts it in Update all, and the CLI's update
 // says it installs the newest of each (ARNO on Discord: a plugin updated
 // with Update all still said an update was out, pinned where it was). A
-// pinned one already at npm's newest stays as its spec says.
+// pinned one already at npm's newest stays as its spec says. One turned
+// off is left at its version and not counted in the progress, as the
+// hourly update leaves it (swang20201 on X); Upgrade still updates it.
 func Update(ctx context.Context) error {
 	var errs []error
-	es := Load().Plugins
+	es := slices.DeleteFunc(Load().Plugins, func(e Entry) bool { return e.Off })
 	defer setUpdating(0, 0)
 	for i, e := range es {
 		setUpdating(i, len(es))
