@@ -71,12 +71,15 @@ func TestPhase6SelfHostedShareSiteAndImportShared(t *testing.T) {
 	}
 
 	// Mock sharing server serving bundle + access + invite links.
-	var gotInviteQuery string
+	var gotInvite string
 	var sawAccessPatch bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/shares/abcdefghijklmnop/bundle":
-			gotInviteQuery = r.URL.Query().Get("invite")
+			gotInvite = r.Header.Get("X-Magpie-Invite")
+			if r.URL.RawQuery != "" {
+				t.Errorf("the invite is in the address: %s", r.URL.RawQuery)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id":           "abcdefghijklmnop",
 				"title":        "Remixed Dashboard",
@@ -118,8 +121,8 @@ func TestPhase6SelfHostedShareSiteAndImportShared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportShared: %v", err)
 	}
-	if gotInviteQuery != "inv_tok" {
-		t.Fatalf("invite query=%q want inv_tok", gotInviteQuery)
+	if gotInvite != "inv_tok" {
+		t.Fatalf("invite=%q want inv_tok", gotInvite)
 	}
 	if imported.Title != "Remixed Dashboard" || !imported.Latest().Capabilities.Has("db") || len(imported.Latest().Files) != 1 {
 		t.Fatalf("imported artifact mismatch: %+v", imported)

@@ -1119,3 +1119,82 @@ test("live: access requests: one a visitor, so many from one place, so many a sh
   assert.equal(kept(), 500);
   assert.equal(s.env.SHARES_DB.raw.prepare("SELECT COUNT(*) AS n FROM share_requests WHERE visitor = ?").get(alice.id).n, 1);
 });
+
+test("live: an invite link's bundle spends one of its uses", async () => {
+  const s = setup();
+  const sh = await share(s);
+  await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json: { access: "invited" } });
+  const link = await (await call(s, `/api/shares/${sh.id}/links`, { token: sh.token, json: { role: "view", maxUses: 2 } })).json();
+  const get = async (q, headers) => (await shareAPI(req("GET", `/api/shares/${sh.id}/bundle${q}`, { headers }), s.env, s.ctx)).status;
+  assert.equal(await get("", { "X-Magpie-Invite": link.token }), 200);
+  assert.equal(await get(`?invite=${link.token}`), 200);
+  assert.equal(await get("", { "X-Magpie-Invite": link.token }), 403);
+  assert.equal((await call(s, `/api/shares/${sh.id}/session`, { json: { invite: link.token } })).status, 403);
+});
+
+test("live: comments: so many from one place, so many a share", async () => {
+  const s = setup();
+  const sh = await share(s, {}, undefined);
+  await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json: { defaultRole: "comment" } });
+  const ann = await visitor(s, "Ann");
+  const sess = await session(s, sh.id, { visitor: ann.key });
+  const say = (ip, json) => call(s, `/api/shares/${sh.id}/rt/comments`, { ip, json: { t: sess.token, ...json } });
+  for (let i = 0; i < 300; i++) assert.equal((await say("203.0.113.9", { op: "create", text: "c" + i })).status, 200, String(i));
+  assert.equal((await say("203.0.113.9", { op: "create", text: "more" })).status, 429);
+  // reading isn't counted
+  assert.equal((await (await say("203.0.113.9", { op: "list" })).json()).threads.length, 300);
+  const sql = s.env.LIVE.objs.get(sh.id).sql;
+  for (let i = 300; i < 1000; i++) sql.exec("INSERT INTO share_comments (id, parent, author_id, author_name, text, resolved, created) VALUES (?, '', 'x', '', 'c', 0, ?)", "x" + i, Date.now());
+  const full = await say("203.0.113.10", { op: "create", text: "more" });
+  assert.equal(full.status, 429);
+  assert.equal((await full.json()).error.code, "limit_reached");
+  assert.equal((await (await say("203.0.113.10", { op: "list" })).json()).threads.length, 1000);
+});
+
+test("live: server holds so much, and no more", async () => {
+  const s = setup();
+  const sh = await share(s, { server: {} }, undefined);
+  const ann = await visitor(s, "Ann");
+  const { token: t } = await session(s, sh.id, { visitor: ann.key });
+  const srv = async (json) => {
+    const r = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t, ...json } });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const set = (key, value, id) => ({ id: id || "o" + key, kind: "set", key, value });
+  // a text
+  const long = await srv({ op: "sync", ops: [{ id: "t1", kind: "text", key: "n", textOp: { set: "x".repeat(200 << 10) } }, { id: "t2", kind: "text", key: "n", textOp: { index: 0, insert: "y".repeat(100 << 10) } }] });
+  assert.equal(long.status, 413);
+  assert.equal(long.error.code, "limit_reached");
+  // refused whole
+  assert.deepEqual((await srv({ op: "get" })).texts, {});
+  // all of it together
+  const mb = "v".repeat(1000 << 10);
+  let i = 0;
+  for (; i < 20; i++) if ((await srv({ op: "sync", ops: [set("k" + i, mb)] })).status !== 200) break;
+  assert.equal(i, 8);
+  assert.equal((await srv({ op: "file_put", name: "f.txt", text: "z".repeat(400 << 10) })).status, 413);
+  assert.equal((await srv({ op: "sync", ops: [{ id: "d", kind: "delete", key: "k0" }] })).status, 200);
+  assert.equal((await srv({ op: "file_put", name: "f.txt", text: "z".repeat(400 << 10) })).status, 200);
+  // the journal keeps the newest, and the state is whole
+  const now = await srv({ op: "get" });
+  assert.equal(Object.keys(now.state).length, 7);
+  assert.ok(JSON.stringify(now.journal).length < 5 << 20);
+  assert.equal(now.journal.at(-1).id, "d");
+  assert.equal(now.seq, 9);
+  assert.equal((await srv({ op: "sync", ops: Array.from({ length: 1001 }, (_, i) => set("m", i, "m" + i)) })).status, 400);
+  // more than the 128 a sync once kept, in silence
+  assert.equal((await srv({ op: "sync", ops: Array.from({ length: 200 }, (_, i) => set("m", i, "n" + i)) })).state.m, 199);
+  // a key is only a word
+  assert.deepEqual(JSON.parse(JSON.stringify((await srv({ op: "sync", ops: [set("__proto__", { a: 1 })] })).state)).a, undefined);
+  assert.ok(Object.hasOwn((await srv({ op: "get" })).state, "__proto__"));
+});
+
+test("live: server's state is everyone's, so a page that asks for its own gets none", async () => {
+  const s = setup();
+  for (const scope of ["viewer", "room"]) {
+    const sh = await share(s, { server: { scope } }, undefined);
+    const r = await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t: (await session(s, sh.id)).token, op: "get" } });
+    assert.equal(r.status, 403);
+    assert.equal((await r.json()).error.code, "not_granted");
+  }
+});

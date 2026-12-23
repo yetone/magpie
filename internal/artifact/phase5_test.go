@@ -125,6 +125,21 @@ func TestPhase5EndpointsSandboxAndOpenAPI(t *testing.T) {
 	}
 }
 
+// Every viewer has one server state, so a page can't declare one a viewer
+// or a room: it would show each what the others wrote as their own.
+func TestServerScopeIsTheArtifact(t *testing.T) {
+	for _, scope := range []string{"viewer", "room", "me"} {
+		if _, err := ParseCapabilities(json.RawMessage(`{"server": {"scope": "` + scope + `"}}`)); err == nil {
+			t.Errorf("scope %s was taken", scope)
+		}
+	}
+	for _, ok := range []string{`{}`, `{"scope": "artifact"}`, `{"entry": "_server.js"}`} {
+		if _, err := ParseCapabilities(json.RawMessage(`{"server": ` + ok + `}`)); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+}
+
 func TestPhase5ServerSyncIdempotentTextReducerAndFiles(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	caps, err := ParseCapabilities(json.RawMessage(`{"server": {"scope": "artifact", "entry": "_server.js"}}`))

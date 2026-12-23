@@ -342,9 +342,10 @@ Declaring:
   `customAnchors`, `room`'s `topics` / `followView`, `network`'s `origins`,
   `reads`' `sources` / `aliases`, `embed`'s `pins` / `frames`, `ui`'s
   `composer`, `session`'s `model` / `system`, `endpoints`' OpenAPI `paths`
-  / `entry`, `server`'s `scope` / `entry`, `call`'s `voice` / `language` /
-  `model` / `canShare`, and `desktop`'s window geometry/title options are
-  checked at publish.
+  / `entry`, `server`'s `entry` (its `scope` may only be `artifact`: nothing
+  keeps one viewer's or room's state from another's), `call`'s `voice` /
+  `language` / `model` / `canShare`, and `desktop`'s window geometry/title
+  options are checked at publish.
 - Cross-artifact read-only data (`reads`): `POST /a/<ref>/_api/reads`
   (`get`/`query`, never mutates) and `GET /a/<ref>/_api/reads/events` (SSE)
   serve live read-only snapshots of another local artifact's `db` declared
@@ -380,7 +381,12 @@ Declaring:
   scoped `files` in `<artifact>/server.json`; `runtime.js` queues offline
   ops in `unsent` (`localStorage`) and flushes automatically. Shared copies
   on `usemagpie.ai` serve `POST /api/shares/<id>/rt/server` in `ShareLive`
-  SQLite and broadcast `{t: "server", seq}` over the live WebSocket.
+  SQLite and broadcast `{t: "server", seq}` over the live WebSocket. There a
+  text is at most 256 KiB, a file 512 KiB, state, texts and files 8 MiB
+  together (a call that would go over is undone whole, `limit_reached`), and
+  the journal keeps its newest 5000 ops or 4 MiB. The page sends at most 200
+  ops and about 900 KB a sync, one after another, and drops an op that is
+  refused for good, so it can't hold back the ones after it.
 - Full-duplex voice session (`call`): `POST /a/<ref>/_api/call`
   (shell-token-only) manages voice call sessions (`start`, `turn`,
   `toolResult`, `config`, `end`) over Magpie's STT/LLM/TTS pipeline with
@@ -1456,8 +1462,8 @@ usemagpie.ai, so its visitors use it together
     share shows nothing. An uploaded asset stays at `/_blob/<id>`: its
     random id, named only in the page's own files and data, is what opens
     it.
-  - `shares.epoch` goes up, in one batch with the change, whenever access
-    is taken away: anyone to invited, a lower default role, an ACL entry
+  - `shares.epoch` goes up with the change (in its batch, or right after a
+    link's deletion) whenever access is taken away: anyone to invited, a lower default role, an ACL entry
     lowered or removed, a used invite link deleted. Session tokens carry
     the epoch (`k`), so those and the content addresses given before stop
     working at once, and the open pages reload (socket code 4000). A page
@@ -1466,8 +1472,11 @@ usemagpie.ai, so its visitors use it together
     the visitor has; only the owner's own `PATCH` does.
   - Shared live collaboration adds `POST /api/shares/<id>/rt/comments`
     (`share_comments` in `ShareLive` SQLite with real-time `{t: "comments"}`
-    WebSocket broadcast), Follow Me peer toggles on `.peers`, a **Remix**
-    button backed by `GET /api/shares/<id>/bundle`, an inline pure-SVG **QR**
+    WebSocket broadcast; 1000 a share, 300 written an hour from one
+    address), Follow Me peer toggles on `.peers`, a **Remix**
+    button backed by `GET /api/shares/<id>/bundle` (120 an hour from one
+    address; an invited share's needs its token or an invite link in
+    `X-Magpie-Invite`, one of whose uses it spends), an inline pure-SVG **QR**
     modal, and rich OpenGraph social preview cards at `GET /a/<id>/og.svg`
     (with `og:image`, `og:type`, `og:url`, `twitter:card`).
 - **Self-hosted sharing server & Remix import (`internal/artifact/share.go`,

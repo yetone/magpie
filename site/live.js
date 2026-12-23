@@ -63,7 +63,7 @@
 //   {t: "error", ref?, code, message}
 
 import { LEVEL, parseRules, canRead, Store } from "./livedb.js";
-import { madeOnce } from "./groups.js";
+import { madeOnce, callerOf } from "./groups.js";
 import { json, refuse, sha256, randomToken, same, held, schema, capsOf, SITE, CONTENT } from "./shares.js";
 
 export const TOKEN_TTL = 12 * 36e5;
@@ -125,6 +125,15 @@ const SHARE_ROLES = {
 };
 const VALID_ROLES = ["view", "comment", "interact", "edit", "admin"];
 const MAX_REQUESTS = 500; // access requests a share keeps
+const MAX_COMMENTS = 1000; // comments a share holds, replies among them
+// what server keeps for a share, as magpie does on the user's computer
+// (internal/artifact/server_sync.go): state, texts and files together, one
+// text, and the journal's newest
+const MAX_SERVER_BYTES = 8 << 20;
+const MAX_SERVER_TEXT = 256 << 10;
+const MAX_SERVER_OPS = 1000; // in a call
+const MAX_JOURNAL = 5000;
+const MAX_JOURNAL_BYTES = 4 << 20;
 const ROLE_RANK = { view: 1, comment: 2, interact: 3, edit: 4, admin: 5, owner: 6 };
 function maxRole(a, b) { return (ROLE_RANK[a] || 0) >= (ROLE_RANK[b] || 0) ? a : b; }
 const made = new WeakSet();
@@ -298,15 +307,8 @@ function stub(env, id) {
 // address Cloudflare saw, an IPv6 one by its /64 (one machine holds a
 // whole /64), "" when there is none
 export async function placeOf(req) {
-  let ip = (req.headers.get("CF-Connecting-IP") || "").trim().toLowerCase();
-  if (!ip) return "";
-  if (ip.includes(":")) {
-    const [head, tail = ""] = ip.split("::");
-    const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
-    const all = ip.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
-    ip = all.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
-  }
-  return (await sha256("magpie-live:" + ip)).slice(0, 24);
+  const from = callerOf(req);
+  return from && (await sha256("magpie-live:" + from)).slice(0, 24);
 }
 
 function toLive(env, id, path, { viewer, caps, body, headers = {}, method = "POST" } = {}) {
@@ -394,16 +396,15 @@ async function accessStateOf(db, id, row) {
   return { access: row.access || "anyone", defaultRole: row.default_role || "interact", acl, requests, links };
 }
 
-// validInviteLink checks whether an invite token is active (without spending it),
-// used by bundle download checks.
-export async function validInviteLink(db, id, token, now = Date.now()) {
-  if (!db || !token) return false;
+// redeem spends one use of an invite link, and is the role it gives; ""
+// is a link there isn't, one spent, or one past its time
+export async function redeem(db, id, token, now) {
   await liveSchema(db);
-  const h = await sha256(token);
-  const row = await db.prepare("SELECT max_uses, uses, exp FROM share_links WHERE share = ?1 AND token = ?2").bind(id, h).first();
-  if (!row) return false;
-  if (row.exp && row.exp <= now) return false;
-  return row.uses < row.max_uses;
+  const got = await db
+    .prepare("UPDATE share_links SET uses = uses + 1 WHERE share = ?1 AND token = ?2 AND uses < max_uses AND (exp = 0 OR exp > ?3) RETURNING role")
+    .bind(id, await sha256(token), now)
+    .first();
+  return VALID_ROLES.includes(got?.role) ? got.role : "";
 }
 
 // api answers /api/visitors… and /api/shares/<id>/<more>, or null for
@@ -680,18 +681,11 @@ export async function api(req, env, ctx, now = Date.now()) {
     // Evaluate fine-grained ACL & one-time invite link redemption
     let inviteRole = "";
     if (!owner && typeof b.invite === "string" && b.invite) {
-      const th = await sha256(b.invite);
-      const claimed = await db
-        .prepare("UPDATE share_links SET uses = uses + 1 WHERE share = ?1 AND token = ?2 AND uses < max_uses AND (exp = 0 OR exp > ?3) RETURNING role")
-        .bind(id, th, now)
-        .first();
-      if (claimed && VALID_ROLES.includes(claimed.role)) {
-        inviteRole = claimed.role;
-        if (visitor) {
-          const subject = "visitor:" + visitor.id;
-          inviteRole = maxRole(inviteRole, await aclRole(db, id, subject));
-          await aclSet(db, id, subject, inviteRole, visitor.name || visitor.id, now).run();
-        }
+      inviteRole = await redeem(db, id, b.invite, now);
+      if (inviteRole && visitor) {
+        const subject = "visitor:" + visitor.id;
+        inviteRole = maxRole(inviteRole, await aclRole(db, id, subject));
+        await aclSet(db, id, subject, inviteRole, visitor.name || visitor.id, now).run();
       }
     }
     let role = inviteRole;
@@ -775,6 +769,8 @@ export async function api(req, env, ctx, now = Date.now()) {
   }
   if (what === "rt/comments") {
     delete b.t;
+    // each one written reaches every open page
+    if (!viewer.agent && (b.op || "list") !== "list" && (await held(db, req, now, "comments", 300))) return rtError(429, "rate_limited", "too many comments from here this hour; try again later");
     return cors(await toLive(env, id, "comments", { viewer, caps, body: JSON.stringify(b) }));
   }
   if (what === "rt/profiles") {
@@ -797,6 +793,9 @@ export async function api(req, env, ctx, now = Date.now()) {
   }
   if (what === "rt/server") {
     if (!caps.server) return rtError(403, "not_granted", "the page doesn't declare server");
+    // a page that asks for each viewer's or room's own would have it seen
+    // by everyone
+    if ((caps.server.scope || "artifact") !== "artifact") return rtError(403, "not_granted", "server's scope can only be artifact: everyone with the page has the same state");
     delete b.t;
     return cors(await toLive(env, id, "server", { viewer, caps, body: JSON.stringify(b) }));
   }
@@ -823,6 +822,8 @@ function depthOf(v, d = 0) {
 }
 const bytes = (v) => enc(JSON.stringify(v)).length;
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
+
+class ServerFull extends Error {}
 
 export class ShareLive {
   constructor(ctx, env) {
@@ -1003,7 +1004,7 @@ export class ShareLive {
       }
     };
     if (op === "list") {
-      const rows = this.sql.exec("SELECT id, parent, author_id, author_name, text, resolved, created FROM share_comments ORDER BY created ASC LIMIT 500").toArray();
+      const rows = this.sql.exec("SELECT id, parent, author_id, author_name, text, resolved, created FROM share_comments ORDER BY created ASC LIMIT ?", MAX_COMMENTS).toArray();
       const threads = [];
       const byId = new Map();
       for (const r of rows) {
@@ -1025,6 +1026,8 @@ export class ShareLive {
       const parent = op === "reply" ? String(body.thread || "") : "";
       if (parent && !this.sql.exec("SELECT 1 FROM share_comments WHERE id = ? AND parent = ''", parent).toArray().length)
         return json({ error: { code: "not_found", message: "thread not found" } }, 404);
+      if (this.sql.exec("SELECT COUNT(*) AS n FROM share_comments").one().n >= MAX_COMMENTS)
+        return json({ error: { code: "limit_reached", message: `a shared page holds ${MAX_COMMENTS} comments at most; delete some first` } }, 429);
       const cid = viewerID(), now = Date.now();
       this.sql.exec("INSERT INTO share_comments (id, parent, author_id, author_name, text, resolved, created) VALUES (?, ?, ?, ?, ?, 0, ?)", cid, parent, viewer.id, viewer.name || "", text, now);
       broadcast();
@@ -1051,6 +1054,26 @@ export class ShareLive {
     return json({ error: { code: "invalid_argument", message: "unknown comments op" } }, 400);
   }
 
+  // serverWrite makes a write to server's tables, all of it or none: one
+  // that leaves them holding more than they may is undone, and what comes
+  // back is the refusal to answer with. One that makes them smaller stands.
+  serverWrite(write) {
+    const size = () =>
+      this.sql.exec("SELECT (SELECT COALESCE(SUM(LENGTH(CAST(k AS BLOB)) + LENGTH(CAST(v AS BLOB)) + 64), 0) FROM server_kv) + (SELECT COALESCE(SUM(LENGTH(CAST(k AS BLOB)) + LENGTH(CAST(v AS BLOB)) + 64), 0) FROM server_texts) + (SELECT COALESCE(SUM(LENGTH(CAST(name AS BLOB)) + size + 64), 0) FROM server_files) AS n").one().n;
+    try {
+      this.ctx.storage.transactionSync(() => {
+        const before = size();
+        write();
+        const after = size();
+        if (after > MAX_SERVER_BYTES && after > before) throw new ServerFull(`a shared page's server data is at most ${MAX_SERVER_BYTES >> 20} MiB`);
+      });
+    } catch (e) {
+      if (!(e instanceof ServerFull)) throw e;
+      return json({ error: { code: "limit_reached", message: e.message } }, 413);
+    }
+    return null;
+  }
+
   handleServer(viewer, body) {
     const op = String(body?.op || "get");
     const now = Date.now();
@@ -1061,9 +1084,10 @@ export class ShareLive {
       if (!name || name.length > 200 || name.includes("..") || name.startsWith("/") || name.includes("\\"))
         return json({ error: { code: "invalid_argument", message: "invalid file name" } }, 400);
       const text = String(body.text || "");
-      const ct = String(body.contentType || "text/plain");
+      const ct = String(body.contentType || "text/plain").slice(0, 200);
       if (enc(text).length > 512 << 10) return json({ error: { code: "invalid_argument", message: "file exceeds 512 KiB" } }, 413);
-      this.sql.exec("INSERT INTO server_files (name, content_type, body, size, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET content_type=excluded.content_type, body=excluded.body, size=excluded.size, updated=excluded.updated", name, ct, text, enc(text).length, now);
+      const over = this.serverWrite(() => this.sql.exec("INSERT INTO server_files (name, content_type, body, size, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET content_type=excluded.content_type, body=excluded.body, size=excluded.size, updated=excluded.updated", name, ct, text, enc(text).length, now));
+      if (over) return over;
       return json({ file: { name, contentType: ct, text, size: enc(text).length, updated: new Date(now).toISOString() } });
     }
     if (op === "file_delete") {
@@ -1073,11 +1097,12 @@ export class ShareLive {
       if (had) this.sql.exec("DELETE FROM server_files WHERE name = ?", name);
       return json({ deleted: had });
     }
-    const ops = Array.isArray(body?.ops) ? body.ops.slice(0, 128) : [];
+    const ops = Array.isArray(body?.ops) ? body.ops : [];
+    if (ops.length > MAX_SERVER_OPS) return json({ error: { code: "invalid_argument", message: `at most ${MAX_SERVER_OPS} ops a sync` } }, 400);
     let advanced = false;
     if ((op === "sync" || op === "push") && ops.length) {
       if (!canWrite) return json({ error: { code: "not_permitted", message: "sign in to sync server operations" } }, 403);
-      this.ctx.storage.transactionSync(() => {
+      const over = this.serverWrite(() => {
         for (const item of ops) {
           if (!item || typeof item !== "object") continue;
           const oid = String(item.id || viewerID()).slice(0, 128);
@@ -1098,10 +1123,15 @@ export class ShareLive {
               const del = Math.max(0, Math.min(cur.length - idx, item.textOp.delete | 0));
               cur = cur.slice(0, idx) + String(item.textOp.insert || "") + cur.slice(idx + del);
             }
+            if (enc(cur).length > MAX_SERVER_TEXT) throw new ServerFull(`a text is at most ${MAX_SERVER_TEXT >> 10} KiB`);
             this.sql.exec("INSERT INTO server_texts (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, cur);
           }
         }
+        this.sql.exec("DELETE FROM server_ops WHERE seq <= (SELECT MAX(seq) FROM server_ops) - ?", MAX_JOURNAL);
+        // the newest that come to MAX_JOURNAL_BYTES
+        this.sql.exec("DELETE FROM server_ops WHERE seq IN (SELECT seq FROM (SELECT seq, SUM(LENGTH(payload)) OVER (ORDER BY seq DESC) AS held FROM server_ops) WHERE held > ?) AND seq < (SELECT MAX(seq) FROM server_ops)", MAX_JOURNAL_BYTES);
       });
+      if (over) return over;
     }
     const since = Math.max(0, Number(body?.sinceSeq) || 0);
     const maxSeq = this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS m FROM server_ops").one().m;
@@ -1111,13 +1141,14 @@ export class ShareLive {
       try { p = JSON.parse(r.payload); } catch {}
       return { ...p, id: r.id, seq: r.seq, kind: r.kind, key: r.k, by: r.by_id, at: new Date(r.at).toISOString() };
     });
-    const state = {};
+    // no prototype: a key may be any word, __proto__ among them
+    const state = Object.create(null);
     for (const r of this.sql.exec("SELECT k, v FROM server_kv").toArray()) {
       try { state[r.k] = JSON.parse(r.v); } catch { state[r.k] = null; }
     }
-    const texts = {};
+    const texts = Object.create(null);
     for (const r of this.sql.exec("SELECT k, v FROM server_texts").toArray()) texts[r.k] = r.v;
-    const files = {};
+    const files = Object.create(null);
     for (const r of this.sql.exec("SELECT name, content_type, body, size, updated FROM server_files").toArray()) {
       files[r.name] = { name: r.name, contentType: r.content_type, text: r.body, size: r.size, updated: new Date(r.updated).toISOString() };
     }

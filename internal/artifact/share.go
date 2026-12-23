@@ -526,6 +526,12 @@ var shareClient = &http.Client{CheckRedirect: func(req *http.Request, via []*htt
 // shareAsk asks usemagpie.ai, with s's token when s is given, and reads
 // its JSON answer into out. Its error says what the site said.
 func shareAsk(ctx context.Context, method, u string, s *Share, body []byte, ctype string, out any) (int, error) {
+	return shareAskWith(ctx, method, u, s, body, ctype, "", out)
+}
+
+// shareAskWith is shareAsk with an invite link's token, in a header: an
+// address is kept in the logs of every server it passes.
+func shareAskWith(ctx context.Context, method, u string, s *Share, body []byte, ctype, invite string, out any) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var rd io.Reader
@@ -544,6 +550,9 @@ func shareAsk(ctx context.Context, method, u string, s *Share, body []byte, ctyp
 	}
 	if s != nil {
 		req.Header.Set("Authorization", "Bearer "+s.Token)
+	}
+	if invite != "" {
+		req.Header.Set("X-Magpie-Invite", invite)
 	}
 	res, err := shareClient.Do(req)
 	if err != nil {
@@ -736,9 +745,6 @@ func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Ar
 		return nil, fmt.Errorf("invalid share id %q in URL", shareID)
 	}
 	bundleURL := u.Scheme + "://" + u.Host + "/api/shares/" + shareID + "/bundle"
-	if inviteToken != "" {
-		bundleURL += "?invite=" + url.QueryEscape(inviteToken)
-	}
 	var got struct {
 		Title        string          `json:"title"`
 		Description  string          `json:"description"`
@@ -748,7 +754,7 @@ func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Ar
 			ContentBase64 string `json:"contentBase64"`
 		} `json:"files"`
 	}
-	if _, err := shareAsk(ctx, http.MethodGet, bundleURL, nil, nil, "", &got); err != nil {
+	if _, err := shareAskWith(ctx, http.MethodGet, bundleURL, nil, nil, "", inviteToken, &got); err != nil {
 		return nil, err
 	}
 	var pageBytes []byte

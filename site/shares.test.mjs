@@ -375,3 +375,30 @@ test("shares: OpenGraph preview SVG card and Remix portable bundle endpoint", as
   const okWithTok = await api(req("GET", `/api/shares/${got.id}/bundle`, { token: got.token }), s.env, s.ctx);
   assert.equal(okWithTok.status, 200);
 });
+
+test("shares: a bundle's files come back as they went up, whatever their size", async () => {
+  const s = setup();
+  const big = Buffer.alloc(3 * 393216 + 1000);
+  for (let i = 0; i < big.length; i++) big[i] = (i * 31 + (i >> 8)) & 255;
+  const got = await share(s, [["index.html", PAGE], ["big.bin", big], ["one\"quote.txt", "x"], ["empty.txt", ""]], { title: "Files" });
+  const r = await api(req("GET", `/api/shares/${got.id}/bundle`), s.env, s.ctx);
+  assert.equal(r.status, 200);
+  const files = Object.fromEntries((await r.json()).files.map((f) => [f.path, Buffer.from(f.contentBase64, "base64")]));
+  assert.ok(files["big.bin"].equals(big));
+  assert.equal(files["index.html"].toString(), PAGE);
+  assert.equal(files["empty.txt"].length, 0);
+});
+
+test("shares: bundles and shares an address asks for are counted by an IPv6 subscriber, not each address", async () => {
+  const s = setup();
+  const got = await share(s, [["index.html", PAGE]], { title: "Files" });
+  const ask = async (ip) => {
+    const r = req("GET", `/api/shares/${got.id}/bundle`);
+    r.headers.set("CF-Connecting-IP", ip);
+    return (await api(r, s.env, s.ctx)).status;
+  };
+  for (let i = 0; i < 120; i++) assert.equal(await ask(`2001:db8:1:2::${(i + 1).toString(16)}`), 200, String(i));
+  assert.equal(await ask("2001:db8:1:2:ffff::9"), 429);
+  assert.equal(await ask("2001:db8:1:3::1"), 200);
+  assert.equal(await ask("203.0.113.77"), 200);
+});

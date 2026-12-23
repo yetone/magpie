@@ -18,7 +18,7 @@
 // D1 (wrangler.jsonc's PLUGINS) holds three tables; the quarter-hour
 // cron prunes what is old.
 
-import { addColumns, madeOnce } from "./groups.js";
+import { addColumns, madeOnce, callerOf } from "./groups.js";
 
 const ID = /^[0-9a-f]{32}$/;
 const NPM = /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
@@ -68,8 +68,7 @@ function answer(body, status = 200, headers = {}) {
 }
 
 async function who(req) {
-  const ip = req.headers.get("CF-Connecting-IP") || "";
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("magpie-plugins:" + ip));
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("magpie-plugins:" + callerOf(req)));
   return [...new Uint8Array(h).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 

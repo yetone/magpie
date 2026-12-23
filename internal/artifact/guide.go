@@ -233,12 +233,13 @@ Declare {"endpoints": {"openapi": "3.1.0", "paths": {"/items": {"get": {}, "post
   const res = await ep.fetch("/items", {method: "POST", query: {filter: "open"}, body: {name: "Milk"}})   // standard Response
 Codes: invalid_request, tool_error, cancelled, upstream_error.`},
 	{"server", `server: local-first sync engine with journal, offline unsent queue, computed projections, collaborative text, and scoped files.
-Declare {"server": {}} (optional {"scope": "artifact" | "viewer" | "room", "entry": "_server.js"}).
+Declare {"server": {}} (optional {"entry": "_server.js"}). Everyone who has the page has the same state, and sees each op; what is one viewer's own goes in db, with rules. At most 256 KiB a text or file, and 8 MiB in all.
   const srv = await claude.use("server")
   await srv.journal.append({kind: "set", key: "count", value: 1})
   srv.computed.get("count"); srv.unsent.count(); await srv.sync()
   await srv.text.splice("notes", 0, 0, "Hello"); srv.text.onChange("notes", fn)
-  await srv.files.put("draft.txt", "hi"); await srv.files.list()`},
+  await srv.files.put("draft.txt", "hi"); await srv.files.list()
+An op refused for good (over a limit) leaves the queue, and srv.sync() fails with its code.`},
 	{"call", `call: full-duplex voice conversation session with page tools, audio/screen/camera sharing, and live events.
 Declare {"call": {}} (optional {"voice": "buttery" | "airy" | "glassy" | "rounded", "canShare": true}).
   const call = await claude.use("call")

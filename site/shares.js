@@ -35,7 +35,7 @@
 // after, so a viewer never meets half a version.
 
 import * as Live from "./live.js";
-import { madeOnce } from "./groups.js";
+import { madeOnce, callerOf } from "./groups.js";
 
 export const SITE = "https://usemagpie.ai";
 export const CONTENT = "a.usemagpie.ai";
@@ -47,6 +47,7 @@ export const RATE = 30; // shares and updates an address makes in an hour
 export const MAX_BLOBS = 256;
 export const MAX_BLOB_BYTES = 100 << 20;
 export const BLOB_RATE = 600; // asset uploads and deletes an address makes in an hour
+const BUNDLE_RATE = 120; // bundles an address downloads in an hour, each a whole share
 const BLOB_TYPES = {
   "image/png": 20 << 20, "image/jpeg": 20 << 20, "image/gif": 20 << 20, "image/webp": 20 << 20, "image/svg+xml": 2 << 20,
   "video/mp4": 20 << 20, "video/webm": 20 << 20, "application/pdf": 20 << 20,
@@ -167,9 +168,9 @@ export function same(a, b) {
 
 // held counts the caller's ask of a kind (shares, visitors: sign-ins
 // don't spend what sharing has), and reports whether it has made most
-// (RATE) this hour already. The caller is the address, or by: an email
+// (RATE) this hour already. The caller is callerOf, or by: an email
 // sign-in counts codes to one mailbox by its hash too
-export async function held(db, req, now, kind = "shares", most = RATE, by = req.headers.get("CF-Connecting-IP") || "") {
+export async function held(db, req, now, kind = "shares", most = RATE, by = callerOf(req)) {
   const who = (await sha256("magpie-" + kind + ":" + by)).slice(0, 24);
   const row = await db
     .prepare("INSERT INTO asks (who, hour, n) VALUES (?1, ?2, 1) ON CONFLICT (who, hour) DO UPDATE SET n = n + 1 RETURNING n")
@@ -359,31 +360,58 @@ export async function api(req, env, ctx, now = Date.now()) {
 }
 
 // bundleAPI serves a portable JSON bundle of a share's files so users can
-// Remix / Copy a shared artifact back into their local Magpie.
+// Remix / Copy a shared artifact back into their local Magpie. An invited
+// share's takes its token or an invite link, and spends one of the link's
+// uses, as opening the page with it does. The files go out one by one: a
+// share is as large as a quarter of what a worker may hold, and base64
+// makes a third more of it.
 async function bundleAPI(req, env, now, id) {
   if (req.method !== "GET") return refuse(405, "GET reads a share's bundle");
   const db = env.SHARES_DB, bucket = env.SHARES;
   const row = await db.prepare("SELECT token, title, description, version, files, caps, access FROM shares WHERE id = ?1").bind(id).first();
   if (!row) return refuse(404, "no such shared page: it was taken down");
+  if (await held(db, req, now, "bundles", BUNDLE_RATE)) return refuse(429, `at most ${BUNDLE_RATE} downloads an hour; try again later`);
   if ((row.access || "anyone") === "invited") {
     const okTok = await authorized(req, env, row);
-    const inv = new URL(req.url).searchParams.get("invite") || req.headers.get("X-Magpie-Invite") || "";
-    const okInv = !okTok && inv && (await Live.validInviteLink(db, id, inv, now));
+    // the query is where magpies released before the header put it
+    const inv = req.headers.get("X-Magpie-Invite") || new URL(req.url).searchParams.get("invite") || "";
+    const okInv = !okTok && inv && (await Live.redeem(db, id, inv, now));
     if (!okTok && !okInv) return refuse(403, "access_required");
   }
   let fileList = [];
   try { fileList = JSON.parse(row.files || "[]"); } catch {}
-  const files = [];
-  for (const p of fileList) {
-    if (!cleanPath(p)) continue;
-    const obj = await bucket.get(`${id}/${row.version}/${p}`);
-    if (!obj) continue;
-    const bytes = typeof obj.arrayBuffer === "function" ? new Uint8Array(await obj.arrayBuffer()) : new Uint8Array(await new Response(obj.body).arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    files.push({ path: p, contentBase64: btoa(bin) });
+  const head = JSON.stringify({ id, title: row.title, description: row.description || "", version: row.version, capabilities: capsOf(row) });
+  async function* parts() {
+    yield head.slice(0, -1) + ',"files":[';
+    let sep = "";
+    for (const p of fileList) {
+      if (!cleanPath(p)) continue;
+      const obj = await bucket.get(`${id}/${row.version}/${p}`);
+      if (!obj) continue;
+      const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+      yield `${sep}{"path":${JSON.stringify(p)},"contentBase64":"`;
+      // a multiple of 3 at a time, so the parts' base64 joins into the
+      // whole's
+      for (let i = 0; i < bytes.length; i += 393216) {
+        let bin = "";
+        for (let j = i; j < Math.min(i + 393216, bytes.length); j += 8192) bin += String.fromCharCode(...bytes.subarray(j, Math.min(j + 8192, i + 393216)));
+        yield btoa(bin);
+      }
+      yield '"}';
+      sep = ",";
+    }
+    yield "]}";
   }
-  return json({ id, title: row.title, description: row.description || "", version: row.version, capabilities: capsOf(row), files });
+  const it = parts(), enc = new TextEncoder();
+  const body = new ReadableStream({
+    async pull(c) {
+      const { done, value } = await it.next();
+      if (done) c.close();
+      else c.enqueue(enc.encode(value));
+    },
+    cancel: () => it.return(),
+  });
+  return new Response(body, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
 // blobAPI answers a share's assets: GET lists them, PUT puts one up (its

@@ -1118,6 +1118,7 @@ func ParseEndpointsConfig(raw json.RawMessage) (*EndpointsConfig, error) {
 }
 
 // ServerConfig is the server capability's local-first sync declaration.
+// Scope is only ever "artifact": one state for everyone who has the page.
 type ServerConfig struct {
 	Scope     string   `json:"scope,omitempty"`
 	Entry     string   `json:"entry,omitempty"`
@@ -1131,16 +1132,16 @@ func ParseServerConfig(raw json.RawMessage) (*ServerConfig, error) {
 	c := &ServerConfig{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, c); err != nil {
-			return nil, errors.New("it is {} or {\"scope\": \"artifact\" | \"viewer\" | \"room\"}")
+			return nil, errors.New("it is {} or {\"entry\": \"_server.js\"}")
 		}
 	}
 	if c.Scope == "" {
 		c.Scope = "artifact"
 	}
-	switch c.Scope {
-	case "artifact", "viewer", "room":
-	default:
-		return nil, fmt.Errorf("server scope %q must be artifact, viewer, or room", c.Scope)
+	if c.Scope != "artifact" {
+		// taken, a page would show each viewer what the others wrote as
+		// their own
+		return nil, fmt.Errorf("server scope %q isn't kept apart: everyone with the page has the same state, so leave scope out; what is one viewer's own goes in db, with rules", c.Scope)
 	}
 	if c.Entry != "" {
 		clean, err := CleanPath(c.Entry)

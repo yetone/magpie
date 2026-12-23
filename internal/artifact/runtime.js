@@ -5046,11 +5046,29 @@
         } catch (e) {}
       };
     }
+    // A sync takes at most 200 ops (server_sync.go) and 1 MiB with all else
+    // in it; what is left goes next. most is halved when one is refused, to
+    // find the op that was: it is dropped, as it would be refused for good
+    // and hold back everything queued after it.
+    var most = 200;
+    function nextBatch() {
+      var n = 0, size = 0, enc = new TextEncoder();
+      while (n < unsent.length && n < most) {
+        size += enc.encode(JSON.stringify(unsent[n])).length + 1;
+        if (n && size > 900000) break;
+        n++;
+      }
+      return unsent.slice(0, n);
+    }
+    function refused(err) {
+      return ["limit_reached", "quota_exceeded", "invalid_argument"].indexOf(err && err.code) >= 0;
+    }
     function doSync() {
       if (syncing) return syncing;
+      var more = false, dropped = null;
       ensureSSE();
       setSyncState("syncing");
-      var batch = unsent.slice();
+      var batch = nextBatch();
       syncing = srvPost({ op: batch.length ? "sync" : "get", sinceSeq: seq, ops: batch }).then(function (snap) {
         if (batch.length) {
           var sentIds = {};
@@ -5059,12 +5077,26 @@
           persistUnsent();
         }
         applySnap(snap);
-        setSyncState("synced");
+        if (unsent.length) more = true;
+        else { most = 200; setSyncState("synced"); }
         return snap;
       }, function (err) {
+        if (batch.length && refused(err)) {
+          more = true;
+          if (batch.length > 1) { most = batch.length >> 1; return; }
+          unsent = unsent.filter(function (o) { return o !== batch[0]; });
+          most = 200;
+          persistUnsent();
+          dropped = err;
+          console.warn("server: " + err.message);
+          return;
+        }
         setSyncState("offline");
         throw err;
-      }).finally(function () { syncing = null; });
+      }).finally(function () { syncing = null; }).then(function (snap) {
+        if (!more) return snap;
+        return dropped ? doSync().then(function () { throw dropped; }) : doSync();
+      });
       return syncing;
     }
     function enqueue(op) {

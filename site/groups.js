@@ -151,10 +151,22 @@ export function same(a, b) {
   return d === 0;
 }
 
+// callerOf is where a request comes from, as limits count it: an IPv4
+// address, or an IPv6 one's /64, which is one subscriber, whose device
+// may take any address in it
+export function callerOf(req) {
+  const ip = (req.headers.get("CF-Connecting-IP") || "").trim().toLowerCase();
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.split("::");
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const all = ip.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return all.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
 // held counts the caller's ask, under kind, and reports whether it has
 // made rate of them this hour already
 export async function held(db, req, now, kind, rate) {
-  const who = (await sha256(kind + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24);
+  const who = (await sha256(kind + callerOf(req))).slice(0, 24);
   const row = await db
     .prepare("INSERT INTO asks (who, hour, n) VALUES (?1, ?2, 1) ON CONFLICT (who, hour) DO UPDATE SET n = n + 1 RETURNING n")
     .bind(who, Math.floor(now / 36e5))
