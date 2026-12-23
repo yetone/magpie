@@ -90,6 +90,13 @@
     scroll.append(tbl);
     const parts = [lead, scroll];
     if (p.unpriced > 0) parts.push(el("p", "sv-pnote", t(p.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: p.unpriced }) + "."));
+    // a member with peak hours costs twice what the table says in them, and
+    // a call then is weighed against the priciest member at that hour, which
+    // may be another (catalog.Peak, dear.at): said, as the figures can't be
+    // worked out from the prices above without it (chen, 12-23)
+    if (p.peakCalls > 0) parts.push(el("p", "sv-pnote", t(p.peakCalls === 1 ? "{n} call was made in peak hours, when {models} cost twice the list price; it is weighed against the group's priciest member at that hour." : "{n} calls were made in peak hours, when {models} cost twice the list price; each is weighed against the group's priciest member at that hour.", {
+      n: p.peakCalls, models: new Intl.ListFormat(intlLang()).format((p.peakMembers || []).map((m) => nameOf(m) + (m.provider ? " (" + m.provider + ")" : ""))),
+    })));
     if ((p.recent || []).length) {
       const more = el("button", "text sv-pmore", t("Latest calls"));
       more.type = "button";

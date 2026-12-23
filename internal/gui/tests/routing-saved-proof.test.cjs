@@ -14,7 +14,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ROUTING_ASSETS || path.join(__dirname, "../assets"));
 const info = (ids) => ids.map((id) => ({ id, ready: true, provider: id.split("/")[0], name: id.split("/")[1] }));
 const models = [
   { id: "cheap/m-cheap", name: "m-cheap", providerName: "Cheap", icon: "generic" },
@@ -94,6 +94,22 @@ function withOneHour() {
   Object.assign(p.mix.members[0], { cache_write: 100000, cache_write_1h: 80000, price: { ...cheapP, cache_write_1h: 2 } });
   Object.assign(p.mix.recent[2], { cache_write: 100000, cache_write_1h: 80000 });
   for (const m of p.mix.members.slice(1)) if (m.price) m.price = { ...m.price, cache_write_1h: m.price.cache_write };
+  return { saved, proofs: p };
+}
+
+// calls made in a member's peak hours, billed at twice the prices the
+// evidence lists (chen on Discord, 12-23)
+const atPeak = {
+  en: ["1 call was made in peak hours, when m-cheap (Cheap) cost twice the list price; it is weighed against the group's priciest member at that hour.", "2 calls were made in peak hours, when m-cheap (Cheap) and m-dear (Dear) cost twice the list price; each is weighed against the group's priciest member at that hour."],
+  zh: ["1 次调用在高峰时段，m-cheap (Cheap) 此时按标价的两倍计费；与该时刻组内最贵的成员比较。", "2 次调用在高峰时段，m-cheap (Cheap)和m-dear (Dear) 此时按标价的两倍计费；与该时刻组内最贵的成员比较。"],
+  "zh-TW": ["1 次呼叫在尖峰時段，m-cheap (Cheap) 此時按標價的兩倍計費；與該時刻組內最貴的成員比較。", "2 次呼叫在尖峰時段，m-cheap (Cheap)和m-dear (Dear) 此時按標價的兩倍計費；與該時刻組內最貴的成員比較。"],
+  ja: ["1 件の呼び出しはピーク時間帯で、m-cheap (Cheap) は定価の 2 倍になります。その時刻にグループ内で最も高いメンバーと比べています。", "2 件の呼び出しはピーク時間帯で、m-cheap (Cheap)、m-dear (Dear) は定価の 2 倍になります。その時刻にグループ内で最も高いメンバーと比べています。"],
+  de: ["1 Aufruf fiel in die Spitzenzeit, in der für m-cheap (Cheap) der doppelte Listenpreis gilt; verglichen wird mit dem zu dieser Stunde teuersten Mitglied der Gruppe.", "2 Aufrufe fielen in die Spitzenzeit, in der für m-cheap (Cheap) und m-dear (Dear) der doppelte Listenpreis gilt; verglichen wird jeweils mit dem zu dieser Stunde teuersten Mitglied der Gruppe."],
+  ko: ["호출 1건은 혼잡 시간에 이루어졌고, 그때 m-cheap (Cheap) 단가는 목록 단가의 두 배예요. 그 시각에 그룹에서 가장 비싼 멤버와 비교해요.", "호출 2건은 혼잡 시간에 이루어졌고, 그때 m-cheap (Cheap) 및 m-dear (Dear) 단가는 목록 단가의 두 배예요. 그 시각에 그룹에서 가장 비싼 멤버와 비교해요."],
+};
+function withPeak(two) {
+  const p = structuredClone(proofs), cheap = { member: "cheap/m-cheap", name: "m-cheap", provider: "Cheap" };
+  Object.assign(p.mix, { peakCalls: two ? 2 : 1, peakMembers: two ? [cheap, { member: "dear/m-dear", name: "m-dear", provider: "Dear" }] : [cheap] });
   return { saved, proofs: p };
 }
 
@@ -277,6 +293,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(call, `${w.cache[0]} 0 · ${w.cache[1]} ${k20} · ${w.cache[2]} ${k80}`);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert(over <= 0, `no sideways scroll of the page (${over}px)`);
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+
+  for (const [lang, said] of Object.entries(atPeak)) {
+    for (const [i, w] of said.entries()) {
+      test(`${engine} ${lang}: ${i + 1} call${i ? "s" : ""} in peak hours, said under the figures`, async (t) => {
+        const width = i ? 390 : 1280;
+        const { page, errors } = await open(t, engine, { lang, width, name: `-peak-${i + 1}`, data: withPeak(!!i) });
+        const hero = page.locator("#view-groups .sv-hero");
+        await hero.locator(".sv-group").first().waitFor({ timeout: boot });
+        // the group nothing was billed at peak in says nothing of it
+        await hero.locator('.sv-group[data-id="even"]').click();
+        await hero.locator(".sv-proof .sv-pmembers").waitFor();
+        assert.equal(await hero.locator(".sv-proof .sv-pnote").count(), 0);
+        await hero.locator('.sv-group[data-id="mix"]').click();
+        await page.waitForFunction(() => document.querySelectorAll("#view-groups .sv-proof .sv-pnote").length === 2);
+        assert.equal(await hero.locator(".sv-proof .sv-pnote").nth(1).textContent(), w);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert(over <= 0, `no sideways scroll (${over}px)`);
         assert.deepEqual(errors, []);
       });
     }

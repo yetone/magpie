@@ -41,6 +41,18 @@ const period = (p, cost, alone, n) => {
 };
 const saved = { "7d": period("7d", 1.95, 8.25, 7), "30d": period("30d", 12.5, 63.8, 30), all: period("all", 40, 240, 9) };
 const none = { period: "30d", cost: 0, alone: 0, calls: 0, groups: [], days: days(30, 0, 0) };
+// calls that saved nothing: chen's month (12-23), every one of them on the
+// priciest member or on one that cost more; and one of no known price
+const level = (p) => ({ period: p, cost: 59.67, alone: 58.1, calls: 412, groups: [{ id: "mix", name: "Mix", cost: 59.67, alone: 58.1, member: "claude/claude-opus-5-5", calls: 412 }], days: days(p === "7d" ? 7 : 30, 59.67, 58.1) });
+const unknown = { ...none, unpriced: 3 };
+const nothing = {
+  en: { k: "Saved by routing", month: "Past 30 days", none: "Nothing saved in this period" },
+  zh: { k: "智能路由已省", month: "近 30 天", none: "这段时间没有省下" },
+  "zh-TW": { k: "智慧路由已省", month: "近 30 天", none: "這段時間沒有省下" },
+  ja: { k: "ルーティングで節約", month: "過去 30 日", none: "この期間の節約はありません" },
+  de: { k: "Durch Routing gespart", month: "Letzte 30 Tage", none: "In diesem Zeitraum nichts gespart" },
+  ko: { k: "라우팅 절감액", month: "최근 30일", none: "이 기간에는 절감액이 없어요" },
+};
 
 const words = {
   en: { k: "Saved by routing", sub: "80% less · Past 30 days", week: "Past 7 days" },
@@ -320,13 +332,64 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
-  test(`${engine}: nothing saved, nothing said`, async (t) => {
-    const { page, errors, seen } = await open(t, engine, { answer: () => none, name: "-none" });
-    await page.locator('#view-groups .rt-group[data-id="mix"]').waitFor({ timeout: boot });
-    for (let i = 0; i < 50 && !seen.periods.length; i++) await page.waitForTimeout(100);
-    await page.waitForTimeout(300); // its answer drawn, if it drew anything
-    assert(seen.periods.length >= 1, "asked");
-    assert.equal(await page.locator(".sv-side:visible, .sv-hero:visible, .sv-strip:visible").count(), 0);
-    assert.deepEqual(errors, []);
-  });
+  // a card that Settings said was On was gone while the month's calls
+  // had saved nothing, with no word of why (chen on Discord, 12-23)
+  for (const [lang, w] of Object.entries(nothing)) {
+    test(`${engine} ${lang}: calls that saved nothing keep the cards, saying so`, async (t) => {
+      const { page, errors } = await open(t, engine, { lang, answer: (p) => level(p || "30d"), name: "-level" });
+      const side = page.locator("#side .side-foot .sv-side");
+      await side.waitFor({ timeout: boot });
+      assert.equal(await side.locator(".sv-k").textContent(), w.k);
+      assert.equal(await side.locator(".sv-v").textContent(), "$0.00", "never below zero");
+      assert.equal(await side.locator(".sv-sub").textContent(), w.month, "no percent of nothing");
+      assert.equal(await side.locator(".sv-spark").count(), 0, "no line of nothing");
+      // Japanese and Korean name the one it is held against first
+      const title = await side.getAttribute("title");
+      for (const v of ["$59.67", "$58.10"]) assert.ok(title.includes(v), `what was spent, against what: ${title}`);
+      assert.equal(await side.locator(".sv-go").getAttribute("aria-label"), `${w.k} $0.00 · ${w.month}`);
+      const cut = await side.evaluate((e) => [...e.querySelectorAll(".sv-k, .sv-v, .sv-sub")].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent));
+      assert.deepEqual(cut, [], "nothing in it cut off");
+      // it folds to its row and opens again, as any other
+      await side.locator(".sv-go").click();
+      await page.waitForFunction(() => document.querySelector("#side .sv-side").classList.contains("folded") && !document.querySelector("#side .sv-side .sv-k"));
+      assert.equal(await side.locator(".sv-v").textContent(), "$0.00");
+      assert.equal(await side.locator(".sv-pct").count(), 0);
+      await side.locator(".sv-go").click();
+      await side.locator(".sv-k").waitFor();
+      // the groups page keeps its card, its periods to pick from
+      const hero = page.locator("#view-groups .sv-hero");
+      assert.equal(await hero.locator(".sv-none").textContent(), w.none);
+      const whole = await hero.locator(".sv-none").getAttribute("title");
+      for (const v of ["$59.67", "$58.10"]) assert.ok(whole.includes(v), `the page says it too: ${whole}`);
+      assert.equal(await hero.locator(".sv-pers .opt").count(), 3);
+      assert.equal(await hero.locator(".sv-share, .sv-big").count(), 0, "nothing to share");
+      assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: the tray panel keeps its line when the calls saved nothing`, async (t) => {
+      const { page, errors, seen } = await open(t, engine, { lang, width: 380, web: true, at: "/?mode=panel", answer: (p) => level(p || "30d"), name: "-level-panel" });
+      const strip = page.locator("#view-agents > .sv-stripbox > .sv-strip");
+      await strip.waitFor({ timeout: boot });
+      assert.equal(await strip.textContent(), w.k + "$0.00");
+      assert.equal((await strip.getAttribute("title")).split("\n")[0], w.month);
+      const cut = await strip.evaluate((e) => [e, e.querySelector(".sv-k")].filter((n) => n.scrollWidth > n.clientWidth).length);
+      assert.equal(cut, 0, "nothing in it cut off");
+      await strip.click();
+      for (let i = 0; i < 50 && !seen.opened.length; i++) await page.waitForTimeout(100);
+      assert.deepEqual(seen.opened, ["?view=groups"]);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  for (const [what, answer] of [["no call", none], ["no call of a known price", unknown]]) {
+    test(`${engine}: ${what}, nothing said`, async (t) => {
+      const { page, errors, seen } = await open(t, engine, { answer: () => answer, name: "-none" });
+      await page.locator('#view-groups .rt-group[data-id="mix"]').waitFor({ timeout: boot });
+      for (let i = 0; i < 50 && !seen.periods.length; i++) await page.waitForTimeout(100);
+      await page.waitForTimeout(300); // its answer drawn, if it drew anything
+      assert(seen.periods.length >= 1, "asked");
+      assert.equal(await page.locator(".sv-side:visible, .sv-hero:visible, .sv-strip:visible").count(), 0);
+      assert.deepEqual(errors, []);
+    });
+  }
 }

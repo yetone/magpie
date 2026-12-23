@@ -30,6 +30,12 @@ type savedProof struct {
 	MemberName     string     `json:"memberName,omitempty"`
 	MemberProvider string     `json:"memberProvider,omitempty"`
 	Price          proofPrice `json:"price"`
+	// PeakCalls are the calls made in the peak hours (catalog.Peak) of the
+	// member that answered or of the one they are weighed against (dear.at),
+	// and PeakMembers those members: at twice their list price then, so a
+	// cost can't be worked out from the prices here without it
+	PeakCalls   int          `json:"peakCalls,omitempty"`
+	PeakMembers []peakMember `json:"peakMembers,omitempty"`
 	// Members are the members that answered a call, the most of Alone
 	// first; Recent the latest calls, the newest first
 	Members []proofMember `json:"members"`
@@ -53,6 +59,13 @@ type proofPrice struct {
 
 func priceOf(p catalog.Price) proofPrice {
 	return proofPrice{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, CacheWrite1h: p.OneHour()}
+}
+
+// peakMember is a member billed at its peak price in the period.
+type peakMember struct {
+	Member   string `json:"member"` // "provider/model"
+	Name     string `json:"name,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 // proofMember is one member's calls in the period: Cost what they cost at
@@ -149,6 +162,23 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 	return pr
 }
 
+// atPeak notes a call of price p made in its member's peak hours, or in
+// those of the member of d it is weighed against.
+func (pr *savedProof) atPeak(r usage.Record, p catalog.Price, d dear) {
+	own := p.Peak.At(r.Time)
+	member, _, peak := d.at(r.Time)
+	if !own && !peak {
+		return
+	}
+	pr.PeakCalls++
+	if own && !slices.ContainsFunc(pr.PeakMembers, func(m peakMember) bool { return memberIs(m.Member, r.Provider, r.Model) }) {
+		pr.PeakMembers = append(pr.PeakMembers, peakMember{Member: r.Provider + "/" + r.Model})
+	}
+	if peak && !slices.ContainsFunc(pr.PeakMembers, func(m peakMember) bool { return m.Member == member }) {
+		pr.PeakMembers = append(pr.PeakMembers, peakMember{Member: member})
+	}
+}
+
 // memberIs says member is provider + "/" + model.
 func memberIs(member, provider, model string) bool {
 	return len(member) == len(provider)+1+len(model) && member[len(provider)] == '/' &&
@@ -174,6 +204,7 @@ func (pr *savedProof) done(id string, p usage.Period, d dear, s groupSaving) {
 	pr.ID, pr.Name, pr.Period, pr.groupSaving = id, d.name, string(p), s
 	pr.Price = priceOf(d.price)
 	pr.latest()
+	slices.SortFunc(pr.PeakMembers, func(a, b peakMember) int { return cmp.Compare(a.Member, b.Member) })
 	slices.SortStableFunc(pr.Members, func(a, b proofMember) int {
 		return cmp.Or(cmp.Compare(b.Alone, a.Alone), cmp.Compare(b.Unpriced, a.Unpriced), cmp.Compare(a.Member, b.Member))
 	})
@@ -191,6 +222,7 @@ func savedProofOf(now time.Time, p usage.Period, id string) (savedProof, bool) {
 		out = *pr
 		out.Members = slices.Clone(pr.Members)
 		out.Recent = slices.Clone(pr.Recent)
+		out.PeakMembers = slices.Clone(pr.PeakMembers)
 	}
 	routingSaved.Unlock()
 	if out.ID == "" {
@@ -216,6 +248,9 @@ func savedProofOf(now time.Time, p usage.Period, id string) (savedProof, bool) {
 	out.MemberName, out.MemberProvider = split(out.Member)
 	for i := range out.Members {
 		out.Members[i].Name, out.Members[i].Provider = split(out.Members[i].Member)
+	}
+	for i := range out.PeakMembers {
+		out.PeakMembers[i].Name, out.PeakMembers[i].Provider = split(out.PeakMembers[i].Member)
 	}
 	agents := map[string]string{}
 	if usageapi.Clients != nil {

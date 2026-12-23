@@ -2,8 +2,10 @@
 // at the foot of the window's sidebar, at the top of the tray panel and
 // over the Routing groups page (/api/groups/saved: every group's calls
 // against its own priciest member at list prices, a plan's calls too, as
-// each group's card says its week). Nothing is shown until they saved a
-// cent. Run after app.js, whose helpers (el, t, api, svg, show, mode,
+// each group's card says its week). Nothing is shown until they answered
+// a call of a known price; calls that saved nothing say $0.00, as a
+// group's line says $0: hidden, a card the setting said was On was gone
+// with no word of why (chen on Discord, 12-23). Run after app.js, whose helpers (el, t, api, svg, show, mode,
 // intlLang, copy, costInYuan and fx) it uses; client.js puts the page's
 // part over the groups (routingSavedHero) when it draws them, after
 // every script ran.
@@ -38,7 +40,8 @@
   };
   const sumIn = () => inSum(1).join(" ");
   const savedOf = (s) => (s ? s.alone - s.cost : 0);
-  const worth = (s) => !!s && s.calls > 0 && savedOf(s) >= 0.01;
+  const known = (s) => !!s && s.calls > 0;
+  const worth = (s) => known(s) && savedOf(s) >= 0.01;
   const pctOf = (s) => (s.alone > 0 ? Math.round((savedOf(s) / s.alone) * 100) : 0);
   const periodWord = (p) => t(PERIODS.find(([id]) => id === p)?.[1] || "Past 30 days");
   const why = (s) => t("What your routing groups' calls cost at list prices, a plan's calls too, against what the same calls would have cost on each group's priciest member alone: {cost} instead of {alone}.", { cost: money(s.cost), alone: money(s.alone) })
@@ -304,7 +307,7 @@
     const foot = $("#side .side-foot");
     if (!foot) return;
     const s = got[period];
-    if (!worth(s) || off() || cardOff()) {
+    if (!known(s) || off() || cardOff()) {
       if (sideBox) sideBox.hidden = true;
       return;
     }
@@ -333,23 +336,23 @@
     sideBox.hidden = false;
     side.classList.toggle("folded", sideFolded);
     side.title = why(s);
-    const sum = roll(el("span", "sv-v"), "side", savedOf(s));
+    const some = worth(s), sum = roll(el("span", "sv-v"), "side", some ? savedOf(s) : 0);
     sum.dataset.m = "sum";
-    side.go.setAttribute("aria-label", t("Saved by routing") + " " + money(savedOf(s)) + ", " + t("{pct}% less", { pct: pctOf(s) }) + " · " + periodWord(period));
+    side.go.setAttribute("aria-label", t("Saved by routing") + " " + money(some ? savedOf(s) : 0) + (some ? ", " + t("{pct}% less", { pct: pctOf(s) }) : "") + " · " + periodWord(period));
     side.go.setAttribute("aria-expanded", String(!sideFolded));
     const head = el("div", "sv-head");
     // folded, the row is the figures: the sidebar has no room for the
     // label beside them (it was cut to its first letter), and the card's
     // name and tooltip say it
     if (sideFolded) {
-      head.append(sum, pctTag("sv-pct", s), sideChev);
+      head.append(sum, ...(some ? [pctTag("sv-pct", s)] : []), sideChev);
       side.replaceChildren(head, side.go);
       return;
     }
     head.append(el("span", "sv-k", t("Saved by routing")), sideChev);
     const sub = el("span", "sv-sub");
-    sub.append(pctTag("", s), " · " + periodWord(period));
-    side.replaceChildren(head, fitted(sum, "side"), sub, spark(s.days || []), side.go);
+    sub.append(...(some ? [pctTag("", s), " · "] : []), periodWord(period));
+    side.replaceChildren(head, fitted(sum, "side"), sub, ...(some ? [spark(s.days || [])] : []), side.go);
     fitSum(sum);
   }
 
@@ -362,7 +365,7 @@
     if (!v) return;
     const s = got[period];
     const was = stripBox && !stripBox.hidden;
-    if (!worth(s) || off() || cardOff()) {
+    if (!known(s) || off() || cardOff()) {
       if (stripBox) stripBox.hidden = true;
       if (was) window.fit?.();
       return;
@@ -382,7 +385,7 @@
     stripBox.hidden = false;
     // the period in its tooltip: a tray panel is too narrow to say it whole
     strip.title = periodWord(period) + "\n" + why(s);
-    strip.replaceChildren(el("span", "sv-k", t("Saved by routing")), el("span", "grow"), roll(el("span", "sv-v"), "panel", savedOf(s)), el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) })), svg(CHEV_R, 12));
+    strip.replaceChildren(el("span", "sv-k", t("Saved by routing")), el("span", "grow"), roll(el("span", "sv-v"), "panel", worth(s) ? savedOf(s) : 0), ...(worth(s) ? [el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) }))] : []), svg(CHEV_R, 12));
     if (!was) window.fit?.();
   }
 
@@ -606,9 +609,10 @@
   function drawHero() {
     if (mode !== "window" || !hero) return;
     const s = got[period];
-    // nothing said until a period read saved something; then a period
-    // being read, or one that saved nothing, keeps the place and says so
-    hero.hidden = off() || panelOff() || !PERIODS.some(([id]) => worth(got[id]));
+    // nothing said until a period read has a call of a known price; then
+    // a period being read, or one that saved nothing, keeps the place and
+    // says so
+    hero.hidden = off() || panelOff() || !PERIODS.some(([id]) => known(got[id]));
     if (hero.hidden) return;
     hero.classList.toggle("folded", folded);
     const top = el("div", "sv-top");
@@ -620,7 +624,11 @@
         sum.dataset.m = "sum";
         sum.title = periodWord(period) + "\n" + why(s);
         top.append(sum, pctTag("sv-pct", s));
-      } else if (s) top.append(el("span", "sv-none", t("Nothing saved in this period")));
+      } else if (s) {
+        const none = el("span", "sv-none", t("Nothing saved in this period"));
+        none.title = periodWord(period) + (known(s) ? "\n" + why(s) : "");
+        top.append(none);
+      }
       top.append(el("span", "grow"), foldButton());
       hero.replaceChildren(top);
       return;
@@ -637,6 +645,7 @@
     top.append(hider(), foldButton());
     if (!worth(s)) {
       const none = el("div", "sv-none", s ? t("Nothing saved in this period") : "");
+      if (known(s)) none.title = why(s);
       hero.replaceChildren(top, none);
       return;
     }

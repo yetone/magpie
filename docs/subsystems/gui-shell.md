@@ -1009,7 +1009,13 @@ same sum). `GET /api/groups/savings` (`groupSavings` in
 
 - the priciest member is the one of the highest output price now, then
   input (`pricier`), among the members with a known, non-zero price; a
-  group with fewer than two such members has no answer;
+  group with fewer than two such members has no answer. Of two at one
+  list price, it is the one with peak hours;
+- a member billed double in its peak hours (`catalog.Peak`: DeepSeek's
+  own API, OpenCode Go's DeepSeek models) can cost more in them than the
+  priciest does. A call is weighed against the member priciest at the
+  hour it was made (`dear.at`), so no call on a member of the group costs
+  more than the group's priciest alone;
 - each call of the week (`usage.Visit`, through the ledger index) whose
   `Requested` names the group (`savingGroupOf`: `group/<id>`, with an
   agent's `:high` and Claude Code's `[1m]` taken off) is priced as the
@@ -1301,8 +1307,12 @@ calls priced the same way (`sumSavings`, shared with `groupSavings`),
 summed, by group most saved first, and by day in this computer's zone,
 every day of the period there, each group's own days beside them
 (`daily`, [cost, alone] a day), kept a minute a period. Nothing is shown
-anywhere until a period saved a cent; the page asks at most once a
-minute, on focus, and only while routing groups are on. With motion
+anywhere until a period has a call of a known price. One whose calls
+saved nothing keeps the cards, saying so: $0.00 in the sidebar's and the
+tray panel's, "Nothing saved in this period" on the page's, with what was
+spent and against what in the tooltip, so a card that Settings says is on
+isn't gone without a word (chen on Discord, 12-23). The page asks at most
+once a minute, on focus, and only while routing groups are on. With motion
 on, each figure rolls from what that place last said to the new one
 (`roll`, under 0.9s, a strong ease-out), a new period's or group's
 chart sweeps in from the left, and the group rows come in once, 28ms
@@ -1381,7 +1391,10 @@ tokens, its own list price, what the calls cost and what the same
 tokens would have cost on the priciest member, and the difference;
 the members whose calls had no known price, counted apart; and the 20
 latest calls (time, agent, model, tokens, cost beside the priciest's),
-behind Latest calls. A group with no call in the period is a 404. The
+behind Latest calls. Calls made in a member's peak hours are counted
+under the table with the members they were on (`peakCalls`,
+`peakMembers`), as the prices listed are the ones off peak. A group with
+no call in the period is a 404. The
 Usage page's Requests has no group filter, so the calls are listed
 there. The box opens with a height glide (240ms, the strong ease-out),
 closes faster (180ms) and is then removed; with motion reduced it only
