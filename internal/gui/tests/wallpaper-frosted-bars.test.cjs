@@ -131,8 +131,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.mouse.move(2, 2);
       const rest = await look(first);
       if (key) assert.equal(alpha(rest.bg), 0, "a provider's row is its card's own ground at rest");
-      await first.hover();
-      const hov = await look(first);
+      // a row drawn again under the pointer is at rest until it next moves
+      let hov;
+      for (let i = 0; i < 40; i++) {
+        await first.hover();
+        hov = await look(first);
+        if (!key || hov.bg === row.bg) break;
+        await page.waitForTimeout(50);
+      }
       if (key) assert.equal(hov.bg, row.bg, "a provider's row under the pointer has a routing group's shade");
       else assert.equal(hov.bg, rest.bg, "without a picture the row is as it was");
       await page.locator("#pvSelect").click();
