@@ -49,6 +49,13 @@ func waitForPath() time.Duration {
 	return time.Second
 }
 
+// PathWaitForTest has a path plugin's read waited for d.
+func PathWaitForTest(d time.Duration) (restore func()) {
+	was := pathWait
+	pathWait = d
+	return func() { pathWait = was }
+}
+
 // ErrPathHeld is a path plugin's read that hasn't come back, with no
 // answer from before to give: what the plugin has is unknown.
 var ErrPathHeld = errors.New("its files can't be read now")

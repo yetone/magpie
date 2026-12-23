@@ -24,6 +24,9 @@ import (
 // unknown, never nothing.
 func TestRefreshPastAPluginThatCantBeRead(t *testing.T) {
 	sandbox(t)
+	// the second the user's magpie waits for such a read: a test binary
+	// waits a minute, as long as Refresh is given below
+	t.Cleanup(plugin.PathWaitForTest(time.Second))
 	dir := t.TempDir()
 	pj := filepath.Join(dir, "package.json")
 	if err := syscall.Mkfifo(pj, 0o644); err != nil {

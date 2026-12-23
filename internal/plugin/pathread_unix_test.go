@@ -69,9 +69,7 @@ func returns(t *testing.T, what string, f func()) {
 }
 
 func setPathWait(t *testing.T, d time.Duration) {
-	old := pathWait
-	pathWait = d
-	t.Cleanup(func() { pathWait = old })
+	t.Cleanup(PathWaitForTest(d))
 }
 
 // A read slower than a second is waited for in a test binary, whose machine
