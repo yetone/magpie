@@ -4,8 +4,12 @@
 // 4.5:1 on each. Red text reads at 4.5:1 now on every ground it sits on: the
 // page, a card, an editor, a hovered row, the tray panel's, and each box a
 // style rule draws under red words, read from the stylesheets themselves, so
-// a new tint is measured too. White words on a red button read as well. Dark
-// keeps its red, and is measured the same way.
+// a new tint is measured too. Dark keeps its red, and is measured the same
+// way. Words on a box filled with the red (Remove outside the confirmation,
+// a failed try's tag in Routing) read as well: they were white in both
+// themes, 2.39:1 on dark's pale red, and are dark there now, as the
+// confirmation's own were; light's buttons keep the colours they had. The
+// accent, pale in dark too, is measured with them.
 // Then the real thing, in the providers' editor and in Routing: an error
 // line, a failed test, Remove under the pointer, its confirmation and the
 // red dot, at 980 and 420px. The API is faked.
@@ -140,11 +144,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const read = (prop, v) => { probe.style.cssText = ""; probe.style.setProperty(prop, v); return getComputedStyle(probe).getPropertyValue(prop); };
         const k = {};
         for (const n of ["red", "bg", "card", "card-2", "pill", "pill-hover"]) k[n] = read("color", `var(--${n})`);
-        // each box a rule draws under words it makes red
-        const boxes = [];
+        // each box a rule draws under words it makes red, and each filled
+        // with the red (or the accent) under words of its own colour, the
+        // confirmation's in it (.action-confirm), where the red is another
+        const boxes = [], fills = [];
+        const dialog = document.createElement("div");
+        dialog.className = "action-confirm";
+        document.body.append(dialog);
         const walk = (rules) => {
           for (const r of rules) {
             const s = r.style;
+            const fill = s && (s.getPropertyValue("background") || s.getPropertyValue("background-color")).trim();
+            if (/^var\(--(red|confirm-fill|accent)\)$/.test(fill) && s.getPropertyValue("color")) {
+              const where = /\.action-confirm/.test(r.selectorText) ? "dialog" : "page";
+              if (where === "dialog") dialog.append(probe);
+              fills.push({ sel: r.selectorText, where, accent: /accent/.test(fill), bg: read("background-color", fill), ink: read("color", s.getPropertyValue("color")) });
+              document.body.append(probe);
+            }
             if (s && /var\(--red\)/.test(s.getPropertyValue("color"))) {
               const bg = s.getPropertyValue("background") || s.getPropertyValue("background-color");
               const got = bg ? read("background-color", bg) : "";
@@ -155,7 +171,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         for (const text of css) { const sh = new CSSStyleSheet(); sh.replaceSync(text); walk(sh.cssRules); }
         probe.remove();
-        return { k, boxes };
+        dialog.remove();
+        return { k, boxes, fills };
       }, css);
       const on = `${theme} ${where}`, bg = rgb(seen.k.bg), red = rgb(seen.k.red);
       const grounds = Object.fromEntries(Object.entries(seen.k).filter(([n]) => n !== "red").map(([n, c]) => [n, over(rgb(c), bg)]));
@@ -165,9 +182,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(seen.boxes.length >= 15, `${on}: the boxes under red words are read, ${seen.boxes.length}`);
       for (const sel of Object.keys(TINT_ON)) assert.ok(seen.boxes.some((b) => b.sel === sel), `${on}: ${sel} is still a rule`);
       for (const b of seen.boxes) { const g = over(rgb(b.bg), grounds[TINT_ON[b.sel] || "bg"]); say(b.sel, ratio(over(rgb(b.ink), g), g)); }
-      // .text.danger-fill, white on the red itself
-      if (theme === "light") say("white on --red", ratio([255, 255, 255], red));
-      assert.deepEqual(low, [], `${on}: --red ${seen.k.red} under ${AA}:1`);
+      for (const sel of [".text.danger-fill", ".action-confirm .text.danger-fill", ".rt-accts .tag"]) assert.ok(seen.fills.some((f) => f.sel === sel), `${on}: ${sel} is still filled with the red`);
+      for (const f of seen.fills) say(`${f.sel} in the ${f.where}`, ratio(rgb(f.ink), rgb(f.bg)));
+      assert.deepEqual(low, [], `${on}: words under ${AA}:1, --red ${seen.k.red}`);
+      if (theme === "light") for (const f of seen.fills.filter((f) => !f.accent)) assert.deepEqual([f.bg, f.ink], [f.where === "page" ? "rgb(193, 50, 50)" : "rgb(199, 53, 53)", "rgb(255, 255, 255)"], `${on}: ${f.sel} in the ${f.where} keeps light's colours`);
       assert.deepEqual(errors, [], on);
       await ctx.close();
     }

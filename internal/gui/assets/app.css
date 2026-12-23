@@ -46,6 +46,10 @@
   --green: #189a58;
   --green-soft: #e4f6ec;
   --red: #c13232;
+  /* a button filled with the red, and the words on it: dark's red is pale,
+     so its words are dark, as --accent-fg is */
+  --confirm-fill: var(--red);
+  --confirm-fg: #fff;
   --red-soft: #fbe9e9;
   /* a failed state's dot is drawn as an x, not a red dot alone: to a
      red-green colour-blind reader the green and red dots are one colour
@@ -102,6 +106,7 @@
     --green: #6fd99b;
     --green-soft: #1e3a2b;
     --red: #f28b82;
+    --confirm-fg: #14142a;
     --red-soft: #45272a;
     --amber: #f2b544;
     --amber-soft: #3f3220;
@@ -119,7 +124,7 @@
   --seg-track: rgba(255, 255, 255, .035); --seg-thumb: rgba(255, 255, 255, .15); --seg-edge: inset 0 .5px 0 rgba(255, 255, 255, .08), 0 1px 2px rgba(0, 0, 0, .3);
   --line: #333339; --line-2: #2c2c32; --fg: #ededf1; --fg-2: #b9b9c1; --muted: #9c9ca6; --faint: #90909a; --ctl-fg: #a1a1aa;
   --accent: #a5b4fc; --accent-soft: #2b2c47; --accent-fg: #14142a; --sel: #33345a;
-  --green: #6fd99b; --green-soft: #1e3a2b; --red: #f28b82; --red-soft: #45272a; --amber: #f2b544; --amber-soft: #3f3220;
+  --green: #6fd99b; --green-soft: #1e3a2b; --red: #f28b82; --confirm-fg: #14142a; --red-soft: #45272a; --amber: #f2b544; --amber-soft: #3f3220;
   --drift: #ff9592; --drift-soft: #3b1219;
   --pop-bg: rgba(38, 38, 43, .96);
   --shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(255, 255, 255, .1);
@@ -5951,10 +5956,10 @@ html.theming, html.theming *, html.theming *::before, html.theming *::after { tr
 
 /* Confirmation uses the top layer so an open editor remains intact underneath. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-.action-confirm { --confirm-fill: #c73535; --confirm-fg: #ffffff; position: fixed; inset: 0; margin: auto; max-height: calc(100vh - 32px); overflow-y: auto; width: min(420px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--fg); box-shadow: 0 24px 60px rgba(0, 0, 0, .32); font: inherit; }
+.action-confirm { --confirm-fill: #c73535; position: fixed; inset: 0; margin: auto; max-height: calc(100vh - 32px); overflow-y: auto; width: min(420px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--fg); box-shadow: 0 24px 60px rgba(0, 0, 0, .32); font: inherit; }
 .action-confirm .text.danger-fill { background: var(--confirm-fill); color: var(--confirm-fg); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .action-confirm { --confirm-fill: var(--red); --confirm-fg: #14142a; } }
-:root[data-theme="dark"] .action-confirm { --confirm-fill: var(--red); --confirm-fg: #14142a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .action-confirm { --confirm-fill: var(--red); } }
+:root[data-theme="dark"] .action-confirm { --confirm-fill: var(--red); }
 .action-confirm::backdrop { background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 .action-confirm h2 { margin: 0 0 12px; font-size: 16px; overflow-wrap: anywhere; }
 .action-confirm p { margin: 0 0 20px; color: var(--fg-2); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }

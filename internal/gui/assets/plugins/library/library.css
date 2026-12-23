@@ -728,7 +728,7 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 /* the skills a Clean up takes out, by name; one changed here says so */
 .lib-gonelist { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
 .lib-gonelist li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; }
-.text.danger-fill { background: var(--red); color: #fff; }
+.text.danger-fill { background: var(--confirm-fill); color: var(--confirm-fg); }
 /* one agent's skills or servers on or off at once (#475) */
 .lib-byagent-sheet .lib-byagent-list { grid-column: 1 / -1; max-height: min(52vh, 420px); overflow: auto; }
 .lib-byagent-row { gap: 10px; }
