@@ -49,7 +49,7 @@ func TestRuleMemoKeysWhatTheRulesRead(t *testing.T) {
 	defer func(c func() time.Time) { dateClock = c }(dateClock)
 	dateClock = func() time.Time { return time.Date(2026, 10, 24, 9, 30, 0, 0, time.Local) }
 	resetRuleMemo()
-	text := strings.Repeat("filler words with nothing in them ", 8) + "DOB: 03/05/1990, mail rkato@example.org, token ACME-7f3k9q2w8e4r6t1y"
+	text := strings.Repeat("filler words with nothing in them ", 8) + "DOB: 03/05/1990, mail rkato@quill.dev, token ACME-7f3k9q2w8e4r6t1y"
 	mine := []Rule{{Kind: "ACME", Prefix: "ACME-", Regex: `ACME-[0-9a-z]{16}`}}
 	kinds := func(o Options) string {
 		var out []string
@@ -129,7 +129,7 @@ func TestRuleMemoKeepsWhatIsInUse(t *testing.T) {
 	resetRuleMemo()
 	defer resetRuleMemo()
 	o := Options{Secrets: true, Personal: true}
-	const s = "mail rkato@example.org"
+	const s = "mail rkato@quill.dev"
 	want := ruleSpans(s, o)
 	if len(want) != 1 {
 		t.Fatalf("the address was not found: %v", want)
