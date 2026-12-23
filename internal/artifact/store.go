@@ -216,6 +216,10 @@ var (
 	ErrInvalid  = errors.New("not publishable")
 )
 
+// leftFor is how old a version's folder is that meta.json doesn't have,
+// when whoever wrote it won't any more.
+const leftFor = time.Minute
+
 var mu sync.Mutex
 
 // lock holds the store against this process and another magpie.
@@ -672,6 +676,13 @@ func PublishPage(p Publish) (*Artifact, error) {
 	if size > MaxVersion {
 		return nil, versionTooLarge(size)
 	}
+	// a magpie that ended here, before meta.json had the version, left its
+	// folder: no version, and in the way of every one after. A new one may be
+	// another magpie's, which the lock wasn't waited for (filelock.Wait).
+	if fi, err := os.Stat(versionDir(a.ID, n)); err == nil && time.Since(fi.ModTime()) > leftFor {
+		os.RemoveAll(versionDir(a.ID, n))
+	}
+	os.Chtimes(tmp, time.Now(), time.Now()) // a big one takes its time
 	if err := os.Rename(tmp, versionDir(a.ID, n)); err != nil {
 		return nil, err
 	}

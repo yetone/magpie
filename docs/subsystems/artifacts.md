@@ -58,6 +58,11 @@ Rules:
 - A meta.json that can't be read is left out of `List`, named in its error,
   and never written over. A folder with no meta.json (a publish or delete
   cut off) is skipped.
+- A version is written beside the others (`.v<n>-…`), renamed to `v<n>`
+  when whole, and counts once meta.json names it, so a publish cut off
+  leaves the page on its last whole version. A magpie killed between the
+  two leaves a `v<n>` nobody names; the next publish removes it once it is
+  a minute old (`leftFor`), as a newer one may be another magpie's.
 - `List` is newest `Updated` first. The stamps never tie: a publish gets
   the clock's, in milliseconds, and after the one the last publish got
   (`nextStamp`), so the order says which artifact was published last even

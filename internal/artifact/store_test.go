@@ -94,6 +94,41 @@ func TestPublishOverNewerVersionRefused(t *testing.T) {
 	}
 }
 
+// A magpie killed while publishing leaves the version's folder without
+// meta.json knowing of it. The page keeps its last version, and takes the
+// next one; it took none, for good. A folder just written may be another
+// magpie's, whose publish is under way: it is left alone.
+func TestPublishAfterOneCutShort(t *testing.T) {
+	dir := sandbox(t)
+	a, err := PublishPage(Publish{Page: []byte("one")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(dir, a.ID, "v2")
+	if err := os.Mkdir(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, Page), []byte("<h1>tw"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, a.ID, 0, ""); got != "one" {
+		t.Fatalf("the page is %q", got)
+	}
+	if _, err := PublishPage(Publish{ID: a.ID, Page: []byte("two")}); err == nil {
+		t.Error("a publish went over the folder another is writing")
+	}
+	old := time.Now().Add(-2 * leftFor)
+	if err := os.Chtimes(left, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := PublishPage(Publish{ID: a.ID, Page: []byte("two")}); err != nil || b.Latest().N != 2 {
+		t.Fatalf("the next version: %v", err)
+	}
+	if got := read(t, a.ID, 0, ""); got != "two" {
+		t.Fatalf("the page is %q", got)
+	}
+}
+
 func TestPathsStayInside(t *testing.T) {
 	sandbox(t)
 	for _, p := range []string{"../x", "/etc/passwd", `..\x`, "a/../../x", "C:/x", ".git/config", "a/.env", "index.html", "", "a\x00b"} {
