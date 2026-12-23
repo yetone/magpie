@@ -969,7 +969,10 @@ its own only on a row with nothing else to say or one to act on; on the
 others (`.said`) it is in the tooltip with the models it answered, under
 its id. A folded row of keys or accounts names no models. Columns are
 `min(240px, 40vw)` wide, so a name and its Try now share a line
-(`routing-acts-calm.test.cjs`). They aren't CSS columns: `packActs`
+(`routing-acts-calm.test.cjs`). Under 600px, where they are narrower than
+240px, one provider alone takes the whole line, and what an `.act` row has
+to say wraps onto a second line, never cut
+(`routing-account-lone.test.cjs`). They aren't CSS columns: `packActs`
 places each provider's box (`.rt-pgrp`) with `--px`/`--py` under
 `.rt-acts.packed`, in order down a column and on into the next, the
 columns' ends as level as they go, and a `.long` box's rows run on into

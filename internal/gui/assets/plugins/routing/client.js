@@ -499,8 +499,12 @@ function routingPage(part) {
     }
     const w = acts.clientWidth;
     if (!w) return; // out of sight: placed as it was
-    // as many as CSS columns of min(240px, 40vw) fit
-    const n = Math.max(1, Math.floor(w / Math.min(240, innerWidth * .4)));
+    // as many as CSS columns of min(240px, 40vw) fit. On a phone, where a
+    // column is narrower than an account's line, one box takes the whole
+    // line: it was cut at the middle, the other half with nothing in it
+    const col = Math.min(240, innerWidth * .4);
+    const lone = col < 240 && kids.length === 1 && !kids[0].classList.contains("long");
+    const n = lone ? 1 : Math.max(1, Math.floor(w / col));
     if (!acts.classList.contains("packed")) acts.classList.add("packed");
     if (n !== packCols) { packCols = n; acts.style.setProperty("--acols", String(n)); }
     // what goes in a column whole: a box, or a long box's rows one by one
