@@ -17,6 +17,18 @@ func stuckWaits(t *testing.T) {
 	t.Cleanup(func() { pluginLoadWait, pluginListWait = load, list })
 }
 
+// A plugin slow to load on a busy test machine is waited for a minute, and
+// by the user's magpie for 20 seconds.
+func TestPluginLoadIsGivenLongerInATest(t *testing.T) {
+	if d := loadWait(); d != time.Minute {
+		t.Errorf("a test binary waits %v for a plugin's load, want a minute", d)
+	}
+	t.Setenv(testSandbox, "")
+	if d := loadWait(); d != 20*time.Second {
+		t.Errorf("the user's magpie waits %v for a plugin's load, want 20s", d)
+	}
+}
+
 // addStuck adds the stuck plugin ahead of the fake one, so the host meets
 // it first, as a plugin earlier in the user's list.
 func addStuck(t *testing.T, ctx context.Context) {

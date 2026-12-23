@@ -1591,7 +1591,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		"prefer":        l.Prefer,
 		"options":       opts,
 		"plugins":       items,
-		"loadMillis":    pluginLoadWait.Milliseconds(),
+		"loadMillis":    loadWait().Milliseconds(),
 		"listMillis":    pluginListWait.Milliseconds(),
 		"lineMax":       h.lineLimit(),
 		"heavy": map[string]any{
@@ -1670,11 +1670,26 @@ func freePort() (int, error) {
 // pluginListWait one provider's model list in a listing: a plugin stuck on
 // its vendor (a sign-in refused and tried again) is given up on by itself,
 // within init's and refreshDeadline's own bounds, rather than holding up
-// every plugin loaded or listed with it. Tests shorten them.
+// every plugin loaded or listed with it. Tests shorten them; a load's is
+// loadWait's own unless one does.
 var (
-	pluginLoadWait = 20 * time.Second
+	pluginLoadWait time.Duration
 	pluginListWait = 20 * time.Second
 )
+
+// loadWait is how long one plugin's load is given: 20 seconds, and a minute
+// in a test binary. On a machine busy with other suites the repo's fake
+// plugin took over 20s to load, and the test found no plugin to sign in to
+// (TestAgyTUIGeminiPoolOutKeepsClaudeOnTheAccount).
+func loadWait() time.Duration {
+	switch {
+	case pluginLoadWait > 0:
+		return pluginLoadWait
+	case os.Getenv(testSandbox) != "":
+		return time.Minute
+	}
+	return 20 * time.Second
+}
 
 // heavyMB is how much memory a host may hold before it is replaced:
 // past it, and still past it after a full collection, the host says so
