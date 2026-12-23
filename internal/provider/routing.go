@@ -537,6 +537,12 @@ type Limit struct {
 	// part is the whole window's share of the plan's month
 	// (QuotaWindow.part); zero when not told
 	part float64
+	// ahead is until when the window is ahead of its pace, zero when it
+	// isn't (QuotaWindow.AheadUntil); pace the line it was judged by, as
+	// read at pacedAt
+	ahead   time.Time
+	pace    paceLine
+	pacedAt time.Time
 }
 
 // OnCredits says whether the account goes on past its allowance on its
@@ -1360,7 +1366,7 @@ func readAllowances(agent string) map[string]Allowance {
 				if q.Error != "" || len(q.Windows) == 0 {
 					continue
 				}
-				if a, ok := routedAllowance(agent, user, q, time.Now()); ok {
+				if a, ok := readAllowance(agent, user, q, time.Now()); ok {
 					all[user] = a
 				}
 			}
@@ -1396,6 +1402,9 @@ func readAllowances(agent string) map[string]Allowance {
 					// to 80% and an eighth four-point turn took it to 92%
 					// of its 90% cap (#9237)
 					if was, ok := knownAllowance(c.m[agent], user); ok {
+						if q := readings[user]; q.ReadError != "" && !q.ReadDeferred {
+							was = was.unread() // held by its pace no longer than an hour
+						}
 						all[user] = was
 						continue
 					}
@@ -1742,17 +1751,24 @@ func (a Allowance) restartedBy(runsOut time.Time) Allowance {
 // (#3650): the account is then not known, as one never read, rather than
 // one with all of it left, ahead of the rest.
 func routedAllowance(agent, user string, q SubscriptionQuota, now time.Time) (Allowance, bool) {
+	return allowanceRead(agent, user, q, now, false)
+}
+
+// readAllowance is routedAllowance of a reading just made, kept for the
+// next one to be judged by (aheadWindows).
+func readAllowance(agent, user string, q SubscriptionQuota, now time.Time) (Allowance, bool) {
+	return allowanceRead(agent, user, q, now, true)
+}
+
+func allowanceRead(agent, user string, q SubscriptionQuota, now time.Time, keep bool) (Allowance, bool) {
+	ws := aheadWindows(q, paceWho(q.Provider, user), now, keep) // its own copy
 	// each window's whole, for ShortRatio: the reading's own, else the
-	// last kept; q.Windows is left as it is
-	ws, cloned := q.Windows, false
-	for i, w := range q.Windows {
+	// last kept
+	for i, w := range ws {
 		if w.Holds != nil || w.Aside || w.Text {
 			continue
 		}
 		if h := KeptWhole(q.Provider, q.User, w.LineName()); h != nil {
-			if !cloned {
-				ws, cloned = slices.Clone(ws), true
-			}
 			ws[i].Holds = h
 		}
 	}
@@ -1828,7 +1844,7 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 				l.Used = max(l.Used, 100)
 			}
 		}
-		a = append(a, l)
+		a = append(a, l.paced(w))
 	}
 	// a pool's own windows, set aside for routing, hold its models at
 	// their caps (pluviophile714 on Discord), under their LineName
@@ -1836,7 +1852,7 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 		if !w.PoolWindow() || w.Text {
 			continue
 		}
-		pl := Limit{Used: w.Used, Span: w.Span, Name: w.LineName(), Resets: resets(w)}
+		pl := Limit{Used: w.Used, Span: w.Span, Name: w.LineName(), Resets: resets(w)}.paced(w)
 		for _, m := range PoolMembers(ws, w) {
 			if i, ok := at[m.Model]; ok {
 				a[i].pool = append(a[i].pool, pl)
@@ -1853,7 +1869,7 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 		}
 		// with its count, so a cap of an amount of its unit holds too
 		al := Limit{Used: w.Used, Span: w.Span, Name: w.Name, Resets: resets(w), aside: true,
-			Amount: w.Amount, Of: w.Limit, Unit: w.Unit, extra: w.Extra, Free: w.Free}
+			Amount: w.Amount, Of: w.Limit, Unit: w.Unit, extra: w.Extra, Free: w.Free}.paced(w)
 		for i := range a {
 			a[i].pool = append(a[i].pool, al)
 		}

@@ -131,7 +131,7 @@ func withWalletSpend(q SubscriptionQuota, user string, now time.Time) Subscripti
 			caps = &c
 		}
 		of := spent + max(*w.Balance, 0)
-		if !caps.Holds() || of <= 0 {
+		if !caps.HoldsAt() || of <= 0 {
 			continue
 		}
 		w.Amount, w.Limit = spent, of

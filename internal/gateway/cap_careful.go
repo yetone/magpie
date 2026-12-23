@@ -87,7 +87,7 @@ func readCareful(ctx context.Context, ps []provider.Provider, models []string) {
 				continue
 			}
 			caps := provider.HoldCaps(p, a.Agent, a.User)
-			if !caps.Holds() {
+			if !caps.HoldsAt() {
 				continue
 			}
 			al, known := allowances(a.UsageAgent())[a.User]

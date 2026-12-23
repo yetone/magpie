@@ -32,6 +32,11 @@ package provider
 // has a share of its own or an amount, never both: setting one clears the
 // other.
 //
+// A window can also be kept to its pace (AccountWindowPaces, cap_pace.go):
+// held while more of it is used than time has gone by, and free again once
+// time has caught up. It goes with a share or an amount, whichever comes
+// first, and holds nothing near the line (NearCap) or in turns of one.
+//
 // The cap reads the vendor's own count of the window, so what the account
 // spent outside magpie (the vendor's app, another machine) counts toward
 // it as the vendor reports it; magpie can only hold back its own requests.
@@ -240,7 +245,13 @@ type WindowCaps struct {
 	// Amounts are the windows capped at a fixed amount of their own unit
 	// instead, by WindowCapID (AccountWindowAmounts)
 	Amounts map[string]float64
+	// Paces are the windows kept to their pace, by WindowCapID
+	// (AccountWindowPaces, cap_pace.go)
+	Paces   map[string]bool
 	Credits bool
+	// user is the account they are of (accountKey), for its windows' last
+	// readings (aheadOf)
+	user string
 }
 
 // WindowCapID is how a window is known to its cap: its name, trimmed, in
@@ -310,6 +321,18 @@ func (c WindowCaps) own(name string) float64 {
 // Holds says whether any window can hold the account before the vendor
 // does.
 func (c WindowCaps) Holds() bool {
+	for _, on := range c.Paces {
+		if on {
+			return true
+		}
+	}
+	return c.HoldsAt()
+}
+
+// HoldsAt is Holds by a share or an amount: a line a turn can run past,
+// which an account is kept to one turn at a time near. A window kept to
+// its pace has none.
+func (c WindowCaps) HoldsAt() bool {
 	if c.All > 0 || c.Credits {
 		return true
 	}
@@ -335,7 +358,7 @@ func (p Provider) CapsOf(user string) WindowCaps {
 		return WindowCaps{}
 	}
 	src := p
-	if p.AccountCaps == nil && p.AccountWindowCaps == nil && p.AccountWindowAmounts == nil {
+	if p.AccountCaps == nil && p.AccountWindowCaps == nil && p.AccountWindowAmounts == nil && p.AccountWindowPaces == nil {
 		if s, ok := storedPicks(p.ID); ok {
 			src = s
 		}
@@ -345,7 +368,7 @@ func (p Provider) CapsOf(user string) WindowCaps {
 
 // capsOfKey is the caps p keeps for the account k (accountKey).
 func capsOfKey(p Provider, k string) WindowCaps {
-	return WindowCaps{All: capFrom(p.AccountCaps[k], p.AccountCapsPermille[k]), Windows: p.AccountWindowCaps[k], Permille: p.AccountWindowCapsPermille[k], Amounts: p.AccountWindowAmounts[k]}
+	return WindowCaps{All: capFrom(p.AccountCaps[k], p.AccountCapsPermille[k]), Windows: p.AccountWindowCaps[k], Permille: p.AccountWindowCapsPermille[k], Amounts: p.AccountWindowAmounts[k], Paces: p.AccountWindowPaces[k], user: k}
 }
 
 // AccountCapsOf is CapsOf of the provider id.
@@ -370,28 +393,10 @@ func SetWindowCaps(id, ref string, windows []string, cap float64) error {
 	if cap != 0 && cap != 100 && !CapOK(cap) {
 		return fmt.Errorf("a window's cap is a share from %s%% to %s%%, with one decimal place at most, or 100%% for none on it, not %v%%", FormatCap(MinCap), FormatCap(MaxCap), cap)
 	}
-	var ws []string
-	for _, w := range windows {
-		if w = WindowCapID(w); w == "" {
-			return fmt.Errorf("name the usage window to cap")
-		}
-		ws = append(ws, w)
-	}
-	if len(ws) == 0 {
-		return fmt.Errorf("name the usage window to cap")
-	}
-	p, err := Find(id)
+	p, k, ws, err := windowsToCap(id, ref, windows)
 	if err != nil {
 		return err
 	}
-	if !p.TakesUsageCap() {
-		return fmt.Errorf("%s has keys with no usage windows magpie reads, not subscription accounts with windows to cap", p.Name)
-	}
-	r, ok := p.accountRef(ref)
-	if !ok {
-		return fmt.Errorf("%s has no account %q", p.Name, ref)
-	}
-	k := accountKey(r)
 	pm := permilleOf(cap)
 	if !slices.ContainsFunc(ws, func(w string) bool {
 		return permilleOf(capsOfKey(*p, k).Window(w)) != pm || p.AccountWindowAmounts[k][w] > 0
@@ -461,28 +466,10 @@ func SetWindowAmount(id, ref string, windows []string, amount float64) error {
 	if amount < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return fmt.Errorf("a window's cap is an amount above 0, not %v", amount)
 	}
-	var ws []string
-	for _, w := range windows {
-		if w = WindowCapID(w); w == "" {
-			return fmt.Errorf("name the usage window to cap")
-		}
-		ws = append(ws, w)
-	}
-	if len(ws) == 0 {
-		return fmt.Errorf("name the usage window to cap")
-	}
-	p, err := Find(id)
+	p, k, ws, err := windowsToCap(id, ref, windows)
 	if err != nil {
 		return err
 	}
-	if !p.TakesUsageCap() {
-		return fmt.Errorf("%s has keys with no usage windows magpie reads, not subscription accounts with windows to cap", p.Name)
-	}
-	r, ok := p.accountRef(ref)
-	if !ok {
-		return fmt.Errorf("%s has no account %q", p.Name, ref)
-	}
-	k := accountKey(r)
 	if !slices.ContainsFunc(ws, func(w string) bool {
 		_, own := p.AccountWindowCaps[k][w]
 		return p.AccountWindowAmounts[k][w] != amount || own
@@ -727,6 +714,10 @@ type CapHold struct {
 	// a reason names where that cap is changed (zwm_vincent on X)
 	Window string
 	Own    bool
+	// Pace is when the window is held by its pace alone (cap_pace.go): Cap
+	// is then the share of its time gone by, and Back when time has caught
+	// up with what was used, not when it renews.
+	Pace bool
 }
 
 // CapHeld says how an allowance, as last known, holds the account for
@@ -739,10 +730,24 @@ func (a Allowance) CapHeld(model string, caps WindowCaps, now time.Time) *CapHol
 
 // CapHeldWithin is CapHeld for a window less than points under its share
 // too: a turn that spends that many would take it past. A cap at a fixed amount
-// holds at the amount still, and the credits a Codex account is set not
-// to spend at 100%.
+// holds at the amount still, the credits a Codex account is set not
+// to spend at 100%, and a window kept to its pace where its last reading
+// put it. Held by both a share and a pace, it is the share that is told,
+// and it goes on when both let it.
 func (a Allowance) CapHeldWithin(model string, caps WindowCaps, points float64, now time.Time) *CapHold {
-	if !caps.Holds() {
+	h, pace := a.shareHeldWithin(model, caps, points, now), a.aheadHeld(model, caps, now)
+	if h == nil {
+		return pace
+	}
+	if pace != nil && !h.Back.IsZero() && pace.Back.After(h.Back) {
+		h.Back = pace.Back
+	}
+	return h
+}
+
+// shareHeldWithin is CapHeldWithin by a share or an amount, a pace left out.
+func (a Allowance) shareHeldWithin(model string, caps WindowCaps, points float64, now time.Time) *CapHold {
+	if !caps.HoldsAt() {
 		return nil
 	}
 	model = strings.ToLower(model)
@@ -820,7 +825,7 @@ func (a Allowance) extraCapped(model string, caps WindowCaps, now time.Time) Win
 // before it is sent a request (Provider.CapCareful). No caps are near
 // nothing.
 func (a Allowance) NearCap(model string, caps WindowCaps, points float64, now time.Time) bool {
-	if !caps.Holds() {
+	if !caps.HoldsAt() {
 		return false
 	}
 	model = strings.ToLower(model)
@@ -840,8 +845,8 @@ func (a Allowance) NearCap(model string, caps WindowCaps, points float64, now ti
 
 // capReached says whether an account's windows that stop it for every
 // model are, one of them, at or past its own share of caps at now —
-// usedPast at the share, those renewed since they were read left out. No
-// caps reach nothing.
+// usedPast at the share, those renewed since they were read left out — or
+// ahead of the pace it is kept to. No caps reach nothing.
 func capReached(q SubscriptionQuota, caps WindowCaps, now time.Time) bool {
 	for _, w := range q.Windows {
 		share, _, amount := caps.limitShare(w.Name, w.Limit, false)
@@ -853,7 +858,7 @@ func capReached(q SubscriptionQuota, caps WindowCaps, now time.Time) bool {
 		}
 		return true
 	}
-	return false
+	return aheadReached(q, caps, now)
 }
 
 // capNear says whether one of the windows capReached reads is within

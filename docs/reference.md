@@ -3107,10 +3107,24 @@ an account near its usage cap is held from the next turn on (#1295). A
 usage cap is set on the account's row for each of its windows, and a
 window can have one of its own, set from its meter: a five-hour window at
 50% and a weekly one at 40%, or no cap on one window. The account is held
-while any window is past its own. A
-usage cap is still a stop on what magpie has read, not a guarantee: a turn
-already under way can take an account past it, so a 99% cap doesn't
-promise 1% is left. Claude is different: magpie never asks
+while any window is past its own. A window can also keep pace, set from
+the same meter (or `magpie provider account-cap <id> <account> --window
+<window> pace`): the account is held once it has used a larger share of
+the window than the share of its time gone by, the gray line on its bar,
+and goes on by itself once time is two points past what was used, so the
+window lasts until it resets. The first 5% of a window is always free to
+use, so the first requests of one that has just begun go through, on your
+only account too; and those two points mean it doesn't stop and start
+with every request after that. Nothing is held in the last 2% of the
+window's time, and a window whose length or reset isn't known can't keep
+pace. Where a row has no meter to turn it off on (its usage can't be
+read, or a key's with Usage switched off), its usage cap's menu does. A cap and the pace can both be set on one
+window; whichever comes first holds. A magpie older than this one
+doesn't know the setting and drops it when it saves the provider, on
+every computer that syncs with it. A usage cap is still a stop on what
+magpie has read, not a guarantee: a turn already under way can take an
+account past it, so a 99% cap doesn't promise 1% is left.
+Claude is different: magpie never asks
 Anthropic itself. It reads only the account Claude Code is signed in to,
 by running Claude Code's `/usage`:
 

@@ -159,3 +159,65 @@ func TestAccountCapCmd(t *testing.T) {
 		t.Fatal("a key provider was capped")
 	}
 }
+
+// --window <name> pace keeps a window to its pace (chet030714 on X), beside
+// the share set on it, and no-pace no longer; the listing and the pool say
+// so. A pace is one window's: without --window it is refused, with what to
+// type.
+func TestAccountCapPaceCmd(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("DSH_HOME", "")
+	jwt := func(m map[string]any) string {
+		b, _ := json.Marshal(m)
+		return "h." + base64.RawURLEncoding.EncodeToString(b) + ".s"
+	}
+	auth, _ := json.Marshal(map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{
+		"id_token":      jwt(map[string]any{"email": "me@example.com"}),
+		"access_token":  jwt(map[string]any{"exp": time.Now().Add(time.Hour).Unix()}),
+		"refresh_token": "r", "account_id": "acct-1"}})
+	os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
+	if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), auth, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provider.ForgetAccounts()
+	t.Cleanup(provider.ForgetAccounts)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := stdoutOf(t, func() error { return providerCmd(append([]string{"provider"}, args...)) })
+		if err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		return out
+	}
+
+	run("account-cap", "codex", "me@example.com", "--window", "Weekly", "pace")
+	c := provider.AccountCapsOf("codex", "me@example.com")
+	if !c.Paced("weekly") || c.Paced("5 hours") || c.HoldsAt() {
+		t.Fatalf("set as %+v", c)
+	}
+	if out := run("account-cap", "codex"); !strings.Contains(out, "weekly · kept to its pace") || !strings.Contains(out, "no cap on its other windows") {
+		t.Fatalf("listed as %s", out)
+	}
+	if out := run("pool", "codex"); !strings.Contains(out, "capped on some windows") {
+		t.Fatalf("the pool says %s", out)
+	}
+	run("account-cap", "codex", "me@example.com", "--window=weekly", "90")
+	if out := run("account-cap", "codex"); !strings.Contains(out, "weekly · capped at 90%") || !strings.Contains(out, "weekly · kept to its pace") {
+		t.Fatalf("with a share, listed as %s", out)
+	}
+	err := providerCmd([]string{"provider", "account-cap", "codex", "me@example.com", "pace"})
+	if err == nil || !strings.Contains(err.Error(), "--window weekly pace") {
+		t.Fatalf("with no window: %v", err)
+	}
+	if err := providerCmd([]string{"provider", "account-cap", "codex", "me@example.com", "--window", "weekly", "paced"}); err == nil || !strings.Contains(err.Error(), "no-pace") {
+		t.Fatalf("a word it doesn't know: %v", err)
+	}
+	run("account-cap", "codex", "me@example.com", "--window", "weekly", "no-pace")
+	if c := provider.AccountCapsOf("codex", "me@example.com"); c.Paces != nil || c.Window("weekly") != 90 {
+		t.Fatalf("no-pace left %+v", c)
+	}
+}

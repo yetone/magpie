@@ -782,6 +782,13 @@ type Provider struct {
 	// Discord), by account and window as AccountWindowCaps. A window has
 	// one or the other.
 	AccountWindowAmounts map[string]map[string]float64 `json:"accountWindowAmounts,omitempty"`
+	// AccountWindowPaces is, for a subscription, the usage windows an
+	// account is held in once it has used more of them than the share of
+	// their time gone by (chet030714 on X), by account and window as
+	// AccountWindowCaps: true, or not there. A window may have a share or
+	// an amount beside it (cap_pace.go). An older magpie doesn't know the
+	// field and drops it when it saves the provider.
+	AccountWindowPaces map[string]map[string]bool `json:"accountWindowPaces,omitempty"`
 	// CapStop, for a subscription whose accounts are capped, ends there
 	// (plugins#349): while every account is held at its cap, a request is
 	// answered 429, as the vendor would, rather than sent on to Fallback.
@@ -1437,6 +1444,13 @@ func (p Provider) clone() Provider {
 		}
 		p.AccountWindowAmounts = m
 	}
+	if p.AccountWindowPaces != nil {
+		m := make(map[string]map[string]bool, len(p.AccountWindowPaces))
+		for k, v := range p.AccountWindowPaces {
+			m[k] = maps.Clone(v)
+		}
+		p.AccountWindowPaces = m
+	}
 	p.AccountConcurrency = maps.Clone(p.AccountConcurrency)
 	p.AccountWeights, p.AccountWeightTenths = maps.Clone(p.AccountWeights), maps.Clone(p.AccountWeightTenths)
 	p.Contexts = maps.Clone(p.Contexts)
@@ -1638,6 +1652,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.Proxy, a.AccountProxies, a.AccountModels, a.AccountModelsAll, a.AccountModelsSeen = pk.Proxy, pk.AccountProxies, pk.AccountModels, pk.AccountModelsAll, pk.AccountModelsSeen
 	a.AccountAdded = pk.AccountAdded
 	a.AccountCaps, a.AccountWindowCaps, a.AccountWindowAmounts = pk.AccountCaps, pk.AccountWindowCaps, pk.AccountWindowAmounts
+	a.AccountWindowPaces = pk.AccountWindowPaces
 	a.AccountCapsPermille, a.AccountWindowCapsPermille = pk.AccountCapsPermille, pk.AccountWindowCapsPermille
 	a.CapStop, a.CapCareful = pk.CapStop, pk.CapCareful
 	a.UseFirst = pk.UseFirst
@@ -2735,6 +2750,7 @@ func normalize(p Provider) Provider {
 	p.AccountCapsPermille = normalCapsPermille(p.AccountCapsPermille, p.AccountCaps)
 	p.AccountWindowCapsPermille = normalWindowCapsPermille(p.AccountWindowCapsPermille, p.AccountWindowCaps)
 	p.AccountWindowAmounts = normalWindowAmounts(p.AccountWindowAmounts)
+	p.AccountWindowPaces = normalWindowPaces(p.AccountWindowPaces)
 	p.AccountNames = normalAccountNames(p.AccountNames)
 	p.KeySpendCaps = normalKeySpendCaps(p.KeySpendCaps)
 	p.Budgets = normalBudgets(p.Budgets)

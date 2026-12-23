@@ -112,12 +112,17 @@ type KeySpend struct {
 // window at its cap, that cap and when the last such window renews (zero
 // when one doesn't say). Free are the models on its list the cap holds
 // none of (KeyCapLeaves): OpenCode Go's free models, which no window
-// counts, still go to the key (xzhih on X, #7773).
+// counts, still go to the key (xzhih on X, #7773). With Pace it is held by
+// the pace Window is kept to (cap_pace.go): Cap is then the share of its
+// time gone by, and Back when time catches up with what was used.
 type KeyCapState struct {
 	Used float64   `json:"used"`
 	Cap  float64   `json:"cap"`
 	Back time.Time `json:"back,omitzero"`
 	Free []string  `json:"free,omitempty"`
+
+	Pace   bool   `json:"pace,omitempty"`
+	Window string `json:"window,omitempty"`
 }
 
 // KeyRest is a key's rest as the gateway keeps it: failQuota, failRate…,
@@ -909,6 +914,7 @@ func ReplaceKey(id, keyRef, key string) (was, now string, err error) {
 	moveKeyed(p.AccountCapsPermille, keyRef, now)
 	moveKeyed(p.AccountWindowCapsPermille, keyRef, now)
 	moveKeyed(p.AccountWindowAmounts, keyRef, now)
+	moveKeyed(p.AccountWindowPaces, keyRef, now)
 	moveKeyed(p.KeyOwnBalances, keyRef, now)
 	moveKeyed(p.KeyPriceRates, keyRef, now)
 	moveKeyed(p.KeyRateFactors, keyRef, now)

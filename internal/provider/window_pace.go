@@ -10,18 +10,59 @@ import "time"
 // false for a window with no limit, one whose use comes back bit by bit
 // (Rolls), one whose start or reset isn't known, or when now is outside it.
 func (w QuotaWindow) Pace(readAt, now time.Time) (pace float64, ok bool) {
-	if w.Unlimited || w.Rolls {
+	line, ok := w.paceLine(readAt)
+	if !ok {
 		return 0, false
 	}
-	start, end, ok := w.Bounds(readAt)
-	if w.StartsAt != nil && w.ResetsAt != nil {
-		start, end, ok = *w.StartsAt, *w.ResetsAt, true // as the GUI's tick goes by them
-	}
-	if !ok || !end.After(start) || now.Before(start) || !now.Before(end) {
+	even, ok := line.gone(now)
+	if !ok {
 		return 0, false
 	}
-	even := 100 * float64(now.Sub(start)) / float64(end.Sub(start))
 	return max(0, min(100, w.Used)) - even, true
+}
+
+// paceLine is an even pace through a window, from when it began to its
+// reset: the line the Pace number is measured from, the card's gray tick
+// is drawn at, and a window kept to its pace is held by (cap_pace.go).
+type paceLine struct{ start, end time.Time }
+
+// paceLine is w's, read at readAt. ok is false for a window that has none:
+// no limit, one whose use comes back bit by bit (Rolls), or one whose
+// start or reset isn't known.
+func (w QuotaWindow) paceLine(readAt time.Time) (l paceLine, ok bool) {
+	if w.Unlimited || w.Rolls {
+		return paceLine{}, false
+	}
+	if w.StartsAt != nil && w.ResetsAt != nil {
+		l, ok = paceLine{*w.StartsAt, *w.ResetsAt}, true // as its vendor says
+	} else {
+		l.start, l.end, ok = w.Bounds(readAt)
+	}
+	if !ok || !l.end.After(l.start) {
+		return paceLine{}, false
+	}
+	return l, true
+}
+
+// gone is the share of the window's time gone by at now, 0-100; ok is
+// false when now is outside it.
+func (l paceLine) gone(now time.Time) (share float64, ok bool) {
+	if now.Before(l.start) || !now.Before(l.end) {
+		return 0, false
+	}
+	return 100 * float64(now.Sub(l.start)) / float64(l.end.Sub(l.start)), true
+}
+
+// at is when share of the window's time has gone by.
+func (l paceLine) at(share float64) time.Time {
+	return l.start.Add(time.Duration(float64(l.end.Sub(l.start)) * share / 100))
+}
+
+// same is whether o is of the same window: vendors give a reset to the
+// minute, or as seconds from the reading, so it moves a little from one
+// reading to the next.
+func (l paceLine) same(o paceLine) bool {
+	return l.start.Sub(o.start).Abs() <= quotaHistSlack && l.end.Sub(o.end).Abs() <= quotaHistSlack
 }
 
 // Length is how long w runs: as its vendor said or its name says
@@ -58,24 +99,28 @@ func WithWindowPeriods(qs []SubscriptionQuota) []SubscriptionQuota {
 }
 
 // WithWindowStarts is qs with each window's StartsAt set where its bounds
-// are known, for the GUI's Pace number; qs and its windows, which the
-// caches share, are left as they were.
+// are known, for the GUI's Pace number, AheadUntil on one ahead of its
+// pace, both by what routing holds an account by (aheadWindows), and
+// CanPace on one that can be kept to it; qs and its windows, which the
+// caches share, are left as they were. A card of another magpie (From) is
+// held by that one: it has only its starts.
 func WithWindowStarts(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota {
 	out := make([]SubscriptionQuota, len(qs))
 	for i, q := range qs {
-		readAt := now
-		if q.ReadAt != nil && !q.ReadAt.After(now) {
-			readAt = *q.ReadAt
-		}
 		if len(q.Windows) > 0 {
-			ws := make([]QuotaWindow, len(q.Windows))
-			for j, w := range q.Windows {
-				if w.StartsAt == nil && !w.Unlimited && !w.Rolls {
-					if start, _, ok := w.Bounds(readAt); ok {
-						w.StartsAt = &start
-					}
+			ws := aheadWindows(q, cardWho(q), now, false)
+			for j := range ws {
+				w := &ws[j]
+				if start := w.pace.start; !start.IsZero() && w.StartsAt == nil {
+					w.StartsAt = &start
 				}
-				ws[j] = w
+				if w.Rolls {
+					w.StartsAt = nil // a plugin's said one, of a reset that slides
+				}
+				w.CanPace = q.From == "" && !w.Unlimited && !w.Rolls && !w.Extra && (!w.pace.start.IsZero() || w.Length() > 0)
+				if q.From != "" {
+					w.AheadUntil = nil
+				}
 			}
 			q.Windows = ws
 		}
@@ -94,7 +139,11 @@ func WithWindowStartsOf(m map[string]SubscriptionQuota, now time.Time) map[strin
 	}
 	out := make(map[string]SubscriptionQuota, len(m))
 	for u, q := range m {
-		out[u] = WithWindowStarts([]SubscriptionQuota{q}, now)[0]
+		user := q.User
+		q.User = u // a login's reading itself names none
+		q = WithWindowStarts([]SubscriptionQuota{q}, now)[0]
+		q.User = user
+		out[u] = q
 	}
 	return out
 }

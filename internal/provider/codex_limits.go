@@ -40,10 +40,13 @@ func NoteCodexLimits(agent, user string, heard []CodexLimit) {
 	if agent == "codex" && slices.ContainsFunc(heard, func(h CodexLimit) bool { return h.Used >= 100 }) {
 		CodexMayBeUsedUp(user)
 	}
-	key := agent + "/" + strings.ToLower(user)
+	key, card := agent+"/"+strings.ToLower(user), agent
 	c := &loginUsageCache
 	c.Lock()
 	if e, ok := c.m[key]; ok {
+		if e.q.Provider != "" {
+			card = e.q.Provider
+		}
 		e.q.Windows = heardWindows(e.q.Windows, heard)
 		if e.read.Error == "" {
 			e.read.Windows = heardWindows(e.read.Windows, heard)
@@ -68,7 +71,7 @@ func NoteCodexLimits(agent, user string, heard []CodexLimit) {
 		if !strings.EqualFold(name, user) {
 			continue
 		}
-		a = heardAllowance(a, heard)
+		a = heardAllowance(a, heard, paceWho(card, user), time.Now())
 		if h, ok := u.heard[key]; ok {
 			u.heard[key] = heardOnly{h.user, a}
 		}
@@ -138,8 +141,10 @@ func heardWindows(ws []QuotaWindow, heard []CodexLimit) []QuotaWindow {
 	return out
 }
 
-// heardAllowance is heardWindows for an allowance as routing keeps it.
-func heardAllowance(a Allowance, heard []CodexLimit) Allowance {
+// heardAllowance is heardWindows for an allowance as routing keeps it,
+// who's (paceWho), told at now: each window that changed is judged again
+// by its pace.
+func heardAllowance(a Allowance, heard []CodexLimit, who string, now time.Time) Allowance {
 	out := make(Allowance, len(a))
 	copy(out, a)
 	for i, l := range out {
@@ -154,7 +159,7 @@ func heardAllowance(a Allowance, heard []CodexLimit) Allowance {
 			if !h.Resets.IsZero() {
 				l.Resets = h.Resets
 			}
-			out[i] = l
+			out[i] = l.aheadHeard(who, now)
 		}
 	}
 	return out

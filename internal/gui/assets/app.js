@@ -13641,8 +13641,11 @@ function renderAccounts(a, p) {
       at.hidden = 1, (l.accessOnly || l.pi ? line : tools).append(at);
       modDraw("codexTicks", () => import("./codexticks.js"), () => codexTicks(a, l, at));
     }
-    const held = capHeldOf(quota?.[l.user], capFor);
-    if (held) line.append(capHeldNote(held, held.cap, several, direct, !p?.capStop && p?.fallback?.length));
+    const held = capHeldOf(quota?.[l.user], capFor, (w) => windowPacedOf(p, l.user, w));
+    // ahead of its pace, when it goes on again is what matters: a line of its
+    // own, under its windows, as a key's (keySpendFill)
+    const heldLine = held?.pace ? el("div", "key-rest-line key-cap-line") : line;
+    if (held) heldLine.append(capHeldNote(held, held.cap, several, direct, !p?.capStop && p?.fallback?.length));
     // stopped for a while: when it is used again
     if (l.offUntil) line.append(el("span", "using", t("Back at {time}", { time: restBack(l.offUntil) })));
     line.append(el("span", "grow"));
@@ -13745,6 +13748,7 @@ function renderAccounts(a, p) {
     }
     row.append(aq);
     row.classList.add("with-aq"); // not :has(.aq), which Safari 15.0 lacks (#220)
+    if (heldLine !== line) row.append(heldLine);
     if (p) row.append(...accountRestLines(p, l.user)); // maxleebeta on Discord
     // a plugin's account still signed in is signed in again under ⋯, to
     // give it what its sign-in asks beside: Loomy's web session for its
@@ -14285,7 +14289,9 @@ function accountCapOf(p, user) { return p?.accountCaps?.[String(user).toLowerCas
 function windowOwnCapOf(p, user, w) {
   return (w?.capId && p?.accountWindowCaps?.[String(user).toLowerCase()]?.[w.capId]) || 0;
 }
-function windowCapsOf(p, user) { const k = String(user).toLowerCase(); return Object.keys({ ...p?.accountWindowCaps?.[k], ...p?.accountWindowAmounts?.[k] }).length; }
+function windowCapsOf(p, user) { const k = String(user).toLowerCase(); return Object.keys({ ...p?.accountWindowCaps?.[k], ...p?.accountWindowAmounts?.[k], ...p?.accountWindowPaces?.[k] }).length; }
+// a window kept to its pace (provider.AccountWindowPaces, chet030714 on X)
+const windowPacedOf = (p, user, w) => !!p?.accountWindowPaces?.[String(user).toLowerCase()]?.[w.capId];
 // a window's cap at an amount of its unit (provider.AccountWindowAmounts), 0 for none
 function windowAmountOf(p, user, w) {
   return (w?.capId && p?.accountWindowAmounts?.[String(user).toLowerCase()]?.[w.capId]) || 0;
@@ -14301,26 +14307,35 @@ function windowCapOf(p, user, w) {
 // capNum: a cap as shown, its one decimal kept (99.9, dzxx on Discord); one
 // an amount makes (a third of a window) whole, rounded up if up
 const capNum = (v, up) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9 ? Math.round(v * 10) / 10 : up ? Math.ceil(v) : Math.round(v);
-// capHeldOf: the fullest window at its cap, its cap and renewal, or null
-function capHeldOf(q, capFor) {
+// capHeldOf: the fullest window at its cap, its cap and renewal, or null.
+// One kept to its pace (paced) and ahead of it is held as well (aheadUntil,
+// by the reckoning routing goes by): the one that goes on last is said, as
+// provider.CapHeldWithin picks it
+function capHeldOf(q, capFor, paced = () => 0) {
   if (!q || q.error || !q.windows?.length) return null;
   const now = Date.now();
   // a window of some models holds only for those (#760)
-  const all = { used: 0, cap: 0, back: 0, unknown: false, n: 0 }, some = { used: 0, cap: 0, back: 0, unknown: false, n: 0, names: [] };
+  const none = () => ({ used: 0, cap: 0, back: 0, unknown: false, n: 0, names: [] }), all = none(), some = none();
   for (const w of q.windows) {
-    const cap = w.capped ? capFor(w) : 0;
+    if (!w.capped) continue;
+    const h = w.capsSome ? some : all, nm = w.pool && !w.family ? w.pool + " · " + winName(w) : w.name, until = paced(w) && Date.parse(w.aheadUntil);
+    if (until > now) {
+      const names = h.pace?.some || [];
+      if (!names.includes(nm)) names.push(nm);
+      h.pace = { ...(h.pace?.back >= until ? h.pace : { pace: 1, name: nm == w.name ? winName(w) : nm, used: w.used, cap: quotaElapsed(w), back: until, all: h === all }), some: names };
+    }
+    const cap = capFor(w);
     if (!cap || w.used < cap) continue;
     const r = w.resetsAt ? Date.parse(w.resetsAt) : 0;
     if (r && r <= now) continue; // renewed since it was read
-    const h = w.capsSome ? some : all;
     h.n++;
     if (w.used >= h.used) { h.used = w.used; h.cap = cap; }
-    const nm = w.pool && !w.family ? w.pool + " · " + winName(w) : w.name;
-    if (w.capsSome && !some.names.includes(nm)) some.names.push(nm);
+    if (!h.names.includes(nm)) h.names.push(nm);
     if (!r) h.unknown = true; else h.back = Math.max(h.back, r);
   }
-  const h = all.n ? all : some.n ? some : null;
-  return h && { used: h.used, cap: capNum(h.cap, 1), back: h.unknown ? 0 : h.back, all: h === all, some: some.names };
+  const h = all.n || all.pace ? all : some;
+  if (h.pace && (!h.n || !h.unknown && h.pace.back > h.back)) return h.pace;
+  return h.n ? { used: h.used, cap: capNum(h.cap, 1), back: h.unknown ? 0 : h.back, all: h === all, some: h.names } : null;
 }
 // directNote: why the cap can't stop an agent signed in itself
 function directNote(agent) {
@@ -14329,6 +14344,17 @@ function directNote(agent) {
 // fallsBack: past every account's cap, requests go on to the provider's
 // fallbacks (Stop at the caps off)
 function capHeldNote(held, cap, several, direct, fallsBack) {
+  const alone = several ? "" : "\n" + (fallsBack ? t("With no other account on, requests go to this provider's fallbacks until then") : t("With no other account on, requests are refused with a usage-cap error until then"));
+  if (held.pace) {
+    // ahead of its pace: when time has caught up, the date once that is
+    // over a day away
+    const at = new Date(held.back), far = held.back - Date.now() > 864e5;
+    const n = el("span", "using acap-held" + (direct ? " acap-direct" : ""), (held.all ? "" : held.some.join(", ") + " · ")
+      + (direct ? t("Ahead of its pace · {agent} still uses it", { agent: direct }) : far ? t("Ahead of its pace · back {when}", { when: resetClock(at) }) : t("Ahead of its pace · back {in}", { in: untilText(at) })));
+    n.title = t("{window} is {n}% used with {gone}% of its time gone by, and is kept to its pace: magpie sends this account nothing {window} counts until {when}, when time has caught up", { window: held.name, n: Math.round(held.used), gone: Math.floor(held.cap), when: at.toLocaleString(intlLang()) })
+      + (direct ? "\n" + directNote(direct) : alone);
+    return n;
+  }
   const back = held.back ? " · " + resetTip(new Date(held.back)) : "";
   if (direct) {
     const n = el("span", "using acap-held acap-direct", t("At its cap · {agent} still uses it", { agent: direct }));
@@ -14347,8 +14373,7 @@ function capHeldNote(held, cap, several, direct, fallsBack) {
   }
   const n = el("span", "using acap-held", held.back ? t("At its cap · back {in}", { in: untilText(held.back) }) : t("At its cap"));
   n.title = t("A usage window is at {n}%, past this account's {cap}% cap, so magpie counts it as used up and sends requests to the other accounts until that window renews", { n: Math.round(held.used), cap })
-    + back
-    + (several ? "" : "\n" + (fallsBack ? t("With no other account on, requests go to this provider's fallbacks until then") : t("With no other account on, requests are refused with a usage-cap error until then")));
+    + back + alone;
   return n;
 }
 function capMark(track, w, cap) {
@@ -14382,53 +14407,34 @@ function pillNumber(at, val, ph, cls, label, parse, bad, own, set) {
   i.focus(NO_SCROLL);
 }
 
-// windowCapMeter: a window's meter as the button setting its own cap
+// windowCapMeter: a window's meter as the button setting its own cap, by
+// the menu windowcap.js opens
 function windowCapMeter(m, p, user, w) {
   const ids = (w.tiers || [w]).map((x) => x.capId), owns = ids.map((capId) => windowOwnCapOf(p, user, { capId }));
   const amounts = ids.map((capId) => windowAmountOf(p, user, { capId }));
-  const amount = new Set(amounts).size > 1 ? 0 : amounts[0];
-  if (!ids.every(Boolean) || w.ownCap && !(owns[0] % 100) && !amount && !(w.limit > 0)) return m;
-  const own = new Set(owns).size > 1 ? 0 : owns[0], cap = accountCapOf(p, user);
+  const amount = new Set(amounts).size > 1 ? 0 : amounts[0], paced = ids.every((capId) => windowPacedOf(p, user, { capId }));
+  if (!ids.every(Boolean) || w.ownCap && !(owns[0] % 100) && !amount && !paced && !(w.limit > 0)) return m;
+  const own = new Set(owns).size > 1 ? 0 : owns[0];
   const name = winName(w);
   const unit = w.limit > 0 && w.unit ? t(w.unit) : "";
   const amountText = (v) => (countFormat.format(v) + " " + unit).trim();
-  const b = spanBtn(el("span", m.className + " aq-set" + (own || amount ? " own" : "")));
+  const b = spanBtn(el("span", m.className + " aq-set" + (own || amount || paced ? " own" : "")));
   b.append(...m.childNodes);
   if (amount) b.append(el("span", "aq-own", t("Cap {n}", { n: amountText(amount) })));
   else if (own) b.append(el("span", "aq-own", own >= 100 ? t("No cap") : t("Cap {n}%", { n: own })));
+  if (paced) b.append(el("span", "aq-own aq-paced", t("Keep pace")));
   const reset = m.title || (w.resetsAt ? resetTip(new Date(w.resetsAt)) : "");
   b.title = [reset, w.extra && (amount || own && own < 100) ? t("Once this account has spent {n} of its extra usage, magpie sends it nothing past its plan: it is used until its plan runs out, then rests until the plan renews. Click to change", { n: amount ? amountText(amount) : own + "%" })
     : amount ? t("{window} has a cap of its own: magpie counts this account as used up once it has used {n} of {window}, until it renews. Click to change", { window: name, n: amountText(amount) })
     : own >= 100 ? t("No cap on {window}: it is used to 100%, whatever this account's cap. Click to change", { window: name })
     : own ? t("{window} has a cap of its own: magpie counts this account as used up once {window} is at {n}%, until it renews. Click to change", { window: name, n: own })
-    : t("Click to give {window} a cap of its own, apart from this account's", { window: name })].filter(Boolean).join("\n");
+    : !paced && t("Click to give {window} a cap of its own, apart from this account's", { window: name }),
+    paced && t("{window} is kept to its pace: magpie stops using this account while more of it is used than its time gone by, and goes on once time has caught up. Its first 5% is always free to use. Click to change", { window: name })].filter(Boolean).join("\n");
   menuOpener(b);
-  const set = (v) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, cap: v },
-    v === 0 && !w.ownCap ? t("{window} of {who} follows the account's cap", { window: name, who: refShown(p, user) })
-      : !(v % 100) ? t("{window} of {who} has no cap", { window: name, who: refShown(p, user) })
-      : t("{who} stops at {n}% of {window}", { who: refShown(p, user), n: v, window: name }));
-  const other = () => pillNumber(b, own && own < 100 ? String(own) : "", "0.1–99.9", "acap-in", t("Cap for {window}, in percent", { window: name }), capOf, t("A cap is a share from 0.1% to 99.9%, one decimal place at most"), own, set);
-  const setAmount = (v) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, amount: v },
-    t("{who} stops at {n} of {window}", { who: refShown(p, user), n: amountText(v), window: name }));
-  const amountOf = (v) => { v = Number(v.replace(/[\s,]/g, "")); return v > 0 && Number.isFinite(v) ? v : null; };
-  const otherAmount = () => pillNumber(b, amount ? String(amount) : "", unit, "acap-in", t("Cap for {window}, in {unit}", { window: name, unit }), amountOf, t("An amount above 0"), amount, setAmount);
   b.onclick = (e) => {
     e.stopPropagation();
     if (b.classList.contains("open")) return closeProtoMenu();
-    const mine = own && own < 100 ? own : 0;
-    const shares = CAP_SHARES.includes(mine) || !mine ? CAP_SHARES : [...CAP_SHARES, mine].sort((a, c) => a - c);
-    const opts = [
-      ...w.ownCap ? [] : [{ v: 0, name: cap ? t("Account's cap · {n}%", { n: cap }) : t("Account's cap · none"), note: t("As the account's other windows"), literalName: true }],
-      { v: w.ownCap ? 0 : 100, name: "No cap on this window", note: "Use this window to 100%" },
-    ];
-    for (const n of shares) opts.push({ v: n, name: n + "%", note: "", literalName: true });
-    opts.push({ v: -1, name: "Other…", note: "A share of your own, 0.1–99.9%" });
-    if (unit) opts.push({ v: -2, name: t("Amount…"), note: amount ? amountText(amount) : t("At most this much {unit}", { unit }), literalName: true });
-    openProtoMenu(b, opts, amount ? -2 : w.ownCap ? own % 100 : own, (v) => {
-      if (v === -1) return other();
-      if (v === -2) return otherAmount();
-      if (v !== own || amount) set(v);
-    }, t("Cap for {window}", { window: name }), "sess-menu");
+    import("./windowcap.js").then(() => windowCapMenu(b, p, user, w, { ids, own, amount, paced, name, unit, amountText }), () => {});
   };
   return b;
 }
@@ -14445,21 +14451,10 @@ function accountCapPill(p, user, cap, direct, forKey, claudeCode) {
     + (claudeCode && (cap || byWindow) ? "\n" + t("Claude Code's auto mode check isn't held by a cap: it may use the room past it") : "")
     + (direct ? "\n\n" + directNote(direct) : "");
   menuOf(pill);
-  const set = (v) => accountAction("provider/accountcap", { id: p.id, account: user, cap: v },
-    v ? t("{who} stops at {n}% of each window", { who: refShown(p, user), n: v }) : t("{who} has no usage cap", { who: refShown(p, user) }));
-  // a share of the user's own, typed where the pill was
-  const other = () => pillNumber(pill, cap ? String(cap) : "", "0.1–99.9", "acap-in", t("Usage cap, in percent"), capOf, t("A cap is a share from 0.1% to 99.9%, one decimal place at most"), cap, set);
   pill.onclick = (e) => {
     e.stopPropagation();
     if (pill.classList.contains("open")) return closeProtoMenu();
-    const shares = CAP_SHARES.includes(cap) || !cap ? CAP_SHARES : [...CAP_SHARES, cap].sort((a, b) => a - b);
-    const opts = [{ v: 0, name: "No cap", note: "Use each window to 100%" }];
-    for (const n of shares) opts.push({ v: n, name: n + "%", note: "", literalName: true });
-    opts.push({ v: -1, name: "Other…", note: "A share of your own, 0.1–99.9%" });
-    openProtoMenu(pill, opts, cap, (v) => {
-      if (v === -1) return other();
-      if (v !== cap) set(v);
-    }, "Usage cap", "sess-menu");
+    import("./windowcap.js").then(() => accountCapMenu(pill, p, user, cap), () => {});
   };
   return pill;
 }

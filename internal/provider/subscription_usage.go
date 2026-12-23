@@ -216,6 +216,17 @@ type QuotaWindow struct {
 	// is ever gone by: nothing measures a pace by it (Pace,
 	// WithWindowStarts). Kept with the reading, as Span isn't.
 	Rolls bool `json:"rolls,omitempty"`
+	// AheadUntil is set on a window more of which is used than an even pace
+	// through it would have used by now, until time has caught up with
+	// what was used (aheadWindows): an account whose user keeps the window
+	// to its pace is held till then (cap_pace.go).
+	AheadUntil *time.Time `json:"aheadUntil,omitempty"`
+	// CanPace is, for the GUI only (WithWindowStarts), set on a window its
+	// user can keep to its pace: one with a limit, whose length is known,
+	// though it may not have begun, and whose reset doesn't slide.
+	CanPace bool      `json:"canPace,omitempty"`
+	pace    paceLine  // the even pace it was judged by, zero for none
+	pacedAt time.Time // when it was read, as far as that goes
 	// Period is, for the GUI only (WithWindowPeriods), how long the window
 	// runs in seconds, as magpie knows it (Length): the Usage table puts
 	// a window in the column of its length, whatever its name (LotusDecoder

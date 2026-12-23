@@ -162,9 +162,12 @@ func capWatched(c candidate) (provider.Allowance, provider.WindowCaps, bool) {
 	if a.Agent == "codex" && freeOnChatGPT(c.model, a.Plan) {
 		return nil, provider.WindowCaps{}, false // spends nothing a cap keeps (capHeld)
 	}
-	if !caps.Holds() {
+	if !caps.HoldsAt() {
 		return nil, provider.WindowCaps{}, false
 	}
+	// a window kept to its pace is held by its reading alone: a turn past
+	// its line costs a wait of minutes, not the rest of the window
+	caps.Paces = nil
 	al, ok := allowances(a.UsageAgent())[a.User]
 	return al, caps, ok
 }
@@ -285,14 +288,15 @@ func (s turnSpend) guess() float64 {
 }
 
 // userCapped says whether c's account has a usage limit the user set on it
-// (a share of its windows, or an amount): not only a Codex account set not
+// (a share of its windows, or an amount): not a pace alone, which keeps
+// it to no turn at a time, and not only a Codex account set not
 // to spend its credits, which holds it at 100% of a window and sets no
 // limit of the user's own. A turn near that alone, with no other account
 // or member to go to, is sent and not made to wait for the one before it
 // (tmr11235 on X: one account at 95%, no cap, queued).
 func userCapped(c candidate) bool {
 	a := c.p.Account
-	return a != nil && c.p.CapsOf(a.User).Holds()
+	return a != nil && c.p.CapsOf(a.User).HoldsAt()
 }
 
 // nearCapAgain reads the usage of c's account, near its cap and at used

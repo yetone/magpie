@@ -227,7 +227,7 @@ func printPool(p provider.Provider, ls []provider.Login) {
 		switch {
 		case caps.All > 0:
 			capText = "capped at " + provider.FormatCap(caps.All) + "%"
-		case len(caps.Windows) > 0:
+		case len(caps.Windows)+len(caps.Amounts)+len(caps.Paces) > 0:
 			capText = "capped on some windows"
 		default:
 			if poolOn(l) {

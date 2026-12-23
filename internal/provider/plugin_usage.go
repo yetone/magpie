@@ -543,5 +543,5 @@ func PluginAllowanceForTest(usage []byte, now time.Time) Allowance {
 	if json.Unmarshal(usage, &u) != nil {
 		return nil
 	}
-	return allowanceOf(quotaOfPlugin(SubscriptionQuota{}, u).Windows, now)
+	return allowanceOf(aheadWindows(quotaOfPlugin(SubscriptionQuota{}, u), "", now, false), now)
 }

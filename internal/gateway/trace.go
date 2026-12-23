@@ -487,6 +487,10 @@ type Weighed struct {
 	CapWindow string `json:"capWindow,omitempty"`
 	CapOwn    bool   `json:"capOwn,omitempty"`
 	CapSpends string `json:"capSpends,omitempty"`
+	// CapPace: held as CapWindow is kept to its pace and more of it is
+	// used than its time gone by (provider/cap_pace.go): Capped is then
+	// the share of its time gone by, CapBack when time has caught up
+	CapPace bool `json:"capPace,omitempty"`
 	// PastCap: at or past the usage cap set on it, and not held there as
 	// the request is one the caps don't hold, Claude Code's auto mode
 	// check (capsPass, maoye_eth on X)

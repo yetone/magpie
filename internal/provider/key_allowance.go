@@ -238,7 +238,7 @@ func readKeyAllowance(p Provider, id string, gen int) {
 	now := time.Now()
 	var a Allowance
 	if err == nil {
-		a = keyAllowanceOf(p, r.ws, now) // before the lock: it reads p's list
+		a = keyAllowanceRead(p, SubscriptionQuota{Windows: r.ws}, now, true) // before the lock: it reads p's list
 	}
 	c.Lock()
 	e := c.m[id]
@@ -254,6 +254,8 @@ func readKeyAllowance(p Provider, id string, gen int) {
 	if err == nil {
 		r.at, r.seq = now, seq
 		e.read = r
+	} else {
+		e.a = e.a.unread() // held by its pace no longer than an hour
 	}
 	if e.stale {
 		e.stale, e.loading, e.at = false, true, time.Time{}
@@ -401,6 +403,13 @@ func keyCardTag(p Provider) string {
 // keyAllowanceOf is the allowance routing goes by from ws, p's key's
 // windows read at now: each counts the models that draw on it (paidOnly).
 func keyAllowanceOf(p Provider, ws []QuotaWindow, now time.Time) Allowance {
+	return keyAllowanceRead(p, SubscriptionQuota{Windows: ws}, now, false)
+}
+
+// keyAllowanceRead is keyAllowanceOf of q, a reading of p's key: with
+// keep one just made, kept for the next to be judged by (aheadWindows).
+func keyAllowanceRead(p Provider, q SubscriptionQuota, now time.Time, keep bool) Allowance {
+	ws := aheadWindows(q, paceWho(p.ID, keyID(p.Key)), now, keep)
 	return allowanceOf(p.paidOnly(ws), now)
 }
 
@@ -474,7 +483,7 @@ func lastKeyAllowance(p Provider) Allowance {
 	if !ok || len(q.Windows) == 0 {
 		return nil
 	}
-	return keyAllowanceOf(p, q.Windows, time.Now())
+	return keyAllowanceRead(p, q, time.Now(), false)
 }
 
 // noteKeyAllowance keeps the windows the key's card just read, for
@@ -483,7 +492,7 @@ func noteKeyAllowance(p Provider, ws []QuotaWindow, now time.Time) {
 	if !readsKeyWindows(p) {
 		return
 	}
-	a := keyAllowanceOf(p, ws, now)
+	a := keyAllowanceRead(p, SubscriptionQuota{Windows: ws}, now, true)
 	c := &keyAllowances
 	c.Lock()
 	if c.m == nil {
