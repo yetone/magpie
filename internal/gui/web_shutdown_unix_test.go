@@ -66,9 +66,11 @@ func TestWebShutdownKeepsClaudeSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			// Only for one that hangs, which says where by its own timeout: on a
+			// busy machine starting it, and starting it again, took 40s (#9895).
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, self, "-test.run=^TestWebShutdownKeepsClaudeSession$", "-test.v", "--", "web-shutdown-child", mode, "before", home)
+			cmd := exec.CommandContext(ctx, self, "-test.run=^TestWebShutdownKeepsClaudeSession$", "-test.v", "-test.timeout=4m", "--", "web-shutdown-child", mode, "before", home)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%s: %v\n%s", mode, err, out)
 			}
