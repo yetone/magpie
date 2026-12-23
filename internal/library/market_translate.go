@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/textlang"
 )
 
 // The market's descriptions in the GUI's language (Yi_timeL on X:
@@ -45,6 +47,15 @@ var translateLangs = map[string]string{
 	"ja":    "Japanese",
 	"de":    "German",
 	"ko":    "Korean",
+}
+
+// NeedsTranslation is whether text has anything to translate into lang, a
+// locale the GUI names its languages by: not in English or a language
+// descriptions aren't translated into, nor for a text too long for it or
+// one already written in lang. A text that can't be told is translated.
+func NeedsTranslation(lang, text string) bool {
+	text = strings.TrimSpace(text)
+	return translateLangs[lang] != "" && text != "" && utf8.RuneCountInString(text) <= translateLongest && !textlang.Only(lang, text)
 }
 
 const (
@@ -161,8 +172,9 @@ func writeTranslationsLocked(file string, m map[string]string) {
 }
 
 // TranslateAbouts is each item's text in lang, "" where there is none
-// yet: in English, with no model, while its ask rests after a failure,
-// or when the model's answer for it wasn't a translation. What isn't
+// yet: in English, for one already in lang (NeedsTranslation), with no
+// model, while its ask rests after a failure, or when the model's answer
+// for it wasn't a translation. What isn't
 // translated yet is asked for, translateBatch at a time.
 func TranslateAbouts(ctx context.Context, lang string, items []TranslateItem) []string {
 	out := make([]string, len(items))
@@ -184,7 +196,7 @@ func TranslateAbouts(ctx context.Context, lang string, items []TranslateItem) []
 	done := translatedLocked(file)
 	for i, it := range items {
 		it.Text = strings.TrimSpace(it.Text)
-		if it.Text == "" || utf8.RuneCountInString(it.Text) > translateLongest {
+		if !NeedsTranslation(lang, it.Text) {
 			continue
 		}
 		k := translateKey(it.Text)

@@ -107,7 +107,9 @@
           if (asking?.model !== r.ask.model) { asking = { model: r.ask.model }; drawLines(); }
           return;
         }
-        if (asking) { asking = null; drawLines(); }
+        // unanswered: these are in this language already, so there is
+        // nothing to ask for them, and what others ask still stands
+        if (asking && !r?.unanswered) { asking = null; drawLines(); }
         const texts = Array.isArray(r?.texts) ? r.texts : [];
         part.forEach((it, j) => { if (typeof texts[j] === "string" && texts[j].trim()) known(lang).set(it.text, texts[j].trim()); });
       }).catch(() => {}).finally(() => {

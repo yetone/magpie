@@ -3,28 +3,26 @@ package gateway
 import (
 	"strings"
 	"sync/atomic"
-	"unicode"
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/textlang"
 )
 
 // A text the gateway answers with itself, as the tool loop's notice, is
 // read by the person at the agent, in the conversation's own language
 // (tenacious_eagle_96548 on Discord: a Chinese conversation got an English
-// notice). conversationLang tells the language from what the user wrote,
-// by its script: kana is Japanese, Hangul Korean, Han Chinese (Traditional
-// when its common characters are), and Latin German when its common words
-// are, else English. Those are the GUI's languages.
+// notice). conversationLang tells the language from what the user wrote
+// (textlang.Of).
 
 // Languages a gateway text is written in.
 const (
-	langEN   = "en"
-	langZH   = "zh"
-	langZHTW = "zh-TW"
-	langJA   = "ja"
-	langKO   = "ko"
-	langDE   = "de"
+	langEN   = textlang.EN
+	langZH   = textlang.ZH
+	langZHTW = textlang.ZHTW
+	langJA   = textlang.JA
+	langKO   = textlang.KO
+	langDE   = textlang.DE
 )
 
 // langSample is how much of the user's newest words are read: enough for
@@ -36,7 +34,7 @@ const langSample = 4000
 // tool's output (a file read, a log) or what the agent adds to a user turn
 // in a tag of its own (<system-reminder>, <environment_context>).
 func conversationLang(from provider.Protocol, body []byte) string {
-	return langOf(langWords(from, body))
+	return textlang.Of(langWords(from, body))
 }
 
 // convLang is body's conversation language, read the first time it is
@@ -134,75 +132,4 @@ func keptWords(s string) string {
 		return ""
 	}
 	return t
-}
-
-// Characters only one of Chinese's two scripts writes, among its most
-// common: 这 and 這 are the same word.
-const (
-	simplifiedOnly  = "这个们说来为会时对过还后么样没问题请帮发现开关应该实际导吗"
-	traditionalOnly = "這個們說來為會時對過還後麼樣沒問題請幫發現開關應該實際導嗎"
-)
-
-// germanWords and englishWords are each language's most common words, for
-// Latin text to be told apart by.
-var (
-	germanWords  = wordSet("der die das und nicht ist ich du wir mit ein eine einen zu auf für bitte kannst warum wie noch auch es den dem sich aber oder wenn dass")
-	englishWords = wordSet("the and is not i you we with a an to on for please can why how still also it this that of or if but what")
-)
-
-func wordSet(s string) map[string]bool {
-	m := map[string]bool{}
-	for _, w := range strings.Fields(s) {
-		m[w] = true
-	}
-	return m
-}
-
-// langOf is the language s is written in, by its script.
-func langOf(s string) string {
-	var han, kana, hangul, simp, trad int
-	for _, r := range s {
-		switch {
-		case unicode.Is(unicode.Hiragana, r), unicode.Is(unicode.Katakana, r) && r != 'ー' && r != '・':
-			kana++
-		case unicode.Is(unicode.Hangul, r):
-			hangul++
-		case unicode.Is(unicode.Han, r):
-			han++
-			if strings.ContainsRune(simplifiedOnly, r) {
-				simp++
-			} else if strings.ContainsRune(traditionalOnly, r) {
-				trad++
-			}
-		}
-	}
-	// a word or two of another script (a name, a quoted error) doesn't
-	// make the conversation that language
-	switch {
-	case kana >= 2:
-		return langJA
-	case hangul >= 2:
-		return langKO
-	case han >= 2:
-		if trad > simp {
-			return langZHTW
-		}
-		return langZH
-	}
-	de, en := 0, 0
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
-		if germanWords[w] {
-			de++
-		}
-		if englishWords[w] {
-			en++
-		}
-		if strings.ContainsAny(w, "äöüß") {
-			de++
-		}
-	}
-	if de >= 2 && de > en {
-		return langDE
-	}
-	return langEN
 }

@@ -37,6 +37,8 @@ const listings = [
   { package: "opencode-zen-auth", name: "Zen", icon: "generic", providers: ["zen"], summary: { en: "Free models from Zen." }, npm: { version: "0.1.0", weekly: 120 } },
 ];
 const translated = (s) => "译：" + s;
+// a description the server finds already in the page's language
+const already = "(already in this language)";
 
 // cur: the saved Translation and yes, as the server holds them; asks and
 // posts, what the page sent
@@ -64,9 +66,14 @@ function serve(lang, cur, seen) {
     if (url.pathname === "/api/library/market/translate") {
       const body = req.postDataJSON();
       seen.asks.push(body);
+      // the listings' answer waits for the later batch to be asked, and
+      // that one's for the question to be up
+      const read = body.items.every((it) => it.text === already);
+      if (read) seen.later.asked.resolve();
+      await (read ? seen.later.answer : seen.later.asked).promise;
       // as gui's route does
       if (cur.translate === "off") return json({ texts: body.items.map(() => "") });
-      if (!cur.translate && !cur.translateOK) return json({ texts: body.items.map(() => ""), ask: { model: "openai/gpt-5-mini" } });
+      if (!cur.translate && !cur.translateOK) return json({ texts: body.items.map(() => ""), unanswered: true, ...(body.items.some((it) => it.text !== already) && { ask: { model: "openai/gpt-5-mini" } }) });
       return json({ texts: body.items.map((it) => translated(it.text)) });
     }
     if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.3.0", plugins: [] });
@@ -133,7 +140,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         const cur = { translate: "", translateOK: false };
-        const seen = { asks: [], posts: [] };
+        const seen = { asks: [], posts: [], later: { asked: Promise.withResolvers(), answer: Promise.withResolvers() } };
         await page.route("**/*", serve(lang, cur, seen));
         // the Library's market of skills is the Skills tab's Discover part
         if (tab) await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "discover"); } catch {} }, tab);
@@ -149,6 +156,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return context.close();
         }
 
+        // while the listings' are asked for, a later batch goes: one
+        // description the server finds already in the page's language
+        await until(page, async () => seen.asks.length > 0, "the listings' descriptions asked for");
+        await page.evaluate((text) => {
+          const p = document.createElement("p");
+          p.style.cssText = "position:fixed;top:0;left:0;pointer-events:none";
+          document.body.append(p);
+          window.aboutIn(p, "read", text);
+        }, already);
+
         // not answered: asked, the line shows, and nothing is translated
         await until(page, async () => (await line(page, scope)).shown, "the ask line");
         const l = await line(page, scope);
@@ -159,6 +176,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const s of await shownTexts()) assert(texts.includes(s), `shown as written before the yes: ${s}`);
         assert.equal(await page.locator(`${scope} [data-translated]`).count(), 0);
         assert.deepEqual(seen.posts, [], "nothing is saved before an answer");
+        // the later batch, already in the page's language, has nothing to
+        // ask about and isn't an answer: the line stays
+        seen.later.answer.resolve();
+        await page.waitForTimeout(300);
+        assert.equal((await line(page, scope)).shown, true, "the question stands");
 
         if (name === "Library") {
           // yes: saved once, the line goes, the descriptions translated

@@ -212,8 +212,9 @@ func TestListingsAskFirst(t *testing.T) {
 		return a
 	}
 	type answer struct {
-		Texts []string
-		Ask   *struct{ Model string }
+		Texts      []string
+		Ask        *struct{ Model string }
+		Unanswered bool
 	}
 	post := func(path, body string) answer {
 		t.Helper()
@@ -253,6 +254,12 @@ func TestListingsAskFirst(t *testing.T) {
 	}
 	if a := took(); len(a) != 0 {
 		t.Fatalf("not answered, a model was asked: %q", a)
+	}
+
+	// a page of descriptions already in its language asks nothing, and
+	// says the question still stands
+	if got := post("/api/library/market/translate", `{"lang":"zh","items":[{"name":"pdf","text":"读取 PDF 文件并提取文字。"}]}`); got.Ask != nil || !got.Unanswered || got.Texts[0] != "" {
+		t.Fatalf("already in Chinese: %+v", got)
 	}
 
 	// Keep as written: Off, nothing asked of the user or a model again
