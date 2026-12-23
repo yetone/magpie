@@ -17,6 +17,7 @@ import (
 	// search by meaning, when switched on (memory.Semantic)
 	_ "github.com/yetone/magpie/internal/memembed"
 	"github.com/yetone/magpie/internal/memory"
+	"github.com/yetone/magpie/internal/uncpath"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -427,6 +428,9 @@ func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
 		}
 		c.project, c.dir, c.projectFrom, c.asked, c.elsewhere = p, d, "the project argument (a folder)", true, false
 		return c, true
+	}
+	if why := uncpath.Refusal(arg); why != "" {
+		return c, searchMCPError("magpie " + why)
 	}
 	if filepath.IsAbs(arg) {
 		if out, ok := folder(filepath.Clean(arg)); ok {

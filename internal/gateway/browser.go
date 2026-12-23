@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // Magpie Browser: the agents magpie serves use the user's own browser,
@@ -383,6 +384,28 @@ func (b *browserRelay) answered(id string, result json.RawMessage) {
 	}
 }
 
+// browserUploadRefusal is why the files browser_upload's args name aren't
+// handed to the browser, which opens them as the user (uncpath). They are
+// read as the extension reads them: "paths" and no other case of it, and
+// what isn't a list of strings, which it would make strings of, is
+// refused. The browser may be Windows' where magpie runs in WSL.
+func browserUploadRefusal(args json.RawMessage) string {
+	var a map[string]json.RawMessage
+	if json.Unmarshal(args, &a) != nil || a["paths"] == nil {
+		return "" // no files: the extension says so
+	}
+	var paths []string
+	if json.Unmarshal(a["paths"], &paths) != nil {
+		return "paths is a list of strings: the files' full paths on this computer"
+	}
+	for _, p := range paths {
+		if why := uncpath.OnWindows(p); why != "" {
+			return "Magpie Browser " + why
+		}
+	}
+	return ""
+}
+
 // call hands a tool call to the extension and waits for its MCP result.
 func (b *browserRelay) call(ctx context.Context, session, tool string, args json.RawMessage) (json.RawMessage, error) {
 	c := b.forSession(session)
@@ -685,6 +708,11 @@ func (s *Server) browserToolCall(r *http.Request, name string, raw json.RawMessa
 				return said(toolResult(err.Error(), true))
 			}
 			return said(toolResult("Calls now go to "+c.id+" ("+c.name()+"). browser_tabs lists its tabs.", false))
+		}
+	}
+	if p.Name == "browser_upload" {
+		if why := browserUploadRefusal(p.Arguments); why != "" {
+			return said(toolResult(why, true))
 		}
 	}
 	out, err := s.browser.call(r.Context(), session, p.Name, p.Arguments)

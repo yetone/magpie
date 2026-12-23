@@ -5176,6 +5176,20 @@ a prompt, and Codex's own `video_read` is still relayed as it was sent.
   lists and refuses the call (`HeldFromVideo`). A URL, a relative path, a
   folder, a pipe or device, and content whose bytes aren't MP4, MOV, MKV,
   WebM or AVI (`sniff`) are refused too.
+- **No path on a stranger's computer (Windows):** opening `\\host\share\x`
+  sends host the user's sign-in (a hash of their password), and a model may
+  have read the path on a web page. Every tool that opens a path a model
+  gives asks [`internal/uncpath`](../../internal/uncpath/uncpath.go) before
+  the path is opened or a link in it followed: `read_video`,
+  `analyze_image`, the image tools' references and save path, the
+  artifact tools' files, `root` and `out_dir`, memory's `project` folder and
+  `browser_upload`'s files (judged on every system: the browser may be
+  Windows' beside a magpie in WSL). Drive letters, WSL's shares, a name with
+  no dot, a local-network name or private address, the user's domain
+  (`USERDNSDOMAIN`) and the computer their home folder is on are opened; a
+  public name or address, a WebDAV host (`host@SSL@443`), and a device path
+  that isn't a drive's (`\\.\pipe`, `\\?\GLOBALROOT`) are refused. A new tool
+  that takes a path asks it too.
 - **The file read is the file checked:** it is opened once, judged through
   that descriptor, and decoded by a name for what was opened, not by its
   path (`source.pin`): `/.vol/<device>/<inode>` on macOS, or a private copy

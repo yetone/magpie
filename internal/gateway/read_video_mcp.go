@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/uncpath"
 	"github.com/yetone/magpie/internal/videoread"
 )
 
@@ -177,6 +178,9 @@ func videoPath(path string) (string, error) {
 	}
 	if !filepath.IsAbs(path) {
 		return "", searchMCPError("read_video takes an absolute path (magpie doesn't know your working folder): " + path + " isn't one")
+	}
+	if why := uncpath.Refusal(path); why != "" {
+		return "", searchMCPError("read_video " + why)
 	}
 	return path, nil
 }

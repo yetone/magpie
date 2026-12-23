@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // Where the artifact tools read and write files for the agent that calls
@@ -118,6 +119,10 @@ func (c *artifactCaller) outDir(raw string) (*artifactOut, error) {
 	p := spelledPath(raw)
 	if p == "" {
 		return nil, errors.New("out_dir cannot be empty")
+	}
+	// before its links are followed, which opens it
+	if why := uncpath.Refusal(p); why != "" {
+		return nil, errors.New("magpie " + why)
 	}
 	own := c.dirs()
 	if !filepath.IsAbs(p) {

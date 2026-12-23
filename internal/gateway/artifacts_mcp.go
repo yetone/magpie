@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/uncpath"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -673,6 +674,15 @@ func (c *artifactCaller) readLocal(p string, most int64) ([]byte, error) {
 // folder, and what it is.
 func (c *artifactCaller) localFile(p string) (string, fs.FileInfo, error) {
 	p = spelledPath(p)
+	if why := uncpath.Refusal(p); why != "" {
+		return "", nil, errors.New("magpie " + why)
+	}
+	return c.fileAt(p)
+}
+
+// fileAt is localFile for a path whose computer was judged already
+// (uncpath): the caller's own folder may be on one no path may name.
+func (c *artifactCaller) fileAt(p string) (string, fs.FileInfo, error) {
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			// relative to the agent's own folder, which isn't here
@@ -833,6 +843,9 @@ func artifactNamed(a artifactArgs) (*artifact.Artifact, int, error) {
 
 func (c *artifactCaller) localDir(p string) (string, error) {
 	p = spelledPath(p)
+	if why := uncpath.Refusal(p); why != "" {
+		return "", errors.New("magpie " + why)
+	}
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			return "", artifactFarFile(p)
@@ -860,7 +873,10 @@ func (c *artifactCaller) localFileUnder(baseDir, p string) (string, fs.FileInfo,
 	if baseDir != "" {
 		raw := strings.TrimSpace(p)
 		if !strings.HasPrefix(raw, "~/") && raw != "~" && !strings.HasPrefix(raw, "file://") && !filepath.IsAbs(raw) {
-			p = filepath.Join(baseDir, raw)
+			if why := uncpath.Refusal(raw); why != "" {
+				return "", nil, errors.New("magpie " + why)
+			}
+			return c.fileAt(filepath.Join(baseDir, raw))
 		}
 	}
 	return c.localFile(p)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // magpie's image recognition, the model that describes images to a model
@@ -200,6 +201,9 @@ func mcpImageSrc(r *http.Request, image, tool string) (string, error) {
 	}
 	if !local(r) {
 		return "", searchMCPError(tool + " reads a file only for an agent on the computer magpie runs on: from another computer, send the image as a data URL (data:image/png;base64,...) or an http(s) URL")
+	}
+	if why := uncpath.Refusal(path); why != "" {
+		return "", searchMCPError(tool + " " + why)
 	}
 	f, err := os.Open(path)
 	if err != nil {

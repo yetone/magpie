@@ -1,0 +1,110 @@
+package uncpath
+
+import (
+	"runtime"
+	"testing"
+)
+
+// A path that would send the user's sign-in to a computer that isn't on
+// their network is refused, however it is written; the user's own files,
+// drives, WSL and local shares are opened.
+func TestRefusal(t *testing.T) {
+	for _, p := range []string{
+		`\\evil.example\share\a.png`,
+		`//evil.example/share/a.png`,
+		`/\evil.example\share\a.png`,
+		`\\\evil.example\share\a.png`,
+		`\\evil.example`,
+		`\\evil.example.\share\a.png`,
+		`\\EVIL.EXAMPLE@SSL@443\dav\a.png`,
+		`\\evil@80\dav\a.png`,
+		`\\203.0.113.7\share\a.png`,
+		`\\203.0.113.7@80\share\a.png`,
+		`\\3405803783\share\a.png`,
+		`\\0xcb007107\share\a.png`,
+		`\\0313.0.0161.07\share\a.png`,
+		`\\2001-db8--1.ipv6-literal.net\share\a.png`,
+		`\\evil。example\share\a.png`,
+		`\\evil%2eexample\share\a.png`,
+		`\\wsl.localhost.evil.example\share\a.png`,
+		`\\notcorp.contoso.com.evil.example\share\a.png`,
+		`\\evilcorp.contoso.com\share\a.png`,
+		`\\.local\share\a.png`,
+		`\\?\UNC\evil.example\share\a.png`,
+		`\\?\unc\evil.example\share\a.png`,
+		`\\.\UNC\evil.example\share\a.png`,
+		`//./UNC/evil.example/share/a.png`,
+		`\??\UNC\evil.example\share\a.png`,
+		`\\.\C:\..\UNC\evil.example\share\a.png`,
+		`\\.\C:\.. \UNC\evil.example\share\a.png`,
+		`\\.\.\UNC\evil.example\share\a.png`,
+		`\\?\GLOBALROOT\Device\Mup\evil.example\share\a.png`,
+		`\\.\GLOBALROOT\Device\Mup\evil.example\share\a.png`,
+		`\\localhost\..\evil.example\share\a.png`,
+		`\\.\pipe\x`,
+		`\\.\C:x`,
+		`\\?\UNC`,
+		`\\.\`,
+		`\\`,
+	} {
+		if refusal(p, "corp.contoso.com", "") == "" {
+			t.Errorf("%s: opened", p)
+		}
+	}
+	for _, p := range []string{
+		`C:\Users\me\a.png`,
+		`Z:\a.png`,
+		`c:/Users/me/a.png`,
+		`\Users\me\a.png`,
+		`/home/me/a.png`,
+		`a.png`,
+		`..\a.png`,
+		``,
+		`\\?\C:\Users\me\a.png`,
+		`\\.\C:\Users\me\a.png`,
+		`\\?\Volume{26a21bda-a627-11d7-9931-806e6f6e6963}\a.png`,
+		`\\wsl.localhost\Ubuntu\home\me\a.png`,
+		`\\wsl$\Ubuntu\home\me\a.png`,
+		`\\?\UNC\wsl.localhost\Ubuntu\home\me\a.png`,
+		`\\localhost\c$\a.png`,
+		`\\127.0.0.1\c$\a.png`,
+		`\\192.168.1.5\share\a.png`,
+		`\\NAS\share\a.png`,
+		`\\nas-2\share\a.png`,
+		`\\张三的电脑\share\a.png`,
+		`\\nas.local\share\a.png`,
+		`\\nas.home.arpa\share\a.png`,
+		`\\files.corp.contoso.com\share\a.png`,
+		`\\CORP.CONTOSO.COM\dfs\a.png`,
+		`\\homes.example.edu\me\a.png`,
+	} {
+		if why := refusal(p, "corp.contoso.com", "homes.example.edu"); why != "" {
+			t.Errorf("%s: refused: %s", p, why)
+		}
+	}
+	// a computer in no domain has none to be in
+	for _, domain := range []string{"", ".", "com"} {
+		if refusal(`\\evil.com\share\a.png`, domain, "") == "" {
+			t.Errorf("opened with the domain %q", domain)
+		}
+	}
+}
+
+// Only Windows sends a sign-in for a path; //host/share/x is a file of its
+// own elsewhere.
+func TestRefusalIsWindows(t *testing.T) {
+	const p = "//evil.example/share/a.png"
+	if got := Refusal(p) != ""; got != (runtime.GOOS == "windows") {
+		t.Errorf("refused: %v on %s", got, runtime.GOOS)
+	}
+	old := GOOS
+	t.Cleanup(func() { GOOS = old })
+	GOOS = "windows"
+	if Refusal(p) == "" {
+		t.Error("opened on Windows")
+	}
+	GOOS = "linux"
+	if why := Refusal(p); why != "" {
+		t.Errorf("refused on Linux: %s", why)
+	}
+}

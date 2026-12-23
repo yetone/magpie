@@ -19,6 +19,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 var png = []byte("\x89PNG\r\n\x1a\n fake")
@@ -221,6 +222,26 @@ func TestTarget(t *testing.T) {
 		if p, _ = target(dir, path, "x", ".jpg", 0, 1); p != filepath.Join(dir, want) {
 			t.Errorf("%s: %s, want %s", path, p, want)
 		}
+	}
+}
+
+// A model names the reference picture and where an image goes: neither is
+// opened on a stranger's computer, which Windows would send the user's
+// sign-in to.
+func TestNothingOnAStrangersComputer(t *testing.T) {
+	was := uncpath.GOOS
+	uncpath.GOOS = "windows"
+	t.Cleanup(func() { uncpath.GOOS = was })
+	dir := t.TempDir()
+	const far = "//evil.example/share/x.png"
+	if _, err := reference(dir, far); err == nil || !strings.Contains(err.Error(), "opens nothing on evil.example") {
+		t.Errorf("reference: %v", err)
+	}
+	if p, err := target(dir, far, "x", ".png", 0, 1); err == nil || !strings.Contains(err.Error(), "opens nothing on evil.example") {
+		t.Errorf("target: %q %v", p, err)
+	}
+	if p, err := target(dir, "a.png", "x", ".png", 0, 1); err != nil || p != filepath.Join(dir, "a.png") {
+		t.Errorf("a file here: %q %v", p, err)
 	}
 }
 

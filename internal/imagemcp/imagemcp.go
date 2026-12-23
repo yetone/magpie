@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // Folder is where images go in the project when no path is given, and
@@ -776,6 +777,9 @@ func reference(project, ref string) (string, error) {
 	if wsl != nil {
 		path = wsl.local(path)
 	}
+	if why := uncpath.Refusal(path); why != "" {
+		return "", errors.New("reference image: magpie " + why)
+	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(project, path)
 	}
@@ -812,6 +816,9 @@ func target(project, path, prompt, ext string, i, n int) (string, error) {
 		p := path
 		if wsl != nil {
 			p = wsl.local(p)
+		}
+		if why := uncpath.Refusal(p); why != "" {
+			return "", errors.New("magpie " + why)
 		}
 		if strings.HasPrefix(p, "~/") {
 			home, _ := os.UserHomeDir()
