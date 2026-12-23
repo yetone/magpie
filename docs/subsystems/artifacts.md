@@ -1874,6 +1874,23 @@ usemagpie.ai, so its visitors use it together
     `TestCallVoiceEnds`). A vendor's error reaches the page as a plain
     sentence and its code, since its own words can name the account
     (`TestCallVoiceErrorNamesNoAccount`).
+  - When the socket closes before the call ends (a refusal, the hour, a lost
+    connection), the call goes on in typed turns, `POST /call`, and the page
+    gets `switch` with `mode: "pipeline"`. `stopCallMic` lets the microphone
+    go, since nothing hears it then, one allowed too late included. What was
+    typed or noted over the socket and not answered yet (`callSess.asked`) is
+    asked there again, in order, with the last frame shared
+    (`artifact-call-dropped.test.cjs`):
+    - An answer that had begun counts as one: what was typed before it isn't
+      asked again.
+    - Each is asked again once. One that fails ends it, and the page's
+      `onError` says why.
+    - Nothing is asked again after the viewer hung up or stopped the answer,
+      nor what magpie wouldn't send (`not_granted`).
+    - It is an ordinary turn, with the viewer's token, the minute's count and
+      the provider's budget (`TestCallVoiceGoesOnInTurns`).
+
+    The spoken part of the call, and its history, aren't carried over.
 - **Runtime Edge APIs, `artifact_repl` & Real-Visit Telemetry
   (`internal/artifact/runtime.js`, `shell.js`, `comments_watch.go`,
   `internal/gateway/artifacts_{self,pagemcp_artifact,telemetry,repl_mcp,check_mcp}.go`)**:

@@ -243,11 +243,12 @@ Declare {"server": {}} (optional {"entry": "_server.js"}). Everyone who has the 
   await srv.files.put("draft.txt", "hi"); await srv.files.list()
   await srv.lazy.load("count"); await srv.digest.hash(); const snap = srv.capture.snapshot(); await srv.capture.restore(snap); srv.follow.follow(peerId)
 An op refused for good (over a limit) leaves the queue, and srv.sync() fails with its code.`},
-	{"call", `call: full-duplex voice conversation session over Realtime WebSocket (OpenAI/Qwen/OpenRouter Realtime or Gemini Live with barge-in, server VAD & PCM16 streaming, automatically falling back to STT+LLM+TTS pipeline), with page tools, audio/screen/camera sharing, and live events.
+	{"call", `call: full-duplex voice conversation session over Realtime WebSocket (OpenAI/Qwen/OpenRouter Realtime or Gemini Live with barge-in, server VAD & PCM16 streaming, going on in typed turns, answered aloud, when there is no such model or its connection ends), with page tools, audio/screen/camera sharing, and live events.
 Declare {"call": {}} (optional {"voice": "buttery" | "airy" | "glassy" | "rounded", "canShare": true}).
   const call = await claude.use("call")
   await call.start({prompt: "You are a helpful tutor", voice: "buttery", tools: [...]})
   call.onState(({state}) => ...); call.onUser(fn); call.onReply(fn); call.onReplyText(fn); call.onWord(fn); call.onEnd(fn)
+  call.onSwitch(({mode}) => ...)  // "pipeline": the microphone isn't heard any more; show a text field for call.type
   await call.type("Hello"); await call.interrupt(); await call.mute(true); await call.share("screen"); await call.end()
 magpie's viewer holds the microphone, asks the viewer once for each artifact and shows the call with Mute and Hang up; the page gets the words, never the sound. Until they allow it, or while they muted it, call.mute(false) answers true: the call goes on by call.type, so give the page a text field too.`},
 	{"desktop", `desktop: native Magpie standalone desktop window & OS bridge with 3-tier permissions (Default / App / Full Computer Access).

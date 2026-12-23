@@ -789,6 +789,63 @@ func TestCallVoiceEnds(t *testing.T) {
 	}
 }
 
+// A voice call whose voice is gone goes on in typed turns, and what was typed
+// over it is asked there again. Those turns pass every check a call's turns
+// do: the viewer's token, a browser that may be here, the minute the voice
+// spent from too, and the provider's budget.
+func TestCallVoiceGoesOnInTurns(t *testing.T) {
+	v := callVoiceServe(t, callVoiceOpenAISays)
+	u := newSampleUpstream(t, func(map[string]any) (int, string) { return 200, sampleSSE("end_turn", "typed") })
+	artifactSamples = newMinuteLimit(5)
+	c := v.open(t, callVoiceOpenAI, nil) // the first of the minute
+	callVoiceSend(t, c, map[string]any{"type": "text", "text": "hi"})
+	callVoiceUntil(t, c, "reply") // the second
+	c.Close(websocket.StatusNormalClosure, "")
+	v.u.waitClosed(t)
+
+	h, path := v.ts.Config.Handler, "/a/"+v.art+"/_api/call"
+	turn := func(text string) map[string]any {
+		return map[string]any{"t": v.tok, "op": "turn", "callId": v.callID, "text": text}
+	}
+	refused := func(what string, rr *httptest.ResponseRecorder, status int, code string, asked int) {
+		t.Helper()
+		if got := gjson.Get(rr.Body.String(), "error.code").String(); rr.Code != status || got != code {
+			t.Errorf("%s: %d %s, want %d %s", what, rr.Code, rr.Body, status, code)
+		}
+		if n := len(u.bodies()); n != asked {
+			t.Errorf("%s: %d turns asked, want %d", what, n, asked)
+		}
+	}
+	for _, tok := range []string{"", v.page} {
+		b := turn("the page asks")
+		b["t"] = tok
+		refused("the token "+tok, postLocalJSON(t, h, path, b), http.StatusForbidden, "not_granted", 0)
+	}
+	b, _ := json.Marshal(turn("from elsewhere"))
+	away := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+path, strings.NewReader(string(b)))
+	away.Host, away.RemoteAddr = "127.0.0.1:4141", "192.0.2.7:54321"
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, away)
+	refused("another computer", rr, http.StatusForbidden, "", 0)
+
+	// the third, by a model that chats: the page named a voice one
+	if rr := postLocalJSON(t, h, path, turn("again")); rr.Code != http.StatusOK || gjson.Get(rr.Body.String(), "replyText").String() != "typed" {
+		t.Fatalf("a turn: %d %s", rr.Code, rr.Body)
+	}
+	// the fourth, with the provider's budget spent
+	usage.Append(usage.Record{Time: time.Now(), Agent: SampleAgent, Provider: "fake", Model: "claude-sonnet-4-5", Input: 5000, Status: 200})
+	if err := provider.SetTokenBudget("fake", provider.SpendDay, &provider.SpendCap{Tokens: 1000, Period: provider.SpendDay}); err != nil {
+		t.Fatal(err)
+	}
+	refused("past the budget", postLocalJSON(t, h, path, turn("again")), http.StatusBadGateway, "rate_limited", 1)
+	if err := provider.SetTokenBudget("fake", provider.SpendDay, nil); err != nil {
+		t.Fatal(err)
+	}
+	// the fifth, and the minute is spent
+	postLocalJSON(t, h, path, turn("again"))
+	refused("past the minute", postLocalJSON(t, h, path, turn("again")), http.StatusTooManyRequests, "rate_limited", 2)
+}
+
 // What the vendor says of an account stays out of the page.
 func TestCallVoiceErrorNamesNoAccount(t *testing.T) {
 	v := callVoiceServe(t, func(frame string) []string {
