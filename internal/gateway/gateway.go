@@ -3207,7 +3207,8 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 	for i, c := range counts {
 		// xAI's own API checks the tools and messages counted as it
 		// checks a turn's (xai_body.go, #3392)
-		counted := xaiBody(c.p, provider.Anthropic, rewriteModel(body, provider.UpstreamNameAsIn(wires(), c.p.ID, model, c.p.SentIDAt(model, sentEffortIf(c.p, model, provider.Anthropic, body)))))
+		upstream := provider.UpstreamNameAsIn(wires(), c.p.ID, model, c.p.SentIDAt(model, sentEffortIf(c.p, model, provider.Anthropic, body)))
+		counted := xaiBody(c.p, provider.Anthropic, rewriteModel(heldBody(r, c.p, provider.Anthropic, upstream, body), upstream))
 		// its calls' ids as the turn's go (call_id_marks.go, search_deepseek.go)
 		counted = ownCallIDsOut(c.p, provider.Anthropic, counted)
 		counted = deepseekReplayedCardsOut(c.p, provider.Anthropic, counted)
@@ -9598,6 +9599,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// a relay's effort family goes as the id of the effort asked
 	// (effort_variants.go); any other model as magpie knows it
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, p.SentIDAt(model, sentEffortIf(p, model, proto, body)))
+	// the other models the request names, for a key held to some
+	// (key_model_fields.go)
+	body = heldBody(r, p, proto, upstream, body)
 	var relModel func()
 	cuts := passthroughCuts(p, proto, model, upstream)
 	if proto == provider.Anthropic && !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) &&

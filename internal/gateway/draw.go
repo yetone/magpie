@@ -898,6 +898,7 @@ func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerF
 				tries = t
 			}
 		}
+		d.Extra = heldExtra(r, tries, d.Extra)
 		// masked unless every model it may be drawn on is a provider the
 		// user set to go unmasked (unmaskedMembers), as a chat's is
 		var hits maskHits
@@ -1159,6 +1160,7 @@ func readDrawing(r *http.Request) (drawing, error) {
 		if err != nil {
 			return d, err
 		}
+		body = onceNamed(body)
 		var in struct {
 			Model          string          `json:"model"`
 			Prompt         string          `json:"prompt"`

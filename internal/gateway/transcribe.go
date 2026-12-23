@@ -62,6 +62,13 @@ type audioForm struct {
 	// unnamed: the form named no model, so the one Settings picks
 	// (audioModel) is written into it
 	unnamed bool
+	// named is how many parts of the form the vendor could read a model
+	// in, one with a file name among them
+	named int
+	// held says which of the provider's models the calling key may use,
+	// when it is held to some (keyHeldAt): the form's other fields name
+	// none but those
+	held func(model string) bool
 	// op is the API asked: transcriptions or translations
 	op string
 	// language and format are the form's language and response_format,
@@ -91,6 +98,9 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 		}
 		if err != nil {
 			return nil, errors.New("the multipart form doesn't parse: " + err.Error())
+		}
+		if namesModelPart(p) {
+			a.named++
 		}
 		switch p.FormName() {
 		case "model", "prompt", "language", "response_format", "timestamp_granularities[]", "timestamp_granularities":
@@ -163,7 +173,7 @@ func (a *audioForm) mask(ctx context.Context, w http.ResponseWriter) (http.Respo
 // written again part by part, under the same boundary, with the model the
 // provider's own id and the prompt masked.
 func (a *audioForm) forModel(model string) ([]byte, string, error) {
-	if model == a.model && a.masked == nil && !a.unnamed {
+	if model == a.model && a.masked == nil && !a.unnamed && a.named == 1 && a.held == nil {
 		return a.raw, a.ctype, nil
 	}
 	named := false
@@ -181,14 +191,36 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 		if err != nil {
 			return nil, "", errors.New("the multipart form doesn't parse: " + err.Error())
 		}
+		if namesModelPart(p) {
+			// one model, under its own name: a vendor that takes the first
+			// of two, or one sent as a file, ran another than magpie read
+			if !named {
+				named = true
+				if err := mw.WriteField("model", model); err != nil {
+					return nil, "", err
+				}
+			}
+			continue
+		}
+		if name := p.FormName(); a.held != nil && p.FileName() == "" && name != "file" && name != "prompt" {
+			v, err := io.ReadAll(io.LimitReader(p, 1<<20))
+			if err != nil {
+				return nil, "", errors.New("the multipart form doesn't parse: " + err.Error())
+			}
+			h := &heldNames{allowed: a.held, upstream: model}
+			if kept, ok := h.field(strings.TrimSuffix(name, "[]"), string(v)); ok {
+				text, _ := kept.(string)
+				if err := mw.WriteField(name, text); err != nil {
+					return nil, "", err
+				}
+			}
+			continue
+		}
 		pw, err := mw.CreatePart(p.Header)
 		if err != nil {
 			return nil, "", err
 		}
 		switch {
-		case p.FormName() == "model" && p.FileName() == "":
-			named = true
-			io.WriteString(pw, model)
 		case p.FormName() == "prompt" && p.FileName() == "" && a.masked != nil:
 			io.WriteString(pw, *a.masked)
 		default:
@@ -206,6 +238,17 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return buf.Bytes(), mw.FormDataContentType(), nil
+}
+
+// namesModelPart says a part of a form is one a vendor may take the model
+// from: named model in any letter case, a file's part too, or by a
+// Content-Disposition Go can't read and another parser may.
+func namesModelPart(p *multipart.Part) bool {
+	said := p.Header.Values("Content-Disposition")
+	if name := p.FormName(); name != "" && len(said) == 1 {
+		return strings.EqualFold(strings.TrimSpace(name), "model")
+	}
+	return strings.Contains(strings.ToLower(strings.Join(said, ";")), "model")
 }
 
 // answerType is the vendor's own: a transcript asked as text, srt or vtt

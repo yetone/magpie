@@ -820,6 +820,7 @@ func (s *Server) serveSystemOneBody(w http.ResponseWriter, r *http.Request, body
 		writeError(w, provider.Chat, st, msg)
 		return
 	}
+	body = heldBody(r, p, provider.Chat, model, body)
 	// audio goes only to a model that reads it (#7790): any other is
 	// told so, never asked the question without what it was about
 	if audio, msg := systemOneAudio(body); msg != "" {

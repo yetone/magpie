@@ -123,6 +123,12 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request, from pr
 		return nil, false
 	}
 	holdBody(r.Context(), body)
+	// one model, and one of every other field, whoever reads it
+	// (body_names.go)
+	if once := onceNamed(body); !sameSlice(once, body) {
+		holdBody(r.Context(), once)
+		return once, true
+	}
 	return body, true
 }
 
