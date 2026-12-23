@@ -105,10 +105,11 @@ the gateway on loopback, so the server would see a local caller. The
 router tells it instead: `hubCall` sets `HubCaller.Base` for a caller that
 isn't `local` to `imageMCPBase` (`MAGPIE_PUBLIC_URL`, else the scheme and
 Host it called), and the Library passes it as `_meta["magpie/base"]` to
-this server alone (`HubBaseMeta`). The server keeps it only as an http(s)
-address with a host and a path at most, the path a proxy serves magpie
-under kept (`artifactBase`), and uses it for the text of its answers,
-never for access:
+this server alone (`HubBaseMeta`). Any base at all makes the caller an
+agent away (`artifactCaller.far`), also one that doesn't read as an
+address: it is the caller's own Host header. For the text of its answers
+the server keeps it only as an http(s) address with a host and a path at
+most, the path a proxy serves magpie under kept (`artifactBase`):
 
 - every address it answers is at that base (`artifactCaller.link`); the
   publish answer says so, and names `MAGPIE_PUBLIC_URL` when the base is
@@ -119,11 +120,31 @@ never for access:
   that magpie's computer doesn't have, is answered with why: the file is
   on the agent's computer, so pass the page as `html` and its files as
   `{text}`/`{base64}`, or put it in a folder mounted into both
-  (`artifactFarFile`). An absolute path magpie has is read as before;
+  (`artifactFarFile`). An absolute path magpie has is read as before,
+  except the ones no mounted folder holds (`farPrivate`, links followed):
+  anything hidden (`~/.ssh`, a project's `.env`), magpie's own folders, the
+  home's Library or AppData, and the system's (`/etc`, `/proc`, …);
+- `out_dir` is refused: an agent away writes no file on this computer;
 - `open_artifact` opens no browser on magpie's computer and answers the
   address to give the user.
 
 An agent on this computer is told no base and answered as before.
+
+A gateway key may use every MCP server unless it is limited to some, so a
+key that may use this one publishes the other files of this computer that
+magpie can read. Give a key for someone else an MCP list without
+`magpie-artifacts`.
+
+`out_dir` (`read_artifact`, `artifact_data`, `artifact_check`) is in the
+folder the agent works in or the temporary folder, once links are followed
+([artifacts_places.go](../../internal/gateway/artifacts_places.go),
+`outDir`). magpie runs outside an agent's sandbox, so a tool that wrote
+anywhere would be the way out of it. It is never a hidden folder (`.git`,
+`.ssh`), the home's Library or AppData, or all of the disk; it is held
+open as an `os.Root`, so a link made later doesn't lead out either; and a
+file already there isn't written over, except a screenshot by the next
+one. A `file_path` must be a regular file: a named pipe would hold the
+call for good.
 
 | Tool | Does |
 | --- | --- |
@@ -132,7 +153,7 @@ An agent on this computer is told no base and answered as before.
 | `read_artifact` | What it is (including `pinned`, `icon`, `session_context`, `contract`, assets and open comment count), its versions and files, its capabilities and how many documents its data holds, and the page as published, one file with `path`, up to 256 files with `paths`, or an uploaded asset with `asset_id`. Supports `out_dir` to write read files or assets to disk. |
 | `artifact_data` | The page's data, as its owner (or simulated at `as_level` `view`/`interact`/`admin`/`owner` with optional `as_user`): `get`, `list`, `query` (with `cursor` pagination), `set`, `update` (supports `{"__delete__": true}` at any object depth; rejected in `set` and arrays), `str_replace`, `delete`, `batch`, and `profiles` (`user_ids`). Supports `if_version` optimistic concurrency, `file_path` bulk import, and `out_dir` JSON export. A write is told to every open view of the page. |
 | `artifact_comments` | Reads, replies to, resolves, reopens, deletes, checks `status`, or long-poll `watch`es viewer comment threads on an artifact ([artifacts_comments_mcp.go](../../internal/gateway/artifacts_comments_mcp.go)). Single-thread reads include local file paths for comment image attachments. |
-| `artifact_check` | Verifies an artifact: `verify` runs static checks (doctype, title, script tag balance, JSON script blocks, broken relative/asset refs, undeclared `claude.use()` calls); `preview` also renders the page in a headless Chromium/Chrome browser over loopback CDP across `widths` and `theme` (`light`/`dark`), capturing console/page/network errors, broken images, horizontal overflow, and optional PNG screenshots in `out_dir` ([artifacts_check_mcp.go](../../internal/gateway/artifacts_check_mcp.go)). |
+| `artifact_check` | Verifies an artifact: `verify` runs static checks (doctype, title, script tag balance, JSON script blocks, broken relative/asset refs, undeclared `claude.use()` calls); `preview` also renders the page in a headless Chromium/Chrome browser over loopback CDP across `widths` and `theme` (`light`/`dark`), capturing console/page/network errors, broken images, horizontal overflow, and optional PNG screenshots in `out_dir`. The page is a model's, so Chrome keeps its own sandbox, and the preview's server, which every page open on this computer can ask, answers only at 127.0.0.1 under a random path (`artifactPreviewHandler`), with a token and a viewer of its own instead of the page's and the user's ([artifacts_check_mcp.go](../../internal/gateway/artifacts_check_mcp.go)). |
 | `artifact_room` | Broadcasts a live event (`send`, `topic` + optional `data` + optional `room`) to all open views of an artifact declaring `room`, or lists live connected `peers` and their presence. |
 | `list_artifacts` | Newest first, with `scope` (`all`, `mine`, `shared`, `pinned`, `files`, `assets`), `query` over title/description/icon, `limit`, and `cursor` pagination. |
 | `open_artifact` | Opens it in the user's browser (`proc.OpenBrowser`). |
@@ -832,7 +853,8 @@ served only in the shell.
   `$file` rejects `capability_disabled`. A project path needs the viewer's
   `files` consent: magpie alone decides which input reads one, refuses the
   call with `files_consent_required` and nothing read, and the shell asks
-  and calls again with `files: true`. The MCP approval dialog also offers
+  and calls again with `files: true` (a watch never asks: it hears
+  `approval_required`). The MCP approval dialog also offers
   "Allow once" alongside "Allow" and "Don't allow": it is for the call that
   asked, and one that waited on the same question asks again. Claude's own
   artifact-scoped servers (`kind: "artifact"`) are not served yet.

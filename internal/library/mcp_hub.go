@@ -561,11 +561,13 @@ func ownRoute(s *Server) string {
 // agent's session. The router runs `magpie mcp artifacts` once, in
 // magpie's own folder, so its bridge names neither (czr on Discord: a
 // page Pi published through the router was sent to Claude Code, in the
-// user's home). Its other tools read no folder and keep no agent.
+// user's home). Its read, data and check tools read and write files in
+// the agent's folder (file_path, out_dir), never in magpie's. Its others
+// touch no folder and keep no agent.
 // Magpie Mailbox's post keeps the agent that posted and its folder, as
 // publish does; reading keeps nothing.
 func wantsCaller(s *Server, tool string) bool {
-	return isSelf(s) || isMemory(s) || (serverKey(s) == artifactsKey && tool == artifactPublish) || (isMailbox(s) && tool == "post")
+	return isSelf(s) || isMemory(s) || (serverKey(s) == artifactsKey && slices.Contains(artifactsInFolder, tool)) || (isMailbox(s) && tool == "post")
 }
 
 // visitorServers are ss without those the hub's caller of ctx isn't

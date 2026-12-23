@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -80,15 +78,12 @@ func artifactData(c *artifactCaller, a artifactArgs) (string, error) {
 	}
 	wrote := func(what string) (string, error) { return what + note, nil }
 
-	var outDir string
+	var out *artifactOut
 	if strings.TrimSpace(a.OutDir) != "" {
-		if c == nil || c.away() {
-			return "", errors.New("out_dir writes files on magpie's computer and is not available to remote callers")
-		}
-		outDir, err = resolveWritableDir(c, a.OutDir)
-		if err != nil {
+		if out, err = c.outDir(a.OutDir); err != nil {
 			return "", err
 		}
+		defer out.Close()
 	}
 
 	writeOutDocs := func(docs []*artifact.Doc) ([]string, error) {
@@ -97,16 +92,15 @@ func artifactData(c *artifactCaller, a artifactArgs) (string, error) {
 			if d == nil {
 				continue
 			}
-			rel := filepath.FromSlash(d.Path) + ".json"
-			dst := filepath.Join(outDir, rel)
-			if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-				return nil, err
-			}
 			b, err := json.MarshalIndent(d, "", "  ")
 			if err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(dst, b, 0o600); err != nil {
+			// a document's name may start with a dot, a file's here doesn't:
+			// .env is written as _.env.json, and says its path inside
+			name := strings.ReplaceAll("/"+d.Path, "/.", "/_.")[1:] + ".json"
+			dst, err := out.write(name, b, false)
+			if err != nil {
 				return nil, err
 			}
 			written = append(written, dst)
@@ -163,7 +157,7 @@ func artifactData(c *artifactCaller, a artifactArgs) (string, error) {
 		if d == nil {
 			return fmt.Sprintf("There is no document at %s.", a.Path) + note, nil
 		}
-		if outDir != "" {
+		if out != nil {
 			files, err := writeOutDocs([]*artifact.Doc{d})
 			if err != nil {
 				return "", err
@@ -189,7 +183,7 @@ func artifactData(c *artifactCaller, a artifactArgs) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if outDir != "" {
+		if out != nil {
 			files, err := writeOutDocs(docs)
 			if err != nil {
 				return "", err
@@ -211,7 +205,7 @@ func artifactData(c *artifactCaller, a artifactArgs) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if outDir != "" {
+		if out != nil {
 			files, err := writeOutDocs(docs)
 			if err != nil {
 				return "", err

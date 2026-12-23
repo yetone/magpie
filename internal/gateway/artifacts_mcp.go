@@ -250,7 +250,7 @@ func artifactsMCPTools() []any {
 					"path":     map[string]any{"type": "string", "description": "One of its files instead of the page"},
 					"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 256 relative paths to read in one call (use \"index.html\" for the page)"},
 					"asset_id": map[string]any{"type": "string", "description": "Read an uploaded /_blob/ asset instead of a version file"},
-					"out_dir":  map[string]any{"type": "string", "description": "Local folder to write the read file(s) or asset into"},
+					"out_dir":  map[string]any{"type": "string", "description": "Folder to write the read file(s) or asset into: in the folder you work in, or in the temporary folder. A file already there is not written over"},
 					"version":  map[string]any{"type": "integer", "minimum": 1, "description": "An earlier version; left out, the newest"},
 				},
 				"required": []string{"id"},
@@ -300,7 +300,7 @@ func artifactsMCPTools() []any {
 					"path":       map[string]any{"type": "string", "description": "A document's path (even segments) or a collection's (odd)"},
 					"data":       map[string]any{"type": "object", "description": "The document's body, for set and update"},
 					"file_path":  map[string]any{"type": "string", "description": "Local JSON file containing document body (set/update) or ops array (batch)"},
-					"out_dir":    map[string]any{"type": "string", "description": "Local folder to export fetched document(s) as .json files"},
+					"out_dir":    map[string]any{"type": "string", "description": "Folder to export fetched document(s) to as .json files: in the folder you work in, or in the temporary folder. A file already there is not written over"},
 					"if_version": map[string]any{"type": "integer", "minimum": 0, "description": "Optimistic lock: expected document version (0 requires doc not to exist)"},
 					"as_level":   map[string]any{"type": "string", "enum": []string{"view", "interact", "admin", "owner"}, "description": "Simulate db security rules at this viewer access level"},
 					"as_user":    map[string]any{"type": "string", "description": "Optional viewer id when simulating {self} rules with as_level"},
@@ -356,7 +356,7 @@ func artifactsMCPTools() []any {
 					"widths":  map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 240, "maximum": 3840}, "description": "Viewport widths for preview (up to 4, default [1280])"},
 					"theme":   map[string]any{"type": "string", "enum": []string{"light", "dark"}, "description": "Color scheme for preview (default light)"},
 					"wait_ms": map[string]any{"type": "integer", "minimum": 0, "maximum": 5000, "description": "Settle time after load in ms (default 400)"},
-					"out_dir": map[string]any{"type": "string", "description": "Local folder to save PNG screenshots for each preview width"},
+					"out_dir": map[string]any{"type": "string", "description": "Folder to save PNG screenshots for each preview width: in the folder you work in, or in the temporary folder"},
 				},
 				"required": []string{"id"},
 			},
@@ -538,6 +538,7 @@ type artifactCaller struct {
 	meta  json.RawMessage
 	agent string
 	base  string
+	far   bool // away
 }
 
 func newArtifactCaller(r *http.Request, rawMeta json.RawMessage) *artifactCaller {
@@ -547,7 +548,7 @@ func newArtifactCaller(r *http.Request, rawMeta json.RawMessage) *artifactCaller
 		Base   string `json:"magpie/base"`
 	}
 	json.Unmarshal(rawMeta, &extra)
-	c.base = artifactBase(extra.Base)
+	c.base, c.far = artifactBase(extra.Base), strings.TrimSpace(extra.Base) != ""
 	for _, name := range []string{extra.Client, r.Header.Get(MemoryClientHeader)} {
 		if c.agent == "" && strings.TrimSpace(name) != "" {
 			c.agent = memoryAgent(usage.AgentOf(name))
@@ -578,8 +579,10 @@ func artifactBase(s string) string {
 }
 
 // away: the caller is an agent on another computer (or in another
-// container), whose files magpie doesn't see.
-func (c *artifactCaller) away() bool { return c.base != "" }
+// container), whose files magpie doesn't see. The router says so by naming
+// the address it called at, and it is the caller who wrote that (its Host
+// header): one that reads as no address, "x:y", is away all the same.
+func (c *artifactCaller) away() bool { return c.far }
 
 // link is the address of artifact id's page (version 0: the newest) for
 // the caller: magpie web's when it is served at MAGPIE_PUBLIC_URL
@@ -605,6 +608,14 @@ func artifactFarFile(p string) error {
 // dir is the folder the caller works in: the hub's roots, the folder
 // `magpie mcp artifacts` runs in, else the agent's roots.
 func (c *artifactCaller) dir() string {
+	if dirs := c.dirs(); len(dirs) > 0 {
+		return dirs[0]
+	}
+	return ""
+}
+
+// dirs are the folders the caller works in, dir's first.
+func (c *artifactCaller) dirs() []string {
 	var meta hubCallMeta
 	var extra struct {
 		Roots *[]string `json:"magpie/roots"`
@@ -621,10 +632,7 @@ func (c *artifactCaller) dir() string {
 	} else {
 		dirs = rootDirs(hubRoots(c.r, meta))
 	}
-	if len(dirs) == 0 {
-		return ""
-	}
-	return dirs[0]
+	return dirs
 }
 
 // readLocal reads the file p names, relative to the caller's folder.
@@ -642,17 +650,7 @@ func (c *artifactCaller) readLocal(p string, most int64) ([]byte, error) {
 // localFile is where the file p names is, relative to the caller's
 // folder, and what it is.
 func (c *artifactCaller) localFile(p string) (string, fs.FileInfo, error) {
-	p = strings.TrimSpace(p)
-	if strings.HasPrefix(p, "~/") || p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			p = filepath.Join(home, p[1:])
-		}
-	}
-	if strings.HasPrefix(p, "file://") {
-		if ds := rootDirs([]string{p}); len(ds) == 1 {
-			p = ds[0]
-		}
-	}
+	p = spelledPath(p)
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			// relative to the agent's own folder, which isn't here
@@ -673,6 +671,15 @@ func (c *artifactCaller) localFile(p string) (string, fs.FileInfo, error) {
 	}
 	if fi.IsDir() {
 		return "", nil, fmt.Errorf("%s is a folder, not a file", p)
+	}
+	if !fi.Mode().IsRegular() {
+		// a pipe or a device: reading one waits for ever, or never ends
+		return "", nil, fmt.Errorf("%s isn't a regular file", p)
+	}
+	if c.away() {
+		if err := farPrivate(p); err != nil {
+			return "", nil, err
+		}
 	}
 	return p, fi, nil
 }
@@ -800,55 +807,8 @@ func artifactNamed(a artifactArgs) (*artifact.Artifact, int, error) {
 	return art, n, nil
 }
 
-// resolveWritableDir resolves a local directory path for out_dir and creates
-// it if needed, refusing remote callers and empty paths.
-func resolveWritableDir(c *artifactCaller, raw string) (string, error) {
-	p := strings.TrimSpace(raw)
-	if p == "" {
-		return "", errors.New("out_dir cannot be empty")
-	}
-	if strings.HasPrefix(p, "~/") || p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			p = filepath.Join(home, p[1:])
-		}
-	}
-	if strings.HasPrefix(p, "file://") {
-		if ds := rootDirs([]string{p}); len(ds) == 1 {
-			p = ds[0]
-		}
-	}
-	if !filepath.IsAbs(p) {
-		d := ""
-		if c != nil {
-			d = c.dir()
-		}
-		if d == "" {
-			return "", fmt.Errorf("%s: give an absolute path; the folder you work in isn't known here", p)
-		}
-		p = filepath.Join(d, p)
-	}
-	p = filepath.Clean(p)
-	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-		return "", fmt.Errorf("%s exists and is not a directory", p)
-	}
-	if err := os.MkdirAll(p, 0o700); err != nil {
-		return "", err
-	}
-	return p, nil
-}
-
 func (c *artifactCaller) localDir(p string) (string, error) {
-	p = strings.TrimSpace(p)
-	if strings.HasPrefix(p, "~/") || p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			p = filepath.Join(home, p[1:])
-		}
-	}
-	if strings.HasPrefix(p, "file://") {
-		if ds := rootDirs([]string{p}); len(ds) == 1 {
-			p = ds[0]
-		}
-	}
+	p = spelledPath(p)
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			return "", artifactFarFile(p)
@@ -1237,14 +1197,12 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 	}
 	v := art.Version(n)
 
-	var outDir string
+	var out *artifactOut
 	if strings.TrimSpace(a.OutDir) != "" {
-		if c.away() {
-			return "", errors.New("out_dir writes files on magpie's computer and is not available to remote callers")
-		}
-		if outDir, err = resolveWritableDir(c, a.OutDir); err != nil {
+		if out, err = c.outDir(a.OutDir); err != nil {
 			return "", err
 		}
+		defer out.Close()
 	}
 
 	// Read a single uploaded /_blob/ asset when asset_id is given.
@@ -1261,15 +1219,17 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if outDir != "" {
+		if out != nil {
 			ext := ""
 			if exts, _ := mime.ExtensionsByType(meta.ContentType); len(exts) > 0 {
 				ext = exts[0]
 			}
-			dst := filepath.Join(outDir, aid+ext)
-			if body, err := os.ReadFile(where); err != nil {
+			body, err := os.ReadFile(where)
+			if err != nil {
 				return "", err
-			} else if err := os.WriteFile(dst, body, 0o600); err != nil {
+			}
+			dst, err := out.write(aid+ext, body, false)
+			if err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("asset %s (%s, %d bytes, url %s%s) written to %s", aid, meta.ContentType, meta.Size, artifact.BlobPath, aid, dst), nil
@@ -1344,16 +1304,13 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 			if err != nil {
 				return "", fmt.Errorf("%s: %w", name, err)
 			}
-			if outDir != "" {
-				dst := filepath.Join(outDir, filepath.FromSlash(name))
-				if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-					return "", err
-				}
+			if out != nil {
 				body, err := os.ReadFile(where)
 				if err != nil {
 					return "", err
 				}
-				if err := os.WriteFile(dst, body, 0o600); err != nil {
+				dst, err := out.write(name, body, false)
+				if err != nil {
 					return "", err
 				}
 				written = append(written, dst)
@@ -1377,8 +1334,8 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 			}
 			fmt.Fprintf(&b, "\n\n%s:\n%s", name, body)
 		}
-		if outDir != "" {
-			fmt.Fprintf(&b, "\n\nwritten %d files to %s:\n- %s", len(written), outDir, strings.Join(written, "\n- "))
+		if out != nil {
+			fmt.Fprintf(&b, "\n\nwritten %d files to %s:\n- %s", len(written), out.at, strings.Join(written, "\n- "))
 		}
 		return b.String(), nil
 	}
@@ -1391,16 +1348,13 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 	if name == "" {
 		name = artifact.Page
 	}
-	if outDir != "" {
-		dst := filepath.Join(outDir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return "", err
-		}
+	if out != nil {
 		body, err := os.ReadFile(where)
 		if err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(dst, body, 0o600); err != nil {
+		dst, err := out.write(name, body, false)
+		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "\n\nwritten %s (%d bytes) to %s", name, len(body), dst)

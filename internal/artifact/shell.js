@@ -1405,6 +1405,7 @@
         // magpie found a project file in the input ({$file: {path}}) the
         // viewer hasn't allowed, and ran nothing: ask, then call again
         if (b.files || !j.error || j.error.code !== "files_consent_required") return done(j);
+        if (!d.ask) return done(mErr("approval_required", "a watch never asks: read a project file, or call the tool once, to be allowed the folder", { server: server }));
         filesReady().then(function (fno) {
           if (fno) return done(mErr("not_in_manifest", (fno.error && fno.error.message) || "the viewer didn't allow reading project files", { server: server }));
           if (ac.signal.aborted) return done(mErr("cancelled", "the call was cancelled", { server: server }));

@@ -207,6 +207,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
+  test(`a watch with a project file in its input never asks for the folder (${engine})`, async (t) => {
+    const { page, frame, site } = await open(t, engine, { grant: "granted", caps: { mcp: MANIFEST, files: { project: "." } } });
+    await watch(frame, "f0", "github", "list_issues", { doc: { $file: { path: "note.txt" } } });
+    // a question would hold the event back: whichever comes first is it
+    await Promise.race([events(frame, "f0", 1), ask(page).waitFor()]);
+    assert.equal(await ask(page).count(), 0, "the viewer isn't asked");
+    assert.deepEqual(await events(frame, "f0", 1), [{ type: "error", code: "approval_required" }]);
+    assert.deepEqual(site.calls.map((c) => c.files), [false], "nothing read, and not called again");
+  });
+
   test(`a page runs a tool, the server asked about once (${engine})`, async (t) => {
     const { page, frame, errors, site } = await open(t, engine);
     const out = await frame.evaluate(() => window.out);

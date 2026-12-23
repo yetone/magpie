@@ -221,8 +221,8 @@ func TestArtifactCheckMCPToolVerifyAndCDPPreview(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(cdpSrv.URL, "http")
 	origCDP := artifactCheckCDP
-	artifactCheckCDP = func(ctx context.Context, pageURL string, widths []int, theme string, waitMs int, outDir string) ([]previewViewportResult, error) {
-		return runCDPSession(ctx, wsURL, pageURL, widths, theme, 50, outDir)
+	artifactCheckCDP = func(ctx context.Context, pageURL string, widths []int, theme string, waitMs int, out *artifactOut) ([]previewViewportResult, error) {
+		return runCDPSession(ctx, wsURL, pageURL, widths, theme, 50, out)
 	}
 	t.Cleanup(func() { artifactCheckCDP = origCDP })
 

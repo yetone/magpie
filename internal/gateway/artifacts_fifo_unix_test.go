@@ -59,3 +59,35 @@ func TestArtifactFilesNeverOpenAPipe(t *testing.T) {
 		return code
 	})
 }
+
+// Nor is one a page to publish: naming it answers at once.
+func TestArtifactPublishNeverOpensAPipe(t *testing.T) {
+	h := artifacts(t)
+	pipe := filepath.Join(t.TempDir(), "pipe.html")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() {
+		if w, err := os.OpenFile(pipe, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+			w.Close()
+		}
+	})
+	for _, args := range []map[string]any{
+		{"file_path": pipe},
+		{"html": "<title>Hi</title><p>x", "files": map[string]any{"a.txt": pipe}},
+	} {
+		got := make(chan bool, 1)
+		go func() {
+			_, isErr := artifactsCall(t, h, artifactPublishTool, args)
+			got <- isErr
+		}()
+		select {
+		case isErr := <-got:
+			if !isErr {
+				t.Errorf("%v: a pipe was published", args)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%v waits for the pipe's writer", args)
+		}
+	}
+}

@@ -36,6 +36,9 @@ const (
 	artifactPublish = "publish_artifact"
 )
 
+// artifactsInFolder are its tools that work in the calling agent's folder.
+var artifactsInFolder = []string{artifactPublish, "read_artifact", "artifact_data", "artifact_check"}
+
 // artifactsDirect are its tools Pi declares to its model whole: the
 // publish, the guide to what a page calls (artifactGuideTool) and the
 // data a page keeps (artifactDataTool). Behind codemode, a Pi writing a

@@ -3,11 +3,13 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -111,20 +113,16 @@ func artifactCheckToolCall(ctx context.Context, c *artifactCaller, a artifactArg
 		if waitMs > 5000 {
 			waitMs = 5000
 		}
-		outDir := strings.TrimSpace(a.OutDir)
-		if outDir != "" {
-			if c.away() {
-				return "", errors.New("out_dir writes files on magpie's computer and is not available to remote callers")
-			}
-			resolved, err := resolveWritableDir(c, outDir)
-			if err != nil {
+		var shots *artifactOut
+		if strings.TrimSpace(a.OutDir) != "" {
+			if shots, err = c.outDir(a.OutDir); err != nil {
 				return "", err
 			}
-			outDir = resolved
+			defer shots.Close()
 		}
 		pctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		prev, err := previewArtifactInBrowser(pctx, art, v, widths, theme, waitMs, outDir)
+		prev, err := previewArtifactInBrowser(pctx, art, v, widths, theme, waitMs, shots)
 		if err != nil {
 			out["browser_available"] = false
 			out["preview_note"] = err.Error()
@@ -312,20 +310,55 @@ type previewViewportResult struct {
 	ScreenshotPath     string   `json:"screenshot_path,omitempty"`
 }
 
-func previewArtifactInBrowser(ctx context.Context, art *artifact.Artifact, v *artifact.Version, widths []int, theme string, waitMs int, outDir string) ([]previewViewportResult, error) {
+func previewArtifactInBrowser(ctx context.Context, art *artifact.Artifact, v *artifact.Version, widths []int, theme string, waitMs int, out *artifactOut) ([]previewViewportResult, error) {
 	// Serve the artifact version from an isolated loopback server under the
-	// exact sandbox CSP + runtime injection used by the gateway.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/")
+	// exact sandbox CSP + runtime injection used by the gateway. Any page in
+	// any browser on this computer can ask that port too, so the version is
+	// under a name only the browser started here is given, and the page holds
+	// no token and no viewer of the user's.
+	h, home, err := artifactPreviewHandler(art, v, theme)
+	if err != nil {
+		return nil, err
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	return artifactCheckCDP(ctx, srv.URL+home, widths, theme, waitMs, out)
+}
+
+// artifactPreviewHandler serves version v of art for a preview, at home, a
+// path made for this one preview. Its answers are readable from any origin,
+// as the sandboxed page's own (null) has to be, so the path is the key, and
+// a page whose name was made to resolve here (DNS rebinding) is refused.
+func artifactPreviewHandler(art *artifact.Artifact, v *artifact.Version, theme string) (h http.Handler, home string, err error) {
+	rt, err := artifact.PageRuntime(art, v.N, "")
+	if err != nil {
+		return nil, "", err
+	}
+	home = "/" + rand.Text() + "/"
+	rt.API, rt.Home, rt.Theme = home+"_api", home, theme
+	rt.Token, rt.Viewer.ID = "preview", "u_preview"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if host, _, err := net.SplitHostPort(r.Host); err != nil || host != "127.0.0.1" && host != "::1" {
+			http.Error(w, "not this server's name", http.StatusForbidden)
+			return
+		}
 		if aid, ok := strings.CutPrefix(r.URL.Path, artifact.BlobPath); ok {
-			fp, meta, err := artifact.BlobFile(aid)
+			// an asset is named at the root, by an id that can't be guessed
+			fp, meta, err := artifact.AssetFile(art.ID, aid)
 			if err != nil {
 				http.NotFound(w, r)
 				return
 			}
 			w.Header().Set("Content-Type", meta.ContentType)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			http.ServeFile(w, r, fp)
+			return
+		}
+		p, ok := strings.CutPrefix(r.URL.Path, home)
+		if !ok {
+			http.NotFound(w, r)
 			return
 		}
 		if strings.HasPrefix(p, "_api/") {
@@ -357,20 +390,11 @@ func previewArtifactInBrowser(ctx context.Context, art *artifact.Artifact, v *ar
 			if page {
 				b = artifact.Served(b)
 			}
-			rt, err := artifact.PageRuntime(art, v.N, "/_api")
-			if err == nil {
-				rt.Home = "/"
-				rt.Theme = theme
-				b = artifact.WithRuntime(b, rt)
-			}
-			w.Write(b)
+			w.Write(artifact.WithRuntime(b, rt))
 			return
 		}
 		http.ServeFile(w, r, where)
-	}))
-	defer srv.Close()
-
-	return artifactCheckCDP(ctx, srv.URL+"/", widths, theme, waitMs, outDir)
+	}), home, nil
 }
 
 func findHeadlessChrome() string {
@@ -443,18 +467,12 @@ func findHeadlessChrome() string {
 	return ""
 }
 
-func runCDPPreview(ctx context.Context, pageURL string, widths []int, theme string, waitMs int, outDir string) ([]previewViewportResult, error) {
-	bin := artifactCheckBrowser()
-	if bin == "" {
-		return nil, errors.New("no local Chrome or Chromium binary found for headless preview; static verify checks still ran above")
-	}
-	profileDir, err := os.MkdirTemp("", "magpie-artifact-check-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(profileDir)
-
-	args := []string{
+// previewChromeArgs starts the preview's browser. The page it opens is one
+// a model wrote, so Chrome's own sandbox stays on: where it can't be had (as
+// root, or in a container that forbids it) Chrome doesn't start, says why,
+// and the preview isn't available there.
+func previewChromeArgs(profileDir string) []string {
+	return []string{
 		"--headless=new",
 		"--disable-gpu",
 		"--no-first-run",
@@ -467,10 +485,20 @@ func runCDPPreview(ctx context.Context, pageURL string, widths []int, theme stri
 		"--user-data-dir=" + profileDir,
 		"about:blank",
 	}
-	if runtime.GOOS == "linux" {
-		args = append(args, "--no-sandbox")
+}
+
+func runCDPPreview(ctx context.Context, pageURL string, widths []int, theme string, waitMs int, out *artifactOut) ([]previewViewportResult, error) {
+	bin := artifactCheckBrowser()
+	if bin == "" {
+		return nil, errors.New("no local Chrome or Chromium binary found for headless preview; static verify checks still ran above")
 	}
-	cmd := proc.CommandContext(ctx, bin, args...)
+	profileDir, err := os.MkdirTemp("", "magpie-artifact-check-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(profileDir)
+
+	cmd := proc.CommandContext(ctx, bin, previewChromeArgs(profileDir)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
@@ -509,7 +537,7 @@ func runCDPPreview(ctx context.Context, pageURL string, widths []int, theme stri
 	if err != nil {
 		return nil, err
 	}
-	return runCDPSession(ctx, wsURL, pageURL, widths, theme, waitMs, outDir)
+	return runCDPSession(ctx, wsURL, pageURL, widths, theme, waitMs, out)
 }
 
 func cdpPageWSURL(ctx context.Context, port string) (string, error) {
@@ -539,7 +567,7 @@ func cdpPageWSURL(ctx context.Context, port string) (string, error) {
 
 // runCDPSession drives one CDP page target over WebSocket across all requested
 // widths and captures console/page/network/layout diagnostics and optional PNGs.
-func runCDPSession(ctx context.Context, wsURL, pageURL string, widths []int, theme string, waitMs int, outDir string) ([]previewViewportResult, error) {
+func runCDPSession(ctx context.Context, wsURL, pageURL string, widths []int, theme string, waitMs int, out *artifactOut) ([]previewViewportResult, error) {
 	conn, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		return nil, err
@@ -788,15 +816,15 @@ func runCDPSession(ctx context.Context, wsURL, pageURL string, widths []int, the
 				}
 			}
 		}
-		if outDir != "" {
+		if out != nil {
 			if shotRaw, err := call("Page.captureScreenshot", map[string]any{"format": "png"}); err == nil {
 				var shot struct {
 					Data string `json:"data"`
 				}
 				if json.Unmarshal(shotRaw, &shot) == nil && shot.Data != "" {
 					if png, err := base64.StdEncoding.DecodeString(shot.Data); err == nil {
-						fp := filepath.Join(outDir, fmt.Sprintf("preview-%dpx-%s.png", w, theme))
-						if os.WriteFile(fp, png, 0o600) == nil {
+						// a name of magpie's own: the last preview's is replaced
+						if fp, err := out.write(fmt.Sprintf("preview-%dpx-%s.png", w, theme), png, true); err == nil {
 							res.ScreenshotPath = fp
 						}
 					}
