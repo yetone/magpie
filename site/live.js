@@ -334,6 +334,12 @@ function cors(res) {
 const rtError = (status, code, message) => cors(json({ error: { code, message } }, status));
 
 
+// AI requests an hour that shared pages may make on this server's key: from
+// one caller, on one share, and on all of them
+const SAMPLE_RATE = 20;
+const SAMPLE_SHARE_RATE = 200;
+const SAMPLE_ALL_RATE = 2000;
+
 // live answers whether a share with these capabilities has anything here
 // (user too: a page that asks who is viewing needs the session the link
 // page signs in)
@@ -937,7 +943,10 @@ export async function api(req, env, ctx, now = Date.now()) {
     if (!caps.sample) return rtError(403, "not_granted", "the page doesn't declare sample");
     if (!env.SHARE_SAMPLE_URL || !env.SHARE_SAMPLE_KEY) return rtError(503, "sampling_disabled", "shared AI sampling is not configured on this server");
     if (!viewer.agent && viewer.level < LEVEL.interact) return rtError(403, "not_permitted", "sign in to use AI on this shared page");
-    if (!viewer.agent && (await held(db, req, now, "sample", 20))) return rtError(429, "rate_limited", "at most 20 AI requests an hour on shared pages; try again later");
+    // every caller counts, the share's own token too: anyone can make a share
+    // and has its token, and these run on this server's key
+    for (const [kind, most, by] of [["sample", SAMPLE_RATE, undefined], ["sample-share", SAMPLE_SHARE_RATE, id], ["sample-all", SAMPLE_ALL_RATE, "all"]])
+      if (await held(db, req, now, kind, most, by)) return rtError(429, "rate_limited", kind === "sample" ? `at most ${SAMPLE_RATE} AI requests an hour on shared pages; try again later` : "shared pages have asked AI a lot this hour; try again later");
     const turns = Array.isArray(b.messages) ? b.messages : [];
     const prompt = typeof b.prompt === "string" ? b.prompt : "";
     const msgs = [];
@@ -950,7 +959,8 @@ export async function api(req, env, ctx, now = Date.now()) {
     if (prompt && !msgs.some((m) => m.role === "user")) msgs.push({ role: "user", content: prompt.slice(0, 16384) });
     if (!msgs.length) return rtError(400, "invalid_request", "a prompt or messages array is required");
     const maxTokens = Math.min(2048, Math.max(16, Number(b.maxTokens) || 1024));
-    const model = String(env.SHARE_SAMPLE_MODEL || b.model || "gpt-4o-mini");
+    // the server's model, never one the page names: it pays
+    const model = String(env.SHARE_SAMPLE_MODEL || "gpt-4o-mini");
     let up;
     try {
       up = await fetch(String(env.SHARE_SAMPLE_URL), {
@@ -958,8 +968,9 @@ export async function api(req, env, ctx, now = Date.now()) {
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + String(env.SHARE_SAMPLE_KEY) },
         body: JSON.stringify({ model, max_tokens: maxTokens, messages: msgs }),
       });
-    } catch (e) {
-      return rtError(502, "upstream_error", "sampling upstream failed: " + String(e && e.message || e));
+    } catch {
+      // the error's text would name the upstream to a page
+      return rtError(502, "upstream_error", "sampling upstream didn't answer");
     }
     if (!up.ok) return rtError(up.status === 429 ? 429 : 502, up.status === 429 ? "rate_limited" : "upstream_error", "sampling upstream answered " + up.status);
     let data;

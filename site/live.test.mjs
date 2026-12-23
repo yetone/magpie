@@ -1581,6 +1581,49 @@ test("live: shared-page sample capability respects declaration, env config, role
   }
 });
 
+// Anyone can make a share, and has its token: what the server pays for is
+// held for that token as for a viewer, for one share and for all of them,
+// and runs on the model the server names.
+test("live: nobody spends the server's AI key past its limits, with a share's own token or from many addresses", async () => {
+  const s = setup();
+  Object.assign(s.env, { SHARE_SAMPLE_URL: "https://llm.example/v1/chat/completions", SHARE_SAMPLE_KEY: "sk-share-test" });
+  const origFetch = globalThis.fetch;
+  let asked = 0, model = "", down = false;
+  globalThis.fetch = async (url, init) => {
+    if (String(url) !== s.env.SHARE_SAMPLE_URL) return origFetch(url, init);
+    if (down) throw new Error("connect ECONNREFUSED llm.example");
+    asked++;
+    model = JSON.parse(init.body).model;
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+  };
+  try {
+    const sh = await share(s, { sample: {} }, undefined);
+    const ask = (id, opts) => call(s, `/api/shares/${id}/rt/sample`, { ...opts, json: { prompt: "hi", model: "the-dearest", ...opts.json } });
+    // the share's own token, from one address
+    for (let i = 0; i < 20; i++) assert.equal((await ask(sh.id, { ip: "203.0.113.9", token: sh.token })).status, 200, `call ${i}`);
+    assert.equal((await ask(sh.id, { ip: "203.0.113.9", token: sh.token })).status, 429);
+    assert.equal(asked, 20);
+    assert.equal(model, "gpt-4o-mini");
+    // from many addresses, one share
+    let ok = asked;
+    for (let i = 0; i < 220; i++) if ((await ask(sh.id, { ip: `198.51.100.${i}`, token: sh.token })).status === 200) ok++;
+    assert.equal(ok, 200);
+    assert.equal(asked, 200);
+    // a page isn't told where the server asks
+    const other = await share(s, { sample: {} }, undefined);
+    down = true;
+    const r = await ask(other.id, { ip: "192.0.2.1", token: other.token });
+    assert.equal(r.status, 502);
+    assert.doesNotMatch(await r.text(), /llm\.example/);
+    down = false;
+    // all shares together
+    await s.env.SHARES_DB.prepare("UPDATE asks SET n = 2000 WHERE n > 200").bind().run();
+    assert.equal((await ask(other.id, { ip: "192.0.2.2", token: other.token })).status, 429);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("live: owner session X-Owner-Key can fetch an invite-only share's bundle for Source/Download", async () => {
   const s = setup();
   const sh = await share(s);
