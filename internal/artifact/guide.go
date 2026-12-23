@@ -252,7 +252,9 @@ Declare {"desktop": {}} (optional {"title": "...", "width": 1000, "height": 700}
   await d.notification.show({title: "Done", body: "Saved"}); await d.screen.getAllDisplays()
   await d.shell.openPath(p); await d.globalShortcut.register("CmdOrCtrl+Shift+K", fn)
   await d.Menu.setApplicationMenu([...]); await d.tray.set({title: "App"}); await d.app.dock.setBadge("3")
-  d.childProcess.exec("echo hi"); d.pty.spawn("sh", []); await d.install.request()`},
+  d.childProcess.exec("echo hi"); d.pty.spawn("sh", []); await d.install.request()
+A relative path is in the page's own folder (512 MiB), at every tier. App adds the project's folder of {"files": {}}: all of it but .git to read, no hidden file to write; shell.openPath opens pictures, media, PDF and text. Full adds every path, childProcess and pty; commands end when the viewer takes Full back or closes the page.
+A call the tier doesn't cover rejects with EPERM: ask with d.permissions.request("app" | "full"). desktop is null for a viewer on another computer.`},
 	{"permissions", `permissions: built in, never declared.
   const p = await claude.use("permissions")
   await p.state("db")          // "granted" for what the page declared, else "unavailable"

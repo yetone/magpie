@@ -1899,6 +1899,8 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 			rt.Theme = settings.Shared().Theme
 			if signedInViewer(r) != nil {
 				rt.Blobs = artifactAssetAt(r)
+				// the desktop is this computer's, not the one they view from
+				delete(rt.Caps, "desktop")
 			}
 			body = artifact.WithRuntime(body, rt)
 		}

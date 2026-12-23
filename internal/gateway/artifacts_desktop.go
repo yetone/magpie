@@ -1,17 +1,13 @@
 package gateway
 
 import (
-	"bytes"
-	"context"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	osuser "os/user"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -19,7 +15,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
-	"github.com/yetone/magpie/internal/proc"
 )
 
 // Desktop capability RPC & event stream (POST /a/{ref}/_api/desktop and
@@ -72,13 +67,6 @@ type desktopEvent struct {
 	Payload any    `json:"payload"`
 }
 
-type desktopProc struct {
-	id     string
-	stdin  io.WriteCloser
-	cancel context.CancelFunc
-	pid    int
-}
-
 type desktopState struct {
 	mu        sync.Mutex
 	artID     string
@@ -94,7 +82,18 @@ type desktopState struct {
 	procs     map[string]*desktopProc
 	subs      map[chan desktopEvent]struct{}
 	installed bool
+	watched   bool       // procs are being looked at
+	opening   sync.Mutex // held while the native window opens
 }
+
+// desktopViewerOK is whether r may use the desktop: a browser on this
+// computer. One signed in to magpie web is somewhere else, and its page's
+// files, commands and windows would be this computer's, not its own.
+func desktopViewerOK(r *http.Request) bool {
+	return signedInViewer(r) == nil && local(r) && loopbackHost(r.Host)
+}
+
+const desktopWhere = "the desktop is the computer's magpie runs on: only a browser on it, at its own address, can use it"
 
 var (
 	desktopStatesMu sync.Mutex
@@ -213,8 +212,8 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, desktopErr("EINVAL", "invalid JSON: "+err.Error()))
 		return
 	}
-	if !artifactViewerOK(r) {
-		writeJSON(w, http.StatusForbidden, desktopErr("EPERM", "desktop capability runs on "+artifactViewerWhere()))
+	if !desktopViewerOK(r) {
+		writeJSON(w, http.StatusForbidden, desktopErr("EPERM", desktopWhere))
 		return
 	}
 	id, n, ok := ArtifactRef(r.PathValue("ref"))
@@ -254,6 +253,7 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, desktopErr("EIO", err.Error()))
 			return
 		}
+		st.held(next)
 		writeJSON(w, http.StatusOK, desktopOK(map[string]any{"tier": string(next)}))
 		return
 	}
@@ -284,7 +284,7 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 
 	switch c.Module {
 	case "os":
-		writeJSON(w, http.StatusOK, handleDesktopOS(c.Method))
+		writeJSON(w, http.StatusOK, handleDesktopOS(tier, c.Method))
 	case "fs":
 		writeJSON(w, http.StatusOK, handleDesktopFS(id, v.FilesDir, tier, c.Method, c.Args))
 	case "shell":
@@ -324,8 +324,8 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) artifactDesktopEvents(w http.ResponseWriter, r *http.Request) {
-	if !artifactViewerOK(r) {
-		artifactAPIError(w, http.StatusForbidden, "unavailable", "desktop events run on "+artifactViewerWhere())
+	if !desktopViewerOK(r) {
+		artifactAPIError(w, http.StatusForbidden, "unavailable", desktopWhere)
 		return
 	}
 	id, n, ok := ArtifactRef(r.PathValue("ref"))
@@ -379,7 +379,7 @@ func (s *Server) artifactDesktopEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleDesktopOS(method string) map[string]any {
+func handleDesktopOS(tier artifact.DesktopTier, method string) map[string]any {
 	plat := runtime.GOOS
 	if plat == "windows" {
 		plat = "win32"
@@ -394,11 +394,16 @@ func handleDesktopOS(method string) map[string]any {
 	case "arch":
 		return desktopOK(arch)
 	case "info":
-		host, _ := os.Hostname()
-		home, _ := os.UserHomeDir()
-		uname := ""
-		if u, err := osuser.Current(); err == nil {
-			uname = u.Username
+		// who the viewer is, by their account's and computer's names, is
+		// told once they let the page past its own folder
+		var host, home, tmp, uname string
+		if artifact.DesktopTierAllows(tier, artifact.DesktopTierApp) {
+			host, _ = os.Hostname()
+			home, _ = os.UserHomeDir()
+			tmp = os.TempDir()
+			if u, err := osuser.Current(); err == nil {
+				uname = u.Username
+			}
 		}
 		return desktopOK(map[string]any{
 			"platform": plat,
@@ -406,7 +411,7 @@ func handleDesktopOS(method string) map[string]any {
 			"release":  runtime.Version(),
 			"hostname": host,
 			"homedir":  home,
-			"tmpdir":   os.TempDir(),
+			"tmpdir":   tmp,
 			"username": uname,
 			"cpus":     runtime.NumCPU(),
 			"totalmem": int64(0),
@@ -419,307 +424,162 @@ func handleDesktopOS(method string) map[string]any {
 
 var desktopBootAt = time.Now()
 
-func handleDesktopFS(id, filesDir string, tier artifact.DesktopTier, method string, args []any) map[string]any {
-	resolve := func(raw string) (string, map[string]any) {
-		p, _, err := artifact.ResolveDesktopPath(id, filesDir, tier, raw)
-		if err != nil {
-			code := "EPERM"
-			if strings.HasPrefix(err.Error(), "EINVAL") {
-				code = "EINVAL"
-			}
-			return "", desktopErr(code, err.Error())
+// What a page keeps of its window: a few plain options, and bounds a
+// screen can have.
+const (
+	desktopOptionsMost = 64
+	desktopOptionText  = 512
+)
+
+// desktopOptions is the options of opts a window takes.
+func desktopOptions(opts map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range opts {
+		if len(k) > 64 || len(out) >= desktopOptionsMost {
+			continue
 		}
-		return p, nil
+		switch t := v.(type) {
+		case bool, float64:
+			out[k] = v
+		case string:
+			if len(t) <= desktopOptionText {
+				out[k] = v
+			}
+		}
 	}
-	switch method {
-	case "readFile":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return desktopErr("ENOENT", err.Error())
-		}
-		enc := ""
-		if len(args) > 1 {
-			if s, ok := args[1].(string); ok {
-				enc = s
-			} else if m, ok := args[1].(map[string]any); ok {
-				enc, _ = m["encoding"].(string)
-			}
-		}
-		if strings.EqualFold(enc, "base64") {
-			return desktopOK(base64.StdEncoding.EncodeToString(b))
-		}
-		return desktopOK(string(b))
+	return out
+}
 
-	case "writeFile", "appendFile":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
+// desktopBounds is b's x, y, width and height, held to what a window can
+// have.
+func desktopBounds(b map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range []string{"x", "y", "width", "height"} {
+		v, ok := b[k].(float64)
+		if !ok {
+			continue
 		}
-		data := argStr(args, 1)
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			return desktopErr("EIO", err.Error())
+		lo, hi := -32768.0, 32768.0
+		if k == "width" || k == "height" {
+			lo, hi = 100, 10000
 		}
-		flags := os.O_CREATE | os.O_WRONLY
-		if method == "appendFile" {
-			flags |= os.O_APPEND
-		} else {
-			flags |= os.O_TRUNC
-		}
-		f, err := os.OpenFile(p, flags, 0o600)
-		if err != nil {
-			return desktopErr("EIO", err.Error())
-		}
-		_, werr := f.WriteString(data)
-		cerr := f.Close()
-		if werr != nil {
-			return desktopErr("EIO", werr.Error())
-		}
-		if cerr != nil {
-			return desktopErr("EIO", cerr.Error())
-		}
-		return desktopOK(true)
+		out[k] = min(max(v, lo), hi)
+	}
+	return out
+}
 
-	case "readdir":
-		raw := argStr(args, 0)
-		if raw == "" {
-			raw = "."
-		}
-		p, errResp := resolve(raw)
-		if errResp != nil {
-			return errResp
-		}
-		ents, err := os.ReadDir(p)
-		if err != nil {
-			return desktopErr("ENOENT", err.Error())
-		}
-		out := make([]string, 0, len(ents))
-		for _, e := range ents {
-			out = append(out, e.Name())
-		}
-		return desktopOK(out)
-
-	case "stat", "lstat":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		var fi os.FileInfo
-		var err error
-		if method == "lstat" {
-			fi, err = os.Lstat(p)
-		} else {
-			fi, err = os.Stat(p)
-		}
-		if err != nil {
-			return desktopErr("ENOENT", err.Error())
-		}
-		return desktopOK(map[string]any{
-			"size":        fi.Size(),
-			"isFile":      fi.Mode().IsRegular(),
-			"isDirectory": fi.IsDir(),
-			"mtimeMs":     fi.ModTime().UnixMilli(),
-		})
-
-	case "exists":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		_, err := os.Stat(p)
-		return desktopOK(err == nil)
-
-	case "mkdir":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		opts := argMap(args, 1)
-		var err error
-		if opts != nil && opts["recursive"] == true {
-			err = os.MkdirAll(p, 0o700)
-		} else {
-			err = os.Mkdir(p, 0o700)
-		}
-		if err != nil {
-			return desktopErr("EIO", err.Error())
-		}
-		return desktopOK(true)
-
-	case "rm", "rmdir":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		opts := argMap(args, 1)
-		var err error
-		if method == "rm" && opts != nil && opts["recursive"] == true {
-			err = os.RemoveAll(p)
-		} else {
-			err = os.Remove(p)
-		}
-		if err != nil && !(opts != nil && opts["force"] == true && errors.Is(err, os.ErrNotExist)) {
-			return desktopErr("EIO", err.Error())
-		}
-		return desktopOK(true)
-
-	case "rename", "copyFile":
-		src, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		dst, errResp := resolve(argStr(args, 1))
-		if errResp != nil {
-			return errResp
-		}
-		if method == "rename" {
-			if err := os.Rename(src, dst); err != nil {
-				return desktopErr("EIO", err.Error())
-			}
-			return desktopOK(true)
-		}
-		b, err := os.ReadFile(src)
-		if err != nil {
-			return desktopErr("ENOENT", err.Error())
-		}
-		if err := os.WriteFile(dst, b, 0o600); err != nil {
-			return desktopErr("EIO", err.Error())
-		}
-		return desktopOK(true)
-
-	case "realpath":
-		p, errResp := resolve(argStr(args, 0))
-		if errResp != nil {
-			return errResp
-		}
-		res, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			return desktopErr("ENOENT", err.Error())
-		}
-		return desktopOK(res)
-
-	default:
-		return desktopErr("EINVAL", "unknown fs method "+method)
+// held has the page's window and commands be what tier allows, once the
+// viewer has set it.
+func (st *desktopState) held(tier artifact.DesktopTier) {
+	if !artifact.DesktopTierAllows(tier, artifact.DesktopTierFull) {
+		st.kill("")
+	}
+	if artifact.DesktopTierAllows(tier, artifact.DesktopTierApp) {
+		return
+	}
+	st.mu.Lock()
+	clear(st.shortcuts)
+	ctrl := st.ctrl
+	st.mu.Unlock()
+	if ctrl != nil {
+		ctrl.SetIgnoreMouseEvents(false)
+		ctrl.SetVisibleOnAllWorkspaces(false)
 	}
 }
 
-func handleDesktopShell(id, filesDir string, tier artifact.DesktopTier, method string, args []any) map[string]any {
-	raw := argStr(args, 0)
-	p, _, err := artifact.ResolveDesktopPath(id, filesDir, tier, raw)
-	if err != nil {
-		return desktopErr("EPERM", err.Error())
-	}
-	switch method {
-	case "openPath":
-		if err := proc.OpenBrowser(p); err != nil {
-			return desktopErr("EIO", err.Error())
-		}
-		return desktopOK("")
-	case "showItemInFolder":
-		dir := p
-		if fi, serr := os.Stat(p); serr == nil && !fi.IsDir() {
-			dir = filepath.Dir(p)
-		}
-		_ = proc.OpenBrowser(dir)
-		return desktopOK(true)
-	case "trashItem":
-		if err := os.RemoveAll(p); err != nil {
-			return desktopErr("EIO", err.Error())
-		}
-		return desktopOK(true)
-	default:
-		return desktopErr("EINVAL", "unknown shell method "+method)
-	}
-}
-
+// handleDesktopWindow answers with copies: the state's own maps are written
+// by the next call while an answer is still being sent. The native window is
+// asked outside the lock, since it waits for the app's main thread.
 func handleDesktopWindow(st *desktopState, method string, args []any) map[string]any {
 	st.mu.Lock()
-	defer st.mu.Unlock()
+	ctrl := st.ctrl
+	st.mu.Unlock()
 	switch method {
-	case "setOptions":
-		if opts := argMap(args, 0); opts != nil {
-			for k, v := range opts {
+	case "setOptions", "getOptions":
+		var opts map[string]any
+		if method == "setOptions" {
+			opts = desktopOptions(argMap(args, 0))
+		}
+		if ctrl != nil {
+			if len(opts) > 0 {
+				return desktopOK(maps.Clone(ctrl.SetOptions(opts)))
+			}
+			return desktopOK(maps.Clone(ctrl.GetOptions()))
+		}
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		for k, v := range opts {
+			if _, had := st.options[k]; had || len(st.options) < desktopOptionsMost {
 				st.options[k] = v
 			}
-			if st.ctrl != nil {
-				st.options = st.ctrl.SetOptions(opts)
+		}
+		return desktopOK(maps.Clone(st.options))
+	case "setBounds", "getBounds":
+		var b map[string]any
+		if method == "setBounds" {
+			b = desktopBounds(argMap(args, 0))
+		}
+		if ctrl != nil {
+			if len(b) > 0 {
+				return desktopOK(maps.Clone(ctrl.SetBounds(b)))
 			}
+			return desktopOK(maps.Clone(ctrl.GetBounds()))
 		}
-		return desktopOK(st.options)
-	case "getOptions":
-		if st.ctrl != nil {
-			return desktopOK(st.ctrl.GetOptions())
-		}
-		return desktopOK(st.options)
-	case "getBounds":
-		if st.ctrl != nil {
-			return desktopOK(st.ctrl.GetBounds())
-		}
-		return desktopOK(st.bounds)
-	case "setBounds":
-		if b := argMap(args, 0); b != nil {
-			for k, v := range b {
-				st.bounds[k] = v
-			}
-			if st.ctrl != nil {
-				st.bounds = st.ctrl.SetBounds(b)
-			}
-		}
-		return desktopOK(st.bounds)
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		maps.Copy(st.bounds, b)
+		return desktopOK(maps.Clone(st.bounds))
 	case "place":
-		pos := argStr(args, 0)
-		if st.ctrl != nil {
-			st.ctrl.Place(pos)
+		if ctrl != nil {
+			ctrl.Place(argStr(args, 0))
 		}
 		return desktopOK(true)
-	case "show":
-		st.visible = true
-		if st.ctrl != nil {
-			st.ctrl.Show()
-		}
-		return desktopOK(true)
-	case "hide":
-		st.visible = false
-		if st.ctrl != nil {
-			st.ctrl.Hide()
+	case "show", "hide":
+		st.mu.Lock()
+		st.visible = method == "show"
+		st.mu.Unlock()
+		if ctrl != nil && method == "show" {
+			ctrl.Show()
+		} else if ctrl != nil {
+			ctrl.Hide()
 		}
 		return desktopOK(true)
 	case "print":
 		return desktopOK(true)
 	case "setIgnoreMouseEvents":
-		ig := argBool(args, 0)
-		if st.ctrl != nil {
-			st.ctrl.SetIgnoreMouseEvents(ig)
+		if ctrl != nil {
+			ctrl.SetIgnoreMouseEvents(argBool(args, 0))
 		}
 		return desktopOK(true)
 	case "setVisibleOnAllWorkspaces":
-		vis := argBool(args, 0)
-		if st.ctrl != nil {
-			st.ctrl.SetVisibleOnAllWorkspaces(vis)
+		if ctrl != nil {
+			ctrl.SetVisibleOnAllWorkspaces(argBool(args, 0))
 		}
 		return desktopOK(true)
 	case "setDraggableRegions":
-		var regs []map[string]any
-		if len(args) > 0 {
-			if arr, ok := args[0].([]any); ok {
-				for _, item := range arr {
-					if m, ok := item.(map[string]any); ok {
-						regs = append(regs, m)
-					}
-				}
-			}
-		}
+		regs := argItems(args, 0)
+		st.mu.Lock()
 		st.regions = regs
-		if st.ctrl != nil {
-			st.ctrl.SetDraggableRegions(regs)
+		st.mu.Unlock()
+		if ctrl != nil {
+			ctrl.SetDraggableRegions(regs)
 		}
 		return desktopOK(true)
 	default:
 		return desktopErr("EINVAL", "unknown window method "+method)
 	}
+}
+
+// argItems is the objects of the list at i, the first 256.
+func argItems(args []any, i int) []map[string]any {
+	arr, _ := argAny(args, i).([]any)
+	var out []map[string]any
+	for _, it := range arr {
+		if m, ok := it.(map[string]any); ok && len(out) < 256 {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func handleDesktopScreen(method string) map[string]any {
@@ -739,245 +599,6 @@ func handleDesktopScreen(method string) map[string]any {
 	}
 }
 
-func handleDesktopChildProcess(ctx context.Context, st *desktopState, method string, args []any) map[string]any {
-	switch method {
-	case "exec":
-		cmdStr := strings.TrimSpace(argStr(args, 0))
-		if cmdStr == "" {
-			return desktopErr("EINVAL", "command is required")
-		}
-		opts := argMap(args, 1)
-		timeout := 30 * time.Second
-		if opts != nil {
-			if ms, ok := opts["timeout"].(float64); ok && ms > 0 && ms <= 120000 {
-				timeout = time.Duration(ms) * time.Millisecond
-			}
-		}
-		cctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		cmdBin, cmdArg1 := "/bin/sh", "-c"
-		if runtime.GOOS == "windows" {
-			cmdBin, cmdArg1 = "cmd.exe", "/C"
-		}
-		cmd := proc.CommandContext(cctx, cmdBin, cmdArg1, cmdStr)
-		if opts != nil {
-			if cwd, _ := opts["cwd"].(string); cwd != "" {
-				cmd.Dir = cwd
-			}
-		}
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
-		code := 0
-		if err != nil {
-			code = 1
-			if cmd.ProcessState != nil {
-				code = cmd.ProcessState.ExitCode()
-			}
-		}
-		return desktopOK(map[string]any{"stdout": stdout.String(), "stderr": stderr.String(), "code": code})
-
-	case "spawn":
-		cbID := argStr(args, 0)
-		bin := argStr(args, 1)
-		if cbID == "" || bin == "" {
-			return desktopErr("EINVAL", "spawn requires id and command")
-		}
-		var cmdArgs []string
-		if len(args) > 2 {
-			if arr, ok := args[2].([]any); ok {
-				for _, a := range arr {
-					if s, ok := a.(string); ok {
-						cmdArgs = append(cmdArgs, s)
-					}
-				}
-			}
-		}
-		opts := argMap(args, 3)
-		pctx, cancel := context.WithCancel(context.Background())
-		cmd := proc.CommandContext(pctx, bin, cmdArgs...)
-		if opts != nil {
-			if cwd, _ := opts["cwd"].(string); cwd != "" {
-				cmd.Dir = cwd
-			}
-		}
-		stdin, err := cmd.StdinPipe()
-		if err != nil {
-			cancel()
-			return desktopErr("EIO", err.Error())
-		}
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			cancel()
-			return desktopErr("EIO", err.Error())
-		}
-		stderr, err := cmd.StderrPipe()
-		if err != nil {
-			cancel()
-			return desktopErr("EIO", err.Error())
-		}
-		if err := cmd.Start(); err != nil {
-			cancel()
-			return desktopErr("ENOENT", err.Error())
-		}
-		dp := &desktopProc{id: cbID, stdin: stdin, cancel: cancel, pid: cmd.Process.Pid}
-		st.mu.Lock()
-		st.procs[cbID] = dp
-		st.mu.Unlock()
-		go streamDesktopPipe(st, cbID, "stdout", stdout)
-		go streamDesktopPipe(st, cbID, "stderr", stderr)
-		go func() {
-			werr := cmd.Wait()
-			code := 0
-			if werr != nil {
-				code = 1
-				if cmd.ProcessState != nil {
-					code = cmd.ProcessState.ExitCode()
-				}
-			}
-			st.mu.Lock()
-			delete(st.procs, cbID)
-			st.mu.Unlock()
-			st.emit(desktopEvent{ID: cbID, Event: "exit", Payload: map[string]any{"code": code, "signal": nil}})
-		}()
-		return desktopOK(map[string]any{"pid": dp.pid})
-
-	case "write":
-		cbID := argStr(args, 0)
-		data := argStr(args, 1)
-		st.mu.Lock()
-		dp := st.procs[cbID]
-		st.mu.Unlock()
-		if dp == nil || dp.stdin == nil {
-			return desktopErr("ESRCH", "process not running")
-		}
-		_, err := io.WriteString(dp.stdin, data)
-		if err != nil {
-			return desktopErr("EIO", err.Error())
-		}
-		return desktopOK(true)
-
-	case "end":
-		cbID := argStr(args, 0)
-		st.mu.Lock()
-		dp := st.procs[cbID]
-		st.mu.Unlock()
-		if dp != nil && dp.stdin != nil {
-			_ = dp.stdin.Close()
-		}
-		return desktopOK(true)
-
-	case "kill":
-		cbID := argStr(args, 0)
-		st.mu.Lock()
-		dp := st.procs[cbID]
-		delete(st.procs, cbID)
-		st.mu.Unlock()
-		if dp != nil {
-			dp.cancel()
-		}
-		return desktopOK(true)
-
-	default:
-		return desktopErr("EINVAL", "unknown childProcess method "+method)
-	}
-}
-
-func handleDesktopPTY(st *desktopState, method string, args []any) map[string]any {
-	switch method {
-	case "spawn":
-		cbID := argStr(args, 0)
-		bin := argStr(args, 1)
-		if bin == "" {
-			if runtime.GOOS == "windows" {
-				bin = "cmd.exe"
-			} else {
-				bin = "/bin/sh"
-			}
-		}
-		var cmdArgs []string
-		if len(args) > 2 {
-			if arr, ok := args[2].([]any); ok {
-				for _, a := range arr {
-					if s, ok := a.(string); ok {
-						cmdArgs = append(cmdArgs, s)
-					}
-				}
-			}
-		}
-		opts := argMap(args, 3)
-		pctx, cancel := context.WithCancel(context.Background())
-		cmd := proc.CommandContext(pctx, bin, cmdArgs...)
-		if opts != nil {
-			if cwd, _ := opts["cwd"].(string); cwd != "" {
-				cmd.Dir = cwd
-			}
-		}
-		stdin, err := cmd.StdinPipe()
-		if err != nil {
-			cancel()
-			return desktopErr("EIO", err.Error())
-		}
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			cancel()
-			return desktopErr("EIO", err.Error())
-		}
-		stderr, err := cmd.StderrPipe()
-		if err != nil {
-			cancel()
-			return desktopErr("EIO", err.Error())
-		}
-		if err := cmd.Start(); err != nil {
-			cancel()
-			return desktopErr("ENOENT", err.Error())
-		}
-		dp := &desktopProc{id: cbID, stdin: stdin, cancel: cancel, pid: cmd.Process.Pid}
-		st.mu.Lock()
-		st.procs[cbID] = dp
-		st.mu.Unlock()
-		go streamDesktopPipe(st, cbID, "data", stdout)
-		go streamDesktopPipe(st, cbID, "data", stderr)
-		go func() {
-			werr := cmd.Wait()
-			code := 0
-			if werr != nil {
-				code = 1
-				if cmd.ProcessState != nil {
-					code = cmd.ProcessState.ExitCode()
-				}
-			}
-			st.mu.Lock()
-			delete(st.procs, cbID)
-			st.mu.Unlock()
-			st.emit(desktopEvent{ID: cbID, Event: "exit", Payload: map[string]any{"exitCode": code}})
-		}()
-		return desktopOK(map[string]any{"pid": dp.pid})
-	case "write":
-		return handleDesktopChildProcess(context.Background(), st, "write", args)
-	case "resize":
-		return desktopOK(true)
-	case "kill":
-		return handleDesktopChildProcess(context.Background(), st, "kill", args)
-	default:
-		return desktopErr("EINVAL", "unknown pty method "+method)
-	}
-}
-
-func streamDesktopPipe(st *desktopState, cbID, evName string, r io.Reader) {
-	buf := make([]byte, 4096)
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			st.emit(desktopEvent{ID: cbID, Event: evName, Payload: string(buf[:n])})
-		}
-		if err != nil {
-			return
-		}
-	}
-}
-
 func handleDesktopShortcuts(st *desktopState, method string, args []any) map[string]any {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -987,6 +608,9 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 		accel := strings.TrimSpace(argStr(args, 1))
 		if cbID == "" || accel == "" {
 			return desktopErr("EINVAL", "shortcut accelerator is required")
+		}
+		if st.shortcuts[accel] == "" && len(st.shortcuts) >= 128 {
+			return desktopErr("EAGAIN", "this page has too many shortcuts")
 		}
 		st.shortcuts[accel] = cbID
 		return desktopOK(true)
@@ -1003,44 +627,24 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 
 func handleDesktopMenu(st *desktopState, method string, args []any) map[string]any {
 	st.mu.Lock()
-	defer st.mu.Unlock()
+	ctrl := st.ctrl
+	if method == "setApplicationMenu" {
+		st.menuID = argStr(args, 0)
+	}
+	st.mu.Unlock()
 	switch method {
 	case "setApplicationMenu":
-		if len(args) == 0 || args[0] == nil {
-			st.menuID = ""
-			if st.ctrl != nil {
-				st.ctrl.SetApplicationMenu(nil)
-			}
-			return desktopOK(true)
-		}
-		st.menuID = argStr(args, 0)
 		var items []map[string]any
-		if len(args) > 1 {
-			if arr, ok := args[1].([]any); ok {
-				for _, it := range arr {
-					if m, ok := it.(map[string]any); ok {
-						items = append(items, m)
-					}
-				}
-			}
+		if argAny(args, 0) != nil {
+			items = argItems(args, 1)
 		}
-		if st.ctrl != nil {
-			st.ctrl.SetApplicationMenu(items)
+		if ctrl != nil {
+			ctrl.SetApplicationMenu(items)
 		}
 		return desktopOK(true)
 	case "popup":
-		var items []map[string]any
-		if len(args) > 1 {
-			if arr, ok := args[1].([]any); ok {
-				for _, it := range arr {
-					if m, ok := it.(map[string]any); ok {
-						items = append(items, m)
-					}
-				}
-			}
-		}
-		if st.ctrl != nil {
-			st.ctrl.PopupMenu(items)
+		if ctrl != nil {
+			ctrl.PopupMenu(argItems(args, 1))
 		}
 		return desktopOK(true)
 	default:
@@ -1049,14 +653,15 @@ func handleDesktopMenu(st *desktopState, method string, args []any) map[string]a
 }
 
 func handleDesktopApp(st *desktopState, method string, args []any) map[string]any {
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	switch method {
 	case "setDockBadge":
 		badge := argStr(args, 0)
+		st.mu.Lock()
 		st.dockBadge = badge
-		if st.ctrl != nil {
-			st.ctrl.SetDockBadge(badge)
+		ctrl := st.ctrl
+		st.mu.Unlock()
+		if ctrl != nil {
+			ctrl.SetDockBadge(badge)
 		}
 		return desktopOK(true)
 	case "setDockIcon":
@@ -1067,38 +672,31 @@ func handleDesktopApp(st *desktopState, method string, args []any) map[string]an
 }
 
 func handleDesktopTray(st *desktopState, method string, args []any) map[string]any {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	switch method {
-	case "set":
-		st.trayID = argStr(args, 0)
-		opts := argMap(args, 1)
-		if st.ctrl != nil {
-			st.ctrl.SetTray(opts)
-		}
-		return desktopOK(true)
-	case "remove":
-		st.trayID = ""
-		if st.ctrl != nil {
-			st.ctrl.RemoveTray()
-		}
-		return desktopOK(true)
-	default:
+	if method != "set" && method != "remove" {
 		return desktopErr("EINVAL", "unknown tray method "+method)
 	}
+	st.mu.Lock()
+	st.trayID = ""
+	if method == "set" {
+		st.trayID = argStr(args, 0)
+	}
+	ctrl := st.ctrl
+	st.mu.Unlock()
+	if ctrl != nil && method == "set" {
+		ctrl.SetTray(argMap(args, 1))
+	} else if ctrl != nil {
+		ctrl.RemoveTray()
+	}
+	return desktopOK(true)
 }
 
 func handleDesktopInstall(st *desktopState, a *artifact.Artifact, cfg *artifact.DesktopConfig, method string) map[string]any {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	opener := desktopWindowOpener.Load()
 	switch method {
 	case "state":
+		st.mu.Lock()
+		defer st.mu.Unlock()
 		if st.installed {
 			return desktopOK("installed")
-		}
-		if opener != nil {
-			return desktopOK("available")
 		}
 		return desktopOK("available")
 	case "request":
@@ -1115,11 +713,20 @@ func handleDesktopInstall(st *desktopState, a *artifact.Artifact, cfg *artifact.
 				title = cfg.Title
 			}
 		}
-		if opener != nil && *opener != nil {
-			ctrl, err := (*opener)(a.ID, title, ArtifactLocalURL(a.ID, 0), w, h)
-			if err != nil {
+		// one window opens at a time, and nothing else waits for it: the
+		// opener waits for the app's main thread
+		st.opening.Lock()
+		defer st.opening.Unlock()
+		var ctrl DesktopWindowController
+		if opener := desktopWindowOpener.Load(); opener != nil && *opener != nil {
+			var err error
+			if ctrl, err = (*opener)(a.ID, title, ArtifactLocalURL(a.ID, 0), w, h); err != nil {
 				return desktopErr("EIO", err.Error())
 			}
+		}
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		if ctrl != nil {
 			st.ctrl = ctrl
 		}
 		st.installed = true

@@ -386,6 +386,12 @@ Declaring:
   `toolResult`, `config`, `end`) over Magpie's STT/LLM/TTS pipeline with
   page tool calling and shared screen/camera frames; `shell.js` renders the
   active `.call-bar` (Mute / Hang up) and relays all 11 contract events.
+  A turn is the page asking a model, so it counts with `sample`'s calls and
+  waits in their queue, and tools, frames and text have `sample`'s sizes
+  (`callTurn`, `callToolsOK`). The history sent is the newest
+  `artifactSampleText` of text and two frames, cut at whole turns. A page
+  keeps `artifactCallPageSess` calls; its oldest ends for one more, never
+  another page's.
 - Native desktop bridge (`desktop`): `POST /a/<ref>/_api/desktop` and
   `GET /a/<ref>/_api/desktop/events` (SSE, shell-token-only) implement the
   `claude.use("desktop")` surface (`fs`, `os`, `shell`, `window`,
@@ -399,7 +405,19 @@ Declaring:
   question or its Permissions panel: it goes as the request's own `tier`
   field, sent alone. What the page asks for goes as `module`/`method`/`args`,
   which the shell relays with its token and the gateway never lets change the
-  tier. In Magpie's Wails v3 desktop build
+  tier. It is this computer's desktop: a browser signed in to magpie web
+  from elsewhere is refused, and its page isn't told of the capability.
+  `fs` and `shell` (`artifacts_desktop_fs.go`) open a folder below Full as
+  an `os.Root`, so no link leads out of it. In the project, `app` reads
+  anything but `.git` and writes no hidden file or folder: a git hook, an
+  agent's settings or an editor's tasks run commands, which is Full's.
+  `openPath` opens only what is shown (pictures, sound, video, PDF, text)
+  below Full, `trashItem` uses the system's trash and never deletes, and
+  `appdata/` holds 512 MiB. `os.info` leaves out the names of the computer
+  and the user, and a click-through window is refused, below `app`.
+  Commands (`artifacts_desktop_proc.go`) run in a `proc.Tree`, 64 at most,
+  and end when Full is taken back, when the artifact is deleted, or a minute
+  after its last tab closes. In Magpie's Wails v3 desktop build
   (`internal/gui/artifact_desktop.go`), `install.request()` opens a real
   native standalone `WebviewWindow` controlled via `DesktopWindowController`.
 

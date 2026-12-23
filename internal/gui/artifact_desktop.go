@@ -3,6 +3,7 @@
 package gui
 
 import (
+	"maps"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -24,44 +25,47 @@ type wailsArtifactWindow struct {
 	bounds  map[string]any
 }
 
+// win is the window, nil once it is closed.
+func (a *wailsArtifactWindow) win() *application.WebviewWindow {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.w
+}
+
 func (a *wailsArtifactWindow) SetOptions(opts map[string]any) map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k, v := range opts {
-		a.options[k] = v
+		if _, had := a.options[k]; had || len(a.options) < 64 {
+			a.options[k] = v
+		}
 	}
-	w := a.w
-	if w != nil {
+	if w := a.w; w != nil {
+		title, _ := opts["title"].(string)
+		top, setTop := opts["alwaysOnTop"].(bool)
 		application.InvokeAsync(func() {
-			if t, ok := opts["title"].(string); ok && t != "" {
-				w.SetTitle(t)
+			if title != "" {
+				w.SetTitle(title)
 			}
-			if aot, ok := opts["alwaysOnTop"].(bool); ok {
-				w.SetAlwaysOnTop(aot)
+			if setTop {
+				w.SetAlwaysOnTop(top)
 			}
 		})
 	}
-	return a.options
+	return maps.Clone(a.options)
 }
 
 func (a *wailsArtifactWindow) GetOptions() map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := make(map[string]any, len(a.options))
-	for k, v := range a.options {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(a.options)
 }
 
 func (a *wailsArtifactWindow) SetBounds(b map[string]any) map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for k, v := range b {
-		a.bounds[k] = v
-	}
-	w := a.w
-	if w != nil {
+	maps.Copy(a.bounds, b)
+	if w := a.w; w != nil {
 		ww, _ := a.bounds["width"].(float64)
 		hh, _ := a.bounds["height"].(float64)
 		xx, hasX := a.bounds["x"].(float64)
@@ -75,53 +79,50 @@ func (a *wailsArtifactWindow) SetBounds(b map[string]any) map[string]any {
 			}
 		})
 	}
-	return a.bounds
+	return maps.Clone(a.bounds)
 }
 
+// GetBounds asks the window outside the lock: the main thread takes it when
+// the window closes.
 func (a *wailsArtifactWindow) GetBounds() map[string]any {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if w := a.w; w != nil {
+	w := a.win()
+	var ww, hh, xx, yy int
+	if w != nil {
 		application.InvokeSync(func() {
-			ww, hh := w.Size()
-			xx, yy := w.Position()
-			a.bounds["x"] = xx
-			a.bounds["y"] = yy
-			a.bounds["width"] = ww
-			a.bounds["height"] = hh
+			ww, hh = w.Size()
+			xx, yy = w.Position()
 		})
 	}
-	out := make(map[string]any, len(a.bounds))
-	for k, v := range a.bounds {
-		out[k] = v
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if w != nil {
+		// float64, as the page's own are
+		a.bounds["x"], a.bounds["y"] = float64(xx), float64(yy)
+		a.bounds["width"], a.bounds["height"] = float64(ww), float64(hh)
 	}
-	return out
+	return maps.Clone(a.bounds)
 }
 
 func (a *wailsArtifactWindow) Place(pos string) {
-	if w := a.w; w != nil {
-		application.InvokeAsync(func() {
-			if pos == "center" || pos == "" {
-				w.Center()
-			}
-		})
+	if w := a.win(); w != nil && (pos == "center" || pos == "") {
+		application.InvokeAsync(func() { w.Center() })
 	}
 }
 
 func (a *wailsArtifactWindow) Show() {
-	if w := a.w; w != nil {
+	if w := a.win(); w != nil {
 		application.InvokeAsync(func() { showHere(w, true) })
 	}
 }
 
 func (a *wailsArtifactWindow) Hide() {
-	if w := a.w; w != nil {
+	if w := a.win(); w != nil {
 		application.InvokeAsync(func() { w.Hide() })
 	}
 }
 
 func (a *wailsArtifactWindow) SetIgnoreMouseEvents(ignore bool) {
-	if w := a.w; w != nil {
+	if w := a.win(); w != nil {
 		application.InvokeAsync(func() { w.SetIgnoreMouseEvents(ignore) })
 	}
 }
@@ -142,7 +143,7 @@ func (h *host) installArtifactDesktopHost() {
 		mu.Lock()
 		existing := wins[id]
 		mu.Unlock()
-		if existing != nil && existing.w != nil {
+		if existing != nil && existing.win() != nil {
 			existing.Show()
 			return existing, nil
 		}
@@ -168,11 +169,18 @@ func (h *host) installArtifactDesktopHost() {
 				MinHeight: 280,
 				Zoom:      h.zoom(),
 			})
+			aw.mu.Lock()
 			aw.w = w
+			aw.mu.Unlock()
+			mu.Lock()
+			wins[id] = aw
+			mu.Unlock()
 			solidFrame(w)
 			w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
 				mu.Lock()
-				delete(wins, id)
+				if wins[id] == aw {
+					delete(wins, id)
+				}
 				mu.Unlock()
 				aw.mu.Lock()
 				aw.w = nil
@@ -181,9 +189,6 @@ func (h *host) installArtifactDesktopHost() {
 			w.Center()
 			showHere(w, true)
 		})
-		mu.Lock()
-		wins[id] = aw
-		mu.Unlock()
 		return aw, nil
 	})
 }

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,12 @@ import (
 const (
 	artifactCallBodyLimit = 10 << 20
 	artifactCallMaxSess   = 64
+	// a page's calls at once: its oldest ends for one more, never another
+	// page's
+	artifactCallPageSess = 4
+	// the frames a call keeps, its newest: each is up to
+	// artifactSampleImageBytes
+	artifactCallFrames = 2
 )
 
 type callToolDef struct {
@@ -63,8 +70,7 @@ type callSession struct {
 	replies  string
 	tools    []callToolDef
 	history  []map[string]any
-	created  time.Time
-	lastAt   time.Time
+	lastAt   time.Time // under callSessMu, as callSess is
 }
 
 var (
@@ -78,24 +84,131 @@ func newCallID() string {
 	return "call_" + hex.EncodeToString(b)
 }
 
-func pruneCallSessionsLocked(now time.Time) {
-	for id, cs := range callSess {
-		if now.Sub(cs.lastAt) > 30*time.Minute {
+// keepCallSession makes room for cs and keeps it: idle calls go, then the
+// page's own oldest over its share, then the oldest of all.
+func keepCallSession(cs *callSession) {
+	callSessMu.Lock()
+	defer callSessMu.Unlock()
+	oldest := func(of string) (oldest *callSession, n int) {
+		for _, c := range callSess {
+			if of != "" && c.artID != of {
+				continue
+			}
+			n++
+			if oldest == nil || c.lastAt.Before(oldest.lastAt) {
+				oldest = c
+			}
+		}
+		return oldest, n
+	}
+	for id, c := range callSess {
+		if cs.lastAt.Sub(c.lastAt) > 30*time.Minute {
 			delete(callSess, id)
 		}
 	}
-	if len(callSess) >= artifactCallMaxSess {
-		var oldestID string
-		var oldest time.Time
-		for id, cs := range callSess {
-			if oldestID == "" || cs.lastAt.Before(oldest) {
-				oldestID, oldest = id, cs.lastAt
-			}
+	if c, n := oldest(cs.artID); n >= artifactCallPageSess {
+		delete(callSess, c.id)
+	}
+	if c, n := oldest(""); n >= artifactCallMaxSess {
+		delete(callSess, c.id)
+	}
+	callSess[cs.id] = cs
+}
+
+// callTurn takes a turn of the model for the page's call: it counts with
+// the page's own model calls (sample), waits in their queue, and ends after
+// as long. done ends it; the request it gives is the turn's.
+func callTurn(r *http.Request, artID string) (turn *http.Request, done func(), e *sampleError) {
+	if !artifactSamples.allow(artID) {
+		return nil, nil, sampleRefuse(http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page asks at most %d times a minute", artifactSampleMost))
+	}
+	release, ok, err := artifactSampleQueue.enter(r.Context(), artID)
+	if err != nil {
+		return nil, nil, sampleRefuse(http.StatusRequestTimeout, "aborted", "the page went away")
+	}
+	if !ok {
+		return nil, nil, sampleRefuse(http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("%d calls of this page are running and %d waiting", artifactSampleRunning, artifactSampleWaiting))
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), artifactSampleRound)
+	return r.WithContext(ctx), func() { cancel(); release() }, nil
+}
+
+// callToolsOK holds a call's tools to what sample's are.
+func callToolsOK(tools []callToolDef) *sampleError {
+	if len(tools) > artifactSampleTools {
+		return sampleRefuse(http.StatusBadRequest, "invalid_argument", fmt.Sprintf("a call has at most %d tools", artifactSampleTools))
+	}
+	names := map[string]bool{}
+	for i, t := range tools {
+		if !sampleToolName.MatchString(t.Name) || names[t.Name] {
+			return sampleRefuse(http.StatusBadRequest, "invalid_argument", fmt.Sprintf("tools[%d]'s name is 1-128 of A-Z a-z 0-9 _ -, unique in the list", i))
 		}
-		if oldestID != "" {
-			delete(callSess, oldestID)
+		names[t.Name] = true
+		if len(t.Description) > artifactSampleToolDesc {
+			return sampleRefuse(http.StatusBadRequest, "invalid_argument", fmt.Sprintf("tools[%d] (%s)'s description is at most 1 KB", i, t.Name))
+		}
+		if t.InputSchema == nil {
+			continue
+		}
+		if b, err := json.Marshal(t.InputSchema); err != nil || len(b) > artifactSampleToolSchema || t.InputSchema["type"] != "object" {
+			return sampleRefuse(http.StatusBadRequest, "invalid_argument", fmt.Sprintf("tools[%d] (%s)'s inputSchema is a JSON Schema of type object, at most 4 KB", i, t.Name))
 		}
 	}
+	return nil
+}
+
+func callTooLong(what string) *sampleError {
+	return sampleRefuse(http.StatusRequestEntityTooLarge, "prompt_too_large", fmt.Sprintf("%s is at most %d KB", what, artifactSampleText>>10))
+}
+
+func callBlocks(m map[string]any) []map[string]any {
+	blocks, _ := m["content"].([]map[string]any)
+	return blocks
+}
+
+// callTrimmed is history held to artifactSampleText of text, its oldest
+// turns gone first, and its newest artifactCallFrames frames. A turn goes
+// whole: a tool's result without its call is refused upstream. False when
+// the last turn alone is over it.
+func callTrimmed(history []map[string]any) ([]map[string]any, bool) {
+	out := make([]map[string]any, len(history))
+	size := make([]int, len(history))
+	total, frames := 0, 0
+	for i := len(history) - 1; i >= 0; i-- {
+		out[i] = history[i]
+		var kept []map[string]any
+		for _, b := range callBlocks(history[i]) {
+			if b["type"] == "image" {
+				if frames++; frames > artifactCallFrames {
+					continue
+				}
+			}
+			for _, k := range []string{"text", "content", "id", "tool_use_id", "name"} {
+				t, _ := b[k].(string)
+				size[i] += len(t)
+			}
+			if in, ok := b["input"]; ok {
+				j, _ := json.Marshal(in)
+				size[i] += len(j)
+			}
+			kept = append(kept, b)
+		}
+		if len(kept) != len(callBlocks(history[i])) {
+			out[i] = map[string]any{"role": history[i]["role"], "content": kept}
+		}
+		total += size[i]
+	}
+	from := 0
+	for i := 0; i < len(out) && total > artifactSampleText+8<<10; i++ {
+		total -= size[i]
+		from = i + 1
+	}
+	for ; from > 0 && from < len(out); from++ {
+		if blocks := callBlocks(out[from]); out[from]["role"] == "user" && len(blocks) > 0 && blocks[0]["type"] != "tool_result" {
+			break
+		}
+	}
+	return out[from:], from < len(out) || len(out) == 0
 }
 
 func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
@@ -162,11 +275,24 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, _ := artifact.ParseCallConfig(v.Capabilities["call"])
+	refuse := func(e *sampleError) { artifactAPIError(w, e.status, e.code, e.msg) }
+	if len(c.Language) > 64 || len(c.Voice) > 64 || len(c.Model) > 256 {
+		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "language, voice or model is too long")
+		return
+	}
 
 	switch c.Op {
 	case "start":
 		if strings.TrimSpace(c.Prompt) == "" {
 			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "prompt is required")
+			return
+		}
+		if len(c.Prompt) > artifactSampleText || len(c.Opening) > artifactSampleText {
+			refuse(callTooLong("a call's prompt or opening"))
+			return
+		}
+		if e := callToolsOK(c.Tools); e != nil {
+			refuse(e)
 			return
 		}
 		voice := c.Voice
@@ -200,7 +326,6 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 			replies:  c.Replies,
 			tools:    c.Tools,
 			history:  []map[string]any{},
-			created:  now,
 			lastAt:   now,
 		}
 		for _, hmsg := range c.History {
@@ -216,10 +341,8 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
-		callSessMu.Lock()
-		pruneCallSessionsLocked(now)
-		callSess[cs.id] = cs
-		callSessMu.Unlock()
+		cs.history, _ = callTrimmed(cs.history)
+		keepCallSession(cs)
 
 		resp := map[string]any{
 			"callId":   cs.id,
@@ -229,7 +352,13 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 			"hasTTS":   AudioModel(catalog.ServesSpeech) != "",
 		}
 		if strings.TrimSpace(c.Opening) != "" {
-			reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(r.Context(), r, cs, c.Opening, "", "", false)
+			turn, done, e := callTurn(r, a.ID)
+			if e != nil {
+				refuse(e)
+				return
+			}
+			defer done()
+			reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(turn, cs, c.Opening, "", "", nil)
 			if rerr == nil {
 				resp["replyText"] = reply
 				if len(toolCalls) > 0 {
@@ -250,13 +379,49 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		userText := strings.TrimSpace(c.Text)
-		if userText == "" && c.AudioBase64 != "" {
+		if len(userText) > artifactSampleText {
+			refuse(callTooLong("what is said"))
+			return
+		}
+		if c.Note && userText != "" {
+			cs.mu.Lock()
+			cs.history, _ = callTrimmed(append(cs.history, map[string]any{
+				"role":    "user",
+				"content": []map[string]any{{"type": "text", "text": "[Context note] " + userText}},
+			}))
+			cs.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"noted": true})
+			return
+		}
+		if c.FrameBase64 != "" {
+			if c.FrameMime == "" {
+				c.FrameMime = "image/jpeg"
+			}
+			if e := sampleImagesOK([]sampleImage{{Type: c.FrameMime, Data: c.FrameBase64}}); e != nil {
+				refuse(e)
+				return
+			}
+		}
+		if userText == "" && c.AudioBase64 == "" {
+			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "text or audioBase64 is required")
+			return
+		}
+		turn, done, e := callTurn(r, a.ID)
+		if e != nil {
+			refuse(e)
+			return
+		}
+		defer done()
+		if userText == "" {
 			audioBytes, decErr := base64.StdEncoding.DecodeString(c.AudioBase64)
 			if decErr != nil || len(audioBytes) == 0 {
 				artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "invalid audioBase64")
 				return
 			}
-			heard, sttErr := s.transcribeCallAudio(r, audioBytes, c.AudioMime, cs.language)
+			cs.mu.Lock()
+			lang := cs.language
+			cs.mu.Unlock()
+			heard, sttErr := s.transcribeCallAudio(turn, audioBytes, c.AudioMime, lang)
 			if sttErr != nil {
 				artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", sttErr.Error())
 				return
@@ -267,24 +432,9 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if userText == "" {
-			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "text or audioBase64 is required")
-			return
-		}
-		if c.Note {
-			cs.mu.Lock()
-			cs.history = append(cs.history, map[string]any{
-				"role":    "user",
-				"content": []map[string]any{{"type": "text", "text": "[Context note] " + userText}},
-			})
-			cs.lastAt = time.Now().UTC()
-			cs.mu.Unlock()
-			writeJSON(w, http.StatusOK, map[string]any{"noted": true})
-			return
-		}
-		reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(r.Context(), r, cs, userText, c.FrameBase64, c.FrameMime, false)
+		reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(turn, cs, userText, c.FrameBase64, c.FrameMime, nil)
 		if rerr != nil {
-			artifactAPIError(w, http.StatusBadGateway, "upstream_error", rerr.Error())
+			refuse(rerr)
 			return
 		}
 		out := map[string]any{"userText": userText, "replyText": reply}
@@ -303,8 +453,16 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 			artifactAPIError(w, http.StatusNotFound, "ended", "call session not found")
 			return
 		}
-		blocks := make([]map[string]any, 0, len(c.Results))
+		if len(c.Results) == 0 || len(c.Results) > artifactSampleTools {
+			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("results holds 1 to %d tools' results", artifactSampleTools))
+			return
+		}
+		blocks, size := make([]map[string]any, 0, len(c.Results)), 0
 		for _, res := range c.Results {
+			if size += len(res.ID) + len(res.Content); size > artifactSampleText {
+				refuse(callTooLong("the tools' results"))
+				return
+			}
 			blocks = append(blocks, map[string]any{
 				"type":        "tool_result",
 				"tool_use_id": res.ID,
@@ -312,13 +470,15 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 				"is_error":    res.IsError,
 			})
 		}
-		cs.mu.Lock()
-		cs.history = append(cs.history, map[string]any{"role": "user", "content": blocks})
-		cs.lastAt = time.Now().UTC()
-		cs.mu.Unlock()
-		reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(r.Context(), r, cs, "", "", "", true)
+		turn, done, e := callTurn(r, a.ID)
+		if e != nil {
+			refuse(e)
+			return
+		}
+		defer done()
+		reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(turn, cs, "", "", "", blocks)
 		if rerr != nil {
-			artifactAPIError(w, http.StatusBadGateway, "upstream_error", rerr.Error())
+			refuse(rerr)
 			return
 		}
 		out := map[string]any{"replyText": reply}
@@ -347,13 +507,14 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 		if c.Speed >= 0.7 && c.Speed <= 1.5 {
 			cs.speed = c.Speed
 		}
-		cs.lastAt = time.Now().UTC()
 		cs.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "end":
 		callSessMu.Lock()
-		delete(callSess, c.CallID)
+		if cs := callSess[c.CallID]; cs != nil && cs.artID == a.ID {
+			delete(callSess, c.CallID)
+		}
 		callSessMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ended": true})
 
@@ -369,6 +530,7 @@ func lookupCallSession(callID, artID string) *callSession {
 	if cs == nil || cs.artID != artID {
 		return nil
 	}
+	cs.lastAt = time.Now().UTC()
 	return cs
 }
 
@@ -443,38 +605,52 @@ func (s *Server) synthesizeCallTTS(r *http.Request, text, voice, lang string) (s
 	return base64.StdEncoding.EncodeToString(rec.Body.Bytes()), "audio/mpeg"
 }
 
-func (s *Server) runCallModelTurn(ctx context.Context, r *http.Request, cs *callSession, userText, frameB64, frameMime string, resumeAfterTools bool) (reply string, toolCalls []callToolCall, audioB64 string, audioMime string, err error) {
+// runCallModelTurn is one turn of the model: what the viewer said, with the
+// frame they show, or the results of the tools it called. r is the turn's
+// request (callTurn).
+func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, frameB64, frameMime string, results []map[string]any) (reply string, toolCalls []callToolCall, audioB64 string, audioMime string, e *sampleError) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	cs.lastAt = time.Now().UTC()
 
-	if !resumeAfterTools && strings.TrimSpace(userText) != "" {
+	before := cs.history
+	if results != nil {
+		cs.history = append(cs.history, map[string]any{"role": "user", "content": results})
+	} else {
 		content := []map[string]any{}
 		if frameB64 != "" {
-			mt := frameMime
-			if mt == "" {
-				mt = "image/jpeg"
-			}
 			content = append(content, map[string]any{
-				"type": "image",
-				"source": map[string]any{
-					"type":       "base64",
-					"media_type": mt,
-					"data":       frameB64,
-				},
+				"type":   "image",
+				"source": map[string]any{"type": "base64", "media_type": frameMime, "data": frameB64},
 			})
 		}
 		content = append(content, map[string]any{"type": "text", "text": userText})
 		cs.history = append(cs.history, map[string]any{"role": "user", "content": content})
+		// a turn that failed was never said: a frame the vendor refuses
+		// would fail every turn after it
+		defer func() {
+			if e != nil {
+				cs.history = before
+			}
+		}()
 	}
+	trimmed, ok := callTrimmed(cs.history)
+	if !ok {
+		// tools' results on their own are over it: the call goes on with
+		// what is said next
+		before, cs.history = nil, nil
+		return "", nil, "", "", callTooLong("a call's turn")
+	}
+	cs.history = trimmed
 
-	shown := catalogFor(sampleInner(r, nil))
-	model := cs.model
+	images := slices.ContainsFunc(cs.history, func(m map[string]any) bool {
+		return slices.ContainsFunc(callBlocks(m), func(b map[string]any) bool { return b["type"] == "image" })
+	})
+	model, _, _ := sampleModel(catalogFor(sampleInner(r, nil)), &sampleCall{Tier: "default", Model: cs.model}, images, time.Now(), map[string]bool{})
 	if model == "" {
-		model, _, _ = sampleModel(shown, &sampleCall{Tier: "default"}, frameB64 != "", time.Now(), map[string]bool{})
-	}
-	if model == "" {
-		return "", nil, "", "", fmt.Errorf("no model provider available in magpie for voice call")
+		if images {
+			return "", nil, "", "", sampleRefuse(http.StatusServiceUnavailable, "images_unavailable", "none of the models enabled in magpie takes images")
+		}
+		return "", nil, "", "", sampleRefuse(http.StatusServiceUnavailable, "sampling_disabled", "magpie has no model to answer with: add a provider in magpie first")
 	}
 
 	payload := map[string]any{
@@ -501,9 +677,7 @@ func (s *Server) runCallModelTurn(ctx context.Context, r *http.Request, cs *call
 	}
 	body, _ := json.Marshal(payload)
 
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "/v1/messages", nil)
-	req.Host = r.Host
-	in := sampleInner(req, body)
+	in := sampleInner(r, body)
 
 	var textBuf strings.Builder
 	var asstBlocks []map[string]any
@@ -512,7 +686,7 @@ func (s *Server) runCallModelTurn(ctx context.Context, r *http.Request, cs *call
 		jsonBuf  strings.Builder
 	}
 	activeTools := map[int]*curTool{}
-	var errMsg string
+	var errType, errMsg string
 
 	tap := &sseTap{h: http.Header{}, on: func(name string, data []byte) bool {
 		var ev map[string]any
@@ -557,6 +731,7 @@ func (s *Server) runCallModelTurn(ctx context.Context, r *http.Request, cs *call
 			}
 		case "error":
 			e, _ := ev["error"].(map[string]any)
+			errType, _ = e["type"].(string)
 			if m, _ := e["message"].(string); m != "" {
 				errMsg = m
 			} else {
@@ -568,10 +743,10 @@ func (s *Server) runCallModelTurn(ctx context.Context, r *http.Request, cs *call
 
 	keepsSignIn(s.handle(provider.Anthropic))(tap, in)
 	if errMsg != "" {
-		return "", nil, "", "", fmt.Errorf("%s", errMsg)
+		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, errType, errMsg), errMsg)
 	}
 	if tap.status >= 400 && textBuf.Len() == 0 && len(toolCalls) == 0 {
-		return "", nil, "", "", fmt.Errorf("upstream status %d", tap.status)
+		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, "", ""), fmt.Sprintf("upstream status %d", tap.status))
 	}
 
 	reply = strings.TrimSpace(textBuf.String())

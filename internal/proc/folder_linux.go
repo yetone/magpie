@@ -23,6 +23,12 @@ func OpenFolder(path string) error {
 	if !st.IsDir() {
 		path = filepath.Dir(path)
 	}
+	return openPath(path)
+}
+
+// openPath opens path, a file or a folder, in the app the desktop has for
+// it, started as OpenFolder says.
+func openPath(path string) error {
 	var last error
 	for _, c := range [][]string{{"xdg-open"}, {"gio", "open"}, {"exo-open"}} {
 		bin, err := exec.LookPath(c[0])
@@ -47,4 +53,17 @@ func OpenFolder(path string) error {
 		last = errors.New("no opener")
 	}
 	return last
+}
+
+// revealPath shows the folder path is in: file managers differ in how one
+// is asked to select an item.
+func revealPath(path string) error { return openPath(filepath.Dir(path)) }
+
+// trashPath moves path to the desktop's trash.
+func trashPath(path string) error {
+	bin, err := exec.LookPath("gio")
+	if err != nil {
+		return ErrNoTrash
+	}
+	return ran(Command(bin, "trash", "--", path))
 }
