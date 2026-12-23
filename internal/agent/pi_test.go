@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -83,6 +84,16 @@ func TestPiOffOnMessagesAPI(t *testing.T) {
 // relayed through a subscription's own client (no api) or of an unknown
 // vendor declares none, and a model without a known price no cost.
 func TestPiCostAndPromptCache(t *testing.T) {
+	syncHome(t)
+	for _, p := range []provider.Provider{
+		{ID: "anthropic", Name: "Anthropic", Key: "k", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-sonnet-5"}},
+		{ID: "openai", Name: "OpenAI", Key: "k", Responses: "http://127.0.0.1:2/v1", Models: []string{"gpt-6-sol"}},
+		{ID: "deepseek", Name: "DeepSeek", Key: "k", Anthropic: "http://127.0.0.1:2", Models: []string{"deepseek-flash"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
 	price := &catalog.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}
 	for _, c := range []struct {
 		m     catalog.Model

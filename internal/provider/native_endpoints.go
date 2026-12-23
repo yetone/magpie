@@ -34,6 +34,10 @@ func PreferredEndpoint(e Entry, members func(id string) []Member) string {
 	return endpointOf[GroupAPI(members(e.ID))]
 }
 
+// Relayed is relayed for another package: the APIs a request for model goes
+// to p on as it came, none for a model every request to is translated.
+func (p Provider) Relayed(model string) []Protocol { return relayed(p, model) }
+
 // relayed are the APIs p takes a request for model on as it is, in the
 // order p speaks them: none for a model every request to is translated
 // anyway.

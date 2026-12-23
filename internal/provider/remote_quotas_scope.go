@@ -292,3 +292,25 @@ func oneCardPerAccount(cards []SubscriptionQuota) []SubscriptionQuota {
 	}
 	return out
 }
+
+// RemotePaths are the provider paths there that serve model, a model or
+// routing group the Remote magpie p lists: "codex" for codex/gpt-6,
+// "relay/strata" for relay/strata/m, and a group's members' as its list
+// tells them (magpie_cards). ok is false where they aren't known: a group
+// of a magpie too old to tell, a model with no provider before its name,
+// or another provider than a Remote magpie.
+func RemotePaths(p Provider, model string) (paths []string, ok bool) {
+	if !p.IsRemoteMagpie() {
+		return nil, false
+	}
+	for _, m := range p.liveByID(model) {
+		if m.CardsTold {
+			return m.Cards, true
+		}
+	}
+	i := strings.LastIndex(model, "/")
+	if i <= 0 || strings.HasPrefix(model, GroupPrefix) || strings.HasPrefix(model, AutoPrefix) {
+		return nil, false
+	}
+	return []string{model[:i]}, true
+}

@@ -1329,77 +1329,14 @@ func piModelOn(m catalog.Model, gw string, native bool, on string) map[string]an
 	if m.Price != nil {
 		e["cost"] = map[string]any{"input": m.Price.Input, "output": m.Price.Output, "cacheRead": m.Price.CacheRead, "cacheWrite": m.Price.CacheWrite}
 	}
-	// agy-cli keeps a live ACP/MCP turn: Pi's stateless warm replay can
-	// abandon it while its tools are running (#7164, iamhucong). The plugin's
-	// identity survives a renamed provider, and any such group member can
-	// receive the replay, whatever API Pi asks on. Nor is one warmed that a
-	// ChatGPT sign-in serves (piUncappedRoute).
-	if piStatefulRoute(m.ID) || piUncappedRoute(m.ID) {
-		return e
-	}
-	if c := piPromptCache(api, m.ID); c != nil {
-		e["promptCache"] = c
-	} else if native && (api == nil || api == "openai-completions") {
-		// a routing group has no api of its own (a Messages-only group stays
-		// on Chat, provider.GroupAPI), and went out with no promptCache, which
-		// stops Pi's cacheWarming with "cache lifetime unavailable" (#5037)
-		// — while whatever Claude member it picks has the gateway's own
-		// translation marking the request ephemeral for five minutes
-		// (addedMark). That short lifetime the group declares; long stays
-		// out, the gateway marks an hour only where a session's turns are
-		// often far apart, so it isn't always true.
-		if provider.GroupHasNative(m.ID, provider.Anthropic) {
-			e["promptCache"] = map[string]any{"short": 300}
+	// a client that isn't Pi (OpenPencil, PI-Desktop) warms nothing
+	if native {
+		on, _ := api.(string)
+		if c := piPromptCache(m.ID, on); c != nil {
+			e["promptCache"] = c
 		}
 	}
 	return e
-}
-
-// piStatefulRoute is a model, or a group with a member, served by agy-cli,
-// whose turns hold a live session that a warm replay can abandon.
-func piStatefulRoute(id string) bool {
-	if provider.IsGroupRef(id) {
-		return provider.GroupHasPlugin(id, agyCLI)
-	}
-	p, _, ok := provider.Resolve(id)
-	return ok && p.PluginProvider() == agyCLI
-}
-
-// piUncappedRoute is a model, or a group with a member, of a ChatGPT
-// sign-in (provider.DropsOutputCap). Pi's warm replay repeats the last
-// request asked for one token, 270 s into a request that runs long and
-// every 270 s after it while the cache is worth keeping (pi-ai's
-// cache-warming.js). That backend refuses max_output_tokens and the
-// gateway sends the request without it (codexBody), so each replay ran a
-// whole turn again on the subscription, thinking and all, beside the one
-// still streaming: a second reply in the session at 12:19:24 to the one
-// asked at 12:14:54 (我只会玩单机 on Discord, pi on codex/gpt-6.2-astra).
-func piUncappedRoute(id string) bool {
-	if provider.IsGroupRef(id) {
-		return provider.GroupDropsOutputCap(id)
-	}
-	p, _, ok := provider.Resolve(id)
-	return ok && p.DropsOutputCap()
-}
-
-// piPromptCache is how long, in seconds, the vendor keeps a model's prompt
-// cache for each of Pi's retention tiers, at the short end of what it
-// publishes; nil where magpie doesn't relay Pi's request as it is, or the
-// vendor's lifetime isn't known. Claude on Anthropic's Messages API keeps
-// one 5 minutes, or an hour asked with a 1h cache_control (Pi's long); GPT
-// on OpenAI's Responses API keeps one in memory 5 to 10 minutes, and only
-// some models offer the 24h retention, so long is left out. A Claude
-// subscription runs through Claude Code, which caches on its own: no api is
-// set for it, and none is declared.
-func piPromptCache(api any, id string) map[string]any {
-	name := strings.ToLower(id[strings.LastIndex(id, "/")+1:])
-	switch {
-	case api == "anthropic-messages" && strings.HasPrefix(name, "claude"):
-		return map[string]any{"short": 300, "long": 3600}
-	case api == "openai-responses" && strings.HasPrefix(name, "gpt"):
-		return map[string]any{"short": 300}
-	}
-	return nil
 }
 
 // openCodeVariants are the reasoning levels OpenCode offers for a model of
