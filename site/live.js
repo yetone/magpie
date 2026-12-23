@@ -77,7 +77,7 @@
 
 import { LEVEL, parseRules, canRead, Store } from "./livedb.js";
 import { madeOnce, callerOf } from "./groups.js";
-import { json, refuse, sha256, randomToken, same, held, schema, capsOf, SITE, CONTENT } from "./shares.js";
+import { json, refuse, sha256, randomToken, same, held, schema, capsOf, SITE, PAGES, CONTENT } from "./shares.js";
 
 export const TOKEN_TTL = 12 * 36e5;
 const CODE_TTL = 10 * 6e4;
@@ -294,11 +294,11 @@ function sixDigits() {
 
 // the mail with a code, in the viewer's language
 const MAIL = {
-  en: ["Your magpie sign-in code: %s", "Your code to sign in on usemagpie.ai is %s.", "It works for 10 minutes. If you didn't ask for it, you can ignore this email."],
-  zh: ["你的 magpie 登录验证码：%s", "你在 usemagpie.ai 登录的验证码是 %s。", "10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。"],
-  "zh-tw": ["你的 magpie 登入驗證碼：%s", "你在 usemagpie.ai 登入的驗證碼是 %s。", "10 分鐘內有效。如果不是你本人操作，忽略這封郵件即可。"],
-  ja: ["magpie のサインインコード：%s", "usemagpie.ai にサインインするコードは %s です。", "10 分間有効です。心当たりがなければ、このメールは無視してください。"],
-  de: ["Dein magpie-Anmeldecode: %s", "Dein Code für die Anmeldung auf usemagpie.ai ist %s.", "Er gilt 10 Minuten. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail einfach."],
+  en: ["Your magpie sign-in code: %s", "Your code to sign in on magpieusercontent.com is %s.", "It works for 10 minutes. If you didn't ask for it, you can ignore this email."],
+  zh: ["你的 magpie 登录验证码：%s", "你在 magpieusercontent.com 登录的验证码是 %s。", "10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。"],
+  "zh-tw": ["你的 magpie 登入驗證碼：%s", "你在 magpieusercontent.com 登入的驗證碼是 %s。", "10 分鐘內有效。如果不是你本人操作，忽略這封郵件即可。"],
+  ja: ["magpie のサインインコード：%s", "magpieusercontent.com にサインインするコードは %s です。", "10 分間有効です。心当たりがなければ、このメールは無視してください。"],
+  de: ["Dein magpie-Anmeldecode: %s", "Dein Code für die Anmeldung auf magpieusercontent.com ist %s.", "Er gilt 10 Minuten. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail einfach."],
 };
 function mailLang(lang) {
   const l = typeof lang === "string" ? lang.toLowerCase() : "";
@@ -417,7 +417,7 @@ export async function drop(env, id) {
 }
 
 async function shareRow(db, id) {
-  return db.prepare("SELECT token, title, version, caps, owner_id, owner_name, access, default_role, epoch, comments, artifact_version FROM shares WHERE id = ?1").bind(id).first();
+  return db.prepare("SELECT token, title, version, caps, owner_id, owner_name, access, default_role, epoch, comments, artifact_version, pages FROM shares WHERE id = ?1").bind(id).first();
 }
 // ownerOf is the id a share's owner has on it: one is made the first time
 // they open or answer it
@@ -609,7 +609,9 @@ export async function api(req, env, ctx, now = Date.now()) {
       db.prepare("DELETE FROM codes WHERE exp < ?1").bind(now),
       db.prepare("INSERT INTO codes (code, share, exp) VALUES (?1, ?2, ?3)").bind(await sha256(code), id, now + CODE_TTL),
     ]);
-    return json({ code, url: `${SITE}/a/${id}#owner=${code}` });
+    // at the link its magpie holds: one released before links moved to
+    // PAGES refuses any other, and SITE sends the browser on (moved)
+    return json({ code, url: `${row.pages || SITE}/a/${id}#owner=${code}` });
   }
 
   if (what === "data") {
@@ -692,7 +694,7 @@ export async function api(req, env, ctx, now = Date.now()) {
         .prepare("INSERT INTO share_links (id, share, token, role, max_uses, uses, exp, created) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)")
         .bind(lid, id, await sha256(tok), role, maxUses, exp, now)
         .run();
-      return json({ id: lid, token: tok, url: `${SITE}/a/${id}#invite=${tok}`, role, maxUses, uses: 0, exp }, 201);
+      return json({ id: lid, token: tok, url: `${PAGES}/a/${id}#invite=${tok}`, role, maxUses, uses: 0, exp }, 201);
     }
     if (req.method === "DELETE") {
       const b = (await bodyOf(req, 4096)) || {};
@@ -824,7 +826,7 @@ export async function api(req, env, ctx, now = Date.now()) {
     // a socket is for a page with something live, or a viewer the bar shows
     const socket = live(caps) || comments || !!viewer.id;
     const sampleEnabled = !!(caps.sample && env.SHARE_SAMPLE_URL && env.SHARE_SAMPLE_KEY);
-    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, commentToken, version: row.version, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(sampleEnabled ? { sampleEnabled: true } : {}), ...(ownerKey ? { ownerKey } : {}) });
+    return json({ ...shown, socket, api: `${url.origin}/api/shares/${id}/rt`, token, commentToken, version: row.version, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(sampleEnabled ? { sampleEnabled: true } : {}), ...(ownerKey ? { ownerKey } : {}) });
   }
 
   // the frame's runtime: the token in the body, or for the socket in the
@@ -846,7 +848,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   // comments are the link's page's: the frame is of no origin ("null"),
   // and another site's page has its own
   const from = what === "rt/comments" ? req.headers.get("Origin") : null;
-  if (from != null && from !== url.origin && from !== SITE) return json({ error: { code: "not_permitted", message: "comments are written on the link's page" } }, 403);
+  if (from != null && from !== url.origin) return json({ error: { code: "not_permitted", message: "comments are written on the link's page" } }, 403);
   const b = await bodyOf(req);
   if (!b || typeof b !== "object") return rtError(400, "invalid_argument", "the body isn't JSON");
   let viewer;

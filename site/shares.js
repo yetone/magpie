@@ -2,10 +2,10 @@
 // agent published with Magpie Artifacts, which its user chose to share,
 // served to anyone with its link.
 //
-// The link is usemagpie.ai/a/<id>: a page of the site's own, a slim bar
+// The link is magpieusercontent.com/a/<id> (PAGES): a page of ours, a slim bar
 // with the artifact's title and a Report link over a frame. The artifact
 // itself is in the frame, served from a host of its own (CONTENT,
-// a.usemagpie.ai/<id>/<version>/<path>) under a CSP sandbox without
+// a.magpieusercontent.com/<id>/<version>/<path>) under a CSP sandbox without
 // allow-same-origin, as magpie serves it on the user's computer: someone
 // else's code, with an opaque origin that reads nothing of the site's. A
 // browser that opens the content host's page at the top (a link in a new
@@ -39,7 +39,14 @@ import { madeOnce, callerOf } from "./groups.js";
 import { COMMENTS_CSS, COMMENTS_MARKUP, talk } from "./linkcomments.js";
 
 export const SITE = "https://usemagpie.ai";
-export const CONTENT = "a.usemagpie.ai";
+// Shared pages are strangers' pages, so they are on a domain that holds
+// nothing else: one reported as phishing can get its whole domain blocked,
+// and usemagpie.ai is the site, the downloads and the mail. The API answers
+// on both: a magpie shares through SITE, and the link's page asks its own.
+export const PAGES = "https://magpieusercontent.com";
+export const CONTENT = "a.magpieusercontent.com";
+// where the content was while links were usemagpie.ai/a/<id> (moved)
+const OLD_CONTENT = "a.usemagpie.ai";
 export const MAX_BYTES = 32 << 20; // a version's files together
 export const MAX_FILES = 256; // the page included
 export const RATE = 30; // shares and updates an address makes in an hour
@@ -101,6 +108,10 @@ const COLUMNS = [
   // which version of the artifact this one is, as its magpie counts them
   // (the link counts its own from 1); 0 when it didn't say
   ["artifact_version", "INTEGER NOT NULL DEFAULT 0"],
+  // the site its link was given on, PAGES by now; nothing on a share made
+  // while links were on SITE, whose magpie holds that link and takes an
+  // owner's link at no other (live.js "owner")
+  ["pages", "TEXT"],
 ];
 async function migrate(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
@@ -272,7 +283,24 @@ async function dropPrefix(bucket, prefix) {
   }
 }
 
-const shareURL = (id) => `${SITE}/a/${id}`;
+const shareURL = (id) => `${PAGES}/a/${id}`;
+
+// moved sends an address shared pages had on usemagpie.ai to the one they
+// have now, and plain http there to https; null for any other. A browser
+// carries the link's #owner= or #invite= along.
+export function moved(req) {
+  const url = new URL(req.url);
+  let to;
+  if (url.hostname === OLD_CONTENT) to = `https://${CONTENT}`;
+  else if (url.hostname === new URL(SITE).hostname && url.pathname.startsWith("/a/")) to = PAGES;
+  else if (url.protocol === "http:" && [CONTENT, new URL(PAGES).hostname].includes(url.hostname)) to = `https://${url.hostname}`;
+  if (!to) return null;
+  return new Response(null, {
+    status: 301,
+    // a page open since before asks for its files across the two hosts
+    headers: { Location: to + url.pathname + url.search, "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" },
+  });
+}
 
 // capsOf is a share's row's capabilities, {} when there are none
 export function capsOf(row) {
@@ -319,8 +347,8 @@ export async function api(req, env, ctx, now = Date.now()) {
       // be opened
       if (v.data && v.caps.db) await Live.seed(env, id, v.caps, v.data);
       await db
-        .prepare("INSERT INTO shares (id, token, title, description, version, files, bytes, created, updated, caps, owner_id, comments, artifact_version) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11)")
-        .bind(id, await sha256(token), v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, JSON.stringify(v.caps), v.owner, v.comments ? 1 : 0, v.made)
+        .prepare("INSERT INTO shares (id, token, title, description, version, files, bytes, created, updated, caps, owner_id, comments, artifact_version, pages) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12)")
+        .bind(id, await sha256(token), v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, JSON.stringify(v.caps), v.owner, v.comments ? 1 : 0, v.made, PAGES)
         .run();
     } catch (e) {
       ctx.waitUntil(dropPrefix(bucket, `${id}/`));
@@ -542,7 +570,7 @@ function ogCard(row) {
 // a session: that there is a page, not its name or what it is about
 const HIDDEN = { title: "Shared page", description: "", caps: "{}" };
 
-// page answers usemagpie.ai/a/<id>[/<path>]: the bar and the frame, or
+// page answers magpieusercontent.com/a/<id>[/<path>]: the bar and the frame, or
 // null for another path. An invited share's is the bar alone: its title
 // and the address of its content come with the session, which only those
 // invited are given.
@@ -601,7 +629,7 @@ ${desc ? `<meta name="description" content="${desc}">\n<meta property="og:descri
 <meta name="twitter:title" content="${title}">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<link rel="icon" href="/favicon.png">
+<link rel="icon" href="${SITE}/favicon.png">
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1d1d1f;--mute:#6e6e73;--line:rgba(0,0,0,.1)}
 @media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f5f5f7;--mute:#98989d;--line:rgba(255,255,255,.12)}}
@@ -644,7 +672,7 @@ ${comments ? `<div class="pins"></div></div>${COMMENTS_MARKUP}</div>
       // page is served as its author wrote it, with nothing of the site run
       // in it
       "Cache-Control": "no-cache, no-transform",
-      "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src ${SITE}; frame-src https://${CONTENT}; connect-src 'self' ${SITE.replace(/^https:/, "wss:")}; base-uri 'none'; form-action 'none'`,
+      "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src ${SITE}; frame-src https://${CONTENT}; connect-src 'self' ${PAGES.replace(/^https:/, "wss:")}; base-uri 'none'; form-action 'none'`,
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
     },

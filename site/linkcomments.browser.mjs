@@ -58,7 +58,7 @@ function world() {
   const waits = [], ctx = { waitUntil: (p) => waits.push(p) };
   const site = async (req) => {
     const url = new URL(req.url);
-    if (url.host === "a.usemagpie.ai") return content(req, env);
+    if (url.host === "a.magpieusercontent.com") return content(req, env);
     return (await api(req, env, ctx)) || (await shareAPI(req, env, ctx)) || (await page(req, env)) || new Plain("not found", { status: 404 });
   };
   const owner = async (method, path, token, body) => {
@@ -85,7 +85,9 @@ function world() {
     await context.route("**/*", async (route) => {
       const r = route.request(), url = new URL(r.url());
       if (url.pathname === "/img/magpie-small.svg") return route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>' });
-      if (!["usemagpie.ai", "a.usemagpie.ai"].includes(url.host)) return errors.push("asked " + url), route.abort();
+      // the site is asked for its pictures alone
+      if (url.href === "https://usemagpie.ai/favicon.png") return route.fulfill({ status: 404 });
+      if (!["magpieusercontent.com", "a.magpieusercontent.com"].includes(url.host)) return errors.push("asked " + url), route.abort();
       const body = ["GET", "HEAD"].includes(r.method()) ? undefined : r.postDataBuffer();
       const res = await site(new Request(url, { method: r.method(), headers: { ...(await r.allHeaders()), "CF-Connecting-IP": ip }, body }));
       if (/\/rt\/comments$/.test(url.pathname)) await it.held;
@@ -94,9 +96,9 @@ function world() {
       const mark = /^text\/html; charset=utf-8/.test(res.headers.get("Content-Type")) ? [Buffer.from("\ufeff")] : [];
       return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.concat([...mark, Buffer.from(await res.arrayBuffer())]) });
     });
-    await context.routeWebSocket(/^wss:\/\/usemagpie\.ai\//, async (ws) => {
+    await context.routeWebSocket(/^wss:\/\/magpieusercontent\.com\//, async (ws) => {
       const url = ws.url().replace("wss:", "https:");
-      const res = await site(new Request(url, { headers: { Upgrade: "websocket", Origin: "https://usemagpie.ai", "CF-Connecting-IP": ip } }));
+      const res = await site(new Request(url, { headers: { Upgrade: "websocket", Origin: "https://magpieusercontent.com", "CF-Connecting-IP": ip } }));
       if (res.status !== 101) return ws.close({ code: 1011, reason: String(res.status) });
       const end = res.webSocket, obj = env.LIVE.objs.get(url.match(/shares\/([a-z2-7]{16})/)[1]);
       end.got.forEach((m) => ws.send(JSON.stringify(m)));
@@ -118,7 +120,7 @@ function world() {
       btn: p.locator(".cmt-btn"), drawer: p.locator(".cmt-drawer"), sheet: p.locator(".sheet"), name: p.locator(".sheet .nm"), picker: p.locator(".cmt-pick"), join: p.locator(".sheet [type=submit]"),
       box: p.locator(".cmt-in"), post: p.locator(".cmt-form [type=submit]"), items: p.locator(".cmt-item"), pins: p.locator(".pin:not(.draft):visible"), draft: p.locator(".pin.draft:visible"), spot: p.locator(".cmt-spot"), hl: p.locator(".hl"),
       go: async (id, more = "") => {
-        await p.goto(`https://usemagpie.ai/a/${id}${more}`);
+        await p.goto(`https://magpieusercontent.com/a/${id}${more}`);
         await it.btn.waitFor();
       },
       join_: async (name) => {
@@ -335,7 +337,7 @@ const TESTS = {
         const out = [];
         for (const t of ["", "x", ...(window.tokens || [])]) for (const op of ["list", "create", "reply", "resolve", "delete", "purge"]) {
           try {
-            const r = await fetch("https://usemagpie.ai/api/shares/" + id + "/rt/comments", { method: "POST", body: JSON.stringify({ t, op, text: "forged", version: 1, thread: "x", author: "x" }) });
+            const r = await fetch("https://magpieusercontent.com/api/shares/" + id + "/rt/comments", { method: "POST", body: JSON.stringify({ t, op, text: "forged", version: 1, thread: "x", author: "x" }) });
             out.push(op + " " + r.status);
           } catch (e) { out.push(op + " refused"); }
         }
@@ -371,7 +373,7 @@ const TESTS = {
       await b.say("secretwords two");
       await a.items.nth(1).waitFor();
       await a.items.nth(0).locator(".fold").click(); // reveal goes to the frame too
-      const frame = a.p.frames().find((f) => f.url().includes("a.usemagpie.ai"));
+      const frame = a.p.frames().find((f) => f.url().includes("a.magpieusercontent.com"));
       const got = await frame.evaluate((id) => tryAll(id), sh.id);
       assert.deepEqual(got.filter((x) => !/ (refused|401|403|400|404)$/.test(x)), [], "the page's scripts got through");
       const heard = await frame.evaluate(() => [...ported, ...told]);
@@ -753,7 +755,7 @@ const TESTS = {
     await b.click();
     assert.equal(await b.getAttribute("data-n"), "1");
     // a file of the share's: its comments are on the whole page
-    await a.p.goto(`https://usemagpie.ai/a/${sh.id}/more.html`);
+    await a.p.goto(`https://magpieusercontent.com/a/${sh.id}/more.html`);
     await a.btn.waitFor();
     if (!(await a.drawer.isVisible())) await a.btn.click();
     await a.box.waitFor();
@@ -763,7 +765,7 @@ const TESTS = {
     assert.equal(await a.pins.count(), 0);
     // a share made before the pins has a runtime that can't be asked
     const old = await W.share(PLAN.en);
-    await a.p.goto(`https://usemagpie.ai/a/${old.id}`);
+    await a.p.goto(`https://magpieusercontent.com/a/${old.id}`);
     await a.btn.waitFor();
     await a.btn.click();
     await a.say("whole page");

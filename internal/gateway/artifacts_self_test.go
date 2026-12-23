@@ -100,7 +100,7 @@ func TestArtifactPagePublishesItself(t *testing.T) {
 // too. That goes on after the page has its answer, so the test's folder
 // stays until it is through.
 func TestArtifactPagePublishUpdatesItsLink(t *testing.T) {
-	const id = `"id":"abcdefghijklmnop","url":"https://usemagpie.ai/a/abcdefghijklmnop"`
+	const id = `"id":"abcdefghijklmnop","url":"https://magpieusercontent.com/a/abcdefghijklmnop"`
 	asked := make(chan struct{})
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

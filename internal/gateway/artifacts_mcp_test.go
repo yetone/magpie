@@ -303,13 +303,13 @@ func shareSite(t *testing.T) (puts func() int, up func() bool) {
 		case http.MethodPost:
 			live = true
 			w.WriteHeader(http.StatusCreated)
-			w.Write([]byte(`{"id":"` + id + `","url":"https://usemagpie.ai/a/` + id + `","token":"tok","version":1}`))
+			w.Write([]byte(`{"id":"` + id + `","url":"https://magpieusercontent.com/a/` + id + `","token":"tok","version":1}`))
 		case http.MethodGet:
 			// its assets (none)
 			w.Write([]byte(`{"blobs":[]}`))
 		case http.MethodPut:
 			n++
-			w.Write([]byte(`{"id":"` + id + `","url":"https://usemagpie.ai/a/` + id + `","version":2}`))
+			w.Write([]byte(`{"id":"` + id + `","url":"https://magpieusercontent.com/a/` + id + `","version":2}`))
 		case http.MethodDelete:
 			live = false
 			w.Write([]byte(`{"deleted":true}`))
@@ -336,14 +336,14 @@ func TestArtifactsSharedFollowsPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	said, isErr := artifactsCall(t, h, artifactPublishTool, map[string]any{"id": id, "html": "two"})
-	if isErr || puts() != 1 || !strings.Contains(said, "https://usemagpie.ai/a/abcdefghijklmnop") || strings.Contains(said, "private") {
+	if isErr || puts() != 1 || !strings.Contains(said, "https://magpieusercontent.com/a/abcdefghijklmnop") || strings.Contains(said, "private") {
 		t.Fatalf("a shared publish (%d updates): %s", puts(), said)
 	}
 	if sh, _ := artifact.Shared(id); sh == nil || sh.Version != 2 {
 		t.Fatalf("shared %+v", sh)
 	}
 	for _, tool := range []string{artifactListTool, artifactReadTool} {
-		if said, _ := artifactsCall(t, h, tool, map[string]any{"id": id}); !strings.Contains(said, "shared at https://usemagpie.ai/a/abcdefghijklmnop (version 2)") {
+		if said, _ := artifactsCall(t, h, tool, map[string]any{"id": id}); !strings.Contains(said, "shared at https://magpieusercontent.com/a/abcdefghijklmnop (version 2)") {
 			t.Fatalf("%s: %s", tool, said)
 		}
 	}
@@ -367,7 +367,7 @@ func TestArtifactsShareTool(t *testing.T) {
 	puts, up := shareSite(t)
 	said, _ := artifactsCall(t, h, artifactPublishTool, map[string]any{"html": "<title>Plan</title>one"})
 	id := publishedID(t, said)
-	const link = "https://usemagpie.ai/a/abcdefghijklmnop"
+	const link = "https://magpieusercontent.com/a/abcdefghijklmnop"
 	if said, isErr := artifactsCall(t, h, artifactShareTool, map[string]any{"id": id + "@1"}); !isErr || up() || !strings.Contains(said, "without @1") {
 		t.Fatalf("a version shared: %s", said)
 	}

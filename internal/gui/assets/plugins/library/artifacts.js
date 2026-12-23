@@ -279,11 +279,11 @@ function artifactsPage() {
     openProtoMenu(anchor, opts, "", (url) => open(url), "Versions");
   }
 
-  // anyone with the link opens it, on usemagpie.ai; the agent's next
+  // anyone with the link opens it, on magpieusercontent.com; the agent's next
   // versions show there too
   async function share(a) {
     const before = document.querySelector("dialog.action-confirm");
-    const asked = confirmAction(t("Share {name}?", { name: a.title }), t("Anyone with its link can open it, on usemagpie.ai. Each new version shows there too, until you stop sharing."), t("Share"));
+    const asked = confirmAction(t("Share {name}?", { name: a.title }), t("Anyone with its link can open it, on magpieusercontent.com. Each new version shows there too, until you stop sharing."), t("Share"));
     // sharing loses nothing, so its button isn't the red one; done here, as
     // app.js has no room for a confirmAction that says so (core_budget_test)
     const mine = document.querySelector("dialog.action-confirm");
@@ -597,7 +597,7 @@ function artifactsPage() {
     imp.type = "button";
     imp.onclick = () => openPromptDialog({
       title: t("Import shared URL"),
-      placeholder: "https://usemagpie.ai/a/...",
+      placeholder: "https://magpieusercontent.com/a/...",
       confirmText: t("Import artifact"),
       onSave: async (u) => {
         if (!u) return;

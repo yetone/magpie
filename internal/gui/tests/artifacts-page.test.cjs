@@ -45,7 +45,7 @@ const words = {
   de: { nav: "Artifacts", install: "Als App installieren", page: "Von der Seite gespeichert", versions: "2 Versionen", empty: "Noch keine Artifacts", copy: "Link kopieren", earlier: "Frühere Versionen", del: "Löschen", v1: "Version 1",
     share: "Teilen …", shareGo: "Teilen", shared: "Geteilt", copyShared: "Geteilten Link kopieren", openShared: "Geteilte Seite öffnen", manageAccess: "Zugriff verwalten…", stop: "Nicht mehr teilen", ask: "Mach aus den Git-Commits dieser Woche einen einseitigen Bericht mit Diagramm", can: "Agents, die eines erstellen können: ", turnOn: "In der Bibliothek einschalten", manage: "Verwalten", many: "25 Agents können eines erstellen" },
 };
-const LINK = "https://usemagpie.ai/a/abcdefghijklmnop";
+const LINK = "https://magpieusercontent.com/a/abcdefghijklmnop";
 
 function serve(lang, web, got, list, off, artifactWebBase) {
   return async (route) => {
@@ -227,7 +227,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await item(w.share).click();
         const dialog = page.locator("dialog.action-confirm");
         await dialog.waitFor();
-        assert.ok((await dialog.locator("p").textContent()).includes("usemagpie.ai"), `${where}: the ask names where it goes`);
+        assert.ok((await dialog.locator("p").textContent()).includes("magpieusercontent.com"), `${where}: the ask names where it goes`);
         // sharing loses nothing: its button isn't the red one
         assert.equal(await dialog.locator("button.danger-fill").count(), 0, `${where}: a red Share`);
         // Cancel shares nothing

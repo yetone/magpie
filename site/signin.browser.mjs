@@ -50,7 +50,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     await context.route("**/*", async (route) => {
       const r = route.request();
       const url = new URL(r.url());
-      if (url.host !== "usemagpie.ai") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><p>frame" });
+      if (url.host !== "magpieusercontent.com") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><p>frame" });
       const body = ["GET", "HEAD"].includes(r.method()) ? undefined : r.postDataBuffer();
       const req = new Request(url, { method: r.method(), headers: { ...(await r.allHeaders()), "CF-Connecting-IP": "198.51.100.8" }, body });
       const res = (await api(req, env, ctx)) || (await page(req, env)) || new Response("not found", { status: 404 });
@@ -66,7 +66,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await p.screenshot({ path: `${shots}/${lang}-${n}.png`, clip: { x: 560, y: 0, width: 340, height: 220 } });
     };
     try {
-      await p.goto(`https://usemagpie.ai/a/${made.id}`);
+      await p.goto(`https://magpieusercontent.com/a/${made.id}`);
       await me.filter({ hasText: w.in }).waitFor();
       // a guest by name: the mail field is there, and empty it is a plain join
       await me.click();

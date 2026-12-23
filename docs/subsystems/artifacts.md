@@ -1324,26 +1324,37 @@ share`, or asks an agent to, which calls `share_artifact`. Its
 description and the server's instructions say to share or stop sharing
 only when the user asks, and what goes public (the page, its files and
 assets, and a db page's data). Publish never shares. A shared artifact
-opens for anyone with its link on usemagpie.ai ([internal/artifact/share.go](../../internal/artifact/share.go),
+opens for anyone with its link on magpieusercontent.com ([internal/artifact/share.go](../../internal/artifact/share.go),
 [site/shares.js](../../site/shares.js)).
 
 The site:
 
+- Shared pages are strangers' pages, so they are on a domain that holds
+  nothing else (`PAGES`, magpieusercontent.com): browsers and mail filters
+  block a whole domain for one page reported as phishing, and usemagpie.ai is
+  the site, the downloads and the mail. That domain answers `/a/…`,
+  `/api/shares…` and `/api/visitors…`, sends `/` to the site, and is a 404 for
+  the rest. `/api/shares` answers on usemagpie.ai too, where a magpie shares.
+  Links were `https://usemagpie.ai/a/<id>` before (and their content on
+  a.usemagpie.ai): both are a 301 to the same page there now (`moved`), and a
+  browser carries `#owner=` and `#invite=` along. A magpie from before the
+  move takes an owner's link only at the link it holds, so the site keeps
+  which one a share was given (`shares.pages`) and answers `/owner` with that.
 - `POST /api/shares` takes a version as multipart: a `meta` part
   (`title`, `description`, `files`: the paths, the page first) and part
   `i` holding `files[i]`. It answers `{id, url, token, version}`: the id
-  is 16 base32 characters, the link `https://usemagpie.ai/a/<id>`.
+  is 16 base32 characters, the link `https://magpieusercontent.com/a/<id>`.
   `PUT /api/shares/<id>` with `Authorization: Bearer <token>` puts a new
   version at the same link; `DELETE` takes it down (the token, or the
   site's `SHARE_ADMIN` for a reported page). The site keeps the token
   only as a SHA-256 hash, holds a version to 32 MB and 256 files, and each
   address (hashed, for an hour) to 30 creates and updates an hour.
-- The link is a page of the site's own: a slim bar with the title, a
+- The link is a page of ours: a slim bar with the title, a
   link to magpie (its bird, `/img/magpie-small.svg` from the site, which
   the bar's CSP lets in, beside the name) and Report, over a frame of the content host
-  `a.usemagpie.ai/<id>/<version>/`, which serves the files under the same
-  CSP sandbox as the gateway's pages (an opaque origin, so a page can't
-  reach usemagpie.ai's cookies or storage). A content address opened as a
+  `a.magpieusercontent.com/<id>/<version>/`, which serves the files under the
+  same CSP sandbox as the gateway's pages (an opaque origin, so a page can't
+  reach the link's page's storage, where a viewer's sign-in is). A content address opened as a
   page is sent to the link, so a shared page is never shown without the
   bar. Only the current version is served; R2 holds `<id>/<n>/<path>` and
   D1 the shares. Both the link and the content say `Cache-Control:
@@ -1401,6 +1412,9 @@ magpie:
   about it (a new version, its assets, its access, taking it down) goes
   there: its token is never sent to another site, and changing the site
   moves new shares only. One from before `site` was kept has it in its link.
+- A link kept from before pages moved off usemagpie.ai reads as the one it
+  has now (`movedLink`), so it is shown and copied there; its calls still go
+  to usemagpie.ai.
 - `shareAsk` asks over https, or plain http to this computer and the local
   network by the address's own words (`shareReachable`), and follows no
   redirect to another host or scheme. An answer over `maxShareAnswer` is an
@@ -1643,7 +1657,7 @@ usemagpie.ai, so its visitors use it together
     page and `og.svg` say "Shared page" and nothing of the title,
     description or files; the frame is empty until `POST
     /api/shares/<id>/session` answers `{title, content}`. `content` is
-    `https://a.usemagpie.ai/<id>/<version>-<key>/`: the key is an HMAC
+    `https://a.magpieusercontent.com/<id>/<version>-<key>/`: the key is an HMAC
     (`LIVE_KEY`) of the share, the version and its `epoch`, and the content
     host answers 404 without it. Without `LIVE` or `LIVE_KEY` an invited
     share shows nothing. An uploaded asset stays at `/_blob/<id>`: its

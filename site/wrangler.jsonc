@@ -19,7 +19,11 @@
   "routes": [
     { "pattern": "usemagpie.ai", "custom_domain": true },
     { "pattern": "www.usemagpie.ai", "custom_domain": true },
-    // shared artifacts' files (shares.js), a host of their own
+    // shared artifacts (shares.js), on a domain with nothing else on it:
+    // their pages, and their files on a host of their own
+    { "pattern": "magpieusercontent.com", "custom_domain": true },
+    { "pattern": "a.magpieusercontent.com", "custom_domain": true },
+    // where their files were, which sends them on
     { "pattern": "a.usemagpie.ai", "custom_domain": true }
   ],
   // the ledger of releases the Stable channel is chosen from (worker.js,

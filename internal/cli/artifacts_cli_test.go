@@ -146,12 +146,12 @@ func TestArtifactsShareCommand(t *testing.T) {
 	artifactsSandbox(t)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/owner") {
-			w.Write([]byte(`{"code":"c0de","url":"https://usemagpie.ai/a/abcdefghijklmnop#owner=c0de"}`))
+			w.Write([]byte(`{"code":"c0de","url":"https://magpieusercontent.com/a/abcdefghijklmnop#owner=c0de"}`))
 			return
 		}
 		if r.Method == http.MethodPost {
 			w.WriteHeader(http.StatusCreated)
-			w.Write([]byte(`{"id":"abcdefghijklmnop","url":"https://usemagpie.ai/a/abcdefghijklmnop","token":"tok","version":1}`))
+			w.Write([]byte(`{"id":"abcdefghijklmnop","url":"https://magpieusercontent.com/a/abcdefghijklmnop","token":"tok","version":1}`))
 			return
 		}
 		w.Write([]byte(`{"deleted":true}`))
@@ -164,7 +164,7 @@ func TestArtifactsShareCommand(t *testing.T) {
 		return b.String(), err
 	}
 	a, _ := artifact.PublishPage(artifact.Publish{Page: []byte("<title>Plan</title>")})
-	const link = "https://usemagpie.ai/a/abcdefghijklmnop"
+	const link = "https://magpieusercontent.com/a/abcdefghijklmnop"
 	if _, err := run("unshare", a.ID); err == nil {
 		t.Fatal("unshared one never shared")
 	}

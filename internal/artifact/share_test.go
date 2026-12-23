@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,15 @@ type fakeSite struct {
 	said []string
 	// noBlobs answers the asset calls as a site without them does
 	noBlobs bool
+	// ownerLink is what an owner's link starts with, up to the id ("":
+	// where the site has its pages)
+	ownerLink string
+}
+
+func (f *fakeSite) ownerAt(link string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ownerLink = link
 }
 
 type fakeShare struct {
@@ -136,7 +146,7 @@ func (f *fakeSite) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"id": aid})
 		return
 	case sub == "owner" && r.Method == http.MethodPost:
-		json.NewEncoder(w).Encode(map[string]string{"code": "c0de", "url": "https://usemagpie.ai/a/" + id + "#owner=c0de"})
+		json.NewEncoder(w).Encode(map[string]string{"code": "c0de", "url": cmp.Or(f.ownerLink, "https://magpieusercontent.com/a/") + id + "#owner=c0de"})
 		return
 	case sub != "":
 		http.Error(w, `{"error":"no such route"}`, http.StatusNotFound)
@@ -197,7 +207,7 @@ func (f *fakeSite) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.shares[id] = sh
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]any{"id": id, "url": "https://usemagpie.ai/a/" + id, "token": "tok-" + id, "version": 1})
+		json.NewEncoder(w).Encode(map[string]any{"id": id, "url": "https://magpieusercontent.com/a/" + id, "token": "tok-" + id, "version": 1})
 	case http.MethodPut:
 		title, files, ok := read()
 		if !ok {
@@ -208,7 +218,7 @@ func (f *fakeSite) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		sh.version++
 		sh.title, sh.files = title, files
-		json.NewEncoder(w).Encode(map[string]any{"id": id, "url": "https://usemagpie.ai/a/" + id, "version": sh.version})
+		json.NewEncoder(w).Encode(map[string]any{"id": id, "url": "https://magpieusercontent.com/a/" + id, "version": sh.version})
 	case http.MethodDelete:
 		delete(f.shares, id)
 		for aid, holder := range f.blobs {
@@ -259,7 +269,7 @@ func TestShareFollowsNewVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, got := site.only(t)
-	if sh.ID != id || sh.URL != "https://usemagpie.ai/a/"+id || sh.Version != 1 || got.title != "Plan" ||
+	if sh.ID != id || sh.URL != "https://magpieusercontent.com/a/"+id || sh.Version != 1 || got.title != "Plan" ||
 		got.files[Page] != sharedPage("<!doctype html><title>Plan</title><p>one") || got.files["css/s.css"] != "p{}" {
 		t.Fatalf("shared %+v as %+v", sh, got)
 	}
@@ -625,6 +635,63 @@ func TestOwnerLink(t *testing.T) {
 	site.drop(sh.ID)
 	if _, err := OwnerLink(context.Background(), a.ID); !errors.Is(err, ErrSharedGone) {
 		t.Fatalf("taken down: %v", err)
+	}
+}
+
+// A link given while shared pages were on usemagpie.ai itself is the same
+// page's on the domain they are on now: it is shown there, its owner's link
+// opens there whichever of the two the site answers with, and its token
+// still goes to the site it was made on.
+func TestSharedLinkMoved(t *testing.T) {
+	const old = "https://usemagpie.ai/a/"
+	for _, kept := range []bool{true, false} {
+		sandbox(t)
+		site := newFakeSite(t)
+		a, _ := livePage(t)
+		sh, err := ShareLatest(context.Background(), a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sh.URL = old + sh.ID; !kept {
+			// from before the site was kept: it is in the link
+			sh.Site = ""
+		}
+		if err := writeShare(a.ID, sh); err != nil {
+			t.Fatal(err)
+		}
+		link := "https://magpieusercontent.com/a/" + sh.ID
+		got, err := Shared(a.ID)
+		if err != nil || got.URL != link {
+			t.Fatalf("site kept %v: %+v %v", kept, got, err)
+		}
+		for _, answer := range []string{old, "https://magpieusercontent.com/a/"} {
+			site.ownerAt(answer)
+			if u, err := OwnerLink(context.Background(), a.ID); err != nil || u != link+"#owner=c0de" {
+				t.Fatalf("site kept %v, answered at %s: %q %v", kept, answer, u, err)
+			}
+		}
+		site.ownerAt("https://evil.example/a/")
+		if u, err := OwnerLink(context.Background(), a.ID); err == nil {
+			t.Fatalf("took %q", u)
+		}
+		if _, err := PublishPage(Publish{ID: a.ID, Page: []byte("<p>two")}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err = ShareLatest(context.Background(), a.ID); err != nil || got.URL != link || got.Version != 2 {
+			t.Fatalf("site kept %v, updated: %+v %v", kept, got, err)
+		}
+		if err := Unshare(context.Background(), a.ID); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := site.count(); n != 0 {
+			t.Fatal("the link is still up")
+		}
+	}
+	// out of a test, a share.json without its site asks the API's
+	for _, u := range []string{old, "https://magpieusercontent.com/a/"} {
+		if s := (&Share{ID: "abcdefghijklmnop", URL: u + "abcdefghijklmnop"}); s.base() != "https://usemagpie.ai" {
+			t.Fatalf("%s is asked at %s", u, s.base())
+		}
 	}
 }
 

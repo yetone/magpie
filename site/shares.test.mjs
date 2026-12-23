@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { api, page, content, prune, cleanPath, RATE, MAX_BYTES, CONTENT, MAX_BLOBS, BLOB_RATE, qrMatrix } from "./shares.js";
+import { api, page, content, prune, cleanPath, RATE, MAX_BYTES, PAGES, CONTENT, MAX_BLOBS, BLOB_RATE, qrMatrix } from "./shares.js";
 import worker from "./worker.js";
 import { bucket } from "./r2stub.mjs";
 import { d1 } from "./d1stub.mjs";
@@ -43,7 +43,7 @@ test("shares: a shared page shows in the frame of its link, its files from the s
   const s = setup();
   const got = await share(s);
   assert.match(got.id, /^[a-z2-7]{16}$/);
-  assert.equal(got.url, `https://usemagpie.ai/a/${got.id}`);
+  assert.equal(got.url, `https://magpieusercontent.com/a/${got.id}`);
   assert.equal(got.version, 1);
   assert.ok(got.token.length >= 40);
   // the token is kept only hashed
@@ -64,7 +64,7 @@ test("shares: a shared page shows in the frame of its link, its files from the s
   assert.ok(bird, html);
   assert.ok(existsSync(new URL("./public" + bird[2], import.meta.url)));
   assert.match(w.headers.get("Content-Security-Policy"), new RegExp(`img-src ${bird[1]};`));
-  assert.match(w.headers.get("Content-Security-Policy"), /frame-src https:\/\/a\.usemagpie\.ai/);
+  assert.match(w.headers.get("Content-Security-Policy"), /frame-src https:\/\/a\.magpieusercontent\.com;/);
   // Cloudflare's beacon is injected into HTML a worker answers unless it says no-transform
   assert.match(w.headers.get("Cache-Control"), /no-transform/);
 
@@ -231,7 +231,7 @@ test("shares: the worker sends the content host, /a/ and /api/shares to shares.j
   const r = await worker.fetch(req("POST", "/api/shares", { body: form({ title: "Via worker" }, [["index.html", "<p>w"]]) }), s.env, s.ctx);
   assert.equal(r.status, 201);
   const got = await r.json();
-  assert.match(await (await worker.fetch(req("GET", `/a/${got.id}`), s.env, s.ctx)).text(), /Via worker/);
+  assert.match(await (await worker.fetch(req("GET", `/a/${got.id}`, { host: new URL(PAGES).host }), s.env, s.ctx)).text(), /Via worker/);
   const file = await worker.fetch(req("GET", `/${got.id}/1/`, { host: CONTENT, dest: "iframe" }), s.env, s.ctx);
   assert.equal(await file.text(), "<p>w");
   // the content host serves nothing of the site's
@@ -361,6 +361,61 @@ test("shares: a share's assets keep to its budget and an address's hourly asks",
   assert.equal((await api(blobReq("DELETE", got.id, AID2, { token: got.token, ip: "203.0.113.9" }), s.env, s.ctx)).status, 429);
 });
 
+test("shares: links and content addresses from usemagpie.ai go to the domain shared pages are on", async () => {
+  const s = setup();
+  const ask = (method, url, headers) => worker.fetch(new Request(url, { method, headers }), s.env, s.ctx);
+  const got = await share(s);
+  for (const [from, to] of [
+    [`https://usemagpie.ai/a/${got.id}`, `${PAGES}/a/${got.id}`],
+    [`https://www.usemagpie.ai/a/${got.id}`, `https://usemagpie.ai/a/${got.id}`],
+    [`http://usemagpie.ai/a/${got.id}/more.html?tab=2`, `${PAGES}/a/${got.id}/more.html?tab=2`],
+    [`https://usemagpie.ai/a/${got.id}/og.svg`, `${PAGES}/a/${got.id}/og.svg`],
+    // a path that could name another host names none
+    ["https://usemagpie.ai/a//evil.example/", `${PAGES}/a//evil.example/`],
+    [`https://a.usemagpie.ai/${got.id}/1/app.css?v=1`, `https://${CONTENT}/${got.id}/1/app.css?v=1`],
+    ["https://a.usemagpie.ai//evil.example/", `https://${CONTENT}//evil.example/`],
+    [`http://magpieusercontent.com/a/${got.id}`, `${PAGES}/a/${got.id}`],
+    [`http://${CONTENT}/${got.id}/1/`, `https://${CONTENT}/${got.id}/1/`],
+  ])
+    for (const method of ["GET", "HEAD"]) {
+      const r = await ask(method, from);
+      assert.deepEqual([r.status, r.headers.get("Location")], [301, to], from);
+    }
+  // a page's own fetch of a file follows across the hosts only if told it may
+  assert.equal((await ask("GET", `https://a.usemagpie.ai/${got.id}/1/app.css`)).headers.get("Access-Control-Allow-Origin"), "*");
+  // and where they go answers
+  const w = await ask("GET", `${PAGES}/a/${got.id}`);
+  assert.equal(w.status, 200);
+  assert.match(await w.text(), /<title>Q3 report<\/title>/);
+  assert.equal(await (await ask("GET", `https://${CONTENT}/${got.id}/1/`, { "Sec-Fetch-Dest": "iframe" })).text(), PAGE);
+  // the content opened at the top goes to the link
+  assert.equal((await ask("GET", `https://${CONTENT}/${got.id}/1/`, { "Sec-Fetch-Dest": "document" })).headers.get("Location"), `${PAGES}/a/${got.id}`);
+});
+
+test("shares: the shared pages' domain has none of the site on it, and both answer the API", async () => {
+  const s = setup();
+  s.env.ASSETS = { fetch: async () => new Response("the site") };
+  const ask = (method, url, init) => worker.fetch(new Request(url, { method, ...init }), s.env, s.ctx);
+  for (const path of ["/docs", "/install.sh", "/download/mac", "/groups", "/api/groups", "/api/library", "/index.html", "/a/nope", "/img/magpie-small.svg"]) {
+    const r = await ask("GET", PAGES + path);
+    assert.equal(r.status, 404, path);
+    assert.doesNotMatch(await r.text(), /the site/, path);
+  }
+  const home = await ask("GET", PAGES + "/");
+  assert.deepEqual([home.status, new URL(home.headers.get("Location")).href], [302, "https://usemagpie.ai/"]);
+  // a magpie shares through usemagpie.ai, never sent elsewhere with its
+  // token; the page's own calls go to the page's host
+  for (const host of ["https://usemagpie.ai", PAGES]) {
+    const made = await ask("POST", host + "/api/shares", { body: form({ title: "T", description: "" }, [["index.html", PAGE]]), headers: { "CF-Connecting-IP": "198.51.100.7" } });
+    assert.equal(made.status, 201, host);
+    const got = await made.json();
+    assert.equal(got.url, `${PAGES}/a/${got.id}`);
+    assert.equal((await ask("GET", `${host}/api/shares/${got.id}/bundle`)).status, 200, host);
+    assert.equal((await ask("DELETE", `${host}/api/shares/${got.id}`, { headers: { Authorization: "Bearer " + got.token } })).status, 200, host);
+    assert.equal((await ask("GET", `${host}/api/shares/nope`)).status, 404, host);
+  }
+});
+
 test("shares: OpenGraph preview SVG card and Remix portable bundle endpoint", async () => {
   const s = setup();
   const got = await share(s, [["index.html", PAGE], ["app.css", "p{color:blue}"]], { title: "Metrics <Q4>", description: "Quarterly KPIs" });
@@ -368,7 +423,7 @@ test("shares: OpenGraph preview SVG card and Remix portable bundle endpoint", as
   // Page includes og:image and twitter:card
   const pg = await page(req("GET", `/a/${got.id}`), s.env);
   const html = await pg.text();
-  assert.match(html, new RegExp(`<meta property="og:image" content="https://usemagpie\\.ai/a/${got.id}/og\\.svg">`));
+  assert.match(html, new RegExp(`<meta property="og:image" content="https://magpieusercontent\\.com/a/${got.id}/og\\.svg">`));
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
 
   // /a/<id>/og.svg returns escaped SVG card
