@@ -31,30 +31,31 @@ func TestMarshalBodyIsJSONMarshal(t *testing.T) {
 			{"bytes": []byte("raw bytes"), "raw": json.RawMessage(`{"a":1}`), "raws": []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`{"b":2}`)}},
 			{"ptrs": []ptrMarshaler{{1}, {2}}, "whole": valMarshaler{1, 2, 3}, "strs": []string{"a", "<b>"}},
 			{"<k>": 1, "a\u2028": 2, "z": []int{1, 2, 3}},
+			{"messages": []any{map[string]any{"role": "a"}, map[string]any{"<k>": "v", "é": 1}, "last"}, "tools": map[string]any{"q\"": 2}},
+			{"input": []any{map[string]any{"<k>": "first"}, 1, map[string]any{"<k>": "the third"}}, "other": []any{map[string]any{"é": 1}, map[string]any{"é": "two"}}},
 		}
 	}
-	// kept whole, measured from the first item on, and from the second
-	t.Cleanup(func() { bodyKept = 4 << 20 })
-	for _, kept := range []int{4 << 20, 0, 1} {
-		bodyKept = kept
-		for i, b := range bodies() { // fresh: a spent list is zeroed
-			want, werr := json.Marshal(b)
-			got, gerr := marshalBody(b, "messages")
-			if (werr == nil) != (gerr == nil) || !bytes.Equal(got, want) {
-				t.Errorf("kept %d, body %d:\n got %s (%v)\nwant %s (%v)", kept, i, got, gerr, want, werr)
-			}
+	for i, b := range bodies() { // fresh: a spent list is zeroed
+		want, werr := json.Marshal(b)
+		got, gerr := marshalBody(b, "messages")
+		if (werr == nil) != (gerr == nil) || !bytes.Equal(got, want) {
+			t.Errorf("body %d:\n got %s (%v)\nwant %s (%v)", i, got, gerr, want, werr)
+		}
+		if _, whole := b["<k>"]; !whole && cap(got) > len(got)+1 {
+			t.Errorf("body %d: %d bytes written into %d, not measured as written", i, len(got), cap(got))
 		}
 	}
-	for _, kept := range []int{4 << 20, 0} {
-		bodyKept = kept
-		for _, bad := range []map[string]any{
-			{"messages": []any{1, math.NaN()}},
-			{"x": math.Inf(1)},
-			{"ch": []any{"a", make(chan int)}},
-		} {
-			if _, err := marshalBody(bad, ""); err == nil {
-				t.Errorf("kept %d: marshalBody(%v) took what json.Marshal refuses", kept, bad)
-			}
+	for _, bad := range []map[string]any{
+		{"messages": []any{1, math.NaN()}},
+		{"x": math.Inf(1)},
+		{"ch": []any{"a", make(chan int)}},
+	} {
+		list := bad["messages"]
+		if _, err := marshalBody(bad, "messages"); err == nil {
+			t.Errorf("marshalBody(%v) took what json.Marshal refuses", bad)
+		}
+		if l, ok := list.([]any); ok && l[0] != 1 {
+			t.Errorf("a refused body's list was spent: %v", l)
 		}
 	}
 }
@@ -63,7 +64,7 @@ func TestMarshalBodyIsJSONMarshal(t *testing.T) {
 // and a few MiB: json.Marshal's doubling buffer took it from 45 to 316
 // MiB, and keeping every written item for the body was a copy more
 // (#4004).
-func TestMarshalBodyAllocatesTwoBodies(t *testing.T) {
+func TestMarshalBodyAllocatesOneBody(t *testing.T) {
 	if raceOn {
 		t.Skip("under -race sync.Pool drops what json.Marshal's encoders keep, so each item allocates afresh")
 	}
@@ -85,25 +86,29 @@ func TestMarshalBodyAllocatesTwoBodies(t *testing.T) {
 	stdAlloc, n := peak(func() []byte { b, _ := json.Marshal(body); return b })
 	ownAlloc, _ := peak(func() []byte { b, _ := marshalBody(body, ""); return b })
 	t.Logf("%d MiB body: json.Marshal allocated %d MiB, marshalBody %d MiB", n>>20, stdAlloc>>20, ownAlloc>>20)
-	// the body, the items kept for it and the encoder's buffer: no copy
-	// of every item beside the body (#4004)
-	if ownAlloc > uint64(n)*3/2 {
-		t.Errorf("marshalBody allocated %d MiB for a %d MiB body, want at most 1.5x", ownAlloc>>20, n>>20)
+	// no copy of any item beside the body (#4004)
+	if ownAlloc > uint64(n)*21/20 {
+		t.Errorf("marshalBody allocated %d MiB for a %d MiB body, want the body alone", ownAlloc>>20, n>>20)
+	}
+	// an ordinary chat's too
+	body["messages"] = msgs[:8]
+	ownAlloc, n = peak(func() []byte { b, _ := marshalBody(body, ""); return b })
+	if ownAlloc > uint64(n)*21/20 {
+		t.Errorf("marshalBody allocated %d KiB for a %d KiB body, want the body alone", ownAlloc>>10, n>>10)
 	}
 }
 
 // spentProbe is an item of a list that, as it is written, looks whether
-// the item before it was let go.
+// the item before it was let go. It is read twice, measured first: the
+// last look is the one it is written on.
 type spentProbe struct {
 	list *[]*spentProbe
 	i    int
-	held *[]int
+	held map[int]bool
 }
 
 func (p *spentProbe) MarshalJSON() ([]byte, error) {
-	if p.i > 0 && (*p.list)[p.i-1] != nil {
-		*p.held = append(*p.held, p.i-1)
-	}
+	p.held[p.i-1] = p.i > 0 && (*p.list)[p.i-1] != nil
 	return []byte(`1`), nil
 }
 
@@ -113,20 +118,52 @@ func (p *spentProbe) MarshalJSON() ([]byte, error) {
 // among them, were a copy more at the body's peak (#4004). A list not
 // named spent is left as it was.
 func TestMarshalBodyLetsSpentGo(t *testing.T) {
-	var held []int
+	held := map[int]bool{}
 	list := make([]*spentProbe, 5)
 	for i := range list {
-		list[i] = &spentProbe{list: &list, i: i, held: &held}
+		list[i] = &spentProbe{list: &list, i: i, held: held}
 	}
 	other := []string{"a", "b"}
 	got, err := marshalBody(map[string]any{"messages": list, "other": other}, "messages")
 	if err != nil || string(got) != `{"messages":[1,1,1,1,1],"other":["a","b"]}` {
 		t.Fatalf("wrote %s (%v)", got, err)
 	}
-	if len(held) > 0 {
-		t.Errorf("items %v were still held when the next was written", held)
+	for i, still := range held {
+		if still {
+			t.Errorf("item %d was still held when the next was written", i)
+		}
 	}
 	if other[0] != "a" || other[1] != "b" {
 		t.Errorf("a list not spent was changed: %q", other)
+	}
+}
+
+// htmlPlainTo stops where a byte-at-a-time look does, wherever the byte
+// falls in the eight read at once and whatever is beside it.
+func TestHTMLPlainTo(t *testing.T) {
+	plain := func(c byte) bool {
+		b, _ := json.Marshal(string(rune(c)))
+		return c < 0x80 && string(b) == `"`+string(rune(c))+`"`
+	}
+	for c := range 256 {
+		for at := range 19 {
+			for _, fill := range []byte{' ', 'a', '~', '!', '#', '\'', '=', ';', '?', '[', ']', 0x7f} {
+				b := bytes.Repeat([]byte{fill}, 19)
+				b[at] = byte(c)
+				want := at
+				if plain(byte(c)) {
+					want = len(b)
+				}
+				if got := htmlPlainTo(string(b), 0); got != want {
+					t.Fatalf("%q: stopped at %d, want %d", b, got, want)
+				}
+				if got := htmlPlainTo(string(b), at+1); got != len(b) {
+					t.Fatalf("%q from %d: stopped at %d", b, at+1, got)
+				}
+			}
+		}
+	}
+	if got := htmlPlainTo("", 0); got != 0 {
+		t.Errorf("an empty text: %d", got)
 	}
 }

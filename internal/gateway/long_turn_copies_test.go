@@ -56,10 +56,10 @@ func TestLongTurnCopiedFewTimes(t *testing.T) {
 		allocatedEach(func() { buildChat(r, "m", "api.example.com", false) }))
 }
 
-// marshalSized writes what json.Marshal writes, byte for byte: every
+// appendJSONValue writes what json.Marshal writes, byte for byte: every
 // byte, invalid UTF-8, the HTML characters, U+2028 and U+2029, and the
 // values it leaves to json.Marshal.
-func TestMarshalSizedIsJSONMarshal(t *testing.T) {
+func TestJSONValueIsJSONMarshal(t *testing.T) {
 	var all []byte
 	for c := range 256 {
 		all = append(all, byte(c))
@@ -79,7 +79,7 @@ func TestMarshalSizedIsJSONMarshal(t *testing.T) {
 	}
 	for _, v := range values {
 		want, werr := json.Marshal(v)
-		got, gerr := marshalSized(v)
+		got, gerr := appendJSONValue(nil, v)
 		if (werr == nil) != (gerr == nil) || string(got) != string(want) {
 			t.Errorf("%#v: wrote %s (%v), json.Marshal %s (%v)", v, got, gerr, want, werr)
 		}
@@ -87,7 +87,7 @@ func TestMarshalSizedIsJSONMarshal(t *testing.T) {
 			t.Errorf("%#v: sized %d, json.Marshal wrote %d", v, n, len(want))
 		}
 	}
-	if _, err := marshalSized(map[string]any{"bad": func() {}}); err == nil {
-		t.Error("a value json.Marshal refuses was written")
+	if _, ok := jsonSize(map[string]any{"bad": func() {}}); ok {
+		t.Error("a value json.Marshal refuses was measured")
 	}
 }
