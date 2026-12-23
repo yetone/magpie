@@ -178,7 +178,8 @@ func TestOneTextReadOnceAtOnce(t *testing.T) {
 func TestClaimAfterAnotherRead(t *testing.T) {
 	r := newReader(t, guardChunk)
 	texts := []string{"Alice sent a shared prompt", "a new turn"}
-	units := r.missing(texts, []int{0, 1}, nil)
+	_, miss := r.known(texts, nil)
+	units := r.missing(texts, miss, nil, map[[32]byte]bool{}, nil)
 	if _, err := r.find(context.Background(), texts[:1]); err != nil {
 		t.Fatal(err)
 	}

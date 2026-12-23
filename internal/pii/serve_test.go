@@ -59,7 +59,12 @@ func TestFindJoinsTextsAndMapsBack(t *testing.T) {
 func TestJoinSplitsAtChunkSize(t *testing.T) {
 	long := strings.Repeat("x", chunkSize)
 	texts := []string{"a", "b", long, "c"}
-	chunks, parts := join(pf.missing(texts, []int{0, 1, 2, 3}, nil))
+	_, miss := newReader(t, 0).known(texts, nil)
+	var units []string
+	for _, u := range pf.missing(texts, miss, nil, map[[32]byte]bool{}, nil) {
+		units = append(units, u.s)
+	}
+	chunks, parts := join(units)
 	// the last text first: TestNewestTextReadFirst
 	if len(chunks) != 3 || chunks[0] != "c" || chunks[1] != long || chunks[2] != "b"+sep+"a" {
 		t.Fatalf("chunks = %d: %.20q", len(chunks), chunks)
