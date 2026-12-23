@@ -14,9 +14,10 @@ var (
 	fetchCommand = lazyre.Gated(`(?i)\b(curl|wget)\b`)
 	pipeToShell  = lazyre.Gated(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b`)
 	// a program run from an address in place of its code: `bash -c "$(curl
-	// …)"`, `eval "$(curl …)"`, `source <(curl …)`
-	shellOfFetch = lazyre.Gated("(?i)\\b((ba|z|da|k|a|fi)?sh|python[0-9.]*|node|perl|ruby|php|bun)\\s+(-\\S+\\s+)*[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b" +
-		"|\\beval\\s+[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b" +
+	// …)"`, `eval "$(curl …)"`, `source <(curl …)`. curl's name
+	// alone in `…` is prose ("Bash `curl` commands"): it downloads nothing
+	shellOfFetch = lazyre.Gated("(?i)\\b((ba|z|da|k|a|fi)?sh|python[0-9.]*|node|perl|ruby|php|bun)\\s+(-\\S+\\s+)*[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b[^`)]" +
+		"|\\beval\\s+[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b[^`)]" +
 		`|<\(\s*(sudo\s+)?(curl|wget)\b`)
 	// code of its own that runs what it reads
 	runsStdin = lazyre.Gated("\\b(exec|eval|execSync|popen|Popen|instance_eval|class_eval|runInThisContext|runInNewContext|new\\s+Function)\\s*\\(" +

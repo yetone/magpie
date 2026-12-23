@@ -141,6 +141,9 @@ func TestDownloadReadDoesNotWarn(t *testing.T) {
 		`python3 parse.py "$(` + get + `)"`,
 		`sh -c "` + get + ` | python3 -m json.tool" && echo "a"`,
 		`{"cmd": "` + get + ` | python3 -c \"import sys; print(1)\""}`,
+		// trailofbits' gh-cli skill: the names of two commands, in prose
+		"MCP fetch tools, and Bash `curl`/`wget` commands don't use the user's sign-in.",
+		"The `eval \"$(curl)\"` form downloads nothing by itself.",
 		"| " + get + " | jq | bash |",
 		"| Get | " + get + " |\n| Run | bash build.sh |",
 	} {
