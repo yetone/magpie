@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mem";
@@ -101,31 +102,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const item = (name) => page.locator(".proto-menu .pm-item").filter({ has: page.locator(".pm-name", { hasText: new RegExp(`^${name}$`) }) });
         const kindPick = page.locator(`${view} .lib-memdetail .lib-mempick`).nth(0);
         const scopePick = page.locator(`${view} .lib-memdetail .lib-mempick`).nth(1);
-        // narrow, the form is under the fold: a reader's wheel brings it up,
-        // as the view puts back a scroll it didn't ask for (Playwright's own)
-        // (narrow, the tab bar covers the bottom 70px)
-        const reach = async (i) => {
-          const bottom = 860 - (width < 600 ? 70 : 0);
-          const b = await page.locator(`${view} .lib-memdetail .lib-mempick`).nth(i).boundingBox();
-          if (b.y >= 0 && b.y + b.height <= bottom) return;
-          await page.mouse.move(width / 2, 400);
-          await page.mouse.wheel(0, b.y - 400);
-          await page.waitForFunction(([i, bottom]) => {
-            const r = document.querySelectorAll("#view-library .lib-memdetail .lib-mempick")[i].getBoundingClientRect();
-            return r.top >= 0 && r.bottom <= bottom;
-          }, [i, bottom]);
-        };
-        const pickKind = async (name) => { await reach(0); await kindPick.click(); await item(name).click(); };
-        const pickScope = async (name) => { await reach(1); await scopePick.click(); await item(name).click(); };
+        // Narrow, most of the tab is under the fold, and every control is
+        // brought into sight by the reader's wheel (reader.cjs's reach)
+        // before it is pressed. The page puts back a scroll that isn't the
+        // reader's, Playwright's own before a press included, but only at
+        // the next scroll it hears of: Add pressed that way opened the form
+        // in sight, and the form went back under the fold while a pick in
+        // it was being pressed. Its menu then opened from a pick below the
+        // window, with "Fact" out of reach (#9012).
+        const press = async (control) => { await reach(page, control); await control.click(); };
+        const pickKind = async (name) => { await press(kindPick); await item(name).click(); };
+        const pickScope = async (name) => { await press(scopePick); await item(name).click(); };
         const add = async () => {
-          await page.locator(`${view} .lib-memadd`).click();
+          await press(page.locator(`${view} .lib-memadd`));
           await page.locator(`${view} textarea[data-lib="mem:new"]`).waitFor();
         };
         // saved: what it was sent with
         const remember = async (text) => {
           const n = sent.length;
           await page.locator(`${view} textarea[data-lib="mem:new"]`).fill(text);
-          await page.locator(`${view} .lib-memdetail .primary`).click();
+          await press(page.locator(`${view} .lib-memdetail .primary`));
           await page.waitForFunction(() => !document.querySelector("#view-library .lib-memdetail"));
           assert.equal(sent.length, n + 1);
           const s = sent.at(-1);
@@ -134,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
 
         // narrowed to the project: a preference still holds everywhere
-        await page.locator(`${view} .lib-memscope`).click();
+        await press(page.locator(`${view} .lib-memscope`));
         await item("magpie").click();
         await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-mems .lib-mem").length === 1);
         await add();
@@ -165,17 +161,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await remember("Tabs, not spaces, here"), ["preference", "project:p1"]);
 
         // edited: its own place, whatever the kind becomes
-        await rows.filter({ hasText: "Use pnpm" }).click();
+        await press(rows.filter({ hasText: "Use pnpm" }));
         await page.locator(`${view} textarea[data-lib="mem:m1"]`).waitFor();
         await pickKind(w.preference);
         assert.equal(await scopePick.textContent(), "magpie");
-        await page.locator(`${view} .lib-memdetail .primary`).click();
+        await press(page.locator(`${view} .lib-memdetail .primary`));
         await page.waitForFunction(() => !document.querySelector("#view-library .lib-memdetail"));
         const e = sent.at(-1).body;
         assert.deepEqual([e.id, e.kind, e.scope], ["m1", "preference", "project:p1"]);
 
         // narrowed to none: no project to hold in, so a fact holds everywhere
-        await page.locator(`${view} .lib-memscope`).click();
+        await press(page.locator(`${view} .lib-memscope`));
         await page.locator(".proto-menu .pm-item").first().click();
         await add();
         await pickKind(w.fact);

@@ -3881,7 +3881,10 @@ skips what it was to check (#7735, the Library's memory rows). Look up and
 measure in one `page.evaluate`, or in `locator.evaluateAll()`, which does
 both in one message: `one-step.cjs` has `boxes` (every box wanted, all at
 one moment), `cutOff` (parts that reach out of their box) and `overflows`
-(text wider than its element).
+(text wider than its element). A control is brought into sight
+by the reader's wheel before it is pressed (`reach` in `reader.cjs`): the
+page puts back a scroll of Playwright's own, sometimes only once the next
+control is being pressed (#9012, `library-memory-scope.test.cjs`).
 
 ## A page's first load has a minute
 
