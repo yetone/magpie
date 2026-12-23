@@ -21,10 +21,11 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-// rtUp is a realtime vendor: DashScope's /api-ws/v1/realtime and OpenAI's
-// /v1/realtime. Each text frame comes back as {"type":"echo","got":…},
-// a binary frame as it came, a response.create gets a response.done with
-// usage, and {"type":"close.me"} closes the session 1000 "bye".
+// rtUp is a realtime vendor: DashScope's /api-ws/v1/realtime, OpenAI's
+// /v1/realtime and OpenRouter's /api/alpha/realtime. Each text frame comes
+// back as {"type":"echo","got":…}, a binary frame as it came, a
+// response.create gets a response.done with usage, and {"type":"close.me"}
+// closes the session 1000 "bye".
 type rtUp struct {
 	mu     sync.Mutex
 	opened []*http.Request
@@ -34,7 +35,7 @@ type rtUp struct {
 }
 
 func (u *rtUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/api-ws/v1/realtime" && r.URL.Path != "/v1/realtime" {
+	if r.URL.Path != "/api-ws/v1/realtime" && r.URL.Path != "/v1/realtime" && r.URL.Path != "/api/alpha/realtime" {
 		http.Error(w, `{"error":{"message":"no such path"}}`, http.StatusNotFound)
 		return
 	}

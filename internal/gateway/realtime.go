@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -41,8 +42,9 @@ import (
 // session opened with a key ends when the key is no longer on.
 //
 // A provider's realtime address is its OpenAI-style base's: DashScope's
-// (…/compatible-mode/v1) at /api-ws/v1/realtime on the same host, any
-// other at base + /realtime (OpenAI's /v1/realtime).
+// (…/compatible-mode/v1) at /api-ws/v1/realtime on the same host,
+// OpenRouter's at /api/alpha/realtime, any other at base + /realtime
+// (OpenAI's /v1/realtime).
 
 var (
 	// realtimeDial bounds the upstream handshake
@@ -234,6 +236,11 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		u, why := realtimeURL(try.p, try.model)
 		var err error
 		code := http.StatusBadRequest
+		if why == "" && isOpenRouter(try.p) {
+			if u, err = openRouterOptions(u, r, try.unmasked()); err != nil {
+				why, code = err.Error(), maskStatus(err)
+			}
+		}
 		if why != "" {
 			err = errors.New(why)
 		} else {
@@ -450,15 +457,56 @@ func realtimeURL(p provider.Provider, model string) (string, string) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return "", p.Name + "'s address isn't one a WebSocket is opened at"
 	}
-	if dashScopeBase(base) {
+	switch {
+	case dashScopeBase(base):
 		u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/compatible-mode/v1") + "/api-ws/v1/realtime"
-	} else {
+	case isOpenRouter(p):
+		// not beside its /api/v1, where /realtime is a 404
+		// (openrouter.ai/docs/guides/overview/multimodal/realtime)
+		u.Path = "/api/alpha/realtime"
+	default:
 		u.Path = strings.TrimRight(u.Path, "/") + "/realtime"
 	}
 	q := u.Query()
 	q.Set("model", model)
 	u.RawQuery = q.Encode()
 	return u.String(), ""
+}
+
+// openRouterOptions is u with the client's own query parameters:
+// OpenRouter serves some realtime models in their vendor's protocol, and
+// ElevenLabs' and AssemblyAI's take the language and the sample rate
+// there. They are masked as a frame is. One that names a model stays
+// out, since the key was checked for the session's model alone, and so
+// does what was meant for magpie.
+func openRouterOptions(u string, r *http.Request, unmasked bool) (string, error) {
+	asked := r.URL.Query()
+	for k := range asked {
+		if name := strings.ToLower(k); strings.Contains(name, "model") || slices.Contains([]string{"key", "api_key", "token", SelfParam}, name) {
+			delete(asked, k)
+		}
+	}
+	if len(asked) == 0 {
+		return u, nil
+	}
+	mask, err := realtimeMaskFor(r, unmasked)
+	if err != nil {
+		return "", err
+	}
+	if mask != nil {
+		b, err := json.Marshal(asked)
+		if err != nil {
+			return "", err
+		}
+		if b, err = mask.out(b); err != nil {
+			return "", err
+		}
+		asked = nil
+		if err := json.Unmarshal(b, &asked); err != nil {
+			return "", err
+		}
+	}
+	return u + "&" + asked.Encode(), nil
 }
 
 // dialRealtime opens the session at the provider's realtime address,
@@ -558,7 +606,7 @@ func (rm *realtimeMask) in(b []byte) []byte {
 // audioFrame: a frame that carries base64 audio and nothing else, which
 // isn't masked (a run of base64 can look like a key) or read for values.
 func audioFrame(typ string) bool {
-	return typ == "input_audio_buffer.append" || typ == "input_audio.append" || strings.HasSuffix(typ, "audio.delta")
+	return typ == "input_audio_buffer.append" || strings.HasSuffix(typ, "input_audio.append") || strings.HasSuffix(typ, "audio.delta")
 }
 
 type realtimeSession struct {

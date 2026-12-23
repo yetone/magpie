@@ -6149,8 +6149,14 @@ goes to one model. The session opens at the provider's realtime address
 Bailian's and both Token Plans') at `/api-ws/v1/realtime` on the same host,
 as Alibaba gives the Token Plan's `qwen-audio-3.0-realtime-plus`
 (https://platform.qianwenai.com/docs/token-plan/best-practices/realtime-voice),
-any other at base + `/realtime`. It is signed as the provider's requests
-are (`Sign`, `stampUA`, the provider's proxy and RPM through `metered`),
+OpenRouter's at `/api/alpha/realtime`, not beside its `/api/v1`, where it
+is a 404 (https://openrouter.ai/docs/guides/overview/multimodal/realtime;
+Armitage on Discord, `TestRealtimeOpenRouterSpeech`), any other at base +
+`/realtime`. OpenRouter serves some of these models in their vendor's own
+protocol, whose options are query parameters, so for it the client's are
+passed on, masked as a frame is, less any that names a model or carries
+magpie's key (`openRouterOptions`, `TestRealtimeOpenRouterOptions`). It is
+signed as the provider's requests are (`Sign`, `stampUA`, the provider's proxy and RPM through `metered`),
 each try in turn until one opens, and a vendor's refusal is answered with
 its status and message before the client is upgraded. The client's
 subprotocols go on less `openai-insecure-api-key.*`,
@@ -6166,8 +6172,8 @@ dialled). A session opened with a gateway key is closed once the key is no
 longer on (`realtimeKeyCheck`). Frames go both ways as they came; a
 client's text frame is masked as the settings say (failing closed: the
 session ends with a policy-violation close), the vendor's get the values
-back, and audio frames (`input_audio_buffer.append`, `*audio.delta`) are
-neither (`TestRealtimeMasked`). A key held to some models is held inside
+back, and audio frames (`input_audio_buffer.append`, `*input_audio.append`,
+`*audio.delta`) are neither (`TestRealtimeMasked`). A key held to some models is held inside
 the session too (`realtimeHold`, `heldFrame`): a model that a
 `session.update` or a `response.create` names and the key may not use is
 taken out as it is from a chat (`heldBody`), and a transcription asked of
@@ -6179,7 +6185,9 @@ came, an event in a binary frame is read as one in a text frame, and a text
 frame that isn't a JSON object ends the session
 (`TestRealtimeHeldKeyNamesNoOtherModel`). Each `response.done` with `usage` is a row
 in the usage ledger, operation `realtime`, its cached input as
-`CacheRead`; the session is one call on the Routing page with the sum.
+`CacheRead`; the session is one call on the Routing page with the sum. A
+vendor's protocol without `response.done` (Inworld's by the character,
+AssemblyAI's by the minute, both through OpenRouter) leaves no tokens there.
 Either side's close is given to the other with its code and reason. When
 the gateway ends, every session is closed going away (`realtimeSessions`),
 since its connection was taken from the server.
