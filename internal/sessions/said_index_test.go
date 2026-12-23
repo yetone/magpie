@@ -14,13 +14,13 @@ import (
 
 func TestSaidWords(t *testing.T) {
 	var got []string
-	saidWords("Fix the OAuth-login, 修复登录问题 ok", func(w string) { got = append(got, w) })
+	saidWords("Fix the OAuth-login, 修复登录问题 ok", func(w []byte, _ saidKind) { got = append(got, string(w)) })
 	want := []string{"fix", "the", "oauth", "login", "修复", "复登", "登录", "录问", "问题", "题", "ok"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("words %q, want %q", got, want)
 	}
 	got = nil
-	saidWords(strings.Repeat("a", 100), func(w string) { got = append(got, w) })
+	saidWords(strings.Repeat("a", 100), func(w []byte, _ saidKind) { got = append(got, string(w)) })
 	if len(got) != 1 || len(got[0]) != saidWordMax {
 		t.Fatalf("a long run: %q", got)
 	}

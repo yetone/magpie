@@ -37,13 +37,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/catalog"
 )
@@ -218,6 +219,16 @@ func ForgetSaid() {
 	saidIdx.listed = false
 }
 
+// saidTuned has FTS5 write and merge less while the index is filled: it
+// gathers up to 4 MB of a batch's words before it writes them as a segment (1
+// by itself), and merges segments once there are eight of a size, not four. A
+// word is then looked up in a few segments more, which a search doesn't feel.
+// The index keeps both, so they are written once.
+var saidTuned = []string{
+	`INSERT INTO said(said, rank) SELECT 'hashsize', 4194304 WHERE NOT EXISTS (SELECT 1 FROM said_config WHERE k = 'hashsize' AND v = 4194304)`,
+	`INSERT INTO said(said, rank) SELECT 'automerge', 8 WHERE NOT EXISTS (SELECT 1 FROM said_config WHERE k = 'automerge' AND v = 8)`,
+}
+
 func (x *saidIndex) open() (*sql.DB, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -254,6 +265,9 @@ func (x *saidIndex) open() (*sql.DB, error) {
 			db.Close()
 			return nil, err
 		}
+	}
+	for _, q := range saidTuned {
+		db.Exec(q) // it is only slower without
 	}
 	os.Chmod(file, 0o600)
 	x.db, x.file = db, file
@@ -332,6 +346,13 @@ func (x *saidIndex) refresh(db *sql.DB) {
 			saidDrop(db, k)
 		}
 	}
+	var words saidWordSet
+	batch := saidBatch{db: db, wrote: func(n int) {
+		x.mu.Lock()
+		x.indexed += n
+		x.mu.Unlock()
+	}}
+	defer batch.flush()
 	for _, ss := range list {
 		if x.quit.Load() {
 			return
@@ -344,16 +365,18 @@ func (x *saidIndex) refresh(db *sql.DB) {
 		if !Reads(ss.s.Agent) {
 			continue
 		}
-		var err error
+		w := saidWritten{key: k, path: ss.s.Path, sig: ss.sig, drop: true}
+		from := int64(0)
 		if had && ss.grow && r.path == ss.s.Path && ss.size >= r.upto {
-			err = saidRead(db, k, ss, r.upto, false)
-		} else {
-			err = saidRead(db, k, ss, 0, true)
+			// what it holds stays, and the rest is added
+			w.drop, from = false, r.upto
 		}
-		if err == nil {
-			x.mu.Lock()
-			x.indexed++
-			x.mu.Unlock()
+		var err error
+		if w.upto, err = saidRead(ss, from, &words); err == nil {
+			w.chunks = words.take()
+			batch.add(w)
+		} else {
+			words.take()
 		}
 	}
 }
@@ -381,6 +404,15 @@ func saidDrop(db *sql.DB, key string) {
 }
 
 func saidDropIn(tx *sql.Tx, key string) error {
+	// a DELETE has FTS5 write the words it gathered, even one of no rows
+	var has bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM chunks WHERE key = ?)`, key).Scan(&has); err != nil {
+		return err
+	}
+	if !has {
+		_, err := tx.Exec(`DELETE FROM files WHERE key = ?`, key)
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM said WHERE rowid IN (SELECT rowid FROM chunks WHERE key = ?)`, key); err != nil {
 		return err
 	}
@@ -391,45 +423,16 @@ func saidDropIn(tx *sql.Tx, key string) error {
 	return err
 }
 
-// saidRead reads what was said in a session, from the byte from on when
-// it grows (else whole, its rows dropped first), into the index.
-func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) error {
-	var chunks []string
-	words := map[string]struct{}{}
-	flush := func() {
-		if len(words) == 0 {
-			return
-		}
-		var b strings.Builder
-		for w := range words {
-			b.WriteString(w)
-			b.WriteByte(' ')
-		}
-		chunks = append(chunks, b.String())
-		clear(words)
-	}
+// saidRead gathers the words said in a session, from the byte from on
+// when it grows, and says up to which byte it was read.
+func saidRead(ss saidSession, from int64, words *saidWordSet) (upto int64, err error) {
 	add := func(_ bool, p Part) bool {
-		if indexed(p) {
-			put := func(w string) { words[w] = struct{}{} }
-			saidWords(p.Text, put)
-			// and with its URL escapes undone: %2Fapi.example.com is
-			// "2fapi" as written, and api.example.com found it not
-			if plain, escaped := urlUnescaped(p.Text); escaped {
-				saidWords(plain, put)
-			}
-			if len(words) >= saidChunk {
-				flush()
-			}
-		}
+		words.text(p)
 		return true
 	}
-	upto := ss.size
-	var err error
+	upto = ss.size
 	if ss.grow {
 		upto = lineEnd(ss.s.Path, ss.size)
-		if whole {
-			from = 0
-		}
 		c := Call{Agent: ss.s.Agent, File: ss.s.Path, From: from, To: upto}
 		if ss.s.Agent == "codex" {
 			err = codexContentOf(c, codexIndexLine, add)
@@ -440,48 +443,9 @@ func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) er
 		err = readTranscriptOf(ss.s, nil, add)
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
-		return err
+		return 0, err
 	}
-	flush()
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if whole {
-		if err := saidDropIn(tx, key); err != nil {
-			return err
-		}
-	}
-	if len(chunks) > 0 {
-		insChunk, err := tx.Prepare(`INSERT INTO chunks(key) VALUES(?)`)
-		if err != nil {
-			return err
-		}
-		defer insChunk.Close()
-		insSaid, err := tx.Prepare(`INSERT INTO said(rowid, t) VALUES(?, ?)`)
-		if err != nil {
-			return err
-		}
-		defer insSaid.Close()
-		for _, c := range chunks {
-			r, err := insChunk.Exec(key)
-			if err != nil {
-				return err
-			}
-			id, err := r.LastInsertId()
-			if err != nil {
-				return err
-			}
-			if _, err := insSaid.Exec(id, c); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := tx.Exec(`INSERT INTO files(key, path, sig, upto) VALUES(?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET path = excluded.path, sig = excluded.sig, upto = excluded.upto`, key, ss.s.Path, ss.sig, upto); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return upto, nil
 }
 
 // indexed says whether the index keeps a part's words: what the user or
@@ -526,34 +490,106 @@ func lineEnd(path string, size int64) int64 {
 
 // cjk is a letter written without spaces between words.
 func cjk(r rune) bool {
-	return unicode.Is(unicode.Han, r) || unicode.In(r, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+	switch {
+	case r < 0x1100: // Hangul's first
+		return false
+	case r >= 0x4e00 && r <= 0x9fff: // CJK Unified Ideographs
+		return true
+	}
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 }
 
-// saidRuns tells each a run of text the index keeps words of: letters
-// and digits lowered, a run of Chinese, Japanese or Korean (han) apart.
-func saidRuns(text string, each func(run []rune, han bool)) {
-	var run []rune
-	han := false
-	end := func() {
-		if len(run) > 0 {
-			each(run, han)
-			run = run[:0]
+// saidKind is what a word saidWords tells is.
+type saidKind uint8
+
+const (
+	saidRun   saidKind = iota // a run of letters and digits
+	saidPair                  // two CJK characters side by side
+	saidLast                  // the last CJK character of several
+	saidAlone                 // a CJK character with none beside it
+)
+
+// saidLow is an ASCII letter or digit as the index keeps it, lowered; 0
+// for any other character.
+var saidLow = func() (low [utf8.RuneSelf]byte) {
+	for c := range low {
+		switch {
+		case 'a' <= c && c <= 'z' || '0' <= c && c <= '9':
+			low[c] = byte(c)
+		case 'A' <= c && c <= 'Z':
+			low[c] = byte(c) + 'a' - 'A'
 		}
 	}
-	for _, r := range text {
+	return low
+}()
+
+// saidWords tells emit each word of text, as the index keeps them: a run
+// of letters and digits, lowered (its first saidWordMax runes), and in
+// Chinese, Japanese and Korean each two characters side by side, and the
+// last one of a run alone, so that one character is found by its start.
+// word is emit's until it returns. Every byte of every session goes
+// through here when the index is first made, so no word is a string yet.
+func saidWords(text string, emit func(word []byte, kind saidKind)) {
+	var room [saidWordMax * utf8.UTFMax]byte
+	run := room[:0] // the run's first runes, or the CJK character before
+	n := 0          // the run's runes
+	han := false
+	end := func() {
+		switch {
+		case n == 0:
+			return
+		case !han:
+			emit(run, saidRun)
+		case n == 1:
+			emit(run, saidAlone)
+		default:
+			emit(run, saidLast)
+		}
+		run, n = run[:0], 0
+	}
+	for i := 0; i < len(text); {
+		if c := text[i]; c < utf8.RuneSelf {
+			i++
+			low := saidLow[c]
+			if low == 0 {
+				if n > 0 {
+					end()
+				}
+				continue
+			}
+			if han {
+				end()
+				han = false
+			}
+			if n < saidWordMax {
+				run = append(run, low)
+			}
+			n++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		i += size
 		switch {
 		case cjk(r):
 			if !han {
 				end()
+				han = true
 			}
-			han = true
-			run = append(run, r)
+			one := len(run)
+			run = utf8.AppendRune(run, r)
+			if n++; n > 1 {
+				emit(run, saidPair)
+				run = run[:copy(run, run[one:])]
+			}
 		case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r):
 			if han {
 				end()
+				han = false
 			}
-			han = false
-			run = append(run, unicode.ToLower(r))
+			if n < saidWordMax {
+				run = utf8.AppendRune(run, unicode.ToLower(r))
+			}
+			n++
 		default:
 			end()
 		}
@@ -561,45 +597,21 @@ func saidRuns(text string, each func(run []rune, han bool)) {
 	end()
 }
 
-// saidWords tells emit each word of text, as the index keeps them: a run
-// of letters and digits (its first saidWordMax runes), and in Chinese,
-// Japanese and Korean each two characters side by side, and the last
-// one of a run alone, so that one character is found by its start.
-func saidWords(text string, emit func(string)) {
-	saidRuns(text, func(run []rune, han bool) {
-		if !han {
-			emit(string(run[:min(len(run), saidWordMax)]))
-			return
-		}
-		for i := 0; i+1 < len(run); i++ {
-			emit(string(run[i : i+2]))
-		}
-		emit(string(run[len(run)-1:]))
-	})
-}
-
 // saidTerms are the FTS5 queries a needle's words make, each to be held
 // by a session: a word by its start, two CJK characters side by side as
 // they are, and one standing alone by its start.
 func saidTerms(needle string) []string {
 	var out []string
-	seen := map[string]bool{}
-	put := func(q string) {
-		if !seen[q] {
-			seen[q] = true
-			out = append(out, q)
+	saidWords(needle, func(word []byte, kind saidKind) {
+		q := `"` + string(word) + `"`
+		switch kind {
+		case saidRun, saidAlone:
+			q += "*"
+		case saidLast:
+			return // the pair before holds it
 		}
-	}
-	saidRuns(needle, func(run []rune, han bool) {
-		switch {
-		case !han:
-			put(`"` + string(run[:min(len(run), saidWordMax)]) + `"*`)
-		case len(run) == 1:
-			put(`"` + string(run) + `"*`)
-		default:
-			for i := 0; i+1 < len(run); i++ {
-				put(`"` + string(run[i:i+2]) + `"`)
-			}
+		if !slices.Contains(out, q) {
+			out = append(out, q)
 		}
 	})
 	return out

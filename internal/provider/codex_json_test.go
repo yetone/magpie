@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // beforeDecode is how codexBody read a body before decodeObject.
@@ -82,7 +84,7 @@ func jsonDeep(body string) bool {
 			in = !in
 		case in:
 		case c == '{' || c == '[':
-			if depth++; depth > jsonMaxDepth {
+			if depth++; depth > jsonread.MaxDepth {
 				return true
 			}
 		case c == '}' || c == ']':
@@ -112,16 +114,16 @@ func sameDecode(t *testing.T, body string) {
 }
 
 // decodeObject reads every body as the Decoder (UseNumber) did, refuses
-// what it refused, and leaves only bodies nested past jsonMaxDepth to it:
+// what it refused, and leaves only bodies nested past jsonread.MaxDepth to it:
 // escapes, surrogates, invalid UTF-8, control characters, numbers,
 // duplicate names, trailing data, and every truncation of a real body.
 func TestDecodeObjectSameAsDecoder(t *testing.T) {
 	for _, c := range jsonCases() {
 		sameDecode(t, c)
 	}
-	for _, n := range []int{jsonMaxDepth, jsonMaxDepth + 1} {
+	for _, n := range []int{jsonread.MaxDepth, jsonread.MaxDepth + 1} {
 		deep := `{"a":` + strings.Repeat("[", n-1) + strings.Repeat("]", n-1) + `}`
-		if _, ok := decodeObject([]byte(deep)); ok != (n == jsonMaxDepth) {
+		if _, ok := decodeObject([]byte(deep)); ok != (n == jsonread.MaxDepth) {
 			t.Fatalf("depth %d: decodeObject ok=%v", n, ok)
 		}
 	}

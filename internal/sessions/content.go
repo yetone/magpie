@@ -362,58 +362,28 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		if keep != nil && !keep(b) {
 			return true
 		}
-		var l struct {
-			Payload struct {
-				Type      string          `json:"type"`
-				Role      string          `json:"role"`
-				Name      string          `json:"name"`
-				Arguments string          `json:"arguments"`
-				Input     string          `json:"input"`
-				Output    json.RawMessage `json:"output"`
-				Content   []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-				Summary []struct {
-					Text string `json:"text"`
-				} `json:"summary"`
-				Action struct {
-					Command []string `json:"command"`
-				} `json:"action"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(b, &l) != nil {
+		p, ok := cxItemOf(b)
+		if !ok {
 			return true
-		}
-		p := &l.Payload
-		words := func() string {
-			var s []string
-			for _, x := range p.Content {
-				s = append(s, x.Text)
-			}
-			return strings.Join(s, "\n")
 		}
 		switch p.Type {
 		case "message":
 			switch p.Role {
 			case "user":
-				return add(true, textPart("user", words()))
+				return add(true, textPart("user", p.Content))
 			case "assistant":
-				return add(false, textPart("assistant", words()))
+				return add(false, textPart("assistant", p.Content))
 			}
 		case "reasoning", "magpie_reasoning": // magpie_reasoning: PortCodexRolloutsLeft
-			var s []string
-			for _, x := range p.Summary {
-				s = append(s, x.Text)
-			}
-			return add(false, Part{Role: "assistant", Kind: "thinking", Text: strings.Join(s, "\n\n")})
+			return add(false, Part{Role: "assistant", Kind: "thinking", Text: p.Summary})
 		case "function_call":
 			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: pretty(json.RawMessage(p.Arguments))})
 		case "custom_tool_call":
 			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: p.Input})
 		case "local_shell_call":
-			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: "shell", Text: strings.Join(p.Action.Command, " ")})
+			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: "shell", Text: p.Command})
 		case "function_call_output", "custom_tool_call_output":
-			return add(true, Part{Role: "tool", Kind: "tool_result", Text: codexOutput(p.Output)})
+			return add(true, Part{Role: "tool", Kind: "tool_result", Text: p.Output})
 		}
 		return true
 	})
@@ -422,6 +392,9 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 
 // codexOutput is what a tool answered: words, or an object with them in.
 func codexOutput(raw json.RawMessage) string {
+	if len(raw) > 0 && raw[0] == '[' {
+		return string(raw) // neither, and may be megabytes of a picture
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s

@@ -1,0 +1,183 @@
+package sessions
+
+import (
+	"database/sql"
+	"strings"
+	"time"
+)
+
+// What is read of the sessions goes into the search's index several
+// sessions at a time. A commit has FTS5 write what it holds as a segment
+// of its own, merge it with those before it and wait for the disk, and
+// with one a session that was two fifths of the CPU the first index took.
+
+const (
+	// saidBatchBytes is how many bytes of words are held before they are
+	// written
+	saidBatchBytes = 4 << 20
+	// saidBatchTime is how long they are held at most, so that a search
+	// made while the index is being filled finds what was just read
+	saidBatchTime = 2 * time.Second
+)
+
+// saidWritten is what the index is given of one session.
+type saidWritten struct {
+	key, path, sig string
+	upto           int64
+	drop           bool     // what the index holds of it, another magpie's too, goes first
+	chunks         []string // its words, saidChunk of them in one
+}
+
+// saidBatch are the sessions read and not written yet.
+type saidBatch struct {
+	db    *sql.DB
+	wrote func(n int) // told how many sessions a write put in the index
+
+	held  []saidWritten
+	bytes int
+	since time.Time // when the first of them was read
+}
+
+func (b *saidBatch) add(w saidWritten) {
+	if len(b.held) == 0 {
+		b.since = time.Now()
+	}
+	b.held = append(b.held, w)
+	for _, c := range w.chunks {
+		b.bytes += len(c)
+	}
+	if b.bytes >= saidBatchBytes || time.Since(b.since) >= saidBatchTime {
+		b.flush()
+	}
+}
+
+// flush writes what is held. A write that fails is made again a session
+// at a time, so that one the database won't take keeps no other out.
+func (b *saidBatch) flush() {
+	if len(b.held) == 0 {
+		return
+	}
+	n := len(b.held)
+	if saidWrite(b.db, b.held) != nil {
+		n = 0
+		for i := range b.held {
+			if len(b.held) > 1 && saidWrite(b.db, b.held[i:i+1]) == nil {
+				n++
+			}
+		}
+	}
+	clear(b.held)
+	b.held, b.bytes = b.held[:0], 0
+	if n > 0 {
+		b.wrote(n)
+	}
+}
+
+// saidWrite puts what was read of the sessions into the index, all of it
+// or none.
+func saidWrite(db *sql.DB, all []saidWritten) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	insChunk, err := tx.Prepare(`INSERT INTO chunks(key) VALUES(?)`)
+	if err != nil {
+		return err
+	}
+	defer insChunk.Close()
+	insSaid, err := tx.Prepare(`INSERT INTO said(rowid, t) VALUES(?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer insSaid.Close()
+	insFile, err := tx.Prepare(`INSERT INTO files(key, path, sig, upto) VALUES(?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET path = excluded.path, sig = excluded.sig, upto = excluded.upto`)
+	if err != nil {
+		return err
+	}
+	defer insFile.Close()
+	for i := range all {
+		w := &all[i]
+		if w.drop {
+			if err := saidDropIn(tx, w.key); err != nil {
+				return err
+			}
+		}
+		for _, c := range w.chunks {
+			r, err := insChunk.Exec(w.key)
+			if err != nil {
+				return err
+			}
+			id, err := r.LastInsertId()
+			if err != nil {
+				return err
+			}
+			if _, err := insSaid.Exec(id, c); err != nil {
+				return err
+			}
+		}
+		if _, err := insFile.Exec(w.key, w.path, w.sig, w.upto); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// saidWordSet are the words of a session read into the index, each once
+// in a chunk. It is used again for the next session.
+type saidWordSet struct {
+	words  map[string]struct{}
+	bytes  int // of the words, a space after each
+	chunks []string
+}
+
+func (s *saidWordSet) put(word []byte, _ saidKind) {
+	if _, ok := s.words[string(word)]; ok {
+		return
+	}
+	if s.words == nil {
+		s.words = map[string]struct{}{}
+	}
+	s.words[string(word)] = struct{}{}
+	s.bytes += len(word) + 1
+}
+
+// cut ends the chunk being gathered.
+func (s *saidWordSet) cut() {
+	if len(s.words) == 0 {
+		return
+	}
+	var b strings.Builder
+	b.Grow(s.bytes)
+	for w := range s.words {
+		b.WriteString(w)
+		b.WriteByte(' ')
+	}
+	s.chunks = append(s.chunks, b.String())
+	clear(s.words)
+	s.bytes = 0
+}
+
+// take gives the chunks gathered and starts again.
+func (s *saidWordSet) take() []string {
+	s.cut()
+	out := s.chunks
+	s.chunks = nil
+	return out
+}
+
+// text gathers the words of a part.
+func (s *saidWordSet) text(p Part) {
+	if !indexed(p) {
+		return
+	}
+	saidWords(p.Text, s.put)
+	// and with its URL escapes undone: %2Fapi.example.com is
+	// "2fapi" as written, and api.example.com found it not
+	if plain, escaped := urlUnescaped(p.Text); escaped {
+		saidWords(plain, s.put)
+	}
+	if len(s.words) >= saidChunk {
+		s.cut()
+	}
+}
