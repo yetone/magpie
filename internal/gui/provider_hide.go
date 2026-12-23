@@ -167,7 +167,7 @@ func hideWords(p provider.Provider) []string {
 			add(p.ID)
 		}
 	}
-	urls := []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Website, p.KeysURL, p.ModelsURL, p.BalanceURL, p.MediaURL}
+	urls := []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions, p.Website, p.KeysURL, p.ModelsURL, p.BalanceURL, p.MediaURL}
 	urls = append(urls, p.Addresses...)
 	for _, u := range urls {
 		h := provider.HostOf(u)

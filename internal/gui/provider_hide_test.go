@@ -92,6 +92,8 @@ func TestHideWordsKeepsPartnerPresetsInSight(t *testing.T) {
 		{"partner as it came", provider.Provider{ID: "wandapi", Name: "WandAPI", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1", Gemini: "https://api.wandapi.ai", Website: "https://wandapi.ai"}, nil},
 		{"partner's second, numbered by magpie", provider.Provider{ID: "wandapi-2", Name: "WandAPI 2", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1"}, nil},
 		{"partner named by the user", provider.Provider{ID: "wandapi-alice", Name: "WandAPI · alice", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1"}, []string{"WandAPI · alice", "wandapi-alice"}},
+		{"partner asked for decisions at user's private host", provider.Provider{ID: "wandapi", Name: "WandAPI", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1", Decisions: "https://my-decider.example.com/v1"}, []string{"https://my-decider.example.com/v1", "my-decider.example.com"}},
+		{"partner asked for decisions at OpenAI", provider.Provider{ID: "wandapi", Name: "WandAPI", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1", Decisions: "https://api.openai.com/v1"}, nil},
 		{"partner pointed at user's private host", provider.Provider{ID: "wandapi", Name: "WandAPI", Preset: "wandapi", Chat: "https://my-proxy.example.com/v1"}, []string{"https://my-proxy.example.com/v1", "my-proxy.example.com"}},
 	}
 	for _, c := range cases {
