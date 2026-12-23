@@ -1847,7 +1847,9 @@ usemagpie.ai, so its visitors use it together
     JPEG frame streaming (1 fps deduplicated), `holdTurn`/`endTurn` VAD toggling,
     text and barge-in into the events of OpenAI/Qwen/OpenRouter Realtime
     or Gemini Live `BidiGenerateContent`; a call with no such model is
-    `mode: "pipeline"`.
+    `mode: "pipeline"`. One OpenAI has ended is passed over from its last
+    day (`ModelEnded`), but never when the page named it.
+    `TestCallVoicePassesOverAnEndedModel`.
   - It dials no provider itself. `callUpstream` opens the session at this
     gateway's own `/v1/realtime`, in process, so a page's voice is
     [a Realtime session](gateway-routing.md#a-realtime-session) like any

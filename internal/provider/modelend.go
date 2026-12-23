@@ -24,9 +24,9 @@ import (
 type modelEnd struct{ on, next string }
 
 // openAIEnds are the days OpenAI's deprecations page gives for the models
-// magpie's Settings pick from other than chat models, for a list with no
-// shutdown_date: https://developers.openai.com/api/docs/deprecations
-// (read 2026-12-23).
+// magpie's Settings pick from other than chat models, and those a page's
+// call speaks with, for a list with no shutdown_date:
+// https://developers.openai.com/api/docs/deprecations (read 2026-12-23).
 //
 // next is by https://developers.openai.com/api/docs/pricing, read the same
 // day: gpt-transcribe is $0.0045 a minute, whisper-1, gpt-4o-transcribe
@@ -46,6 +46,19 @@ var openAIEnds = map[string]modelEnd{
 	"gpt-4o-transcribe-diarize":         {on: "2027-02-26", next: "gpt-transcribe"},
 	"gpt-4o-mini-transcribe":            {on: "2027-02-26"},
 	"gpt-4o-mini-transcribe-2025-12-15": {on: "2027-02-26"},
+
+	"gpt-4o-realtime-preview-2024-10-01":      {on: "2025-10-10"},
+	"gpt-4o-realtime-preview":                 {on: "2026-05-07"},
+	"gpt-4o-realtime-preview-2024-12-17":      {on: "2026-05-07"},
+	"gpt-4o-realtime-preview-2025-06-03":      {on: "2026-05-07"},
+	"gpt-4o-mini-realtime-preview":            {on: "2026-05-07"},
+	"gpt-4o-mini-realtime-preview-2024-12-17": {on: "2026-05-07"},
+	"gpt-realtime-mini-2025-10-06":            {on: "2026-07-23"},
+	"gpt-realtime":                            {on: "2027-01-20"},
+	"gpt-realtime-2025-08-28":                 {on: "2027-01-20"},
+	"gpt-realtime-mini":                       {on: "2027-01-20"},
+	"gpt-realtime-mini-2025-12-15":            {on: "2027-01-20"},
+	"gpt-realtime-2":                          {on: "2027-06-01"},
 }
 
 // SpeechEndsOn is the day OpenAI's text-to-speech API is left with no

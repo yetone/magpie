@@ -735,3 +735,49 @@ func TestAutoDrawerPassesAnEndedModel(t *testing.T) {
 		t.Fatalf("picked: %+v", e)
 	}
 }
+
+// openAIHas is OpenAI with a key and models, the user's own: the list it
+// answers with has its realtime ones left out, so they are added by hand.
+func openAIHas(t *testing.T, models ...string) {
+	t.Helper()
+	fresh(t)
+	if err := provider.Save(provider.Provider{ID: "openai", Name: "OpenAI", Key: "key", Chat: "https://api.openai.com/v1", Models: models}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// callSpeaksWith is the model a page's call speaks with, named being the one
+// the page asks for; "" when it starts in turns.
+func callSpeaksWith(named string) string {
+	if to := callRealtimeTarget(httptest.NewRequest(http.MethodPost, "http://127.0.0.1/a/x/_api/call", nil), named); to != nil {
+		return to.Display
+	}
+	return ""
+}
+
+// A page's call speaks with the first realtime model OpenAI still serves; the
+// one the page named is kept past its day, and with none left the call starts
+// in turns.
+func TestCallVoicePassesOverAnEndedModel(t *testing.T) {
+	openAIHas(t, "gpt-6", "gpt-4o-realtime-preview", "gpt-realtime", "gpt-realtime-2.1")
+	for _, tc := range []struct{ when, want string }{
+		{"2026-05-06T12:00:00Z", "openai/gpt-4o-realtime-preview"},
+		{"2026-05-07T00:00:00Z", "openai/gpt-realtime"},
+		{"2027-01-19T23:59:59Z", "openai/gpt-realtime"},
+		{"2027-01-20T00:00:00Z", "openai/gpt-realtime-2.1"},
+		{"2027-01-21T12:00:00Z", "openai/gpt-realtime-2.1"},
+	} {
+		clockAt(t, tc.when)
+		if got := callSpeaksWith(""); got != tc.want {
+			t.Errorf("%s: a call speaks with %q, want %s", tc.when, got, tc.want)
+		}
+		if got := callSpeaksWith("openai/gpt-realtime"); got != "openai/gpt-realtime" {
+			t.Errorf("%s: gpt-realtime named, %q taken", tc.when, got)
+		}
+	}
+	openAIHas(t, "gpt-6", "gpt-realtime")
+	clockAt(t, "2027-01-20T12:00:00Z")
+	if got := callSpeaksWith(""); got != "" {
+		t.Errorf("with gpt-realtime alone, its day come: %q", got)
+	}
+}

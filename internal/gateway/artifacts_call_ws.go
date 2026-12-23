@@ -196,8 +196,9 @@ func (rs *realtimeSession) liveCounted() {
 }
 
 // callRealtimeTarget is the model a call's voice goes to: the one asked
-// for when it is a realtime one, or the first the user has, that is on and
-// that the caller may use. Nil when there is none.
+// for when it is a realtime one, or the first the user has that its vendor
+// still serves (provider.ModelEnded), that is on and that the caller may
+// use. Nil when there is none.
 func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 	in := sampleInner(r, nil)
 	who, held := keyHolds(in)
@@ -244,7 +245,7 @@ func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 	for _, p := range provider.All() {
 		for _, live := range []bool{false, true} {
 			for _, m := range p.Models {
-				if isGeminiLiveModelID(m) != live {
+				if isGeminiLiveModelID(m) != live || p.ModelEnded(m) {
 					continue
 				}
 				if t := of(p, m); t != nil {
