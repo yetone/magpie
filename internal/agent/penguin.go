@@ -135,37 +135,39 @@ func penguinIn(at place) *Agent {
 	absentKey := at.key("penguin.before.absent")
 	key := func() string { return agentKeyAt("penguin", at.gw()) }
 	get := func() string { c, _ := readPenguin(path); return c.DefaultModel.value() }
-	// writeMagpie writes magpie's provider and models, on's entry among
-	// them (the default, unless the gateway refuses it: sharedModelsWith) and
-	// that of a vision model picked among them in Penguin
-	writeMagpie := func(on string) error {
-		// Penguin keeps its config private (it holds API keys), so a file
-		// magpie starts is made the same way.
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				return err
-			}
+	// private makes the config, where there is none, as Penguin keeps it:
+	// private, as it holds API keys
+	private := func() error {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			return nil
 		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(path, nil, 0o600)
+	}
+	// writeMagpie puts magpie's provider and models in file, the config in
+	// edit.Once, on's entry among them (the default, unless the gateway
+	// refuses it: sharedModelsWith) and that of a vision model picked among
+	// them in Penguin
+	writeMagpie := func(file, on string) error {
 		kvs := []edit.KV{
 			{Path: "base_url", Value: at.v1()},
 			{Path: "client_type", Value: penguinClient},
 			{Path: "api_key", Value: key()},
 		}
 		// A sync with nothing new leaves the file, and its time, alone.
-		t, _ := edit.GetTOMLTable(path, providerTable)
+		t, _ := edit.GetTOMLTable(file, providerTable)
 		same := t != nil
 		for _, kv := range kvs {
 			same = same && t[kv.Path] == kv.Value
 		}
 		if !same {
-			if err := kimiProvider(path, providerTable, kvs...); err != nil {
+			if err := kimiProvider(file, providerTable, kvs...); err != nil {
 				return err
 			}
 		}
-		c, err := readPenguin(path)
+		c, err := readPenguin(file)
 		if err != nil {
 			return err
 		}
@@ -176,7 +178,7 @@ func penguinIn(at place) *Agent {
 			if !unsure("penguin", ref) {
 				continue
 			}
-			was, err := edit.TOMLArrayEntry(path, "models", edit.KV{Path: "provider", Value: magpieID}, edit.KV{Path: "model_id", Value: ref})
+			was, err := edit.TOMLArrayEntry(file, "models", edit.KV{Path: "provider", Value: magpieID}, edit.KV{Path: "model_id", Value: ref})
 			if err != nil {
 				return err
 			}
@@ -184,23 +186,23 @@ func penguinIn(at place) *Agent {
 				blocks[i] = was
 			}
 		}
-		return edit.SetTOMLArrayTables(path, "models", "provider", magpieID, blocks)
+		return edit.SetTOMLArrayTables(file, "models", "provider", magpieID, blocks)
 	}
-	dropMagpie := func() error {
-		if err := edit.SetTOMLArrayTables(path, "models", "provider", magpieID, nil); err != nil {
+	dropMagpie := func(file string) error {
+		if err := edit.SetTOMLArrayTables(file, "models", "provider", magpieID, nil); err != nil {
 			return err
 		}
-		return edit.DelTOMLTable(path, providerTable)
+		return edit.DelTOMLTable(file, providerTable)
 	}
 	// setRef points key (default_model, vision_model) at provider/model_id,
 	// or takes it out for ""
-	setRef := func(k, v string) error {
+	setRef := func(file, k, v string) error {
 		if v == "" {
-			return edit.DelTOMLTop(path, k)
+			return edit.DelTOMLTop(file, k)
 		}
 		p, m, _ := strings.Cut(v, "/")
 		// spelled as Penguin's own writer spells it
-		return edit.SetTOMLTop(path, edit.KV{Path: k, Value: edit.Raw(
+		return edit.SetTOMLTop(file, edit.KV{Path: k, Value: edit.Raw(
 			"{ provider = " + penguinString(p) + ", model_id = " + penguinString(m) + " }")})
 	}
 	// own reports whether Penguin has the entry v of the user's
@@ -238,7 +240,10 @@ func penguinIn(at place) *Agent {
 			if t == nil && on == "" {
 				return nil
 			}
-			return writeMagpie(on)
+			if err := private(); err != nil {
+				return err
+			}
+			return edit.Once(path, func(file string) error { return writeMagpie(file, on) })
 		},
 		Check: func() string {
 			c, err := readPenguin(path)
@@ -304,10 +309,15 @@ func penguinIn(at place) *Agent {
 						}
 						stash(kept)
 					}
-					if err := writeMagpie(ref); err != nil {
+					if err := private(); err != nil {
 						return err
 					}
-					return setRef("default_model", v)
+					return edit.Once(path, func(file string) error {
+						if err := writeMagpie(file, ref); err != nil {
+							return err
+						}
+						return setRef(file, "default_model", v)
+					})
 				}
 				if v != "" && !strings.Contains(strings.Trim(v, "/"), "/") {
 					return errors.New("expected provider/model_id, got " + strconv.Quote(v))
@@ -318,16 +328,19 @@ func penguinIn(at place) *Agent {
 						v = was
 					}
 				}
-				if err := setRef("default_model", v); err != nil {
-					return err
-				}
-				// a vision model picked among magpie's in Penguin goes with them
-				if c, err := readPenguin(path); err == nil && c.VisionModel != nil && c.VisionModel.Provider == magpieID {
-					if err := setRef("vision_model", ""); err != nil {
+				return edit.Once(path, func(file string) error {
+					if err := setRef(file, "default_model", v); err != nil {
 						return err
 					}
-				}
-				return dropMagpie()
+					// a vision model picked among magpie's in Penguin goes
+					// with them
+					if c, err := readPenguin(file); err == nil && c.VisionModel != nil && c.VisionModel.Provider == magpieID {
+						if err := setRef(file, "vision_model", ""); err != nil {
+							return err
+						}
+					}
+					return dropMagpie(file)
+				})
 			},
 			Options: func(cur map[string]string) []Option {
 				return withVia(penguinOwnOptions(path, cur["model"]), "penguin", magpieID+"/")

@@ -46,7 +46,6 @@ var severalWrites = []string{
 	"openmausbot",
 	"orca",
 	"paimon",
-	"penguin",
 	"qoder",
 	"qoder-cn",
 	"qwen",
