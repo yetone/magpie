@@ -1,11 +1,13 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -90,6 +92,61 @@ func (m *heldTurns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		{"message_stop", `{"type":"message_stop"}`},
 	} {
 		io.WriteString(w, "event: "+ev[0]+"\ndata: "+ev[1]+"\n\n")
+	}
+}
+
+// endPageWork stops the runs and turns a test's pages began, and waits for
+// them and for their shared links' updates: one still going would write in
+// the next test's folder (#11222).
+func endPageWork(t *testing.T) {
+	t.Helper()
+	sends.Lock()
+	clear(sends.queue)
+	for _, cancel := range sends.cancel {
+		cancel()
+	}
+	sends.Unlock()
+	sessionRunsMu.Lock()
+	for _, run := range sessionRuns {
+		run.cancel()
+	}
+	sessionRunsMu.Unlock()
+	if pageWorkLeft {
+		return // the test that left it has said so
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if still := artifactWork.wait(ctx); still != nil {
+		pageWorkLeft = true
+		t.Errorf("30s after the test, still going: %s", strings.Join(still, ", "))
+	}
+}
+
+var pageWorkLeft bool
+
+// The wait is for all of it, more begun meanwhile too, and names what
+// doesn't end.
+func TestPageWorkWait(t *testing.T) {
+	var w pageWork
+	if still := w.wait(t.Context()); still != nil {
+		t.Errorf("nothing began, and %q goes on", still)
+	}
+	release := make(chan struct{})
+	ended := make(chan struct{})
+	w.Go("one", func() {
+		w.Go("two", func() { <-release; close(ended) })
+	})
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	soon(t, "two to be all that goes on", func() bool { return slices.Equal(w.wait(over), []string{"two"}) })
+	time.AfterFunc(20*time.Millisecond, func() { close(release) })
+	if still := w.wait(t.Context()); still != nil {
+		t.Errorf("still going: %q", still)
+	}
+	select {
+	case <-ended:
+	default:
+		t.Error("it was still going")
 	}
 }
 

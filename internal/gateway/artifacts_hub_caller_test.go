@@ -97,8 +97,7 @@ func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(`{"tool":"publish_artifact","id":"`+art.ID+`"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	look, ses, run := sendLook, sendSessions, sendRun
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	keepSends(t)
 	sendLook = func(ag string) string {
 		if ag == "claude" || ag == "pi" {
 			return "/fake/" + ag

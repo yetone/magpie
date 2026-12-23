@@ -47,14 +47,13 @@ var shellTokenRe = regexp.MustCompile(`"token":"([^"]*)"`)
 // noAgents fakes every agent's command away, so no test starts one.
 func noAgents(t *testing.T) {
 	t.Helper()
-	look, ses, run := sendLook, sendSessions, sendRun
+	keepSends(t)
 	sendLook = func(string) string { return "" }
 	sendSessions = func() []sessions.Session { return nil }
 	sendRun = func(context.Context, string, string, []string, string, ...string) ([]byte, []byte, error) {
 		t.Error("an agent was started")
 		return nil, nil, nil
 	}
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
 }
 
 func publishFor(t *testing.T, h http.Handler, caps map[string]any) string {
@@ -421,13 +420,7 @@ func keepSends(t *testing.T) {
 	t.Helper()
 	look, ses, run := sendLook, sendSessions, sendRun
 	t.Cleanup(func() {
-		sends.Lock()
-		clear(sends.queue)
-		for _, cancel := range sends.cancel {
-			cancel()
-		}
-		sends.Unlock()
-		sendsIdle(t)
+		endPageWork(t)
 		sendLook, sendSessions, sendRun = look, ses, run
 	})
 }

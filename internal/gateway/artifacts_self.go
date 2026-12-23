@@ -223,13 +223,14 @@ func (s *Server) artifactPublish(w http.ResponseWriter, r *http.Request) {
 	}
 	// the user shared it: its link shows each new version
 	if sh, err := artifact.Shared(art.ID); err == nil && sh != nil {
-		go func(id string) {
+		id := art.ID
+		artifactWork.Go("the shared link's update of "+id, func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			if _, err := artifact.ShareLatest(ctx, id); err != nil {
 				log.Printf("artifact %s: its shared link still shows version %d: %v", id, sh.Version, err)
 			}
-		}(art.ID)
+		})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -263,7 +263,7 @@ func (s *Server) sendThread(a *artifact.Artifact, tid, ag string) error {
 		sends.Unlock()
 	}
 	if start {
-		go s.sendQueue(a.ID)
+		artifactWork.Go("an agent on "+a.ID, func() { s.sendQueue(a.ID) })
 	}
 	return err
 }

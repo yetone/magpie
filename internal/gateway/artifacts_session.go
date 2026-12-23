@@ -247,7 +247,7 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 		runCtx, cancel := context.WithCancel(context.Background())
 		registerSessionRun(a.ID, c.Thread, asstMsg.ID, cancel)
 		running = true
-		go s.runSessionTurn(runCtx, cancel, turn, a.ID, c.Thread, asstMsg.ID, host, reqBody)
+		artifactWork.Go("a session's turn on "+a.ID, func() { s.runSessionTurn(runCtx, cancel, turn, a.ID, c.Thread, asstMsg.ID, host, reqBody) })
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"id":               asstMsg.ID,

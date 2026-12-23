@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,52 @@ func TestArtifactPagePublishesItself(t *testing.T) {
 	stok := pageToken(t, h, ArtifactPagePath+s.ID+"/")
 	if code, out := pageCall(h, s.ID, "publish", map[string]any{"t": stok, "base": 1, "html": "<!doctype html><p>s"}); code != 200 || out["version"] != "2" {
 		t.Fatalf("self: %d %v", code, out)
+	}
+}
+
+// A shared page that publishes itself shows its new version at its link
+// too. That goes on after the page has its answer, so the test's folder
+// stays until it is through.
+func TestArtifactPagePublishUpdatesItsLink(t *testing.T) {
+	const id = `"id":"abcdefghijklmnop","url":"https://usemagpie.ai/a/abcdefghijklmnop"`
+	asked := make(chan struct{})
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(`{` + id + `,"token":"tok","version":1}`))
+		case http.MethodGet:
+			w.Write([]byte(`{"blobs":[]}`))
+		case http.MethodPut:
+			close(asked)
+			time.Sleep(200 * time.Millisecond) // the test's body is over by then
+			w.Write([]byte(`{` + id + `,"version":2}`))
+		}
+	}))
+	t.Cleanup(site.Close)
+	t.Setenv("MAGPIE_SHARE_SITE", site.URL)
+	t.TempDir() // removed after the look below, which comes after artifacts' own end
+	shared := ""
+	t.Cleanup(func() {
+		var sh artifact.Share
+		if b, err := os.ReadFile(shared); err != nil || json.Unmarshal(b, &sh) != nil || sh.Version != 2 {
+			t.Errorf("its folder went with its link on version %d: %v", sh.Version, err)
+		}
+	})
+	h := artifacts(t)
+	a := selfPage(t, `{"artifact": {}}`, nil)
+	shared = filepath.Join(artifact.Dir(), a.ID, "share.json")
+	if _, err := artifact.ShareLatest(t.Context(), a.ID); err != nil {
+		t.Fatal(err)
+	}
+	tok := pageToken(t, h, ArtifactPagePath+a.ID+"/")
+	if code, out := pageCall(h, a.ID, "publish", map[string]any{"t": tok, "base": 1, "html": "<!doctype html><title>List</title><p>1"}); code != 200 || out["version"] != "2" {
+		t.Fatalf("publish: %d %v", code, out)
+	}
+	select {
+	case <-asked:
+	case <-time.After(30 * time.Second):
+		t.Fatal("its link was never updated")
 	}
 }
 
