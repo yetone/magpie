@@ -160,7 +160,7 @@
         // a panel is told where it is: the provider whose editor it is in;
         // a page served to a browser, where its local service is through
         // this server (pageservice.go), relative to the page
-        return { ...theme(), context: p.context || {}, service: (!p.context && e.service) || "", visible: p.shown ?? true };
+        return { ...theme(), panel: !!p.context, context: p.context || {}, service: (!p.context && e.service) || "", visible: p.shown ?? true };
       case "theme":
         return theme();
       case "options.get":

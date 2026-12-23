@@ -75,7 +75,8 @@
 //                                 takes the reader back to it
 //
 // A panel (magpie.panels) is as tall as what it draws: the window is told
-// its height as it changes.
+// its height as it changes. It sits in a card, and the card is its ground:
+// the bridge gives it none, where a page gets the window's (--magpie-bg).
 //
 // What the page leaves unstyled takes magpie's look: the bridge adds a
 // stylesheet of no weight (:where()) for the font, colours, headings,
@@ -247,8 +248,9 @@
       save: (png, name) => call("image.save", { png, name }),
     },
   };
-  api.ready = call("hello").then(({ context, service, visible, ...theme }) => {
+  api.ready = call("hello").then(({ context, service, visible, panel, ...theme }) => {
     api.theme = theme;
+    document.documentElement.toggleAttribute("data-magpie-panel", !!panel);
     if (visible === false) api.visible = false;
     api.context = context || {};
     api.service = "";
@@ -293,6 +295,7 @@
   base.dataset.magpie = "base";
   base.textContent = `
 :where(html) { background: var(--magpie-bg, Canvas); color: var(--magpie-fg, CanvasText); font: 13px/1.45 var(--magpie-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif); -webkit-font-smoothing: antialiased; }
+:where(html[data-magpie-panel]) { background: transparent; }
 :where(body) { margin: 0; padding: 20px 24px; }
 :where(h1, h2, h3, h4) { font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
 :where(h1) { font-size: 20px; } :where(h2) { font-size: 15px; } :where(h3, h4) { font-size: 13px; }

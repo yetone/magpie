@@ -363,7 +363,13 @@ starts a Bun host.
   own body 2px a side, and Gray Graphite's title and 安装 sat on the card's
   edge. A provider editor's panel is a field of its row and stays flush
   (`plugin-panel-inset.test.cjs`, Gray's published style in
-  `testdata/gray-panel.html`). The size
+  `testdata/gray-panel.html`). The card is the panel's ground: the window's
+  `hello` answer says `panel`, the bridge sets `data-magpie-panel` on
+  `<html>`, and its stylesheet then leaves the ground transparent, where a
+  page gets the window's `--magpie-bg`. A panel that sets a ground of its
+  own keeps it. Before, a panel with none was a grey block in its white
+  card (Gray's "Connecting to Gray plugin…";
+  `plugin-panel-ground.test.cjs`). The size
   watch's own "ResizeObserver loop" notice, which WebKit gives a sandboxed
   page as a bare "Script error.", is not a throw.
 - **Titles and look.** `magpie.page.titles` and a panel's `titles`, an
