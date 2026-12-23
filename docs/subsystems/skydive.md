@@ -54,7 +54,8 @@ beside them, then `ended`.
   only open sends no picture, and is ready without one. The screen is captured
   all the while, so that the first picture goes out as the user's words come,
   but nothing is encoded (`sdGoWatched`). A model that ends a task without
-  `computer.stop` goes on being shown it. A display chosen meanwhile is told of
+  `computer.stop` goes on being shown it: ChatGPT ends one only for a client
+  that keeps [what it remembers](#what-is-remembered). A display chosen meanwhile is told of
   with the next task (`TestDisplayChangesWhileNothingIsAsked`).
 - `working` lasts while commands come and for 6s after (`atWork`).
 - Commands are done one after another. What came of them is told in events of
@@ -133,6 +134,51 @@ The page says which of the two holds.
 It is slower than ChatGPT's, which answers in under a second: each step waits
 for a whole answer. The log and the call's own record say how long each step
 took to see, to think and to act.
+
+## What is remembered
+
+What a session leaves for the next one is kept on this computer, by the
+gateway ([`memory`](../../internal/skydive/memory), `skydive_memory.go`), so
+that every client has it and any model can.
+
+- **ChatGPT has its client keep it.** In each task it sends `memory.update`
+  (tasks, files, and items: the user's words in the clear, its own notes
+  sealed), and wants `memory.updated` for each. The next session's offer has
+  `history` and `state_snapshot`, and it asks for the rest, which is gzipped
+  JSON pages, with `memory.history.request`. The gateway answers all of it in
+  the client's place (`TestSkydiveRemembers`); a client that sends a `history`
+  of its own is left to do it (`TestSkydiveRead`).
+- **It matters within a session too.** With no answer to its updates ChatGPT
+  never sent `computer.stop`, in 887 commands of 29 sessions, so the picture
+  went on. With one the stop comes half a second after the last command, and a
+  second task knows of the first. So a session that is to leave nothing has a
+  memory all the same, in the gateway's own RAM and gone with it
+  (`TestSkydiveRemembersNothing`).
+- **Another model** has no such messages. It is told the last ten tasks, what
+  the user asked and what came of each, in words, as over and done
+  (`memory.Tasks`, `TestRemembers`, `TestSkydiveByModelRemembers`).
+- **Whose it is**: a file for each account (another model's: each provider or
+  group) and each who asks, which is this computer, another by its address, or
+  a gateway key (`skydiveWhose`, `TestSkydiveRemembersEach`). They are in
+  `skydive-memory` in magpie's config folder, readable by the user alone.
+- **How long**: 30 days (`Days`), and of ChatGPT's no more than `most`. What
+  ChatGPT gives an end of its own goes then. Unfinished tasks are marked done as
+  the next session begins, or it would take them up again unasked
+  (`TestOldAndTooMuch`).
+- **Masking**: the file has the user's own words, and what goes out is masked
+  anew (`Mask`, `TestSkydiveRemembersMasked`). Notes from sessions with masking
+  off are never sent with it on, since nobody can mask what is sealed: the two
+  have files of their own.
+- **Two sessions at once**: the newer one's is kept from the first it leaves,
+  and the older is told its own is too (`TestTwoSessions`).
+- "Remember earlier sessions" on the page turns it off
+  (`SkydivePrefs.NoMemory`), as does turning off Show request content. Forget
+  deletes the folder, everyone's (`POST /api/skydive/forget`); a session that is
+  open then brings none of it back (`TestForgotten`).
+- A file that can't be read costs the session its memory and nothing else, and
+  isn't written over (`TestSkydiveMemoryUnreadable`, `TestTasks`).
+- ChatGPT can ask for a file it was given earlier
+  (`memory.attachment.request`). None is kept, and it is told so.
 
 ## The account
 
@@ -215,7 +261,7 @@ either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
 
 ## Not covered
 
-ChatGPT's memory and task recordings, sound the server sends, and thumbnails
+ChatGPT's task recordings, sound the server sends, and thumbnails
 of the displays (a menu names them). Windows and Linux have no engine. Another
 model has no voice, and works for no client that sends a video alone: nothing
 here decodes one.

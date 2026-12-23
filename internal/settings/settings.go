@@ -2018,6 +2018,9 @@ type SkydivePrefs struct {
 	// Shortcut shows the window from any app: "" for the usual one,
 	// SkydiveNoShortcut for none.
 	Shortcut string `json:"shortcut,omitempty"`
+	// NoMemory has every session begin knowing nothing of the ones before,
+	// and leave nothing (internal/skydive/memory).
+	NoMemory bool `json:"noMemory,omitempty"`
 }
 
 // SkydiveNoShortcut is SkydivePrefs.Shortcut turned off.

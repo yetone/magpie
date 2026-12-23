@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
 	skybridge "github.com/yetone/magpie/internal/skydive/bridge"
+	"github.com/yetone/magpie/internal/skydive/memory"
 	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
 )
 
@@ -74,6 +75,9 @@ type skydiveTry struct {
 	// bridge is the gateway's two ends, nil for a session carried sealed
 	bridge *skybridge.Bridge
 	away   func() bool // stops the wait for a client that never comes
+	// memory is what ChatGPT has kept of the session here, nil when its
+	// client keeps that
+	memory *memory.Session
 	// timed is the time its key is held to, nil for none
 	timed *access.SkydiveTime
 	// counted is until when the session's time was counted
@@ -163,6 +167,9 @@ func (t *skydiveTry) open(at skyrelay.Options) error {
 	if err == nil && t.mask != nil {
 		offer, err = t.maskOffer(offer)
 	}
+	if err == nil {
+		offer, err = t.remember(offer)
+	}
 	if err != nil {
 		b.Close()
 		return skydiveRefused{maskStatus(err), err}
@@ -248,6 +255,9 @@ func (t *skydiveTry) ended(proxied bool, st skybridge.Stats) {
 // value masked is not in it.
 func (t *skydiveTry) message(m skybridge.Message) (on, back []byte) {
 	if !m.Up {
+		if back, ok := t.remembered(m.Data, m.Stream); ok {
+			return nil, back
+		}
 		t.notes.down(m.Data)
 		if t.mask != nil {
 			return []byte(t.mask.Restore(string(m.Data), true)), nil

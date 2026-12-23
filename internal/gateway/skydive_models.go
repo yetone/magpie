@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	skybridge "github.com/yetone/magpie/internal/skydive/bridge"
 	"github.com/yetone/magpie/internal/skydive/driver"
+	"github.com/yetone/magpie/internal/skydive/memory"
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
@@ -87,6 +88,12 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 		return
 	}
 	call.Provider = p.ID
+	// whom what the user asks is told: a group's own are told of each
+	// other's, as in one conversation
+	vendor := p.ID
+	if g, _, ok := provider.FindGroup(named); ok {
+		vendor = g.ID
+	}
 	stills := false
 	gjson.GetBytes(body, "session.computer."+turn.StillsKey+".types").ForEach(func(_, v gjson.Result) bool {
 		stills = stills || v.Str == turn.StillType
@@ -133,10 +140,14 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 		return
 	}
 	t.bridge = bridge
+	var past *memory.Tasks
+	if skydiveRemembers() {
+		past = t.s.book.Tasks(vendor, skydiveWhose(r))
+	}
 	t.driver = driver.New(ctx, driver.Options{
 		Context:  gjson.GetBytes(body, "session.context").String(),
 		Platform: skydivePlatform(gjson.GetBytes(body, "session.computer.platform").Str),
-		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step,
+		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step, Memory: past,
 	})
 	err = t.s.add(t, skydiveWhose(r))
 	close(t.ready)

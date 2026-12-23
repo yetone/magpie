@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/skydive/driver"
+	"github.com/yetone/magpie/internal/skydive/memory"
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
@@ -407,6 +408,50 @@ func TestStop(t *testing.T) {
 	case a := <-m.asks:
 		t.Errorf("asked once more: %s", a.Before)
 	default:
+	}
+}
+
+// A later session's model is told what was asked before, and how it went.
+func TestRemembers(t *testing.T) {
+	past := memory.OpenTasks("")
+	m := newMac(t, driver.Options{Memory: past}, driver.Reply{Calls: []driver.Call{call("click", `{"x":1,"y":1}`)}}, done("It is sent."))
+	m.types("write to Ann")
+	m.ends("It is sent.")
+	if a := m.asked(); strings.Contains(a.Before, "earlier sessions") {
+		t.Errorf("a first session's model is asked %s", a.Before)
+	}
+	m.reply = func(ctx context.Context, n int, _ driver.Ask) (driver.Reply, error) {
+		if n == 3 {
+			return driver.Reply{}, errors.New("claude: out of credit")
+		}
+		<-ctx.Done()
+		return driver.Reply{}, ctx.Err()
+	}
+	m.types("and to Bob")
+	m.ends("claude: out of credit")
+	m.asked()
+	m.asked()
+	m.types("and to Cid")
+	m.asked()
+	m.types(turn.StopText)
+	for range 1000 {
+		if len(past.Last(time.Now())) == 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	m.types("then to Dee")
+	m.asked()
+	m.d.Close()
+
+	n := newMac(t, driver.Options{Memory: past}, done("ok"))
+	n.types("again")
+	n.ends("ok")
+	a := n.asked()
+	has(t, a.Before, " the user said: write to Ann\nYou said: It is sent.\n", " the user said: and to Bob\nIt wasn't finished: it failed: claude: out of credit.\n",
+		" the user said: and to Cid\nIt wasn't finished: the user stopped it.\n", " the user said: then to Dee\nIt wasn't finished: the session ended first.\n")
+	if strings.Index(a.Before, "Dee") > strings.Index(a.Before, "The user said: again") {
+		t.Errorf("what was asked before comes after:\n%s", a.Before)
 	}
 }
 

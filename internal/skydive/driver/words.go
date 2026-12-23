@@ -88,6 +88,19 @@ func (d *Driver) ask(s *turn.Still, same bool) Ask {
 		sys.WriteString("\n\n" + c)
 	}
 	var b strings.Builder
+	if len(d.past) > 0 {
+		b.WriteString("What the user asked in earlier sessions, oldest first. It is over: use it only to understand what they ask now.\n\n")
+		for _, t := range d.past {
+			fmt.Fprintf(&b, "%s, the user said: %s\n", t.At.Local().Format("2006-01-02 15:04"), t.Asked)
+			switch {
+			case t.Ended != "":
+				fmt.Fprintf(&b, "It wasn't finished: %s.\n", t.Ended)
+			case t.Said != "":
+				fmt.Fprintf(&b, "You said: %s\n", t.Said)
+			}
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("Done so far, oldest first:\n\n")
 	for _, l := range d.log {
 		if l.user {

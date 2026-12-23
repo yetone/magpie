@@ -13,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/skydive/live"
+	"github.com/yetone/magpie/internal/skydive/memory"
 )
 
 // Skydive in the app: a small window over everything, opened by a shortcut,
@@ -454,6 +456,11 @@ type skydiveJSON struct {
 	ReadsPictures bool `json:"readsPictures,omitempty"`
 	// Accounts are the ChatGPT accounts a session can be opened on.
 	Accounts []skydiveAccount `json:"accounts,omitempty"`
+	// Kept: there is something remembered of earlier sessions. WordsOff:
+	// the gateway keeps no request's words (gateway.HidesRequestText),
+	// these among them.
+	Kept     bool `json:"kept,omitempty"`
+	WordsOff bool `json:"wordsOff,omitempty"`
 }
 
 // skydiveAccount is one of them. ID is what SkydivePrefs.Account keeps;
@@ -521,7 +528,7 @@ func (d *skydiveDesk) state(v skydive.View) skydiveJSON {
 	reads := name != "" && !s.RedactImagesOff && readerNow() != ""
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return skydiveJSON{Available: true, On: s.Skydive, Shown: d.shown, Shortcut: d.bound, Taken: d.taken, Prefs: &s.SkydivePrefs, ByName: name, ReadsPictures: reads, View: &v, Accounts: accounts}
+	return skydiveJSON{Available: true, On: s.Skydive, Shown: d.shown, Shortcut: d.bound, Taken: d.taken, Prefs: &s.SkydivePrefs, ByName: name, ReadsPictures: reads, View: &v, Accounts: accounts, Kept: memory.Kept(), WordsOff: gateway.HidesRequestText()}
 }
 
 // here is the app behind the page's windows, or nil where Skydive doesn't
@@ -616,6 +623,7 @@ func (d *skydiveDesk) routes(mux *http.ServeMux, w Windows) {
 		}
 		return d.choose(host, p)
 	}))
+	mux.HandleFunc("POST /api/skydive/forget", ask(func(skydiver, []byte) error { return memory.Forget() }))
 	mux.HandleFunc("POST /api/skydive/do", ask(func(host skydiver, body []byte) error {
 		var in skydiveAsk
 		if err := json.Unmarshal(body, &in); err != nil {

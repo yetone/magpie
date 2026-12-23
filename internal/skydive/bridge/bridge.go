@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net"
 	"net/netip"
 	"sync"
@@ -96,6 +97,9 @@ type Message struct {
 	Channel string // its label
 	Text    bool   // and not bytes
 	Data    []byte
+	// Stream tells the one that sent it each of these, as bytes and in no
+	// haste: what else it is told goes between them. It doesn't wait.
+	Stream func(iter.Seq[[]byte])
 }
 
 // Stats is what went through a Bridge.

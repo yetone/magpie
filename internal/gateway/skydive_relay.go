@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/skydive/memory"
 	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
 )
 
@@ -44,6 +45,8 @@ type skydiveRelays struct {
 	// deaf are the other computers whose packets didn't reach the gateway,
 	// and until when that is taken to be so
 	deaf map[netip.Addr]time.Time
+	// book is what the sessions leave for the next ones
+	book memory.Book
 }
 
 // skydiveCloser is a session's relay or bridge.

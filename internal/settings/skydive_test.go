@@ -73,7 +73,7 @@ func TestSetSkydivePrefs(t *testing.T) {
 		t.Errorf("choices nobody made are in the file: %s", b)
 	}
 	want := SkydivePrefs{By: "claude/m 1", Model: "fastest", Speed: "deliberate", Display: 7, Instructions: "Speak briefly.",
-		Folder: "/tmp/out", SeeComposer: true, Shortcut: SkydiveNoShortcut, Account: "me@example.com"}
+		Folder: "/tmp/out", SeeComposer: true, Shortcut: SkydiveNoShortcut, Account: "me@example.com", NoMemory: true}
 	if err := SetSkydivePrefs(want); err != nil {
 		t.Fatal(err)
 	}

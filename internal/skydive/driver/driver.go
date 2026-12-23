@@ -26,10 +26,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/skydive/memory"
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
@@ -77,6 +79,9 @@ type Options struct {
 	Tell func([]byte) error
 	// Note, when set, is told of each step.
 	Note func(Step)
+	// Memory, when set, is what the model was asked in earlier sessions,
+	// which it is told, and where what it is asked now is kept.
+	Memory *memory.Tasks
 }
 
 // Step is how one step went, and how long each part of it took: the screen
@@ -143,6 +148,8 @@ type Driver struct {
 
 	// run's own
 	log   []line
+	past  []memory.Task // earlier sessions'
+	asks  []string      // the user's words for the task being done
 	shown []byte
 	batch int
 }
@@ -157,6 +164,9 @@ type line struct {
 func New(ctx context.Context, o Options) *Driver {
 	d := &Driver{o: o, over: make(chan struct{}), wake: make(chan struct{}, 1), still: make(chan *turn.Still, 1), heard: make(chan struct{}, 1)}
 	d.ctx, d.cancel = context.WithCancel(ctx)
+	if o.Memory != nil {
+		d.past = o.Memory.Last(time.Now())
+	}
 	go d.run()
 	return d
 }
@@ -254,10 +264,16 @@ func (d *Driver) run() {
 // there is anything to do.
 func (d *Driver) read(first bool) bool {
 	defer d.trim() // here, as the model may not be asked for a long while
+	stopped := false
+	defer func() {
+		if stopped { // written down with nothing locked: Hear never waits
+			d.keep("", "the user stopped it")
+		}
+	}()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.halt {
-		d.halt = false
+		d.halt, stopped = false, true
 		d.log = append(d.log, line{user: true, text: turn.StopText})
 		return false
 	}
@@ -265,6 +281,7 @@ func (d *Driver) read(first bool) bool {
 	for _, t := range d.texts {
 		d.log = append(d.log, line{user: true, text: t})
 	}
+	d.asks = append(d.asks, d.texts...)
 	d.texts, d.unread = nil, 0
 	return some || !first
 }
@@ -279,10 +296,15 @@ func (d *Driver) said() bool {
 // task does what the user asked, until it is done, they stop it, or it
 // can't go on.
 func (d *Driver) task() {
+	defer func() {
+		if d.ctx.Err() != nil {
+			d.keep("", "the session ended first")
+		}
+	}()
 	blank := 0
 	for n := 1; d.read(n == 1); n++ {
 		if n > steps {
-			d.finish(fmt.Sprintf("I've taken %d steps and am not done. Shall I go on?", steps))
+			d.finish("", fmt.Sprintf("I've taken %d steps and am not done. Shall I go on?", steps))
 			return
 		}
 		step := Step{N: n}
@@ -329,7 +351,7 @@ func (d *Driver) task() {
 			return
 		}
 		if done && !d.said() {
-			d.finish(say)
+			d.finish("", say)
 			return
 		}
 	}
@@ -346,15 +368,34 @@ func (d *Driver) note(s Step) {
 func (d *Driver) fail(s Step, err error) {
 	s.Err = err
 	d.note(s)
-	d.finish(err.Error())
+	d.finish("it failed: "+err.Error(), err.Error())
 }
 
-// finish ends the task with say, the model's last words to the user.
-func (d *Driver) finish(say string) {
+// finish ends the task with say, the model's last words to the user. why
+// is why it wasn't done, "" when it was.
+func (d *Driver) finish(why, say string) {
+	if why == "" {
+		d.keep(say, "")
+	} else {
+		d.keep("", why)
+	}
 	if say != "" {
 		d.log = append(d.log, line{text: "You said: " + cut(say, shortest)})
 	}
 	_ = d.o.Tell(turn.Finished(newID(), say))
+}
+
+// keep has the task that is over be told of in later sessions. It is the
+// user's words that make it one.
+func (d *Driver) keep(said, why string) {
+	asked := strings.Join(d.asks, "\n")
+	d.asks = nil
+	if asked == "" || d.o.Memory == nil {
+		return
+	}
+	if err := d.o.Memory.Add(memory.Task{At: time.Now(), Asked: asked, Said: said, Ended: why}); err != nil {
+		log.Printf("skydive: a task isn't kept for the next session: %v", err)
+	}
 }
 
 // errPaused: the user holds the session, so there is no picture.

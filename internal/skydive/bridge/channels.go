@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"iter"
 	"sync"
 	"time"
 
@@ -16,6 +17,9 @@ const (
 	maxMessage = 16 << 20
 	// behind is how much waits for an end that is slower than the other.
 	behind = 1 << 20
+	// aside is how much of a Message.Stream waits to go out: what else is
+	// said waits behind it.
+	aside = 64 << 10
 	// most is how many channels a session has at once. A client opens one;
 	// each is a buffer and what reads it, and an end could open 65535.
 	most = 16
@@ -123,6 +127,20 @@ func (b *Bridge) tell(ch *channel, up bool) {
 		from, to = to, from
 	}
 	defer to.Close()
+	stream := func(l iter.Seq[[]byte]) {
+		b.wg.Go(func() {
+			for p := range l {
+				for from.BufferedAmount() > aside {
+					if !pause(b.ctx, 5*time.Millisecond) {
+						return
+					}
+				}
+				if _, err := from.WriteSCTP(p, sctp.PayloadTypeWebRTCBinary); err != nil {
+					return
+				}
+			}
+		})
+	}
 	buf := make([]byte, 64<<10)
 	for {
 		n, kind, err := from.ReadSCTP(buf)
@@ -139,7 +157,7 @@ func (b *Bridge) tell(ch *channel, up bool) {
 			ch.opened(p)
 		case sctp.PayloadTypeWebRTCString, sctp.PayloadTypeWebRTCBinary:
 			if b.o.Message != nil {
-				on, back := b.o.Message(Message{Up: up, Channel: ch.name(), Text: kind == sctp.PayloadTypeWebRTCString, Data: append([]byte(nil), p...)})
+				on, back := b.o.Message(Message{Up: up, Channel: ch.name(), Text: kind == sctp.PayloadTypeWebRTCString, Data: append([]byte(nil), p...), Stream: stream})
 				if len(back) > 0 {
 					if _, err := from.WriteSCTP(back, kind); err != nil {
 						return

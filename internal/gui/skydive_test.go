@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
+	"github.com/yetone/magpie/internal/skydive/memory"
 )
 
 // skyHost is an app with a Skydive window, which keeps what was asked of it.
@@ -243,7 +244,7 @@ func TestSkydiveOnlyInItsWindow(t *testing.T) {
 	} {
 		s.host.take()
 		for _, req := range [][3]string{{"POST", "/api/skydive/do", `{"do":"text","text":"hi"}`}, {"POST", "/api/skydive/on", `{"on":false}`},
-			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"GET", "/api/skydive", ""}} {
+			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"POST", "/api/skydive/forget", `{}`}, {"GET", "/api/skydive", ""}} {
 			r := skyRequest(req[0], req[1], req[2])
 			if c.change != nil {
 				c.change(r)
@@ -519,6 +520,35 @@ func skydivePicturesMasked(t *testing.T, s *sky) {
 func skyJWT(claims map[string]any) string {
 	b, _ := json.Marshal(claims)
 	return "h." + base64.RawURLEncoding.EncodeToString(b) + ".s"
+}
+
+// The page says whether anything is remembered, and has it forgotten.
+func TestSkydiveForgotten(t *testing.T) {
+	s := newSky(t)
+	if s.ok("/api/skydive", "").Kept {
+		t.Error("something is kept before the first session")
+	}
+	var book memory.Book
+	if err := book.Tasks("plan", "").Add(memory.Task{At: time.Now(), Asked: "open the mail"}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.ok("/api/skydive", "").Kept {
+		t.Error("what is kept isn't told")
+	}
+	if s.ok("/api/skydive/forget", "{}").Kept || len(book.Tasks("plan", "").Last(time.Now())) != 0 {
+		t.Error("it wasn't forgotten")
+	}
+	if s.ok("/api/skydive", "").WordsOff {
+		t.Error("words are off")
+	}
+	c := settings.Load()
+	c.HideRequestText = true
+	if err := settings.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	if !s.ok("/api/skydive", "").WordsOff {
+		t.Error("no request's words are kept, and it isn't told")
+	}
 }
 
 func TestSkydiveFolderChosen(t *testing.T) {

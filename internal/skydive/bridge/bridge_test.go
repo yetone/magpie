@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -393,6 +395,89 @@ func TestMessages(t *testing.T) {
 	defer mu.Unlock()
 	if len(got) != 8 || !got[0].Up || !got[0].Text || got[0].Channel != "skydive_v1" || got[4].Up || got[4].Text || got[4].Channel != "skydive_v1" {
 		t.Fatalf("was given %d: %+v", len(got), got[:min(len(got), 3)])
+	}
+}
+
+// What is streamed to a message's sender comes whole, as bytes and in
+// order, and what else it is told doesn't wait for the end of it.
+func TestStream(t *testing.T) {
+	const parts = 200 // of 32 KiB, more than any connection holds
+	h := how{o: Options{Message: func(m Message) (on, back []byte) {
+		if string(m.Data) == "pages" {
+			m.Stream(func(yield func([]byte) bool) {
+				for i := range parts {
+					p := bytes.Repeat([]byte{byte(i)}, 32<<10)
+					if !yield(p) {
+						return
+					}
+				}
+			})
+			return nil, []byte("first")
+		}
+		return m.Data, nil
+	}}}
+	s := start(t, h)
+	if err := s.up.SendText("pages"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.down.SendText("meanwhile"); err != nil {
+		t.Fatal(err)
+	}
+	n, between := 0, false
+	var texts []string
+	for n < parts || len(texts) < 2 {
+		m := take(t, s.atClient, "a part")
+		if m.IsString {
+			texts = append(texts, string(m.Data))
+			between = between || string(m.Data) == "meanwhile" && n < parts
+			continue
+		}
+		if len(m.Data) != 32<<10 || m.Data[0] != byte(n) || m.Data[len(m.Data)-1] != byte(n) {
+			t.Fatalf("part %d is %d bytes of %d", n, len(m.Data), m.Data[0])
+		}
+		n++
+	}
+	slices.Sort(texts)
+	if !slices.Equal(texts, []string{"first", "meanwhile"}) || !between {
+		t.Errorf("told %q, before the last part: %v", texts, between)
+	}
+}
+
+// What takes long to hear is not all held here meanwhile: the rest of it is
+// made as it goes out.
+func TestStreamWaits(t *testing.T) {
+	const parts = 200
+	var made atomic.Int64
+	hold := make(chan struct{})
+	h := how{o: Options{Message: func(m Message) (on, back []byte) {
+		m.Stream(func(yield func([]byte) bool) {
+			for range parts {
+				made.Add(1)
+				if !yield(make([]byte, 32<<10)) {
+					return
+				}
+			}
+		})
+		return nil, nil
+	}}}
+	s := start(t, h)
+	var got atomic.Int64
+	s.up.OnMessage(func(webrtc.DataChannelMessage) { <-hold; got.Add(1) })
+	if err := s.up.SendText("pages"); err != nil {
+		t.Fatal(err)
+	}
+	// as much as is made while nobody listens
+	for was := int64(-1); was != made.Load() || was == 0; time.Sleep(300 * time.Millisecond) {
+		was = made.Load()
+	}
+	if n := made.Load(); n == parts {
+		t.Error("all of it was made with nobody listening")
+	}
+	close(hold)
+	for end := time.Now().Add(20 * time.Second); got.Load() < parts; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d of %d parts came", got.Load(), parts)
+		}
 	}
 }
 
