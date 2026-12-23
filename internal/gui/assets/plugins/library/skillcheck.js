@@ -132,48 +132,81 @@
     return box;
   }
 
-  // the library's skills with warnings, by name, read again whenever the
-  // page reads the library again (lib is a new object then)
-  let forLib = null, summary = null;
-  function summaryFor(lib) {
-    if (lib !== forLib || !summary) {
-      forLib = lib;
-      summary = api("library/check/skills").then((m) => (m && typeof m === "object" ? m : {}), () => ({}));
-    }
-    return summary;
+  // what a route found, by name, the ones with nothing found left out:
+  // read again whenever key, the page's state the rows are drawn from, is a
+  // new object. Until it answers, and when it can't, soon draws what it said
+  // last, so a list drawn again has its tags at once and no row moves.
+  const forgets = []; // each one's way to forget what it read (forget, below)
+  function answers(route) {
+    let forKey = null, sum = null, last = null;
+    // whether it had a warning when the app was last open: its list's
+    // reminder is over the rows from the first draw, not put there later
+    const kept = "magpie.warned:" + route;
+    const warned = (on) => {
+      try {
+        if (on === undefined) return !last && localStorage.getItem(kept) === "1";
+        if (on) localStorage.setItem(kept, "1"); else localStorage.removeItem(kept);
+      } catch {}
+    };
+    forgets.push(() => { sum = last = null; warned(false); });
+    const of = (key) => {
+      if (key !== forKey || !sum) {
+        forKey = key;
+        const asked = sum = api(route).then((m) => {
+          const got = m && typeof m === "object" ? m : {};
+          if (asked === sum) last = got;
+          return got;
+        }, () => (asked === sum && last) || {});
+      }
+      return sum;
+    };
+    return { of, warned, soon(key, draw) { if (last) draw(last); return of(key).then(draw); } };
   }
 
-  // the library's MCP servers, as the skills above
-  let serversFor = null, servers = null;
-  function serversOf(lib) {
-    if (lib !== serversFor || !servers) {
-      serversFor = lib;
-      servers = api("library/check/servers").then((m) => (m && typeof m === "object" ? m : {}), () => ({}));
-    }
-    return servers;
+  // a row's tag, when what it stands for has warnings
+  function tagRow(from, key, name, nm, title, open) {
+    let b = null;
+    return from.soon(key, (m) => {
+      const x = m[name];
+      const fs = (x?.warns && Array.isArray(x.kinds) ? x.kinds : []).map((kind) => ({ kind }));
+      if (b ? fs.length && b.title === title(fs) : nm.querySelector(".lib-scantag")) return b;
+      const next = fs.length ? opener(tagText(fs), "lib-scanrow", title(fs), open) : null;
+      if (b) b.replaceWith(...[next].filter(Boolean));
+      else if (next) nm.append(next);
+      return (b = next);
+    });
   }
+
+  // a list's reminder that the check can be wrong, once, when any of names
+  // has a tag (POM_JUMPING on X)
+  function hintFor(from, key, box, names) {
+    const say = (on) => {
+      if (on === !!box.firstChild) return;
+      const list = box.isConnected && box.nextElementSibling, view = box.closest(".view");
+      const was = list && list.getBoundingClientRect().top;
+      box.replaceChildren(...(on ? [hint(tagHintText(), "lib-scanlisthint")] : []));
+      box.hidden = !on;
+      // over what is being read: that stays where it is
+      const v = view?.getBoundingClientRect();
+      if (!list || !v || was >= v.top) return;
+      view.scrollTop += (list.getBoundingClientRect().top - was) * view.offsetHeight / v.height;
+      readerLeaves(view);
+    };
+    say(from.warned());
+    from.soon(key, (m) => {
+      const on = names.some((n) => m[n]?.warns);
+      from.warned(on);
+      say(on);
+    });
+  }
+
+  const skills = answers("library/check/skills"), servers = answers("library/check/servers");
   const serverHow = (how) => ({ ...how, title: t("Found in its settings and code") });
 
   const server = {
     // a library server's row: a tag when it has warnings
-    rowTag(s, lib, nm, open) {
-      serversOf(lib).then((m) => {
-        const x = m[s.name];
-        if (!x?.warns || nm.querySelector(".lib-scantag")) return;
-        const fs = (Array.isArray(x.kinds) ? x.kinds : []).map((kind) => ({ kind }));
-        if (fs.length) nm.append(opener(tagText(fs), "lib-scanrow", serverTitle(fs), open));
-      });
-    },
-    // the library servers list: show the false-positive reminder once when
-    // any visible server carries a warning tag (POM_JUMPING on X)
-    listHint(lib, box, names) {
-      serversOf(lib).then((m) => {
-        if (!box.isConnected) return;
-        if (!names.some((n) => m[n]?.warns)) { box.replaceChildren(); box.hidden = true; return; }
-        box.replaceChildren(hint(tagHintText(), "lib-scanlisthint"));
-        box.hidden = false;
-      });
-    },
+    rowTag: (s, lib, nm, open) => tagRow(servers, lib, s.name, nm, serverTitle, open),
+    listHint: (lib, box, names) => hintFor(servers, lib, box, names),
     // the server's editor: its findings under its name
     viewSection(name, box, how) {
       api("library/check/servers?name=" + encodeURIComponent(name)).then((r) => {
@@ -201,31 +234,16 @@
   // a kind read whole by route: each one's summary by name, the ones
   // with nothing found left out, or one's findings with ?param=name. key
   // is the page's state the rows are drawn from: a new one reads again.
-  // each kind's way to forget what it read (forget, below)
-  const forgets = [];
   function kind(route, param, title = tagTitle) {
-    let forKey = null, sum = null;
-    forgets.push(() => { sum = null; });
-    const of = (key) => {
-      if (key !== forKey || !sum) {
-        forKey = key;
-        sum = api(route).then((m) => (m && typeof m === "object" ? m : {}), () => ({}));
-      }
-      return sum;
-    };
+    const from = answers(route);
     return {
       // a row: a tag when it has warnings. open is what the tag does, or
       // the row the tag opens as a click on it would, with the reminder
       // over its list once (the Plugins page's, which has no listHint)
       rowTag(name, key, nm, open) {
-        of(key).then((m) => {
-          const x = m[name];
-          if (!x?.warns || nm.querySelector(".lib-scantag")) return;
-          const fs = (Array.isArray(x.kinds) ? x.kinds : []).map((kind) => ({ kind }));
-          if (!fs.length) return;
-          const row = typeof open !== "function" && open;
-          nm.append(opener(tagText(fs), "lib-scanrow", title(fs), row ? () => row.click() : open));
-          const ls = row && nm.closest(".list");
+        const row = typeof open !== "function" && open;
+        tagRow(from, key, name, nm, title, row ? () => row.click() : open).then((b) => {
+          const ls = b && row && nm.closest(".list");
           if (ls && !ls.previousElementSibling?.matches(".lib-scanlisthint")) ls.before(hint(tagHintText(), "lib-scanlisthint"));
         });
       },
@@ -233,7 +251,7 @@
       // with their kinds. open gets the ones that warn; without it the tag
       // only says so, and a click on it is the row's (a folded list's)
       anyTag(names, key, box, open) {
-        of(key).then((m) => {
+        from.of(key).then((m) => {
           const hit = names.filter((n) => m[n]?.warns);
           const fs = [...new Set(hit.flatMap((n) => (Array.isArray(m[n].kinds) ? m[n].kinds : [])))].map((kind) => ({ kind }));
           if (!fs.length || box.querySelector(".lib-scantag")) return;
@@ -243,15 +261,7 @@
           box.append(b);
         });
       },
-      // the list: the false-positive reminder once, when a row has a tag
-      listHint(key, box, names) {
-        of(key).then((m) => {
-          if (!box.isConnected) return;
-          if (!names.some((n) => m[n]?.warns)) { box.replaceChildren(); box.hidden = true; return; }
-          box.replaceChildren(hint(tagHintText(), "lib-scanlisthint"));
-          box.hidden = false;
-        });
-      },
+      listHint: (key, box, names) => hintFor(from, key, box, names),
       // its sheet: the findings, or nothing when there are none
       viewSection(name, box, how) {
         return api(route + "?" + param + "=" + encodeURIComponent(name)).then((r) => {
@@ -289,7 +299,6 @@
     // Advanced, skillcheckpref.js): every list is read again when next
     // drawn, not kept from before
     forget() {
-      summary = servers = null;
       for (const f of forgets) f();
     },
     // OpenCode plugins and pi packages on the Plugins page, by spec
@@ -310,26 +319,8 @@
     // the MCP servers outside it (library.ScanFoundServer), by name
     foundServers: kind("library/check/found-servers", "name", serverTitle),
     // a library skill's row: a tag when its files have warnings
-    rowTag(s, lib, nm, open) {
-      summaryFor(lib).then((m) => {
-        const x = m[s.name];
-        if (!x?.warns || nm.querySelector(".lib-scantag")) return;
-        const kinds = Array.isArray(x.kinds) ? x.kinds : [];
-        const fs = kinds.map((kind) => ({ kind }));
-        if (!fs.length) return;
-        nm.append(opener(tagText(fs), "lib-scanrow", tagTitle(fs), open));
-      });
-    },
-    // the library skills list: show the false-positive reminder once when
-    // any installed skill carries a warning tag (POM_JUMPING on X)
-    listHint(lib, box, names) {
-      summaryFor(lib).then((m) => {
-        if (!box.isConnected) return;
-        if (!names.some((n) => m[n]?.warns)) { box.replaceChildren(); box.hidden = true; return; }
-        box.replaceChildren(hint(tagHintText(), "lib-scanlisthint"));
-        box.hidden = false;
-      });
-    },
+    rowTag: (s, lib, nm, open) => tagRow(skills, lib, s.name, nm, tagTitle, open),
+    listHint: (lib, box, names) => hintFor(skills, lib, box, names),
     // the skill's sheet: its findings over its files
     viewSection(name, box, how) {
       api("library/check/skills?name=" + encodeURIComponent(name)).then((r) => {

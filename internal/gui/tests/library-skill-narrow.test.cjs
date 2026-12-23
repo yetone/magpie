@@ -2,9 +2,9 @@
 // description inside the row the virtual list counts on (its source line,
 // with Manage in magpie, is in its sheet since YujunT46308 on X), and a
 // found skill's Add and remove (In your agents) stay beside its text. A name
-// with tags that can be clicked too (code-simplification at 560px): they
-// share its one line, each cut short, where they wrapped under it and the
-// row's fixed height cut the name off
+// with tags that can be clicked too (code-simplification at 560px): each is
+// inside the row, where they wrapped under the name and the row's fixed
+// height cut it off (library-skill-tags.test.cjs has where they go)
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -44,7 +44,7 @@ for (const [name, engine] of engines) {
           assert.ok(r.rows.some((x) => x.link), "no row has a tag that can be clicked");
           for (const x of r.rows) {
             for (const [top, bottom, left, right] of x.tags) {
-              assert.ok(top >= x.row[0] && bottom <= x.row[1] && right <= x.who[1] + 0.5 && right - left > 20, `${width}px: ${x.name} and its tags are on the row's line: ${JSON.stringify(x)}`);
+              assert.ok(top >= x.row[0] && bottom <= x.row[1] && right <= x.who[1] + 0.5 && right - left > 20, `${width}px: ${x.name} and its tags are inside the row: ${JSON.stringify(x)}`);
             }
           }
           // the skills of a library skill's name are a card of their own

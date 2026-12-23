@@ -306,6 +306,39 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 /* a tag that can be clicked wraps under a long name instead of being cut off
    by its ellipsis, where a narrow window or a long translation needs it */
 .lib-row .name:has(> .lib-tag.link) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+/* a skill's tags are read whole (#5512): its name gives way first, cut
+   short, and a tag that still doesn't fit goes on a line under it. That
+   line takes the description's room, so a check that adds its tag moves no
+   row; a third line makes the row taller. In your agents' names have two
+   lines before they are cut, and a line to themselves when they need it:
+   two alike are told apart beside Bring in and Remove. ::before is the room
+   kept, the name's lines and the description's (with .offhere's and
+   .calls' line between them); the description has what the tags leave of
+   it. Its padding is room for its tops, which are clipped here
+   (label-ink.test.cjs). A name counts as a tag's 17px, so that the lines
+   of tags have 4px between them and two lines still fit a row. The 5px, 3px,
+   -2px and -1px below make up for the name's shorter box, so that a line
+   between and a name with no description stay where they were */
+.lib-tagroom > .name { display: flex; flex-wrap: wrap; align-items: center; gap: calc(.7em - 5.8px) 7px; padding-top: calc(.7em - 8.5px); margin-bottom: calc(.7em - 10.5px); overflow: visible; }
+.lib-tagroom > .name > .nm { flex: 1 1 8em; max-width: max-content; min-width: 0; margin-block: calc(8.5px - .7em); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+.lib-tagroom::before, .lib-found > .lib-tagroom > .name > .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
+.lib-skill > .lib-tagroom::before { -webkit-line-clamp: 1; }
+.lib-found > .lib-tagroom > .name > .nm { flex: 0 1 auto; }
+.lib-row .lib-tagroom > .name > .lib-tag { display: block; min-width: 0; max-width: 100%; margin-left: 0; line-height: 17px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+.lib-row .lib-tagroom > .name > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1.5px; }
+.row:not(.missing) > .lib-tagroom:has(> .sub:not(:empty, .lib-pickerr)) { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); margin-bottom: calc(var(--tail, -3.7px) - var(--tuck, 0px)); }
+.row:not(.missing) > .lib-tagroom:has(> .sub:not(:empty, .lib-pickerr))::before { content: attr(data-name); grid-area: 1 / 1 / 4 / 2; visibility: hidden; font-weight: calc(500 + var(--ui-shift, 0)); letter-spacing: -.005em; padding-bottom: calc(20.8px + var(--more, 0px)); }
+.row:not(.missing) > .lib-tagroom > .sub:not(:empty, .lib-pickerr) { grid-area: 3 / 1; contain: size; margin-block: 0 -1.3px; max-height: 20.6px; padding-top: 3px; overflow: hidden; }
+.lib-tagroom > .name { grid-area: 1 / 1; }
+.lib-tagroom > .name + .sub:not(:empty) { margin-top: 3px; }
+.lib-tagroom:has(> .name + .sub:empty:last-child) { position: relative; top: -1px; }
+.lib-tagroom > :is(.lib-hereline, .lib-callsline) { grid-area: 2 / 1; margin-top: 5px; }
+.row:not(.missing) > .lib-tagroom > :is(.lib-hereline, .lib-callsline) + .sub:not(:empty, .lib-pickerr) { margin-top: -2px; }
+.lib-skill.offhere > .lib-tagroom { --more: 23px; }
+.lib-skill.calls > .lib-tagroom { --more: 19.1px; }
+.lib-tagroom:has(> .lib-src) { --tail: 0px; }
+.lib-tagroom > .sub:empty + .lib-src { margin-top: 5px; }
+.row:not(.missing) > .lib-tagroom > .sub:not(:empty, .lib-pickerr) + .lib-src { margin-top: -.7px; }
 .lib-tag.lib-new { color: var(--accent); background: var(--accent-soft); }
 .lib-tag.lib-new::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .lib-tag.lib-new.link { cursor: pointer; }
@@ -615,9 +648,16 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
    tag gives way to the skill's own name and is cut short, its title whole */
 /* a found skill's or server's tag beside its buttons gives way first, cut
    short (its title says it whole), so Bring in and the trash stay in the
-   row at every width (#9015; Hank on Discord) */
-.lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; max-width: 45%; overflow: var(--line-clip, hidden); text-overflow: ellipsis; line-height: 20px; }
+   row at every width (#9015; Hank on Discord). All of it before the name
+   gives any: short by a sixth of a pixel, "notes" broke over two lines */
+.lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag { display: block; flex: 0 1000000 auto; min-width: 0; max-width: 45%; overflow: var(--line-clip, hidden); text-overflow: ellipsis; line-height: 20px; }
 .lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+/* beside a library skill's copy it is read whole: "not the library's" was
+   cut to its dot. The name gives way, and at 160px the buttons go under
+   them (#5512) */
+.lib-list > .row.lib-samename { flex-wrap: wrap; }
+.lib-list > .row.lib-samename > .lib-tag { flex-shrink: 1; max-width: 100%; }
+@media not all and (max-width: 560px) { .lib-list > .row.lib-samename > .who { flex-basis: 160px; } }
 .lib-pick > .lib-tag { flex: 0 1 auto; min-width: 0; max-width: 45%; display: block; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-probefoot { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; border-top: 1px solid var(--line-2); flex-wrap: wrap; }
 .lib-probefoot .note { font-size: 12px; color: var(--muted); }
@@ -1111,9 +1151,9 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 }
 /* A group's skills are drawn near the view first (library.js, windowed),
    room kept for the rest, which are drawn in while nothing else is going
-   on and then stay. Every row is held to the height the list counts on —
-   its description one line, the whole of it in its tooltip — so the room
-   kept is exactly what's missing. */
+   on and then stay. Every row has the height the list counts on, its
+   description one line, the whole of it in its sheet; one whose tags take
+   three lines or more tells the list so (library.js, rowSizes). */
 .lib-vl { flex: none; }
 /* each row kept to itself, as a skipped one was; and a row the pointer
    passes over in a scroll shows its buttons at once rather than fading them
@@ -1122,21 +1162,17 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 .lib-vl > .row { border-top: 1px solid var(--line-2); overflow: hidden; flex-wrap: nowrap; contain: layout paint style; }
 .lib-vl.scrolling > .row .lib-rowacts { transition: none; }
 .lib-vl.bare > .row.first { border-top: 0; }
-.lib-vl > .row.lib-skill { height: 51px; min-height: 0; padding: 7px 10px 7px 14px; gap: 11px; --lib-row-bg: var(--card); }
+.lib-vl > .row.lib-skill { min-height: 51px; padding: 7px 10px 7px 14px; gap: 11px; --lib-row-bg: var(--card); }
 .lib-vl > .row.lib-skill.click:hover { --lib-row-bg: var(--card-2); }
 /* the "Off on this computer" tag's line (.lib-hereline: 20px and 3px
    above it) is room the list counts too (library.js, HERE_H) */
-.lib-vl > .row.lib-skill:is(.offhere, .calls) { height: 74px; }
+.lib-vl > .row.lib-skill:is(.offhere, .calls) { min-height: 74px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
-/* the name and its tags on the row's one line: a tag that can be clicked
-   wraps under the name elsewhere (.name:has(> .lib-tag.link)), and here the
-   fixed height cut the name off. The tags give way first, to their dot and
-   first letters, so a short name stays whole: by so much that the name's
-   share is no part of a pixel, for which WebKit would cut it short too */
-.lib-vl > .row.lib-skill > .who > .name:has(> .lib-tag) { display: flex; align-items: center; white-space: nowrap; }
-.lib-vl > .row.lib-skill > .who > .name > .nm { flex: 0 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
-.lib-vl > .row.lib-skill > .who > .name > .lib-tag { display: block; flex: 0 1000000 auto; min-width: 44px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; line-height: 17px; }
-.lib-vl > .row.lib-skill > .who > .name > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1.5px; }
+/* what is taller than the 36px a row has inside, its two lines of text by
+   a pixel or two and a narrow window's 44px buttons, reaches into its
+   padding */
+.lib-vl > .lib-skill > .who { --tuck: 2.2px; margin-block: -2.2px; }
+.lib-vl > .lib-skill > .lib-rowacts { margin-block: -4px; }
 /* drop the repetitive grey-boxed default icon on skill rows: a group head
    already carries the repo avatar or folder mark, and flat lists with no
    custom avatars read cleaner without 30+ identical document boxes */
@@ -1789,11 +1825,11 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-tag:is(.lib-scantag, .lib-held) { cursor: pointer; transition: background-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .lib-tag:is(.lib-scantag, .lib-held):hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
 .lib-scanunder { margin: 0 6px 6px 32px; }
-/* a found skill's or server's row keeps its buttons beside its name at every width: its
+/* a found server's row keeps its buttons beside its name at every width: its
    check's tag, on a line of its own there, is cut short (its title says it
    whole) rather than run under them */
-.lib-row:is(.lib-found, .lib-foundserver, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag { display: inline-block; max-width: calc(100% - 7px); line-height: 17px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; vertical-align: middle; }
-.lib-row:is(.lib-found, .lib-foundserver, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+.lib-row:is(.lib-foundserver, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag { display: inline-block; max-width: calc(100% - 7px); line-height: 17px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; vertical-align: middle; }
+.lib-row:is(.lib-foundserver, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
 /* skills outside the library, by their tag: where each is, what was found */
 .lib-foundchecks { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lib-foundchecks .lib-scanbox + .lib-scanbox { margin-top: 6px; }
