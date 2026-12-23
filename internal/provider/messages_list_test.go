@@ -184,3 +184,55 @@ func TestMessagesListRefusedKeyIsA401(t *testing.T) {
 		t.Errorf("the refusal isn't said: %v", err)
 	}
 }
+
+// The Messages bases with no list at all aren't asked for one beside a
+// base that has it: four 404s every fetch for not one model (#11236). The
+// models are the other base's, whole, and a provider with that base alone
+// still asks it, so it is told what the vendor answers. Every base named
+// is a preset's, which has another to ask.
+func TestMessagesListlessNotAsked(t *testing.T) {
+	preset := map[string]string{} // a Messages base's Chat base
+	for _, d := range presets {
+		preset[d.Anthropic] = d.Chat
+		for _, r := range d.Regions {
+			preset[r.Anthropic] = r.Chat
+		}
+	}
+	for base := range messagesListless {
+		t.Run(HostOf(base), func(t *testing.T) {
+			isolateFetchHome(t)
+			chat := preset[base]
+			if chat == "" {
+				t.Fatalf("%s is no preset's, or its preset has no Chat base", base)
+			}
+			at := strings.TrimPrefix(chat, "https://") + "/models"
+			l := newListHost(t, map[string]string{at: modelList("m1", "m2")})
+			ms, err := Provider{ID: "p", Name: "P", Key: "sk-x", Chat: chat, Anthropic: base + "/"}.Fetch(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := fetchedIDs(ms), []string{"m1", "m2"}; !slices.Equal(got, want) {
+				t.Errorf("listed %v, want %v", got, want)
+			}
+			// Bailian's own list (catalog's dashscope.go) is asked too
+			got := l.took()
+			if !slices.Contains(got, at) || slices.ContainsFunc(got, func(u string) bool {
+				return strings.HasPrefix(u, strings.TrimPrefix(base, "https://")+"/")
+			}) {
+				t.Errorf("asked %v, want %s and nothing under %s", got, at, base)
+			}
+
+			l = newListHost(t, nil)
+			if _, err := (Provider{ID: "q", Name: "Q", Key: "sk-x", Anthropic: base}).Fetch(context.Background()); err == nil {
+				t.Error("no list answered, and no error said so")
+			}
+			if len(l.took()) == 0 {
+				t.Error("the only base there is wasn't asked")
+			}
+		})
+	}
+	// a base of another vendor beside a Chat base is still asked
+	if (Provider{Chat: "https://relay.example/v1"}).skipMessagesListless("https://relay.example/apps/anthropic") {
+		t.Error("another vendor's Messages base isn't asked")
+	}
+}

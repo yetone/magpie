@@ -1194,7 +1194,7 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 		// OpenRouter's asked because it is the only base there is is asked
 		// after all, and refused with what it answers
 		// (openRouterNamespacedErr).
-		if proto == Anthropic && p.skipOpenRouterAnthropic(protoBase) {
+		if proto == Anthropic && (p.skipOpenRouterAnthropic(protoBase) || p.skipMessagesListless(protoBase)) {
 			continue
 		}
 		asked[protoBase] = true
@@ -1333,6 +1333,30 @@ func (p Provider) skipOpenRouterAnthropic(base string) bool {
 		return false
 	}
 	return strings.TrimSpace(p.Chat) != "" || strings.TrimSpace(p.Responses) != ""
+}
+
+// messagesListless are the Messages bases that have no model list at all:
+// Bailian's and its Token Plan's, and Tencent TokenHub's plan. Each was
+// asked without a key on 2026-12-23: every URL catalog asks a list at was
+// answered 404 for it, as a path made up under it was, while its /v1/messages
+// and the /models of the vendor's Chat base asked for a key. Asking them
+// was four failed requests every fetch, and not one model (#11236).
+var messagesListless = map[string]bool{
+	"https://dashscope.aliyuncs.com/apps/anthropic":                  true,
+	"https://dashscope-intl.aliyuncs.com/apps/anthropic":             true,
+	"https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic": true,
+	"https://token-plan.maas.qianwenaiapi.com/apps/anthropic":        true,
+	"https://tokenhub.tencentmaas.com/plan/anthropic":                true,
+	"https://tokenhub-intl.tencentmaas.com/plan/anthropic":           true,
+}
+
+// skipMessagesListless reports whether the Anthropic base at base has no
+// list (messagesListless) and the provider asks at another base, which has
+// one. A provider with that base alone asks it all the same: it has no
+// other to take, and is told what the vendor answers.
+func (p Provider) skipMessagesListless(base string) bool {
+	return messagesListless[strings.TrimRight(strings.TrimSpace(base), "/")] &&
+		(strings.TrimSpace(p.Chat) != "" || strings.TrimSpace(p.Responses) != "")
 }
 
 // sidesOf is what each base listed, for the fetch to be saved with. A base
