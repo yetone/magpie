@@ -13,7 +13,7 @@ const gwParams = new URLSearchParams(location.search);
 let flavor = gwParams.get("flavor") || localStorage.getItem("magpie.flavor") || "openai"; // which API the snippets speak
 let lang = gwParams.get("lang") || localStorage.getItem("magpie.lang") || "shell";        // which snippet
 let snipOS = localStorage.getItem("magpie.snipOS") || "";                               // the shell the Shell and curl snippets are for (#1514)
-let exampleModel = localStorage.getItem("magpie.model") || "";  // the model in the snippets
+let exampleModel = localStorage.getItem("magpie.model") || "";  // the model picked for the snippets, "" none
 let decideModel = localStorage.getItem("magpie.decideModel") || ""; // the System One snippets' decision model
 // Connect folded away under its heading: folded until it is opened, as it
 // is set up once and seldom read again (the owner)
@@ -646,14 +646,10 @@ function renderConnect() {
   const f = FLAVORS[flavor] || FLAVORS.openai;
   // System One's snippets take a decision model, the others any other
   const models = f.decide ? connectDeciders() : gatewayModels().filter((m) => !decideEntry(m));
-  let model;
-  if (f.decide) {
-    if (!models.some((m) => m.id === decideModel)) decideModel = models[0]?.id || "";
-    model = decideModel || "provider/jev-latest";
-  } else {
-    if (!models.some((m) => m.id === exampleModel)) exampleModel = models[0]?.id || "";
-    model = exampleModel || "provider/model";
-  }
+  // none picked, or the pick isn't served now: the first stands in here,
+  // and isn't taken for a pick, which lit its row below (chen on Discord)
+  const picked = f.decide ? decideModel : exampleModel;
+  const model = models.some((m) => m.id === picked) ? picked : models[0]?.id || (f.decide ? "provider/jev-latest" : "provider/model");
   // no SDK speaks System One, so it has no shell variables to set
   const langs = f.baseEnv ? langs4() : langs4().filter(([id]) => id !== "shell");
   const snipLang = langs.some(([id]) => id === lang) ? lang : "curl";
@@ -698,7 +694,8 @@ function renderConnect() {
   }
   else note.textContent = t(remote ? "Local network · an enabled gateway key is required" : g.lan && gatewayKeys?.length ? "Use a gateway key to track usage" : "Loopback only · the key can be anything");
 
-  box.append(...field("API", segs(Object.entries(FLAVORS).map(([k, v]) => [k, v.name]), flavor, (id) => { flavor = id; localStorage.setItem("magpie.flavor", id); renderConnect(); }), t(f.note)));
+  // System One has a pick of its own, so the list below lights another row
+  box.append(...field("API", segs(Object.entries(FLAVORS).map(([k, v]) => [k, v.name]), flavor, (id) => { flavor = id; localStorage.setItem("magpie.flavor", id); renderConnect(); renderGatewayModels(); }), t(f.note)));
 
   const b = el("div", "val");
   if (urls.length > 1) b.append(connectPick("connectAddress", "Address", base,

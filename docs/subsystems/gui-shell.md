@@ -599,6 +599,14 @@ Over a wallpaper that ground is frosted glass (`--wall-bar` and
 `--wall-bar-blur` in `wallCSS`), as the editor's Save bar and the bars
 over picked rows (`wallBars`) are: the card's whole colour was a black
 block over the picture (chen, 12-23, `wallpaper-frosted-bars.test.cjs`).
+The Gateway page's picked model is glass too, a pointed row's
+(`--wall-hover`) with its ring, where it was a block of the accent; under
+Increase contrast it stays `--sel`. A row is lit only for a model the user
+picked: with none picked, or the pick no longer served, the snippets name
+the first model and no row is lit (`renderConnect` in
+`plugins/gateway/client.js`). System One keeps a pick of its own, so
+changing the API draws the list again (chen, 12-23,
+`gateway-model-picked.test.cjs`).
 The Linux app blurs nothing, so there the card is laid over the picture
 itself (`--ground`), and under Increase contrast all of them stay whole.
 Each is still in `wallOpaque`, whose `--card` they mix from

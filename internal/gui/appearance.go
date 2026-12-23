@@ -233,6 +233,9 @@ func wallCSS(s settings.Settings) string {
 	// is: a page's card is glass here, and nothing said which row it was on
 	// (chen on Discord)
 	fmt.Fprintf(&b, "%s .view:not(.pv-lifting) .row.provider:hover:not(.dragging){background:var(--card-2)}\n", body)
+	// the Gateway page's model picked for the snippets: glass, not a block of
+	// the accent over the picture (chen on Discord)
+	fmt.Fprintf(&b, "%s .view .row.model.selected{background:var(--wall-hover);box-shadow:var(--wall-hover-ring);backdrop-filter:var(--wall-hover-blur);-webkit-backdrop-filter:var(--wall-hover-blur)}\n", body)
 	// the Routing stage's idle wires (routing.css .rt-wires path) in the dark
 	// theme: --line is a dark grey drawn for an opaque card, near black over
 	// the picture seen through the cards, so they are drawn in light ink
@@ -242,7 +245,7 @@ func wallCSS(s settings.Settings) string {
 	fmt.Fprintf(&b, "@media (prefers-color-scheme: dark){html:not(.omarchy):root:not([data-theme=\"light\"]) body:not(.panel) .rt-wires{%s}}\n", wire)
 	fmt.Fprintf(&b, "html:not(.omarchy):root[data-theme=\"dark\"] body:not(.panel) .rt-wires{%s}\n", wire)
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s,%[1]s.linux{--wall-bar:var(--wall-card);--wall-bar-blur:none}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s,%[1]s.linux{--wall-bar:var(--wall-card);--wall-bar-blur:none}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s .view .row.model.selected{background:var(--sel)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}
