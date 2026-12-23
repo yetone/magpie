@@ -107,12 +107,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // reader's, and is put back. (A run of scrolls with nothing redrawn
         // is the reader's, a click before it or not: view-wheel-after-click.)
         const [x, y] = await p.evaluate(([x, y]) => {
-          const row = window.__clicked = document.elementFromPoint(x, y)?.closest(".row.agent");
+          const row = document.elementFromPoint(x, y)?.closest(".row.agent");
+          window.__clicked = row?.dataset.id;
           const b = row?.getBoundingClientRect();
           return b ? [b.left + 3, b.top + b.height / 2] : [0, 0];
         }, [r.x + r.width / 2, r.y + r.height / 2]);
         assert(x > 0, "an agent's row is in the middle of the window");
-        const rowTop = () => p.evaluate(() => window.__clicked.getBoundingClientRect().top);
+        // found by its agent: the click opens its Details, which draws the
+        // list again
+        const rowTop = () => p.evaluate(() => document.querySelector(`.row.agent[data-id="${window.__clicked}"]`).getBoundingClientRect().top);
         await p.mouse.click(x, y);
         const at = await rowTop();
         await view.evaluate((v) => { v.scrollTop += 120; });
