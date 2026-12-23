@@ -16,6 +16,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/me", REPO = "example/skills";
@@ -120,6 +121,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const view = page.locator("#view-library"), sheet = page.locator("#modal .lib-update-ask");
         const row = (name) => view.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
         const tag = (name) => row(name).locator(".lib-tag.lib-held");
+        // into sight by the reader's wheel before it is pressed: the page puts
+        // back Playwright's own scroll, sometimes with the mouse down (#11266)
+        const press = async (control, how) => { await reach(page, control); await control.click(how); };
         // the row's actions take a click once the pointer is on the row
         const update = async (name) => {
           await still();
@@ -179,16 +183,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // a new skill of the repository, with what its files warn of
         const fresh = view.locator(".lib-newskill");
-        await fresh.locator(".lib-scantag").click();
+        await press(fresh.locator(".lib-scantag"));
         await view.locator(".lib-scanunder .lib-scantext", { hasText: LOADER }).waitFor();
-        await fresh.locator(".lib-scantag").click();
+        await press(fresh.locator(".lib-scantag"));
         await view.locator(".lib-scanunder").waitFor({ state: "detached" });
         assert.deepEqual(posts, []);
 
         // the tag opens what is new; Cancel sends nothing
         // (by its dot: at 360px the row's buttons lie over a long tag's end
         // while the pointer is on it)
-        await tag("pdf").click({ position: { x: 10, y: 8 } });
+        await press(tag("pdf"), { position: { x: 10, y: 8 } });
         await sheet.waitFor();
         assert.equal((await sheet.locator(".ehead b").textContent()).trim(), "pdf");
         await sheet.locator(".lib-scantext", { hasText: LOADER }).waitFor();
@@ -238,7 +242,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // several at once: the plain ones only, and what was left is said
         const some = view.locator(".row-head button.lib-updall", { hasText: w("Update {n}", { n: 1 }) });
         assert.equal(await some.count(), 1, "Update N counts one that waits");
-        await some.click();
+        await press(some);
         await page.waitForFunction((s) => document.querySelector("#status")?.textContent.includes(s),
           w("Not updated, the update has new warnings: {names}. Update each from its row to see them.", { names: "xlsx" }));
         assert.deepEqual(posts[3], ["update-some", { names: ["docx"] }]);

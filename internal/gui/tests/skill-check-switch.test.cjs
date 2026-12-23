@@ -121,6 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           m = await look(page);
           assert.equal(m.open, true, "Advanced stays open");
           assert(!m.wide, "nothing wider than the window");
+          await reach(page, page.locator("#skillCheckRow .segs .opt").nth(1));
           await page.locator("#skillCheckRow .segs .opt").nth(1).click();
           for (let i = 0; i < 60 && posts.length < 2; i++) await page.waitForTimeout(50);
           assert.equal(posts[1]?.skillCheckOff, false, "On saves it back");
@@ -156,8 +157,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.evaluate((lib) => { window.__lib = lib; window.skillCheck.listHint(lib, document.createElement("div"), []); window.skillCheck.listHint(lib, document.createElement("div"), []); }, lib);
       await page.waitForTimeout(200);
       assert.equal(asked.length, 1, "one read for one library");
-      await page.locator("#privacyMore > summary").click();
-      await page.locator("#skillCheckRow .segs .opt").nth(0).click();
+      for (const control of [page.locator("#privacyMore > summary"), page.locator("#skillCheckRow .segs .opt").nth(0)]) {
+        await reach(page, control);
+        await control.click();
+      }
       await page.waitForFunction(() => document.querySelectorAll("#skillCheckRow .segs .opt")[0]?.classList.contains("on"));
       await page.waitForTimeout(200);
       await page.evaluate(() => window.skillCheck.listHint(window.__lib, document.createElement("div"), []));

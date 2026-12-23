@@ -16,6 +16,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/me";
@@ -121,6 +122,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const w = (s, v) => tr(lang, s, v), calls = [];
         const { page, errors, view } = await open(t, engine, lang, width, calls);
         const modal = page.locator("#modal .lib-foundcheck");
+        // Brought into sight by the reader's wheel first: the page puts back
+        // Playwright's own scroll once it hears of it, on a busy machine with
+        // the mouse already down, and the tag was let go of somewhere else
+        // (#11266)
+        const press = async (control, how) => { await reach(page, control); await control.click(how); };
         const closed = async () => {
           await page.keyboard.press("Escape");
           await page.locator("#modal .lib-editor").waitFor({ state: "detached" });
@@ -152,7 +158,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await view.locator(".lib-scanlisthint").first().waitFor();
         assert.equal(await view.locator(".lib-scanlisthint").count(), 1, "the reminder is said more than once");
         await fits("the list");
-        await tag.click();
+        await press(tag);
         await modal.locator(".lib-scan").waitFor();
         assert.equal((await modal.locator(".ehead b").textContent()).trim(), "dash");
         assert.match(await modal.locator(".lib-src").textContent(), /\.claude\/skills\/dash/);
@@ -172,14 +178,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const under = more.locator(".lib-scantag");
         await under.waitFor();
         assert.equal((await under.textContent()).trim(), w("Sends data out"));
-        await under.click();
+        await press(under);
         await row("late").locator(".lib-scantag").waitFor();
         assert.equal(await view.locator(".lib-foundmore").first().locator(".lib-scantag").count(), 0, "open, its rows carry their own");
         assert.equal(await page.locator("#modal .lib-editor").count(), 0);
 
         // an agent's own by a library skill's name
         const same = view.locator(".lib-found .lib-scantag", { hasText: w("Ads or promotion") });
-        await same.click();
+        await press(same);
         await modal.locator(".lib-scan").waitFor();
         assert.match(await modal.locator(".lib-src").textContent(), /\.claude\/skills\/notes/);
         assert.equal(await modal.locator(".lib-scanremove").count(), 0);
@@ -193,7 +199,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fresh.waitFor();
         assert.equal((await fresh.textContent()).trim(), w("Downloads and runs code"));
         assert.ok((await fresh.getAttribute("title")).includes(w("Sends data out")));
-        await fresh.click();
+        await press(fresh);
         await modal.locator(".lib-scan").nth(1).waitFor();
         assert.equal((await modal.locator(".ehead b").textContent()).trim(), w("{n} new skills in your agents", { n: 3 }));
         assert.deepEqual((await modal.locator(".lib-scantitle b").allTextContents()).map((s) => s.trim()), ["dash", "late"]);
@@ -207,7 +213,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ptag.waitFor();
         assert.equal(await ptag.count(), 1, "closed, the project's card has its skill's tag");
         await fits("a project's card");
-        await ptag.click();
+        await press(ptag);
         await modal.locator(".lib-scan").waitFor();
         assert.equal((await modal.locator(".ehead b").textContent()).trim(), "mine");
         assert.match(await modal.locator(".lib-src").textContent(), /app.*\.claude\/skills\/mine/);
@@ -215,7 +221,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fits("a project's own skill's sheet");
         await closed();
         // at its name's start: its middle may be the tag
-        await view.locator(".name", { hasText: /^app/ }).click({ position: { x: 4, y: 8 } });
+        await press(view.locator(".name", { hasText: /^app/ }), { position: { x: 4, y: 8 } });
         const own = view.locator(".lib-projownrow", { hasText: "mine" }).locator(".lib-scantag");
         await own.waitFor();
         assert.equal(await ptag.count(), 1, "open, the row has the tag and the card doesn't");

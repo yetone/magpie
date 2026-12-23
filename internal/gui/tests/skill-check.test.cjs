@@ -20,6 +20,7 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const { I18N } = require("./strings.cjs").strings();
+const { reach } = require("./reader.cjs");
 const tr = (lang, s) => (lang === "en" ? s : I18N[lang][s]) || s;
 const HOME = "/Users/tester";
 
@@ -131,6 +132,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the library: dash warns, pdf has nothing; the list shows the
       // false-positive reminder and GitHub issue link once while any row warns
       const row = (name) => view.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
+      // into sight by the reader's wheel before it is pressed: the page puts
+      // back Playwright's own scroll, sometimes with the mouse down (#11266)
+      const press = async (control) => { await reach(page, control); await control.click(); };
       const tag = row("dash").locator(".lib-scantag");
       await tag.waitFor();
       assert.equal((await tag.textContent()).trim(), w("Ads or promotion"));
@@ -143,7 +147,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await listHint.locator(".lib-scanreport").getAttribute("href"), ISSUE_URL);
 
       // the tag opens the skill, its findings over its files
-      await tag.click();
+      await press(tag);
       const ed = page.locator("#modal .lib-skillfile");
       const scan = ed.locator(".lib-scan");
       await scan.waitFor();
@@ -187,7 +191,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a clean skill's sheet has no check over it
       const checked = page.waitForResponse((r) => r.url().includes("/api/library/check/skills?name=pdf"));
-      await row("pdf").locator(".name").click();
+      await press(row("pdf").locator(".name"));
       await ed.waitFor();
       await checked;
       await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 50))));
@@ -211,21 +215,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await probeHint.locator(".lib-scanreport").getAttribute("href"), ISSUE_URL);
       assert.equal(await view.locator(".lib-probe .lib-pick", { hasText: "notes" }).locator(".lib-scantag").count(), 0);
       const ticked = await pick.locator("input").isChecked();
-      await ptag.click();
+      await press(ptag);
       const under = view.locator(".lib-probe .lib-scanunder");
       await under.waitFor();
       assert.equal(await under.locator(".lib-scanitem.warn").count(), 3);
       assert.equal(await pick.locator("input").isChecked(), ticked, "the tag ticked the box");
-      await ptag.click();
+      await press(ptag);
       await under.waitFor({ state: "detached" });
 
       // a market repository's picker, in the tab's Discover part: warning
       // tags show the false-positive reminder and feedback link right away,
       // before any tag is clicked
-      await view.locator('.lib-skillparts .opt[data-seg="discover"]').click();
+      await press(view.locator('.lib-skillparts .opt[data-seg="discover"]'));
       await view.locator('.mk[data-market="skills"]').waitFor();
       assert.equal(await row("dash").count(), 0, "the library's list beside the market");
-      await view.locator('.mk[data-market="skills"] .mk-card[data-id="repo:acme/pack"]').click();
+      await press(view.locator('.mk[data-market="skills"] .mk-card[data-id="repo:acme/pack"]'));
       const repo = page.locator("#modal .mk-reposheet");
       const rtag = repo.locator(".lib-pick", { hasText: "dash" }).locator(".lib-scantag");
       await rtag.waitFor();
@@ -246,7 +250,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // the market: Add on a skill that warns opens its sheet instead
       const card = (id) => view.locator(`.mk[data-market="skills"] .mk-card[data-id="${id}"]`);
-      await card("acme/dash/dash").locator(".mk-add").click();
+      await press(card("acme/dash/dash").locator(".mk-add"));
       const sheet = page.locator("#modal .mk-sheet");
       await sheet.locator(".lib-scan").waitFor();
       assert.equal(await sheet.locator(".lib-scanitem.warn").count(), 5);
@@ -261,7 +265,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.keyboard.press("Escape");
       await sheet.waitFor({ state: "detached" });
       // and a clean one is added at once
-      await card("acme/skills/pdf").locator(".mk-add").click();
+      await press(card("acme/skills/pdf").locator(".mk-add"));
       await page.waitForFunction(() => document.querySelector('.mk-card[data-id="acme/skills/pdf"] .mk-have'));
       assert.deepEqual(calls.filter((c) => c[0] === "add"), [["add", "pdf"]]);
       assert(calls.some((c) => c[0] === "mkscan" && c[1] === "pdf"), "added without a check");
