@@ -126,7 +126,7 @@ func TestPluginAccountSettingsByID(t *testing.T) {
 		t.Error("the other account's cap changed")
 	}
 	if p.AccountWeight(second) != 3 || p.AccountWeight(first) != 1 {
-		t.Errorf("weights = %d and %d", p.AccountWeight(first), p.AccountWeight(second))
+		t.Errorf("weights = %v and %v", p.AccountWeight(first), p.AccountWeight(second))
 	}
 	if !p.AccountServes(second, "small") || p.AccountServes(second, "large") || !p.AccountServes(first, "large") {
 		t.Error("the model list was not saved for only the selected account")

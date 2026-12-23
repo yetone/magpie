@@ -113,7 +113,7 @@ func (g *Group) canonicalRefs() {
 			l[i] = CanonicalRef(v)
 		}
 	}
-	for _, m := range []map[string]int{g.Weights, g.Caps} {
+	for _, m := range []map[string]int{g.Weights, g.WeightTenths, g.Caps} {
 		for k, v := range m {
 			if c := CanonicalRef(k); c != k {
 				delete(m, k)

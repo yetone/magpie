@@ -15,7 +15,7 @@ var (
 	keyAndListFields = []string{
 		"ID", "Name", "Was", "Gave", "Icon", "IconFrom", "Preset", "Catalog", "Website", "KeysURL", "IconURL",
 		"Hidden", "Quiet", "Tucked", "Forgot", "AccountNames",
-		"Key", "AccessKeyID", "SecretAccessKey", "SessionToken", "KeyAccessKeys", "KeyName", "Keys", "KeyProtocol", "KeyWeight", "KeyPlan",
+		"Key", "AccessKeyID", "SecretAccessKey", "SessionToken", "KeyAccessKeys", "KeyName", "Keys", "KeyProtocol", "KeyWeight", "KeyWeightTenths", "KeyPlan",
 		"Chat", "Responses", "Decisions", "Anthropic", "Gemini", "GeminiFilled", "Decide", "BaseAPI", "ModelsURL", "MediaURL", "MediaAPI", "Addresses",
 		"SyncLocal", // goes with the URLs: whether a loopback provider syncs at all
 		"AuthHeader", "ClientCert", "ClientKey", "ServerCA", "ServerPin", "ZhipuTeam", "Vertex",

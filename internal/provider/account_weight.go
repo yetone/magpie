@@ -10,25 +10,34 @@ package provider
 // user, whatever the plan: the plans' allowances aren't told in requests.
 
 import (
+	"cmp"
 	"fmt"
-	"strconv"
-	"strings"
 )
 
 // AccountWeight is the weight of the account user of p under Weighted
 // routing, 1 when it has none. The accounts All and AlsoOn give carry it,
 // as the gateway routes them; it is read from p alone, with no file read,
 // as it is asked for every account of every request weighed.
-func (p Provider) AccountWeight(user string) int {
-	return max(p.AccountWeights[accountKey(user)], 1)
+func (p Provider) AccountWeight(user string) float64 {
+	if len(p.AccountWeights)+len(p.AccountWeightTenths) == 0 {
+		return 1
+	}
+	k := accountKey(user)
+	return joinWeight(p.AccountWeights[k], p.AccountWeightTenths[k])
+}
+
+// AccountWeightsShown is each account's weight that isn't 1, by its name
+// in lower case; nil for none.
+func (p Provider) AccountWeightsShown() map[string]float64 {
+	return joinWeights(p.AccountWeights, p.AccountWeightTenths)
 }
 
 // SetAccountWeight gives the account ref of the subscription id its weight
-// under Weighted routing, 1 to MaxKeyWeight; 0 or 1 is the default, kept
-// as none.
-func SetAccountWeight(id, ref string, weight int) error {
-	if weight < 0 || weight > MaxKeyWeight {
-		return fmt.Errorf("an account's weight is 1 to %d, not %d", MaxKeyWeight, weight)
+// under Weighted routing, MinWeight to MaxKeyWeight; 0 or 1 is the
+// default, kept as none.
+func SetAccountWeight(id, ref string, weight float64) error {
+	if weight != 0 && !weightOK(weight) {
+		return fmt.Errorf("an account's weight is %v to %d, not %v", MinWeight, MaxKeyWeight, weight)
 	}
 	p, err := Find(id)
 	if err != nil {
@@ -42,50 +51,31 @@ func SetAccountWeight(id, ref string, weight int) error {
 		return fmt.Errorf("%s has no account %q", p.Name, ref)
 	}
 	k := accountKey(r)
-	if max(p.AccountWeights[k], 1) == max(weight, 1) {
+	weight = cmp.Or(weight, 1)
+	if WeightTenths(p.AccountWeight(r)) == WeightTenths(weight) {
 		return nil
 	}
-	m := map[string]int{}
-	for u, w := range p.AccountWeights {
-		m[u] = w
+	m := p.AccountWeightsShown()
+	if m == nil {
+		m = map[string]float64{}
 	}
-	if weight <= 1 {
-		delete(m, k)
-	} else {
-		m[k] = weight
-	}
-	p.AccountWeights = m
+	m[k] = weight // 1, the default, is left out
+	p.AccountWeights, p.AccountWeightTenths = splitWeights(m)
 	return Save(*p)
 }
 
-// ParseWeight reads a weight as the CLI takes it: a whole number from 1
-// to MaxKeyWeight, or default (-, 0) for 1.
-func ParseWeight(s string) (int, error) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	switch s {
-	case "default", "-", "0":
-		return 1, nil
+// normalAccountWeights is the weights kept as whole and tenths as they are
+// kept: keys in lower case, weights within MinWeight–MaxKeyWeight, the
+// default 1 left out; nil for none.
+func normalAccountWeights(whole, tenths map[string]int) (map[string]int, map[string]int) {
+	if len(whole)+len(tenths) == 0 {
+		return nil, nil
 	}
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 1 || n > MaxKeyWeight {
-		return 0, fmt.Errorf("a weight is a whole number from 1 to %d, or default, not %q", MaxKeyWeight, s)
-	}
-	return n, nil
-}
-
-// normalAccountWeights is m as it is kept: keys in lower case, weights
-// within 2–MaxKeyWeight, the default 1 left out; nil for none.
-func normalAccountWeights(m map[string]int) map[string]int {
-	var out map[string]int
-	for u, w := range m {
-		u = accountKey(u)
-		if u == "" || w <= 1 {
-			continue
+	out := map[string]float64{}
+	for u, w := range joinWeights(whole, tenths) {
+		if u = accountKey(u); u != "" {
+			out[u] = min(w, MaxKeyWeight)
 		}
-		if out == nil {
-			out = map[string]int{}
-		}
-		out[u] = min(w, MaxKeyWeight)
 	}
-	return out
+	return splitWeights(out)
 }

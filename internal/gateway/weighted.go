@@ -25,11 +25,11 @@ import (
 
 // keyWeight is a candidate's weight: its account's (provider.AccountWeights,
 // rubbzha on X) or its key's, 1 when none.
-func keyWeight(c candidate) int {
+func keyWeight(c candidate) float64 {
 	if c.p.Account != nil {
 		return c.p.AccountWeight(c.p.Account.User)
 	}
-	return max(c.p.KeyWeight, 1)
+	return c.p.FirstKeyWeight()
 }
 
 // spentRest says whether c rests out of its quota or its credit, not for
@@ -117,7 +117,7 @@ type wrrSeat struct{ round, member string }
 func weightedUnits(g provider.Group, members []string, heads []candidate, dry bool) []int {
 	weights, rests := make([]int, len(members)), make([]bool, len(members))
 	for i, m := range members {
-		weights[i], rests[i] = g.MemberWeight(m), resting(heads[i])
+		weights[i], rests[i] = provider.WeightTenths(g.MemberWeight(m)), resting(heads[i])
 	}
 	pool := provider.GroupPrefix + g.ID
 	if dry {

@@ -2,7 +2,7 @@
 // Weighted keys (#841): a key provider's Routing has By weight, and with it
 // picked each key that's on shows its weight and its share of the
 // requests beside it; a click edits the weight in place and posts
-// keys/weight. Hidden under the other routings, and offered to key
+// keys/weight, one below 1 too. Hidden under the other routings, and offered to key
 // providers only. The page doesn't scroll. In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -50,8 +50,8 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { by: "By weight", a: "Weight 3 · 75%", b: "Weight 1 · 25%", b2: "Weight 2 · 40%", a2: "Weight 3 · 60%", note: "team-b weighs 2" },
-  zh: { by: "按权重", a: "权重 3 · 75%", b: "权重 1 · 25%", b2: "权重 2 · 40%", a2: "权重 3 · 60%", note: "team-b 的权重已设为 2" },
+  en: { by: "By weight", a: "Weight 3 · 75%", b: "Weight 1 · 25%", b2: "Weight 2 · 40%", a2: "Weight 3 · 60%", b5: "Weight 0.5 · 14%", a5: "Weight 3 · 86%", note: "team-b weighs 2" },
+  zh: { by: "按权重", a: "权重 3 · 75%", b: "权重 1 · 25%", b2: "权重 2 · 40%", a2: "权重 3 · 60%", b5: "权重 0.5 · 14%", a5: "权重 3 · 86%", note: "team-b 的权重已设为 2" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -112,6 +112,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await chip("bbbbbbbbbb").isVisible(), true);
       // said once state is read again, after the chips are drawn: wait for it
       await expectStatus(page, w.note, { trim: true, posts });
+
+      // one below 1, to one decimal (whqtian on Discord); 0.04 is none
+      const type = async (v) => { await chip("bbbbbbbbbb").click(); await box.waitFor(); await box.fill(v); await box.press("Enter"); };
+      await type("0.5");
+      await page.locator(`.acc[data-account-id="bbbbbbbbbb"] .key-weight`, { hasText: w.b5 }).waitFor();
+      assert.deepEqual(posts.at(-1), { id: "relay", ref: "bbbbbbbbbb", weight: 0.5 });
+      assert.equal((await chip("aaaaaaaaaa").textContent()).trim(), w.a5);
+      await type("0.04");
+      await box.waitFor({ state: "detached" });
+      assert.equal((await chip("bbbbbbbbbb").textContent()).trim(), w.b5);
+      assert.equal(posts.length, 2, "0.04 was sent");
 
       if (process.env.ARTIFACT_DIR) await page.locator(".editor .accts").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-key-weight-rows.png`) });
       // back to Smart hides them

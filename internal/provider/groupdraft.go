@@ -64,15 +64,15 @@ type Draft struct {
 type DraftAnswer struct {
 	Name string `json:"name"`
 	// ID is the group's id in English words: a name in Chinese makes none
-	ID         string            `json:"id,omitempty"`
-	Summary    string            `json:"summary"`
-	Members    []string          `json:"members"`
-	Routing    string            `json:"routing,omitempty"`
-	Weights    map[string]int    `json:"weights,omitempty"`
-	Rules      []Rule            `json:"rules,omitempty"`
-	Classifier string            `json:"classifier,omitempty"`
-	Roles      map[string]string `json:"roles,omitempty"`
-	Unmet      []string          `json:"unmet,omitempty"`
+	ID         string             `json:"id,omitempty"`
+	Summary    string             `json:"summary"`
+	Members    []string           `json:"members"`
+	Routing    string             `json:"routing,omitempty"`
+	Weights    map[string]float64 `json:"weights,omitempty"`
+	Rules      []Rule             `json:"rules,omitempty"`
+	Classifier string             `json:"classifier,omitempty"`
+	Roles      map[string]string  `json:"roles,omitempty"`
+	Unmet      []string           `json:"unmet,omitempty"`
 }
 
 // ErrDraftNoModels is the error of a draft with no model to make it of.
@@ -257,7 +257,7 @@ func draftUser(ask DraftAsk, ms []rated, ds []Entry, missing []string, groups []
 
 // draftOf is g as the model answers a group, for a change to it.
 func draftOf(g Group) DraftAnswer {
-	return DraftAnswer{Name: g.Name, ID: g.ID, Members: g.Members, Routing: g.Routing, Weights: g.Weights, Rules: g.Rules, Classifier: g.Classifier}
+	return DraftAnswer{Name: g.Name, ID: g.ID, Members: g.Members, Routing: g.Routing, Weights: joinWeights(g.Weights, g.WeightTenths), Rules: g.Rules, Classifier: g.Classifier}
 }
 
 // readDraftAnswer is the JSON object in a model's answer: fenced or not,
@@ -324,10 +324,14 @@ func groupOfDraft(a DraftAnswer, ask DraftAsk, known, classifiers map[string]boo
 		return Group{}, fmt.Errorf("%s is a decision model: it may only be the classifier", strings.Join(deciding, ", "))
 	}
 	if len(a.Weights) > 0 {
-		g.Weights = map[string]int{}
+		ws := make(map[string]float64, len(a.Weights))
 		for k, v := range a.Weights {
-			g.Weights[clean(k)] = v
+			if v != 0 && !weightOK(v) {
+				return Group{}, fmt.Errorf("%s weighs %v: a member's weight is %v to %d", k, v, MinWeight, MaxKeyWeight)
+			}
+			ws[clean(k)] = cmp.Or(v, 1)
 		}
+		g.Weights, g.WeightTenths = splitWeights(ws)
 	}
 	if g.Routing == "smart" {
 		g.Routing = ""

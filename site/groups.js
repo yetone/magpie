@@ -813,7 +813,7 @@ const n=String(i+1);pill.textContent=k==="rest"?m:f(T.rule,{n});tag(r,k==="rest"
 if(k!=="rest"&&S.hasAttribute("data-stays")){await wait(1100);who.textContent=T.tool;pill.textContent=T.same;show(f(T.stay,{m}));await trip(r)}
 await wait(1900)}
 async function rules(){show(T.intro);await wait(2600);let i=0;for(;;){if(cue>=0){i=cue;cue=-1}await turn(i);i=last>=0&&i>=last?0:(i+1)%rows.length}}
-const n=rows.length,U=[.5,.2,.35,.1,.42,.28],left=rows.map((_,j)=>1-j*.15),used=rows.map((_,j)=>U[j%6]),down=rows.map(()=>0),hits=rows.map(()=>0),w=rows.map(r=>Math.max(1,+r.dataset.w||1)),cw=rows.map(()=>0);
+const n=rows.length,U=[.5,.2,.35,.1,.42,.28],left=rows.map((_,j)=>1-j*.15),used=rows.map((_,j)=>U[j%6]),down=rows.map(()=>0),hits=rows.map(()=>0),w=rows.map(r=>Math.round(10*(+r.dataset.w||1))),cw=rows.map(()=>0);
 const bars=["","drain","pace","pace-drain","usage"].includes(mode);if(sim&&bars)S.dataset.bars="";
 function bar(j){const b=rows[j].querySelector(".bar>i");if(b)b.style.transform="scaleX("+Math.max(0,Math.min(1,mode==="usage"?used[j]:left[j])).toFixed(3)+")"}
 function st(j,s){rows[j].querySelector("em").textContent=s||""}
@@ -1134,9 +1134,12 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
     const said = { ...say, rest: say.rest.replace("{mode}", how).replace("{count}", String(members.length)) };
     flow = stage("", cls + stays, "", t.rules, rows, said);
   } else if (shownSim > 1) {
-    const weights = g.weights && typeof g.weights === "object" ? g.weights : {};
+    const obj = (v) => v && typeof v === "object" ? v : {}, weights = obj(g.weights), tenths = obj(g.weightTenths);
+    // a weight with a decimal has its tenths beside its whole part (provider/weight.go)
+    const weightOf = (m) => { const w = Number.isInteger(weights[m]) && weights[m] > 0 ? weights[m] : 0, n = tenths[m];
+      return Number.isInteger(n) && n > 0 && n % 10 && Math.max(Math.floor(n / 10), 1) === (w || 1) ? n / 10 : w; };
     const rows = members.slice(0, shownSim).map((m, i) => {
-      const w = Number.isInteger(weights[m]) && weights[m] > 0 ? ` data-w="${weights[m]}"` : "";
+      const w = weightOf(m) ? ` data-w="${weightOf(m)}"` : "";
       const pick = g.pick === m ? " data-pick" : "";
       return `<li${w}${pick} data-m="${esc(split(m).name)}"><i class="no">${i + 1}</i><b>${chip(m)}</b><em></em><i class="bar"><i></i></i><span class="tag"></span></li>`;
     });

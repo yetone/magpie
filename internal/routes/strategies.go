@@ -2,6 +2,7 @@ package routes
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"sort"
 	"sync"
@@ -584,10 +585,19 @@ var Pace = Strategy{ByUse: true, Order: func(_ string, seats []Seat) []int {
 var Weighted = Strategy{Order: func(pool string, seats []Seat) []int {
 	keys, weights, rests := make([]string, len(seats)), make([]int, len(seats)), make([]bool, len(seats))
 	for i, s := range seats {
-		keys[i], weights[i], rests[i] = s.Key, max(s.Weight, 1), s.Resting
+		keys[i], weights[i], rests[i] = s.Key, tenths(s.Weight), s.Resting
 	}
 	return First(Round(pool, keys, weights, rests), len(seats))
 }}
+
+// tenths is a seat's weight as Round counts it: in tenths, 10 for one with
+// none. Every seat of a pool is counted the same way.
+func tenths(w float64) int {
+	if w <= 0 {
+		return 10
+	}
+	return max(int(math.Round(w*10)), 1)
+}
 
 // First is the order of n with best first and the others after it in their
 // order; best below 1 leaves it as it is.

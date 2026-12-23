@@ -144,6 +144,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // said once state is read again, after the chips are drawn: wait for it
       const note = await say(page, lang, "{key} weighs {n}", { key: "pro@example.com", n: 2 });
       await expectStatus(page, note, { trim: true, posts });
+      // one below 1, to one decimal (whqtian on Discord)
+      await chip("pro@example.com").click();
+      await box.waitFor();
+      await box.fill("0.5");
+      await box.press("Enter");
+      await chip("pro@example.com").filter({ hasText: await say(page, lang, "Weight {n} · {share}%", { n: 0.5, share: 14 }) }).waitFor();
+      assert.deepEqual(posts.at(-1), { id: "claude", account: "pro@example.com", weight: 0.5 }, at);
 
       // back to Smart hides them
       await page.locator(".editor").getByRole("button", { name: await say(page, lang, "Quota first"), exact: true }).first().click();

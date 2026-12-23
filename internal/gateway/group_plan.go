@@ -114,7 +114,7 @@ func PlanGroup(g provider.Group) GroupPlan {
 // members with a row awake, as the group's round shares requests among
 // those not resting.
 func shareOut(g provider.Group, rows []PlanRow) {
-	seen, total := map[string]bool{}, 0
+	seen, total := map[string]bool{}, 0.0
 	for _, r := range rows {
 		if r.Rest == nil && !seen[r.Member] {
 			seen[r.Member] = true
@@ -126,7 +126,7 @@ func shareOut(g provider.Group, rows []PlanRow) {
 	}
 	for i := range rows {
 		if seen[rows[i].Member] {
-			rows[i].Share = float64(g.MemberWeight(rows[i].Member)) / float64(total)
+			rows[i].Share = g.MemberWeight(rows[i].Member) / total
 		}
 	}
 }

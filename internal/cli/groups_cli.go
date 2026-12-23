@@ -67,7 +67,8 @@ const groupUsage = `usage:
                                           and none of its own above is sent at it; standard, the default, leaves it to the agent),
                                           standard=<m1>[,m2…] (the models left at the agent's own speed whatever speed= says),
                                           weight=<m1>=<n>[,m2=<n>…] (each model's share under routing=weight,
-                                          1 to 1000; a model not named keeps its own, 1 by default; empty for all 1),
+                                          0.1 to 1000 with one decimal at most; a model not named keeps its own,
+                                          1 by default; empty for all 1),
                                           cap=<m1>=<n>[,m2=<n>…] (how many of the group's requests a model may have
                                           in flight at once, 1 to 1000: one full is passed for the next model in order
                                           with room, all full wait; 0 takes one's off, empty every one's),
@@ -731,7 +732,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			// each member's share when the group routes by weight (#1910):
 			// those named, the rest kept; empty for every one 1 again
 			if strings.TrimSpace(v) == "" {
-				g.Weights = nil
+				g.Weights, g.WeightTenths = nil, nil
 			}
 			for _, mw := range splitIDs(v, func(mw string) bool {
 				at := strings.LastIndex(mw, "=")
@@ -741,9 +742,9 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				if at < 0 {
 					return fmt.Errorf("weight=<model>=<n>, as weight=%s=3, not %q", mw, mw)
 				}
-				n, aerr := strconv.Atoi(strings.TrimSpace(mw[at+1:]))
-				if aerr != nil || n < 1 || n > provider.MaxKeyWeight {
-					return fmt.Errorf("%s: a model's weight is 1 to %d", mw, provider.MaxKeyWeight)
+				n, werr := provider.ParseWeight(mw[at+1:])
+				if werr != nil {
+					return fmt.Errorf("%s: %w", mw, werr)
 				}
 				m, _ := provider.MemberFast(mw[:at])
 				id, perr := pickMember(g.Members, m)
@@ -1541,7 +1542,7 @@ func showGroup(g provider.Group) error {
 				l += " · standard"
 			}
 			if g.Routing == provider.Weighted {
-				l += fmt.Sprintf(" · weight %d", g.MemberWeight(id))
+				l += fmt.Sprintf(" · weight %s", provider.FormatWeight(g.MemberWeight(id)))
 			}
 			if n := g.MemberCap(id); n > 0 {
 				l += fmt.Sprintf(" · %d at once", n)

@@ -647,7 +647,7 @@ type providerJSON struct {
 	AccountConcurrency map[string]int `json:"accountConcurrency,omitempty"`
 	// each subscription account's weight under By weight routing, by its
 	// name in lower case; one not in it weighs 1 (provider.AccountWeights)
-	AccountWeights map[string]int `json:"accountWeights,omitempty"`
+	AccountWeights map[string]float64 `json:"accountWeights,omitempty"`
 	// how many may wait for each key or account, and for how many seconds
 	// (0: no bound)
 	QueueLimit int `json:"queueLimit,omitempty"`
@@ -1544,7 +1544,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		Fallback: p.Fallback, Routing: p.Routing, Sink: p.Sink, UseFirst: p.UseFirst, NoStandIn: p.NoStandIn, Affinity: p.Affinity, KeepLogin: p.KeepLogin, KeepLoginAs: p.KeepLoginAs, SwitchOnly: p.SwitchOnly, Isolated: p.Isolated, RestartApp: p.RestartApp, AutoSwitch: p.AutoSwitchOn(), PiAutoSwitch: p.PiAutoSwitch, PiPool: p.PiPool, CodexContinue: p.CodexContinue, Self: p.SelfAnswered(), KeepSelf: p.KeepSelf, ThisDevice: p.OnThisDevice(), CapStop: p.CapStop, CapCareful: p.CapCareful, Unlisted: p.Unlisted, NoModels: p.ServesNone(), BestInFamily: p.BestInFamily && !p.Picking() && !p.NoModels, FreeOnly: p.FreeOnly && !p.Picking() && !p.NoModels, Off: p.Off, OffUntil: p.OffUntilAt(), Contexts: p.Contexts,
 		MaxConcurrency: p.MaxConcurrency, PluginConcurrency: p.PluginConcurrency(), MaxAccounts: p.MaxAccounts, PluginAccounts: p.PluginAtOnce(), PriceRate: p.PriceRate, KeyPriceRates: p.KeyPriceRates, TopUpRate: p.TopUpRate, RateReadHours: p.RateReadHours, KeyGroupRates: keyGroupRatesOf(p), KeyRateFactors: p.KeyRateFactors, EndpointPriceRates: p.EndpointPriceRates, RateEndpoints: rateEndpointsOf(p), AgentAccounts: p.AgentAccounts,
 		RateWindows: p.RateWindows, RateNow: rateNowOf(p, time.Now()),
-		AccountConcurrency: p.AccountConcurrency, AccountWeights: p.AccountWeights, QueueLimit: p.QueueLimit, QueueWait: p.QueueWait, NoQueue: p.NoQueue, FirstToken: p.FirstToken, MaxRPM: p.MaxRPM, MaxSessions: p.MaxSessions, MaxImages: p.MaxImages, ImageSide: p.ImageSide,
+		AccountConcurrency: p.AccountConcurrency, AccountWeights: p.AccountWeightsShown(), QueueLimit: p.QueueLimit, QueueWait: p.QueueWait, NoQueue: p.NoQueue, FirstToken: p.FirstToken, MaxRPM: p.MaxRPM, MaxSessions: p.MaxSessions, MaxImages: p.MaxImages, ImageSide: p.ImageSide,
 		Outputs: provider.OutputsOf(p.ID), Compacts: provider.CompactsOf(p.ID),
 	}
 	if len(p.Match) > 0 {
@@ -3111,8 +3111,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// (provider.AccountWindowAmounts)
 			Amount *float64 `json:"amount"`
 			// Weight, for accountweight: the account's share under By
-			// weight routing, 1 to provider.MaxKeyWeight (0 or 1: none)
-			Weight int `json:"weight"`
+			// weight routing, provider.MinWeight to provider.MaxKeyWeight
+			// (0 or 1: none)
+			Weight float64 `json:"weight"`
 			// Spend, for keyspendcap: the spend cap set on the key Account
 			// (its id), in USD a day, a month or in all (or in CNY, its USD
 			// worked out when it is saved); none, or an amount of 0, takes
@@ -3843,7 +3844,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 					in.AccountCaps, in.AccountWindowCaps, in.AccountWindowAmounts = old.AccountCaps, old.AccountWindowCaps, old.AccountWindowAmounts
 					in.AccountCapsPermille, in.AccountWindowCapsPermille = old.AccountCapsPermille, old.AccountWindowCapsPermille
 					in.AccountConcurrency = old.AccountConcurrency
-					in.AccountWeights = old.AccountWeights
+					in.AccountWeights, in.AccountWeightTenths = old.AccountWeights, old.AccountWeightTenths
 					in.AccountNames = old.AccountNames     // with accountname
 					in.AgentAccounts = old.AgentAccounts   // with agentaccount
 					in.KeySpendCaps = old.KeySpendCaps     // with keyspendcap
@@ -3975,7 +3976,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 						in.MaxImages = old.MaxImages // likewise
 					}
 					if in.Key == old.Key {
-						in.KeyName, in.KeyProtocol, in.KeyWeight, in.KeyPlan = old.KeyName, old.KeyProtocol, old.KeyWeight, old.KeyPlan
+						in.KeyName, in.KeyProtocol, in.KeyWeight, in.KeyWeightTenths, in.KeyPlan = old.KeyName, old.KeyProtocol, old.KeyWeight, old.KeyWeightTenths, old.KeyPlan
 					}
 					// what the editor doesn't show, set from the CLI or the
 					// TUI, is kept: its tag, website and key page, and on a
@@ -5092,7 +5093,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			ID, Key, Name, Ref string
 			Refs               []string
 			Protocol           provider.Protocol
-			Weight             int
+			Weight             float64
 			Plan               string
 			// a key's own account's balance query (action balance):
 			// a blank token keeps the saved one, Clear drops both
@@ -5770,7 +5771,7 @@ func unsavedProvider(in provider.Provider, copyOf string) (provider.Provider, er
 // default, one left out (nil) at the saved one.
 func typed(p, in provider.Provider, decisions, proxy *string, insecureTLS, http1 *bool) provider.Provider {
 	if k := strings.TrimSpace(in.Key); k != "" && k != p.Key {
-		p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyPlan = k, "", "", 0, ""
+		p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyWeightTenths, p.KeyPlan = k, "", "", 0, 0, ""
 	}
 	if v := in.Vertex.Normal(); p.IsVertex() && (v != nil && v.Project != "" || in.Vertex != nil && p.Key != "") {
 		p.Vertex = v // with a key the project may be none: express mode

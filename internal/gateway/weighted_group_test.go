@@ -118,3 +118,44 @@ func TestWeightedGroup(t *testing.T) {
 		t.Fatalf("with wb kept: %v", got)
 	}
 }
+
+// Weights below 1 (whqtian on Discord): in a group weighing one member
+// 0.5 and another 2.5 beside one left at 1, requests go 1 : 5 : 2 and the
+// plan says so; a provider's keys weighing 0.1 and 0.3 take them 1 : 3.
+func TestWeightsBelowOne(t *testing.T) {
+	forgetSinks(t)
+	url := "http://127.0.0.1:1/v1"
+	g := provider.Group{ID: "wd", Routing: provider.Weighted, Members: []string{"da/m", "db/m", "dc/m"}}
+	g.SetMemberWeight("da/m", 0.5)
+	g.SetMemberWeight("db/m", 2.5)
+	var ms []provider.Member
+	for _, id := range []string{"da", "db", "dc"} {
+		ms = append(ms, provider.Member{ID: id + "/m", Path: []string{id + "/m"}, Provider: provider.Provider{ID: id, Chat: url, Key: "k-" + id}, Model: "m"})
+	}
+	keyed := provider.Provider{ID: "wt", Chat: url, Key: "ka", KeyWeightTenths: 1, Keys: []provider.KeyAccount{{Key: "kb", WeightTenths: 3}}, Routing: provider.Weighted}
+	t.Cleanup(func() {
+		routes.Forget(provider.GroupPrefix + g.ID)
+		routes.Forget(keyed.ID)
+	})
+	s := &Server{}
+	got := map[string]int{}
+	for range 8 * 10 {
+		cs, _ := s.planGroup(g, ms, provider.Chat)
+		got[cs[0].p.ID]++
+	}
+	if got["da"] != 10 || got["db"] != 50 || got["dc"] != 20 {
+		t.Fatalf("0.5 : 2.5 : 1 over 80: %v, want 10, 50 and 20", got)
+	}
+	rows := []PlanRow{{Member: "da/m"}, {Member: "db/m"}, {Member: "dc/m"}}
+	shareOut(g, rows)
+	if rows[0].Share != 0.125 || rows[1].Share != 0.625 || rows[2].Share != 0.25 {
+		t.Fatalf("shares %v %v %v, want 0.125 0.625 0.25", rows[0].Share, rows[1].Share, rows[2].Share)
+	}
+	got = map[string]int{}
+	for range 4 * 10 {
+		got[route(keyed, perKey(keyed, "m", provider.Chat), "m", provider.Chat)[0].p.Key]++
+	}
+	if got["ka"] != 10 || got["kb"] != 30 {
+		t.Fatalf("keys 0.1 : 0.3 over 40: %v, want 10 and 30", got)
+	}
+}

@@ -167,7 +167,7 @@ func mapModelRefs(f *file, to func(string) string, memberOnly bool) {
 		for k, m := range g.Off {
 			g.Off[k] = to(m)
 		}
-		g.Weights = renamedWeights(g.Weights, to)
+		g.renameWeights(to)
 		g.Caps = renamedWeights(g.Caps, to)
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, to)
 		g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, to)

@@ -12,9 +12,9 @@ func TestReplaceKeyKeepsItsPlace(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	if err := Save(Provider{ID: "relay", Name: "Relay", Chat: "https://relay.test/v1", Anthropic: "https://relay.test",
-		Key: "sk-first", KeyName: "Personal", KeyWeight: 2,
+		Key: "sk-first", KeyName: "Personal", KeyWeight: 2, KeyWeightTenths: 25,
 		Keys: []KeyAccount{
-			{Name: "Team", Key: "sk-team-old", Protocol: Anthropic, Weight: 3},
+			{Name: "Team", Key: "sk-team-old", Protocol: Anthropic, Weight: 3, WeightTenths: 35},
 			{Name: "Spare", Key: "sk-spare", Off: true},
 		},
 		AccountModels:      map[string][]string{keyID("sk-team-old"): {"m1"}},
@@ -28,7 +28,7 @@ func TestReplaceKeyKeepsItsPlace(t *testing.T) {
 		t.Fatalf("%q %q %v", was, now, err)
 	}
 	p, _ := Find("relay")
-	want := []KeyAccount{{Name: "Team", Key: "sk-team-new", Protocol: Anthropic, Weight: 3}, {Name: "Spare", Key: "sk-spare", Off: true}}
+	want := []KeyAccount{{Name: "Team", Key: "sk-team-new", Protocol: Anthropic, Weight: 3, WeightTenths: 35}, {Name: "Spare", Key: "sk-spare", Off: true}}
 	if p.Key != "sk-first" || p.KeyName != "Personal" || !slices.Equal(p.Keys, want) {
 		t.Fatalf("keys %q %+v", p.Key, p.Keys)
 	}
@@ -44,8 +44,8 @@ func TestReplaceKeyKeepsItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ = Find("relay")
-	if p.Key != "sk-first-2" || p.KeyName != "Personal" || p.KeyWeight != 2 || p.AccountConcurrency[keyID("sk-first-2")] != 1 {
-		t.Fatalf("first %q %q %d %v", p.Key, p.KeyName, p.KeyWeight, p.AccountConcurrency)
+	if p.Key != "sk-first-2" || p.KeyName != "Personal" || p.FirstKeyWeight() != 2.5 || p.AccountConcurrency[keyID("sk-first-2")] != 1 {
+		t.Fatalf("first %q %q %v %v", p.Key, p.KeyName, p.FirstKeyWeight(), p.AccountConcurrency)
 	}
 
 	// another key's value, nothing, or a key it doesn't have: refused,

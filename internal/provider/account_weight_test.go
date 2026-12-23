@@ -20,7 +20,7 @@ func TestSetAccountWeight(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w := p.AccountWeight("ME@example.com"); w != 4 {
-		t.Fatalf("weight %d", w)
+		t.Fatalf("weight %v", w)
 	}
 	if p.AccountWeights["me@example.com"] != 4 {
 		t.Fatalf("kept as %v", p.AccountWeights)
@@ -34,9 +34,9 @@ func TestSetAccountWeight(t *testing.T) {
 	if !carried {
 		t.Fatal("the account All gives doesn't weigh 4")
 	}
-	for _, bad := range []int{-1, MaxKeyWeight + 1} {
+	for _, bad := range []float64{-1, 0.04, MaxKeyWeight + 0.1} {
 		if err := SetAccountWeight("codex", "me@example.com", bad); err == nil {
-			t.Fatalf("%d taken", bad)
+			t.Fatalf("%v taken", bad)
 		}
 	}
 	if err := SetAccountWeight("codex", "nobody@example.com", 2); err == nil {
@@ -55,15 +55,16 @@ func TestSetAccountWeight(t *testing.T) {
 	if err := SetAccountWeight("relay", "k1", 3); err == nil {
 		t.Fatal("a key provider's account was weighed")
 	}
-	if got := normalAccountWeights(map[string]int{" A@x ": 2, "b": 1, "c": 5000}); len(got) != 2 || got["a@x"] != 2 || got["c"] != MaxKeyWeight {
-		t.Fatalf("normal %v", got)
+	if got, tenths := normalAccountWeights(map[string]int{" A@x ": 2, "b": 1, "c": 5000}, map[string]int{" A@x ": 25, "D ": 5, "c": 7}); len(got) != 2 || got["a@x"] != 2 || got["c"] != MaxKeyWeight ||
+		len(tenths) != 2 || tenths["a@x"] != 25 || tenths["d"] != 5 {
+		t.Fatalf("normal %v %v", got, tenths)
 	}
 }
 
 // A Copilot account renamed on GitHub keeps its weight under its new name.
 func TestAccountWeightMovesWithRename(t *testing.T) {
 	signIn(t)
-	if err := Save(Provider{ID: "copilot", Name: "Copilot", Account: &Account{}, AccountWeights: map[string]int{"old": 3}}); err != nil {
+	if err := Save(Provider{ID: "copilot", Name: "Copilot", Account: &Account{}, AccountWeights: map[string]int{"old": 3}, AccountWeightTenths: map[string]int{"old": 35}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := moveAccountSettings("copilot", map[string]string{"Old": "New"}); err != nil {
@@ -77,8 +78,8 @@ func TestAccountWeightMovesWithRename(t *testing.T) {
 	for _, p := range f.Providers {
 		if p.ID == "copilot" {
 			found = true
-			if p.AccountWeights["new"] != 3 || p.AccountWeights["old"] != 0 {
-				t.Fatalf("weights after the rename %v", p.AccountWeights)
+			if p.AccountWeight("new") != 3.5 || p.AccountWeight("old") != 1 {
+				t.Fatalf("weights after the rename %v %v", p.AccountWeights, p.AccountWeightTenths)
 			}
 		}
 	}

@@ -488,7 +488,7 @@ func (g *Group) RenameMember(from, to string) {
 			g.Off[i] = to
 		}
 	}
-	g.Weights = renamedWeights(g.Weights, func(m string) string {
+	g.renameWeights(func(m string) string {
 		if m == from {
 			return to
 		}

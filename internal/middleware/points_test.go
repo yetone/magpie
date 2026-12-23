@@ -37,6 +37,7 @@ func seats(n int) []routes.Seat {
 	for i := range out {
 		out[i] = routes.Seat{Key: string(rune('a' + i)), Weight: 1, Soon: []time.Time{time.UnixMilli(1700000000000)}}
 	}
+	out[n-1].Weight = 0.5 // one below 1 (whqtian on Discord)
 	return out
 }
 
@@ -69,7 +70,7 @@ func TestStrategiesServedWhileOn(t *testing.T) {
 	e := file(t, `export const strategies = {
 		reverse: (pool, seats) => seats.map((_, i) => i).reverse(),
 		keyed: { order(pool, seats, options) {
-			if (pool !== "p1" || seats[1].key !== "b" || seats[0].weight !== 1 || seats[0].soon[0] !== 1700000000000 || options.first !== 2) throw new Error("wrong input " + JSON.stringify([pool, seats[0], options]));
+			if (pool !== "p1" || seats[1].key !== "b" || seats[0].weight !== 1 || seats[2].weight !== 0.5 || seats[0].soon[0] !== 1700000000000 || options.first !== 2) throw new Error("wrong input " + JSON.stringify([pool, seats[0], options]));
 			return [2, 0, 1];
 		} },
 	};`)

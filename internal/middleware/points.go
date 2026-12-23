@@ -215,7 +215,7 @@ type seatJSON struct {
 	Used    float64 `json:"used"`
 	Soon    []int64 `json:"soon"` // unix ms
 	Pace    float64 `json:"pace"`
-	Weight  int     `json:"weight"`
+	Weight  float64 `json:"weight"`
 	Resting bool    `json:"resting"`
 	Tokens  float64 `json:"tokens"`
 }

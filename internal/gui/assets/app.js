@@ -13527,7 +13527,7 @@ function renderAccounts(a, p) {
   const againSite = (l) => !sub?.plugin && a.agent === "copilot" && String(l.user).includes("@") ? String(l.user).split("@").pop() : undefined;
   const several = ls.filter((l) => !unusable(l) && ((l.active && !l.paused) || l.on)).length > 1;
   // each one's weight (provider.AccountWeights), for its share
-  const isOn = (l) => !unusable(l) && !l.paused && (l.active || l.on), wOf = (l) => Math.max(p?.accountWeights?.[String(l.user).toLowerCase()] || 0, 1), weights = ls.filter(isOn).reduce((n, l) => n + wOf(l), 0);
+  const isOn = (l) => !unusable(l) && !l.paused && (l.active || l.on), wOf = (l) => p?.accountWeights?.[String(l.user).toLowerCase()] || 1, weights = ls.filter(isOn).reduce((n, l) => n + wOf(l), 0);
   // kept signed in to one (#524): the first is the order's
   const kept = keptLogin(p);
   const firstUser = firstLogin(a, p);
@@ -14896,8 +14896,9 @@ function keyWeight(p, k, w, total, path = "keys/weight", body = { id: p.id, ref:
   b.onclick = () => {
     const i = input(String(w), "1");
     i.type = "number";
-    i.min = "1";
+    i.min = "0.1";
     i.max = "1000";
+    i.step = "any";
     i.className = "key-weight-in";
     i.setAttribute("aria-label", t(path[0] == "k" ? "Key weight" : "Account weight"));
     i.title = b.title;
@@ -14905,8 +14906,8 @@ function keyWeight(p, k, w, total, path = "keys/weight", body = { id: p.id, ref:
     const save = (keep) => {
       if (done) return;
       done = true;
-      const n = Math.round(Number(i.value));
-      if (keep && n >= 1 && n <= 1000 && n !== w) accountAction(path, { ...body, weight: n }, t("{key} weighs {n}", { key: keyShown(k), n }));
+      const n = Math.round(Number(i.value) * 10) / 10; // one decimal (whqtian)
+      if (keep && n >= 0.1 && n <= 1000 && n !== w) accountAction(path, { ...body, weight: n }, t("{key} weighs {n}", { key: keyShown(k), n }));
       else renderProviders();
     };
     // Enter's default would press the weight the redraw focuses (renameIn)
@@ -14928,7 +14929,7 @@ function renderKeyAccounts(p) {
   list.classList.toggle("weighted", (draft?.routing ?? (p.routing || "")) === "weight");
   const several = p.keyList.filter((k) => k.on).length > 1;
   // the weights of those on, for each one's share (#841)
-  const weightOf = (k) => Math.max(k.weight || 0, 1);
+  const weightOf = (k) => k.weight || 1;
   const weights = p.keyList.filter((k) => k.on).reduce((n, k) => n + weightOf(k), 0);
   // one key's row; opened, keysopen.js draws more of them as it scrolls
   const keyRow = (k) => {

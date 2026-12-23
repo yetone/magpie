@@ -437,11 +437,13 @@ test("groups: a group's page shows its models, routing and rules, escaped, with 
 test("groups: a group without rules shows its routing at work on its first models; a long list folds", async () => {
   const s = setup();
   const members = Array.from({ length: 12 }, (_, i) => `openai/gpt-${i}`);
-  const got = await share(s, { group: { ...GROUP, group: { ...GROUP.group, members, rules: [], routing: "weight", weights: { "openai/gpt-0": 3 } } } });
+  const got = await share(s, { group: { ...GROUP, group: { ...GROUP.group, members, rules: [], routing: "weight", weights: { "openai/gpt-0": 3, "openai/gpt-1": 2, "openai/gpt-3": 4 }, weightTenths: { "openai/gpt-1": 25, "openai/gpt-2": 5, "openai/gpt-3": 15 } } } });
   const html = await (await page(req("GET", `/g/${got.id}`), s.env)).text();
   assert.match(html, /<section class="sec flow sim" id="demo" data-routing="weight" data-t="[^"]*Requests are spread by each model’s weight\.[^"]*">/);
   assert.equal([...html.matchAll(/<li[^>]* data-m="gpt-\d+">/g)].length, 5);
   assert.ok(html.includes('<li data-w="3" data-m="gpt-0"><i class="no">1</i><b><span class="mc" title="openai/gpt-0">'));
+  // a weight with a decimal has its tenths beside it; tenths an older magpie's edit left behind don't count
+  for (const [m, w] of [["gpt-1", ' data-w="2.5"'], ["gpt-2", ' data-w="0.5"'], ["gpt-3", ' data-w="4"'], ["gpt-4", ""]]) assert.ok(html.includes(`<li${w} data-m="${m}">`), m);
   assert.match(html, /<div class="models" id="models">/);
   assert.equal([...html.matchAll(/<span class="mc" title="openai\/gpt-\d+">/g)].length, 5 + 12);
   assert.ok(html.includes('<button class="more" id="more" type="button">Show all 12</button>'));

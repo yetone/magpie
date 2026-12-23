@@ -8,7 +8,7 @@ import (
 
 // A group routed by weight (#1910) keeps each member's weight under the
 // member as Members spells it: a member typed :fast, a default of 1 left
-// out, one not in the group dropped, and one outside 1 to 1000 refused.
+// out, one not in the group dropped, and one outside 0.1 to 1000 refused.
 // The weight follows its member when the member's effort, its provider's
 // id or a group in it is renamed, and when the group is shared to another
 // magpie.
@@ -39,7 +39,7 @@ func TestSaveGroupWeights(t *testing.T) {
 		t.Fatalf("weights %v, want %v", saved.Weights, want)
 	}
 	if saved.MemberWeight("rl/gpt-6.1-sol") != 1 || saved.MemberWeight("oa/gpt-6.1-sol:high") != 3 {
-		t.Fatalf("member weights %d %d", saved.MemberWeight("rl/gpt-6.1-sol"), saved.MemberWeight("oa/gpt-6.1-sol:high"))
+		t.Fatalf("member weights %v %v", saved.MemberWeight("rl/gpt-6.1-sol"), saved.MemberWeight("oa/gpt-6.1-sol:high"))
 	}
 	for _, w := range []int{-1, MaxKeyWeight + 1} {
 		bad := saved

@@ -61,8 +61,9 @@ type Seat struct {
 	// Pace is its week left per hour until that renews; an account not
 	// known has a whole week (provider.FreshPace), a key none
 	Pace float64
-	// Weight is its key's weight, at least 1
-	Weight int
+	// Weight is its key's or its account's weight, 0.1 or more: 1 when
+	// none is set, and one decimal place counts (Weighted)
+	Weight float64
 	// Resting: it rests after a failure now
 	Resting bool
 	// Spent: it rests because it is out of quota or credit, not for a

@@ -23,9 +23,9 @@ func TestPublicGroupNamesOwnProvidersCustom(t *testing.T) {
 	g := Group{Name: "Mixed", Routing: Ordered,
 		Members:    []string{"myrelay/gpt-6:high", "ds-work/deepseek-v4", "group/inner"},
 		Classifier: "myrelay/small", Fast: []string{"myrelay/gpt-6:high"}, Off: []string{"ds-work/deepseek-v4"},
-		Weights: map[string]int{"myrelay/gpt-6:high": 3},
-		Rules:   []Rule{{Use: "myrelay/gpt-6:high", Tokens: 50000}, {Use: "ds-work/deepseek-v4", Images: true}, {Use: "ds-work/deepseek-v4", Intent: "a quick question"}},
-		Former:  []string{"old-mixed"}, RoutedAt: time.Now()}
+		Weights: map[string]int{"myrelay/gpt-6:high": 3}, WeightTenths: map[string]int{"myrelay/gpt-6:high": 35, "ds-work/deepseek-v4": 5},
+		Rules:  []Rule{{Use: "myrelay/gpt-6:high", Tokens: 50000}, {Use: "ds-work/deepseek-v4", Images: true}, {Use: "ds-work/deepseek-v4", Intent: "a quick question"}},
+		Former: []string{"old-mixed"}, RoutedAt: time.Now()}
 	if err := SaveGroup(g); err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +46,8 @@ func TestPublicGroupNamesOwnProvidersCustom(t *testing.T) {
 	if s.Group.Classifier != "custom/small" || !slices.Equal(s.Group.Fast, []string{"custom/gpt-6:high"}) || !slices.Equal(s.Group.Off, []string{"deepseek/deepseek-v4"}) {
 		t.Errorf("classifier %q, fast %v, off %v", s.Group.Classifier, s.Group.Fast, s.Group.Off)
 	}
-	if s.Group.Weights["custom/gpt-6:high"] != 3 || s.Group.Rules[0].Use != "custom/gpt-6:high" || s.Group.Rules[1].Use != "deepseek/deepseek-v4" {
-		t.Errorf("weights %v, rules %+v", s.Group.Weights, s.Group.Rules)
+	if s.Group.MemberWeight("custom/gpt-6:high") != 3.5 || s.Group.MemberWeight("deepseek/deepseek-v4") != 0.5 || s.Group.Rules[0].Use != "custom/gpt-6:high" || s.Group.Rules[1].Use != "deepseek/deepseek-v4" {
+		t.Errorf("weights %v %v, rules %+v", s.Group.Weights, s.Group.WeightTenths, s.Group.Rules)
 	}
 	// and the group here is as it was
 	if here := sharedAt(t, "mixed"); !slices.Equal(here.Members, g.Members) {

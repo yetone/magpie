@@ -36,8 +36,10 @@ type KeyAccount struct {
 	Protocol Protocol `json:"protocol,omitempty"`
 	// Weight is the key's share of the requests when the provider's
 	// routing is Weighted (#841): one with 3 takes three for every one a
-	// key with 1 takes. None, or 0, counts as 1.
-	Weight int `json:"weight,omitempty"`
+	// key with 1 takes. None, or 0, counts as 1. WeightTenths is one with a
+	// decimal, in tenths (weight.go): Weight then has its whole part.
+	Weight       int `json:"weight,omitempty"`
+	WeightTenths int `json:"weightTenths,omitempty"`
 	// Plan, on a preset whose plans are sold on keys of their own
 	// (PresetDef.KeyPlans), is the id of the Region the key is for: its
 	// requests go to that plan's endpoints, and it is asked only for that
@@ -57,7 +59,7 @@ type KeyInfo struct {
 	OffUntil *time.Time `json:"offUntil,omitempty"`
 
 	Protocol Protocol `json:"protocol,omitempty"` // the only one it works with
-	Weight   int      `json:"weight,omitempty"`   // its share when routing is Weighted
+	Weight   float64  `json:"weight,omitempty"`   // its share when routing is Weighted
 	Plan     string   `json:"plan,omitempty"`     // its plan's region id, "" for the provider's
 
 	// Rest is why the gateway passes it over now, after a failure, and
@@ -308,10 +310,10 @@ func KeyID(key string) string { return keyID(key) }
 func (p Provider) KeyList() []KeyInfo {
 	var out []KeyInfo
 	if p.Key != "" {
-		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key), AccessKey: p.keyAccessKeyInfo(p.Key), Qianfan: p.qianfanKeyInfo(p.Key), Qianwen: p.qianwenKeyInfo(p.Key)})
+		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: shownWeight(p.KeyWeight, p.KeyWeightTenths), Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key), AccessKey: p.keyAccessKeyInfo(p.Key), Qianfan: p.qianfanKeyInfo(p.Key), Qianwen: p.qianwenKeyInfo(p.Key)})
 	}
 	for _, k := range p.Keys {
-		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, OffUntil: keyOffUntil(k), Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key), Qianfan: p.qianfanKeyInfo(k.Key), Qianwen: p.qianwenKeyInfo(k.Key)})
+		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, OffUntil: keyOffUntil(k), Protocol: k.Protocol, Weight: shownWeight(k.Weight, k.WeightTenths), Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key), Qianfan: p.qianfanKeyInfo(k.Key), Qianwen: p.qianwenKeyInfo(k.Key)})
 	}
 	return out
 }
@@ -532,11 +534,11 @@ func (s *keySlots) take(ctx context.Context, id string) (release func()) {
 
 // first is the first key as a KeyAccount, and setFirst makes k the first.
 func (p *Provider) first() KeyAccount {
-	return KeyAccount{Name: p.KeyName, Key: p.Key, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan}
+	return KeyAccount{Name: p.KeyName, Key: p.Key, Protocol: p.KeyProtocol, Weight: p.KeyWeight, WeightTenths: p.KeyWeightTenths, Plan: p.KeyPlan}
 }
 
 func (p *Provider) setFirst(k KeyAccount) {
-	p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyPlan = k.Key, k.Name, k.Protocol, k.Weight, k.Plan
+	p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyWeightTenths, p.KeyPlan = k.Key, k.Name, k.Protocol, k.Weight, k.WeightTenths, k.Plan
 }
 
 func keyProtocolOK(proto Protocol) error {
@@ -603,14 +605,11 @@ func SetKeyPlan(id, keyRef, plan string) error {
 	return Save(*p)
 }
 
-// MaxKeyWeight is the most a key's weight can be.
-const MaxKeyWeight = 1000
-
-// SetKeyWeight sets a key's share of the requests under Weighted routing;
-// 0 takes it back to the default, 1.
-func SetKeyWeight(id, keyRef string, weight int) error {
-	if weight < 0 || weight > MaxKeyWeight {
-		return fmt.Errorf("a key's weight is 0 to %d", MaxKeyWeight)
+// SetKeyWeight sets a key's share of the requests under Weighted routing,
+// MinWeight to MaxKeyWeight; 0 takes it back to the default, 1.
+func SetKeyWeight(id, keyRef string, weight float64) error {
+	if weight != 0 && !weightOK(weight) {
+		return fmt.Errorf("a key's weight is %v to %d", MinWeight, MaxKeyWeight)
 	}
 	p, err := Find(id)
 	if err != nil {
@@ -620,26 +619,36 @@ func SetKeyWeight(id, keyRef string, weight int) error {
 	if !ok {
 		return fmt.Errorf("%s has no such key", p.Name)
 	}
-	if weight == 1 {
-		weight = 0 // the default: kept out of the file
-	}
+	whole, tenths := splitWeight(cmp.Or(weight, 1)) // 1, the default, is kept out of the file
 	if i < 0 {
-		p.KeyWeight = weight
+		p.KeyWeight, p.KeyWeightTenths = whole, tenths
 	} else {
-		p.Keys[i].Weight = weight
+		p.Keys[i].Weight, p.Keys[i].WeightTenths = whole, tenths
 	}
 	return Save(*p)
 }
 
 // WeightOf is the key's weight as Weighted routing counts it: 1 when none.
-func (k KeyAccount) WeightOf() int { return max(k.Weight, 1) }
+func (k KeyAccount) WeightOf() float64 { return joinWeight(k.Weight, k.WeightTenths) }
+
+// FirstKeyWeight is the first key's weight, as KeyAccount.WeightOf: on a
+// provider using one key (WithKey), that key's.
+func (p Provider) FirstKeyWeight() float64 { return joinWeight(p.KeyWeight, p.KeyWeightTenths) }
+
+// shownWeight is a key's weight in KeyInfo: 0, left out, for the default.
+func shownWeight(whole, tenths int) float64 {
+	if w := joinWeight(whole, tenths); w != 1 {
+		return w
+	}
+	return 0
+}
 
 // WithKey is p using key k: at k's plan's endpoints when k is for a plan
 // of its own (KeyAccount.Plan), and its endpoints narrowed to k's
 // protocol when k has one. It has none left when p doesn't serve that
 // protocol.
 func (p Provider) WithKey(k KeyAccount) Provider {
-	p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyPlan = k.Key, k.Name, k.Protocol, k.Weight, k.Plan
+	p.setFirst(k)
 	p = p.atKeyPlan(k.Plan)
 	p.keyView = true
 	if k.Protocol != "" {

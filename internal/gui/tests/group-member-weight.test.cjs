@@ -4,7 +4,7 @@
 // the routing's segments offer By weight; picked, every member shows its
 // weight and its share of the requests among those on ("Weight 3 · 60%"),
 // one switched off its weight alone. A click on it edits it in place:
-// Enter keeps it, Escape puts it back, and one out of 1 to 1000 is refused
+// Enter keeps it, Escape puts it back, and one out of 0.1 to 1000 is refused
 // with a warning. Nothing on the page moves. Saved, the group goes with
 // routing "weight" and the weights above 1 of the members it still has. At
 // Sort by weight puts the heaviest first once, and is saved so. At
@@ -28,7 +28,8 @@ const members = ["oa/gpt-6.1-sol:high", "rl/glm-5", "rl/o4-mini", "rl/kimi-k2.6"
 const groups = () => ({
   models, pools: [],
   groups: [{ id: "sol", name: "Sol", members, routing: "order", ready: true, off: ["rl/kimi-k2.6"],
-    weights: { "oa/gpt-6.1-sol:high": 3, "rl/kimi-k2.6": 2 },
+    // 2.5 as Go keeps it: the whole part, and beside it the tenths
+    weights: { "oa/gpt-6.1-sol:high": 3, "rl/kimi-k2.6": 2 }, weightTenths: { "rl/kimi-k2.6": 25 },
     memberInfo: members.map((id) => ({ id, ready: true })) }],
 });
 
@@ -110,7 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await weight("gpt-6.1-sol").textContent(), await tr("Weight {n} · {share}%", { n: 3, share: 60 }));
       assert.equal(await weight("glm-5").textContent(), await tr("Weight {n} · {share}%", { n: 1, share: 20 }));
       assert.equal(await weight("o4-mini").textContent(), await tr("Weight {n} · {share}%", { n: 1, share: 20 }));
-      assert.equal(await weight("kimi-k2.6").textContent(), await tr("Weight {n}", { n: 2 }));
+      assert.equal(await weight("kimi-k2.6").textContent(), await tr("Weight {n}", { n: 2.5 }));
 
       // edited in place: Enter keeps it
       const input = row("glm-5").locator("input.rt-weight-in");
@@ -122,16 +123,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }, "editing a weight moved nothing");
       assert.equal(await weight("glm-5").textContent(), await tr("Weight {n} · {share}%", { n: 6, share: 60 }));
       assert.equal(await weight("gpt-6.1-sol").textContent(), await tr("Weight {n} · {share}%", { n: 3, share: 30 }));
-      // Escape puts it back; out of 1 to 1000 is refused, with a warning
+      // Escape puts it back; out of 0.1 to 1000 is refused, with a warning
       await weight("o4-mini").click();
       await row("o4-mini").locator("input.rt-weight-in").fill("9");
       await row("o4-mini").locator("input.rt-weight-in").press("Escape");
       assert.equal(await weight("o4-mini").textContent(), await tr("Weight {n} · {share}%", { n: 1, share: 10 }));
+      for (const bad of ["1001", "0.04"]) {
+        await weight("o4-mini").click();
+        await row("o4-mini").locator("input.rt-weight-in").fill(bad);
+        await row("o4-mini").locator("input.rt-weight-in").press("Enter");
+        assert.equal(await weight("o4-mini").textContent(), await tr("Weight {n} · {share}%", { n: 1, share: 10 }), bad);
+      }
+      assert(await page.locator("body", { hasText: await tr("A weight is 0.1 to 1000") }).count(), "the refusal is said");
+      // one below 1 (whqtian on Discord): half a request for every one a
+      // model weighing 1 takes, its share out of 3 + 6 + 0.5
       await weight("o4-mini").click();
-      await row("o4-mini").locator("input.rt-weight-in").fill("1001");
+      await row("o4-mini").locator("input.rt-weight-in").fill("0.5");
       await row("o4-mini").locator("input.rt-weight-in").press("Enter");
-      assert.equal(await weight("o4-mini").textContent(), await tr("Weight {n} · {share}%", { n: 1, share: 10 }));
-      assert(await page.locator("body", { hasText: await tr("A weight is 1 to 1000") }).count(), "the refusal is said");
+      assert.equal(await weight("o4-mini").textContent(), await tr("Weight {n} · {share}%", { n: 0.5, share: 5 }));
+      assert.equal(await weight("glm-5").textContent(), await tr("Weight {n} · {share}%", { n: 6, share: 63 }));
 
       // Sort by weight (Norcleeh on Discord) puts the heaviest first once,
       // equal weights in their order, one switched off too; then it goes,
@@ -147,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await sort.click();
       assert.deepEqual(await order(), ["glm-5", "gpt-6.1-sol", "kimi-k2.6", "o4-mini"], "heaviest first");
       assert.equal(await sort.isVisible(), false, "sorted, it has nothing to do");
-      assert.equal(await weight("glm-5").textContent(), await tr("Weight {n} · {share}%", { n: 6, share: 60 }), "each keeps its weight");
+      assert.equal(await weight("glm-5").textContent(), await tr("Weight {n} · {share}%", { n: 6, share: 63 }), "each keeps its weight");
 
       // nothing spills, and no left-border accent
       const spill = await page.evaluate(() => {
@@ -173,10 +183,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const sent = posts.find((p) => p.path === "/api/groups/save");
       assert.equal(sent.body.routing, "weight");
       assert.deepEqual(sent.body.weights, { "oa/gpt-6.1-sol:high": 3, "rl/glm-5": 6, "rl/kimi-k2.6": 2 });
+      assert.deepEqual(sent.body.weightTenths, { "rl/kimi-k2.6": 25, "rl/o4-mini": 5 }, "a decimal goes as its tenths");
       assert.deepEqual(sent.body.members, ["rl/glm-5", "oa/gpt-6.1-sol:high", "rl/kimi-k2.6", "rl/o4-mini"], "the sorted order is saved");
 
       const missing = await page.evaluate(() => [
-        "By weight", "Sort by weight", "Heaviest first. When a model fails, the next one in this order takes over", "Weight {n}", "Weight {n} · {share}%", "Weight of {name}", "A weight is 1 to 1000",
+        "By weight", "Sort by weight", "Heaviest first. When a model fails, the next one in this order takes over", "Weight {n}", "Weight {n} · {share}%", "Weight of {name}", "A weight is 0.1 to 1000",
         "Its share of the requests: a model weighing 3 takes three for every one a model weighing 1 takes",
         "By weight: each model takes its share of the requests by the weight set beside it — one weighing 3 three for every one a model weighing 1 takes, spread out rather than in bursts. One resting after a failure leaves the round and the others share its requests; the next model is the fallback when one fails.",
       ].filter((k) => !I18N.zh[k] || !I18N["zh-TW"][k] || !I18N.ja[k] || !I18N.de[k]));

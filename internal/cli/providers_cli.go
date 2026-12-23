@@ -2878,8 +2878,8 @@ func accountWeightCmd(rest []string) error {
 	label := accountLabels(*p)
 	for _, r := range refs {
 		name := cmp.Or(label[r], r)
-		if w := p.AccountWeight(r); w > 1 {
-			fmt.Printf("%s · weight %d\n", name, w)
+		if w := p.AccountWeight(r); w != 1 {
+			fmt.Printf("%s · weight %s\n", name, provider.FormatWeight(w))
 		} else {
 			fmt.Println(name, muted.Render("· weight 1"))
 		}
