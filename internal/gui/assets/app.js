@@ -9230,67 +9230,16 @@ function holdModal(later) {
       return;
     }
   };
-  if (later) requestAnimationFrame(() => { cap(); keepPin(); });
-  else { cap(); keepPin(); }
+  if (later) requestAnimationFrame(() => { cap(); modalPin?.keep(); });
+  else { cap(); modalPin?.keep(); }
   // measured once the cap is set, which can move it
   if (y != null) modalHold.y = modalDepth(modalHold.at, d) ?? y;
   modalHold.h = d.offsetHeight;
 }
-// modalPin: the field being typed in stays where the reader left it on the
-// screen. Only the reader's wheel, touch, press or scroll key moves it; a
-// redraw drawn short before its rows come in, or a scroll no one asked for,
-// is put back (CattenLinger on X, KDE: the provider editor jumped up as he
-// typed in its proxy field, an engine with no scroll anchoring to put it
-// back). A field not seen whole where it is held is let be revealed.
-const modalPin = { el: null, y: 0, until: 0, down: false };
-const typedField = (a) => !!a?.matches?.("textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=range], [type=color], [type=file])");
-function pinScroller(a) {
-  for (let x = a?.parentElement; x && x.id !== "modal"; x = x.parentElement) if (/auto|scroll/.test(getComputedStyle(x).overflowY)) return x;
-  return null;
-}
-const pinDepth = (a, s) => a.getBoundingClientRect().top - s.getBoundingClientRect().top - s.clientTop;
-function pinField(a) {
-  const s = typedField(a) && $("#modal").contains(a) && pinScroller(a);
-  modalPin.el = s ? a : null;
-  if (s) modalPin.y = pinDepth(a, s);
-}
-const readerMoves = () => modalPin.down || performance.now() < modalPin.until;
-function keepPin() {
-  const a = modalPin.el;
-  if (!a) return;
-  if (a !== document.activeElement || !a.isConnected) { modalPin.el = null; return; }
-  const s = pinScroller(a);
-  if (!s) return;
-  if (readerMoves()) { modalPin.y = pinDepth(a, s); return; }
-  const by = pinDepth(a, s) - modalPin.y;
-  if (Math.abs(by) < 0.5) return;
-  if (modalPin.y < 0 || modalPin.y + a.offsetHeight > s.clientHeight) { modalPin.y = pinDepth(a, s); return; }
-  s.scrollTop += by;
-}
-{
-  const m = $("#modal");
-  const free = (ms) => { modalPin.until = Math.max(modalPin.until, performance.now() + ms); };
-  m.addEventListener("wheel", () => free(600), { capture: true, passive: true });
-  m.addEventListener("touchstart", () => { modalPin.down = true; }, { capture: true, passive: true });
-  // a press in a field places its caret; one elsewhere (a scrollbar, a
-  // button) is the reader's, and what it does too
-  m.addEventListener("pointerdown", (e) => {
-    if (typedField(e.target)) return;
-    modalPin.down = true;
-    modalPin.el = null;
-  }, true);
-  const up = () => { if (modalPin.down) { modalPin.down = false; free(400); } };
-  for (const ev of ["pointerup", "pointercancel", "touchend", "touchcancel"]) addEventListener(ev, up, true);
-  m.addEventListener("keydown", (e) => {
-    // typing in the field holds it; a key that moves the focus or scrolls
-    // is the reader's (Tab, Page Up, Enter on a button)
-    if (!typedField(e.target) || /^(Tab|Enter|Escape|PageUp|PageDown|ArrowUp|ArrowDown)$/.test(e.key)) return free(600);
-    if (modalPin.el !== e.target) pinField(e.target);
-  }, true);
-  // a field the reader moved to, its reveal included, once it is shown
-  m.addEventListener("focusin", (e) => { if (!modalRefocus) requestAnimationFrame(() => document.activeElement === e.target && pinField(e.target)); }, true);
-  m.addEventListener("scroll", keepPin, true);
-}
+// modalPin (modalpin.js): the field being typed in stays where the reader left
+// it on the screen. Brought in with the first dialog, its focus.
+let modalPin = null;
+$("#modal").addEventListener("focusin", () => import("./modalpin.js").catch(() => {}), { capture: true, once: true });
 {
   const m = $("#modal"), d = m.firstElementChild, later = () => holdModal(true);
   new ResizeObserver(later).observe(d);
@@ -9378,7 +9327,7 @@ function openModal(content, quiet) {
   try { (focus || content.querySelector("input:not([disabled]), textarea, select, button:not([disabled])") || d).focus(NO_SCROLL); }
   finally { modalRefocus = false; }
   // the field typed in, drawn again, is held where it was (modalPin)
-  if (modalPin.el && modalPin.el === active) modalPin.el = focus && said(focus) === me && focus === document.activeElement && typedField(focus) ? focus : null;
+  if (modalPin?.el && modalPin.el === active) modalPin.el = focus && said(focus) === me && focus === document.activeElement && modalPin.typed(focus) ? focus : null;
   modalHold.copy = copy;
   const body = content.querySelector(":scope > .ebody");
   if (body) { body.scrollTop = top; if (wasHolds && body.scrollHeight > body.clientHeight + 1) body.classList.add("holds"); } // a re-render keeps the place
@@ -21689,7 +21638,7 @@ const FRAMES = 3, FRAMES_MS = 2000, SHUT = { n: 0, cap: 0 };
 let frameNo = 0, counting = false, purposeFrames = SHUT, flingFrames = SHUT;
 const frameWin = () => ({ n: frameNo + FRAMES, cap: performance.now() + FRAMES_MS });
 const frameOpen = (w) => frameNo < w.n && performance.now() < w.cap;
-const frameTicks = () => { frameNo++; counting = frameOpen(purposeFrames) || frameOpen(flingFrames); if (counting) requestAnimationFrame(frameTicks); };
+const frameTicks = () => { frameNo++; counting = [purposeFrames, flingFrames, modalPin?.frames ?? SHUT].some(frameOpen); if (counting) requestAnimationFrame(frameTicks); };
 const countFrames = () => { if (!counting) { counting = true; requestAnimationFrame(frameTicks); } };
 // the reader's window is open: their scroll is theirs
 const readerTurn = () => performance.now() < purposeUntil || frameOpen(purposeFrames);

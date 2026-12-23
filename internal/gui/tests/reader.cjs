@@ -142,6 +142,19 @@ async function wheelTo(page, locator, y) {
   await reach(page, locator);
 }
 
+// press clicks a control where a reader would: wheeled into sight first, in
+// an editor (inEditor) or on a page (reach). The app undoes Playwright's own
+// scroll before a click. In an editor that is while a typed field has the
+// focus, from 400ms after the last press on: a quick machine's click got in
+// before that, and a busy one's was put back at every try till it timed out
+// (mcp-oauth-app's Save and sign in, WebKit, 390px).
+async function press(page, locator) {
+  await locator.waitFor({ state: "visible" });
+  if (await locator.evaluate((e) => !!e.closest("#modal .ebody"))) await inEditor(page, locator);
+  else await reach(page, locator);
+  await locator.click();
+}
+
 async function click(page, locator) {
   await inView(page, locator);
   await locator.click();
@@ -470,4 +483,4 @@ async function expectStatus(page, want, { timeout, trim = false, posts } = {}) {
   }
 }
 
-module.exports = { saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus };
+module.exports = { press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus };

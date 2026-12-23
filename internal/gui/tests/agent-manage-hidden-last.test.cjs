@@ -99,7 +99,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ['chromium', 
 
         // selecting never moves a row, nor the list's scroll
         // the reader left the search: a scroll with a typed field focused is
-        // the field's pin's (keepPin in app.js), not the reader's
+        // the field's pin's (modalpin.js), not the reader's
         await search.evaluate((e) => e.blur());
         const scroller = await page.evaluate(() => {
           let n = document.querySelector('.ag-manage-rows');

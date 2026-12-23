@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { press } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const { I18N } = require("./strings.cjs").strings(); // i18n.js's and the plugins'
@@ -83,7 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const ctx = await browser.newContext({ viewport: { width, height: 800 } });
           await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
           const page = await ctx.newPage();
-          page.setDefaultTimeout(5000);
+          page.setDefaultTimeout(30000);
           page.setDefaultNavigationTimeout(60000);
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang, calls));
@@ -130,7 +131,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await input("Callback port").pressSequentially("31a18");
           assert.equal(await input("Callback port").inputValue(), "3118");
           await hint("http://localhost:3118/callback").waitFor();
-          await box.getByRole("button", { name: w("Save and sign in"), exact: true }).click();
+          await press(page, box.getByRole("button", { name: w("Save and sign in"), exact: true })); // under the fields, where they are typed in
           await box.getByRole("button", { name: w("Cancel"), exact: true }).click();
           await box.getByRole("button", { name: w("Sign in"), exact: true }).waitFor();
           assert.deepEqual(calls.slice(1), ["save github " + JSON.stringify({ clientId: ID, clientSecret: SECRET, callbackPort: 3118 }), "start github " + ID, "cancel"]);

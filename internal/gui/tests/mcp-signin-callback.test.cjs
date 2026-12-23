@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { press } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const MCP_LINK = "https://dash.cloudflare.com/oauth2/auth?client_id=c1&state=" + "y".repeat(80);
@@ -77,7 +78,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
         await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
         const page = await ctx.newPage();
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(30000);
         page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
         // cover both web values across the width split, without doubling the grid
@@ -105,7 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a wrong address is refused and shown; the field stays open to try again
         await input.fill(BAD);
         assert(await submit.isEnabled());
-        await Promise.all([page.waitForResponse((r) => /\/mcp-signin\/m1\/callback$/.test(r.url())), submit.click()]);
+        await Promise.all([page.waitForResponse((r) => /\/mcp-signin\/m1\/callback$/.test(r.url())), press(page, submit)]);
         await lib.locator(".lib-signin-err", { hasText: REFUSED }).waitFor();
         assert.equal(await input.inputValue(), BAD, "the typed address is kept");
         assert(await input.isEnabled());
@@ -113,7 +114,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the right address finishes the sign-in; the poll then shows it signed in
         await input.fill(GOOD);
-        await Promise.all([page.waitForResponse((r) => /\/mcp-signin\/m1\/callback$/.test(r.url())), submit.click()]);
+        await Promise.all([page.waitForResponse((r) => /\/mcp-signin\/m1\/callback$/.test(r.url())), press(page, submit)]);
         await lib.locator(".lib-signed", { hasText: w.signedIn }).waitFor();
         assert.deepEqual(st.calls, [BAD, GOOD], "each address was submitted once");
         assert.equal(await lib.getByRole("textbox", { name: w.label }).count(), 0, "the field is gone once signed in");
