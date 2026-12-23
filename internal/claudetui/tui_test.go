@@ -861,6 +861,10 @@ func TestHeldBareMessages(t *testing.T) {
 		{"\ufeffexit", true},
 		{":wq!\u2060", true},
 		{"\u200f\u2066/compact\u2069", true},
+		{"\u3000\ufe0f/x", true},
+		{"\u2800!x", true},
+		{"\u3164quit\u00a0", true},
+		{"\u3164한글 /x", false},
 		{"a /help", false},
 		{"# note", false},
 		{"exit now", false},
@@ -1664,6 +1668,19 @@ func TestShimPastesTheMiddleOfAHugeMessage(t *testing.T) {
 }
 
 func TestPasteable(t *testing.T) {
+	// a blank, or what shows as nothing, is seen through, and kept
+	for _, r := range "\u00a0\u1680\u2000\u2009\u202f\u205f\u3000\ufeff\u200b\u2060\u00ad\u034f\u115f\u1160\u180e\u2800\u3164\uffa0\ufe0f\ufff9\ufffc\ufffd\ue000\u0301\u0378\U000E0001" {
+		for _, before := range []string{string(r), " " + string(r), string(r) + "\n" + string(r)} {
+			for _, sign := range []string{"/", "!", "#", "&"} {
+				if got, want := pasteable(before+sign+"x"), userMark+strings.TrimLeft(before, " ")+sign+"x"; got != want {
+					t.Errorf("pasteable(%q) = %q, want %q", before+sign+"x", got, want)
+				}
+			}
+			if got := pasteable(before + "x /y"); got != before+"x /y" {
+				t.Errorf("pasteable(%q) = %q", before+"x /y", got)
+			}
+		}
+	}
 	for _, c := range []struct {
 		in   string
 		want string
@@ -1679,6 +1696,15 @@ func TestPasteable(t *testing.T) {
 		{"\u202a# note\u202c", userMark + "# note"},
 		{"\u2067&task\u2069", userMark + "&task"},
 		{"a\u200bb 👩\u200d💻", "a\u200bb 👩\u200d💻"},
+		{"exit", userMark + "exit"},
+		{" :q!\u00a0", userMark + ":q!\u00a0"},
+		{"\u3000quit\n", userMark + "\u3000quit\n"},
+		{"exit now", "exit now"},
+		{"Exit", "Exit"},
+		{"\u3164한글 /x", "\u3164한글 /x"},
+		{"\u3000看 #1", "\u3000看 #1"},
+		{"❤\ufe0f /x", "❤\ufe0f /x"},
+		{"می\u200cخواهم !", "می\u200cخواهم !"},
 		{"a\u0085b\u009bc", "abc"},
 		{"a\u2028b\u2029c", "a\nb\nc"},
 	} {

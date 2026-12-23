@@ -1254,9 +1254,12 @@ func pasteable(text string) string {
 	// even so (2.1.346: "\n/bug" opened its feedback dialog, and the run
 	// went to -p after 45s). So it is marked as the user's words, as the
 	// bridge marks them after a tool's result, whether or not a turn is
-	// going.
-	if t := strings.TrimLeft(text, " \t\n"); t != "" && strings.ContainsRune("/!#&", rune(t[0])) {
-		text = userMark + t
+	// going, and so is one of exitWords, which would end the session. What
+	// shows as nothing round it is no hold either: the message is read
+	// without it, and has it after the mark.
+	t := strings.TrimFunc(text, unread)
+	if t != "" && strings.ContainsRune("/!#&", rune(t[0])) || slices.Contains(exitWords, t) {
+		text = userMark + strings.TrimLeft(text, " \t\n")
 	}
 	return text
 }
@@ -1264,6 +1267,31 @@ func pasteable(text string) string {
 // Blank reports whether Claude Code trims r from the ends of a message: what
 // JavaScript's trim does, so the byte order mark too, and not U+0085.
 func Blank(r rune) bool { return r == 0xfeff || r != 0x85 && unicode.IsSpace(r) }
+
+// Unshown is whether r may be taken out of a message before it is read, or
+// be left in, or part two words. That is every character but the ones seen
+// by themselves (letters, digits, punctuation and symbols), and those of
+// these that show as nothing or as a blank: which of them a Claude Code
+// takes out is its own to change.
+func Unshown(r rune) bool {
+	switch {
+	case r < 0x7f:
+		return r < ' ' && r != '\t' && r != '\n' && r != '\r'
+	case unicode.In(r, unicode.Z):
+		return false // a space, which Blank has
+	case !unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S):
+		return true
+	}
+	switch r {
+	case '\u2800', '\ufffc', '\ufffd', '\U00013441', '\U00013442', '\U0001d159':
+		return true // blanks, and what stands for something not there
+	}
+	return unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// unread is whether a message that begins or ends with r may be read as one
+// without it.
+func unread(r rune) bool { return Blank(r) || Unshown(r) }
 
 // pasteClean is text without an escape that would end a paste early, nor
 // other control characters (C0, DEL and C1) or bidi marks, its lines
@@ -1299,7 +1327,7 @@ var exitWords = []string{"exit", "quit", ":q", ":q!", ":wq", ":wq!"}
 // not: text that, trimmed, opens with / or ! or is one of exitWords.
 // Such a message is pasted without its format characters (noFormat).
 func heldBare(text string) bool {
-	t := strings.TrimSpace(strings.Map(noFormat, pasteClean(text)))
+	t := strings.TrimFunc(strings.Map(noFormat, pasteClean(text)), unread)
 	return t != "" && (t[0] == '/' || t[0] == '!') || slices.Contains(exitWords, t)
 }
 

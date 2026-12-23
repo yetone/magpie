@@ -254,26 +254,7 @@ func (w *callerWords) breaks(s string) []int {
 // wordSpace is whether r parts two words, for Go or for JavaScript.
 func wordSpace(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' }
 
-// unshown is whether r may be taken out of a message before it is read, or
-// be left in, or part two words. That is every character but the ones seen
-// by themselves (letters, digits, punctuation and symbols), and those of
-// these that show as nothing or as a blank: which of them a Claude Code
-// takes out is its own to change.
-func unshown(r rune) bool {
-	switch {
-	case r < 0x7f:
-		return r < ' ' && r != '\t' && r != '\n' && r != '\r'
-	case unicode.In(r, unicode.Z):
-		return false // a space, which wordSpace has
-	case !unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S):
-		return true
-	}
-	switch r {
-	case '\u2800', '\ufffc', '\ufffd', '\U00013441', '\U00013442', '\U0001d159':
-		return true // blanks, and what stands for something not there
-	}
-	return unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
-}
+func unshown(r rune) bool { return claudetui.Unshown(r) }
 
 // blankWord is whether r is one of either.
 func blankWord(r rune) bool { return wordSpace(r) || unshown(r) }
