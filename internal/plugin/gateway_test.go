@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yetone/magpie/internal/filememo"
 )
 
 func gatewayFixture(t *testing.T, source string) string {
@@ -31,8 +29,8 @@ func gatewayFixture(t *testing.T, source string) string {
 }
 
 // TestHasGatewayLooksOnceASecond: every request asks HasGateway, so it
-// reads the plugins at most once a second (#3725), and at once after magpie
-// wrote a file of its own.
+// reads the plugins at most once a second (#3725), and at once after this
+// magpie changed one.
 func TestHasGatewayLooksOnceASecond(t *testing.T) {
 	sandbox(t)
 	dir := gatewayFixture(t, `export function onRequest(body){return body}`)
@@ -46,9 +44,9 @@ func TestHasGatewayLooksOnceASecond(t *testing.T) {
 	if !HasGateway() {
 		t.Fatal("the plugins were read again within the second")
 	}
-	filememo.Forget()
+	lookAgain()
 	if HasGateway() {
-		t.Fatal("magpie's own write wasn't looked at")
+		t.Fatal("magpie's own change wasn't looked at")
 	}
 	if err := os.WriteFile(pkg, []byte(`{"magpie":{"hooks":"./request.js"}}`), 0o644); err != nil {
 		t.Fatal(err)

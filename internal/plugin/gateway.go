@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gwmw"
-
-	"github.com/yetone/magpie/internal/filememo"
 )
 
 // Gateway is the asynchronous request-hook entry a package runs in Bun:
@@ -149,7 +147,7 @@ func GatewayStates(ctx context.Context) map[string]GatewayState {
 
 // HasGateway avoids starting Bun for users who have no asynchronous hooks.
 // Every request asks it, so the plugins are looked at once a second, and at
-// once after magpie wrote a file of its own (filememo.Gen): reading
+// once after this magpie changed the list or a plugin (lookAgain): reading
 // plugins.json and each plugin's package.json took ~1ms a request with 12
 // plugins on Windows (#3725).
 func HasGateway() bool {
@@ -157,32 +155,117 @@ func HasGateway() bool {
 }
 
 // gatewayLook is HasGateway's look at the plugins, with the hooks' budget.
+//
+// One look is made for all the requests of its moment: with 12 plugins it
+// is ~25 files, and each request in flight made its own (43 of the stacks
+// waiting in front of routing in #11204 were at one). When a look's second
+// is up, the request that finds it so looks again and the others go by it
+// meanwhile, lookLate past its second at most. With none to go by (the
+// first, an old one, one from before a change magpie made) they wait for
+// that one look.
 func gatewayLook() *gatewaySeen {
-	now, g, list := time.Now().UnixNano(), filememo.Gen(), listPath()
-	if c := hasGateway.Load(); c != nil && c.gen == g && c.list == list && now < c.until {
-		return c
+	for {
+		c, now := hasGateway.Load(), time.Now().UnixNano()
+		ask := gatewayAsk{changes.Load(), listPath()}
+		usable := c != nil && c.gatewayAsk == ask
+		if usable && now < c.until {
+			return c
+		}
+		gatewayLooks.Lock()
+		if w := gatewayLooks.way; w != nil && w.gatewayAsk == ask {
+			gatewayLooks.Unlock()
+			if usable && now < c.until+int64(lookLate) {
+				return c
+			}
+			<-w.done
+			if w.seen != nil {
+				return w.seen
+			}
+			continue // that look panicked: its own caller has the panic
+		}
+		if d := hasGateway.Load(); d != c { // one ended since
+			gatewayLooks.Unlock()
+			continue
+		}
+		w := &gatewayWay{gatewayAsk: ask, done: make(chan struct{})}
+		gatewayLooks.way = w
+		gatewayLooks.Unlock()
+		return w.look()
 	}
+}
+
+// lookFor is how long a look is gone by, and lookLate how long past that
+// it still is while the next one is made; a test makes them longer.
+var lookFor, lookLate = time.Second, 5 * time.Second
+
+// gatewayAsk is what a look answers for: the plugins.json at list, as
+// this magpie's change number change left it and the plugins.
+type gatewayAsk struct {
+	change uint64
+	list   string
+}
+
+// gatewaySeen is HasGateway's last look, good until until (UnixNano),
+// lookFor after it ended. budget is the hook chain's, as the host reckons
+// it.
+type gatewaySeen struct {
+	gatewayAsk
+	on     bool
+	budget time.Duration
+	until  int64
+}
+
+// gatewayWay is a look under way: seen is what it found, once done is
+// closed.
+type gatewayWay struct {
+	gatewayAsk
+	done chan struct{}
+	seen *gatewaySeen
+}
+
+var gatewayLooks struct {
+	sync.Mutex
+	way *gatewayWay // the last one begun, nil once it ended
+}
+
+// look looks at the plugins, and keeps what it found unless magpie has
+// changed them since.
+func (w *gatewayWay) look() *gatewaySeen {
+	defer func() {
+		gatewayLooks.Lock()
+		if w.seen != nil && w.change == changes.Load() {
+			hasGateway.Store(w.seen)
+		}
+		if gatewayLooks.way == w {
+			gatewayLooks.way = nil
+		}
+		gatewayLooks.Unlock()
+		close(w.done)
+	}()
+	beforeGatewayLook()
 	var each []time.Duration
 	for _, e := range Load().Plugins {
 		if t := Target(e.Spec); !e.Off && Gateway(t) != "" {
 			each = append(each, gatewayTimeout(e.Options, OptionsExample(t)))
 		}
 	}
-	c := &gatewaySeen{on: len(each) > 0, budget: gatewayBudget(each), gen: g, list: list, until: now + int64(time.Second)}
-	hasGateway.Store(c)
+	c := &gatewaySeen{gatewayAsk: w.gatewayAsk, on: len(each) > 0, budget: gatewayBudget(each)}
+	c.until = time.Now().Add(lookFor).UnixNano()
+	w.seen = c
 	return c
 }
 
-// gatewaySeen is HasGateway's last look: for the plugins.json at list,
-// while filememo's generation is gen, until until (UnixNano). budget is
-// the hook chain's, as the host reckons it.
-type gatewaySeen struct {
-	on     bool
-	budget time.Duration
-	gen    uint64
-	list   string
-	until  int64
-}
+// beforeGatewayLook runs as a look begins; a test counts the looks and
+// holds one there.
+var beforeGatewayLook = func() {}
+
+// changes is how many times this magpie changed plugins.json or a plugin:
+// a look from before the last one isn't gone by.
+var changes atomic.Uint64
+
+// lookAgain has the plugins looked at on the next request: this magpie
+// changed plugins.json, or a plugin's files.
+func lookAgain() { changes.Add(1) }
 
 // gatewayTimeout is a hook's own timeout, as host.js's gatewayTimeout
 // reckons it: the user's gatewayTimeoutMs, or with none the package's own

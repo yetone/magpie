@@ -510,6 +510,7 @@ func saveUnseen(l List) error {
 	// the list an older version kept with a token is the .bak now
 	defer leaveUsersOutOfBak()
 	defer filememo.Forget() // what follows plugins.json looks again (Written)
+	defer lookAgain()
 	if runtime.GOOS == "windows" {
 		listIOMu.Lock()
 		defer listIOMu.Unlock()

@@ -1043,6 +1043,7 @@ func Restart() { RestartFor() }
 // (listScope). No spec is every plugin, as Restart. Each update had
 // every plugin listed again, every vendor asked.
 func RestartFor(specs ...string) {
+	lookAgain()
 	// the next host loads the plugins as they are now: what this magpie
 	// installed is not another magpie's change (checkList)
 	seeList(true)

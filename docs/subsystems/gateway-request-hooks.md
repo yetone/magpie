@@ -180,6 +180,16 @@ installed later hears of an account already signed out. Delivery
 to start loses it. An older host never calls `onSignIn`, and fails
 to load a hooks file without `onRequest`.
 
+Every request asks whether a plugin has hooks at all (`plugin.HasGateway`),
+which reads `plugins.json` and each plugin's `package.json`. The requests in
+flight share one look (`gatewayLook` in `internal/plugin/gateway.go`): it is
+gone by for a second after it ends, and while the next one is made for up to
+five more (`lookFor`, `lookLate`); past that they wait for it. A change this
+magpie makes (a plugin added, updated, switched or removed: `lookAgain`) is
+looked at by the next request, one made by hand or by another magpie within
+that second, or six when the disk is slow. magpie's other files, a sign-in
+or a reading saved, cause no look.
+
 Host request state is limited to 128 runs and expires after 15 minutes. The
 response RPC has the request RPC's limit (the budget plus one second, at least
 eleven seconds); each callback uses the configured bounded hook timeout. Request-owned state is released after notification.
