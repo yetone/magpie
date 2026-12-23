@@ -39,7 +39,7 @@ func catalogModels() []catalogModel {
 		return n
 	}
 	for _, pid := range catalog.Providers() {
-		for _, m := range catalog.Provider(pid) {
+		for _, m := range catalog.ProviderPassing(pid) {
 			k := catalog.SameModel(m.ID)
 			if k == "" {
 				continue

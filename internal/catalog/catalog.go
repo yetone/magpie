@@ -1456,6 +1456,19 @@ func ProviderShared(id string) []Model {
 	return out
 }
 
+// ProviderPassing is ProviderShared for a caller going through every
+// provider's list once: one that nobody asked for by itself is made and
+// let go, not kept. Those of the providers the user has none of were 9 MB.
+func ProviderPassing(id string) []Model {
+	builtMu.RLock()
+	out, ok := built[id]
+	builtMu.RUnlock()
+	if ok {
+		return out
+	}
+	return provider(load(), id)
+}
+
 func provider(all map[string]mdProvider, id string) []Model {
 	p, ok := all[id]
 	if !ok {
