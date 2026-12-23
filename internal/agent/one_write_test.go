@@ -41,7 +41,6 @@ var severalWrites = []string{
 	"omp",
 	"open-code-review",
 	"openchamber",
-	"openclaw",
 	"opencode",
 	"openmausbot",
 	"orca",
