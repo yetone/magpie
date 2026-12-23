@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -47,6 +48,14 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 		msg = providerError(p, res.Status, body)
 	}
 	told := upstreamTold(p.Name, res.StatusCode, res.Header, body, msg, p.IsPlugin())
+	if at := carriedStatus(res.StatusCode, body); at != res.StatusCode && res.StatusCode >= 500 {
+		// a relay's 503 for an allowance used up (poolSpent) is told as
+		// the 429 it stands for, which Codex doesn't ask again; the words
+		// keep the relay's own status
+		r := *res
+		r.StatusCode, r.Status = at, fmt.Sprintf("%d %s", at, http.StatusText(at))
+		res = &r
+	}
 	if h := holdOf(w); h != nil {
 		h.retellAs(msg, told)
 		h.noRetry = strings.EqualFold(strings.TrimSpace(res.Header.Get("X-Should-Retry")), "false")

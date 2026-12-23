@@ -15684,12 +15684,20 @@ var passingSaid = lazyre.New(`(?i)\b(429|500|502|503|504)\b|timed? ?out|rate.?li
 // knows: "Upstream service temporarily unavailable" and "no first token in
 // 30s" reached Pi, which judges by the text alone, as errors not worth
 // asking again, while Claude Code and Codex, told the same as a status,
-// asked again and were answered (#2372).
+// asked again and were answered (#2372). An allowance or a credit used up
+// (saysSpent) isn't one a moment clears.
 func saysPassing(status int, msg string) string {
-	if status != http.StatusRequestTimeout && status != http.StatusTooManyRequests && status < 500 || passingSaid.MatchString(msg) {
+	if status != http.StatusRequestTimeout && status != http.StatusTooManyRequests && status < 500 || passingSaid.MatchString(msg) || saysSpent(status, msg) {
 		return msg
 	}
 	return fmt.Sprintf("%s (%d: you can retry your request)", msg, status)
+}
+
+// saysSpent says a failure of status told as msg is an allowance or a credit
+// used up, which asking again doesn't bring back.
+func saysSpent(status int, msg string) bool {
+	why := failure(status, []byte(msg))
+	return why == failQuota || why == failCredit
 }
 
 // busyWords are how a relay says, under a request-error status, that it
@@ -15801,13 +15809,19 @@ func streamErrorType(ev Event) string {
 // message of (codex-api error.rs parse_terminal_provider_error): as
 // server_error, Antigravity's refusal of a turn's 32 MB of images reached
 // Codex as a dropped stream, sent again five times and refused each time,
-// "reconnecting 5/5" (GoldenLoaf12h on X).
+// "reconnecting 5/5" (GoldenLoaf12h on X). An allowance or a credit used
+// up (saysSpent) is insufficient_quota, which Codex stops on too, whatever
+// status it came with: as server_error a relay's 503 for it was asked
+// again five times (poolSpent), and rate_limit_exceeded is asked again as
+// well.
 func responsesCodeFor(status int, msg string) string {
 	switch {
 	case tooLong(status, msg):
 		return "context_length_exceeded"
 	case saidOverloaded(status, msg):
 		return "server_is_overloaded"
+	case (status == http.StatusTooManyRequests || status >= 500) && saysSpent(status, msg):
+		return "insufficient_quota"
 	case status == http.StatusTooManyRequests:
 		return "rate_limit_exceeded"
 	case status == http.StatusPaymentRequired:
