@@ -84,7 +84,8 @@ func (s *source) tracks() (video, sound bool) {
 	boxes := 0
 	var walk func(from, to int64)
 	walk = func(from, to int64) {
-		for ; from+8 <= to && boxes < maxBoxes; boxes++ {
+		for from+8 <= to && boxes < maxBoxes {
+			boxes++ // before it is walked into, or boxes in boxes never count
 			var b [20]byte
 			n, err := s.file.ReadAt(b[:], from)
 			if n < 8 || err != nil && err != io.EOF {
@@ -114,7 +115,7 @@ func (s *source) tracks() (video, sound bool) {
 	return video, sound
 }
 
-// maxBoxes is how many boxes tracks looks at: a file has a few of them
-// before its index and a handful for each track, and one in thousands of
-// pieces has its index first.
+// maxBoxes is how many boxes tracks looks at, and so how deep it goes: a
+// file has a few of them before its index and a handful for each track, and
+// one in thousands of pieces has its index first.
 const maxBoxes = 10000

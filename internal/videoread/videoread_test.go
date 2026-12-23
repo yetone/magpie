@@ -696,6 +696,7 @@ func TestTracksOfAFile(t *testing.T) {
 		"cut":          {box(0, "moov", hdlr[:18]), false},
 		"huge":         {box(1, "moov", strings.Repeat("\xff", 8)+hdlr), false},
 		"without end":  {strings.Repeat(box(8, "free", ""), maxBoxes) + box(0, "moov", hdlr), false},
+		"too deep":     {strings.Repeat(box(0, "moov", ""), maxBoxes) + hdlr, false}, // each holds the rest
 		"in no parent": {box(uint32(8+len(hdlr)), "junk", hdlr), false},
 	} {
 		p := filepath.Join(t.TempDir(), "a.mp4")
