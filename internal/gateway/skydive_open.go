@@ -17,7 +17,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +25,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/lazyre"
 	skybridge "github.com/yetone/magpie/internal/skydive/bridge"
 	"github.com/yetone/magpie/internal/skydive/memory"
 	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
@@ -365,7 +365,7 @@ func (t *skydiveTry) masked(h maskHits, sent []byte) {
 
 // skydiveAtHand is what a client says of the user's using the computer
 // themselves: what they are at, and since when.
-var skydiveAtHand = regexp.MustCompile(`^(\n?NACK user-input scope=[a-z]{1,16} since=\d{1,12}\.\d{6} latest=\d{1,12}\.\d{6}){1,8}$`)
+var skydiveAtHand = lazyre.New(`^(\n?NACK user-input scope=[a-z]{1,16} since=\d{1,12}\.\d{6} latest=\d{1,12}\.\d{6}){1,8}$`)
 
 // skydivePlain says msg is what came of the model's commands, or that the
 // user is at the computer, and nothing else, which has none of the user's
