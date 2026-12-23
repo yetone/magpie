@@ -769,7 +769,11 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, errType, errMsg), errMsg)
 	}
 	if tap.status >= 400 && textBuf.Len() == 0 && len(toolCalls) == 0 {
-		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, "", ""), fmt.Sprintf("upstream status %d", tap.status))
+		typ, msg := tap.refusal()
+		if msg == "" {
+			msg = fmt.Sprintf("upstream status %d", tap.status)
+		}
+		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, typ, msg), msg)
 	}
 
 	reply = strings.TrimSpace(textBuf.String())

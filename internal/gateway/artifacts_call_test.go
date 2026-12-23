@@ -219,6 +219,22 @@ func TestCallsAreTheirPagesOwn(t *testing.T) {
 	}
 }
 
+// A turn the vendor refuses says what the vendor said, not a bare status.
+func TestCallTurnSaysTheRefusal(t *testing.T) {
+	h := freshCalls(t)
+	const said = "prompt is too long: 250000 tokens > 200000 maximum"
+	newSampleUpstream(t, func(map[string]any) (int, string) {
+		return 400, `{"type":"error","error":{"type":"invalid_request_error","message":"` + said + `"}}`
+	})
+	_, call := callPage(t, h)
+	id := startCall(t, call, nil)
+	code, out := call("turn", map[string]any{"callId": id, "text": "hello"})
+	e, _ := out["error"].(map[string]any)
+	if code < 400 || e["code"] != "prompt_too_large" || !strings.Contains(fmt.Sprint(e["message"]), said) {
+		t.Errorf("a refused turn: %d %v", code, out)
+	}
+}
+
 // A turn the vendor refuses is out of the call: it would fail each after it.
 func TestCallForgetsATurnThatFailed(t *testing.T) {
 	h := freshCalls(t)

@@ -910,16 +910,8 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 	case timedOut:
 		return fail(http.StatusGatewayTimeout, "the model wrote nothing in "+artifactSampleRound.String())
 	case tap.status != 0 && tap.status != http.StatusOK || !tap.sse:
-		msg := tap.body.String()
-		var e struct {
-			Error struct {
-				Type    string `json:"type"`
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		if json.Unmarshal(tap.body.Bytes(), &e) == nil && e.Error.Message != "" {
-			msg, errType = e.Error.Message, e.Error.Type
-		}
+		var msg string
+		errType, msg = tap.refusal()
 		status := tap.status
 		if status == 0 || status == http.StatusOK {
 			status = http.StatusBadGateway
@@ -961,6 +953,21 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 	}
 	res.text = all.String()
 	return &res
+}
+
+// refusal is what a reply that was no stream says went wrong: its error, or
+// its body as it is.
+func (t *sseTap) refusal() (typ, msg string) {
+	var e struct {
+		Error struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(t.body.Bytes(), &e) == nil && e.Error.Message != "" {
+		return e.Error.Type, e.Error.Message
+	}
+	return "", t.body.String()
 }
 
 // sampleCode is the contract's code for a failed round.
