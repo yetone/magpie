@@ -166,6 +166,7 @@ func TestMaskingRecordsSearch(t *testing.T) {
 	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
 		t.Fatal(err)
 	}
+	maskrec.Clear() // records other tests left are counted below too
 	defer gwmw.Mask(masking.Masker{})()
 	m, _ := gwmw.Served()
 	tl := m.(gwmw.Teller)
