@@ -2378,54 +2378,43 @@ func listing(limit, made int) ([]Session, int, bool) {
 	orca := orcaTitleOf()
 	files = antigravityUsage(files)
 	groups := byKey(files, nil)
-	latest := make(map[string]time.Time, len(groups))
-	for _, f := range files {
-		t := f.changedTime()
-		if st := cache[f.path]; st != nil && st.Last.After(t) {
-			t = st.Last
-		}
-		if t.After(latest[f.key]) {
-			latest[f.key] = t
-		}
+	places := make([]listPlace, 0, len(groups))
+	for key, fs := range groups {
+		places = append(places, placeOf(key, fs))
 	}
-	keys := make([]string, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if !latest[keys[i]].Equal(latest[keys[j]]) {
-			return latest[keys[i]].After(latest[keys[j]])
-		}
-		return keys[i] < keys[j]
-	})
-	// the keys are not truncated yet: assemble below drops an empty
-	// session, and a nonempty one must take its place rather than the
-	// page going short - an empty file is not a session (#1320)
-	identities := codexIdentitySnapshot(files)
-	taskTitles := codexSubagentTaskTitles(files)
-
-	copies, branches := ccFamily(files)
-	copyIDs := copiesByKeeper(copies, groups)
+	slices.SortFunc(places, listPlace.compare)
+	// the keys are not truncated yet: row below drops an empty session, and
+	// a nonempty one must take its place rather than the page going short -
+	// an empty file is not a session (#1320)
+	from := listFromOf(files)
+	copyIDs := copiesByKeeper(from.copies, groups)
 
 	// made for the page at once, not grown an append at a time (#2278)
-	out := make([]Session, 0, min(limit, len(keys)))
-	for _, k := range keys {
-		if copies[k] != "" {
-			continue
-		}
-		if s, ok := assemble(groups[k], price, titles, orca); ok {
-			s.Copies = copyIDs[k]
-			setBranch(&s, branches[k], groups)
-			setSessionCodexIdentity(&s, identities)
-			setSessionCodexTaskTitle(&s, taskTitles)
-			out = append(out, s)
+	out := make([]Session, 0, min(limit, len(places)))
+	listed := places[:0]
+	for _, p := range places {
+		if s, ok := from.row(p.key, groups, copyIDs, price, titles, orca); ok {
+			out, listed = append(out, s), append(listed, p)
 			if len(out) == limit {
 				break
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
-	keepList(out)
+	var last listPlace
+	if len(listed) > 0 {
+		last = listed[len(listed)-1]
+	}
+	order := make([]int, len(out))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int { return out[j].Last.Compare(out[i].Last) })
+	kept, places := make([]Session, len(out)), make([]listPlace, len(out))
+	for i, j := range order {
+		kept[i], places[i] = out[j], listed[j]
+	}
+	copy(out, kept)
+	keepList(kept, places, last, from)
 	return out, keptList.made, false
 }
 

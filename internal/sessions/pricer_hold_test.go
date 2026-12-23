@@ -7,7 +7,7 @@ import (
 )
 
 // A pass's prices look each model's provider up among all of them, and
-// the providers are built once for the pass, not once a model: keptStill
+// the providers are built once for the pass, not once a model: answersStill
 // checks every kept price on each 10 s refresh of the Sessions page, and
 // each look built every provider again (~40 MB in 4 minutes).
 func TestPricerBuildsTheProvidersOnce(t *testing.T) {

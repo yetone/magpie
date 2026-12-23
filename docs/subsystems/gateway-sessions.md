@@ -483,7 +483,18 @@ show it. A rename in Orca changes none of the session's files, so the
 kept listing (`keptList`) and kept ranges (`keptStats`) hold the
 generation of Orca's names (`orcaNamesGen`), which moves only when a name
 does: a turn Orca writes to its journal reads the store again but keeps
-both. Gateway-only rows take the name in `desktopExternalTitles`
+both.
+
+Both follow the files changed since they were made instead of being made
+again: `listKept.grow` makes the rows of the sessions those files are of,
+and `statsHeld.grow` the ranges' shares of them. What they make is what
+reading every file would, which `TestListGrown` and `TestStatsGrown`
+compare after each of many random changes; a field a row takes from
+another session has to put that session among those made again. A change
+`grow` can't follow (an Antigravity database, a full listing that lost a
+row) and a listing older than a minute are read in full.
+
+Gateway-only rows take the name in `desktopExternalTitles`
 ([`external.go`](../../internal/sessions/external.go)), before the
 recorded first prompt. Routing's `/api/gateway/session-titles` (`Titles`)
 names a chat whose CLI transcript is gone. [`CodexNames`](../../internal/sessions/codex_titles.go)

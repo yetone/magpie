@@ -49,7 +49,7 @@ type keptRange struct {
 const rangeKeptFor = time.Minute
 
 // titleAnswers are the answers a titles func gave, to be asked again
-// (keptStill). Nearly every id has no title, and a map of every session's
+// (answersStill). Nearly every id has no title, and a map of every session's
 // id held 3MB for a history of 18k files (#2278): an id answered "" is
 // only listed, sorted and without repeats once settled.
 type titleAnswers struct {
@@ -143,22 +143,6 @@ func (k *statsHeld) start(files []file, today time.Time, names string) {
 		k.files[i] = keptFileOf(f)
 	}
 	k.ranges, k.prices, k.titles, k.desktop = map[int]keptRange{}, map[string]*catalog.Price{}, titleAnswers{}, map[string]string{}
-}
-
-// keptStill reports whether kept was taken of files as they are now, and
-// prices, titles and desktop, the answers what was made from them got, are
-// still what price, titles and Claude Desktop's names answer.
-func keptStill(kept []keptFile, files []file, prices map[string]*catalog.Price, names *titleAnswers, desktop map[string]string,
-	price func(string) *catalog.Price, titles func(string) string) bool {
-	if len(kept) != len(files) {
-		return false
-	}
-	for i := range files {
-		if kept[i] != keptFileOf(files[i]) {
-			return false
-		}
-	}
-	return answersStill(prices, names, desktop, price, titles)
 }
 
 // answersStill reports whether prices, names and desktop are still what
