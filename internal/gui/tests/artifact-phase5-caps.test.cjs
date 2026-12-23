@@ -5,6 +5,7 @@
 // - claude.use("desktop"): os.platform, fs appdata, window.setBounds, CSS app-region drag regions,
 //   3-tier Full Computer Access consent prompt (.dwarn), childProcess.exec after grant, Desktop tier selector in Permissions
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
@@ -52,6 +53,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       dragRegions: [],
       callToolResults: [],
       callEnded: false,
+      callRealtime: false,
+      wsMsgs: [],
     };
 
     const caps = {
@@ -158,6 +161,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await c.end();
           return { active: c.active() };
         };
+        window.runCallRealtime = async () => {
+          const c = await claude.use("call");
+          const words = [], replies = [];
+          c.onWord((w) => words.push(w.word));
+          c.onReply((r) => replies.push(r.text));
+          await c.start({ prompt: "Live WS test" });
+          await new Promise((r) => setTimeout(r, 150));
+          await c.type("Hello realtime");
+          await new Promise((r) => setTimeout(r, 200));
+          await c.interrupt();
+          await new Promise((r) => setTimeout(r, 80));
+          await c.end();
+          return { words, replies };
+        };
 
         window.runDesktopBasic = async () => {
           const d = await claude.use("desktop");
@@ -251,7 +268,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         if (url.pathname === "/a/p5demo/_api/call") {
           srvState.callOps.push(b);
-          if (b.op === "start") return sendJSON(200, { callId: "call_1", canShare: true });
+          if (b.op === "start") {
+            if (srvState.callRealtime) return sendJSON(200, { callId: "call_rt", mode: "realtime", wsPath: "/a/p5demo/_api/call/ws", canShare: true });
+            return sendJSON(200, { callId: "call_1", mode: "pipeline", canShare: true });
+          }
           if (b.op === "turn") {
             return sendJSON(200, { toolCalls: [{ id: "tc_1", name: "get_temp", input: { city: "Tokyo" } }] });
           }
@@ -294,6 +314,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
 
     const base = await listen(server);
+    server.on("upgrade", (req, sock) => {
+      if (!req.url.startsWith("/a/p5demo/_api/call/ws")) return sock.destroy();
+      const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+      sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
+      const sendFrame = (obj) => {
+        const body = Buffer.from(JSON.stringify(obj));
+        const head = body.length < 126 ? Buffer.from([0x81, body.length]) : Buffer.from([0x81, 126, body.length >> 8, body.length & 255]);
+        if (!sock.destroyed) sock.write(Buffer.concat([head, body]));
+      };
+      sendFrame({ type: "ready", protocol: "openai-realtime", model: "mock/gpt-realtime" });
+      let buf = Buffer.alloc(0);
+      sock.on("data", (d) => {
+        buf = Buffer.concat([buf, d]);
+        while (buf.length >= 2) {
+          const op = buf[0] & 15;
+          let len = buf[1] & 127, at = 2;
+          if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+          if (buf.length < at + 4 + len) return;
+          const mask = buf.subarray(at, at + 4), body = Buffer.from(buf.subarray(at + 4, at + 4 + len));
+          for (let i = 0; i < body.length; i++) body[i] ^= mask[i & 3];
+          buf = buf.subarray(at + 4 + len);
+          if (op === 8) { sock.end(); return; }
+          if (op === 1) {
+            const msg = JSON.parse(body.toString());
+            srvState.wsMsgs.push(msg);
+            if (msg.type === "text") {
+              sendFrame({ type: "word", word: "Live" });
+              sendFrame({ type: "word", word: "OK" });
+              sendFrame({ type: "reply", text: "Live OK" });
+            }
+          }
+        }
+      });
+    });
     t.after(() => server.close());
     const browser = await launch(engine);
     t.after(() => browser.close());
@@ -370,6 +424,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(callEnd.active, false);
     assert.equal(srvState.callEnded, true);
     await page.locator(".call-bar").waitFor({ state: "hidden" });
+
+    // 3b. call realtime WebSocket mode (true full-duplex WS + words + barge-in interrupt)
+    srvState.callRealtime = true;
+    const rtRes = await frame.evaluate(() => window.runCallRealtime());
+    assert.deepEqual(rtRes.words, ["Live", "OK"]);
+    assert.deepEqual(rtRes.replies, ["Live OK"]);
+    assert.ok(srvState.wsMsgs.some((m) => m.type === "text" && m.text === "Hello realtime"));
+    assert.ok(srvState.wsMsgs.some((m) => m.type === "interrupt"));
+    srvState.callRealtime = false;
 
     // The page posts to the shell itself, past runtime.js: what it adds to a
     // start stays out of the call's op, token and version

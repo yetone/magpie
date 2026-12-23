@@ -1991,6 +1991,8 @@
 
   // -- call (full-duplex voice session host bridge) ---------------------
   var callSess = null, callBar = null, callAudio = null;
+  var callWS = null, callPlayCtx = null, callPlayNodes = [], callNextPlayAt = 0;
+  var callMicCtx = null, callMicStream = null, callMicProc = null;
   // what the page may set of a call it starts; the rest is the shell's
   var CALL_OPTS = ["prompt", "opening", "voice", "language", "speed", "model", "replies", "tools", "noTools", "history", "timeZone", "redial"];
   function callAPI(body) {
@@ -2006,6 +2008,146 @@
   function emitCallEv(ev) { toPage({ type: "call-ev", ev: ev }); }
   function stopCallAudio() {
     if (callAudio) { try { callAudio.pause(); } catch (e) {} callAudio = null; }
+    if (callPlayNodes.length) {
+      callPlayNodes.forEach(function (src) { try { src.stop(); } catch (e) {} });
+      callPlayNodes = [];
+    }
+    if (callPlayCtx) callNextPlayAt = callPlayCtx.currentTime;
+  }
+  function stopCallRealtime() {
+    if (callMicProc) { try { callMicProc.disconnect(); } catch (e) {} callMicProc = null; }
+    if (callMicStream) { try { callMicStream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {} callMicStream = null; }
+    if (callMicCtx) { try { callMicCtx.close(); } catch (e) {} callMicCtx = null; }
+    if (callWS) {
+      try { callWS.onclose = null; callWS.close(); } catch (e) {}
+      callWS = null;
+    }
+  }
+  function callWSSend(msg) {
+    if (!callWS || callWS.readyState !== 1) return false;
+    try { callWS.send(JSON.stringify(msg)); return true; } catch (e) { return false; }
+  }
+  function playPCM16Chunk(b64, sampleRate) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !b64) return;
+    try {
+      if (!callPlayCtx || callPlayCtx.state === "closed") {
+        callPlayCtx = new AC();
+        callNextPlayAt = callPlayCtx.currentTime;
+      }
+      if (callPlayCtx.state === "suspended") callPlayCtx.resume().catch(function () {});
+      var bin = atob(b64);
+      var n = bin.length >> 1;
+      if (!n) return;
+      var buf = callPlayCtx.createBuffer(1, n, sampleRate || 24000);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) {
+        var lo = bin.charCodeAt(i * 2), hi = bin.charCodeAt(i * 2 + 1);
+        var s = (hi << 8) | lo;
+        if (s >= 0x8000) s -= 0x10000;
+        ch[i] = s / 32768;
+      }
+      var src = callPlayCtx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = (callSess && callSess.speed) || 1;
+      src.connect(callPlayCtx.destination);
+      var at = Math.max(callPlayCtx.currentTime, callNextPlayAt);
+      src.start(at);
+      callNextPlayAt = at + buf.duration / (src.playbackRate.value || 1);
+      callPlayNodes.push(src);
+      src.onended = function () {
+        var idx = callPlayNodes.indexOf(src);
+        if (idx >= 0) callPlayNodes.splice(idx, 1);
+      };
+    } catch (e) {}
+  }
+  function startCallMic() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
+      if (!callSess || !callWS) {
+        stream.getTracks().forEach(function (tr) { tr.stop(); });
+        return;
+      }
+      callMicStream = stream;
+      callMicCtx = new AC();
+      var src = callMicCtx.createMediaStreamSource(stream);
+      var proc = callMicCtx.createScriptProcessor(4096, 1, 1);
+      callMicProc = proc;
+      var inRate = callMicCtx.sampleRate || 48000, outRate = 24000;
+      proc.onaudioprocess = function (ev) {
+        if (!callSess || callSess.muted || !callWS || callWS.readyState !== 1) return;
+        var inp = ev.inputBuffer.getChannelData(0);
+        var ratio = inRate / outRate;
+        var outLen = Math.max(1, Math.floor(inp.length / ratio));
+        var bytes = new Uint8Array(outLen * 2);
+        for (var i = 0; i < outLen; i++) {
+          var sample = Math.max(-1, Math.min(1, inp[Math.min(inp.length - 1, Math.floor(i * ratio))]));
+          var v = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
+          bytes[i * 2] = v & 0xff;
+          bytes[i * 2 + 1] = (v >> 8) & 0xff;
+        }
+        var bin = "";
+        for (var j = 0; j < bytes.length; j += 0x4000) bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x4000));
+        callWSSend({ type: "audio", data: btoa(bin) });
+      };
+      src.connect(proc);
+      proc.connect(callMicCtx.destination);
+    }).catch(function () {});
+  }
+  function openCallRealtimeWS(wsPath, callId) {
+    if (typeof WebSocket !== "function" || !wsPath) return;
+    var proto = location.protocol === "https:" ? "wss://" : "ws://";
+    var url = proto + location.host + wsPath + "?t=" + encodeURIComponent(C.token) + "&callId=" + encodeURIComponent(callId);
+    var ws;
+    try { ws = new WebSocket(url); } catch (e) { return; }
+    callWS = ws;
+    ws.onopen = function () {
+      if (callWS !== ws || !callSess) { try { ws.close(); } catch (e) {} return; }
+      callSess.realtime = true;
+      startCallMic();
+    };
+    ws.onmessage = function (ev) {
+      if (callWS !== ws || !callSess) return;
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      switch (m.type) {
+        case "state":
+          if (m.state) setCallState(m.state);
+          break;
+        case "interrupt":
+          stopCallAudio();
+          break;
+        case "audio":
+          playPCM16Chunk(m.data, m.sampleRate);
+          break;
+        case "user":
+          if (m.text) emitCallEv({ type: "user", text: m.text });
+          break;
+        case "replyDelta":
+          if (m.text) emitCallEv({ type: "replyText", text: m.text, delta: m.delta || "" });
+          break;
+        case "word":
+          if (m.word) emitCallEv({ type: "word", word: m.word });
+          break;
+        case "reply":
+          if (m.text) emitCallEv({ type: "reply", text: m.text });
+          break;
+        case "tool":
+          emitCallEv({ type: "tool", id: m.id, name: m.name, input: m.input || {} });
+          break;
+        case "error":
+          emitCallEv({ type: "error", code: m.code || "upstream_error", message: m.message || "realtime error" });
+          break;
+      }
+    };
+    ws.onclose = function () {
+      if (callWS === ws) callWS = null;
+      if (callSess && callSess.realtime) {
+        callSess.realtime = false;
+        emitCallEv({ type: "switch", mode: "pipeline" });
+      }
+    };
   }
   function drawCallBar() {
     if (!callSess) {
@@ -2063,6 +2205,7 @@
   }
   function endCallSess(reason) {
     stopCallAudio();
+    stopCallRealtime();
     var prev = callSess;
     callSess = null;
     drawCallBar();
@@ -2079,7 +2222,7 @@
       case "start":
         if (callSess) endCallSess("replaced");
         var opts = args[0] || {};
-        callSess = { id: "", state: "starting", muted: false, speed: Number(opts.speed) || 1, shared: null, pendingFrame: null };
+        callSess = { id: "", state: "starting", muted: false, speed: Number(opts.speed) || 1, shared: null, pendingFrame: null, realtime: false };
         setCallState("starting");
         var start = { op: "start" };
         CALL_OPTS.forEach(function (k) { if (opts[k] !== undefined) start[k] = opts[k]; });
@@ -2089,8 +2232,9 @@
           callSess.id = j.callId;
           callSess.canShare = !!j.canShare;
           setCallState("listening");
+          if (j.mode === "realtime" && j.wsPath) openCallRealtimeWS(j.wsPath, j.callId);
           deliverCallReply(j);
-          done({ callId: j.callId });
+          done({ callId: j.callId, mode: j.mode || "pipeline" });
         }, function (e) { endCallSess("unavailable"); done(null, { code: "unavailable", message: e.message }); });
         break;
       case "end":
@@ -2098,6 +2242,7 @@
         break;
       case "interrupt":
         stopCallAudio();
+        callWSSend({ type: "interrupt" });
         if (callSess) setCallState("listening");
         done(undefined);
         break;
@@ -2106,7 +2251,10 @@
         done(!!(callSess && callSess.muted));
         break;
       case "holdTurn":
+        done(undefined);
+        break;
       case "endTurn":
+        callWSSend({ type: "commit" });
         done(undefined);
         break;
       case "canShare":
@@ -2117,15 +2265,26 @@
         done(true);
         break;
       case "frame":
-        if (callSess) callSess.pendingFrame = args[0] || null;
+        if (callSess) {
+          var fr = args[0] || null;
+          if (fr && fr.data && callWSSend({ type: "frame", mime: fr.mime || "image/jpeg", data: fr.data })) callSess.pendingFrame = null;
+          else callSess.pendingFrame = fr;
+        }
         done(undefined);
         break;
       case "type":
       case "note":
         if (!callSess || !callSess.id) return done(null, { code: "ended", message: "no active call" });
-        if (d.method === "type") setCallState("thinking");
         var pf = callSess.pendingFrame;
         callSess.pendingFrame = null;
+        if (callSess.realtime && callWS && callWS.readyState === 1) {
+          if (pf && pf.data) callWSSend({ type: "frame", mime: pf.mime || "image/jpeg", data: pf.data });
+          if (d.method === "type") setCallState("thinking");
+          callWSSend({ type: "text", text: String(args[0] || ""), note: d.method === "note" });
+          done(undefined);
+          break;
+        }
+        if (d.method === "type") setCallState("thinking");
         callAPI({ op: "turn", callId: callSess.id, text: String(args[0] || ""), note: d.method === "note", frameBase64: pf && pf.data || "", frameMime: pf && pf.mime || "" }).then(function (j) {
           if (j && j.error) { if (callSess) setCallState("listening"); return done(null, j.error); }
           if (d.method === "type") deliverCallReply(j);
@@ -2135,6 +2294,12 @@
       case "toolResult":
         if (!callSess || !callSess.id) return done(undefined);
         setCallState("thinking");
+        if (callSess.realtime && callWS && callWS.readyState === 1) {
+          var tr = args[0] || {};
+          callWSSend({ type: "toolResult", id: tr.id || "", name: tr.name || "", content: String(tr.content || ""), isError: !!tr.isError });
+          done(undefined);
+          break;
+        }
         callAPI({ op: "toolResult", callId: callSess.id, results: [args[0]] }).then(function (j) {
           if (j && !j.error) deliverCallReply(j);
           else if (callSess) setCallState("listening");
@@ -2149,6 +2314,7 @@
         if (d.method === "setLanguage") patch.language = String(args[0] || "");
         if (d.method === "setVoice") patch.voice = String(args[0] || "");
         if (d.method === "setSpeed") { patch.speed = Number(args[0]) || 1; callSess.speed = patch.speed; }
+        if (callSess.realtime && callWS && callWS.readyState === 1) callWSSend(Object.assign({ type: "config" }, patch));
         callAPI(patch).then(function () { done(undefined); }, function () { done(undefined); });
         break;
       default:

@@ -59,18 +59,19 @@ type callToolResult struct {
 }
 
 type callSession struct {
-	mu       sync.Mutex
-	id       string
-	artID    string
-	prompt   string
-	voice    string
-	language string
-	speed    float64
-	model    string
-	replies  string
-	tools    []callToolDef
-	history  []map[string]any
-	lastAt   time.Time // under callSessMu, as callSess is
+	mu             sync.Mutex
+	id             string
+	artID          string
+	prompt         string
+	voice          string
+	language       string
+	speed          float64
+	model          string
+	replies        string
+	tools          []callToolDef
+	history        []map[string]any
+	realtimeTarget *realtimeCallTarget
+	lastAt         time.Time // under callSessMu, as callSess is
 }
 
 var (
@@ -342,14 +343,26 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		cs.history, _ = callTrimmed(cs.history)
+		if cs.replies != "text" {
+			cs.realtimeTarget = artifactCallRealtimeProbe(r, cs.model)
+		}
 		keepCallSession(cs)
 
+		mode := "pipeline"
+		if cs.realtimeTarget != nil {
+			mode = "realtime"
+		}
 		resp := map[string]any{
 			"callId":   cs.id,
-			"mode":     "pipeline",
+			"mode":     mode,
 			"canShare": cfg == nil || cfg.CanShare || v.Capabilities.Has("camera") || v.Capabilities.Has("screenshare"),
 			"hasSTT":   AudioModel(catalog.ServesTranscription) != "",
 			"hasTTS":   AudioModel(catalog.ServesSpeech) != "",
+		}
+		if cs.realtimeTarget != nil {
+			resp["protocol"] = cs.realtimeTarget.Protocol
+			resp["realtimeModel"] = cs.realtimeTarget.Display
+			resp["wsPath"] = ArtifactPath(a.ID, 0) + artifactAPIDir + "call/ws"
 		}
 		if strings.TrimSpace(c.Opening) != "" {
 			turn, done, e := callTurn(r, a.ID)
