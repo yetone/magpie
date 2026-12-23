@@ -9096,7 +9096,7 @@ $("#modal").addEventListener("keydown", (e) => {
 });
 // A dialog stays centred while it fills in, until the reader's first press
 // or key (the owner 10-24); then it holds what was last pressed in place.
-const modalHold = { off: 0, at: null, y: 0, cap: null, capSet: "", touched: false, copy: null, box: "" };
+const modalHold = { off: 0, at: null, y: 0, h: 0, cap: null, capSet: "", touched: false, copy: null, box: "" };
 // openModal giving a redraw's focus back: not a new place to hold
 let modalRefocus = false;
 // how far down the dialog an element sits, its animation left out: one
@@ -9137,13 +9137,14 @@ function modalMark(a) {
   modalHold.ways = [...(own && own !== d && d.contains(own) ? [[own.id, way(own)]] : []), ["", way(d)]];
 }
 // the copy a redraw put for the pressed element: where it was, alike and
-// saying the same (standIn)
-function modalStandIn(d) {
+// saying the same (standIn), or with any words: one that says what it does
+// now (Show, then Hide)
+function modalStandIn(d, any) {
   const a = modalHold.at, said = a?.textContent.trim();
   for (const [id, p] of modalHold.ways || []) {
     const top = id ? d.querySelector("#" + CSS.escape(id)) : d;
     const s = top && p.reduce((n, i) => n?.children[i], top);
-    if (s && a && s.tagName === a.tagName && s.classList[0] === a.classList[0] && s.textContent.trim() === said) return s;
+    if (s && a && s.tagName === a.tagName && s.classList[0] === a.classList[0] && (any || s.textContent.trim() === said)) return s;
   }
   // or moved among its own (a time's field gone before Off)
   const [id] = modalHold.ways?.[0] || [], top = id && d.querySelector("#" + CSS.escape(id));
@@ -9166,15 +9167,15 @@ function holdModal(later) {
   let y = modalDepth(modalHold.at, d), stood = false;
   // a redraw's copy openModal found (the pressed one of several alike, a
   // refresh button it put back), held as one standIn finds
-  const copy = modalHold.copy;
+  const copy = modalHold.copy, depth = modalDepth(copy, d);
   modalHold.copy = null;
-  if (copy?.isConnected && d.contains(copy)) { const c = modalDepth(copy, d); if (c != null) { modalHold.at = copy; y = c; stood = true; } }
+  if (depth != null) { modalHold.at = copy; y = depth; stood = true; }
   if (y == null && !modalHold.at?.isConnected) {
     const s = modalStandIn(d);
     if (s) { modalHold.at = s; y = modalDepth(s, d); stood = y != null; }
   }
   if (y == null && d.contains(document.activeElement)) { modalHold.at = document.activeElement; y = modalDepth(modalHold.at, d); }
-  const c = getComputedStyle(m), h = d.getBoundingClientRect().height;
+  const c = getComputedStyle(m), h = d.offsetHeight;
   const space = m.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom);
   if (!modalHold.touched) {
     // untouched: centred, as it opened, over what it holds now; measured
@@ -9183,7 +9184,7 @@ function holdModal(later) {
     // growing from short would take a frame a step to reach the middle, and
     // one let go by a resize would be centred at its held height
     d.style.maxHeight = "100%";
-    modalHold.off = Math.max(0, (space - Math.min(d.offsetHeight, space)) / 2);
+    modalHold.off = Math.max(0, (space - (modalHold.h = d.offsetHeight)) / 2);
     modalHold.cap = null;
     d.style.top = modalHold.off + "px";
     modalHold.capSet = "";
@@ -9198,21 +9199,18 @@ function holdModal(later) {
   // grown to the window's foot it stays, capped there, its fields scrolling;
   // it moves up only for a window grown too short to show half of it
   modalHold.off = Math.max(0, Math.min(want, Math.max(space - h, modalHold.off), space / 2));
-  if (y != null && want < -0.5) {
-    // no room above: the fields over a button below them give way
-    const body = d.querySelector(".ebody");
-    if (body && !body.contains(modalHold.at)) modalHold.cap = Math.max(0, h + want);
-  }
+  // no room above: the fields over a button below them give way. That keeps
+  // a dialog from growing; it never makes one shorter than it was, or than
+  // half the window
+  if (want < -0.5 && d.querySelector(".ebody")?.contains(modalHold.at) === false) modalHold.cap = Math.max(modalHold.h, space / 2, h + want);
   d.style.top = modalHold.off + "px";
   const cap = () => {
     if (m.classList.contains("held") && modalCap() !== modalHold.capSet) d.style.maxHeight = modalHold.capSet = modalCap();
     // at the window's edge, a redrawn copy of the pressed element is held
     // by scrolling its part; the element itself pushed down (a fold's
     // button) stays. In content terms, so a scroll put back is no move
-    const at = modalHold.at;
-    if (y == null || !at?.isConnected) return;
-    const now = modalDepth(at, d);
-    if (now == null) return;
+    const at = modalHold.at, now = modalDepth(at, d);
+    if (y == null || now == null) return;
     const at0 = modalHold.off + now + modalScrolled(at);
     if (!stood || modalHold.screen == null) { modalHold.screen = at0; return; }
     // a key switched off or on can move its row (the key in use goes
@@ -9234,6 +9232,7 @@ function holdModal(later) {
   else { cap(); keepPin(); }
   // measured once the cap is set, which can move it
   if (y != null) modalHold.y = modalDepth(modalHold.at, d) ?? y;
+  modalHold.h = d.offsetHeight;
 }
 // modalPin: the field being typed in stays where the reader left it on the
 // screen. Only the reader's wheel, touch, press or scroll key moves it; a
@@ -9338,16 +9337,19 @@ function openModal(content, quiet) {
   for (const c of ["wide", "roomy", "wn-outlined"]) d.classList.toggle(c, content.classList.contains(c));
   // Keep focus through a redraw of an open editor.
   const active = d.contains(document.activeElement) ? document.activeElement : null;
-  const focusID = active?.id;
   // found again by what it is and says, its aria-label or its label's
   // words: the same one of several alike (each account's Refresh this
   // card); by its place among the controls only when none is, since a
   // block gone above it moves that place (the tick under switch-only gave
-  // the focus and the hold to Import accounts below it, #6645)
-  const ctl = "input, textarea, select, button";
-  const said = (n) => n.tagName + n.type + (n.getAttribute("aria-label") ?? (n.closest("label") || n).textContent);
-  const me = active && said(active), alike = (n) => [...n.querySelectorAll(ctl + ", [aria-label]")].filter((c) => said(c) == me);
-  const focusIndex = active ? [...d.querySelectorAll(ctl)].indexOf(active) : -1, focusNth = alike(d).indexOf(active);
+  // the focus and the hold to Import accounts below it, #6645). Alike is in
+  // the same kind of row too: the bar's Remove, the provider's, taken for
+  // that of an account just removed, was held at that one's height and cut
+  // the dialog to a strip (huige545 on X). By its number a button is only
+  // another button (WebKit scrolls to a field), never the bar's Remove
+  const tag = active?.tagName, ctl = (tag == "BUTTON" ? "" : "input, textarea, select, ") + "button:not(.bar .danger)";
+  const said = (n) => n.type + n.parentNode.classList[0] + (n.getAttribute("aria-label") ?? (n.closest("label") || n).textContent);
+  const me = active && said(active), alike = (n) => [...n.querySelectorAll(tag)].filter((c) => said(c) == me);
+  const focusIndex = [...d.querySelectorAll(ctl)].indexOf(active), focusNth = alike(d).indexOf(active);
   const held = !fresh && d.contains(modalHold.at) ? modalHold.at : null;
   if (fresh) modalReturnFocus = document.activeElement;
   d.replaceChildren(content);
@@ -9358,16 +9360,18 @@ function openModal(content, quiet) {
   if (title) { title.id = "modalTitle"; d.setAttribute("aria-labelledby", title.id); d.removeAttribute("aria-label"); }
   else { d.removeAttribute("aria-labelledby"); d.setAttribute("aria-label", t("Settings")); }
   m.hidden = false;
-  if (fresh) modalBackground(true);
-  if (fresh) markModalSaved();
+  if (fresh) modalBackground(true), markModalSaved();
   const keyID = active?.matches(".key-switch") && active.closest("[data-account-id]")?.dataset.accountId;
-  const focus = keyID && content.querySelector(`[data-account-id="${CSS.escape(keyID)}"] .key-switch`)
-    || focusID && content.querySelector("#" + CSS.escape(focusID))
+  let focus = keyID && content.querySelector(`[data-account-id="${CSS.escape(keyID)}"] .key-switch`)
+    || active?.id && content.querySelector("#" + CSS.escape(active.id))
     || alike(content)[focusNth]
-    || content.querySelectorAll(ctl)[focusIndex];
+    || active && held === active && modalStandIn(d, true);
   // the focus given back is not a press: what was pressed stays held, by
-  // the element a redraw put back or by the focused copy of it
+  // the element a redraw put back or by the focused copy of it. One found
+  // by its number alone is another control: held where a removed account's
+  // Remove was, it scrolled the list
   const copy = held && (content.contains(held) ? held : held === active && focus) || null;
+  focus ||= content.querySelectorAll(ctl)[focusIndex];
   modalRefocus = !!copy;
   try { (focus || content.querySelector("input:not([disabled]), textarea, select, button:not([disabled])") || d).focus(NO_SCROLL); }
   finally { modalRefocus = false; }
