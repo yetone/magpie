@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/claudecode"
+	"github.com/yetone/magpie/internal/lazyre"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -323,7 +323,7 @@ func (w *callerWords) path(word string, quoted bool) bool {
 }
 
 // wordLine is the lines a name is followed by: ":12", ":12:5", "(12)".
-var wordLine = regexp.MustCompile(`[:(]\d[^\p{L}]*$`)
+var wordLine = lazyre.New(`[:(]\d[^\p{L}]*$`)
 
 // wordReadings is how many names a word may be read as and still be looked
 // up: a word with more is taken for one the folder has.
