@@ -263,7 +263,7 @@ func keySessionRoute(r *http.Request, pattern string) bool {
 	case strings.HasSuffix(r.URL.Path, "/count_tokens") || strings.HasSuffix(r.URL.Path, ":countTokens"):
 		return false
 	case realtimeUpgrade(r):
-		return pattern == "GET /v1/realtime" || pattern == "GET /realtime"
+		return pattern == "GET /v1/realtime" || pattern == "GET /realtime" || pattern == "GET "+voiceLivePath
 	case r.Method != http.MethodPost:
 		return false
 	}

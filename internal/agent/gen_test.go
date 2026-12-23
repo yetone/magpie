@@ -138,6 +138,15 @@ func TestGenerateIsTheAdapters(t *testing.T) {
 					// Codex's catalog: beside config.toml, written
 					// relative to it for another computer's HOME
 					content = strings.ReplaceAll(content, `"`+filepath.ToSlash(filepath.Join(home2, ".codex", "magpie-models.json"))+`"`, `"magpie-models.json"`)
+					// where Codex joins a voice call: this computer's alone, as
+					// the gateway joins none for another (codexVoiceSync)
+					if rel == filepath.Join(".codex", "config.toml") {
+						voice := codexVoiceKey + ` = "` + genTestGW + `/v1/realtime"` + "\n"
+						if !strings.Contains(content, voice) {
+							t.Errorf("%s: no %s written here:\n%s", rel, codexVoiceKey, content)
+						}
+						content = strings.Replace(content, voice, "", 1)
+					}
 				}
 				local[filepath.ToSlash(rel)] = mode + "\n" + content
 			}

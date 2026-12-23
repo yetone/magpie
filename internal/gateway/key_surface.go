@@ -62,7 +62,7 @@ var keyModelRoutes = map[string]bool{
 	"POST /v1/audio/transcriptions": true, "POST /audio/transcriptions": true,
 	"POST /v1/audio/translations": true, "POST /audio/translations": true,
 	"POST /v1/audio/speech": true, "POST /audio/speech": true,
-	"GET /v1/realtime": true, "GET /realtime": true,
+	"GET /v1/realtime": true, "GET /realtime": true, "GET " + voiceLivePath: true,
 	"POST /v1/videos": true, "POST /videos": true, "GET /v1/videos/{id}": true, "GET /videos/{id}": true,
 	"GET /v1/videos/{id}/content": true, "GET /videos/{id}/content": true,
 	"POST " + NativePath + "{provider}/{path...}": true, "GET " + NativePath + "{provider}/{path...}": true,

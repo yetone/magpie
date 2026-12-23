@@ -291,7 +291,8 @@ func TestRealtimeGuards(t *testing.T) {
 	}
 	refused("no model", "/v1/realtime", nil, http.StatusBadRequest)
 	refused("an unknown model", "/v1/realtime?model=nope/x", nil, http.StatusNotFound)
-	for _, origin := range []string{"https://evil.example", "null", "http://evil.localhost:3425"} {
+	// (the last is a page on this computer, which corsGuard lets by)
+	for _, origin := range []string{"https://evil.example", "null", "http://evil.localhost:3425", "http://localhost:5173"} {
 		refused("Origin "+origin, plan, http.Header{"Origin": {origin}}, http.StatusForbidden)
 	}
 	_, resp, err := rtDial(t, ts, plan, http.Header{

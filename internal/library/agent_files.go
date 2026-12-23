@@ -127,7 +127,7 @@ var agentFileSpecs = func() []agentFile {
 					return true
 				}
 				return keysUnder(
-					"openai_base_url", "chatgpt_base_url", "oss_provider", "forced_login_method",
+					"openai_base_url", "experimental_realtime_ws_base_url", "chatgpt_base_url", "oss_provider", "forced_login_method",
 					"forced_chatgpt_workspace_id", "cli_auth_credentials_store", "mcp_oauth_credentials_store",
 					"profile", "profiles", "projects", "mcp_servers", "shell_environment_policy",
 					"hooks", "skills", "plugins", "marketplaces",

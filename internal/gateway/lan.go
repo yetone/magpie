@@ -792,6 +792,9 @@ func lanGuard(next http.Handler) http.Handler {
 		// with mTLS on, another machine's request needs magpie's client
 		// certificate before anything else is looked at, a callback's
 		// token and a gateway key included (mtls.go)
+		// (a voice call's id out of the address first, as every refusal
+		// here logs the path)
+		r = takeVoiceCall(r)
 		if refuseWithoutClientCert(w, r) {
 			return
 		}

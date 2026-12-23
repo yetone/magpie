@@ -57,6 +57,7 @@ model_reasoning_effort = "high"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 openai_base_url = "http://127.0.0.1:3425/v1"
+experimental_realtime_ws_base_url = "https://voice.example.com/v1"
 
 [model_providers.magpie]
 base_url = "http://127.0.0.1:3425/v1"
@@ -157,7 +158,7 @@ func TestCollectAgentFilesLeavesSecretsAndMagpie(t *testing.T) {
 	for _, gone := range []string{
 		"env", "ANTHROPIC", "3425", "opus", "apiKeyHelper", "my-key", "statusLine", "magpie statusline",
 		"custom", "sk-ant", "work\"", "Bearer", "helperHeader", "hooks", "say done", "mcpServers", "mcp_servers",
-		"gpt-5", "model_provider", "model_reasoning_effort", "openai_base_url", "model_providers",
+		"gpt-5", "model_provider", "model_reasoning_effort", "openai_base_url", "experimental_realtime_ws_base_url", "model_providers",
 		"sk-proj", "eyJ", "accessToken", "defaultProvider", "defaultModel", "packages",
 		"modelRoles", "fallbackChains", "enabledModels", "agentModelOverrides",
 		"defaultThinkingLevel", "advisor", "billion-context", "omp-pkg", "sk-omp-secret", "dropme", "providers",

@@ -57,7 +57,7 @@ var keySlotFree = []string{
 // keySlotGets are the GETs that spend as a chat does, so a key's
 // MaxConcurrency holds them: a realtime session's upgrade, its slot held
 // while the session lasts.
-var keySlotGets = []string{"GET /v1/realtime", "GET /realtime"}
+var keySlotGets = []string{"GET /v1/realtime", "GET /realtime", "GET /v1/live"}
 
 // Every route is judged for a key's MaxConcurrency: held (keySlotRoutes)
 // or not (keySlotFree, or a GET's other than keySlotGets), never both, and
