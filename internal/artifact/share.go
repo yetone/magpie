@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -53,15 +56,55 @@ func shareConfigPath() string { return filepath.Join(Dir(), shareConfigName) }
 // ConfiguredShareSite returns the user-configured self-hosted sharing base URL
 // from share_site.json ("" when using the default usemagpie.ai).
 func ConfiguredShareSite() string {
+	s, _ := configuredShareSite()
+	return s
+}
+
+// configuredShareSite is ConfiguredShareSite, with why share_site.json
+// doesn't read: that isn't "usemagpie.ai", where a page meant for the
+// user's own site would be open to anyone.
+func configuredShareSite() (string, error) {
 	b, err := os.ReadFile(shareConfigPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var cfg shareSiteConfig
-	if json.Unmarshal(b, &cfg) != nil {
-		return ""
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return "", fmt.Errorf("%s doesn't read: %w", shareConfigPath(), err)
 	}
-	return strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+	return strings.TrimRight(strings.TrimSpace(cfg.URL), "/"), nil
+}
+
+// errPlainShare refuses a share site or link whose page, token or invite
+// would cross the internet unencrypted.
+var errPlainShare = errors.New("a share site is reached over https; plain http is for this computer and the local network only")
+
+// shareReachable is whether u may be asked for a share: https, or plain
+// http to this computer or the local network, by what its name says (no
+// lookup: what a name resolves to can change under it).
+func shareReachable(u *url.URL) bool {
+	if u.Scheme == "https" {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if u.Scheme != "http" || host == "" {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	}
+	if !strings.Contains(host, ".") {
+		return true
+	}
+	for _, end := range []string{".localhost", ".local", ".lan", ".internal", ".home.arpa"} {
+		if strings.HasSuffix(host, end) {
+			return true
+		}
+	}
+	return false
 }
 
 // SetShareSite persists a custom self-hosted sharing base URL (e.g.
@@ -72,6 +115,9 @@ func SetShareSite(raw string) (string, error) {
 		u, err := url.Parse(raw)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 			return "", errors.New("share site must be an http(s) base URL with a host, e.g. https://share.example.com")
+		}
+		if !shareReachable(u) {
+			return "", errPlainShare
 		}
 		raw = u.Scheme + "://" + u.Host + strings.TrimRight(u.EscapedPath(), "/")
 	}
@@ -119,6 +165,9 @@ type Share struct {
 	ID    string `json:"id"`
 	URL   string `json:"url"`
 	Token string `json:"token"`
+	// Site is where it was shared: the one its token belongs to, whatever
+	// ShareSite is by now
+	Site string `json:"site,omitempty"`
 	// Version is the artifact's version the link shows
 	Version int       `json:"version"`
 	At      time.Time `json:"at"`
@@ -129,6 +178,20 @@ type Share struct {
 	// Note is what didn't go with it (assets left out), for the user;
 	// never kept
 	Note string `json:"-"`
+}
+
+// site is where s is shared, the only place its token is sent: moving
+// ShareSite moves new shares, never the link and token of one made
+// before. A share.json from before Site was kept has it in its link.
+func (s *Share) site() string {
+	if s.Site != "" {
+		return s.Site
+	}
+	base, ok := strings.CutSuffix(s.URL, "/a/"+s.ID)
+	if !ok || testing.Testing() && base == defaultShareURL {
+		return ShareSite()
+	}
+	return base
 }
 
 // shareMu is held over each share's talk with usemagpie.ai, so two at
@@ -183,10 +246,6 @@ func writeShare(id string, s *Share) error {
 // ShareLatest shares the artifact's newest version: at a new link, or,
 // shared already, at its link in place of the version it showed.
 func ShareLatest(ctx context.Context, id string) (*Share, error) {
-	site := ShareSite()
-	if site == "" {
-		return nil, errors.New("sharing is off here")
-	}
 	shareMu.Lock()
 	defer shareMu.Unlock()
 	a, err := readMeta(id)
@@ -196,6 +255,15 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 	old, err := Shared(id)
 	if err != nil {
 		return nil, err
+	}
+	site := ShareSite()
+	if old != nil {
+		site = old.site()
+	} else if _, err := configuredShareSite(); err != nil && os.Getenv("MAGPIE_SHARE_SITE") == "" {
+		return nil, err
+	}
+	if site == "" {
+		return nil, errors.New("sharing is off here")
 	}
 	v := a.Latest()
 	var body []byte
@@ -230,14 +298,14 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 		Version int    `json:"version"`
 	}
 	status, err := shareAsk(ctx, method, u, old, body, ctype, &got)
-	if status == http.StatusNotFound && old != nil {
-		_, err := sharedGone(id, errShareNotFound)
+	if err = gone(status, err); old != nil && errors.Is(err, errShareNotFound) {
+		_, err := sharedGone(id, err)
 		return nil, err
 	}
 	if err != nil {
 		return nil, err
 	}
-	s := &Share{ID: got.ID, URL: got.URL, Token: got.Token, Version: v.N, At: time.Now().UTC()}
+	s := &Share{ID: got.ID, URL: got.URL, Token: got.Token, Site: site, Version: v.N, At: time.Now().UTC()}
 	if old != nil {
 		s.ID, s.URL, s.Token, s.Data = old.ID, old.URL, old.Token, old.Data
 	}
@@ -289,7 +357,7 @@ func unshare(ctx context.Context, id string, keep bool) error {
 	if err != nil || s == nil {
 		return err
 	}
-	site := ShareSite()
+	site := s.site()
 	if site == "" {
 		return errors.New("sharing is off here")
 	}
@@ -300,8 +368,9 @@ func unshare(ctx context.Context, id string, keep bool) error {
 			return err
 		}
 	}
-	status, err := shareAsk(ctx, http.MethodDelete, site+"/api/shares/"+s.ID, s, nil, "", nil)
-	if err != nil && status != http.StatusNotFound {
+	// a 404 that doesn't say the share is gone isn't taken for one: the
+	// token that takes it down would be lost with it still up
+	if err := gone(shareAsk(ctx, http.MethodDelete, site+"/api/shares/"+s.ID, s, nil, "", nil)); err != nil && !errors.Is(err, errShareNotFound) {
 		return err
 	}
 	return writeShare(id, nil)
@@ -322,8 +391,8 @@ func takeBack(ctx context.Context, id, site string, s *Share) error {
 		Held bool        `json:"held"`
 		Docs []SharedDoc `json:"docs"`
 	}
-	status, err := shareAsk(ctx, http.MethodGet, site+"/api/shares/"+s.ID+"/data", s, nil, "", &got)
-	if status == http.StatusNotFound {
+	err := gone(shareAsk(ctx, http.MethodGet, site+"/api/shares/"+s.ID+"/data", s, nil, "", &got))
+	if errors.Is(err, errShareNotFound) {
 		return nil
 	}
 	if err != nil {
@@ -348,15 +417,15 @@ func OwnerLink(ctx context.Context, id string) (string, error) {
 	if s == nil {
 		return "", errors.New("it isn't shared")
 	}
-	site := ShareSite()
+	site := s.site()
 	if site == "" {
 		return "", errors.New("sharing is off here")
 	}
 	var got struct {
 		URL string `json:"url"`
 	}
-	status, err := shareAsk(ctx, http.MethodPost, site+"/api/shares/"+s.ID+"/owner", s, nil, "", &got)
-	if status == http.StatusNotFound {
+	err = gone(shareAsk(ctx, http.MethodPost, site+"/api/shares/"+s.ID+"/owner", s, nil, "", &got))
+	if errors.Is(err, errShareNotFound) {
 		return "", ErrSharedGone
 	}
 	if err != nil {
@@ -439,6 +508,21 @@ func shareBody(a *Artifact, v *Version) ([]byte, string, error) {
 	return buf.Bytes(), w.FormDataContentType(), nil
 }
 
+// maxShareAnswer is the most a share site's answer holds: a bundle of
+// MaxShared as base64, with room for its JSON.
+const maxShareAnswer = MaxShared/3*4 + 4<<20
+
+// shareClient asks a share site and stays on it: an answer that sends the
+// ask to another host, or from https to http, is an answer, never
+// followed. A page and its token go nowhere the user didn't name, and a
+// link to import can't point magpie at this computer's own services.
+var shareClient = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if first := via[0].URL; req.URL.Scheme != first.Scheme || req.URL.Host != first.Host || len(via) > 5 {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}}
+
 // shareAsk asks usemagpie.ai, with s's token when s is given, and reads
 // its JSON answer into out. Its error says what the site said.
 func shareAsk(ctx context.Context, method, u string, s *Share, body []byte, ctype string, out any) (int, error) {
@@ -455,15 +539,24 @@ func shareAsk(ctx context.Context, method, u string, s *Share, body []byte, ctyp
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
+	if !shareReachable(req.URL) {
+		return 0, errPlainShare
+	}
 	if s != nil {
 		req.Header.Set("Authorization", "Bearer "+s.Token)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := shareClient.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("usemagpie.ai didn't answer: %w", err)
 	}
 	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxShareAnswer+1))
+	if err != nil {
+		return res.StatusCode, fmt.Errorf("usemagpie.ai's answer broke off: %w", err)
+	}
+	if len(b) > maxShareAnswer {
+		return res.StatusCode, fmt.Errorf("usemagpie.ai's answer is over %d MB", maxShareAnswer>>20)
+	}
 	if res.StatusCode/100 != 2 {
 		var e struct {
 			Error string `json:"error"`
@@ -542,13 +635,13 @@ func GetShareAccess(ctx context.Context, id string) (*ShareAccessState, error) {
 	if s == nil {
 		return nil, errors.New("it isn't shared")
 	}
-	site := ShareSite()
+	site := s.site()
 	if site == "" {
 		return nil, errors.New("sharing is off here")
 	}
 	var out ShareAccessState
-	status, err := shareAsk(ctx, http.MethodGet, site+"/api/shares/"+s.ID+"/access", s, nil, "", &out)
-	if status == http.StatusNotFound {
+	err = gone(shareAsk(ctx, http.MethodGet, site+"/api/shares/"+s.ID+"/access", s, nil, "", &out))
+	if errors.Is(err, errShareNotFound) {
 		return nil, ErrSharedGone
 	}
 	if err != nil {
@@ -566,14 +659,14 @@ func SetShareAccess(ctx context.Context, id string, patch ShareAccessPatch) (*Sh
 	if s == nil {
 		return nil, errors.New("it isn't shared")
 	}
-	site := ShareSite()
+	site := s.site()
 	if site == "" {
 		return nil, errors.New("sharing is off here")
 	}
 	b, _ := json.Marshal(patch)
 	var out ShareAccessState
-	status, err := shareAsk(ctx, http.MethodPatch, site+"/api/shares/"+s.ID+"/access", s, b, "application/json", &out)
-	if status == http.StatusNotFound {
+	err = gone(shareAsk(ctx, http.MethodPatch, site+"/api/shares/"+s.ID+"/access", s, b, "application/json", &out))
+	if errors.Is(err, errShareNotFound) {
 		return nil, ErrSharedGone
 	}
 	if err != nil {
@@ -591,7 +684,7 @@ func CreateShareInviteLink(ctx context.Context, id, role string, maxUses int, tt
 	if s == nil {
 		return nil, errors.New("it isn't shared")
 	}
-	site := ShareSite()
+	site := s.site()
 	if site == "" {
 		return nil, errors.New("sharing is off here")
 	}
@@ -607,8 +700,8 @@ func CreateShareInviteLink(ctx context.Context, id, role string, maxUses int, tt
 	}
 	b, _ := json.Marshal(reqBody)
 	var out ShareInviteLink
-	status, err := shareAsk(ctx, http.MethodPost, site+"/api/shares/"+s.ID+"/links", s, b, "application/json", &out)
-	if status == http.StatusNotFound {
+	err = gone(shareAsk(ctx, http.MethodPost, site+"/api/shares/"+s.ID+"/links", s, b, "application/json", &out))
+	if errors.Is(err, errShareNotFound) {
 		return nil, ErrSharedGone
 	}
 	if err != nil {
@@ -621,6 +714,9 @@ func CreateShareInviteLink(ctx context.Context, id, role string, maxUses int, tt
 // self-hosted share URL) and imports it as a fresh local artifact (Remix).
 func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Artifact, error) {
 	u, err := url.Parse(strings.TrimSpace(shareURL))
+	if err == nil && u.Scheme == "http" && u.Host != "" && !shareReachable(u) {
+		return nil, errPlainShare
+	}
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("give a valid shared artifact URL (e.g. https://usemagpie.ai/a/<id>)")
 	}
@@ -675,10 +771,22 @@ func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Ar
 	if len(pageBytes) == 0 {
 		return nil, errors.New("shared bundle has no index.html")
 	}
+	// the page is a stranger's: it keeps what a shared copy is served
+	// (SharedCaps), which is all a share carries, and gets nothing of this
+	// computer or the user's plans (a folder's files, MCP tools, a model, a
+	// desktop) by a site's word that it declares them
 	var caps Capabilities
-	if len(got.Capabilities) > 0 && string(got.Capabilities) != "{}" && string(got.Capabilities) != "null" {
-		if parsed, perr := ParseCapabilities(got.Capabilities); perr == nil {
-			caps = parsed
+	if len(got.Capabilities) > 0 && string(got.Capabilities) != "null" {
+		var all map[string]json.RawMessage
+		if err := json.Unmarshal(got.Capabilities, &all); err != nil {
+			return nil, fmt.Errorf("the shared page's capabilities don't read: %w", err)
+		}
+		maps.DeleteFunc(all, func(name string, _ json.RawMessage) bool { return !slices.Contains(SharedCaps, name) })
+		if len(all) > 0 {
+			kept, _ := json.Marshal(all)
+			if caps, err = ParseCapabilities(kept); err != nil {
+				return nil, fmt.Errorf("the shared page's capabilities: %w", err)
+			}
 		}
 	}
 	return PublishPage(Publish{

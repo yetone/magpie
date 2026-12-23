@@ -1295,8 +1295,19 @@ magpie:
 - `shareMu` is held over each talk with the site, so a click and a publish
   at once never make two links; the store's own lock is taken only for
   share.json's write.
-- The site is `MAGPIE_SHARE_SITE`, else usemagpie.ai; in a test with no
-  `MAGPIE_SHARE_SITE` sharing is off, so a test never reaches the network.
+- A new share goes to `ShareSite`: `MAGPIE_SHARE_SITE`, else the site set in
+  share_site.json, else usemagpie.ai; in a test with neither, sharing is
+  off, so a test never reaches the network. A share_site.json that doesn't
+  read shares nowhere, rather than on the public site.
+- share.json keeps the `site` a share was made on, and every later call
+  about it (a new version, its assets, its access, taking it down) goes
+  there: its token is never sent to another site, and changing the site
+  moves new shares only. One from before `site` was kept has it in its link.
+- `shareAsk` asks over https, or plain http to this computer and the local
+  network by the address's own words (`shareReachable`), and follows no
+  redirect to another host or scheme. An answer over `maxShareAnswer` is an
+  error, never cut. Only a 404 that says "no such shared page" means the
+  share is gone; any other keeps its token.
 
 ### Live sharing
 
@@ -1450,7 +1461,9 @@ usemagpie.ai, so its visitors use it together
   - `ImportShared` downloads `/api/shares/<id>/bundle` (supporting
     `#invite=<token>`) and imports it as a fresh local artifact (`POST
     /api/artifacts/import`, `magpie artifacts import`, and `share_artifact`
-    `action: "import"`).
+    `action: "import"`). The page is a stranger's, so it keeps only
+    `SharedCaps`, whatever the site says it declares: no `files`, `mcp`,
+    `sample`, `call` or `desktop`.
   - `GetShareAccess`, `SetShareAccess`, and `CreateShareInviteLink` expose
     ACL & one-time invite link management via `POST /api/artifacts/share-access`,
     `magpie artifacts share-access`, and `share_artifact`.
