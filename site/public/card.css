@@ -17,7 +17,7 @@
   /* at rest the card faces the screen; a mouse tilts it, and its edge
      shows as it tilts or turns (card.js) */
   --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%; --t: 2px;
-  position: relative; width: min(500px, 100%); aspect-ratio: 1000 / 631;
+  position: relative; width: min(620px, 100%); aspect-ratio: 1000 / 631;
   padding: 0; border: 0; background: none; cursor: pointer; color: inherit;
   border-radius: 3.8% / 6.02%;
   transform: rotateX(var(--rx)) rotateY(var(--ry));
@@ -35,7 +35,7 @@
    went behind its own shadow, a black band across the card.
    Placed by the card's width (--cw, as .cc-card's) */
 .cc-ground {
-  --cw: min(500px, 100% - 48px);
+  --cw: min(620px, 100% - 48px);
   position: absolute; left: 50%; top: 44px;
   width: calc(var(--cw) * .86); aspect-ratio: 860 / 536;
   margin: calc(var(--cw) * .0883) 0 0 calc(var(--cw) * -.43);

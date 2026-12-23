@@ -125,7 +125,7 @@ async function glass(page) {
 }
 // how light the middle of the screen is, 0 to 255, on the card's face in
 // the hand and in the deal's shot alike; and its glare, the share of a
-// wider middle lit over 120 (the night card's own gold feather stays
+// wider middle lit over 120 (the night card's own gold medal stays
 // under it face on; a glare's veil over its dark sky doesn't)
 async function tone(page) {
   const b64 = (await page.screenshot()).toString("base64");
@@ -598,7 +598,8 @@ for (const [ename, engine] of engines) {
   // held, alone over one bright colour, and turned by a drag until it is
   // narrowest (edge on), the ends of each of its rows are its side (the
   // rest, in perspective, a sliver of a face), and they are dark and have
-  // no gold in them
+  // no gold in them but the face's own gold line, where a row ends on it at
+  // the top and bottom (3% to 4% of them; a gold side is half)
   {
     const name = `${ename}-black-side`;
     runs++;
@@ -666,7 +667,7 @@ for (const [ename, engine] of engines) {
       await page.mouse.up();
       assert.ok(m.cols < 120, `the card never turned edge on: ${m.cols} columns wide at best`);
       assert.ok(m.n > 1500, `the card's side isn't drawn: ${m.n} px`);
-      assert.ok(m.gold / m.n < 0.03, `the night card's side is gold: ${m.gold} of its ${m.n} px`);
+      assert.ok(m.gold / m.n < 0.1, `the night card's side is gold: ${m.gold} of its ${m.n} px`);
       console.log(`ok ${name} (${m.cols} px wide, ${m.gold} of ${m.n} px gold, brightest ${m.light})`);
     } catch (e) {
       fails++;
@@ -986,7 +987,7 @@ for (const [ename, engine] of engines) {
       glare.push(got.glare);
       console.log(`  ${name}: face ${shotTone.toFixed(1)} in the shot, ${handTone.toFixed(1)} in the hand; glare ${glare.map((g) => g.toFixed(3))}, ${hand.glare.toFixed(3)} in the hand`);
       // close up, the key light's glare isn't a veil on its face (not a
-      // quarter round: there the night card's feather faces the key light and
+      // quarter round: there the night card's medal faces the key light and
       // is lit full, paint as bright as any glare)
       assert.ok(Math.max(...glare) < 0.05, `the key light's glare sits on the card's face: ${glare.map((g) => g.toFixed(3))} at the stop and in the shot`);
       // nor its lacquer's mirror of the room a milky veil over the black:

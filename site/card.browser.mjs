@@ -78,9 +78,9 @@ async function fakePictures(ctx) {
   await ctx.route(/^https:\/\/pbs\.twimg\.com\//, (r) => r.fulfill({ status: 404, body: "" }));
 }
 
-// one of each tier (card.js tierOf): night at ten lines or more, snow
-// at three, a season below. The CJK one is found by what it needs, a
-// Chinese name and id on a snow card, not by name: 小八 was it until
+// one of each tier (card.js tierOf): night at ten lines or more, moon
+// at three, snow below. The CJK one is found by what it needs, a
+// Chinese name and id on a moon card, not by name: 小八 was it until
 // b751729b6a joined them to isdoge
 const GH = all.get("xiaozhu1337"), XP = all.get("tmr11235"), CJK = [...all.values()].find((c) => /^[\u3400-\u9fff]+$/.test(c.id) && c.name === c.id && !c.count && c.lines.length >= 3 && c.lines.length < 10);
 const GOLD = [...all.values()].find((c) => c.github && c.lines.length === 1 && !c.count);
@@ -93,6 +93,12 @@ let fails = 0, runs = 0;
 const pixel = (page, sel, x, y) => page.$eval(sel, (cv, [x, y]) => {
   const k = cv.width / 1000;
   return Array.from(cv.getContext("2d").getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data);
+}, [x, y]);
+// the ground's colour there: the mean of a square, since its grain, random
+// on each page, takes any one pixel a few levels off
+const ground = (page, sel, x, y) => page.$eval(sel, (cv, [x, y]) => {
+  const k = cv.width / 1000, d = cv.getContext("2d").getImageData(Math.round(x * k) - 8, Math.round(y * k) - 8, 16, 16).data;
+  return [0, 1, 2, 3].map((c) => Math.round(d.reduce((a, v, i) => (i % 4 === c ? a + v : a), 0) / 256));
 }, [x, y]);
 
 for (const [ename, engine] of engines) {
@@ -147,22 +153,23 @@ for (const [ename, engine] of engines) {
           // a black band across a light card mid-turn
           assert.ok(await page.evaluate(() => !document.querySelector(".cc-card .cc-ground") && !!document.querySelector(".cc-stage > .cc-ground")), "the card's shadow is inside its 3D");
           // its tier and edition: the card says which, and its front is
-          // that edition's lacquer above the feather and the lettering
+          // that edition's lacquer above the medal and the lettering
           assert.ok(await page.$eval(".cc-card", (el, t) => el.classList.contains("cc-" + t), tier), `not a ${tier} card`);
           const ed = await page.evaluate(() => [...document.querySelector(".cc-card").classList].map((c) => c.slice(3)).find((c) => c in window.magpieCard.EDITION));
           assert.ok(ed, "the card names no edition");
           if (tier === "black") assert.equal(ed, "night");
-          if (tier === "plat") assert.equal(ed, "snow");
+          if (tier === "plat") assert.equal(ed, "moon");
+          if (tier === "gold") assert.equal(ed, "snow");
           const K = await page.evaluate((e) => window.magpieCard.EDITION[e], ed);
           const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
           const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
-          const skyPx = await pixel(page, ".cc-front canvas", 500, 20);
+          const skyPx = await ground(page, ".cc-front canvas", 500, 20);
           assert.ok(near(skyPx, K.sky, 6) && skyPx[3] === 255, `the front isn't ${ed}'s lacquer (${K.sky}): ${skyPx}`);
           // the picture, on the back: GitHub's in its colours (the fake is
           // red), X's a letter on a disc a shade off the card
-          const face = await pixel(page, ".cc-back canvas", 64 + 16, 58 + 42);
+          const face = await pixel(page, ".cc-back canvas", 500 - 24, 94);
           if (who.github) assert.ok(face[0] > 140 && face[0] > 2.5 * face[1] && face[0] > 2.5 * face[2], `the picture isn't drawn in its colours: ${face}`);
-          else assert.ok(near(face, K.paper, 60) && !near(face, K.paper, 4), `a missing picture isn't a disc a shade off the card (${K.paper}): ${face}`);
+          else assert.ok(near(face, K.paper, 70) && !near(face, K.paper, 4), `a missing picture isn't a disc a shade off the card (${K.paper}): ${face}`);
           // everything credited is listed as text
           assert.equal(await page.locator(".cc-list li").count(), who.lines.length);
           if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-${who.id}-front.png` });
@@ -305,18 +312,25 @@ for (const [ename, engine] of engines) {
           // tilts under a mouse (not on a phone's width, where none is)
           if (width === 1280) {
             const box = await page.locator(".cc-card").boundingBox();
-            // and the light runs along the feather as it does, and is back
-            // where it was once the mouse has left
-            const drawn = () => page.$eval(".cc-front canvas", (cv) => cv.toDataURL());
-            const flat = await drawn();
+            // and the light runs over the medal as it does, and is back
+            // where it was once the mouse has left. off is how many pixels
+            // are more than most levels from the card at rest: WebKit rounds
+            // a few of the lettering's a level apart from one time to the
+            // next. Looked at now and then, since reading the whole canvas
+            // each frame holds the frames up
+            await page.evaluate(() => {
+              const cv = document.querySelector(".cc-front canvas"), look = () => cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data, flat = look();
+              window.__off = (most) => look().reduce((n, v, i) => n + (Math.abs(v - flat[i]) > most), 0);
+            });
             await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.2);
             await page.waitForTimeout(350);
             const ry = await page.$eval(".cc-card", (el) => el.style.getPropertyValue("--ry"));
             assert.ok(parseFloat(ry) > 5, `doesn't tilt: ${ry}`);
             if (shots) await page.screenshot({ path: `${shots}/${ename}-${lang}-${who.id}-tilt.png` });
-            assert.notEqual(await drawn(), flat, "the light on the feather doesn't move as the card tilts");
+            const moved = await page.evaluate(() => window.__off(8));
+            assert.ok(moved > 5000, `the light on the medal doesn't move as the card tilts: ${moved}`);
             await page.mouse.move(2, 2);
-            await page.waitForFunction((was) => document.querySelector(".cc-front canvas").toDataURL() === was, flat, { timeout: 5000 });
+            await page.waitForFunction(() => window.__off(2) === 0, null, { timeout: 20000, polling: 250 });
           }
           assert.deepEqual(errors, []);
         } catch (e) {
