@@ -892,6 +892,9 @@ func listURLs(base string, anthropic bool) []string {
 		}
 		urls = append(urls, u)
 	}
+	if anthropic && listsUnderV1(base) {
+		add(base + "/v1/models")
+	}
 	add(base + "/models")
 	if anthropic || !Versioned(base) {
 		add(base + "/v1/models")
@@ -908,6 +911,46 @@ func listURLs(base string, anthropic bool) []string {
 		}
 	}
 	return urls
+}
+
+// messagesListUnderV1 are the hosts whose Messages API keeps its model
+// list at the base's /v1/models and has nothing at its /models. Each was
+// asked without a key on 2026-12-23: /models answered 404, as a path made
+// up under it did, and /v1/models 200 or 401. OpenCode's docs give
+// https://opencode.ai/inference/go/v1/models, and Anthropic's
+// https://api.anthropic.com/v1/models.
+var messagesListUnderV1 = map[string]bool{
+	"ai-gateway.vercel.sh":          true,
+	"api-maas.teleai.com.cn":        true,
+	"api.aiand.com":                 true,
+	"api.anthropic.com":             true,
+	"api.commandcode.ai":            true,
+	"api.fireworks.ai":              true,
+	"api.kimi.ai":                   true,
+	"api.kimi.com":                  true,
+	"api.minimax.io":                true,
+	"api.minimaxi.com":              true,
+	"api.stepfun.ai":                true,
+	"api.stepfun.com":               true,
+	"api.x.ai":                      true,
+	"cf.api.fan":                    true,
+	"opencode.ai":                   true,
+	"openrouter.ai":                 true,
+	"tokenhub-intl.tencentmaas.com": true,
+	"tokenhub.tencentmaas.com":      true,
+}
+
+// listsUnderV1 reports whether an Anthropic base's list is asked at its
+// /v1/models first (messagesListUnderV1). OpenCode Go's was asked at
+// …/anthropic/models first and answered 404 on every fetch, six hours
+// apart, before the list beside it answered (jinpwng on X, #11236). Every
+// other base is asked at /models first, as before: a relay answering both
+// may list less at one than at the other, and which of the two a provider
+// has saved is not to change under it. A base with a version in it says
+// itself where its list is.
+func listsUnderV1(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && messagesListUnderV1[strings.ToLower(u.Hostname())] && !Versioned(base)
 }
 
 // RelayOpenAIList is the model list of a relay that serves OpenAI's API
