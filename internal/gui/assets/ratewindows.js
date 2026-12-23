@@ -58,10 +58,11 @@ function rateWindowRow(w, d, repaint) {
   const models = el("textarea", "rate-models");
   models.rows = 2;
   models.value = (w.models || []).join("\n");
-  models.placeholder = t("All models");
+  models.placeholder = t("All models, or IDs one per line");
   models.setAttribute("aria-label", t("Models"));
   models.oninput = () => {
-    w.models = models.value.split(/\r?\n/).map((id) => id.trim()).filter(Boolean);
+    // a comma between two does as a line does (cxzlw on Discord)
+    w.models = models.value.split(/[\n,，;；、]/).map((id) => id.trim()).filter(Boolean);
   };
   const del = el("button", "text rate-win-del", "×");
   del.type = "button";

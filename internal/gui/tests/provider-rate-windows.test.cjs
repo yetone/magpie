@@ -182,6 +182,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
 
+    // cxzlw on Discord asked what stands between two IDs
+    test(`${engine} ${lang} ${width}: a window's models are told apart by commas or lines, as its empty box says`, async (t) => {
+      const scoped = [{ days: [], start: "00:00", end: "08:00", rate: 0.5 }];
+      const { page, errors, posts } = await open(t, "Relay", [{ ...relay, rateWindows: scoped }, codex]);
+      const models = page.locator(".editor .rate-win textarea.rate-models");
+      const said = "All models, or IDs one per line";
+      const hint = await page.evaluate(([lang, k]) => lang === "en" ? k : I18N[lang]?.[k], [lang, said]);
+      assert(hint, "the hint has its " + lang);
+      assert.equal(await models.getAttribute("placeholder"), hint);
+      // the whole hint is seen in the empty box
+      await models.fill(hint);
+      assert(await models.evaluate((e) => e.scrollHeight <= e.clientHeight), "the hint runs past the box");
+      await models.fill("ds-flash, ds1214，ds1017、glm5.3;\nmodel-a\n");
+      const saved = await save(page, posts);
+      assert.deepEqual(saved.body.rateWindows, [{ ...scoped[0], models: ["ds-flash", "ds1214", "ds1017", "glm5.3", "model-a"] }]);
+      assert.deepEqual(errors, []);
+    });
+
     test(`${engine} ${lang} ${width}: a row's rate is the server's, not the browser's clock`, async (t) => {
       // the server says Relay bills at 6× now; Codex has a window over
       // every hour of the browser's day but the server says 1× (its own
