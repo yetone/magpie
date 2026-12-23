@@ -6,6 +6,7 @@ package gateway
 // ended. The picture and the sound are never kept.
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 // skydiveNoteMost is the longest one value is written out: a drag names
@@ -25,8 +28,10 @@ type skydiveNotes struct {
 	mu    sync.Mutex
 	start time.Time
 	keep  bool // its text, and not only how much there was
-	text  []byte
-	cut   bool
+	// by is who works the screen, "" for ChatGPT
+	by   string
+	text []byte
+	cut  bool
 	// typed is how many messages the user typed, and did how many
 	// commands the model gave, by kind
 	typed int
@@ -154,13 +159,17 @@ func (n *skydiveNotes) down(msg []byte) {
 		if !e.IsObject() {
 			e = gjson.ParseBytes(msg)
 		}
-		n.say(strings.TrimSpace("ChatGPT's error: " + e.Get("code").String() + " " + skydiveCut(e.Get("message").String())))
+		n.say(strings.TrimSpace(n.whose() + "'s error: " + e.Get("code").String() + " " + skydiveCut(e.Get("message").String())))
+	case turn.FinishedEvent:
+		n.say(strings.TrimSpace("finished: " + skydiveCut(turn.ParseFinished(msg))))
 	case "session.created":
 		n.say(strings.TrimSpace("the session began: " + gjson.GetBytes(msg, "session.id").String()))
 	case "session.closed":
-		n.say(strings.TrimSpace("ChatGPT closed the session: " + gjson.GetBytes(msg, "reason").String()))
+		n.say(strings.TrimSpace(n.whose() + " closed the session: " + gjson.GetBytes(msg, "reason").String()))
 	}
 }
+
+func (n *skydiveNotes) whose() string { return cmp.Or(n.by, "ChatGPT") }
 
 // did1 notes one command: its kind, then what it was given, in the order
 // it came ("click x 400 y 300").

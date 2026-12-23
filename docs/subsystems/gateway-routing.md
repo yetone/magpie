@@ -6262,7 +6262,10 @@ offer, `{"session":{"type":"skydive","model":"sd-fast",…},"transport":{"type":
 and the 201's `transport.sdp` is ChatGPT's answer, naming the gateway where it
 named OpenAI: the picture, the sound and the model's commands go through the
 gateway too ([below](#what-a-skydive-session-is-carried-by)), which is each
-side's far end and so has what they say in the clear. What follows:
+side's far end and so has what they say in the clear. An offer that names
+another model than ChatGPT's goes to no vendor
+([Another model's session](#another-models-session)); what is said here of the
+account, the masking and the key's limits is of ChatGPT's. What follows:
 
 - It is off until the user turns it on (`settings.Skydive`, `SetSkydive`; the
   computer's own, `KeepOwn`), and a settings file that can't be read is off:
@@ -6297,8 +6300,9 @@ side's far end and so has what they say in the clear. What follows:
   are never kept. magpie's log has how many messages and commands there were
   and none of the words.
 
-`session.model` must be one of ChatGPT's desktop models (`SkydiveModel`:
-`sd-…`), else 400, as is a session that names two (JSON takes a key twice,
+`session.model` is one of ChatGPT's desktop models (`SkydiveModel`: `sd-…`) or
+the id of [another model](#another-models-session), and an offer without one is
+refused with 400, as is a session that names two (JSON takes a key twice,
 and what was checked must be what is sent; of two `session`s the last alone
 goes on); no model list names them, since a chat can't ask for one
 (`TestSkydiveModelNamed`). The offer goes to a ChatGPT account of Codex's, at
@@ -6386,6 +6390,39 @@ action, by the key row's menu under Advanced or its badge, and by
 Tests: `internal/access/skydive_time_test.go`,
 `internal/gateway/skydive_time_test.go`, `TestGatewayKeySkydiveCLI`,
 `gateway-key-skydive.test.cjs`.
+
+### Another model's session
+
+An offer whose `session.model` isn't `sd-…` is worked by the model it names
+(`skydiveByModel`, [`skydive_models.go`](../../internal/gateway/skydive_models.go)).
+The gateway answers the offer itself (`bridge.Host`), asks no ChatGPT account,
+and has the model do the task a picture at a time
+([Another model](skydive.md#another-model)).
+
+**Each step is a request of the client's own**: a Messages request, sent through
+the gateway's whole chain as it came in at the offer's address, with the offer's
+headers (`skydiveSession.ask`, `socketOrigin`). So nothing about routing, a
+key's models, limits and slots, masking, records or usage is done again here,
+and none of it can be left out:
+
+- a key's limit counts each step, and one without Skydive minutes may start such
+  a session (`skydiveBarred` is ChatGPT's alone). Minutes, where they are set,
+  count here too (`TestSkydiveByModelMinutes`);
+- a key that is removed, or held to other models, ends the session at its next
+  step (`TestSkydiveByModelHoldsKeys`). `ask` looks at the key first, since on
+  this computer a request with a removed key counts as one without a key;
+- each step has its own row in Usage, and the session one for its start;
+- **with masking on, the text in the pictures is masked**, as in any request's
+  images, when images are masked and there is something to read them with, and
+  what is typed is (`TestSkydiveByModelMasked`). It takes a reading of the
+  picture at each step.
+
+What is refused before the session begins (`TestSkydiveByModelRefused`,
+`TestSkydiveByModelTurnedAway`): Skydive turned off (403), a model not served or
+turned off, one a key isn't given, one known to take no images (400), a client
+whose offer has no `session.computer.stills`, since nothing here decodes a video
+(400), and one behind a tunnel, a proxy or a published port, whose UDP doesn't
+reach the gateway (403).
 
 ### What a Skydive session is carried by
 

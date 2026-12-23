@@ -61,8 +61,9 @@ func skydiveSpent(w http.ResponseWriter, who access.Identity) (int, string) {
 
 // skydiveMay is why a session of who's may not go on, by what the user has
 // set since it began: code is a client's, "rate_limit_exceeded" for the
-// time used up, as ChatGPT's own is.
-func skydiveMay(who access.Identity) (code, why string) {
+// time used up, as ChatGPT's own is. steps says each of its model's steps
+// is a request of the caller's own, held to what the key is by itself.
+func skydiveMay(who access.Identity, steps bool) (code, why string) {
 	if !settings.Shared().Skydive {
 		return "session_ended", "Skydive was turned off in magpie"
 	}
@@ -73,7 +74,7 @@ func skydiveMay(who access.Identity) (code, why string) {
 	if !ok {
 		return "session_ended", fmt.Sprintf("the gateway key %q may no longer be used", who.KeyName)
 	}
-	if why := skydiveBarred(now); why != "" {
+	if why := skydiveBarred(now); why != "" && !steps {
 		return "session_ended", why
 	}
 	t, err := access.SkydiveLeft(now)
@@ -92,7 +93,7 @@ func (t *skydiveTry) goesOn() (last []byte, on bool) {
 	if t.bridge.Came() {
 		t.count(false)
 	}
-	code, why := skydiveMay(access.Caller(t.r.Context()))
+	code, why := skydiveMay(access.Caller(t.r.Context()), false)
 	if why == "" {
 		return nil, true
 	}
@@ -104,9 +105,15 @@ func (t *skydiveTry) goesOn() (last []byte, on bool) {
 // has used today. The bridge asks goesOn, and then says ended, one at a
 // time.
 func (t *skydiveTry) count(over bool) {
+	t.counted = skydiveCount(t.r, t.counted, over)
+}
+
+// skydiveCount adds the time since to what r's key has used today, and
+// gives until when it is counted.
+func skydiveCount(r *http.Request, since time.Time, over bool) time.Time {
 	now := time.Now()
-	access.SkydiveSpend(access.Caller(t.r.Context()), now.Sub(t.counted), over)
-	t.counted = now
+	access.SkydiveSpend(access.Caller(r.Context()), now.Sub(since), over)
+	return now
 }
 
 // skydiveError is an error as a session's client is told one.

@@ -165,9 +165,14 @@ func TestSkydiveModelNamed(t *testing.T) {
 	codexSignedIn(t)
 	seen := skydiveUp(t, nil)
 	skydiveOn(t)
-	for _, body := range []string{``, `{`, `{}`, `{"model":"sd-fast"}`, `{"session":{"model":7}}`, `{"session":{"model":"gpt-5.5"}}`, `{"session":{"model":"sd-"}}`, `{"session":{"model":"plan/sd-fast"}}`} {
+	for _, body := range []string{``, `{`, `{}`, `{"model":"sd-fast"}`, `{"session":{"model":7}}`} {
 		if w := skydiveSend("/realtime/sd", body, ""); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "sd-fast") {
 			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	for _, model := range []string{"sd-", "plan/sd-fast", "gpt-5.5"} {
+		if w := skydiveSend("/realtime/sd", `{"session":{"model":"`+model+`"}}`, ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), model) {
+			t.Errorf("%s: %d %s", model, w.Code, w.Body)
 		}
 	}
 	// named twice, what is checked here may not be what ChatGPT reads
@@ -177,7 +182,7 @@ func TestSkydiveModelNamed(t *testing.T) {
 		`{"session":{"model":"gpt-5.5","mod\u0065l":"sd-fast"}}`, `{"session":{"mod\u0065l":"gpt-5.5","model":"sd-fast"}}`,
 		`{"session":{"model":"sd-fast"},"s\u0065ssion":{"model":"gpt-5.5"}}`, `{"session":{"model":["gpt-5.5"],"model":"sd-fast"}}`,
 	} {
-		if w := skydiveSend("/realtime/sd", body, ""); w.Code != http.StatusBadRequest {
+		if w := skydiveSend("/realtime/sd", body, ""); w.Code != http.StatusBadRequest && w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d %s", body, w.Code, w.Body)
 		}
 	}
