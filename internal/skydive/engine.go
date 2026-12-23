@@ -187,7 +187,8 @@ type Engine struct {
 	NewLink func(LinkEvents) (Link, error)
 	Tell    func(Note)
 
-	now  func() time.Time // for tests
+	now  func() time.Time     // for tests
+	up   func() time.Duration // likewise
 	exec *Executor
 
 	// life is held while a session begins or ends and while the capture is
@@ -237,6 +238,15 @@ type Engine struct {
 	idle      *time.Timer
 	settle    *time.Timer
 	answer    chan Order
+}
+
+// awake is how long the computer has been awake, the clock the model is told
+// moments by.
+func (e *Engine) awake() time.Duration {
+	if e.up != nil {
+		return e.up()
+	}
+	return uptime()
 }
 
 func (e *Engine) clock() time.Time {
@@ -606,6 +616,10 @@ func (e *Engine) end(reason string, err error) {
 // Picture and Sound hand what the Mac captured to the link.
 func (e *Engine) Picture(b []byte, key bool, at time.Time) {
 	if l := e.linked(); l != nil && e.shared(key) {
+		if len(b) > 0 {
+			now := e.awake()
+			b = timed(b, at, now-e.clock().Sub(at), now)
+		}
 		if (len(b) == 0 || l.Video(b, at)) && key {
 			e.pictured()
 			go e.say(false)

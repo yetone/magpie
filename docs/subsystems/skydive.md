@@ -52,6 +52,12 @@ beside them, then `ended`.
   up to 16 (`atOnce`): the server confirms each event with a failure in it and
   refuses those past about 35 not yet confirmed, which were lost when a stop
   gave up 59 commands at once (`TestManyResults`).
+- Every picture of the video says when it was taken, in an SEI message inside
+  its H.264 that the bridge passes on unread (`timed`, `stime.go`;
+  `TestVideoSaysWhen`, `TestPictureTimeIsSent`). The model's commands name the
+  picture they were decided on by that time (`input_video_capture_ntp_ms`),
+  which is what tells one decided on before the user's last input from one
+  after it. Without it, 635 of the 887 commands of 24 sessions named none.
 - `session.context` has the date, the picture's size, the folder to save in,
   the user's own instructions, and that the model is to ask with a label before it sends,
   buys or deletes. It names neither magpie nor a limit of the vendor's.
