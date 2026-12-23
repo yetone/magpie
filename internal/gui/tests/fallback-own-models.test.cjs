@@ -45,7 +45,7 @@ async function openFallback(page, name) {
   const adv = page.locator(".editor details.advanced");
   await adv.waitFor({ state: "attached" });
   if (!(await adv.evaluate((d) => d.open))) await adv.locator(":scope > summary").click();
-  const box = page.locator(".editor .fallback");
+  const box = page.locator(".editor .fallback:not(.mpats)"); // not the models' pattern box
   await box.locator("input").focus();
   return box;
 }

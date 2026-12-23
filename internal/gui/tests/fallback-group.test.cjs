@@ -65,7 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(missing, [], "every new string in every language");
       await page.locator(".row.provider", { hasText: "Acme" }).first().click();
       { const adv = page.locator(".editor details.advanced"); await adv.waitFor({ state: "attached" }); if (!(await adv.evaluate((d) => d.open))) await adv.locator(":scope > summary").click(); }
-      const box = page.locator(".editor .fallback");
+      const box = page.locator(".editor .fallback:not(.mpats)"); // not the models' pattern box
       // a group that is gone: its fan, its id, the tell, and why it is skipped
       const gone = box.locator(".fbrow").first();
       assert.equal(await gone.getAttribute("title"), W.gone);

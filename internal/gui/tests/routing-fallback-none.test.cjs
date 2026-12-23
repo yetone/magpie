@@ -120,10 +120,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await btn.click();
         // the provider's editor, Advanced open, its Fallback's box focused,
         // the routing group there to pick
-        const box = page.locator(".editor .fallback");
+        const box = page.locator(".editor .fallback:not(.mpats)"); // not the models' pattern box
         await box.locator("input").waitFor();
         assert(await page.locator(".editor details.advanced").evaluate((d) => d.open), "Advanced open");
-        await page.waitForFunction(() => document.activeElement === document.querySelector(".editor .fallback input"));
+        await page.waitForFunction(() => document.activeElement === document.querySelector(".editor .fallback:not(.mpats) input"));
         const chip = box.locator(".mchips .mchip", { hasText: "Backup Lane" });
         await chip.waitFor();
         const inView = await box.locator("input").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
