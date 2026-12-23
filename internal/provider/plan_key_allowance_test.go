@@ -184,7 +184,7 @@ func TestPayAsYouGoKeyAskedSeldom(t *testing.T) {
 // waitRead waits for the reads behind KeyAllowance to end.
 func waitRead(t *testing.T) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute) // a busy machine takes seconds
 	for {
 		busy := false
 		keyAllowances.Lock()

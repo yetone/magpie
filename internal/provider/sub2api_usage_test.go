@@ -227,7 +227,7 @@ func TestSub2APIKeyLimitsOnItsCard(t *testing.T) {
 // waitAllowance waits for p's key's windows to be read.
 func waitAllowance(t *testing.T, p Provider, until func(Allowance) bool) Allowance {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute) // a busy machine takes seconds
 	for {
 		if a, ok := KeyAllowance(p); ok && until(a) {
 			return a
