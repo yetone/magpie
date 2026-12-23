@@ -807,7 +807,8 @@ Sending to the agent:
   inherits them, and nothing is put in their place.
 - The prompt (`sendPrompt`) names no product. The thread's spot, label
   and quote come from the page, so they are quoted as data; the comments
-  are the viewer's. Every agent takes it on stdin (`codex exec -`; `pi
+  are the viewer's. All of it is text to the agent (`callerWords`, see
+  [the bridge](claude-subscription-bridge.md)). Every agent takes it on stdin (`codex exec -`; `pi
   -p`, `opencode run` and dsh's headless profile read a piped stdin as
   the message; agy a stream-json user event), never as an argument: it
   has line breaks, which cmd.exe can't be handed for the batch file an

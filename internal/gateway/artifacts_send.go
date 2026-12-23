@@ -661,7 +661,9 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 			return "", err
 		}
 	}
-	prompt := sendPrompt(a, t, ask...)
+	// what a comment or the page says is text to every agent; one that
+	// needs a file it names has its tools for it
+	prompt := newCallerWords(dir, false, false).text(sendPrompt(a, t, ask...))
 	var args []string
 	switch agent {
 	case "claude":
