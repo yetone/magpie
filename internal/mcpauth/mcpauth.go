@@ -164,7 +164,7 @@ func (e *RenewalUnavailableError) Is(target error) bool { return target == ErrRe
 func (e *RenewalUnavailableError) Unwrap() error        { return e.Cause }
 
 func retryWait(at time.Time) time.Duration {
-	return max(at.Sub(clock()).Round(time.Second), time.Second)
+	return max((at.Sub(clock()) + time.Second - 1).Truncate(time.Second), time.Second)
 }
 
 // ErrNoSignIn is a server that answered an agent's first request without

@@ -2017,15 +2017,27 @@ var zhipuResets = lazyre.New(`(?:\bYour limit will reset at|您的限额将在)\
 // Remote magpie's user, may be on another clock than this magpie's, so the
 // offset goes with it: "20:12 UTC+8" today, else "Oct 16 09:00 UTC+8".
 // Without it a magpie on UTC+8 said "not asked again before 17:12" to a
-// user who couldn't tell whose 17:12 it was (Player on Discord).
+// user who couldn't tell whose 17:12 it was (Player on Discord). A time
+// less than heldSeconds off has its seconds: WorkBuddy AI's limit back at
+// 16:23:19 was answered "not asked again before 16:23" at 16:23:01 and on,
+// which read as the account asked before its time (plugins#2668).
 func heldClock(t, now time.Time) string { return heldClockIn(t, now, time.Local) }
+
+// heldSeconds is how near a time heldClock says is for its seconds to be
+// said too.
+const heldSeconds = 10 * time.Minute
 
 // heldClockIn is heldClock on the clock of loc.
 func heldClockIn(t, now time.Time, loc *time.Location) string {
 	t, now = t.In(loc), now.In(loc)
-	s := t.Format("Jan 2 15:04")
+	clock := "15:04"
+	if t.Sub(now) < heldSeconds {
+		// a part of a second counts as one, as Retry-After has it
+		t, clock = t.Add(time.Second-1).Truncate(time.Second), "15:04:05"
+	}
+	s := t.Format("Jan 2 " + clock)
 	if y, m, d := t.Date(); now.Year() == y && now.Month() == m && now.Day() == d {
-		s = t.Format("15:04")
+		s = t.Format(clock)
 	}
 	_, off := t.Zone()
 	sign := "+"
@@ -3770,7 +3782,9 @@ func keepRetry(dst, src http.Header, body []byte) {
 		// time goes on beside it, for restAfter to rest it that long
 		dst.Set(resetsHeader, strconv.FormatInt(now.Add(d).Unix(), 10))
 		if dst.Get("Retry-After") == "" {
-			dst.Set("Retry-After", strconv.Itoa(int(d.Seconds())))
+			// a part of a second counts as one: a client that waits what it
+			// is told isn't back before the vendor's time
+			dst.Set("Retry-After", strconv.Itoa(int((d+time.Second-1)/time.Second)))
 		}
 	}
 	if src.Get(remoteKeyLimitHeader) != "" {

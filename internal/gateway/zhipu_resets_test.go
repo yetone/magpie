@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,6 +94,12 @@ func TestHeldClock(t *testing.T) {
 		{cst, time.Date(2026, 10, 16, 9, 0, 0, 0, cst), "Oct 16 09:00 UTC+8"},
 		{time.UTC, time.Date(2026, 10, 15, 20, 12, 13, 0, cst), "12:12 UTC+0"},
 		{time.FixedZone("", -(3*3600 + 30*60)), time.Date(2026, 10, 15, 20, 12, 13, 0, cst), "08:42 UTC-3:30"},
+		// near enough for the seconds to matter (plugins#2668), and a part
+		// of one is a whole one, as in Retry-After
+		{cst, time.Date(2026, 10, 15, 16, 25, 19, 0, cst), "16:25:19 UTC+8"},
+		{cst, time.Date(2026, 10, 15, 16, 25, 18, 1, cst), "16:25:19 UTC+8"},
+		{cst, time.Date(2026, 10, 15, 16, 34, 59, 0, cst), "16:34:59 UTC+8"},
+		{cst, time.Date(2026, 10, 15, 16, 35, 0, 0, cst), "16:35 UTC+8"},
 	} {
 		got := heldClockIn(c.at, now, c.zone)
 		if got != c.want {
@@ -157,5 +164,49 @@ func TestZhipuRestsUntilItsReset(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Errorf("Z.ai asked %d times, want once: the second is held until its reset", asked)
+	}
+}
+
+// shaco-4, plugins#2668: WorkBuddy AI's limit was back at 16:23:19, and
+// nine requests from 16:22:53 to 16:23:11 were each a 429 "not asked again
+// before 16:23", read as the account asked again before its reset. They
+// were the refusal given again, WorkBuddy not asked: the time they say has
+// its seconds now, and is what Retry-After counts to. The first refusal's
+// Retry-After was a second short: 39 with 39.87s left.
+func TestNearResetHeldAndSaidToTheSecond(t *testing.T) {
+	fresh(t)
+	reset := time.Now().Add(40 * time.Second).Truncate(time.Second)
+	said := "usage exceeds frequency limit, but don't worry, your usage will reset at " + reset.In(time.FixedZone("", 8*3600)).Format("2006-01-02 15:04:05") + " UTC+8, alternatively, you can switch to the other models to continue using it."
+	var asked atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		asked.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"error":{"message":"`+said+`"}}`)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "mockwb", Name: "WorkBuddy AI", Chat: up.URL + "/v1", Models: []string{"m"}, Key: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := New()
+	for i := range 4 {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"mockwb/m","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		srv.Handler().ServeHTTP(rec, req)
+		left := time.Until(reset)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("request %d: %d %s", i, rec.Code, rec.Body)
+		}
+		if ra, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || time.Duration(ra)*time.Second < left || ra > 41 {
+			t.Errorf("request %d: Retry-After %q with %v left", i, rec.Header().Get("Retry-After"), left)
+		}
+		if want := "not asked again before " + reset.In(time.Local).Format("15:04:05") + " UTC"; i > 0 && !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("request %d doesn't say %q: %s", i, want, rec.Body)
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("WorkBuddy asked %d times, want once until its reset", n)
 	}
 }
