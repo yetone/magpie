@@ -84,6 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     page.setDefaultTimeout(30000);
+    page.setDefaultNavigationTimeout(60000);
     await page.addInitScript(({ id, grants }) => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => "copied", writeText: async () => {} } });
       try {

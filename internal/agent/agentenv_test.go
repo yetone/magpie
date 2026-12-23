@@ -45,6 +45,8 @@ var notAnAgent = map[string]string{
 	"LAZYCAT_APP_DOMAIN":       "the domain LazyCat serves magpie at, which sharing offers (ac4af5823), not a folder",
 	"WSL_DISTRO_NAME":          "set inside WSL, where agy keeps its sign-in in its file and not the Secret Service (#1908), not a folder",
 	"WSL_INTEROP":              "the same",
+	"MAGPIE_CHROME":            "magpie's own: the browser its artifact check opens a page in, not an agent's folder",
+	"PLAYWRIGHT_BROWSERS_PATH": "where Playwright keeps its browsers, looked in for one to check an artifact with, not an agent's folder",
 	"DBUS_SESSION_BUS_ADDRESS": "the desktop's D-Bus session; with none agy keeps its sign-in in its file (#1908), not a folder",
 }
 
