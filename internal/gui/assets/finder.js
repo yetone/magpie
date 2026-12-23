@@ -384,7 +384,7 @@ function elseFind(fq, dry) {
       const r = el("div", "row pref find-row");
       r.dataset.key = x.key;
       const who = el("div", "who");
-      who.append(el("div", "name", x.name));
+      who.append(el("div", x.key === v ? "name page-name" : "name", x.name));
       if (x.sub) who.append(el("div", "sub", x.sub));
       const go = el("button", "text", t("Open"));
       go.type = "button";

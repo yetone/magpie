@@ -26,7 +26,7 @@ function navPagesSave(k, list) {
   window.renderNavPages();
 }
 
-const words = (name) => { const w = el("span", "pm-words"); w.append(el("span", "pm-name", name)); return w; };
+const words = (name) => { const w = el("span", "pm-words"); w.append(el("span", "pm-name page-name", name)); return w; };
 
 function navPagesMenu(anchor) {
   closeProtoMenu();

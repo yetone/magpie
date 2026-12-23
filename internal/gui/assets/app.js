@@ -23391,8 +23391,11 @@ window.noteAccounts = noteAccounts;
   const PII_ATTRS = [["title", "piiTitle"], ["placeholder", "piiPlaceholder"]];
   const OBS = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "placeholder"] };
   const SKIP = new Set(["SCRIPT", "STYLE", "OPTION", "TEXTAREA"]);
-  // a demo's made-up text (data-no-pii) is never hidden (outloudvi)
-  const KEEP = "[data-no-pii]";
+  // a demo's made-up text (data-no-pii) is never hidden (outloudvi), nor
+  // what a page is called, a plugin's too: its tab, its frame, the header
+  // (but for the provider named after Providers there), a list of pages
+  // (.page-name; light-cheng's account is named Light, #10475)
+  const KEEP = "[data-no-pii], #nav > [data-view], #pageTitle, .page-name, .plugin-frame, #crumb > :not(.crumb-up ~ b)";
   // Sessions and Context come from the agents' logs, which name no account:
   // only an address is hidden there (#1973, a project lingting-react-ui)
   const NAMELESS = "#sessionsPane, #contextPane";
