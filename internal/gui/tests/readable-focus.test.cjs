@@ -5,7 +5,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { sheetIn, sheetDone } = require("./model-sheet.cjs");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, recordNavigationErrors } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const settings = { theme: "light", lang: "en", tray: "panel", textSize: 100, currency: "usd",
   dir: "/config/magpie", gateway: "http://127.0.0.1:3999", version: "0.1.900",
@@ -76,7 +76,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(60000);
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    recordNavigationErrors(page, engine, errors);
     await page.route("**/*", serve);
 
     await t.test("connection instructions and editor help are readable in both themes", async () => {
