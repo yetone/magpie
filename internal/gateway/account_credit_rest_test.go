@@ -35,6 +35,12 @@ const wbPackageSpent = `{"error":{"message":"额度已用尽，请访问以下�
 // only when a reading of its windows finds it renewed or roomier.
 func TestPluginAccountOutOfCreditWaitsForAReading(t *testing.T) {
 	bun := testenv.Bun(t)
+	// the test reads each request's status, and a stream held for
+	// keepHeldAfter is sent its 200 before its failure: on a busy machine
+	// the failed ones took 5 to 35 seconds and read as answered
+	held := keepHeldAfter
+	keepHeldAfter = time.Hour
+	t.Cleanup(func() { keepHeldAfter = held })
 	for _, routing := range []string{provider.Fastest, provider.Ordered, ""} {
 		t.Run(cmp.Or(routing, "smart"), func(t *testing.T) {
 			fresh(t)
