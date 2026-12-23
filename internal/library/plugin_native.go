@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filelock"
 )
 
 // A library plugin given to an agent that has a plugin system of its own
@@ -74,6 +75,15 @@ const (
 // no test runs a real agent's command.
 var nativeDelivery = !testing.Testing()
 
+// NativeDelivery turns the plugins' delivery on or off and returns what it
+// was: a test of another package turns it on with the agents' commands
+// faked on PATH.
+func NativeDelivery(on bool) (was bool) {
+	was = nativeDelivery
+	nativeDelivery = on
+	return was
+}
+
 // nativeRun runs an agent's own plugin command. A var for tests.
 var nativeRun = func(bin string, env []string, args ...string) (string, error) {
 	return ctxRun(bin, env, args...)
@@ -88,8 +98,24 @@ var nativeBin = func(a *agent.Agent) string {
 	return ctxBin(a)
 }
 
-// nativeMu keeps one native delivery at a time.
+// nativeMu keeps one native delivery at a time in this magpie, and
+// nativeLock among the magpies on this computer: the app that runs all
+// day, and a command run from a terminal meanwhile. Two at once each saved
+// plugin-native.json as they had read it, so what one installed was in
+// nobody's record and never taken out.
 var nativeMu sync.Mutex
+
+func nativeLock() (unlock func()) {
+	nativeMu.Lock()
+	// longer than filelock.Wait: an agent's own command, run under it, can
+	// take a while (Codex's fetches, Claude Code's start)
+	let, _ := filelock.Lock(nativeStateFile()+".lock", nativeWait)
+	return func() { let(); nativeMu.Unlock() }
+}
+
+// nativeWait is how long a delivery waits for another magpie's. A var for
+// tests.
+var nativeWait = 2 * time.Minute
 
 func nativeStateFile() string { return filepath.Join(Dir(), "plugin-native.json") }
 
@@ -137,20 +163,17 @@ func readNativeState() (*nativeState, error) {
 	return st, nil
 }
 
+// save writes st without its empty lists, which it leaves in st itself:
+// a delivery saves as it goes, and fills them after.
 func (st *nativeState) save() error {
-	for _, m := range []map[string]map[string]string{st.Given, st.Wanted} {
-		for k, g := range m {
-			if len(g) == 0 {
-				delete(m, k)
-			}
-		}
+	some := func(m map[string]map[string]string) map[string]map[string]string {
+		m = maps.Clone(m)
+		maps.DeleteFunc(m, func(_ string, g map[string]string) bool { return len(g) == 0 })
+		return m
 	}
-	for k, g := range st.Elsewhere {
-		if len(g) == 0 {
-			delete(st.Elsewhere, k)
-		}
-	}
-	b, err := json.MarshalIndent(st, "", "  ")
+	out := nativeState{Lanes: st.Lanes, Given: some(st.Given), Wanted: some(st.Wanted), Elsewhere: maps.Clone(st.Elsewhere)}
+	maps.DeleteFunc(out.Elsewhere, func(_ string, g []string) bool { return len(g) == 0 })
+	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -238,6 +261,11 @@ func nativeLanes(all []*Target) []*nativeLane {
 	return out
 }
 
+// nativeAgent is whether a plugin can go whole to agent id.
+func nativeAgent(id string) bool {
+	return id == "claude" || id == "codex" || id == "claude-desktop" || id == agent.DesktopTwinID
+}
+
 // nativeWants are, by lane, the plugins each is to have, and those it
 // would but loads from elsewhere already.
 func (l *Library) nativeWants(lanes []*nativeLane) (map[string]map[string]*Plugin, map[string][]string) {
@@ -309,13 +337,34 @@ func syncNative(all []*Target, res *Result) (changed bool) {
 	if !nativeDelivery {
 		return false
 	}
-	nativeMu.Lock()
-	defer nativeMu.Unlock()
+	defer nativeLock()()
 	lanes := nativeLanes(all)
+	b := newBackups()
+	// again when the library changed while the commands ran: a plugin
+	// taken out meanwhile is taken out here too. Each round tries once
+	// more what the one before couldn't do, so that one's problems go.
+	for range 3 {
+		had := len(res.Problems)
+		did, again := deliverNative(lanes, b, res)
+		changed = changed || did
+		if !again {
+			break
+		}
+		res.Problems = res.Problems[:had]
+	}
+	if b.dir != "" {
+		res.Backup = b.dir
+	}
+	return changed
+}
+
+// deliverNative is one round of syncNative; again is whether the library
+// has other plugins for the lanes by its end than it had at its start.
+func deliverNative(lanes []*nativeLane, b *backups, res *Result) (changed, again bool) {
 	st, err := readNativeState()
 	if err != nil {
 		res.Problems = append(res.Problems, Problem{Agent: "library", What: "plugins", Error: err.Error()})
-		return false
+		return false, false
 	}
 	var wants map[string]map[string]*Plugin
 	mu.Lock()
@@ -329,22 +378,28 @@ func syncNative(all []*Target, res *Result) (changed bool) {
 	mu.Unlock()
 	if err != nil {
 		res.Problems = append(res.Problems, Problem{Agent: "library", What: "plugins", Error: err.Error()})
-		return false
+		return false, false
 	}
-	b := newBackups()
 	st.Lanes = map[string]string{}
 	for _, ln := range lanes {
 		st.Lanes[ln.key] = ln.agent
-		given := st.Given[ln.key]
-		if given == nil {
-			given = map[string]string{}
-			st.Given[ln.key] = given
+		st.Wanted[ln.key] = nativeTokens(wants[ln.key])
+		if st.Given[ln.key] == nil {
+			st.Given[ln.key] = map[string]string{}
 		}
-		want := wants[ln.key]
-		st.Wanted[ln.key] = map[string]string{}
-		for name, p := range want {
-			st.Wanted[ln.key][name] = nativeToken(p)
+	}
+	// what each is to have is saved before any command runs, for a change
+	// made meanwhile to see it differs (kickNative), and what each was
+	// given after each command, for one stopped halfway to leave nothing
+	// it installed out of the record
+	saved := func() {
+		if err := st.save(); err != nil {
+			res.fail("library", "plugins", err)
 		}
+	}
+	saved()
+	for _, ln := range lanes {
+		given, want := st.Given[ln.key], wants[ln.key]
 		keep := func() bool {
 			for _, p := range ln.files {
 				if err := b.keep(ln.agent, p); err != nil {
@@ -366,6 +421,7 @@ func syncNative(all []*Target, res *Result) (changed bool) {
 				continue
 			}
 			delete(given, name)
+			saved()
 			changed = true
 			res.changed(ln.agent)
 		}
@@ -393,6 +449,7 @@ func syncNative(all []*Target, res *Result) (changed bool) {
 				continue
 			}
 			given[name] = tok
+			saved()
 			changed = true
 			res.changed(ln.agent)
 		}
@@ -404,13 +461,24 @@ func syncNative(all []*Target, res *Result) (changed bool) {
 	}
 	// a lane no longer here (the agent uninstalled) keeps its record: its
 	// files may be back, and nothing can be taken out of them meanwhile
-	if err := st.save(); err != nil {
-		res.fail("library", "plugins", err)
+	mu.Lock()
+	defer mu.Unlock()
+	if l, err = load(); err != nil {
+		return changed, false // the sync's next step says so
 	}
-	if b.dir != "" {
-		res.Backup = b.dir
+	now, _ := l.nativeWants(lanes)
+	return changed, slices.ContainsFunc(lanes, func(ln *nativeLane) bool {
+		return !maps.Equal(nativeTokens(now[ln.key]), st.Wanted[ln.key])
+	})
+}
+
+// nativeTokens are ps' tokens, by name.
+func nativeTokens(ps map[string]*Plugin) map[string]string {
+	out := map[string]string{}
+	for name, p := range ps {
+		out[name] = nativeToken(p)
 	}
-	return changed
+	return out
 }
 
 // kickNative starts a sync in the background when a change left what the
@@ -423,6 +491,16 @@ func (l *Library) kickNative() {
 	}
 	st, err := readNativeState()
 	if err != nil {
+		return
+	}
+	if _, err := os.Lstat(nativeStateFile()); errors.Is(err, fs.ErrNotExist) {
+		// no delivery yet, and so no lanes to compare: a plugin imported
+		// by a command before magpie's first sync
+		if slices.ContainsFunc(l.Plugins, func(b *Plugin) bool {
+			return !b.Off && slices.ContainsFunc(b.Agents, nativeAgent) && l.nativeWhole(b)
+		}) {
+			resync("a plugin change")
+		}
 		return
 	}
 	for key, id := range st.Lanes {

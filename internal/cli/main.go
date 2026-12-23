@@ -489,6 +489,13 @@ func run(args []string) error {
 	aside := stats.PricesAside(servesPages(args))
 	defer func() {
 		agent.SyncCatalogSettled()
+		// nor does it end while a plugin is being taken out of an agent's
+		// own plugins, or put there, behind it (library.Settled)
+		if !servesPages(args) {
+			for _, p := range library.Settled() {
+				fmt.Fprintln(os.Stderr, amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+			}
+		}
 		catalog.Changed = was
 		plugin.ListInBackground(listed)
 		stats.PricesAside(aside)
