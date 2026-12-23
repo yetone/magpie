@@ -1249,6 +1249,20 @@ See `TestSentTellsMagpieFromResend`.
   loop that doesn't end within `loopsEndFor` (10s) is named in the log and
   left running, and none starts once the end has begun
   (`TestGatewayEndWaitsForItsLoops`, `TestGatewayEndBoundsItsWaitForLoops`).
+- The work only the magpie serving a config folder does (`holdServing`,
+  [`serving.go`](../../internal/gateway/serving.go)) is counted in `loops`
+  of its own, on a ctx of its own. `letGo` ends it, waits for it
+  (`loopsEndFor` at most) and only then lets `gateway.serving.lock` go, so
+  the next magpie's never runs beside a renewal or a check-in still ending
+  (#11292). It runs beside the drain, never before or in it, so a stream
+  handed over keeps neither the lock nor the next magpie's work waiting,
+  and a slow loop keeps no drain; a server that fails while its ctx goes on
+  ends its work the same way (`TestServingWorkWaitsForTheOtherMagpie`,
+  `TestServingLockHeldForALoopStillEnding`,
+  `TestServingLockLetGoOfALoopThatNeverEnds`,
+  `TestServingWorkPassesOnDuringTheDrain`, `TestServingWaiterEndsAtOnce`,
+  `TestServingWorkEndsWithAServerThatFails` in
+  [`serving_test.go`](../../internal/gateway/serving_test.go)).
 - An agent's turn (Chat, Responses, Messages, Gemini's generateContent and
   Codex's backend `/responses`) that magpie holds before any route is begun
   for it is watched in `counted` ([`unrouted.go`](../../internal/gateway/unrouted.go);
