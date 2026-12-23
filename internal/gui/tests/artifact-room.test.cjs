@@ -407,6 +407,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(o.crash, undefined, o.crash);
     assert.equal(o.user, true, "the page opened again has the session");
     assert.deepEqual(site.got, [], "the other page was sent nothing");
+    // its QR code is the page's address (site/shares.test.mjs holds the
+    // codes to ones a scanner read; it was a made-up pattern once)
+    await page.click(".qr-btn");
+    const { qrMatrix } = await import(path.resolve(__dirname, "../../../site/shares.js"));
+    const url = await page.textContent(".qr-url");
+    assert.equal(url, site.base + "/a/abcdefghijklmnop");
+    const want = qrMatrix(url).flatMap((r, y) => r.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("");
+    assert.equal(await page.getAttribute(".qr-svg path", "d"), want);
+    if (process.env.QR_SHOT) await page.screenshot({ path: `${process.env.QR_SHOT}-${engine}.png` });
     assert.deepEqual(errors, []);
   });
 

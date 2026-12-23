@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { api, page, content, prune, cleanPath, RATE, MAX_BYTES, CONTENT, MAX_BLOBS, BLOB_RATE } from "./shares.js";
+import { createHash } from "node:crypto";
+import { api, page, content, prune, cleanPath, RATE, MAX_BYTES, CONTENT, MAX_BLOBS, BLOB_RATE, qrMatrix } from "./shares.js";
 import worker from "./worker.js";
 import { bucket } from "./r2stub.mjs";
 import { d1 } from "./d1stub.mjs";
@@ -81,6 +82,26 @@ test("shares: a shared page shows in the frame of its link, its files from the s
   assert.equal(css.headers.get("Content-Type"), "text/css; charset=utf-8");
   // a file the page names that isn't there
   assert.equal((await content(req("GET", `/${got.id}/1/nope.js`, { host: CONTENT, dest: "script" }), s.env)).status, 404);
+});
+
+// The hashes are of codes macOS' own reader (Core Image's CIDetector) read
+// back as these texts, one of each version; the link's QR button showed a
+// made-up pattern no phone could read.
+test("shares: the link's QR code is one a scanner reads", () => {
+  for (const [text, size, sha] of [
+    ["https://a.io/b", 21, "043851ec46a42122"],
+    ["https://a.example/a/abcdef", 25, "591559deb9b41e3e"],
+    ["https://usemagpie.ai/a/abcdefghijklmnop", 29, "756c306308508502"],
+    ["https://share.my-company.example/a/abcdefghijklmnop234567", 33, "744d61c02c643177"],
+    ["https://artifacts.internal.my-company.example/a/abcdefghijklmnop?x=" + "y".repeat(17), 37, "697323b1965d7892"],
+    ["https://usemagpie.ai/a/" + "z".repeat(83), 41, "9136d9403d8fc095"],
+    ["http://127.0.0.1:51234/a/名字", 29, "055d849111ff083e"],
+  ]) {
+    const rows = qrMatrix(text).map((r) => r.map(Number).join(""));
+    assert.equal(rows.length, size, text);
+    assert.equal(createHash("sha256").update(rows.join("\n")).digest("hex").slice(0, 16), sha, text);
+  }
+  assert.equal(qrMatrix("z".repeat(107)), null, "over 106 bytes there is none, and the address stands alone");
 });
 
 test("shares: the content host opened at the top goes to the link, with the bar", async () => {
