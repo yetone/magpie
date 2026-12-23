@@ -1,6 +1,7 @@
-// First Details must measure the settings it will show, including the lazy
-// Long conversations row. Hold each read rather than racing a wall-clock
-// delay; sample the sheet's last animation frame and its natural height.
+// First Details must measure the settings it will show, every row a lazy
+// script draws included. Hold each read rather than racing a wall-clock
+// delay; sample the sheet's last animation frame and its natural height, that
+// once every such script has run, so a row that comes late has come.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -11,6 +12,21 @@ const { agentRow } = require("./reader.cjs");
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const languages = ["en", "zh", "zh-TW", "ja", "de"];
 const row = (id) => `.row.agent[data-id="${id}"]`;
+// the scripts that draw a row of an agent's Details (agentrows.js)
+const ROWS = ["agentabout", "agentcompact", "agentmask", "agentspeed", "agentsuffix", "agentwindow", "hermesrows", "kimisub", "menucap", "ompadvisor"];
+const models = [{ value: "magpie/relay/m1", label: "m1", ref: "relay/m1" }, { value: "magpie/relay/m2", label: "m2", ref: "relay/m2" }];
+const own = (key, value = "", ...values) => ({ key, label: key.replace(/_/g, " "), value, options: values.length ? values.map((v) => ({ value: v })) : models });
+// agents with rows of their own: omp's Advisor and what its model menu
+// leaves out, Kimi Code's Subagents, Hermes' side tasks, a model with a fast
+// tier, and an agent with no model to set
+const OWN = [
+  { ...agentRow("omp", "omp"), models: { shown: 3, listed: 3, menu: 2, by: [{ name: "Relay", icon: "generic", n: 3 }] },
+    fields: [own("model", "magpie/relay/m1"), own("advisor", "magpie/relay/m2"), own("advisor_review", "turn", "off", "turn", "agent-end"), own("advisor_wait", "", "off", "1", "strict"), own("advisor_wake", "", "nit", "concern", "blocker")] },
+  { ...agentRow("kimi", "Kimi Code"), fields: [own("model", "magpie/relay/m1"), own("subagent_model"), own("subagent_pool"), own("subagent_effort", "", "", "off", "high")] },
+  { ...agentRow("hermes", "Hermes"), fields: [own("model", "magpie/relay/m1"), ...["vision", "review", "memory"].map((k) => ({ ...own("aux:" + k), label: k, quiet: true }))] },
+  { ...agentRow("opencode", "OpenCode"), fields: [{ ...own("model", "magpie/relay/m1"), options: [{ ...models[0], fastFor: "opencode", ultraOk: true }, models[1]] }] },
+  { ...agentRow("aider", "Aider"), fields: [], models: { shown: 1, listed: 1, by: [{ name: "Relay", icon: "generic", n: 1 }] } },
+];
 const link = (page, id) => page.locator(row(id) + " .ag-link");
 function held() {
   let release;
@@ -18,13 +34,14 @@ function held() {
   return { promise, release };
 }
 
-async function openPage(t, engine, lang = "en", width = 1180, reducedMotion = "no-preference") {
+// late: a script held till it is let go
+async function openPage(t, engine, lang = "en", width = 1180, reducedMotion = "no-preference", { late = "", query = "" } = {}) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await browser.newPage({ viewport: { width, height: 1000 }, reducedMotion });
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(60000);
-  const errors = [], settingsAsked = held(), settings = held(), compactAsked = held(), compact = held();
-  t.after(async () => { settings.release(); compact.release(); await browser.close(); });
+  const errors = [], settingsAsked = held(), settings = held(), compactAsked = held(), compact = held(), lateAsked = held(), script = held();
+  t.after(async () => { settings.release(); compact.release(); script.release(); await browser.close(); });
   let reads = 0, fail = false;
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
@@ -43,7 +60,7 @@ async function openPage(t, engine, lang = "en", width = 1180, reducedMotion = "n
     const url = new URL(route.request().url()), json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs={lang:${JSON.stringify(lang)},theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return json({ agents: [agentRow("codex", "Codex"), agentRow("claude", "Claude Code"), agentRow("grok", "Grok Build"), agentRow("goose", "Goose")], profiles: [], settings: { lang, theme: "light" } });
+    if (url.pathname === "/api/state") return json({ agents: [agentRow("codex", "Codex"), agentRow("claude", "Claude Code"), agentRow("grok", "Grok Build"), agentRow("goose", "Goose"), ...OWN], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/settings") {
       reads++;
       settingsAsked.release();
@@ -57,19 +74,22 @@ async function openPage(t, engine, lang = "en", width = 1180, reducedMotion = "n
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.pathname === "/agentcompact.js") { compactAsked.release(); await compact.promise; }
+    if (late && url.pathname === `/${late}.js`) { lateAsked.release(); await script.promise; }
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
     try { await route.fulfill({ body: await fs.readFile(file), contentType }); }
     catch { await route.fulfill({ status: 404, body: "" }); }
   });
-  await page.goto("http://magpie.test/?view=agents");
-  await link(page, "codex").waitFor();
-  return { page, errors, settingsAsked, settings, compactAsked, compact, reads: () => reads, fail: (v) => { fail = v; } };
+  await page.goto("http://magpie.test/?view=agents" + query);
+  // the menu bar panel's rows have no Details, only their menu
+  await page.locator(row("codex") + (query ? " .ag-handle" : " .ag-link")).waitFor();
+  return { page, errors, settingsAsked, settings, compactAsked, compact, lateAsked, script, reads: () => reads, fail: (v) => { fail = v; } };
 }
 
 async function slideEndsWhole(page, id) {
   await page.waitForFunction(() => detailSlides.length > 0);
-  const heights = await page.evaluate(async (selector) => {
+  const heights = await page.evaluate(async ([selector, rows]) => {
+    await Promise.all(rows.map((m) => import(`/${m}.js`)));
     const run = detailSlides.at(-1), box = document.querySelector(selector);
     await run.ready;
     run.currentTime = run.effect.getTiming().duration - 1;
@@ -78,7 +98,7 @@ async function slideEndsWhole(page, id) {
     await run.finished;
     await new Promise(requestAnimationFrame);
     return [before, box.getBoundingClientRect().height];
-  }, row(id));
+  }, [row(id), ROWS]);
   assert(Math.abs(heights[1] - heights[0]) < 1, `Details must end without a height jump: ${heights.join(" -> ")}`);
   return heights[1];
 }
@@ -171,18 +191,89 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(f.errors, []);
   });
 
-  test(`${engine}: a late settings read cannot replace the agent clicked next`, async (t) => {
+  // what each agent has of its own, there before its sheet is measured
+  const more = { omp: [".ag-advisor", ".ag-menu-cap", ".agent-window"], kimi: ['[data-key="subagent_pool"]', ".agent-window"], hermes: ['[data-key^="aux:"]', ".agent-window"], opencode: [".agent-window"], goose: [".agent-window"] };
+  for (const [id, rows] of Object.entries(more)) test(`${engine}: ${id}'s first Details has its own rows and ends at its full height`, async (t) => {
     const f = await openPage(t, engine), { page } = f;
+    f.settings.release(); f.compact.release();
+    await link(page, id).click();
+    await page.waitForFunction(() => detailSlides.length > 0);
+    for (const r of rows) assert(await page.locator(`${row(id)} .ag-exp ${r}`).count() > 0, `${r} as the sheet opens`);
+    const full = await slideEndsWhole(page, id);
+    await link(page, id).click();
+    await page.evaluate(async () => { const run = detailSlides.at(-1); run.finish(); await run.finished; });
+    await page.locator(row(id) + " .ag-exp").waitFor({ state: "detached" });
+    await link(page, id).click();
+    assert.equal(await slideEndsWhole(page, id), full, "warm Details opens to the same full height");
+    assert.deepEqual(f.errors, []);
+  });
+
+  // the script of a row, and an agent that has the row: held, nothing opens
+  for (const [late, id] of [["agentwindow", "goose"], ["ompadvisor", "omp"], ["menucap", "omp"], ["agentsuffix", "omp"], ["kimisub", "kimi"], ["hermesrows", "hermes"], ["agentspeed", "opencode"]]) {
+    test(`${engine}: ${id}'s first Details waits for ${late}.js`, async (t) => {
+      const f = await openPage(t, engine, "en", 1180, "no-preference", { late }), { page } = f;
+      f.settings.release(); f.compact.release();
+      await link(page, id).click();
+      await f.lateAsked.promise;
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      assert.equal(await page.locator(row(id) + " .ag-exp").count(), 0, "no Details short of a row");
+      f.script.release();
+      await slideEndsWhole(page, id);
+      assert.deepEqual(f.errors, []);
+    });
+  }
+
+  test(`${engine}: an agent's settings sheet opens whole, its Context window last`, async (t) => {
+    const f = await openPage(t, engine, "en", 420, "reduce", { late: "ompadvisor", query: "&mode=panel" }), { page } = f;
+    const sheet = page.locator("#modal .editor.agent-prefs");
+    const open = async () => {
+      await page.locator(row("omp") + " .ag-handle").click();
+      await page.getByRole("menuitem", { name: "omp settings" }).click();
+    };
+    f.settings.release(); f.compact.release();
+    await open();
+    await f.lateAsked.promise;
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await sheet.count(), 0, "no sheet short of a row");
+    f.script.release();
+    for (const how of ["cold", "warm"]) {
+      if (how === "warm") await open();
+      await sheet.waitFor();
+      const [names, before, after] = await sheet.evaluate(async (e, rows) => {
+        const names = [...e.querySelector(".list").children].filter((r) => r.matches(".row")).map((r) => r.classList[2] || r.id), before = e.getBoundingClientRect().height;
+        await Promise.all(rows.map((m) => import(`/${m}.js`)));
+        await new Promise(requestAnimationFrame);
+        return [names, before, e.getBoundingClientRect().height];
+      }, ROWS);
+      assert.equal(names.filter((n) => n === "ag-advisor").length, 3, `${how}: ${names}`);
+      assert.equal(names.at(-1), "agent-window", `${how}: ${names}`);
+      assert.equal(after, before, `${how}: the sheet grows once open`);
+      await page.keyboard.press("Escape");
+      await page.locator("#modal").waitFor({ state: "hidden" });
+    }
+    assert.deepEqual(f.errors, []);
+  });
+
+  // Goose has a Context window, so its Details waits for the settings too
+  // (#6369); Aider has no model to set, and opens while they are read
+  for (const next of ["goose", "aider"]) test(`${engine}: a late settings read cannot replace ${next}, clicked next`, async (t) => {
+    const f = await openPage(t, engine), { page } = f, waits = next === "goose";
+    f.compact.release();
     await link(page, "codex").click();
     await f.settingsAsked.promise;
-    await link(page, "goose").click();
-    await slideEndsWhole(page, "goose");
+    await link(page, next).click();
+    if (waits) {
+      await page.locator(row(next) + ' .ag-link[aria-busy="true"]').waitFor();
+      assert.equal(await page.locator(".row.agent .ag-exp").count(), 0, "nothing opens short of its settings");
+    } else await slideEndsWhole(page, next);
     const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/settings");
-    f.settings.release(); f.compact.release();
+    f.settings.release();
     await answered;
-    await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="codex"] .ag-link').hasAttribute("aria-busy"));
+    await page.waitForFunction(() => !document.querySelector(".row.agent .ag-link[aria-busy]"));
+    if (waits) await slideEndsWhole(page, next);
     assert.equal(await page.locator(row("codex") + " .ag-exp").count(), 0);
-    assert.equal(await link(page, "goose").getAttribute("aria-expanded"), "true");
+    assert.equal(await link(page, "codex").getAttribute("aria-expanded"), "false");
+    assert.equal(await link(page, next).getAttribute("aria-expanded"), "true");
     assert.deepEqual(f.errors, []);
   });
 

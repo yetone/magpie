@@ -150,14 +150,21 @@ window's do the same when it loses focus. Guarded by
 
 In the main window, `expandLink` in
 [`app.js`](../../internal/gui/assets/app.js) reads an agent's own settings
-and loads its Long conversations controls before drawing and measuring its
-opened row. While these are loading, Details shows Loading and is disabled.
+and loads every script that draws a row of it (`agentrows.js`, which imports
+them all: a script that came after the measure put its row, the Context
+window's say, under a slide already sized without it) before drawing and
+measuring its opened row. Codex's background compaction is a row of Settings
+that Details borrows, so its first draw (`drawCodexAsync`, kept by name in
+`modWait`) is waited for too. An agent's settings sheet waits for the same.
+While these are loading, Details shows Loading and is disabled.
 A failed read keeps the row closed, reports the error and allows retry.
 A later agent click or leaving Agents supersedes the pending opening.
 Once prepared, the row slides to its full height; reduced motion opens it
 at once. Later openings reuse the settings and controls already loaded.
-`agent-details-ready.test.cjs` holds both responses and checks the final
-animation frame against the natural height in both engines and five languages.
+A script that adds a row to Details goes in `agentrows.js`.
+`agent-details-ready.test.cjs` holds each response and each script and checks
+the final animation frame against the natural height in both engines and five
+languages.
 
 ### Room for the agent's model list
 

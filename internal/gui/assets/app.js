@@ -1696,19 +1696,14 @@ function expandLink(a) {
     const want = open ? null : a.id;
     const wired = !!(want && a.wired && !a.cliMissing);
     const own = wired && agentPrefsOf(a);
-    // its sheet's rows (agentcompact.js: Context window, a plugin agent's
-    // settings, Advanced) drawn with it, so it measures once
-    const compact = own && !window.agentCompactFill;
-    // and Kimi Code's Subagents line (kimisub.js) and Hermes's other
-    // profiles and side tasks (hermesrows.js) are there to measure
-    const kim = wired && subLine(a) && !window.kimiSubLine, spd = wired && speedOf(a) && !window.speedField, hrm = wired && a.fields.some(hermesBot) && !window.hermesRows;
-    const abt = !!(want && hasAgentAbout(a) && !window.agentAboutRows), msk = !!(want && a.wired && !window.agentMaskRow);
+    // every row it may hold is there to measure (agentrows.js, #6373)
+    const rows = want && !window.agentRows;
     // sheet measures once: its settings are read first (#5360, chiperman)
-    if ((own && (!prefs || compact)) || kim || spd || hrm || abt || msk) {
+    if ((own && !prefs) || rows) {
       const label = [...b.childNodes];
       b.disabled = true;
       saving(b, t("Loading…"));
-      try { await Promise.all([own && !prefs && loadSettings(), compact && import("./agentcompact.js"), kim && import("./kimisub.js"), spd && import("./agentspeed.js"), hrm && import("./hermesrows.js"), abt && import("./agentabout.js"), msk && import("./agentmask.js")]); }
+      try { await agentRowsIn(own && !prefs); }
       catch (e) { if (request === agentExpandRequest && b.isConnected) statusErr(e); return; }
       finally { b.disabled = false; doneSaving(b); b.replaceChildren(...label); }
       if (request !== agentExpandRequest || !b.isConnected || view !== "agents") return;
@@ -19807,10 +19802,12 @@ let mirrorEditing = false, mirrorDraft = "", mirrorErr = "";
 // window[name] may be index.html's element of that id (#trayWindowsRow).
 // modDrawing: the draws of modules still being loaded, which a jump to a
 // row they draw (openSettingsAt) waits for
+// modWait: each one's own, by its name.
 let modDrawing = Promise.resolve();
+const modWait = {};
 function modDraw(name, load, f, e = () => {}) {
   if (typeof window[name] == "function") return f();
-  const p = load().then(f, e);
+  const p = modWait[name] = load().then(f, e);
   modDrawing = Promise.all([modDrawing, p]);
   return p;
 }
@@ -20760,10 +20757,10 @@ function telemetryRow(a) {
 const OMP_ADVISOR = ["advisor_review", "advisor_wait", "advisor_wake"], ompAdvisorKey = (f) => OMP_ADVISOR.includes(f.key), ompAdvisorHas = (a) => a.fields.some((f) => f.key === OMP_ADVISOR[0]);
 function ompAdvisorIn(list, a) {
   if (!ompAdvisorHas(a)) return;
-  const at = el("span");
+  const at = el("span"), put = () => at.replaceWith(...ompAdvisorRows(a));
   at.hidden = true;
   list.append(at);
-  import("./ompadvisor.js").then(() => at.replaceWith(...ompAdvisorRows(a)), () => {});
+  window.ompAdvisorRows ? put() : import("./ompadvisor.js").then(put, () => {});
 }
 const PREFS_GLYPH = "M2.75 4.75h10.5M2.75 11.25h10.5M5.75 3.25v3M10.25 9.75v3";
 let agentPrefRowEls = null;
@@ -20776,22 +20773,26 @@ function homeAgentPrefRows() {
   for (const r of agentPrefRowEls) if (!r.isConnected) box.append(r);
 }
 
+// agentRowsIn: every row an agent's settings hold is there and drawn:
+// Codex's background compaction is Settings' own, drawn once its script is in
+const agentRowsIn = (read) => Promise.all([read && loadSettings(), import("./agentrows.js")]).then(() => modWait.drawCodexAsync);
 // openAgentPrefs: the agent's own settings in a sheet, as the Manage
 // agents one opens; the settings read first, so it opens on what is set
 async function openAgentPrefs(a) {
   const ids = agentPrefsOf(a);
   if (!ids) return;
-  // its masking among them too (agentmask.js)
-  try { await Promise.all([loadSettings(), a.wired && !window.agentMaskPref && import("./agentmask.js")]); } catch (e) { return statusErr(e); }
+  // every row of it too (agentrows.js), so it opens whole
+  try { await agentRowsIn(true); } catch (e) { return statusErr(e); }
   homeAgentPrefRows();
   const ed = el("div", "editor agent-prefs");
   const head = el("div", "ehead");
   head.append(el("b", "", t("{agent} settings", { agent: a.name })));
   const list = el("div", "list prefs");
   for (const id of ids) list.append($("#" + id));
-  agentCompactIn(list, ids, a);
   if (a.telemetry) list.append(telemetryRow(a));
   ompAdvisorIn(list, a);
+  // last, as in Details
+  agentCompactIn(list, ids, a);
   const bar = el("div", "bar");
   const done = el("button", "primary", t("Done"));
   done.type = "button";

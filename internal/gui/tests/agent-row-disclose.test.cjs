@@ -68,7 +68,12 @@ const isOpen = (page, r = codex) => page.evaluate((r) => {
   const row = document.querySelector(r);
   return { open: row.classList.contains("expanded") && !!row.querySelector(":scope > .ag-exp"), aria: row.querySelector(":scope > .ag-link")?.getAttribute("aria-expanded") ?? null };
 }, r);
-const quiet = (page) => page.waitForTimeout(600); // the sheet slides
+// an opening waits for its rows' scripts and the settings (the link says
+// Loading…), then the sheet slides
+const quiet = async (page) => {
+  await page.locator(".ag-link:disabled").waitFor({ state: "detached" });
+  await page.waitForTimeout(600);
+};
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
