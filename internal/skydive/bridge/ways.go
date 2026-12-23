@@ -176,16 +176,47 @@ func openDoor(at netip.Addr) (*door, error) {
 }
 
 func listen(at netip.AddrPort) (*net.UDPConn, error) {
-	var addr *net.UDPAddr
-	if at.IsValid() {
-		addr = net.UDPAddrFromAddrPort(at)
-	}
-	conn, err := net.ListenUDP("udp", addr)
+	return listenOn("udp", net.UDPAddrFromAddrPort(at))
+}
+
+func listenOn(network string, at *net.UDPAddr) (*net.UDPConn, error) {
+	conn, err := net.ListenUDP(network, at)
 	if err == nil { // a full picture comes all at once
 		_ = conn.SetReadBuffer(1 << 20)
 		_ = conn.SetWriteBuffer(1 << 20)
 	}
 	return conn, err
+}
+
+// everywhere is a socket on all of this computer's IPv4 addresses and one on
+// all of its IPv6 ones, either nil where there is none. One for both would
+// do, but for macOS: it gives such a socket a port that another has on one
+// IPv4 address already, and what comes for the port there is the other's.
+type everywhere struct{ v4, v6 *net.UDPConn }
+
+func listenEverywhere() (e everywhere, err error) {
+	var no error
+	e.v4, err = listenOn("udp4", nil)
+	if e.v6, no = listenOn("udp6", nil); no == nil {
+		return e, nil
+	}
+	return e, err
+}
+
+// to is the socket that reaches a, or nil.
+func (e everywhere) to(a netip.Addr) *net.UDPConn {
+	if a.Is4() {
+		return e.v4
+	}
+	return e.v6
+}
+
+func (e everywhere) each(do func(*net.UDPConn)) {
+	for _, c := range []*net.UDPConn{e.v4, e.v6} {
+		if c != nil {
+			do(c)
+		}
+	}
 }
 
 // receive gives took what comes in on conn until ctx ends. took may write

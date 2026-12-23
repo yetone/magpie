@@ -137,7 +137,7 @@ type Bridge struct {
 
 	theirs party // what the client's offer says
 	doors  []*door
-	udp    *net.UDPConn
+	udp    everywhere
 	fars   []*far
 	byAddr map[netip.AddrPort]*far // of those over UDP
 	byName map[netip.AddrPort]*far // by far.as
@@ -179,13 +179,14 @@ func Open(offer string, o Options) (*Bridge, string, error) {
 	}
 	var cands []string
 	if !o.NoUDP {
-		if b.udp, err = listen(netip.AddrPort{}); err != nil {
+		if b.udp, err = listenEverywhere(); err != nil {
 			b.cancel()
 			return nil, "", err
 		}
-		port := b.udp.LocalAddr().(*net.UDPAddr).Port
 		for i, a := range o.Own {
-			cands = append(cands, hostCandidate(i, netip.AddrPortFrom(a, uint16(port))))
+			if c := b.udp.to(a.Unmap()); c != nil {
+				cands = append(cands, hostCandidate(i, netip.AddrPortFrom(a, c.LocalAddr().(*net.UDPAddr).AddrPort().Port())))
+			}
 		}
 	}
 	ours := b.me
@@ -257,15 +258,15 @@ func (b *Bridge) Answer(answer string) (string, error) {
 		}
 	}
 	b.answerDoors(&b.up)
-	if b.udp != nil {
+	b.udp.each(func(c *net.UDPConn) {
 		b.wg.Go(func() {
-			receive(b.ctx, b.udp, func(p []byte, from netip.AddrPort) {
+			receive(b.ctx, c, func(p []byte, from netip.AddrPort) {
 				if f := b.byAddr[from]; f != nil {
 					b.fromFar(f, p)
 				}
 			})
 		})
-	}
+	})
 	b.start = time.Now()
 	b.begun.Store(true)
 	b.wg.Go(b.watch)
@@ -294,12 +295,16 @@ func (b *Bridge) reach(to []relay.Far) {
 			f.way = &way{name: t.String(), send: func(p []byte) { f.out.Add(int64(len(p))); b.queue(f, p) }}
 		} else {
 			at, err := netip.ParseAddrPort(t.Addr)
-			if err != nil || b.udp == nil {
+			if err != nil {
 				continue
 			}
 			f.udp = netip.AddrPortFrom(at.Addr().Unmap(), at.Port())
+			udp := b.udp.to(f.udp.Addr())
+			if udp == nil {
+				continue
+			}
 			f.way = &way{name: t.String(), send: func(p []byte) {
-				if _, err := b.udp.WriteToUDPAddrPort(p, f.udp); err != nil {
+				if _, err := udp.WriteToUDPAddrPort(p, f.udp); err != nil {
 					b.failed(f, err)
 					return
 				}
@@ -675,9 +680,7 @@ func (b *Bridge) finish(left *end, st Stats) {
 	for _, d := range b.doors {
 		d.conn.Close()
 	}
-	if b.udp != nil {
-		b.udp.Close()
-	}
+	b.udp.each(func(c *net.UDPConn) { c.Close() })
 	for _, f := range b.fars {
 		f.mu.Lock() // who saw b on has started what it starts
 		f.mu.Unlock()
