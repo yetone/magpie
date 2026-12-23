@@ -22,6 +22,8 @@ null means this view can't run it (not declared, a shared copy, or a capability 
 Who views it: a page opens on this computer, from magpie, and its viewer is its owner; db, assets and sample keep their data in magpie here. A link the user shares on usemagpie.ai shows a copy of the page to anyone with it. There db, user and room work for its visitors: they sign in on the link's page (level "interact", guest: true), and one not signed in only views (level "view", not in the room). Every other capability but permissions resolves null there, so a page that may be shared works without them (show the data the version embeds, or say it is read-only).
 
 Values from db, a model's answer or a file are never markup: set them with textContent, or escape & < > " ' before they join HTML.
+
+Offline bundled libraries (served from magpie, no internet required): /a/_libs/chart.js (Chart / MagpieChart), /a/_libs/grid.js (MagpieGrid), /a/_libs/mermaid.js (mermaid / MagpieMermaid), /a/_libs/marked.js (marked / MagpieMarked), plus /a/_libs/manifest.json (and any extra scripts placed in ~/.magpie/artifacts/_libs/).
 `
 
 var guideCaps = []struct{ name, text string }{

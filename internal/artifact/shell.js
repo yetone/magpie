@@ -45,11 +45,11 @@
 
   // -- words ------------------------------------------------------------
   var WORDS = {
-    zh: { "Comment": "评论", "Comments": "评论", "Add comments": "添加评论", "Add a comment": "添加评论", "Reply": "回复", "Send to {agent}": "发给 {agent}", "Choose an agent": "选择 agent", "Open": "未解决", "Resolved": "已解决", "Resolve": "解决", "Reopen": "重新打开", "Delete": "删除", "Delete?": "确定删除？", "Edit": "编辑", "Edited": "已编辑", "Attach image": "添加图片", "Remove image": "移除图片", "Mute": "静音", "Unmute": "取消静音", "Allow once": "仅此次允许", "Close": "关闭", "Stop": "停止", "Try again": "重试", "{agent} is working…": "{agent} 正在处理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 没能完成：{error}", "It quit before answering.": "它还没回答就退出了。", "No comments yet": "还没有评论", "No resolved comments": "没有已解决的评论", "Comment on the page": "评论整个页面", "You": "你", "The whole page": "整个页面", "Couldn't post: {error}": "没能发出：{error}", "1 reply": "1 条回复", "{n} replies": "{n} 条回复", "magpie can't be reached": "连不上 magpie", "No agent can take it on this computer": "这台电脑上没有能处理它的 agent", "Save “{name}”?": "保存“{name}”？", "Save": "保存", "Cancel": "取消", "Reading aloud": "正在朗读", "Listening": "正在听", "Let “{name}” take dictation?": "允许“{name}”听写？", "It gets the words you say, never the sound.": "它只拿到你说的文字，拿不到声音。", "Allow": "允许", "Don't allow": "不允许", "Ask": "询问", "Permissions": "权限", "Dictation": "听写", "Let “{name}” use {server}?": "允许“{name}”使用 {server}？", "It can run {tools} as you.": "它能以你的身份运行 {tools}。", "Let “{name}” read the files in {folder}?": "允许“{name}”读取 {folder} 里的文件？", "Files": "文件", "Let “{name}” comment as you?": "允许“{name}”以你的身份评论？", "Clipboard": "剪贴板", "Let “{name}” read your clipboard?": "允许“{name}”读取你的剪贴板？", "Camera": "摄像头", "Microphone": "麦克风", "Location": "位置信息", "MIDI": "MIDI 设备", "Motion sensors": "动作传感器", "Screen share": "屏幕共享", "Speech recognition": "语音识别", "Let “{name}” use {device}?": "允许“{name}”使用{device}？", "Network": "网络访问", "Share": "分享", "Link copied": "已复制链接", "People": "在线成员", "Install as app": "安装为应用", "Install “{name}”?": "安装“{name}”？", "It opens in its own window, always at its newest version.": "它在自己的窗口里打开，总是最新版本。", "Install": "安装", "In Safari, choose File › Add to Dock.": "在 Safari 里选择“文件 › 添加到程序坞”。", "Use the app button in the address bar.": "使用地址栏里的应用按钮。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "这个浏览器不能安装应用。请在 Chrome、Edge 或 Safari 里打开这个页面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由页面保存" },
-    "zh-TW": { "Comment": "留言", "Comments": "留言", "Add comments": "新增留言", "Add a comment": "新增留言", "Reply": "回覆", "Send to {agent}": "傳給 {agent}", "Choose an agent": "選擇 agent", "Open": "未解決", "Resolved": "已解決", "Resolve": "解決", "Reopen": "重新開啟", "Delete": "刪除", "Delete?": "確定刪除？", "Edit": "編輯", "Edited": "已編輯", "Attach image": "附加圖片", "Remove image": "移除圖片", "Mute": "靜音", "Unmute": "取消靜音", "Allow once": "僅此次允許", "Close": "關閉", "Stop": "停止", "Try again": "重試", "{agent} is working…": "{agent} 正在處理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 沒能完成：{error}", "It quit before answering.": "它還沒回答就結束了。", "No comments yet": "還沒有留言", "No resolved comments": "沒有已解決的留言", "Comment on the page": "留言給整個頁面", "You": "你", "The whole page": "整個頁面", "Couldn't post: {error}": "沒能送出：{error}", "1 reply": "1 則回覆", "{n} replies": "{n} 則回覆", "magpie can't be reached": "連不上 magpie", "No agent can take it on this computer": "這台電腦上沒有能處理它的 agent", "Save “{name}”?": "儲存「{name}」？", "Save": "儲存", "Cancel": "取消", "Reading aloud": "正在朗讀", "Listening": "正在聽", "Let “{name}” take dictation?": "允許「{name}」聽寫？", "It gets the words you say, never the sound.": "它只拿到你說的文字，拿不到聲音。", "Allow": "允許", "Don't allow": "不允許", "Ask": "詢問", "Permissions": "權限", "Dictation": "聽寫", "Let “{name}” use {server}?": "允許「{name}」使用 {server}？", "It can run {tools} as you.": "它能以你的身分執行 {tools}。", "Let “{name}” read the files in {folder}?": "允許「{name}」讀取 {folder} 裡的檔案？", "Files": "檔案", "Let “{name}” comment as you?": "允許「{name}」以你的身分留言？", "Clipboard": "剪貼簿", "Let “{name}” read your clipboard?": "允許「{name}」讀取你的剪貼簿？", "Camera": "相機", "Microphone": "麥克風", "Location": "位置資訊", "MIDI": "MIDI 裝置", "Motion sensors": "動作感測器", "Screen share": "螢幕分享", "Speech recognition": "語音辨識", "Let “{name}” use {device}?": "允許「{name}」使用{device}？", "Network": "網路存取", "Share": "分享", "Link copied": "已複製連結", "People": "線上成員", "Install as app": "安裝為應用程式", "Install “{name}”?": "安裝「{name}」？", "It opens in its own window, always at its newest version.": "它在自己的視窗裡開啟，永遠是最新版本。", "Install": "安裝", "In Safari, choose File › Add to Dock.": "在 Safari 裡選擇「檔案 › 加入 Dock」。", "Use the app button in the address bar.": "使用網址列裡的應用程式按鈕。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "這個瀏覽器無法安裝應用程式。請在 Chrome、Edge 或 Safari 裡開啟這個頁面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由頁面儲存" },
-    ja: { "Comment": "コメント", "Comments": "コメント", "Add comments": "コメントを追加", "Add a comment": "コメントを追加", "Reply": "返信", "Send to {agent}": "{agent} に送る", "Choose an agent": "agent を選ぶ", "Open": "未解決", "Resolved": "解決済み", "Resolve": "解決", "Reopen": "再開", "Delete": "削除", "Delete?": "削除しますか？", "Edit": "編集", "Edited": "編集済み", "Attach image": "画像を添付", "Remove image": "画像を削除", "Mute": "ミュート", "Unmute": "ミュート解除", "Allow once": "今回のみ許可", "Close": "閉じる", "Stop": "停止", "Try again": "再試行", "{agent} is working…": "{agent} が作業中…", "Waiting for {agent}…": "{agent} を待っています…", "{agent} couldn't finish: {error}": "{agent} は完了できませんでした：{error}", "It quit before answering.": "回答する前に終了しました。", "No comments yet": "コメントはまだありません", "No resolved comments": "解決済みのコメントはありません", "Comment on the page": "ページ全体にコメント", "You": "あなた", "The whole page": "ページ全体", "Couldn't post: {error}": "投稿できませんでした：{error}", "1 reply": "返信 1 件", "{n} replies": "返信 {n} 件", "magpie can't be reached": "magpie に接続できません", "No agent can take it on this computer": "このコンピュータには対応できる agent がありません", "Save “{name}”?": "「{name}」を保存しますか？", "Save": "保存", "Cancel": "キャンセル", "Reading aloud": "読み上げ中", "Listening": "聞き取り中", "Let “{name}” take dictation?": "「{name}」に音声入力を許可しますか？", "It gets the words you say, never the sound.": "渡るのは話した言葉だけで、音声は渡りません。", "Allow": "許可", "Don't allow": "許可しない", "Ask": "毎回確認", "Permissions": "権限", "Dictation": "音声入力", "Let “{name}” use {server}?": "「{name}」に {server} の使用を許可しますか？", "It can run {tools} as you.": "あなたとして {tools} を実行できます。", "Let “{name}” read the files in {folder}?": "「{name}」に {folder} のファイルの読み取りを許可しますか？", "Files": "ファイル", "Let “{name}” comment as you?": "「{name}」にあなたとしてのコメントを許可しますか？", "Clipboard": "クリップボード", "Let “{name}” read your clipboard?": "「{name}」にクリップボードの読み取りを許可しますか？", "Camera": "カメラ", "Microphone": "マイク", "Location": "位置情報", "MIDI": "MIDI デバイス", "Motion sensors": "モーションセンサー", "Screen share": "画面共有", "Speech recognition": "音声認識", "Let “{name}” use {device}?": "「{name}」に{device}の使用を許可しますか？", "Network": "ネットワーク", "Share": "共有", "Link copied": "リンクをコピーしました", "People": "参加者", "Install as app": "アプリとしてインストール", "Install “{name}”?": "「{name}」をインストールしますか？", "It opens in its own window, always at its newest version.": "専用のウインドウで、常に最新のバージョンで開きます。", "Install": "インストール", "In Safari, choose File › Add to Dock.": "Safari で「ファイル › Dock に追加」を選んでください。", "Use the app button in the address bar.": "アドレスバーのアプリボタンを使ってください。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "このブラウザはアプリをインストールできません。Chrome、Edge または Safari でページを開いてください。", "OK": "OK", "Versions": "バージョン", "Version {n}": "バージョン {n}", "Latest": "最新", "Saved from the page": "ページから保存" },
-    de: { "Comment": "Kommentieren", "Comments": "Kommentare", "Add comments": "Kommentare hinzufügen", "Add a comment": "Kommentar hinzufügen", "Reply": "Antworten", "Send to {agent}": "An {agent} senden", "Choose an agent": "Agent wählen", "Open": "Offen", "Resolved": "Erledigt", "Resolve": "Erledigen", "Reopen": "Wieder öffnen", "Delete": "Löschen", "Delete?": "Löschen?", "Edit": "Bearbeiten", "Edited": "Bearbeitet", "Attach image": "Bild anhängen", "Remove image": "Bild entfernen", "Mute": "Stummschalten", "Unmute": "Ton einschalten", "Allow once": "Einmal erlauben", "Close": "Schließen", "Stop": "Stoppen", "Try again": "Erneut versuchen", "{agent} is working…": "{agent} arbeitet…", "Waiting for {agent}…": "Wartet auf {agent}…", "{agent} couldn't finish: {error}": "{agent} wurde nicht fertig: {error}", "It quit before answering.": "Beendet, bevor eine Antwort kam.", "No comments yet": "Noch keine Kommentare", "No resolved comments": "Keine erledigten Kommentare", "Comment on the page": "Die ganze Seite kommentieren", "You": "Du", "The whole page": "Die ganze Seite", "Couldn't post: {error}": "Nicht gesendet: {error}", "1 reply": "1 Antwort", "{n} replies": "{n} Antworten", "magpie can't be reached": "magpie ist nicht erreichbar", "No agent can take it on this computer": "Kein Agent auf diesem Computer kann es übernehmen", "Save “{name}”?": "„{name}“ sichern?", "Save": "Sichern", "Cancel": "Abbrechen", "Reading aloud": "Wird vorgelesen", "Listening": "Hört zu", "Let “{name}” take dictation?": "„{name}“ Diktieren erlauben?", "It gets the words you say, never the sound.": "Die Seite bekommt nur deine Wörter, nie den Ton.", "Allow": "Erlauben", "Don't allow": "Nicht erlauben", "Ask": "Fragen", "Permissions": "Berechtigungen", "Dictation": "Diktieren", "Let “{name}” use {server}?": "„{name}“ {server} verwenden lassen?", "It can run {tools} as you.": "Die Seite kann {tools} in deinem Namen ausführen.", "Let “{name}” read the files in {folder}?": "„{name}“ die Dateien in {folder} lesen lassen?", "Files": "Dateien", "Let “{name}” comment as you?": "„{name}“ in deinem Namen kommentieren lassen?", "Clipboard": "Zwischenablage", "Let “{name}” read your clipboard?": "„{name}“ deine Zwischenablage lesen lassen?", "Camera": "Kamera", "Microphone": "Mikrofon", "Location": "Standort", "MIDI": "MIDI-Geräte", "Motion sensors": "Bewegungssensoren", "Screen share": "Bildschirmfreigabe", "Speech recognition": "Spracherkennung", "Let “{name}” use {device}?": "„{name}“ Zugriff auf {device} erlauben?", "Network": "Netzwerk", "Share": "Teilen", "Link copied": "Link kopiert", "People": "Personen", "Install as app": "Als App installieren", "Install “{name}”?": "„{name}“ installieren?", "It opens in its own window, always at its newest version.": "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Install": "Installieren", "In Safari, choose File › Add to Dock.": "Wähle in Safari „Ablage › Zum Dock hinzufügen“.", "Use the app button in the address bar.": "Nutze die App-Taste in der Adressleiste.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "Dieser Browser kann keine Apps installieren. Öffne die Seite in Chrome, Edge oder Safari.", "OK": "OK", "Versions": "Versionen", "Version {n}": "Version {n}", "Latest": "Aktuell", "Saved from the page": "Von der Seite gespeichert" },
-    ko: { "Comment": "댓글 달기", "Comments": "댓글", "Add comments": "댓글 추가", "Add a comment": "댓글 추가", "Reply": "답글", "Send to {agent}": "{agent}에 보내기", "Choose an agent": "에이전트 선택", "Open": "미해결", "Resolved": "해결됨", "Resolve": "해결", "Reopen": "다시 열기", "Delete": "삭제", "Delete?": "삭제할까요?", "Edit": "편집", "Edited": "편집됨", "Attach image": "이미지 첨부", "Remove image": "이미지 제거", "Mute": "음소거", "Unmute": "음소거 해제", "Allow once": "이번만 허용", "Close": "닫기", "Stop": "중지", "Try again": "다시 시도", "{agent} is working…": "{agent} 작업 중…", "Waiting for {agent}…": "{agent} 기다리는 중…", "{agent} couldn't finish: {error}": "{agent} 작업을 끝내지 못했어요: {error}", "It quit before answering.": "답변하기 전에 종료됐어요.", "No comments yet": "아직 댓글이 없어요", "No resolved comments": "해결된 댓글이 없어요", "Comment on the page": "페이지 전체에 댓글 달기", "You": "나", "The whole page": "페이지 전체", "Couldn't post: {error}": "올리지 못했어요: {error}", "1 reply": "답글 1개", "{n} replies": "답글 {n}개", "magpie can't be reached": "magpie에 연결할 수 없어요", "No agent can take it on this computer": "이 컴퓨터에는 이 일을 맡을 에이전트가 없어요", "Save “{name}”?": "“{name}” 파일을 저장할까요?", "Save": "저장", "Cancel": "취소", "Reading aloud": "소리 내어 읽는 중", "Listening": "듣는 중", "Let “{name}” take dictation?": "“{name}”에 받아쓰기를 허용할까요?", "It gets the words you say, never the sound.": "말한 내용만 전달되고 소리는 전달되지 않아요.", "Allow": "허용", "Don't allow": "허용 안 함", "Ask": "매번 묻기", "Permissions": "권한", "Dictation": "받아쓰기", "Let “{name}” use {server}?": "“{name}”에 {server} 사용을 허용할까요?", "It can run {tools} as you.": "내 권한으로 {tools} 툴을 실행할 수 있어요.", "Let “{name}” read the files in {folder}?": "“{name}”에 {folder} 폴더의 파일 읽기를 허용할까요?", "Files": "파일", "Let “{name}” comment as you?": "“{name}”에 내 이름으로 댓글 달기를 허용할까요?", "Clipboard": "클립보드", "Let “{name}” read your clipboard?": "“{name}”에 클립보드 읽기를 허용할까요?", "Camera": "카메라", "Microphone": "마이크", "Location": "위치 정보", "MIDI": "MIDI 장치", "Motion sensors": "동작 센서", "Screen share": "화면 공유", "Speech recognition": "음성 인식", "Let “{name}” use {device}?": "“{name}”에 {device} 사용을 허용할까요?", "Network": "네트워크", "Share": "공유", "Link copied": "링크 복사됨", "People": "참여자", "Install as app": "앱으로 설치", "Install “{name}”?": "“{name}” 앱을 설치할까요?", "It opens in its own window, always at its newest version.": "전용 창에서 항상 최신 버전으로 열려요.", "Install": "설치", "In Safari, choose File › Add to Dock.": "Safari에서 파일 › Dock에 추가를 선택해 주세요.", "Use the app button in the address bar.": "주소창의 앱 버튼을 사용해 주세요.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "이 브라우저에서는 앱을 설치할 수 없어요. Chrome, Edge 또는 Safari에서 페이지를 열어 주세요.", "OK": "확인", "Versions": "버전", "Version {n}": "버전 {n}", "Latest": "최신", "Saved from the page": "페이지에서 저장함" }
+    zh: { "Comment": "评论", "Comments": "评论", "Add comments": "添加评论", "Add a comment": "添加评论", "Reply": "回复", "Send to {agent}": "发给 {agent}", "Choose an agent": "选择 agent", "Open": "未解决", "Resolved": "已解决", "Resolve": "解决", "Reopen": "重新打开", "Delete": "删除", "Delete?": "确定删除？", "Edit": "编辑", "Edited": "已编辑", "Attach image": "添加图片", "Remove image": "移除图片", "Mute": "静音", "Unmute": "取消静音", "Allow once": "仅此次允许", "Close": "关闭", "Stop": "停止", "Try again": "重试", "{agent} is working…": "{agent} 正在处理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 没能完成：{error}", "It quit before answering.": "它还没回答就退出了。", "No comments yet": "还没有评论", "No resolved comments": "没有已解决的评论", "Comment on the page": "评论整个页面", "You": "你", "The whole page": "整个页面", "Couldn't post: {error}": "没能发出：{error}", "1 reply": "1 条回复", "{n} replies": "{n} 条回复", "magpie can't be reached": "连不上 magpie", "No agent can take it on this computer": "这台电脑上没有能处理它的 agent", "Save “{name}”?": "保存“{name}”？", "Save": "保存", "Cancel": "取消", "Reading aloud": "正在朗读", "Listening": "正在听", "Let “{name}” take dictation?": "允许“{name}”听写？", "It gets the words you say, never the sound.": "它只拿到你说的文字，拿不到声音。", "Allow": "允许", "Don't allow": "不允许", "Ask": "询问", "Permissions": "权限", "Dictation": "听写", "Let “{name}” use {server}?": "允许“{name}”使用 {server}？", "It can run {tools} as you.": "它能以你的身份运行 {tools}。", "Let “{name}” read the files in {folder}?": "允许“{name}”读取 {folder} 里的文件？", "Files": "文件", "Let “{name}” comment as you?": "允许“{name}”以你的身份评论？", "Clipboard": "剪贴板", "Let “{name}” read your clipboard?": "允许“{name}”读取你的剪贴板？", "Camera": "摄像头", "Microphone": "麦克风", "Location": "位置信息", "MIDI": "MIDI 设备", "Motion sensors": "动作传感器", "Screen share": "屏幕共享", "Speech recognition": "语音识别", "Let “{name}” use {device}?": "允许“{name}”使用{device}？", "Network": "网络访问", "Share": "分享", "Link copied": "已复制链接", "People": "在线成员", "Install as app": "安装为应用", "Install “{name}”?": "安装“{name}”？", "It opens in its own window, always at its newest version.": "它在自己的窗口里打开，总是最新版本。", "Install": "安装", "In Safari, choose File › Add to Dock.": "在 Safari 里选择“文件 › 添加到程序坞”。", "Use the app button in the address bar.": "使用地址栏里的应用按钮。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "这个浏览器不能安装应用。请在 Chrome、Edge 或 Safari 里打开这个页面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由页面保存", "More": "更多", "Theme": "外观", "System": "跟随系统", "Light": "浅色", "Dark": "深色", "Viewport": "视口宽度", "Full": "全宽", "View source": "查看源代码", "Find in page": "页面内查找", "Export HTML": "导出 HTML", "Export ZIP": "导出 ZIP", "Print": "打印", "Rename page…": "重命名页面…", "Rename": "重命名", "Duplicate": "创建副本", "Duplicated": "已创建副本", "Permissions & storage": "权限与存储", "Storage": "存储", "Database": "数据库", "Assets": "资源文件", "Clear data": "清空数据", "Clear assets": "清空资源", "Copy": "复制", "Copied": "已复制", "No matches": "无匹配", "Previous": "上一个", "Next": "下一个", "Dictate": "语音输入", "All": "全部", "Agents": "Agent", "Filter comments": "筛选评论", "Copy comment link": "复制评论链接", "Following {name}": "正在跟随 {name}", "Follow viewer {name}": "跟随 {name}", "Deleted": "已删除", "{n} docs": "{n} 条文档", "{n} files": "{n} 个文件", "Binary file ({size})": "二进制文件（{size}）", "File too large to preview ({size})": "文件过大无法预览（{size}）", "Title": "标题" },
+    "zh-TW": { "Comment": "留言", "Comments": "留言", "Add comments": "新增留言", "Add a comment": "新增留言", "Reply": "回覆", "Send to {agent}": "傳給 {agent}", "Choose an agent": "選擇 agent", "Open": "未解決", "Resolved": "已解決", "Resolve": "解決", "Reopen": "重新開啟", "Delete": "刪除", "Delete?": "確定刪除？", "Edit": "編輯", "Edited": "已編輯", "Attach image": "附加圖片", "Remove image": "移除圖片", "Mute": "靜音", "Unmute": "取消靜音", "Allow once": "僅此次允許", "Close": "關閉", "Stop": "停止", "Try again": "重試", "{agent} is working…": "{agent} 正在處理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 沒能完成：{error}", "It quit before answering.": "它還沒回答就結束了。", "No comments yet": "還沒有留言", "No resolved comments": "沒有已解決的留言", "Comment on the page": "留言給整個頁面", "You": "你", "The whole page": "整個頁面", "Couldn't post: {error}": "沒能送出：{error}", "1 reply": "1 則回覆", "{n} replies": "{n} 則回覆", "magpie can't be reached": "連不上 magpie", "No agent can take it on this computer": "這台電腦上沒有能處理它的 agent", "Save “{name}”?": "儲存「{name}」？", "Save": "儲存", "Cancel": "取消", "Reading aloud": "正在朗讀", "Listening": "正在聽", "Let “{name}” take dictation?": "允許「{name}」聽寫？", "It gets the words you say, never the sound.": "它只拿到你說的文字，拿不到聲音。", "Allow": "允許", "Don't allow": "不允許", "Ask": "詢問", "Permissions": "權限", "Dictation": "聽寫", "Let “{name}” use {server}?": "允許「{name}」使用 {server}？", "It can run {tools} as you.": "它能以你的身分執行 {tools}。", "Let “{name}” read the files in {folder}?": "允許「{name}」讀取 {folder} 裡的檔案？", "Files": "檔案", "Let “{name}” comment as you?": "允許「{name}」以你的身分留言？", "Clipboard": "剪貼簿", "Let “{name}” read your clipboard?": "允許「{name}」讀取你的剪貼簿？", "Camera": "相機", "Microphone": "麥克風", "Location": "位置資訊", "MIDI": "MIDI 裝置", "Motion sensors": "動作感測器", "Screen share": "螢幕分享", "Speech recognition": "語音辨識", "Let “{name}” use {device}?": "允許「{name}」使用{device}？", "Network": "網路存取", "Share": "分享", "Link copied": "已複製連結", "People": "線上成員", "Install as app": "安裝為應用程式", "Install “{name}”?": "安裝「{name}」？", "It opens in its own window, always at its newest version.": "它在自己的視窗裡開啟，永遠是最新版本。", "Install": "安裝", "In Safari, choose File › Add to Dock.": "在 Safari 裡選擇「檔案 › 加入 Dock」。", "Use the app button in the address bar.": "使用網址列裡的應用程式按鈕。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "這個瀏覽器無法安裝應用程式。請在 Chrome、Edge 或 Safari 裡開啟這個頁面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由頁面儲存", "More": "更多", "Theme": "外觀", "System": "跟隨系統", "Light": "淺色", "Dark": "深色", "Viewport": "視窗寬度", "Full": "全寬", "View source": "檢視原始碼", "Find in page": "在頁面中尋找", "Export HTML": "匯出 HTML", "Export ZIP": "匯出 ZIP", "Print": "列印", "Rename page…": "重新命名頁面…", "Rename": "重新命名", "Duplicate": "建立副本", "Duplicated": "已建立副本", "Permissions & storage": "權限與儲存空間", "Storage": "儲存空間", "Database": "資料庫", "Assets": "資源檔案", "Clear data": "清除資料", "Clear assets": "清除資源", "Copy": "複製", "Copied": "已複製", "No matches": "無符合項目", "Previous": "上一個", "Next": "下一個", "Dictate": "語音輸入", "All": "全部", "Agents": "Agent", "Filter comments": "篩選留言", "Copy comment link": "複製留言連結", "Following {name}": "正在跟隨 {name}", "Follow viewer {name}": "跟隨 {name}", "Deleted": "已刪除", "{n} docs": "{n} 筆文件", "{n} files": "{n} 個檔案", "Binary file ({size})": "二進位檔案（{size}）", "File too large to preview ({size})": "檔案過大無法預覽（{size}）", "Title": "標題" },
+    ja: { "Comment": "コメント", "Comments": "コメント", "Add comments": "コメントを追加", "Add a comment": "コメントを追加", "Reply": "返信", "Send to {agent}": "{agent} に送る", "Choose an agent": "agent を選ぶ", "Open": "未解決", "Resolved": "解決済み", "Resolve": "解決", "Reopen": "再開", "Delete": "削除", "Delete?": "削除しますか？", "Edit": "編集", "Edited": "編集済み", "Attach image": "画像を添付", "Remove image": "画像を削除", "Mute": "ミュート", "Unmute": "ミュート解除", "Allow once": "今回のみ許可", "Close": "閉じる", "Stop": "停止", "Try again": "再試行", "{agent} is working…": "{agent} が作業中…", "Waiting for {agent}…": "{agent} を待っています…", "{agent} couldn't finish: {error}": "{agent} は完了できませんでした：{error}", "It quit before answering.": "回答する前に終了しました。", "No comments yet": "コメントはまだありません", "No resolved comments": "解決済みのコメントはありません", "Comment on the page": "ページ全体にコメント", "You": "あなた", "The whole page": "ページ全体", "Couldn't post: {error}": "投稿できませんでした：{error}", "1 reply": "返信 1 件", "{n} replies": "返信 {n} 件", "magpie can't be reached": "magpie に接続できません", "No agent can take it on this computer": "このコンピュータには対応できる agent がありません", "Save “{name}”?": "「{name}」を保存しますか？", "Save": "保存", "Cancel": "キャンセル", "Reading aloud": "読み上げ中", "Listening": "聞き取り中", "Let “{name}” take dictation?": "「{name}」に音声入力を許可しますか？", "It gets the words you say, never the sound.": "渡るのは話した言葉だけで、音声は渡りません。", "Allow": "許可", "Don't allow": "許可しない", "Ask": "毎回確認", "Permissions": "権限", "Dictation": "音声入力", "Let “{name}” use {server}?": "「{name}」に {server} の使用を許可しますか？", "It can run {tools} as you.": "あなたとして {tools} を実行できます。", "Let “{name}” read the files in {folder}?": "「{name}」に {folder} のファイルの読み取りを許可しますか？", "Files": "ファイル", "Let “{name}” comment as you?": "「{name}」にあなたとしてのコメントを許可しますか？", "Clipboard": "クリップボード", "Let “{name}” read your clipboard?": "「{name}」にクリップボードの読み取りを許可しますか？", "Camera": "カメラ", "Microphone": "マイク", "Location": "位置情報", "MIDI": "MIDI デバイス", "Motion sensors": "モーションセンサー", "Screen share": "画面共有", "Speech recognition": "音声認識", "Let “{name}” use {device}?": "「{name}」に{device}の使用を許可しますか？", "Network": "ネットワーク", "Share": "共有", "Link copied": "リンクをコピーしました", "People": "参加者", "Install as app": "アプリとしてインストール", "Install “{name}”?": "「{name}」をインストールしますか？", "It opens in its own window, always at its newest version.": "専用のウインドウで、常に最新のバージョンで開きます。", "Install": "インストール", "In Safari, choose File › Add to Dock.": "Safari で「ファイル › Dock に追加」を選んでください。", "Use the app button in the address bar.": "アドレスバーのアプリボタンを使ってください。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "このブラウザはアプリをインストールできません。Chrome、Edge または Safari でページを開いてください。", "OK": "OK", "Versions": "バージョン", "Version {n}": "バージョン {n}", "Latest": "最新", "Saved from the page": "ページから保存", "More": "その他", "Theme": "テーマ", "System": "システム", "Light": "ライト", "Dark": "ダーク", "Viewport": "表示幅", "Full": "全幅", "View source": "ソースを表示", "Find in page": "ページ内検索", "Export HTML": "HTML を書き出す", "Export ZIP": "ZIP を書き出す", "Print": "印刷", "Rename page…": "ページ名を変更…", "Rename": "名前を変更", "Duplicate": "複製", "Duplicated": "複製しました", "Permissions & storage": "権限とストレージ", "Storage": "ストレージ", "Database": "データベース", "Assets": "アセット", "Clear data": "データを消去", "Clear assets": "アセットを消去", "Copy": "コピー", "Copied": "コピーしました", "No matches": "一致なし", "Previous": "前へ", "Next": "次へ", "Dictate": "音声入力", "All": "すべて", "Agents": "エージェント", "Filter comments": "コメントを絞り込む", "Copy comment link": "コメントのリンクをコピー", "Following {name}": "{name} をフォロー中", "Follow viewer {name}": "{name} をフォロー", "Deleted": "削除しました", "{n} docs": "{n} 件のドキュメント", "{n} files": "{n} 件のファイル", "Binary file ({size})": "バイナリファイル（{size}）", "File too large to preview ({size})": "ファイルが大きすぎてプレビューできません（{size}）", "Title": "タイトル" },
+    de: { "Comment": "Kommentieren", "Comments": "Kommentare", "Add comments": "Kommentare hinzufügen", "Add a comment": "Kommentar hinzufügen", "Reply": "Antworten", "Send to {agent}": "An {agent} senden", "Choose an agent": "Agent wählen", "Open": "Offen", "Resolved": "Erledigt", "Resolve": "Erledigen", "Reopen": "Wieder öffnen", "Delete": "Löschen", "Delete?": "Löschen?", "Edit": "Bearbeiten", "Edited": "Bearbeitet", "Attach image": "Bild anhängen", "Remove image": "Bild entfernen", "Mute": "Stummschalten", "Unmute": "Ton einschalten", "Allow once": "Einmal erlauben", "Close": "Schließen", "Stop": "Stoppen", "Try again": "Erneut versuchen", "{agent} is working…": "{agent} arbeitet…", "Waiting for {agent}…": "Wartet auf {agent}…", "{agent} couldn't finish: {error}": "{agent} wurde nicht fertig: {error}", "It quit before answering.": "Beendet, bevor eine Antwort kam.", "No comments yet": "Noch keine Kommentare", "No resolved comments": "Keine erledigten Kommentare", "Comment on the page": "Die ganze Seite kommentieren", "You": "Du", "The whole page": "Die ganze Seite", "Couldn't post: {error}": "Nicht gesendet: {error}", "1 reply": "1 Antwort", "{n} replies": "{n} Antworten", "magpie can't be reached": "magpie ist nicht erreichbar", "No agent can take it on this computer": "Kein Agent auf diesem Computer kann es übernehmen", "Save “{name}”?": "„{name}“ sichern?", "Save": "Sichern", "Cancel": "Abbrechen", "Reading aloud": "Wird vorgelesen", "Listening": "Hört zu", "Let “{name}” take dictation?": "„{name}“ Diktieren erlauben?", "It gets the words you say, never the sound.": "Die Seite bekommt nur deine Wörter, nie den Ton.", "Allow": "Erlauben", "Don't allow": "Nicht erlauben", "Ask": "Fragen", "Permissions": "Berechtigungen", "Dictation": "Diktieren", "Let “{name}” use {server}?": "„{name}“ {server} verwenden lassen?", "It can run {tools} as you.": "Die Seite kann {tools} in deinem Namen ausführen.", "Let “{name}” read the files in {folder}?": "„{name}“ die Dateien in {folder} lesen lassen?", "Files": "Dateien", "Let “{name}” comment as you?": "„{name}“ in deinem Namen kommentieren lassen?", "Clipboard": "Zwischenablage", "Let “{name}” read your clipboard?": "„{name}“ deine Zwischenablage lesen lassen?", "Camera": "Kamera", "Microphone": "Mikrofon", "Location": "Standort", "MIDI": "MIDI-Geräte", "Motion sensors": "Bewegungssensoren", "Screen share": "Bildschirmfreigabe", "Speech recognition": "Spracherkennung", "Let “{name}” use {device}?": "„{name}“ Zugriff auf {device} erlauben?", "Network": "Netzwerk", "Share": "Teilen", "Link copied": "Link kopiert", "People": "Personen", "Install as app": "Als App installieren", "Install “{name}”?": "„{name}“ installieren?", "It opens in its own window, always at its newest version.": "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Install": "Installieren", "In Safari, choose File › Add to Dock.": "Wähle in Safari „Ablage › Zum Dock hinzufügen“.", "Use the app button in the address bar.": "Nutze die App-Taste in der Adressleiste.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "Dieser Browser kann keine Apps installieren. Öffne die Seite in Chrome, Edge oder Safari.", "OK": "OK", "Versions": "Versionen", "Version {n}": "Version {n}", "Latest": "Aktuell", "Saved from the page": "Von der Seite gespeichert", "More": "Mehr", "Theme": "Design", "System": "System", "Light": "Hell", "Dark": "Dunkel", "Viewport": "Ansichtsbreite", "Full": "Voll", "View source": "Quellcode anzeigen", "Find in page": "Auf Seite suchen", "Export HTML": "HTML exportieren", "Export ZIP": "ZIP exportieren", "Print": "Drucken", "Rename page…": "Seite umbenennen…", "Rename": "Umbenennen", "Duplicate": "Duplizieren", "Duplicated": "Dupliziert", "Permissions & storage": "Berechtigungen & Speicher", "Storage": "Speicher", "Database": "Datenbank", "Assets": "Dateien", "Clear data": "Daten löschen", "Clear assets": "Dateien löschen", "Copy": "Kopieren", "Copied": "Kopiert", "No matches": "Keine Treffer", "Previous": "Zurück", "Next": "Weiter", "Dictate": "Diktieren", "All": "Alle", "Agents": "Agents", "Filter comments": "Kommentare filtern", "Copy comment link": "Kommentarlink kopieren", "Following {name}": "Folgt {name}", "Follow viewer {name}": "{name} folgen", "Deleted": "Gelöscht", "{n} docs": "{n} Dokumente", "{n} files": "{n} Dateien", "Binary file ({size})": "Binärdatei ({size})", "File too large to preview ({size})": "Datei zu groß für Vorschau ({size})", "Title": "Titel" },
+    ko: { "Comment": "댓글 달기", "Comments": "댓글", "Add comments": "댓글 추가", "Add a comment": "댓글 추가", "Reply": "답글", "Send to {agent}": "{agent}에 보내기", "Choose an agent": "에이전트 선택", "Open": "미해결", "Resolved": "해결됨", "Resolve": "해결", "Reopen": "다시 열기", "Delete": "삭제", "Delete?": "삭제할까요?", "Edit": "편집", "Edited": "편집됨", "Attach image": "이미지 첨부", "Remove image": "이미지 제거", "Mute": "음소거", "Unmute": "음소거 해제", "Allow once": "이번만 허용", "Close": "닫기", "Stop": "중지", "Try again": "다시 시도", "{agent} is working…": "{agent} 작업 중…", "Waiting for {agent}…": "{agent} 기다리는 중…", "{agent} couldn't finish: {error}": "{agent} 작업을 끝내지 못했어요: {error}", "It quit before answering.": "답변하기 전에 종료됐어요.", "No comments yet": "아직 댓글이 없어요", "No resolved comments": "해결된 댓글이 없어요", "Comment on the page": "페이지 전체에 댓글 달기", "You": "나", "The whole page": "페이지 전체", "Couldn't post: {error}": "올리지 못했어요: {error}", "1 reply": "답글 1개", "{n} replies": "답글 {n}개", "magpie can't be reached": "magpie에 연결할 수 없어요", "No agent can take it on this computer": "이 컴퓨터에는 이 일을 맡을 에이전트가 없어요", "Save “{name}”?": "“{name}” 파일을 저장할까요?", "Save": "저장", "Cancel": "취소", "Reading aloud": "소리 내어 읽는 중", "Listening": "듣는 중", "Let “{name}” take dictation?": "“{name}”에 받아쓰기를 허용할까요?", "It gets the words you say, never the sound.": "말한 내용만 전달되고 소리는 전달되지 않아요.", "Allow": "허용", "Don't allow": "허용 안 함", "Ask": "매번 묻기", "Permissions": "권한", "Dictation": "받아쓰기", "Let “{name}” use {server}?": "“{name}”에 {server} 사용을 허용할까요?", "It can run {tools} as you.": "내 권한으로 {tools} 툴을 실행할 수 있어요.", "Let “{name}” read the files in {folder}?": "“{name}”에 {folder} 폴더의 파일 읽기를 허용할까요?", "Files": "파일", "Let “{name}” comment as you?": "“{name}”에 내 이름으로 댓글 달기를 허용할까요?", "Clipboard": "클립보드", "Let “{name}” read your clipboard?": "“{name}”에 클립보드 읽기를 허용할까요?", "Camera": "카메라", "Microphone": "마이크", "Location": "위치 정보", "MIDI": "MIDI 장치", "Motion sensors": "동작 센서", "Screen share": "화면 공유", "Speech recognition": "음성 인식", "Let “{name}” use {device}?": "“{name}”에 {device} 사용을 허용할까요?", "Network": "네트워크", "Share": "공유", "Link copied": "링크 복사됨", "People": "참여자", "Install as app": "앱으로 설치", "Install “{name}”?": "“{name}” 앱을 설치할까요?", "It opens in its own window, always at its newest version.": "전용 창에서 항상 최신 버전으로 열려요.", "Install": "설치", "In Safari, choose File › Add to Dock.": "Safari에서 파일 › Dock에 추가를 선택해 주세요.", "Use the app button in the address bar.": "주소창의 앱 버튼을 사용해 주세요.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "이 브라우저에서는 앱을 설치할 수 없어요. Chrome, Edge 또는 Safari에서 페이지를 열어 주세요.", "OK": "확인", "Versions": "버전", "Version {n}": "버전 {n}", "Latest": "최신", "Saved from the page": "페이지에서 저장함", "More": "더 보기", "Theme": "테마", "System": "시스템", "Light": "라이트", "Dark": "다크", "Viewport": "화면 너비", "Full": "전체", "View source": "소스 보기", "Find in page": "페이지에서 찾기", "Export HTML": "HTML 내보내기", "Export ZIP": "ZIP 내보내기", "Print": "인쇄", "Rename page…": "페이지 이름 바꾸기…", "Rename": "이름 바꾸기", "Duplicate": "복제", "Duplicated": "복제됨", "Permissions & storage": "권한 및 저장소", "Storage": "저장소", "Database": "데이터베이스", "Assets": "에셋", "Clear data": "데이터 지우기", "Clear assets": "에셋 지우기", "Copy": "복사", "Copied": "복사됨", "No matches": "결과 없음", "Previous": "이전", "Next": "다음", "Dictate": "음성 입력", "All": "전체", "Agents": "에이전트", "Filter comments": "댓글 필터", "Copy comment link": "댓글 링크 복사", "Following {name}": "{name} 팔로우 중", "Follow viewer {name}": "{name} 팔로우", "Deleted": "삭제됨", "{n} docs": "문서 {n}개", "{n} files": "파일 {n}개", "Binary file ({size})": "바이너리 파일 ({size})", "File too large to preview ({size})": "미리보기에는 파일이 너무 커요 ({size})", "Title": "제목" }
   };
   var TAGS = { en: "en", zh: "zh-CN", "zh-TW": "zh-TW", ja: "ja-JP", de: "de-DE", ko: "ko-KR" };
   function sysLang(s) {
@@ -93,7 +93,17 @@
     soundOn: '<path d="M4.5 9.5h3.5l4.5-3.8v12.6L8 14.5H4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     soundOff: '<path d="M4.5 9.5h3.5l4.5-3.8v12.6L8 14.5H4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m16 9.5 4.5 5M20.5 9.5 16 14.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     chevron: '<path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-    install: '<rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v7.5M8.75 12.25 12 15.5l3.25-3.25" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
+    install: '<rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v7.5M8.75 12.25 12 15.5l3.25-3.25" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    more: '<circle cx="6" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18" cy="12" r="1.6" fill="currentColor"/>',
+    code: '<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 6l-3 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    search: '<circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m15.8 15.8 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    download: '<path d="M12 4.5v10.5M8 11.5l4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    print: '<path d="M7 8V4.5h10V8M7 15.5H5.5A2 2 0 0 1 3.5 13.5v-3a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 15.5h-.5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    mic: '<rect x="9" y="3.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    link: '<path d="M10 14l4-4M8.5 10.5l-2 2a3 3 0 0 0 4.2 4.2l2-2M15.5 13.5l2-2a3 3 0 0 0-4.2-4.2l-2 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    shield: '<path d="M12 3.5 5 6.5v5.5c0 4.2 3 7.2 7 8.5 4-1.3 7-4.3 7-8.5V6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+    up: '<path d="m7 14 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
   };
   function icon(name, label, cls) {
     var b = el("button", cls || "icon");
@@ -141,13 +151,55 @@
   // -- state ------------------------------------------------------------
   var threads = [], versions = [], agent = { can: "no_session" }, me = "", latest = C.version, shown = C.version;
   var base = C.base || (C.api || "").replace(/[^/]+\/_api$/, "");
-  var mode = false, tab = "open", drawer = null, pop = null, hoverBox = null, verBtn = null, verMenu = null, verKey = "";
+  var mode = false, tab = "open", drawer = null, pop = null, hoverBox = null, dragBox = null, verBtn = null, verMenu = null, verKey = "";
+  var moreBtn = null, moreMenu = null, srcDrawer = null, findBar = null, renamePop = null, followBar = null;
+  var filterAuthor = "all", filterText = "", hashHandled = false;
+  var THEME_KEY = "magpie.artifact." + C.id + ".theme";
+  var curTheme = (function () {
+    try { var s = localStorage.getItem(THEME_KEY); if (s === "light" || s === "dark" || s === "system") return s; } catch (e) {}
+    return C.theme === "light" || C.theme === "dark" ? C.theme : "system";
+  })();
+  var vpWidth = 0;
+  function applyShellTheme(th) {
+    curTheme = th === "light" || th === "dark" ? th : "system";
+    if (curTheme === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = curTheme;
+    try {
+      if (curTheme === (C.theme || "system")) localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, curTheme);
+    } catch (e) {}
+    toPage({ type: "theme", theme: curTheme });
+  }
+  function applyViewport(w) {
+    vpWidth = w > 0 ? w : 0;
+    document.body.classList.toggle("vp-framed", vpWidth > 0);
+    frame.style.width = vpWidth > 0 ? Math.min(vpWidth, innerWidth) + "px" : "";
+    drawPins();
+  }
+  function shellAPI(op, body) {
+    return fetch(C.api + "/shell", {
+      method: "POST",
+      body: JSON.stringify(Object.assign({ t: C.token, op: op, version: C.pinned ? C.version : shown }, body || {})),
+      headers: { "Content-Type": "text/plain" },
+      cache: "no-store"
+    }).then(function (r) {
+      if (op === "export") {
+        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error((j && j.error && j.error.message) || ("magpie answered " + r.status)); });
+        var fname = r.headers.get("X-Magpie-Filename") || ("artifact." + ((body && body.format) || "html"));
+        return r.blob().then(function (blob) { return { blob: blob, filename: fname }; });
+      }
+      return r.json().catch(function () { return { error: { code: "unavailable", message: "magpie answered " + r.status } }; }).then(function (j) {
+        if (j && j.error) throw new Error(j.error.message || j.error.code);
+        return j;
+      });
+    });
+  }
   var placed = {}, pins = {}, pageFollows = false, pageThere = false;
   // caWant: the page's registration; caOK: the version it is of declares
   // customAnchors (magpie's word, with the list); caReg: both
   var caReg = null, caWant = null, caOK = false, caPlaced = {}, hotGen = 0, hotPending = null, hotWait = null;
   var roomSends = {}, roomSendStates = {};
-  if (C.theme === "light" || C.theme === "dark") document.documentElement.dataset.theme = C.theme;
+  if (curTheme === "light" || curTheme === "dark") document.documentElement.dataset.theme = curTheme;
   function byId(id) {
     for (var i = 0; i < threads.length; i++) if (threads[i].id === id) return threads[i];
     return null;
@@ -169,6 +221,7 @@
       caOK = !!j.customAnchors;
       render();
       caSettle();
+      if (!hashHandled) { hashHandled = true; openHashComment(); }
     }, function () {}).then(function () { if (loading === p) loading = null; });
     loading = p;
     return p;
@@ -222,7 +275,7 @@
         pageThere = true;
         pageFollows = !!d.follows;
         pageDeclaredDevs = Array.isArray(d.devices) ? d.devices : [];
-        toPage({ type: "hi", grants: grantsOf(), delegated: activeDelegated.slice(), theme: C.theme || "system" });
+        toPage({ type: "hi", grants: grantsOf(), delegated: activeDelegated.slice(), theme: curTheme, followUI: true });
         drawHWPill();
         if (hotPending) {
           var hp = hotPending;
@@ -278,6 +331,15 @@
         break;
       case "hover":
         drawHover(d.rect);
+        break;
+      case "drag-box":
+        drawDragBox(d.rect);
+        break;
+      case "find-result":
+        updateFindCount(d.current | 0, d.total | 0);
+        break;
+      case "room-peers":
+        drawFollowBar(Array.isArray(d.peers) ? d.peers : [], d.following || null);
         break;
       case "compose":
         if (!mode && !d.req) break;
@@ -549,6 +611,18 @@
     hoverBox.style.width = r.w + 4 + "px";
     hoverBox.style.height = r.h + 4 + "px";
   }
+  function drawDragBox(r) {
+    if (!r || !mode) {
+      if (dragBox) { dragBox.remove(); dragBox = null; }
+      return;
+    }
+    if (!dragBox) { dragBox = el("div", "dragbox noev"); ui.insertBefore(dragBox, ui.firstChild); }
+    var f = frame.getBoundingClientRect();
+    dragBox.style.left = f.left + r.x + "px";
+    dragBox.style.top = f.top + r.y + "px";
+    dragBox.style.width = r.w + "px";
+    dragBox.style.height = r.h + "px";
+  }
 
   // -- pins -------------------------------------------------------------
   function drawPins() {
@@ -692,6 +766,36 @@
         }
       });
       drawImgs();
+    }
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      var rec = null;
+      var micBtn = icon("mic", t("Dictate"));
+      micBtn.addEventListener("click", function () {
+        if (rec) { try { rec.stop(); } catch (e) {} return; }
+        try {
+          var r = new SR();
+          r.lang = TAGS[lang] || "en";
+          r.interimResults = false;
+          r.continuous = false;
+          rec = r;
+          micBtn.classList.add("rec");
+          r.onresult = function (ev) {
+            var said = "";
+            for (var i = ev.resultIndex; i < ev.results.length; i++) {
+              if (ev.results[i].isFinal && ev.results[i][0]) said += ev.results[i][0].transcript;
+            }
+            if (said.trim()) {
+              ta.value = (ta.value ? ta.value.trimEnd() + " " : "") + said.trim();
+              ta.dispatchEvent(new Event("input"));
+              ta.focus();
+            }
+          };
+          r.onend = r.onerror = function () { rec = null; micBtn.classList.remove("rec"); };
+          r.start();
+        } catch (e) { rec = null; micBtn.classList.remove("rec"); }
+      });
+      row.insertBefore(micBtn, row.firstChild);
     }
     var box = el("div", "compose", [ta, imgsWrap, row]);
     function pick(id) {
@@ -1903,6 +2007,39 @@
       serves.network.forEach(function (o) { nl.appendChild(el("div", "nl-item", [o])); });
       node.appendChild(nl);
     }
+    var statBox = el("div", "statlist");
+    statBox.style.display = "none";
+    node.appendChild(statBox);
+    function renderStats(st) {
+      if (!st) return;
+      statBox.style.display = "";
+      statBox.textContent = "";
+      statBox.appendChild(el("div", "st-h", [t("Storage")]));
+      statBox.appendChild(el("div", "statrow", [el("span", "", [t("Versions")]), el("span", "", [sizeOf(st.versionsBytes || 0)])]));
+      var dbRight = el("span", "", [t("{n} docs", { n: st.dbDocs || 0 }) + " · " + sizeOf(st.dbBytes || 0)]);
+      var dbRow = el("div", "statrow", [el("span", "", [t("Database")]), dbRight]);
+      if ((st.dbDocs || 0) > 0 || (st.dbBytes || 0) > 0) {
+        var clrDB = button(t("Clear data"));
+        clrDB.addEventListener("click", function () {
+          clrDB.disabled = true;
+          shellAPI("clear", { what: "db" }).then(function (j) { renderStats(j && j.stats); }, function () { clrDB.disabled = false; });
+        });
+        dbRow.appendChild(clrDB);
+      }
+      statBox.appendChild(dbRow);
+      var asRight = el("span", "", [t("{n} files", { n: st.assetFiles || 0 }) + " · " + sizeOf(st.assetBytes || 0)]);
+      var asRow = el("div", "statrow", [el("span", "", [t("Assets")]), asRight]);
+      if ((st.assetFiles || 0) > 0 || (st.assetBytes || 0) > 0) {
+        var clrAs = button(t("Clear assets"));
+        clrAs.addEventListener("click", function () {
+          clrAs.disabled = true;
+          shellAPI("clear", { what: "assets" }).then(function (j) { renderStats(j && j.stats); }, function () { clrAs.disabled = false; });
+        });
+        asRow.appendChild(clrAs);
+      }
+      statBox.appendChild(asRow);
+    }
+    shellAPI("stats").then(function (j) { if (perms && j && j.stats) renderStats(j.stats); }, function () {});
     var close = button(t("Close"));
     node.appendChild(el("div", "acts", [close]));
     perms.done = function () {
@@ -1932,9 +2069,15 @@
     closePop();
     var node = el("div", "pop");
     node.setAttribute("role", "dialog");
+    var copyLink = icon("link", t("Copy comment link"));
+    copyLink.addEventListener("click", function () {
+      var u = location.origin + location.pathname + "#comment=" + encodeURIComponent(id);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).catch(function () {});
+      flash(t("Link copied"));
+    });
     var resolve = icon(th.resolved ? "reopen" : "check", th.resolved ? t("Reopen") : t("Resolve"));
     var del = icon("trash", t("Delete")), close = icon("close", t("Close"));
-    node.appendChild(el("div", "head", [el("div", "where", [whereOf(th)]), resolve, del, close]));
+    node.appendChild(el("div", "head", [el("div", "where", [whereOf(th)]), copyLink, resolve, del, close]));
     if (th.quote) node.appendChild(el("div", "quote", [th.quote]));
     var msgs = el("div", "msgs");
     node.appendChild(msgs);
@@ -2141,13 +2284,325 @@
   var bar = el("div", "bar");
   bar.setAttribute("role", "toolbar");
   var modeBtn = icon("comment", t("Add comments"), " "), listBtn = icon("list", t("Comments"), " ");
+  moreBtn = icon("more", t("More"), " ");
+  moreBtn.setAttribute("aria-haspopup", "menu");
+  moreBtn.setAttribute("aria-expanded", "false");
   var count = el("span", "count");
   listBtn.appendChild(count);
   bar.appendChild(modeBtn);
   bar.appendChild(listBtn);
+  bar.appendChild(moreBtn);
   ui.appendChild(bar);
   modeBtn.addEventListener("click", function () { setMode(!mode); });
   listBtn.addEventListener("click", function () { drawer ? closeDrawer() : openDrawer(); });
+  moreBtn.addEventListener("click", function () { moreMenu ? closeMoreMenu(true) : openMoreMenu(); });
+
+  // -- more menu, source viewer, find bar, rename, follow bar -----------
+  function moreOutside(e) {
+    if (moreMenu && !moreMenu.contains(e.target) && (!moreBtn || !moreBtn.contains(e.target))) closeMoreMenu();
+  }
+  function moreLost() { closeMoreMenu(); }
+  function closeMoreMenu(focus) {
+    if (!moreMenu) return;
+    moreMenu.remove();
+    moreMenu = null;
+    document.removeEventListener("pointerdown", moreOutside, true);
+    removeEventListener("blur", moreLost);
+    if (moreBtn) {
+      moreBtn.classList.remove("on");
+      moreBtn.setAttribute("aria-expanded", "false");
+      if (focus) moreBtn.focus();
+    }
+  }
+  function menuItem(icName, label, fn, danger) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("aria-hidden", "true");
+    s.setAttribute("class", "mic");
+    s.innerHTML = SVG[icName] || "";
+    var b = el("button", "mi" + (danger ? " danger" : ""), [s, el("span", null, [label])]);
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.addEventListener("click", function () { closeMoreMenu(); fn(); });
+    return b;
+  }
+  function openMoreMenu() {
+    closeVerMenu();
+    if (moreMenu) closeMoreMenu();
+    var m = el("div", "menu more-menu");
+    m.setAttribute("role", "menu");
+    m.setAttribute("aria-label", t("More"));
+
+    // Theme switcher
+    var tSeg = el("div", "mseg");
+    [["system", t("System")], ["light", t("Light")], ["dark", t("Dark")]].forEach(function (pair) {
+      var b = el("button", curTheme === pair[0] ? "on" : "", [pair[1]]);
+      b.type = "button";
+      b.dataset.themeOpt = pair[0];
+      b.addEventListener("click", function () {
+        applyShellTheme(pair[0]);
+        Array.prototype.forEach.call(tSeg.children, function (x) { x.className = x === b ? "on" : ""; });
+      });
+      tSeg.appendChild(b);
+    });
+    m.appendChild(el("div", "mgrp", [el("div", "mlbl", [t("Theme")]), tSeg]));
+
+    // Viewport width switcher
+    var vSeg = el("div", "mseg");
+    [[0, t("Full")], [1280, "1280"], [700, "700"], [400, "400"]].forEach(function (pair) {
+      var b = el("button", vpWidth === pair[0] ? "on" : "", [pair[1]]);
+      b.type = "button";
+      b.dataset.vpOpt = String(pair[0]);
+      b.addEventListener("click", function () {
+        applyViewport(pair[0]);
+        Array.prototype.forEach.call(vSeg.children, function (x) { x.className = x === b ? "on" : ""; });
+      });
+      vSeg.appendChild(b);
+    });
+    m.appendChild(el("div", "mgrp", [el("div", "mlbl", [t("Viewport")]), vSeg]));
+
+    m.appendChild(el("div", "msep"));
+    m.appendChild(menuItem("code", t("View source"), openSourceDrawer));
+    m.appendChild(menuItem("search", t("Find in page"), openFindBar));
+    m.appendChild(menuItem("download", t("Export HTML"), function () {
+      shellAPI("export", { format: "html" }).then(function (r) { hand(r.blob, r.filename); }, function (e) { flash(e.message); });
+    }));
+    m.appendChild(menuItem("download", t("Export ZIP"), function () {
+      shellAPI("export", { format: "zip" }).then(function (r) { hand(r.blob, r.filename); }, function (e) { flash(e.message); });
+    }));
+    m.appendChild(menuItem("print", t("Print"), function () { toPage({ type: "print" }); }));
+
+    m.appendChild(el("div", "msep"));
+    m.appendChild(menuItem("edit", t("Rename page…"), openRenamePop));
+    m.appendChild(menuItem("copy", t("Duplicate"), function () {
+      shellAPI("duplicate").then(function (r) {
+        flash(t("Duplicated"));
+        if (r && r.url) {
+          var w = window.open(r.url, "_blank");
+          if (!w) location.assign(r.url);
+        }
+      }, function (e) { flash(e.message); });
+    }));
+    m.appendChild(menuItem("shield", t("Permissions & storage"), function () {
+      openPerms(0, { devices: pageDeclaredDevs.slice(), dictation: true, paste: true, comments: true, files: true, mcp: true });
+    }));
+    m.appendChild(menuItem("trash", t("Delete"), confirmDeleteArtifact, true));
+
+    ui.appendChild(m);
+    var r = moreBtn.getBoundingClientRect();
+    m.style.right = Math.max(8, innerWidth - r.right) + "px";
+    m.style.bottom = Math.max(8, innerHeight - r.top + 6) + "px";
+    m.style.transformOrigin = "100% 100%";
+    moreMenu = m;
+    moreBtn.classList.add("on");
+    moreBtn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", moreOutside, true);
+    addEventListener("blur", moreLost);
+    requestAnimationFrame(function () { if (moreMenu === m) m.classList.add("in"); });
+  }
+
+  function closeSourceDrawer() {
+    if (!srcDrawer) return;
+    var d = srcDrawer;
+    srcDrawer = null;
+    d.classList.remove("in");
+    setTimeout(function () { d.remove(); }, 200);
+  }
+  function openSourceDrawer() {
+    closeDrawer();
+    if (srcDrawer) { closeSourceDrawer(); return; }
+    var d = el("aside", "drawer source-drawer");
+    d.setAttribute("aria-label", t("View source"));
+    var close = icon("close", t("Close"));
+    close.addEventListener("click", closeSourceDrawer);
+    d.appendChild(el("div", "top", [el("h2", null, [t("View source")]), close]));
+    var tabs = el("div", "src-tabs"), metaBar = el("div", "src-bar"), pre = el("pre", "src-code", ["…"]);
+    d.appendChild(tabs);
+    d.appendChild(metaBar);
+    d.appendChild(pre);
+    srcDrawer = d;
+    ui.appendChild(d);
+    requestAnimationFrame(function () { if (srcDrawer === d) d.classList.add("in"); });
+    shellAPI("source").then(function (j) {
+      if (srcDrawer !== d) return;
+      var files = Array.isArray(j && j.files) ? j.files : [];
+      var cur = 0;
+      function drawFile(idx) {
+        cur = idx;
+        tabs.textContent = "";
+        files.forEach(function (f, i) {
+          var tb = el("button", "src-tab" + (i === cur ? " on" : ""), [f.path]);
+          tb.type = "button";
+          tb.addEventListener("click", function () { drawFile(i); });
+          tabs.appendChild(tb);
+        });
+        var f = files[cur];
+        metaBar.textContent = "";
+        if (!f) { pre.textContent = ""; return; }
+        metaBar.appendChild(el("span", "", [f.path + " · " + sizeOf(f.size || 0)]));
+        if (f.binary) {
+          pre.textContent = t("Binary file ({size})", { size: sizeOf(f.size || 0) });
+        } else if (f.truncated) {
+          pre.textContent = t("File too large to preview ({size})", { size: sizeOf(f.size || 0) });
+        } else {
+          pre.textContent = f.content || "";
+          var cp = button(t("Copy"));
+          cp.addEventListener("click", function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(f.content || "").catch(function () {});
+            cp.textContent = t("Copied");
+            setTimeout(function () { cp.textContent = t("Copy"); }, 1200);
+          });
+          metaBar.appendChild(cp);
+        }
+      }
+      drawFile(0);
+    }, function (e) { if (srcDrawer === d) pre.textContent = e.message; });
+  }
+
+  function closeFindBar() {
+    if (!findBar) return;
+    findBar.node.remove();
+    findBar = null;
+    toPage({ type: "find-clear" });
+  }
+  function updateFindCount(cur, total) {
+    if (!findBar) return;
+    findBar.cnt.textContent = !findBar.input.value ? "" : (total ? cur + " / " + total : t("No matches"));
+  }
+  function openFindBar() {
+    if (findBar) { findBar.input.focus(); findBar.input.select(); return; }
+    var inp = el("input");
+    inp.type = "search";
+    inp.placeholder = t("Find in page");
+    inp.setAttribute("aria-label", t("Find in page"));
+    var cnt = el("span", "fcnt");
+    var prev = icon("up", t("Previous")), next = icon("chevron", t("Next")), close = icon("close", t("Close"));
+    var node = el("div", "findbar", [inp, cnt, prev, next, close]);
+    node.setAttribute("role", "search");
+    var run = function (dir) { toPage({ type: "find", query: inp.value, dir: dir }); };
+    inp.addEventListener("input", function () { run(0); });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); run(e.shiftKey ? -1 : 1); }
+      else if (e.key === "Escape") { e.preventDefault(); closeFindBar(); }
+    });
+    prev.addEventListener("click", function () { run(-1); });
+    next.addEventListener("click", function () { run(1); });
+    close.addEventListener("click", closeFindBar);
+    findBar = { node: node, input: inp, cnt: cnt };
+    ui.appendChild(node);
+    inp.focus();
+  }
+
+  function closeRenamePop() {
+    if (!renamePop) return;
+    var p = renamePop;
+    renamePop = null;
+    p.node.classList.remove("in");
+    setTimeout(function () { p.node.remove(); }, 120);
+  }
+  function openRenamePop() {
+    if (renamePop) { closeRenamePop(); return; }
+    var node = el("div", "pop save");
+    node.setAttribute("role", "dialog");
+    var q = el("div", "ask", [t("Rename")]);
+    var inp = el("input", "rename-in");
+    inp.type = "text";
+    inp.value = C.title || "";
+    inp.placeholder = t("Title");
+    var no = button(t("Cancel")), yes = button(t("Save"), "primary");
+    node.appendChild(q);
+    node.appendChild(inp);
+    node.appendChild(el("div", "acts", [no, yes]));
+    var submit = function () {
+      var v = inp.value.trim();
+      if (!v) return;
+      yes.disabled = true;
+      shellAPI("meta", { title: v }).then(function (r) {
+        C.title = (r && r.title) || v;
+        document.title = C.title;
+        frame.title = C.title;
+        closeRenamePop();
+      }, function (e) { yes.disabled = false; flash(e.message); });
+    };
+    no.addEventListener("click", closeRenamePop);
+    yes.addEventListener("click", submit);
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); submit(); }
+      else if (e.key === "Escape") { e.preventDefault(); closeRenamePop(); }
+    });
+    renamePop = { node: node, done: closeRenamePop };
+    ui.appendChild(node);
+    node.getBoundingClientRect();
+    node.classList.add("in");
+    inp.focus();
+    inp.select();
+  }
+
+  function confirmDeleteArtifact() {
+    if (renamePop) closeRenamePop();
+    var node = el("div", "pop save");
+    node.setAttribute("role", "alertdialog");
+    var q = el("div", "ask", [t("Delete?")]);
+    var no = button(t("Cancel")), yes = button(t("Delete"), "primary");
+    node.appendChild(q);
+    node.appendChild(el("div", "size", [C.title || ""]));
+    node.appendChild(el("div", "acts", [no, yes]));
+    var close = function () {
+      if (renamePop && renamePop.node === node) renamePop = null;
+      node.classList.remove("in");
+      setTimeout(function () { node.remove(); }, 120);
+    };
+    no.addEventListener("click", close);
+    yes.addEventListener("click", function () {
+      yes.disabled = true;
+      shellAPI("delete").then(function () { close(); flash(t("Deleted")); }, function (e) { yes.disabled = false; flash(e.message); });
+    });
+    renamePop = { node: node, done: close };
+    ui.appendChild(node);
+    node.getBoundingClientRect();
+    node.classList.add("in");
+  }
+
+  function drawFollowBar(peers, following) {
+    if (!peers || !peers.length) {
+      if (followBar) { followBar.remove(); followBar = null; }
+      return;
+    }
+    if (!followBar) {
+      followBar = el("div", "follow-bar");
+      followBar.setAttribute("role", "region");
+      followBar.setAttribute("aria-label", t("People"));
+      ui.appendChild(followBar);
+    }
+    followBar.textContent = "";
+    peers.forEach(function (p) {
+      var on = following === p.peer;
+      var dot = el("span", "fdot");
+      if (p.color) dot.style.background = p.color;
+      var b = el("button", "fpeer" + (on ? " on" : ""), [dot, el("span", null, [on ? t("Following {name}", { name: p.name }) : t("Follow viewer {name}", { name: p.name })])]);
+      b.type = "button";
+      b.addEventListener("click", function () {
+        if (on) toPage({ type: "room-follow-stop" });
+        else toPage({ type: "room-follow", peer: p.peer });
+      });
+      followBar.appendChild(b);
+    });
+    if (following) {
+      var st = button(t("Stop"));
+      st.addEventListener("click", function () { toPage({ type: "room-follow-stop" }); });
+      followBar.appendChild(st);
+    }
+  }
+
+  function openHashComment() {
+    var m = (location.hash || "").match(/^#comment=([A-Za-z0-9_-]+)$/);
+    if (!m) return;
+    var th = byId(m[1]);
+    if (!th) return;
+    if (th.resolved && tab !== "resolved") { tab = "resolved"; sendPins(); }
+    openCard(th.id);
+  }
+  addEventListener("hashchange", openHashComment);
 
   // -- install as an app (app.go) ----------------------------------------
   // The newest page installs from the browser: its button shows where the
@@ -2165,7 +2620,7 @@
       if (!installBtn && !standalone) {
         installBtn = icon("install", t("Install as app"), " ");
         installBtn.addEventListener("click", install);
-        bar.appendChild(installBtn);
+        bar.insertBefore(installBtn, moreBtn || null);
       }
       if (wantInstall) { wantInstall = false; askInstall(); }
     });
@@ -2325,7 +2780,7 @@
       verBtn.setAttribute("aria-haspopup", "menu");
       verBtn.setAttribute("aria-expanded", "false");
       verBtn.addEventListener("click", function () { verMenu ? closeVerMenu(true) : openVerMenu(); });
-      bar.insertBefore(verBtn, installBtn || null);
+      bar.insertBefore(verBtn, installBtn || moreBtn || null);
     }
     var nextKey = versions.map(function (v) { return v.n + ":" + (v.label || ""); }).join(",") + "|" + shown + "|" + latest;
     if (nextKey !== verKey) {
@@ -2365,6 +2820,7 @@
   var pageComposer = null;
   function fillDrawer() {
     var keep = pageComposer && pageComposer.ta.value;
+    var filterFocus = drawer && document.activeElement && document.activeElement.className === "dfilt-in";
     drawer.textContent = "";
     var close = icon("close", t("Close"));
     close.addEventListener("click", closeDrawer);
@@ -2378,7 +2834,35 @@
     var seg = el("div", "seg", [a, b]);
     seg.setAttribute("role", "tablist");
     drawer.appendChild(seg);
+    // Author & search filter strip
+    var whoWrap = el("div", "dwho");
+    [["all", t("All")], ["you", t("You")], ["agents", t("Agents")]].forEach(function (pair) {
+      var fb = el("button", filterAuthor === pair[0] ? "on" : "", [pair[1]]);
+      fb.type = "button";
+      fb.addEventListener("click", function () { filterAuthor = pair[0]; fillDrawer(); });
+      whoWrap.appendChild(fb);
+    });
+    var finp = el("input", "dfilt-in");
+    finp.type = "search";
+    finp.placeholder = t("Filter comments");
+    finp.value = filterText;
+    finp.addEventListener("input", function () { filterText = finp.value; fillDrawer(); });
+    drawer.appendChild(el("div", "dfilt", [whoWrap, finp]));
     var list = el("div", "list"), shown = tab === "open" ? open : done;
+    if (filterAuthor !== "all") {
+      shown = shown.filter(function (th) {
+        var hasAgent = (th.comments || []).some(function (c) { return !!c.agent; });
+        var hasMe = (th.comments || []).some(function (c) { return !c.agent && (!c.author || c.author === me); });
+        return filterAuthor === "agents" ? hasAgent : hasMe;
+      });
+    }
+    var q = filterText.trim().toLowerCase();
+    if (q) {
+      shown = shown.filter(function (th) {
+        if ((whereOf(th) + " " + (th.quote || "")).toLowerCase().indexOf(q) >= 0) return true;
+        return (th.comments || []).some(function (c) { return (c.text || "").toLowerCase().indexOf(q) >= 0; });
+      });
+    }
     if (!shown.length) list.appendChild(el("div", "empty", [tab === "open" ? t("No comments yet") : t("No resolved comments")]));
     shown.slice().reverse().forEach(function (th) {
       var first = th.comments[0] || { text: "" }, replies = th.comments.length - 1;
@@ -2401,6 +2885,7 @@
     });
     drawer.appendChild(pageComposer.node);
     if (keep) pageComposer.set(keep);
+    if (filterFocus) { finp.focus(); finp.setSelectionRange(finp.value.length, finp.value.length); }
   }
 
   function render() {
@@ -2436,9 +2921,15 @@
   }
 
   document.addEventListener("keydown", function (e) {
+    if ((mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "f" || e.key === "F")) {
+      e.preventDefault();
+      openFindBar();
+      return;
+    }
     if (e.key === "Escape" && !e.defaultPrevented) {
       if (saving) saving.done(false);
       else if (installAsk) installAsk.done();
+      else if (renamePop) renamePop.done();
       else if (fAsk) fAsk.done("dismissed");
       else if (cAsk) cAsk.done("dismissed");
       else if (dAsk) dAsk.done("dismissed");
@@ -2448,13 +2939,19 @@
       else if (perms) perms.done();
       else if (listenBar) stopDict(dict, "viewer_stopped");
       else if (readingBar) toPage({ type: "tts-stop" });
+      else if (findBar) closeFindBar();
+      else if (moreMenu) closeMoreMenu(true);
       else if (verMenu) closeVerMenu(true);
       else if (pop) closePop();
       else if (mode) setMode(false);
+      else if (srcDrawer) closeSourceDrawer();
       else if (drawer) closeDrawer();
     }
   });
-  addEventListener("resize", drawPins);
+  addEventListener("resize", function () {
+    if (vpWidth > 0) frame.style.width = Math.min(vpWidth, innerWidth) + "px";
+    drawPins();
+  });
 
   // -- changes ----------------------------------------------------------
   function listen() {

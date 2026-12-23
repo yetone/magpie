@@ -17,13 +17,19 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 )
 
-const artifactsUsage = `usage: magpie artifacts [--json]          the pages agents published (Magpie Artifacts), newest first
-       magpie artifacts open <id>[@<n>]    open one in the browser: the newest version, or version n
-       magpie artifacts share <id>         share one on usemagpie.ai: anyone with its link opens it,
-                                           and each new version shows there too
-       magpie artifacts open-shared <id>   open its shared page as its owner
-       magpie artifacts unshare <id>       take its shared link down
-       magpie artifacts delete <id>        delete one with every version, for good`
+const artifactsUsage = `usage: magpie artifacts [--json]             the pages agents published (Magpie Artifacts), newest first
+       magpie artifacts open <id>[@<n>]       open one in the browser: the newest version, or version n
+       magpie artifacts pin|unpin <id>        pin or unpin an artifact at the top of the list
+       magpie artifacts rename <id> <title>   rename an artifact
+       magpie artifacts folder <id> [name]    assign a folder (omit name to clear)
+       magpie artifacts archive|unarchive <id> archive or unarchive an artifact
+       magpie artifacts duplicate <id>        make a copy of an artifact's latest version
+       magpie artifacts clear <id> db|assets  clear an artifact's stored database or uploaded assets
+       magpie artifacts share <id>            share one on usemagpie.ai: anyone with its link opens it,
+                                              and each new version shows there too
+       magpie artifacts open-shared <id>      open its shared page as its owner
+       magpie artifacts unshare <id>          take its shared link down
+       magpie artifacts delete <id>           delete one with every version, for good`
 
 // artifactsCmd: `magpie artifacts` — Work › Artifacts in a terminal
 // (docs/subsystems/artifacts.md): the list, opening, sharing and deleting
@@ -50,7 +56,75 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 		return artifactsListTo(w, asJSON, now)
 	}
 	switch args[0] {
-	case "open", "share", "open-shared", "unshare", "delete", "rm", "remove":
+	case "rename":
+		if len(args) < 3 {
+			return fmt.Errorf("rename takes an artifact and a new title\n%s", artifactsUsage)
+		}
+		id, n, ok := gateway.ArtifactRef(args[1])
+		if !ok || n != 0 {
+			return fmt.Errorf("%q isn't an artifact id", args[1])
+		}
+		title := strings.TrimSpace(strings.Join(args[2:], " "))
+		a, err := artifact.SetMeta(id, artifact.MetaPatch{Title: &title})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "✓ renamed to %s\n", a.Title)
+		return nil
+	case "folder":
+		if len(args) < 2 {
+			return fmt.Errorf("folder takes an artifact and an optional folder name\n%s", artifactsUsage)
+		}
+		id, n, ok := gateway.ArtifactRef(args[1])
+		if !ok || n != 0 {
+			return fmt.Errorf("%q isn't an artifact id", args[1])
+		}
+		folder := ""
+		if len(args) >= 3 && args[2] != "--clear" {
+			folder = strings.TrimSpace(strings.Join(args[2:], " "))
+		}
+		a, err := artifact.SetMeta(id, artifact.MetaPatch{Folder: &folder})
+		if err != nil {
+			return err
+		}
+		if a.Folder == "" {
+			fmt.Fprintf(w, "✓ removed %s from its folder\n", a.Title)
+		} else {
+			fmt.Fprintf(w, "✓ moved %s to %s\n", a.Title, a.Folder)
+		}
+		return nil
+	case "clear":
+		if len(args) != 3 {
+			return fmt.Errorf("clear takes an artifact and \"db\" or \"assets\"\n%s", artifactsUsage)
+		}
+		id, n, ok := gateway.ArtifactRef(args[1])
+		if !ok || n != 0 {
+			return fmt.Errorf("%q isn't an artifact id", args[1])
+		}
+		a, err := artifact.Get(id)
+		if errors.Is(err, artifact.ErrNotFound) {
+			return fmt.Errorf("no artifact %s", id)
+		}
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(args[2]) {
+		case "db":
+			if err := artifact.ClearData(id); err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "✓ cleared database for %s\n", a.Title)
+			return nil
+		case "assets":
+			if err := artifact.ClearAssets(id); err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "✓ cleared assets for %s\n", a.Title)
+			return nil
+		default:
+			return fmt.Errorf("clear takes \"db\" or \"assets\", got %q", args[2])
+		}
+	case "open", "share", "open-shared", "unshare", "delete", "rm", "remove", "pin", "unpin", "archive", "unarchive", "duplicate":
 		if len(args) != 2 {
 			return fmt.Errorf("%s takes one artifact\n%s", args[0], artifactsUsage)
 		}
@@ -80,6 +154,35 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 			return fmt.Errorf("%s takes the whole artifact, every version: give %s without @%d", args[0], id, n)
 		}
 		switch args[0] {
+		case "pin", "unpin":
+			v := args[0] == "pin"
+			if _, err := artifact.SetMeta(id, artifact.MetaPatch{Pinned: &v}); err != nil {
+				return err
+			}
+			if v {
+				fmt.Fprintf(w, "✓ pinned %s\n", a.Title)
+			} else {
+				fmt.Fprintf(w, "✓ unpinned %s\n", a.Title)
+			}
+			return nil
+		case "archive", "unarchive":
+			v := args[0] == "archive"
+			if _, err := artifact.SetMeta(id, artifact.MetaPatch{Archived: &v}); err != nil {
+				return err
+			}
+			if v {
+				fmt.Fprintf(w, "✓ archived %s\n", a.Title)
+			} else {
+				fmt.Fprintf(w, "✓ unarchived %s\n", a.Title)
+			}
+			return nil
+		case "duplicate":
+			dup, err := artifact.Duplicate(id)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "✓ duplicated %s as %s\n%s\n", a.Title, dup.Title, artifactLink(dup.ID, 0))
+			return nil
 		case "share":
 			sh, err := artifact.ShareLatest(context.Background(), id)
 			if err != nil {
@@ -156,18 +259,25 @@ func artifactsListTo(w io.Writer, asJSON bool, now time.Time) error {
 			ID          string    `json:"id"`
 			Title       string    `json:"title"`
 			Description string    `json:"description,omitempty"`
+			Folder      string    `json:"folder,omitempty"`
+			Pinned      bool      `json:"pinned,omitempty"`
+			Archived    bool      `json:"archived,omitempty"`
 			Updated     time.Time `json:"updated"`
 			URL         string    `json:"url"`
 			Versions    []ver     `json:"versions"` // newest first
 			// Shared is its link on usemagpie.ai, at SharedVersion
 			Shared        string `json:"shared,omitempty"`
 			SharedVersion int    `json:"sharedVersion,omitempty"`
+			TotalBytes    int64  `json:"totalBytes,omitempty"`
 		}
 		out := make([]row, 0, len(list))
 		for _, a := range list {
-			r := row{ID: a.ID, Title: a.Title, Description: a.Description, Updated: a.Updated, URL: artifactLink(a.ID, 0)}
+			r := row{ID: a.ID, Title: a.Title, Description: a.Description, Folder: a.Folder, Pinned: a.Pinned, Archived: a.Archived, Updated: a.Updated, URL: artifactLink(a.ID, 0)}
 			if sh, err := artifact.Shared(a.ID); err == nil && sh != nil {
 				r.Shared, r.SharedVersion = sh.URL, sh.Version
+			}
+			if st, err := artifact.StorageStats(a.ID); err == nil {
+				r.TotalBytes = st.TotalBytes
 			}
 			for i := len(a.Versions) - 1; i >= 0; i-- {
 				v := a.Versions[i]

@@ -260,6 +260,40 @@ func CloseDBs() {
 	clear(docFieldIdx)
 }
 
+// dbTotals returns the number of documents and total JSON byte size stored in
+// artifact id's data.db, or (0, 0, nil) when it has no database yet.
+func dbTotals(id string) (docs, bytes int64, err error) {
+	h, err := handle(id, false)
+	if err != nil || h == nil {
+		return 0, 0, err
+	}
+	if err := h.QueryRow(`SELECT docs, bytes FROM totals WHERE k = 0`).Scan(&docs, &bytes); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, 0, nil
+		}
+		return 0, 0, err
+	}
+	return docs, bytes, nil
+}
+
+// ClearData deletes all documents stored in artifact id's data.db and notifies
+// any live subscribers.
+func ClearData(id string) error {
+	defer lock()()
+	if _, err := readMeta(id); err != nil {
+		return err
+	}
+	closeDB(id)
+	dir := folder(id)
+	for _, name := range []string{dataName, dataName + "-wal", dataName + "-shm"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	notify(id)
+	return nil
+}
+
 func unavailable(err error) error {
 	return &DBError{Code: "unavailable", Message: err.Error()}
 }

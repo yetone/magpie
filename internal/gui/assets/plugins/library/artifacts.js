@@ -1,18 +1,26 @@
 // Work › Artifacts (docs/subsystems/artifacts.md): the pages agents made
-// with Magpie Artifacts (`magpie mcp artifacts`), newest first. A row
-// opens the page in the browser, at the gateway's address for it (or,
-// in a browser on another computer, at the page's own); its
-// menu opens an earlier version, copies the link, installs it as an app
-// (the page opens with #install, which asks the browser), shares it on
-// usemagpie.ai (or stops sharing it), or deletes it with every version. The library plugin adds the page (client.js), since the
-// library is what gives agents the server; this file is loaded before it.
+// with Magpie Artifacts (`magpie mcp artifacts`), newest first (pinned
+// first). A row opens the page in the browser, at the gateway's address
+// for it (or, in a browser on another computer, at the page's own); its
+// menu pins, renames, moves to a folder, duplicates, opens an earlier
+// version, copies the link, installs it as an app (the page opens with
+// #install, which asks the browser), shares it on usemagpie.ai (or stops
+// sharing it), manages storage & data, archives, or deletes it with every
+// version. The library plugin adds the page (client.js), since the library
+// is what gives agents the server; this file is loaded before it.
 function artifactsPage() {
   let main = null, list = [], q = "", loaded = false, makers = null;
+  let filter = "all", folderFilter = "", guideOpen = false;
   const DOC = "M4.5 2.5h5l3 3v8h-8zM9.5 2.5v3h3M6.5 8.5h4M6.5 11h3";
   const BIN = "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4";
   const LINK = "M6.75 9.25l2.5-2.5M7.5 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 014 9l1-1";
   const UNLINK = LINK + "M3 3l10 10";
   const APP = "M4.5 2.5h7a2 2 0 012 2v7a2 2 0 01-2 2h-7a2 2 0 01-2-2v-7a2 2 0 012-2zM8 5.5v5M6 8.5l2 2 2-2";
+  const PIN = "M6 2.5h4l.5 4.5 2 1.5V10H3.5V8.5l2-1.5zM8 10v3.5";
+  const EDIT = "M11.2 2.8a1.5 1.5 0 012.1 2.1L5.8 12.4 3 13l.6-2.8z";
+  const FOLDER = "M2.5 4.5a1.5 1.5 0 011.5-1.5h2.6l1.4 1.5H12a1.5 1.5 0 011.5 1.5v5.5A1.5 1.5 0 0112 13H4a1.5 1.5 0 01-1.5-1.5z";
+  const ARCHIVE = "M2.5 3.5h11v2.5h-11zM3.5 6h9v6.5a1 1 0 01-1 1h-7a1 1 0 01-1-1zM6.5 9h3";
+  const DB = "M3.5 4.5c0-1.1 2-2 4.5-2s4.5.9 4.5 2-2 2-4.5 2-4.5-.9-4.5-2zm0 0v7c0 1.1 2 2 4.5 2s4.5-.9 4.5-2v-7M3.5 8c0 1.1 2 2 4.5 2s4.5-.9 4.5-2";
   const open = (url) => api("open", { url }).catch(statusErr);
   // The browser UI on another computer (`magpie web` behind a proxy, in a
   // container) opens a page at its own address: the gateway's is
@@ -30,13 +38,191 @@ function artifactsPage() {
     } catch { return u; }
   };
   const here = (a) => ({ ...a, url: at(a.url), versions: (a.versions || []).map((v) => ({ ...v, url: at(v.url) })) });
+  const fmtBytes = (n) => {
+    if (!n || n <= 0) return "";
+    const [unit, val] = n < 1024 ? ["byte", n] : n < 1048576 ? ["kilobyte", n / 1024] : ["megabyte", n / 1048576];
+    try { return new Intl.NumberFormat(intlLang(), { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: unit === "byte" ? 0 : 1 }).format(val); }
+    catch { return Math.round(val) + " " + unit; }
+  };
 
   // who made a version: its agent, or the page itself (artifact.publish)
   const by = (v) => (v.agent === "page" ? t("Saved from the page") : v.agentName || v.agent);
 
+  // Small native <dialog> helper for Rename, Move to folder, and Storage & data
+  function openPromptDialog({ title, placeholder, value, hint, confirmText, onSave }) {
+    const dlg = el("dialog", "art-dialog");
+    const box = el("form", "art-dbox");
+    const inp = el("input", "art-din");
+    inp.type = "text";
+    inp.value = value || "";
+    inp.placeholder = placeholder || "";
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    const ok = el("button", "primary", confirmText || t("Save"));
+    ok.type = "submit";
+    box.append(el("h3", "", title), inp);
+    if (hint) box.append(el("p", "art-dhint", hint));
+    const acts = el("div", "art-dacts");
+    acts.append(cancel, ok);
+    box.append(acts);
+    dlg.append(box);
+    const close = () => { dlg.close(); dlg.remove(); };
+    cancel.onclick = close;
+    dlg.oncancel = (e) => { e.preventDefault(); close(); };
+    box.onsubmit = async (e) => {
+      e.preventDefault();
+      ok.disabled = true;
+      try {
+        await onSave(inp.value.trim());
+        close();
+      } catch (err) {
+        ok.disabled = false;
+        statusErr(err);
+      }
+    };
+    document.body.append(dlg);
+    dlg.showModal();
+    inp.focus();
+    inp.select();
+  }
+
+  function openStorageDialog(a) {
+    const dlg = el("dialog", "art-dialog");
+    const box = el("div", "art-dbox");
+    const body = el("div", "art-srows");
+    const close = el("button", "primary", t("Close"));
+    close.type = "button";
+    const renderBody = () => {
+      body.textContent = "";
+      const dbMeta = (a.dbDocs || 0) > 0 || (a.dbBytes || 0) > 0
+        ? t("{n} documents", { n: a.dbDocs || 0 }) + (a.dbBytes ? " · " + fmtBytes(a.dbBytes) : "")
+        : t("No data stored");
+      const dbInfo = el("div", "art-sinfo");
+      dbInfo.append(el("b", "", t("Stored database")), el("span", "", dbMeta));
+      const dbRow = el("div", "art-srow");
+      dbRow.append(dbInfo);
+      if ((a.dbDocs || 0) > 0 || (a.dbBytes || 0) > 0) {
+        const clr = el("button", "text danger", t("Clear stored data"));
+        clr.type = "button";
+        clr.onclick = async () => {
+          clr.disabled = true;
+          try {
+            const r = await api("artifacts/clear", { id: a.id, what: "db" });
+            a.dbDocs = r?.stats?.dbDocs || 0;
+            a.dbBytes = r?.stats?.dbBytes || 0;
+            a.totalBytes = r?.stats?.totalBytes || 0;
+            renderBody();
+            draw();
+            status(t("Cleared database for {name}", { name: a.title }), "ok");
+          } catch (e) { clr.disabled = false; statusErr(e); }
+        };
+        dbRow.append(clr);
+      }
+      const asMeta = (a.assetFiles || 0) > 0 || (a.assetBytes || 0) > 0
+        ? t("{n} files", { n: a.assetFiles || 0 }) + (a.assetBytes ? " · " + fmtBytes(a.assetBytes) : "")
+        : t("No assets stored");
+      const asInfo = el("div", "art-sinfo");
+      asInfo.append(el("b", "", t("Uploaded assets")), el("span", "", asMeta));
+      const asRow = el("div", "art-srow");
+      asRow.append(asInfo);
+      if ((a.assetFiles || 0) > 0 || (a.assetBytes || 0) > 0) {
+        const clr = el("button", "text danger", t("Clear uploaded assets"));
+        clr.type = "button";
+        clr.onclick = async () => {
+          clr.disabled = true;
+          try {
+            const r = await api("artifacts/clear", { id: a.id, what: "assets" });
+            a.assetFiles = r?.stats?.assetFiles || 0;
+            a.assetBytes = r?.stats?.assetBytes || 0;
+            a.totalBytes = r?.stats?.totalBytes || 0;
+            renderBody();
+            draw();
+            status(t("Cleared assets for {name}", { name: a.title }), "ok");
+          } catch (e) { clr.disabled = false; statusErr(e); }
+        };
+        asRow.append(clr);
+      }
+      body.append(dbRow, asRow);
+    };
+    renderBody();
+    const done = () => { dlg.close(); dlg.remove(); };
+    close.onclick = done;
+    dlg.oncancel = (e) => { e.preventDefault(); done(); };
+    const footActs = el("div", "art-dacts");
+    footActs.append(close);
+    box.append(el("h3", "", t("Storage & data") + " · " + a.title), body, footActs);
+    dlg.append(box);
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  async function togglePin(a) {
+    const next = !a.pinned;
+    try {
+      await api("artifacts/meta", { id: a.id, pinned: next });
+      a.pinned = next;
+      draw();
+      status(t(next ? "Pinned {name}" : "Unpinned {name}", { name: a.title }), "ok");
+    } catch (e) { statusErr(e); }
+  }
+
+  async function toggleArchive(a) {
+    const next = !a.archived;
+    try {
+      await api("artifacts/meta", { id: a.id, archived: next });
+      a.archived = next;
+      draw();
+      status(t(next ? "{name} archived" : "{name} restored", { name: a.title }), "ok");
+    } catch (e) { statusErr(e); }
+  }
+
+  function rename(a) {
+    openPromptDialog({
+      title: t("Rename"),
+      placeholder: t("New title"),
+      value: a.title,
+      onSave: async (val) => {
+        if (!val || val === a.title) return;
+        const r = await api("artifacts/meta", { id: a.id, title: val });
+        a.title = r?.title || val;
+        draw();
+        status(t("{name} renamed", { name: a.title }), "ok");
+      },
+    });
+  }
+
+  function moveFolder(a) {
+    openPromptDialog({
+      title: t("Folder"),
+      placeholder: t("Folder"),
+      value: a.folder || "",
+      hint: t("Leave empty to remove from folder"),
+      onSave: async (val) => {
+        const r = await api("artifacts/meta", { id: a.id, folder: val });
+        a.folder = r?.folder ?? val;
+        if (folderFilter && !list.some((x) => x.folder === folderFilter)) folderFilter = "";
+        draw();
+        status(t("Folder updated"), "ok");
+      },
+    });
+  }
+
+  async function duplicate(a) {
+    try {
+      const r = await api("artifacts/duplicate", { id: a.id });
+      if (r?.artifact) {
+        list.unshift(here(r.artifact));
+        draw();
+      } else {
+        await load();
+      }
+      status(t("Copy created"), "ok");
+    } catch (e) { statusErr(e); }
+  }
+
   function row(a) {
     const v = a.versions[0] || {};
-    const r = el("div", "row art-row");
+    const r = el("div", "row art-row" + (a.pinned ? " pinned" : "") + (a.archived ? " archived" : ""));
     r.dataset.id = a.id;
     r.tabIndex = 0;
     r.setAttribute("role", "link");
@@ -45,9 +231,13 @@ function artifactsPage() {
     const sub = [by(v), ago(a.updated)];
     if (a.versions.length > 1) sub.push(t("{n} versions", { n: a.versions.length }));
     if (a.shared) sub.push(t("Shared"));
-    who.append(el("div", "name", a.title), el("div", "sub", sub.filter(Boolean).join(" · ")));
+    const nameRow = el("div", "name", a.title);
+    who.append(nameRow, el("div", "sub", sub.filter(Boolean).join(" · ")));
     const ic = el("span", "art-ic");
-    ic.append(svg(DOC, 16, 1.4));
+    ic.append(svg(a.pinned ? PIN : DOC, 16, 1.4));
+    const badges = [];
+    if (a.folder) badges.push(el("span", "art-tag", a.folder));
+    if (a.totalBytes > 0) badges.push(el("span", "art-size", fmtBytes(a.totalBytes)));
     const more = el("button", "copy art-more");
     more.type = "button";
     more.title = t("More");
@@ -57,17 +247,29 @@ function artifactsPage() {
     more.onclick = (e) => {
       e.stopPropagation();
       if (more.classList.contains("open")) return closeAgentMenu();
-      const acts = [{ name: "Copy link", icon: COPY_ICON, run: () => copy(a.url, t("Link")) }];
+      const acts = [
+        { name: "Copy link", icon: COPY_ICON, run: () => copy(a.url, t("Link")) },
+      ];
       if (a.versions.length > 1) acts.push({ name: "Earlier versions", icon: DOC, run: () => versions(a, more) });
       acts.push({ name: "Install as app", icon: APP, run: () => open(a.url + "#install") });
+      acts.push(
+        { name: a.pinned ? "Unpin" : "Pin", icon: PIN, sep: true, run: () => togglePin(a) },
+        { name: "Rename artifact…", icon: EDIT, run: () => rename(a) },
+        { name: "Move to folder…", icon: FOLDER, run: () => moveFolder(a) },
+        { name: "Duplicate", icon: COPY_ICON, run: () => duplicate(a) },
+      );
       if (a.shared) acts.push({ name: "Open shared page", icon: LINK, sep: true, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(a.shared, t("Shared link")) }, { name: "Stop sharing", icon: UNLINK, run: () => unshare(a) });
       else acts.push({ name: "Share…", icon: LINK, sep: true, run: () => share(a) });
-      acts.push({ name: "Delete", icon: BIN, sep: true, run: () => remove(a) });
+      acts.push(
+        { name: "Storage & data…", icon: DB, sep: true, run: () => openStorageDialog(a) },
+        { name: a.archived ? "Unarchive" : "Archive", icon: ARCHIVE, run: () => toggleArchive(a) },
+        { name: "Delete", icon: BIN, sep: true, run: () => remove(a) },
+      );
       openRowMenu(more, acts);
     };
     r.onclick = () => open(a.url);
     r.onkeydown = (e) => { if (e.key === "Enter" && e.target === r) open(a.url); };
-    r.append(ic, who, more);
+    r.append(ic, who, ...badges, more);
     return r;
   }
 
@@ -126,17 +328,69 @@ function artifactsPage() {
     } catch (e) { statusErr(e); }
   }
 
+  function drawFilters(hasOrg) {
+    const bar = main.querySelector("#artFilters");
+    const folders = [...new Set(list.map((a) => a.folder).filter(Boolean))].sort();
+    const show = list.length > 0 && (hasOrg || filter !== "all" || folderFilter || list.length >= 8);
+    bar.hidden = !show;
+    if (!show) { bar.textContent = ""; return; }
+    bar.textContent = "";
+    const tabs = [["all", t("All")]];
+    if (list.some((a) => a.pinned && !a.archived)) tabs.push(["pinned", t("Pinned")]);
+    if (list.some((a) => a.shared && !a.archived)) tabs.push(["shared", t("Shared")]);
+    if (list.some((a) => a.archived)) tabs.push(["archived", t("Archived")]);
+    const seg = el("div", "segs art-segs");
+    for (const [k, label] of tabs) {
+      const b = el("button", "opt" + (filter === k && !folderFilter ? " on" : ""), label);
+      b.type = "button";
+      b.dataset.filter = k;
+      b.onclick = () => { filter = k; folderFilter = ""; draw(); };
+      seg.append(b);
+    }
+    bar.append(seg);
+    if (folders.length) {
+      const fwrap = el("div", "art-folders");
+      for (const f of folders) {
+        const b = el("button", "art-fchip" + (folderFilter === f ? " on" : ""), f);
+        b.type = "button";
+        b.onclick = () => { folderFilter = folderFilter === f ? "" : f; if (folderFilter) filter = "all"; draw(); };
+        fwrap.append(b);
+      }
+      bar.append(fwrap);
+    }
+  }
+
   function draw() {
     if (!main) return;
-    const box = main.querySelector("#artList"), find = main.querySelector("#artQ");
-    find.closest(".art-head").hidden = list.length < 8;
+    const box = main.querySelector("#artList"), find = main.querySelector("#artQ"), foot = main.querySelector("#artFoot");
+    const hasOrg = list.some((a) => a.pinned || a.archived || a.folder);
+    find.closest(".art-head").hidden = list.length < 8 && !q && !hasOrg;
+    drawFilters(hasOrg);
     const words = q.trim().toLocaleLowerCase();
-    const shown = words ? list.filter((a) => (a.title + " " + (a.description || "")).toLocaleLowerCase().includes(words)) : list;
+    let shown = list.filter((a) => {
+      if (filter === "archived") return !!a.archived;
+      if (a.archived) return false;
+      if (filter === "pinned" && !a.pinned) return false;
+      if (filter === "shared" && !a.shared) return false;
+      if (folderFilter && a.folder !== folderFilter) return false;
+      if (words && !(a.title + " " + (a.description || "") + " " + (a.folder || "")).toLocaleLowerCase().includes(words)) return false;
+      return true;
+    });
+    shown = shown.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
     if (!loaded) return;
     if (!list.length) {
+      foot.hidden = true;
+      foot.textContent = "";
       box.replaceChildren(empty());
       return;
     }
+    foot.hidden = false;
+    foot.textContent = "";
+    const gbtn = el("button", "link art-guidebtn", guideOpen ? t("Hide guide") : t("Artifact guide"));
+    gbtn.type = "button";
+    gbtn.onclick = () => { guideOpen = !guideOpen; draw(); };
+    foot.append(gbtn);
+    if (guideOpen) foot.append(empty(true));
     if (!shown.length) {
       box.replaceChildren(el("div", "empty-state", t("Nothing matches")));
       return;
@@ -151,9 +405,10 @@ function artifactsPage() {
   const ASKS = ["Make a one-page report of this week's git commits, with a chart", "Draw this project's architecture as a diagram", "Make a small Pomodoro timer I can use"];
   // names joined as the GUI's language joins a list ("A、B和C")
   const listed = (names) => { try { return new Intl.ListFormat(intlLang(), { type: "conjunction" }).format(names); } catch { return names.join(", "); } };
-  function empty() {
-    const e = el("div", "empty-state art-empty");
-    e.append(el("b", "", t("No artifacts yet")), el("span", "", t("Ask an agent for a page instead of text: a report, a chart, a prototype or a small tool. It's kept here with every version, to open or share.")));
+  function empty(compact) {
+    const e = el("div", "empty-state art-empty" + (compact ? " art-guide" : ""));
+    if (!compact) e.append(el("b", "", t("No artifacts yet")));
+    e.append(el("span", "", t("Ask an agent for a page instead of text: a report, a chart, a prototype or a small tool. It's kept here with every version, to open or share.")));
     const asks = el("div", "art-asks");
     for (const k of ASKS) {
       const b = el("button", "art-ask", t(k));
@@ -205,7 +460,9 @@ function artifactsPage() {
     title: "Artifacts",
     html: `
   <div class="art-head" hidden><input class="sess-filter" id="artQ" type="search" spellcheck="false" autocomplete="off" placeholder="Find an artifact" aria-label="Find an artifact" data-tp></div>
+  <div class="art-filters" id="artFilters" hidden></div>
   <div class="list art-list" id="artList"></div>
+  <div class="art-foot" id="artFoot" hidden></div>
 `,
     mount(m) {
       main = m;

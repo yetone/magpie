@@ -333,6 +333,29 @@ func DeleteAsset(id, aid string) (deleted bool, err error) {
 	return true, nil
 }
 
+// ClearAssets removes every uploaded asset of artifact id.
+func ClearAssets(id string) error {
+	defer lock()()
+	if _, err := readMeta(id); err != nil {
+		return err
+	}
+	list, err := readAssets(id)
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		blobs.Delete(a.ID)
+	}
+	if err := os.Remove(filepath.Join(folder(id), assetsIndex)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(folder(id), assetsDir)); err != nil {
+		return err
+	}
+	assetsChanged(id)
+	return nil
+}
+
 // blobs remembers which artifact holds an asset, as BlobFile found it.
 var blobs sync.Map
 

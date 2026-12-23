@@ -1290,6 +1290,54 @@ usemagpie.ai, so its visitors use it together
   hash, which the link's page trades for an owner key its browser
   keeps.
 
+## Viewer Shell Controls, Work › Artifacts Organization & Offline Libraries
+
+- **Viewer Shell management API (`POST /a/<ref>/_api/shell`)**:
+  authenticated solely by `ShellToken` (never reachable with a page
+  token). Supports `source` (inspect all files in the shown version),
+  `export` (`html` or `zip` archive via `archive/zip`), `meta` (rename,
+  pin, archive, folder), `duplicate`, `stats` (`ArtifactStats`:
+  versions/db/assets footprint), `clear` (`db` or `assets`), and
+  `delete`.
+- **Viewer Shell UI (`shell.js`, `shell.css`)**:
+  - Floating toolbar `More` (`⋯`) menu: per-artifact theme switcher
+    (`System` / `Light` / `Dark`, mirrored onto shell `data-theme` and
+    forwarded to the iframe via `{type: "theme"}`), responsive viewport
+    width preview (`Full` / `1280px` / `700px` / `400px`), Source viewer
+    drawer with file tabs and Copy, Find in page (`Cmd/Ctrl+F`, bridged
+    to `runtime.js` text-node `<mark>` highlighting), Export HTML / ZIP,
+    Print, Rename, Duplicate, Permissions & storage dialog (with live DB
+    and Assets storage stats + Clear buttons), and Delete.
+  - Comment enhancements: drag-box area comments (`>= 12px` pointer drag
+    in comment mode produces `{path, x, y, w, h}` validated in
+    `CheckAnchor`), voice dictation button in comment composer when
+    browser `SpeechRecognition` is available, comments drawer author
+    (`All` / `You` / `Agents`) and text filters, Copy comment deep-link
+    (`#comment=<threadId>`), and automatic deep-link opening on load.
+  - Live `room` Follow Me bar: when peers are online in a `room`
+    declaring `followView: true`, `room.followControls()` resolves
+    `"host"` inside the viewer shell and a top bar lets viewers follow
+    or stop following peers.
+- **Work › Artifacts GUI & CLI parity (`internal/gui/artifacts.go`,
+  `internal/gui/assets/plugins/library/artifacts.js`,
+  `internal/cli/artifacts_cli.go`)**:
+  - `GET /api/artifacts` includes `pinned`, `folder`, `archived`,
+    `icon`, and storage stats (`dbDocs`, `dbBytes`, `assetFiles`,
+    `assetBytes`, `totalBytes`).
+  - `POST /api/artifacts/meta`, `POST /api/artifacts/duplicate`, and
+    `POST /api/artifacts/clear` are matched by `magpie artifacts
+    pin|unpin|rename|folder|archive|unarchive|duplicate|clear`.
+  - Work › Artifacts supports filter chips (`All`, `Pinned`, `Shared`,
+    `Archived`, plus dynamic folder pills), pinned-first sorting, row
+    management dialogs (Rename, Move to folder, Storage & data), and a
+    reopenable onboarding Guide toggle.
+- **Offline bundled libraries (`GET /a/_libs/{name}`,
+  `internal/artifact/libs.go`)**:
+  - Serves zero-dependency Magpie-authored offline scripts
+    (`chart.js`, `grid.js`, `mermaid.js`, `marked.js`) and
+    `manifest.json` with CORS and `nosniff`, plus optional local disk
+    overrides placed in `~/.magpie/artifacts/_libs/`.
+
 ## Verification
 
 ```sh

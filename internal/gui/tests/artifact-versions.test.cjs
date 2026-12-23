@@ -132,7 +132,7 @@ for (const engine of ["chromium", "webkit"]) {
   test(`hidden with one version, switches between versions and back to latest (${engine})`, async (t) => {
     const { site, page, errors } = await openPage(t, engine, { versions: [TWO[1]] });
     assert.equal(await page.locator(".bar button.ver").count(), 0);
-    assert.equal(await page.locator(".bar button").count(), 2);
+    assert.equal(await page.locator(".bar button").count(), 3); // comment mode, comments list, More menu
 
     // SSE publish reveals v2 in toolbar after reload
     const beforeFrame = site.counts.frameLoads;

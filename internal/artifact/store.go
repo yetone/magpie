@@ -72,6 +72,7 @@ const (
 	maxDescription    = 1000
 	maxLabel          = 60
 	maxIcon           = 32
+	maxFolder         = 64
 	maxSessionContext = 8192
 )
 
@@ -81,8 +82,10 @@ type Artifact struct {
 	Title          string    `json:"title"`
 	Description    string    `json:"description,omitempty"`
 	Icon           string    `json:"icon,omitempty"`
+	Folder         string    `json:"folder,omitempty"`
 	SessionContext string    `json:"sessionContext,omitempty"`
 	Pinned         bool      `json:"pinned,omitempty"`
+	Archived       bool      `json:"archived,omitempty"`
 	Created        time.Time `json:"created"`
 	Updated        time.Time `json:"updated"`
 	Versions       []Version `json:"versions"`
@@ -176,8 +179,21 @@ type MetaPatch struct {
 	Title          *string
 	Description    *string
 	Icon           *string
+	Folder         *string
 	SessionContext *string
 	Pinned         *bool
+	Archived       *bool
+}
+
+// ArtifactStats is the storage footprint of one artifact across its versions,
+// db store, and uploaded assets.
+type ArtifactStats struct {
+	VersionsBytes int64 `json:"versionsBytes"`
+	DBDocs        int64 `json:"dbDocs"`
+	DBBytes       int64 `json:"dbBytes"`
+	AssetFiles    int   `json:"assetFiles"`
+	AssetBytes    int64 `json:"assetBytes"`
+	TotalBytes    int64 `json:"totalBytes"`
 }
 
 // FileEdit is one targeted search-and-replace edit against a file of an artifact.
@@ -724,16 +740,106 @@ func SetMeta(id string, patch MetaPatch) (*Artifact, error) {
 	if patch.Icon != nil {
 		a.Icon = oneLine(*patch.Icon, maxIcon)
 	}
+	if patch.Folder != nil {
+		a.Folder = oneLine(*patch.Folder, maxFolder)
+	}
 	if patch.SessionContext != nil {
 		a.SessionContext = cleanSessionContext(*patch.SessionContext)
 	}
 	if patch.Pinned != nil {
 		a.Pinned = *patch.Pinned
 	}
+	if patch.Archived != nil {
+		a.Archived = *patch.Archived
+	}
 	if err := writeMeta(a); err != nil {
 		return nil, err
 	}
 	return a, nil
+}
+
+// StorageStats returns the storage footprint of artifact id across its versions,
+// db documents, and uploaded assets.
+func StorageStats(id string) (ArtifactStats, error) {
+	a, err := readMeta(id)
+	if err != nil {
+		return ArtifactStats{}, err
+	}
+	var st ArtifactStats
+	for _, v := range a.Versions {
+		st.VersionsBytes += v.Size
+	}
+	if docs, bytes, err := dbTotals(id); err == nil {
+		st.DBDocs, st.DBBytes = docs, bytes
+	}
+	if list, err := readAssets(id); err == nil {
+		u := usage(list)
+		st.AssetFiles, st.AssetBytes = u.Files, u.Bytes
+	}
+	st.TotalBytes = st.VersionsBytes + st.DBBytes + st.AssetBytes
+	return st, nil
+}
+
+// Duplicate clones artifact id's latest version (page, supporting files,
+// capabilities, metadata, and uploaded assets) into a new artifact.
+func Duplicate(id string) (*Artifact, error) {
+	src, err := readMeta(id)
+	if err != nil {
+		return nil, err
+	}
+	v := src.Latest()
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	page, err := os.ReadFile(filepath.Join(versionDir(src.ID, v.N), Page))
+	if err != nil {
+		return nil, err
+	}
+	from := map[string]string{}
+	for _, f := range v.Files {
+		from[f] = filepath.Join(versionDir(src.ID, v.N), filepath.FromSlash(f))
+	}
+	copyTitle := oneLine(src.Title+" (Copy)", maxTitle)
+	var iconPtr, ctxPtr *string
+	if src.Icon != "" {
+		s := src.Icon
+		iconPtr = &s
+	}
+	if src.SessionContext != "" {
+		s := src.SessionContext
+		ctxPtr = &s
+	}
+	dup, err := PublishPage(Publish{
+		Title:          copyTitle,
+		Description:    src.Description,
+		Agent:          v.Agent,
+		Cwd:            v.FilesDir,
+		Page:           page,
+		From:           from,
+		Capabilities:   maps.Clone(v.Capabilities),
+		Contract:       v.Contract,
+		Icon:           iconPtr,
+		SessionContext: ctxPtr,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// If the page had a <title> tag, PublishPage used it verbatim; ensure the
+	// cloned artifact's metadata title distinguishes it as a copy and keeps its folder.
+	patch := MetaPatch{Title: &copyTitle}
+	if src.Folder != "" {
+		f := src.Folder
+		patch.Folder = &f
+	}
+	if updated, err := SetMeta(dup.ID, patch); err == nil {
+		dup = updated
+	}
+	if assets, err := readAssets(src.ID); err == nil {
+		for _, as := range assets {
+			_, _ = CopyAsset(src.ID, as.ID, dup.ID)
+		}
+	}
+	return dup, nil
 }
 
 // ApplyEdits applies search-and-replace edits against version n (0: newest)

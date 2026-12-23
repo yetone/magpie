@@ -268,7 +268,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(out.mcpList.fileArgs, true);
     assert.ok(out.caVerbs.includes("customAnchors") && out.caVerbs.includes("ui"));
     assert.equal(out.roomCanSend, "available");
-    assert.equal(out.followControls, "none");
+    assert.equal(out.followControls, "host");
     assert.equal(out.hasFollow, true);
 
     // MCP Allow once with $file asset does not persist grant

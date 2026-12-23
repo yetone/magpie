@@ -51,12 +51,15 @@ const (
 
 // Anchor is where a thread sits on the page: an element, by the path the
 // shell's click or the page's anchorFor makes, and a point in it (x, y,
-// each 0 to 1 of the element's box). Name is a page's own name for the
-// spot (customAnchors), when it places its pins itself.
+// each 0 to 1 of the element's box). W and H, when non-zero, describe a
+// dragged area box relative to the element's box. Name is a page's own
+// name for the spot (customAnchors), when it places its pins itself.
 type Anchor struct {
 	Path string  `json:"path,omitempty"`
 	X    float64 `json:"x"`
 	Y    float64 `json:"y"`
+	W    float64 `json:"w,omitempty"`
+	H    float64 `json:"h,omitempty"`
 	Name string  `json:"name,omitempty"`
 }
 
@@ -172,12 +175,22 @@ func CheckAnchor(a *Anchor) (*Anchor, error) {
 			return nil, commentInvalid("an anchor has no control or invisible characters")
 		}
 	}
-	for _, v := range []float64{c.X, c.Y} {
+	for _, v := range []float64{c.X, c.Y, c.W, c.H} {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return nil, commentInvalid("an anchor's x and y are numbers")
+			return nil, commentInvalid("an anchor's coordinates are numbers")
 		}
 	}
 	c.X, c.Y = min(max(c.X, 0), 1), min(max(c.Y, 0), 1)
+	if c.W < 0 {
+		c.W = 0
+	} else if c.W > 1 {
+		c.W = 1
+	}
+	if c.H < 0 {
+		c.H = 0
+	} else if c.H > 1 {
+		c.H = 1
+	}
 	return &c, nil
 }
 

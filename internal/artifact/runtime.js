@@ -1406,11 +1406,21 @@
         case "hi":
           applyGrants(d.grants, d.delegated);
           if (typeof d.theme === "string") applyTheme(d.theme);
+          shellFollowUI = !!d.followUI;
           shellUp = true;
           shellWait.splice(0).forEach(function (f) { f(true); });
           break;
         case "theme":
           if (typeof d.theme === "string") applyTheme(d.theme);
+          break;
+        case "find":
+          runPageFind(String(d.query || ""), Number(d.dir) || 0);
+          break;
+        case "find-clear":
+          clearPageFind();
+          break;
+        case "print":
+          try { window.print(); } catch (e) {}
           break;
         case "hot-snapshot":
           handleHotSnapshot(d);
@@ -1550,24 +1560,156 @@
           break;
       }
     });
-    // comment mode: a click on the page is a comment there, not the page's
+    // -- in-page find highlight (triggered by shell Find bar) ------------
+    var findMarks = [], findIdx = -1, findQuery = "";
+    function clearPageFind(notify) {
+      findMarks.forEach(function (m) {
+        var p = m.parentNode;
+        if (!p) return;
+        p.replaceChild(document.createTextNode(m.textContent || ""), m);
+        p.normalize();
+      });
+      findMarks = [];
+      findIdx = -1;
+      findQuery = "";
+      if (notify !== false) toShell({ type: "find-result", total: 0, current: 0 });
+    }
+    function focusFindMark(idx) {
+      findMarks.forEach(function (m, i) {
+        if (i === idx) {
+          m.setAttribute("data-magpie-find-active", "1");
+          m.style.background = "#ff9f0a";
+          m.style.color = "#000";
+        } else {
+          m.removeAttribute("data-magpie-find-active");
+          m.style.background = "rgba(255,214,10,.55)";
+          m.style.color = "inherit";
+        }
+      });
+      if (findMarks[idx] && findMarks[idx].scrollIntoView) {
+        try { findMarks[idx].scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+      }
+    }
+    function runPageFind(q, dir) {
+      q = String(q || "");
+      if (!q) { clearPageFind(true); return; }
+      var low = q.toLowerCase();
+      if (low === findQuery && findMarks.length) {
+        if (dir !== 0) {
+          findIdx = (findIdx + (dir > 0 ? 1 : -1) + findMarks.length) % findMarks.length;
+          focusFindMark(findIdx);
+        }
+        toShell({ type: "find-result", total: findMarks.length, current: findIdx + 1 });
+        return;
+      }
+      clearPageFind(false);
+      findQuery = low;
+      if (!document.body || typeof document.createTreeWalker !== "function") {
+        toShell({ type: "find-result", total: 0, current: 0 });
+        return;
+      }
+      var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, INPUT: 1, SELECT: 1 };
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (node) {
+          if (!node.nodeValue || !node.parentElement) return NodeFilter.FILTER_REJECT;
+          var p = node.parentElement;
+          while (p) {
+            if (skip[p.tagName] || p.hasAttribute("data-magpie-find")) return NodeFilter.FILTER_REJECT;
+            p = p.parentElement;
+          }
+          return node.nodeValue.toLowerCase().indexOf(low) >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+      });
+      var nodes = [];
+      for (var cur = walker.nextNode(); cur && nodes.length < 500; cur = walker.nextNode()) nodes.push(cur);
+      nodes.forEach(function (tn) {
+        var text = tn.nodeValue || "", lower = text.toLowerCase(), pos = 0;
+        var frag = document.createDocumentFragment();
+        while (pos < text.length && findMarks.length < 500) {
+          var hit = lower.indexOf(low, pos);
+          if (hit < 0) break;
+          if (hit > pos) frag.appendChild(document.createTextNode(text.slice(pos, hit)));
+          var mk = document.createElement("mark");
+          mk.setAttribute("data-magpie-find", "1");
+          mk.style.cssText = "background:rgba(255,214,10,.55);color:inherit;border-radius:2px;padding:0 1px";
+          mk.textContent = text.slice(hit, hit + q.length);
+          frag.appendChild(mk);
+          findMarks.push(mk);
+          pos = hit + q.length;
+        }
+        if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+        if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+      });
+      if (findMarks.length) {
+        findIdx = dir < 0 ? findMarks.length - 1 : 0;
+        focusFindMark(findIdx);
+        toShell({ type: "find-result", total: findMarks.length, current: findIdx + 1 });
+      } else {
+        toShell({ type: "find-result", total: 0, current: 0 });
+      }
+    }
+
+    // comment mode: a click on the page is a comment there, or drag >=12px for an area box
+    var drag = null, suppressClick = false;
     var swallow = function (e) {
       if (!cmode || ca || !e.isTrusted) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
-    ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "auxclick", "submit"].forEach(function (k) { window.addEventListener(k, swallow, true); });
+    window.addEventListener("pointerdown", function (e) {
+      if (!cmode || ca || !e.isTrusted) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.button === 0) drag = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+    }, true);
+    window.addEventListener("pointermove", function (e) {
+      if (!cmode || ca || !drag) return;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      var dx = drag.x - drag.sx, dy = drag.y - drag.sy;
+      if (!drag.moved && Math.hypot(dx, dy) >= 12) {
+        drag.moved = true;
+        hovered = null;
+        toShell({ type: "hover", rect: null });
+      }
+      if (drag.moved) {
+        toShell({ type: "drag-box", rect: { x: Math.min(drag.sx, drag.x), y: Math.min(drag.sy, drag.y), w: Math.abs(dx), h: Math.abs(dy) } });
+      }
+    }, true);
+    window.addEventListener("pointerup", function (e) {
+      if (!cmode || ca || !e.isTrusted) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var d = drag;
+      drag = null;
+      if (!d || !d.moved) return;
+      toShell({ type: "drag-box", rect: null });
+      var x = Math.min(d.sx, e.clientX), y = Math.min(d.sy, e.clientY);
+      var w = Math.abs(e.clientX - d.sx), h = Math.abs(e.clientY - d.sy);
+      var cx = x + w / 2, cy = y + h / 2;
+      var tgt = targetOf(document.elementFromPoint(cx, cy) || e.target);
+      if (!tgt) return;
+      var tr = tgt.getBoundingClientRect();
+      var anc = anchorAt(tgt, x, y);
+      anc.w = Math.min(1, Math.max(0.01, w / (tr.width || 1)));
+      anc.h = Math.min(1, Math.max(0.01, h / (tr.height || 1)));
+      suppressClick = true;
+      setTimeout(function () { suppressClick = false; }, 100);
+      toShell({ type: "compose", anchor: anc, at: { x: x + w, y: y + h }, label: labelOf(tgt), quote: quoteIn(tgt) });
+    }, true);
+    ["mousedown", "mouseup", "dblclick", "auxclick", "submit"].forEach(function (k) { window.addEventListener(k, swallow, true); });
     window.addEventListener("click", function (e) {
       if (!cmode || ca || !e.isTrusted) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (suppressClick) { suppressClick = false; return; }
       var tgt = targetOf(e.target);
       if (!tgt) return;
       toShell({ type: "compose", anchor: anchorAt(tgt, e.clientX, e.clientY), at: { x: e.clientX, y: e.clientY }, label: labelOf(tgt), quote: quoteIn(tgt) });
     }, true);
     var hovered = null;
     window.addEventListener("mousemove", function (e) {
-      if (!cmode || ca) return;
+      if (!cmode || ca || (drag && drag.moved)) return;
       var tgt = targetOf(e.target);
       if (tgt === hovered) return;
       hovered = tgt;
@@ -3660,12 +3802,18 @@
       });
     });
   }
+  var shellFollowUI = false;
   function makeRoomFollow() {
-    var active = null, target = null, docId = Math.random().toString(36).slice(2, 8), lastSent = "", timer = 0, lastPres = null, missed = 0;
+    var active = null, target = null, docId = Math.random().toString(36).slice(2, 8), lastSent = "", lastPeersSig = "", timer = 0, lastPres = null, missed = 0;
     var followOf = function (p) { return (p && p.presence && p.presence.follow && typeof p.presence.follow === "object") ? p.presence.follow : {}; };
     var sync = function () {
       var others = lobby().list().filter(function (p) { return !p.sameTab; });
       var someoneFollowing = target === null && others.some(function (p) { return !!followOf(p).of; });
+      if (framed) {
+        var brief = others.map(function (p) { return { peer: p.peer, name: (p.presence && p.presence.name) || p.by || p.peer.slice(0, 6), color: (p.presence && p.presence.color) || "" }; });
+        var psig = JSON.stringify([brief, target]);
+        if (psig !== lastPeersSig) { lastPeersSig = psig; toShell({ type: "room-peers", peers: brief, following: target }); }
+      }
       var f = null;
       if (active) {
         f = { doc: docId };
@@ -3754,7 +3902,10 @@
     onFollow: function (fn, onError) { return lobby().onFollow(fn, onError); },
     followControls: function () {
       var no = lobby().refused();
-      return no ? Promise.reject(no) : Promise.resolve("none");
+      if (no) return Promise.reject(no);
+      return whenShell().then(function (up) {
+        return up && shellFollowUI && !!(C.caps.room && C.caps.room.followView) ? "host" : "none";
+      });
     },
     join: joinRoom,
     sendToClaudeSession: roomSendToClaude,
