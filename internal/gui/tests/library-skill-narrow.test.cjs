@@ -47,6 +47,12 @@ for (const [name, engine] of engines) {
               assert.ok(top >= x.row[0] && bottom <= x.row[1] && right <= x.who[1] + 0.5 && right - left > 20, `${width}px: ${x.name} and its tags are on the row's line: ${JSON.stringify(x)}`);
             }
           }
+          // the skills of a library skill's name are a card of their own
+          const gap = await page.evaluate(() => {
+            const own = document.querySelector("#view-library .lib-list:has(> .lib-samename)");
+            return own.getBoundingClientRect().top - own.previousElementSibling.getBoundingClientRect().bottom;
+          });
+          assert.ok(gap >= 10, `${width}px: the two found lists touch: ${gap}`);
           assert.ok(r.found.length >= 2, `found skills listed at ${width}`);
           for (const f of r.found) {
             // one of a library skill's name has worded buttons, which wrap

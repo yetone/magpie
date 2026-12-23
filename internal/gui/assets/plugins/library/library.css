@@ -1066,7 +1066,7 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 @media (max-width: 640px) { #view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .note { display: none; } }
 /* its menu: each agent's icon, its count at the end (as Sessions' agent menu) */
 .pop.proto-menu.lib-agentmenu, .pop.proto-menu.lib-routemenu { width: min(260px, calc(100vw - 16px)); max-height: min(360px, 70vh); overflow-y: auto; }
-.lib-skillmore > .list + .list { margin-top: 12px; }
+.lib-skillmore > .list + .list, .lib-list + .lib-list:has(> .lib-samename) { margin-top: 12px; }
 .lib-routername-row { flex-wrap: wrap; row-gap: 8px; }
 input.lib-setname.lib-routername { width: min(220px, 100%); }
 :is(.lib-agentmenu, .lib-routemenu) .pm-item { align-items: center; }
