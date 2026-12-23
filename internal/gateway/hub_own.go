@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+
+	"github.com/yetone/magpie/internal/tooldefaults"
 )
 
 // magpie's own servers in the Library (image, image recognition, web
@@ -53,11 +55,25 @@ func hubOwnTools(ctx context.Context, sv HubServer) []HubTool {
 	if !ok {
 		return nil
 	}
-	call := at.s.ownRoute(sv.Own)
+	d := at.s.ownDefaults(at.r, sv.Own, sv.Defaults)
+	var out []HubTool
+	for _, spec := range at.s.ownList(at.r.WithContext(ctx), sv.Own) {
+		var name string
+		if json.Unmarshal(spec["name"], &name) != nil || name == "" || slices.Contains(sv.Off, name) {
+			continue
+		}
+		out = append(out, HubTool{Server: sv.Name, Tool: name, Spec: d.Relax(name, spec), Wait: sv.Wait, Own: sv.Own, Defaults: sv.Defaults})
+	}
+	return out
+}
+
+// ownList are the tools the gateway's own route lists to r.
+func (s *Server) ownList(r *http.Request, route string) []map[string]json.RawMessage {
+	call := s.ownRoute(route)
 	if call == nil {
 		return nil
 	}
-	res, rpcErr := call(at.r.WithContext(ctx), mcpMessage{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/list"})
+	res, rpcErr := call(r, mcpMessage{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/list"})
 	if rpcErr != nil {
 		return nil
 	}
@@ -71,15 +87,21 @@ func hubOwnTools(ctx context.Context, sv HubServer) []HubTool {
 	if json.Unmarshal(b, &list) != nil {
 		return nil
 	}
-	var out []HubTool
-	for _, spec := range list.Tools {
-		var name string
-		if json.Unmarshal(spec["name"], &name) != nil || name == "" || slices.Contains(sv.Off, name) {
-			continue
+	return list.Tools
+}
+
+// ownDefaults are d, the Library's defaults for the server whose tools
+// the route gives to r's caller, checked against what the route lists.
+func (s *Server) ownDefaults(r *http.Request, route string, d tooldefaults.Tools) *tooldefaults.Server {
+	return &tooldefaults.Server{Defaults: d, Args: func(ctx context.Context, tool string) tooldefaults.Args {
+		for _, spec := range s.ownList(r.WithContext(ctx), route) {
+			var name string
+			if json.Unmarshal(spec["name"], &name) == nil && name == tool {
+				return tooldefaults.Parse(spec["inputSchema"])
+			}
 		}
-		out = append(out, HubTool{Server: sv.Name, Tool: name, Spec: spec, Wait: sv.Wait, Own: sv.Own})
-	}
-	return out
+		return tooldefaults.Unknown
+	}}
 }
 
 // hubOwnRun runs t at its own route for r, as the route runs a call made
@@ -90,6 +112,7 @@ func (s *Server) hubOwnRun(r *http.Request, t hubTool, args json.RawMessage) any
 	if call == nil {
 		return toolResult("The MCP server "+t.Server+" couldn't run "+t.Tool+": magpie has no route for it", true)
 	}
+	args, _ = s.ownDefaults(r, t.Own, t.Defaults).Fill(r.Context(), t.Tool, args)
 	params, err := json.Marshal(map[string]any{"name": t.Tool, "arguments": args})
 	if err != nil {
 		return toolResult(err.Error(), true)

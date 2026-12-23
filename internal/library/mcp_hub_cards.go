@@ -164,7 +164,7 @@ func noteCard(s *Server, says serverSays, ts []map[string]json.RawMessage) {
 // sameCard is whether m has c for the server named name already.
 func sameCard(m map[string]hubCard, name string, c hubCard) bool {
 	old, ok := m[name]
-	return ok && old.Key == c.Key && old.Title == c.Title && old.Says == c.Says && slices.Equal(old.Tools, c.Tools)
+	return ok && old.Key == c.Key && old.Title == c.Title && old.Says == c.Says && slices.EqualFunc(old.Tools, c.Tools, func(a, b Tool) bool { return a.Name == b.Name && a.Description == b.Description })
 }
 
 // writeCards writes m through a temporary file, so a reader never sees
@@ -192,7 +192,7 @@ func writeCards(m map[string]hubCard) {
 // for, else what it says of itself; its title; and its tools but those
 // turned off, as it last listed them.
 func hubServerOf(s *Server) gateway.HubServer {
-	out := gateway.HubServer{Name: s.Name, About: serverAbout(s), Bridge: s.Bridge != "", HereOnly: hereOnly(s), Program: s.Plugin != "" || !s.Remote(), Keyed: keepsSession(s) && !s.Remote(), Memory: isMemory(s), Own: ownRoute(s), Off: s.DisabledTools, Client: wantsClient(s), Wait: s.callWait()}
+	out := gateway.HubServer{Name: s.Name, About: serverAbout(s), Bridge: s.Bridge != "", HereOnly: hereOnly(s), Program: s.Plugin != "" || !s.Remote(), Keyed: keepsSession(s) && !s.Remote(), Memory: isMemory(s), Own: ownRoute(s), Off: s.DisabledTools, Defaults: s.ToolDefaults, Client: wantsClient(s), Wait: s.callWait()}
 	c := cardOf(s)
 	if c == nil {
 		return out

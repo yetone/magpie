@@ -65,6 +65,11 @@ func runMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	w, r, end, ok := mcpFillDefaults(w, r, r.PathValue("name"))
+	if !ok {
+		return
+	}
+	defer end()
 	RunMCP(w, r, r.PathValue("name"))
 }
 
@@ -94,6 +99,11 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	w, r, end, read := mcpFillDefaults(w, r, name)
+	if !read {
+		return
+	}
+	defer end()
 	rec, ok := mcpauth.Get(name)
 	if !ok {
 		http.Error(w, "magpie isn't signed in to an MCP server called "+name+": sign in to it in magpie's Library", http.StatusNotFound)

@@ -3,7 +3,6 @@ package library
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/tooldefaults"
 )
 
 // MCP 2026-07-28 has no initialize. Every request carries its protocol
@@ -637,26 +637,6 @@ func isToken(s string) bool {
 	return true
 }
 
-// headerValue is v as a header carries it: as it is when it is plain
-// ASCII, else in the spec's Base64 sentinel, =?base64?…?=, which a plain
-// value that looks like one is put in too.
-func headerValue(v string) string {
-	plain := v == strings.Trim(v, " \t") && !(strings.HasPrefix(v, "=?base64?") && strings.HasSuffix(v, "?="))
-	for i := 0; plain && i < len(v); i++ {
-		if v[i] < 0x20 || v[i] >= 0x7f {
-			plain = false
-		}
-	}
-	if plain {
-		return v
-	}
-	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(v)) + "?="
-}
-
-// maxSafeInt is the largest integer a header may carry (JavaScript's
-// safe range).
-const maxSafeInt = 1<<53 - 1
-
 // argHeader is the header value of the argument at path, false when
 // there is none: absent, null, or not of a type a header carries.
 func argHeader(args json.RawMessage, path []string) (string, bool) {
@@ -672,28 +652,7 @@ func argHeader(args json.RawMessage, path []string) (string, bool) {
 		}
 		cur = v
 	}
-	d := json.NewDecoder(bytes.NewReader(cur))
-	d.UseNumber()
-	var v any
-	if d.Decode(&v) != nil {
-		return "", false
-	}
-	switch v := v.(type) {
-	case string:
-		return headerValue(v), true
-	case bool:
-		if v {
-			return "true", true
-		}
-		return "false", true
-	case json.Number:
-		n, err := v.Int64()
-		if err != nil || n > maxSafeInt || n < -maxSafeInt {
-			return "", false
-		}
-		return fmt.Sprint(n), true
-	}
-	return "", false
+	return tooldefaults.HeaderValue(cur)
 }
 
 // modernHeaders are the headers a request at a version with no initialize
@@ -721,9 +680,9 @@ func modernHeaders(body []byte, params map[string][]headerParam) map[string]stri
 	}
 	switch {
 	case (m.Method == "tools/call" || m.Method == "prompts/get") && m.Params.Name != nil:
-		h["Mcp-Name"] = headerValue(*m.Params.Name)
+		h["Mcp-Name"] = tooldefaults.HeaderText(*m.Params.Name)
 	case m.Method == "resources/read" && m.Params.URI != nil:
-		h["Mcp-Name"] = headerValue(*m.Params.URI)
+		h["Mcp-Name"] = tooldefaults.HeaderText(*m.Params.URI)
 	}
 	if m.Method == "tools/call" && m.Params.Name != nil {
 		for _, p := range params[*m.Params.Name] {

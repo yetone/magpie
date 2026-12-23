@@ -247,6 +247,7 @@ func (s *Server) toolsMCPServe(r *http.Request, m mcpMessage, one string, served
 			if len(schema) == 0 || !json.Valid(schema) {
 				schema = json.RawMessage(`{"type":"object","properties":{}}`)
 			}
+			schema, _ = pluginDefaults(t).RelaxSchema(t.Name, schema)
 			list = append(list, map[string]any{
 				"name":        t.name,
 				"description": t.Description,
@@ -294,5 +295,6 @@ func (s *Server) toolsMCPRun(r *http.Request, t mcpTool, args json.RawMessage) (
 		return plugin.ToolAnswer{}, err
 	}
 	defer release()
+	args, _ = pluginDefaults(t).Fill(r.Context(), t.Name, args)
 	return runPluginTool(r.Context(), t.spec, t.Name, args, callerOf(r).agent)
 }

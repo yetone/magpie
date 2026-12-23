@@ -964,7 +964,7 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .lib-tools { min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); cursor: auto; }
 .lib-tools[hidden] { display: none; }
 .lib-toollist { list-style: none; margin: 0; padding: 4px 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
-.lib-toollist li { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-width: 0; user-select: text; }
+.lib-toollist li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 4px 10px; min-width: 0; user-select: text; }
 /* each tool's switch (nf1qaz2w on Discord): one turned off is dimmed */
 .lib-tooltxt { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .lib-tool .lib-switch { width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
@@ -976,6 +976,29 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .lib-toolcant { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line-2); font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .lib-toolname { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); overflow-wrap: anywhere; }
 .lib-tooldesc { font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
+/* a tool's default arguments (rigentei on X), folded: the names of those
+   set beside the tool's, and the chevron that opens their fields */
+.lib-tooltop { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.lib-toolargs { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 5px; min-width: 20px; max-width: 55%; height: 17px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 11px; cursor: default; transition: background .14s var(--ease); }
+.lib-toolargs[hidden] { display: none; }
+.lib-toolargs:hover, .lib-toolargs:focus-visible { background: var(--pill); }
+.lib-toolargs > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.lib-toolargs .bad, .lib-argbad { color: var(--amber); }
+.lib-toolargs::after { content: ""; flex: none; width: 4px; height: 4px; margin: 0 1px 2px; border: solid currentColor; border-width: 0 1.2px 1.2px 0; transform: rotate(45deg); opacity: .7; transition: transform .14s var(--ease); }
+.lib-toolargs[aria-expanded="true"]::after { transform: rotate(-135deg); margin-bottom: -2px; }
+.lib-argbox { flex: 1 0 100%; min-width: 0; margin: 6px 0 4px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card); display: grid; gap: 6px; }
+/* room for the fields while they are open */
+.lib-toollist:has(.lib-argbox:not([hidden])) { max-height: 520px; }
+.lib-argbox[hidden], .lib-arg[hidden], .lib-argbad[hidden] { display: none; }
+.lib-arghead, .lib-argpast { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.lib-arghead { justify-self: start; }
+.lib-arg { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: 3px 10px; min-width: 0; }
+.lib-argname { font-size: 11.5px; color: var(--fg-2); overflow-wrap: anywhere; }
+.lib-arg input.lib-argin { width: 100%; height: 26px; font-size: 11.5px; text-overflow: ellipsis; }
+.lib-argpick { justify-self: start; max-width: 100%; }
+.lib-arggone { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--muted); }
+.lib-arggone > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.lib-argbad { grid-column: 2; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .lib-toolfoot { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border-top: 1px solid var(--line-2); }
 .lib-toolfoot .note { font-size: 11px; color: var(--faint); }
 .lib-toolfoot button.text { height: 22px; font-size: 11.5px; }

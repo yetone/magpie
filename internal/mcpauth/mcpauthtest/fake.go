@@ -87,6 +87,10 @@ type Fake struct {
 	// Tools are what tools/list lists, when set; the reply is otherwise
 	// the bare method's name
 	Tools []string
+	// Schema is each of Tools' inputSchema, any object when unset
+	Schema json.RawMessage
+	// SeenBody is the body of the last POST it was sent
+	SeenBody []byte
 	// OpenInitialize is a server that answers initialize and tools/list
 	// without a token and asks for one only on tools/call, as Google
 	// Workspace's and Colab's do (#7751): that 401 names metadata of the
@@ -405,6 +409,9 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 	f.Calls = append(f.Calls, r.Method+" "+msg.Method+" "+r.Header.Get("Mcp-Session-Id"))
 	f.Seen = r.Header.Clone()
 	f.SeenQuery = r.URL.RawQuery
+	if r.Method == http.MethodPost {
+		f.SeenBody = body
+	}
 	hold := f.HoldGet
 	f.mu.Unlock()
 	switch r.Method {
@@ -442,12 +449,15 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		f.mu.Lock()
-		tools := f.Tools
+		tools, schema := f.Tools, f.Schema
 		f.mu.Unlock()
+		if schema == nil {
+			schema = json.RawMessage(`{"type":"object"}`)
+		}
 		if msg.Method == "tools/list" && tools != nil {
 			var l []map[string]any
 			for _, n := range tools {
-				l = append(l, map[string]any{"name": n, "inputSchema": map[string]any{"type": "object"}})
+				l = append(l, map[string]any{"name": n, "inputSchema": schema})
 			}
 			b, _ := json.Marshal(map[string]any{"tools": l})
 			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%s}`, id, b)

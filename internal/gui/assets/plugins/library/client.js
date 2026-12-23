@@ -6381,6 +6381,7 @@ magpie.plugin("library", (ctx) => {
   const health = new Map(); // name → { key: the server as checked, h: what was found, null while checking, asked: when }
   const FAIL_POLL = 20000; // how often the page asks again about a server not working (retryFailed)
   const toolsOpen = new Set(); // the servers whose tools are shown
+  const toolsAt = new Map(); // where the reader scrolled each one's list, for the next drawing of it
   // a command is started where its agents run, this computer or a WSL
   // distro (mcp_check_wsl.go): agents moved between them is a check anew,
   // and so is the router taking it or leaving it to the agents, which
@@ -6479,6 +6480,7 @@ magpie.plugin("library", (ctx) => {
       // sign-ins in the keychain too, which macOS may ask about first
       if (!toolList(name).length) return recheck(name, !!health.get(name)?.h?.canLook);
       if (toolsOpen.has(name)) toolsOpen.delete(name); else toolsOpen.add(name);
+      toolsAt.delete(name);
       paintHealth(name);
     };
     paintHealth(b);
@@ -6500,14 +6502,21 @@ magpie.plugin("library", (ctx) => {
     if (health.get(name) && !health.get(name).h && !box.hidden) return;
     box.hidden = !(toolsOpen.has(name) && list.length);
     if (box.hidden) return box.replaceChildren();
+    // a field being typed in, drawn anew here, keeps the caret, as render's
+    const typing = box.contains(document.activeElement) && document.activeElement.dataset.lib ? document.activeElement : null;
+    const caret = typing && [typing.selectionStart, typing.selectionEnd];
     const ul = el("ul", "lib-toollist");
+    ul.onscroll = () => toolsAt.set(name, ul.scrollTop);
     const off = toolsOffOf(name);
     for (const tl of list) {
       const li = el("li", "lib-tool" + (off.includes(tl.name) ? " off" : ""));
       const txt = el("div", "lib-tooltxt");
-      txt.append(el("span", "lib-toolname mono", tl.name));
+      const top = el("div", "lib-tooltop");
+      top.append(el("span", "lib-toolname mono", tl.name));
+      txt.append(top);
       if (tl.description) txt.append(el("span", "lib-tooldesc", tl.description));
       li.append(txt, toolSwitch(name, tl.name, !off.includes(tl.name)));
+      toolArgs(li, top, name, tl);
       ul.append(li);
     }
     const parts = [ul];
@@ -6525,7 +6534,11 @@ magpie.plugin("library", (ctx) => {
     again.title = t("Connect to it anew and list its tools again. Agents get the new list without restarting magpie.");
     foot.append(el("span", "grow"), again);
     parts.push(foot);
+    const at = toolsAt.get(name), back = () => { if (at) ul.scrollTop = at; };
     box.replaceChildren(...parts);
+    if (box.isConnected) back(); else fits.push(back);
+    const field = typing && box.querySelector(`[data-lib="${CSS.escape(typing.dataset.lib)}"]`);
+    if (field) { field.focus(NO_SCROLL); field.setSelectionRange(...caret); }
   }
   // Each tool has a switch (nf1qaz2w on Discord): one turned off is left
   // out by the agents given the server that can leave out a single tool.
@@ -6575,6 +6588,179 @@ magpie.plugin("library", (ctx) => {
         }
       }
     }
+  }
+  // A tool's arguments can have defaults (rigentei on X): what a call
+  // leaves out is filled in with them where it goes through magpie. They
+  // are folded under the tool, whose name has the names of those set beside
+  // it, never the values: one may be private. A field saves when it is
+  // left, one at a time, and nothing else on the page is drawn anew for it.
+  const argsOpen = new Set(); // the tools whose arguments are shown, by argKey
+  const argsTyped = new Map(); // a field's text not saved yet, by argKey
+  const argsSending = new Map(); // a tool's argKey → { argument: the JSON sent and not answered yet, "" for none }
+  const argKey = (...of) => JSON.stringify(of);
+  function defaultsOf(name, tool) {
+    const d = { ...lib.servers.find((s) => s.name === name)?.toolDefaults?.[tool] };
+    for (const [arg, v] of Object.entries(argsSending.get(argKey(name, tool)) || {})) if (v) d[arg] = JSON.parse(v); else delete d[arg];
+    return d;
+  }
+  // why a default isn't filled in, as the gateway judges it too
+  // (tooldefaults.Args.Problem)
+  const isA = (v, type) => v === null ? type === "null" : Array.isArray(v) ? type === "array" : type === "integer" ? Number.isInteger(v) : typeof v === type;
+  const argTakes = (a, v) => !a.types?.length || a.types.some((x) => isA(v, x));
+  function argProblem(takes, arg, v) {
+    const a = takes.args?.find((x) => x.name === arg), j = JSON.stringify(v);
+    if (!a) return takes.open ? "" : t("The tool no longer has this argument, so it isn't filled in.");
+    return argTakes(a, v) && (!a.enum?.length || a.enum.some((x) => JSON.stringify(x) === j)) ? "" : t("The tool doesn't take this value, so it isn't filled in.");
+  }
+  // A field's text as the JSON to save: a string is typed bare, and what
+  // reads as another kind the tool takes is that ("" is none). What doesn't
+  // fit is saved as typed and said to be wrong, never changed behind the
+  // reader. argShown is the text that gives a value back.
+  function argJSON(text, a) {
+    if (!text) return "";
+    const string = a.types?.includes("string");
+    if (!string || a.types.length > 1) try { if (argTakes(a, JSON.parse(text)) || !string) return text.trim(); } catch {}
+    return JSON.stringify(text);
+  }
+  function argShown(v, a) {
+    if (v === undefined) return "";
+    const j = JSON.stringify(v);
+    return typeof v === "string" && argJSON(v, a) === j ? v : j;
+  }
+  function toolArgs(li, top, name, tl) {
+    const takes = tl.takes || {}, key = argKey(name, tl.name);
+    const b = el("button", "lib-toolargs"), box = el("div", "lib-argbox");
+    b.type = "button";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (argsOpen.has(key)) argsOpen.delete(key); else argsOpen.add(key);
+      li.paintArgs();
+    };
+    let rows = null;
+    li.paintArgs = () => {
+      const d = defaultsOf(name, tl.name), open = argsOpen.has(key), names = el("span", "mono"), wrong = [];
+      const why = Object.fromEntries(Object.keys(d).map((arg) => [arg, argProblem(takes, arg, d[arg])]));
+      // one not filled in first, where a narrow window doesn't cut it off
+      const set = Object.keys(d).sort((a, b) => !why[a] - !why[b] || (a < b ? -1 : 1));
+      for (const arg of set) {
+        const p = why[arg];
+        if (p) wrong.push(arg + ": " + p);
+        if (names.firstChild) names.append(", ");
+        names.append(el("span", p ? "bad" : "", arg));
+      }
+      b.hidden = !set.length && !takes.args?.length;
+      b.title = [t("Default arguments"), ...wrong].join("\n");
+      b.setAttribute("aria-expanded", String(open));
+      b.setAttribute("aria-label", [t("Default arguments"), set.join(", "), ...wrong].filter(Boolean).join(" "));
+      b.replaceChildren(...(set.length ? [names] : []));
+      box.hidden = !open || b.hidden;
+      if (box.hidden) { rows = null; box.replaceChildren(); return; }
+      if (!rows) {
+        const listed = takes.args || [];
+        rows = [...listed, ...set.filter((arg) => !listed.some((a) => a.name === arg)).map((arg) => ({ name: arg, gone: !takes.open }))].map((a) => argRow(name, tl.name, a, takes));
+        const head = el("p", "lib-arghead", t("Default arguments"));
+        head.title = t("Filled in when a call leaves them out");
+        box.append(head, ...rows);
+        const past = lib.servers.find((s) => s.name === name)?.past || [];
+        if (past.length) box.append(el("p", "lib-argpast", t("Not filled in for {agents}: connected to this server directly.", { agents: past.map(nameOf).join(", ") })));
+      }
+      for (const r of rows) r.paint(d);
+    };
+    top.append(b);
+    li.append(box);
+    li.paintArgs();
+  }
+  function argRow(name, tool, a, takes) {
+    const row = el("div", "lib-arg"), key = argKey(name, tool, a.name), bad = el("span", "lib-argbad");
+    const values = (a.enum?.length ? a.enum : a.types?.length && a.types.every((x) => x === "boolean" || x === "null") ? [true, false] : []).filter((v) => v !== null);
+    // what a call has with nothing set here, said so it isn't read as set
+    const unset = a.default !== undefined && a.default !== null ? t("Tool default: {value}", { value: argShown(a.default, a) }) : "";
+    let ctl, show;
+    if (a.gone) {
+      // nothing to set any more, only to take away
+      ctl = el("div", "lib-arggone");
+      const v = el("span", "mono"), rm = button("", "lib-icon", () => saveDefault(name, tool, a.name, ""));
+      rm.append(svg(GLYPH.trash, 13, 1.4));
+      rm.title = t("Remove");
+      rm.setAttribute("aria-label", t("Remove") + " " + a.name);
+      ctl.append(v, rm);
+      show = (d) => { row.hidden = !(a.name in d); v.textContent = v.title = argShown(d[a.name], a); };
+    } else if (values.length) {
+      let cur;
+      const said = (v) => typeof v === "string" ? v : JSON.stringify(v);
+      ctl = menuButton("", "lib-argpick", () => {
+        openProtoMenu(ctl, [{ v: "", name: unset || t("Not set"), literalName: true, note: "" }, ...values.map((v) => ({ v: JSON.stringify(v), name: said(v), literalName: true, note: "" }))],
+          cur === undefined ? "" : JSON.stringify(cur), (v) => saveDefault(name, tool, a.name, v), a.name);
+        // the argument's name as the tool has it, though it be a word magpie translates
+        [...document.querySelectorAll(".proto-menu .pm-head")].at(-1).textContent = a.name;
+      });
+      menuOpener(ctl);
+      show = (d) => {
+        cur = d[a.name];
+        ctl.firstChild.textContent = cur === undefined ? unset || t("Not set") : said(cur);
+        ctl.classList.toggle("set", cur !== undefined);
+        ctl.setAttribute("aria-label", a.name + " " + ctl.firstChild.textContent);
+      };
+    } else {
+      ctl = el("input", "words lib-argin mono");
+      ctl.type = "text";
+      ctl.spellcheck = false;
+      ctl.autocomplete = "off";
+      ctl.setAttribute("autocapitalize", "off");
+      ctl.setAttribute("aria-label", a.name);
+      ctl.dataset.lib = "arg:" + key;
+      const like = a.types?.includes("string") ? "" : a.types?.includes("array") ? '["a", "b"]' : a.types?.includes("object") ? '{"a": 1}' : "";
+      ctl.placeholder = unset || (like ? t("e.g. {value}", { value: like }) : t("Not set"));
+      ctl.title = unset;
+      ctl.oninput = () => argsTyped.set(key, ctl.value);
+      ctl.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "Escape") { argsTyped.delete(key); ctl.value = argShown(defaultsOf(name, tool)[a.name], a); }
+        if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); ctl.blur(); }
+      };
+      // the page drawn anew takes the field away under the reader and gives
+      // it back: that isn't leaving it
+      ctl.onblur = () => setTimeout(() => {
+        const drawn = !ctl.isConnected && page.querySelector(`[data-lib="${CSS.escape(ctl.dataset.lib)}"]`);
+        if (!argsTyped.has(key) || drawn) return;
+        const text = argsTyped.get(key), json = argJSON(text, a), was = defaultsOf(name, tool)[a.name];
+        if (json ? JSON.stringify(JSON.parse(json)) === JSON.stringify(was) : was === undefined) argsTyped.delete(key);
+        else saveDefault(name, tool, a.name, json, text);
+      });
+      show = (d) => {
+        const text = argsTyped.has(key) ? argsTyped.get(key) : argShown(d[a.name], a);
+        if (ctl.value !== text) ctl.value = text;
+      };
+    }
+    row.append(el("span", "lib-argname mono", a.name), ctl, bad);
+    row.paint = (d) => {
+      show(d);
+      bad.textContent = a.name in d ? argProblem(takes, a.name, d[a.name]) : "";
+      bad.hidden = !bad.textContent;
+    };
+    return row;
+  }
+  let argsSaved = Promise.resolve(); // each save waits for the one before
+  function saveDefault(name, tool, arg, json, text) {
+    const key = argKey(name, tool), field = argKey(name, tool, arg), paint = () => {
+      for (const li of page.querySelectorAll(`.lib-tools[data-server="${CSS.escape(name)}"] .lib-tool`)) li.paintArgs();
+    };
+    argsSending.set(key, { ...argsSending.get(key), [arg]: json });
+    paint();
+    argsSaved = argsSaved.then(async () => {
+      let v = null, failed = "";
+      try { v = await api("library/servers/tool-default", { name, tool, arg, value: json }); } catch (e) { failed = e.message; }
+      const sending = argsSending.get(key);
+      if (sending?.[arg] === json) { delete sending[arg]; if (!Object.keys(sending).length) argsSending.delete(key); }
+      if (v) {
+        // typed on since, it is saved when the field is left
+        if (argsTyped.get(field) === text) argsTyped.delete(field);
+        take(v);
+        report(v, t("Tools of {name} saved", { name }));
+      } else status(failed, "err");
+      paint();
+    });
   }
   // quiet asks again about servers shown as not working, which keep what
   // they show until the answer comes, and are painted only if it differs

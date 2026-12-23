@@ -68,6 +68,21 @@ sideways scroll. MCP and Skills, every language, Chromium and WebKit;
 `MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS`
 and `WIDTHS` narrow a run.
 
+`library-mcp-tool-defaults.test.cjs` checks a tool's default arguments
+(rigentei on X), folded beside the tool's name in a server's tool list.
+Folded it names those set, never a value, and one that isn't filled in is
+amber. Opened, each argument of the tool's schema has a field, or the app's
+menu where it takes a few values; a field saves when it is left, one
+request for one argument, Escape puts it back, and a page drawn anew under
+the typing sends nothing half-typed. The tool's own default is the field's
+hint and said to be that, and a tool with nothing set has its chevron
+without the pointer over it. A default the tool no longer has, or of the
+wrong type, says so where it is edited, a save refused keeps the text, and
+the agents connected to the server directly are named. Every
+language at 980px and 420px, Chromium and WebKit; `MAGPIE_ASSETS` selects
+older assets to see it fail, `BROWSER` and `LANGS` narrow a run, and
+`SHOTS` names a folder for pictures in both themes.
+
 `library-mcp-health-late.test.cjs` checks that a server shown as not
 working is asked about again (李飞 on Discord: a local server another app
 starts after magpie stayed "connection refused" until a restart). While

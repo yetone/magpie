@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/tooldefaults"
 )
 
 // The fakes here speak MCP 2026-07-28, which has no initialize, in the
@@ -662,7 +663,7 @@ func TestHeaderValue(t *testing.T) {
 		"tab\tinside":        "=?base64?dGFiCWluc2lkZQ==?=",
 		"select * from t;--": "select * from t;--",
 	} {
-		if got := headerValue(in); got != want {
+		if got := tooldefaults.HeaderText(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}

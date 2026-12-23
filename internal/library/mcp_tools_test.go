@@ -28,11 +28,11 @@ func TestCheckKeepsToolNames(t *testing.T) {
 		t.Fatalf("got %+v, want ok with 14 tools, each listed", h)
 	}
 	want := map[int]Tool{
-		0:  {"read_file", "Read the complete contents of a file as text. DEPRECATED: Use read_text_file instead."},
-		13: {"list_allowed_directories", "Returns the list of directories that this server is allowed to access. Subdirectories within these allowed directories are also accessible. Use this to understand which directories and their nested paths are available before trying to access files."},
+		0:  {Name: "read_file", Description: "Read the complete contents of a file as text. DEPRECATED: Use read_text_file instead."},
+		13: {Name: "list_allowed_directories", Description: "Returns the list of directories that this server is allowed to access. Subdirectories within these allowed directories are also accessible. Use this to understand which directories and their nested paths are available before trying to access files."},
 	}
 	for i, w := range want {
-		if h.ToolList[i] != w {
+		if g := h.ToolList[i]; g.Name != w.Name || g.Description != w.Description {
 			t.Errorf("tool %d: got %+v, want %+v", i, h.ToolList[i], w)
 		}
 	}
@@ -87,8 +87,8 @@ func TestCheckToolPages(t *testing.T) {
 	if strings.Join(cursors, ",") != ",p2" {
 		t.Errorf("cursors asked for: %q", cursors)
 	}
-	for i, w := range []Tool{{"search", "Search the web."}, {"ping", ""}, {"fetch", "Fetch a page"}} {
-		if h.ToolList[i] != w {
+	for i, w := range []Tool{{Name: "search", Description: "Search the web."}, {Name: "ping"}, {Name: "fetch", Description: "Fetch a page"}} {
+		if g := h.ToolList[i]; g.Name != w.Name || g.Description != w.Description {
 			t.Errorf("tool %d: got %+v, want %+v", i, h.ToolList[i], w)
 		}
 	}
@@ -96,7 +96,7 @@ func TestCheckToolPages(t *testing.T) {
 		t.Errorf("long: %q (%d runes)", d, utf8.RuneCountInString(d))
 	}
 	b, _ := json.Marshal(h)
-	if !strings.Contains(string(b), `"toolList":[{"name":"search","description":"Search the web."},{"name":"ping"},`) {
+	if !strings.Contains(string(b), `"toolList":[{"name":"search","description":"Search the web.","takes":{"open":true}},{"name":"ping","takes":{"open":true}},`) {
 		t.Errorf("JSON: %s", b)
 	}
 }

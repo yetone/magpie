@@ -116,6 +116,30 @@ func mcpKeyList(r *http.Request, server string, result any) any {
 // result's tools (a tools/list's answer) cut to those keep names, and
 // whether anything was cut. A tools list that can't be read is none.
 func keepTools(b []byte, keep func(string) bool) ([]byte, bool) {
+	return editListedTools(b, func(raw json.RawMessage) (json.RawMessage, bool) {
+		var tools []json.RawMessage
+		json.Unmarshal(raw, &tools)
+		kept := make([]json.RawMessage, 0, len(tools))
+		for _, tool := range tools {
+			var named struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(tool, &named) == nil && named.Name != "" && keep(named.Name) {
+				kept = append(kept, tool)
+			}
+		}
+		if len(kept) == len(tools) && len(tools) > 0 || string(bytes.TrimSpace(raw)) == "[]" {
+			return raw, false
+		}
+		out, _ := json.Marshal(kept)
+		return out, true
+	})
+}
+
+// editListedTools is b, a JSON-RPC message or a batch of them, with each
+// result's tools (a tools/list's answer) as edit makes them, and whether
+// any changed.
+func editListedTools(b []byte, edit func(tools json.RawMessage) (json.RawMessage, bool)) ([]byte, bool) {
 	t := bytes.TrimSpace(b)
 	if len(t) > 0 && t[0] == '[' {
 		var msgs []json.RawMessage
@@ -124,7 +148,7 @@ func keepTools(b []byte, keep func(string) bool) ([]byte, bool) {
 		}
 		changed := false
 		for i, m := range msgs {
-			if out, ok := keepTools(m, keep); ok {
+			if out, ok := editListedTools(m, edit); ok {
 				msgs[i], changed = out, true
 			}
 		}
@@ -149,21 +173,9 @@ func keepTools(b []byte, keep func(string) bool) ([]byte, bool) {
 	if !ok {
 		return b, false
 	}
-	var tools []json.RawMessage
-	json.Unmarshal(raw, &tools)
-	kept := make([]json.RawMessage, 0, len(tools))
-	for _, tool := range tools {
-		var named struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(tool, &named) == nil && named.Name != "" && keep(named.Name) {
-			kept = append(kept, tool)
-		}
-	}
-	if len(kept) == len(tools) && len(tools) > 0 || string(bytes.TrimSpace(raw)) == "[]" {
+	if res["tools"], ok = edit(raw); !ok {
 		return b, false
 	}
-	res["tools"], _ = json.Marshal(kept)
 	m["result"], _ = json.Marshal(res)
 	out, err := json.Marshal(m)
 	if err != nil {
@@ -223,16 +235,23 @@ func mcpKeyGuard(w http.ResponseWriter, r *http.Request, server string) (_ http.
 		}
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	}
-	f := &mcpToolsFilter{w: w, keep: func(tool string) bool { return who.MCPAllows(server, tool) }}
+	keep := func(tool string) bool { return who.MCPAllows(server, tool) }
+	f := &mcpToolsFilter{w: w, held: true, edit: func(b []byte) ([]byte, bool) { return keepTools(b, keep) }}
 	return f, r, f.finish, true
 }
 
-// mcpToolsFilter writes a relayed server's answers with the tools its
-// caller's key may not use left out of each tools/list's: a JSON answer
-// whole once written (done), an event stream event by event.
+// mcpToolsFilter writes a relayed server's answers with each tools/list's
+// tools as edit makes them (keepTools: those its caller's key may not use
+// left out): a JSON answer whole once written (done), an event stream
+// event by event.
 type mcpToolsFilter struct {
-	w    http.ResponseWriter
-	keep func(string) bool
+	w http.ResponseWriter
+	// edit is a JSON-RPC message, or a batch of them, as it is to go, and
+	// whether it changed
+	edit func([]byte) ([]byte, bool)
+	// held refuses an answer in an encoding that can't be read; without
+	// it, it passes as it is
+	held bool
 	// mode is how the body is written, decided by its Content-Type
 	mode   int
 	status int
@@ -258,6 +277,8 @@ func (f *mcpToolsFilter) WriteHeader(code int) {
 	enc := strings.ToLower(strings.TrimSpace(f.w.Header().Get("Content-Encoding")))
 	readable := enc == "" || enc == "identity"
 	switch {
+	case !readable && !f.held:
+		f.mode = mcpFilterPass
 	case !readable && (strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "text/event-stream")):
 		// an answer that can't be read can't be told to list only the
 		// tools the key may use
@@ -318,7 +339,7 @@ func (f *mcpToolsFilter) lines() error {
 	}
 }
 
-// endEvent writes the event read, its data's tools cut, then end.
+// endEvent writes the event read, its data's tools edited, then end.
 func (f *mcpToolsFilter) endEvent(end []byte) error {
 	var data [][]byte
 	for _, l := range f.event {
@@ -329,7 +350,7 @@ func (f *mcpToolsFilter) endEvent(end []byte) error {
 	var out bytes.Buffer
 	cut := false
 	if len(data) > 0 {
-		if kept, changed := keepTools(bytes.Join(data, []byte("\n")), f.keep); changed {
+		if kept, changed := f.edit(bytes.Join(data, []byte("\n"))); changed {
 			cut = true
 			for _, l := range f.event {
 				if !bytes.HasPrefix(l, []byte("data:")) {
@@ -361,12 +382,12 @@ func (f *mcpToolsFilter) Flush() {
 	}
 }
 
-// finish writes what is held: a JSON answer, cut, or the end of a stream
+// finish writes what is held: a JSON answer, edited, or the end of a stream
 // that stopped mid-event.
 func (f *mcpToolsFilter) finish() {
 	switch f.mode {
 	case mcpFilterJSON:
-		out, _ := keepTools(f.buf.Bytes(), f.keep)
+		out, _ := f.edit(f.buf.Bytes())
 		f.w.WriteHeader(f.status)
 		f.w.Write(out)
 	case mcpFilterEvents:

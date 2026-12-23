@@ -1339,6 +1339,8 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// a new one for it alone (instructions/import)
 			Set    string `json:"set"`
 			NewSet string `json:"newSet"`
+			// a tool's default argument (servers/tool-default)
+			Tool, Arg, Value string
 			library.InstructionsChange
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -1395,6 +1397,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "servers/tools":
 			// the tools its agents leave out (nf1qaz2w on Discord)
 			res, err = library.ServerTools(in.Name, in.Names)
+		case "servers/tool-default":
+			// what one of its tools is given for an argument a call
+			// leaves out (rigentei on X); Value is JSON, "" for nothing
+			res, err = library.ServerToolDefault(in.Name, in.Tool, in.Arg, in.Value)
 		case "servers/plugin-on":
 			// a plugin's tools off for every agent, or on again, from its
 			// row on the Plugins page (Name is the plugin's)

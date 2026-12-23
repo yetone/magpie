@@ -622,6 +622,7 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 			}
 			listed[i] = true
 			noteCard(s, says, ts)
+			d := toolDefaultsOf(s)
 			for _, t := range ts {
 				var name string
 				if json.Unmarshal(t["name"], &name) != nil || name == "" || slices.Contains(s.DisabledTools, name) {
@@ -630,6 +631,7 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 				if readsVideo(s, name) && gateway.HubVideoRefusal(ctx) != "" {
 					continue
 				}
+				t = d.Relax(name, t)
 				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Client: wantsClient(s), Wait: s.callWait()})
 			}
 		}()
@@ -708,6 +710,8 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 			meta[gateway.HubClientMeta] = c.Client
 		}
 	}
+	// a header its server takes an argument in too is made from args after
+	args, _ = toolDefaultsOf(s).Fill(ctx, tool, args)
 	if s.Plugin != "" {
 		return pluginHubCall(ctx, gateway.HubAgentOf(agentID), s, tool, args)
 	}
@@ -811,7 +815,7 @@ var hubPool = struct {
 func hubKey(s *Server) string {
 	// with the opt-outs it is started with: turning them off starts it again
 	c := *noTrack(s.live())
-	c.Agents, c.DisabledTools, c.Accounts, c.Account = nil, nil, nil, ""
+	c.Agents, c.DisabledTools, c.ToolDefaults, c.Accounts, c.Account = nil, nil, nil, nil, ""
 	b, _ := json.Marshal(c)
 	// the sign-in in use too: another account is another to start
 	in := s.Transport == "http" && mcpauth.SignedIn(s.Name, s.URL)
