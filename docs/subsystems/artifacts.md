@@ -1731,9 +1731,12 @@ usemagpie.ai, so its visitors use it together
     `server.capture`, and `server.follow`. Shared `rt/endpoints` adds query
     filtering/sorting/pagination and OpenAPI `requestBody` schema validation.
 - **Full-Duplex Realtime WebSocket Voice (`internal/gateway/artifacts_call_ws.go`,
-  `internal/artifact/shell.js`)**:
-  - `GET /a/{ref}/_api/call/ws` (ShellToken-gated) turns the shell's PCM16 24kHz
-    audio, text and barge-in into the events of OpenAI/Qwen/OpenRouter Realtime
+  `internal/artifact/shell.js`, `internal/artifact/runtime.js`)**:
+  - `GET /a/{ref}/_api/call/ws` (ShellToken-gated, classified under `keyModelRoutes`)
+    turns the shell's PCM16 24kHz audio (preferring `AudioWorkletNode` with
+    `ScriptProcessorNode` fallback), continuous `call.share` screen/camera/canvas
+    JPEG frame streaming (1 fps deduplicated), `holdTurn`/`endTurn` VAD toggling,
+    text and barge-in into the events of OpenAI/Qwen/OpenRouter Realtime
     or Gemini Live `BidiGenerateContent`; a call with no such model is
     `mode: "pipeline"`.
   - It dials no provider itself. `callUpstream` opens the session at this
@@ -1764,10 +1767,12 @@ usemagpie.ai, so its visitors use it together
     `mcp.artifactServers` (`kind: "artifact"` exposing another artifact's
     `endpoints` as MCP tools) and per-tool MCP approval (`Always allow <tool>`).
   - Non-always-loaded `artifact_repl` MCP tool (`eval`, `query`, `click`,
-    `type`, `state`) running against live read-only DB, `/_blob/` assets, and
-    `/a/_libs/*`; persistent `artifact_comments` `unwatch`/`resume_replies`;
-    real-visit error telemetry (`POST /a/{ref}/_api/telemetry`) surfaced in
-    `artifact_check`; and `publish_artifact` `force`/`overwrite_unread`.
+    `type`, `state`, `close`) backed by a bounded stateful CDP browser session
+    pool (up to 4 tabs, 5m idle TTL, version-bump invalidation, `reset: true`)
+    running against live read-only DB, `/_blob/` assets, and `/a/_libs/*`;
+    persistent `artifact_comments` `unwatch`/`resume_replies`; real-visit error
+    telemetry (`POST /a/{ref}/_api/telemetry`) surfaced in `artifact_check`;
+    and `publish_artifact` `force`/`overwrite_unread`.
 
 ## Verification
 

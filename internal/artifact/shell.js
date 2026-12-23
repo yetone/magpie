@@ -2010,7 +2010,7 @@
   // -- call (full-duplex voice session host bridge) ---------------------
   var callSess = null, callBar = null, callAudio = null;
   var callWS = null, callPlayCtx = null, callPlayNodes = [], callNextPlayAt = 0;
-  var callMicCtx = null, callMicStream = null, callMicProc = null;
+  var callMicCtx = null, callMicStream = null, callMicProc = null, callWorkletURL = null;
   // what the page may set of a call it starts; the rest is the shell's
   var CALL_OPTS = ["prompt", "opening", "voice", "language", "speed", "model", "replies", "tools", "noTools", "history", "timeZone", "redial"];
   function callAPI(body) {
@@ -2034,6 +2034,7 @@
   }
   function stopCallRealtime() {
     if (callMicProc) { try { callMicProc.disconnect(); } catch (e) {} callMicProc = null; }
+    if (callWorkletURL) { try { URL.revokeObjectURL(callWorkletURL); } catch (e) {} callWorkletURL = null; }
     if (callMicStream) { try { callMicStream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {} callMicStream = null; }
     if (callMicCtx) { try { callMicCtx.close(); } catch (e) {} callMicCtx = null; }
     if (callWS) {
@@ -2079,6 +2080,30 @@
       };
     } catch (e) {}
   }
+  function sendPCM16Samples(inp, inRate) {
+    if (!callSess || callSess.muted || !callWS || callWS.readyState !== 1) return;
+    var outRate = 24000;
+    var ratio = (inRate || 48000) / outRate;
+    var outLen = Math.max(1, Math.floor(inp.length / ratio));
+    var bytes = new Uint8Array(outLen * 2);
+    for (var i = 0; i < outLen; i++) {
+      var sample = Math.max(-1, Math.min(1, inp[Math.min(inp.length - 1, Math.floor(i * ratio))]));
+      var v = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
+      bytes[i * 2] = v & 0xff;
+      bytes[i * 2 + 1] = (v >> 8) & 0xff;
+    }
+    var bin = "";
+    for (var j = 0; j < bytes.length; j += 0x4000) bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x4000));
+    callWSSend({ type: "audio", data: btoa(bin) });
+  }
+  function attachScriptMic(src) {
+    var proc = callMicCtx.createScriptProcessor(4096, 1, 1);
+    callMicProc = proc;
+    var inRate = callMicCtx.sampleRate || 48000;
+    proc.onaudioprocess = function (ev) { sendPCM16Samples(ev.inputBuffer.getChannelData(0), inRate); };
+    src.connect(proc);
+    proc.connect(callMicCtx.destination);
+  }
   function startCallMic() {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
@@ -2090,27 +2115,24 @@
       callMicStream = stream;
       callMicCtx = new AC();
       var src = callMicCtx.createMediaStreamSource(stream);
-      var proc = callMicCtx.createScriptProcessor(4096, 1, 1);
-      callMicProc = proc;
-      var inRate = callMicCtx.sampleRate || 48000, outRate = 24000;
-      proc.onaudioprocess = function (ev) {
-        if (!callSess || callSess.muted || !callWS || callWS.readyState !== 1) return;
-        var inp = ev.inputBuffer.getChannelData(0);
-        var ratio = inRate / outRate;
-        var outLen = Math.max(1, Math.floor(inp.length / ratio));
-        var bytes = new Uint8Array(outLen * 2);
-        for (var i = 0; i < outLen; i++) {
-          var sample = Math.max(-1, Math.min(1, inp[Math.min(inp.length - 1, Math.floor(i * ratio))]));
-          var v = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
-          bytes[i * 2] = v & 0xff;
-          bytes[i * 2 + 1] = (v >> 8) & 0xff;
-        }
-        var bin = "";
-        for (var j = 0; j < bytes.length; j += 0x4000) bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x4000));
-        callWSSend({ type: "audio", data: btoa(bin) });
-      };
-      src.connect(proc);
-      proc.connect(callMicCtx.destination);
+      var inRate = callMicCtx.sampleRate || 48000;
+      if (callMicCtx.audioWorklet && typeof AudioWorkletNode === "function" && typeof Blob === "function" && typeof URL === "function" && URL.createObjectURL) {
+        var workletCode = "class MagpiePCMProc extends AudioWorkletProcessor{constructor(){super();this._buf=[];this._len=0;}process(inputs){var ch=inputs[0]&&inputs[0][0];if(ch&&ch.length){this._buf.push(new Float32Array(ch));this._len+=ch.length;if(this._len>=2048){var out=new Float32Array(this._len),off=0;for(var i=0;i<this._buf.length;i++){out.set(this._buf[i],off);off+=this._buf[i].length;}this._buf=[];this._len=0;this.port.postMessage(out,[out.buffer]);}}return true;}}registerProcessor('magpie-pcm',MagpiePCMProc);";
+        try {
+          callWorkletURL = URL.createObjectURL(new Blob([workletCode], { type: "application/javascript" }));
+          callMicCtx.audioWorklet.addModule(callWorkletURL).then(function () {
+            if (!callSess || !callMicCtx || !callWS) return;
+            var node = new AudioWorkletNode(callMicCtx, "magpie-pcm");
+            callMicProc = node;
+            node.port.onmessage = function (ev) { if (ev.data) sendPCM16Samples(ev.data, inRate); };
+            src.connect(node);
+          }, function () {
+            if (callSess && callMicCtx && callWS) attachScriptMic(src);
+          });
+          return;
+        } catch (e) {}
+      }
+      attachScriptMic(src);
     }).catch(function () {});
   }
   function openCallRealtimeWS(wsPath, callId) {
@@ -2269,9 +2291,14 @@
         done(!!(callSess && callSess.muted));
         break;
       case "holdTurn":
-        done(undefined);
+        if (callSess) {
+          callSess.held = args.length ? !!args[0] : true;
+          callWSSend({ type: "holdTurn", held: callSess.held });
+        }
+        done(!!(callSess && callSess.held));
         break;
       case "endTurn":
+        if (callSess) callSess.held = false;
         callWSSend({ type: "commit" });
         done(undefined);
         break;

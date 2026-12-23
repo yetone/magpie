@@ -5465,7 +5465,7 @@
   // -- call (full-duplex voice session, contract 0.2.110) -----------------
   var callReqN = 0, callWait = {}, handleCallEvent = function () {};
   var voiceCall = (function () {
-    var curState = "idle", starting = false, activeTools = null, sharedSrc = null;
+    var curState = "idle", starting = false, activeTools = null, sharedSrc = null, sharedFrameTimer = null, lastFrameSig = "", lastFrameAt = 0;
     var stateSubs = new Set();
     var evNames = { user: "onUser", reply: "onReply", replyText: "onReplyText", word: "onWord", record: "onRecord", error: "onError", switch: "onSwitch", closing: "onClosing", share: "onShare", end: "onEnd" };
     var evSubs = {};
@@ -5474,9 +5474,41 @@
     function emit(set, payload) {
       Array.from(set).forEach(function (fn) { try { fn(payload); } catch (e) { fail(null, e); } });
     }
+    function stopFrameLoop() {
+      if (sharedFrameTimer) { clearInterval(sharedFrameTimer); sharedFrameTimer = null; }
+      lastFrameSig = "";
+      lastFrameAt = 0;
+    }
+    function pumpSharedFrame(force) {
+      if (!sharedSrc || curState === "idle" || document.hidden) return;
+      grabSharedFrame().then(function (f) {
+        if (!f || !f.data || !sharedSrc || curState === "idle") return;
+        var sig = f.data.length + ":" + f.data.slice(0, 64) + ":" + f.data.slice(-64);
+        var now = Date.now();
+        if (!force && sig === lastFrameSig && now - lastFrameAt < 5000) return;
+        lastFrameSig = sig;
+        lastFrameAt = now;
+        shellCall("frame", [f]).catch(function () {});
+      });
+    }
     function setShared(next) {
+      stopFrameLoop();
       if (sharedSrc && sharedSrc.stream) sharedSrc.stream.getTracks().forEach(function (tr) { tr.stop(); });
       sharedSrc = next;
+      if (next) {
+        if (next.stream && typeof next.stream.getVideoTracks === "function") {
+          next.stream.getVideoTracks().forEach(function (tr) {
+            tr.addEventListener("ended", function () {
+              if (sharedSrc === next) {
+                setShared(null);
+                shellCall("share", [null]).catch(function () {});
+              }
+            }, { once: true });
+          });
+        }
+        setTimeout(function () { if (sharedSrc === next) pumpSharedFrame(true); }, 150);
+        sharedFrameTimer = setInterval(function () { if (sharedSrc === next) pumpSharedFrame(false); }, 1000);
+      }
       emit(evSubs.share, { source: next ? next.source : null, stream: next ? next.stream : null });
     }
     function setState(st, reason) {

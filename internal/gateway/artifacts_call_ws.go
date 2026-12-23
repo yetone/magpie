@@ -596,6 +596,7 @@ type callFromShell struct {
 	Voice    string  `json:"voice,omitempty"`
 	Language string  `json:"language,omitempty"`
 	Speed    float64 `json:"speed,omitempty"`
+	Held     bool    `json:"held,omitempty"`
 }
 
 // refused is why the event goes nowhere, held to what a call's turn over
@@ -717,6 +718,15 @@ func (b *callBridge) geminiEvents(m *callFromShell) []map[string]any {
 		}}}
 	case "config":
 		b.cs.configure(m) // Live takes its settings as the session opens
+	case "holdTurn":
+		b.cs.mu.Lock()
+		b.cs.held = m.Held
+		b.cs.mu.Unlock()
+	case "commit":
+		b.cs.mu.Lock()
+		b.cs.held = false
+		b.cs.mu.Unlock()
+		return []map[string]any{{"realtimeInput": map[string]any{"audioStreamEnd": true}}}
 	}
 	return nil
 }
@@ -732,7 +742,19 @@ func (b *callBridge) openAIEvents(m *callFromShell) []map[string]any {
 	switch m.Type {
 	case "audio":
 		return []map[string]any{{"type": "input_audio_buffer.append", "audio": m.Data}}
+	case "holdTurn":
+		b.cs.mu.Lock()
+		b.cs.held = m.Held
+		b.cs.mu.Unlock()
+		return []map[string]any{buildOpenAISessionUpdate(b.cs, b.target)}
 	case "commit":
+		b.cs.mu.Lock()
+		wasHeld := b.cs.held
+		b.cs.held = false
+		b.cs.mu.Unlock()
+		if wasHeld {
+			return []map[string]any{buildOpenAISessionUpdate(b.cs, b.target), {"type": "input_audio_buffer.commit"}, respond}
+		}
 		return []map[string]any{{"type": "input_audio_buffer.commit"}, respond}
 	case "interrupt":
 		return []map[string]any{{"type": "response.cancel"}, {"type": "input_audio_buffer.clear"}}
@@ -776,7 +798,7 @@ func (cs *callSession) configure(m *callFromShell) {
 
 func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget) map[string]any {
 	cs.mu.Lock()
-	prompt, voice, lang, tools := cs.prompt, cs.voice, cs.language, cs.tools
+	prompt, voice, lang, tools, held := cs.prompt, cs.voice, cs.language, cs.tools, cs.held
 	cs.mu.Unlock()
 	instr := prompt
 	if lang != "" {
@@ -788,12 +810,16 @@ func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget) map[s
 		"voice":               mapRealtimeVoice(voice, callProtoOpenAIRealtime),
 		"input_audio_format":  "pcm16",
 		"output_audio_format": "pcm16",
-		"turn_detection": map[string]any{
+	}
+	if held {
+		sess["turn_detection"] = nil
+	} else {
+		sess["turn_detection"] = map[string]any{
 			"type":                "server_vad",
 			"threshold":           0.5,
 			"prefix_padding_ms":   300,
 			"silence_duration_ms": 500,
-		},
+		}
 	}
 	// the viewer's own words come as text from a model of its own, unless
 	// the user turned that one off

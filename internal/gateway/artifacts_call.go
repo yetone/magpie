@@ -71,6 +71,7 @@ type callSession struct {
 	tools          []callToolDef
 	history        []map[string]any
 	version        int                 // the page's, that started it
+	held           bool                // page held auto-turn detection via holdTurn(true)
 	realtimeTarget *realtimeCallTarget // set before the call is kept, and never after
 	hangUp         context.CancelFunc  // ends the call's voice socket; nil with none open
 	lastAt         time.Time           // under callSessMu, as callSess is

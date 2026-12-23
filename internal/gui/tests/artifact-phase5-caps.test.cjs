@@ -168,10 +168,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           c.onReply((r) => replies.push(r.text));
           await c.start({ prompt: "Live WS test" });
           await new Promise((r) => setTimeout(r, 150));
+          const cv = document.createElement("canvas");
+          cv.width = 64; cv.height = 64;
+          const ctx = cv.getContext("2d");
+          ctx.fillStyle = "#3366ff"; ctx.fillRect(0, 0, 64, 64);
+          await c.share(cv);
+          await new Promise((r) => setTimeout(r, 260));
+          await c.holdTurn(true);
           await c.type("Hello realtime");
           await new Promise((r) => setTimeout(r, 200));
+          await c.endTurn();
           await c.interrupt();
           await new Promise((r) => setTimeout(r, 80));
+          await c.share(null);
           await c.end();
           return { words, replies };
         };
@@ -425,11 +434,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(srvState.callEnded, true);
     await page.locator(".call-bar").waitFor({ state: "hidden" });
 
-    // 3b. call realtime WebSocket mode (true full-duplex WS + words + barge-in interrupt)
+    // 3b. call realtime WebSocket mode (true full-duplex WS + frame streaming + holdTurn/endTurn + words + barge-in interrupt)
     srvState.callRealtime = true;
     const rtRes = await frame.evaluate(() => window.runCallRealtime());
     assert.deepEqual(rtRes.words, ["Live", "OK"]);
     assert.deepEqual(rtRes.replies, ["Live OK"]);
+    assert.ok(srvState.wsMsgs.some((m) => m.type === "frame" && m.mime === "image/jpeg" && m.data && m.data.length > 20), "continuous video/canvas frame streamed over WS");
+    assert.ok(srvState.wsMsgs.some((m) => m.type === "holdTurn" && m.held === true), "holdTurn forwarded over WS");
+    assert.ok(srvState.wsMsgs.some((m) => m.type === "commit"), "endTurn commit forwarded over WS");
     assert.ok(srvState.wsMsgs.some((m) => m.type === "text" && m.text === "Hello realtime"));
     assert.ok(srvState.wsMsgs.some((m) => m.type === "interrupt"));
     srvState.callRealtime = false;
