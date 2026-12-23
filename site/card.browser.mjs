@@ -493,6 +493,61 @@ for (const [ename, engine] of engines) {
     }
   }
 
+  // a black card's round corners end in the metal of its rim: with its
+  // ground under the drawing, a black line showed outside the gold, on both
+  // sides. Read along the corner's diagonal, from the page's ground in
+  {
+    const name = `${ename} corners`;
+    runs++;
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+      await shut(ctx);
+      const page = await ctx.newPage();
+      await page.goto(`${base}/c/${GH.id}`);
+      await page.waitForSelector('.cc-card[data-ready="1"]');
+      for (const face of ["front", "back"]) {
+        if (face === "back") {
+          await page.click(".cc-card");
+          await page.mouse.move(1, 1);
+          await page.waitForFunction(() => document.querySelector(".cc-card").classList.contains("cc-past") && document.querySelector(".cc-stage").classList.contains("cc-rest"), null, { timeout: 15000 });
+        }
+        const r = await page.evaluate(() => { const b = document.querySelector(".cc-card").getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; });
+        const n = Math.ceil(r.w * 0.038) + 4;
+        const png = await page.screenshot({ clip: { x: Math.floor(r.x) - 3, y: Math.floor(r.y) - 3, width: n, height: n } });
+        const least = await page.evaluate(async (b64) => {
+          const im = new Image();
+          im.src = "data:image/png;base64," + b64;
+          await im.decode();
+          const cv = document.createElement("canvas"), x = cv.getContext("2d");
+          cv.width = im.naturalWidth;
+          cv.height = im.naturalHeight;
+          x.drawImage(im, 0, 0);
+          const d = x.getImageData(0, 0, cv.width, cv.height).data;
+          // in each row, what lies between the page's ground and the gold:
+          // the darkest of it
+          let least = 255;
+          for (let j = 0; j < cv.height; j++) {
+            let low = 255;
+            for (let i = 0; i < cv.width; i++) {
+              const k = (j * cv.width + i) * 4, [r, g, b] = [d[k], d[k + 1], d[k + 2]];
+              if (r > 170 && r - b > 50) { least = Math.min(least, low); break; }
+              low = Math.min(low, r);
+            }
+          }
+          return least;
+        }, png.toString("base64"));
+        assert.ok(least < 255, `${face}: no gold rim at the corner`);
+        assert.ok(least > 160, `${face}: a dark line outside the gold rim: ${least}`);
+        console.log(`  ${name}: ${face} darkest outside the gold ${least}`);
+      }
+      await ctx.close();
+      console.log(`ok ${name}`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}`);
+    }
+  }
+
   // the deck has a card's bird and wing made a little a frame (prepare), and
   // then draws it: nothing of them may be left to make by then, or the frame
   // it is drawn in stands still for up to half a second. Making the bird

@@ -696,10 +696,10 @@
   card.classList.add("cc-" + A.tier, "cc-" + A.edition);
   // the shade a face darkens to as it turns from the light, in its own ink
   card.style.setProperty("--shade", A.K.shade);
-  // and each face's own ground under its drawing, so its rounded edge
-  // never shows another colour
-  card.style.setProperty("--sky", A.K.sky);
-  card.style.setProperty("--paper", A.K.paper);
+  // and the rim's metal under each face's drawing, for the round corners'
+  // soft edge: with the ground there, a black line showed outside the gold
+  card.style.setProperty("--sky", A.K.metal[1]);
+  card.style.setProperty("--paper", A.K.metal[1]);
 
   const canvases = [card.querySelector(".cc-front canvas"), card.querySelector(".cc-back canvas")];
   // how far the light on the metal has moved, across and down: none at rest
