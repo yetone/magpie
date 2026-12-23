@@ -123,3 +123,35 @@ test("Phase 17: shared rt/reads cross-share read-only snapshots", async () => {
   }), s.env, s.ctx);
   assert.equal(privRead.status, 404);
 });
+
+test("rt/reads: a page never reads what its visitor keeps for themselves on another share", async () => {
+  const s = makeEnv();
+  const post = (path, body) => liveAPI(new Request(`https://magpieusercontent.com${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.18" },
+    body: JSON.stringify(body),
+  }), s.env, s.ctx);
+  const ok = async (r, status = 200) => {
+    assert.equal(r.status, status, await r.clone().text());
+    return r.json();
+  };
+  const diary = await publishShare(s, { title: "Diary", caps: { db: { rules: [{ path: "notes", read: "self", write: "self" }, { path: "notes/{self}", read: "view", write: "interact" }] }, user: {} } });
+  const nosy = await publishShare(s, { title: "Nosy", caps: { db: {}, user: {}, reads: { sources: { diary: diary.id } } } });
+
+  // one visitor, the same id on both
+  const ann = await ok(await post("/api/visitors", { name: "Ann" }), 201);
+  const there = await ok(await post(`/api/shares/${diary.id}/session`, { visitor: ann.key }));
+  const here = await ok(await post(`/api/shares/${nosy.id}/session`, { visitor: ann.key }));
+  const own = `data/users/${ann.id}`;
+  await ok(await post(`/api/shares/${diary.id}/rt/db`, { t: there.token, op: "set", path: own + "/d1", data: { text: "private" } }));
+  await ok(await post(`/api/shares/${diary.id}/rt/db`, { t: there.token, op: "set", path: "notes/" + ann.id, data: { text: "private too" } }));
+  await ok(await post(`/api/shares/${diary.id}/rt/db`, { t: there.token, op: "set", path: "pub/p1", data: { text: "public" } }));
+  const mine = await ok(await post(`/api/shares/${diary.id}/rt/db`, { t: there.token, op: "get", path: own + "/d1" }));
+  assert.equal(mine.doc.data.text, "private", "Ann reads her own on the page it is on");
+
+  const reads = (c) => post(`/api/shares/${nosy.id}/rt/reads`, { t: here.token, alias: "diary", ...c });
+  assert.equal((await ok(await reads({ op: "get", path: "pub/p1" }))).doc.data.text, "public");
+  assert.equal((await ok(await reads({ op: "get", path: own + "/d1" }))).doc, null, "another page read the visitor's own document");
+  assert.equal((await ok(await reads({ op: "get", path: "notes/" + ann.id }))).doc, null, "another page read the visitor's {self} document");
+  assert.deepEqual((await ok(await reads({ op: "query", collection: own }))).docs, [], "another page listed the visitor's own documents");
+});

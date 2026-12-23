@@ -1763,7 +1763,10 @@ usemagpie.ai, so its visitors use it together
   - `POST /api/shares/<id>/rt/sample` enables shared-page AI sampling (NDJSON,
     `interact`+ role gate, 20/hr rate limit) when `SHARE_SAMPLE_URL` and
     `SHARE_SAMPLE_KEY` are configured; `POST /api/shares/<id>/rt/reads` serves
-    read-only cross-share DB lookups (`get`/`query`) against public sibling shares;
+    read-only cross-share DB lookups (`get`/`query`) against public sibling shares,
+    read as anyone with the other share's link: never as the visitor, whose id is
+    the same on every share, so what they keep there for themselves
+    (`data/users/<id>`, a `{self}` rule) stays on that share;
     `GET /api/oembed?url=...` and `?embed=1` enable rich external embeds for
     public shares while setting `frame-ancestors 'none'` on invited shares.
   - Work › Artifacts includes a full "Manage access…" dialog (`DecideShareRequest`,

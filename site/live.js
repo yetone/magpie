@@ -937,7 +937,10 @@ export async function api(req, env, ctx, now = Date.now()) {
       if (b.desc) fwd.desc = true;
       if (b.limit) fwd.limit = b.limit;
     }
-    return cors(await toLive(env, targetID, "db", { viewer: { id: viewer.id || "", name: "", level: LEVEL.view, role: "view", guest: true }, caps: targetCaps, body: JSON.stringify(fwd) }));
+    // read as anyone with the other page's link: a visitor has one id on
+    // every share, and what they keep there for themselves alone
+    // (data/users/<id>, a {self} rule) isn't this page's to read
+    return cors(await toLive(env, targetID, "db", { viewer: { id: "", name: "", level: LEVEL.view, role: "view", guest: true }, caps: targetCaps, body: JSON.stringify(fwd) }));
   }
   if (what === "rt/sample") {
     if (!caps.sample) return rtError(403, "not_granted", "the page doesn't declare sample");
