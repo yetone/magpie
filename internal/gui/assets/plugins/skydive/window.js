@@ -1,0 +1,309 @@
+// Skydive's own window: what the user types or says goes to ChatGPT, which
+// works on this Mac's screen, and a line under it says how that goes. The
+// session is magpie's (internal/skydive), told here by /api/skydive; the
+// window is internal/gui/skydive_darwin.go's.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const text = $("text");
+
+  // the language as i18n.js picks it
+  const sys = (navigator.language || "").toLowerCase();
+  const asked = new URLSearchParams(location.search).get("locale") || window.bootPrefs?.lang || "system";
+  const lang = asked !== "system" ? asked : /^zh-(tw|hk|mo|hant)\b/.test(sys) ? "zh-TW" : /^(zh|ja|de|ko)/.test(sys) ? sys.slice(0, 2) : "en";
+  document.documentElement.lang = { zh: "zh-CN", ja: "ja-JP", de: "de-DE", ko: "ko-KR" }[lang] || lang;
+  const words = window.magpie.words[lang] || {};
+  const t = (s, vars = {}) => (words[s] ?? s).replace(/\{(\w+)\}/g, (all, k) => vars[k] ?? all);
+  if (window.bootPrefs?.reduceMotion) window.holdStill?.(true);
+  import("/wails/runtime.js").catch(() => null); // it drags the window
+
+  const MOST = 8192; // skydive.MaxText, in bytes
+  const BUSY = ["connecting", "working", "yielding", "reviewing"];
+  let now = null; // the last state read
+  let fault = null; // what was refused here, until the next thing asked
+  let blocked = false; // the safety check stopped something, until then too
+  let until = 0; // when a reviewed action goes ahead
+  let sent = []; // words no session has taken yet
+  const tried = new Set(); // the permissions macOS was had ask for
+
+  async function call(path, body) {
+    const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Magpie-Skydive": "1", "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+    const a = await r.json();
+    if (!r.ok) throw new Error(a.error || r.statusText);
+    return a;
+  }
+
+  // ask has the app do something and draws what came of it. Words half
+  // written keep the keyboard here; else it goes back to the app in front.
+  async function ask(what, more) {
+    if (what !== "status") fault = null; // that one is asked by itself, every few seconds
+    try {
+      take(await call("/api/skydive/do", { do: what, stay: !!text.value.trim(), ...more }));
+      return true;
+    } catch (e) {
+      fault = String(e.message);
+      draw();
+      return false;
+    }
+  }
+
+  function take(s) {
+    if (now && s.view && now.view && s.view.seq < now.view.seq) return; // older than what is drawn
+    const was = now?.view || {}, v = s.view || {}, began = live();
+    if (v.state === "reviewing") until = performance.now() + (v.reviewMs || 0);
+    if (v.checked !== was.checked || v.checking !== was.checking) blocked = !v.checking && v.checked === "blocked";
+    now = s;
+    if (v.state === "ready" || v.state === "working") sent = [];
+    if (v.state === "ended" && began && sent.length) { // it never began: they are the user's again
+      if (v.error || v.reason) text.value = [...sent, text.value].filter(Boolean).join("\n");
+      sent = [];
+      grow();
+    }
+    draw();
+  }
+
+  async function follow() {
+    for (let wait = 500; ; ) {
+      try {
+        take(await call("/api/skydive" + (now?.view ? "?seen=" + now.view.seq : "")));
+        wait = 500;
+        if (now.view) continue;
+      } catch { /* magpie is starting again, or the window is going */ }
+      await new Promise((ok) => setTimeout(ok, wait));
+      wait = Math.min(wait * 2, 8000);
+    }
+  }
+
+  const live = () => !["idle", "ended", "", undefined].includes(now?.view?.state);
+  const lacks = () => [0, 1].filter((i) => now?.view?.grants && now.view.grants[i] !== 1);
+
+  // ended is why there is no session any more, for one the user didn't end.
+  function ended(v) {
+    const status = v.reason === "refused" ? +(/^HTTP (\d+)/.exec(v.error)?.[1] || 0) : 0;
+    if (v.reason === "usage" || status === 402 || status === 429) return t("Your ChatGPT allowance is used up for now");
+    if (status === 404) return t("Skydive needs a ChatGPT account. Sign one in on magpie's Providers page.");
+    if (status === 401 || status === 403) return t("ChatGPT didn't open a session: this account's plan or region may not have Skydive");
+    switch (v.reason) {
+      case "": case undefined: case "permission": return "";
+      case "hangup": case "closed": return t("ChatGPT ended this session");
+      case "idle": return t("Ended, as nothing was asked for a while");
+      case "away": return t("Ended, as this Mac was locked or went to sleep");
+      case "crashed": return t("Skydive stopped by itself. Ask again to start it.");
+      case "connection": return t("The connection to ChatGPT was lost. Skydive needs UDP port 3478 or TCP port 443.");
+      case "capture": return t("The screen could not be shown to ChatGPT");
+    }
+    return t("The session ended: {why}", { why: v.error || v.reason });
+  }
+
+  // line is the dot and what is said beside it, null for nothing to say.
+  function line(v) {
+    if (fault) return ["bad", fault];
+    if (now && !now.available) return ["bad", t("This window needs magpie's Mac app")];
+    if (v.state === "reviewing") return ["wait", v.label || t("Skydive is about to do this")];
+    if (v.checking) return ["busy", t("Checking that this is safe…")];
+    if (blocked && live()) return ["bad", v.checkedSaid ? t("ChatGPT's safety check stopped this: {why}", { why: v.checkedSaid }) : t("ChatGPT's safety check stopped this")];
+    if (v.trouble && live()) {
+      if (v.trouble === "microphone" || v.troubleSaid === "microphone") return ["bad", t("The microphone can't be used")];
+      return ["bad", v.troubleSaid || v.trouble];
+    }
+    switch (v.state) {
+      case "connecting": return ["busy", t("Connecting to ChatGPT…")];
+      case "working": return ["busy", v.label || t("Working on it…")];
+      case "yielding": return ["wait", t("You have the mouse and keyboard")];
+      case "paused":
+        if (v.reason === "usage") return ["wait", t("Half of your allowance is used. Keep going?")];
+        if (v.reason === "stopped") return ["wait", t("Stopped. What should it do instead?")];
+        return ["wait", t("Skydive is paused")];
+      case "ready":
+        if (v.voice) return v.muted ? ["", t("Your voice is muted")] : ["hear", t("Listening to you…")];
+        return ["good", t("Ready for the next task")];
+      case "ended": return ended(v) ? ["bad", ended(v)] : null;
+    }
+    return null;
+  }
+
+  // name gives a button its name, seen when the pointer rests on it.
+  function name(b, s) {
+    if (b.title === s) return;
+    b.title = s;
+    b.setAttribute("aria-label", s);
+  }
+  // put changes an element's words, only when they are others: the line is
+  // read out as it changes.
+  function put(e, s) {
+    if (e.textContent !== s) e.textContent = s;
+  }
+
+  function draw() {
+    const v = now?.view || {}, on = live(), busy = BUSY.includes(v.state), typed = !!text.value.trim();
+    const mic = $("mic"), go = $("go");
+    mic.className = "ic" + (on && v.voice ? (v.muted ? " off" : " on") : "");
+    name(mic, !on || !v.voice ? t("Talk to Skydive") + " (⌘D)" : v.muted ? t("Let Skydive hear you") : t("Mute your voice"));
+    go.className = "ic go" + (busy && !typed ? " stop" : "");
+    go.disabled = !busy && !typed;
+    name(go, busy && !typed ? t("Stop this task") + " (esc esc)" : t("Give it to Skydive") + " (⏎)");
+    text.placeholder = on && v.voice && !v.muted ? t("Say it, or type here") : busy ? t("Add to the task") : t("What should ChatGPT do on this Mac?");
+    text.setAttribute("aria-label", text.placeholder);
+
+    const l = line(v), review = v.state === "reviewing", paused = v.state === "paused";
+    $("line").hidden = !l;
+    if (l) {
+      $("dot").className = "dot " + l[0];
+      put($("say"), l[1]);
+      $("say").title = v.state === "ended" && v.error !== l[1] ? v.error || "" : "";
+    }
+    $("yes").hidden = !review && !paused;
+    put($("yes"), review ? t("Do it now") : t("Keep going"));
+    $("no").hidden = !review;
+    $("wipe").hidden = !on || !v.shows || review;
+    const used = on && v.used >= 0 ? Math.floor(v.used) : -1;
+    $("used").hidden = used < 10 || review;
+    put($("used"), used + "%");
+    $("used").title = t("{n}% of this account's allowance is used", { n: used });
+    $("used").classList.toggle("much", used >= 40);
+    $("end").hidden = !on || busy;
+    needs();
+    tick();
+  }
+
+  // tick counts down to a reviewed action.
+  let ticks = 0;
+  function tick() {
+    clearTimeout(ticks);
+    const on = now?.view?.state === "reviewing" && !fault;
+    $("left").hidden = !on;
+    if (!on) return;
+    const left = until - performance.now();
+    put($("left"), t("in {n} s", { n: Math.max(0, Math.ceil(left / 1000)) }));
+    if (left > 0) ticks = setTimeout(tick, left % 1000 || 1000);
+  }
+
+  // needs lists the permissions macOS still has to be given: the screen and
+  // the mouse always, the microphone once it was refused.
+  let drawn = "";
+  function needs() {
+    const v = now?.view || {}, g = v.grants || [], less = lacks();
+    const rows = [["screen", t("See this Mac's screen")], ["mouse", t("Use the mouse and the keyboard")], ["mic", t("Hear you talk")]]
+      .map(([id, say], i) => ({ id, say, i, ok: g[i] === 1 }))
+      .filter((r) => (r.i < 2 ? less.length : g[2] === 0 && (v.trouble === "microphone" || v.troubleSaid === "microphone")));
+    const key = JSON.stringify([rows, [...tried]]);
+    if (key === drawn) return;
+    drawn = key;
+    const box = $("needs"), had = document.activeElement?.closest?.(".need")?.dataset.id;
+    box.hidden = !rows.length;
+    box.replaceChildren(...rows.map((r) => {
+      const row = document.createElement("div"), say = document.createElement("span");
+      row.className = "need";
+      row.dataset.id = r.id;
+      say.textContent = r.say;
+      row.append(say);
+      if (r.ok) {
+        row.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 20 20" width="16" height="16" role="img"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>');
+        row.lastChild.setAttribute("aria-label", t("macOS allows this"));
+        return row;
+      }
+      // macOS asks once; after a no, it is given in System Settings
+      const b = document.createElement("button"), again = tried.has(r.i) || r.i === 2;
+      b.className = "act main";
+      b.textContent = again ? t("Open System Settings to allow") : t("Let macOS ask");
+      b.onclick = () => { tried.add(r.i); ask(again ? "pane" : "ask", { which: r.i, stay: true }); };
+      row.append(b);
+      return row;
+    }));
+    if (had) box.querySelector(`[data-id="${had}"] button`)?.focus();
+    look();
+  }
+
+  // while one is missing and the window shows, it is asked again
+  let looks = 0;
+  function look() {
+    clearTimeout(looks);
+    if (!$("needs").hidden && !live()) looks = setTimeout(async () => {
+      if (!document.hidden && now?.shown !== false) await ask("status", { stay: true });
+      look();
+    }, 3000);
+  }
+
+  async function send() {
+    const s = text.value.trim();
+    if (!s) return;
+    if (new TextEncoder().encode(s).length > MOST) {
+      fault = t("This is too long for one message. Send it in parts.");
+      return draw();
+    }
+    if (!live() && lacks().length) return ask("status", { stay: true }); // the list under it says what is missing
+    text.value = "";
+    grow();
+    blocked = false;
+    const first = !live();
+    if (first) sent.push(s);
+    if (await ask("text", { text: s })) return;
+    sent = sent.filter((w) => w !== s);
+    text.value = text.value ? s + "\n" + text.value : s;
+    grow();
+    draw();
+  }
+
+  // grow makes the field as tall as its words, up to six lines.
+  function grow() {
+    text.style.height = "32px";
+    const tall = text.scrollHeight;
+    text.style.height = Math.min(tall, 132) + "px";
+    text.style.overflowY = tall > 132 ? "auto" : "hidden";
+    // with nothing in it to select, the field drags the window
+    text.style.setProperty("--wails-draggable", text.value ? "no-drag" : "drag");
+  }
+
+  const talk = () => {
+    const v = now?.view || {}, on = !live() || !v.voice || v.muted || v.state === "paused";
+    return ask("voice", on ? { on } : { on, stay: true }); // back to typing, the keyboard stays
+  };
+
+  text.addEventListener("input", () => { fault = null; grow(); draw(); });
+  text.addEventListener("keydown", (e) => {
+    // the Return that ends a word in an input method isn't one to send
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (text.value.trim()) send();
+    else if (now?.view?.state === "paused") ask("resume");
+  });
+  addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.metaKey && e.code === "KeyD") { e.preventDefault(); talk(); }
+    // with a session on, Escape twice stops it, seen by magpie itself
+    if (e.key === "Escape" && !live()) { e.preventDefault(); ask("hide"); }
+  });
+  $("mic").onclick = () => {
+    const v = now?.view || {};
+    if (live() && v.voice && v.state !== "paused") ask("mute", { on: !v.muted });
+    else ask("voice", { on: true });
+  };
+  $("go").onclick = () => (text.value.trim() ? send() : ask(now?.view?.state === "connecting" ? "end" : "stop"));
+  $("yes").onclick = () => ask(now?.view?.state === "reviewing" ? "approve" : "resume");
+  $("no").onclick = () => ask("reject");
+  $("wipe").onclick = () => ask("clear");
+  $("end").onclick = () => ask("end");
+  $("set").onclick = () => ask("page");
+  $("away").onclick = () => ask("hide");
+  put($("no"), t("Don't do it"));
+  put($("wipe"), t("Wipe its drawings"));
+  put($("end"), t("End the session"));
+  name($("set"), t("Skydive's settings"));
+  name($("away"), t("Put this window away"));
+
+  // the window says when it is shown
+  window.skydiveShown = () => {
+    text.focus();
+    if (!live() && (!now?.view?.grants || lacks().length)) ask("status", { stay: true });
+  };
+
+  let tall = 0;
+  new ResizeObserver(() => {
+    const h = Math.ceil($("sky").getBoundingClientRect().height);
+    if (h && h !== tall) call("/api/skydive/do", { do: "fit", height: (tall = h) }).catch(() => (tall = 0));
+  }).observe($("sky"));
+
+  grow();
+  draw();
+  follow();
+  window.skydiveShown();
+})();

@@ -1572,6 +1572,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	pluginPageRoutes(mux, isWeb(w))
 	feedbackRoutes(mux)
 	appearanceRoutes(mux, w)
+	theSkydive.routes(mux, w)
 	// the app's page closed or hidden: what its pages keep goes soon
 	// (awayPage); a write of nothing, so held's Changed passes it by
 	mux.HandleFunc("POST /api/page-away", func(rw http.ResponseWriter, r *http.Request) {
@@ -1673,6 +1674,11 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		// video and the web process aborted (avk458 on X, omarchy)
 		if !isWeb(w) && !webkitPlaysVideo() {
 			boot["noVideo"] = true
+		}
+		// and whether it is a window Skydive works in (skydive.go), so its
+		// page is there from the first paint, or never
+		if theSkydive.here(w) != nil {
+			boot["skydive"] = true
 		}
 		// and whether it is a gateway's page alone (gatewaymode.go), so the
 		// pages left out never show

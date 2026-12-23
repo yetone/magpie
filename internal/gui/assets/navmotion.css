@@ -59,6 +59,9 @@
 .nav-play .p-pc { transform-origin: center; animation: nm-pLift 400ms var(--nm-out); }
 .nav-play .p-slot { animation: nm-pSlot 400ms ease; }
 .nav-sub .p-slot { stroke-dasharray: 1.1 1.5; }
+/* Skydive: the pointer moves in and clicks */
+.nav-play .sd-pt { transform-origin: 8px 8px; transform-box: view-box; animation: nm-sdPt 340ms var(--nm-out); }
+.nav-play .sd-ck { animation: nm-draw 200ms var(--nm-out) 180ms backwards; }
 /* Settings: the gear turns one tooth */
 .nav-play .st-g { transform-origin: center; animation: nm-spin60 300ms var(--nm-io); }
 
@@ -179,6 +182,7 @@
 @keyframes nm-sigR { 0% { opacity: 0; transform: none; } 30% { opacity: 1; transform: translateX(.5px); } 100% { opacity: 0; transform: translateX(1.8px) scale(1.15); } }
 @keyframes nm-blink { 0%, 100% { transform: none; } 40% { transform: scaleY(.12); } }
 @keyframes nm-spin60 { from { transform: none; } to { transform: rotate(60deg); } }
+@keyframes nm-sdPt { 0% { transform: translate(3px, 3px); } 50% { transform: none; } 65% { transform: scale(.88); } 100% { transform: none; } }
 @keyframes nm-pop { 0%, 100% { transform: none; } 40% { transform: scale(1.07); } }
 @keyframes nm-pop2 { 0%, 100% { transform: none; } 35% { transform: scale(.9); } }
 @keyframes nm-typing { 0% { opacity: 0; transform: translateY(1px); } 35%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }

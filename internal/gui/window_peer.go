@@ -57,7 +57,7 @@ const (
 func appPageOnly(key string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Header.Get(windowNameHeader) {
-		case "main", "panel":
+		case "main", "panel", skydiveWindow:
 		default:
 			http.Error(w, "this window's page isn't magpie's own", http.StatusForbidden)
 			return
@@ -71,7 +71,7 @@ func appPageOnly(key string, next http.Handler) http.Handler {
 	})
 }
 
-// windowPage serves the app's page with key in it, put on every write the
+// windowPage serves the app's page, and Skydive's window's, with key in it, put on every write the
 // page makes, Wails' runtime's too: both ask through window.fetch. A page of
 // another origin can load this one but not read it. Held in a frame, where
 // clicks can be led to it, it has no key, so it writes nothing: WebKit
@@ -92,7 +92,7 @@ func windowPage(key string, next http.Handler) http.Handler {
   };
 })()</script>`)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/" {
+		if r.Method != http.MethodGet || r.URL.Path != "/" && r.URL.Path != skydiveAsset {
 			next.ServeHTTP(w, r)
 			return
 		}

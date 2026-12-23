@@ -28,7 +28,7 @@ the plugin host) are a different thing; see
 | Ctx | What `Apply` gets: `OnDispose(f)`, `Contribute(slot, key)`, `Provide(name, v)` (withdrawn when it goes), `Service(name)`, and its composed `Config`. Disposers run in reverse, each one's panic logged and the rest still run. | [`pluginrt.go`](../../internal/pluginrt/pluginrt.go) |
 | plugins.yml | `appdir.Config()/plugins.yml`: `preset` (`essentials` or `all`; `all` unless the user picks Essentials), `settled` (the defaults the file was last brought up to) and `plugins`, rows of `{id, enabled, config}` holding only what the user set. | [`config.go`](../../internal/pluginrt/config.go) |
 | Settings schema | `SchemaOf(Settings)` makes a JSON Schema object of the struct, in its fields' order (`x-order`): each exported field with a json name is a setting, of `bool`, an int, `float64` or `string`, with tags `title` (English; the window translates it), `description`, `enum` (comma separated) and `min`/`max`. Its values are the defaults. A field a form can't draw, or a tag that doesn't parse, panics at `Register`. `Schema.Validate` takes a value only as the schema allows it (a JSON float64 or a YAML int for an integer); `SetConfig(id, config)` writes the user's row through it, and `Compose` leaves out a value edited into plugins.yml by hand that it doesn't allow, so the default stands. | [`schema.go`](../../internal/pluginrt/schema.go), [`config.go`](../../internal/pluginrt/config.go) |
-| Built-in plugins | `groups`, `library`, `otel`, `sessions`, `warmups` (P0), `gateway` (P1), the Gateway page, which is Essential and in use while a gateway key is there (`access.List`), and `routing` (P2), the Routing and Routing groups pages, Essential and in use while the user has a routing group, since the second page is where groups are made and changed. `rotation` (P3), the routings besides Smart, is Essential and in use while a provider or group is routed by one of them. `middleware` (P3), the JS gateway middleware, is Essential and in use while plugins.json has a middleware on (`middleware.On`). `redact` (P3), privacy masking, is Essential and in use while Settings → Privacy & Security asks for any masking (`masking.Wanted`). `search` (P3), magpie's web search, is Essential and in use while a search API is set up or a searcher is picked. `budget` (P3), key limits, is Essential and in use while a gateway key has a limit. `usage` (P2), the Usage page, is Essential too, with no `InUse`: what it shows the gateway counts anyway, and the tray panel's Usage tab still shows the allowances with it off. The Gateway page's one setting, `callsPage` (10, 20, 50 or 100; 20), is how many recent calls the page shows at a time. The Library's one setting, `hide` (a string, ""), is the page's tabs the reader left out of it, their ids comma separated (lantian_x on X): Plugins › Built-in's Library row draws it as a Sections link and a menu of the tabs (`sectionsLink`, through `featWho`), not a form, and nothing on the server reads it, so agents are given what a hidden tab holds as before. The other five aren't Essential. Each one's `InUse` counts what the user made with it: routing groups not Auto and not hidden, library items given to agents, a collector sent to, gateway conversations recorded, warm-ups and check-ins on. | [`plugins/`](../../plugins) |
+| Built-in plugins | `groups`, `library`, `otel`, `sessions`, `warmups` (P0), `gateway` (P1), the Gateway page, which is Essential and in use while a gateway key is there (`access.List`), and `routing` (P2), the Routing and Routing groups pages, Essential and in use while the user has a routing group, since the second page is where groups are made and changed. `rotation` (P3), the routings besides Smart, is Essential and in use while a provider or group is routed by one of them. `middleware` (P3), the JS gateway middleware, is Essential and in use while plugins.json has a middleware on (`middleware.On`). `redact` (P3), privacy masking, is Essential and in use while Settings → Privacy & Security asks for any masking (`masking.Wanted`). `search` (P3), magpie's web search, is Essential and in use while a search API is set up or a searcher is picked. `budget` (P3), key limits, is Essential and in use while a gateway key has a limit. `usage` (P2), the Usage page, is Essential too, with no `InUse`: what it shows the gateway counts anyway, and the tray panel's Usage tab still shows the allowances with it off. The Gateway page's one setting, `callsPage` (10, 20, 50 or 100; 20), is how many recent calls the page shows at a time. The Library's one setting, `hide` (a string, ""), is the page's tabs the reader left out of it, their ids comma separated (lantian_x on X): Plugins › Built-in's Library row draws it as a Sections link and a menu of the tabs (`sectionsLink`, through `featWho`), not a form, and nothing on the server reads it, so agents are given what a hidden tab holds as before. `skydive`, the Skydive page, is registered only in a build with its engine (`skydive.Available`: the Mac app), and shown only in that app's own windows. It and the other five aren't Essential. Each one's `InUse` counts what the user made with it: routing groups not Auto and not hidden, library items given to agents, a collector sent to, gateway conversations recorded, warm-ups and check-ins on, Skydive's own switch. | [`plugins/`](../../plugins) |
 
 The boundary is checked by `TestPluginsImportOnlyCore`: no package outside
 `plugins/` imports one (but `main.go`, through `plugins/all`), a plugin never
@@ -139,6 +139,16 @@ as" (#3897).
   it back and opens it; both save the same `hide` (`saveHidden`), and the
   status line says where a hidden tab comes back
   (`library-tab-hide.test.cjs`).
+- **Skydive** (`plugins/skydive`, `Client: i18n.js, page.css, client.js,
+  page.js`): the page Skydive is switched on and set in. The package
+  registers it only where `skydive.Available`, a Mac build with cgo, and
+  boot.js says `skydive` only to that app's own window
+  (`skydiveDesk.here`): in any other, `client.js` takes its button out and
+  adds no page, though Plugins still lists it there. `page.js` draws it
+  from `GET /api/skydive?seen=N`, a read that waits for the next change,
+  which `leave` ends. `InUse` is Skydive's own switch, so it can't be
+  turned off under a shortcut that still opens it. The floating window
+  beside it (`window.html`) is no part of the page: the app opens it.
 - **Routing** (`plugins/routing`, `Client: i18n.js, routing.css,
   client.js`): the page that was `routing.js`, Essential. Its part's `html`
   is the page's head and boxes that were index.html's; the rest of the page
@@ -372,9 +382,9 @@ starts a Bun host.
   and asks no preflight, so nothing in the request tells such a page from
   the app's own. `appPageOnly`
   ([`window_peer.go`](../../internal/gui/window_peer.go)) comes before both:
-  it answers the windows `main` and `panel` alone (an artifact's window and
-  another magpie's get nothing), and a write only with the key `windowPage`
-  put in the app's page, which another origin can't read and a framed copy
+  it answers the windows `main`, `panel` and `skydive` alone (an artifact's
+  window and another magpie's get nothing), and a write only with the key
+  `windowPage` put in the app's page and in Skydive's window's, which another origin can't read and a framed copy
   doesn't take. A new window of magpie's own page has to be named there, and
   a write goes through `window.fetch`, which adds the key: a form, a beacon,
   an XHR or a worker's request is refused.

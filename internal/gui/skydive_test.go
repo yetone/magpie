@@ -1,0 +1,532 @@
+package gui
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/skydive"
+)
+
+// skyHost is an app with a Skydive window, which keeps what was asked of it.
+type skyHost struct {
+	Windows
+	mu     sync.Mutex
+	log    []string
+	held   string // a shortcut another app has
+	folder string
+}
+
+func (h *skyHost) did(s string) { h.mu.Lock(); defer h.mu.Unlock(); h.log = append(h.log, s) }
+func (h *skyHost) take() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := strings.Join(h.log, " ")
+	h.log = nil
+	return s
+}
+func (h *skyHost) ShowSkydive()                        { h.did("show") }
+func (h *skyHost) HideSkydive()                        { h.did("hide") }
+func (h *skyHost) FitSkydive(n int)                    { h.did(fmt.Sprint("fit", n)) }
+func (h *skyHost) ShowMain(view string)                { h.did("main:" + view) }
+func (h *skyHost) OpenURL(u string) error              { h.did("open:" + u); return nil }
+func (h *skyHost) YieldSkydive()                       { h.did("yield") }
+func (h *skyHost) ChooseFolder(string) (string, error) { return h.folder, nil }
+func (h *skyHost) BindSkydive(s string) error {
+	h.did("bind:" + s)
+	if s != "" && s == h.held {
+		return errPanelKeyTaken
+	}
+	return nil
+}
+
+// skyTab is the app's page served to a browser.
+type skyTab struct{ *skyHost }
+
+func (skyTab) browserTab() {}
+
+// skyEngine plays the engine's process: it keeps its orders and says what
+// the test has it say.
+type skyEngine struct {
+	mu     sync.Mutex
+	orders []skydive.Order
+	say    *json.Encoder
+	runs   int
+	ends   int
+}
+
+func (e *skyEngine) client() *skydive.Client {
+	return &skydive.Client{Spawn: func() (skydive.Process, error) {
+		or, ow := io.Pipe()
+		nr, nw := io.Pipe()
+		done := make(chan struct{})
+		e.mu.Lock()
+		e.say, e.runs = json.NewEncoder(nw), e.runs+1
+		e.mu.Unlock()
+		go func() {
+			defer close(done)
+			defer nw.Close()
+			dec := json.NewDecoder(or)
+			for {
+				var o skydive.Order
+				if dec.Decode(&o) != nil {
+					break
+				}
+				e.mu.Lock()
+				e.orders = append(e.orders, o)
+				e.mu.Unlock()
+				if o.Do == "end" {
+					e.note(skydive.Note{Note: "state", State: skydive.Ended, Reason: o.Reason})
+				}
+			}
+			e.mu.Lock()
+			e.ends++
+			e.mu.Unlock()
+		}()
+		return skydive.Process{In: ow, Out: nr, Wait: func() error { <-done; return nil }}, nil
+	}}
+}
+
+func (e *skyEngine) note(n skydive.Note) {
+	e.mu.Lock()
+	say := e.say
+	e.mu.Unlock()
+	_ = say.Encode(n)
+}
+
+func (e *skyEngine) done() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []string
+	for _, o := range e.orders {
+		s := o.Do
+		if o.Text != "" {
+			s += ":" + o.Text
+		}
+		if o.On {
+			s += "+"
+		}
+		if o.Speed != "" {
+			s += ":" + string(o.Speed)
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, " ")
+}
+
+func (e *skyEngine) config() skydive.Config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := len(e.orders) - 1; i >= 0; i-- {
+		if e.orders[i].Config != nil {
+			return *e.orders[i].Config
+		}
+	}
+	return skydive.Config{}
+}
+
+type sky struct {
+	*testing.T
+	desk *skydiveDesk
+	host *skyHost
+	eng  *skyEngine
+	srv  http.Handler
+}
+
+func newSky(t *testing.T) *sky {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	s := &sky{T: t, host: &skyHost{}, eng: &skyEngine{}}
+	s.desk = newSkydiveDesk(true, s.eng.client)
+	mux := http.NewServeMux()
+	s.desk.routes(mux, s.host)
+	s.srv = ownWindow(mux)
+	t.Cleanup(func() {
+		s.desk.close()
+		s.until("the engine gone", func() bool { s.eng.mu.Lock(); defer s.eng.mu.Unlock(); return s.eng.ends == s.eng.runs })
+	})
+	return s
+}
+
+func (s *sky) until(what string, ok func() bool) {
+	s.Helper()
+	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			s.Fatalf("no %s; the engine was told %s", what, s.eng.done())
+		}
+	}
+}
+
+func (s *sky) orders(want string) {
+	s.Helper()
+	s.until("orders "+want, func() bool { return s.eng.done() == want })
+}
+
+func skyRequest(method, path, body string) *http.Request {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = "wails.localhost"
+	r.Header.Set(skydiveHeader, "1")
+	return r
+}
+
+func (s *sky) ask(path, body string) (skydiveJSON, string) {
+	s.Helper()
+	method := "POST"
+	if body == "" {
+		method = "GET"
+	}
+	w := httptest.NewRecorder()
+	s.srv.ServeHTTP(w, skyRequest(method, path, body))
+	var out struct {
+		skydiveJSON
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		s.Fatalf("%s: %s", path, w.Body)
+	}
+	return out.skydiveJSON, out.Error
+}
+
+func (s *sky) ok(path, body string) skydiveJSON {
+	s.Helper()
+	st, err := s.ask(path, body)
+	if err != "" {
+		s.Fatalf("%s %s: %s", path, body, err)
+	}
+	return st
+}
+
+// Whoever these routes answer has the model use this Mac: only the app's own
+// window, not a browser on this computer or another, nor another origin's
+// page in one of the app's windows.
+func TestSkydiveOnlyInItsWindow(t *testing.T) {
+	s := newSky(t)
+	s.ok("/api/skydive/on", `{"on":true}`)
+	web := http.NewServeMux()
+	s.desk.routes(web, skyTab{s.host})
+	noWindow := http.NewServeMux()
+	s.desk.routes(noWindow, nil)
+	elsewhere := newSkydiveDesk(false, s.eng.client)
+	noEngine := http.NewServeMux()
+	elsewhere.routes(noEngine, s.host)
+	bare := http.NewServeMux()
+	s.desk.routes(bare, s.host)
+	with := func(k, v string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(k, v) }
+	}
+	for name, c := range map[string]struct {
+		srv    http.Handler
+		change func(*http.Request)
+	}{
+		"a browser's page":             {ownWindow(web), nil},
+		"over the network":             {bare, nil},
+		"no window":                    {ownWindow(noWindow), nil},
+		"no engine in this build":      {ownWindow(noEngine), nil},
+		"another origin":               {s.srv, with("Origin", "https://evil.example")},
+		"a sandboxed frame":            {s.srv, with("Origin", "null")},
+		"a page that sends no header":  {s.srv, func(r *http.Request) { r.Header.Del(skydiveHeader) }},
+		"a header naming the window's": {bare, with("Origin", "wails://wails.localhost")},
+	} {
+		s.host.take()
+		for _, req := range [][3]string{{"POST", "/api/skydive/do", `{"do":"text","text":"hi"}`}, {"POST", "/api/skydive/on", `{"on":false}`},
+			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"GET", "/api/skydive", ""}} {
+			r := skyRequest(req[0], req[1], req[2])
+			if c.change != nil {
+				c.change(r)
+			}
+			w := httptest.NewRecorder()
+			c.srv.ServeHTTP(w, r)
+			if req[0] == "POST" && w.Code != http.StatusBadRequest {
+				t.Errorf("%s: %s answered %d %s", name, req[1], w.Code, w.Body)
+			}
+			if req[0] == "GET" && strings.TrimSpace(w.Body.String()) != `{"available":false,"on":false,"shown":false,"shortcut":""}` {
+				t.Errorf("%s: told %s", name, w.Body)
+			}
+		}
+		if got := s.host.take(); got != "" {
+			t.Errorf("%s: did %s", name, got)
+		}
+	}
+	if st := settings.Load(); !st.Skydive || st.SkydivePrefs != (settings.SkydivePrefs{}) || s.eng.done() != "" {
+		t.Errorf("changed: on %v, %+v, engine told %s", st.Skydive, st.SkydivePrefs, s.eng.done())
+	}
+	// and the window itself is answered, whichever way it says its origin
+	r := skyRequest("GET", "/api/skydive", "")
+	r.Header.Set("Origin", windowOriginOf(t))
+	w := httptest.NewRecorder()
+	s.srv.ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `"available":true`) {
+		t.Errorf("its own window is told %s", w.Body)
+	}
+}
+
+func windowOriginOf(t *testing.T) (at string) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Host = "wails.localhost"
+	ownWindow(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { at = windowOrigin(r).String() })).ServeHTTP(httptest.NewRecorder(), r)
+	return at
+}
+
+// The first words start a session with the user's choices; the next go to
+// the same one. The keyboard goes back to the app the user was in.
+func TestSkydiveTyped(t *testing.T) {
+	s := newSky(t)
+	if _, err := s.ask("/api/skydive/do", `{"do":"text","text":"hi"}`); err != errSkydiveOff.Error() {
+		t.Fatalf("off, it said %q", err)
+	}
+	s.ok("/api/skydive/on", `{"on":true}`)
+	s.ok("/api/skydive/prefs", `{"model":"fastest","speed":"deliberate","display":7,"instructions":" Be brief. ","folder":"/tmp/x"}`)
+	s.desk.window([]uint32{42}, true, true)
+	s.host.take()
+	s.ok("/api/skydive/do", `{"do":"text","text":"  "}`)
+	s.ok("/api/skydive/do", `{"do":"stop"}`)
+	if s.eng.runs != 0 {
+		t.Error("an engine for nothing said")
+	}
+	if st := s.ok("/api/skydive/do", `{"do":"text","text":" Open Notes "}`); st.View.State != skydive.Connecting {
+		t.Errorf("state %s", st.View.State)
+	}
+	s.ok("/api/skydive/do", `{"do":"text","text":"and write"}`)
+	s.orders("start composer+ text:Open Notes text:and write")
+	if got := s.host.take(); got != "yield yield" {
+		t.Errorf("the host did %q", got)
+	}
+	want := skydive.Config{Model: skydive.ModelFastest, Speed: skydive.Deliberate, Display: 7, Instructions: "Be brief.", Folder: "/tmp/x", Composer: []uint32{42}}
+	if got := s.eng.config(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("started with %+v", got)
+	}
+	// changed while it is on
+	s.ok("/api/skydive/prefs", `{"speed":"fast"}`)
+	s.ok("/api/skydive/prefs", `{"display":0,"instructions":"Other"}`)
+	s.orders("start composer+ text:Open Notes text:and write speed:fast display")
+	s.ok("/api/skydive/on", `{"on":false}`)
+	s.until("an end", func() bool { return s.ok("/api/skydive", "").View.State == skydive.Ended })
+	if got := s.host.take(); got != "bind: hide" {
+		t.Errorf("turned off, the host did %q", got)
+	}
+	s.until("the process gone", func() bool { s.eng.mu.Lock(); defer s.eng.mu.Unlock(); return s.eng.ends == 1 })
+}
+
+func TestSkydiveSpoken(t *testing.T) {
+	s := newSky(t)
+	s.ok("/api/skydive/on", `{"on":true}`)
+	s.ok("/api/skydive/do", `{"do":"voice"}`) // off, with nothing on
+	s.host.take()
+	s.ok("/api/skydive/do", `{"do":"voice","on":true}`)
+	s.orders("start composer")
+	if !s.eng.config().Voice {
+		t.Error("it doesn't listen")
+	}
+	s.ok("/api/skydive/do", `{"do":"mute","on":true}`)
+	s.ok("/api/skydive/do", `{"do":"approve"}`)
+	s.orders("start composer mute+ approve")
+	if got := s.host.take(); got != "yield yield yield" {
+		t.Errorf("the model can't type: the host did %q", got)
+	}
+	// not from under words half written, nor after a stop
+	s.ok("/api/skydive/do", `{"do":"mute","stay":true}`)
+	s.ok("/api/skydive/do", `{"do":"stop"}`)
+	if got := s.host.take(); got != "" {
+		t.Errorf("the keyboard left the window: %q", got)
+	}
+	if _, err := s.ask("/api/skydive/do", `{"do":"answer"}`); err == "" {
+		t.Error("a page answers for the gateway")
+	}
+}
+
+// The usual shortcut steps aside for the system's own; one another app has is
+// refused with the one before still bound, and never saved.
+func TestSkydiveShortcut(t *testing.T) {
+	s := newSky(t)
+	held := skydiveKeyHeld
+	t.Cleanup(func() { skydiveKeyHeld = held })
+	if st := s.ok("/api/skydive/on", `{"on":true}`); st.Shortcut != "Ctrl+Space" {
+		t.Errorf("bound %q", st.Shortcut)
+	}
+	skydiveKeyHeld = func(k string) bool { return k == "Ctrl+Space" }
+	if st := s.ok("/api/skydive/on", `{"on":true}`); st.Shortcut != "Ctrl+Shift+Space" {
+		t.Errorf("bound %q over the system's", st.Shortcut)
+	}
+	if st := s.ok("/api/skydive/prefs", `{"shortcut":"ctrl+shift+k"}`); st.Shortcut != "Ctrl+Shift+K" || st.Prefs.Shortcut != "Ctrl+Shift+K" {
+		t.Errorf("bound %q", st.Shortcut)
+	}
+	s.host.held = "Ctrl+Shift+J"
+	for _, bad := range []string{"ctrl+shift+j", "k", "Hyper+Q"} {
+		if _, err := s.ask("/api/skydive/prefs", `{"shortcut":"`+bad+`"}`); err == "" {
+			t.Errorf("took %q", bad)
+		}
+	}
+	if st := s.ok("/api/skydive", ""); st.Shortcut != "Ctrl+Shift+K" || st.Prefs.Shortcut != "Ctrl+Shift+K" || st.Taken != "" {
+		t.Errorf("left with %+v", st)
+	}
+	if st := s.ok("/api/skydive/prefs", `{"shortcut":"none"}`); st.Shortcut != "" || st.Prefs.Shortcut != "none" {
+		t.Errorf("none is %q", st.Shortcut)
+	}
+	// one another app took meanwhile is said
+	p := settings.Load().SkydivePrefs
+	p.Shortcut = s.host.held
+	if err := errors.Join(settings.SetSkydivePrefs(p), s.desk.bind(s.host, p)); err == nil {
+		t.Fatal("bound it")
+	}
+	if st := s.ok("/api/skydive", ""); st.Shortcut != "" || st.Taken != s.host.held {
+		t.Errorf("said %+v", st)
+	}
+}
+
+func TestSkydiveFolderChosen(t *testing.T) {
+	s := newSky(t)
+	s.host.folder = "/tmp/picked"
+	if st := s.ok("/api/skydive/prefs", `{"chooseFolder":true}`); st.Prefs.Folder != "/tmp/picked" {
+		t.Errorf("%+v", st.Prefs)
+	}
+	s.host.folder = "" // called off
+	if st := s.ok("/api/skydive/prefs", `{"chooseFolder":true}`); st.Prefs.Folder != "/tmp/picked" {
+		t.Errorf("%+v", st.Prefs)
+	}
+}
+
+// A page's read waits for what is new, a choice made on the other page too.
+func TestSkydiveWaits(t *testing.T) {
+	s := newSky(t)
+	st := s.ok("/api/skydive", "")
+	got := make(chan skydiveJSON, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		s.srv.ServeHTTP(w, skyRequest("GET", fmt.Sprintf("/api/skydive?seen=%d", st.View.Seq), ""))
+		var out skydiveJSON
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		got <- out
+	}()
+	s.ok("/api/skydive/prefs", `{"speed":"fast"}`)
+	select {
+	case st := <-got:
+		if st.Prefs == nil || st.Prefs.Speed != "fast" {
+			t.Errorf("told %+v", st)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("still waiting")
+	}
+}
+
+// A session left alone ends, sooner out of sight; one at work, or being
+// reviewed, takes as long as it takes.
+func TestSkydiveIdle(t *testing.T) {
+	view := func(state string, voice, muted bool) skydive.View {
+		return skydive.View{State: state, Voice: voice, Muted: muted}
+	}
+	for _, c := range []struct {
+		v     skydive.View
+		shown bool
+		want  time.Duration
+	}{
+		{view(skydive.Working, false, false), false, 0},
+		{view(skydive.Reviewing, false, false), false, 0},
+		{view(skydive.Connecting, false, false), false, 0},
+		{view(skydive.Ready, false, false), false, skydiveIdleHidden},
+		{view(skydive.Ready, false, false), true, skydiveIdleShown},
+		{view(skydive.Ready, true, false), false, skydiveIdleVoice},
+		{view(skydive.Ready, true, true), false, skydiveIdleHidden},
+		{view(skydive.Paused, false, false), true, skydiveIdlePaused},
+		{view(skydive.Ended, false, false), true, skydiveIdleHidden},
+	} {
+		if got := skydiveIdle(c.v, c.shown); got != c.want {
+			t.Errorf("%s, voice %v, muted %v, shown %v: %s", c.v.State, c.v.Voice, c.v.Muted, c.shown, got)
+		}
+	}
+}
+
+func TestSkydiveIdleEnds(t *testing.T) {
+	s := newSky(t)
+	var late atomic.Bool
+	s.desk.most = func(skydive.View, bool) time.Duration {
+		if late.Load() {
+			return time.Millisecond
+		}
+		return 0
+	}
+	s.ok("/api/skydive/on", `{"on":true}`)
+	s.ok("/api/skydive/do", `{"do":"text","text":"hi"}`)
+	s.orders("start composer text:hi")
+	c := s.desk.session()
+	s.eng.note(skydive.Note{Note: "state", State: skydive.Ready})
+	s.until("ready", func() bool { return c.View().State == skydive.Ready })
+	late.Store(true)
+	c.Touch()
+	s.until("ended for nothing asked", func() bool { v := c.View(); return v.State == skydive.Ended && v.Reason == "idle" })
+	s.until("the process gone", func() bool { s.eng.mu.Lock(); defer s.eng.mu.Unlock(); return s.eng.ends == 1 })
+}
+
+// The window opens Skydive's page and System Settings for what macOS has to
+// allow, and while that is missing each look at it is a new process's, as
+// one reads its Screen Recording permission once.
+func TestSkydiveAllowed(t *testing.T) {
+	s := newSky(t)
+	s.ok("/api/skydive/do", `{"do":"page"}`)
+	for i := range skydivePanes {
+		s.ok("/api/skydive/do", fmt.Sprintf(`{"do":"pane","which":%d}`, i))
+	}
+	const pane = "open:x-apple.systempreferences:com.apple.preference.security?Privacy_"
+	if got := s.host.take(); got != "main:skydive "+pane+"ScreenCapture "+pane+"Accessibility "+pane+"Microphone" {
+		t.Errorf("the app was asked %s", got)
+	}
+	for _, which := range []string{"-1", "3"} {
+		if _, err := s.ask("/api/skydive/do", `{"do":"pane","which":`+which+`}`); err != "no such permission" {
+			t.Errorf("permission %s: %q", which, err)
+		}
+	}
+	if got := s.host.take(); got != "" {
+		t.Errorf("the app was asked %s", got)
+	}
+
+	runs := func() int { s.eng.mu.Lock(); defer s.eng.mu.Unlock(); return s.eng.runs }
+	look := func(screen, ax skydive.Grant, want int) {
+		t.Helper()
+		s.ok("/api/skydive/do", `{"do":"status"}`)
+		if got := runs(); got != want {
+			t.Errorf("%d processes, want %d", got, want)
+		}
+		s.eng.note(skydive.Note{Note: "status", Grants: []skydive.Grant{screen, ax, skydive.NotAsked}})
+		s.until("grants", func() bool {
+			g := s.desk.session().View().Grants
+			return len(g) == 3 && g[0] == screen && g[1] == ax
+		})
+	}
+	look(skydive.Denied, skydive.Granted, 1)
+	look(skydive.Granted, skydive.Denied, 2)
+	look(skydive.Granted, skydive.Granted, 3)
+	look(skydive.Granted, skydive.Granted, 3)
+}
+
+// boot.js says there is a Skydive page to the app's own window alone, and
+// only in a build whose engine is there.
+func TestSkydiveBootSaysWhereItIs(t *testing.T) {
+	builtinHome(t)
+	was := theSkydive
+	t.Cleanup(func() { theSkydive = was })
+	for _, c := range []struct {
+		name      string
+		available bool
+		w         Windows
+		want      bool
+	}{
+		{"the app's window", true, &skyHost{}, true},
+		{"a browser's tab of it", true, skyTab{&skyHost{}}, false},
+		{"no window at all", true, nil, false},
+		{"a build without the engine", false, &skyHost{}, false},
+	} {
+		theSkydive = newSkydiveDesk(c.available, func() *skydive.Client { t.Fatal("the engine was started"); return nil })
+		rec := httptest.NewRecorder()
+		Handler(c.w, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		if got := strings.Contains(rec.Body.String(), `"skydive":true`); rec.Code != http.StatusOK || got != c.want {
+			t.Errorf("%s: %d, says %v", c.name, rec.Code, got)
+		}
+	}
+}

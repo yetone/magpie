@@ -15,6 +15,7 @@
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSLocalNetworkUsageDescription</key><string>magpie reaches magpie on your other computers, and models served on your local network.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Skydive listens when you ask for something by voice.</string>
 	<key>NSAppleEventsUsageDescription</key><string>Tools and agents magpie runs for you, such as MCP servers, can control other apps once you allow it.</string>
 	<key>CFBundleURLTypes</key>
 	<array>

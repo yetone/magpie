@@ -1,0 +1,300 @@
+// Skydive's own window (plugins/skydive/window.html): what is typed goes to
+// the session, the line under it says where that is, and the window is as
+// tall as its page, in every language.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+const { strings } = require("./strings.cjs");
+
+const assets = path.resolve(__dirname, "../assets");
+const { I18N } = strings();
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+
+// desk plays magpie's side: view is changed by a test, and a read waits for
+// that as the app's does.
+function desk(boot = {}) {
+  let wake = [];
+  const d = {
+    seq: 1, asked: [], refuse: "", available: true, tall: 0,
+    view: { state: "idle", used: -1, grants: [1, 1, 2] },
+    set(v) { d.view = { ...d.view, ...v }; d.seq++; wake.splice(0).forEach((f) => f()); },
+    state: () => (d.available ? { available: true, on: true, shown: true, shortcut: "Ctrl+Space", prefs: {}, view: { ...d.view, seq: d.seq } } : { available: false }),
+    // the asks but for the reads of the permissions and the window's height
+    did: () => d.asked.filter((a) => a.do !== "status" && a.do !== "fit").map(({ do: what, stay, ...rest }) => [what, ...Object.values(rest)].join(":") + (stay ? "+stay" : "")),
+    async route(route) {
+      const req = route.request(), url = new URL(req.url());
+      if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: "en", theme: "light", ...boot })};` });
+      if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+      if (url.pathname.startsWith("/api/skydive")) {
+        assert.ok(req.headers()["x-magpie-skydive"], "every request says it is magpie's own page's");
+        if (req.method() === "POST") {
+          const a = req.postDataJSON();
+          d.asked.push(a);
+          if (a.do === "fit") d.tall = a.height;
+          if (d.refuse && a.do === "text") return route.fulfill({ status: 400, json: { error: d.refuse } });
+          return route.fulfill({ json: d.state() });
+        }
+        if (url.searchParams.get("seen") === String(d.seq)) await new Promise((ok) => wake.push(ok));
+        return route.fulfill({ json: d.state() }).catch(() => {});
+      }
+      const file = path.join(assets, url.pathname);
+      await route.fulfill({ body: await fs.readFile(file), contentType: types[path.extname(file)] });
+    },
+  };
+  return d;
+}
+
+async function open(browser, d, opts = {}) {
+  const context = await browser.newContext({ viewport: { width: 440, height: 400 }, ...opts });
+  const page = await context.newPage();
+  page.errors = [];
+  page.on("pageerror", (e) => page.errors.push(e.message));
+  await page.route("**/*", d.route);
+  await page.goto("http://magpie.test/plugins/skydive/window.html");
+  await page.waitForFunction(() => document.getElementById("text").placeholder);
+  await until(() => d.tall);
+  return page;
+}
+
+async function until(ok, what = "") {
+  for (let i = 0; i < 400; i++) {
+    if (await ok()) return;
+    await new Promise((f) => setTimeout(f, 25));
+  }
+  assert.fail("never: " + (what || ok));
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": Skydive's window", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const said = (page, s) => until(async () => (await page.locator("#say").textContent()) === s && await page.locator("#line").isVisible(), s);
+
+    await t.test("words typed start a session and are given up on Return", async () => {
+      const d = desk(), page = await open(browser, d);
+      const text = page.locator("#text");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "text", "the keyboard is in the field");
+      assert.equal(await page.locator("#line").isVisible(), false, "nothing to say of no session");
+      assert.equal(await page.locator("#go").isDisabled(), true);
+      assert.equal(d.tall, 52, "the height the app opens it with");
+      await page.keyboard.press("Enter");
+      await text.fill("  Open Notes ");
+      // the Return that ends a word in an input method sends nothing
+      await text.evaluate((e) => e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })));
+      await page.keyboard.press("Shift+Enter");
+      assert.deepEqual(d.did(), []);
+      await until(() => d.tall > 60, "taller for a second line");
+      d.view = { ...d.view, state: "connecting" };
+      d.seq++;
+      await page.keyboard.press("Enter");
+      await until(() => d.did().length);
+      assert.deepEqual(d.did(), ["text:Open Notes"], "and the keyboard goes back");
+      await said(page, "Connecting to ChatGPT…");
+      assert.equal(await text.inputValue(), "");
+      d.set({ state: "working", label: "" });
+      await said(page, "Working on it…");
+      d.set({ label: "Opening Notes" });
+      await said(page, "Opening Notes");
+      // Stop, or Send with words in the field
+      assert.match(await page.locator("#go").getAttribute("aria-label"), /^Stop this task/);
+      await text.fill("faster");
+      assert.match(await page.locator("#go").getAttribute("aria-label"), /^Give it to Skydive/);
+      await page.locator("#go").click();
+      await until(() => d.did().length === 2);
+      await page.locator("#go").click();
+      await until(() => d.did().length === 3);
+      assert.deepEqual(d.did().slice(1), ["text:faster", "stop"]);
+      d.set({ state: "paused", reason: "stopped" });
+      await said(page, "Stopped. What should it do instead?");
+      await text.press("Enter");
+      await until(() => d.did().length === 4);
+      d.set({ state: "ready", reason: "" });
+      await said(page, "Ready for the next task");
+      await page.keyboard.press("Escape");
+      await page.locator("#end").click();
+      await until(() => d.did().length === 5);
+      assert.deepEqual(d.did().slice(3), ["resume", "end"], "Escape hides no window with a session on");
+      d.set({ state: "ended", reason: "" });
+      await until(async () => !(await page.locator("#line").isVisible()));
+      await until(() => d.tall === 52, "small again");
+      await text.press("Escape");
+      await until(() => d.did().at(-1) === "hide");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await t.test("what was refused stays said while the permissions are looked at", async () => {
+      const d = desk();
+      d.view = { ...d.view, grants: [0, 1, 2] };
+      const page = await open(browser, d);
+      const looked = () => d.asked.filter((a) => a.do === "status").length;
+      await page.locator("#text").fill("é".repeat(4097));
+      await page.locator("#text").press("Enter");
+      await said(page, "This is too long for one message. Send it in parts.");
+      const n = looked();
+      await until(() => looked() > n + 1); // the first one's answer is drawn by the second
+      await said(page, "This is too long for one message. Send it in parts.");
+      await page.context().close();
+    });
+
+    await t.test("words that were refused come back", async () => {
+      const d = desk(), page = await open(browser, d);
+      const text = page.locator("#text");
+      await text.fill("é".repeat(4097));
+      await text.press("Enter");
+      await said(page, "This is too long for one message. Send it in parts.");
+      assert.deepEqual(d.did(), []);
+      d.refuse = "no engine";
+      await text.fill("one");
+      await text.press("Enter");
+      await said(page, "no engine");
+      assert.equal(await text.inputValue(), "one");
+      // a session that never began
+      d.refuse = "";
+      d.view = { ...d.view, state: "connecting" };
+      d.seq++;
+      await text.press("Enter");
+      await said(page, "Connecting to ChatGPT…");
+      d.set({ state: "ended", reason: "refused", error: "HTTP 403: no Skydive" });
+      await said(page, "ChatGPT didn't open a session: this account's plan or region may not have Skydive");
+      assert.equal(await text.inputValue(), "one");
+      assert.equal(await page.locator("#say").getAttribute("title"), "HTTP 403: no Skydive");
+      for (const [v, s] of [
+        [{ reason: "refused", error: "HTTP 404: x" }, "Skydive needs a ChatGPT account. Sign one in on magpie's Providers page."],
+        [{ reason: "refused", error: "HTTP 500: broken" }, "The session ended: HTTP 500: broken"],
+        [{ reason: "usage", error: "x" }, "Your ChatGPT allowance is used up for now"],
+        [{ reason: "idle", error: "" }, "Ended, as nothing was asked for a while"],
+        [{ reason: "away", error: "" }, "Ended, as this Mac was locked or went to sleep"],
+        [{ reason: "crashed", error: "x" }, "Skydive stopped by itself. Ask again to start it."],
+        [{ reason: "connection", error: "x" }, "The connection to ChatGPT was lost. Skydive needs UDP port 3478 or TCP port 443."],
+        [{ reason: "hangup", error: "" }, "ChatGPT ended this session"],
+      ]) {
+        d.set(v);
+        await said(page, s);
+      }
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await t.test("voice, a review, the usage pause and drawings", async () => {
+      const d = desk(), page = await open(browser, d);
+      const mic = page.locator("#mic"), text = page.locator("#text");
+      await mic.click();
+      d.set({ state: "ready", voice: true });
+      await said(page, "Listening to you…");
+      await mic.click();
+      d.set({ muted: true });
+      await said(page, "Your voice is muted");
+      await mic.click();
+      d.set({ muted: false });
+      await said(page, "Listening to you…");
+      await text.fill("half a");
+      await mic.click();
+      await page.keyboard.press("Meta+d");
+      await until(() => d.did().length === 5);
+      assert.deepEqual(d.did(), ["voice:true", "mute:true", "mute:false", "mute:true+stay", "voice:false+stay"]);
+      await text.fill("");
+      d.set({ state: "reviewing", label: "Send the message", reviewMs: 4000 });
+      await said(page, "Send the message");
+      assert.match(await page.locator("#left").textContent(), /^in [34] s$/);
+      await until(async () => /^in [12] s$/.test(await page.locator("#left").textContent()), "it counts down");
+      await page.locator("#no").click();
+      await page.locator("#yes").click();
+      await until(() => d.did().length === 7);
+      d.set({ state: "working", label: "", reviewMs: 0, checking: true });
+      await said(page, "Checking that this is safe…");
+      d.set({ checking: false, checked: "blocked" });
+      await said(page, "ChatGPT's safety check stopped this");
+      d.set({ checkedSaid: "This risks the mailbox." });
+      await said(page, "ChatGPT's safety check stopped this: This risks the mailbox.");
+      d.set({ checked: "allowed", shows: true, used: 34.6 });
+      await said(page, "Working on it…");
+      assert.equal(await page.locator("#used").textContent(), "34%");
+      await page.locator("#wipe").click();
+      d.set({ state: "paused", reason: "usage", used: 51, shows: false, voice: false });
+      await said(page, "Half of your allowance is used. Keep going?");
+      assert.equal(await page.locator("#wipe").isVisible(), false);
+      await page.locator("#yes").click();
+      await until(() => d.did().length === 9);
+      await page.keyboard.press("Meta+d");
+      await until(() => d.did().length === 10);
+      assert.deepEqual(d.did().slice(5), ["reject", "approve", "clear", "resume", "voice:true"]);
+      d.set({ state: "yielding", reason: "" });
+      await said(page, "You have the mouse and keyboard");
+      await page.locator("#set").click();
+      await page.locator("#away").click();
+      await until(() => d.did().length === 12);
+      assert.deepEqual(d.did().slice(10), ["page", "hide"]);
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await t.test("what macOS has to allow first", async () => {
+      const d = desk();
+      d.view.grants = [0, 1, 2];
+      const page = await open(browser, d), rows = page.locator(".need");
+      await until(async () => await rows.count() === 2);
+      assert.deepEqual(await rows.locator("span").allTextContents(), ["See this Mac's screen", "Use the mouse and the keyboard"]);
+      await page.locator("#text").fill("hello");
+      await page.locator("#text").press("Enter");
+      const ask = rows.first().locator("button");
+      await ask.click();
+      await until(async () => (await ask.textContent()) === "Open System Settings to allow");
+      await ask.click();
+      await until(() => d.did().length === 2);
+      assert.deepEqual(d.did(), ["ask:0+stay", "pane:0+stay"], "nothing is sent that can't be done");
+      assert.equal(await page.locator("#text").inputValue(), "hello");
+      const reads = d.asked.length;
+      await until(() => d.asked.slice(reads).some((a) => a.do === "status"), "it is looked at again");
+      d.set({ grants: [1, 1, 2] });
+      await until(async () => !(await page.locator("#needs").isVisible()));
+      d.set({ state: "ready", trouble: "permission", troubleSaid: "microphone", grants: [1, 1, 0] });
+      await said(page, "The microphone can't be used");
+      await rows.locator("button").click();
+      await until(() => d.did().at(-1) === "pane:2+stay");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await t.test("every language fits, light and dark", async () => {
+      for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) for (const theme of ["light", "dark"]) {
+        const d = desk({ lang, theme }), page = await open(browser, d);
+        const say = (s) => (lang === "en" ? s : I18N[lang][s]);
+        assert.equal(await page.locator("#text").getAttribute("placeholder"), say("What should ChatGPT do on this Mac?"));
+        const fits = async (what) => {
+          const out = await page.evaluate(() => {
+            const main = document.getElementById("sky"), w = main.clientWidth, bad = [];
+            if (main.scrollWidth > w) bad.push(`the page is ${main.scrollWidth} wide`);
+            for (const e of main.querySelectorAll("button, .say, .used, .need > span")) {
+              const r = e.getBoundingClientRect();
+              if (r.width && (r.right > w || r.left < 0 || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline"))) bad.push(e.id || e.textContent);
+            }
+            const f = document.getElementById("text"), c = document.createElement("canvas").getContext("2d");
+            c.font = getComputedStyle(f).font;
+            if (c.measureText(f.placeholder).width > f.clientWidth - 8) bad.push("placeholder: " + f.placeholder);
+            return bad;
+          });
+          assert.deepEqual(out, [], `${lang} ${theme} ${what}`);
+          if (process.env.SHOTS) await page.locator("#sky").screenshot({ path: path.join(process.env.SHOTS, `${engine}-${lang}-${theme}-${what}.png`) });
+        };
+        await fits("idle");
+        d.set({ state: "paused", reason: "usage", used: 52, shows: true });
+        await said(page, say("Half of your allowance is used. Keep going?"));
+        await fits("paused");
+        d.set({ state: "reviewing", reason: "", reviewMs: 5000 });
+        await said(page, say("Skydive is about to do this"));
+        await fits("review");
+        d.set({ state: "ready", voice: true, shows: true });
+        await said(page, say("Listening to you…"));
+        await fits("listening");
+        d.set({ state: "idle", grants: [0, 0, 2] });
+        await until(() => page.locator("#needs").isVisible());
+        await fits("needs");
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+  });
+}

@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="plugins.css">
 <link rel="stylesheet" href="plugins/sessions/sessions.css">
 <link rel="stylesheet" href="plugins/redact/redact.css">
+<link rel="stylesheet" href="plugins/skydive/page.css">
 <link rel="stylesheet" href="context.css">
 <link rel="stylesheet" href="omarchy.css">
 </head>
@@ -87,6 +88,7 @@
     <button data-gl="insights" data-view="masking" data-feature="redact"><svg class="nav-ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="m-sh" d="M8 1.8 13 3.6v4.1c0 3-2.1 5.4-5 6.5-2.9-1.1-5-3.5-5-6.5V3.6Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><g fill="currentColor"><circle class="m-dt" opacity="0" cx="5.9" cy="7.4" r=".75"/><circle class="m-dt m-d2" opacity="0" cx="8" cy="7.4" r=".75"/><circle class="m-dt m-d3" opacity="0" cx="10.1" cy="7.4" r=".75"/><rect class="m-bar" opacity="0" x="4.7" y="6.5" width="6.6" height="1.8" rx=".9"/></g></svg><span data-t>Masking</span></button>
     <span class="nav-gl" data-gl="extend" data-t>Extend</span>
     <button data-gl="extend" data-view="plugins"><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path class="p-slot" opacity="0" stroke-dasharray="1.4 1.8" d="M8 3.5h4v2.5a1.5 1.5 0 0 0 3 0V3.5h1.5v13H4v-4h2.5a1.5 1.5 0 0 0 0-3H4v-6z"/><path class="p-pc" d="M8 3.5h4v2.5a1.5 1.5 0 0 0 3 0V3.5h1.5v13H4v-4h2.5a1.5 1.5 0 0 0 0-3H4v-6z"/></g></svg><span data-t>Plugins</span></button>
+    <button data-gl="extend" data-view="skydive" data-feature="skydive" hidden><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path class="sd-pt" d="M8 8l9 3.4-4 1.7-1.7 4z"/><path class="sd-ck dr" pathLength="1" d="M5.9 5.9L4 4"/><path class="sd-ck dr" pathLength="1" d="M5 9H2.6"/><path class="sd-ck dr" pathLength="1" d="M9 5V2.6"/></g></svg><span data-t>Skydive</span></button>
   </nav>
   <div class="actions" style="--wails-draggable:no-drag">
     <button class="page-busy" id="pageBusy" type="button" hidden><i class="page-busy-spin"></i><span></span></button>
@@ -807,6 +809,8 @@
 <script src="plugins/redact/i18n.js"></script>
 <script src="plugins/redact/client.js"></script>
 <script src="plugins/otel/i18n.js"></script>
+<script src="plugins/skydive/i18n.js"></script>
+<script src="plugins/skydive/client.js"></script>
 <script src="plugins/routing/purposes.js"></script>
 <script src="app.js"></script>
 <script src="plugins.js"></script>
@@ -816,6 +820,7 @@
 <script src="plugins/redact/page.js"></script>
 <script src="plugins/redact/demo.js"></script>
 <script src="plugins/otel/page.js"></script>
+<script src="plugins/skydive/page.js"></script>
 <script src="plugins/gateway/settings.js"></script>
 <script src="plugins/search/settings.js"></script>
 <script src="plugins/library/panelart.js"></script>

@@ -50,6 +50,12 @@ func TestAppAddressAnswersItsOwnPageOnly(t *testing.T) {
 		t.Errorf("the page with a key is kept, or framed: %v", h)
 	}
 	key := m[1]
+	if p := ask("skydive", "GET", "/plugins/skydive/window.html?at=1", ""); p.Code != 200 || !strings.Contains(p.Body.String(), key) || p.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("Skydive's window has no key, or keeps it: %d %s %v", p.Code, p.Body, p.Header())
+	}
+	if p := ask("main", "GET", "/plugins/skydive/page.html", ""); strings.Contains(p.Body.String(), key) {
+		t.Error("the key is in more than the app's own pages")
+	}
 	for _, c := range []struct {
 		window, method, path, key string
 		want                      int
@@ -58,6 +64,9 @@ func TestAppAddressAnswersItsOwnPageOnly(t *testing.T) {
 		{"main", "GET", "/api/state", "", 200},
 		{"main", "POST", "/api/settings", key, 200},
 		{"panel", "POST", "/wails/runtime", key, 200},
+		{"skydive", "GET", "/api/skydive", "", 200},
+		{"skydive", "POST", "/api/skydive/do", key, 200},
+		{"skydive", "POST", "/api/skydive/do", "", 403},
 		{"main", "POST", "/api/settings", "", 403},
 		{"main", "POST", "/wails/runtime", "", 403},
 		{"main", "POST", "/wails/runtime", key[1:] + "A", 403},

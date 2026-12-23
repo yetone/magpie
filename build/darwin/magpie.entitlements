@@ -9,5 +9,9 @@
 	     ppt-mcp's PowerPoint). Without this key the hardened runtime
 	     refuses every such event with -1743 and no prompt is shown. -->
 	<key>com.apple.security.automation.apple-events</key><true/>
+	<!-- Skydive's engine, a process of magpie's own binary, listens when
+	     the user talks to it. Without this key the hardened runtime gives
+	     it no microphone and no prompt is shown. -->
+	<key>com.apple.security.device.audio-input</key><true/>
 </dict>
 </plist>

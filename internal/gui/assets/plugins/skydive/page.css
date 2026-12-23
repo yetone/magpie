@@ -1,0 +1,20 @@
+/* The Skydive page (page.js). What it shares with Settings' rows is
+   app.css's; here are its shortcut's field, its text and its folder. */
+#skyPage .row-head { margin: 14px 0 6px; padding: 0 2px; }
+#skyPage .val { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; }
+#skyPage .key-rec { min-width: 104px; height: 24px; padding: 0 8px; font: inherit; font-size: 12px; color: var(--fg); border: 1px solid var(--line); border-radius: 7px; background: var(--card); white-space: nowrap; cursor: default; }
+#skyPage .key-rec.on { color: var(--fg-2); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#skyPage .key-clear { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; color: var(--fg-2); background: none; }
+@media (hover: hover) and (pointer: fine) {
+  #skyPage .key-clear:hover { color: var(--fg); background: var(--pill); }
+}
+#skyPage .sky-tall { flex-direction: column; align-items: stretch; gap: 8px; }
+#skyPage .sky-say { width: 100%; box-sizing: border-box; min-height: 64px; max-height: 240px; padding: 6px 9px; resize: vertical; font: inherit; font-size: 12.5px; line-height: 1.45; color: var(--fg); background: var(--card); }
+#skyPage .sky-folder { flex: 0 1 auto; }
+#skyPage .sky-path { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); user-select: text; -webkit-user-select: text; }
+#skyPage .sky-more { margin-top: 12px; }
+/* a narrow window puts a wide control under its words */
+@media (max-width: 560px) {
+  #skyPage .row.pref:not(.sky-tall) { flex-wrap: wrap; }
+  #skyPage .row.pref:not(.sky-tall) > .who { flex: 1 1 200px; }
+}

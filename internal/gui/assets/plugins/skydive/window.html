@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Skydive</title>
+<script src="/boot.js"></script>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="window.css">
+<!-- the window has the plugin's words and not i18n.js, which is megabytes -->
+<script>window.magpie = { words: {}, strings(d) { Object.assign(this.words, d); } };</script>
+<script src="i18n.js"></script>
+</head>
+<body>
+<main id="sky">
+  <div class="row">
+    <button id="mic" class="ic"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="7.25" y="2.75" width="5.5" height="9" rx="2.75"/><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5"/><path class="slash" d="M3.5 3.5l13 13"/></g></svg></button>
+    <textarea id="text" rows="1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="go" class="ic go"><svg class="send" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/></svg><svg class="halt" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="5.5" y="5.5" width="9" height="9" rx="2" fill="currentColor"/></svg></button>
+    <button id="set" class="ic"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 6.5h7.5M15.5 6.5H17M3 13.5h1.5M9.5 13.5H17"/><circle cx="13" cy="6.5" r="2.25"/><circle cx="7" cy="13.5" r="2.25"/></g></svg></button>
+    <button id="away" class="ic"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg></button>
+  </div>
+  <div class="line" id="line" hidden>
+    <i class="dot" id="dot"></i>
+    <span class="say"><span id="say" role="status"></span> <span id="left" aria-hidden="true"></span></span>
+    <span class="acts">
+      <button id="wipe" class="act"></button>
+      <button id="no" class="act"></button>
+      <button id="yes" class="act main"></button>
+      <span class="used" id="used"></span>
+      <button id="end" class="act"></button>
+    </span>
+  </div>
+  <div class="needs" id="needs" hidden></div>
+</main>
+<script src="window.js"></script>
+</body>
+</html>

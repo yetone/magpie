@@ -1,0 +1,273 @@
+// The Skydive page's code: run after app.js, whose helpers it shares (el,
+// svg, segs, advFold, keyName, statusTErr). Off, the page is its switch
+// alone. On, it has what macOS still has to allow (gone once it does), how
+// the window is opened, and how ChatGPT works; what is seldom set is under
+// Advanced.
+//
+// Every call carries the header internal/gui/skydive.go asks for, so it has
+// its own call instead of api().
+window.skydivePage = (() => {
+  const ui = magpie.ui;
+  // what the page draws from: GET /api/skydive's answer
+  let now = null, drawn = "", more = false;
+  // the page is open: its long poll, stopped when it is left
+  let watching = null;
+  // the shortcut's field listens; the permissions macOS was asked for
+  let rec = false, tried = new Set();
+
+  async function call(path, body, signal) {
+    const r = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Magpie-Skydive": "1", ...(body && { "Content-Type": "application/json" }) },
+      body: body && JSON.stringify(body), signal,
+    });
+    const a = await r.json().catch(() => ({}));
+    if (!r.ok || a.error) throw Error(a.error || r.statusText);
+    return a;
+  }
+  // an answer that left before a newer one came is dropped
+  function take(a) {
+    if (now?.view && a.view && a.view.seq < now.view.seq) return;
+    now = a;
+    draw();
+  }
+  const ask = (what, more) => call("/api/skydive/do", { do: what, ...more }).then(take);
+  // set saves choices; a refused one is said, and the page shows what is
+  // kept. still: the control shows its new value itself, so it isn't drawn
+  // again in the middle of its move.
+  function set(patch, still) {
+    return call("/api/skydive/prefs", patch).then((a) => {
+      if (still) { now = a; drawn = shows(); } else take(a);
+    }, (e) => { statusTErr(e); draw(true); });
+  }
+
+  async function open() {
+    if (watching) return;
+    const w = watching = new AbortController();
+    try {
+      take(await call("/api/skydive", null, w.signal));
+    } catch (e) {
+      if (watching === w) watching = null;
+      if (w.signal.aborted) return;
+      throw e; // the page's card says it, with Try again (kernel.js)
+    }
+    if (w.signal.aborted) return;
+    look();
+    follow(w.signal);
+  }
+  function leave() {
+    watching?.abort();
+    watching = null;
+    listen(false);
+  }
+  async function follow(signal) {
+    for (let wait = 500; !signal.aborted; ) {
+      try {
+        take(await call("/api/skydive?seen=" + (now?.view?.seq ?? 0), null, signal));
+        wait = 500;
+        if (now.view) continue;
+      } catch { /* left, or magpie is starting again */ }
+      await new Promise((ok) => setTimeout(ok, wait));
+      wait = Math.min(wait * 2, 8000);
+    }
+  }
+
+  // the first two are needed for anything; the microphone is asked for the
+  // first time the user talks, so only a no is shown here
+  const missing = () => {
+    const g = now?.view?.grants;
+    return g ? [0, 1, 2].filter((i) => i < 2 ? g[i] !== 1 : g[i] === 0) : [];
+  };
+  // look asks the engine for the displays and what macOS allows, again and
+  // again only while something is missing
+  let looks = 0;
+  function look() {
+    clearTimeout(looks);
+    if (!watching || !now?.on) return;
+    ask("status").catch(() => {});
+    looks = setTimeout(() => { if (missing().length) look(); }, 3000);
+  }
+
+  // ---- the parts
+
+  function lacks() {
+    const list = el("div", "list prefs sky-needs");
+    const says = [t("See this Mac's screen"), t("Use the mouse and the keyboard"), t("Hear you talk")];
+    for (const i of missing()) {
+      // macOS asks once; after a no, it is given in System Settings
+      const pane = tried.has(i) || i === 2;
+      const b = ui.button(pane ? t("Open System Settings to allow") : t("Let macOS ask"), () => {
+        tried.add(i);
+        ask(pane ? "pane" : "ask", { which: i }).then(look, statusTErr);
+      });
+      b.dataset.at = "need" + i;
+      list.append(ui.row(says[i], "", b));
+    }
+    return list;
+  }
+
+  const combo = (e) => {
+    const f = /^F([1-9]|1\d|20)$/.test(e.code);
+    const k = /^(?:Key|Digit)(.)$/.exec(e.code)?.[1] || (f || e.code === "Space" ? e.code : "");
+    if (!k || !(f || e.ctrlKey || e.altKey || e.metaKey)) return "";
+    return [e.ctrlKey && "Ctrl", e.altKey && "Option", e.shiftKey && "Shift", e.metaKey && "Cmd", k].filter(Boolean).join("+");
+  };
+  function heard(e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const key = e.key === "Escape" ? "" : combo(e);
+    if (!key && e.key !== "Escape") return;
+    listen(false);
+    if (key) set({ shortcut: key });
+  }
+  function listen(on) {
+    if (on === rec) return;
+    rec = on;
+    (on ? addEventListener : removeEventListener)("keydown", heard, true);
+    draw(true);
+  }
+  function opener() {
+    const box = el("div", "val sky-key");
+    const key = el("button", "key-rec" + (rec ? " on" : ""), rec ? t("Type shortcut") : now.shortcut ? keyName(now.shortcut) : t("Record shortcut"));
+    key.type = "button";
+    key.dataset.at = "key";
+    key.setAttribute("aria-label", t("Skydive's shortcut"));
+    key.onclick = () => listen(!rec);
+    key.onblur = () => setTimeout(() => { if (rec && document.activeElement?.dataset.at !== "key") listen(false); });
+    box.append(key);
+    if (now.shortcut && !rec) {
+      const none = el("button", "key-clear");
+      none.type = "button";
+      none.title = t("Clear");
+      none.setAttribute("aria-label", t("Clear"));
+      none.dataset.at = "nokey";
+      none.append(svg(CROSS, 10, 2));
+      none.onclick = () => set({ shortcut: "none" });
+      box.append(none);
+    }
+    const go = ui.button(t("Open"), () => ask("show").catch(statusTErr));
+    go.dataset.at = "show";
+    box.append(go);
+    return ui.row(t("Skydive's window"), now.shortcutTaken ? t("Another app already uses this shortcut") : t("The shortcut opens it, and puts it away again"), box);
+  }
+
+  function pick(title, sub, items, value, onPick) {
+    const s = segs(items, value, onPick);
+    s.setAttribute("role", "group");
+    s.setAttribute("aria-label", title);
+    return ui.row(title, sub, s);
+  }
+
+  function choices() {
+    const p = now.prefs, list = el("div", "list prefs");
+    list.append(opener());
+    list.append(pick(t("Model speed"), t("The fastest one needs ChatGPT Pro 500"),
+      [["default", t("Default")], ["fastest", t("Fastest")]], p.model || "default", (v) => set({ model: v === "default" ? "" : v }, true)));
+    list.append(pick(t("Action speed"), t("How quickly it moves the mouse and types"),
+      [["deliberate", t("Deliberate")], ["balanced", t("Balanced")], ["fast", t("Fast")]], p.speed || "balanced", (v) => set({ speed: v }, true)));
+    const all = now.view?.displays || [];
+    if (all.length > 1 || p.display) {
+      const name = (d, i) => d.name || t("Display {n}", { n: i + 1 });
+      const opts = [{ v: 0, name: t("The main display") }, ...all.map((d, i) => ({ v: d.id, name: name(d, i) }))];
+      // one chosen before and unplugged now is still what is chosen
+      if (p.display && !all.some((d) => d.id === p.display)) opts.push({ v: p.display, name: t("A display that isn't connected") });
+      const m = ui.menu(opts, p.display || 0, "", (v) => set({ display: v }));
+      m.dataset.at = "display";
+      m.setAttribute("aria-label", t("The display it works on"));
+      list.append(ui.row(t("The display it works on"), "", m));
+    }
+    return list;
+  }
+
+  function seldom() {
+    const p = now.prefs;
+    const [fold, body] = advFold({ cls: "sky-more", open: more, keep: (o) => { more = o; }, inner: "list prefs" });
+    const say = el("textarea", "sky-say");
+    say.rows = 3;
+    say.value = p.instructions || "";
+    say.placeholder = t("Such as: reply in short sentences, and ask before you buy anything");
+    say.spellcheck = false;
+    say.dataset.at = "say";
+    say.setAttribute("aria-label", t("What it should always know"));
+    say.onkeydown = (e) => e.stopPropagation();
+    say.onblur = () => { if (say.value !== (now.prefs.instructions || "")) set({ instructions: say.value }); else draw(); };
+    const told = ui.row(t("What it should always know"), t("Told to ChatGPT at the start of each session"), say);
+    told.classList.add("sky-tall");
+
+    const where = el("div", "val sky-folder");
+    if (p.folder) {
+      const at = el("span", "sky-path", p.folder);
+      at.title = p.folder;
+      const no = el("button", "key-clear");
+      no.type = "button";
+      no.title = t("Clear");
+      no.setAttribute("aria-label", t("Clear"));
+      no.dataset.at = "nofolder";
+      no.append(svg(CROSS, 10, 2));
+      no.onclick = () => set({ folder: "" });
+      where.append(at, no);
+    }
+    const choose = ui.button(t("Choose…"), () => set({ chooseFolder: true }));
+    choose.dataset.at = "folder";
+    where.append(choose);
+
+    const see = t("Let ChatGPT see Skydive's window");
+    const sees = ui.toggle(!!p.seeComposer, see, (v) => set({ seeComposer: v }, true));
+    sees.dataset.at = "see";
+    body.append(told,
+      ui.row(t("Where it saves files"), t("Unless you name another folder"), where),
+      ui.row(see, t("Off, the window is left out of the picture"), sees));
+    return fold;
+  }
+
+  // ---- drawing
+
+  // the switch stays as it is while the rest is drawn again, so it slides
+  let sw = null;
+  function head() {
+    const say = t("Let ChatGPT use this Mac");
+    sw = ui.toggle(now.on, say, (on) => {
+      call("/api/skydive/on", { on }).then((a) => { take(a); look(); }, (e) => { statusTErr(e); draw(true); });
+    });
+    sw.dataset.at = "on";
+    const list = el("div", "list prefs");
+    list.append(ui.row(say, t("It sees the screen, moves the mouse and types, as you ask it to. This uses your ChatGPT allowance. OpenAI hasn't said that other apps may do this."), sw));
+    return list;
+  }
+
+  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.view?.displays, missing(), [...tried], rec]);
+  function draw(again) {
+    const box = $("#skyPage");
+    if (!box || !now) return;
+    // a text being written isn't taken away; it draws once it is left
+    if (box.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA" && !again) return;
+    if (!now.available) {
+      box.replaceChildren(el("p", "usage-note", t("This window needs magpie's Mac app")));
+      drawn = "";
+      return;
+    }
+    const key = shows();
+    if (key === drawn && !again) return;
+    const fresh = !sw || !box.contains(sw) || sw.getAttribute("aria-checked") !== String(now.on);
+    drawn = key;
+    const had = box.contains(document.activeElement) ? document.activeElement.dataset.at || document.activeElement.dataset.seg : null;
+    const parts = [fresh ? head() : box.firstElementChild];
+    if (now.on) {
+      if (missing().length) {
+        parts.push(title(t("macOS has to allow this first")), lacks(),
+          el("p", "usage-note", t("macOS gives this to magpie, so what magpie starts, such as agents, can do it too.")));
+      }
+      parts.push(title(t("How it works for you")), choices(), seldom());
+    }
+    parts.push(el("p", "usage-note", t("The screen, your voice and your words go straight to ChatGPT, so magpie's masking doesn't cover them.")));
+    box.replaceChildren(...parts);
+    if (had != null) [...box.querySelectorAll("[data-at], [data-seg]")].find((x) => (x.dataset.at || x.dataset.seg) === had)?.focus({ preventScroll: true });
+  }
+  function title(text) {
+    const h = el("div", "row-head");
+    h.append(el("span", "label", text));
+    return h;
+  }
+
+  return { open, leave, relang() { sw = null; draw(true); } };
+})();

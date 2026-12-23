@@ -1,0 +1,85 @@
+/* Skydive's own window: a field on the frosted panel the quick panel has
+   too. The colours are app.css's, which is too long to load for this. */
+:root {
+  color-scheme: light dark;
+  --bg: #f2f2f5; --card: #fff; --hover: rgba(0, 0, 0, .06); --line: rgba(0, 0, 0, .07);
+  --fg: #1c1c21; --muted: #68686f; --ctl: #63636b;
+  --accent: #4f46e5; --accent-fg: #fff; --green: #189a58; --red: #d64545; --amber: #b45309;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1b1c20; --card: #25262c; --hover: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .07);
+  --fg: #ededf1; --muted: #9c9ca6; --ctl: #a1a1aa;
+  --accent: #a5b4fc; --accent-fg: #14142a; --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b1c20; --card: #25262c; --hover: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .07);
+    --fg: #ededf1; --muted: #9c9ca6; --ctl: #a1a1aa;
+    --accent: #a5b4fc; --accent-fg: #14142a; --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: transparent; }
+body {
+  margin: 0; overflow: hidden; border-radius: 12px; cursor: default;
+  background: color-mix(in srgb, var(--bg) 93%, transparent); color: var(--fg);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", system-ui, sans-serif;
+  user-select: none; -webkit-user-select: none; --wails-draggable: drag;
+}
+button, textarea { font: inherit; color: inherit; background: none; border: 0; margin: 0; --wails-draggable: no-drag; }
+button { cursor: default; appearance: none; -webkit-appearance: none; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.row { display: flex; align-items: flex-end; gap: 4px; padding: 10px; }
+.ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--ctl); transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.ic:active:not(:disabled), .act:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) {
+  .ic:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+  .act:hover { background: var(--hover); color: var(--fg); }
+}
+#text {
+  flex: 1; min-width: 0; height: 32px; padding: 6px 4px; resize: none; overflow: hidden; outline: 0;
+  font-size: 14px; line-height: 20px; user-select: text; -webkit-user-select: text; cursor: text;
+}
+#text::placeholder { color: var(--muted); opacity: 1; white-space: nowrap; }
+#mic .slash { display: none; }
+#mic.on { color: var(--accent); }
+#mic.off .slash { display: inline; }
+.go { border-radius: 50%; width: 28px; height: 28px; margin: 2px; background: var(--accent); color: var(--accent-fg); }
+.go:disabled { background: var(--hover); color: var(--muted); }
+.go .halt, .go.stop .send { display: none; }
+.go.stop .halt { display: block; }
+.go.stop { background: var(--fg); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) {
+  .go:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
+  .go.stop:hover:not(:disabled) { background: var(--fg); color: var(--bg); }
+}
+
+.line { display: flex; flex-wrap: wrap; align-items: center; min-height: 36px; padding: 5px 10px 5px 21px; border-top: 1px solid var(--line); }
+.dot { flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
+.dot.good { background: var(--green); }
+.dot.hear { background: var(--accent); }
+.dot.wait { background: var(--amber); }
+.dot.bad { background: var(--red); }
+.dot.busy { width: 10px; height: 10px; margin: 0 7px 0 -1px; background: none; border: 1.6px solid var(--line); border-top-color: var(--accent); animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.say { flex: 1 1 170px; min-width: 0; padding: 3px 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --wails-draggable: no-drag; }
+/* beside what is said, or under it where a language needs the room */
+.acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
+#left { color: var(--muted); font-variant-numeric: tabular-nums; }
+.used { flex: none; padding: 0 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.used.much { color: var(--amber); }
+.act { flex: none; padding: 3px 8px; border-radius: 7px; color: var(--ctl); white-space: nowrap; transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.act.main { background: var(--hover); color: var(--fg); font-weight: 500; }
+
+.needs { padding: 6px 10px 8px 21px; border-top: 1px solid var(--line); }
+.need { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.need > span { flex: 1; min-width: 0; }
+.need > svg { flex: none; margin-right: 9px; color: var(--green); }
+@media (prefers-reduced-motion: reduce) {
+  .dot.busy { animation: none; border-color: var(--accent); }
+  .ic:active:not(:disabled), .act:active { transform: none; }
+}

@@ -79,6 +79,22 @@ func TestAppSendsAppleEvents(t *testing.T) {
 	}
 }
 
+// Skydive is talked to: under the hardened runtime a signed app gets the
+// microphone only with the audio-input entitlement, and one that asks for it
+// with no NSMicrophoneUsageDescription is ended by macOS.
+func TestAppHearsSkydive(t *testing.T) {
+	if ent := plistDict(t, "magpie.entitlements"); ent["com.apple.security.device.audio-input"] != "true" {
+		t.Errorf("magpie.entitlements: com.apple.security.device.audio-input = %q, want true (%v)", ent["com.apple.security.device.audio-input"], ent)
+	}
+	info := plistDict(t, "Info.plist")
+	if info["CFBundleIdentifier"] != "com.yetone.magpie" {
+		t.Fatalf("Info.plist read wrong: CFBundleIdentifier = %q (%v)", info["CFBundleIdentifier"], info)
+	}
+	if strings.TrimSpace(info["NSMicrophoneUsageDescription"]) == "" {
+		t.Errorf("Info.plist has no NSMicrophoneUsageDescription (%v)", info)
+	}
+}
+
 // macOS asks to let magpie find devices on the local network when it, or
 // a program it starts, first reaches one: a Remote magpie, a model served
 // on the network. The ask says why only with an
@@ -99,6 +115,7 @@ func TestAppSaysWhyItUsesTheLocalNetwork(t *testing.T) {
 func TestEntitlementsKnown(t *testing.T) {
 	known := map[string]bool{
 		"com.apple.security.automation.apple-events": true,
+		"com.apple.security.device.audio-input":      true, // Skydive's voice
 	}
 	for k := range plistDict(t, "magpie.entitlements") {
 		if !known[k] {
