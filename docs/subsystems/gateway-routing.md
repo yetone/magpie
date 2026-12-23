@@ -2586,7 +2586,10 @@ only `access.Caller`'s own: no key, a wrong one, one turned off and
 magpie's own token are 401 alike, and `?key=` is refused 400, so a key is
 never written into an address or a log. It names no account, no other key,
 no provider and no secret: an "account" limit keeps its window ("5h") and
-loses the account, which is the admin's subscription (#8362). The page
+loses the account, which is the admin's subscription (#8362). While the
+usage log can't be read, `unread` is true, without the file, and the page
+says so with "—" for a figure it doesn't have, not 0 (#11204,
+`TestKeyPageSaysUsageUnread`). The page
 names each limit by its window and the models it counts, as the Gateway
 page does ("Total · plan/m1", "Daily · 3 models" with the models listed
 under it), so two model limits of one period tell apart (Oranguice on

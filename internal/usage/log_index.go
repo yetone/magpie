@@ -70,6 +70,9 @@ type logSnapshot struct {
 	// broke is why its read stopped before the log's end; nil for one read
 	// whole, whose last line may be half written
 	broke *LogFault
+	// again is when one that broke is read again though the log's files
+	// look as they did; readLog's, under logIndex
+	again time.Time
 }
 
 var logIndex struct {
@@ -117,8 +120,9 @@ func readLogSnapshot() *logSnapshot {
 
 // readLog is the log's snapshot and, when the log is there and couldn't be
 // read to its end, why. whole reads on from one that broke off, though the
-// log is as it was then: that is what is asked about.
-func readLog(whole bool) (*logSnapshot, *LogFault) {
+// log is as it was then: that is what is asked about. What shows it reads
+// on after a while (logFaultRest).
+func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 	began := time.Now()
 	// the clients the user counts as agents, read once for the pass the
 	// snapshot is read for (#1958)
@@ -126,6 +130,7 @@ func readLog(whole bool) (*logSnapshot, *LogFault) {
 	logIndex.Lock()
 	defer logIndex.Unlock()
 	path := Path()
+	defer func() { noteLogUnread(path, unread) }()
 	start := logIndexNow()
 	stream, err := statLogStream(path)
 	var info os.FileInfo
@@ -156,6 +161,9 @@ func readLog(whole bool) (*logSnapshot, *LogFault) {
 	}
 	size := stream.size()
 	unchanged := old != nil && old.path == path && old.parts == stream.key && (err != nil && old.info == nil || err == nil && sameLogInfo(old.info, info))
+	if unchanged && old.broke != nil && !whole && began.Before(old.again) {
+		return old, old.broke
+	}
 	if unchanged && info != nil {
 		if !old.settled && !settled && old.hash != "" && logChangeStamp(info) != "" {
 			// Still in the stamp's tick: hashing the log again proves nothing
@@ -177,9 +185,7 @@ func readLog(whole bool) (*logSnapshot, *LogFault) {
 	}
 	if unchanged && old.broke == nil {
 		ownLogRead(path, info, began)
-	}
-	if unchanged && (old.broke == nil || !whole) {
-		return old, old.broke
+		return old, nil
 	}
 	logIndex.version++
 
@@ -317,8 +323,22 @@ func readLog(whole bool) (*logSnapshot, *LogFault) {
 			next.broke = logFaultOf(path, e)
 		}
 	}
-	if unchanged && next.broke != nil && continued && next.off == old.off {
-		return old, next.broke // no further than before: nothing to publish
+	if next.broke != nil {
+		next.again = time.Now().Add(next.broke.rest(time.Since(began)))
+		if unchanged && next.off <= old.off {
+			old.again = next.again
+			return old, next.broke // no further than before: nothing to publish
+		}
+		if old != nil && old.path == path && next.off < old.off {
+			// a file that can't be opened for now: the calls read of it
+			// before stay on the pages, and are read on from when it can
+			// be, its hash saying they are still the log's
+			stands := *old
+			stands.info, stands.base, stands.parts, stands.settled = next.info, next.base, next.parts, false
+			stands.version, stands.broke, stands.again = next.version, next.broke, next.again
+			logIndex.snapshot = &stands
+			return &stands, stands.broke
+		}
 	}
 	if tail != nil {
 		next.blocks = append(next.blocks, tail.freeze())

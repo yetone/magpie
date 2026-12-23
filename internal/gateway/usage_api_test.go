@@ -5,11 +5,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/internal/usageapi"
 )
 
@@ -115,6 +118,35 @@ func TestUsageOverGateway(t *testing.T) {
 		}
 		if len(page.CallerKeys) != 1 || strings.Contains(b, "Laptop") || strings.Contains(b, keys[0].ID) || strings.Contains(b, "conv-1") {
 			t.Fatal("held key told of another key's calls:", b)
+		}
+	}
+
+	// written on, and not to be opened (#11204): the calls read before stay,
+	// and this machine is told which file it is, another only that it is so
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return // a file's mode keeps neither out
+	}
+	log, err := os.ReadFile(usage.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := log[:strings.IndexByte(string(log), '\n')+1]
+	if err := os.WriteFile(usage.Path(), append(log, line...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(usage.Path(), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(usage.Path(), 0o600) })
+	for from, file := range map[string]string{"127.0.0.1:5000": usageapi.Tilde(usage.Path()), "192.168.1.9:5000": "usage log"} {
+		sum, page = usageapi.Usage{}, usageapi.Ledger{}
+		c, b := do("GET", "/v1/magpie/usage?period=30d", from, nil, "Authorization", "Bearer "+secrets[0])
+		if c != 200 || json.Unmarshal([]byte(b), &sum) != nil || sum.Calls != 3 || sum.Unread != file {
+			t.Fatalf("the summary from %s with the log not to be opened: %d, %d calls, unread %q, want 3 and %q", from, c, sum.Calls, sum.Unread, file)
+		}
+		c, b = do("GET", "/v1/magpie/usage/requests?period=30d", from, nil, "Authorization", "Bearer "+secrets[0])
+		if c != 200 || json.Unmarshal([]byte(b), &page) != nil || page.Total != 3 || page.Unread != file {
+			t.Fatalf("the requests from %s with the log not to be opened: %d, %d calls, unread %q, want 3 and %q", from, c, page.Total, page.Unread, file)
 		}
 	}
 }

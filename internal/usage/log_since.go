@@ -3,9 +3,7 @@ package usage
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,14 +52,6 @@ func (f *LogFault) mayTellSince(path string, from time.Time) bool {
 	}
 	info, err := statLogFile(f.File)
 	return err != nil || info.ModTime().After(from)
-}
-
-// lasting: f is of what is in the file, which only a change of the file
-// puts right, and not of the file being held or out of reach. usage.jsonl
-// is written to all the time.
-func (f *LogFault) lasting() bool {
-	var p *fs.PathError
-	return f.Archived() && !errors.As(f.Err, &p) && !errors.Is(f.Err, errLogMoving)
 }
 
 // readSince is the log at path, which can't be read whole for why, as far

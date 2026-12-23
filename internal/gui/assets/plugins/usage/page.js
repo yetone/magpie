@@ -516,6 +516,13 @@ function noCallsIn(p) {
   return { today: "No calls today.", "last:24h": "No calls in the last 24 hours.", "7d": "No calls in the last 7 days.", "30d": "No calls in the last 30 days.", all: "No calls yet." }[p] || "No calls yet.";
 }
 
+// logUnread is what the page says while magpie can't read its log to the
+// end (another program holds the file, #11204): calls may be missing, not
+// that there were none.
+function logUnread(file) {
+  return t("Couldn't read {file}, so calls may be missing here. magpie keeps trying.", { file });
+}
+
 // openRangeMenu is the app's own menu for picking days (#1492): a few
 // spans a click away, and a month to pick the first day on, then the last.
 // Days after today can't be picked. choose gets the two days, in order.
@@ -1360,8 +1367,8 @@ function renderUsage() {
     const why = usageVia === "all"
       ? t("Calls through magpie and agents' own session files are counted here.")
       : t("Calls through magpie are counted here. Agents' own calls are under Requests › not through magpie.");
-    stats.append(el("div", "none", t(none, { n: periodHours(period) }) + " " + why));
-    readsNote(stats);
+    stats.append(el("div", "none", u.unread ? logUnread(u.unread) : t(none, { n: periodHours(period) }) + " " + why));
+    if (!u.unread) readsNote(stats);
     $("#usageNote").textContent = "";
     $("#usageClear").hidden = true;
     $("#usageRecap").hidden = true;
@@ -1622,7 +1629,7 @@ function renderUsage() {
   list("usageAccounts", usageSorted(u.accounts || [], "accounts"));
   list("usageKeys", usageSorted(u.callerKeys || [], "keys"));
   usageLineUp();
-  $("#usageNote").textContent = t(usageVia === "all"
+  $("#usageNote").textContent = (u.unread ? logUnread(u.unread) + " " : "") + t(usageVia === "all"
     ? "Counted from gateway usage reports and agents' own session files · {path}"
     : "Counted from the providers' own usage reports on every call through the gateway · {path}", { path: u.path });
   const clear = $("#usageClear");
@@ -4907,8 +4914,8 @@ function renderLedger() {
     wrap.classList.add("none");
     const filtered = ledPurpose || ledDay || ledRoute || ledAgent || ledProvider || ledAccount || ledComputer || ledCallerKey || ledModel || ledVia || ledFailed || ledRetried || ledQuery.trim();
     const none = noCallsIn(period);
-    wrap.replaceChildren(el("div", "led-none", filtered ? t("No requests match these filters.") : t(none, { n: periodHours(period) })));
-    if (!filtered) readsNote(wrap.firstChild);
+    wrap.replaceChildren(el("div", "led-none", l.unread ? logUnread(l.unread) : filtered ? t("No requests match these filters.") : t(none, { n: periodHours(period) })));
+    if (!filtered && !l.unread) readsNote(wrap.firstChild);
     ledFit();
     ledHScroll();
     pager.hidden = true;
@@ -5162,7 +5169,7 @@ function renderLedger() {
     next.onclick = () => { ledOffset = l.offset + LED_PAGE; loadLedger().catch((e) => status(e.message, "err")); };
     pager.append(prev, el("span", "", t("{a}–{b} of {n}", { a: ledNum(l.offset + 1), b: ledNum(l.offset + l.rows.length), n: ledNum(l.total) })), next);
   }
-  $("#ledNote").textContent = t("Each request's tokens as its provider reported them; the cost estimated using effective model prices, including custom prices. Export CSV saves every page.");
+  $("#ledNote").textContent = (l.unread ? logUnread(l.unread) + " " : "") + t("Each request's tokens as its provider reported them; the cost estimated using effective model prices, including custom prices. Export CSV saves every page.");
 }
 
 {

@@ -17,15 +17,6 @@ import (
 // that it can't be read and which file of it (LogFault). An archived part
 // that has no call of the cap's period doesn't matter to it (log_since.go).
 
-const (
-	// logFaultRest is how long a log that couldn't be read isn't tried
-	// again, at least: every request for a key with a cap asks.
-	logFaultRest = 5 * time.Second
-	// and at most, for a long log whose reading takes a while before it
-	// breaks off, and one that is broken for good
-	logFaultRestMost = 5 * time.Minute
-)
-
 // logRetryWait is how long after the log couldn't be read it is read once
 // more: another program (a backup, a virus scanner) holds a file for less.
 var logRetryWait = 100 * time.Millisecond
@@ -50,15 +41,6 @@ func (f *LogFault) stands(was os.FileInfo, until time.Time) bool {
 	// put right meanwhile: whoever did it needn't wait
 	now, _ := statLogFile(f.File)
 	return now == nil && was == nil || sameLogInfo(now, was)
-}
-
-// rest is how long f stands, after a read of took: what is wrong in the
-// file itself lasts until the file changes.
-func (f *LogFault) rest(took time.Duration) time.Duration {
-	if f.lasting() {
-		return logFaultRestMost
-	}
-	return min(max(logFaultRest, 20*took), logFaultRestMost)
 }
 
 // logFaultNow is the fault that stands, nil when the log is to be read.

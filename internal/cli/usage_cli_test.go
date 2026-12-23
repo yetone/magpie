@@ -2,7 +2,9 @@ package cli
 
 import (
 	"encoding/csv"
+	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -40,6 +42,38 @@ func midnightUsageClock(t *testing.T, midnight time.Time) {
 		return midnight.Add(-100 * time.Millisecond)
 	}
 	t.Cleanup(func() { stats.Clock = old })
+}
+
+// A usage log that is there and can't be read is said so, not "no calls"
+// (#11204), after what could be read of it, and the command fails.
+func TestUsageSaysLogUnread(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's mode keeps neither its owner on Windows nor root out")
+	}
+	groupsHome(t)
+	stats.Append(stats.Record{Time: time.Now(), Agent: "codex", Provider: "a", Model: "m", Input: 10, Status: 200})
+	log := stats.Path()
+	if err := os.Chmod(log, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(log, 0o600) })
+	for _, args := range [][]string{{"usage", "all"}, {"usage", "--csv", "all"}} {
+		var out strings.Builder
+		err := usageTo(&out, args)
+		if err == nil || !strings.Contains(err.Error(), "usage.jsonl can't be read (permission denied); calls may be missing") {
+			t.Errorf("%v: %v", args, err)
+		}
+		if strings.Contains(out.String(), "no calls") {
+			t.Errorf("%v said there were none: %q", args, out.String())
+		}
+	}
+	if err := os.Chmod(log, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := usageTo(&out, []string{"usage", "all"}); err != nil || !strings.Contains(out.String(), "Codex") {
+		t.Errorf("put right: %v %q", err, out.String())
+	}
 }
 
 // magpie usage --csv writes the period's requests, newest first, one row

@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -173,6 +174,60 @@ func (f *LogFault) Why() string {
 		return "it is being moved"
 	}
 	return strings.TrimPrefix(fmt.Sprint(why), "usage: ")
+}
+
+const (
+	// logFaultRest is how long a log that couldn't be read isn't tried
+	// again, at least: every request for a key with a cap asks.
+	logFaultRest = 5 * time.Second
+	// and at most, for a long log whose reading takes a while before it
+	// breaks off, and one that is broken for good
+	logFaultRestMost = 5 * time.Minute
+)
+
+// rest is how long f stands, after a read of took: what is wrong in the
+// file itself lasts until the file changes.
+func (f *LogFault) rest(took time.Duration) time.Duration {
+	if f.lasting() {
+		return logFaultRestMost
+	}
+	return min(max(logFaultRest, 20*took), logFaultRestMost)
+}
+
+// lasting: f is of what is in the file, which only a change of the file
+// puts right, and not of the file being held or out of reach. usage.jsonl
+// is written to all the time.
+func (f *LogFault) lasting() bool {
+	var p *fs.PathError
+	return f.Archived() && !errors.As(f.Err, &p) && !errors.Is(f.Err, errLogMoving)
+}
+
+// logUnread is the fault the log was last read to, for the pages: kept apart
+// from the snapshot so that asking neither reads the log nor waits for one
+// who does.
+var logUnread atomic.Pointer[pathFault]
+
+type pathFault struct {
+	path  string
+	fault *LogFault
+}
+
+// noteLogUnread keeps what a read of the log at path came to.
+func noteLogUnread(path string, f *LogFault) {
+	was := logUnread.Load()
+	if was == nil && f == nil || was != nil && was.path == path && was.fault == f {
+		return
+	}
+	logUnread.Store(&pathFault{path, f})
+}
+
+// LogUnread is why the log couldn't be read to its end when it was last
+// read, nil when it could: a page then says that calls may be missing.
+func LogUnread() *LogFault {
+	if u := logUnread.Load(); u != nil && u.path == Path() {
+		return u.fault
+	}
+	return nil
 }
 
 // logFaultOf is err as the fault it is of the log at path.

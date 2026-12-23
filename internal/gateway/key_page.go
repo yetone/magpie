@@ -111,6 +111,9 @@ func (s *Server) keyInfo(w http.ResponseWriter, r *http.Request) {
 		tiers = keyPageTiers(shown)
 	}
 	writeJSON(w, 200, map[string]any{
+		// the usage log couldn't be read to its end: the usage says less than
+		// was used, or nothing (which file it is, is the admin's to know)
+		"unread":    usage.LogUnread() != nil,
 		"name":      who.KeyName,
 		"readOnly":  who.ReadOnly,
 		"limits":    limits,

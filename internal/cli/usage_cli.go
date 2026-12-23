@@ -265,7 +265,10 @@ func usageTo(out io.Writer, args []string) error {
 	}
 	if asCSV {
 		rows, _, _ := stats.Ledger(period, f)
-		return stats.WriteCSV(out, rows)
+		if err := stats.WriteCSV(out, rows); err != nil {
+			return err
+		}
+		return usageUnread()
 	}
 	loadCostCurrency()
 	// s is the calls through magpie, d the calls the agents made on their
@@ -273,6 +276,10 @@ func usageTo(out io.Writer, args []string) error {
 	// them too (Kumo31 on Discord). Asked together, both are of one day when
 	// midnight falls while they are read.
 	s, d := stats.SummariesWhere(period, f)
+	unread := usageUnread()
+	if s.Calls == 0 && d.Calls == 0 && unread != nil {
+		return unread // not "no calls"
+	}
 	title := map[stats.Period]string{stats.Today: "today", stats.Week: "last 7 days", stats.Month: "last 30 days", stats.All: "all time"}[s.Period]
 	if dur := s.Period.Last(); dur > 0 {
 		title = "last " + humanWindow(dur)
@@ -301,6 +308,15 @@ func usageTo(out io.Writer, args []string) error {
 		printUsage(out, d, title, names)
 	}
 	fmt.Fprintln(out, faint.Render("  "+stats.Path()))
+	return unread
+}
+
+// usageUnread is why the usage log couldn't be read to its end just now,
+// nil when it could: said after what could be read of it (#11204).
+func usageUnread() error {
+	if f := stats.LogUnread(); f != nil {
+		return fmt.Errorf("%w; calls may be missing", f)
+	}
 	return nil
 }
 

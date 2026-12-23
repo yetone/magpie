@@ -149,6 +149,7 @@ pre { margin: 0; background: var(--code); border-radius: 8px; padding: 12px 14px
     <h2 data-t="usage">Usage</h2>
     <div class="card">
       <div class="stats" id="stats"></div>
+      <p class="note" id="usageUnread" data-t="useUnread" hidden></p>
     </div>
     <div class="card" id="topCard">
       <p class="sub" data-t="top">Most used, last 30 days</p>
@@ -522,10 +523,13 @@ function drawUsage() {
   for (const [p, k] of [["today", "today"], ["7d", "d7"], ["30d", "d30"]]) {
     const s = u[p] || {};
     const c = el("div", "stat");
-    c.append(el("div", "k", t(k)), el("div", "v", nf.format(total(s))), el("div", "s", t("tokens") + " · " + t("calls", { n: nf.format(s.calls || 0) })));
+    // no figure while the usage log can't be read is not a 0
+    if (data.unread && !s.calls) c.append(el("div", "k", t(k)), el("div", "v", "—"), el("div", "s", t("tokens")));
+    else c.append(el("div", "k", t(k)), el("div", "v", nf.format(total(s))), el("div", "s", t("tokens") + " · " + t("calls", { n: nf.format(s.calls || 0) })));
     if (s.cost) c.append(el("div", "s", t("cost", { c: usd(s.cost) })));
     box.append(c);
   }
+  $("usageUnread").hidden = !data.unread;
   const top = $("top");
   top.replaceChildren();
   for (const s of data.topModels || []) {
@@ -533,7 +537,7 @@ function drawUsage() {
     li.append(el("span", "mono grow", s.id), el("span", "sub num", nf.format(total(s)) + " " + t("tokens")));
     top.append(li);
   }
-  if (!top.children.length) top.append(el("li", "empty", t("none")));
+  if (!top.children.length) top.append(el("li", "empty", data.unread ? "—" : t("none")));
 }
 
 const TABS = [["claude", "Claude Code"], ["codex", "Codex"], ["magpie", "magpie"], ["openai", null], ["curl", null]];

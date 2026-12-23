@@ -82,6 +82,9 @@ type Usage struct {
 	Accounts     []Group  `json:"accounts"`
 	CallerKeys   []Group  `json:"callerKeys"`
 	Path         string   `json:"path"`
+	// Unread is the log's file that couldn't be read when it was last
+	// looked at ("" when all of it could): calls may be missing (#11204)
+	Unread string `json:"unread,omitempty"`
 	// Providers are the period's calls by the provider set up for them,
 	// for the Overview's card of a provider with no balance or plan to
 	// read (a pay-as-you-go DashScope key, Puremilk_chun on X): only
@@ -135,8 +138,16 @@ func FilterIn(r *http.Request) usage.Filter {
 	return f
 }
 
+// unread is the usage log's file that couldn't be read, "" when it could.
+func unread() string {
+	if f := usage.LogUnread(); f != nil {
+		return f.Where()
+	}
+	return ""
+}
+
 func stateOf(s usage.Summary) Usage {
-	out := Usage{Summary: s, Agents: []Group{}, Models: []Group{}, Accounts: []Group{}, Providers: []Group{}, Path: Tilde(usage.Path())}
+	out := Usage{Summary: s, Agents: []Group{}, Models: []Group{}, Accounts: []Group{}, Providers: []Group{}, Path: Tilde(usage.Path()), Unread: unread()}
 	agents := clients()
 	for _, g := range s.Agents {
 		ug := Group{Group: g, Name: g.ID, Icon: "generic"}
@@ -424,6 +435,8 @@ type Ledger struct {
 	By      map[string][]Share `json:"by"`
 	ChartBy map[string][]Share `json:"chartBy,omitempty"`
 	Day     string             `json:"day,omitempty"`
+	// Unread is Usage's
+	Unread string `json:"unread,omitempty"`
 	// Provider is the one provider the filter keeps, if any: every cost
 	// of the page is of its calls alone, so a page whose currency is "by
 	// provider" shows them in what that provider sells in
@@ -596,6 +609,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	out.BigWrite = l.Big
 	out.Tools = l.Tools
 	out.Day = f.Day
+	out.Unread = unread()
 	// one provider's currency for its costs; several have each their own
 	if !strings.Contains(f.Provider, usage.PickSep) {
 		out.Provider = f.Provider

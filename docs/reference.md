@@ -494,7 +494,9 @@ narrow the summary and the CSV alike, together (#10921): `magpie usage
 host reports as the same agent. `--agent`, `--model` and `--provider` may
 be given more than once, for any of them. The token line ends with the
 calls' `cache hit` rate, worked out as the API's `cache_hit_rate` is
-(below).
+(below). While magpie can't read its usage log, or an archived part of it,
+the command prints what it could read, then says which file it is and that
+calls may be missing, and exits with an error (#11204).
 
 `magpie usage` also lists **upstream provider keys** to help check upstream bills.
 Each request records the fingerprint and saved name of the key that actually
@@ -3794,6 +3796,9 @@ and every filter given is kept together on both routes (#10921):
 reports as one agent. `agent`, `model` and `provider` may be given more
 than once (`agent=a&agent=b`) for any of them; an agent may be named as its
 app shows it (`Infinitary`). What was said in a call is not in either.
+While magpie can't read its usage log, or an archived part of it, both
+carry `unread`, that file (only `usage log` for another machine): calls may
+be missing from what they count until it can be read again (#11204).
 
 Both say how much of the prompt was read from the cache as
 `cache_hit_rate`, a fraction from 0 to 1, on the whole reply and on each

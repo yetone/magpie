@@ -556,7 +556,15 @@ func trayUsagePicked(lang string, ids []string, all []provider.SubscriptionQuota
 			currency, rate = trayCurrency()
 			noCost = settings.Shared().TrayNoCost
 		}
-		cards = append(cards, trayTotalCard(lang, id, trayMoney(trayTotalSum(p), noCost), currency, rate))
+		sum := trayTotalSum(p)
+		card := trayTotalCard(lang, id, trayMoney(sum, noCost), currency, rate)
+		if sum.Calls == 0 && usage.LogUnread() != nil {
+			// nothing read of the log yet is not a day with no calls (#11204)
+			card.Balance = "Σ—"
+			card.Name, _, _ = strings.Cut(card.Name, "\n")
+			card.Name += "\n—"
+		}
+		cards = append(cards, card)
 	}
 	// and the spend caps and budgets it names, by magpie's count
 	cards = append(cards, traySpendCards(lang, ids, time.Now())...)
@@ -705,6 +713,9 @@ func (m *trayTotalMemo) sum(p usage.Period, now time.Time) usage.Totals {
 		return g.sum
 	}
 	sum := trayQuerySum(p)
+	if sum.Calls == 0 && usage.LogUnread() != nil {
+		return sum // not shown, and asked again: the log may be read by then
+	}
 	m.Lock()
 	if m.got == nil {
 		m.got = map[usage.Period]trayTotalGot{}

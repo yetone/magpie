@@ -5,6 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // keyPageGateway is a shared gateway with a plan of two models and two
@@ -75,6 +79,7 @@ type keyPageInfo struct {
 	Limits    []budget.Status          `json:"limits"`
 	Usage     map[string]keyPageTotals `json:"usage"`
 	TopModels []keyPageModel           `json:"topModels"`
+	Unread    bool                     `json:"unread"`
 	Models    []struct{ ID, Label string }
 }
 
@@ -129,6 +134,46 @@ func TestKeyPageTellsAKeyItsOwn(t *testing.T) {
 			t.Errorf("Bob's limit: %+v", got.Limits)
 		}
 	}
+}
+
+// While the usage log can't be read the key page's data says so, with the
+// calls read before it (#11204), and nothing of where the log is.
+func TestKeyPageSaysUsageUnread(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's mode keeps neither its owner on Windows nor root out")
+	}
+	h, _, secrets := keyPageGateway(t)
+	want := func(what string, unread bool, calls int) {
+		t.Helper()
+		w := keyPageReq{method: "GET", path: keyPageData, from: "192.168.1.9:5000", header: map[string]string{"Authorization": "Bearer " + secrets[1]}}.do(h)
+		var got keyPageInfo
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+			t.Fatal(what, w.Code, err, w.Body.String())
+		}
+		if got.Unread != unread || got.Usage["today"].Calls != calls {
+			t.Errorf("%s: unread %v with %d calls, want %v and %d", what, got.Unread, got.Usage["today"].Calls, unread, calls)
+		}
+		if strings.Contains(w.Body.String(), filepath.Dir(usage.Path())) {
+			t.Errorf("%s: a key's holder is told where the log is: %s", what, w.Body.String())
+		}
+	}
+	want("read", false, 2)
+	log, err := os.ReadFile(usage.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(usage.Path(), append(log, log...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(usage.Path(), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(usage.Path(), 0o600) })
+	want("written on, and not to be opened", true, 2)
+	if err := os.Chmod(usage.Path(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want("put right", false, 4)
 }
 
 // No key, a wrong one, one turned off or removed, magpie's own token and

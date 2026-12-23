@@ -326,3 +326,143 @@ func TestLogFaultNamesTheFile(t *testing.T) {
 		t.Errorf("%q, want %q", f, want)
 	}
 }
+
+// The pages keep the calls read before while the log can't be read, where
+// they showed the part of it that could be, or nothing (#11204); it isn't
+// read over and over meanwhile, and put right it is read on from there. An
+// archived part that breaks off once it was read isn't read again, so calls
+// still come, magpie's and those another program writes.
+func TestPagesKeepTheLogReadBefore(t *testing.T) {
+	for _, b := range logBreaks {
+		t.Run(b.name, func(t *testing.T) {
+			capHome(t)
+			synctest.Test(t, func(t *testing.T) {
+				now := time.Now()
+				for range 30 {
+					Append(spendB.call(now.Add(-3*time.Minute), 0))
+				}
+				rotate(t)
+				Append(spendA.call(now.Add(-time.Minute), 2))
+				shown := func(what string, want int) {
+					t.Helper()
+					n := 0
+					Visit(time.Time{}, func(Record) { n++ })
+					if n != want {
+						t.Errorf("%s: %d calls shown, want %d", what, n, want)
+					}
+				}
+				shown("read whole", 31)
+				file, mend := b.do(t)
+				shown("the log broken since", 31)
+				if _, known := ProviderLastUsed(); known != (LogUnread() == nil) {
+					t.Errorf("each provider's last call is told as known: %v, with the log read to %v", known, LogUnread())
+				}
+				Append(spendA.call(now, 4))
+				have, all, unread := 31, 32, "usage.jsonl"
+				if file != unread {
+					shown("a call magpie sent since", 32)
+					line, err := json.Marshal(spendA.call(now, 1))
+					if err != nil {
+						t.Fatal(err)
+					}
+					f, err := os.OpenFile(Path(), os.O_APPEND|os.O_WRONLY, 0)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := f.Write(append(line, '\n')); err != nil {
+						t.Fatal(err)
+					}
+					f.Close()
+					have, all, unread = 33, 33, ""
+				}
+				shown("a call sent since", have)
+				if f := LogUnread(); (f == nil) != (unread == "") || f != nil && filepath.Base(f.File) != unread {
+					t.Errorf("the pages are told %v, want that %q can't be read", f, unread)
+				}
+				reads := logIndex.reads
+				for range 5 {
+					shown("asked again", have)
+				}
+				if n := logIndex.reads - reads; n != 0 {
+					t.Errorf("read %d more times for five pages, want none", n)
+				}
+				time.Sleep(logFaultRest + time.Second)
+				shown("a while on", have)
+				mend()
+				shown("put right", all)
+				if f := LogUnread(); f != nil {
+					t.Errorf("put right, the pages are told %v", f)
+				}
+			})
+		})
+	}
+}
+
+// A file another program held for a moment looks the same when it is let
+// go: the pages have the log read on a while later all the same.
+func TestPagesReadOnFromALogHeldForAMoment(t *testing.T) {
+	capHome(t)
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		Append(spendA.call(now, 2))
+		s := readLogSnapshot()
+		logIndex.Lock()
+		held := *s
+		held.broke, held.again = &LogFault{File: Path(), Err: os.ErrPermission}, time.Now().Add(logFaultRest)
+		held.blocks, held.off, held.hash, held.digest = nil, 0, "", nil
+		logIndex.snapshot = &held
+		logIndex.Unlock()
+		n := func() (n int) {
+			Visit(time.Time{}, func(Record) { n++ })
+			return n
+		}
+		if got := n(); got != 0 {
+			t.Fatalf("%d calls shown at once, want what was read", got)
+		}
+		time.Sleep(logFaultRest + time.Second)
+		if got := n(); got != 1 {
+			t.Errorf("%d calls shown a while on, want 1", got)
+		}
+		if s := readLogSnapshot(); s.broke != nil || !s.complete() {
+			t.Errorf("still broken: %v", s.broke)
+		}
+	})
+}
+
+// With nothing read of it since the start, a page has no calls to keep: it
+// is told which file couldn't be read, so as not to say there were none.
+func TestPagesFirstLookAtALogNotRead(t *testing.T) {
+	for _, b := range logBreaks {
+		t.Run(b.name, func(t *testing.T) {
+			capHome(t)
+			synctest.Test(t, func(t *testing.T) {
+				now := time.Now()
+				for range 30 {
+					Append(spendB.call(now.Add(-3*time.Minute), 0))
+				}
+				rotate(t)
+				Append(spendA.call(now.Add(-time.Minute), 2))
+				shown := func() (n int) {
+					Visit(time.Time{}, func(Record) { n++ })
+					return n
+				}
+				if n, f := shown(), LogUnread(); n != 31 || f != nil {
+					t.Fatalf("a log read whole: %d calls, %v", n, f)
+				}
+				file, mend := b.do(t)
+				forgetLogRead(t)
+				if n := shown(); n >= 31 {
+					t.Fatalf("%d calls shown of a log that can't be read whole", n)
+				}
+				if f := LogUnread(); f == nil || filepath.Base(f.File) != file {
+					t.Errorf("the page is told %v, want that %s can't be read", f, file)
+				}
+				mend()
+				time.Sleep(logFaultRest + time.Second)
+				if n, f := shown(), LogUnread(); n != 31 || f != nil {
+					t.Errorf("put right: %d calls, %v; want 31 and nothing said", n, f)
+				}
+			})
+		})
+	}
+}

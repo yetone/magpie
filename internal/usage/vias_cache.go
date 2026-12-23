@@ -137,7 +137,7 @@ func cachedVias(since time.Time) ViaIndex {
 // complete is whether the snapshot reached the end of the log, so what is
 // built from it can be kept for its version.
 func (s *logSnapshot) complete() bool {
-	return !s.unknown && s.info != nil && s.off == s.size()
+	return !s.unknown && s.broke == nil && s.info != nil && s.off == s.size()
 }
 
 // viaPrefix is the whole log's lists counted over its first n blocks, all
