@@ -1,14 +1,22 @@
 package gateway
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -16,37 +24,48 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// True full-duplex Realtime WebSocket voice bridge for `claude.use("call")`:
-// GET /a/{ref}/_api/call/ws?t=<shellToken>&callId=<id>
+// The voice of a page's call (`claude.use("call")`) over a WebSocket:
+// GET /a/{ref}/_api/call/ws?t=<shellToken>&callId=<id>.
 //
-// Bridges the viewer shell's streaming PCM16 microphone/speaker WebSocket to
-// either an OpenAI-compatible Realtime API (OpenAI, Qwen/DashScope, OpenRouter)
-// or Gemini Live BidiGenerateContent WebSocket. Supports live server VAD,
-// instant barge-in cancellation, incremental reply/word streaming, screen/camera
-// frame injection, and page tool calls. When no realtime voice model is
-// configured in Magpie, `call` start reports mode="pipeline" and falls back
-// cleanly to the HTTP STT+LLM+TTS pipeline in artifacts_call.go.
+// The viewer's shell sends the microphone's PCM16 and plays what comes
+// back; here its events are turned into those of the Realtime API (OpenAI,
+// Qwen on DashScope, OpenRouter) or of Gemini Live. The session itself is
+// opened at this gateway's own /v1/realtime (callUpstream), as any
+// client's is, so one place decides which models are off, which account
+// answers and what a key may use, masks what goes out, holds a provider to
+// its limits and counts what is spent. Nothing here dials a provider.
+//
+// With no realtime model a call is "pipeline": speech to text, a model's
+// turn, text to speech (artifacts_call.go).
 
 const (
 	callProtoOpenAIRealtime = "openai-realtime"
 	callProtoGeminiLive     = "gemini-live"
+
+	// one chunk of the microphone's audio, as base64: over ten seconds of it
+	artifactCallAudioChunk = 1 << 20
+	// what a page may send in a minute that asks the model for nothing by
+	// itself: frames of what the viewer shows; notes, settings, interrupts
+	artifactCallFramesMost = 120
+	artifactCallAsidesMost = 120
 )
 
+var (
+	// artifactCallMost is how long one voice session may last. Its page
+	// opens another after it.
+	artifactCallMost = time.Hour
+	// artifactCallCheck is how often a session asks whether its call, its
+	// page and its viewer are still there.
+	artifactCallCheck = 5 * time.Second
+)
+
+// realtimeCallTarget is the model a call's voice goes to.
 type realtimeCallTarget struct {
 	Protocol string
 	Provider provider.Provider
 	Model    string
 	Display  string
-	URL      string
 }
-
-// artifactCallRealtimeProbe resolves a realtime voice model target; overridden
-// in tests to verify realtime WebSocket bridging without live API keys.
-var artifactCallRealtimeProbe = defaultRealtimeCallTarget
-
-// artifactCallRealtimeDial opens the upstream realtime WebSocket; overridden
-// in tests to connect to local mock OpenAI Realtime / Gemini Live servers.
-var artifactCallRealtimeDial = defaultDialRealtimeCall
 
 var openAIRealtimeVoices = map[string]string{
 	"buttery": "alloy",
@@ -80,55 +99,151 @@ func isGeminiLiveModelID(id string) bool {
 	return strings.Contains(low, "gemini") && (strings.Contains(low, "live") || strings.Contains(low, "native-audio"))
 }
 
-func geminiLiveWSURL(p provider.Provider) (string, bool) {
-	base := strings.TrimSpace(p.Gemini)
-	if base == "" {
-		return "", false
-	}
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" {
-		return "", false
-	}
-	scheme := "wss"
-	if u.Scheme == "http" {
-		scheme = "ws"
-	}
-	return fmt.Sprintf("%s://%s/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", scheme, u.Host), true
+// geminiLiveCtx marks a realtime session as one in Gemini Live's protocol,
+// which only a page's call opens.
+type geminiLiveCtx struct{}
+
+func geminiLive(ctx context.Context) bool {
+	on, _ := ctx.Value(geminiLiveCtx{}).(bool)
+	return on
 }
 
-func defaultRealtimeCallTarget(r *http.Request, requested string) *realtimeCallTarget {
-	requested = strings.TrimSpace(requested)
-	if requested != "" {
-		if p, model, ok := provider.Resolve(requested); ok && p.On() && !p.DecideOnly() {
-			if isGeminiLiveModelID(model) {
-				if u, ok := geminiLiveWSURL(p); ok {
-					return &realtimeCallTarget{Protocol: callProtoGeminiLive, Provider: p, Model: model, Display: p.ID + "/" + model, URL: u}
-				}
-			}
-			if isRealtimeVoiceModelID(model) {
-				if u, why := realtimeURL(p, model); why == "" {
-					return &realtimeCallTarget{Protocol: callProtoOpenAIRealtime, Provider: p, Model: model, Display: p.ID + "/" + model, URL: u}
-				}
+// geminiLiveURL is where the provider takes a Gemini Live session, or why
+// it takes none. A subscription's sign-in isn't one the Live API takes, so
+// its token isn't sent there.
+func geminiLiveURL(p provider.Provider) (string, string) {
+	if p.Account != nil {
+		return "", p.Name + " is signed in with an account, and Gemini Live takes an API key"
+	}
+	if p.IsRemoteMagpie() {
+		return "", p.Name + " is another magpie, which has no Gemini Live"
+	}
+	u, err := url.Parse(strings.TrimSpace(p.Gemini))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", p.Name + " has no Gemini API, so no Gemini Live"
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"}).String(), ""
+}
+
+// liveAudio: a Gemini Live frame that is the microphone's audio and nothing
+// else, which goes as it is like the Realtime API's (audioFrame).
+func liveAudio(b []byte) bool {
+	var f struct {
+		Input struct {
+			Chunks []struct {
+				Mime string `json:"mimeType"`
+				Data string `json:"data"`
+			} `json:"mediaChunks"`
+		} `json:"realtimeInput"`
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if d.Decode(&f) != nil || len(f.Input.Chunks) != 1 {
+		return false
+	}
+	c := f.Input.Chunks[0]
+	return c.Mime == liveAudioType && callAudioOK(c.Data)
+}
+
+// liveAudioType is what the shell records.
+const liveAudioType = "audio/pcm;rate=24000"
+
+// callAudioOK: data is base64 and no more than a chunk of it.
+func callAudioOK(data string) bool {
+	if data == "" || len(data) > artifactCallAudioChunk {
+		return false
+	}
+	_, err := base64.StdEncoding.DecodeString(data)
+	return err == nil
+}
+
+// heardLive reads a Gemini Live event: the usage of the turn under way is
+// kept as last said, and counted once the turn is over or calls a tool.
+func (rs *realtimeSession) heardLive(b []byte) {
+	if e := topGet(b, "error"); e.Exists() {
+		rs.mu.Lock()
+		rs.lastErr = e.Get("message").String()
+		rs.mu.Unlock()
+	}
+	if u := topGet(b, "usageMetadata"); u.Exists() {
+		in, cached := int(u.Get("promptTokenCount").Int())+int(u.Get("toolUsePromptTokenCount").Int()), int(u.Get("cachedContentTokenCount").Int())
+		cached = min(cached, in)
+		rs.mu.Lock()
+		rs.turn = &Usage{Input: in - cached, Output: int(u.Get("responseTokenCount").Int()) + int(u.Get("thoughtsTokenCount").Int()), CacheRead: cached}
+		rs.mu.Unlock()
+	}
+	if topGet(b, "serverContent").Get("turnComplete").Bool() || topGet(b, "toolCall").Exists() {
+		rs.liveCounted()
+	}
+}
+
+// liveCounted counts the turn heardLive kept, if there is one.
+func (rs *realtimeSession) liveCounted() {
+	rs.mu.Lock()
+	u := rs.turn
+	rs.turn = nil
+	if u != nil {
+		rs.total.Input += u.Input
+		rs.total.Output += u.Output
+		rs.total.CacheRead += u.CacheRead
+	}
+	rs.mu.Unlock()
+	if u != nil && rs.done != nil {
+		rs.done(http.StatusOK, *u)
+	}
+}
+
+// callRealtimeTarget is the model a call's voice goes to: the one asked
+// for when it is a realtime one, or the first the user has, that is on and
+// that the caller may use. Nil when there is none.
+func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
+	in := sampleInner(r, nil)
+	who, held := keyHolds(in)
+	of := func(p provider.Provider, model string) *realtimeCallTarget {
+		if !p.On() || p.DecideOnly() {
+			return nil
+		}
+		t := &realtimeCallTarget{Provider: p, Model: model, Display: p.ID + "/" + model}
+		var why string
+		switch {
+		case isGeminiLiveModelID(model):
+			t.Protocol = callProtoGeminiLive
+			_, why = geminiLiveURL(p)
+		case isRealtimeVoiceModelID(model):
+			t.Protocol = callProtoOpenAIRealtime
+			_, why = realtimeURL(p, model)
+		default:
+			return nil
+		}
+		if why != "" {
+			return nil
+		}
+		if _, off := idOff(t.Display); off {
+			return nil
+		}
+		if _, off := modelOff(p, model, t.Display); off {
+			return nil
+		}
+		if held && !modelAllowed(who, p, model) {
+			return nil
+		}
+		return t
+	}
+	if requested = strings.TrimSpace(requested); requested != "" {
+		if p, model, ok := provider.Resolve(requested); ok {
+			if t := of(p, model); t != nil {
+				return t
 			}
 		}
 	}
-
-	// Scan enabled providers for any declared realtime voice or Gemini Live model.
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() {
-			continue
-		}
-		for _, m := range p.Models {
-			if isRealtimeVoiceModelID(m) {
-				if u, why := realtimeURL(p, m); why == "" {
-					return &realtimeCallTarget{Protocol: callProtoOpenAIRealtime, Provider: p, Model: m, Display: p.ID + "/" + m, URL: u}
+		for _, live := range []bool{false, true} {
+			for _, m := range p.Models {
+				if isGeminiLiveModelID(m) != live {
+					continue
 				}
-			}
-		}
-		for _, m := range p.Models {
-			if isGeminiLiveModelID(m) {
-				if u, ok := geminiLiveWSURL(p); ok {
-					return &realtimeCallTarget{Protocol: callProtoGeminiLive, Provider: p, Model: m, Display: p.ID + "/" + m, URL: u}
+				if t := of(p, m); t != nil {
+					return t
 				}
 			}
 		}
@@ -136,33 +251,130 @@ func defaultRealtimeCallTarget(r *http.Request, requested string) *realtimeCallT
 	return nil
 }
 
-func defaultDialRealtimeCall(ctx context.Context, s *Server, r *http.Request, target *realtimeCallTarget) (*websocket.Conn, error) {
-	if target == nil || target.URL == "" {
-		return nil, errors.New("no realtime target URL")
+// callUpstream opens a call's voice session at this gateway's own
+// /v1/realtime, in process, as the artifacts' agent: r's viewer, none of
+// the page's or the browser's headers. The refusal of one that isn't
+// opened is its status; what was said is in the call's record.
+func (s *Server) callUpstream(ctx context.Context, r *http.Request, t *realtimeCallTarget) (*websocket.Conn, int, error) {
+	if t.Protocol == callProtoGeminiLive {
+		ctx = context.WithValue(ctx, geminiLiveCtx{}, true)
 	}
-	if target.Protocol == callProtoGeminiLive {
-		dctx, cancel := context.WithTimeout(ctx, realtimeDial)
-		defer cancel()
-		req, err := http.NewRequestWithContext(dctx, http.MethodGet, target.URL, nil)
-		if err != nil {
-			return nil, err
+	in := sampleInner(r.WithContext(ctx), nil)
+	in.Method, in.Body, in.ContentLength = http.MethodGet, http.NoBody, 0
+	in.URL = &url.URL{Path: "/v1/realtime", RawQuery: url.Values{"model": {t.Display}}.Encode()}
+	in.RequestURI, in.Pattern = in.URL.String(), "GET /v1/realtime"
+	for _, h := range []string{"Content-Type", "Accept", "anthropic-version"} {
+		in.Header.Del(h)
+	}
+	if t.Protocol == callProtoOpenAIRealtime {
+		in.Header.Set("OpenAI-Beta", "realtime=v1")
+	}
+	conn, res, err := websocket.Dial(ctx, "ws://127.0.0.1"+in.RequestURI, &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: ownSocket{s.realtime, in}},
+	})
+	if err != nil {
+		code := http.StatusBadGateway
+		if res != nil && res.StatusCode >= 400 {
+			code = res.StatusCode
 		}
-		if err := target.Provider.Sign(dctx, req, provider.Gemini, nil); err != nil {
-			return nil, err
+		return nil, code, err
+	}
+	return conn, http.StatusSwitchingProtocols, nil
+}
+
+// ownSocket carries a WebSocket's handshake to a handler of this process,
+// over a pipe: in is the request the handler gets, with the handshake's
+// headers.
+type ownSocket struct {
+	serve http.HandlerFunc
+	in    *http.Request
+}
+
+func (o ownSocket) RoundTrip(req *http.Request) (*http.Response, error) {
+	in := o.in.Clone(o.in.Context())
+	for k, v := range req.Header {
+		in.Header[k] = v
+	}
+	here, there := net.Pipe()
+	w := &ownAnswer{conn: there, header: http.Header{}, told: make(chan struct{})}
+	go func() {
+		defer func() {
+			// a handler's panic is its connection's alone, as net/http has it
+			if e := recover(); e != nil && e != http.ErrAbortHandler {
+				log.Printf("realtime: a call's voice session panicked: %v\n%s", e, debug.Stack())
+			}
+			w.finished()
+		}()
+		o.serve(w, in)
+	}()
+	select {
+	case <-w.told:
+	case <-req.Context().Done():
+		here.Close()
+		there.Close()
+		return nil, req.Context().Err()
+	}
+	res := &http.Response{StatusCode: w.code, Status: fmt.Sprintf("%d %s", w.code, http.StatusText(w.code)), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1, Header: w.sent, Request: req}
+	if w.code == http.StatusSwitchingProtocols {
+		res.Body = here
+		return res, nil
+	}
+	here.Close()
+	res.Body = io.NopCloser(bytes.NewReader(w.body.Bytes()))
+	return res, nil
+}
+
+// ownAnswer is the handler's side of an ownSocket: told is closed once it
+// took the socket, or ended without.
+type ownAnswer struct {
+	conn   net.Conn
+	header http.Header
+	told   chan struct{}
+	// before told is closed these are the handler's alone
+	code     int
+	sent     http.Header
+	body     bytes.Buffer
+	hijacked bool
+}
+
+func (w *ownAnswer) Header() http.Header { return w.header }
+
+func (w *ownAnswer) WriteHeader(code int) {
+	if w.code != 0 {
+		return
+	}
+	w.code, w.sent = code, w.header.Clone()
+	if code == http.StatusSwitchingProtocols {
+		close(w.told)
+	}
+}
+
+func (w *ownAnswer) Write(b []byte) (int, error) {
+	if w.code == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.code == http.StatusSwitchingProtocols {
+		return 0, http.ErrBodyNotAllowed
+	}
+	return w.body.Write(b)
+}
+
+func (w *ownAnswer) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.hijacked = true
+	return w.conn, bufio.NewReadWriter(bufio.NewReader(w.conn), bufio.NewWriter(w.conn)), nil
+}
+
+// finished: the handler returned.
+func (w *ownAnswer) finished() {
+	if !w.hijacked {
+		w.conn.Close()
+	}
+	if w.code != http.StatusSwitchingProtocols {
+		if w.code == 0 {
+			w.code, w.sent = http.StatusInternalServerError, w.header
 		}
-		conn, _, err := websocket.Dial(dctx, target.URL, &websocket.DialOptions{
-			HTTPClient: &http.Client{Transport: s.client.Transport, CheckRedirect: provider.KeepsCredentials},
-			HTTPHeader: req.Header,
-		})
-		return conn, err
+		close(w.told)
 	}
-	// OpenAI / DashScope / OpenRouter Realtime
-	r2 := r.Clone(ctx)
-	if r2.Header.Get("OpenAI-Beta") == "" {
-		r2.Header.Set("OpenAI-Beta", "realtime=v1")
-	}
-	conn, _, err := s.dialRealtime(provider.WithModel(ctx, target.Provider.ID, target.Model), r2, target.Provider, target.URL, nil)
-	return conn, err
 }
 
 func mapRealtimeVoice(voice, protocol string) string {
@@ -189,50 +401,55 @@ func (s *Server) artifactCallWS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusForbidden, "unavailable", "calls run in "+artifactViewerWhere())
 		return
 	}
-	id, n, ok := ArtifactRef(r.PathValue("ref"))
+	id, _, ok := ArtifactRef(r.PathValue("ref"))
 	if !ok || strings.Contains(r.PathValue("ref"), "/") {
 		artifactAPIError(w, http.StatusNotFound, "not_found", "no such artifact here")
 		return
 	}
-	tok := r.URL.Query().Get("t")
-	if !artifact.ShellTokenOK(id, tok) {
+	if !artifact.ShellTokenOK(id, r.URL.Query().Get("t")) {
 		artifactAPIError(w, http.StatusForbidden, "not_granted", "only the viewer shell may open a realtime call socket")
 		return
 	}
-	a, err := artifact.Get(id)
-	if err != nil {
-		artifactAPIError(w, http.StatusNotFound, "unavailable", "the artifact is gone")
+	s.realtimes.enter()
+	defer s.realtimes.leave()
+	if s.realtimes.ending() {
+		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", "magpie is restarting")
 		return
 	}
-	v := a.Version(n)
-	if v == nil || !v.Capabilities.Has("call") {
-		artifactAPIError(w, http.StatusForbidden, "not_granted", "this version does not declare call")
-		return
-	}
-	callID := strings.TrimSpace(r.URL.Query().Get("callId"))
-	cs := lookupCallSession(callID, a.ID)
+	cs := lookupCallSession(strings.TrimSpace(r.URL.Query().Get("callId")), id)
 	if cs == nil {
 		artifactAPIError(w, http.StatusNotFound, "ended", "call session not found")
 		return
 	}
-	cs.mu.Lock()
+	if !callDeclared(cs) {
+		artifactAPIError(w, http.StatusForbidden, "not_granted", "this version does not declare call")
+		return
+	}
 	target := cs.realtimeTarget
-	cs.mu.Unlock()
 	if target == nil {
 		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", "realtime voice mode is not active for this call")
 		return
 	}
-	if !artifactSamples.allow(a.ID) {
+	ctx, cancel := context.WithTimeout(r.Context(), artifactCallMost)
+	defer cancel()
+	if !cs.takeSocket(cancel) {
+		artifactAPIError(w, http.StatusConflict, "unavailable", "this call's voice is open already")
+		return
+	}
+	defer cs.dropSocket()
+	if !artifactSamples.allow(id) {
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page asks at most %d times a minute", artifactSampleMost))
 		return
 	}
 
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-
-	up, err := artifactCallRealtimeDial(ctx, s, r, target)
+	up, code, err := s.callUpstream(ctx, r, target)
 	if err != nil {
-		artifactAPIError(w, http.StatusBadGateway, "upstream_error", "realtime upstream dial failed: "+err.Error())
+		// why is in Usage and the log: a vendor's words can name the account
+		errCode := "upstream_error"
+		if code == http.StatusTooManyRequests {
+			errCode = "rate_limited"
+		}
+		artifactAPIError(w, http.StatusBadGateway, errCode, "the voice model didn't open the call; Magpie's Usage says why")
 		return
 	}
 	defer up.CloseNow()
@@ -243,51 +460,318 @@ func (s *Server) artifactCallWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer client.CloseNow()
-	client.SetReadLimit(realtimeReadLimit)
+	client.SetReadLimit(artifactCallBodyLimit)
 
 	var clientMu, upMu sync.Mutex
-	sendClient := func(msg map[string]any) error {
-		b, err := json.Marshal(msg)
-		if err != nil {
-			return err
-		}
-		clientMu.Lock()
-		defer clientMu.Unlock()
-		return client.Write(ctx, websocket.MessageText, b)
-	}
-	sendUp := func(msg map[string]any) error {
-		b, err := json.Marshal(msg)
-		if err != nil {
-			return err
-		}
-		upMu.Lock()
-		defer upMu.Unlock()
-		return up.Write(ctx, websocket.MessageText, b)
-	}
+	b := &callBridge{ctx: ctx, cs: cs, target: target, client: client, up: up}
+	b.sendClient = func(msg map[string]any) error { return callSend(ctx, &clientMu, client, msg) }
+	b.sendUp = func(msg map[string]any) error { return callSend(ctx, &upMu, up, msg) }
 
-	// Send initial upstream session setup.
-	if err := sendRealtimeInitialSetup(cs, target, sendUp); err != nil {
-		_ = sendClient(map[string]any{"type": "error", "code": "upstream_error", "message": err.Error()})
+	if err := sendRealtimeInitialSetup(cs, target, b.sendUp); err != nil {
+		_ = b.sendClient(map[string]any{"type": "error", "code": "upstream_error", "message": "the voice model didn't take the call"})
 		return
 	}
-	_ = sendClient(map[string]any{
+	_ = b.sendClient(map[string]any{
 		"type":     "ready",
 		"protocol": target.Protocol,
 		"model":    target.Display,
 	})
 
-	errCh := make(chan error, 2)
-	go func() {
-		errCh <- pumpShellToRealtime(ctx, cs, target, client, sendUp)
-	}()
-	go func() {
-		errCh <- pumpRealtimeToShell(ctx, target, up, sendClient)
-	}()
-
-	<-errCh
-	cancel()
+	ended := make(chan error, 3)
+	go func() { ended <- b.fromShell() }()
+	go func() { ended <- b.fromModel() }()
+	go func() { ended <- b.watch(r) }()
+	err = <-ended
+	if websocket.CloseStatus(err) == websocket.StatusPolicyViolation {
+		// held back by the masking's rules or a key's: which is in the log
+		_ = b.sendClient(map[string]any{"type": "error", "code": "not_granted", "message": "Magpie ended the call: something in it may not be sent"})
+	}
 	_ = client.Close(websocket.StatusNormalClosure, "call ended")
 	_ = up.Close(websocket.StatusNormalClosure, "call ended")
+}
+
+// callDeclared: the call's page is still there and the version that
+// started it declares calls.
+func callDeclared(cs *callSession) bool {
+	a, err := artifact.Get(cs.artID)
+	if err != nil {
+		return false
+	}
+	v := a.Version(cs.version)
+	return v != nil && v.Capabilities.Has("call")
+}
+
+// takeSocket makes the socket whose end is cancel the call's one; false
+// when it has one.
+func (cs *callSession) takeSocket(cancel context.CancelFunc) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cs.hangUp != nil {
+		return false
+	}
+	cs.hangUp = cancel
+	return true
+}
+
+func (cs *callSession) dropSocket() {
+	cs.mu.Lock()
+	cs.hangUp = nil
+	cs.mu.Unlock()
+}
+
+// endSocket ends the call's socket, if it has one.
+func (cs *callSession) endSocket() {
+	cs.mu.Lock()
+	hangUp := cs.hangUp
+	cs.mu.Unlock()
+	if hangUp != nil {
+		hangUp()
+	}
+}
+
+func callSend(ctx context.Context, mu *sync.Mutex, to *websocket.Conn, msg map[string]any) error {
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return to.Write(ctx, websocket.MessageText, b)
+}
+
+// callBridge is one call's voice: the shell on one side, the model on the
+// other.
+type callBridge struct {
+	ctx                context.Context
+	cs                 *callSession
+	target             *realtimeCallTarget
+	client, up         *websocket.Conn
+	sendClient, sendUp func(map[string]any) error
+	frames, asides     callPace
+}
+
+// callPace counts what is sent in a minute.
+type callPace struct {
+	since time.Time
+	n     int
+}
+
+func (p *callPace) allow(most int) bool {
+	if now := time.Now(); now.Sub(p.since) >= time.Minute {
+		p.since, p.n = now, 0
+	}
+	p.n++
+	return p.n <= most
+}
+
+var errCallOver = errors.New("the call is over")
+
+// watch ends the session once its call is ended, its page is gone or its
+// viewer is no longer one.
+func (b *callBridge) watch(r *http.Request) error {
+	t := time.NewTicker(artifactCallCheck)
+	defer t.Stop()
+	for {
+		select {
+		case <-b.ctx.Done():
+			return b.ctx.Err()
+		case <-t.C:
+			if lookupCallSession(b.cs.id, b.cs.artID) != b.cs || !callDeclared(b.cs) || !artifactViewerOK(r) {
+				return errCallOver
+			}
+		}
+	}
+}
+
+// callFromShell is an event of the shell's.
+type callFromShell struct {
+	Type     string  `json:"type"`
+	Data     string  `json:"data,omitempty"`
+	Mime     string  `json:"mime,omitempty"`
+	Text     string  `json:"text,omitempty"`
+	Note     bool    `json:"note,omitempty"`
+	ID       string  `json:"id,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Content  string  `json:"content,omitempty"`
+	Voice    string  `json:"voice,omitempty"`
+	Language string  `json:"language,omitempty"`
+	Speed    float64 `json:"speed,omitempty"`
+}
+
+// refused is why the event goes nowhere, held to what a call's turn over
+// HTTP is; nil for one that is passed on.
+func (b *callBridge) refused(m *callFromShell) *sampleError {
+	tooMany := func(most int, what string) *sampleError {
+		return sampleRefuse(http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a call sends at most %d %s a minute", most, what))
+	}
+	switch m.Type {
+	case "audio":
+		if !callAudioOK(m.Data) {
+			return sampleRefuse(http.StatusBadRequest, "invalid_argument", "audio is base64, at most 1 MiB a chunk")
+		}
+		return nil
+	case "frame":
+		if m.Mime == "" {
+			m.Mime = "image/jpeg"
+		}
+		if !b.frames.allow(artifactCallFramesMost) {
+			return tooMany(artifactCallFramesMost, "frames")
+		}
+		return sampleImagesOK([]sampleImage{{Type: m.Mime, Data: m.Data}})
+	case "text":
+		if len(m.Text) > artifactSampleText {
+			return callTooLong("a call's text")
+		}
+	case "toolResult":
+		if len(m.Content) > artifactSampleText {
+			return callTooLong("a tool's result")
+		}
+		if len(m.ID) > 256 || len(m.Name) > 128 {
+			return sampleRefuse(http.StatusBadRequest, "invalid_argument", "a tool call's id or name is too long")
+		}
+	case "config":
+		if len(m.Voice) > 64 || len(m.Language) > 64 {
+			return sampleRefuse(http.StatusBadRequest, "invalid_argument", "language or voice is too long")
+		}
+	}
+	// a turn counts with the page's other calls to a model
+	if m.Type == "commit" || m.Type == "toolResult" || m.Type == "text" && !m.Note {
+		if !artifactSamples.allow(b.cs.artID) {
+			return sampleRefuse(http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page asks at most %d times a minute", artifactSampleMost))
+		}
+		return nil
+	}
+	if !b.asides.allow(artifactCallAsidesMost) {
+		return tooMany(artifactCallAsidesMost, "notes and settings")
+	}
+	return nil
+}
+
+// fromShell passes the shell's events to the model until either is gone.
+func (b *callBridge) fromShell() error {
+	for {
+		_, raw, err := b.client.Read(b.ctx)
+		if err != nil {
+			return err
+		}
+		var m callFromShell
+		if json.Unmarshal(raw, &m) != nil {
+			continue
+		}
+		if e := b.refused(&m); e != nil {
+			if err := b.sendClient(map[string]any{"type": "error", "code": e.code, "message": e.msg}); err != nil {
+				return err
+			}
+			continue
+		}
+		events := b.openAIEvents(&m)
+		if b.target.Protocol == callProtoGeminiLive {
+			events = b.geminiEvents(&m)
+		}
+		for _, ev := range events {
+			if err := b.sendUp(ev); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// said is the text of a "text" event: a note says it is one. "" for none.
+func (m *callFromShell) said() string {
+	switch {
+	case strings.TrimSpace(m.Text) == "":
+		return ""
+	case m.Note:
+		return "[Context note] " + m.Text
+	}
+	return m.Text
+}
+
+// geminiEvents is m in Gemini Live's protocol.
+func (b *callBridge) geminiEvents(m *callFromShell) []map[string]any {
+	media := func(mime string) []map[string]any {
+		return []map[string]any{{"realtimeInput": map[string]any{
+			"mediaChunks": []map[string]any{{"mimeType": mime, "data": m.Data}},
+		}}}
+	}
+	switch m.Type {
+	case "audio":
+		return media(liveAudioType)
+	case "frame":
+		return media(m.Mime)
+	case "text":
+		if txt := m.said(); txt != "" {
+			return []map[string]any{{"clientContent": map[string]any{
+				"turns":        []map[string]any{{"role": "user", "parts": []map[string]any{{"text": txt}}}},
+				"turnComplete": !m.Note,
+			}}}
+		}
+	case "toolResult":
+		var response any = map[string]any{"result": m.Content}
+		var parsed map[string]any
+		if json.Unmarshal([]byte(m.Content), &parsed) == nil && parsed != nil {
+			response = parsed
+		}
+		return []map[string]any{{"toolResponse": map[string]any{
+			"functionResponses": []map[string]any{{"id": m.ID, "name": m.Name, "response": response}},
+		}}}
+	case "config":
+		b.cs.configure(m) // Live takes its settings as the session opens
+	}
+	return nil
+}
+
+// openAIEvents is m in the Realtime API's protocol.
+func (b *callBridge) openAIEvents(m *callFromShell) []map[string]any {
+	respond := map[string]any{"type": "response.create"}
+	message := func(content map[string]any) map[string]any {
+		return map[string]any{"type": "conversation.item.create", "item": map[string]any{
+			"type": "message", "role": "user", "content": []map[string]any{content},
+		}}
+	}
+	switch m.Type {
+	case "audio":
+		return []map[string]any{{"type": "input_audio_buffer.append", "audio": m.Data}}
+	case "commit":
+		return []map[string]any{{"type": "input_audio_buffer.commit"}, respond}
+	case "interrupt":
+		return []map[string]any{{"type": "response.cancel"}, {"type": "input_audio_buffer.clear"}}
+	case "frame":
+		return []map[string]any{message(map[string]any{"type": "input_image", "image_url": "data:" + m.Mime + ";base64," + m.Data})}
+	case "text":
+		txt := m.said()
+		if txt == "" {
+			return nil
+		}
+		item := message(map[string]any{"type": "input_text", "text": txt})
+		if m.Note {
+			return []map[string]any{item}
+		}
+		return []map[string]any{item, respond}
+	case "toolResult":
+		return []map[string]any{{"type": "conversation.item.create", "item": map[string]any{
+			"type": "function_call_output", "call_id": m.ID, "output": m.Content,
+		}}, respond}
+	case "config":
+		b.cs.configure(m)
+		return []map[string]any{buildOpenAISessionUpdate(b.cs, b.target)}
+	}
+	return nil
+}
+
+// configure takes the settings a page changes during a call.
+func (cs *callSession) configure(m *callFromShell) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if m.Voice != "" {
+		cs.voice = m.Voice
+	}
+	if m.Language != "" {
+		cs.language = m.Language
+	}
+	if m.Speed >= 0.7 && m.Speed <= 1.5 {
+		cs.speed = m.Speed
+	}
 }
 
 func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget) map[string]any {
@@ -299,18 +783,22 @@ func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget) map[s
 		instr += "\nRespond in language: " + lang
 	}
 	sess := map[string]any{
-		"modalities":                []string{"text", "audio"},
-		"instructions":              instr,
-		"voice":                     mapRealtimeVoice(voice, callProtoOpenAIRealtime),
-		"input_audio_format":        "pcm16",
-		"output_audio_format":       "pcm16",
-		"input_audio_transcription": map[string]any{"model": "whisper-1"},
+		"modalities":          []string{"text", "audio"},
+		"instructions":        instr,
+		"voice":               mapRealtimeVoice(voice, callProtoOpenAIRealtime),
+		"input_audio_format":  "pcm16",
+		"output_audio_format": "pcm16",
 		"turn_detection": map[string]any{
 			"type":                "server_vad",
 			"threshold":           0.5,
 			"prefix_padding_ms":   300,
 			"silence_duration_ms": 500,
 		},
+	}
+	// the viewer's own words come as text from a model of its own, unless
+	// the user turned that one off
+	if _, off := modelOff(target.Provider, "whisper-1", target.Provider.ID+"/whisper-1"); !off {
+		sess["input_audio_transcription"] = map[string]any{"model": "whisper-1"}
 	}
 	if len(tools) > 0 {
 		outTools := make([]map[string]any, 0, len(tools))
@@ -384,167 +872,18 @@ func sendRealtimeInitialSetup(cs *callSession, target *realtimeCallTarget, sendU
 	return sendUp(buildOpenAISessionUpdate(cs, target))
 }
 
-func pumpShellToRealtime(ctx context.Context, cs *callSession, target *realtimeCallTarget, client *websocket.Conn, sendUp func(map[string]any) error) error {
-	for {
-		_, raw, err := client.Read(ctx)
-		if err != nil {
-			return err
-		}
-		var m struct {
-			Type     string  `json:"type"`
-			Data     string  `json:"data,omitempty"`
-			Mime     string  `json:"mime,omitempty"`
-			Text     string  `json:"text,omitempty"`
-			Note     bool    `json:"note,omitempty"`
-			ID       string  `json:"id,omitempty"`
-			Name     string  `json:"name,omitempty"`
-			Content  string  `json:"content,omitempty"`
-			Voice    string  `json:"voice,omitempty"`
-			Language string  `json:"language,omitempty"`
-			Speed    float64 `json:"speed,omitempty"`
-		}
-		if json.Unmarshal(raw, &m) != nil {
-			continue
-		}
-		if target.Protocol == callProtoGeminiLive {
-			switch m.Type {
-			case "audio":
-				if m.Data != "" {
-					_ = sendUp(map[string]any{
-						"realtimeInput": map[string]any{
-							"mediaChunks": []map[string]any{{"mimeType": "audio/pcm;rate=24000", "data": m.Data}},
-						},
-					})
-				}
-			case "frame":
-				if m.Data != "" {
-					mime := m.Mime
-					if mime == "" {
-						mime = "image/jpeg"
-					}
-					_ = sendUp(map[string]any{
-						"realtimeInput": map[string]any{
-							"mediaChunks": []map[string]any{{"mimeType": mime, "data": m.Data}},
-						},
-					})
-				}
-			case "text":
-				if strings.TrimSpace(m.Text) != "" {
-					txt := m.Text
-					if m.Note {
-						txt = "[Context note] " + txt
-					}
-					_ = sendUp(map[string]any{
-						"clientContent": map[string]any{
-							"turns":        []map[string]any{{"role": "user", "parts": []map[string]any{{"text": txt}}}},
-							"turnComplete": !m.Note,
-						},
-					})
-				}
-			case "toolResult":
-				var respObj any = map[string]any{"result": m.Content}
-				var parsed map[string]any
-				if json.Unmarshal([]byte(m.Content), &parsed) == nil {
-					respObj = parsed
-				}
-				_ = sendUp(map[string]any{
-					"toolResponse": map[string]any{
-						"functionResponses": []map[string]any{{
-							"id":       m.ID,
-							"name":     m.Name,
-							"response": respObj,
-						}},
-					},
-				})
-			}
-			continue
-		}
-
-		// OpenAI / Qwen / OpenRouter Realtime protocol
-		switch m.Type {
-		case "audio":
-			if m.Data != "" {
-				_ = sendUp(map[string]any{"type": "input_audio_buffer.append", "audio": m.Data})
-			}
-		case "commit":
-			_ = sendUp(map[string]any{"type": "input_audio_buffer.commit"})
-			_ = sendUp(map[string]any{"type": "response.create"})
-		case "interrupt":
-			_ = sendUp(map[string]any{"type": "response.cancel"})
-			_ = sendUp(map[string]any{"type": "input_audio_buffer.clear"})
-		case "frame":
-			if m.Data != "" {
-				mime := m.Mime
-				if mime == "" {
-					mime = "image/jpeg"
-				}
-				_ = sendUp(map[string]any{
-					"type": "conversation.item.create",
-					"item": map[string]any{
-						"type": "message",
-						"role": "user",
-						"content": []map[string]any{{
-							"type":      "input_image",
-							"image_url": "data:" + mime + ";base64," + m.Data,
-						}},
-					},
-				})
-			}
-		case "text":
-			if strings.TrimSpace(m.Text) != "" {
-				txt := m.Text
-				if m.Note {
-					txt = "[Context note] " + txt
-				}
-				_ = sendUp(map[string]any{
-					"type": "conversation.item.create",
-					"item": map[string]any{
-						"type":    "message",
-						"role":    "user",
-						"content": []map[string]any{{"type": "input_text", "text": txt}},
-					},
-				})
-				if !m.Note {
-					_ = sendUp(map[string]any{"type": "response.create"})
-				}
-			}
-		case "toolResult":
-			_ = sendUp(map[string]any{
-				"type": "conversation.item.create",
-				"item": map[string]any{
-					"type":    "function_call_output",
-					"call_id": m.ID,
-					"output":  m.Content,
-				},
-			})
-			_ = sendUp(map[string]any{"type": "response.create"})
-		case "config":
-			cs.mu.Lock()
-			if m.Voice != "" {
-				cs.voice = m.Voice
-			}
-			if m.Language != "" {
-				cs.language = m.Language
-			}
-			if m.Speed >= 0.7 && m.Speed <= 1.5 {
-				cs.speed = m.Speed
-			}
-			cs.mu.Unlock()
-			_ = sendUp(buildOpenAISessionUpdate(cs, target))
-		}
-	}
-}
-
 func emitWords(sendClient func(map[string]any) error, delta string) {
 	for _, w := range strings.Fields(delta) {
 		_ = sendClient(map[string]any{"type": "word", "word": w})
 	}
 }
 
-func pumpRealtimeToShell(ctx context.Context, target *realtimeCallTarget, up *websocket.Conn, sendClient func(map[string]any) error) error {
+// fromModel passes the model's events to the shell until either is gone.
+func (b *callBridge) fromModel() error {
+	sendClient := b.sendClient
 	var replyBuf strings.Builder
 	for {
-		_, raw, err := up.Read(ctx)
+		_, raw, err := b.up.Read(b.ctx)
 		if err != nil {
 			return err
 		}
@@ -553,7 +892,7 @@ func pumpRealtimeToShell(ctx context.Context, target *realtimeCallTarget, up *we
 			continue
 		}
 
-		if target.Protocol == callProtoGeminiLive {
+		if b.target.Protocol == callProtoGeminiLive {
 			if sc, ok := ev["serverContent"].(map[string]any); ok {
 				if interrupted, _ := sc["interrupted"].(bool); interrupted {
 					replyBuf.Reset()
@@ -622,11 +961,22 @@ func pumpRealtimeToShell(ctx context.Context, target *realtimeCallTarget, up *we
 				_ = sendClient(map[string]any{"type": "state", "state": "speaking"})
 				_ = sendClient(map[string]any{"type": "audio", "data": b64, "sampleRate": 24000})
 			}
-		case "response.audio_transcript.delta", "response.output_audio_transcript.delta", "response.text.delta":
+		case "response.audio_transcript.delta", "response.output_audio_transcript.delta", "response.text.delta", "response.output_text.delta":
 			if delta, _ := ev["delta"].(string); delta != "" {
 				replyBuf.WriteString(delta)
 				_ = sendClient(map[string]any{"type": "replyDelta", "delta": delta, "text": replyBuf.String()})
 				emitWords(sendClient, delta)
+			}
+		case "response.audio_transcript.done", "response.output_audio_transcript.done", "response.text.done", "response.output_text.done":
+			// the whole of what the deltas said: a masked value that fell
+			// across two of them is back in this one
+			whole, _ := ev["transcript"].(string)
+			if whole == "" {
+				whole, _ = ev["text"].(string)
+			}
+			if whole != "" {
+				replyBuf.Reset()
+				replyBuf.WriteString(whole)
 			}
 		case "response.function_call_arguments.done":
 			callID, _ := ev["call_id"].(string)
@@ -644,10 +994,12 @@ func pumpRealtimeToShell(ctx context.Context, target *realtimeCallTarget, up *we
 			replyBuf.Reset()
 			_ = sendClient(map[string]any{"type": "state", "state": "listening"})
 		case "error":
-			msg := "realtime upstream error"
+			// the vendor's words can name the account, so they stay in Usage
+			// and the log; its code says enough to act on
+			msg := "the voice model answered with an error"
 			if eo, ok := ev["error"].(map[string]any); ok {
-				if m, _ := eo["message"].(string); m != "" {
-					msg = m
+				if code, _ := eo["code"].(string); sampleToolName.MatchString(code) {
+					msg += " (" + code + ")"
 				}
 			}
 			_ = sendClient(map[string]any{"type": "error", "code": "upstream_error", "message": msg})
