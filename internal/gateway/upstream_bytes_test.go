@@ -32,7 +32,11 @@ func TestUpstreamBodiesUnchanged(t *testing.T) {
   {"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"line\u0001one\r\nline two"}]},{"type":"text","text":"go on"}]}],
  "temperature":0.70, "stream":false, "unknown_field":{"kept":[1,2,{"x":null}]}}`
 	anthropicImage := `{"model":"fake/m1","max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"what is this"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + png + `"}}]}]}`
+	// its model twice: the vendor is sent it once, as the one magpie read
+	// (onceNamed)
 	anthropicThinking := `{"model":"fake/m1","max_tokens":2048,"thinking":{"type":"enabled","budget_tokens":1024},"messages":[{"role":"user","content":"think"}],"model":"fake/m1"}`
+	// a request that names its model once is sent on as it came, but for that name
+	anthropicThinkingOnce := `{"model":"fake/m1","max_tokens":2048,"thinking":{"type":"enabled","budget_tokens":1024},"messages":[{"role":"user","content":"think"}]}`
 	chatBody := `{"model":"fake/m1","messages":[{"role":"system","content":"be brief"},{"role":"user","content":[{"type":"text","text":"look"},{"type":"image_url","image_url":{"url":"data:image/png;base64,` + png + `"}}]},
  {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"/x\"}"}}]},
  {"role":"tool","tool_call_id":"call_1","content":"file \"body\"\n"},{"role":"user","content":"go on é"}],
@@ -57,6 +61,7 @@ func TestUpstreamBodiesUnchanged(t *testing.T) {
 		{"anthropic-group", "/v1/messages", "group/g", provider.Anthropic, anthropicBody},
 		{"anthropic-image", "/v1/messages", "fake/m1", provider.Anthropic, anthropicImage},
 		{"anthropic-thinking", "/v1/messages", "fake/m1", provider.Anthropic, anthropicThinking},
+		{"anthropic-thinking-once", "/v1/messages", "fake/m1", provider.Anthropic, anthropicThinkingOnce},
 		{"anthropic-to-chat", "/v1/messages", "fake/m1", provider.Chat, anthropicBody},
 		{"anthropic-to-responses", "/v1/messages", "group/g", provider.Responses, anthropicImage},
 		{"chat", "/v1/chat/completions", "fake/m1", provider.Chat, chatBody},
