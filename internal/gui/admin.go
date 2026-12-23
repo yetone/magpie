@@ -2,6 +2,7 @@ package gui
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -399,9 +400,10 @@ func adminError(w http.ResponseWriter, status int, msg string) {
 // adminKeepsWhereKeysGo refuses, with 403, a provider action through the
 // API that would send a saved provider's keys somewhere it doesn't send
 // them. Every provider action takes the saved provider the body names
-// (id, a copy's copyOf, detect's from) with the body's fields laid over
-// it, a blank key keeping the saved one: so a save with a Chat URL of the
-// caller's, or a test, list, models, detect or balance asked at one,
+// (id, a copy's copyOf, detect's from, or, for a save with no id, the one
+// its preset or name falls on: adminSaveID) with the body's fields laid
+// over it, a blank key keeping the saved one: so a save with a Chat URL of
+// the caller's, or a test, list, models, detect or balance asked at one,
 // would hand the caller the user's key, which the API never tells
 // ("key" is not one of its actions). A field of the body is let through
 // when it is in adminProviderFree (names, models, limits and the
@@ -425,14 +427,28 @@ func adminKeepsWhereKeysGo(w http.ResponseWriter, r *http.Request) bool {
 	for k, v := range raw {
 		in[strings.ToLower(k)] = v
 	}
+	str := func(name string) (s string) {
+		_ = json.Unmarshal(in[name], &s) // the handler refuses one that isn't
+		return s
+	}
+	ids := []string{str("id"), str("copyof"), str("from")}
+	if r.PathValue("action") == "save" {
+		var beside bool
+		if _ = json.Unmarshal(in["new"], &beside); !beside {
+			ids = append(ids, adminSaveID(str))
+		}
+	}
 	var saved []map[string]any
-	for _, name := range []string{"id", "copyof", "from"} {
-		var id string
-		if json.Unmarshal(in[name], &id) != nil || strings.TrimSpace(id) == "" {
+	for _, id := range ids {
+		if id = strings.ToLower(strings.TrimSpace(id)); id == "" {
 			continue
 		}
-		p, err := provider.Find(strings.TrimSpace(id))
+		p, err := provider.Find(id)
 		if err != nil || p == nil {
+			if adminRemovedAccount(id) {
+				adminError(w, http.StatusForbidden, strconv.Quote(id)+" is an account removed from magpie: add it again in the app first")
+				return false
+			}
 			continue
 		}
 		low, ok := adminProviderFields(p)
@@ -463,6 +479,38 @@ func adminKeepsWhereKeysGo(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+// adminSaveID is the id a save that isn't of a new provider goes under,
+// which its body may leave out: the preset's then, which the handler looks
+// up and lays the body over as if it was given, else what provider.Save
+// makes of the name, whose provider it replaces. "" when that is a new
+// one. str reads a field of the body.
+func adminSaveID(str func(string) string) string {
+	id, name := str("id"), str("name")
+	if pr, err := provider.FromPreset(str("preset")); err == nil &&
+		str("chat") == "" && str("responses") == "" && str("anthropic") == "" && str("gemini") == "" {
+		id, name = cmp.Or(id, pr.ID), cmp.Or(name, pr.Name)
+	}
+	// a rename is saved under the id it had, a blank one too
+	if from := str("from"); from != "" {
+		id = from
+	}
+	if id = strings.TrimSpace(id); id != "" {
+		return id
+	}
+	id = provider.Slug(strings.TrimSpace(name))
+	if p, err := provider.Find(id); err == nil && p.ID != id {
+		return "" // one of that name under another id stays as it is
+	}
+	return id
+}
+
+// adminRemovedAccount is whether id is an account the user removed from
+// magpie. provider.Find doesn't find it, but what is saved under it is kept,
+// its proxies too, for when the user adds it again.
+func adminRemovedAccount(id string) bool {
+	return slices.ContainsFunc(provider.Hidden(), func(p provider.Provider) bool { return p.ID == id })
 }
 
 // adminProviderFields is a saved provider as JSON, its field names

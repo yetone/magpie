@@ -3282,8 +3282,9 @@ lists on a key whose group has another such key, and `add-key` or
 `group-key` into such a group, is 403 too (the caller's own key aside):
 else setting a plain key's models, limits or masking would set the
 managing key's (`TestAdminAPILeavesKeptKeysOfAGroup`). A provider action
-lays its body over the saved provider it names (`id`, `copyOf`, `from`),
-a blank key keeping the saved one, so a body that changes where that
+lays its body over the saved provider it names (`id`, `copyOf`, `from`;
+for a save with no `id` and not `new`, the one its preset or its name falls
+on, `adminSaveID`), a blank key keeping the saved one, so a body that changes where that
 provider's requests go (a URL, `base`, headers, `authHeader`, proxy,
 addresses, certificates, type, …) is 403 (`adminKeepsWhereKeysGo`): else a
 save, test, list, models, detect or balance at the caller's own host would
@@ -3291,7 +3292,10 @@ send it the saved key the API never tells. Only the fields in
 `adminProviderFree` (name, icon, a key of the caller's, models, routing
 among its keys, limits, retries, prices, the actions' own parameters) may
 differ from the saved value; a field added later is held until listed
-(`TestAdminAPIKeepsWhereSavedKeysGo`). Both guards read the body with
+(`TestAdminAPIKeepsWhereSavedKeysGo`,
+`TestAdminAPISaveWithNoIDKeepsWhereKeysGo`). An account the user removed
+from magpie is 403 whatever the body: its proxy is kept for when it is
+added again (`TestAdminAPILeavesARemovedAccount`). Both guards read the body with
 `adminBody`, which answers 400 to anything but one JSON object giving each
 name once, at any depth: the handler decodes the first value and merges a
 map or object given twice, so a guard that lets through a body it can't
