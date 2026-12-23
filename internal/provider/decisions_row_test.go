@@ -51,12 +51,6 @@ func TestOpenAIDecisionModelsRow(t *testing.T) {
 		if got := p.OpenAIDecisionModels(); got != nil {
 			t.Errorf("%s has a Decisions row: %q", name, got)
 		}
-		if p.OpenAIDecisionsURL() != "" {
-			t.Errorf("%s has a Decisions endpoint", name)
-		}
-	}
-	if u := (Provider{ID: "o", Key: "sk", Chat: "https://api.openai.com/v1"}).OpenAIDecisionsURL(); u != "https://api.openai.com/v1/decisions" {
-		t.Fatalf("endpoint %q", u)
 	}
 }
 
@@ -112,9 +106,6 @@ func TestEndpointsTestAsksDecisions(t *testing.T) {
 	t.Cleanup(srv.Close)
 	p := Provider{ID: "oai", Name: "OpenAI Decisions API", Key: "sk", Chat: srv.URL + "/v1", Decisions: srv.URL + "/v1",
 		Models: []string{"gpt-6-sol"}, DecisionIDs: []string{"gpt-6-luna-pro"}, HiddenAPIModels: []string{"gpt-6-luna"}}
-	if u := p.OpenAIDecisionsURL(); u != srv.URL+"/v1/decisions" {
-		t.Fatalf("endpoint %q", u)
-	}
 	decisions := func(rs []Result) (out []Result) {
 		for _, r := range rs {
 			if r.Protocol == "decisions" {

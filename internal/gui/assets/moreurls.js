@@ -6,7 +6,8 @@
 // as before), OpenAI, or Volcengine Ark. Empty and Auto change nothing.
 // app.js imports this as the fold is drawn, so it weighs nothing on the
 // core. The media pair goes into the draft only once changed: a save that
-// leaves it out keeps what was saved.
+// leaves it out keeps what was saved. One with a Decisions URL saved
+// (provider.TakesDecisions) has it over them, from decisionsurl.js.
 window.moreURLFields = function (p) {
   const mu = input(draft.modelsURL, "https://…/v1/models", "url");
   mu.oninput = () => { draft.modelsURL = mu.value; };
@@ -19,8 +20,10 @@ window.moreURLFields = function (p) {
   api.setAttribute("aria-label", t("Image and video format"));
   const pair = el("div", "pair media-ask");
   pair.append(api, u);
-  return [
+  const out = [
     ...field(t("Models URL"), mu, t("Where the vendor lists its models, when that isn't under the base URL; asked with the key")),
     ...field(t("Image and video URL"), pair, t("Where the vendor serves images and videos, if not under the base URL, and the format it takes")),
   ];
+  if (p ? p.takesDecisions : draft.decisions) import("./decisionsurl.js").then(() => { if (out[0].isConnected && draft) out[0].before(...decisionsRow(draft)); }, statusErr);
+  return out;
 };

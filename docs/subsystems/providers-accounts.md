@@ -558,10 +558,18 @@ the base + `/decisions`; `/v1` is added only to OpenAI's bare host,
 `TestDecisionsOpenAIBareHost`). Empty, the default and every
 provider saved before it, nothing changes: no preset fills it, so a Chat
 URL moved to a relay never leaves the key's decisions at OpenAI's host.
-The editor shows it under Advanced (`decisionsurl.js`) for an OpenAI key's
-provider (`TakesDecisions`: the openai preset, a Chat URL on
-`api.openai.com`, or one set already), the Chat URL as its placeholder,
-and Advanced opens with it set; a save that leaves it out (any other
+The editor shows and changes it on Endpoints' Decisions row
+(`decisionsAt` in `decisionsurl.js`; new_niu_ma on X: the address and its
+Test were there and the field at the foot of Advanced) for an OpenAI
+key's provider (`TakesDecisions`: the openai preset, a Chat URL on
+`api.openai.com`, or one set already): the base, as the OpenAI and
+Responses rows show theirs, until its pencil or the address is pressed,
+then a field. Enter or leaving it keeps what is typed, Escape what was
+there, a pasted `/decisions` is dropped as it is on a save
+(`DecisionsBaseOf`), emptied it is the default again, and a key whose Chat
+URL is not OpenAI's says Not set. A custom provider has no Endpoints: one
+with it set has it under More endpoints (`decisionsRow`). A save that
+leaves it out (any other
 provider's editor) keeps it, and an empty one clears it. It is synced
 with the provider's URLs (`keyAndListFields`), counts among its own hosts
 for `InsecureTLS`, a pinned certificate, Only on this device and Send
@@ -572,6 +580,7 @@ Endpoints' Test asks the Decisions API (below).
 `TestDecisionsBaseOwners`, `TestDecisionsURLDecider`,
 `TestDecisionsURLAsksThere`, `TestDecisionsURLBesideRelayChat`,
 `TestDecisionsURLClassifier`, `TestProviderDecisionsURL`,
+`TestDecisionsTestAsksWhereRequestsGo`,
 `provider-decisions-url.test.cjs`.
 
 An OpenAI key's provider has a Decisions models row among its kind rows
@@ -596,8 +605,7 @@ alone), the gateway's `servesDecision` serves a bare id on
 terminal's (`openClassifier`). With nothing saved, the row is
 `gpt-6-luna`, ticked, so nothing changes for a key saved before it. The
 Endpoints row has a Decisions line under the chat ones
-(`providerJSON.decisionsUrl`, `OpenAIDecisionsURL`; the Decisions URL
-typed moves it), and Endpoints' Test asks the Decisions API too
+(`decisionsAt`, above), and Endpoints' Test asks the Decisions API too
 (`testDecisions`, protocol `decisions`): the smallest System One question
 through `AskSystemOne`, with the first ticked model, as the form stands
 before a Save (`typed` takes the row and the Decisions URL); with none

@@ -20,12 +20,14 @@ const testBody = (p) => {
 // result in each endpoint's slot
 window.endpointTest = async (p, slots) => {
   for (const s of Object.values(slots)) { s.className = "res wait"; s.textContent = "…"; if (s.nextElementSibling?.classList.contains("copy")) s.nextElementSibling.remove(); }
+  const at = draft?.decisions;
   try {
     const r = await provTest(p.id, testBody(p));
     for (const x of r.results) {
-      // the Decisions API's row is keyed by its address (decisionsurl.js)
-      const s = slots[x.protocol === "decisions" ? "decisionsUrl" : x.protocol];
-      if (!s) continue;
+      // the Decisions API's row is keyed by its address (decisionsurl.js);
+      // one changed since isn't the one tested
+      const dec = x.protocol === "decisions", s = slots[dec ? "decisionsUrl" : x.protocol];
+      if (!s || dec && draft?.decisions !== at) continue;
       s.nextElementSibling?.classList.contains("copy") && s.nextElementSibling.remove();
       if (x.unserved) {
         // the vendor serves this key nothing on this API (sub2api's
@@ -47,6 +49,8 @@ window.endpointTest = async (p, slots) => {
       s.nextElementSibling?.classList.contains("copy") && s.nextElementSibling.remove();
       if (!x.ok) s.after(copyBtn(x.status ? `${x.status} · ${x.error}` : x.error, t("Error")));
     }
+    // one nothing was asked at (a relay's key given no Decisions URL)
+    for (const s of Object.values(slots)) if (s.classList.contains("wait")) { s.className = "res"; s.textContent = ""; }
   } catch (e) { for (const s of Object.values(slots)) { s.className = "res"; s.textContent = ""; } testErr(e); }
 };
 

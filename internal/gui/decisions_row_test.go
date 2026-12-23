@@ -15,9 +15,8 @@ import (
 // one now, gpt-6-luna in it, with the ids the user added by hand, which a
 // Save keeps (and keeps when it leaves them out); the ticked ones are what
 // a routing group's classifier picker lists in its System One section
-// (groups.decisions), apart from the decision APIs (groups.deciders),
-// and the editor's Endpoints shows where they are asked. Nothing is sent
-// anywhere: a Save asks no vendor.
+// (groups.decisions), apart from the decision APIs (groups.deciders).
+// Nothing is sent anywhere: a Save asks no vendor.
 func TestDecisionsRowSaved(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -49,8 +48,8 @@ func TestDecisionsRowSaved(t *testing.T) {
 	}
 	base := `"id":"oai","name":"OpenAI Decisions API","key":"sk-o","chat":"https://api.openai.com/v1","models":["gpt-6-sol"]`
 	post(`{` + base + `,"new":true}`)
-	if got := info(); !slices.Equal(got.DecisionModels, []string{"gpt-6-luna"}) || !got.APIModels || got.DecisionsURL != "https://api.openai.com/v1/decisions" {
-		t.Fatalf("a new key's row %v, shown %v, at %q", got.DecisionModels, got.APIModels, got.DecisionsURL)
+	if got := info(); !slices.Equal(got.DecisionModels, []string{"gpt-6-luna"}) || !got.APIModels {
+		t.Fatalf("a new key's row %v, shown %v", got.DecisionModels, got.APIModels)
 	}
 	if got := refs(groupsState().Decisions); !slices.Equal(got, []string{"oai/gpt-6-luna"}) {
 		t.Fatalf("the classifier's System One section %v", got)

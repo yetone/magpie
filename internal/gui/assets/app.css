@@ -5063,6 +5063,15 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .ep { display: flex; align-items: center; gap: 8px; height: 24px; min-width: 0; }
 .ep .pl { flex: none; width: 64px; font-size: 11.5px; color: var(--muted); }
 .ep code { color: var(--fg-2); font-size: 11.5px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: text; -webkit-user-select: text; cursor: text; }
+/* an address changed on its own row (decisionsurl.js): text as the others
+   are till its pencil is pressed, then a field whose text starts there */
+.ep-at { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ep-at:has(input) { flex: 1; }
+/* a long refusal gives way: it was drawn over the pencil in a narrow window */
+.ep-at ~ .res.bad { flex-shrink: 1; min-width: 0; }
+.ep-at .unset { font-family: inherit; color: var(--muted); cursor: default; }
+.ep .key-edit:not(:hover) { color: var(--faint); }
+.editor .ep input { height: 24px; margin-left: -8px; padding: 0 7px; font-size: 11.5px; font-family: var(--code-font, var(--code)); }
 .imp-bal { color: var(--fg-2); font-size: 11.5px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .res { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--pill); color: var(--muted); }
 .res:empty { display: none; }
@@ -6231,6 +6240,8 @@ body.panel .modal { padding: 16px 12px; }
   body.web .connect .val { height: auto; min-height: 44px; }
   body.web input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
   body.web textarea, body.web select { font-size: 16px; min-height: 44px; }
+  /* the row makes room for its field, which was drawn over the address above */
+  body.web .ep:has(input) { height: auto; }
   body.web { --field-h: 44px; } /* the height above, for the names beside such a field */
   /* a field beside its Off/On keeps to the switch's height, .opt's 28px
      here and the .segs' 2px round it, not the 44px above ([type] outweighs

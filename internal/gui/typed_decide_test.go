@@ -17,7 +17,7 @@ func TestTypedDecideIsItsRoot(t *testing.T) {
 		"https://relay.example/v1/systemone/":    "https://relay.example/v1",
 		"":                                       "",
 	} {
-		if got := typed(saved, provider.Provider{Decide: in}, nil, nil, nil).Decide; got != want {
+		if got := typed(saved, provider.Provider{Decide: in}, nil, nil, nil, nil).Decide; got != want {
 			t.Errorf("typed %q: asked at %q, want %q", in, got, want)
 		}
 	}

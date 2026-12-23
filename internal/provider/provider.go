@@ -2579,6 +2579,13 @@ func ownNetwork(hostport string) bool {
 // and Responses'), which a base given whole is cut of (openAIBase).
 var openAIEndpoints = [...]string{"/chat/completions", "/responses"}
 
+// DecisionsBaseOf is u, a Decisions URL typed in an editor, as a save
+// keeps it: the base /decisions is asked under, so a test before the save
+// asks where a request will after it.
+func DecisionsBaseOf(u string) string {
+	return decisionsBase(strings.TrimRight(WithScheme(u, "https"), "/"))
+}
+
 // decisionsBase is u, a Decisions base, without the /decisions a user may
 // have pasted with it (…/v1/decisions is …/v1), so the endpoint is asked
 // once; any case, a trailing slash or none.

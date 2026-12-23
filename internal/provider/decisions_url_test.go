@@ -23,6 +23,10 @@ func TestDecisionsURLNormalized(t *testing.T) {
 		if got := normalize(Provider{ID: "test", Decisions: in}).Decisions; got != want {
 			t.Errorf("normalize(%q).Decisions = %q, want %q", in, got, want)
 		}
+		// typed in an editor and tested before a Save, it is the same base
+		if got := DecisionsBaseOf(in); got != want {
+			t.Errorf("DecisionsBaseOf(%q) = %q, want %q", in, got, want)
+		}
 	}
 	// Vertex is asked at its project's address alone
 	v := normalize(Provider{ID: "v", Vertex: &Vertex{Project: "p", Location: "global"}, Decisions: "https://api.openai.com/v1"})

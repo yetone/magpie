@@ -19,7 +19,6 @@ function providerFor(saved) {
     models: [{ id: "gpt-6-sol", name: "gpt-6-sol", on: true }], chosen: [], fetched, agents: [], fallback: [], headers: {},
     key: { set: true, masked: "sk-…one", optional: false }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "", ready: true,
     takesDecisions: true, apiModels: 1, decisionModels: ["gpt-6-luna"], decisionIds: saved.decisionIds, hiddenApiModels: saved.hiddenApiModels,
-    decisionsUrl: "https://api.openai.com/v1/decisions",
   };
 }
 
@@ -114,7 +113,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // Endpoints: a Decisions row with its own result, its Test the form unsaved
           const ep = editor.locator(".eps .ep", { hasText: "Decisions" });
-          assert.match(await ep.locator("code").innerText(), /^https:\/\/api\.openai\.com\/v1\/decisions$/);
+          assert.equal(await ep.locator("code").innerText(), "https://api.openai.com/v1", "its address as OpenAI's row shows its own");
+          assert.equal(await editor.locator(".eps .ep", { hasText: "OpenAI" }).first().locator("code").innerText(), "https://api.openai.com/v1");
           await editor.locator('.eps button[data-tests="openai"]').click();
           await ep.locator(".res.bad").waitFor();
           assert.equal(seen.tests.length, 1);
@@ -123,13 +123,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.match(await ep.locator(".res").innerText(), /404/);
           assert.equal(await editor.locator(".eps .ep", { hasText: "OpenAI" }).first().locator(".res.ok").count() > 0, true, "chat's result in its own slot");
 
-          // a Decisions URL typed under Advanced moves its Endpoints row with it
-          await editor.locator("details.advanced summary").first().click();
-          const durl = editor.locator("input.decisions-url");
-          await durl.fill("https://dec.example.com/v1");
-          assert.equal(await ep.locator("code").innerText(), "https://dec.example.com/v1/decisions");
-          await durl.fill("");
-          assert.equal(await ep.locator("code").innerText(), "https://api.openai.com/v1/decisions");
+          // its address is changed on the row, the result there gone with it
+          await ep.locator(".key-edit").click();
+          await ep.locator("input.decisions-url").fill("https://dec.example.com/v1");
+          await ep.locator("input.decisions-url").press("Enter");
+          assert.equal(await ep.locator("code").innerText(), "https://dec.example.com/v1");
+          assert.equal(await ep.locator(".res").innerText(), "", "the 404 was the other address's");
+          await ep.locator("code").click();
+          await ep.locator("input.decisions-url").fill("");
+          await ep.locator("input.decisions-url").press("Enter");
+          assert.equal(await ep.locator("code").innerText(), "https://api.openai.com/v1");
 
           await editor.getByRole("button", { name: w.save, exact: true }).click();
           for (const end = Date.now() + 5000; !seen.saves.length && Date.now() < end;) await new Promise((r) => setTimeout(r, 25));
