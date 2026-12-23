@@ -482,7 +482,23 @@ func (t *sshTunnel) dial(ctx context.Context, addr string) (net.Conn, error) {
 	if c, err = t.conn(ctx); err != nil {
 		return nil, err
 	}
-	return c.DialContext(ctx, "tcp", addr)
+	up, err = c.DialContext(ctx, "tcp", addr)
+	if err != nil && hungUpOnOpen(err) {
+		err = fmt.Errorf("%w: %w", errHungUpOnOpen, err)
+	}
+	return up, err
+}
+
+// errHungUpOnOpen is a server that let magpie log in twice and ended the
+// connection each time it was asked to forward, as macOS 27's sshd does
+// for AllowTcpForwarding no: it won't forward, like a refusal.
+var errHungUpOnOpen = errors.New("the SSH server hung up when asked to forward")
+
+// hungUpOnOpen is whether err, from opening a channel, is the connection
+// ending before the answer: io.EOF itself since x/crypto 0.62, a packet of
+// no type before it. A login cut off wraps its EOF and never comes here.
+func hungUpOnOpen(err error) bool {
+	return err == io.EOF || strings.Contains(err.Error(), "in response to channel open")
 }
 
 // serve is one SOCKS5 client of the tunnel: its login checked, then one
@@ -570,9 +586,7 @@ func (t *sshTunnel) serve(c net.Conn) {
 			if open.Reason == ssh.Prohibited {
 				code = 2
 			}
-		} else if strings.Contains(err.Error(), "in response to channel open") {
-			// the server hung up on the forward, as macOS 27's sshd
-			// does: it won't forward, like a refusal
+		} else if errors.Is(err, errHungUpOnOpen) {
 			code = 2
 		}
 		socksReply(c, code)

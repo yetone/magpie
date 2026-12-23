@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -145,6 +146,50 @@ func TestSSHProxySaysWhyItFailed(t *testing.T) {
 		var why *Why
 		if !errors.As(err, &why) || !strings.Contains(why.Why, c.want) {
 			t.Errorf("%s: %v, want a Why with %q", c.name, err, c.want)
+		}
+	}
+}
+
+// A server that logs magpie in and won't forward says so on the tunnel's
+// local end, whether it refuses the channel or hangs up on it; one that
+// hangs up before the login is done is a plain failure.
+func TestSSHProxyThatWontForward(t *testing.T) {
+	clearProxyEnv(t)
+	cut, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cut.Close() })
+	go func() {
+		for {
+			c, err := cut.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	urlOf := func(how string) string {
+		return sshtest.Start(t, sshtest.Options{User: "root", Pass: "pw", Forward: how}).URL
+	}
+	for _, c := range []struct{ id, url, want string }{
+		{"pxprohibit", urlOf("prohibit"), "not allowed by ruleset"},
+		{"pxhangup", urlOf("hangup"), "not allowed by ruleset"},
+		{"pxcut", "ssh://" + cut.Addr().String(), "general SOCKS server failure"},
+	} {
+		saveProxies(t, settings.NamedProxy{ID: c.id, Name: c.id, URL: c.url, User: "root", Pass: "pw"})
+		addr, ok := settings.ResolveProxy("@" + c.id)
+		u, err := url.Parse(addr)
+		if !ok || err != nil {
+			t.Fatalf("%s resolved to %q (%v)", c.id, addr, err)
+		}
+		conn, err := DialSOCKS(context.Background(), u, "vendor.example:80")
+		if err == nil {
+			conn.Close()
+			t.Fatalf("%s: forwarded", c.id)
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.id, err, c.want)
 		}
 	}
 }
