@@ -67,7 +67,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width: Math.round(1100 / zoom), height: 600 }, deviceScaleFactor: zoom });
         await ctx.addInitScript((p) => { Object.defineProperty(Navigator.prototype, "platform", { get: () => p }); }, platform);
         const page = await ctx.newPage();
-        page.on("pageerror", (e) => errors.push(e.message));
+        // a stop of the sweep between fitTop's steps lays the header out twice in
+        // a frame, which WebKit alone calls an error (#3479)
+        page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
         await page.route("**/*", server(lang));
         await page.goto("http://magpie.test/");
         await page.waitForSelector("#nav button.on");
