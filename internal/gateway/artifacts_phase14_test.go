@@ -181,6 +181,7 @@ func TestPhase14CallWSHoldTurnTogglesServerVADAndCommitRestores(t *testing.T) {
 	}
 
 	v.u.waitSent(t, `"input_audio_buffer.commit"`)
+	v.u.waitTaken(t, 3) // none refused
 	var sawNullVAD, sawRestoredVAD, sawFrame, sawCommit bool
 	for _, raw := range v.u.sent() {
 		var ev map[string]any
@@ -189,7 +190,9 @@ func TestPhase14CallWSHoldTurnTogglesServerVADAndCommitRestores(t *testing.T) {
 		}
 		if ev["type"] == "session.update" {
 			if sess, ok := ev["session"].(map[string]any); ok {
-				if sess["turn_detection"] == nil {
+				audio, _ := sess["audio"].(map[string]any)
+				in, _ := audio["input"].(map[string]any)
+				if vad, said := in["turn_detection"]; said && vad == nil {
 					sawNullVAD = true
 				} else if sawNullVAD {
 					sawRestoredVAD = true

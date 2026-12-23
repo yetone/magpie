@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -22,20 +23,46 @@ import (
 )
 
 // callVendor is a vendor with an OpenAI Realtime API and Gemini Live. It keeps
-// every frame it was sent and answers as say has it.
+// every frame it was sent and answers as say has it. At /v1/realtime and at
+// OpenRouter's address it takes what OpenAI does now and refuses its beta
+// (callVoiceRefusal); at DashScope's it takes anything.
 type callVendor struct {
 	mu     sync.Mutex
 	opened []*http.Request
 	frames []string
+	taken  []string      // the sessions of the session.updates it didn't refuse
 	closed chan struct{} // one for each session that ended
 	say    func(frame string) []string
+}
+
+// callVoiceRefusal is what OpenAI answers a session.update it doesn't take
+// with, "" for one it does: its RealtimeSessionCreateRequestGA has a type
+// and none of the beta's fields, and a voice is refused, with all that came
+// with it, once the model has spoken.
+func callVoiceRefusal(frame string, spoke bool) string {
+	refuse := func(code, field string) string {
+		return `{"type":"error","error":{"type":"invalid_request_error","code":"` + code + `","message":"refused","param":"` + field + `"}}`
+	}
+	sess := gjson.Get(frame, "session")
+	if sess.Get("type").String() != "realtime" {
+		return refuse("missing_required_parameter", "session.type")
+	}
+	for f := range sess.Map() {
+		if !slices.Contains([]string{"type", "output_modalities", "instructions", "audio", "tools", "tool_choice"}, f) {
+			return refuse("unknown_parameter", "session."+f)
+		}
+	}
+	if spoke && sess.Get("audio.output.voice").Exists() {
+		return refuse("cannot_update_voice", "session.audio.output.voice")
+	}
+	return ""
 }
 
 func (u *callVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if strings.HasPrefix(r.URL.Path, "/ws/google.ai.generativelanguage.") {
 		key = r.Header.Get("x-goog-api-key")
-	} else if r.URL.Path != "/v1/realtime" {
+	} else if !slices.Contains([]string{"/v1/realtime", "/api/alpha/realtime", "/api-ws/v1/realtime"}, r.URL.Path) {
 		http.NotFound(w, r)
 		return
 	}
@@ -54,6 +81,13 @@ func (u *callVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.CloseNow()
 	c.SetReadLimit(32 << 20)
 	ctx := context.Background()
+	current, spoke := strings.HasSuffix(r.URL.Path, "/realtime") && !strings.HasPrefix(r.URL.Path, "/api-ws/"), false
+	if current && r.Header.Get("OpenAI-Beta") != "" {
+		// the handshake is taken, and then the session closed
+		c.Write(ctx, websocket.MessageText, []byte(`{"type":"error","error":{"type":"invalid_request_error","code":"beta_api_shape_disabled","message":"refused"}}`))
+		c.Close(4000, "invalid_request_error.beta_api_shape_disabled")
+		return
+	}
 	for {
 		_, b, err := c.Read(ctx)
 		if err != nil {
@@ -62,7 +96,18 @@ func (u *callVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		u.mu.Lock()
 		u.frames = append(u.frames, string(b))
 		u.mu.Unlock()
-		for _, a := range u.say(string(b)) {
+		says := u.say(string(b))
+		if gjson.GetBytes(b, "type").String() == "session.update" {
+			if no := callVoiceRefusal(string(b), spoke); current && no != "" {
+				says = []string{no}
+			} else {
+				u.mu.Lock()
+				u.taken = append(u.taken, gjson.GetBytes(b, "session").Raw)
+				u.mu.Unlock()
+			}
+		}
+		for _, a := range says {
+			spoke = spoke || strings.Contains(a, "audio.delta")
 			if c.Write(ctx, websocket.MessageText, []byte(a)) != nil {
 				return
 			}
@@ -74,6 +119,21 @@ func (u *callVendor) sent() []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return slices.Clone(u.frames)
+}
+
+// waitTaken waits for the nth session.update the vendor took.
+func (u *callVendor) waitTaken(t *testing.T, n int) gjson.Result {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		u.mu.Lock()
+		taken := slices.Clone(u.taken)
+		u.mu.Unlock()
+		if len(taken) >= n {
+			return gjson.Parse(taken[n-1])
+		}
+	}
+	t.Fatalf("the vendor didn't take %d session.updates; it was sent %q", n, u.sent())
+	return gjson.Result{}
 }
 
 func (u *callVendor) sessions() int {
@@ -121,8 +181,8 @@ func callVoiceOpenAISays(frame string) []string {
 		}
 	case "response.create":
 		return []string{
-			`{"type":"response.audio.delta","delta":"AQACAA=="}`,
-			`{"type":"response.audio_transcript.delta","delta":"Sunny 22C"}`,
+			`{"type":"response.output_audio.delta","delta":"AQACAA=="}`,
+			`{"type":"response.output_audio_transcript.delta","delta":"Sunny 22C"}`,
 			`{"type":"response.done","response":{"status":"completed","usage":{"input_tokens":100,"output_tokens":20,"input_token_details":{"cached_tokens":40}}}}`,
 		}
 	}
@@ -148,6 +208,7 @@ type callVoicePage struct {
 	art        string
 	page, tok  string
 	callID, ws string
+	up         string // the vendor's address
 }
 
 func callVoiceServe(t *testing.T, say func(string) []string) *callVoicePage {
@@ -172,7 +233,7 @@ func callVoiceServe(t *testing.T, say func(string) []string) *callVoicePage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := &callVoicePage{u: u, art: a.ID}
+	v := &callVoicePage{u: u, art: a.ID, up: up.URL}
 	if v.page, err = artifact.PageToken(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -315,10 +376,170 @@ func TestPhase11CallRealtimeOpenAIAndBargeInAndTools(t *testing.T) {
 	if ev := callVoiceUntil(t, c, "reply"); ev.Get("text").String() != "Sunny 22C" {
 		t.Fatalf("reply %s", ev)
 	}
-	if f := v.u.waitSent(t, `"session.update"`); gjson.Get(f, "session.voice").String() != "shimmer" {
-		t.Fatalf("the voice asked for: %s", f)
+	if sess := v.u.waitTaken(t, 1); sess.Get("audio.output.voice").String() != "shimmer" || sess.Get("tools.0.name").String() != "weather" {
+		t.Fatalf("the session asked for: %s", sess)
 	}
 	v.u.waitSent(t, `"response.cancel"`)
+}
+
+// OpenAI ended the beta of its Realtime API on 2026-05-12: a session that
+// asks for it is closed. A call asks for the API as it is now, and goes on:
+// what is said is heard, written down and answered aloud.
+func TestCallVoiceOpenAICurrentAPI(t *testing.T) {
+	v := callVoiceServe(t, callVoiceOpenAISays)
+	c := v.open(t, callVoiceOpenAI, map[string]any{"language": "ja"})
+	sess := v.u.waitTaken(t, 1)
+	for at, want := range map[string]string{
+		"type":                            `"realtime"`,
+		"output_modalities":               `["audio"]`,
+		"audio.input.format":              `{"rate":24000,"type":"audio/pcm"}`,
+		"audio.output.format":             `{"rate":24000,"type":"audio/pcm"}`,
+		"audio.input.turn_detection.type": `"server_vad"`,
+		"audio.input.transcription":       `{"model":"gpt-transcribe"}`,
+		"audio.output.voice":              `"alloy"`,
+		"tools":                           "",
+	} {
+		if got := sess.Get(at).Raw; got != want {
+			t.Errorf("%s is %s, not %s", at, got, want)
+		}
+	}
+	if in := sess.Get("instructions").String(); !strings.Contains(in, "Be helpful") || !strings.Contains(in, "ja") {
+		t.Errorf("instructions %q", in)
+	}
+	v.u.mu.Lock()
+	beta := v.u.opened[0].Header.Get("OpenAI-Beta")
+	v.u.mu.Unlock()
+	if beta != "" {
+		t.Errorf("OpenAI-Beta: %s", beta)
+	}
+	callVoiceSend(t, c, map[string]any{"type": "audio", "data": "AAABAA=="})
+	if ev := callVoiceUntil(t, c, "user"); ev.Get("text").String() != "check Tokyo weather" {
+		t.Errorf("user %s", ev)
+	}
+	callVoiceSend(t, c, map[string]any{"type": "commit"})
+	callVoiceUntil(t, c, "audio")
+	if ev := callVoiceUntil(t, c, "reply"); ev.Get("text").String() != "Sunny 22C" {
+		t.Errorf("reply %s", ev)
+	}
+}
+
+// OpenAI refuses the whole of an update that names a voice once the model
+// has spoken. A page's new language, and a turn it holds, still get there.
+func TestCallVoiceSettingsOnceItSpoke(t *testing.T) {
+	v := callVoiceServe(t, callVoiceOpenAISays)
+	c := v.open(t, callVoiceOpenAI, nil)
+	v.u.waitTaken(t, 1)
+	callVoiceSend(t, c, map[string]any{"type": "config", "voice": "airy"})
+	if sess := v.u.waitTaken(t, 2); sess.Get("audio.output.voice").String() != "shimmer" {
+		t.Errorf("a new voice before it spoke: %s", sess)
+	}
+	callVoiceSend(t, c, map[string]any{"type": "text", "text": "hi"})
+	callVoiceUntil(t, c, "reply")
+	callVoiceSend(t, c, map[string]any{"type": "config", "voice": "rounded", "language": "fr"})
+	if sess := v.u.waitTaken(t, 3); !strings.Contains(sess.Get("instructions").String(), "fr") {
+		t.Errorf("a new language: %s", sess)
+	}
+	callVoiceSend(t, c, map[string]any{"type": "holdTurn", "held": true})
+	if vad := v.u.waitTaken(t, 4).Get("audio.input.turn_detection"); vad.Raw != "null" {
+		t.Errorf("a held turn's detection: %q", vad.Raw)
+	}
+}
+
+// Each other vendor on the Realtime API is asked as its own docs have it:
+// DashScope in the beta's shape, OpenRouter in OpenAI's current one, with
+// the transcript and the voice only of a model that takes them.
+func TestCallVoiceOtherVendors(t *testing.T) {
+	const flat, now = `{"modalities":["text","audio"],"voice":"alloy","input_audio_format":"pcm16","output_audio_format":"pcm16","input_audio_transcription":{"model":"whisper-1"}}`,
+		`{"type":"realtime","output_modalities":["audio"]}`
+	for _, tc := range []struct{ model, path, beta, sess, heard, voice string }{
+		{"ds/qwen3-omni-flash-realtime", "/api-ws/v1/realtime", "realtime=v1", flat, "", ""},
+		{"or/openai/gpt-realtime-2.1", "/api/alpha/realtime", "", now, `{"model":"gpt-transcribe"}`, `"alloy"`},
+		{"or/elevenlabs/realtime-v1-mini", "/api/alpha/realtime", "", now, `{}`, ""},
+		{"or/qwen/qwen-audio-3.1-realtime-plus", "/api/alpha/realtime", "", now, "", ""},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			v := callVoiceServe(t, func(frame string) []string {
+				if tc.beta == "" || gjson.Get(frame, "type").String() != "response.create" {
+					return callVoiceOpenAISays(frame)
+				}
+				// the beta's names, which DashScope's events have
+				return []string{
+					`{"type":"response.audio.delta","delta":"AQACAA=="}`,
+					`{"type":"response.audio_transcript.delta","delta":"Sunny 22C"}`,
+					`{"type":"response.done","response":{"status":"completed"}}`,
+				}
+			})
+			addr := strings.TrimPrefix(v.up, "http://")
+			v.s.client = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			}}}
+			id, model, _ := strings.Cut(tc.model, "/")
+			p := provider.Provider{ID: id, Name: id, Key: "sk-voice", Chat: "http://openrouter.ai/api/v1", Models: []string{model}}
+			if id == "ds" {
+				p.Chat = "http://dashscope.aliyuncs.com/compatible-mode/v1"
+			}
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			c := v.open(t, tc.model, nil)
+			sess := v.u.waitTaken(t, 1)
+			for at, want := range gjson.Parse(tc.sess).Map() {
+				if got := sess.Get(at).Raw; got != want.Raw {
+					t.Errorf("%s is %s, not %s", at, got, want.Raw)
+				}
+			}
+			if got := sess.Get("audio.input.transcription").Raw; got != tc.heard {
+				t.Errorf("transcription %s, not %s", got, tc.heard)
+			}
+			if got := sess.Get("audio.output.voice").Raw; got != tc.voice {
+				t.Errorf("voice %s, not %s", got, tc.voice)
+			}
+			v.u.mu.Lock()
+			opened := v.u.opened[0]
+			v.u.mu.Unlock()
+			if got := opened.Header.Get("OpenAI-Beta"); got != tc.beta || opened.URL.Path != tc.path {
+				t.Errorf("opened %s with OpenAI-Beta %q", opened.URL.Path, got)
+			}
+			callVoiceSend(t, c, map[string]any{"type": "text", "text": "hi"})
+			callVoiceUntil(t, c, "audio")
+			if ev := callVoiceUntil(t, c, "reply"); ev.Get("text").String() != "Sunny 22C" {
+				t.Errorf("reply %s", ev)
+			}
+		})
+	}
+}
+
+// Which vendors take OpenAI's current API, and what writes the viewer's
+// words down: never a model the user turned off.
+func TestCallVoiceCurrentAPI(t *testing.T) {
+	fresh(t)
+	at := func(base, model string) *realtimeCallTarget {
+		return &realtimeCallTarget{Protocol: callProtoOpenAIRealtime, Provider: provider.Provider{ID: "p", Chat: base}, Model: model}
+	}
+	for _, tc := range []struct {
+		base, model string
+		now         bool
+		heard       string
+	}{
+		{"https://api.openai.com/v1", "gpt-realtime-2.1", true, "gpt-transcribe"},
+		{"https://api.openai.com/v1", "ft-realtime", true, "gpt-transcribe"},
+		{"https://r.openai.azure.com/openai/v1", "my-realtime", true, "whisper-1"},
+		{"https://relay.example/v1", "gpt-realtime", true, "gpt-transcribe"},
+		{"https://relay.example/v1", "openai/gpt-realtime", true, "gpt-transcribe"},
+		{"https://relay.example/v1", "step-realtime", false, "whisper-1"},
+		{"https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3-omni-flash-realtime", false, "whisper-1"},
+	} {
+		got := at(tc.base, tc.model)
+		if got.currentAPI() != tc.now || got.transcription()["model"] != tc.heard {
+			t.Errorf("%s at %s: current %v, heard by %v", tc.model, tc.base, got.currentAPI(), got.transcription())
+		}
+	}
+	if err := provider.SetDisabledModels([]string{"p/gpt-transcribe"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := at("https://api.openai.com/v1", "gpt-realtime").transcription(); got != nil {
+		t.Errorf("with its model off: %v", got)
+	}
 }
 
 func TestPhase11CallRealtimeGeminiLiveAndPipelineFallback(t *testing.T) {
@@ -367,9 +588,9 @@ func TestCallVoiceMasked(t *testing.T) {
 					return []string{`{"serverContent":{"modelTurn":{"parts":[{"text":` + q("got "+s) + `}]},"turnComplete":true}}`}
 				}
 				return []string{
-					`{"type":"response.audio_transcript.delta","delta":` + q("got "+s[:len(s)/2]) + `}`,
-					`{"type":"response.audio_transcript.delta","delta":` + q(s[len(s)/2:]) + `}`,
-					`{"type":"response.audio_transcript.done","transcript":` + q("got "+s) + `}`,
+					`{"type":"response.output_audio_transcript.delta","delta":` + q("got "+s[:len(s)/2]) + `}`,
+					`{"type":"response.output_audio_transcript.delta","delta":` + q(s[len(s)/2:]) + `}`,
+					`{"type":"response.output_audio_transcript.done","transcript":` + q("got "+s) + `}`,
 					`{"type":"response.done","response":{"status":"completed"}}`,
 				}
 			})

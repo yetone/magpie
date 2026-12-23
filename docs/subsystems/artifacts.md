@@ -1792,6 +1792,18 @@ usemagpie.ai, so its visitors use it together
     too, all but one that is microphone audio and nothing else (`liveAudio`),
     and a Google sign-in isn't sent there (`geminiLiveURL`).
     `TestCallVoiceMasked`, `TestCallVoiceModelOff`, `TestCallVoiceUsage`.
+  - A session is asked for in OpenAI's current Realtime API: no `OpenAI-Beta`
+    header, `session.type: "realtime"`, `audio.input` / `audio.output`, the
+    viewer's words written down by `gpt-transcribe`. OpenAI closes one that
+    asks for the beta (`beta_api_shape_disabled`), so `currentAPI` says yes for
+    its host, for a relay's GPT model, for Azure (which keeps `whisper-1`) and
+    for OpenRouter, where only a model that takes a transcript or OpenAI's
+    voices is asked for them. DashScope documents the beta's flat shape and
+    keeps it, as any other vendor's model does. Events are read under both
+    names. A voice is sent once, and not after the model has spoken: OpenAI
+    refuses the whole update for it, so a `setVoice` then waits for the next
+    call. `TestCallVoiceOpenAICurrentAPI`, `TestCallVoiceSettingsOnceItSpoke`,
+    `TestCallVoiceOtherVendors`, `TestCallVoiceCurrentAPI`.
   - A page's turn (text, a tool's result, `commit`) counts in the 60 AI calls
     a minute an artifact may make (`artifactSamples`); frames and notes have
     limits of their own, and each message a size (`callBridge.refused`,

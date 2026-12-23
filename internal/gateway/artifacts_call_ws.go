@@ -14,8 +14,10 @@ import (
 	"net/http"
 	"net/url"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -251,6 +253,66 @@ func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 	return nil
 }
 
+// currentAPI: the target takes the Realtime API as OpenAI has it now, not
+// its beta. OpenAI ended the beta on 2026-05-12 and closes a session that
+// asks for it, whoever passes it on, so a relay's GPT model is spoken to
+// the same way; Azure's and OpenRouter's docs ask for it too. DashScope's
+// are of the beta's shape, and another vendor's model keeps that.
+func (t *realtimeCallTarget) currentAPI() bool {
+	p := t.Provider
+	switch {
+	case dashScopeBase(p.OpenAIBase()):
+		return false
+	case isOpenRouter(p), p.IsAzure(), provider.OpenAIHost(provider.HostOf(p.OpenAIBase())):
+		return true
+	}
+	model := strings.ToLower(t.Model[strings.LastIndex(t.Model, "/")+1:])
+	return strings.HasPrefix(model, "gpt-")
+}
+
+// routedVendor is whose model an OpenRouter one is, "" at any other
+// provider.
+func (t *realtimeCallTarget) routedVendor() string {
+	if !isOpenRouter(t.Provider) {
+		return ""
+	}
+	vendor, _, _ := strings.Cut(strings.ToLower(t.Model), "/")
+	return vendor
+}
+
+// voice is the vendor's name for the voice the call asks for, "" to leave
+// it to the model: OpenAI's names mean nothing to the other models
+// OpenRouter has.
+func (t *realtimeCallTarget) voice(cs *callSession) string {
+	if v := t.routedVendor(); v != "" && v != "openai" {
+		return ""
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return mapRealtimeVoice(cs.voice, callProtoOpenAIRealtime)
+}
+
+// transcription is how the session is asked for the viewer's own words as
+// text, nil for not at all: the model that writes them down is one of its
+// own, which the user may have turned off.
+func (t *realtimeCallTarget) transcription() map[string]any {
+	model := "whisper-1"
+	switch vendor := t.routedVendor(); {
+	case vendor == "openai":
+		model = "openai/gpt-transcribe"
+	case slices.Contains([]string{"x-ai", "elevenlabs", "google", "meta"}, vendor):
+		return map[string]any{} // they write it down themselves
+	case vendor != "":
+		return nil // OpenRouter refuses an update that asks for it, whole
+	case t.currentAPI() && !t.Provider.IsAzure():
+		model = "gpt-transcribe" // whisper-1 ends on 2027-02-26
+	}
+	if _, off := modelOff(t.Provider, model, t.Provider.ID+"/"+model); off {
+		return nil
+	}
+	return map[string]any{"model": strings.TrimPrefix(model, "openai/")}
+}
+
 // callUpstream opens a call's voice session at this gateway's own
 // /v1/realtime, in process, as the artifacts' agent: r's viewer, none of
 // the page's or the browser's headers. The refusal of one that isn't
@@ -266,7 +328,7 @@ func (s *Server) callUpstream(ctx context.Context, r *http.Request, t *realtimeC
 	for _, h := range []string{"Content-Type", "Accept", "anthropic-version"} {
 		in.Header.Del(h)
 	}
-	if t.Protocol == callProtoOpenAIRealtime {
+	if t.Protocol == callProtoOpenAIRealtime && !t.currentAPI() {
 		in.Header.Set("OpenAI-Beta", "realtime=v1")
 	}
 	conn, res, err := websocket.Dial(ctx, "ws://127.0.0.1"+in.RequestURI, &websocket.DialOptions{
@@ -467,7 +529,7 @@ func (s *Server) artifactCallWS(w http.ResponseWriter, r *http.Request) {
 	b.sendClient = func(msg map[string]any) error { return callSend(ctx, &clientMu, client, msg) }
 	b.sendUp = func(msg map[string]any) error { return callSend(ctx, &upMu, up, msg) }
 
-	if err := sendRealtimeInitialSetup(cs, target, b.sendUp); err != nil {
+	if err := b.sendUp(b.setup()); err != nil {
 		_ = b.sendClient(map[string]any{"type": "error", "code": "upstream_error", "message": "the voice model didn't take the call"})
 		return
 	}
@@ -548,6 +610,8 @@ type callBridge struct {
 	client, up         *websocket.Conn
 	sendClient, sendUp func(map[string]any) error
 	frames, asides     callPace
+	voice              string      // the vendor's name of the one asked for
+	spoke              atomic.Bool // the model said something aloud
 }
 
 // callPace counts what is sent in a minute.
@@ -746,14 +810,14 @@ func (b *callBridge) openAIEvents(m *callFromShell) []map[string]any {
 		b.cs.mu.Lock()
 		b.cs.held = m.Held
 		b.cs.mu.Unlock()
-		return []map[string]any{buildOpenAISessionUpdate(b.cs, b.target)}
+		return []map[string]any{b.sessionUpdate()}
 	case "commit":
 		b.cs.mu.Lock()
 		wasHeld := b.cs.held
 		b.cs.held = false
 		b.cs.mu.Unlock()
 		if wasHeld {
-			return []map[string]any{buildOpenAISessionUpdate(b.cs, b.target), {"type": "input_audio_buffer.commit"}, respond}
+			return []map[string]any{b.sessionUpdate(), {"type": "input_audio_buffer.commit"}, respond}
 		}
 		return []map[string]any{{"type": "input_audio_buffer.commit"}, respond}
 	case "interrupt":
@@ -776,7 +840,7 @@ func (b *callBridge) openAIEvents(m *callFromShell) []map[string]any {
 		}}, respond}
 	case "config":
 		b.cs.configure(m)
-		return []map[string]any{buildOpenAISessionUpdate(b.cs, b.target)}
+		return []map[string]any{b.sessionUpdate()}
 	}
 	return nil
 }
@@ -796,35 +860,76 @@ func (cs *callSession) configure(m *callFromShell) {
 	}
 }
 
-func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget) map[string]any {
+// setup is the first event of a session, in the model's protocol.
+func (b *callBridge) setup() map[string]any {
+	if b.target.Protocol == callProtoGeminiLive {
+		return buildGeminiLiveSetup(b.cs, b.target)
+	}
+	return b.sessionUpdate()
+}
+
+// sessionUpdate has the session as the call wants it now. OpenAI refuses
+// the whole of an update that names a voice once the model has spoken, so
+// the voice is sent when it is new, and not after that.
+func (b *callBridge) sessionUpdate() map[string]any {
+	voice := b.target.voice(b.cs)
+	if b.target.currentAPI() {
+		if voice == b.voice || b.spoke.Load() {
+			voice = ""
+		} else {
+			b.voice = voice
+		}
+	}
+	return buildOpenAISessionUpdate(b.cs, b.target, voice)
+}
+
+// buildOpenAISessionUpdate is the call's settings as a session.update, with
+// no voice when voice is "".
+func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget, voice string) map[string]any {
 	cs.mu.Lock()
-	prompt, voice, lang, tools, held := cs.prompt, cs.voice, cs.language, cs.tools, cs.held
+	instr, lang, tools, held := cs.prompt, cs.language, cs.tools, cs.held
 	cs.mu.Unlock()
-	instr := prompt
 	if lang != "" {
 		instr += "\nRespond in language: " + lang
 	}
-	sess := map[string]any{
-		"modalities":          []string{"text", "audio"},
-		"instructions":        instr,
-		"voice":               mapRealtimeVoice(voice, callProtoOpenAIRealtime),
-		"input_audio_format":  "pcm16",
-		"output_audio_format": "pcm16",
-	}
-	if held {
-		sess["turn_detection"] = nil
-	} else {
-		sess["turn_detection"] = map[string]any{
+	var vad any
+	if !held {
+		vad = map[string]any{
 			"type":                "server_vad",
 			"threshold":           0.5,
 			"prefix_padding_ms":   300,
 			"silence_duration_ms": 500,
 		}
 	}
-	// the viewer's own words come as text from a model of its own, unless
-	// the user turned that one off
-	if _, off := modelOff(target.Provider, "whisper-1", target.Provider.ID+"/whisper-1"); !off {
-		sess["input_audio_transcription"] = map[string]any{"model": "whisper-1"}
+	heard := target.transcription()
+	var sess map[string]any
+	if target.currentAPI() {
+		pcm := map[string]any{"type": "audio/pcm", "rate": 24000}
+		in, out := map[string]any{"format": pcm, "turn_detection": vad}, map[string]any{"format": pcm}
+		if heard != nil {
+			in["transcription"] = heard
+		}
+		if voice != "" {
+			out["voice"] = voice
+		}
+		sess = map[string]any{
+			"type":              "realtime",
+			"output_modalities": []string{"audio"},
+			"instructions":      instr,
+			"audio":             map[string]any{"input": in, "output": out},
+		}
+	} else {
+		sess = map[string]any{
+			"modalities":          []string{"text", "audio"},
+			"instructions":        instr,
+			"voice":               voice,
+			"input_audio_format":  "pcm16",
+			"output_audio_format": "pcm16",
+			"turn_detection":      vad,
+		}
+		if heard != nil {
+			sess["input_audio_transcription"] = heard
+		}
 	}
 	if len(tools) > 0 {
 		outTools := make([]map[string]any, 0, len(tools))
@@ -889,13 +994,6 @@ func buildGeminiLiveSetup(cs *callSession, target *realtimeCallTarget) map[strin
 		setup["tools"] = []map[string]any{{"functionDeclarations": decls}}
 	}
 	return map[string]any{"setup": setup}
-}
-
-func sendRealtimeInitialSetup(cs *callSession, target *realtimeCallTarget, sendUp func(map[string]any) error) error {
-	if target.Protocol == callProtoGeminiLive {
-		return sendUp(buildGeminiLiveSetup(cs, target))
-	}
-	return sendUp(buildOpenAISessionUpdate(cs, target))
 }
 
 func emitWords(sendClient func(map[string]any) error, delta string) {
@@ -984,6 +1082,7 @@ func (b *callBridge) fromModel() error {
 			}
 		case "response.audio.delta", "response.output_audio.delta":
 			if b64, _ := ev["delta"].(string); b64 != "" {
+				b.spoke.Store(true)
 				_ = sendClient(map[string]any{"type": "state", "state": "speaking"})
 				_ = sendClient(map[string]any{"type": "audio", "data": b64, "sampleRate": 24000})
 			}
