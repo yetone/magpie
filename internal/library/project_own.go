@@ -39,17 +39,7 @@ type OwnResource struct {
 // link out of the folder is left out: unknown, never a wrong list.
 func (p *Project) ownResources() map[string][]OwnResource {
 	guard := p.guard()
-	out := map[string][]OwnResource{}
-	var dirs []string
-	for _, rel := range projectSkillsDirs {
-		if !slices.Contains(dirs, rel) {
-			dirs = append(dirs, rel)
-		}
-	}
-	sort.Strings(dirs)
-	for _, rel := range dirs {
-		out["skills"] = append(out["skills"], p.ownSkillsWith(guard, rel)...)
-	}
+	out := map[string][]OwnResource{"skills": p.ownSkillsAll(guard)}
 	ids := make([]string, 0, len(projectMCPFiles))
 	for id := range projectMCPFiles {
 		ids = append(ids, id)
@@ -80,6 +70,23 @@ func (p *Project) ownResources() map[string][]OwnResource {
 		if len(rows) == 0 {
 			delete(out, k)
 		}
+	}
+	return out
+}
+
+// ownSkillsAll are the skills of the project's own in every folder an
+// agent reads a project's skills from.
+func (p *Project) ownSkillsAll(guard *folderGuard) []OwnResource {
+	var dirs []string
+	for _, rel := range projectSkillsDirs {
+		if !slices.Contains(dirs, rel) {
+			dirs = append(dirs, rel)
+		}
+	}
+	sort.Strings(dirs)
+	var out []OwnResource
+	for _, rel := range dirs {
+		out = append(out, p.ownSkillsWith(guard, rel)...)
 	}
 	return out
 }

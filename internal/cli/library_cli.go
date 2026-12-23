@@ -15,6 +15,8 @@ import (
 
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/memory"
+	"github.com/yetone/magpie/internal/skillscan"
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 const libraryUsage = `magpie library                     what the library gives each agent: instructions, MCP servers, skills
@@ -893,11 +895,42 @@ func takeOverSkills(args []string) (*library.Result, error) {
 			continue
 		}
 		fmt.Println(green.Render("✓"), n, "is in the library:", library.SkillPath(n))
+		skillWarnings(n)
 	}
 	for _, p := range res.Unimported {
 		fmt.Println(amber.Render("!"), strings.TrimPrefix(p.What, "skill:"), "stays where it was:", p.Error)
 	}
 	return res, nil
+}
+
+// skillWarnings says what the skill check warns of in the library's skill
+// called name, as the page's tag does (Hexguu on X): where, and the words.
+func skillWarnings(name string) {
+	const shown = 3
+	r, err := library.ScanSkill(name)
+	if err != nil || r.Warns() == 0 {
+		return
+	}
+	fmt.Println(" ", amber.Render("!"), "the skill check warns of its files (local rules, which can be wrong); look before an agent uses it:")
+	n := 0
+	for _, f := range r.Findings {
+		if f.Level != skillscan.Warn {
+			continue
+		}
+		if n++; n > shown {
+			continue
+		}
+		at := f.File
+		if f.Line > 0 {
+			at += fmt.Sprintf(":%d", f.Line)
+		}
+		// the words and the file's name are a stranger's: no escape in
+		// them reaches the terminal, where it could wipe this very line
+		fmt.Println(muted.Render("    " + termsafe.Text(strings.ReplaceAll(at, "\n", " ")+"  "+f.Text)))
+	}
+	if n > shown {
+		fmt.Println(muted.Render(fmt.Sprintf("    and %d more", n-shown)))
+	}
 }
 
 // handOverSkills is magpie library skill hand-over: the skills named, or

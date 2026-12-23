@@ -3166,8 +3166,11 @@ type FoundSkill struct {
 	// by hand (or left by a library.json that lost it): brought in, it is
 	// listed where it is (#595)
 	Library string `json:"library,omitempty"`
+	Path    string `json:"path"` // the entry in the first folder it was found in
 	real    string
-	at      string // the entry in the first agent's folder
+	// otherAt are the entries of the others by its name, for the skill
+	// check to read them too (skill_scan_found.go)
+	otherAt []string
 	// entries are the agents' entries (Agents, Copies) that are in a
 	// category folder (skill_nested.go), by agent; the others are by
 	// its name in the agent's skills folder
@@ -3274,7 +3277,7 @@ func foundSkills(l *Library) []FoundSkill {
 			r := realDir(p)
 			switch {
 			case f == nil:
-				f = &FoundSkill{Name: name, Description: m.Description, FrontmatterError: m.FrontmatterError, Manual: m.Manual, Agents: []string{}, real: r, at: p}
+				f = &FoundSkill{Name: name, Description: m.Description, FrontmatterError: m.FrontmatterError, Manual: m.Manual, Agents: []string{}, real: r, Path: p}
 				switch {
 				case pl.lib:
 					f.Library = p
@@ -3299,11 +3302,15 @@ func foundSkills(l *Library) []FoundSkill {
 			case pl.agent == "":
 				// another by that name in the shared folder than the one in
 				// the library's: no agent's, and left as it is
-			case sameTreeIn(seen, p, f.at):
+				if !sameTreeIn(seen, p, f.Path) {
+					f.otherAt = append(f.otherAt, p)
+				}
+			case sameTreeIn(seen, p, f.Path):
 				f.Copies = append(f.Copies, pl.agent)
 				f.addEntry(pl.agent, name, p, pl.dir)
 			default:
 				f.Others = append(f.Others, pl.agent)
+				f.otherAt = append(f.otherAt, p)
 			}
 		}
 	}
@@ -3425,7 +3432,7 @@ func importSkill(l *Library, found []FoundSkill, name string) error {
 	// (lockRepo), kept as From so an edit made later leaves it grouped
 	tr := &tracer{}
 	from := tr.folder(f.real)
-	if from == "" && f.Library == "" && f.Link == "" && !linked(f.at) {
+	if from == "" && f.Library == "" && f.Link == "" && !linked(f.Path) {
 		from = tr.lockRepo(name, f.real)
 	}
 	src := &Source{Kind: "folder", Dir: f.real}
@@ -3444,7 +3451,7 @@ func importSkill(l *Library, found []FoundSkill, name string) error {
 		// it ends today: an app that keeps its skills in a versioned
 		// folder points its own link at the new one when it updates
 		// (iomect's ego lite, #2635), and the library follows
-		via := linkVia(f.at, f.real)
+		via := linkVia(f.Path, f.real)
 		if err := dirLink(via, skillDir(name)); err != nil {
 			return err
 		}

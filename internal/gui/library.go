@@ -242,7 +242,7 @@ func revealable(v *library.View) []string {
 		}
 	}
 	for _, s := range v.FoundSkills {
-		out = append(out, s.Link, s.Shared)
+		out = append(out, s.Path, s.Link, s.Shared)
 	}
 	// an agent's own by a library skill's name, and where it links to
 	for _, s := range v.SameNameSkills {
@@ -418,6 +418,9 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 	}
 	mux.HandleFunc("GET /api/library/check/subagents", checkOf(library.ScanSubagent, library.ScanSubagents))
 	mux.HandleFunc("GET /api/library/check/commands", checkOf(library.ScanCommand, library.ScanCommands))
+	// the skill check of the skills outside the library: the agents' own
+	// and a project's, by the key their rows have (Hexguu on X)
+	mux.HandleFunc("GET /api/library/check/found-skills", checkOf(library.ScanFoundSkill, library.ScanFoundSkills))
 	// a market server's check before it is added, filled in as adding it
 	// would: its package is read only where a runner keeps it already
 	mux.HandleFunc("POST /api/library/check/market-server", func(rw http.ResponseWriter, r *http.Request) {

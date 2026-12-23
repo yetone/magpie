@@ -738,7 +738,12 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 @media (max-width: 560px) {
   .lib-list .row { flex-wrap: wrap; }
   /* a found skill's Add and remove stay beside its name, as the hub's rows do (#8883) */
-  .lib-list > .row.lib-found { flex-wrap: nowrap; }
+  .lib-list > .row.lib-found:not(.lib-samename) { flex-wrap: nowrap; }
+  /* a project's own row wraps its two worded buttons under its name, which
+     they left ten pixels of in Japanese; out of view it is held as tall as
+     that makes it */
+  .lib-project .lib-projownrow { flex-wrap: wrap; contain-intrinsic-size: auto 85px; }
+  .lib-project .lib-projownrow > .who { flex-basis: calc(100% - 60px); }
   /* a long command ellipsizes beside the row's picture rather than taking
      the name to a line under it (tao0194) */
   .lib-list .lib-row > .lib-glyph + .who, .lib-list .lib-row > .lib-logo + .who { max-width: calc(100% - var(--lib-indent)); }
@@ -1747,6 +1752,16 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-tag.lib-scantag { cursor: pointer; transition: background-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .lib-tag.lib-scantag:hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
 .lib-scanunder { margin: 0 6px 6px 32px; }
+/* a found skill's row keeps its buttons beside its name at every width: its
+   check's tag, on a line of its own there, is cut short (its title says it
+   whole) rather than run under them */
+.lib-row:is(.lib-found, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag { display: inline-block; max-width: calc(100% - 7px); line-height: 17px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; vertical-align: middle; }
+.lib-row:is(.lib-found, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+/* skills outside the library, by their tag: where each is, what was found */
+.lib-foundchecks { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lib-foundchecks .lib-scanbox + .lib-scanbox { margin-top: 6px; }
+.lib-foundchecks .lib-src { margin-top: 0; flex-wrap: wrap; }
+.lib-foundchecks .lib-src > span { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .mk-scan { margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .lib-scannotes .chev { transition: none; } }
 
