@@ -2535,13 +2535,18 @@ func catalogFor(r *http.Request) []provider.Entry {
 // them listed, Paintings had no model of magpie's (pingqipai3 on X). So it
 // is listed every kind, and so is a gateway key its owner set to be
 // (access.Key.Kinds) for an app of theirs that tells them apart the same
-// way.
+// way. DeepTutor can't ask either, and reads a row's kind from fields of
+// its own: it is listed the kinds it has a page for, so marked
+// (deeptutor_models.go).
 func listKinds(r *http.Request) (k listKind, err error) {
 	q, ok := r.URL.Query()["kind"]
 	if !ok {
 		// a list of ids pasted somewhere (?format=text) stays chat models
 		// and so is a key its owner let list them (access.Key.Kinds,
 		// hanzai on Discord: an app of theirs that can't ask)
+		if deepTutorLists(r) {
+			return listKind{chat: true, image: true, embedding: true, speech: true, transcription: true}, nil
+		}
 		media := (cherryStudio(r) || access.Caller(r.Context()).Kinds) && r.URL.Query().Get("format") != "text"
 		return listKind{chat: true, image: media, video: media, embedding: media, rerank: media}, nil
 	}
@@ -2723,13 +2728,16 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			// these fields (cursorLocalModel), Grok Build's agent host
 			// on its own key too (#8838)
 			cursorRuntime := cursorUA(r.Header.Get("User-Agent"))
-			asker := callerOf(r).selves
+			asker, deepTutor := callerOf(r).selves, deepTutorLists(r)
 			for i, e := range rows {
 				if magpie && listedBack(e, membersOf, asker) {
 					// it would go back to the magpie asking (remote_loop.go)
 					continue
 				}
 				m := rs.row(e, labels[i])
+				if deepTutor {
+					deepTutorChat(m, e)
+				}
 				id, bare := ids[i]
 				if bare {
 					m["id"] = id
@@ -2861,6 +2869,9 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			m["magpie_by"] = e.ServedBy()
 			data = append(data, m)
 		}
+	}
+	if deepTutorLists(r) {
+		data = deepTutorRows(data)
 	}
 	// each named as it is shown, for clients that read name
 	// (models_named.go)

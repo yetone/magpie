@@ -1,7 +1,11 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +17,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
@@ -315,6 +320,56 @@ func TestDeepTutorFreshCatalog(t *testing.T) {
 	got := mustRead(t, path)
 	if !jsonSame(t, gjson.Get(got, "services.llm").Raw, gjson.Get(fresh, "services.llm").Raw) {
 		t.Fatalf("after Disconnect:\n%s", got)
+	}
+}
+
+// anan_0615 on X: DeepTutor can pick magpie's embedding models, so with
+// none set the row says to pick one of them there when magpie has any,
+// rather than that magpie has nothing to do with it; one picked, there is
+// nothing to say, and magpie's own writes leave it as it is.
+func TestDeepTutorNoticeNamesMagpiesEmbeddings(t *testing.T) {
+	home, path := deeptutorSandbox(t, `{"services":{"llm":{"profiles":[]},"embedding":{"active_profile_id":null,"active_model_id":null,"profiles":[]}}}`)
+	was := deeptutorProc
+	t.Cleanup(func() { deeptutorProc = was })
+	deeptutorProc = []string{"no process is called this"}
+	a := deeptutorAgent(home)
+	if err := a.Pick("model", "relay/glm-4.6"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Notice() != noticeDeepTutorEmbed.String() {
+		t.Fatalf("with no embedding model in magpie: %q", a.Notice())
+	}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"object":"list","data":[{"id":"qwen3.7-plus","object":"model"},{"id":"text-embedding-v4","object":"model"}]}`)
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "qw", Name: "Qwen", Chat: up.URL + "/v1", Key: "k", Models: []string{"qwen3.7-plus"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := provider.Find("qw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if a.Notice() != noticeDeepTutorPick.String() {
+		t.Fatalf("with an embedding model in magpie: %q", a.Notice())
+	}
+	const picked = `{"active_profile_id":"e","active_model_id":"m","profiles":[{"id":"e","provider_ref":{"service":"llm","profile_id":"llm-profile-magpie"},"models":[{"id":"m","model":"qw/text-embedding-v4","dimension":"1024"}]}]}`
+	if err := edit.SetJSON(path, edit.KV{Path: "services.embedding", Value: json.RawMessage(picked)}); err != nil {
+		t.Fatal(err)
+	}
+	if a.Notice() != "" {
+		t.Fatalf("with one picked: %q", a.Notice())
+	}
+	for _, act := range []func() error{a.Sync, func() error { return a.Pick("model", "qw/qwen3.7-plus") }, a.Disconnect} {
+		if err := act(); err != nil {
+			t.Fatal(err)
+		}
+		if got := gjson.Get(mustRead(t, path), "services.embedding").Raw; !jsonSame(t, got, picked) {
+			t.Fatalf("magpie changed the embedding service: %s", got)
+		}
 	}
 }
 

@@ -36,10 +36,15 @@ package agent
 // flock, msvcrt's lock on byte 0 on Windows); magpie takes the same lock
 // for its read and write, so neither writes over the other.
 //
-// magpie sets the chat model only. DeepTutor's knowledge bases also need
-// an embedding model, whose vectors an index is built with: one magpie
-// switched would leave every index unreadable, so that stays DeepTutor's
-// own setting, and the row says so while none is set.
+// magpie sets the chat model only. The others are picked in DeepTutor's
+// own Settings, which reads what a provider has from its /v1/models: the
+// gateway lists DeepTutor's key its models for embeddings, speech,
+// transcription and images too, marked as DeepTutor tells them apart
+// (internal/gateway/deeptutor_models.go; anan_0615 on X). A knowledge
+// base needs an embedding model, whose vectors its index is built with:
+// one magpie switched would leave every index unreadable, so magpie never
+// sets or changes it, and the row says where to pick one while none is
+// set.
 //
 // A running DeepTutor keeps the chat settings it resolved
 // (services/llm/config.py's cache, cleared only by its own Settings), so
@@ -83,6 +88,7 @@ var deeptutorProc = []string{`Open DeepTutor\.app/Contents/MacOS/Open DeepTutor(
 var (
 	noticeDeepTutor      = newNotice("If Open DeepTutor is open, restart it to use magpie's models.")
 	noticeDeepTutorEmbed = newNotice("magpie sets DeepTutor's chat model only. Knowledge bases also need an embedding model: set one in DeepTutor's Settings.")
+	noticeDeepTutorPick  = newNotice("Knowledge bases also need an embedding model: pick one of magpie's in DeepTutor's Settings.")
 )
 
 // errDeepTutorFirst is a change asked for before Open DeepTutor has made
@@ -445,10 +451,13 @@ func deeptutor(home, cfg string) *Agent {
 			if Running(deeptutorProc...) {
 				return noticeDeepTutor.String()
 			}
-			if !deeptutorEmbeds(read()) {
-				return noticeDeepTutorEmbed.String()
+			if deeptutorEmbeds(read()) {
+				return ""
 			}
-			return ""
+			if len(gateway.EmbeddingModelsFor(deeptutorID)) > 0 {
+				return noticeDeepTutorPick.String()
+			}
+			return noticeDeepTutorEmbed.String()
 		},
 		Check: func() string {
 			if !on() {

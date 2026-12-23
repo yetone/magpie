@@ -316,7 +316,20 @@ models and those a held key can't reach; speech and transcription
 entries are the same for each provider's `AudioModels` of that kind
 (`servedModels`), with no `supported_endpoint_types`. Cherry Studio,
 which can't ask, gets every kind but speech and transcription
-(@rfiacne on X; `TestAddedProvidersRetrievalModelsListed`). A remote
+(@rfiacne on X; `TestAddedProvidersRetrievalModelsListed`). Nor can Open
+DeepTutor, whose Settings list embedding, speech, transcription and image
+models from the one `/v1/models` it asks: its key (`TokenFor("deeptutor")`)
+gets its chat models and those four kinds, each marked in the fields it
+reads one by (`deepTutorRows` in
+[`deeptutor_models.go`](../../internal/gateway/deeptutor_models.go), from
+v1.7.7's `provider_probe.py`): `output_modalities` `["text"]` on a chat
+model known to write text, `["embeddings"]`, `["audio"]` and `["image"]`,
+and `type` `transcription`; a model of two kinds is one row with both, as
+it keeps the last row of an id. A model nothing is known of keeps no mark,
+and shows on each of its pages as unverified. No rerank or video model is
+listed: it has no page for the one, and asks for the other at neither path
+magpie serves (anan_0615 on X; `TestDeepTutorIsListedEachKind`). No other
+client's list changes (`TestDeepTutorsListIsItsOwn`). A remote
 magpie asks for all four by `X-Magpie-Serving` (`provider.ServingHeader`),
 and its list keeps each such row's `kind` as the model's `Serves`
 (`catalog/live.go`), so they are in its Settings › Models › Speech lists
