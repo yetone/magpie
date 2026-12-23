@@ -47,6 +47,15 @@ beside them, then `ended`.
   whole picture of the right display, or 2s have gone by (`begin`, `say`;
   `TestTaskWaitsForThePicture`, `TestWordsWaitForThePicture`). Texts go in the
   order they were typed.
+- **The model is shown the screen only while something is asked of it**: from
+  what the user types, or the microphone's opening, to its own
+  `computer.stop` (`Engine.Watched`, `wake`, `rest`;
+  `TestNothingAskedNothingShown`, `TestListeningIsShown`). A window that is
+  only open sends no picture, and is ready without one. The screen is captured
+  all the while, so that the first picture goes out as the user's words come,
+  but nothing is encoded (`sdGoWatched`). A model that ends a task without
+  `computer.stop` goes on being shown it. A display chosen meanwhile is told of
+  with the next task (`TestDisplayChangesWhileNothingIsAsked`).
 - `working` lasts while commands come and for 6s after (`atWork`).
 - Commands are done one after another. What came of them is told in events of
   up to 16 (`atOnce`): the server confirms each event with a failure in it and

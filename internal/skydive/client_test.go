@@ -240,11 +240,12 @@ func TestClientUsagePause(t *testing.T) {
 	if s := d.View().State; s != Ready {
 		t.Errorf("%s at 41%%", s)
 	}
+	d.order(Order{Do: "text", Text: "tidy the desktop"})
 	d.used(50)
 	d.state(Paused, "usage")
 	d.order(Order{Do: "resume"})
 	d.state(Working, "")
-	d.until("a word to the model", func() bool { return d.wire.texts() == "Go on." })
+	d.until("a word to the model", func() bool { return d.wire.texts() == "tidy the desktop|Go on." })
 	d.used(63)
 	d.until("a notice", func() bool { return d.View().Notice == 60 })
 	time.Sleep(30 * time.Millisecond) // several readings

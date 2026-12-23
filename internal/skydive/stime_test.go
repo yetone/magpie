@@ -108,6 +108,7 @@ func TestPictureTimeIsSent(t *testing.T) {
 func TestVideoSaysWhen(t *testing.T) {
 	p := started(t, Config{Speed: Fast})
 	p.Engine.up = func() time.Duration { return time.Hour }
+	p.Do(Order{Do: "text", Text: "open Notes"})
 	at := p.clock().Add(-30 * time.Millisecond)
 	p.wire.mu.Lock()
 	p.wire.video = ""
