@@ -758,7 +758,6 @@ func TestCallVoiceEnds(t *testing.T) {
 	t.Cleanup(func() { artifactCallCheck = was })
 	for name, end := range map[string]func(*testing.T, *callVoicePage){
 		"the call ended": func(t *testing.T, v *callVoicePage) {
-			artifactCallCheck = time.Hour // at once, not when next looked at
 			if rr := postLocalJSON(t, v.ts.Config.Handler, "/a/"+v.art+"/_api/call", map[string]any{"t": v.tok, "op": "end", "callId": v.callID}); rr.Code != http.StatusOK {
 				t.Fatalf("end: %d %s", rr.Code, rr.Body)
 			}
@@ -774,7 +773,7 @@ func TestCallVoiceEnds(t *testing.T) {
 			artifactCallCheck = 20 * time.Millisecond
 			v := callVoiceServe(t, callVoiceOpenAISays)
 			if name == "the call ended" {
-				artifactCallCheck = time.Hour
+				artifactCallCheck = time.Hour // at once, not when next looked at
 			}
 			c := v.open(t, callVoiceOpenAI, nil)
 			if _, res, err := v.dial(t, v.tok); err == nil || res == nil || res.StatusCode != http.StatusConflict {

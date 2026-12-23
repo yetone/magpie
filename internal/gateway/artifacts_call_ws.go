@@ -525,7 +525,7 @@ func (s *Server) artifactCallWS(w http.ResponseWriter, r *http.Request) {
 	client.SetReadLimit(artifactCallBodyLimit)
 
 	var clientMu, upMu sync.Mutex
-	b := &callBridge{ctx: ctx, cs: cs, target: target, client: client, up: up}
+	b := &callBridge{ctx: ctx, cs: cs, target: target, client: client, up: up, check: artifactCallCheck}
 	b.sendClient = func(msg map[string]any) error { return callSend(ctx, &clientMu, client, msg) }
 	b.sendUp = func(msg map[string]any) error { return callSend(ctx, &upMu, up, msg) }
 
@@ -550,6 +550,10 @@ func (s *Server) artifactCallWS(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = client.Close(websocket.StatusNormalClosure, "call ended")
 	_ = up.Close(websocket.StatusNormalClosure, "call ended")
+	// nothing of the call runs on once its socket is over
+	cancel()
+	<-ended
+	<-ended
 }
 
 // callDeclared: the call's page is still there and the version that
@@ -608,6 +612,7 @@ type callBridge struct {
 	cs                 *callSession
 	target             *realtimeCallTarget
 	client, up         *websocket.Conn
+	check              time.Duration // artifactCallCheck as the call began
 	sendClient, sendUp func(map[string]any) error
 	frames, asides     callPace
 	voice              string      // the vendor's name of the one asked for
@@ -633,7 +638,7 @@ var errCallOver = errors.New("the call is over")
 // watch ends the session once its call is ended, its page is gone or its
 // viewer is no longer one.
 func (b *callBridge) watch(r *http.Request) error {
-	t := time.NewTicker(artifactCallCheck)
+	t := time.NewTicker(b.check)
 	defer t.Stop()
 	for {
 		select {
