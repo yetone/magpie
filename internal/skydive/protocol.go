@@ -193,6 +193,8 @@ type Event struct {
 	Why      string // of computer.safety.finished: the check's own words
 	Reason   string // of session.closed
 	Session  string // of session.created
+	// Seen is when the picture of computer.inspect.started was taken.
+	Seen time.Time
 }
 
 // ParseEvent reads an event from the data channel. Every kind the engine
@@ -212,6 +214,7 @@ func ParseEvent(raw []byte) (Event, error) {
 		Message json.RawMessage `json:"message"`
 		Label   json.RawMessage `json:"label"`
 		Text    json.RawMessage `json:"text"`
+		NTP     float64         `json:"input_video_capture_ntp_ms"`
 		CheckID string          `json:"check_id"`
 		Outcome json.RawMessage `json:"outcome"`
 		Explain json.RawMessage `json:"explanation"`
@@ -252,6 +255,8 @@ func ParseEvent(raw []byte) (Event, error) {
 			}
 		}
 		e.Code, e.Message = str(body.Code), str(body.Message)
+	case "computer.inspect.started":
+		e.Seen = FromNTP(v.NTP)
 	case "computer.label.updated":
 		if e.Label = str(v.Label); e.Label == "" {
 			e.Label = str(v.Text)
@@ -305,6 +310,7 @@ const (
 	byUser   = "user_input"
 	byReview = "review_cancelled"
 	tooOld   = "stale_context"
+	noDetail = "no_more_detail"
 )
 
 // Result is what came of one command.
@@ -331,7 +337,7 @@ func ResultOf(id string, at time.Duration, err error) Result {
 	switch r.Code {
 	case byUser, byReview:
 		r.Status = "interrupted"
-	case tooOld:
+	case tooOld, noDetail:
 		r.Status = "skipped"
 	}
 	return r
@@ -409,6 +415,8 @@ type Offer struct {
 	Hotkeys []string
 	Keys    []string
 	SDP     string
+	// Inspect says that the screen can be shown closer.
+	Inspect bool
 }
 
 // Body is the signalling request's.
@@ -436,6 +444,9 @@ func (o Offer) Body() []byte {
 	// own client doesn't tell it
 	if turn.ByStills(model) {
 		computer[turn.StillsKey] = map[string]any{"types": []string{turn.StillType}}
+	}
+	if o.Inspect {
+		computer["inspect"] = true
 	}
 	session := map[string]any{"type": "skydive", "model": model, "computer": computer}
 	if c := CutText(strings.TrimSpace(o.Context), MaxContext); c != "" {

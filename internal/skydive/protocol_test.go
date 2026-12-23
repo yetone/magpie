@@ -83,6 +83,9 @@ func TestParseOtherEvents(t *testing.T) {
 		`{"type":"computer.safety.finished","outcome":"blocked","explanation":"Action: Permanently delete the whole mailbox.\nReason: This would cause major irreversible destruction."}`: func(e Event) bool {
 			return e.Outcome == "blocked" && e.Why == "This would cause major irreversible destruction."
 		},
+		`{"type":"computer.inspect.started","event_id":"e","input_video_capture_ntp_ms":3975472800123.4}`: func(e Event) bool {
+			return e.Seen.Equal(FromNTP(3975472800123.4)) && e.Seen.Year() == 2025
+		},
 		`{"type":"unheard.of","x":[1]}`: func(e Event) bool { return e.Type == "unheard.of" && strings.Contains(string(e.Raw), "[1]") },
 	} {
 		if e, err := ParseEvent([]byte(raw)); err != nil || !check(e) {
@@ -94,7 +97,7 @@ func TestParseOtherEvents(t *testing.T) {
 func TestResults(t *testing.T) {
 	at := 1439060483 * time.Microsecond
 	b := ResultsEvent([]Result{ResultOf("a", at, nil), ResultOf("b", at, errors.New("x")), ResultOf("c", at, fails("unsupported_key", "k")),
-		ResultOf("d", at, errInterrupted), ResultOf("e", at, fails(byReview, "")), ResultOf("f", at, fails(tooOld, ""))}, nil)
+		ResultOf("d", at, errInterrupted), ResultOf("e", at, fails(byReview, "")), ResultOf("f", at, fails(tooOld, "")), ResultOf("g", at, fails(noDetail, ""))}, nil)
 	var v struct {
 		Type    string
 		EventID string `json:"event_id"`
@@ -104,7 +107,7 @@ func TestResults(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Type != "computer.command.results" || v.EventID == "" || v.Held == nil || len(v.Results) != 6 {
+	if v.Type != "computer.command.results" || v.EventID == "" || v.Held == nil || len(v.Results) != 7 {
 		t.Fatalf("%s", b)
 	}
 	if r := v.Results[0]; r["status"] != "succeeded" || r["timestamp"] != 1439.060483 || r["code"] != nil {
@@ -114,7 +117,7 @@ func TestResults(t *testing.T) {
 	if r := v.Results[1]; r["status"] != "failed" || r["code"] != "execution_failed" {
 		t.Errorf("failed: %v", r)
 	}
-	for i, want := range []string{"failed unsupported_key", "interrupted user_input", "interrupted review_cancelled", "skipped stale_context"} {
+	for i, want := range []string{"failed unsupported_key", "interrupted user_input", "interrupted review_cancelled", "skipped stale_context", "skipped no_more_detail"} {
 		if r := v.Results[2+i]; fmt.Sprint(r["status"], " ", r["code"]) != want || r["timestamp"] != nil {
 			t.Errorf("%s: %v", want, r)
 		}
@@ -161,6 +164,11 @@ func TestOfferBody(t *testing.T) {
 	// the vendor refuses null for a list
 	if s.Computer.Drawing.Supported == nil || s.Computer.Keyboard.Keys == nil || s.Computer.Keyboard.Hot == nil {
 		t.Errorf("a list left null: %.300s", b)
+	}
+	for _, on := range []bool{true, false} {
+		if b := (Offer{Inspect: on}).Body(); strings.Contains(string(b), `"inspect":true`) != on || strings.Contains(string(b), `"inspect":false`) {
+			t.Errorf("shown closer %v: %s", on, b)
+		}
 	}
 	if b := (Offer{Model: ModelFastest}).Body(); strings.Contains(string(b), `"context"`) || !strings.Contains(string(b), ModelFastest) {
 		t.Errorf("%s", b)

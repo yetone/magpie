@@ -310,7 +310,7 @@ func (m *mac) Displays() []Display {
 	out := make([]Display, 0, n)
 	for _, d := range ds[:n] {
 		out = append(out, Display{ID: uint32(d.id), Name: C.GoString(&d.name[0]), Main: d.main != 0,
-			Rect: Rect{float64(d.x), float64(d.y), float64(d.w), float64(d.h)}})
+			Rect: Rect{float64(d.x), float64(d.y), float64(d.w), float64(d.h)}, Pixels: float64(d.pixels)})
 	}
 	return out
 }
@@ -333,6 +333,18 @@ func (m *mac) StopScreen()       { C.sdCaptureStop() }
 func (m *mac) Keyframe()         { C.sdCaptureKeyframe() }
 func (m *mac) Bitrate(b int)     { C.sdCaptureBitrate(C.int(b)) }
 func (m *mac) Hide(ids []uint32) { p, n := windowIDs(ids); C.sdCaptureHide(p, n) }
+
+func (m *mac) Inspect(f Frame) ([]byte, time.Time, error) {
+	var n C.int
+	var at C.double
+	var why *C.char
+	p := C.sdCaptureInspect(C.int(f.W), C.int(f.H), &n, &at, &why)
+	if p == nil {
+		return nil, time.Time{}, cErr(why)
+	}
+	defer C.free(p)
+	return C.GoBytes(p, n), unixTime(float64(at)), nil
+}
 
 func (m *mac) Still(ctx context.Context, quiet, most time.Duration) ([]byte, time.Time, error) {
 	if err := settled(ctx, quiet, most, screenStill.since); err != nil {

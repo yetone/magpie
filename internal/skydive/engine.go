@@ -20,6 +20,9 @@ type Display struct {
 	Name string `json:"name"`
 	Main bool   `json:"main"`
 	Rect `json:"rect"`
+	// Pixels is how many of its own a point of it has across, 0 where the
+	// Mac can't take a picture by them (before macOS 14).
+	Pixels float64 `json:"-"`
 }
 
 // Permission is one of the system's leaves the engine needs.
@@ -87,6 +90,9 @@ type Host interface {
 	// since the call, or after most: a JPEG of the frame's size. A change as
 	// small as a text cursor's blink doesn't count.
 	Still(ctx context.Context, quiet, most time.Duration) ([]byte, time.Time, error)
+	// Inspect is the screen being taken as it is now, once and at f's size:
+	// one whole picture of H.264 (Annex B), without the hidden windows.
+	Inspect(f Frame) ([]byte, time.Time, error)
 	StartMic() error
 	StopMic()
 	StartTap() error
@@ -189,6 +195,7 @@ type Engine struct {
 
 	now  func() time.Time     // for tests
 	up   func() time.Duration // likewise
+	wait time.Duration        // likewise, for inspectWait
 	exec *Executor
 
 	// life is held while a session begins or ends and while the capture is
@@ -220,6 +227,8 @@ type Engine struct {
 	typing    bool // the composer has the keyboard
 	hold      string
 	dark      bool               // no picture is sent until the next whole one
+	closer    *closeUp           // sent for the model to look at closer, until the video goes on
+	closeUps  []*closeUp         // those commands may be decided on by
 	wanted    bool               // something was asked of the model, or it listens
 	told      time.Time          // when it was last told what the user typed
 	aside     string             // what it is to know once something is asked of it
@@ -403,11 +412,11 @@ func (e *Engine) hidden() []uint32 {
 }
 
 // contextText is what the model is told beside the picture.
-func contextText(c Config, f Frame, now time.Time) string {
+func contextText(c Config, d Display, now time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Date: %s\nTime: %s\n", now.Format("Monday, January 2, 2006"), now.Format("15:04 MST"))
 	if !turn.ByStills(c.Model) { // each still comes with its own size
-		fmt.Fprintf(&b, "Coordinates are pixels in the image, which is %d by %d.\n", f.W, f.H)
+		b.WriteString("Coordinates are pixels in the image, which is " + sizes(d) + "\n")
 	}
 	if c.Folder != "" {
 		fmt.Fprintf(&b, "Default save folder: %s\n", c.Folder)
@@ -421,6 +430,16 @@ func contextText(c Config, f Frame, now time.Time) string {
 		fmt.Fprintf(&b, "User's custom instructions:\n%s\n", s)
 	}
 	return b.String()
+}
+
+// sizes says how large the pictures of d are, for the model to give points in.
+func sizes(d Display) string {
+	f := FrameFor(d.Rect)
+	s := fmt.Sprintf("%d by %d.", f.W, f.H)
+	if c, more := InspectFor(d); more {
+		s += fmt.Sprintf(" Screen %d×%d, inspect %d×%d.", f.W, f.H, c.W, c.H)
+	}
+	return s
 }
 
 // start begins a session and connects it on its own goroutine. The session
@@ -477,7 +496,7 @@ func (e *Engine) connectAhead(cfg Config) {
 
 // fits says a session as cfg has it, of d, would be offered as u was.
 func (u *unasked) fits(cfg Config, d Display) bool {
-	told := func(c Config) string { return contextText(c, FrameFor(d.Rect), time.Time{}) }
+	told := func(c Config) string { return contextText(c, d, time.Time{}) }
 	return u.on == d && u.cfg.Model == cfg.Model && slices.Equal(u.cfg.Drawing, cfg.Drawing) && told(u.cfg) == told(cfg)
 }
 
@@ -536,10 +555,13 @@ func (e *Engine) openSession(cfg Config, ahead *unasked) {
 	e.answer = make(chan Order, 1)
 	answer := e.answer
 	e.exec = &Executor{Desk: e.Host, now: e.now,
-		Frame:   func() Frame { e.mu.Lock(); defer e.mu.Unlock(); return e.frame },
+		Frame:   e.frameAt,
 		Speed:   func() Speed { e.mu.Lock(); defer e.mu.Unlock(); return e.cfg.Speed },
 		Allowed: e.allowed, Review: e.ask,
 		Hangup: func() { go e.end("hangup", nil) },
+	}
+	if e.closer, e.closeUps = nil, nil; !e.stills {
+		e.exec.Inspect = e.inspect
 	}
 	if ahead == nil {
 		e.to(Connecting, "")
@@ -570,7 +592,7 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 	f := FrameFor(d.Rect)
 	link, err := e.NewLink(LinkEvents{
 		Message:  e.message,
-		Keyframe: e.Host.Keyframe,
+		Keyframe: e.whole,
 		Quality:  e.quality,
 		Down:     func(why string) { go e.end("", &CommandError{Code: "connection", Message: why}) },
 	})
@@ -603,7 +625,8 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 	if err != nil {
 		return err
 	}
-	offer := Offer{Model: cfg.Model, Context: contextText(cfg, f, e.clock()), Drawing: cfg.Drawing, SDP: sdp}
+	offer := Offer{Model: cfg.Model, Context: contextText(cfg, d, e.clock()), Drawing: cfg.Drawing, SDP: sdp,
+		Inspect: !stills && slices.ContainsFunc(e.Host.Displays(), func(d Display) bool { return d.Pixels > 0 })}
 	if offer.Drawing == nil && !stills {
 		offer.Drawing = DrawingNames()
 	}
@@ -784,7 +807,7 @@ func (e *Engine) close(ctx context.Context, reason string, err error) {
 
 // Picture and Sound hand what the Mac captured to the link.
 func (e *Engine) Picture(b []byte, key bool, at time.Time) {
-	if l := e.linked(); l != nil && e.shared(key) {
+	if l := e.linked(); l != nil && e.shared(key, at) {
 		if len(b) > 0 {
 			now := e.awake()
 			b = timed(b, at, now-e.clock().Sub(at), now)
@@ -872,12 +895,20 @@ func (e *Engine) say(anyway bool) {
 }
 
 // shared says whether this picture is sent. After a time without any it goes
-// on with the next whole one.
-func (e *Engine) shared(key bool) bool {
+// on with the next whole one, and so it does after one the model asked to see
+// closer.
+func (e *Engine) shared(key bool, at time.Time) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	c := e.closer
+	if c != nil && !c.over {
+		return false
+	}
 	if e.watched() && key {
 		e.dark = false
+	}
+	if c != nil && !e.dark {
+		c.to, e.closer = at.UnixMilli(), nil
 	}
 	return !e.dark
 }
@@ -1035,6 +1066,8 @@ func (e *Engine) message(b []byte) {
 			}
 		}
 		e.report(over)
+	case "computer.inspect.started":
+		e.inspected(ev.Seen)
 	case "computer.label.updated":
 		e.mu.Lock()
 		if e.label != ev.Label {
@@ -1353,10 +1386,10 @@ func (e *Engine) allowed(u Update) error {
 }
 
 // acts says a command that does more than let go touches the mouse or
-// keyboard, which waiting and drawing don't.
+// keyboard, which waiting, looking closer and drawing don't.
 func acts(c Command) bool {
 	k := c.Kind()
-	return k != "sleep" && k != "wait" && !IsDrawing(c)
+	return k != "sleep" && k != "wait" && k != "inspect" && !IsDrawing(c)
 }
 
 func keyboard(c Command) bool {
@@ -1866,7 +1899,7 @@ func (e *Engine) look(told string) {
 	e.frame, e.shown, e.drawn, e.turning = f, d.ID, false, false
 	e.barrier = e.clock()
 	stills := e.stills
-	told = fmt.Sprintf("%s Coordinates are pixels in its image, which is %d by %d.", told, f.W, f.H)
+	told = fmt.Sprintf("%s Coordinates are pixels in its image, which is %s", told, sizes(d))
 	if !e.wanted {
 		e.aside = told
 		told = ""

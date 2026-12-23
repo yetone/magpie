@@ -111,6 +111,25 @@ beside them, then `ended`.
   picture they were decided on by that time (`input_video_capture_ntp_ms`),
   which is what tells one decided on before the user's last input from one
   after it. Without it, 635 of the 887 commands of 24 sessions named none.
+- **The model may ask to see the screen closer** (`computer.inspect`,
+  `inspect.go`). The video is at most 1280 pixels wide. For this one the
+  engine takes a single still of up to 1920 (`InspectFor`), from macOS's
+  screenshot call and not the video's, and sends it as a whole picture of the
+  same track, marked as a still in its time (`asStill`).
+  - No other picture is sent from the ask until the server says the model has
+    this one (`computer.inspect.started`, by the time it was taken), or 3s have
+    gone by, which fails as `inspection_timeout` (`TestInspect`,
+    `TestInspectFails`). The video then goes on with a whole picture.
+  - What the model points at next is in the coordinates of the picture its
+    command names, so the last few stills are remembered (`frameAt`,
+    `TestCloserPictureSaysSo`).
+  - A display with no more pixels than the video shows is skipped as
+    `no_more_detail`. One asked for during another waits its turn, as every
+    command does.
+  - The context names both sizes. ChatGPT gives its model the command only
+    from a client that says its version
+    ([the offer](gateway-routing.md#a-skydive-sessions-offer)). Another model
+    isn't offered it: it is sent stills as it is.
 - `session.context` has the date, the picture's size, the folder to save in,
   the user's own instructions, and that the model is to ask with a label before it sends,
   buys or deletes. It names neither magpie nor a limit of the vendor's.

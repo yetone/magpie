@@ -106,7 +106,7 @@ func done(say string) driver.Reply {
 func newMac(t *testing.T, o driver.Options, replies ...driver.Reply) *mac {
 	m := &mac{T: t, desk: &desk{}, said: make(chan string, 10), asks: make(chan driver.Ask, 500), at: time.UnixMilli(1_800_000_000_123)}
 	frame := skydive.FrameFor(skydive.Rect{W: 2560, H: 1440}) // sent as 1280 by 720
-	m.exec = &skydive.Executor{Desk: m.desk, Frame: func() skydive.Frame { return frame }, Speed: func() skydive.Speed { return skydive.Fast },
+	m.exec = &skydive.Executor{Desk: m.desk, Frame: func(time.Time) skydive.Frame { return frame }, Speed: func() skydive.Speed { return skydive.Fast },
 		Allowed: func(u skydive.Update) error {
 			m.mu.Lock()
 			defer m.mu.Unlock()

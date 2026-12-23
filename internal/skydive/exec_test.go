@@ -116,7 +116,7 @@ func command(t *testing.T, raw string) Update {
 // executor is one whose waits take no time; its clock goes on by them.
 func executor(d *desk) *Executor {
 	now := time.Unix(1_800_000_000, 0)
-	return &Executor{Desk: d, Frame: func() Frame { return FrameFor(Rect{0, 0, 1920, 1080}) },
+	return &Executor{Desk: d, Frame: func(time.Time) Frame { return FrameFor(Rect{0, 0, 1920, 1080}) },
 		now: func() time.Time { return now },
 		sleep: func(ctx context.Context, w time.Duration) error {
 			now = now.Add(w)

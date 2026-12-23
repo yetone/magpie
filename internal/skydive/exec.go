@@ -69,8 +69,9 @@ func moveTime(s Speed, d float64) time.Duration {
 // what came of each.
 type Executor struct {
 	Desk Desktop
-	// Frame is the picture sent now
-	Frame func() Frame
+	// Frame is the picture a command was decided on by, which was taken at
+	// seen
+	Frame func(seen time.Time) Frame
 	Speed func() Speed
 	// Allowed says why a command mustn't be done: the user has
 	// taken over, the session is paused, a review is up
@@ -78,11 +79,15 @@ type Executor struct {
 	// Review shows the user what is about to be done and waits; an error
 	// is the user's no
 	Review func(ctx context.Context, c Command) error
+	// Inspect shows the model the screen closer; nil when it can't be
+	Inspect func(ctx context.Context) error
 	// Hangup ends the session, as the model asked
 	Hangup func()
 
 	now   func() time.Time
 	sleep func(context.Context, time.Duration) error
+
+	seen time.Time // of the command being done
 
 	mu     sync.Mutex
 	mods   Mod
@@ -151,6 +156,7 @@ func (e *Executor) Run(ctx context.Context, u Update) error {
 			return err
 		}
 	}
+	e.seen = u.Seen
 	err := e.do(ctx, u.Command)
 	if err != nil && ctx.Err() != nil {
 		return errInterrupted
@@ -216,6 +222,10 @@ func (e *Executor) do(ctx context.Context, c Command) error {
 		return e.wait(ctx, sleepFor(c))
 	case "wait":
 		return nil
+	case "inspect":
+		if e.Inspect != nil {
+			return e.Inspect(ctx)
+		}
 	case "confirm":
 		if strings.EqualFold(c.Action, "cancel") {
 			return nil
@@ -240,7 +250,7 @@ func (e *Executor) do(ctx context.Context, c Command) error {
 		return nil
 	}
 	if e.Desk != nil && IsDrawing(c) {
-		return e.Desk.Draw(c, e.Frame())
+		return e.Desk.Draw(c, e.Frame(e.seen))
 	}
 	return fails("unsupported_command", c.Type)
 }
@@ -263,7 +273,7 @@ func sleepFor(c Command) time.Duration {
 // point is where a command points on the desktop, the pointer's own place
 // where it gives none.
 func (e *Executor) point(c Command) (float64, float64, error) {
-	f := e.Frame()
+	f := e.Frame(e.seen)
 	cx, cy := e.Desk.Cursor()
 	if c.X == nil && c.Y == nil {
 		return cx, cy, nil
@@ -645,7 +655,7 @@ func (e *Executor) scroll(ctx context.Context, c Command) error {
 			return err
 		}
 	}
-	sx, sy := e.Frame().Scale()
+	sx, sy := e.Frame(e.seen).Scale()
 	var dx, dy float64
 	if c.DX != nil {
 		dx = c.DX.Value * sx

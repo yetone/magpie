@@ -129,11 +129,14 @@ func TestSkydiveOffer(t *testing.T) {
 		}
 		slices.Sort(names)
 		// Accept-Encoding and Content-Length are Go's transport's
-		if want := []string{"Accept-Encoding", "Authorization", "Chatgpt-Account-Id", "Content-Length", "Content-Type", "User-Agent", "X-Skydive-Preview"}; !slices.Equal(names, want) {
+		if want := []string{"Accept-Encoding", "Authorization", "Chatgpt-Account-Id", "Content-Length", "Content-Type", "Oai-Client-Version", "User-Agent", "X-Skydive-Preview"}; !slices.Equal(names, want) {
 			t.Errorf("%s: headers %v, want %v", path, names, want)
 		}
 		if a := got[0].header.Get("Authorization"); !strings.HasPrefix(a, "Bearer h.") {
 			t.Errorf("%s: signed %.12q", path, a)
+		}
+		if v := got[0].header.Get("OAI-Client-Version"); v != skydiveVersion {
+			t.Errorf("%s: OAI-Client-Version %q", path, v)
 		}
 		if ua := got[0].header.Get("User-Agent"); ua != "skydive-client/1.0" {
 			t.Errorf("%s: User-Agent %q", path, ua)

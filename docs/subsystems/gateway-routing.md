@@ -6461,9 +6461,14 @@ goes on); no model list names them, since a chat can't ask for one
 its backend's origin (`Provider.SkydiveURL`: `https://chatgpt.com/realtime/sd`,
 not under `/backend-api/codex`), as the client wrote it but for the SDP, which
 is the gateway's own, and what is masked, with the account's
-`Authorization` and `ChatGPT-Account-Id`, `X-Skydive-Preview: 1` and a
-`User-Agent` of its own: none of Codex's headers, which this isn't, and none
-of the caller's (`TestSkydiveOffer`).
+`Authorization` and `ChatGPT-Account-Id`, `X-Skydive-Preview: 1`, a
+`User-Agent` of its own and `OAI-Client-Version`: none of Codex's headers,
+which this isn't, and none of the caller's (`TestSkydiveOffer`). The version
+is of the ChatGPT desktop app whose protocol `internal/skydive` speaks
+(`skydiveVersion`). OpenAI gives the model a feature newer than the first
+clients, `computer.inspect`, only when the offer names it **and** this header
+is there: without the header the session's answer still says `inspect: true`
+and the model never has the command.
 
 Every ChatGPT account that is on can take a session. A session stays on the
 account that answered its offer, so the account is chosen once, here
