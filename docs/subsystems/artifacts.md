@@ -448,9 +448,13 @@ Declaring:
   below Full, `trashItem` uses the system's trash and never deletes, and
   `appdata/` holds 512 MiB. `os.info` leaves out the names of the computer
   and the user, and a click-through window is refused, below `app`.
-  Commands (`artifacts_desktop_proc.go`) run in a `proc.Tree`, 64 at most,
-  and end when Full is taken back, when the artifact is deleted, or a minute
-  after its last tab closes. A global shortcut has Command, Control or
+  Commands (`artifacts_desktop_proc.go`) run in a `proc.Tree`, 64 at most.
+  What a page has going on the computer (commands, global shortcuts, a tray
+  icon, the badge and the icon it gave the Dock) ends when the artifact is
+  deleted or a minute after its last tab closes, and commands and shortcuts
+  when the tier that gave them is taken back, by this magpie or another
+  (`watch` in `artifacts_desktop_kept.go`). There is one Dock: a page takes
+  off it only what it put there. A global shortcut has Command, Control or
   Option, or is a function key (`parseMacAccelerator`): with plain keys a page
   would read what is typed in every app. In Magpie's Wails v3 desktop build
   (`internal/gui/artifact_desktop.go`), `install.request()` opens a real

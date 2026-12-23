@@ -129,14 +129,13 @@ type desktopState struct {
 	visible   bool
 	regions   []map[string]any
 	menuID    string
-	trayID    string
-	dockBadge string
+	tray      bool              // it has a tray icon
 	shortcuts map[string]string // accelerator -> callback id
 	procs     map[string]*desktopProc
 	subs      map[chan desktopEvent]struct{}
 	installed bool
 	plain     bool       // the window is held, for a question of a shell's
-	watched   bool       // procs are being looked at
+	watched   bool       // what it has going is being looked at
 	opening   sync.Mutex // held while the native window opens
 }
 
@@ -579,19 +578,14 @@ func (st *desktopState) held(tier artifact.DesktopTier) {
 	if artifact.DesktopTierAllows(tier, artifact.DesktopTierApp) {
 		return
 	}
+	st.dropShortcuts()
+	st.dropTray()
 	st.mu.Lock()
-	clear(st.shortcuts)
-	st.trayID = ""
 	ctrl := st.ctrl
 	st.mu.Unlock()
-	if bridge := currentDesktopBridge(); bridge != nil {
-		bridge.UnregisterAllShortcuts(st.artID)
-		bridge.RemoveTray(st.artID)
-	}
 	if ctrl != nil {
 		ctrl.SetIgnoreMouseEvents(false)
 		ctrl.SetVisibleOnAllWorkspaces(false)
-		ctrl.RemoveTray()
 	}
 }
 
@@ -750,6 +744,7 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 			return desktopErr("EAGAIN", "this page has too many shortcuts")
 		}
 		st.shortcuts[accel] = cbID
+		st.look()
 		st.mu.Unlock()
 		if bridge != nil {
 			if ok := bridge.RegisterShortcut(st.artID, cbID, accel, st.sink()); !ok {
@@ -767,6 +762,15 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 			st.held(tier)
 			return desktopErr("EPERM", "the viewer took the access back")
 		}
+		st.mu.Lock()
+		kept := st.shortcuts[accel] != ""
+		st.mu.Unlock()
+		if !kept { // taken back, or the page is gone, before the key was registered
+			if bridge != nil {
+				bridge.UnregisterShortcut(st.artID, accel)
+			}
+			return desktopOK(false)
+		}
 		return desktopOK(true)
 	case "unregister":
 		accel := strings.TrimSpace(argStr(args, 0))
@@ -778,12 +782,7 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 		}
 		return desktopOK(true)
 	case "unregisterAll":
-		st.mu.Lock()
-		clear(st.shortcuts)
-		st.mu.Unlock()
-		if bridge != nil {
-			bridge.UnregisterAllShortcuts(st.artID)
-		}
+		st.dropShortcuts()
 		return desktopOK(true)
 	default:
 		return desktopErr("EINVAL", "unknown globalShortcut method "+method)
@@ -829,26 +828,12 @@ func handleDesktopMenu(st *desktopState, method string, args []any) map[string]a
 }
 
 func handleDesktopApp(st *desktopState, method string, args []any) map[string]any {
-	bridge := currentDesktopBridge()
 	switch method {
 	case "setDockBadge":
-		badge := argStr(args, 0)
-		st.mu.Lock()
-		st.dockBadge = badge
-		ctrl := st.ctrl
-		st.mu.Unlock()
-		if ctrl != nil {
-			ctrl.SetDockBadge(badge)
-		}
-		if bridge != nil {
-			_ = bridge.SetDockBadge(badge)
-		}
+		st.setDock(&desktopDock.badge, argStr(args, 0))
 		return desktopOK(true)
 	case "setDockIcon":
-		icon := argStr(args, 0)
-		if bridge != nil {
-			_ = bridge.SetDockIcon(icon)
-		}
+		st.setDock(&desktopDock.icon, argStr(args, 0))
 		return desktopOK(true)
 	default:
 		return desktopErr("EINVAL", "unknown app method "+method)
@@ -856,36 +841,34 @@ func handleDesktopApp(st *desktopState, method string, args []any) map[string]an
 }
 
 func handleDesktopTray(st *desktopState, method string, args []any) map[string]any {
-	if method != "set" && method != "remove" {
-		return desktopErr("EINVAL", "unknown tray method "+method)
-	}
-	handleID := ""
-	if method == "set" {
-		handleID = argStr(args, 0)
-	}
-	st.mu.Lock()
-	st.trayID = handleID
-	ctrl := st.ctrl
-	st.mu.Unlock()
-	bridge := currentDesktopBridge()
-	if method == "set" {
-		opts := argMap(args, 1)
-		if bridge != nil {
+	switch method {
+	case "set":
+		handleID, opts := argStr(args, 0), argMap(args, 1)
+		st.mu.Lock()
+		st.tray = true
+		st.look()
+		ctrl := st.ctrl
+		st.mu.Unlock()
+		if bridge := currentDesktopBridge(); bridge != nil {
 			if err := bridge.SetTray(st.artID, handleID, opts, st.sink()); err != nil {
 				return desktopErr("EIO", err.Error())
 			}
 		} else if ctrl != nil {
 			ctrl.SetTray(opts)
 		}
-	} else {
-		if bridge != nil {
-			bridge.RemoveTray(st.artID)
+		st.mu.Lock()
+		kept := st.tray
+		st.mu.Unlock()
+		if !kept { // taken back while it was being shown
+			st.dropTray()
 		}
-		if ctrl != nil {
-			ctrl.RemoveTray()
-		}
+		return desktopOK(true)
+	case "remove":
+		st.dropTray()
+		return desktopOK(true)
+	default:
+		return desktopErr("EINVAL", "unknown tray method "+method)
 	}
-	return desktopOK(true)
 }
 
 func handleDesktopInstall(st *desktopState, a *artifact.Artifact, cfg *artifact.DesktopConfig, method string) map[string]any {

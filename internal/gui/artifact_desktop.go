@@ -411,11 +411,12 @@ func (a *wailsArtifactWindow) SetTray(opts map[string]any) {
 	if a.app == nil {
 		return
 	}
-	a.mu.Lock()
-	old := a.tray
-	a.tray = nil
-	a.mu.Unlock()
 	application.InvokeAsync(func() {
+		// taken here: of two calls at once, the second must find the first's
+		a.mu.Lock()
+		old := a.tray
+		a.tray = nil
+		a.mu.Unlock()
 		if old != nil {
 			old.Destroy()
 		}
@@ -560,12 +561,13 @@ func (d *wailsDesktopHost) SetTray(artID, handleID string, opts map[string]any, 
 	if d.app == nil {
 		return nil
 	}
-	d.mu.Lock()
-	old := d.trays[artID]
-	delete(d.trays, artID)
-	d.mu.Unlock()
-
 	application.InvokeSync(func() {
+		// taken here: of two calls at once, the second must find the first's,
+		// or its icon stays with nothing left to remove it
+		d.mu.Lock()
+		old := d.trays[artID]
+		delete(d.trays, artID)
+		d.mu.Unlock()
 		if old != nil {
 			old.Destroy()
 		}

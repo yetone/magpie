@@ -135,6 +135,7 @@ type fakeDesktopBridge struct {
 	popupItems  []map[string]any
 	popupEmit   DesktopEventSink
 	registering func() // as a shortcut is being registered
+	showing     func() // as a tray icon is being shown
 }
 
 func (f *fakeDesktopBridge) AllDisplays() []map[string]any {
@@ -198,6 +199,9 @@ func (f *fakeDesktopBridge) SetDockIcon(icon string) error {
 	return nil
 }
 func (f *fakeDesktopBridge) SetTray(_ string, handleID string, opts map[string]any, emit DesktopEventSink) error {
+	if f.showing != nil {
+		f.showing()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.trayHandle, f.trayOpts, f.trayEmit, f.trayRemoved = handleID, opts, emit, false

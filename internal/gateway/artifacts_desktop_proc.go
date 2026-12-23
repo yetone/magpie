@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -25,8 +24,8 @@ const (
 	desktopExecMost  = 8 << 20 // bytes of each of exec's outputs kept
 )
 
-// how often a page's running commands are looked at, and how long they go
-// on with no tab of it open
+// how often what a page has going on the computer is looked at, and how long
+// it goes on with no tab of the page open
 var desktopWatchEvery, desktopAlone = 5 * time.Second, time.Minute
 
 // desktopPTYHandle abstracts a native platform pseudo-terminal whose process
@@ -59,10 +58,7 @@ func (st *desktopState) hold(key string) (*desktopProc, map[string]any) {
 	}
 	dp := &desktopProc{}
 	st.procs[key] = dp
-	if !st.watched {
-		st.watched = true
-		go st.watch(desktopWatchEvery, desktopAlone)
-	}
+	st.look()
 	return dp, nil
 }
 
@@ -118,33 +114,6 @@ func (st *desktopState) kill(key string) {
 	}
 	for _, t := range trees {
 		t.Kill()
-	}
-}
-
-// watch ends the page's commands once it no longer has Full, whichever
-// process took it back or deleted the artifact, or once no tab has had the
-// page open for alone. It returns when none is left.
-func (st *desktopState) watch(every, alone time.Duration) {
-	var since time.Time
-	for {
-		time.Sleep(every)
-		st.mu.Lock()
-		if len(st.procs) == 0 {
-			st.watched = false
-			st.mu.Unlock()
-			return
-		}
-		if len(st.subs) > 0 {
-			since = time.Time{}
-		} else if since.IsZero() {
-			since = time.Now()
-		}
-		st.mu.Unlock()
-		// a tier that can't be read is not one that was taken back
-		tier, err := artifact.GetDesktopTier(st.artID)
-		if err == nil && tier != artifact.DesktopTierFull || !since.IsZero() && time.Since(since) >= alone {
-			st.kill("")
-		}
 	}
 }
 
