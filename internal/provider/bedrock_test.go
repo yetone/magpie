@@ -103,6 +103,42 @@ func TestBedrockPreset(t *testing.T) {
 	}
 }
 
+// Bedrock's built-in list has the models AWS released since it was made
+// (#11158, hohopat1 on X: no Claude Opus 5.6, Sonnet 5.6, Haiku 5.5 or
+// GPT-6.3), as their Global inference IDs, and with none picked every model
+// of it is served, the ones it had before among them.
+func TestBedrockPresetHasTheCurrentModels(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, err := FromPreset("bedrock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key = "k"
+	served := map[string]bool{}
+	for _, m := range p.Exposed() {
+		served[m.ID] = true
+	}
+	for _, id := range []string{"global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6", "global.anthropic.claude-haiku-5-5",
+		"global.openai.gpt-6.3-astra", "global.openai.gpt-6.2-sol"} {
+		if !served[id] {
+			t.Errorf("%s isn't served", id)
+		}
+	}
+	for _, id := range Preset("bedrock").Models {
+		if !served[id] {
+			t.Errorf("the built-in %s isn't served with none picked", id)
+		}
+	}
+	// the user's own picks stay as they were
+	p.Models = []string{"global.anthropic.claude-opus-5-5", "us.anthropic.claude-opus-5-6"}
+	if got := p.Exposed(); len(got) != 2 || got[0].ID != p.Models[0] || got[1].ID != p.Models[1] {
+		t.Errorf("picks: %+v", got)
+	}
+}
+
 // A Bedrock key signs the Anthropic endpoint with x-api-key alone, since
 // Bedrock turns away a request that also carries a Bearer (#176), and chat
 // completions with a Bearer.

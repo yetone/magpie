@@ -636,7 +636,15 @@ var presets = []PresetDef{
 	// profiles, which every commercial region routes (GPT-6 has no in-region
 	// id there), then the in-region ids of the others, which not every
 	// region serves (gpt-oss isn't in ap-southeast-1); one kept in a
-	// geography (us., eu., apac., jp., au.) is typed in by hand.
+	// geography (us., eu., apac., jp., au.) is typed in by hand. Each new id
+	// is the Global inference ID its AWS model card gives (Opus 5.6, Sonnet
+	// 5.6, Haiku 5.5, GPT-6.3 Astra and GPT-6.2 Sol, read 2026-12-24), at
+	// every region below. Opus 5.5 stays first: an agent given no model of
+	// its own takes the first, and Opus 5.6, as Fable 5.1 and 5.2, answers
+	// only an account whose data retention mode is aws_review or the legacy
+	// provider_data_share (AWS's data-retention page). No more than
+	// manyModels are listed: with none picked that many are served, and one
+	// past it would leave the agents.
 	{ID: "bedrock", Name: "Amazon Bedrock", Icon: "bedrock-color", Kind: KindVendor,
 		Chat: bedrockChat("us-east-1"), Responses: bedrockChat("us-east-1"), Anthropic: bedrockAnthropic("us-east-1"),
 		Note:    "Bedrock API key",
@@ -644,10 +652,11 @@ var presets = []PresetDef{
 		Regions: bedrockRegions("us-east-1", "us-east-2", "us-west-2", "eu-central-1", "eu-west-1", "eu-west-3",
 			"ap-northeast-1", "ap-southeast-1", "ap-southeast-2", "ap-south-1"),
 		NoList: true,
-		Models: []string{"global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-sonnet-5", "global.anthropic.claude-opus-5",
+		Models: []string{"global.anthropic.claude-opus-5-5", "global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6",
+			"global.anthropic.claude-haiku-5-5", "global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-sonnet-5", "global.anthropic.claude-opus-5",
 			"global.anthropic.claude-fable-5-2", "global.anthropic.claude-fable-5-1", "global.anthropic.claude-opus-4-8", "global.anthropic.claude-opus-4-7",
 			"global.anthropic.claude-haiku-4-5-20251001-v1:0",
-			"global.openai.gpt-6-astra", "global.openai.gpt-6-sol", "global.openai.gpt-6-luna",
+			"global.openai.gpt-6.3-astra", "global.openai.gpt-6.2-sol", "global.openai.gpt-6-astra", "global.openai.gpt-6-sol", "global.openai.gpt-6-luna",
 			"openai.gpt-oss-120b-1:0", "openai.gpt-oss-20b-1:0", "qwen.qwen3-coder-480b-a35b-v1:0", "deepseek.v3.2",
 			"moonshotai.kimi-k2.5", "zai.glm-5", "minimax.minimax-m2.5"}},
 	// Amazon Bedrock's Mantle endpoint (@marktoown on X), with the same
