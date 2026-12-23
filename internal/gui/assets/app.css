@@ -3086,6 +3086,9 @@ body.window .foot .status:not(:empty):not(.lift) { position: fixed; left: 50%; b
    on the row under it (the Plugins page's Install at the window's foot)
    lands on the row. An error or warning stays selectable, to be copied. */
 body.window .foot .status:not(.err):not(.warn) { pointer-events: none; }
+/* nor does an error said before the open dialog: it floats over the
+   dialog's controls (#8294). One said while it is open is its own. */
+body.window .foot .status.past { pointer-events: none; }
 .status { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; transition: opacity .2s; }
 .status.ok { color: var(--green); }
 .status.err { color: var(--red); }

@@ -9069,7 +9069,9 @@ function modalBackground(inert) {
     modalBackgroundElements = [...document.body.children, ...foot.children].filter((element) =>
       element !== modal && element !== pop && element !== foot && element !== status && element.tagName !== "SCRIPT" && !element.inert);
     for (const element of modalBackgroundElements) element.inert = true;
+    status.classList.add("past"); // said before it opened: takes no clicks from it (#8294)
   } else {
+    $("#status").classList.remove("past");
     for (const element of modalBackgroundElements) element.inert = false;
     modalBackgroundElements = [];
   }
