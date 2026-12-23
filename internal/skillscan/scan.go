@@ -37,6 +37,7 @@ const (
 	Network     = "network"     // a script reaches the network
 	Program     = "program"     // a compiled program, which can't be read
 	Secret      = "secret"      // a script reads a secret from the environment
+	Unread      = "unread"      // part of it the check didn't read (NotRead)
 )
 
 // The levels: a warning is what the check is for; a note is worth
@@ -168,6 +169,9 @@ func (s *Scanner) Put(fs ...Finding) {
 		}
 		f.raw = "" // a report kept would keep the whole file with it
 		k := [2]string{f.File, f.Kind}
+		if f.Kind == Unread {
+			k[0] = "" // a few say it, whichever files they are
+		}
 		if s.count[k] >= perFileKind {
 			s.more++
 			continue
@@ -218,8 +222,7 @@ func File(rel string, b []byte) []Finding { return fileOf(rel, b, false) }
 func fileOf(rel string, b []byte, plugin bool) []Finding {
 	ext := strings.ToLower(path.Ext(rel))
 	md := ext == ".md" || ext == ".markdown" || ext == ".mdx"
-	if ext == ".map" || plugin && md && packageDoc(rel) {
-		// a source map is the code beside it again, and nothing runs it
+	if sourceMap(rel, b) || plugin && md && packageDoc(rel) {
 		return nil
 	}
 	if kind := programKind(b); kind != "" {
@@ -227,10 +230,19 @@ func fileOf(rel string, b []byte, plugin bool) []Finding {
 		// are other ones
 		return []Finding{{Kind: Program, Level: Warn, File: rel, Text: kind, raw: rel}}
 	}
-	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
-		return nil // data the skill carries: an image, a font
+	var out []Finding
+	for _, text := range textsOf(rel, b) { // none for data: an image, a font
+		for _, f := range textFindings(rel, ext, text, md, plugin) {
+			if !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
 	}
-	text := strings.TrimPrefix(string(b), "\ufeff")
+	return out
+}
+
+// textFindings is what the words of one file hold.
+func textFindings(rel, ext, text string, md, plugin bool) []Finding {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	lines := strings.Split(text, "\n")
 	r := &reader{rel: rel, lines: lines, plugin: plugin}

@@ -65,11 +65,12 @@ func (up *skillUpdate) check(s *Skill) {
 		// computer's user has (skill_carry.go)
 		return
 	}
-	now := scanWhole(up.from)
+	here := realDir(skillDir(up.name))
+	now := scanWhole(up.from, here)
 	if now.Warns() == 0 {
 		return
 	}
-	fresh := skillscan.Fresh(scanWhole(realDir(skillDir(up.name))), now)
+	fresh := skillscan.Fresh(scanWhole(here, ""), now)
 	if len(fresh) == 0 {
 		return
 	}
@@ -84,12 +85,14 @@ func (up *skillUpdate) check(s *Skill) {
 	up.held = &HeldUpdate{Name: up.name, Report: r.Report(), Seen: hex.EncodeToString(sum[:6])}
 }
 
-// scanWhole is scanFolder with every finding kept, for skillscan.Fresh.
-func scanWhole(root string) *skillscan.Report {
-	s := skillscan.NewAll()
-	left, files := scanBytesMax, 0
-	addFolder(s, root, "", &left, &files)
-	return s.Report()
+// scanWhole is scanFetched with every finding kept, for skillscan.Fresh.
+// A file that is the same in had, when given, is left out: it says
+// nothing new, and what is read goes to what the update changes.
+func scanWhole(root, had string) *skillscan.Report {
+	r := newRead(skillscan.NewAll())
+	r.fetched, r.had = true, had
+	r.folder(root, "")
+	return r.report()
 }
 
 // waits is whether the update still isn't to be made by itself: the
@@ -124,7 +127,7 @@ func stillHeld(had, now SkillCheck) *HeldUpdate {
 // newWarned is the check of a new skill (NewSkill.Scan): nil without a
 // warning.
 func newWarned(dir string) *skillscan.Report {
-	if r := scanFolder(dir); r.Warns() > 0 {
+	if r := scanFetched(dir); r.Warns() > 0 {
 		return r
 	}
 	return nil

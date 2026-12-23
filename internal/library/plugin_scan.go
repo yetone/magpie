@@ -17,10 +17,10 @@ import (
 
 // scanPackageFolder checks an OpenCode plugin's package in root.
 func scanPackageFolder(root string) *skillscan.Report {
-	s := skillscan.NewPlugin()
-	left, files := scanBytesMax, 0
-	addFolder(s, root, "", &left, &files)
-	return s.Report()
+	r := newRead(skillscan.NewPlugin())
+	r.code = true
+	r.folder(root, "")
+	return r.report()
 }
 
 // memoScan is root's report, read again only when a file of it changed.
@@ -47,8 +47,17 @@ func SummaryOf(r *skillscan.Report) ScanSummary {
 	return ScanSummary{Warns: w, Notes: len(r.Findings) - w, Kinds: r.Kinds()}
 }
 
+// scanClaudePlugin is scanFolder for a Claude Code plugin's folder, whose
+// scripts are often one large bundle.
+func scanClaudePlugin(root string) *skillscan.Report {
+	r := newRead(skillscan.New())
+	r.code = true
+	r.folder(root, "")
+	return r.report()
+}
+
 func scanLibraryPlugin(name string) *skillscan.Report {
-	return memoScan("plugin\x00"+name, realDir(pluginDir(name)), scanFolder)
+	return memoScan("plugin\x00"+name, realDir(pluginDir(name)), scanClaudePlugin)
 }
 
 // ScanPlugin is the check of the library's Claude Code plugin by its
@@ -94,7 +103,10 @@ func scanPluginCandidates(p *PluginProbe) {
 			continue
 		}
 		if fi, err := os.Stat(c.dir); err == nil && fi.IsDir() {
-			p.Candidates[i].Scan = scanFolder(c.dir)
+			r := newRead(skillscan.New())
+			r.fetched, r.code = true, true
+			r.folder(c.dir, "")
+			p.Candidates[i].Scan = r.report()
 		}
 	}
 }

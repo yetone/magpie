@@ -21,6 +21,7 @@
     secret: () => t("Reads a secret"),
     plain: () => t("Not encrypted"),
     unpinned: () => t("Version not pinned"),
+    unread: () => t("Not fully checked"),
   };
   // where a finding in a server's settings is
   const AT = { command: () => t("Command"), url: () => "URL", env: () => t("Environment"), headers: () => t("Headers") };
@@ -72,7 +73,8 @@
       const kind = el("span", "lib-scankind", labelOf(f));
       const at = atOf(f);
       let where;
-      if (open) {
+      // a folder that wasn't read ("node_modules/") is no file to open
+      if (open && !String(f.file).endsWith("/")) {
         where = el("button", "lib-scanat mono", at);
         where.type = "button";
         where.onclick = (e) => { e.stopPropagation(); open(f.file); };

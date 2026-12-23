@@ -24,8 +24,9 @@ import (
 // market skill before it is added.
 
 const (
-	scanFilesMax = 400      // files of one skill read
+	scanFilesMax = 2000     // files of one skill read, its images and the like aside
 	scanBytesMax = 16 << 20 // bytes of one skill read
+	scanWalkMax  = 4000     // files of an installed one looked at
 )
 
 // scanFolder checks the skill in root: every file the reader can open,
@@ -33,76 +34,45 @@ const (
 // The folders installing it makes are left out, as the reader leaves
 // them; hidden ones are read, since an agent can run what is in them.
 func scanFolder(root string) *skillscan.Report {
-	s := skillscan.New()
-	left, files := scanBytesMax, 0
-	addFolder(s, root, "", &left, &files)
-	return s.Report()
+	r := newRead(skillscan.New())
+	r.folder(root, "")
+	return r.report()
 }
 
-// addFolder reads root's files into s, each by prefix and its place in
-// root, as long as left (bytes) and files (read so far) are in the caps.
-func addFolder(s *skillscan.Scanner, root, prefix string, left, files *int) {
-	if s.Off() {
-		return
-	}
-	var list []string
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || p == root {
-			return nil
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if SkipInSkill(name) || installedDirs[name] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if *files+len(list) >= scanFilesMax {
-			return filepath.SkipAll
-		}
-		if !d.Type().IsRegular() || SkipInSkill(name) || fromInstall(name, false, true) {
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		list = append(list, filepath.ToSlash(rel))
-		return nil
-	})
-	slices.SortStableFunc(list, func(a, b string) int {
-		if (a == "SKILL.md") != (b == "SKILL.md") {
-			if a == "SKILL.md" {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a, b)
-	})
-	for _, rel := range list {
-		b := readHead(filepath.Join(root, filepath.FromSlash(rel)), min(skillFileMax, max(*left, 64)))
-		*left -= len(b)
-		*files++
-		s.Add(prefix+rel, b)
-	}
+// scanFetched is scanFolder for one as its author gives it, before it is
+// installed: the packages it comes with (node_modules, a venv) and its
+// lock files are its author's then, not what installing it made.
+func scanFetched(root string) *skillscan.Report {
+	r := newRead(skillscan.New())
+	r.fetched = true
+	r.folder(root, "")
+	return r.report()
 }
 
 // readHead is the first n bytes of the file, ended at a line's end when
 // there is more: a text file too big to read whole is read as far as
 // that, a program by its first bytes.
 func readHead(p string, n int) []byte {
+	b, more := headOf(p, n)
+	if i := bytes.LastIndexByte(b, '\n'); more && i > 0 {
+		b = b[:i]
+	}
+	return b
+}
+
+// headOf is the first n bytes of the file, and whether there is more.
+func headOf(p string, n int) ([]byte, bool) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer f.Close()
 	b := make([]byte, n+1)
 	got, _ := io.ReadFull(f, b)
 	if got <= n {
-		return b[:got]
+		return b[:got], false
 	}
-	b = b[:n]
-	if i := bytes.LastIndexByte(b, '\n'); i > 0 {
-		b = b[:i]
-	}
-	return b
+	return b[:n], true
 }
 
 // scanMemo keeps each skill's and plugin's report while its files are as
@@ -175,7 +145,7 @@ func folderStamp(root string) string {
 		if d.IsDir() && p != root && (SkipInSkill(d.Name()) || installedDirs[d.Name()]) {
 			return filepath.SkipDir
 		}
-		if n++; n > scanFilesMax*2 {
+		if n++; n > scanWalkMax*2 {
 			return filepath.SkipAll
 		}
 		fi, err := d.Info()
@@ -264,7 +234,7 @@ func ScanMarketSkillCtx(ctx context.Context, source, id string) (*skillscan.Repo
 	if err != nil {
 		return nil, err
 	}
-	return scanFolder(filepath.Join(p.root, filepath.FromSlash(p.Candidates[i].Path))), nil
+	return scanFetched(filepath.Join(p.root, filepath.FromSlash(p.Candidates[i].Path))), nil
 }
 
 // scanCandidates is p with each skill it offers checked, for the picks.
@@ -272,7 +242,7 @@ func scanCandidates(p *Probe) *Probe {
 	out := *p
 	out.Candidates = slices.Clone(p.Candidates)
 	for i, c := range out.Candidates {
-		out.Candidates[i].Scan = scanFolder(filepath.Join(p.root, filepath.FromSlash(c.Path)))
+		out.Candidates[i].Scan = scanFetched(filepath.Join(p.root, filepath.FromSlash(c.Path)))
 	}
 	return &out
 }

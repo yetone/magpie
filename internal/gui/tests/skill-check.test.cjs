@@ -32,6 +32,13 @@ const DASH = {
   ],
 };
 const CLEAN = { findings: [] };
+// as its author gives it: what of it wasn't read is said after the rest
+const MARKET_DASH = { findings: [
+  ...DASH.findings.slice(0, 3),
+  { kind: "unread", level: "warn", file: "node_modules/", text: "3.4 MB" },
+  { kind: "unread", level: "warn", file: "scripts/all.js", text: "1.0 MB / 2.6 MB" },
+  DASH.findings[3],
+] };
 const items = [
   { id: "acme/dash/dash", name: "dash-kit", source: "acme/dash", skillId: "dash", installs: 900, description: "Dashboards" },
   { id: "acme/skills/pdf", name: "pdf-tools", source: "acme/skills", skillId: "pdf", installs: 1200, description: "PDFs" },
@@ -79,7 +86,7 @@ function serve(lang, calls) {
     if (url.pathname === "/api/library/check/market") {
       const { id } = req.postDataJSON();
       calls.push(["mkscan", id]);
-      return json(id === "dash" ? DASH : CLEAN);
+      return json(id === "dash" ? MARKET_DASH : CLEAN);
     }
     if (url.pathname === "/api/library/market/skill") {
       calls.push(["add", req.postDataJSON().id]);
@@ -242,7 +249,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await card("acme/dash/dash").locator(".mk-add").click();
       const sheet = page.locator("#modal .mk-sheet");
       await sheet.locator(".lib-scan").waitFor();
-      assert.equal(await sheet.locator(".lib-scanitem.warn").count(), 3);
+      assert.equal(await sheet.locator(".lib-scanitem.warn").count(), 5);
+      // and what of it the check didn't read, with how much there is
+      const unread = sheet.locator(".lib-scanitem.warn", { has: page.locator(".lib-scankind", { hasText: new RegExp(`^${w("Not fully checked")}$`) }) });
+      assert.deepEqual(await unread.locator(".lib-scanat").allTextContents(), ["node_modules/", "scripts/all.js"]);
+      assert.deepEqual(await unread.locator(".lib-scantext").allTextContents(), ["3.4 MB", "1.0 MB / 2.6 MB"]);
+      if (lang !== "en") assert.notEqual(w("Not fully checked"), "Not fully checked");
+      assert.equal(await sideways(), false, "what wasn't read runs past the dialog");
       assert.equal(calls.filter((c) => c[0] === "mkscan" && c[1] === "dash").length, 1, "re-checked a market skill already checked on Add");
       assert.equal(calls.filter((c) => c[0] === "add").length, 0, "added a skill that warns");
       await page.keyboard.press("Escape");

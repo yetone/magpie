@@ -371,18 +371,16 @@ func scanServer(s *Server) *skillscan.Report {
 		return sc.Report()
 	}
 	sc.Put(skillscan.Server(skillscan.Config{Command: s.Command, Args: s.Args, Env: s.Env, URL: s.URL, Headers: s.Headers})...)
-	left, files := scanBytesMax, 0
+	r := newRead(sc)
+	r.code = true
 	for _, p := range serverPlaces(s) {
 		if p.file {
-			b := readHead(p.path, min(skillFileMax, max(left, 64)))
-			left -= len(b)
-			files++
-			sc.Add(p.shown, b)
+			r.file(p.path, p.shown)
 			continue
 		}
-		addFolder(sc, p.path, p.shown+"/", &left, &files)
+		r.folder(p.path, p.shown+"/")
 	}
-	return sc.Report()
+	return r.report()
 }
 
 // serverMemo keeps each library server's report while its settings and
