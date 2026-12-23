@@ -6,6 +6,7 @@ import (
 	"io"
 	"iter"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/sctp"
@@ -25,6 +26,12 @@ const (
 	most = 16
 )
 
+// The messages that open a channel (RFC 8832), by their first byte.
+const (
+	dcepAck  = 2
+	dcepOpen = 3
+)
+
 // channels are the data channels open, each a stream of the client's and
 // one of ChatGPT's with the same number.
 type channels struct {
@@ -36,6 +43,7 @@ type channels struct {
 type channel struct {
 	client, far *sctp.Stream
 	done        chan struct{} // both ways are over
+	told        atomic.Bool   // the client is told it is open, by the Bridge
 
 	mu    sync.Mutex
 	label string
@@ -155,6 +163,16 @@ func (b *Bridge) tell(ch *channel, up bool) {
 		switch kind {
 		case sctp.PayloadTypeWebRTCDCEP:
 			ch.opened(p)
+			// What the client says goes after this in order either way, so
+			// it needn't wait for ChatGPT to say the channel is open.
+			if up && len(p) >= 12 && p[0] == dcepOpen && p[1] == 0 {
+				ch.told.Store(true)
+				if _, err := from.WriteSCTP([]byte{dcepAck}, kind); err != nil {
+					return
+				}
+			} else if !up && len(p) > 0 && p[0] == dcepAck && ch.told.Swap(false) {
+				continue
+			}
 		case sctp.PayloadTypeWebRTCString, sctp.PayloadTypeWebRTCBinary:
 			if b.o.Message != nil {
 				on, back := b.o.Message(Message{Up: up, Channel: ch.name(), Text: kind == sctp.PayloadTypeWebRTCString, Data: append([]byte(nil), p...), Stream: stream})
@@ -200,7 +218,7 @@ func (ch *channel) name() string {
 // opened reads the message that opens a channel (RFC 8832), which says how
 // its messages are to be sent, by the Bridge too.
 func (ch *channel) opened(p []byte) {
-	if len(p) < 12 || p[0] != 3 {
+	if len(p) < 12 || p[0] != dcepOpen {
 		return
 	}
 	if n := int(binary.BigEndian.Uint16(p[8:])); len(p) >= 12+n {

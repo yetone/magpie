@@ -54,7 +54,7 @@ func (b *Bridge) joinClient(starts bool) error {
 	if _, _, err := b.client.secure(ctx, b.cert, b.theirs, starts); err != nil {
 		return err
 	}
-	if err := b.client.associate(ctx, b); err != nil {
+	if err := b.client.associate(ctx, b, nil); err != nil {
 		return err
 	}
 	b.opened.Store(int64(max(time.Since(b.start), 1)))
@@ -142,7 +142,7 @@ func (b *Bridge) listenTo(ch *channel) {
 				continue
 			}
 			ch.opened(p)
-			if _, err := ch.client.WriteSCTP([]byte{2}, sctp.PayloadTypeWebRTCDCEP); err != nil {
+			if _, err := ch.client.WriteSCTP([]byte{dcepAck}, sctp.PayloadTypeWebRTCDCEP); err != nil {
 				return
 			}
 			if b.o.Opened != nil {

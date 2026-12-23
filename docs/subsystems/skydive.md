@@ -88,6 +88,15 @@ beside them, then `ended`.
     then, and a task given past half of it waits, paused (`Client.reading`).
   - The gateway counts one nobody asked for as any session: a row in
     Requests without tokens.
+- The bridge saves three round trips to OpenAI, 0.6s of a real session's start:
+  - Its offer says how its SCTP begins (`a=sctp-init`), and OpenAI's answer
+    does too, so the two ask each other nothing (`associate`;
+    `TestSCTPAgreedInTheOffer`). An answer that doesn't say gets the usual
+    handshake. How the engine's begins is never passed on.
+  - The engine is told its channel is open as soon as it opens it, not when
+    OpenAI says so. OpenAI's own word is dropped (`tell`;
+    `TestChannelOpenAtOnce`). A channel whose messages may come in any order
+    waits.
 - `working` lasts while commands come and for 6s after (`atWork`).
 - Commands are done one after another. What came of them is told in events of
   up to 16 (`atOnce`): the server confirms each event with a failure in it and

@@ -3,6 +3,7 @@ package bridge
 import (
 	"cmp"
 	"crypto"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -24,6 +25,7 @@ type party struct {
 	hash       crypto.Hash
 	print      string // the certificate's fingerprint, as fingerprint.Fingerprint writes one
 	setup      string // active, passive or actpass
+	init       []byte // how its SCTP begins, nil when it doesn't say (a=sctp-init)
 }
 
 // section is a part of a description: what comes before the first m= line,
@@ -82,6 +84,7 @@ func describe(sdp string) (party, error) {
 		}
 	}
 	var p party
+	var init []byte
 	taken, data := 0, false
 	for _, s := range parts[1:] {
 		if s.refused() {
@@ -102,6 +105,7 @@ func describe(sdp string) (party, error) {
 				return p, misshapen("its data channel isn't one magpie knows")
 			}
 			data = true
+			init, _ = base64.StdEncoding.DecodeString(s.value("sctp-init"))
 		} else if taken == 1 && !s.has("rtcp-mux") {
 			return p, misshapen("its sound or picture has a transport of its own for RTCP")
 		}
@@ -117,6 +121,7 @@ func describe(sdp string) (party, error) {
 	case p.print == "":
 		return p, misshapen("it names no certificate magpie can check")
 	}
+	p.init = init
 	return p, nil
 }
 
@@ -155,7 +160,8 @@ func (s section) party(top section) party {
 // cands (the candidates' values). Everything else a session is made of
 // (codecs, payload types, streams, header extensions, which end starts
 // DTLS) stays as it was written, so that what goes through needs no
-// change either. An answer drops what its writer said of its own ICE.
+// change either. An answer drops what its writer said of its own ICE. How
+// the writer's SCTP begins is dropped too: me's stands there, if it has one.
 func retold(sdp string, me party, cands []string, answer bool) string {
 	parts, end := sections(sdp)
 	var out []string
@@ -197,6 +203,9 @@ func retold(sdp string, me party, cands []string, answer bool) string {
 				continue
 			}
 			out = append(out, l)
+		}
+		if len(me.init) > 0 && strings.HasPrefix(s.media, "m=application") && !s.refused() {
+			out = append(out, "a=sctp-init:"+base64.StdEncoding.EncodeToString(me.init))
 		}
 		if listed {
 			for _, c := range cands {

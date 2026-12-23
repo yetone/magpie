@@ -317,7 +317,7 @@ func TestDescriptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	way := regexp.MustCompile(`(?m)^(a=(ice-|fingerprint:|candidate:|end-of-candidates|rtcp:)|c=|m=\w+ \d+).*\r\n`)
+	way := regexp.MustCompile(`(?m)^(a=(ice-|sctp-init:|fingerprint:|candidate:|end-of-candidates|rtcp:)|c=|m=\w+ \d+).*\r\n`)
 	port := regexp.MustCompile(`(?m)^m=\w+ \d+`)
 	for name, two := range map[string][2]string{"offer": {offer, ours}, "answer": {answer, back}} {
 		was, is := way.ReplaceAllString(two[0], ""), way.ReplaceAllString(two[1], "")

@@ -154,6 +154,7 @@ type end struct {
 	talk  *talk
 	to    atomic.Pointer[way]
 	find  func(local, remote ice.Candidate) *way
+	init  []byte // how the Bridge's SCTP with it begins, as its description says
 
 	mu    sync.Mutex
 	conn  *dtls.Conn
@@ -172,6 +173,10 @@ func Open(offer string, o Options) (*Bridge, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if b.far.init, err = sctp.GenerateOutOfBandToken(association(b.far.name)...); err != nil {
+		b.cancel()
+		return nil, "", err
+	}
 	var cands []string
 	if !o.NoUDP {
 		if b.udp, err = listen(netip.AddrPort{}); err != nil {
@@ -183,7 +188,9 @@ func Open(offer string, o Options) (*Bridge, string, error) {
 			cands = append(cands, hostCandidate(i, netip.AddrPortFrom(a, uint16(port))))
 		}
 	}
-	return b, retold(offer, b.me, cands, false), nil
+	ours := b.me
+	ours.init = b.far.init
+	return b, retold(offer, ours, cands, false), nil
 }
 
 // newBridge reads the client's offer and readies the Bridge's own keys.
@@ -469,8 +476,8 @@ func (b *Bridge) join(theirs party) (*end, error) {
 	b.down.ready(farOpen, clientSeal)
 	b.up.ready(clientOpen, farSeal)
 
-	b.wg.Go(func() { came <- b.client.associate(ctx, b) })
-	err = b.far.associate(ctx, b)
+	b.wg.Go(func() { came <- b.client.associate(ctx, b, nil) })
+	err = b.far.associate(ctx, b, theirs.init)
 	if err := <-came; err != nil {
 		return &b.client, notThere(err)
 	}
@@ -572,9 +579,19 @@ func (h hearing) Read(p []byte) (int, error) {
 
 var errLeft = errors.New("left")
 
-func (e *end) associate(ctx context.Context, b *Bridge) error {
-	a, err := sctp.ClientContext(ctx, sctp.WithNetConn(hearing{e.conn, b, e}), sctp.WithName(e.name),
-		sctp.WithLoggerFactory(quiet), sctp.WithMaxMessageSize(maxMessage))
+// association is how the Bridge's SCTP with an end is set up.
+func association(name string) []sctp.ClientOption {
+	return []sctp.ClientOption{sctp.WithName(name), sctp.WithLoggerFactory(quiet), sctp.WithMaxMessageSize(maxMessage)}
+}
+
+// associate has e's data channels begin. When both descriptions say how
+// (e.init, and theirs), nothing need be asked: that saves two round trips.
+func (e *end) associate(ctx context.Context, b *Bridge, theirs []byte) error {
+	o := append(association(e.name), sctp.WithNetConn(hearing{e.conn, b, e}))
+	if len(e.init) > 0 && len(theirs) > 0 {
+		o = append(o, sctp.WithSNAP(e.init, theirs))
+	}
+	a, err := sctp.ClientContext(ctx, o...)
 	if err != nil {
 		return err
 	}
