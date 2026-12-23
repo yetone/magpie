@@ -22542,14 +22542,20 @@ matchMedia(PHONE_NAV).addEventListener?.("change", () => { layoutNav(); fitTop()
 // the magpie, and Update becomes its arrow; narrower still, the tabs stop
 // centring and take the room between, and at the narrowest they draw in,
 // further still when they don't fit (the 560px window at 150%).
+// The middle has room for them when it also holds one mark, Update's arrow
+// or the busy one (each as wide as an icon), up or not or still opening: one
+// coming or going put the tabs halfway or back, 97px apart (煮酒 on Discord).
 function fitTop() {
-  const top = $(".top"), nav = $("#nav"), brand = $(".brand"), actions = $(".actions"), st = $(".side-top");
+  const top = $(".top"), nav = $("#nav"), brand = $(".brand"), actions = $(".actions"), st = $(".side-top"), c = top.classList;
+  // Find goes first: ⌘K and Settings' own box still reach it; the tabs closer
+  // together are tried in the middle (#442) before they go in the row
+  const steps = ["spare", "tight", "cramped", "inrow", "crowded", "packed"];
   st?.classList.remove("tight");
   st?.classList.toggle("tight", st.scrollWidth > st.clientWidth);
   // a phone's browser: the tabs have a row of their own (app.css), at their size;
   // and beside the sidebar the header holds only where the reader is and the icons
-  if (phoneWeb() || sideNav()) { top.classList.remove("spare", "tight", "cramped", "inrow", "crowded", "packed"); return; }
-  const fits = () => {
+  if (phoneWeb() || sideNav()) { c.remove(...steps); return; }
+  const fits = (held = 0) => {
     const a = actions.getBoundingClientRect();
     // the buttons sit against the padding; under a page zoom (the text size)
     // their edge can measure a hair past it, which isn't running off (#457)
@@ -22559,22 +22565,15 @@ function fitTop() {
       : top.getBoundingClientRect().left + parseFloat(getComputedStyle(top).paddingLeft);
     if (!nav?.offsetParent) return left + 8 <= a.left;
     const n = nav.getBoundingClientRect();
-    return left + 8 <= n.left && n.right + 8 <= a.left;
+    return left + 8 <= n.left && n.right + 8 + held <= a.left;
   };
-  top.classList.remove("spare", "tight", "cramped", "inrow", "crowded", "packed");
-  if (fits()) return;
-  // Find goes first: ⌘K and Settings' own box still reach it
-  top.classList.add("spare");
-  if (fits()) return;
-  top.classList.add("tight");
-  if (fits()) return;
-  // the tabs closer together are tried in the middle first (#442)
-  top.classList.add("cramped");
-  if (fits()) return;
-  top.classList.add("inrow");
-  if (fits()) return;
-  top.classList.add("crowded");
-  if (!fits()) top.classList.add("packed");
+  const wide = (q) => $(q).getBoundingClientRect().width;
+  c.remove(...steps);
+  c.add("spare", "tight", "cramped");
+  const middle = fits($("#pageBusy").hidden ? Math.max(0, wide("#prefs") - wide(".update-wrap")) : 0);
+  c.remove(...steps);
+  let i = 0;
+  while (i < 6 && !((i > 3 || middle) && fits())) c.add(steps[i++]);
 }
 const topFit = new ResizeObserver(fitTop);
 for (const e of [".top", ".brand", ".actions"]) topFit.observe($(e));

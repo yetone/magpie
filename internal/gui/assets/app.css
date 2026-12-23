@@ -405,7 +405,7 @@ body.panel .seg { display: none; }
 .page-busy-spin { width: 9px; height: 9px; flex: none; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: currentColor; animation: spin .8s linear infinite; }
 @media (hover: hover) and (pointer: fine) { .page-busy:hover { background: var(--pill-hover); color: var(--fg); } }
 .page-busy:active { transform: scale(.97); }
-.top.tight .page-busy { width: 22px; padding: 0; justify-content: center; margin-right: 4px; }
+.top.tight .page-busy { width: 22px; padding: 0; justify-content: center; margin-right: 2px; } /* as far from the icons as Update's arrow, so either takes the same room (fitTop) */
 .top.tight .page-busy span { display: none; }
 @media (prefers-reduced-motion: reduce) { .page-busy-spin { animation: none; } .page-busy:active { transform: none; } }
 /* a newer magpie is ready: a quiet pill before the header's icons. It

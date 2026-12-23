@@ -2255,7 +2255,7 @@ nothing; its own button posts every skill's name to
 nothing; Chromium and WebKit, in English and Chinese, with `/api/plugins`
 faked.
 
-`header-centre.test.cjs` sweeps a Windows window from 1100 to 560 points at
+`header-centre.test.cjs` sweeps a Windows window from 1270 to 560 points at
 text size 100, 110 and 125%, with an Update pill waiting (emo172, #442): the
 header's tabs never touch the buttons; whenever they aren't in the row
 they're in the middle of the window, and the closer-together tabs are tried
@@ -2269,6 +2269,13 @@ the six tabs left stand in the middle, and all of them back stand as they
 did; and at each width from 1000 to 560 tabs left out or put back, a
 plugin's page's among them, stand as a fresh fit stands them; Windows and
 Linux, Chromium and WebKit, in English and Chinese.
+
+`header-mark.test.cjs` lets Update's arrow and a page's busy mark come and go
+at each width from 1000 to 560 (煮酒 on Discord): the tabs stay in the middle
+of the window or in the row, where they were, and in the row move by no more
+than half of what came; both marks at once may still take them from the
+middle. With every tab and with three left out; Windows, Linux and a Mac,
+Chromium and WebKit, in English and Chinese.
 
 `library-row-open-scroll.test.cjs` opens the Default set of Library →
 Instructions, wheels down to the foot of the agents' list and clicks an
