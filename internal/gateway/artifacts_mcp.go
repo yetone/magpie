@@ -211,6 +211,7 @@ func artifactsMCPTools() []any {
 					},
 					"label":           map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
 					"version":         map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
+					"type":            map[string]any{"type": "string", "description": "Starter template: docs, slides, design, sheets, data, whiteboard, 3d"},
 					"icon":            map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
 					"session_context": map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
 					"pin":             map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
@@ -233,7 +234,8 @@ func artifactsMCPTools() []any {
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\"]; left out, every one"},
+					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\", \"types\"]; left out, every one"},
+					"type":         map[string]any{"type": "string", "description": "Optional artifact type manifest to inspect: docs, slides, design, sheets, data, whiteboard, 3d, or all"},
 				},
 			},
 			// not always loaded: only a page that uses a capability needs it,
@@ -384,16 +386,24 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":  artifactShareTool,
 			"title": "Share artifact",
-			"description": "Shares an artifact on usemagpie.ai, or stops sharing it: anyone with the link opens its newest version, and each version published after shows at the same link, until it stops being shared or is deleted. " +
-				"Only when the user asks for this artifact to be shared (or to stop): the page, its files and the files people added go public to whoever has the link, and a page that declares db takes its data there, where visitors read and write it; stopping brings the data back. " +
-				"Give the user the link from the answer. Shared already, it brings the link up to the newest version.",
+			"description": "Shares an artifact on usemagpie.ai (or self-hosted share site), stops sharing, manages ACL roles & one-time invite links, or imports/remixes a shared link locally. " +
+				"Only when the user asks: action \"share\" (default), \"unshare\" (or stop:true), \"access\" (read ACL/requests/links), \"set_access\" (access: anyone|invited, default_role, invite_email/invite_role, remove), \"invite_link\" (role, max_uses, ttl_hours), or \"import\" (url, invite_token).",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"id":   ref,
-					"stop": map[string]any{"type": "boolean", "description": "Stop sharing it: the link no longer opens"},
+					"id":           ref,
+					"action":       map[string]any{"type": "string", "enum": []string{"share", "unshare", "access", "set_access", "invite_link", "import"}},
+					"stop":         map[string]any{"type": "boolean", "description": "Stop sharing it: the link no longer opens"},
+					"access":       map[string]any{"type": "string", "enum": []string{"anyone", "invited"}},
+					"default_role": map[string]any{"type": "string", "enum": []string{"view", "comment", "interact", "edit", "admin"}},
+					"invite_email": map[string]any{"type": "string", "description": "Email address to grant an ACL role"},
+					"invite_role":  map[string]any{"type": "string", "enum": []string{"view", "comment", "interact", "edit", "admin"}},
+					"remove":       map[string]any{"type": "string", "description": "ACL subject to remove"},
+					"max_uses":     map[string]any{"type": "integer", "minimum": 1, "description": "Max uses for invite_link (default 1)"},
+					"ttl_hours":    map[string]any{"type": "integer", "minimum": 1, "description": "Optional expiry in hours for invite_link"},
+					"url":          map[string]any{"type": "string", "description": "Shared artifact URL for action \"import\""},
+					"invite_token": map[string]any{"type": "string", "description": "Optional invite token for action \"import\""},
 				},
-				"required": []string{"id"},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true},
 		},
@@ -527,8 +537,18 @@ type artifactArgs struct {
 	// artifact_room's
 	Room  string `json:"room"`
 	Topic string `json:"topic"`
+	// publish_artifact & artifact_guide type
+	Type string `json:"type"`
 	// share_artifact's
-	Stop bool `json:"stop"`
+	Stop        bool      `json:"stop"`
+	Access      string    `json:"access"`
+	DefaultRole string    `json:"default_role"`
+	InviteEmail string    `json:"invite_email"`
+	InviteRole  string    `json:"invite_role"`
+	Remove      string    `json:"remove"`
+	MaxUses     flexCount `json:"max_uses"`
+	TTLHours    flexCount `json:"ttl_hours"`
+	InviteToken string    `json:"invite_token"`
 }
 
 // artifactCaller is who publishes, and the folder its relative paths are
@@ -743,7 +763,7 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 		case artifactDeleteTool:
 			said, err = artifactDelete(c, a)
 		case artifactShareTool:
-			said, err = artifactShare(r.Context(), a)
+			said, err = artifactShare(r.Context(), c, a)
 		case artifactDataTool:
 			said, err = artifactData(c, a)
 		case artifactGuideTool:
@@ -783,7 +803,7 @@ func artifactGuide(a artifactArgs) (string, error) {
 			}
 		}
 	}
-	return artifact.Guide(names)
+	return artifact.GuideWithType(names, a.Type)
 }
 
 // artifactNamed is the artifact the arguments name, and the version.
@@ -1043,6 +1063,27 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 			return "", errors.New("give the page as file_path or as html, not both")
 		case a.HTML != nil:
 			p.Page = []byte(*a.HTML)
+		case a.Type != "" && p.ID == "" && a.FilePath == "":
+			at, ok := artifact.ArtifactTypeByID(a.Type)
+			if !ok {
+				return "", fmt.Errorf("unknown artifact type %q (available: %s)", a.Type, strings.Join(artifact.ArtifactTypeIDs(), ", "))
+			}
+			p.Page = artifact.RenderTypeStarter(at, p.Title, p.Description)
+			if p.Icon == nil && at.Icon != "" {
+				ic := at.Icon
+				p.Icon = &ic
+			}
+			if tc := artifact.TypeCapabilities(at); len(tc) > 0 {
+				if p.Capabilities == nil {
+					p.Capabilities = tc
+				} else {
+					for k, v := range tc {
+						if !p.Capabilities.Has(k) {
+							p.Capabilities[k] = v
+						}
+					}
+				}
+			}
 		case a.FilePath != "":
 			where, fi, err := c.localFileUnder(rootDir, a.FilePath)
 			if err != nil {
@@ -1617,7 +1658,24 @@ func artifactDelete(c *artifactCaller, a artifactArgs) (string, error) {
 // artifactShare shares the artifact's newest version on usemagpie.ai, or
 // with Stop takes its link down, as Work › Artifacts' Share… and Stop
 // sharing do.
-func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
+func artifactShare(ctx context.Context, c *artifactCaller, a artifactArgs) (string, error) {
+	act := strings.ToLower(strings.TrimSpace(a.Action))
+	if a.Stop && act == "" {
+		act = "unshare"
+	}
+	if act == "" {
+		act = "share"
+	}
+	if act == "import" {
+		if strings.TrimSpace(a.URL) == "" {
+			return "", errors.New("import requires url")
+		}
+		art, err := artifact.ImportShared(ctx, a.URL, a.InviteToken, c.agent)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Imported %q locally: %s\nid: %s, version %d.", art.Title, c.link(art.ID, 0), art.ID, art.Latest().N), nil
+	}
 	art, n, err := artifactNamed(a)
 	if err != nil {
 		return "", err
@@ -1629,7 +1687,8 @@ func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if a.Stop {
+	switch act {
+	case "unshare":
 		if old == nil {
 			return fmt.Sprintf("%q isn't shared.", art.Title), nil
 		}
@@ -1637,26 +1696,60 @@ func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
 			return "", fmt.Errorf("it is still shared at %s: %v", old.URL, err)
 		}
 		return fmt.Sprintf("%q isn't shared any more: %s no longer opens.", art.Title, old.URL), nil
+	case "access":
+		st, err := artifact.GetShareAccess(ctx, art.ID)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(st, "", "  ")
+		return string(b), nil
+	case "set_access":
+		st, err := artifact.SetShareAccess(ctx, art.ID, artifact.ShareAccessPatch{
+			Access:      a.Access,
+			DefaultRole: a.DefaultRole,
+			InviteEmail: a.InviteEmail,
+			InviteRole:  a.InviteRole,
+			Remove:      a.Remove,
+		})
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(st, "", "  ")
+		return string(b), nil
+	case "invite_link":
+		role := a.InviteRole
+		if role == "" {
+			role = a.DefaultRole
+		}
+		ttl := time.Duration(a.TTLHours) * time.Hour
+		link, err := artifact.CreateShareInviteLink(ctx, art.ID, role, int(a.MaxUses), ttl)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(link, "", "  ")
+		return string(b), nil
+	case "share":
+		sh, err := artifact.ShareLatest(ctx, art.ID)
+		if errors.Is(err, artifact.ErrSharedGone) {
+			return "", fmt.Errorf("%q's shared link, %s, was taken down on usemagpie.ai, so it isn't shared any more. Tell the user; share it again only if they ask again", art.Title, old.URL)
+		}
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		if old != nil {
+			fmt.Fprintf(&b, "%q was shared already; its link, %s, shows version %d.", art.Title, sh.URL, sh.Version)
+		} else {
+			fmt.Fprintf(&b, "Shared %q: anyone with its link, %s, opens version %d, and each version published after shows there too.", art.Title, sh.URL, sh.Version)
+		}
+		if sh.Note != "" {
+			fmt.Fprintf(&b, " On the shared copy, %s: say so.", sh.Note)
+		}
+		b.WriteString(" Give the user the link.")
+		return b.String(), nil
+	default:
+		return "", fmt.Errorf("unknown share action %q", act)
 	}
-	sh, err := artifact.ShareLatest(ctx, art.ID)
-	if errors.Is(err, artifact.ErrSharedGone) {
-		// a reported page: never shared again unless the user asks again
-		return "", fmt.Errorf("%q's shared link, %s, was taken down on usemagpie.ai, so it isn't shared any more. Tell the user; share it again only if they ask again", art.Title, old.URL)
-	}
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	if old != nil {
-		fmt.Fprintf(&b, "%q was shared already; its link, %s, shows version %d.", art.Title, sh.URL, sh.Version)
-	} else {
-		fmt.Fprintf(&b, "Shared %q: anyone with its link, %s, opens version %d, and each version published after shows there too.", art.Title, sh.URL, sh.Version)
-	}
-	if sh.Note != "" {
-		fmt.Fprintf(&b, " On the shared copy, %s: say so.", sh.Note)
-	}
-	b.WriteString(" Give the user the link.")
-	return b.String(), nil
 }
 
 // artifactPageRead: r reads an artifact's page, file or asset, which the

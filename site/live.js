@@ -105,7 +105,27 @@ const LIVE_SCHEMA = [
   // an emailed code, by its challenge: the code's HMAC, never the code,
   // and how many tries it has had
   "CREATE TABLE IF NOT EXISTS mailcodes (id TEXT PRIMARY KEY, subject TEXT NOT NULL, code TEXT NOT NULL, exp INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)",
+  // fine-grained per-share ACL entries (visitor id or hashed email subject)
+  "CREATE TABLE IF NOT EXISTS share_acl (share TEXT NOT NULL, subject TEXT NOT NULL, role TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, PRIMARY KEY (share, subject))",
+  // visitor access requests on invite-only shares
+  "CREATE TABLE IF NOT EXISTS share_requests (id TEXT PRIMARY KEY, share TEXT NOT NULL, visitor TEXT NOT NULL, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS share_requests_share ON share_requests (share)",
+  // one-time or bounded-use invite links carrying a specific role
+  "CREATE TABLE IF NOT EXISTS share_links (id TEXT PRIMARY KEY, share TEXT NOT NULL, token TEXT NOT NULL UNIQUE, role TEXT NOT NULL, max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, exp INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS share_links_share ON share_links (share)",
 ];
+
+const SHARE_ROLES = {
+  view:     { level: "view",     canComment: false, canEdit: false, canManageAccess: false },
+  comment:  { level: "view",     canComment: true,  canEdit: false, canManageAccess: false },
+  interact: { level: "interact", canComment: true,  canEdit: false, canManageAccess: false },
+  edit:     { level: "admin",    canComment: true,  canEdit: true,  canManageAccess: false },
+  admin:    { level: "admin",    canComment: true,  canEdit: true,  canManageAccess: true },
+  owner:    { level: "owner",    canComment: true,  canEdit: true,  canManageAccess: true },
+};
+const VALID_ROLES = ["view", "comment", "interact", "edit", "admin"];
+const ROLE_RANK = { view: 1, comment: 2, interact: 3, edit: 4, admin: 5, owner: 6 };
+function maxRole(a, b) { return (ROLE_RANK[a] || 0) >= (ROLE_RANK[b] || 0) ? a : b; }
 const made = new WeakSet();
 const liveSchema = (db) => madeOnce(made, db, async () => {
   await schema(db);
@@ -303,17 +323,51 @@ export async function drop(env, id) {
   const db = env.SHARES_DB;
   if (db)
     await db
-      .batch([db.prepare("DELETE FROM owners WHERE share = ?1").bind(id), db.prepare("DELETE FROM codes WHERE share = ?1").bind(id)])
+      .batch([
+        db.prepare("DELETE FROM owners WHERE share = ?1").bind(id),
+        db.prepare("DELETE FROM codes WHERE share = ?1").bind(id),
+        db.prepare("DELETE FROM share_acl WHERE share = ?1").bind(id),
+        db.prepare("DELETE FROM share_requests WHERE share = ?1").bind(id),
+        db.prepare("DELETE FROM share_links WHERE share = ?1").bind(id),
+      ])
       .catch(() => {});
 }
 
 async function shareRow(db, id) {
-  return db.prepare("SELECT token, caps, owner_id, owner_name FROM shares WHERE id = ?1").bind(id).first();
+  return db.prepare("SELECT token, caps, owner_id, owner_name, access, default_role FROM shares WHERE id = ?1").bind(id).first();
 }
 async function isShareToken(env, row, token) {
   if (!token) return false;
   if (env.SHARE_ADMIN && same(token, env.SHARE_ADMIN)) return true;
   return same(await sha256(token), row.token);
+}
+
+// isOwnerOrManager checks share token, owner key (X-Owner-Key / body.owner),
+// or admin ACL entry on a visitor key.
+async function isManager(req, env, db, id, row, bodyOwner) {
+  if (await isShareToken(env, row, bearer(req))) return true;
+  const okKey = req.headers.get("X-Owner-Key") || bodyOwner || "";
+  if (okKey && (await db.prepare("SELECT 1 AS y FROM owners WHERE share = ?1 AND key = ?2").bind(id, await sha256(okKey)).first())) return true;
+  return false;
+}
+
+async function accessStateOf(db, id, row) {
+  const acl = (await db.prepare("SELECT subject, role, label, created FROM share_acl WHERE share = ?1 ORDER BY created ASC").bind(id).all()).results || [];
+  const requests = (await db.prepare("SELECT id, visitor, name, note, status, created FROM share_requests WHERE share = ?1 ORDER BY created DESC LIMIT 100").bind(id).all()).results || [];
+  const links = (await db.prepare("SELECT id, role, max_uses AS maxUses, uses, exp, created FROM share_links WHERE share = ?1 ORDER BY created DESC LIMIT 50").bind(id).all()).results || [];
+  return { access: row.access || "anyone", defaultRole: row.default_role || "interact", acl, requests, links };
+}
+
+// validInviteLink checks whether an invite token is active (without spending it),
+// used by bundle download checks.
+export async function validInviteLink(db, id, token, now = Date.now()) {
+  if (!db || !token) return false;
+  await liveSchema(db);
+  const h = await sha256(token);
+  const row = await db.prepare("SELECT max_uses, uses, exp FROM share_links WHERE share = ?1 AND token = ?2").bind(id, h).first();
+  if (!row) return false;
+  if (row.exp && row.exp <= now) return false;
+  return row.uses < row.max_uses;
 }
 
 // api answers /api/visitors… and /api/shares/<id>/<more>, or null for
@@ -322,7 +376,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   const url = new URL(req.url);
   const path = url.pathname;
   const vis = /^\/api\/visitors(\/me|\/email|\/email\/verify)?$/.test(path);
-  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints)$/);
+  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|access|links|requests(?:\/[a-z2-7]+)?|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints|rt\/comments)$/);
   if (!vis && !sm) return null;
   if (req.method === "OPTIONS")
     return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "86400" } });
@@ -452,6 +506,108 @@ export async function api(req, env, ctx, now = Date.now()) {
     return toLive(env, id, "dump", { method: "GET" });
   }
 
+  if (what === "access") {
+    if (req.method === "GET") {
+      if (!(await isManager(req, env, db, id, row))) return refuse(403, "only the share's owner may inspect access");
+      return json(await accessStateOf(db, id, row));
+    }
+    if (req.method !== "PATCH") return refuse(405, "GET reads, PATCH updates access");
+    const b = (await bodyOf(req, 8192)) || {};
+    if (!(await isManager(req, env, db, id, row, b.owner))) return refuse(403, "only the share's owner may change access");
+    let nextAccess = row.access || "anyone";
+    let nextDefault = row.default_role || "interact";
+    if (b.access !== undefined) {
+      if (b.access !== "anyone" && b.access !== "invited") return refuse(400, "access must be \"anyone\" or \"invited\"");
+      nextAccess = b.access;
+    }
+    if (b.defaultRole !== undefined) {
+      if (!VALID_ROLES.includes(b.defaultRole)) return refuse(400, "defaultRole must be view, comment, interact, edit, or admin");
+      nextDefault = b.defaultRole;
+    }
+    if (nextAccess !== (row.access || "anyone") || nextDefault !== (row.default_role || "interact")) {
+      await db.prepare("UPDATE shares SET access = ?1, default_role = ?2 WHERE id = ?3").bind(nextAccess, nextDefault, id).run();
+      row.access = nextAccess;
+      row.default_role = nextDefault;
+    }
+    if (b.inviteEmail || b.inviteVisitor) {
+      const role = VALID_ROLES.includes(b.inviteRole) ? b.inviteRole : "interact";
+      if (b.inviteEmail) {
+        const addr = addressOf(b.inviteEmail);
+        if (!addr) return refuse(400, "inviteEmail is not a valid email address");
+        const subj = "email:" + (await subjectOf(addr));
+        await db
+          .prepare("INSERT INTO share_acl (share, subject, role, label, created) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (share, subject) DO UPDATE SET role = excluded.role")
+          .bind(id, subj, role, addr.replace(/(^[^@]{2})[^@]*/, "$1***"), now)
+          .run();
+      } else if (typeof b.inviteVisitor === "string" && b.inviteVisitor.trim()) {
+        const vid = b.inviteVisitor.trim().slice(0, 64);
+        await db
+          .prepare("INSERT INTO share_acl (share, subject, role, label, created) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (share, subject) DO UPDATE SET role = excluded.role")
+          .bind(id, "visitor:" + vid, role, vid, now)
+          .run();
+      }
+    }
+    if (typeof b.remove === "string" && b.remove) {
+      await db.prepare("DELETE FROM share_acl WHERE share = ?1 AND subject = ?2").bind(id, b.remove).run();
+    }
+    return json(await accessStateOf(db, id, row));
+  }
+
+  if (what === "links") {
+    if (req.method === "POST") {
+      const b = (await bodyOf(req, 4096)) || {};
+      if (!(await isManager(req, env, db, id, row, b.owner))) return refuse(403, "only the share's owner may create invite links");
+      const role = VALID_ROLES.includes(b.role) ? b.role : "interact";
+      const maxUses = Math.min(1000, Math.max(1, Number(b.maxUses) || 1));
+      const ttlMs = Number(b.ttlMs) > 0 ? Math.min(30 * 864e5, Number(b.ttlMs)) : 0;
+      const exp = ttlMs ? now + ttlMs : 0;
+      const lid = viewerID(), tok = randomToken();
+      await db
+        .prepare("INSERT INTO share_links (id, share, token, role, max_uses, uses, exp, created) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)")
+        .bind(lid, id, await sha256(tok), role, maxUses, exp, now)
+        .run();
+      return json({ id: lid, token: tok, url: `${SITE}/a/${id}#invite=${tok}`, role, maxUses, uses: 0, exp }, 201);
+    }
+    if (req.method === "DELETE") {
+      const b = (await bodyOf(req, 4096)) || {};
+      if (!(await isManager(req, env, db, id, row, b.owner))) return refuse(403, "only the share's owner may revoke invite links");
+      if (typeof b.id === "string" && b.id) await db.prepare("DELETE FROM share_links WHERE share = ?1 AND id = ?2").bind(id, b.id).run();
+      return json({ deleted: true });
+    }
+    return refuse(405, "POST creates an invite link, DELETE revokes one");
+  }
+
+  if (what === "requests" || what.startsWith("requests/")) {
+    if (req.method !== "POST") return refuse(405, "POST");
+    const b = (await bodyOf(req, 4096)) || {};
+    if (what === "requests") {
+      const vis = typeof b.visitor === "string" ? await visitorOf(db, b.visitor) : null;
+      if (!vis) return refuse(401, "sign in first to request access");
+      const rid = viewerID();
+      const note = typeof b.note === "string" ? b.note.trim().slice(0, 300) : "";
+      await db
+        .prepare("INSERT INTO share_requests (id, share, visitor, name, note, status, created) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)")
+        .bind(rid, id, vis.id, vis.name || "", note, now)
+        .run();
+      return json({ id: rid, status: "pending" }, 201);
+    }
+    // Owner approves or denies a pending request
+    const rid = what.slice("requests/".length);
+    if (!(await isManager(req, env, db, id, row, b.owner))) return refuse(403, "only the share's owner may decide access requests");
+    const reqRow = await db.prepare("SELECT id, visitor, name FROM share_requests WHERE id = ?1 AND share = ?2").bind(rid, id).first();
+    if (!reqRow) return refuse(404, "no such access request");
+    const decision = b.decision === "approve" ? "approved" : "denied";
+    await db.prepare("UPDATE share_requests SET status = ?1 WHERE id = ?2").bind(decision, rid).run();
+    if (decision === "approved") {
+      const role = VALID_ROLES.includes(b.role) ? b.role : (row.default_role || "interact");
+      await db
+        .prepare("INSERT INTO share_acl (share, subject, role, label, created) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (share, subject) DO UPDATE SET role = excluded.role")
+        .bind(id, "visitor:" + reqRow.visitor, role, reqRow.name || reqRow.visitor, now)
+        .run();
+    }
+    return json({ id: rid, status: decision });
+  }
+
   if (what === "session") {
     if (req.method !== "POST") return refuse(405, "POST opens a session");
     const b = (await bodyOf(req, 4096)) || {};
@@ -468,7 +624,42 @@ export async function api(req, env, ctx, now = Date.now()) {
     if (!owner && typeof b.owner === "string" && b.owner)
       owner = !!(await db.prepare("SELECT 1 AS y FROM owners WHERE share = ?1 AND key = ?2").bind(id, await sha256(b.owner)).first());
     const visitor = typeof b.visitor === "string" ? await visitorOf(db, b.visitor) : null;
-    let viewer;
+
+    // Evaluate fine-grained ACL & one-time invite link redemption
+    let inviteRole = "";
+    if (!owner && typeof b.invite === "string" && b.invite) {
+      const th = await sha256(b.invite);
+      const claimed = await db
+        .prepare("UPDATE share_links SET uses = uses + 1 WHERE share = ?1 AND token = ?2 AND uses < max_uses AND (exp = 0 OR exp > ?3) RETURNING role")
+        .bind(id, th, now)
+        .first();
+      if (claimed && VALID_ROLES.includes(claimed.role)) {
+        inviteRole = claimed.role;
+        if (visitor) {
+          await db
+            .prepare("INSERT INTO share_acl (share, subject, role, label, created) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (share, subject) DO UPDATE SET role = excluded.role")
+            .bind(id, "visitor:" + visitor.id, inviteRole, visitor.name || visitor.id, now)
+            .run();
+        }
+      }
+    }
+    let aclRole = inviteRole;
+    if (!owner && visitor) {
+      const vRow = await db.prepare("SELECT role FROM share_acl WHERE share = ?1 AND subject = ?2").bind(id, "visitor:" + visitor.id).first();
+      if (vRow && VALID_ROLES.includes(vRow.role)) aclRole = maxRole(aclRole, vRow.role);
+      const idents = (await db.prepare("SELECT provider, subject FROM identities WHERE visitor = ?1").bind(visitor.id).all()).results || [];
+      for (const ident of idents) {
+        const eRow = await db.prepare("SELECT role FROM share_acl WHERE share = ?1 AND subject = ?2").bind(id, ident.provider + ":" + ident.subject).first();
+        if (eRow && VALID_ROLES.includes(eRow.role)) aclRole = maxRole(aclRole, eRow.role);
+      }
+    }
+
+    const accessMode = row.access || "anyone";
+    if (!owner && accessMode === "invited" && !aclRole) {
+      return json({ error: "access_required", canRequest: true, signedIn: !!visitor, access: accessMode }, 403);
+    }
+
+    let viewer, effRole, perms;
     if (owner) {
       let oid = row.owner_id;
       if (!oid) {
@@ -478,12 +669,27 @@ export async function api(req, env, ctx, now = Date.now()) {
       }
       const name = visitor?.name || row.owner_name || "";
       if (visitor && visitor.name !== row.owner_name) await db.prepare("UPDATE shares SET owner_name = ?1 WHERE id = ?2").bind(visitor.name, id).run();
+      effRole = "owner";
+      perms = { canComment: true, canEdit: true, canManageAccess: true };
       viewer = { id: oid, name, level: "owner", guest: false, owner: true };
-    } else if (visitor) viewer = { id: visitor.id, name: visitor.name, level: "interact", guest: !visitor.signed, owner: false };
-    else viewer = { id: "", name: "", level: "view", guest: false, owner: false };
+    } else if (visitor) {
+      effRole = aclRole || (VALID_ROLES.includes(row.default_role) ? row.default_role : "interact");
+      const spec = SHARE_ROLES[effRole] || SHARE_ROLES.interact;
+      perms = { canComment: spec.canComment, canEdit: spec.canEdit, canManageAccess: spec.canManageAccess };
+      viewer = { id: visitor.id, name: visitor.name, level: spec.level, guest: !visitor.signed, owner: false };
+    } else if (aclRole) {
+      effRole = aclRole;
+      const spec = SHARE_ROLES[effRole] || SHARE_ROLES.view;
+      perms = { canComment: spec.canComment, canEdit: spec.canEdit, canManageAccess: spec.canManageAccess };
+      viewer = { id: "", name: "", level: spec.level, guest: false, owner: false };
+    } else {
+      effRole = "view";
+      perms = { canComment: false, canEdit: false, canManageAccess: false };
+      viewer = { id: "", name: "", level: "view", guest: false, owner: false };
+    }
     const exp = now + TOKEN_TTL;
-    const token = await mint(env, { s: id, v: viewer.id, n: viewer.name, l: LEVEL[viewer.level], g: viewer.guest, e: exp });
-    return json({ api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, caps, mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
+    const token = await mint(env, { s: id, v: viewer.id, n: viewer.name, l: LEVEL[viewer.level], r: effRole, g: viewer.guest, e: exp });
+    return json({ api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, role: effRole, permissions: perms, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
   }
 
   // the frame's runtime: the token in the body, or for the socket in the
@@ -500,11 +706,15 @@ export async function api(req, env, ctx, now = Date.now()) {
   const b = await bodyOf(req);
   if (!b || typeof b !== "object") return rtError(400, "invalid_argument", "the body isn't JSON");
   let viewer;
-  if (await isShareToken(env, row, bearer(req))) viewer = { id: row.owner_id || "", name: "", level: LEVEL.owner, guest: false, agent: true };
+  if (await isShareToken(env, row, bearer(req))) viewer = { id: row.owner_id || "", name: "", level: LEVEL.owner, role: "owner", guest: false, agent: true };
   else {
     const c = await claimsOf(env, b.t, id, now);
     if (!c) return rtError(401, "expired", "the session ended; open the page again");
-    viewer = { id: c.v, name: c.n, level: c.l, guest: !!c.g };
+    viewer = { id: c.v, name: c.n, level: c.l, role: c.r || (c.l >= LEVEL.interact ? "interact" : "view"), guest: !!c.g };
+  }
+  if (what === "rt/comments") {
+    delete b.t;
+    return cors(await toLive(env, id, "comments", { viewer, caps, body: JSON.stringify(b) }));
   }
   if (what === "rt/profiles") {
     const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === "string" && x.length <= 64).slice(0, 200) : [];
@@ -565,6 +775,7 @@ export class ShareLive {
     this.sql.exec("CREATE TABLE IF NOT EXISTS server_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS server_texts (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS server_files (name TEXT PRIMARY KEY, content_type TEXT NOT NULL, body TEXT NOT NULL, size INTEGER NOT NULL, updated INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS share_comments (id TEXT PRIMARY KEY, parent TEXT NOT NULL DEFAULT '', author_id TEXT NOT NULL, author_name TEXT NOT NULL, text TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
     // pages whose socket went while this object was away are gone
     const open = ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.sid).filter(Boolean);
     this.sql.exec("DELETE FROM live_members WHERE sid NOT IN (SELECT value FROM json_each(?))", JSON.stringify(open));
@@ -629,6 +840,8 @@ export class ShareLive {
           return this.handleServer(viewer, await req.json());
         case "endpoints":
           return this.handleEndpoints(viewer, await req.json());
+        case "comments":
+          return this.handleComments(viewer, await req.json());
         case "live":
           return this.open(viewer);
         case "seed": {
@@ -712,6 +925,66 @@ export class ShareLive {
         ws.send(text);
       } catch {}
     }
+  }
+
+  handleComments(viewer, body) {
+    const op = String(body?.op || "list");
+    const role = viewer?.agent ? "owner" : (viewer?.role || (viewer?.level >= LEVEL.interact ? "interact" : "view"));
+    const canComment = !!SHARE_ROLES[role]?.canComment;
+    const isAdmin = role === "admin" || role === "owner";
+    const broadcast = () => {
+      const msg = JSON.stringify({ t: "comments" });
+      for (const ws of this.ctx.getWebSockets()) {
+        try { ws.send(msg); } catch {}
+      }
+    };
+    if (op === "list") {
+      const rows = this.sql.exec("SELECT id, parent, author_id, author_name, text, resolved, created FROM share_comments ORDER BY created ASC LIMIT 500").toArray();
+      const threads = [];
+      const byId = new Map();
+      for (const r of rows) {
+        if (!r.parent) {
+          const th = { id: r.id, authorId: r.author_id, authorName: r.author_name, resolved: !!r.resolved, created: r.created, comments: [{ id: r.id, authorId: r.author_id, authorName: r.author_name, text: r.text, at: r.created }] };
+          byId.set(r.id, th);
+          threads.push(th);
+        } else {
+          const th = byId.get(r.parent);
+          if (th) th.comments.push({ id: r.id, authorId: r.author_id, authorName: r.author_name, text: r.text, at: r.created });
+        }
+      }
+      return json({ threads });
+    }
+    if (op === "create" || op === "reply") {
+      if (!canComment || !viewer?.id) return json({ error: { code: "not_permitted", message: "comment role required" } }, 403);
+      const text = typeof body.text === "string" ? body.text.trim().slice(0, 2000) : "";
+      if (!text) return json({ error: { code: "invalid_argument", message: "comment text is required" } }, 400);
+      const parent = op === "reply" ? String(body.thread || "") : "";
+      if (parent && !this.sql.exec("SELECT 1 FROM share_comments WHERE id = ? AND parent = ''", parent).toArray().length)
+        return json({ error: { code: "not_found", message: "thread not found" } }, 404);
+      const cid = viewerID(), now = Date.now();
+      this.sql.exec("INSERT INTO share_comments (id, parent, author_id, author_name, text, resolved, created) VALUES (?, ?, ?, ?, ?, 0, ?)", cid, parent, viewer.id, viewer.name || "", text, now);
+      broadcast();
+      return json({ id: cid, threadId: parent || cid });
+    }
+    if (op === "resolve") {
+      const tid = String(body.thread || "");
+      const row = this.sql.exec("SELECT author_id FROM share_comments WHERE id = ? AND parent = ''", tid).toArray()[0];
+      if (!row) return json({ error: { code: "not_found", message: "thread not found" } }, 404);
+      if (!isAdmin && row.author_id !== viewer?.id) return json({ error: { code: "not_permitted", message: "only the author or owner may resolve" } }, 403);
+      this.sql.exec("UPDATE share_comments SET resolved = ? WHERE id = ?", body.resolved ? 1 : 0, tid);
+      broadcast();
+      return json({ resolved: !!body.resolved });
+    }
+    if (op === "delete") {
+      const tid = String(body.thread || "");
+      const row = this.sql.exec("SELECT author_id FROM share_comments WHERE id = ?", tid).toArray()[0];
+      if (!row) return json({ error: { code: "not_found", message: "comment not found" } }, 404);
+      if (!isAdmin && row.author_id !== viewer?.id) return json({ error: { code: "not_permitted", message: "only the author or owner may delete" } }, 403);
+      this.sql.exec("DELETE FROM share_comments WHERE id = ? OR parent = ?", tid, tid);
+      broadcast();
+      return json({ deleted: true });
+    }
+    return json({ error: { code: "invalid_argument", message: "unknown comments op" } }, 400);
   }
 
   handleServer(viewer, body) {

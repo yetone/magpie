@@ -1769,3 +1769,13 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-unused-says { margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
 .lib-unused-foot { display: flex; align-items: center; gap: 6px; }
 .lib-unused-foot .grow { flex: 1; }
+
+.art-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.art-quick[hidden] { display: none; }
+.art-qbtn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg-2); font-size: 12px; cursor: pointer; }
+.art-qbtn:hover { color: var(--fg); border-color: var(--fg-3, var(--line)); }
+.art-tplgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 6px 0 12px; }
+.art-tpl { display: flex; flex-direction: column; gap: 3px; text-align: start; padding: 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--card-2); color: var(--fg); cursor: pointer; }
+.art-tpl:hover { border-color: var(--accent); }
+.art-tpl b { font-size: 12.5px; }
+.art-tpl span { font-size: 11px; color: var(--muted); line-height: 1.35; }

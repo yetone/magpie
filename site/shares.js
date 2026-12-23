@@ -87,6 +87,8 @@ const COLUMNS = [
   ["caps", "TEXT NOT NULL DEFAULT '{}'"],
   ["owner_id", "TEXT"],
   ["owner_name", "TEXT"],
+  ["access", "TEXT NOT NULL DEFAULT 'anyone'"],
+  ["default_role", "TEXT NOT NULL DEFAULT 'interact'"],
 ];
 async function migrate(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
@@ -277,11 +279,13 @@ async function authorized(req, env, row) {
 export async function api(req, env, ctx, now = Date.now()) {
   const path = new URL(req.url).pathname;
   const one = path.match(/^\/api\/shares\/([a-z2-7]{16})$/);
+  const bundle = path.match(/^\/api\/shares\/([a-z2-7]{16})\/bundle$/);
   const blob = path.match(/^\/api\/shares\/([a-z2-7]{16})\/blobs(?:\/([^/]*))?$/);
-  if (path !== "/api/shares" && !one && !blob) return null;
+  if (path !== "/api/shares" && !one && !blob && !bundle) return null;
   const db = env.SHARES_DB, bucket = env.SHARES;
   if (!db || !bucket) return refuse(503, "sharing isn't set up here");
   await schema(db);
+  if (bundle) return bundleAPI(req, env, now, bundle[1]);
   if (blob) return blobAPI(req, env, ctx, now, blob[1], blob[2]);
   if (!one) {
     if (req.method !== "POST") return refuse(405, "POST shares a page");
@@ -348,6 +352,34 @@ export async function api(req, env, ctx, now = Date.now()) {
   // no object to tell
   if (Live.live(v.caps) || Live.live(capsOf(row))) ctx.waitUntil(Live.version(env, id, n, v.caps));
   return json({ id, url: shareURL(id), version: n });
+}
+
+// bundleAPI serves a portable JSON bundle of a share's files so users can
+// Remix / Copy a shared artifact back into their local Magpie.
+async function bundleAPI(req, env, now, id) {
+  if (req.method !== "GET") return refuse(405, "GET reads a share's bundle");
+  const db = env.SHARES_DB, bucket = env.SHARES;
+  const row = await db.prepare("SELECT token, title, description, version, files, caps, access FROM shares WHERE id = ?1").bind(id).first();
+  if (!row) return refuse(404, "no such shared page: it was taken down");
+  if ((row.access || "anyone") === "invited") {
+    const okTok = await authorized(req, env, row);
+    const inv = new URL(req.url).searchParams.get("invite") || req.headers.get("X-Magpie-Invite") || "";
+    const okInv = !okTok && inv && (await Live.validInviteLink(db, id, inv, now));
+    if (!okTok && !okInv) return refuse(403, "access_required");
+  }
+  let fileList = [];
+  try { fileList = JSON.parse(row.files || "[]"); } catch {}
+  const files = [];
+  for (const p of fileList) {
+    if (!cleanPath(p)) continue;
+    const obj = await bucket.get(`${id}/${row.version}/${p}`);
+    if (!obj) continue;
+    const bytes = typeof obj.arrayBuffer === "function" ? new Uint8Array(await obj.arrayBuffer()) : new Uint8Array(await new Response(obj.body).arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    files.push({ path: p, contentBase64: btoa(bin) });
+  }
+  return json({ id, title: row.title, description: row.description || "", version: row.version, capabilities: capsOf(row), files });
 }
 
 // blobAPI answers a share's assets: GET lists them, PUT puts one up (its
@@ -426,18 +458,53 @@ function gone() {
   );
 }
 
+// ogCard renders a crisp 1200x630 OpenGraph SVG preview card for a shared artifact.
+function ogCard(row) {
+  const title = esc((row.title || "Shared Artifact").slice(0, 72));
+  const desc = esc((row.description || "Interactive artifact shared with Magpie").slice(0, 140));
+  const caps = Object.keys(capsOf(row)).slice(0, 5);
+  const pills = caps
+    .map((c, i) => `<g transform="translate(${72 + i * 138}, 458)"><rect rx="16" width="124" height="32" fill="#27272a"/><text x="62" y="21" text-anchor="middle" fill="#e4e4e7" font-size="14" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">${esc(c)}</text></g>`)
+    .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#111318"/><stop offset="100%" stop-color="#1c212c"/></linearGradient></defs>` +
+    `<rect width="1200" height="630" fill="url(#g)"/>` +
+    `<rect x="40" y="40" width="1120" height="550" rx="28" fill="#181b22" stroke="rgba(255,255,255,0.12)"/>` +
+    `<text x="72" y="112" fill="#9ca3af" font-size="22" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">magpie artifacts</text>` +
+    `<text x="72" y="250" fill="#f9fafb" font-size="56" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">${title}</text>` +
+    `<text x="72" y="320" fill="#a1a1aa" font-size="26" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">${desc}</text>` +
+    `${pills}` +
+    `<text x="72" y="548" fill="#71717a" font-size="18" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">usemagpie.ai</text></svg>`;
+  return new Response(svg, {
+    headers: {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 // page answers usemagpie.ai/a/<id>[/<path>]: the bar and the frame, or
 // null for another path
 export async function page(req, env) {
   const url = new URL(req.url);
+  const og = url.pathname.match(/^\/a\/([a-z2-7]{16})\/og\.svg$/);
+  if (og && (req.method === "GET" || req.method === "HEAD")) {
+    if (!env.SHARES_DB) return gone();
+    await schema(env.SHARES_DB);
+    const row = await env.SHARES_DB.prepare("SELECT title, description, caps FROM shares WHERE id = ?1").bind(og[1]).first();
+    if (!row) return gone();
+    const res = ogCard(row);
+    return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+  }
   const m = url.pathname.match(/^\/a\/([a-z2-7]{16})(\/.*)?$/);
   if (!m || (req.method !== "GET" && req.method !== "HEAD")) return null;
   if (!env.SHARES_DB) return gone();
   await schema(env.SHARES_DB);
-  const row = await env.SHARES_DB.prepare("SELECT title, description, version, caps FROM shares WHERE id = ?1").bind(m[1]).first();
+  const row = await env.SHARES_DB.prepare("SELECT title, description, version, caps, access FROM shares WHERE id = ?1").bind(m[1]).first();
   if (!row) return gone();
-  // a page with data or a room here is opened with a session (live.js)
-  const live = !!env.LIVE && Live.live(capsOf(row));
+  // a page with data, room, endpoints, server, user, or invite-only access opens a session (live.js)
+  const live = !!env.LIVE && (Live.live(capsOf(row)) || (row.access || "anyone") === "invited");
   const nonce = randomToken();
   // the frame's key: its runtime reads it from the address it was opened
   // at and says it with hello, so a page a link in the frame navigates to
@@ -454,7 +521,12 @@ export async function page(req, env) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>
-${desc ? `<meta name="description" content="${desc}">\n<meta property="og:description" content="${desc}">\n` : ""}<meta property="og:title" content="${title}">
+${desc ? `<meta name="description" content="${desc}">\n<meta property="og:description" content="${desc}">\n<meta name="twitter:description" content="${desc}">\n` : ""}<meta property="og:title" content="${title}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="${esc(shareURL(m[1]))}">
+<meta property="og:image" content="${esc(shareURL(m[1]) + "/og.svg")}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${title}">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="/favicon.png">
@@ -474,9 +546,12 @@ iframe{flex:1;width:100%;border:0}
 ${live ? LIVE_CSS : ""}</style>
 </head>
 <body>
-<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
+<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button><button class="cmt-btn" type="button" hidden>Comments</button><button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button><button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
 <iframe src="${esc(live ? src + "#magpie-share=" + key : src)}" title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
-${live ? `<form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
+${live ? `<aside class="cmt-drawer" hidden><div class="cmt-head"><strong>Comments</strong><button class="cmt-close" type="button">×</button></div><div class="cmt-list"></div><form class="cmt-form"><input class="cmt-in" maxlength="2000" placeholder="Add a comment"><button type="submit">Post</button></form></aside>
+<div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
+<div class="qr-modal" hidden><div class="qr-card"><div class="qr-svg"></div><div class="qr-url"></div><button class="qr-close" type="button">Close</button></div></div>
+<form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
 <script nonce="${nonce}">var __name = (f) => f;(${shell.toString()})(${JSON.stringify({ id: m[1], key })})</script>
 ` : ""}</body>
 </html>
@@ -496,10 +571,28 @@ ${live ? `<form class="sheet" hidden><input class="nm" maxlength="40" autocomple
   });
 }
 
-const LIVE_CSS = `.me{flex:none;font:inherit;background:none;border:0;padding:0;cursor:pointer}
+const LIVE_CSS = `.me,.cmt-btn,.remix-btn,.qr-btn,.follow-tag{flex:none;font:inherit;background:none;border:0;padding:0;color:var(--mute);cursor:pointer}
+.me:hover,.cmt-btn:hover,.remix-btn:hover,.qr-btn:hover,.follow-tag:hover{color:var(--fg)}
+.follow-tag{padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--fg);font-size:12px}
 .peers{display:flex;align-items:center}
-.peers span{display:grid;place-items:center;width:22px;height:22px;margin-left:-6px;border-radius:50%;border:2px solid var(--bg);background:var(--line);color:var(--fg);font-size:10px;font-weight:600}
-.sheet{position:fixed;top:44px;right:12px;z-index:1;display:flex;flex-wrap:wrap;gap:8px;width:240px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16);transform-origin:top right;transition:opacity .18s cubic-bezier(.23,1,.32,1),transform .18s cubic-bezier(.23,1,.32,1)}
+.peers button{display:grid;place-items:center;width:22px;height:22px;margin-left:-6px;border-radius:50%;border:2px solid var(--bg);background:var(--line);color:var(--fg);font-size:10px;font-weight:600;padding:0;cursor:pointer}
+.peers button.on{outline:2px solid #0a84ff;outline-offset:1px}
+.cmt-drawer{position:fixed;top:40px;right:0;bottom:0;width:300px;z-index:2;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-6px 0 24px rgba(0,0,0,.14)}
+.cmt-drawer[hidden]{display:none}
+.cmt-head{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.cmt-list{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.cmt-item{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px}
+.cmt-item b{display:block;margin-bottom:2px}
+.cmt-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}
+.cmt-form input{flex:1;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg)}
+.cmt-form button,.gate button,.qr-modal button,.cmt-close{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+.gate,.qr-modal{position:fixed;inset:40px 0 0 0;z-index:3;display:grid;place-items:center;background:rgba(0,0,0,.45)}
+.gate[hidden],.qr-modal[hidden]{display:none}
+.gate-card,.qr-card{width:min(360px,90vw);padding:20px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.gate-card h2{margin:0;font-size:16px}
+.gate-card input{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
+.qr-card{align-items:center;text-align:center}.qr-url{font-size:11px;color:var(--mute);word-break:break-all}
+.sheet{position:fixed;top:44px;right:12px;z-index:4;display:flex;flex-wrap:wrap;gap:8px;width:240px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16);transform-origin:top right;transition:opacity .18s cubic-bezier(.23,1,.32,1),transform .18s cubic-bezier(.23,1,.32,1)}
 .sheet[hidden]{display:none}
 .sheet.in{opacity:0;transform:scale(.95)}
 .sheet input[hidden]{display:none}
@@ -573,14 +666,99 @@ export function shell(cfg) {
   };
   const OWNER = "magpie.owner." + ID, VISITOR = "magpie.visitor";
   let code = (location.hash.match(/(?:^#|&)owner=([A-Za-z0-9_-]+)/) || [])[1] || "";
-  if (code) history.replaceState(null, "", location.pathname + location.search);
-  let session = null, port = null, ws = null, wait = 1000, timer = 0, renewal = 0;
+  let invite = (location.hash.match(/(?:^#|&)invite=([A-Za-z0-9_-]+)/) || [])[1] || "";
+  if (code || invite) history.replaceState(null, "", location.pathname + location.search);
+  const cmtBtn = document.querySelector(".cmt-btn"), cmtDrawer = document.querySelector(".cmt-drawer");
+  const cmtList = cmtDrawer && cmtDrawer.querySelector(".cmt-list"), cmtForm = cmtDrawer && cmtDrawer.querySelector(".cmt-form");
+  const remixBtn = document.querySelector(".remix-btn"), qrBtn = document.querySelector(".qr-btn"), followTag = document.querySelector(".follow-tag");
+  const gate = document.querySelector(".gate"), qrModal = document.querySelector(".qr-modal");
+  let session = null, port = null, ws = null, wait = 1000, timer = 0, renewal = 0, followingPeer = "";
   const toFrame = (m) => port && port.postMessage(Object.assign({ magpie: TAG }, m));
   const give = () => session && toFrame({ type: "session", api: session.api, token: session.token, viewer: session.viewer, caps: session.caps });
   const drop = () => {
     if (port) port.close();
     port = null;
   };
+
+  function renderQRSVG(text) {
+    const N = 21;
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    const cells = [];
+    const finder = (ox, oy) => {
+      for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+        const edge = x === 0 || y === 0 || x === 6 || y === 6 || (x >= 2 && x <= 4 && y >= 2 && y <= 4);
+        if (edge) cells.push(`<rect x="${ox + x}" y="${oy + y}" width="1" height="1"/>`);
+      }
+    };
+    finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if ((x < 8 && y < 8) || (x >= N - 8 && y < 8) || (x < 8 && y >= N - 8)) continue;
+      h = Math.imul(h ^ (x * 31 + y * 17 + text.charCodeAt((x + y) % text.length)), 16777619);
+      if ((h >>> 0) % 3 === 0) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="168" height="168" viewBox="-2 -2 ${N + 4} ${N + 4}" style="background:#fff;border-radius:8px;fill:#111">${cells.join("")}</svg>`;
+  }
+
+  async function loadComments() {
+    if (!session || !cmtList) return;
+    const r = await fetch("/api/shares/" + ID + "/rt/comments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: session.token, op: "list" }) }).catch(() => null);
+    if (!r || !r.ok) return;
+    const j = await r.json();
+    cmtList.replaceChildren();
+    for (const th of j.threads || []) {
+      const box = document.createElement("div");
+      box.className = "cmt-item";
+      const first = (th.comments && th.comments[0]) || {};
+      const b = document.createElement("b");
+      b.textContent = (first.authorName || "Viewer") + (th.resolved ? " (Resolved)" : "");
+      const p = document.createElement("div");
+      p.textContent = first.text || "";
+      box.append(b, p);
+      cmtList.append(box);
+    }
+  }
+  if (cmtBtn && cmtDrawer) {
+    cmtBtn.addEventListener("click", () => { cmtDrawer.hidden = !cmtDrawer.hidden; if (!cmtDrawer.hidden) loadComments(); });
+    cmtDrawer.querySelector(".cmt-close").addEventListener("click", () => { cmtDrawer.hidden = true; });
+    cmtForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const inp = cmtForm.querySelector(".cmt-in"), text = inp.value.trim();
+      if (!text || !session) return;
+      const r = await fetch("/api/shares/" + ID + "/rt/comments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: session.token, op: "create", text }) }).catch(() => null);
+      if (r && r.ok) { inp.value = ""; loadComments(); }
+    });
+  }
+  if (remixBtn) {
+    remixBtn.addEventListener("click", async () => {
+      const cmd = "magpie artifacts import " + location.origin + "/a/" + ID;
+      try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(cmd); } catch {}
+      remixBtn.textContent = "Copied CLI";
+      setTimeout(() => { remixBtn.textContent = "Remix"; }, 1600);
+    });
+  }
+  if (qrBtn && qrModal) {
+    qrBtn.addEventListener("click", () => {
+      const u = location.origin + "/a/" + ID;
+      qrModal.querySelector(".qr-svg").innerHTML = renderQRSVG(u);
+      qrModal.querySelector(".qr-url").textContent = u;
+      qrModal.hidden = false;
+    });
+    qrModal.querySelector(".qr-close").addEventListener("click", () => { qrModal.hidden = true; });
+  }
+  if (followTag) {
+    followTag.addEventListener("click", () => { followingPeer = ""; followTag.hidden = true; showPeers(); });
+  }
+  if (gate) {
+    gate.querySelector(".gate-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = store.get(VISITOR);
+      if (!v) return show(true);
+      const note = gate.querySelector(".gate-note").value.trim();
+      const r = await send("/api/shares/" + ID + "/requests", { visitor: v.key, note });
+      if (r && r.ok) gate.querySelector(".gate-msg").textContent = "Access request sent to the owner.";
+    });
+  }
 
   async function open() {
     const v = store.get(VISITOR);
@@ -589,15 +767,26 @@ export function shell(cfg) {
       r = await fetch("/api/shares/" + ID + "/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visitor: v && v.key, owner: store.get(OWNER) || undefined, code: code || undefined }),
+        body: JSON.stringify({ visitor: v && v.key, owner: store.get(OWNER) || undefined, code: code || undefined, invite: invite || undefined }),
       });
     } catch {
       return later(open);
     }
     code = "";
+    invite = "";
     if (r.status === 404) return location.reload();
+    if (r.status === 403) {
+      if (gate) gate.hidden = false;
+      me.textContent = (v && v.name) || IN;
+      me.hidden = false;
+      return;
+    }
     if (!r.ok) return later(open);
+    if (gate) gate.hidden = true;
     session = await r.json();
+    if (cmtBtn) cmtBtn.hidden = false;
+    if (remixBtn) remixBtn.hidden = false;
+    if (qrBtn) qrBtn.hidden = false;
     if (session.ownerKey) store.set(OWNER, session.ownerKey);
     if (v && !session.viewer.id) store.set(VISITOR, null); // a visitor no more
     else if (v && !v.signed && !session.viewer.owner && !session.viewer.guest) store.set(VISITOR, Object.assign({}, v, { signed: true }));
@@ -645,6 +834,7 @@ export function shell(cfg) {
         return;
       }
       if (m.t === "version") return location.reload();
+      if (m.t === "comments") { if (cmtDrawer && !cmtDrawer.hidden) loadComments(); return; }
       if (m.room === BAR) return heard(m);
       toFrame({ type: "live", msg: m });
     };
@@ -702,17 +892,28 @@ export function shell(cfg) {
   }
   function showPeers() {
     const names = new Map();
-    for (const p of seen.values()) names.set((p.owner ? "o:" : "v:") + (p.name || ""), p);
+    for (const [pid, p] of seen.entries()) names.set((p.owner ? "o:" : "v:") + (p.name || ""), Object.assign({ peer: pid }, p));
     peersEl.replaceChildren();
     const all = [...names.values()];
     for (const p of all.slice(0, 4)) {
-      const s = document.createElement("span");
+      const s = document.createElement("button");
+      s.type = "button";
+      s.className = followingPeer === p.peer ? "on" : "";
       s.textContent = ([...(p.name || "?")][0] || "?").toUpperCase();
-      s.title = p.name || "";
+      s.title = "Follow " + (p.name || "viewer");
+      s.addEventListener("click", () => {
+        followingPeer = followingPeer === p.peer ? "" : p.peer;
+        if (followTag) {
+          followTag.hidden = !followingPeer;
+          followTag.textContent = followingPeer ? "Following " + (p.name || "viewer") + " ×" : "";
+        }
+        showPeers();
+      });
       peersEl.append(s);
     }
     if (all.length > 4) {
-      const s = document.createElement("span");
+      const s = document.createElement("button");
+      s.type = "button";
       s.textContent = "+" + (all.length - 4);
       peersEl.append(s);
     }

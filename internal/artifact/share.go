@@ -3,6 +3,7 @@ package artifact
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,22 +34,80 @@ import (
 // the token only hashed, so a lost share.json leaves the link up for
 // good, short of a report.
 
-const shareName = "share.json"
+const (
+	shareName       = "share.json"
+	shareConfigName = "share_site.json"
+	defaultShareURL = "https://usemagpie.ai"
+)
 
 // MaxShared is the most a shared version's files hold together, as
 // usemagpie.ai takes (site/shares.js MAX_BYTES).
 const MaxShared = 32 << 20
 
-// ShareSite is where artifacts are shared. MAGPIE_SHARE_SITE moves it,
-// and a test names its own: a test never shares on the real site.
+type shareSiteConfig struct {
+	URL string `json:"url,omitempty"`
+}
+
+func shareConfigPath() string { return filepath.Join(Dir(), shareConfigName) }
+
+// ConfiguredShareSite returns the user-configured self-hosted sharing base URL
+// from share_site.json ("" when using the default usemagpie.ai).
+func ConfiguredShareSite() string {
+	b, err := os.ReadFile(shareConfigPath())
+	if err != nil {
+		return ""
+	}
+	var cfg shareSiteConfig
+	if json.Unmarshal(b, &cfg) != nil {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+}
+
+// SetShareSite persists a custom self-hosted sharing base URL (e.g.
+// "https://artifacts.company.internal"), or clears it back to default when "".
+func SetShareSite(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			return "", errors.New("share site must be an http(s) base URL with a host, e.g. https://share.example.com")
+		}
+		raw = u.Scheme + "://" + u.Host + strings.TrimRight(u.EscapedPath(), "/")
+	}
+	if err := os.MkdirAll(Dir(), 0o700); err != nil {
+		return "", err
+	}
+	if raw == "" {
+		if err := os.Remove(shareConfigPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		return defaultShareURL, nil
+	}
+	b, err := json.MarshalIndent(shareSiteConfig{URL: raw}, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := edit.WriteAtomic(shareConfigPath(), b); err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
+// ShareSite is where artifacts are shared. MAGPIE_SHARE_SITE moves it, then
+// the persisted self-hosted share_site.json config, then usemagpie.ai; tests
+// never share on the real site.
 var ShareSite = func() string {
 	if s := os.Getenv("MAGPIE_SHARE_SITE"); s != "" {
 		return strings.TrimRight(s, "/")
 	}
+	if s := ConfiguredShareSite(); s != "" {
+		return s
+	}
 	if testing.Testing() {
 		return ""
 	}
-	return "https://usemagpie.ai"
+	return defaultShareURL
 }
 
 // ErrSharedGone is a shared link usemagpie.ai took down on its side (a
@@ -425,4 +485,208 @@ func shareAsk(ctx context.Context, method, u string, s *Share, body []byte, ctyp
 func htmlName(name string) bool {
 	n := strings.ToLower(name)
 	return strings.HasSuffix(n, ".html") || strings.HasSuffix(n, ".htm")
+}
+
+// ShareAccessState is the ACL, pending access requests, and invite links of a
+// shared artifact on the sharing server.
+type ShareAccessState struct {
+	Access      string            `json:"access"`      // "anyone" | "invited"
+	DefaultRole string            `json:"defaultRole"` // "view" | "comment" | "interact" | "edit" | "admin"
+	ACL         []ShareACLEntry   `json:"acl"`
+	Requests    []ShareAccessReq  `json:"requests"`
+	Links       []ShareInviteLink `json:"links"`
+}
+
+type ShareACLEntry struct {
+	Subject string `json:"subject"`
+	Role    string `json:"role"`
+	Label   string `json:"label,omitempty"`
+	Created int64  `json:"created"`
+}
+
+type ShareAccessReq struct {
+	ID      string `json:"id"`
+	Visitor string `json:"visitor"`
+	Name    string `json:"name"`
+	Note    string `json:"note,omitempty"`
+	Status  string `json:"status"`
+	Created int64  `json:"created"`
+}
+
+type ShareInviteLink struct {
+	Token   string `json:"token,omitempty"`
+	ID      string `json:"id,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Role    string `json:"role"`
+	MaxUses int    `json:"maxUses"`
+	Uses    int    `json:"uses"`
+	Exp     int64  `json:"exp"`
+}
+
+// ShareAccessPatch updates a share's access mode, default role, or ACL entries.
+type ShareAccessPatch struct {
+	Access      string `json:"access,omitempty"`
+	DefaultRole string `json:"defaultRole,omitempty"`
+	InviteEmail string `json:"inviteEmail,omitempty"`
+	InviteID    string `json:"inviteVisitor,omitempty"`
+	InviteRole  string `json:"inviteRole,omitempty"`
+	Remove      string `json:"remove,omitempty"`
+}
+
+// GetShareAccess reads the sharing server's ACL, requests, and active links.
+func GetShareAccess(ctx context.Context, id string) (*ShareAccessState, error) {
+	s, err := Shared(id)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, errors.New("it isn't shared")
+	}
+	site := ShareSite()
+	if site == "" {
+		return nil, errors.New("sharing is off here")
+	}
+	var out ShareAccessState
+	status, err := shareAsk(ctx, http.MethodGet, site+"/api/shares/"+s.ID+"/access", s, nil, "", &out)
+	if status == http.StatusNotFound {
+		return nil, ErrSharedGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetShareAccess updates access mode, default role, or per-user ACL on the sharing server.
+func SetShareAccess(ctx context.Context, id string, patch ShareAccessPatch) (*ShareAccessState, error) {
+	s, err := Shared(id)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, errors.New("it isn't shared")
+	}
+	site := ShareSite()
+	if site == "" {
+		return nil, errors.New("sharing is off here")
+	}
+	b, _ := json.Marshal(patch)
+	var out ShareAccessState
+	status, err := shareAsk(ctx, http.MethodPatch, site+"/api/shares/"+s.ID+"/access", s, b, "application/json", &out)
+	if status == http.StatusNotFound {
+		return nil, ErrSharedGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateShareInviteLink mints a one-time or bounded-use invite link with a role.
+func CreateShareInviteLink(ctx context.Context, id, role string, maxUses int, ttl time.Duration) (*ShareInviteLink, error) {
+	s, err := Shared(id)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, errors.New("it isn't shared")
+	}
+	site := ShareSite()
+	if site == "" {
+		return nil, errors.New("sharing is off here")
+	}
+	if role == "" {
+		role = "interact"
+	}
+	if maxUses <= 0 {
+		maxUses = 1
+	}
+	reqBody := map[string]any{"role": role, "maxUses": maxUses}
+	if ttl > 0 {
+		reqBody["ttlMs"] = ttl.Milliseconds()
+	}
+	b, _ := json.Marshal(reqBody)
+	var out ShareInviteLink
+	status, err := shareAsk(ctx, http.MethodPost, site+"/api/shares/"+s.ID+"/links", s, b, "application/json", &out)
+	if status == http.StatusNotFound {
+		return nil, ErrSharedGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ImportShared fetches a shared artifact bundle (from usemagpie.ai or a
+// self-hosted share URL) and imports it as a fresh local artifact (Remix).
+func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Artifact, error) {
+	u, err := url.Parse(strings.TrimSpace(shareURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("give a valid shared artifact URL (e.g. https://usemagpie.ai/a/<id>)")
+	}
+	if inviteToken == "" && u.Fragment != "" {
+		for _, kv := range strings.Split(u.Fragment, "&") {
+			if k, v, ok := strings.Cut(kv, "="); ok && k == "invite" {
+				inviteToken = v
+			}
+		}
+	}
+	trimmed := strings.TrimPrefix(u.Path, "/a/")
+	if trimmed == u.Path {
+		return nil, errors.New("shared artifact URL must have path /a/<share-id>")
+	}
+	shareID, _, _ := strings.Cut(trimmed, "/")
+	if !validShareID(shareID) {
+		return nil, fmt.Errorf("invalid share id %q in URL", shareID)
+	}
+	bundleURL := u.Scheme + "://" + u.Host + "/api/shares/" + shareID + "/bundle"
+	if inviteToken != "" {
+		bundleURL += "?invite=" + url.QueryEscape(inviteToken)
+	}
+	var got struct {
+		Title        string          `json:"title"`
+		Description  string          `json:"description"`
+		Capabilities json.RawMessage `json:"capabilities"`
+		Files        []struct {
+			Path          string `json:"path"`
+			ContentBase64 string `json:"contentBase64"`
+		} `json:"files"`
+	}
+	if _, err := shareAsk(ctx, http.MethodGet, bundleURL, nil, nil, "", &got); err != nil {
+		return nil, err
+	}
+	var pageBytes []byte
+	files := map[string][]byte{}
+	for _, f := range got.Files {
+		raw, err := base64.StdEncoding.DecodeString(f.ContentBase64)
+		if err != nil {
+			return nil, fmt.Errorf("decode %q: %w", f.Path, err)
+		}
+		if f.Path == Page {
+			pageBytes = raw
+			continue
+		}
+		clean, err := CleanPath(f.Path)
+		if err != nil {
+			return nil, fmt.Errorf("bundle file %q: %w", f.Path, err)
+		}
+		files[clean] = raw
+	}
+	if len(pageBytes) == 0 {
+		return nil, errors.New("shared bundle has no index.html")
+	}
+	var caps Capabilities
+	if len(got.Capabilities) > 0 && string(got.Capabilities) != "{}" && string(got.Capabilities) != "null" {
+		if parsed, perr := ParseCapabilities(got.Capabilities); perr == nil {
+			caps = parsed
+		}
+	}
+	return PublishPage(Publish{
+		Title:        got.Title,
+		Description:  got.Description,
+		Agent:        agent,
+		Page:         pageBytes,
+		Files:        files,
+		Capabilities: caps,
+	})
 }

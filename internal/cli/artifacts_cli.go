@@ -29,6 +29,11 @@ const artifactsUsage = `usage: magpie artifacts [--json]             the pages a
                                               and each new version shows there too
        magpie artifacts open-shared <id>      open its shared page as its owner
        magpie artifacts unshare <id>          take its shared link down
+       magpie artifacts share-access <id>     inspect/update sharing ACL or create an invite link
+       magpie artifacts share-site [url|--reset] view or configure a self-hosted share server URL
+       magpie artifacts import <url>          import (remix) a shared artifact into local Magpie
+       magpie artifacts types                 list built-in artifact template types
+       magpie artifacts new <type> [title]    create an artifact from a built-in template
        magpie artifacts delete <id>           delete one with every version, for good`
 
 // artifactsCmd: `magpie artifacts` — Work › Artifacts in a terminal
@@ -56,6 +61,126 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 		return artifactsListTo(w, asJSON, now)
 	}
 	switch args[0] {
+	case "types":
+		for _, t := range artifact.ArtifactTypes() {
+			fmt.Fprintf(w, "%-12s %s — %s\n", t.ID, t.Name, t.Description)
+		}
+		return nil
+	case "new":
+		if len(args) < 2 {
+			return fmt.Errorf("new takes a template type (%s)\n%s", strings.Join(artifact.ArtifactTypeIDs(), ", "), artifactsUsage)
+		}
+		title := ""
+		if len(args) >= 3 {
+			title = strings.TrimSpace(strings.Join(args[2:], " "))
+		}
+		a, err := artifact.CreateFromType(args[1], title, "", "")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "✓ created %s (%s)\n%s\n", a.Title, args[1], artifactLink(a.ID, 0))
+		return nil
+	case "import":
+		if len(args) < 2 {
+			return fmt.Errorf("import takes a shared artifact URL\n%s", artifactsUsage)
+		}
+		invite := ""
+		for i := 2; i < len(args)-1; i++ {
+			if args[i] == "--invite" {
+				invite = args[i+1]
+			}
+		}
+		a, err := artifact.ImportShared(context.Background(), args[1], invite, "")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "✓ imported %s\n%s\n", a.Title, artifactLink(a.ID, 0))
+		return nil
+	case "share-site":
+		if len(args) == 1 {
+			fmt.Fprintln(w, artifact.ShareSite())
+			return nil
+		}
+		val := args[1]
+		if val == "--reset" || val == "default" {
+			val = ""
+		}
+		next, err := artifact.SetShareSite(val)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "✓ share site set to %s\n", next)
+		return nil
+	case "share-access":
+		if len(args) < 2 {
+			return fmt.Errorf("share-access takes an artifact id\n%s", artifactsUsage)
+		}
+		id, n, ok := gateway.ArtifactRef(args[1])
+		if !ok || n != 0 {
+			return fmt.Errorf("%q isn't an artifact id", args[1])
+		}
+		var patch artifact.ShareAccessPatch
+		makeLink := false
+		linkRole := "interact"
+		maxUses := 1
+		hasPatch := false
+		for i := 2; i < len(args); i++ {
+			switch args[i] {
+			case "--access":
+				if i+1 < len(args) {
+					patch.Access, hasPatch = args[i+1], true
+					i++
+				}
+			case "--default-role":
+				if i+1 < len(args) {
+					patch.DefaultRole, hasPatch = args[i+1], true
+					i++
+				}
+			case "--invite-email":
+				if i+1 < len(args) {
+					patch.InviteEmail, hasPatch = args[i+1], true
+					i++
+				}
+			case "--role":
+				if i+1 < len(args) {
+					patch.InviteRole, linkRole = args[i+1], args[i+1]
+					i++
+				}
+			case "--remove":
+				if i+1 < len(args) {
+					patch.Remove, hasPatch = args[i+1], true
+					i++
+				}
+			case "--invite-link":
+				makeLink = true
+			case "--max-uses":
+				if i+1 < len(args) {
+					fmt.Sscanf(args[i+1], "%d", &maxUses)
+					i++
+				}
+			}
+		}
+		if makeLink {
+			link, err := artifact.CreateShareInviteLink(context.Background(), id, linkRole, maxUses, 0)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "✓ invite link (%s, max %d uses): %s\n", link.Role, link.MaxUses, link.URL)
+			return nil
+		}
+		var st *artifact.ShareAccessState
+		var err error
+		if hasPatch {
+			st, err = artifact.SetShareAccess(context.Background(), id, patch)
+		} else {
+			st, err = artifact.GetShareAccess(context.Background(), id)
+		}
+		if err != nil {
+			return err
+		}
+		b, _ := json.MarshalIndent(st, "", "  ")
+		fmt.Fprintln(w, string(b))
+		return nil
 	case "rename":
 		if len(args) < 3 {
 			return fmt.Errorf("rename takes an artifact and a new title\n%s", artifactsUsage)

@@ -174,9 +174,11 @@ func artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		out := map[string]any{"artifacts": list}
-		// full page gets agent names so the Guide panel can show them too
+		// full page gets agent names, built-in artifact types, and current share site
 		if recent == 0 {
 			out["agents"] = artifactsAgentNames()
+			out["types"] = artifact.ArtifactTypes()
+			out["shareSite"] = artifact.ShareSite()
 		}
 		writeJSON(rw, out)
 	})
@@ -316,5 +318,101 @@ func artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(rw, map[string]bool{"unshared": true})
+	})
+	mux.HandleFunc("POST /api/artifacts/new", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Type        string `json:"type"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		a, err := artifact.CreateFromType(in.Type, in.Title, in.Description, "")
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"artifact": oneArtifactJSON(a, func(id string) string { return id })})
+	})
+	mux.HandleFunc("POST /api/artifacts/import", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			URL         string `json:"url"`
+			InviteToken string `json:"inviteToken"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		a, err := artifact.ImportShared(r.Context(), in.URL, in.InviteToken, "")
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"artifact": oneArtifactJSON(a, func(id string) string { return id })})
+	})
+	mux.HandleFunc("POST /api/artifacts/share-site", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		next, err := artifact.SetShareSite(in.URL)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]string{"url": next})
+	})
+	mux.HandleFunc("POST /api/artifacts/share-access", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID          string `json:"id"`
+			Action      string `json:"action"` // "get" | "set" | "invite_link"
+			Access      string `json:"access"`
+			DefaultRole string `json:"defaultRole"`
+			InviteEmail string `json:"inviteEmail"`
+			InviteRole  string `json:"inviteRole"`
+			Remove      string `json:"remove"`
+			MaxUses     int    `json:"maxUses"`
+			TTLHours    int    `json:"ttlHours"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		case "", "get":
+			st, err := artifact.GetShareAccess(r.Context(), in.ID)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, st)
+		case "set":
+			st, err := artifact.SetShareAccess(r.Context(), in.ID, artifact.ShareAccessPatch{
+				Access:      in.Access,
+				DefaultRole: in.DefaultRole,
+				InviteEmail: in.InviteEmail,
+				InviteRole:  in.InviteRole,
+				Remove:      in.Remove,
+			})
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, st)
+		case "invite_link":
+			link, err := artifact.CreateShareInviteLink(r.Context(), in.ID, in.InviteRole, in.MaxUses, time.Duration(in.TTLHours)*time.Hour)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, link)
+		default:
+			fail(rw, errors.New("action must be get, set, or invite_link"))
+		}
 	})
 }

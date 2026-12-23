@@ -895,3 +895,94 @@ test("live: shared endpoints match OpenAPI paths, run store CRUD, strip Set-Cook
   assert.equal(del.status, 200);
   assert.equal(del.body.deleted, true);
 });
+
+test("live: fine-grained ACL, invite-only gate, access requests, and one-time invite links", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const alice = await visitor(s, "Alice");
+  const bob = await visitor(s, "Bob");
+
+  // Switch share to invite-only with defaultRole "comment"
+  const patch = await call(s, `/api/shares/${sh.id}/access`, {
+    method: "PATCH",
+    token: sh.token,
+    json: { access: "invited", defaultRole: "comment", inviteVisitor: alice.id, inviteRole: "edit" },
+  });
+  assert.equal(patch.status, 200);
+  const st = await patch.json();
+  assert.equal(st.access, "invited");
+  assert.equal(st.defaultRole, "comment");
+  assert.equal(st.acl.length, 1);
+
+  // Alice (invited as edit) gets session with edit role & admin level
+  const aliceSess = await session(s, sh.id, { visitor: alice.key });
+  assert.equal(aliceSess.role, "edit");
+  assert.equal(aliceSess.permissions.canEdit, true);
+  assert.equal(aliceSess.permissions.canComment, true);
+
+  // Bob (uninvited) gets 403 access_required
+  const bobDeny = await call(s, `/api/shares/${sh.id}/session`, { json: { visitor: bob.key } });
+  assert.equal(bobDeny.status, 403);
+  const denyBody = await bobDeny.json();
+  assert.equal(denyBody.error, "access_required");
+  assert.equal(denyBody.canRequest, true);
+
+  // Bob submits an access request, owner approves with role "comment"
+  const reqRes = await call(s, `/api/shares/${sh.id}/requests`, { json: { visitor: bob.key, note: "Please let me review" } });
+  assert.equal(reqRes.status, 201);
+  const reqObj = await reqRes.json();
+  const appr = await call(s, `/api/shares/${sh.id}/requests/${reqObj.id}`, { token: sh.token, json: { decision: "approve", role: "comment" } });
+  assert.equal(appr.status, 200);
+
+  const bobSess = await session(s, sh.id, { visitor: bob.key });
+  assert.equal(bobSess.role, "comment");
+  assert.equal(bobSess.permissions.canComment, true);
+  assert.equal(bobSess.viewer.level, "view");
+
+  // One-time invite link (maxUses: 1): works once, rejected on second use
+  const linkRes = await call(s, `/api/shares/${sh.id}/links`, { token: sh.token, json: { role: "interact", maxUses: 1 } });
+  assert.equal(linkRes.status, 201);
+  const link = await linkRes.json();
+  assert.match(link.url, new RegExp(`#invite=${link.token}$`));
+
+  const carol = await visitor(s, "Carol");
+  const carolSess = await session(s, sh.id, { visitor: carol.key, invite: link.token });
+  assert.equal(carolSess.role, "interact");
+
+  const dave = await visitor(s, "Dave");
+  const daveDeny = await call(s, `/api/shares/${sh.id}/session`, { json: { visitor: dave.key, invite: link.token } });
+  assert.equal(daveDeny.status, 403, "one-time invite link cannot be redeemed twice");
+});
+
+test("live: shared comments enforce role permissions and broadcast updates", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const alice = await visitor(s, "Alice");
+  const aliceSess = await session(s, sh.id, { visitor: alice.key });
+  const anonSess = await session(s, sh.id);
+
+  // Connect WebSocket to verify {t: "comments"} broadcast
+  const A = await open(s, sh.id, aliceSess);
+  A.take();
+
+  // Anonymous view-only user cannot post comments
+  const anonDeny = await call(s, `/api/shares/${sh.id}/rt/comments`, { json: { t: anonSess.token, op: "create", text: "nope" } });
+  assert.equal(anonDeny.status, 403);
+
+  // Signed-in visitor creates thread, replies, resolves, and lists
+  const created = await call(s, `/api/shares/${sh.id}/rt/comments`, { json: { t: aliceSess.token, op: "create", text: "Great chart!" } });
+  assert.equal(created.status, 200);
+  const cObj = await created.json();
+  assert.ok(A.take().some((m) => m.t === "comments"), "broadcasts comments update");
+
+  const rep = await call(s, `/api/shares/${sh.id}/rt/comments`, { json: { t: aliceSess.token, op: "reply", thread: cObj.threadId, text: "Agreed" } });
+  assert.equal(rep.status, 200);
+
+  const resv = await call(s, `/api/shares/${sh.id}/rt/comments`, { json: { t: aliceSess.token, op: "resolve", thread: cObj.threadId, resolved: true } });
+  assert.equal(resv.status, 200);
+
+  const list = await (await call(s, `/api/shares/${sh.id}/rt/comments`, { json: { t: anonSess.token, op: "list" } })).json();
+  assert.equal(list.threads.length, 1);
+  assert.equal(list.threads[0].resolved, true);
+  assert.equal(list.threads[0].comments.length, 2);
+});

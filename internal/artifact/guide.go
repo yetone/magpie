@@ -277,11 +277,22 @@ func GuideNames() []string {
 // Guide is the guide for names, every capability when there are none;
 // "self" is artifact's. An error names one it doesn't know.
 func Guide(names []string) (string, error) {
+	return GuideWithType(names, "")
+}
+
+// GuideWithType returns the capability guide and, when typeID is non-empty
+// (or "types" is requested), appends the Artifact Types Ecosystem reference.
+func GuideWithType(names []string, typeID string) (string, error) {
+	wantTypes := strings.TrimSpace(typeID) != ""
 	var want []string
 	for _, n := range names {
 		n = strings.ToLower(strings.TrimSpace(n))
 		if n == "self" {
 			n = "artifact"
+		}
+		if n == "types" {
+			wantTypes = true
+			continue
 		}
 		if n == "" || slices.Contains(want, n) {
 			continue
@@ -292,13 +303,25 @@ func Guide(names []string) (string, error) {
 		want = append(want, n)
 	}
 	var b strings.Builder
-	b.WriteString(guideIntro)
-	for _, c := range guideCaps {
-		if len(want) == 0 || slices.Contains(want, c.name) {
-			b.WriteString("\n")
-			b.WriteString(c.text)
+	if len(want) > 0 || !wantTypes {
+		b.WriteString(guideIntro)
+		for _, c := range guideCaps {
+			if len(want) == 0 || slices.Contains(want, c.name) {
+				b.WriteString("\n")
+				b.WriteString(c.text)
+				b.WriteString("\n")
+			}
+		}
+	}
+	if wantTypes {
+		tg, err := FormatTypesGuide(typeID)
+		if err != nil {
+			return "", err
+		}
+		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
+		b.WriteString(tg)
 	}
 	return b.String(), nil
 }

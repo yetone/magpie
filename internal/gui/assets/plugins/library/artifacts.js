@@ -9,7 +9,7 @@
 // version. The library plugin adds the page (client.js), since the library
 // is what gives agents the server; this file is loaded before it.
 function artifactsPage() {
-  let main = null, list = [], q = "", loaded = false, makers = null;
+  let main = null, list = [], q = "", loaded = false, makers = null, types = [], shareSite = "";
   let filter = "all", folderFilter = "", guideOpen = false;
   const DOC = "M4.5 2.5h5l3 3v8h-8zM9.5 2.5v3h3M6.5 8.5h4M6.5 11h3";
   const BIN = "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4";
@@ -360,11 +360,90 @@ function artifactsPage() {
     }
   }
 
+  function openTemplateDialog() {
+    const dlg = el("dialog", "art-dialog");
+    const box = el("div", "art-dbox");
+    const grid = el("div", "art-tplgrid");
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    const done = () => { dlg.close(); dlg.remove(); };
+    close.onclick = done;
+    dlg.oncancel = (e) => { e.preventDefault(); done(); };
+    for (const tp of types) {
+      const card = el("button", "art-tpl");
+      card.type = "button";
+      card.append(el("b", "", tp.name), el("span", "", tp.description));
+      card.onclick = async () => {
+        card.disabled = true;
+        try {
+          const r = await api("artifacts/new", { type: tp.id });
+          done();
+          if (r?.artifact) {
+            list.unshift(here(r.artifact));
+            draw();
+            status(t("Template created"), "ok");
+          }
+        } catch (err) { card.disabled = false; statusErr(err); }
+      };
+      grid.append(card);
+    }
+    const acts = el("div", "art-dacts");
+    acts.append(close);
+    box.append(el("h3", "", t("Artifact templates")), grid, acts);
+    dlg.append(box);
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  function drawQuickBar() {
+    const qb = main && main.querySelector("#artQuick");
+    if (!qb) return;
+    qb.textContent = "";
+    if (types.length) {
+      const b = el("button", "art-qbtn", t("New from template"));
+      b.type = "button";
+      b.onclick = openTemplateDialog;
+      qb.append(b);
+    }
+    const imp = el("button", "art-qbtn", t("Import shared URL"));
+    imp.type = "button";
+    imp.onclick = () => openPromptDialog({
+      title: t("Import shared URL"),
+      placeholder: "https://usemagpie.ai/a/...",
+      confirmText: t("Import artifact"),
+      onSave: async (u) => {
+        if (!u) return;
+        const r = await api("artifacts/import", { url: u });
+        if (r?.artifact) {
+          list.unshift(here(r.artifact));
+          draw();
+          status(t("Imported artifact {name}", { name: r.artifact.title }), "ok");
+        }
+      },
+    });
+    const srv = el("button", "art-qbtn", t("Share server"));
+    srv.type = "button";
+    srv.onclick = () => openPromptDialog({
+      title: t("Custom share server"),
+      value: shareSite || "",
+      placeholder: "https://usemagpie.ai",
+      hint: t("Leave blank to use usemagpie.ai"),
+      onSave: async (u) => {
+        const r = await api("artifacts/share-site", { url: u });
+        shareSite = r?.url || "";
+        status(t("Share server updated"), "ok");
+      },
+    });
+    qb.append(imp, srv);
+    qb.hidden = false;
+  }
+
   function draw() {
     if (!main) return;
     const box = main.querySelector("#artList"), find = main.querySelector("#artQ"), foot = main.querySelector("#artFoot");
     const hasOrg = list.some((a) => a.pinned || a.archived || a.folder);
     find.closest(".art-head").hidden = list.length < 8 && !q && !hasOrg;
+    drawQuickBar();
     drawFilters(hasOrg);
     const words = q.trim().toLocaleLowerCase();
     let shown = list.filter((a) => {
@@ -450,6 +529,8 @@ function artifactsPage() {
       const r = await api("artifacts");
       list = (r?.artifacts || []).map(here);
       makers = Array.isArray(r?.agents) ? r.agents : null;
+      types = Array.isArray(r?.types) ? r.types : [];
+      shareSite = typeof r?.shareSite === "string" ? r.shareSite : "";
       loaded = true;
       draw();
     } catch (e) { statusErr(e); }
@@ -460,6 +541,7 @@ function artifactsPage() {
     title: "Artifacts",
     html: `
   <div class="art-head" hidden><input class="sess-filter" id="artQ" type="search" spellcheck="false" autocomplete="off" placeholder="Find an artifact" aria-label="Find an artifact" data-tp></div>
+  <div class="art-quick" id="artQuick" hidden></div>
   <div class="art-filters" id="artFilters" hidden></div>
   <div class="list art-list" id="artList"></div>
   <div class="art-foot" id="artFoot" hidden></div>

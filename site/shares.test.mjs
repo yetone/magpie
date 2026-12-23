@@ -339,3 +339,39 @@ test("shares: a share's assets keep to its budget and an address's hourly asks",
   for (let i = 0; i < BLOB_RATE; i++) await api(blobReq("DELETE", got.id, AID2, { token: got.token, ip: "203.0.113.9" }), s.env, s.ctx);
   assert.equal((await api(blobReq("DELETE", got.id, AID2, { token: got.token, ip: "203.0.113.9" }), s.env, s.ctx)).status, 429);
 });
+
+test("shares: OpenGraph preview SVG card and Remix portable bundle endpoint", async () => {
+  const s = setup();
+  const got = await share(s, [["index.html", PAGE], ["app.css", "p{color:blue}"]], { title: "Metrics <Q4>", description: "Quarterly KPIs" });
+
+  // Page includes og:image and twitter:card
+  const pg = await page(req("GET", `/a/${got.id}`), s.env);
+  const html = await pg.text();
+  assert.match(html, new RegExp(`<meta property="og:image" content="https://usemagpie\\.ai/a/${got.id}/og\\.svg">`));
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+
+  // /a/<id>/og.svg returns escaped SVG card
+  const og = await page(req("GET", `/a/${got.id}/og.svg`), s.env);
+  assert.equal(og.status, 200);
+  assert.match(og.headers.get("Content-Type"), /image\/svg\+xml/);
+  const svg = await og.text();
+  assert.match(svg, /<svg /);
+  assert.match(svg, /Metrics &lt;Q4&gt;/);
+  assert.doesNotMatch(svg, /<Q4>/);
+
+  // /api/shares/<id>/bundle serves base64 files for Remix
+  const br = await api(req("GET", `/api/shares/${got.id}/bundle`), s.env, s.ctx);
+  assert.equal(br.status, 200);
+  const bj = await br.json();
+  assert.equal(bj.title, "Metrics <Q4>");
+  assert.equal(bj.files.length, 2);
+  const idx = bj.files.find((f) => f.path === "index.html");
+  assert.equal(Buffer.from(idx.contentBase64, "base64").toString("utf8"), PAGE);
+
+  // Invite-only share blocks unauthenticated bundle fetch
+  s.env.SHARES_DB.raw.prepare("UPDATE shares SET access = 'invited' WHERE id = ?").run(got.id);
+  const denied = await api(req("GET", `/api/shares/${got.id}/bundle`), s.env, s.ctx);
+  assert.equal(denied.status, 403);
+  const okWithTok = await api(req("GET", `/api/shares/${got.id}/bundle`, { token: got.token }), s.env, s.ctx);
+  assert.equal(okWithTok.status, 200);
+});

@@ -1405,6 +1405,48 @@ usemagpie.ai, so its visitors use it together
     files only to a program on this computer (no `Origin`), since any
     website's sandboxed frame reads what an artifact's page does.
 
+## Sharing Collaboration, ACL, Remix & Artifact Types Ecosystem (Phase 6)
+
+- **Fine-grained sharing ACL & invites (`site/live.js`, `site/shares.js`)**:
+  - Shares keep `access` (`"anyone"` or `"invited"`) and `default_role`
+    (`"view"`, `"comment"`, `"interact"`, `"edit"`, `"admin"`).
+  - `GET/PATCH /api/shares/<id>/access` manages per-visitor or hashed-email
+    ACL entries (`share_acl`), `POST/DELETE /api/shares/<id>/links` mints
+    one-time or bounded-use expiring invite links (`share_links`, redeemed
+    atomically via `#invite=<token>` in `POST /api/shares/<id>/session`),
+    and `POST /api/shares/<id>/requests` + `/requests/<reqId>` lets viewers
+    request access and owners approve/deny.
+  - Shared live collaboration adds `POST /api/shares/<id>/rt/comments`
+    (`share_comments` in `ShareLive` SQLite with real-time `{t: "comments"}`
+    WebSocket broadcast), Follow Me peer toggles on `.peers`, a **Remix**
+    button backed by `GET /api/shares/<id>/bundle`, an inline pure-SVG **QR**
+    modal, and rich OpenGraph social preview cards at `GET /a/<id>/og.svg`
+    (with `og:image`, `og:type`, `og:url`, `twitter:card`).
+- **Self-hosted sharing server & Remix import (`internal/artifact/share.go`,
+  `internal/gui/artifacts.go`, `internal/cli/artifacts_cli.go`,
+  `internal/gateway/artifacts_mcp.go`)**:
+  - `SetShareSite` / `ConfiguredShareSite` persists a custom sharing base
+    URL in `<artifacts>/share_site.json` (`MAGPIE_SHARE_SITE` env takes
+    precedence, empty resets to `https://usemagpie.ai`), exposed via
+    `POST /api/artifacts/share-site` and `magpie artifacts share-site`.
+  - `ImportShared` downloads `/api/shares/<id>/bundle` (supporting
+    `#invite=<token>`) and imports it as a fresh local artifact (`POST
+    /api/artifacts/import`, `magpie artifacts import`, and `share_artifact`
+    `action: "import"`).
+  - `GetShareAccess`, `SetShareAccess`, and `CreateShareInviteLink` expose
+    ACL & one-time invite link management via `POST /api/artifacts/share-access`,
+    `magpie artifacts share-access`, and `share_artifact`.
+- **Artifact Types Ecosystem (`internal/artifact/types.go`,
+  `internal/artifact/guide.go`)**:
+  - Seven built-in starter manifests matching Claude Artifacts' type
+    ecosystem: `docs`, `slides`, `design`, `sheets`, `data`, `whiteboard`,
+    and `3d` — each with recommended capabilities, offline bundled
+    libraries, design conventions, and working zero-CDN starter HTML.
+  - Exposed through `artifact_guide` (`type` / `capabilities: ["types"]`),
+    `publish_artifact` (`type`), `POST /api/artifacts/new`, `magpie
+    artifacts types` / `magpie artifacts new <type> [title]`, and Work ›
+    Artifacts' "New from template" picker.
+
 ## Verification
 
 ```sh
