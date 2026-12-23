@@ -72,6 +72,10 @@ beside them, then `ended`.
     `TestAheadOfAnother`); one that wasn't is ended and another offered. A
     choice changed on the page, or what is remembered forgotten, ends it at
     once (`skydiveDesk.unasked`).
+  - Turning masking on ends it as it ends any session begun without: the
+    gateway sends no more of its words and closes it
+    ([masking](gateway-routing.md#a-skydive-sessions-offer)), and the next task
+    has a new one.
   - Nobody asks for it within a minute: it ends (`aheadFor`). One that fails
     is not tried again for 5 minutes (`aheadAgain`); a `start` is, at once,
     and says what is wrong.

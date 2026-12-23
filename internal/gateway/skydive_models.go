@@ -297,7 +297,7 @@ func (t *skydiveSession) goesOn() (last []byte, on bool) {
 	if t.bridge.Came() {
 		t.counted = skydiveCount(t.r, t.counted, false)
 	}
-	code, why := skydiveMay(access.Caller(t.r.Context()), true)
+	code, why := skydiveMay(t.r, true)
 	if why == "" {
 		return nil, true
 	}
@@ -352,7 +352,7 @@ func (t *skydiveSession) ended(st skybridge.Stats) {
 func (t *skydiveSession) ask(ctx context.Context, a driver.Ask) (driver.Reply, error) {
 	// a key that is no more isn't one to the gateway: on this computer the
 	// step would be served as a request without one
-	if _, why := skydiveMay(access.Caller(t.r.Context()), true); why != "" {
+	if _, why := skydiveMay(t.r, true); why != "" {
 		return driver.Reply{}, errors.New(why)
 	}
 	q := &Request{Model: t.model, System: a.System, MaxTokens: skydiveStepMost, Effort: "low", Messages: []Message{{Role: "user", Parts: []Part{

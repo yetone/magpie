@@ -7,12 +7,14 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -59,23 +61,55 @@ func skydiveSpent(w http.ResponseWriter, who access.Identity) (int, string) {
 	return http.StatusTooManyRequests, skydiveUsedUp(t)
 }
 
-// skydiveMay is why a session of who's may not go on, by what the user has
+// skydiveNow is r's caller as its key and its agent are set by now, for a
+// session, which outlives the request it came with. With its key gone it is
+// as it was then: skydiveMay ends that one.
+func skydiveNow(r *http.Request) access.Identity {
+	who := access.Caller(r.Context())
+	if who.KeyID == "" {
+		who.Redact = "" // its agent's, which is asked again
+	} else if now, ok := access.Lately(who); ok {
+		who = now
+	}
+	return access.Caller(agentRedacted(r.WithContext(access.WithIdentity(r.Context(), who))).Context())
+}
+
+// skydiveMasks says a session of r's on c's account would be masked if it
+// began now. Whether one is is settled as it begins, so one that isn't is
+// asked again for as long as it goes on: the user who turns masking on
+// means what they say next, and the app has a session waiting before they
+// say anything.
+func skydiveMasks(r *http.Request, c candidate) bool {
+	if p, err := provider.Find(c.p.ID); err == nil {
+		c.p = *p
+	}
+	return !c.unmasked() && redactionWantedFor(access.WithIdentity(r.Context(), skydiveNow(r)))
+}
+
+// errSkydiveMasks is why a session that began before masking was turned on
+// is over: ChatGPT has what was said in it as it was written.
+var errSkydiveMasks = errors.New("masking was turned on in magpie after this session began, so it can't go on: start another")
+
+// skydiveMay is why a session of r's may not go on, by what the user has
 // set since it began: code is a client's, "rate_limit_exceeded" for the
 // time used up, as ChatGPT's own is. steps says each of its model's steps
 // is a request of the caller's own, held to what the key is by itself.
-func skydiveMay(who access.Identity, steps bool) (code, why string) {
+func skydiveMay(r *http.Request, steps bool) (code, why string) {
 	if !settings.Shared().Skydive {
 		return "session_ended", "Skydive was turned off in magpie"
 	}
-	if who.KeyID == "" {
-		return "", ""
-	}
+	who := access.Caller(r.Context())
 	now, ok := access.Lately(who)
-	if !ok {
+	if who.KeyID != "" && !ok {
 		return "session_ended", fmt.Sprintf("the gateway key %q may no longer be used", who.KeyName)
 	}
-	if why := skydiveBarred(now); why != "" && !steps {
-		return "session_ended", why
+	if !steps {
+		if why := skydiveBarred(skydiveNow(r)); why != "" {
+			return "session_ended", why
+		}
+	}
+	if who.KeyID == "" {
+		return "", ""
 	}
 	t, err := access.SkydiveLeft(now)
 	if err != nil {
@@ -93,7 +127,10 @@ func (t *skydiveTry) goesOn() (last []byte, on bool) {
 	if t.bridge.Came() {
 		t.count(false)
 	}
-	code, why := skydiveMay(access.Caller(t.r.Context()), false)
+	code, why := skydiveMay(t.r, false)
+	if why == "" && t.mask == nil && skydiveMasks(t.r, t.c) {
+		code, why = "session_ended", errSkydiveMasks.Error()
+	}
 	if why == "" {
 		return nil, true
 	}

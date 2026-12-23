@@ -68,7 +68,7 @@ type skydiveTry struct {
 	side  *sideRoute
 	c     candidate
 	notes *skydiveNotes
-	mask  gwmw.Masker     // nil: nothing is masked
+	mask  gwmw.Masker     // nil: nothing is masked, for as long as that is so (skydiveMasks)
 	mctx  context.Context // what mask is asked with
 	// offer is what ChatGPT is asked with
 	offer []byte
@@ -275,7 +275,13 @@ func (t *skydiveTry) message(m skybridge.Message) (on, back []byte) {
 
 // maskMessage is msg, the client's, as it goes to ChatGPT.
 func (t *skydiveTry) maskMessage(msg []byte) ([]byte, error) {
-	if t.mask == nil || skydivePlain(msg) {
+	if skydivePlain(msg) {
+		return msg, nil
+	}
+	if t.mask == nil {
+		if skydiveMasks(t.r, t.c) { // goesOn is about to end it
+			return nil, errSkydiveMasks
+		}
 		return msg, nil
 	}
 	if !json.Valid(msg) {

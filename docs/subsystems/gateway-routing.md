@@ -6420,6 +6420,17 @@ account, the masking and the key's limits is of ChatGPT's. What follows:
   `magpie` (`TestSkydiveMasked`). **The picture and the sound are never
   masked.** The Privacy page's record has one entry for each message with a
   value in it, of the kind `skydive`.
+- Whether a session is masked is settled as it begins, and the desktop app
+  connects one before the user says anything
+  ([skydive.md](skydive.md#a-session)). So one that began unmasked is asked
+  again as it goes on (`skydiveMasks`), by the settings, the key, the agent and
+  the provider as they are by then. Once it would be masked, no message with
+  words in it is sent (`held_back`, `TestSkydiveMasksAtOnce`), and within 5s the
+  session is ended and its client told why (`goesOn`,
+  `TestSkydiveMasksMeanwhile`); one carried sealed is ended too, with nothing
+  held back until then (`skydiveLive`, `TestSkydiveSealedMasksMeanwhile`). An
+  agent set to always mask ends its sessions the same way, since it is refused
+  a new one. Turning masking off changes nothing for a session that is masked.
 - The usage log has a row for the session's start (operation `skydive`, no
   tokens). What it used shows in the account's allowance alone.
 - With Show request content on, the call has the offer's `session` as its
