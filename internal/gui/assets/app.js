@@ -23260,8 +23260,10 @@ function noteAccount(s) {
 // addresses they gave it (/api/providers' hideWords, canlee886 on X),
 // hidden with the accounts on every page, labels too. The server leaves
 // out a name of vendors' words alone ("Opencode"), which says whose plan
-// a row is (chen in #help). providerWordsRead: a list of providers was read.
-const providerWords = new Set();
+// a row is (chen in #help). Each word maps to whether it is a name (or the
+// id made from it), which hideNames leaves in sight, or an address.
+// providerWordsRead: a list of providers was read.
+const providerWords = new Map();
 let providerWordsRead = false;
 // noteAccounts: an answer's user, account, route account (kind account),
 // or an API key as shown, masked: a provider's, a search vendor's, a
@@ -23275,9 +23277,10 @@ function noteAccounts(x, depth = 0) {
   if (Array.isArray(x)) { for (const v of x) noteAccounts(v, depth + 1); return; }
   if (Array.isArray(x.providers) && Array.isArray(x.presets)) providerWordsRead = true;
   if (Array.isArray(x.hideWords)) for (const w of x.hideWords) {
-    const v = typeof w == "string" && w.trim();
-    if (!v || !nameLike(v) || /[\n\r]/.test(w) || providerWords.has(v)) continue;
-    providerWords.add(v);
+    const v = typeof w == "string" && w.trim(), name = v === x.name?.trim() || v === x.id;
+    // known already, unless what was an address is a provider's name too
+    if (!v || !nameLike(v) || /[\n\r]/.test(w) || providerWords.get(v) >= name) continue;
+    providerWords.set(v, name);
     // learnt while hidden: what is drawn already is hidden afresh, once
     clearTimeout(noteAccounts.again);
     noteAccounts.again = setTimeout(() => window.hideAccounts?.again());
@@ -23332,6 +23335,13 @@ window.noteAccounts = noteAccounts;
     return [...all].filter((n) => nameLike(n) && !IS_EMAIL.test(n) && !/^[•*]+$/.test(n) && !not.has(n.toLowerCase().replace(/ \(\d+\)$/, ""))).sort((a, b) => b.length - a.length);
   }
   let findKey = null, find = EMAIL, lean = EMAIL;
+  // whether the names the user gave providers are hidden too: some name
+  // one for an account or a resource (canlee886 on X), some need it to tell
+  // their providers apart on a shared screen (Jiabubu on Discord). Their
+  // addresses hide either way
+  const NAMES = "magpie.maskNames";
+  let hideNames = true;
+  try { hideNames = localStorage.getItem(NAMES) !== "0"; } catch {}
   // whole, not its address: Kiro's "a@b.c (GitHub)" (outloudvi); the
   // longest first, a provider's word and an account's together
   const at = (n) => n.includes("@"), byLength = (a, b) => b.length - a.length;
@@ -23340,7 +23350,8 @@ window.noteAccounts = noteAccounts;
   // a provider's own word; lean is a label's, an address and a provider's
   // own word, never an account's name (#3656)
   function finder() {
-    const own = [...providerWords].filter((w) => low(w) !== "magpie"), ns = [...new Set([...names(), ...own])].sort(byLength), key = ns.join("\n");
+    const own = [...providerWords].filter(([w, name]) => low(w) !== "magpie" && (hideNames || !name)).map(([w]) => w);
+    const ns = [...new Set([...names(), ...own])].sort(byLength), key = own.length + "\n" + ns.join("\n");
     if (key !== findKey) {
       findKey = key;
       find = pattern(ns);
@@ -23569,9 +23580,19 @@ window.noteAccounts = noteAccounts;
     page: () => { if (cur().on !== masked) page(cur().on); },
     // a provider's word learnt while hidden (providerWords)
     again: () => { if (masked) page(true); },
+    // whether providers' names hide with the accounts; on given, set
+    names: (on) => {
+      if (on !== undefined) {
+        hideNames = on;
+        try { localStorage.setItem(NAMES, on ? "1" : "0"); } catch {}
+        if (masked) page(true);
+      }
+      return hideNames;
+    },
   };
   // turned in the window: the tray panel (or another window) follows
   window.addEventListener("storage", (e) => {
+    if (e.key === NAMES) { hideNames = e.newValue !== "0"; if (masked) page(true); }
     const s = sw.find((x) => x.k === e.key);
     if (!s) return;
     s.c = e.newValue;

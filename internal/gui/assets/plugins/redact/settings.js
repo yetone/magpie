@@ -85,6 +85,9 @@ function renderRedact(s, keep) {
   rowIn(find, t("Rules"), masking ? t("Keys, tokens, emails and numbers whose checksum adds up: patterns that are certain, checked on every request") : why, always).id = "maskRulesRow";
   if (window.hideAccounts) rowIn(share, t("Hide accounts"), t("Email addresses, account names, and the names and addresses you gave providers are blurred on every page, for a screenshot to share"),
     onOff(window.hideAccounts.on(), (on) => { window.hideAccounts.set(on); renderSettings(); }));
+  // shown only while accounts are hidden, like Keep a key's form
+  if (window.hideAccounts?.on()) rowIn(share, t("Hide provider names too"), t("Off, the names you gave providers stay in sight, and only their addresses and accounts are blurred"),
+    onOff(window.hideAccounts.names(), (on) => { window.hideAccounts.names(on); renderSettings(); })).id = "hideProviderNamesRow";
   // what the last requests said, on Routing and Gateway (llxth1 on X);
   // off, the gateway keeps none of it (gateway/request_text.go). In
   // gateway mode off unless turned on here (TuChuan9527 on X)

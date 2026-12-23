@@ -2,6 +2,8 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Hide provider names too": "供应商名称也打码",
+    "Off, the names you gave providers stay in sight, and only their addresses and accounts are blurred": "关闭后，你给供应商写的名称照常显示，只模糊它们的地址和账号",
     "Find a masked word": "查找脱敏过的词",
     "No masked value has “{q}” in it": "没有哪个脱敏的值含有「{q}」",
     "Only the requests these filters show were searched": "只搜了当前筛选条件下的请求",
@@ -172,6 +174,8 @@ magpie.strings({
     "{n} words": "{n} 个词",
   },
   "zh-TW": {
+    "Hide provider names too": "供應商名稱也打碼",
+    "Off, the names you gave providers stay in sight, and only their addresses and accounts are blurred": "關閉後，你給供應商寫的名稱照常顯示，只模糊它們的位址和帳號",
     "Find a masked word": "尋找脫敏過的詞",
     "No masked value has “{q}” in it": "沒有哪個脫敏的值含有「{q}」",
     "Only the requests these filters show were searched": "只搜尋了目前篩選條件下的請求",
@@ -342,6 +346,8 @@ magpie.strings({
     "{n} words": "{n} 個詞",
   },
   ja: {
+    "Hide provider names too": "プロバイダ名も隠す",
+    "Off, the names you gave providers stay in sight, and only their addresses and accounts are blurred": "オフにすると、プロバイダに付けた名前はそのまま表示し、アドレスとアカウントだけをぼかします",
     "Find a masked word": "マスクした語を検索",
     "No masked value has “{q}” in it": "「{q}」を含むマスクした値はありません",
     "Only the requests these filters show were searched": "今の絞り込みで表示されるリクエストだけを検索しました",
@@ -512,6 +518,8 @@ magpie.strings({
     "{n} words": "{n} 語",
   },
   de: {
+    "Hide provider names too": "Auch Anbieternamen verbergen",
+    "Off, the names you gave providers stay in sight, and only their addresses and accounts are blurred": "Aus: Die Namen, die du Anbietern gegeben hast, bleiben lesbar, nur ihre Adressen und Konten werden unkenntlich gemacht",
     "Find a masked word": "Maskiertes Wort suchen",
     "No masked value has “{q}” in it": "Kein maskierter Wert enthält „{q}“",
     "Only the requests these filters show were searched": "Gesucht wurde nur in den Anfragen, die diese Filter zeigen",
@@ -682,6 +690,8 @@ magpie.strings({
     "{n} words": "{n} Wörter",
   },
   ko: {
+    "Hide provider names too": "provider 이름도 숨기기",
+    "Off, the names you gave providers stay in sight, and only their addresses and accounts are blurred": "끄면 provider에 입력한 이름은 그대로 보이고 주소와 계정만 흐리게 표시돼요",
     "Find a masked word": "마스킹된 단어 찾기",
     "No masked value has “{q}” in it": "“{q}”에 일치하는 마스킹된 값이 없어요",
     "Only the requests these filters show were searched": "현재 필터에 표시된 request에서만 검색했어요",
