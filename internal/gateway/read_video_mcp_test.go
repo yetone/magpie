@@ -362,12 +362,14 @@ func TestVideoSays(t *testing.T) {
 			[]string{"at most 8 MB", "start=12.25 fps=4"}, []string{"end="}},
 		"too much sound": {one(func(c *videoread.Clip) { c.SoundCut = true }), []string{"at most 60 seconds of it"}, nil},
 		"some missing": {one(func(c *videoread.Clip) { c.Missing, c.Repeated, c.Washed = 2, 3, true }),
-			[]string{"3 of the times read show the same picture", "2 of the pictures couldn't be decoded", "HDR"}, nil},
+			[]string{"3 of the times read show the same picture", "2 of the pictures couldn't be decoded", "HDR"}, []string{"ffmpeg"}},
 		"no sound track":      {one(func(c *videoread.Clip) { c.HasSound, c.WAV = false, nil }), []string{"with no sound track"}, []string{"may not have reached you", "in this range"}},
 		"none in this range":  {one(func(c *videoread.Clip) { c.WAV = nil }), []string{"no sound in this range"}, []string{"may not have reached you"}},
 		"sound not decodable": {one(func(c *videoread.Clip) { c.WAV, c.SoundLost = nil, "no such codec" }), []string{"couldn't be decoded (no such codec)", "don't describe it"}, []string{"may not have reached you", "ffmpeg"}},
 		"some, with no ffmpeg": {one(func(c *videoread.Clip) { c.Missing, c.NoFFmpeg = 2, true }),
-			[]string{"2 of the pictures couldn't be decoded", "With ffmpeg and ffprobe installed on this Mac, read_video might read the rest"}, nil},
+			[]string{"2 of the pictures couldn't be decoded and are left out. With ffmpeg and ffprobe installed on this Mac, read_video could probably read them: tell the user so.\n"}, []string{"read it:"}},
+		"no sound, with no ffmpeg": {one(func(c *videoread.Clip) { c.WAV, c.SoundLost, c.NoFFmpeg = nil, "no such codec", true }),
+			[]string{"(no such codec): say so, and don't describe it. With ffmpeg and ffprobe installed on this Mac, read_video could probably read it: tell the user so."}, []string{"read them:"}},
 	} {
 		got := videoSays(c.clip)
 		for _, s := range c.has {

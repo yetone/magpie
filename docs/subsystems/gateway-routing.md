@@ -5213,7 +5213,8 @@ a prompt, and Codex's own `video_read` is still relayed as it was sent.
   which `source.tracks` finds). It reads the same opened file again, within
   the same limits, and its answer is taken only when it has all the first
   had and more. No other failure starts it. Where it isn't installed, a
-  partial answer says that it might read the rest.
+  partial answer says so beside the pictures or the sound left out, for the
+  model to tell its user.
 - **Bounds:** two reads decode at a time, each at most 100 s in all, both
   decoders together, and 2 GiB a process (`tree.RSS`), and the process ends
   with the request.

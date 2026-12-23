@@ -249,8 +249,15 @@ func videoSays(c *videoread.Clip) string {
 	if c.Repeated > 0 {
 		say("\n%d of the times read show the same picture as the one before, which isn't repeated.", c.Repeated)
 	}
+	// beside what macOS left out, as the refusal of a WebM says it
+	ffmpeg := func(what string) {
+		if c.NoFFmpeg {
+			say(" With ffmpeg and ffprobe installed on this Mac, read_video could probably read %s: tell the user so.", what)
+		}
+	}
 	if c.Missing > 0 {
 		say("\n%d of the pictures couldn't be decoded and are left out.", c.Missing)
+		ffmpeg("them")
 	}
 	if c.Washed {
 		say("\nThe video is HDR and its colours couldn't be converted: they look paler here than they are.")
@@ -259,6 +266,7 @@ func videoSays(c *videoread.Clip) string {
 	case !c.HasSound:
 	case c.SoundLost != "":
 		say("\nThe video has sound, but it couldn't be decoded (%s): say so, and don't describe it.", c.SoundLost)
+		ffmpeg("it")
 	case len(c.WAV) == 0:
 		say("\nThe video has a sound track, but no sound in this range.")
 	default:
@@ -267,9 +275,6 @@ func videoSays(c *videoread.Clip) string {
 			say(" One call returns at most %.0f seconds of it: for more, call again with a later start.", videoread.MaxSound)
 		}
 		say(" It may not have reached you: some apps and models drop audio. If you can't hear it, say that the video has sound you couldn't hear, and don't describe speech, music or noise.")
-	}
-	if c.NoFFmpeg {
-		say("\nmacOS decoded this, and not all of it. With ffmpeg and ffprobe installed on this Mac, read_video might read the rest.")
 	}
 	return b.String()
 }
