@@ -37,6 +37,8 @@ type SessionMessage struct {
 	// Status is "done", "streaming", "stopped", or "error".
 	Status string `json:"status,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// By is the magpie that writes it, while it is streaming (atwork.go)
+	By string `json:"by,omitempty"`
 }
 
 var (
@@ -100,12 +102,25 @@ func readSessionMessages(id string) ([]SessionMessage, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", sessionsPath(id), err)
 	}
+	for i, m := range f.Messages {
+		if m.Status == "streaming" && !atWork(m.By, m.At) {
+			f.Messages[i].Status = "stopped"
+		}
+	}
 	return f.Messages, nil
 }
 
 func writeSessionMessages(id string, msgs []SessionMessage) error {
 	if msgs == nil {
 		msgs = []SessionMessage{}
+	}
+	for i, m := range msgs {
+		switch {
+		case m.Status != "streaming":
+			msgs[i].By = ""
+		case m.By == "":
+			msgs[i].By = me()
+		}
 	}
 	b, err := json.MarshalIndent(map[string]any{"messages": msgs}, "", "  ")
 	if err != nil {
@@ -128,8 +143,11 @@ func SessionMessages(id, thread string) ([]SessionMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range all {
+		all[i].By = "" // the store's own
+	}
 	if thread == "" {
-		return slices.Clone(all), nil
+		return all, nil
 	}
 	out := make([]SessionMessage, 0, len(all))
 	for _, m := range all {

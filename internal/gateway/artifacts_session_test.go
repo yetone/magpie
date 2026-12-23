@@ -100,17 +100,7 @@ func (m *heldTurns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the next test's folder (#11222).
 func endPageWork(t *testing.T) {
 	t.Helper()
-	sends.Lock()
-	clear(sends.queue)
-	for _, cancel := range sends.cancel {
-		cancel()
-	}
-	sends.Unlock()
-	sessionRunsMu.Lock()
-	for _, run := range sessionRuns {
-		run.cancel()
-	}
-	sessionRunsMu.Unlock()
+	stopArtifactWork(nil)
 	if pageWorkLeft {
 		return // the test that left it has said so
 	}

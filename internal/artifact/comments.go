@@ -81,12 +81,29 @@ type Comment struct {
 // Run is an agent at work on a thread's request.
 type Run struct {
 	Agent string `json:"agent"`
-	// State is working, done or failed
+	// State is waiting, working, done or failed
 	State string    `json:"state"`
 	Error string    `json:"error,omitempty"`
 	At    time.Time `json:"at"`
 	// Version is the version the run published, when it did
 	Version int `json:"version,omitempty"`
+	// By is the magpie that has it, while it hasn't ended (atwork.go)
+	By string `json:"by,omitempty"`
+}
+
+// unended is whether r still waits for its agent, or for its answer.
+func (r *Run) unended() bool {
+	return r != nil && (r.State == "waiting" || r.State == "working")
+}
+
+// shown is r as a reader gets it: which process has it is the store's own.
+func (r *Run) shown() *Run {
+	if r == nil || r.By == "" {
+		return r
+	}
+	s := *r
+	s.By = ""
+	return &s
 }
 
 // Thread is a comment and its replies, at one spot on the page.
@@ -316,6 +333,11 @@ func readThreads(id string) ([]Thread, error) {
 		// unknown, not empty: a write over it would lose every thread
 		return nil, fmt.Errorf("%s: %w", commentsPath(id), err)
 	}
+	for i, t := range f.Threads {
+		if r := t.Run; r.unended() && !atWork(r.By, r.At) {
+			f.Threads[i].Run = &Run{Agent: r.Agent, State: "failed", Error: QuitEarly, At: r.At}
+		}
+	}
 	return f.Threads, nil
 }
 
@@ -337,7 +359,11 @@ func writeThreads(id string, ts []Thread) error {
 
 // Threads is the artifact's threads, the oldest first.
 func Threads(id string) ([]Thread, error) {
-	return readThreads(id)
+	ts, err := readThreads(id)
+	for i := range ts {
+		ts[i].Run = ts[i].Run.shown()
+	}
+	return ts, err
 }
 
 // CommentsStamp moves whenever the artifact's comments are written, by
@@ -620,6 +646,9 @@ func SetRun(id, tid string, r *Run) error {
 		if i < 0 {
 			return nil, notFound("thread")
 		}
+		if r.unended() {
+			r.By = me()
+		}
 		ts[i].Run = r
 		return ts, nil
 	})
@@ -635,6 +664,7 @@ func GetThread(id, tid string) (Thread, error) {
 	if i < 0 {
 		return Thread{}, notFound("thread")
 	}
+	ts[i].Run = ts[i].Run.shown()
 	return ts[i], nil
 }
 

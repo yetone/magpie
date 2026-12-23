@@ -1299,6 +1299,12 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 			s.stopAccepting()
 			s.unread.wait(c)
 		}
+		cutsNothing := s.handingOver() || s.grace.Load() > 0
+		if !cutsNothing {
+			// before Shutdown, which would wait for the requests these
+			// agents have in flight
+			stopArtifactWork(errQuitEarly)
+		}
 		// a socket's connection was taken from the server (hijacked), so
 		// Shutdown doesn't wait for it: each ends after its turn in flight
 		sockets := make(chan struct{})
@@ -1313,6 +1319,17 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		// give up, rather than have the next start describe the images again.
 		if !s.waitSightSaves(c) {
 			log.Printf("gateway: ending before image descriptions could all be saved; the next start may describe them again")
+		}
+		// an agent at work on a page's comment ends with the magpie its
+		// answer goes to, and its thread says so
+		if cutsNothing {
+			artifactWork.wait(c)
+		}
+		stopArtifactWork(errQuitEarly)
+		w, stopWaiting := context.WithTimeout(context.Background(), shortDrain)
+		defer stopWaiting()
+		if still := artifactWork.wait(w); still != nil {
+			log.Printf("gateway: ending before %s", strings.Join(still, ", "))
 		}
 		s.subscription.abortAll()
 		close(s.sessionsSaved)

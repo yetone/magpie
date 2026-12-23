@@ -221,8 +221,8 @@ var sends = struct {
 	sync.Mutex
 	busy   map[string]bool
 	queue  map[string][]sendJob
-	cancel map[string]context.CancelFunc // by artifact\x00thread
-}{busy: map[string]bool{}, queue: map[string][]sendJob{}, cancel: map[string]context.CancelFunc{}}
+	cancel map[string]context.CancelCauseFunc // by artifact\x00thread
+}{busy: map[string]bool{}, queue: map[string][]sendJob{}, cancel: map[string]context.CancelCauseFunc{}}
 
 // sendJob is a thread waiting for its run, and the agent it goes to.
 type sendJob struct{ thread, agent string }
@@ -282,7 +282,7 @@ func (s *Server) stopThread(id, tid string) error {
 	cancel := sends.cancel[id+"\x00"+tid]
 	sends.Unlock()
 	if cancel != nil {
-		cancel()
+		cancel(nil)
 	}
 	return nil
 }
@@ -299,11 +299,11 @@ func (s *Server) sendQueue(id string) {
 		}
 		tid, ag := q[0].thread, q[0].agent
 		sends.queue[id] = q[1:]
-		ctx, cancel := context.WithTimeout(context.Background(), sendFor)
+		ctx, cancel := context.WithCancelCause(context.Background())
 		sends.cancel[id+"\x00"+tid] = cancel
 		sends.Unlock()
 		s.sendOne(ctx, id, tid, ag)
-		cancel()
+		cancel(nil)
 		sends.Lock()
 		delete(sends.cancel, id+"\x00"+tid)
 		sends.Unlock()
@@ -312,6 +312,8 @@ func (s *Server) sendQueue(id string) {
 
 // sendOne runs agent ag on thread tid, and posts its answer there.
 func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
+	ctx, cancel := context.WithTimeout(ctx, sendFor)
+	defer cancel()
 	a, err := artifact.Get(id)
 	if err != nil {
 		return
@@ -332,8 +334,10 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 	if after > before {
 		run.Version = after
 	}
+	ended := ctx.Err()
+	why := context.Cause(ctx)
 	switch {
-	case errors.Is(ctx.Err(), context.Canceled):
+	case errors.Is(ended, context.Canceled) && errors.Is(why, context.Canceled):
 		// stopped: it shows no run, but one that had published keeps its
 		// version, which the thread is on (artifact.ListThreads)
 		if run.Version == 0 {
@@ -341,6 +345,9 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 		}
 		artifact.SetRun(id, tid, run)
 		return
+	case err != nil && errors.Is(ended, context.Canceled):
+		// this magpie is quitting
+		run.State, run.Error = "failed", why.Error()
 	case err != nil:
 		run.State, run.Error = "failed", oneLineErr(err)
 	}
@@ -775,7 +782,7 @@ func opencodeText(out []byte) string {
 
 // runError is why a run gave no answer, as the comment shows it: the
 // last line the agent wrote that says something, its error when it
-// couldn't be started, else that it quit before answering (quitEarly,
+// couldn't be started, else that it quit before answering (errQuitEarly,
 // which the viewer has in every language). What it wrote is in magpie's
 // log, whole: an Electron app started in its place writes only Chromium's
 // log as it quits ("Unable to create cache", czr on Discord), which is no
@@ -795,12 +802,11 @@ func runError(err error, errb, out []byte) error {
 	case err != nil && !errors.As(err, &ee):
 		return err
 	}
-	return errors.New(quitEarly)
+	return errQuitEarly
 }
 
-// quitEarly is runError's reason for a run that wrote nothing readable.
-// shell.js has it in every language.
-const quitEarly = "It quit before answering."
+// errQuitEarly is runError's for a run that wrote nothing readable.
+var errQuitEarly = errors.New(artifact.QuitEarly)
 
 // chromiumLog is a line of Chromium's own log, which an Electron app
 // writes as it starts and quits: [1207/011500.123:ERROR:disk_cache.cc(293)]

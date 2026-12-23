@@ -356,7 +356,9 @@ Declaring:
   replies through the gateway's Messages routing under `SampleAgent`. A turn
   goes on after the page is closed, so it spends the page's `sample` calls a
   minute and waits in the same queue (2 running, 6 waiting, more refused with
-  `rate_limited`), and carries the newest 256 KiB of its thread.
+  `rate_limited`), and carries the newest 256 KiB of its thread. It
+  ends with its magpie; one whose magpie is gone reads as `stopped`
+  (`SessionMessage.By`).
 - What the viewer (`shell.js`) shows of a page's devices is what the frame's
   `allow` holds, never what the page says it uses. A device given or taken
   back opens the page again (`openAgain`), for `allow` counts from the next
@@ -800,6 +802,15 @@ Sending to the agent:
   (`waiting`); Stop cancels it; at most 20 minutes. What the agent says
   at the end is posted in the thread, and a version it published shows
   in the shell at once.
+- A run belongs to the magpie that started it (`Run.By`, its pid and start
+  time, never shown to a reader). One that quits stops its runs before it
+  waits for their requests, and their threads read as failed, "It quit
+  before answering.", with Try again; one that hands the gateway over to
+  its update lets them finish, for as long as it lets replies. After a
+  crash nobody writes the end, so a run whose magpie is gone reads as
+  failed (`atWork` in atwork.go). A run an older magpie wrote says no
+  owner, and is believed for 25 minutes, a little longer than a run may
+  take.
 - Not on usemagpie.ai: a shared copy has no shell and `comments`
   resolves null.
 

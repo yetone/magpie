@@ -57,3 +57,20 @@ func (w *pageWork) wait(ctx context.Context) (still []string) {
 	}
 	return still
 }
+
+// stopArtifactWork stops every run and turn, for why, which the thread then
+// says; nil is as the viewer's Stop does. A run still waiting for its turn
+// says it at the next look (artifact's atwork.go).
+func stopArtifactWork(why error) {
+	sends.Lock()
+	clear(sends.queue)
+	for _, cancel := range sends.cancel {
+		cancel(why)
+	}
+	sends.Unlock()
+	sessionRunsMu.Lock()
+	for _, run := range sessionRuns {
+		run.cancel()
+	}
+	sessionRunsMu.Unlock()
+}

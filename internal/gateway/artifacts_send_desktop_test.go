@@ -73,9 +73,9 @@ func TestRunErrorReadable(t *testing.T) {
 		errb, out string
 		want      string
 	}{
-		{"Chromium's log alone", quit, czrStderr, "", quitEarly},
-		{"Chromium's log, exit 0", nil, czrStderr + czrStderr, "", quitEarly},
-		{"nothing at all", quit, "", "", quitEarly},
+		{"Chromium's log alone", quit, czrStderr, "", artifact.QuitEarly},
+		{"Chromium's log, exit 0", nil, czrStderr + czrStderr, "", artifact.QuitEarly},
+		{"nothing at all", quit, "", "", artifact.QuitEarly},
 		{"the agent's own reason", quit, "Invalid API key · Please run /login\n" + czrStderr, "", "Invalid API key · Please run /login"},
 		{"the reason on stdout", quit, czrStderr, "Error: session not found\n", "Error: session not found"},
 		{"not started", exec.ErrNotFound, "", "", exec.ErrNotFound.Error()},
