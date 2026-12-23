@@ -5,15 +5,18 @@
 // that read a project's own servers (.mcp.json, .codex/config.toml…), and a
 // chip posts that project's agents for the server to projects/server. An
 // agent with no project file has no chip; Codex's is greyed out for an SSE
-// server. The clicks scroll nothing; in English and Chinese. No backend: the
-// API is faked here.
+// server. The clicks scroll nothing; in English and Chinese. With no agent
+// here that reads a project's servers, no line is left with its file names
+// missing ("writes them into its , leaving the rest…"): the section isn't
+// there, and a project added before says who reads none. No backend: the
+// API is faked here; MAGPIE_ASSETS picks older assets.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const HOME = "/Users/emo";
 const DIR = HOME + "/code/app";
 const agent = (id, name, more = {}) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skills`, mcp: `${HOME}/.${id}/mcp.json`, ...more });
@@ -29,14 +32,14 @@ const lib = (servers) => ({
   projects: [{ dir: DIR, name: "app", copy: false, skills: {}, placed: [], servers, wrote: {} }],
 });
 
-function server(lang, posts) {
+function server(lang, posts, seen = lib) {
   let servers = {};
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
-    if (url.pathname === "/api/library") return route.fulfill({ json: lib(servers) });
+    if (url.pathname === "/api/library") return route.fulfill({ json: seen(servers) });
     if (url.pathname === "/api/library/projects/server") {
       const b = req.postDataJSON();
       posts.push(b);
@@ -150,4 +153,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   });
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, none, hole] of [["en", "Goose reads no project MCP file magpie knows of.", /into (its )?(,| of)/], ["zh", "Goose 没有 magpie 已知的项目 MCP 文件。", /写入项目的\s*，/]]) {
+    test(`${engine} ${lang}: no agent here reads a project's servers`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      for (const projects of [[], lib({}).projects]) {
+        const goose = () => ({ ...lib({}), agents: [agent("goose", "Goose")], projects });
+        const ctx = await browser.newContext({ viewport: { width: 860, height: 1200 } });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
+        const page = await ctx.newPage(), errors = [];
+        page.setDefaultTimeout(20000);
+        page.setDefaultNavigationTimeout(60000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", server(lang, [], goose));
+        await page.goto("http://magpie.test/");
+        await page.locator('button[data-view="library"]').click();
+        await page.locator('#view-library .lib-row[data-server="fs"]').waitFor();
+        const heads = await page.locator("#view-library .row-head .label").allTextContents();
+        assert.equal(heads.includes(words[lang].head), projects.length > 0, "the section with nothing to give: " + heads);
+        if (projects.length) {
+          await page.locator("#view-library .lib-projhead").click();
+          await page.locator("#view-library .lib-projserver").first().waitFor();
+          assert.ok((await page.locator("#view-library .lib-project").textContent()).includes(none));
+        }
+        assert.doesNotMatch(await page.locator("#view-library").textContent(), hole);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      }
+    });
+  }
 }

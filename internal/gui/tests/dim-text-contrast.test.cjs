@@ -49,7 +49,7 @@ function serve(lang, theme, opts = {}) {
   const settings = { theme, lang, tray: "panel", currency: "usd", redact: true };
   const lib = {
     dir: "/u/.magpie/library", backups: "/u/.magpie/backups", home: "/u", mcpHub: false, hubPath: "/mcp/magpie/hub/",
-    agents: [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: "/u/.claude/skills", mcp: "/u/.claude.json" }, { id: "qwen", name: "Qwen Code", skills: "/u/.qwen/skills" }],
+    agents: [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: "/u/.claude/skills", mcp: "/u/.claude.json", projectMCP: ".mcp.json" }, { id: "qwen", name: "Qwen Code", skills: "/u/.qwen/skills" }],
     instructions: { agents: [], sets: [] }, foundSkills: [], skills: [], problems: [], foundServers: [], projects: [],
     servers: [{ name: "notes", transport: "stdio", command: "uvx", args: ["notes-mcp"], agents: ["claude"] }],
   };
