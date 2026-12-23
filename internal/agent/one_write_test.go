@@ -40,7 +40,6 @@ var severalWrites = []string{
 	"minimax-code",
 	"morph",
 	"mothx",
-	"muse",
 	"nanobot",
 	"oi",
 	"omp",

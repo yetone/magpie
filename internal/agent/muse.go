@@ -64,19 +64,19 @@ func museAt(at place, cfg string) *Agent {
 		return v
 	}
 	// put sets the top-level model, or takes it out for ""
-	put := func(v string) error {
+	put := func(file, v string) error {
 		if v == "" {
-			return edit.DelJSON(path, museModel)
+			return edit.DelJSON(file, museModel)
 		}
-		return edit.SetJSON(path, edit.KV{Path: museModel, Value: v})
+		return edit.SetJSON(file, edit.KV{Path: museModel, Value: v})
 	}
 	// restore puts back the endpoint_transport the user had, or takes
 	// magpie's out where they had none
-	restore := func() error {
+	restore := func(file string) error {
 		if was := unstash(keyTransport); was != "" && json.Valid([]byte(was)) {
-			return edit.SetJSON(path, edit.KV{Path: museTransport, Value: json.RawMessage(was)})
+			return edit.SetJSON(file, edit.KV{Path: museTransport, Value: json.RawMessage(was)})
 		}
-		return edit.DelJSON(path, museTransport)
+		return edit.DelJSON(file, museTransport)
 	}
 	return atomic(&Agent{
 		ID: "muse", Name: "Muse Code", Icon: "meta-color", Aliases: []string{"muse-code", "musecode"},
@@ -115,41 +115,45 @@ func museAt(at place, cfg string) *Agent {
 							stash(map[string]string{keyNew: "1"})
 						}
 					}
-					// Muse reads no file without its schema version
-					if !edit.HasJSON(path, "schema_version") {
-						if err := edit.SetJSON(path, edit.KV{Path: "schema_version", Value: 1}); err != nil {
+					return edit.Once(path, func(file string) error {
+						// Muse reads no file without its schema version
+						if !edit.HasJSON(file, "schema_version") {
+							if err := edit.SetJSON(file, edit.KV{Path: "schema_version", Value: 1}); err != nil {
+								return err
+							}
+						}
+						if err := edit.SetJSON(file, edit.KV{Path: museTransport, Value: map[string]any{"base_url": at.keyedV1(), "auth": "none"}}); err != nil {
+							return err
+						}
+						return put(file, ref)
+					})
+				}
+				return edit.Once(path, func(file string) error {
+					made := false
+					if on() {
+						made = unstash(keyNew) != ""
+						// back to what the user had
+						if v == "" {
+							v = unstash(keyModel)
+						} else {
+							forget(keyModel)
+						}
+						if err := restore(file); err != nil {
 							return err
 						}
 					}
-					if err := edit.SetJSON(path, edit.KV{Path: museTransport, Value: map[string]any{"base_url": at.keyedV1(), "auth": "none"}}); err != nil {
+					if err := put(file, v); err != nil {
 						return err
 					}
-					return put(ref)
-				}
-				made := false
-				if on() {
-					made = unstash(keyNew) != ""
-					// back to what the user had
-					if v == "" {
-						v = unstash(keyModel)
-					} else {
-						forget(keyModel)
-					}
-					if err := restore(); err != nil {
-						return err
-					}
-				}
-				if err := put(v); err != nil {
-					return err
-				}
-				if made {
-					if raw, err := edit.Read(path); err == nil {
-						if left := gjson.ParseBytes(raw).Map(); len(left) == 1 && left["schema_version"].Int() == 1 {
-							return edit.Remove(path)
+					if made {
+						if raw, err := edit.Read(file); err == nil {
+							if left := gjson.ParseBytes(raw).Map(); len(left) == 1 && left["schema_version"].Int() == 1 {
+								return edit.Remove(file)
+							}
 						}
 					}
-				}
-				return nil
+					return nil
+				})
 			},
 			Options: func(cur map[string]string) []Option {
 				var own []Option
