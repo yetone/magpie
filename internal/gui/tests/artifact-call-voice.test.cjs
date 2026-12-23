@@ -1,0 +1,176 @@
+// A call's reply that can't be heard says why (Chromium + WebKit): the page
+// is told (onError), the viewer reads it over the call's bar, once for each
+// reason, in every language and at narrow widths. A reply that was stopped,
+// or that plays, says nothing.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const artDir = path.resolve(__dirname, "../../artifact");
+const read = (f) => fs.readFileSync(path.join(artDir, f), "utf8");
+const shellJS = read("shell.js"), shellCSS = read("shell.css"), runtimeJS = read("runtime.js");
+
+const ENDED = "OpenAI ended gpt-4o-mini-tts on 2027-01-06. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini. (The model `gpt-4o-mini-tts` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations)";
+const SAID = {
+  en: ["No voice", "No voice: ", "Voice call", "the browser didn't play the reply"],
+  zh: ["没有声音", "没有声音：", "语音通话", "浏览器没有播放这段回复"],
+  "zh-TW": ["沒有聲音", "沒有聲音：", "語音通話", "瀏覽器沒有播放這段回覆"],
+  ja: ["音声なし", "音声なし：", "音声通話", "ブラウザーが返答を再生しませんでした"],
+  de: ["Kein Ton", "Kein Ton: ", "Sprachanruf", "Der Browser hat die Antwort nicht abgespielt"],
+  ko: ["소리 없음", "소리 없음: ", "음성 통화", "브라우저가 답변을 재생하지 않았어요"],
+};
+
+const launch = (engine) => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`a call that can't be heard says why (${engine})`, async (t) => {
+    let answers = [];
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      const origin = "http://" + req.headers.host;
+      const lang = url.pathname.split("/")[2];
+      const api = `/a/${lang}/_api`;
+      const send = (code, type, body, more) => { res.writeHead(code, { "Content-Type": type, "Access-Control-Allow-Origin": "*", ...more }); res.end(body); };
+      if (req.method === "GET" && url.pathname === `/a/${lang}/`) {
+        const cfg = { api, id: "call", origin, version: 1, title: "Tutor", lang, theme: "light", base: "/a/" };
+        if (req.headers["sec-fetch-dest"] === "document") {
+          return send(200, "text/html; charset=utf-8", `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${shellCSS}</style></head><body><iframe id="page" title="Tutor"></iframe><div id="ui"></div><script>${shellJS}(${JSON.stringify({ ...cfg, token: "stok", src: `/a/${lang}/` })});</script></body></html>`);
+        }
+        return send(200, "text/html; charset=utf-8", `<!doctype html><html><head><meta charset="utf-8"><script>(${runtimeJS})(${JSON.stringify({ ...cfg, token: "ptok", caps: { call: {} } })});</script></head><body><h1>Tutor</h1><script>
+          window.told = []; window.texts = []; window.states = [];
+          window.go = async (opts) => {
+            const c = await claude.use("call");
+            c.onError((e) => window.told.push(e));
+            c.onReplyText((r) => window.texts.push(r.text));
+            c.onState((s) => window.states.push(s.state));
+            await c.start({ prompt: "p", tools: [{ name: "look", description: "d", execute: () => "seen" }], ...opts });
+          };
+          window.call = async (verb, arg) => { await (await claude.use("call"))[verb](arg); };
+        </script></body></html>`, { "Content-Security-Policy": "sandbox allow-scripts" });
+      }
+      if (req.method === "GET") { res.writeHead(200, { "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*" }); res.write(": ok\n\n"); return; }
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const json = (o) => send(200, "application/json", JSON.stringify(o));
+        const b = raw ? JSON.parse(raw) : {};
+        if (url.pathname === api + "/call") {
+          if (b.op === "end") return json({ ended: true });
+          return json({ ...(b.op === "start" ? { callId: "c1" } : {}), ...(answers.shift() || {}) });
+        }
+        if (url.pathname === api + "/comments") return json({ threads: [], version: 1, versions: [{ n: 1, at: new Date().toISOString() }], agent: { can: "no_session" }, me: "me" });
+        json({ ok: true });
+      });
+    });
+    const base = await new Promise((r) => server.listen(0, "127.0.0.1", () => r("http://127.0.0.1:" + server.address().port)));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const browser = await launch(engine);
+    t.after(() => browser.close());
+
+    const open = async (lang, width) => {
+      const context = await browser.newContext({ viewport: { width, height: 640 } });
+      const page = await context.newPage();
+      page.setDefaultTimeout(20000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      // the shell's player: plays until the test ends it, or won't
+      await page.addInitScript(() => {
+        window.players = [];
+        window.wontPlay = "";
+        window.starts = true;
+        window.Audio = class {
+          constructor() { window.players.push(this); }
+          play() {
+            if (window.wontPlay) return Promise.reject(new DOMException("play() needs a click first", window.wontPlay));
+            return new Promise((res, rej) => { this.stop = rej; if (window.starts) setTimeout(res, 0); });
+          }
+          pause() { if (this.stop) this.stop(new DOMException("interrupted by pause()", "AbortError")); }
+        };
+      });
+      await page.goto(`${base}/a/${lang}/`);
+      await page.waitForFunction(() => document.querySelector("#page").getAttribute("src"));
+      const frame = await (await page.locator("#page").elementHandle()).contentFrame();
+      await frame.waitForFunction(() => window.go && window.claude);
+      return { context, page, frame, errors, why: page.locator(".call-why"), what: page.locator(".call-bar .what") };
+    };
+
+    for (const [lang, [none, lead, on, unplayed]] of Object.entries(SAID)) {
+      for (const width of [320, 420, 980]) {
+        const { context, page, frame, errors, why, what } = await open(lang, width);
+        const at = `${lang} ${width}`;
+        const reads = (sel, want) => page.waitForFunction(([s, w]) => document.querySelector(s)?.textContent === w, [sel, want]).catch(async () => assert.equal(await page.locator(sel).textContent().catch(() => null), want, `${at}: ${sel}`));
+
+        // its opening, already unheard
+        answers = [{ replyText: "Hi!", speechError: { code: "unavailable", message: ENDED } }];
+        await frame.evaluate(() => window.go({ opening: "Greet them." }));
+        await reads(".call-why", lead + ENDED);
+        await reads(".call-bar .what", none);
+        assert.equal(await what.getAttribute("title"), ENDED);
+        assert.deepEqual(await frame.evaluate(() => [window.told, window.texts]), [[{ code: "unavailable", message: ENDED }], ["Hi!"]], at);
+        const box = await why.boundingBox(), bar = await page.locator(".call-bar").boundingBox();
+        assert.ok(box.x >= 8 && box.x + box.width <= width - 8, `${at}: the line runs past the window: ${JSON.stringify(box)}`);
+        assert.ok(bar.y - (box.y + box.height) >= 6, `${at}: the line sits ${bar.y - box.y - box.height}px over the bar`);
+        assert.ok(bar.height < 40 && bar.x >= 8 && bar.x + bar.width <= width - 8, `${at}: the bar wraps or runs past the window: ${JSON.stringify(bar)}`);
+        const own = await page.locator(".bar").boundingBox();
+        assert.ok(bar.x + bar.width <= own.x || bar.y + bar.height <= own.y, `${at}: the call's bar covers the viewer's own: ${JSON.stringify([bar, own])}`);
+        assert.equal(await why.evaluate((e) => e.scrollHeight - e.clientHeight), 0, `${at}: the line is cut`);
+        if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await page.screenshot({ path: path.join(process.env.SHOTS, `call-${engine}-${lang}-${width}.png`) }); }
+
+        // the same reason again: the page hears it, the viewer has read it
+        await why.evaluate((e) => { e.dataset.first = "1"; });
+        answers = [{ replyText: "Again", speechError: { code: "unavailable", message: ENDED } }];
+        await frame.evaluate(() => window.call("type", "x"));
+        await frame.waitForFunction(() => window.told.length === 2);
+        await reads(".call-bar .what", none);
+        assert.equal(await why.getAttribute("data-first"), "1", `${at}: told the viewer twice`);
+
+        // it speaks again: the line goes
+        answers = [{ replyText: "Heard", audioBase64: "AAAA", audioMime: "audio/mpeg" }];
+        await frame.evaluate(() => window.call("type", "x"));
+        await why.waitFor({ state: "detached" });
+        await page.evaluate(() => window.players.at(-1).onended());
+        await reads(".call-bar .what", on);
+
+        // stopped before it began: nothing went wrong
+        await page.evaluate(() => { window.starts = false; });
+        answers = [{ replyText: "Long", audioBase64: "AAAA" }];
+        await frame.evaluate(() => window.call("type", "x"));
+        await frame.waitForFunction(() => window.states.at(-1) === "speaking");
+        await frame.evaluate(() => window.call("interrupt"));
+        await frame.waitForFunction(() => window.states.at(-1) === "listening");
+        assert.equal(await frame.evaluate(() => window.told.length), 2, `${at}: a stopped reply was told as an error`);
+        assert.equal(await why.count(), 0, at);
+
+        // the browser won't play it
+        await page.evaluate(() => { window.starts = true; window.wontPlay = "NotAllowedError"; });
+        answers = [{ replyText: "Mute", audioBase64: "AAAA" }];
+        await frame.evaluate(() => window.call("type", "x"));
+        await reads(".call-why", lead + unplayed);
+        await frame.waitForFunction(() => window.states.at(-1) === "listening");
+        assert.deepEqual(await frame.evaluate(() => window.told.slice(2)), [{ code: "playback_failed", message: "the browser didn't play the reply: play() needs a click first" }], at);
+
+        // the model fails after a tool: said as it is, not as a voice's
+        answers = [{ toolCalls: [{ id: "t1", name: "look", input: {} }] }, { error: { code: "rate_limited", message: "too many requests" } }];
+        await frame.evaluate(() => window.call("type", "x"));
+        await reads(".call-why", "too many requests");
+        await frame.waitForFunction(() => window.told.length === 4); // the page hears by message
+        assert.deepEqual(await frame.evaluate(() => window.told.at(-1)), { code: "rate_limited", message: "too many requests" }, at);
+
+        await frame.evaluate(() => window.call("end"));
+        await why.waitFor({ state: "detached" });
+
+        // an opening the model didn't answer
+        answers = [{ replyError: { code: "upstream_error", message: "the model is out" } }];
+        await frame.evaluate(() => window.go({ opening: "Greet them." }));
+        await reads(".call-why", "the model is out");
+        await reads(".call-bar .what", on);
+        assert.deepEqual(errors, [], at);
+        await context.close();
+      }
+    }
+  });
+}

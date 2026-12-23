@@ -424,7 +424,13 @@ Declaring:
   (`callTurn`, `callToolsOK`). The history sent is the newest
   `artifactSampleText` of text and two frames, cut at whole turns. A page
   keeps `artifactCallPageSess` calls; its oldest ends for one more, never
-  another page's.
+  another page's. A reply that can't be spoken still answers with its text,
+  and `speechError` (code and message) says why: no text-to-speech model, or
+  what the vendor or magpie answered (`callVoice`). An opening the model
+  didn't answer is `replyError`; sound that can't be transcribed fails the
+  turn with the reason. `callTrouble` in `shell.js` tells the page each time
+  (`onError`) and the viewer over the bar, once for each reason, and a sound
+  the browser won't play the same way.
 - Native desktop bridge (`desktop`): `POST /a/<ref>/_api/desktop` and
   `GET /a/<ref>/_api/desktop/events` (SSE, shell-token-only) implement the
   `claude.use("desktop")` surface (`fs`, `os`, `shell`, `window`,

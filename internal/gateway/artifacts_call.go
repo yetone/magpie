@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -375,16 +376,16 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			defer done()
-			reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(turn, cs, c.Opening, "", "", nil)
+			reply, toolCalls, said, rerr := s.runCallModelTurn(turn, cs, c.Opening, "", "", nil)
 			if rerr == nil {
 				resp["replyText"] = reply
 				if len(toolCalls) > 0 {
 					resp["toolCalls"] = toolCalls
 				}
-				if audioB64 != "" {
-					resp["audioBase64"] = audioB64
-					resp["audioMime"] = audioMime
-				}
+				said.into(resp)
+			} else {
+				// the call is on, without its opening
+				resp["replyError"] = map[string]any{"code": rerr.code, "message": rerr.msg}
 			}
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -449,7 +450,7 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(turn, cs, userText, c.FrameBase64, c.FrameMime, nil)
+		reply, toolCalls, said, rerr := s.runCallModelTurn(turn, cs, userText, c.FrameBase64, c.FrameMime, nil)
 		if rerr != nil {
 			refuse(rerr)
 			return
@@ -458,10 +459,7 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 		if len(toolCalls) > 0 {
 			out["toolCalls"] = toolCalls
 		}
-		if audioB64 != "" {
-			out["audioBase64"] = audioB64
-			out["audioMime"] = audioMime
-		}
+		said.into(out)
 		writeJSON(w, http.StatusOK, out)
 
 	case "toolResult":
@@ -493,7 +491,7 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer done()
-		reply, toolCalls, audioB64, audioMime, rerr := s.runCallModelTurn(turn, cs, "", "", "", blocks)
+		reply, toolCalls, said, rerr := s.runCallModelTurn(turn, cs, "", "", "", blocks)
 		if rerr != nil {
 			refuse(rerr)
 			return
@@ -502,10 +500,7 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 		if len(toolCalls) > 0 {
 			out["toolCalls"] = toolCalls
 		}
-		if audioB64 != "" {
-			out["audioBase64"] = audioB64
-			out["audioMime"] = audioMime
-		}
+		said.into(out)
 		writeJSON(w, http.StatusOK, out)
 
 	case "config":
@@ -559,7 +554,7 @@ func lookupCallSession(callID, artID string) *callSession {
 
 func (s *Server) transcribeCallAudio(r *http.Request, audio []byte, mimeType, lang string) (string, error) {
 	if AudioModel(catalog.ServesTranscription) == "" {
-		return "", fmt.Errorf("no speech-to-text model configured in magpie")
+		return "", errors.New(audioUnset(catalog.ServesTranscription, "a call hears with a speech-to-text model: add a provider that serves one in magpie"))
 	}
 	ctype, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mimeType)), ";")
 	fname := artifactAudioTypes[ctype]
@@ -589,7 +584,7 @@ func (s *Server) transcribeCallAudio(r *http.Request, audio []byte, mimeType, la
 	rec := httptest.NewRecorder()
 	s.transcribe("/audio/transcriptions", "transcriptions")(rec, in)
 	if rec.Code != http.StatusOK {
-		return "", fmt.Errorf("transcription returned %d", rec.Code)
+		return "", errors.New(provider.APIError(rec.Body.Bytes(), http.StatusText(rec.Code)))
 	}
 	var out struct {
 		Text string `json:"text"`
@@ -600,10 +595,31 @@ func (s *Server) transcribeCallAudio(r *http.Request, audio []byte, mimeType, la
 	return out.Text, nil
 }
 
-func (s *Server) synthesizeCallTTS(r *http.Request, text, voice, lang string) (string, string) {
+// callVoice is a reply said aloud (audio in base64), or why it isn't. Both
+// are empty for a reply no one asked to hear.
+type callVoice struct {
+	audio, mime string
+	why         *sampleError
+}
+
+// into puts the voice into the answer the shell reads: audioBase64 and
+// audioMime, or speechError.
+func (v callVoice) into(resp map[string]any) {
+	if v.audio != "" {
+		resp["audioBase64"], resp["audioMime"] = v.audio, v.mime
+	}
+	if v.why != nil {
+		resp["speechError"] = map[string]any{"code": v.why.code, "message": v.why.msg}
+	}
+}
+
+func (s *Server) synthesizeCallTTS(r *http.Request, text, voice, lang string) callVoice {
+	if strings.TrimSpace(text) == "" {
+		return callVoice{}
+	}
 	model := AudioModel(catalog.ServesSpeech)
-	if model == "" || strings.TrimSpace(text) == "" {
-		return "", ""
+	if model == "" {
+		return callVoice{why: sampleRefuse(http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesSpeech, "a call speaks with a text-to-speech model: add a provider that serves one in magpie"))}
 	}
 	v := artifactVoices[voice]
 	if v == "" {
@@ -620,16 +636,20 @@ func (s *Server) synthesizeCallTTS(r *http.Request, text, voice, lang string) (s
 	in.Header.Del("anthropic-version")
 	rec := httptest.NewRecorder()
 	s.speak(rec, in)
-	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
-		return "", ""
+	if rec.Code != http.StatusOK {
+		msg := provider.APIError(rec.Body.Bytes(), http.StatusText(rec.Code))
+		return callVoice{why: sampleRefuse(http.StatusBadGateway, sampleCode(rec.Code, "", msg), msg)}
 	}
-	return base64.StdEncoding.EncodeToString(rec.Body.Bytes()), "audio/mpeg"
+	if rec.Body.Len() == 0 {
+		return callVoice{why: sampleRefuse(http.StatusBadGateway, "upstream_error", "the text-to-speech model answered with no sound")}
+	}
+	return callVoice{audio: base64.StdEncoding.EncodeToString(rec.Body.Bytes()), mime: "audio/mpeg"}
 }
 
 // runCallModelTurn is one turn of the model: what the viewer said, with the
 // frame they show, or the results of the tools it called. r is the turn's
 // request (callTurn).
-func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, frameB64, frameMime string, results []map[string]any) (reply string, toolCalls []callToolCall, audioB64 string, audioMime string, e *sampleError) {
+func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, frameB64, frameMime string, results []map[string]any) (reply string, toolCalls []callToolCall, voice callVoice, e *sampleError) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
@@ -659,7 +679,7 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 		// tools' results on their own are over it: the call goes on with
 		// what is said next
 		before, cs.history = nil, nil
-		return "", nil, "", "", callTooLong("a call's turn")
+		return "", nil, callVoice{}, callTooLong("a call's turn")
 	}
 	cs.history = trimmed
 
@@ -669,9 +689,9 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 	model, _, _ := sampleModel(catalogFor(sampleInner(r, nil)), &sampleCall{Tier: "default", Model: cs.model}, images, time.Now(), map[string]bool{})
 	if model == "" {
 		if images {
-			return "", nil, "", "", sampleRefuse(http.StatusServiceUnavailable, "images_unavailable", "none of the models enabled in magpie takes images")
+			return "", nil, callVoice{}, sampleRefuse(http.StatusServiceUnavailable, "images_unavailable", "none of the models enabled in magpie takes images")
 		}
-		return "", nil, "", "", sampleRefuse(http.StatusServiceUnavailable, "sampling_disabled", "magpie has no model to answer with: add a provider in magpie first")
+		return "", nil, callVoice{}, sampleRefuse(http.StatusServiceUnavailable, "sampling_disabled", "magpie has no model to answer with: add a provider in magpie first")
 	}
 
 	payload := map[string]any{
@@ -764,14 +784,14 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 
 	keepsSignIn(s.handle(provider.Anthropic))(tap, in)
 	if errMsg != "" {
-		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, errType, errMsg), errMsg)
+		return "", nil, callVoice{}, sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, errType, errMsg), errMsg)
 	}
 	if tap.status >= 400 && textBuf.Len() == 0 && len(toolCalls) == 0 {
 		typ, msg := tap.refusal()
 		if msg == "" {
 			msg = fmt.Sprintf("upstream status %d", tap.status)
 		}
-		return "", nil, "", "", sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, typ, msg), msg)
+		return "", nil, callVoice{}, sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, typ, msg), msg)
 	}
 
 	reply = strings.TrimSpace(textBuf.String())
@@ -782,9 +802,9 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 		cs.history = append(cs.history, map[string]any{"role": "assistant", "content": asstBlocks})
 	}
 	if reply != "" && cs.replies != "text" {
-		audioB64, audioMime = s.synthesizeCallTTS(r, reply, cs.voice, cs.language)
+		voice = s.synthesizeCallTTS(r, reply, cs.voice, cs.language)
 	}
-	return reply, toolCalls, audioB64, audioMime, nil
+	return reply, toolCalls, voice, nil
 }
 
 func numOf(v any) float64 {

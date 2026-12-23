@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // callPage is a page with call, and the call its shell makes for it.
@@ -258,5 +259,98 @@ func TestCallForgetsATurnThatFailed(t *testing.T) {
 	defer u.mu.Unlock()
 	if b, _ := json.Marshal(u.asked[len(u.asked)-1]); strings.Contains(string(b), "BAD") {
 		t.Errorf("the refused turn went again: %s", b)
+	}
+}
+
+// A call that can't speak says why beside the text of its reply, wherever a
+// reply comes from, and one that can't hear says why instead of a bare
+// status. A reply no one asked to hear has nothing to say.
+func TestCallSaysWhyItCantSpeakOrHear(t *testing.T) {
+	h := freshCalls(t)
+	refuse := false
+	newSampleUpstream(t, func(map[string]any) (int, string) {
+		if refuse {
+			return 400, `{"type":"error","error":{"type":"invalid_request_error","message":"the model is out"}}`
+		}
+		return 200, sampleSSE("end_turn", "hi")
+	})
+	b := otherUp(t)
+	_, call := callPage(t, h)
+	sound := base64.StdEncoding.EncodeToString(silentWAV(1e8))
+	why := func(out map[string]any, field string) (code, msg string) {
+		e, _ := out[field].(map[string]any)
+		code, _ = e["code"].(string)
+		msg, _ = e["message"].(string)
+		return code, msg
+	}
+	// each reply there is: an opening's, a turn's, and after a tool
+	replies := func(more map[string]any) map[string]map[string]any {
+		t.Helper()
+		body := map[string]any{"prompt": "p", "opening": "Greet them."}
+		for k, v := range more {
+			body[k] = v
+		}
+		got := map[string]map[string]any{}
+		var code int
+		if code, got["start"] = call("start", body); code != 200 {
+			t.Fatalf("start: %d %v", code, got["start"])
+		}
+		id := got["start"]["callId"]
+		if code, got["turn"] = call("turn", map[string]any{"callId": id, "text": "hello"}); code != 200 {
+			t.Fatalf("turn: %d %v", code, got["turn"])
+		}
+		if code, got["toolResult"] = call("toolResult", map[string]any{"callId": id, "results": []any{map[string]any{"id": "t1", "content": "x"}}}); code != 200 {
+			t.Fatalf("toolResult: %d %v", code, got["toolResult"])
+		}
+		return got
+	}
+
+	for op, out := range replies(nil) {
+		if out["audioBase64"] == nil || out["audioMime"] != "audio/mpeg" || out["speechError"] != nil {
+			t.Errorf("%s, spoken: %v", op, out)
+		}
+	}
+
+	b.retire("the voices of MODEL are being serviced", "voxtral-tts", "whisper-large-v3")
+	b.mu.Lock()
+	b.code = "busy"
+	b.mu.Unlock()
+	for op, out := range replies(nil) {
+		code, msg := why(out, "speechError")
+		if out["replyText"] != "hi" || out["audioBase64"] != nil || code != "upstream_error" || !strings.Contains(msg, "the voices of voxtral-tts are being serviced") {
+			t.Errorf("%s, refused by the vendor: %v", op, out)
+		}
+	}
+	for op, out := range replies(map[string]any{"replies": "text"}) {
+		if out["replyText"] != "hi" || out["speechError"] != nil {
+			t.Errorf("%s of a call in text: %v", op, out)
+		}
+	}
+	id := startCall(t, call, nil)
+	code, out := call("turn", map[string]any{"callId": id, "audioBase64": sound, "audioMime": "audio/wav"})
+	if _, msg := why(out, "error"); code != http.StatusServiceUnavailable || !strings.Contains(msg, "the voices of whisper-large-v3 are being serviced") {
+		t.Errorf("a turn no one could hear: %d %v", code, out)
+	}
+
+	if err := provider.Delete("b"); err != nil {
+		t.Fatal(err)
+	}
+	for op, out := range replies(nil) {
+		code, msg := why(out, "speechError")
+		if out["replyText"] != "hi" || code != "unavailable" || !strings.Contains(msg, "add a provider") {
+			t.Errorf("%s with no model that speaks: %v", op, out)
+		}
+	}
+	id = startCall(t, call, nil)
+	code, out = call("turn", map[string]any{"callId": id, "audioBase64": sound, "audioMime": "audio/wav"})
+	if _, msg := why(out, "error"); code != http.StatusServiceUnavailable || !strings.Contains(msg, "add a provider") {
+		t.Errorf("a turn with no model that hears: %d %v", code, out)
+	}
+
+	// an opening the model didn't answer: the call is on, and says so
+	refuse = true
+	code, out = call("start", map[string]any{"prompt": "p", "opening": "Greet them."})
+	if _, msg := why(out, "replyError"); code != 200 || out["callId"] == nil || !strings.Contains(msg, "the model is out") {
+		t.Errorf("an opening the model refused: %d %v", code, out)
 	}
 }

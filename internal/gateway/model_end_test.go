@@ -384,8 +384,8 @@ func TestARetiredAnswerGoesOnToTheNextModel(t *testing.T) {
 			return code == 200, ec + string(body)
 		}},
 		{"a call speaks", "voxtral-tts", func() (bool, any) {
-			a, _ := s.synthesizeCallTTS(call, "Hi.", "", "German")
-			return a != "", a
+			v := s.synthesizeCallTTS(call, "Hi.", "", "German")
+			return v.audio != "", v.why
 		}},
 		{"Quick check speaks", "voxtral-tts", func() (bool, any) {
 			c := s.CheckPipeline(context.Background(), PipelineSpeech)
