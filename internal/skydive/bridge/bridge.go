@@ -12,6 +12,9 @@
 //
 // A session a Bridge can't end (ErrShape) can still be carried unread, by
 // package relay.
+//
+// A session that isn't ChatGPT's at all has one end here and no other: Host
+// answers the client itself, for whoever does the model's part.
 package bridge
 
 import (
@@ -80,7 +83,10 @@ type Options struct {
 	// client is told before it ends, nil for none.
 	Live func() (last []byte, on bool)
 	Look time.Duration
-	// Ended is told once, when a session Answer started is over.
+	// Opened is told of each channel the client opens with Host, once it
+	// can be told something (Say). It holds up that channel alone.
+	Opened func(channel string)
+	// Ended is told once, when a session Answer or Host started is over.
 	Ended func(Stats)
 }
 
@@ -120,6 +126,7 @@ type Bridge struct {
 	done   chan struct{}
 	wg     sync.WaitGroup
 
+	alone       bool // there is no far end: Host's
 	client, far end
 	up, down    crossing
 	channels    channels
@@ -157,26 +164,10 @@ var quiet = &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: l
 // Bridge's own. Nothing is sent until Answer; a Bridge that gets none is
 // closed by whoever opened it.
 func Open(offer string, o Options) (*Bridge, string, error) {
-	theirs, err := describe(offer)
+	b, err := newBridge(offer, o)
 	if err != nil {
 		return nil, "", err
 	}
-	b := &Bridge{o: o, theirs: theirs, start: time.Now(), done: make(chan struct{})}
-	if b.cert, err = selfsign.GenerateSelfSigned(); err != nil {
-		return nil, "", err
-	}
-	leaf, err := x509.ParseCertificate(b.cert.Certificate[0])
-	if err != nil {
-		return nil, "", err
-	}
-	if b.me.print, err = fingerprint.Fingerprint(leaf, crypto.SHA256); err != nil {
-		return nil, "", err
-	}
-	b.me.ufrag, b.me.pwd = rand.Text()[:8], rand.Text()
-	b.ctx, b.cancel = context.WithCancel(context.Background())
-	b.client.name, b.far.name = "the client", "ChatGPT"
-	b.up, b.down = crossing{to: &b.far, hold: 256}, crossing{to: &b.client, hold: 64}
-	b.client.talk, b.far.talk = newTalk(&b.client.to), newTalk(&b.far.to)
 	var cands []string
 	if !o.NoUDP {
 		if b.udp, err = listen(netip.AddrPort{}); err != nil {
@@ -189,6 +180,31 @@ func Open(offer string, o Options) (*Bridge, string, error) {
 		}
 	}
 	return b, retold(offer, b.me, cands, false), nil
+}
+
+// newBridge reads the client's offer and readies the Bridge's own keys.
+func newBridge(offer string, o Options) (*Bridge, error) {
+	theirs, err := describe(offer)
+	if err != nil {
+		return nil, err
+	}
+	b := &Bridge{o: o, theirs: theirs, start: time.Now(), done: make(chan struct{})}
+	if b.cert, err = selfsign.GenerateSelfSigned(); err != nil {
+		return nil, err
+	}
+	leaf, err := x509.ParseCertificate(b.cert.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+	if b.me.print, err = fingerprint.Fingerprint(leaf, crypto.SHA256); err != nil {
+		return nil, err
+	}
+	b.me.ufrag, b.me.pwd = rand.Text()[:8], rand.Text()
+	b.ctx, b.cancel = context.WithCancel(context.Background())
+	b.client.name, b.far.name = "the client", "ChatGPT"
+	b.up, b.down = crossing{to: &b.far, hold: 256}, crossing{to: &b.client, hold: 64}
+	b.client.talk, b.far.talk = newTalk(&b.client.to), newTalk(&b.far.to)
+	return b, nil
 }
 
 // hostCandidate is the i-th best of a list of candidates, at.
@@ -213,24 +229,8 @@ func (b *Bridge) Answer(answer string) (string, error) {
 	if len(b.fars) == 0 {
 		return "", relay.ErrNoAddress
 	}
-	var failed error
-	for _, at := range b.o.At[:min(len(b.o.At), maxAt)] {
-		d, err := openDoor(at)
-		if err != nil {
-			failed = err
-			continue
-		}
-		b.doors = append(b.doors, d)
-	}
-	if len(b.doors) == 0 {
-		return "", cmp.Or(failed, relay.ErrNoAddress)
-	}
-	var cands []string
-	var inner sockets
-	for i, d := range b.doors {
-		cands, inner = append(cands, hostCandidate(i, d.local.AddrPort())), append(inner, d.checks)
-	}
-	if err := b.client.listen(b, inner); err != nil {
+	cands, err := b.openDoors()
+	if err != nil {
 		return "", err
 	}
 	if err := b.far.listen(b, sockets{b.sock}); err != nil {
@@ -245,15 +245,7 @@ func (b *Bridge) Answer(answer string) (string, error) {
 			return "", err
 		}
 	}
-	for _, d := range b.doors {
-		b.wg.Go(func() {
-			receive(b.ctx, d.conn, func(p []byte, from netip.AddrPort) {
-				if b.o.From(d.at, from.Addr()) {
-					b.client.took(p, d.checks, from, &b.up)
-				}
-			})
-		})
-	}
+	b.answerDoors(&b.up)
 	if b.udp != nil {
 		b.wg.Go(func() {
 			receive(b.ctx, b.udp, func(p []byte, from netip.AddrPort) {
@@ -312,6 +304,27 @@ func (b *Bridge) reach(to []relay.Far) {
 		}
 		return nil
 	}
+}
+
+// openDoors opens the sockets the client is to reach, has its ICE agent
+// listen on them, and gives the candidates that name them.
+func (b *Bridge) openDoors() (cands []string, err error) {
+	var failed error
+	for _, at := range b.o.At[:min(len(b.o.At), maxAt)] {
+		d, err := openDoor(at)
+		if err != nil {
+			failed = err
+			continue
+		}
+		b.doors = append(b.doors, d)
+	}
+	if len(b.doors) == 0 {
+		return nil, cmp.Or(failed, relay.ErrNoAddress)
+	}
+	var inner sockets
+	for i, d := range b.doors {
+		cands, inner = append(cands, hostCandidate(i, d.local.AddrPort())), append(inner, d.checks)
+	}
 	b.client.find = func(local, remote ice.Candidate) *way {
 		for _, d := range b.doors {
 			if d.local.AddrPort() == addrOf(local) {
@@ -320,6 +333,21 @@ func (b *Bridge) reach(to []relay.Far) {
 			}
 		}
 		return nil
+	}
+	return cands, b.client.listen(b, inner)
+}
+
+// answerDoors takes what the client sends; its sound and picture go to
+// media, nil for nowhere.
+func (b *Bridge) answerDoors(media *crossing) {
+	for _, d := range b.doors {
+		b.wg.Go(func() {
+			receive(b.ctx, d.conn, func(p []byte, from netip.AddrPort) {
+				if b.o.From(d.at, from.Addr()) {
+					b.client.took(p, d.checks, from, media)
+				}
+			})
+		})
 	}
 }
 
@@ -340,7 +368,7 @@ func (e *end) took(p []byte, c *checks, from netip.AddrPort, media *crossing) {
 		c.took(p, from)
 	case first >= 20 && first < 64:
 		e.talk.took(p)
-	case first >= 128 && first < 192:
+	case first >= 128 && first < 192 && media != nil:
 		media.pass(p)
 	}
 }

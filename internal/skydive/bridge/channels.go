@@ -43,7 +43,11 @@ func (b *Bridge) accept(e *end) {
 			b.over(e, errLeft)
 			return
 		}
-		b.pair(e, s)
+		if b.alone {
+			b.take(s)
+		} else {
+			b.pair(e, s)
+		}
 	}
 }
 
@@ -146,7 +150,7 @@ func (b *Bridge) tell(ch *channel, up bool) {
 	}
 }
 
-// say tells the client msg on each channel, as if ChatGPT had.
+// say tells the client msg on each channel, as if the model's side had.
 func (c *channels) say(msg []byte) {
 	if len(msg) == 0 {
 		return
@@ -183,6 +187,9 @@ func (ch *channel) opened(p []byte) {
 		how = sctp.ReliabilityTypeTimed
 	}
 	for _, s := range []*sctp.Stream{ch.client, ch.far} {
+		if s == nil {
+			continue
+		}
 		s.SetReliabilityParams(p[1]&0x80 != 0, how, binary.BigEndian.Uint32(p[4:]))
 	}
 }
