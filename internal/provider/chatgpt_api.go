@@ -494,20 +494,50 @@ func siwcFresh(ctx context.Context, user string, force bool) (siwcCreds, error) 
 	siwcRefreshing.Lock()
 	defer siwcRefreshing.Unlock()
 	// refreshed by another request while this one waited
-	if n, ok := siwcLookup(user); ok && n.Refresh != c.Refresh && time.Until(n.Expires) > siwcMargin {
+	n, ok := siwcLookup(user)
+	if !ok {
+		return siwcCreds{}, fmt.Errorf("no ChatGPT account %q", user) // removed meanwhile
+	}
+	if n.Refresh != c.Refresh && time.Until(n.Expires) > siwcMargin {
 		return n, nil
+	}
+	c = n
+	// what comes back, new tokens or a refusal, is about the sign-in sent
+	// alone: signed in to again while the refresh was out, by this magpie
+	// or another, the account keeps that one, which serves who asked
+	sent := c.Refresh
+	keep := func(f func(l *savedLogin)) (newer *siwcCreds, err error) {
+		err = editSideLogin(ChatGPTAPIID, user, func(ls []savedLogin, i int) ([]savedLogin, error) {
+			if n, ok := siwcSaved(ls[i]); ok && n.Refresh != sent {
+				newer = &n
+			}
+			if newer != nil || f == nil {
+				return nil, errUnchanged
+			}
+			f(&ls[i])
+			return ls, nil
+		})
+		if errors.Is(err, errUnchanged) {
+			err = nil
+		}
+		return newer, err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	tok, err := siwcPostToken(ctx, url.Values{"grant_type": {"refresh_token"}, "client_id": {c.ClientID},
 		"refresh_token": {c.Refresh}, "resource": {siwcResource}})
 	var te *siwcTokenError
-	if errors.As(err, &te) && slices.Contains(siwcDead, te.Code) {
-		msg := user + "'s ChatGPT sign-in has expired — sign in again"
-		_ = editSideLogin(ChatGPTAPIID, user, func(ls []savedLogin, i int) ([]savedLogin, error) {
-			ls[i].Lapsed = msg
-			return ls, nil
-		})
+	dead := errors.As(err, &te) && slices.Contains(siwcDead, te.Code)
+	if err != nil {
+		var mark func(l *savedLogin)
+		if dead {
+			mark = func(l *savedLogin) { l.Lapsed = user + "'s ChatGPT sign-in has expired — sign in again" }
+		}
+		if newer, _ := keep(mark); newer != nil {
+			return *newer, nil
+		}
+	}
+	if dead {
 		return siwcCreds{}, fmt.Errorf("%s: %w", user, ErrSIWCSignIn)
 	}
 	if errors.As(err, &te) && te.Code == "invalid_client" {
@@ -526,14 +556,17 @@ func siwcFresh(ctx context.Context, user string, force bool) (siwcCreds, error) 
 	if err != nil {
 		return siwcCreds{}, err
 	}
-	if err := editSideLogin(ChatGPTAPIID, user, func(ls []savedLogin, i int) ([]savedLogin, error) {
-		ls[i].Auth, ls[i].Lapsed = auth, ""
+	newer, err := keep(func(l *savedLogin) {
+		l.Auth, l.Lapsed = auth, ""
 		if p := siwcPlan(c); p != "" {
-			ls[i].Plan = p
+			l.Plan = p
 		}
-		return ls, nil
-	}); err != nil {
+	})
+	if err != nil {
 		return siwcCreds{}, err
+	}
+	if newer != nil {
+		return *newer, nil // what the refresh gave is dropped
 	}
 	return c, nil
 }

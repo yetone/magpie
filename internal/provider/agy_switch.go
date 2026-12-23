@@ -545,6 +545,11 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 	if want.Email == "" {
 		want.Email = email
 	}
+	// signed in to again while Google was asked: that sign-in stays, and
+	// the one read before it doesn't go to agy
+	if now, err := file.Read(); err != nil || now != cur {
+		return fmt.Errorf("%s's sign-in changed while magpie was renewing it; nothing was changed, switch to it again", user)
+	}
 	if fresh != cur {
 		if err := file.Write(fresh); err != nil {
 			return err

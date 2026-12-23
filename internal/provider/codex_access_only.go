@@ -71,6 +71,10 @@ func accessOnlyToken(user, lapsed string, a codexAuth, accountID string, force b
 	}
 	msg := accessOnlyLapse(user)
 	_ = editSideLogin("codex", user, func(ls []savedLogin, i int) ([]savedLogin, error) {
+		var now codexAuth
+		if json.Unmarshal(ls[i].Auth, &now) == nil && now.Tokens.AccessToken != tok {
+			return nil, errUnchanged // imported again meanwhile
+		}
 		ls[i].Lapsed = msg
 		return ls, nil
 	})

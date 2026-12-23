@@ -415,16 +415,19 @@ func refreshKiro(ctx context.Context, c kiroCred) (kiroCred, error) {
 	if expiresIn <= 0 {
 		expiresIn = 3600
 	}
+	sent := c.refresh
 	c.access, c.expires = access, time.Now().Add(time.Duration(expiresIn)*time.Second)
 	if refresh != "" {
 		c.refresh = refresh
 	}
-	saveKiro(c)
+	saveKiro(c, sent)
 	return c, nil
 }
 
-// saveKiro writes a refreshed token back where it was read from.
-func saveKiro(c kiroCred) {
+// saveKiro writes a refreshed token back where it was read from, unless
+// Kiro there was signed in to again while the refresh of the refresh token
+// sent was out: that sign-in stays.
+func saveKiro(c kiroCred, sent string) {
 	expires := c.expires.UTC().Format(time.RFC3339Nano)
 	switch {
 	case c.dbKey != "":
@@ -438,7 +441,7 @@ func saveKiro(c kiroCred) {
 			return
 		}
 		var m map[string]any
-		if json.Unmarshal([]byte(v), &m) != nil {
+		if json.Unmarshal([]byte(v), &m) != nil || m["refresh_token"] != sent {
 			return
 		}
 		m["access_token"], m["refresh_token"], m["expires_at"] = c.access, c.refresh, expires
@@ -446,14 +449,14 @@ func saveKiro(c kiroCred) {
 			m["profile_arn"] = c.profile
 		}
 		b, _ := json.Marshal(m)
-		_, _ = db.Exec(`UPDATE auth_kv SET value = ? WHERE key = ?`, string(b), c.dbKey)
+		_, _ = db.Exec(`UPDATE auth_kv SET value = ? WHERE key = ? AND value = ?`, string(b), c.dbKey, v)
 	case c.idePath != "":
 		b, err := os.ReadFile(c.idePath)
 		if err != nil {
 			return
 		}
 		var m map[string]any
-		if json.Unmarshal(b, &m) != nil {
+		if json.Unmarshal(b, &m) != nil || m["refreshToken"] != sent {
 			return
 		}
 		m["accessToken"], m["refreshToken"], m["expiresAt"] = c.access, c.refresh, expires

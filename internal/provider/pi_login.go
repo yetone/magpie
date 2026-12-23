@@ -361,6 +361,9 @@ func piRenew(ctx context.Context, l savedLogin, force bool, stale string) (tok, 
 		// renewed by pi: magpie's copy follows it
 		if auth, changed := withPiTokens(l.Auth, c); changed {
 			_ = editSideLogin("codex", l.User, func(ls []savedLogin, i int) ([]savedLogin, error) {
+				if !holdsAuth(ls[i], l.Auth) {
+					return nil, errUnchanged // signed in to again meanwhile
+				}
 				ls[i].Auth = auth
 				return ls, nil
 			})
@@ -382,7 +385,8 @@ func piRenew(ctx context.Context, l savedLogin, force bool, stale string) (tok, 
 		reason = forcedReason(ctx)
 	}
 	if tok, err = codexRefresh(ctx, raw, reason); err != nil {
-		return "", "", true, savedRefreshFailed("codex", l.User, err)
+		tok, accountID, err = savedRefreshFailed("codex", l.User, err, l.Auth, auth)
+		return tok, accountID, true, err
 	}
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
@@ -395,13 +399,23 @@ func piRenew(ctx context.Context, l savedLogin, force bool, stale string) (tok, 
 			return tok, accountID, true, fmt.Errorf("%s: the renewed sign-in didn't reach Pi's %s: %w", l.User, path, werr)
 		}
 	}
+	accountID = cmp.Or(codexTokenWorkspace(tok), accountID)
 	err = editSideLogin("codex", l.User, func(ls []savedLogin, i int) ([]savedLogin, error) {
+		// signed in to again meanwhile: the account keeps that one, and pi
+		// the renewed one, its own
+		if t, ws, ok := newerSignIn(ls, "codex", l.User, l.Auth, auth); ok {
+			tok, accountID = t, ws
+			return nil, errUnchanged
+		}
 		ls[i].Auth = out
 		ls[i].Renewed = time.Now().UTC().Truncate(time.Second)
 		ls[i].Lapsed = ""
 		return ls, nil
 	})
-	return tok, cmp.Or(codexTokenWorkspace(tok), accountID), true, err
+	if errors.Is(err, errUnchanged) {
+		err = nil
+	}
+	return tok, accountID, true, err
 }
 
 // PiLogin is the saved ChatGPT account pi uses, "" with none magpie
