@@ -201,17 +201,29 @@ func TestManageMakesOnlyThePageWhole(t *testing.T) {
 	if rows, n, _ := pageOf("codex", 0, 5); len(rows) != 5 || n != 1001 {
 		t.Fatalf("%d rows of %d", len(rows), n)
 	}
-	// the least of several opens: what runs beside them allocates too, more
-	// of it on a busy machine
-	least := func(to int) float64 {
+	// the least of several: what runs beside them allocates too, more of it
+	// on a busy machine
+	least := func(f func()) float64 {
 		n := math.Inf(1)
 		for range 8 {
-			n = min(n, testing.AllocsPerRun(1, func() { pageOf("codex", 0, to) }))
+			n = min(n, testing.AllocsPerRun(1, f))
 		}
 		return n
 	}
-	five, every := least(5), least(2000)
-	t.Logf("%.0f objects for 5 rows, %.0f for 1001", five, every)
+	// Finding the files is every open's, whatever it shows, and where a
+	// folder's files are asked after one by one (Linux) it is most of what a
+	// page of 5 costs. It is left out of both.
+	files := least(func() {
+		storeMu.RLock()
+		defer storeMu.RUnlock()
+		mu.Lock()
+		defer mu.Unlock()
+		defer useDBs()()
+		allFiles()
+	})
+	five := least(func() { pageOf("codex", 0, 5) }) - files
+	every := least(func() { pageOf("codex", 0, 2000) }) - files
+	t.Logf("beside %.0f objects for the files, %.0f for 5 rows, %.0f for 1001", files, five, every)
 	if raceOn {
 		return
 	}
