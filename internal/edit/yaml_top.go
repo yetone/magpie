@@ -8,14 +8,13 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // GetYAMLTop reads a top-level scalar key from a YAML file. Quoted keys and
 // string values are decoded; malformed files return ("", false).
 func GetYAMLTop(path, key string) (string, bool) {
-	top, err := filememo.Read("yaml top", path, parseYAMLTopScalars)
+	top, err := readKept("yaml top", path, parseYAMLTopScalars)
 	if err != nil {
 		return "", false
 	}

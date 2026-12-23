@@ -14,8 +14,6 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
-
-	"github.com/yetone/magpie/internal/filememo"
 )
 
 // Whole TOML tables are treated as units: magpie owns the tables it writes
@@ -597,7 +595,7 @@ func tomlTablesOf(path string) ([]tomlTableSpan, error) {
 // tomlFileOf is parseTOMLFile of a file, kept as tomlTablesOf says. A missing
 // file is an empty document and no error.
 func tomlFileOf(path string) (tomlFile, error) {
-	doc, err := filememo.Read("toml file", path, func(b []byte) (tomlFile, error) {
+	doc, err := readKept("toml file", path, func(b []byte) (tomlFile, error) {
 		tomlParses.Add(1)
 		// the parser reads the file's own bytes: joining the lines back
 		// together and converting that to bytes copied the whole file

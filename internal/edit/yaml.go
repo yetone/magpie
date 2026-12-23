@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/tidwall/jsonc"
-	"github.com/yetone/magpie/internal/filememo"
 	"gopkg.in/yaml.v3"
 )
 
@@ -73,7 +72,7 @@ func GetYAMLList(path, keyPath string) []string {
 // YAMLText. It reads yaml.v3's whole tree, styles and comments, which the
 // other looks don't keep (loadYAML).
 func GetYAMLText(path, keyPath string) (string, bool) {
-	root, err := filememo.Read("yaml text root", path, parseYAMLRoot)
+	root, err := readKept("yaml text root", path, parseYAMLRoot)
 	if err != nil || root == nil {
 		return "", false
 	}
@@ -306,7 +305,7 @@ func JSONToYAML(src, dst string) error {
 // Unrelated duplicate keys, complex keys or invalid tags must not hide a
 // readable model setting. Writers use loadYAMLForEdit to validate the whole file.
 func loadYAML(path string) (*yamlLook, error) {
-	root, err := filememo.Read("yaml root", path, parseYAMLLook)
+	root, err := readKept("yaml root", path, parseYAMLLook)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

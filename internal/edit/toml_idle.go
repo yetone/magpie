@@ -86,7 +86,7 @@ type tomlTop struct {
 // tomlAnswersOf is path's tomlAnswers, nil when the file can't be read
 // (the caller asks the whole parse, which says why).
 func tomlAnswersOf(path string) *tomlAnswers {
-	a, err := filememo.Read("toml answers", path, func([]byte) (*tomlAnswers, error) {
+	a, err := readKept("toml answers", path, func([]byte) (*tomlAnswers, error) {
 		return &tomlAnswers{}, nil
 	})
 	if err != nil {

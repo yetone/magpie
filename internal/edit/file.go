@@ -36,6 +36,9 @@ import (
 // which the agent reads through while a JSON or TOML parser refuses it
 // (#1534). WriteAtomic puts it back, see keepBOM.
 func Read(path string) ([]byte, error) {
+	if d := draftOf(path); d != nil {
+		return d.read(), nil
+	}
 	return readThrough(path, filememo.ReadNow[[]byte])
 }
 
@@ -44,6 +47,9 @@ func Read(path string) ([]byte, error) {
 // second is not looked at again (#1665: one catalog sync looked at an
 // agent's settings.json hundreds of times).
 func readHeld(path string) ([]byte, error) {
+	if draftOf(path) != nil {
+		return Read(path)
+	}
 	return readThrough(path, filememo.Read[[]byte])
 }
 
@@ -64,7 +70,7 @@ func readThrough(path string, through func(string, string, func([]byte) ([]byte,
 // converted it again on each look: 80 MB of what twenty window polls
 // allocated.
 func jsonHeld(path string) ([]byte, error) {
-	b, err := filememo.Read("plain json", path, func(b []byte) ([]byte, error) {
+	b, err := readKept("plain json", path, func(b []byte) ([]byte, error) {
 		return jsonc.ToJSON(TrimBOM(b)), nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
@@ -184,6 +190,10 @@ func (b *Batch) Reap() {
 var rename = steady.Rename
 
 func writeAtomic(path string, data []byte) (string, bool, error) {
+	if d := draftOf(path); d != nil {
+		d.write(data)
+		return path, false, nil
+	}
 	path, err := Target(path)
 	if err != nil {
 		return path, false, err
@@ -390,6 +400,10 @@ func IsHardLink(path string) bool { return hardLinked(path) }
 // AGENTS.md empties CLAUDE.md too, where deleting the one name would leave
 // the text magpie is taking back under the other.
 func Remove(path string) error {
+	if d := draftOf(path); d != nil {
+		d.remove()
+		return nil
+	}
 	if !IsLink(path) && !hardLinked(path) {
 		return os.Remove(path)
 	}

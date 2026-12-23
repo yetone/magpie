@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-
-	"github.com/yetone/magpie/internal/filememo"
 )
 
 // errEditInvalid is an edit refused because the file it would leave is one
@@ -61,7 +59,7 @@ func invalidJSON(raw []byte) error {
 // after a list's last value (Droid), which such a comma keeps from the
 // whole file. The file is looked through once each time it changes.
 func JSONFault(path string, plain bool) error {
-	at, err := filememo.Read("json fault", path, func(b []byte) ([2]int, error) {
+	at, err := readKept("json fault", path, func(b []byte) ([2]int, error) {
 		bad, comma := badLines(b)
 		return [2]int{bad, comma}, nil
 	})
