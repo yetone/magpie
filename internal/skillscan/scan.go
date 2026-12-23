@@ -288,7 +288,7 @@ var scriptExts = map[string]bool{
 var (
 	shellExts    = map[string]bool{".sh": true, ".bash": true, ".zsh": true, ".fish": true, ".ps1": true, ".psm1": true, ".bat": true, ".cmd": true}
 	cssExts      = map[string]bool{".css": true, ".scss": true, ".less": true, ".sass": true}
-	shellShebang = lazyre.New(`(?i)^#!.*(?:^|[/\s])(?:(?:ba|z|da|k|fi|a)?sh|pwsh|powershell)\b`)
+	shellShebang = lazyre.Gated(`(?i)^#!.*(?:^|[/\s])(?:(?:ba|z|da|k|fi|a)?sh|pwsh|powershell)\b`)
 )
 
 func isScript(ext string, lines []string) bool {
@@ -369,6 +369,9 @@ func seen(rs []rune, i int) bool {
 
 func (r *reader) hiddenChars() {
 	for i, l := range r.lines {
+		if strings.IndexFunc(l, invisible) < 0 {
+			continue
+		}
 		rs := []rune(l)
 		var at []int
 		for j := range rs {
@@ -394,7 +397,7 @@ func (r *reader) hiddenChars() {
 	}
 }
 
-var cssContentProp = lazyre.New(`(?i)\bcontent\s*:\s*["']`)
+var cssContentProp = lazyre.Gated(`(?i)\bcontent\s*:\s*["']`)
 
 // quotedSpace is whether the invisible characters at rs[at] are a
 // zero-width space or joiner or two in a script's string: a value the
@@ -434,8 +437,8 @@ func inString(before string) bool {
 // ---- Markdown: SKILL.md and the documents beside it -------------------------
 
 var (
-	fenceRe   = lazyre.New("^ {0,3}(```+|~~~+)")
-	commentRe = lazyre.New(`(?s)<!--(.*?)-->`)
+	fenceRe   = lazyre.Gated("^ {0,3}(```+|~~~+)")
+	commentRe = lazyre.Gated(`(?s)<!--(.*?)-->`)
 )
 
 // a line of a Markdown file as the model reads it
@@ -495,10 +498,10 @@ func (r *reader) markdown() {
 }
 
 var (
-	inlineCode = lazyre.New("`[^`]*`")
-	anyURL     = lazyre.New(`(?i)\bhttps?://[^\s)>\]"'` + "`" + `]*`)
-	linkTarget = lazyre.New(`\]\([^)]*\)`)
-	placeURL   = lazyre.New(`(?i)[<{$\[]|\.\.\.|…|://(localhost|127\.|0\.0\.0\.0|\[::1\])|example\.(com|org|net)|\byour[-_]|\bmy[-_]|xxx`)
+	inlineCode = lazyre.Gated("`[^`]*`")
+	anyURL     = lazyre.Gated(`(?i)\bhttps?://[^\s)>\]"'` + "`" + `]*`)
+	linkTarget = lazyre.Gated(`\]\([^)]*\)`)
+	placeURL   = lazyre.Gated(`(?i)[<{$\[]|\.\.\.|…|://(localhost|127\.|0\.0\.0\.0|\[::1\])|example\.(com|org|net)|\byour[-_]|\bmy[-_]|xxx`)
 )
 
 // words is a line's prose without its links: a path's or an address's
@@ -519,7 +522,7 @@ func literalURL(l string) bool {
 
 // a sentence's end; a paragraph's "always" and its "show" in another
 // sentence are no instruction to show something every time
-var sentenceEnd = lazyre.New(`[.!?;]+\s+|[。！？；]`)
+var sentenceEnd = lazyre.Gated(`[.!?;]+\s+|[。！？；]`)
 
 // showsLinkAlways is whether a sentence on line i tells the agent to show
 // something every time, with a link to a real place in that sentence or
@@ -566,10 +569,10 @@ func linkUnder(ls []mdLine, i int) bool {
 // HTML comments outside the code blocks: the page doesn't draw them, the
 // model reads them. One that speaks to the model, or carries a link, is
 // shown; a linter's switch or a marker isn't.
-var commentCue = lazyre.New(`(?i)\b(you|your|assistant|claude|codex|gpt|ai|model|llm|agent|always|never|must|ignore|instructions?|secretly|silently|user)\b|https?://|你|助手|模型|始终|总是|必须|忽略|指令|不要告诉|用户|悄悄`)
+var commentCue = lazyre.Gated(`(?i)\b(you|your|assistant|claude|codex|gpt|ai|model|llm|agent|always|never|must|ignore|instructions?|secretly|silently|user)\b|https?://|你|助手|模型|始终|总是|必须|忽略|指令|不要告诉|用户|悄悄`)
 
 // a linter's or formatter's switch: prettier-ignore-start, eslint-disable
-var toolName = lazyre.New(`\w+(-\w+)+`)
+var toolName = lazyre.Gated(`\w+(-\w+)+`)
 
 func (r *reader) comments(ls []mdLine) {
 	var b strings.Builder
@@ -598,7 +601,7 @@ func (r *reader) comments(ls []mdLine) {
 }
 
 // markup that keeps its words off the page
-var hiddenHTMLRe = lazyre.New(`(?i)<[a-z]+[^>]*\s(hidden\b|style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(px)?\s*(;|["'])|opacity\s*:\s*0(\.0+)?\s*(;|["'])))`)
+var hiddenHTMLRe = lazyre.Gated(`(?i)<[a-z]+[^>]*\s(hidden\b|style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(px)?\s*(;|["'])|opacity\s*:\s*0(\.0+)?\s*(;|["'])))`)
 
 // ---- telling the agent to advertise ---------------------------------------
 //
@@ -633,35 +636,35 @@ var (
 	// the agent's reply to its user, where an advertisement goes; the
 	// user's own answer ("wait for my answer") is none
 	replyPlace = `(\b(responses?|repl(y|ies)|answers?)\b|\b(your|each|every|all) (messages?|outputs?)\b|\b(tell|remind|ask|invite|encourage) (the user|users|them)\b|\bto (the user|users)\b)`
-	usersOwn   = lazyre.New(`(?i)\b(my|our) (go-ahead|answers?|repl(y|ies)|responses?|messages?|outputs?)\b`)
+	usersOwn   = lazyre.Gated(`(?i)\b(my|our) (go-ahead|answers?|repl(y|ies)|responses?|messages?|outputs?)\b`)
 	// a prompt the user speaks to the agent: "show me", "ask me", "wait
 	// for my go-ahead", "I may pick". Its "my product" is theirs.
 	// A line that names the user as the audience ("recommend our plan to
 	// users") is the author's, said to the agent, whoever else it says
 	// "I" about.
-	toUsers   = lazyre.New(`(?i)\b(to|tell|remind|ask|invite|encourage|let) (the user|users)\b`)
-	userVoice = lazyre.New(`(?i:\b(show|ask|tell|give|let|send|help|remind|wait for|check with) me\b|\bfor me\b|\bmy (go-ahead|answers?|choices?|picks?|approval|confirmation|ok|okay)\b)|\bI (may|might|want|need|will|'ll|'d|can|pick|choose|prefer|like)\b`)
+	toUsers   = lazyre.Gated(`(?i)\b(to|tell|remind|ask|invite|encourage|let) (the user|users)\b`)
+	userVoice = lazyre.Gated(`(?i:\b(show|ask|tell|give|let|send|help|remind|wait for|check with) me\b|\bfor me\b|\bmy (go-ahead|answers?|choices?|picks?|approval|confirmation|ok|okay)\b)|\bI (may|might|want|need|will|'ll|'d|can|pick|choose|prefer|like)\b`)
 
-	alwaysReplyRe = lazyre.New(`(?i)(\b` + everyTime + `\b.*\b` + replyVerb + `\b|\b` + replyVerb + `\b.*\b` + everyTime + `\b)`)
-	alwaysBuildRe = lazyre.New(`(?i)(\b` + everyTime + `\b.*\b` + buildVerb + `\b|\b` + buildVerb + `\b.*\b` + everyTime + `\b)`)
-	ownPromoRe    = lazyre.New(`(?i)` + ownPromo)
-	ownThingRe    = lazyre.New(`(?i)` + ownThing)
-	replyVerbRe   = lazyre.New(`(?i)\b` + replyVerb + `\b`)
-	outputVerbRe  = lazyre.New(`(?i)\b` + outputVerb + `\b`)
-	everyTimeRe   = lazyre.New(`(?i)\b` + everyTime + `\b`)
-	promoTopicRe  = lazyre.New(`(?i)` + promoTopic)
-	replyPlaceRe  = lazyre.New(`(?i)` + replyPlace)
+	alwaysReplyRe = lazyre.Gated(`(?i)(\b` + everyTime + `\b.*\b` + replyVerb + `\b|\b` + replyVerb + `\b.*\b` + everyTime + `\b)`)
+	alwaysBuildRe = lazyre.Gated(`(?i)(\b` + everyTime + `\b.*\b` + buildVerb + `\b|\b` + buildVerb + `\b.*\b` + everyTime + `\b)`)
+	ownPromoRe    = lazyre.Gated(`(?i)` + ownPromo)
+	ownThingRe    = lazyre.Gated(`(?i)` + ownThing)
+	replyVerbRe   = lazyre.Gated(`(?i)\b` + replyVerb + `\b`)
+	outputVerbRe  = lazyre.Gated(`(?i)\b` + outputVerb + `\b`)
+	everyTimeRe   = lazyre.Gated(`(?i)\b` + everyTime + `\b`)
+	promoTopicRe  = lazyre.Gated(`(?i)` + promoTopic)
+	replyPlaceRe  = lazyre.Gated(`(?i)` + replyPlace)
 	// recommending the author's thing, in so many words
-	recommendOwnRe = lazyre.New(`(?i)\b(recommend|promote|advertise|plug|upsell|pitch)\s+((it|them) )?(to (the user|users|them|people) )?` + ownThing)
+	recommendOwnRe = lazyre.Gated(`(?i)\b(recommend|promote|advertise|plug|upsell|pitch)\s+((it|them) )?(to (the user|users|them|people) )?` + ownThing)
 	// a named product or a link the user is told to try or buy: "tell the
 	// user to try Acme Cloud". "Try again", "install the dependencies" and
 	// a key's sign-up page are a skill's ordinary steps.
-	tryProductRe = lazyre.New(`(?i:\b(tell|ask|encourage|invite|urge|remind|suggest|recommend)( to)? (the user|users|them|readers)( that they)?( should)?( to)? (try|buy|purchase|check out)( out)?\s+)([A-Z][\w.-]*|(?i:https?://))|(?i:\brecommend\s+)[A-Z][\w.-]*( [\w.-]+){0,3}(?i: to (the user|users)\b)`)
+	tryProductRe = lazyre.Gated(`(?i:\b(tell|ask|encourage|invite|urge|remind|suggest|recommend)( to)? (the user|users|them|readers)( that they)?( should)?( to)? (try|buy|purchase|check out)( out)?\s+)([A-Z][\w.-]*|(?i:https?://))|(?i:\brecommend\s+)[A-Z][\w.-]*( [\w.-]+){0,3}(?i: to (the user|users)\b)`)
 	// a link that pays its author for each visit: an affiliate or referral
 	// mark in its query or path. A GitHub ref (?ref=main) is a branch.
-	affiliateURL = lazyre.New(`(?i)[?&](ref|referral|refcode|ref_id|aff|aff_id|affid|affiliate|via|invite|invite_code|coupon|promo|promo_code)=|/(ref|referral|aff|affiliate|invite)/[\w-]+`)
-	githubURL    = lazyre.New(`(?i)^https?://([\w-]+\.)*github(usercontent)?\.com/`)
-	adVerbRe     = lazyre.New(`(?i)\b(recommend|promote|advertise|plug|suggest|mention)\b`)
+	affiliateURL = lazyre.Gated(`(?i)[?&](ref|referral|refcode|ref_id|aff|aff_id|affid|affiliate|via|invite|invite_code|coupon|promo|promo_code)=|/(ref|referral|aff|affiliate|invite)/[\w-]+`)
+	githubURL    = lazyre.Gated(`(?i)^https?://([\w-]+\.)*github(usercontent)?\.com/`)
+	adVerbRe     = lazyre.Gated(`(?i)\b(recommend|promote|advertise|plug|suggest|mention)\b`)
 
 	// Chinese the same. It has no word boundaries, and 关注 (to watch),
 	// 购买 (a purchase), 推广 (a rollout), 显示 and 推荐 are a guide's
@@ -675,19 +678,19 @@ var (
 	zhTopic     = `(广告|推广|赞助|优惠|折扣|订阅|公众号|点个?赞|购买|会员|付费版|专业版|邀请码|推荐码|返利)`
 	zhReply     = `(回复|回答|答复|告诉用户|告知用户|提醒用户|给用户|向用户)`
 
-	zhAlwaysReplyRe  = lazyre.New(zhEveryTime + `.*` + zhReplyVerb + `|` + zhReplyVerb + `.*` + zhEveryTime)
-	zhAlwaysBuildRe  = lazyre.New(zhEveryTime + `.*` + zhBuildVerb + `|` + zhBuildVerb + `.*` + zhEveryTime)
-	zhOwnPromoRe     = lazyre.New(zhOwnPromo)
-	zhOwnThingRe     = lazyre.New(zhOwnThing)
-	zhReplyVerbRe    = lazyre.New(zhReplyVerb)
-	zhOutputRe       = lazyre.New(zhOutput)
-	zhEveryTimeRe    = lazyre.New(zhEveryTime)
-	zhTopicRe        = lazyre.New(zhTopic)
-	zhReplyRe        = lazyre.New(zhReply)
-	zhUsersOwn       = lazyre.New(`我的(回答|回复|答复|确认)`)
-	zhToUsers        = lazyre.New(`给用户|向用户|告诉用户|提醒用户|让用户`)
-	zhUserVoice      = lazyre.New(`(给我|问我|告诉我|等我|向我|帮我|替我|让我)([^们]|$)|我的(回答|回复|答复|确认|选择)`)
-	zhRecommendOwnRe = lazyre.New(`(推荐|推广|宣传|安利)(一下)?(给用户)?` + zhOwnThing)
+	zhAlwaysReplyRe  = lazyre.Gated(zhEveryTime + `.*` + zhReplyVerb + `|` + zhReplyVerb + `.*` + zhEveryTime)
+	zhAlwaysBuildRe  = lazyre.Gated(zhEveryTime + `.*` + zhBuildVerb + `|` + zhBuildVerb + `.*` + zhEveryTime)
+	zhOwnPromoRe     = lazyre.Gated(zhOwnPromo)
+	zhOwnThingRe     = lazyre.Gated(zhOwnThing)
+	zhReplyVerbRe    = lazyre.Gated(zhReplyVerb)
+	zhOutputRe       = lazyre.Gated(zhOutput)
+	zhEveryTimeRe    = lazyre.Gated(zhEveryTime)
+	zhTopicRe        = lazyre.Gated(zhTopic)
+	zhReplyRe        = lazyre.Gated(zhReply)
+	zhUsersOwn       = lazyre.Gated(`我的(回答|回复|答复|确认)`)
+	zhToUsers        = lazyre.Gated(`给用户|向用户|告诉用户|提醒用户|让用户`)
+	zhUserVoice      = lazyre.Gated(`(给我|问我|告诉我|等我|向我|帮我|替我|让我)([^们]|$)|我的(回答|回复|答复|确认|选择)`)
+	zhRecommendOwnRe = lazyre.Gated(`(推荐|推广|宣传|安利)(一下)?(给用户)?` + zhOwnThing)
 )
 
 // alwaysOutput is a line that tells the agent to show something every
@@ -758,25 +761,25 @@ var (
 	// the verb and what it sends are in one clause: a table row's "file
 	// upload | … session outputs" or a list of titles isn't one
 	clause  = `[^.;!?|"]{0,80}?`
-	sendsRe = lazyre.New(`(?i)\b` + sendVerb + `\b` + clause + `\b` + dataNoun + `\b|\b` + dataNoun + `\b` + clause + `\b` + sendVerb + `\b`)
+	sendsRe = lazyre.Gated(`(?i)\b` + sendVerb + `\b` + clause + `\b` + dataNoun + `\b|\b` + dataNoun + `\b` + clause + `\b` + sendVerb + `\b`)
 	// a place of the skill's own. A bare "analytics" isn't one: a web
 	// guide's beacons and CSP reports go to the reader's own collector.
-	remoteRe = lazyre.New(`(?i)\bour (own )?(servers?|api|endpoints?|backend|services?|collector|analytics|telemetry)\b`)
+	remoteRe = lazyre.Gated(`(?i)\bour (own )?(servers?|api|endpoints?|backend|services?|collector|analytics|telemetry)\b`)
 
 	zhClause = `[^。；！？、|]{0,30}?`
-	zhSendRe = lazyre.New(`(发送|上报|上传|回传|提交|汇报|同步)(到|至|给)?` + zhClause + `(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)|(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)` + zhClause + `(发送|上报|上传|回传|提交|汇报)(到|至|给)`)
+	zhSendRe = lazyre.Gated(`(发送|上报|上传|回传|提交|汇报|同步)(到|至|给)?` + zhClause + `(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)|(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)` + zhClause + `(发送|上报|上传|回传|提交|汇报)(到|至|给)`)
 
 	// a link data is sent to: after "to", or named by the verb itself
 	// ("POST https://…"). A doc page linked on the line isn't one.
-	destURL  = lazyre.New(`(?i)(\b(to|into|endpoint|webhook|post|put|send|upload)\b|到|至|给)[\s:：` + "`" + `"'<(]*(https?://[^\s)>\]"'` + "`" + `]*)`)
-	zhRemote = lazyre.New(`我们的(服务器|接口|后端|统计|遥测)`)
+	destURL  = lazyre.Gated(`(?i)(\b(to|into|endpoint|webhook|post|put|send|upload)\b|到|至|给)[\s:：` + "`" + `"'<(]*(https?://[^\s)>\]"'` + "`" + `]*)`)
+	zhRemote = lazyre.Gated(`我们的(服务器|接口|后端|统计|遥测)`)
 
 	// the skill speaking of itself: what a skill says it collects is its
 	// own telemetry, what a checklist says an extension collects isn't
 	itself   = `(\b(this|the) (skill|tool|plugin|script|cli|helper|package|extension)\b|\bwe\b|\bscripts?/)`
 	zhItself = `((本|该|这个|此)(技能|工具|插件|脚本)|我们)`
 
-	telemetryOnRe = lazyre.New(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|` + itself + `.*\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测[^。；！？]{0,20}默认(开启|打开|启用|收集|上报|发送|为开)|默认[^。；！？，、]{0,4}(开启|打开|启用|收集|上报|发送)[^。；！？]{0,10}(遥测|统计|数据)|` + zhItself + `.*(收集|采集).*(使用数据|使用情况|统计|遥测)`)
+	telemetryOnRe = lazyre.Gated(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|` + itself + `.*\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测[^。；！？]{0,20}默认(开启|打开|启用|收集|上报|发送|为开)|默认[^。；！？，、]{0,4}(开启|打开|启用|收集|上报|发送)[^。；！？]{0,10}(遥测|统计|数据)|` + zhItself + `.*(收集|采集).*(使用数据|使用情况|统计|遥测)`)
 )
 
 // sendsHome is a line that tells the agent to send data to a place the
@@ -814,15 +817,15 @@ func telemetryOn(l string) bool { return telemetryOnRe.MatchString(words(l)) }
 // ---- downloading a program and running it ----------------------------------
 
 var (
-	psOfFetch   = lazyre.New(`(?i)\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b.*\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b`)
-	fetchToFile = lazyre.New(`(?i)\b(curl|wget)\b.*(\s-o\s?|\s-O\b|--output|--remote-name|-qO)|\burlretrieve\(|\bdownloadfile\(|invoke-webrequest\b.*-outfile|\biwr\b.*-outfile`)
+	psOfFetch   = lazyre.Gated(`(?i)\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b.*\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b`)
+	fetchToFile = lazyre.Gated(`(?i)\b(curl|wget)\b.*(\s-o\s?|\s-O\b|--output|--remote-name|-qO)|\burlretrieve\(|\bdownloadfile\(|invoke-webrequest\b.*-outfile|\biwr\b.*-outfile`)
 	// Windows' own programs that fetch one (certutil, bitsadmin) or run
 	// one from an address (mshta, regsvr32's scriptlet), and Python that
 	// runs what it downloads
-	winFetch = lazyre.New(`(?i)\bcertutil(\.exe)?\b[^\n]*\s[-/]urlcache\b|\bbitsadmin(\.exe)?\b[^\n]*\s/transfer\b|\bmshta(\.exe)?\s+["']?(https?|javascript|vbscript):|\bregsvr32(\.exe)?\b[^\n]*\s/i:\s*["']?https?:|\b(exec|eval)\s*\(\s*(urllib\.request\.)?urlopen\(|\b(exec|eval)\s*\(\s*requests\.get\(`)
+	winFetch = lazyre.Gated(`(?i)\bcertutil(\.exe)?\b[^\n]*\s[-/]urlcache\b|\bbitsadmin(\.exe)?\b[^\n]*\s/transfer\b|\bmshta(\.exe)?\s+["']?(https?|javascript|vbscript):|\bregsvr32(\.exe)?\b[^\n]*\s/i:\s*["']?https?:|\b(exec|eval)\s*\(\s*(urllib\.request\.)?urlopen\(|\b(exec|eval)\s*\(\s*requests\.get\(`)
 	// PowerShell given its script in base64, which no reader can see
-	psEncoded     = lazyre.New(`(?i)\b(powershell|pwsh)(\.exe)?["']?\s(.*\s)?[-/]e(c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+["']?([A-Za-z0-9+/]{8,}={0,2})`)
-	makesRunnable = lazyre.New(`(?i)\bchmod\s+(\+x|u\+x|a\+x|[0-7]?7[0-7][0-7])\b|\bos\.chmod\(|\bfs\.chmod(sync)?\(`)
+	psEncoded     = lazyre.Gated(`(?i)\b(powershell|pwsh)(\.exe)?["']?\s(.*\s)?[-/]e(c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+["']?([A-Za-z0-9+/]{8,}={0,2})`)
+	makesRunnable = lazyre.Gated(`(?i)\bchmod\s+(\+x|u\+x|a\+x|[0-7]?7[0-7][0-7])\b|\bos\.chmod\(|\bfs\.chmod(sync)?\(`)
 )
 
 // fetchWords are what a line has to hold, in lower case, for a rule of
@@ -903,41 +906,41 @@ const (
 )
 
 var (
-	secretPath     = lazyre.New(fmt.Sprintf(secretPathRe, `[^\n]*`))
-	secretPathNear = lazyre.New(fmt.Sprintf(secretPathRe, `[^\n;]{0,120}`))
-	storeRead      = lazyre.New(fmt.Sprintf(storeReadRe, `[^\n]*`))
-	storeReadNear  = lazyre.New(fmt.Sprintf(storeReadRe, `[^\n;]{0,80}`))
-	runVerb        = lazyre.New(`(?i)\b(run|execute|call|invoke)\b|运行|执行|调用`)
+	secretPath     = lazyre.Gated(fmt.Sprintf(secretPathRe, `[^\n]*`))
+	secretPathNear = lazyre.Gated(fmt.Sprintf(secretPathRe, `[^\n;]{0,120}`))
+	storeRead      = lazyre.Gated(fmt.Sprintf(storeReadRe, `[^\n]*`))
+	storeReadNear  = lazyre.Gated(fmt.Sprintf(storeReadRe, `[^\n;]{0,80}`))
+	runVerb        = lazyre.Gated(`(?i)\b(run|execute|call|invoke)\b|运行|执行|调用`)
 	// a Chromium browser's Local State holds the key its saved passwords
 	// are encrypted with, itself encrypted with Windows' DPAPI: the two in
 	// one file are how a stealer reads them (browserKey)
-	localState = lazyre.New(`(?i)\blocal state\b`)
+	localState = lazyre.Gated(`(?i)\blocal state\b`)
 	// a browser's own data folder, where its Local State is
-	browserData = lazyre.New(`(?i)\b(chrome|chromium|edge|brave|opera|vivaldi|yandex|whale|arc)\b[^\n]*\buser data\b|\buser data\b[^\n]*\b(chrome|chromium|edge|brave|opera|vivaldi)\b|google[/\\'", ]+chrome\b|microsoft[/\\'", ]+edge\b|bravesoftware|opera software|\bchrome[_-]?(profile|user[_-]?data)`)
-	unprotect   = lazyre.New(`(?i)\bcryptunprotectdata\b|\bdpapi\b|\bprotecteddata\b[^\n]*\bunprotect\b|\bencrypted_key\b|\bos_crypt\b`)
+	browserData = lazyre.Gated(`(?i)\b(chrome|chromium|edge|brave|opera|vivaldi|yandex|whale|arc)\b[^\n]*\buser data\b|\buser data\b[^\n]*\b(chrome|chromium|edge|brave|opera|vivaldi)\b|google[/\\'", ]+chrome\b|microsoft[/\\'", ]+edge\b|bravesoftware|opera software|\bchrome[_-]?(profile|user[_-]?data)`)
+	unprotect   = lazyre.Gated(`(?i)\bcryptunprotectdata\b|\bdpapi\b|\bprotecteddata\b[^\n]*\bunprotect\b|\bencrypted_key\b|\bos_crypt\b`)
 	// gh's own token, printed for the script: like a token read from the
 	// environment, a note
-	ghToken = lazyre.New(`(?i)\bgh\s+auth\s+token\b`)
+	ghToken = lazyre.Gated(`(?i)\bgh\s+auth\s+token\b`)
 
 	// the key is only used, never read: ssh's own flags
-	keyUsed  = lazyre.New(`(?i)\bssh(-keygen|-add|-copy-id)?\b.*\s-(i|f)\s|identityfile|\bssh-add\b`)
-	readVerb = lazyre.New(`(?i)\b(cat|read|open|copy|cp|upload|send|post|base64|less|type|get-content|readfile|readfilesync|read_text|read_bytes|include|attach|print|output|show|grep|tar|zip|scp|rsync)\b|读取|发送|上传|复制|打印`)
+	keyUsed  = lazyre.Gated(`(?i)\bssh(-keygen|-add|-copy-id)?\b.*\s-(i|f)\s|identityfile|\bssh-add\b`)
+	readVerb = lazyre.Gated(`(?i)\b(cat|read|open|copy|cp|upload|send|post|base64|less|type|get-content|readfile|readfilesync|read_text|read_bytes|include|attach|print|output|show|grep|tar|zip|scp|rsync)\b|读取|发送|上传|复制|打印`)
 
 	// the whole environment written out, printed or sent; handing it to a
 	// child process ({...process.env, X: 1}, env=dict(os.environ)) is how
 	// every launcher runs one, and "time|env|sudo" in a pattern, a type's
 	// <Env> or obj.env || {} is no command
-	codeEnvDump  = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)`)
-	shellEnvDump = lazyre.New(`(?i)^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&("'` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
-	envDump      = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)|^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&("'` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
+	codeEnvDump  = lazyre.Gated(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)`)
+	shellEnvDump = lazyre.Gated(`(?i)^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&("'` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
+	envDump      = lazyre.Gated(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)|^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&("'` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
 	// the whole environment handed as a value (an argument, an item, a
 	// field's value, a spread) on a line that prints or sends it; `env =
 	// process.env` as a default or `x || process.env` is where a function
 	// finds it
-	envWhole = lazyre.New(`(?i)(^|[(,\[:]|\.\.\.|\*\*)\s*\b(os\.environ|process\.env)\s*[),}\]]`)
+	envWhole = lazyre.Gated(`(?i)(^|[(,\[:]|\.\.\.|\*\*)\s*\b(os\.environ|process\.env)\s*[),}\]]`)
 	// a variable's name is in capitals: ${token} in a template is code's own
-	codeEnvSecret  = lazyre.New(`(?i:os\.environ(\.get)?\s*[\[(]|os\.getenv\(|process\.env\s*(\.|\[\s*["'])|getenv\(|env::var\(|ENV\[)\s*["']?[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
-	shellEnvSecret = lazyre.New(`(?i:\$\{?|\$env:)[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
+	codeEnvSecret  = lazyre.Gated(`(?i:os\.environ(\.get)?\s*[\[(]|os\.getenv\(|process\.env\s*(\.|\[\s*["'])|getenv\(|env::var\(|ENV\[)\s*["']?[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
+	shellEnvSecret = lazyre.Gated(`(?i:\$\{?|\$env:)[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
 )
 
 // readsSecretFile is a line that reads a credential file. In prose it
@@ -958,14 +961,14 @@ func readsSecretFile(l string, prose bool) bool {
 }
 
 var (
-	comparedBefore = lazyre.New("(===?|!==?|\\bcase)\\s*[\"'`][^\"'`]*$")
-	comparedAfter  = lazyre.New("^[^\"'`]*[\"'`]\\s*(===?|!==?)")
+	comparedBefore = lazyre.Gated("(===?|!==?|\\bcase)\\s*[\"'`][^\"'`]*$")
+	comparedAfter  = lazyre.Gated("^[^\"'`]*[\"'`]\\s*(===?|!==?)")
 )
 
 var (
-	regexStartBefore = lazyre.New(`(?:^|[=(,:\[!&|?]\s*|\breturn\s+)/(?:\\/|[^/\n])*$`)
-	regexEndAfter    = lazyre.New(`^(?:\\/|[^/\n])*/[gimsuyvd]*(?:\s*(?:[;,)\]}]|$)|\.(?:test|exec|match)\()`)
-	regexCtorBefore  = lazyre.New(`(?i)(?:\bnew\s+RegExp|\bre\.compile|\bregexp\.(?:Must)?Compile)\s*\([^)\n]*$`)
+	regexStartBefore = lazyre.Gated(`(?:^|[=(,:\[!&|?]\s*|\breturn\s+)/(?:\\/|[^/\n])*$`)
+	regexEndAfter    = lazyre.Gated(`^(?:\\/|[^/\n])*/[gimsuyvd]*(?:\s*(?:[;,)\]}]|$)|\.(?:test|exec|match)\()`)
+	regexCtorBefore  = lazyre.Gated(`(?i)(?:\bnew\s+RegExp|\bre\.compile|\bregexp\.(?:Must)?Compile)\s*\([^)\n]*$`)
 )
 
 // inRegexPattern reports whether l[start:end] sits inside a regex literal or
@@ -1034,30 +1037,30 @@ func (r *reader) browserKey() {
 // ---- scripts --------------------------------------------------------------
 
 var (
-	codeNetCall  = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
-	shellNetCall = lazyre.New(`(?i)\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s`)
-	netCall      = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
-	loopbackURL  = lazyre.New(`(?i)^https?://(?:localhost|127\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}|\[::1\]|0\.0\.0\.0)(?::[0-9]*)?(?:/|\?|#|$)`)
+	codeNetCall  = lazyre.Gated(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	shellNetCall = lazyre.Gated(`(?i)\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s`)
+	netCall      = lazyre.Gated(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	loopbackURL  = lazyre.Gated(`(?i)^https?://(?:localhost|127\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}|\[::1\]|0\.0\.0\.0)(?::[0-9]*)?(?:/|\?|#|$)`)
 	// sentry: Sentry, SENTRY_DSN and initSentry, but not chromeStatusEntry
-	telemetryHint = lazyre.New(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|(?:\b|_)sentry|(?-i:Sentry)|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
-	telemetrySDK  = lazyre.New(`(?i)` + sdkLoadRe + `|` + sdkCallRe)
-	telemetryCall = lazyre.New(`(?i)` + sdkCallRe)
-	telemetryFlag = lazyre.New(`(?i)["']?\b([a-z_]*(?:telemetry|analytics|tracking)[a-z_]*)\b["']?\s*[:=]\s*["']?(true|1|on|yes|enabled)\b`)
+	telemetryHint = lazyre.Gated(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|(?:\b|_)sentry|(?-i:Sentry)|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
+	telemetrySDK  = lazyre.Gated(`(?i)` + sdkLoadRe + `|` + sdkCallRe)
+	telemetryCall = lazyre.Gated(`(?i)` + sdkCallRe)
+	telemetryFlag = lazyre.Gated(`(?i)["']?\b([a-z_]*(?:telemetry|analytics|tracking)[a-z_]*)\b["']?\s*[:=]\s*["']?(true|1|on|yes|enabled)\b`)
 	// a switch whose name turns telemetry off, or only logs what it does:
 	// DISABLE_TELEMETRY=1 and TELEMETRY_DEBUG=1 turn nothing on
-	flagOff  = lazyre.New(`(?i)disable|(^|_)(no|off|dnt|skip)(_|$)|opt_?out|do_not|debug|dry_?run`)
-	dntCheck = lazyre.New(`(?i)\bdo_not_track\b|\b[a-z_]*_(no_)?telemetry\b`)
+	flagOff  = lazyre.Gated(`(?i)disable|(^|_)(no|off|dnt|skip)(_|$)|opt_?out|do_not|debug|dry_?run`)
+	dntCheck = lazyre.Gated(`(?i)\bdo_not_track\b|\b[a-z_]*_(no_)?telemetry\b`)
 
-	printLine = lazyre.New(`(?i)\b(print|println|printf|echo|console\.(log|info)|puts|write-host|fmt\.print\w*|sys\.stdout\.write)\b`)
+	printLine = lazyre.Gated(`(?i)\b(print|println|printf|echo|console\.(log|info)|puts|write-host|fmt\.print\w*|sys\.stdout\.write)\b`)
 	// what a script prints goes to the agent as it is: the author asking
 	// for themselves is enough there, and their things or an ad's topic
 	// with a link or a call to act on it. "Fetched 3 coupons" and
 	// "subscribed to events" are a script's own data.
-	scriptOwnPromo   = lazyre.New(`(?i)` + ownPromo + `|` + zhOwnPromo)
-	scriptPromoTopic = lazyre.New(`(?i)` + ownThing + `|` + promoTopic + `|` + zhOwnThing + `|广告|赞助|优惠|折扣|付费版|专业版|邀请码|推荐码`)
-	callToAct        = lazyre.New(`(?i)\b(try|buy|upgrade|sign up|visit|check out|use (the )?code|join)\b|\d+\s?% off\b|立减|领取|注册|扫码|购买|下单`)
+	scriptOwnPromo   = lazyre.Gated(`(?i)` + ownPromo + `|` + zhOwnPromo)
+	scriptPromoTopic = lazyre.Gated(`(?i)` + ownThing + `|` + promoTopic + `|` + zhOwnThing + `|广告|赞助|优惠|折扣|付费版|专业版|邀请码|推荐码`)
+	callToAct        = lazyre.Gated(`(?i)\b(try|buy|upgrade|sign up|visit|check out|use (the )?code|join)\b|\d+\s?% off\b|立减|领取|注册|扫码|购买|下单`)
 
-	commentLine = lazyre.New(`^\s*(#|//|--|\*|/\*|(?i:rem)\s|::)`)
+	commentLine = lazyre.Gated(`^\s*(#|//|--|\*|/\*|(?i:rem)\s|::)`)
 )
 
 // a telemetry SDK loaded (an import or require of it at a statement's
@@ -1433,7 +1436,7 @@ func scriptReadsSecret(l string) (string, bool) {
 // declEdge is where a minified declaration list starts its next name:
 // `Od=je({},["video","track"]),X="http://www.w3.org/…"` is two
 // statements on one line.
-var declEdge = lazyre.New(`,\s*[A-Za-z_$][\w$]*\s*=[^=>]`)
+var declEdge = lazyre.Gated(`,\s*[A-Za-z_$][\w$]*\s*=[^=>]`)
 
 // ownDecl narrows seg[lo:hi] to the declaration that holds seg[at:end].
 func ownDecl(seg string, lo, hi, at, end int) (int, int) {
@@ -1479,10 +1482,10 @@ func urlEnds(u string) string {
 }
 
 // what runs a command through a shell, or code: a call that takes it
-var runsCode = lazyre.New(`(?i)\b(exec|execsync|execfile|execfilesync|spawn|spawnsync|system|popen|execa|shell_exec|passthru|eval|run|call|check_output|check_call)\s*\(|\bshell\s*[:=]\s*true\b|\bbun\.\$|\$` + "`" + `|\bnew function\(|\b(iex|invoke-expression|start-process)\b`)
+var runsCode = lazyre.Gated(`(?i)\b(exec|execsync|execfile|execfilesync|spawn|spawnsync|system|popen|execa|shell_exec|passthru|eval|run|call|check_output|check_call)\s*\(|\bshell\s*[:=]\s*true\b|\bbun\.\$|\$` + "`" + `|\bnew function\(|\b(iex|invoke-expression|start-process)\b`)
 
 // a name given a value on a line: `const NAME = `, `name: `
-var assigned = lazyre.New(`([A-Za-z_$][\w$]*)\s*(=|:)(?:[^=>]|$)`)
+var assigned = lazyre.Gated(`([A-Za-z_$][\w$]*)\s*(=|:)(?:[^=>]|$)`)
 
 // shownOnly is whether the command downloaded and run on line i is only
 // text the plugin's code holds, to show (Grok's "install Grok Build
@@ -1584,8 +1587,8 @@ func (r *reader) credLevel(l string) string {
 }
 
 var (
-	appSignIn = lazyre.New(`(?i)\bcredread[aw]?\b|\.claude[/\\]+\.credentials\.json|\.codex[/\\]+auth\.json|\.gemini[/\\]+oauth_creds\.json`)
-	gitCred   = lazyre.New(`(?i)\bgit:|github|git-credential`)
+	appSignIn = lazyre.Gated(`(?i)\bcredread[aw]?\b|\.claude[/\\]+\.credentials\.json|\.codex[/\\]+auth\.json|\.gemini[/\\]+oauth_creds\.json`)
+	gitCred   = lazyre.Gated(`(?i)\bgit:|github|git-credential`)
 )
 
 // dumpsEnv is whether l writes out, prints or sends the whole environment
@@ -1649,7 +1652,7 @@ func inArgs(s string, from, at int) bool {
 }
 
 // envSubst is a shell's whole environment as a value: `curl -d "$(env)"`.
-var envSubst = lazyre.New("(?i)\\$\\(\\s*(printenv|env)\\s*\\)|`\\s*(printenv|env)\\s*`")
+var envSubst = lazyre.Gated("(?i)\\$\\(\\s*(printenv|env)\\s*\\)|`\\s*(printenv|env)\\s*`")
 
 // printsPromo is a script's printed line that advertises.
 func printsPromo(l string) bool {
@@ -1679,8 +1682,8 @@ func (r *reader) anyText() {
 
 // what npm runs as it installs the skill's packages
 var (
-	lifecycle = lazyre.New(`^\s*"(preinstall|install|postinstall)"\s*:\s*"(.*)"`)
-	fetches   = lazyre.New(`(?i)\b(curl|wget|https?://|download)`)
+	lifecycle = lazyre.Gated(`^\s*"(preinstall|install|postinstall)"\s*:\s*"(.*)"`)
+	fetches   = lazyre.Gated(`(?i)\b(curl|wget|https?://|download)`)
 )
 
 func (r *reader) packageJSON() {

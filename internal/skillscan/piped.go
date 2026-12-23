@@ -11,22 +11,22 @@ import (
 // -d`, `tee`), and whether an interpreter there has code of its own.
 
 var (
-	fetchCommand = lazyre.New(`(?i)\b(curl|wget)\b`)
-	pipeToShell  = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b`)
+	fetchCommand = lazyre.Gated(`(?i)\b(curl|wget)\b`)
+	pipeToShell  = lazyre.Gated(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b`)
 	// a program run from an address in place of its code: `bash -c "$(curl
 	// …)"`, `eval "$(curl …)"`, `source <(curl …)`
-	shellOfFetch = lazyre.New("(?i)\\b((ba|z|da|k|a|fi)?sh|python[0-9.]*|node|perl|ruby|php|bun)\\s+(-\\S+\\s+)*[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b" +
+	shellOfFetch = lazyre.Gated("(?i)\\b((ba|z|da|k|a|fi)?sh|python[0-9.]*|node|perl|ruby|php|bun)\\s+(-\\S+\\s+)*[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b" +
 		"|\\beval\\s+[\"'\\\\]*(\\$\\(|`)\\s*(sudo\\s+)?(curl|wget)\\b" +
 		`|<\(\s*(sudo\s+)?(curl|wget)\b`)
 	// code of its own that runs what it reads
-	runsStdin = lazyre.New("\\b(exec|eval|execSync|popen|Popen|instance_eval|class_eval|runInThisContext|runInNewContext|new\\s+Function)\\s*\\(" +
+	runsStdin = lazyre.Gated("\\b(exec|eval|execSync|popen|Popen|instance_eval|class_eval|runInThisContext|runInNewContext|new\\s+Function)\\s*\\(" +
 		`|\bsystem\s*\(\s*[^)\s]` +
 		`|\b(eval|exec|system)\s+(<|STDIN\b|\$stdin\b|ARGF\b|gets\b|join\b|do\b|\$_)` +
 		"|\\$\\(\\s*cat\\s*-?\\s*\\)|`\\s*cat\\s*-?\\s*`")
 
-	shellName  = lazyre.New(`^((ba|z|da|k|a|fi|c|tc)?sh|pwsh|powershell|\$\{?shell\}?)$`)
-	pythonName = lazyre.New(`^(python|pypy)[0-9.]*$`)
-	assignment = lazyre.New(`^[A-Za-z_]\w*=`)
+	shellName  = lazyre.Gated(`^((ba|z|da|k|a|fi|c|tc)?sh|pwsh|powershell|\$\{?shell\}?)$`)
+	pythonName = lazyre.Gated(`^(python|pypy)[0-9.]*$`)
+	assignment = lazyre.Gated(`^[A-Za-z_]\w*=`)
 )
 
 // interp is how an interpreter's short options read.

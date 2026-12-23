@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -388,10 +387,7 @@ func scanServer(s *Server) *skillscan.Report {
 
 // serverMemo keeps each library server's report while its settings and
 // the files it runs are as they were.
-var serverMemo = struct {
-	sync.Mutex
-	m map[string]scanEntry
-}{m: map[string]scanEntry{}}
+var serverMemo reports
 
 func serverStamp(s *Server) string {
 	b, _ := json.Marshal(struct {
@@ -423,20 +419,7 @@ func memoServer(key string, s *Server) *skillscan.Report {
 	if !skillscan.On() {
 		return offReport()
 	}
-	stamp := serverStamp(s)
-	serverMemo.Lock()
-	e, ok := serverMemo.m[key]
-	serverMemo.Unlock()
-	if ok && e.stamp == stamp && !e.report.Off {
-		return e.report
-	}
-	r := scanServer(s)
-	if !r.Off {
-		serverMemo.Lock()
-		serverMemo.m[key] = scanEntry{stamp, r}
-		serverMemo.Unlock()
-	}
-	return r
+	return serverMemo.get(key, serverStamp(s), func() *skillscan.Report { return scanServer(s) })
 }
 
 // ScanServer is the check of the library's MCP server by its name.

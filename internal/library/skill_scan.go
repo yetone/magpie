@@ -105,16 +105,62 @@ func readHead(p string, n int) []byte {
 	return b
 }
 
-// scanMemo keeps each library skill's report while its files are as
+// scanMemo keeps each skill's and plugin's report while its files are as
 // they were: the Skills tab asks for all of them each time it is drawn.
-var scanMemo = struct {
-	sync.Mutex
-	m map[string]scanEntry
-}{m: map[string]scanEntry{}}
+var scanMemo reports
+
+// reports are the checks' reports by key, each kept while its stamp is
+// as it was.
+type reports struct {
+	mu   sync.Mutex
+	m    map[string]scanEntry
+	busy map[string]chan struct{} // the keys being read now, closed after
+}
 
 type scanEntry struct {
 	stamp  string
 	report *skillscan.Report
+}
+
+// get is key's report as of stamp: the one kept, else read's. A page
+// opened again asks again while the first check of many skills runs, so
+// one already being read is waited for, not read a second time beside it.
+func (c *reports) get(key, stamp string, read func() *skillscan.Report) *skillscan.Report {
+	c.mu.Lock()
+	for {
+		if e, ok := c.m[key]; ok && e.stamp == stamp && !e.report.Off {
+			c.mu.Unlock()
+			return e.report
+		}
+		other := c.busy[key]
+		if other == nil {
+			break
+		}
+		c.mu.Unlock()
+		<-other
+		c.mu.Lock()
+	}
+	done := make(chan struct{})
+	if c.busy == nil {
+		c.busy = map[string]chan struct{}{}
+	}
+	c.busy[key] = done
+	c.mu.Unlock()
+	var r *skillscan.Report
+	defer func() {
+		c.mu.Lock()
+		if r != nil && !r.Off { // turned off mid-read: nothing to keep
+			if c.m == nil {
+				c.m = map[string]scanEntry{}
+			}
+			c.m[key] = scanEntry{stamp, r}
+		}
+		delete(c.busy, key)
+		c.mu.Unlock()
+		close(done)
+	}()
+	r = read()
+	return r
 }
 
 // folderStamp is what changes when a file of the folder does: each one's

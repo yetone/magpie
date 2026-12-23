@@ -28,20 +28,7 @@ func memoScan(key, root string, read func(string) *skillscan.Report) *skillscan.
 	if !skillscan.On() {
 		return offReport()
 	}
-	stamp := folderStamp(root)
-	scanMemo.Lock()
-	e, ok := scanMemo.m[key]
-	scanMemo.Unlock()
-	if ok && e.stamp == stamp && !e.report.Off {
-		return e.report
-	}
-	r := read(root)
-	if !r.Off { // turned off mid-read: nothing to keep
-		scanMemo.Lock()
-		scanMemo.m[key] = scanEntry{stamp, r}
-		scanMemo.Unlock()
-	}
-	return r
+	return scanMemo.get(key, folderStamp(root), func() *skillscan.Report { return read(root) })
 }
 
 // ScanPackage is the check of the OpenCode plugin's package in dir (the

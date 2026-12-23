@@ -64,4 +64,4 @@ func (f Finding) Key() string {
 	})
 }
 
-var versionRE = lazyre.New(`\d+(?:\.\d+)+`)
+var versionRE = lazyre.Gated(`\d+(?:\.\d+)+`)

@@ -17,9 +17,11 @@ import (
 
 // RE is a regexp compiled on first use. Safe for concurrent use.
 type RE struct {
-	src  string
-	once sync.Once
-	re   *regexp.Regexp
+	src   string
+	once  sync.Once
+	re    *regexp.Regexp
+	gated bool  // made by Gated
+	gate  *gate // set with re; nil when any text may match
 }
 
 var (
@@ -44,12 +46,17 @@ func Of(re *regexp.Regexp) *RE {
 	return r
 }
 
+// All returns every RE made so far.
+func All() []*RE {
+	allMu.Lock()
+	defer allMu.Unlock()
+	return append([]*RE(nil), all...)
+}
+
 // MustAll compiles every RE made so far and returns how many there are,
 // so a test fails on a bad pattern.
 func MustAll() int {
-	allMu.Lock()
-	rs := append([]*RE(nil), all...)
-	allMu.Unlock()
+	rs := All()
 	for _, r := range rs {
 		r.Regexp()
 	}
@@ -58,12 +65,17 @@ func MustAll() int {
 
 // Regexp returns the compiled expression, compiling it the first time.
 func (r *RE) Regexp() *regexp.Regexp {
-	r.once.Do(func() { r.re = regexp.MustCompile(r.src) })
+	r.once.Do(func() {
+		r.re = regexp.MustCompile(r.src)
+		if r.gated {
+			r.gate = newGate(needOf(r.src))
+		}
+	})
 	return r.re
 }
 
 func (r *RE) String() string                   { return r.src }
-func (r *RE) MatchString(s string) bool        { return r.Regexp().MatchString(s) }
+func (r *RE) MatchString(s string) bool        { return r.may(s) && r.Regexp().MatchString(s) }
 func (r *RE) Match(b []byte) bool              { return r.Regexp().Match(b) }
 func (r *RE) NumSubexp() int                   { return r.Regexp().NumSubexp() }
 func (r *RE) SubexpNames() []string            { return r.Regexp().SubexpNames() }
@@ -73,12 +85,28 @@ func (r *RE) Find(b []byte) []byte             { return r.Regexp().Find(b) }
 func (r *RE) FindIndex(b []byte) []int         { return r.Regexp().FindIndex(b) }
 func (r *RE) FindSubmatch(b []byte) [][]byte   { return r.Regexp().FindSubmatch(b) }
 func (r *RE) FindSubmatchIndex(b []byte) []int { return r.Regexp().FindSubmatchIndex(b) }
-func (r *RE) FindString(s string) string       { return r.Regexp().FindString(s) }
-func (r *RE) FindStringIndex(s string) []int   { return r.Regexp().FindStringIndex(s) }
+func (r *RE) FindString(s string) string {
+	if !r.may(s) {
+		return ""
+	}
+	return r.Regexp().FindString(s)
+}
+func (r *RE) FindStringIndex(s string) []int {
+	if !r.may(s) {
+		return nil
+	}
+	return r.Regexp().FindStringIndex(s)
+}
 func (r *RE) FindStringSubmatch(s string) []string {
+	if !r.may(s) {
+		return nil
+	}
 	return r.Regexp().FindStringSubmatch(s)
 }
 func (r *RE) FindStringSubmatchIndex(s string) []int {
+	if !r.may(s) {
+		return nil
+	}
 	return r.Regexp().FindStringSubmatchIndex(s)
 }
 func (r *RE) FindAll(b []byte, n int) [][]byte     { return r.Regexp().FindAll(b, n) }
@@ -89,14 +117,28 @@ func (r *RE) FindAllSubmatch(b []byte, n int) [][][]byte {
 func (r *RE) FindAllSubmatchIndex(b []byte, n int) [][]int {
 	return r.Regexp().FindAllSubmatchIndex(b, n)
 }
-func (r *RE) FindAllString(s string, n int) []string { return r.Regexp().FindAllString(s, n) }
+func (r *RE) FindAllString(s string, n int) []string {
+	if !r.may(s) {
+		return nil
+	}
+	return r.Regexp().FindAllString(s, n)
+}
 func (r *RE) FindAllStringIndex(s string, n int) [][]int {
+	if !r.may(s) {
+		return nil
+	}
 	return r.Regexp().FindAllStringIndex(s, n)
 }
 func (r *RE) FindAllStringSubmatch(s string, n int) [][]string {
+	if !r.may(s) {
+		return nil
+	}
 	return r.Regexp().FindAllStringSubmatch(s, n)
 }
 func (r *RE) FindAllStringSubmatchIndex(s string, n int) [][]int {
+	if !r.may(s) {
+		return nil
+	}
 	return r.Regexp().FindAllStringSubmatchIndex(s, n)
 }
 func (r *RE) ReplaceAll(src, repl []byte) []byte { return r.Regexp().ReplaceAll(src, repl) }
@@ -107,12 +149,21 @@ func (r *RE) ReplaceAllFunc(src []byte, f func([]byte) []byte) []byte {
 	return r.Regexp().ReplaceAllFunc(src, f)
 }
 func (r *RE) ReplaceAllString(src, repl string) string {
+	if !r.may(src) {
+		return src
+	}
 	return r.Regexp().ReplaceAllString(src, repl)
 }
 func (r *RE) ReplaceAllLiteralString(src, repl string) string {
+	if !r.may(src) {
+		return src
+	}
 	return r.Regexp().ReplaceAllLiteralString(src, repl)
 }
 func (r *RE) ReplaceAllStringFunc(src string, f func(string) string) string {
+	if !r.may(src) {
+		return src
+	}
 	return r.Regexp().ReplaceAllStringFunc(src, f)
 }
 func (r *RE) Split(s string, n int) []string { return r.Regexp().Split(s, n) }
