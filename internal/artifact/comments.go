@@ -108,6 +108,75 @@ type Thread struct {
 	Run      *Run      `json:"run,omitempty"`
 }
 
+// ListedThread is a thread as the viewer's list has it, for the version
+// the viewer shows.
+type ListedThread struct {
+	Thread
+	// Here is whether the thread is on the version shown; Home is the
+	// version it opens on from another: the one it was started on, or the
+	// newest when that one is unknown or gone
+	Here bool `json:"here"`
+	Home int  `json:"home"`
+}
+
+// ListThreads is ts as the viewer lists them on version n of a. A
+// comment is about the version it was made on, so a thread is on that
+// one, and on each one its conversation went on to: the version that was
+// the newest when an agent answered, the one its run published, and,
+// while a run waits or works, the newest now (the agent publishes before
+// it answers, and the viewer moves there at once). Of those, only the
+// ones that came out after the thread was started: a comment made on an
+// old version isn't brought to a newer one that was there already. A
+// version the page saved itself is the viewer's own work on the page,
+// not a new one to review: it keeps the threads of the version before.
+func ListThreads(a *Artifact, ts []Thread, n int) []ListedThread {
+	vs := a.Versions
+	// from: the version n goes on from, by the page's own saves alone
+	from := n
+	for i := len(vs) - 1; i > 0; i-- {
+		if vs[i].N == from && vs[i].Agent == PageAgent {
+			from = vs[i-1].N
+		}
+	}
+	out := make([]ListedThread, 0, len(ts))
+	for _, t := range ts {
+		l := ListedThread{Thread: t, Home: t.Version}
+		if t.Version <= 0 || a.Version(t.Version) == nil {
+			l.Home = a.Latest().N
+		}
+		on := func(v int) { l.Here = l.Here || from <= v && v <= n }
+		on(l.Home)
+		// a publish is stamped in whole milliseconds (nextStamp)
+		start := t.Created.Truncate(time.Millisecond)
+		newestAt := func(when time.Time) {
+			i, _ := slices.BinarySearchFunc(vs, when, func(v Version, when time.Time) int {
+				if v.At.After(when) {
+					return 1
+				}
+				return -1
+			})
+			if i > 0 && !vs[i-1].At.Before(start) {
+				on(vs[i-1].N)
+			}
+		}
+		for _, c := range t.Comments {
+			if c.Agent != "" {
+				newestAt(c.At)
+			}
+		}
+		if r := t.Run; r != nil {
+			if r.Version > 0 {
+				on(r.Version)
+			}
+			if r.State == "waiting" || r.State == "working" {
+				newestAt(time.Now())
+			}
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 // CommentError is a comment call refused, with the contract's code.
 type CommentError struct {
 	Code, Message string

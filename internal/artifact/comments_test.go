@@ -5,8 +5,10 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func commentCode(err error) string {
@@ -78,6 +80,72 @@ func TestCommentThreads(t *testing.T) {
 	}
 	if err := Resolve(a.ID, th.ID, false); commentCode(err) != "not_found" {
 		t.Fatalf("a gone thread: %v", err)
+	}
+}
+
+// Which threads a version shows: the ones started on it, and the ones
+// whose conversation went on to it. The rest say the version they open on.
+func TestListThreads(t *testing.T) {
+	day := time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC)
+	hour := func(h int) time.Time { return day.Add(time.Duration(h) * time.Hour) }
+	// versions 1 to 5, an hour apart from 0:00; page: the ones it saved
+	art := func(page ...int) *Artifact {
+		a := &Artifact{ID: "a1"}
+		for n := 1; n <= 5; n++ {
+			v := Version{N: n, At: hour(n - 1), Agent: "claude"}
+			if slices.Contains(page, n) {
+				v.Agent = PageAgent
+			}
+			a.Versions = append(a.Versions, v)
+		}
+		return a
+	}
+	min := func(h, m int) time.Time { return hour(h).Add(time.Duration(m) * time.Minute) }
+	you := func(at time.Time) Comment { return Comment{Author: "u", At: at} }
+	bot := func(at time.Time) Comment { return Comment{Author: "agent:claude", Agent: "claude", At: at} }
+	for _, c := range []struct {
+		why  string
+		a    *Artifact
+		t    Thread
+		on   []int
+		home int
+	}{
+		{"a comment stays on its version", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}}, []int{2}, 2},
+		{"your own reply takes it nowhere", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5)), you(min(3, 5))}}, []int{2}, 2},
+		{"the agent's answer takes it to the version it published", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5)), bot(min(2, 1))}, Run: &Run{State: "done", Version: 3}}, []int{2, 3}, 2},
+		{"so does an answer with no run", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5)), bot(min(2, 1))}}, []int{2, 3}, 2},
+		{"and a run that published and said nothing", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}, Run: &Run{State: "failed", Version: 3}}, []int{2, 3}, 2},
+		{"a second round keeps the first one's version", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5)), bot(min(2, 1)), you(min(2, 9)), bot(min(3, 1))}, Run: &Run{State: "done", Version: 4}}, []int{2, 3, 4}, 2},
+		{"a run at work is on the newest", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}, Run: &Run{State: "working"}}, []int{2, 5}, 2},
+		{"a run waiting too", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}, Run: &Run{State: "waiting"}}, []int{2, 5}, 2},
+		{"one that published nothing leaves it", art(), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}, Run: &Run{State: "done"}}, []int{2}, 2},
+		{"a comment on an old version isn't on a newer one that was there", art(), Thread{Version: 1, Created: min(6, 0), Comments: []Comment{you(min(6, 0)), bot(min(6, 9))}, Run: &Run{State: "working"}}, []int{1}, 1},
+		{"published in the millisecond it was started", art(), Thread{Version: 2, Created: hour(2).Add(300 * time.Microsecond), Comments: []Comment{bot(min(2, 1))}}, []int{2, 3}, 2},
+		{"no version: the newest", art(), Thread{Created: min(1, 5), Comments: []Comment{you(min(1, 5))}}, []int{5}, 5},
+		{"a version that is gone: the newest", art(), Thread{Version: 9, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}}, []int{5}, 5},
+		{"the page's own saves keep it", art(3, 4), Thread{Version: 2, Created: min(1, 5), Comments: []Comment{you(min(1, 5))}}, []int{2, 3, 4}, 2},
+		{"from there on, not before", art(3, 4), Thread{Version: 3, Created: min(2, 5), Comments: []Comment{you(min(2, 5))}}, []int{3, 4}, 3},
+		{"a first version the page saved", art(1, 2), Thread{Version: 1, Created: min(0, 5), Comments: []Comment{you(min(0, 5))}}, []int{1, 2}, 1},
+	} {
+		var on []int
+		for n := 1; n <= 5; n++ {
+			l := ListThreads(c.a, []Thread{c.t}, n)
+			if len(l) != 1 || l[0].Home != c.home {
+				t.Fatalf("%s: on version %d: %+v, want home %d", c.why, n, l, c.home)
+			}
+			if l[0].Here {
+				on = append(on, n)
+			}
+		}
+		if !slices.Equal(on, c.on) {
+			t.Errorf("%s: on %v, want %v", c.why, on, c.on)
+		}
+		if !slices.Contains(on, c.home) {
+			t.Errorf("%s: it opens on %d, which doesn't show it", c.why, c.home)
+		}
+	}
+	if b, _ := json.Marshal(ListThreads(art(), nil, 5)); string(b) != "[]" {
+		t.Fatalf("no threads: %s", b)
 	}
 }
 

@@ -328,7 +328,12 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
-		artifact.SetRun(id, tid, nil)
+		// stopped: it shows no run, but one that had published keeps its
+		// version, which the thread is on (artifact.ListThreads)
+		if run.Version == 0 {
+			run = nil
+		}
+		artifact.SetRun(id, tid, run)
 		return
 	case err != nil:
 		run.State, run.Error = "failed", oneLineErr(err)

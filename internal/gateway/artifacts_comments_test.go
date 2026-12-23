@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -409,6 +410,147 @@ func TestArtifactCommentSend(t *testing.T) {
 		t.Fatalf("after stop: %+v %+v", th, th.Run)
 	}
 	close(hold)
+}
+
+// The viewer's list says which threads are on the version shown, and which
+// version each other one opens on: a comment stays on its version, one the
+// agent took up goes on to what it published, from the publish on, through
+// the answer and after a Stop. An agent reads every thread, whatever its
+// version.
+func TestArtifactCommentsByVersion(t *testing.T) {
+	h := artifacts(t)
+	dir := t.TempDir()
+	said, isErr := artifactsCall(t, h, artifactPublishTool, map[string]any{"html": "<!doctype html><title>Board</title><p>x"}, "User-Agent", "claude-cli/2.1.0 (external, cli)", MemoryCwdHeader, dir)
+	if isErr {
+		t.Fatalf("publish: %s", said)
+	}
+	id := publishedID(t, said)
+	look, ses, run := sendLook, sendSessions, sendRun
+	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	sendLook = func(ag string) string {
+		if ag == "claude" {
+			return "/fake/claude"
+		}
+		return ""
+	}
+	sendSessions = func() []sessions.Session { return nil }
+	// the agent publishes, says so, and answers when it's told to
+	published, answer := make(chan int, 1), make(chan struct{})
+	sendRun = func(ctx context.Context, _, _ string, _ []string, _ string, _ ...string) ([]byte, []byte, error) {
+		a, err := artifact.PublishPage(artifact.Publish{ID: id, Page: []byte("<!doctype html><title>Board</title><h1>x"), Agent: "claude"})
+		if err != nil {
+			return nil, nil, err
+		}
+		published <- a.Latest().N
+		select {
+		case <-answer:
+			return []byte(`{"type":"result","result":"Made it a heading.","is_error":false}`), nil, nil
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+	shell, _ := artifact.ShellToken(id)
+	call := func(body map[string]any) map[string]any {
+		t.Helper()
+		body["t"] = shell
+		code, out := commentCall(h, id, body)
+		if code != 200 {
+			t.Fatalf("%v: %d %v", body, code, out)
+		}
+		return out
+	}
+	// what version n lists (0: the newest): a thread's text, and where it
+	// is when it isn't there
+	list := func(n int) string {
+		t.Helper()
+		var on []string
+		for _, x := range call(map[string]any{"op": "list", "version": n})["threads"].([]any) {
+			th := x.(map[string]any)
+			said := th["comments"].([]any)[0].(map[string]any)["text"].(string)
+			if th["here"] != true {
+				said += fmt.Sprint("@", th["home"])
+			}
+			on = append(on, said)
+		}
+		return strings.Join(on, " ")
+	}
+	until := func(why string, ok func(artifact.Thread) bool, tid string) artifact.Thread {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if th, _ := artifact.GetThread(id, tid); ok(th) {
+				return th
+			}
+		}
+		th, _ := artifact.GetThread(id, tid)
+		t.Fatalf("%s: %+v %+v", why, th, th.Run)
+		return th
+	}
+	next := func() int {
+		t.Helper()
+		select {
+		case n := <-published:
+			return n
+		case <-time.After(20 * time.Second):
+			t.Fatal("the agent published nothing")
+			return 0
+		}
+	}
+
+	call(map[string]any{"op": "create", "text": "plain", "version": 1})
+	if _, err := artifact.StartThread(id, artifact.NewThread{Text: "lost", Version: 9, Author: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(0); got != "plain lost" {
+		t.Fatalf("with one version: %s", got)
+	}
+	// sent on 1, and answered with 2: on 2 from the moment it is out
+	tid := call(map[string]any{"op": "create", "text": "sent", "version": 1, "send": true})["threadId"].(string)
+	if n := next(); n != 2 {
+		t.Fatalf("published %d", n)
+	}
+	if got := list(0); got != "plain@1 lost sent" {
+		t.Fatalf("version 2, the agent at work: %s", got)
+	}
+	answer <- struct{}{}
+	until("answered", func(th artifact.Thread) bool { return th.Run != nil && th.Run.State == "done" }, tid)
+	for n, want := range map[int]string{0: "plain@1 lost sent", 2: "plain@1 lost sent", 1: "plain lost@2 sent"} {
+		if got := list(n); got != want {
+			t.Fatalf("version %d, answered: %s, want %s", n, got, want)
+		}
+	}
+	// a second round, stopped once it had published 3: the run shows no
+	// more, and the thread is on 3
+	call(map[string]any{"op": "reply", "thread": tid, "text": "again", "send": true})
+	if n := next(); n != 3 {
+		t.Fatalf("published %d", n)
+	}
+	call(map[string]any{"op": "stop", "thread": tid})
+	if th := until("stopped", func(th artifact.Thread) bool { return th.Run == nil || th.Run.State != "working" }, tid); th.Run == nil || th.Run.State != "done" || th.Run.Version != 3 || len(th.Comments) != 3 {
+		t.Fatalf("stopped after it published: %+v %+v", th, th.Run)
+	}
+	for n, want := range map[int]string{0: "plain@1 lost sent", 2: "plain@1 lost@3 sent", 1: "plain lost@3 sent"} {
+		if got := list(n); got != want {
+			t.Fatalf("version %d, after a stop: %s, want %s", n, got, want)
+		}
+	}
+	// a pinned address lists its own version when it names none
+	if _, out := commentCall(h, id+"@1", map[string]any{"t": shell, "op": "list"}); out["threads"].([]any)[0].(map[string]any)["here"] != true {
+		t.Fatalf("pinned to 1: %v", out["threads"])
+	}
+
+	said, isErr = artifactsCall(t, h, artifactCommentsTool, map[string]any{"id": id, "action": "read"})
+	var got struct {
+		Threads []struct {
+			Version int
+			Run     *artifact.Run
+		}
+	}
+	if isErr || json.Unmarshal([]byte(said), &got) != nil || len(got.Threads) != 3 || got.Threads[0].Version != 1 || got.Threads[2].Version != 1 || got.Threads[2].Run == nil || got.Threads[2].Run.Version != 3 {
+		t.Fatalf("an agent reads: %v %s", isErr, said)
+	}
+	if said, isErr = artifactsCall(t, h, artifactReadTool, map[string]any{"id": id}); isErr || !strings.Contains(said, "comments: 3 open, 3 total") {
+		t.Fatalf("read_artifact: %v %s", isErr, said)
+	}
 }
 
 // A publisher's name, as each route records it, is the agent a comment

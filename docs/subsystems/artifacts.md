@@ -676,7 +676,8 @@ The viewer shell:
   place). A pin shows while its anchor is in the frame, dropped or moved
   to stay inside it at an edge (`drawPins`). A card replies, resolves, reopens and deletes (asking once);
   the list holds Open and Resolved and a composer for the whole page.
-  ⌘↩ posts, ⌘⇧↩ sends to the agent picked.
+  ⌘↩ posts, ⌘⇧↩ sends to the agent picked. Which threads show depends on
+  the version ([Comments by version](#comments-by-version)).
 - `<page>/_api/shell?t=<shell token>` is its stream: `{"comments":true}`
   when threads change, in this process or another, and `{"version":n}`
   when one is published, so a shell on the newest loads it and reloads
@@ -801,6 +802,43 @@ Sending to the agent:
   in the shell at once.
 - Not on usemagpie.ai: a shared copy has no shell and `comments`
   resolves null.
+
+### Comments by version
+
+Each version has its own comments (asked for by GeorgeGogoC on X):
+what was said about an old version doesn't cover the next one. The
+viewer's list answers every thread, each with `here`, whether it is on
+the version asked for, and `home`, the version it opens on from another
+(`ListThreads` in comments.go):
+
+- A thread is on the version it was started on, which is the one shown
+  when it was written (`startThread` in shell.js; #10729), pinned or not.
+- A conversation goes on with its reader. A thread is also on the
+  version its run published, on the one that was the newest when an
+  agent answered in it, and, while a run waits or works, on the newest
+  now: the agent publishes before it answers, and the viewer moves there
+  at once. These count only when the version came out after the thread
+  was started, so a comment on an old version, sent with a newer one out,
+  isn't brought to that one. A run stopped after it published keeps the
+  version (`sendOne`).
+- A version the page saved itself (`PageAgent`) isn't a new one to
+  review: it keeps the threads of the version before it.
+- A thread whose version is unknown or gone is on the newest.
+
+In the viewer (shell.js), `isHere` is what the pins and their numbers,
+the list with its Open and Resolved counts, the count on Comments, a
+`customAnchors` page's threads and the `ui` control's count go by. The
+other threads of the tab open are under the list, folded as Other
+versions (n), each with its `v<n>`; one opens its `home` at the thread
+(`versionURL` and `#comment=<threadId>`), and so does a link to it. Words
+not sent yet keep the viewer where it is: their box is focused instead
+(`unsent`). A card that is open stays open when the viewer moves to a
+version its thread isn't on. A thread without `here` is on every version.
+
+The agents' own reads aren't by version: `artifact_comments` gives every
+thread, with its `version` and `run`, and `read_artifact` counts them all.
+A shared copy keeps one page and its own comments, so it has none of
+this.
 
 ### Downloads
 
@@ -1422,7 +1460,8 @@ usemagpie.ai, so its visitors use it together
     `CheckAnchor`), voice dictation button in comment composer when
     browser `SpeechRecognition` is available, comments drawer author
     (`All` / `You` / `Agents`) and text filters, Copy comment deep-link
-    (`#comment=<threadId>`), and automatic deep-link opening on load.
+    (`#comment=<threadId>`), and automatic deep-link opening on load, on
+    a version the thread is on.
   - Live `room` Follow Me bar: when peers are online in a `room`
     declaring `followView: true`, `room.followControls()` resolves
     `"host"` inside the viewer shell and a top bar lets viewers follow

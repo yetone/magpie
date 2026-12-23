@@ -132,10 +132,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 	case "list":
 		var ts []artifact.Thread
 		if ts, err = artifact.Threads(id); err == nil {
-			if ts == nil {
-				ts = []artifact.Thread{}
-			}
-			out = map[string]any{"threads": ts, "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": who.ID, "customAnchors": pageAnchors(a, c.Version)}
+			out = map[string]any{"threads": artifact.ListThreads(a, ts, c.Version), "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": who.ID, "customAnchors": pageAnchors(a, c.Version)}
 		}
 	case "can":
 		out = map[string]any{"can": s.commentAgent(a).Can}
