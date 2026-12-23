@@ -102,14 +102,19 @@ func usageModelKey(model string, alias func(string) string) string {
 // by its own name, "prov/router → picked" and the picked one for a router's
 // call, alias and case folding applied to both.
 func pickedKey(prov, model, served string, alias func(string) string) (key, shown string) {
-	asked := model
+	name, shown := pickedName(model, served, alias)
+	return prov + "/" + name, shown
+}
+
+// pickedName is pickedKey's key after its "prov/", which ends in shown.
+func pickedName(model, served string, alias func(string) string) (name, shown string) {
+	p := Picked(model, served)
 	model = usageModelKey(model, alias)
-	p := Picked(asked, served)
 	if p == "" {
-		return prov + "/" + model, model
+		return model, model
 	}
 	p = usageModelKey(p, alias)
-	return prov + "/" + model + pickedArrow + p, p
+	return model + pickedArrow + p, p
 }
 
 // Asked is the router a Models group's calls asked for, when its Model is

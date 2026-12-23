@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -32,6 +33,31 @@ type summaryRun struct {
 	period         Period
 	historicalKeys map[string]bool
 	priceOf        func(Record) *catalog.Price
+	// key is the group key being looked up, written over by the next one
+	key []byte
+	// picked is pickedName's answers for the models of this run
+	picked map[askedModel]pickedModel
+}
+
+// askedModel is a call's model as asked for and as served.
+type askedModel struct{ model, served string }
+
+// pickedModel is how a call's model is named in its Models group: name is
+// the group's key after its provider, whose end shown is.
+type pickedModel struct{ name, shown string }
+
+// modelOf is pickedName for r, worked out once for each model of a run.
+func (u *summaryRun) modelOf(r *Record) pickedModel {
+	k := askedModel{r.Model, r.Served}
+	m, ok := u.picked[k]
+	if !ok {
+		m.name, m.shown = pickedName(r.Model, r.Served, u.alias)
+		if u.picked == nil {
+			u.picked = map[askedModel]pickedModel{}
+		}
+		u.picked[k] = m
+	}
+	return m
 }
 
 func newSummaryRun(p Period, now, first time.Time, historicalKeys map[string]bool) *summaryRun {
@@ -86,18 +112,24 @@ func newSummaryHosts() summaryHosts {
 	return summaryHosts{hosts: map[string]map[string]bool{}, accounts: map[string]bool{}}
 }
 
+// note keeps copies of r's strings, as groupSet.at does. A map takes the
+// string it is given for a key it has too, so only a new one is set.
 func (h summaryHosts) note(r Record, since time.Time) {
 	if r.IsRejected() || r.Time.Before(since) {
 		return
 	}
-	if r.Account() != "" {
-		h.accounts[r.Provider] = true
+	if !h.accounts[r.Provider] && r.Account() != "" {
+		h.accounts[strings.Clone(r.Provider)] = true
 	}
 	if r.Host != "" {
-		if h.hosts[r.Provider] == nil {
-			h.hosts[r.Provider] = map[string]bool{}
+		ws := h.hosts[r.Provider]
+		if ws == nil {
+			ws = map[string]bool{}
+			h.hosts[strings.Clone(r.Provider)] = ws
 		}
-		h.hosts[r.Provider][who(r.Host)] = true
+		if w := who(r.Host); !ws[w] {
+			ws[strings.Clone(w)] = true
+		}
 	}
 }
 
@@ -153,22 +185,35 @@ type groupSet struct {
 	own  map[string]*Group
 }
 
-// at is the group of k to count into, made by mk when there is none.
-func (g *groupSet) at(k string, mk func() Group) *Group {
-	if x := g.own[k]; x != nil {
+// at is the group of k to count into, made by mk when there is none. mk is
+// given k as a string of its own and cuts the group's strings from it: a
+// string of a record is cut from its block's, 18 to 48 KB of text that
+// stays in memory as long as any string of it is held. A month's summary
+// held a session's id here and a model's name there, and with them the
+// text of most of the month's blocks.
+func (g *groupSet) at(k []byte, mk func(key string) Group) *Group {
+	if x := g.own[string(k)]; x != nil {
 		return x
 	}
+	key := string(k)
 	var x Group
-	if b := g.base[k]; b != nil {
+	if b := g.base[key]; b != nil {
 		x = *b
 	} else {
-		x = mk()
+		x = mk(key)
 	}
 	if g.own == nil {
 		g.own = map[string]*Group{}
 	}
-	g.own[k] = &x
+	g.own[key] = &x
 	return &x
+}
+
+// keepName sets a name the calls of a group carry, as a copy.
+func keepName(name *string, now string) {
+	if *name != now {
+		*name = strings.Clone(now)
+	}
 }
 
 func (g *groupSet) list() []Group {
@@ -288,41 +333,52 @@ func (c *summaryCounts) add(u *summaryRun, k *summaryKeying, r Record) {
 		c.count(&c.series[i].Totals, r, pr)
 	}
 	id := ReportedAs(r.Agent) // one kept before magpie knew the agent by name
-	a := c.agents.at(id, func() Group { return Group{ID: id} })
+	u.key = append(u.key[:0], id...)
+	a := c.agents.at(u.key, func(key string) Group { return Group{ID: key} })
 	c.count(&a.Totals, r, pr)
 	if r.Time.After(a.Last) {
 		a.Last = r.Time
 	}
 	// a router's calls by the model that answered (Picked)
-	key, model := pickedKey(r.Provider, r.Model, r.Served, u.alias)
-	host := ""
+	model := u.modelOf(&r)
+	prov := len(r.Provider)
+	u.key = append(append(append(u.key[:0], r.Provider...), '/'), model.name...)
+	named, host := len(u.key), 0
 	if w := who(r.Host); w != "" && (k.manyHosts[r.Provider] || w != k.goesNow[r.Provider]) {
-		key, host = key+" @ "+w, w
+		u.key = append(append(u.key, " @ "...), w...)
+		host = len(w)
 	}
-	m := c.models.at(key, func() Group { return Group{ID: key, Provider: r.Provider, Model: model, Host: host} })
+	m := c.models.at(u.key, func(key string) Group {
+		return Group{ID: key, Provider: key[:prov], Model: key[named-len(model.shown) : named], Host: key[len(key)-host:]}
+	})
 	c.count(&m.Totals, r, pr)
 	m.addOwn(r, pr)
 	if r.CallerKeyID != "" {
-		g := c.callerKeys.at(r.CallerKeyID, func() Group { return Group{ID: r.CallerKeyID, CallerKeyID: r.CallerKeyID} })
-		g.CallerKeyName = r.CallerKeyName
+		u.key = append(u.key[:0], r.CallerKeyID...)
+		g := c.callerKeys.at(u.key, func(key string) Group { return Group{ID: key, CallerKeyID: key} })
+		keepName(&g.CallerKeyName, r.CallerKeyName)
 		c.count(&g.Totals, r, pr)
 	}
 	if k.keyProviders[r.Provider] {
-		g := c.keys.at(r.Provider+"#"+r.ProviderKeyID, func() Group {
-			return Group{ID: r.Provider + "#" + r.ProviderKeyID, Provider: r.Provider, ProviderKeyID: r.ProviderKeyID}
+		u.key = append(append(append(u.key[:0], r.Provider...), '#'), r.ProviderKeyID...)
+		g := c.keys.at(u.key, func(key string) Group {
+			return Group{ID: key, Provider: key[:prov], ProviderKeyID: key[prov+1:]}
 		})
-		g.ProviderKeyName = r.ProviderKeyName
+		keepName(&g.ProviderKeyName, r.ProviderKeyName)
 		c.count(&g.Totals, r, pr)
 		g.addOwn(r, pr)
 	}
 	if k.accountProviders[r.Provider] {
-		who := r.Account()
-		g := c.accounts.at(r.Provider+"@"+who, func() Group { return Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who} })
+		u.key = append(append(append(u.key[:0], r.Provider...), '@'), r.Account()...)
+		g := c.accounts.at(u.key, func(key string) Group {
+			return Group{ID: key, Provider: key[:prov], Account: key[prov+1:]}
+		})
 		c.count(&g.Totals, r, pr)
 		g.addOwn(r, pr)
 	}
 	if r.Session != "" {
-		g := c.sessions.at(id+"|"+r.Session, func() Group { return Group{ID: r.Session, Agent: id} })
+		u.key = append(append(append(u.key[:0], id...), '|'), r.Session...)
+		g := c.sessions.at(u.key, func(key string) Group { return Group{ID: key[len(id)+1:], Agent: key[:len(id)]} })
 		c.count(&g.Totals, r, pr)
 	}
 }
