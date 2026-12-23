@@ -373,6 +373,10 @@ func OpenCodeGoAllowanceForTest(reply []byte, now time.Time) Allowance {
 // subscription. search.hourly, when present beside a plan window, is shown
 // aside so it does not gate model routing. A usage-based-only key has no
 // active limit and returns no windows (no card).
+//
+// The plan's own windows come back bit by bit ("nextRegenPercent",
+// "tickPercent"): nextRegenAt and nextTickAt are the next bit, not a reset
+// of the whole, so they are marked Rolls and no pace is told of them.
 func readSyntheticPlan(b []byte) (string, []QuotaWindow, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(b, &raw); err != nil {
@@ -424,7 +428,7 @@ func readSyntheticPlan(b []byte) (string, []QuotaWindow, error) {
 	switch {
 	case r.PlanWeeklyLimit != nil && r.PlanWeeklyLimit.PercentRemaining != nil:
 		used := clampPct(100 - *r.PlanWeeklyLimit.PercentRemaining)
-		w := QuotaWindow{Name: "7 days", Span: 7 * 24 * time.Hour, Used: used}
+		w := QuotaWindow{Name: "7 days", Span: 7 * 24 * time.Hour, Used: used, Rolls: true}
 		if used > 0 {
 			w.ResetsAt = parseTime(r.PlanWeeklyLimit.NextRegenAt)
 		}
@@ -435,7 +439,7 @@ func readSyntheticPlan(b []byte) (string, []QuotaWindow, error) {
 			if !l.Limited {
 				used = clampPct((*l.Max - *l.Remaining) / *l.Max * 100)
 			}
-			w := QuotaWindow{Name: "5 hours", Span: 5 * time.Hour, Used: used}
+			w := QuotaWindow{Name: "5 hours", Span: 5 * time.Hour, Used: used, Rolls: true}
 			if used > 0 {
 				w.ResetsAt = parseTime(l.NextTickAt)
 			}
@@ -443,7 +447,7 @@ func readSyntheticPlan(b []byte) (string, []QuotaWindow, error) {
 		}
 		if l := r.WeeklyTokenLimit; l != nil && l.PercentRemaining != nil {
 			used := clampPct(100 - *l.PercentRemaining)
-			w := QuotaWindow{Name: "7 days", Span: 7 * 24 * time.Hour, Used: used}
+			w := QuotaWindow{Name: "7 days", Span: 7 * 24 * time.Hour, Used: used, Rolls: true}
 			if used > 0 {
 				w.ResetsAt = parseTime(l.NextRegenAt)
 			}

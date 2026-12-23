@@ -210,6 +210,12 @@ type QuotaWindow struct {
 	// ResetsAt it places an even pace through the window, which the card's
 	// Pace number is measured from (fflake33).
 	StartsAt *time.Time `json:"startsAt,omitempty"`
+	// Rolls is a window whose use comes back bit by bit, not all at once at
+	// a reset: ResetsAt is then only when the next bit does (Synthetic's
+	// nextRegenAt and nextTickAt). It has no start, so no share of its time
+	// is ever gone by: nothing measures a pace by it (Pace,
+	// WithWindowStarts). Kept with the reading, as Span isn't.
+	Rolls bool `json:"rolls,omitempty"`
 	// Period is, for the GUI only (WithWindowPeriods), how long the window
 	// runs in seconds, as magpie knows it (Length): the Usage table puts
 	// a window in the column of its length, whatever its name (LotusDecoder

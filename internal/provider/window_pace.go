@@ -7,10 +7,10 @@ import "time"
 // is used less the share of the window gone by. +12 is twelve points more
 // used than an even pace would have used by now, so at this rate the
 // window runs out before it resets; -8 is eight points to spare. ok is
-// false for a window with no limit, or whose start or reset isn't known,
-// or when now is outside it.
+// false for a window with no limit, one whose use comes back bit by bit
+// (Rolls), one whose start or reset isn't known, or when now is outside it.
 func (w QuotaWindow) Pace(readAt, now time.Time) (pace float64, ok bool) {
-	if w.Unlimited {
+	if w.Unlimited || w.Rolls {
 		return 0, false
 	}
 	start, end, ok := w.Bounds(readAt)
@@ -70,7 +70,7 @@ func WithWindowStarts(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota
 		if len(q.Windows) > 0 {
 			ws := make([]QuotaWindow, len(q.Windows))
 			for j, w := range q.Windows {
-				if w.StartsAt == nil && !w.Unlimited {
+				if w.StartsAt == nil && !w.Unlimited && !w.Rolls {
 					if start, _, ok := w.Bounds(readAt); ok {
 						w.StartsAt = &start
 					}

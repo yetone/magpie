@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -193,6 +194,47 @@ func TestReadSyntheticPlan(t *testing.T) {
 	for _, bad := range []string{`null`, `not-json`, `{"error":"Invalid API Key."}`} {
 		if _, _, err := readSyntheticPlan([]byte(bad)); err == nil {
 			t.Errorf("bad payload %s should error", bad)
+		}
+	}
+}
+
+// The plan's own windows come back bit by bit, so nextRegenAt and
+// nextTickAt are no reset of the whole: no start is worked out from them and
+// no pace is told (the card's line for the time gone by stood hours or days
+// from the window's end whatever was used). A legacy subscription, which
+// renews all at once, keeps both.
+func TestSyntheticRollingWindowsHaveNoPace(t *testing.T) {
+	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		body string
+		pace bool
+	}{
+		"plan week":     {`{"planWeeklyLimit":{"nextRegenAt":"2026-11-21T20:00:00Z","percentRemaining":40,"nextRegenPercent":10}}`, false},
+		"5 hours":       {`{"rollingFiveHourLimit":{"remaining":27,"max":135,"nextTickAt":"2026-11-21T08:10:00Z","tickPercent":0.1}}`, false},
+		"earlier plan":  {`{"weeklyTokenLimit":{"nextRegenAt":"2026-11-21T20:00:00Z","percentRemaining":75}}`, false},
+		"legacy renews": {`{"subscription":{"limit":135,"requests":27,"renewsAt":"2026-11-21T10:00:00Z"}}`, true},
+	} {
+		_, ws, err := readSyntheticPlan([]byte(c.body))
+		if err != nil || len(ws) != 1 {
+			t.Fatalf("%s: err=%v ws=%+v", name, err, ws)
+		}
+		if ws[0].ResetsAt == nil {
+			t.Errorf("%s: when more comes back is not told: %+v", name, ws[0])
+		}
+		// as kept on disk and read again, too: Span isn't kept
+		b, _ := json.Marshal(ws[0])
+		var kept QuotaWindow
+		if err := json.Unmarshal(b, &kept); err != nil {
+			t.Fatal(err)
+		}
+		for how, w := range map[string]QuotaWindow{"read": ws[0], "kept": kept} {
+			if pace, ok := w.Pace(now, now); ok != c.pace {
+				t.Errorf("%s, %s: pace %v %v, want told %v", name, how, pace, ok, c.pace)
+			}
+			got := WithWindowStarts([]SubscriptionQuota{{Windows: []QuotaWindow{w}}}, now)[0].Windows[0]
+			if (got.StartsAt != nil) != c.pace {
+				t.Errorf("%s, %s: start %v, want told %v", name, how, got.StartsAt, c.pace)
+			}
 		}
 	}
 }
