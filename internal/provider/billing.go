@@ -70,7 +70,7 @@ func (p Provider) BillingKind() string {
 		return p.Billing
 	}
 	if p.Account != nil {
-		if p.keyedPlugin() {
+		if p.keyedPlugin() || p.walletPlugin() {
 			return BillingPAYG
 		}
 		return BillingPlan
@@ -126,11 +126,11 @@ func keyPlans(p Provider) []string {
 // "Plan"). The community's plugins serve subscriptions, some of them by a
 // key, and so does one in a retired built-in's place.
 func (p Provider) keyedPlugin() bool {
-	if !p.IsPlugin() {
+	if !p.othersPlugin() {
 		return false
 	}
 	pp := p.Account.plugin
-	if !pp.TakesAPIKey() || plugin.Official(plugin.Name(pp.Spec)) || PluginServes(pp.ID) {
+	if !pp.TakesAPIKey() {
 		return false
 	}
 	for _, a := range pp.Accounts {
@@ -139,4 +139,64 @@ func (p Provider) keyedPlugin() bool {
 		}
 	}
 	return pp.AuthType == "api"
+}
+
+// othersPlugin is whether p's account is one of a plugin that isn't the
+// community's, nor in a retired built-in's place.
+func (p Provider) othersPlugin() bool {
+	return p.IsPlugin() && !plugin.Official(plugin.Name(p.Account.plugin.Spec)) && !PluginServes(p.Account.plugin.ID)
+}
+
+// walletPlugin is whether p's account, signed in to somebody else's plugin
+// any way but by a key, is paid from a wallet as far as its last reading
+// tells: money left, and no plan's window beside it (chen on Discord:
+// OmniAi's plugin signs in by the browser, says "余额 12.34 USD", and read
+// "Plan"). It asks nothing: an account not read yet is what it was.
+func (p Provider) walletPlugin() bool {
+	if !p.othersPlugin() {
+		return false
+	}
+	agent, user := pluginAgent(*p.Account.plugin), p.Account.User
+	if e, ok := loginReadingKnown(Login{Agent: agent, User: user}); ok && (e.q.Kind != "" || len(e.q.Windows) > 0) {
+		return walletOnly(e.q)
+	}
+	q, ok := lastReading(PluginID(p.Account.plugin.ID) + "/" + strings.ToLower(user))
+	return ok && walletOnly(q)
+}
+
+// walletOnly is whether q tells money left and nothing of a plan: the kind
+// of card the plugin says it is, else a window with a balance in a
+// currency, and none that counts a share. Rows that are only text (what was
+// spent today, a check-in) say neither; credits, and a balance in words
+// alone, could be a plan's.
+func walletOnly(q SubscriptionQuota) bool {
+	switch q.Kind {
+	case "balance":
+		return true
+	case "subscription", "plan":
+		return false
+	}
+	wallet := false
+	for _, w := range q.Windows {
+		switch {
+		case w.Balance != nil:
+			if !isCurrency(w.Unit) {
+				return false
+			}
+			wallet = true
+		case w.Text || w.noShare:
+		default:
+			return false
+		}
+	}
+	return wallet
+}
+
+// isCurrency is whether unit is money: a currency's code or sign.
+func isCurrency(unit string) bool {
+	switch strings.ToUpper(strings.TrimSpace(unit)) {
+	case "USD", "CNY", "RMB", "EUR", "GBP", "JPY", "HKD", "TWD", "KRW", "SGD", "$", "US$", "¥", "￥", "元", "€", "£":
+		return true
+	}
+	return false
 }

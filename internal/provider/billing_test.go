@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
 )
@@ -60,8 +62,9 @@ func TestBillingKind(t *testing.T) {
 }
 
 // An API key given to somebody else's plugin is pay as you go; signed in
-// to it by OAuth, a plan, and so is every account of the community's own
-// plugins, by a key or not (chen on Discord: two relays read "Plan").
+// to it by OAuth, a plan until its usage tells a wallet (below), and so is
+// every account of the community's own plugins, by a key or not (chen on
+// Discord: two relays read "Plan").
 func TestBillingKindOfPlugins(t *testing.T) {
 	key, oauth := plugin.Method{Type: "api"}, plugin.Method{Type: "oauth"}
 	at := func(id, spec, login string, methods ...plugin.Method) Provider {
@@ -89,6 +92,73 @@ func TestBillingKindOfPlugins(t *testing.T) {
 	} {
 		if got := c.p.BillingKind(); got != c.want {
 			t.Errorf("%s: BillingKind = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// An account signed in to somebody else's plugin by the browser, whose usage
+// tells money left and no plan's window, is pay as you go (chen on Discord:
+// OmniAi's says "余额 12.34 USD" and read "Plan"). It is known from the
+// reading held and, after a restart, from the one kept on disk.
+func TestBillingKindOfPluginWallet(t *testing.T) {
+	isolate(t)
+	at := func(id, spec string) Provider {
+		return Provider{ID: id, Account: &Account{Agent: "plugin", User: "Me@x.com", pluginKey: id, plugin: &plugin.Provider{
+			ID: id, Spec: spec, Methods: []plugin.Method{{Type: "oauth"}, {Type: "api"}}, AuthType: "oauth",
+			Accounts: []plugin.Account{{Key: id, Type: "oauth"}},
+		}}}
+	}
+	left, used := 12.34, 40.0
+	money := func(unit string) plugin.UsageWindow {
+		return plugin.UsageWindow{Name: "账户余额", Balance: &left, Unit: unit}
+	}
+	today := plugin.UsageWindow{Name: "今日消费", Display: "$0.40", Aside: true}
+	week := plugin.UsageWindow{Name: "Weekly", Used: &used}
+	const theirs = "magpie-plugin-omniai@1.0.2"
+	for i, c := range []struct {
+		name, spec string
+		usage      *plugin.Usage
+		want       string
+	}{
+		{"not read yet", theirs, nil, BillingPlan},
+		{"a wallet, and what was spent today", theirs, &plugin.Usage{Plan: "钱包余额", Balance: "12.34 USD", Windows: []plugin.UsageWindow{money("USD"), today}}, BillingPAYG},
+		{"a wallet in yuan", theirs, &plugin.Usage{Windows: []plugin.UsageWindow{money("¥")}}, BillingPAYG},
+		{"a wallet beside a plan's week", theirs, &plugin.Usage{Windows: []plugin.UsageWindow{money("USD"), week}}, BillingPlan},
+		{"credits", theirs, &plugin.Usage{Windows: []plugin.UsageWindow{money("credits")}}, BillingPlan},
+		{"text alone", theirs, &plugin.Usage{Windows: []plugin.UsageWindow{today}}, BillingPlan},
+		{"a plan's week", theirs, &plugin.Usage{Windows: []plugin.UsageWindow{week}}, BillingPlan},
+		{"said to be a balance", theirs, &plugin.Usage{Kind: "balance", Balance: "12.34 USD"}, BillingPAYG},
+		{"said to be a plan", theirs, &plugin.Usage{Kind: "plan", Windows: []plugin.UsageWindow{money("USD")}}, BillingPlan},
+		{"the community's", "@magpie-community/opencode-x-auth@0.1.2", &plugin.Usage{Windows: []plugin.UsageWindow{money("USD")}}, BillingPlan},
+	} {
+		p := at(fmt.Sprintf("wallet%d", i), c.spec)
+		if c.usage == nil {
+			if got := p.BillingKind(); got != c.want {
+				t.Errorf("%s: BillingKind = %q, want %q", c.name, got, c.want)
+			}
+			continue
+		}
+		q := quotaOfPlugin(SubscriptionQuota{}, *c.usage)
+		key := pluginAgent(*p.Account.plugin) + "/me@x.com"
+		loginUsageCache.Lock()
+		if loginUsageCache.m == nil {
+			loginUsageCache.m = map[string]loginUsageEntry{}
+		}
+		loginUsageCache.m[key] = loginUsageEntry{at: time.Now(), q: q, read: q}
+		loginUsageCache.Unlock()
+		if got := p.BillingKind(); got != c.want {
+			t.Errorf("%s, held: BillingKind = %q, want %q", c.name, got, c.want)
+		}
+		loginUsageCache.Lock()
+		delete(loginUsageCache.m, key)
+		loginUsageCache.Unlock()
+		q.Provider = p.ID
+		keepLast(q, "Me@x.com")
+		lastQuotas.Lock()
+		lastQuotas.m, lastQuotas.loaded = nil, false
+		lastQuotas.Unlock()
+		if got := p.BillingKind(); got != c.want {
+			t.Errorf("%s, kept on disk: BillingKind = %q, want %q", c.name, got, c.want)
 		}
 	}
 }
