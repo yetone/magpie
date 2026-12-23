@@ -63,20 +63,27 @@ func ownCallIDsOut(p provider.Provider, proto provider.Protocol, body []byte) []
 	if p.IsRemoteMagpie() || !markedBody(body) {
 		return body
 	}
-	// own puts the id under key of m as ownCallID has it; true when it
-	// changed
-	own := func(m map[string]json.RawMessage, key string) bool {
+	return mapCallIDs(proto, body, ownCallID, nil)
+}
+
+// mapCallIDs is a body of proto with every call's id and every result's as
+// call has them, and a Responses item's own id as item has it where one is
+// given; the rest byte for byte.
+func mapCallIDs(proto provider.Protocol, body []byte, call, item func(string) string) []byte {
+	// put puts the id under key of m as as has it; true when it changed
+	put := func(m map[string]json.RawMessage, key string, as func(string) string) bool {
 		var id string
 		if m == nil || decodeJSON(m[key], &id) != nil || id == "" {
 			return false
 		}
-		o := ownCallID(id)
+		o := as(id)
 		if o == id {
 			return false
 		}
 		m[key], _ = marshalPlain(o)
 		return true
 	}
+	own := func(m map[string]json.RawMessage, key string) bool { return put(m, key, call) }
 	switch proto {
 	case provider.Anthropic:
 		return editMessages(body, []string{"content"}, func(m map[string]json.RawMessage) bool {
@@ -121,6 +128,9 @@ func ownCallIDsOut(p provider.Provider, proto provider.Protocol, body []byte) []
 			changed := false
 			for _, it := range items {
 				changed = own(it, "call_id") || changed
+				if item != nil && it["call_id"] != nil {
+					changed = put(it, "id", item) || changed
+				}
 			}
 			return changed
 		})

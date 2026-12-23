@@ -3382,6 +3382,14 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		// Infinitary refuses a reply over a call id such as Kimi's: it is
+		// given one it takes, and the vendor its own (infinitary_ids.go)
+		if agentOf(r) == "infinitary" {
+			body = vendorCallIDs(from, body)
+			reply := &infinitaryReply{ResponseWriter: w, from: from}
+			defer reply.end()
+			w = reply
+		}
 		// a Responses request sent here, as Cursor's agent sends one on
 		// the user's own OpenAI key and base URL: the Chat request it
 		// means, for everything below (chat_responses_body.go)
