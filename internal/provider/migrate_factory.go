@@ -14,7 +14,7 @@ import (
 func init() {
 	movers["factory"] = &mover{
 		pkg:    "@magpie-community/opencode-factory-auth",
-		min:    "0.1.70", // 0.1.70: a renewal whose lock fails renews nothing instead of spending the refresh token again (plugins#2156); 0.1.69: droid 1.38.0's Gemini Helium, Inkling 2 Small, Mistral 5 Flash and Nano, and GLM-5.4; the plugin's model list is fixed in each version (droid has no endpoint that lists models), so a refresh can't bring a new model in and only this min does; the reasons for earlier mins are in this line's git history
+		min:    "0.1.72", // 0.1.72: droid 1.39.0's Opus 5.6, Sonnet 5.6 and DeepSeek V4.1 Flash 1214; the plugin's model list is fixed in each version (droid has no endpoint that lists models), so a refresh can't bring a new model in and only this min does; the reasons for earlier mins are in this line's git history
 		agents: []string{"factory"},
 		out: func() ([]Moving, error) {
 			ls := factoryLogins()
