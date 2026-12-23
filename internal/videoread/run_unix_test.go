@@ -160,28 +160,61 @@ func TestNotARegularFile(t *testing.T) {
 	}
 }
 
-// scripts are an ffmpeg and an ffprobe that write down what they are asked.
-func scripts(t *testing.T) (log string) {
+// scripts puts an ffmpeg and an ffprobe in dir that write down what they are
+// asked, and answer that any video is two pictures and two seconds of sound.
+func scripts(t *testing.T, dir string) (log string) {
 	t.Helper()
-	dir := t.TempDir()
-	log = filepath.Join(dir, "log")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log = filepath.Join(t.TempDir(), "log")
 	for name, says := range map[string]string{
-		"ffprobe": `case "$*" in *packet=*) printf '0.0,K__\n1.0,___\n';; *) echo '{"streams":[{"index":0,"codec_type":"video","width":2,"height":2},{"index":1,"codec_type":"audio"}],"format":{"duration":"2.0"}}';; esac`,
+		"ffprobe": `case "$*" in *packet=*) printf '0.0,0.0,K__\n1.0,1.0,___\n';; *) echo '{"streams":[{"index":0,"codec_type":"video","width":2,"height":2},{"index":1,"codec_type":"audio"}],"format":{"duration":"2.0"}}';; esac`,
 		"ffmpeg":  `for last; do :; done; case "$last" in *%d.jpg) for i in 1 2; do echo jpeg > "${last%%%d.jpg}$i.jpg"; done;; *) head -c 64000 /dev/zero > "$last";; esac`,
 	} {
 		body := "#!/bin/sh\n{ echo \"" + name + "\"; for a; do printf '%s\\n' \"$a\"; done; echo; } >> '" + log + "'\n" + says + "\n"
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { os.Remove(p) }) // dir may be one every test looks in
 	}
-	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	return log
+}
+
+// An AVI says when a frame is decoded, not when it comes on screen, and
+// ffmpeg gives each frame the time of the last one read when it came out: two
+// frames late where the decoder holds back two. The frames asked for are the
+// ones on screen at those times, and say those times.
+func TestAVIFramesKeepTheirTimes(t *testing.T) {
+	dir := t.TempDir()
+	log := scripts(t, dir)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	probe := `#!/bin/sh
+case "$*" in *packet=*) for i in 0 1 2 3 4 5 6 7 8 9; do echo "N/A,0.$i,___"; done;; *) echo '{"streams":[{"index":0,"codec_type":"video","width":2,"height":2,"has_b_frames":2}],"format":{"duration":"1.0"}}';; esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(probe), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := mustRead(t, clip(t, "even.mp4"), Ask{Start: num(0), End: num(1), FPS: num(2)}, newFFmpeg)
+	if len(c.Frames) != 2 || c.Frames[0].At != 0 || c.Frames[1].At != 0.5 {
+		t.Errorf("frames %v, want the ones at 0 and 0.5", c.Frames)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "select='between(t,0.199700,0.200300)+between(t,0.699700,0.700300)'"; !strings.Contains(string(b), want) {
+		t.Errorf("ffmpeg wasn't asked for %s:\n%s", want, b)
+	}
 }
 
 // ffmpeg is told what it reads and that it may open files only: every run
 // over the video says so, and names it by what was opened, not by its path.
 func TestFFmpegIsHeldToTheFile(t *testing.T) {
-	log := scripts(t)
+	dir := t.TempDir()
+	log := scripts(t, dir)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	for name, demuxer := range map[string]string{"even.mp4": "mov", "clip.webm": "matroska"} {
 		if err := os.WriteFile(log, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -219,7 +252,7 @@ func TestWithoutFFmpeg(t *testing.T) {
 		t.Fatalf("still found: %s", p)
 	}
 	_, err := readWith(t.Context(), clip(t, "even.mp4"), Ask{}, newFFmpeg)
-	if err != errNoFFmpeg || !strings.Contains(err.Error(), "needs ffmpeg") {
+	if err != errNoFFmpeg || !strings.Contains(err.Error(), "install ffmpeg") {
 		t.Errorf("ended with %v", err)
 	}
 }

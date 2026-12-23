@@ -1,6 +1,7 @@
 package videoread
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ type ffmpeg struct {
 	video           int // the video stream's index in the file
 	hdr             bool
 	tones           bool // this ffmpeg's scale filter converts HDR
+	held            int  // frames the decoder holds back to put them in order
 }
 
 func newFFmpeg(s *source) (decoder, error) {
@@ -56,7 +58,7 @@ func (d *ffmpeg) probing(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (d *ffmpeg) probe(ctx context.Context) (info, error) {
-	out, err := d.probing(ctx, "-show_entries", "format=duration:stream=index,codec_type,width,height,color_transfer:stream_disposition=attached_pic:stream_side_data=rotation", "-of", "json")
+	out, err := d.probing(ctx, "-show_entries", "format=duration:stream=index,codec_type,width,height,has_b_frames,color_transfer:stream_disposition=attached_pic:stream_side_data=rotation", "-of", "json")
 	if err != nil {
 		return info{}, err
 	}
@@ -66,6 +68,7 @@ func (d *ffmpeg) probe(ctx context.Context) (info, error) {
 			Index         int
 			Type          string `json:"codec_type"`
 			Width, Height int
+			Held          int    `json:"has_b_frames"`
 			Transfer      string `json:"color_transfer"`
 			Disposition   struct {
 				Attached int `json:"attached_pic"`
@@ -83,7 +86,7 @@ func (d *ffmpeg) probe(ctx context.Context) (info, error) {
 		case s.Type == "audio":
 			v.sound = true
 		case s.Type == "video" && d.video < 0 && s.Disposition.Attached == 0:
-			d.video, v.width, v.height = s.Index, s.Width, s.Height
+			d.video, d.held, v.width, v.height = s.Index, s.Held, s.Width, s.Height
 			d.hdr = s.Transfer == "smpte2084" || s.Transfer == "arib-std-b67"
 			for _, side := range s.Side {
 				if math.Abs(math.Mod(side.Rotation, 180)) == 90 {
@@ -105,12 +108,12 @@ func (d *ffmpeg) probe(ctx context.Context) (info, error) {
 	}
 	if v.duration, err = strconv.ParseFloat(said.Format.Duration, 64); err != nil {
 		// a WebM recorded in a browser doesn't say how long it is
-		pts, err := d.packets(ctx, "")
+		shots, err := d.packets(ctx, "")
 		if err != nil {
 			return info{}, err
 		}
-		if n := len(pts); n > 1 {
-			v.duration = 2*pts[n-1] - pts[n-2]
+		if n := len(shots); n > 1 {
+			v.duration = 2*shots[n-1].at - shots[n-2].at
 		}
 	}
 	return v, nil
@@ -118,10 +121,15 @@ func (d *ffmpeg) probe(ctx context.Context) (info, error) {
 
 var errNoVideo = errors.New("there is no video in it")
 
-// packets is when each frame of an interval, as ffprobe takes one, comes on
-// screen, in order.
-func (d *ffmpeg) packets(ctx context.Context, interval string) ([]float64, error) {
-	args := []string{"-select_streams", strconv.Itoa(d.video), "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"}
+// shot is one frame: when it comes on screen, and when ffmpeg says it does.
+type shot struct{ at, said float64 }
+
+// packets is the frames of an interval, as ffprobe takes one, in the order
+// they come on screen. An AVI says only when each is decoded, one after
+// another: as a list those are the times on screen, and ffmpeg gives a frame
+// the time of the last one it had read when the frame came out.
+func (d *ffmpeg) packets(ctx context.Context, interval string) ([]shot, error) {
+	args := []string{"-select_streams", strconv.Itoa(d.video), "-show_entries", "packet=pts_time,dts_time,flags", "-of", "csv=p=0"}
 	if interval != "" {
 		args = append(args, "-read_intervals", interval)
 	}
@@ -129,18 +137,38 @@ func (d *ffmpeg) packets(ctx context.Context, interval string) ([]float64, error
 	if err != nil {
 		return nil, err
 	}
-	var pts []float64
+	var pts, dts []float64
+	unsaid, late := false, 0
 	for line := range strings.Lines(string(out)) {
 		f := strings.Split(strings.TrimSpace(line), ",")
-		if len(f) > 1 && strings.Contains(f[1], "D") {
+		if len(f) < 3 || strings.Contains(f[2], "D") {
 			continue // an edit list leaves this one out
 		}
-		if t, err := strconv.ParseFloat(f[0], 64); err == nil {
-			pts = append(pts, t)
+		shown, noPTS := strconv.ParseFloat(f[0], 64)
+		if noPTS == nil {
+			pts = append(pts, shown)
+		}
+		if t, err := strconv.ParseFloat(f[1], 64); err == nil {
+			dts = append(dts, t)
+			if noPTS != nil {
+				unsaid, late = true, d.held
+			}
 		}
 	}
+	if unsaid {
+		pts = dts
+	}
 	slices.Sort(pts)
-	return pts, nil
+	shots := make([]shot, len(pts))
+	for i, t := range pts {
+		shots[i] = shot{t, t}
+		if last := len(pts) - 1; i+late <= last {
+			shots[i].said = pts[i+late]
+		} else if last > 0 { // past the last one, it counts on
+			shots[i].said = pts[last] + float64(i+late-last)*(pts[last]-pts[last-1])
+		}
+	}
+	return shots, nil
 }
 
 const (
@@ -180,25 +208,27 @@ func (d *ffmpeg) stretch(ctx context.Context, times []float64, done int) ([]Fram
 	if first >= fromStart {
 		interval = seconds(first) + until
 	}
-	pts, err := d.packets(ctx, interval)
-	if (err != nil || len(pts) == 0 || pts[0] > first) && interval != until {
+	shots, err := d.packets(ctx, interval)
+	if (err != nil || len(shots) == 0 || shots[0].at > first) && interval != until {
 		// no index to seek by: from the beginning, then
-		pts, err = d.packets(ctx, until)
+		shots, err = d.packets(ctx, until)
 	}
 	if err != nil {
 		return nil, err
 	}
 	got := make([]Frame, len(times))
-	if len(pts) == 0 {
+	if len(shots) == 0 {
 		return got, nil
 	}
-	var picks []float64
+	at := func(s shot, t float64) int { return cmp.Compare(s.at, t) }
+	var picks []shot
 	for i, t := range times {
 		// the first frame past t, less one
-		k, _ := slices.BinarySearch(pts, t+timeSlack)
-		got[i].At = pts[max(0, k-1)]
-		if len(picks) == 0 || picks[len(picks)-1] != got[i].At {
-			picks = append(picks, got[i].At)
+		k, _ := slices.BinarySearchFunc(shots, t+timeSlack, at)
+		s := shots[max(0, k-1)]
+		got[i].At = s.at
+		if len(picks) == 0 || picks[len(picks)-1] != s {
+			picks = append(picks, s)
 		}
 	}
 	files, err := d.stills(ctx, picks, fmt.Sprintf("f%d", done))
@@ -206,7 +236,7 @@ func (d *ffmpeg) stretch(ctx context.Context, times []float64, done int) ([]Fram
 		return nil, err
 	}
 	for i := range got {
-		k, _ := slices.BinarySearch(picks, got[i].At)
+		k, _ := slices.BinarySearchFunc(picks, got[i].At, at)
 		got[i].JPEG = files[k]
 	}
 	return got, nil
@@ -216,12 +246,11 @@ func (d *ffmpeg) stretch(ctx context.Context, times []float64, done int) ([]Fram
 // milliseconds.
 const timeSlack = 0.0006
 
-// stills decodes the frames that come on screen at pts, each as a JPEG, nil
-// for one that can't be.
-func (d *ffmpeg) stills(ctx context.Context, pts []float64, name string) ([][]byte, error) {
-	pick := make([]string, len(pts))
-	for i, t := range pts {
-		pick[i] = fmt.Sprintf("between(t,%s,%s)", seconds(t-timeSlack/2), seconds(t+timeSlack/2))
+// stills decodes the frames, each as a JPEG, nil for one that can't be.
+func (d *ffmpeg) stills(ctx context.Context, shots []shot, name string) ([][]byte, error) {
+	pick := make([]string, len(shots))
+	for i, s := range shots {
+		pick[i] = fmt.Sprintf("between(t,%s,%s)", seconds(s.said-timeSlack/2), seconds(s.said+timeSlack/2))
 	}
 	side := strconv.Itoa(MaxEdge)
 	small := "min(1," + side + "/max(iw*sar,ih))"
@@ -231,24 +260,24 @@ func (d *ffmpeg) stills(ctx context.Context, pts []float64, name string) ([][]by
 		scale += ":out_primaries=bt709:out_transfer=bt709"
 	}
 	filter := strings.Join([]string{
-		"trim=end=" + seconds(pts[len(pts)-1]+0.5), // or it decodes to the end of the video
+		"trim=end=" + seconds(shots[len(shots)-1].said+0.5), // or it decodes to the end of the video
 		"select='" + strings.Join(pick, "+") + "'",
 		"setpts=N/TB", // one a second, as -r has them: none dropped or doubled
 		scale, "setsar=1", "format=yuvj420p",
 	}, ",")
 	args := append([]string{"-nostdin", "-hide_banner", "-threads", "4"}, d.input()...)
-	if pts[0] >= fromStart {
-		args = append(args, "-seek_timestamp", "1", "-noaccurate_seek", "-ss", seconds(pts[0]))
+	if shots[0].at >= fromStart {
+		args = append(args, "-seek_timestamp", "1", "-noaccurate_seek", "-ss", seconds(shots[0].at))
 	}
 	args = append(args, "-copyts", "-i", "file:"+d.src.path,
-		"-map", "0:"+strconv.Itoa(d.video), "-an", "-sn", "-dn", "-vf", filter, "-r", "1", "-frames:v", strconv.Itoa(len(pts)),
+		"-map", "0:"+strconv.Itoa(d.video), "-an", "-sn", "-dn", "-vf", filter, "-r", "1", "-frames:v", strconv.Itoa(len(shots)),
 		"-c:v", "mjpeg", "-q:v", "4", "-f", "image2", filepath.Join(d.src.dir, name+"-%d.jpg"))
 	_, err := d.src.run(ctx, 1<<20, d.ffmpeg, args...)
 	if err != nil && ctx.Err() != nil {
 		return nil, err
 	}
-	files := make([][]byte, 0, len(pts))
-	for i := range pts {
+	files := make([][]byte, 0, len(shots))
+	for i := range shots {
 		b, e := os.ReadFile(filepath.Join(d.src.dir, fmt.Sprintf("%s-%d.jpg", name, i+1)))
 		if e != nil {
 			break
@@ -256,15 +285,15 @@ func (d *ffmpeg) stills(ctx context.Context, pts []float64, name string) ([][]by
 		files = append(files, b)
 	}
 	switch {
-	case len(files) == len(pts):
+	case len(files) == len(shots):
 		return files, nil
-	case len(pts) == 1:
+	case len(shots) == 1:
 		return [][]byte{nil}, err
 	}
 	// one of them is broken, and which isn't said: each by itself, then
 	files = files[:0]
-	for i, t := range pts {
-		one, err := d.stills(ctx, []float64{t}, fmt.Sprintf("%s-%d", name, i))
+	for i, s := range shots {
+		one, err := d.stills(ctx, []shot{s}, fmt.Sprintf("%s-%d", name, i))
 		if err != nil && ctx.Err() != nil {
 			return nil, err
 		}
