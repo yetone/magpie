@@ -18,7 +18,6 @@ import (
 var severalWrites = []string{
 	"ante",
 	"antigravity",
-	"atomcode",
 	"bub",
 	"claude",
 	"claude-desktop",
