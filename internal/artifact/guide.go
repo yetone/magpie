@@ -248,7 +248,8 @@ Declare {"call": {}} (optional {"voice": "buttery" | "airy" | "glassy" | "rounde
   const call = await claude.use("call")
   await call.start({prompt: "You are a helpful tutor", voice: "buttery", tools: [...]})
   call.onState(({state}) => ...); call.onUser(fn); call.onReply(fn); call.onReplyText(fn); call.onWord(fn); call.onEnd(fn)
-  await call.type("Hello"); await call.interrupt(); await call.mute(true); await call.share("screen"); await call.end()`},
+  await call.type("Hello"); await call.interrupt(); await call.mute(true); await call.share("screen"); await call.end()
+magpie's viewer holds the microphone, asks the viewer once for each artifact and shows the call with Mute and Hang up; the page gets the words, never the sound. Until they allow it, or while they muted it, call.mute(false) answers true: the call goes on by call.type, so give the page a text field too.`},
 	{"desktop", `desktop: native Magpie standalone desktop window & OS bridge with 3-tier permissions (Default / App / Full Computer Access).
 Declare {"desktop": {}} (optional {"title": "...", "width": 1000, "height": 700}).
   const d = await claude.use("desktop")

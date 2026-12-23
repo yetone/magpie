@@ -411,6 +411,14 @@ Declaring:
   `toolResult`, `config`, `end`) over Magpie's STT/LLM/TTS pipeline with
   page tool calling and shared screen/camera frames; `shell.js` renders the
   active `.call-bar` (Mute / Hang up) and relays all 11 contract events.
+  The live session's microphone is opened in the shell and only for a
+  viewer who allowed it, once for each artifact (`localStorage`
+  `magpie.artifact.<id>.call`, `callMic`): a grant of its own, since
+  `microphone`'s would put the raw microphone in the page's frame. Without
+  it the call goes on by text and shows Unmute, which asks again; the page
+  can't ask over a no, nor undo the viewer's own Mute. The microphone ends
+  with the call, with the page (a reload or another version) and as soon as
+  Permissions › Voice call takes it back.
   A turn is the page asking a model, so it counts with `sample`'s calls and
   waits in their queue, and tools, frames and text have `sample`'s sizes
   (`callTurn`, `callToolsOK`). The history sent is the newest

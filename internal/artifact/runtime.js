@@ -3405,7 +3405,7 @@
     : [];
   var cAsks = served.comments && !composerOnly;
   var anyDevice = declaredDevices.length > 0 && framed;
-  var asksViewer = served.dictation || served.mcp || served.files || cAsks || served.paste || anyDevice || (served.network && netOrigins.length > 0) || served.desktop;
+  var asksViewer = served.dictation || served.call || served.mcp || served.files || cAsks || served.paste || anyDevice || (served.network && netOrigins.length > 0) || served.desktop;
   function mState(server) {
     if (!served.mcp || !shellUp) return "unavailable";
     if (server === null) {
@@ -3481,6 +3481,7 @@
         return viaShell("perms", {
           serves: {
             dictation: !!served.dictation,
+            call: !!served.call,
             paste: !!served.paste,
             devices: declaredDevices.slice(),
             mcp: !!served.mcp,

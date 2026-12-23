@@ -370,6 +370,7 @@
         else if (dAsk) dAsk.done("dismissed");
         else if (pAsk) pAsk.done("dismissed");
         else if (devAsk) devAsk.done("dismissed");
+        else if (callAsk) callAsk.done("dismissed");
         else if (mAsk) mAsk.done("dismissed");
         else if (perms) perms.done();
         else if (pop) closePop();
@@ -478,6 +479,8 @@
     caPlaced = {};
     // the page that asked is gone: so is its dictation
     if (dict) endDict(dict, "hidden");
+    // and its voice call, with the microphone and the question for it
+    if (callSess) endCallSess("hidden");
     // and its MCP calls, and the question it asked
     Object.keys(mcalls).forEach(function (k) { mcalls[k].abort(); });
     if (mAsk) mAsk.done("dismissed");
@@ -775,7 +778,7 @@
   }
   // the viewer is asked one thing at a time: a second question over the
   // first would be answered by a click meant for the one below it
-  function asking() { return !!(saving || dAsk || fAsk || cAsk || mAsk || pAsk || devAsk || desktopAsk); }
+  function asking() { return !!(saving || dAsk || fAsk || cAsk || mAsk || pAsk || devAsk || callAsk || desktopAsk); }
   function composerBox(opts) {
     // opts: placeholder, submit(text, agent: who it goes to, or false)
     // -> Promise, onEsc, agent: who a send goes to first
@@ -2142,6 +2145,71 @@
   var callSess = null, callBar = null, callAudio = null;
   var callWS = null, callPlayCtx = null, callPlayNodes = [], callNextPlayAt = 0;
   var callMicCtx = null, callMicStream = null, callMicProc = null, callWorkletURL = null;
+  // The call's microphone is the shell's, as dictation's is: the page gets
+  // the words, never the sound. It opens only for a viewer who said so, once
+  // for each artifact, with an answer of its own: a device's would hand the
+  // page's frame the microphone itself.
+  var CALLGRANT = "magpie.artifact." + C.id + ".call";
+  var callAsk = null, callCool = 0;
+  function callGrantOf() { try { return localStorage.getItem(CALLGRANT) || "prompt"; } catch (e) { return "prompt"; } }
+  function setCallGrant(g) {
+    try { if (g === "prompt") localStorage.removeItem(CALLGRANT); else localStorage.setItem(CALLGRANT, g); } catch (e) {}
+    if (g !== "granted" && callSess) {
+      callSess.mic = false;
+      stopCallMic();
+      drawCallBar();
+    }
+  }
+  function askCallMic() {
+    if (callAsk) return callAsk.p;
+    if (asking() || perms) return Promise.resolve("dismissed");
+    var mine = {};
+    callAsk = mine;
+    var node = el("div", "pop save");
+    node.setAttribute("role", "alertdialog");
+    var q = el("div", "ask", [t("Let “{name}” use {device}?", { name: C.title || "", device: t("Microphone") })]);
+    q.id = "call-q";
+    node.setAttribute("aria-labelledby", "call-q");
+    var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
+    node.appendChild(q);
+    node.appendChild(el("div", "size", [t("It gets the words you say, never the sound.")]));
+    node.appendChild(el("div", "acts", [no, yes]));
+    var arm = armAsk([no, yes]);
+    var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
+    mine.p = new Promise(function (res) {
+      mine.done = function (a) {
+        if (callAsk !== mine) return;
+        callAsk = null;
+        clearTimeout(timer);
+        arm.end();
+        node.classList.remove("in");
+        setTimeout(function () { node.remove(); }, 120);
+        if (a !== "dismissed") setCallGrant(a);
+        else callCool = Date.now() + 3000;
+        res(a);
+      };
+    });
+    no.addEventListener("click", function () { mine.done("denied"); });
+    yes.addEventListener("click", function () { mine.done("granted"); });
+    ui.appendChild(node);
+    node.getBoundingClientRect();
+    node.classList.add("in");
+    return mine.p;
+  }
+  // the call's microphone, if the viewer lets it: without it the call goes
+  // on by text, shown muted. click: the viewer pressed Unmute, which asks
+  // again after a no; a page that starts call after call asks no faster
+  // than any other question
+  function callMic(cs, click) {
+    var g = callGrantOf();
+    if (g === "denied" && !click || g === "prompt" && !click && Date.now() < callCool) return;
+    (g === "granted" ? Promise.resolve(g) : askCallMic()).then(function (a) {
+      if (a === "granted" && callSess === cs && callWS && !cs.mic) startCallMic(cs);
+    });
+  }
+  // silent: the page's mute, the viewer's, or no microphone in a live call.
+  // The viewer's is theirs: the page can't take it back
+  function callMuted(cs) { return !!(cs.muted || cs.viewerMuted || cs.realtime && !cs.mic); }
   // what the page may set of a call it starts; the rest is the shell's
   var CALL_OPTS = ["prompt", "opening", "voice", "language", "speed", "model", "replies", "tools", "noTools", "history", "timeZone", "redial"];
   function callAPI(body) {
@@ -2163,11 +2231,14 @@
     }
     if (callPlayCtx) callNextPlayAt = callPlayCtx.currentTime;
   }
-  function stopCallRealtime() {
+  function stopCallMic() {
     if (callMicProc) { try { callMicProc.disconnect(); } catch (e) {} callMicProc = null; }
     if (callWorkletURL) { try { URL.revokeObjectURL(callWorkletURL); } catch (e) {} callWorkletURL = null; }
     if (callMicStream) { try { callMicStream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {} callMicStream = null; }
     if (callMicCtx) { try { callMicCtx.close(); } catch (e) {} callMicCtx = null; }
+  }
+  function stopCallRealtime() {
+    stopCallMic();
     if (callWS) {
       try { callWS.onclose = null; callWS.close(); } catch (e) {}
       callWS = null;
@@ -2212,7 +2283,7 @@
     } catch (e) {}
   }
   function sendPCM16Samples(inp, inRate) {
-    if (!callSess || callSess.muted || !callWS || callWS.readyState !== 1) return;
+    if (!callSess || callMuted(callSess) || !callWS || callWS.readyState !== 1) return;
     var outRate = 24000;
     var ratio = (inRate || 48000) / outRate;
     var outLen = Math.max(1, Math.floor(inp.length / ratio));
@@ -2235,15 +2306,21 @@
     src.connect(proc);
     proc.connect(callMicCtx.destination);
   }
-  function startCallMic() {
+  function startCallMic(cs) {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (cs.opening) return;
+    cs.opening = true;
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
-      if (!callSess || !callWS) {
+      cs.opening = false;
+      // the call it was opened for ended, or the viewer took it back
+      if (callSess !== cs || !callWS || callGrantOf() !== "granted") {
         stream.getTracks().forEach(function (tr) { tr.stop(); });
         return;
       }
       callMicStream = stream;
+      cs.mic = true;
+      drawCallBar();
       callMicCtx = new AC();
       var src = callMicCtx.createMediaStreamSource(stream);
       var inRate = callMicCtx.sampleRate || 48000;
@@ -2252,19 +2329,19 @@
         try {
           callWorkletURL = URL.createObjectURL(new Blob([workletCode], { type: "application/javascript" }));
           callMicCtx.audioWorklet.addModule(callWorkletURL).then(function () {
-            if (!callSess || !callMicCtx || !callWS) return;
+            if (callMicStream !== stream || !callWS) return;
             var node = new AudioWorkletNode(callMicCtx, "magpie-pcm");
             callMicProc = node;
             node.port.onmessage = function (ev) { if (ev.data) sendPCM16Samples(ev.data, inRate); };
             src.connect(node);
           }, function () {
-            if (callSess && callMicCtx && callWS) attachScriptMic(src);
+            if (callMicStream === stream && callWS) attachScriptMic(src);
           });
           return;
         } catch (e) {}
       }
       attachScriptMic(src);
-    }).catch(function () {});
+    }).catch(function () { cs.opening = false; });
   }
   function openCallRealtimeWS(wsPath, callId) {
     if (typeof WebSocket !== "function" || !wsPath) return;
@@ -2276,7 +2353,8 @@
     ws.onopen = function () {
       if (callWS !== ws || !callSess) { try { ws.close(); } catch (e) {} return; }
       callSess.realtime = true;
-      startCallMic();
+      callMic(callSess, false);
+      drawCallBar();
     };
     ws.onmessage = function (ev) {
       if (callWS !== ws || !callSess) return;
@@ -2316,6 +2394,11 @@
       if (callWS === ws) callWS = null;
       if (callSess && callSess.realtime) {
         callSess.realtime = false;
+        // nothing listens to the microphone any more
+        callSess.mic = false;
+        stopCallMic();
+        if (callAsk) callAsk.done("dismissed");
+        drawCallBar();
         emitCallEv({ type: "switch", mode: "pipeline" });
       }
     };
@@ -2330,7 +2413,11 @@
       var muteBtn = button(t("Mute"));
       muteBtn.addEventListener("click", function () {
         if (!callSess) return;
-        callSess.muted = !callSess.muted;
+        if (!callMuted(callSess)) callSess.viewerMuted = true;
+        else {
+          callSess.muted = callSess.viewerMuted = false;
+          if (callSess.realtime && !callSess.mic) callMic(callSess, true);
+        }
         drawCallBar();
       });
       var endBtn = button(t("Hang up"), "primary");
@@ -2340,9 +2427,9 @@
       ui.appendChild(callBar);
     }
     var st = callSess.state;
-    callBar.classList.toggle("muted", !!callSess.muted);
+    callBar.classList.toggle("muted", callMuted(callSess));
     callBar.querySelector(".what").textContent = st === "speaking" ? t("Speaking") : st === "thinking" ? t("Thinking") : t("Voice call");
-    callBar.querySelectorAll("button")[0].textContent = callSess.muted ? t("Unmute") : t("Mute");
+    callBar.querySelectorAll("button")[0].textContent = callMuted(callSess) ? t("Unmute") : t("Mute");
   }
   function setCallState(st, reason) {
     if (callSess) callSess.state = st;
@@ -2379,6 +2466,7 @@
     stopCallRealtime();
     var prev = callSess;
     callSess = null;
+    if (callAsk) callAsk.done("dismissed");
     drawCallBar();
     emitCallEv({ type: "state", state: "idle", reason: reason || "ended" });
     if (prev && prev.id) return callAPI({ op: "end", callId: prev.id }).catch(function () {});
@@ -2393,7 +2481,7 @@
       case "start":
         if (callSess) endCallSess("replaced");
         var opts = args[0] || {};
-        callSess = { id: "", state: "starting", muted: false, speed: Number(opts.speed) || 1, shared: null, pendingFrame: null, realtime: false };
+        callSess = { id: "", state: "starting", muted: false, viewerMuted: false, mic: false, opening: false, speed: Number(opts.speed) || 1, shared: null, pendingFrame: null, realtime: false };
         setCallState("starting");
         var start = { op: "start" };
         CALL_OPTS.forEach(function (k) { if (opts[k] !== undefined) start[k] = opts[k]; });
@@ -2419,7 +2507,7 @@
         break;
       case "mute":
         if (callSess) { callSess.muted = args.length ? !!args[0] : !callSess.muted; drawCallBar(); }
-        done(!!(callSess && callSess.muted));
+        done(!!(callSess && callMuted(callSess)));
         break;
       case "holdTurn":
         if (callSess) {
@@ -2666,6 +2754,7 @@
       return node.appendChild(el("div", "perm", [name, seg]));
     }
     if (serves.dictation) row(t("Dictation"), grantOf, setGrant);
+    if (serves.call || callGrantOf() !== "prompt") row(t("Voice call"), callGrantOf, setCallGrant);
     // desktop's clipboard asks for it too, and an answer is there to take back
     if (serves.paste || pGrantOf() !== "prompt") row(t("Clipboard"), pGrantOf, function (g) {
       setPGrant(g);
@@ -3721,6 +3810,7 @@
       else if (dAsk) dAsk.done("dismissed");
       else if (pAsk) pAsk.done("dismissed");
       else if (devAsk) devAsk.done("dismissed");
+      else if (callAsk) callAsk.done("dismissed");
       else if (mAsk) mAsk.done("dismissed");
       else if (perms) perms.done();
       else if (listenBar) stopDict(dict, "viewer_stopped");
