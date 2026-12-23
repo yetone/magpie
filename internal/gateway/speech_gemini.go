@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -115,8 +116,8 @@ func geminiVoice(v string) string {
 
 // nativeAt asks a DashScope plan's qwen-audio TTS model on its own API
 // (speech_dashscope.go), and a Gemini TTS model on generateContent: the input to read,
-// after the instructions on how (Gemini takes them in the prompt: "Say
-// cheerfully: …"), in one prebuilt voice, answered with audio alone. speed
+// the instructions on how beside it or before it (geminiSpeechStyled), in
+// one prebuilt voice, answered with audio alone. speed
 // has no Gemini field and is left out. The answer is 24 kHz PCM, given back
 // as a WAV, or raw for response_format pcm; mp3, opus, aac and flac are
 // answered as a WAV too, with its own Content-Type, since magpie has no
@@ -152,12 +153,15 @@ func (sp *speechRequest) nativeAt(p provider.Provider, model string) (*vendorAsk
 	if strings.TrimSpace(input) == "" {
 		return nil, "\"input\" is empty: there is nothing to read aloud"
 	}
-	text := input
-	if how := strings.TrimRight(strings.TrimSpace(str("instructions")), " :"); how != "" {
-		text = how + ": " + input
+	part := map[string]any{"text": input}
+	if how := strings.TrimRight(strings.TrimSpace(str("instructions")), " :"); how == "" {
+	} else if geminiSpeechStyled(model) {
+		part["speechMetadata"] = map[string]string{"style": how}
+	} else {
+		part["text"] = how + ": " + input
 	}
 	ask := map[string]any{
-		"contents": []map[string]any{{"role": "user", "parts": []map[string]string{{"text": text}}}},
+		"contents": []map[string]any{{"role": "user", "parts": []map[string]any{part}}},
 		"generationConfig": map[string]any{
 			"responseModalities": []string{"AUDIO"},
 			"speechConfig":       map[string]any{"voiceConfig": map[string]any{"prebuiltVoiceConfig": map[string]string{"voiceName": geminiVoice(str("voice"))}}},
@@ -179,9 +183,29 @@ func (sp *speechRequest) nativeAt(p provider.Provider, model string) (*vendorAsk
 	}}, ""
 }
 
+// geminiTTS is the version a Gemini TTS model's id names:
+// gemini-2.5-flash-preview-tts, google/gemini-3.8-flash-lite-tts.
+var geminiTTS = lazyre.New(`(?:^|/)gemini-(\d+)(?:\.(\d+))?-`)
+
+// geminiSpeechStyled is whether a Gemini TTS model is told how to speak in
+// the part's speechMetadata.style. From 3.8 on the text is a transcript
+// read out word for word, so "Say cheerfully: …" would be heard too; the
+// models before it (2.5, the 3.1 preview) take the instructions in the text
+// alone. https://ai.google.dev/gemini-api/docs/speech-generation#migration
+func geminiSpeechStyled(model string) bool {
+	m := geminiTTS.FindStringSubmatch(strings.ToLower(model))
+	if m == nil {
+		return true // no version in the id: the newest, as Google names them
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major > 3 || major == 3 && minor >= 8
+}
+
 // geminiAudio is the audio a generateContent answer holds, its inlineData
-// parts' PCM (audio/L16;codec=pcm;rate=24000) one after another: in a WAV,
-// or raw when pcm, with the tokens it counted. An answer with no audio is
+// parts' PCM one after another: in a WAV, or raw when pcm, with the tokens
+// it counted. A part is the PCM itself (audio/L16;codec=pcm;rate=24000,
+// before Gemini 3.8) or a WAV of it (3.8). An answer with no audio is
 // an error naming why Gemini stopped, and any text it gave instead.
 func geminiAudio(b []byte, pcm bool) ([]byte, string, int, int, error) {
 	var res struct {
@@ -229,6 +253,9 @@ func geminiAudio(b []byte, pcm bool) ([]byte, string, int, int, error) {
 			if r := pcmRate(part.InlineData.MimeType); r > 0 {
 				rate = r
 			}
+			if inside, r := wavPCM(data); r > 0 {
+				data, rate = inside, r
+			}
 			audio = append(audio, data...)
 		}
 	}
@@ -263,6 +290,28 @@ func pcmRate(mime string) int {
 		}
 	}
 	return 0
+}
+
+// wavPCM is the samples in a WAV file and their rate; a rate of 0 when b
+// isn't one.
+func wavPCM(b []byte) ([]byte, int) {
+	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
+		return nil, 0
+	}
+	rate := 0
+	for b = b[12:]; len(b) >= 8; {
+		id, size := string(b[:4]), int(binary.LittleEndian.Uint32(b[4:]))
+		b = b[8:]
+		size = min(size, len(b)) // a WAV written as it was made names no true length
+		switch {
+		case id == "fmt " && size >= 16:
+			rate = int(binary.LittleEndian.Uint32(b[4:]))
+		case id == "data":
+			return b[:size], rate
+		}
+		b = b[min(size+size&1, len(b)):] // chunks start on even bytes
+	}
+	return nil, 0
 }
 
 // pcmWAV is 16-bit little-endian mono PCM at rate, as Gemini speaks it, in

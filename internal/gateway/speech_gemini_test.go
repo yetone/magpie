@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,7 +42,7 @@ func vertexSpeaker(t *testing.T) (*Server, *vertexUp) {
 	creds := filepath.Join(t.TempDir(), "application_default_credentials.json")
 	os.WriteFile(creds, []byte(`{"type":"authorized_user","client_id":"test.apps.googleusercontent.com","client_secret":"test-secret","refresh_token":"1//test-refresh"}`), 0o600)
 	if err := provider.Save(provider.Provider{ID: "google-vertex", Name: "Google Vertex AI", Preset: provider.VertexPreset,
-		Vertex: &provider.Vertex{Project: "proj-1", Credentials: creds}, Models: []string{"gemini-2.5-flash", "gemini-2.5-flash-preview-tts"}}); err != nil {
+		Vertex: &provider.Vertex{Project: "proj-1", Credentials: creds}, Models: []string{"gemini-2.5-flash", "gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts"}}); err != nil {
 		t.Fatal(err)
 	}
 	return New(), v
@@ -222,5 +223,91 @@ func TestGeminiSpeechOnAIStudio(t *testing.T) {
 	mu.Unlock()
 	if a.url != "https://relay.example/v1/audio/speech" || gjson.GetBytes(a.body, "voice").String() != "coral" {
 		t.Fatalf("relay asked %s with %s", a.url, a.body)
+	}
+}
+
+// Gemini 3.8's speech models read their text out word for word and answer
+// with a whole WAV, where the models before them take "Say cheerfully: …"
+// in the text and answer with bare PCM. So the instructions go beside the
+// text in speechMetadata.style, as Google documents them, masked as the
+// text is; and the client gets one WAV with one header, or the samples
+// alone for response_format pcm. Taken for PCM, the file's header would be
+// heard as a click and handed to a client that asked for raw samples.
+// https://ai.google.dev/gemini-api/docs/speech-generation#migration
+func TestGeminiSpeechWholeWAV(t *testing.T) {
+	s, v := vertexSpeaker(t)
+	le := binary.LittleEndian
+	chunk := func(id string, b []byte) []byte {
+		out := le.AppendUint32([]byte(id), uint32(len(b)))
+		if out = append(out, b...); len(b)%2 == 1 {
+			out = append(out, 0)
+		}
+		return out
+	}
+	file := func(b []byte) []byte {
+		return append(le.AppendUint32([]byte("RIFF"), uint32(len(b)+4)), append([]byte("WAVE"), b...)...)
+	}
+	form := func(rate int) []byte {
+		b := le.AppendUint16(le.AppendUint16(nil, 1), 1)
+		return chunk("fmt ", le.AppendUint16(le.AppendUint16(le.AppendUint32(le.AppendUint32(b, uint32(rate)), uint32(rate*2)), 2), 16))
+	}
+	half := len(geminiPCM) / 2
+	unsized := append(append([]byte("RIFF\xff\xff\xff\xffWAVE"), form(24000)...), "data\xff\xff\xff\xff"...)
+	const m = `"model":"google-vertex/gemini-3.8-flash-tts","input":"Have a wonderful day!","instructions":"cheerful and friendly"`
+	for name, c := range map[string]struct {
+		parts [][]byte
+		rate  int
+	}{
+		"a plain WAV":                 {[][]byte{pcmWAV(geminiPCM, 24000)}, 24000},
+		"48 kHz":                      {[][]byte{pcmWAV(geminiPCM, 48000)}, 48000},
+		"a chunk before, one after":   {[][]byte{file(slices.Concat(form(24000), chunk("LIST", []byte("odd")), chunk("data", geminiPCM), chunk("LIST", []byte("after"))))}, 24000},
+		"a length written as unknown": {[][]byte{append(unsized, geminiPCM...)}, 24000},
+		"two parts":                   {[][]byte{pcmWAV(geminiPCM[:half], 24000), pcmWAV(geminiPCM[half:], 24000)}, 24000},
+		"bare PCM all the same":       {[][]byte{geminiPCM}, 24000},
+	} {
+		var parts []map[string]any
+		for _, p := range c.parts {
+			parts = append(parts, map[string]any{"inlineData": map[string]string{"mimeType": "audio/wav", "data": base64.StdEncoding.EncodeToString(p)}})
+		}
+		answer, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"role": "model", "parts": parts}, "finishReason": "STOP"}},
+			"usageMetadata": map[string]int{"promptTokenCount": 9, "candidatesTokenCount": 87}})
+		v.mu.Lock()
+		v.reply = func(int, map[string]any) (int, string) { return 200, string(answer) }
+		v.mu.Unlock()
+		code, h, got := postSpeech(t, s, "/v1/audio/speech", `{`+m+`,"response_format":"mp3"}`)
+		if code != 200 || h.Get("Content-Type") != "audio/wav" {
+			t.Fatalf("%s: %d %q %.200s", name, code, h.Get("Content-Type"), got)
+		}
+		if pcm, rate := wavOf(t, got); !bytes.Equal(pcm, geminiPCM) || rate != c.rate {
+			t.Errorf("%s: the WAV holds %d bytes at %d Hz, want Gemini's %d at %d", name, len(pcm), rate, len(geminiPCM), c.rate)
+		}
+		if code, h, got := postSpeech(t, s, "/v1/audio/speech", `{`+m+`,"response_format":"pcm"}`); code != 200 || h.Get("Content-Type") != "audio/pcm" || !bytes.Equal(got, geminiPCM) {
+			t.Errorf("%s as pcm: %d %q %d bytes, want the %d samples alone", name, code, h.Get("Content-Type"), len(got), len(geminiPCM))
+		}
+	}
+	b, _ := json.Marshal(v.last(t).body)
+	if part := gjson.GetBytes(b, "contents.0.parts.0"); part.Get("text").String() != "Have a wonderful day!" || part.Get("speechMetadata.style").String() != "cheerful and friendly" {
+		t.Fatalf("Google was sent %s", b)
+	}
+	// no instructions, no empty style
+	postSpeech(t, s, "/v1/audio/speech", `{"model":"google-vertex/gemini-3.8-flash-tts","input":"hi","instructions":" "}`)
+	if b, _ = json.Marshal(v.last(t).body); gjson.GetBytes(b, "contents.0.parts.0").Raw != `{"text":"hi"}` {
+		t.Fatalf("Google was sent %s", b)
+	}
+	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
+		t.Fatal(err)
+	}
+	secret := "sk-ant-api03-" + strings.Repeat("Ab3x", 20)
+	postSpeech(t, s, "/v1/audio/speech", `{"model":"google-vertex/gemini-3.8-flash-tts","input":"hi","instructions":"as `+secret+` would"}`)
+	if b, _ = json.Marshal(v.last(t).body); bytes.Contains(b, []byte(secret)) || !strings.HasPrefix(gjson.GetBytes(b, "contents.0.parts.0.speechMetadata.style").String(), "as ") {
+		t.Fatalf("with secrets kept, Google was sent %s", b)
+	}
+	for id, styled := range map[string]bool{
+		"gemini-2.5-flash-preview-tts": false, "gemini-2.5-flash-tts": false, "gemini-3.1-flash-tts-preview": false, "google/gemini-2.5-pro-preview-tts": false,
+		"gemini-3.8-flash-tts": true, "google/gemini-3.8-flash-lite-tts": true, "gemini-3.10-flash-tts": true, "gemini-4-carbon-tts": true, "gemini-flash-tts-latest": true,
+	} {
+		if geminiSpeechStyled(id) != styled {
+			t.Errorf("geminiSpeechStyled(%q) = %v", id, !styled)
+		}
 	}
 }
