@@ -139,7 +139,7 @@ func TestSessionCostByItsPricesPeak(t *testing.T) {
 			f := file{agent: "claude", key: "claude:p", path: "/p.jsonl", main: true, mod: modOf(c.at)}
 			cache = map[string]*state{f.path: &s}
 			price := func(string) *catalog.Price { return &catalog.Price{Input: 1, Peak: c.peak} }
-			got, _ := assembleListed([]file{f}, price, func(string) string { return "" })
+			got, _ := assembleListed([]file{f}, price, func(string) string { return "" }, orcaTitle)
 			if !near(got.Cost, c.want) {
 				t.Errorf("%s in %v: %v, want %v", c.name, z, got.Cost, c.want)
 			}

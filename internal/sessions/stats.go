@@ -285,6 +285,7 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 		return out, keptStats.native
 	}
 	price, titles = keptPrice(price), keptTitle(titles)
+	orca := orcaTitleOf()
 	files = antigravityUsage(files)
 	identities := codexIdentitySnapshot(files)
 	taskTitles := codexSubagentTaskTitles(files)
@@ -297,7 +298,7 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 		native := make(map[string]bool, len(groups))
 		for key, fs := range groups {
 			// as List: a session nothing was said in is not listed
-			if s, ok := assembleListed(fs, price, titles); ok {
+			if s, ok := assembleListed(fs, price, titles, orca); ok {
 				for _, k := range GatewayKeys(s) {
 					native[k] = true
 				}
@@ -322,7 +323,7 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 		}
 	}
 	for _, i := range todo {
-		st := statsOfRange(ranges[i], today, files, copies, copied, folder, listed, identities, taskTitles, price, titles)
+		st := statsOfRange(ranges[i], today, files, copies, copied, folder, listed, identities, taskTitles, price, titles, orca)
 		keepDesktop(st)
 		if alias != nil {
 			aliasOwned(&st, alias)
@@ -359,7 +360,7 @@ func appsOf(files []file) map[string]string {
 // assemble the range's own.
 func statsOfRange(days int, today time.Time, files []file, copies map[string]string, copied map[string]*state,
 	folder map[string]string, listed map[string]Session, identities map[string]CodexIdentity, taskTitles map[codexTaskTitle]string,
-	price func(string) *catalog.Price, titles func(string) string) Stats {
+	price func(string) *catalog.Price, titles func(string) string, orca func(agent, id string) orcaName) Stats {
 	var since time.Time
 	from := ""
 	if days > 0 {
@@ -598,7 +599,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		if listed != nil {
 			s, ok = listed[key]
 		} else {
-			s, ok = assembleListed(groups[key], price, titles)
+			s, ok = assembleListed(groups[key], price, titles, orca)
 		}
 		if !ok {
 			continue

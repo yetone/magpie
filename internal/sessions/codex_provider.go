@@ -314,9 +314,9 @@ func MoveCodexProvider(id, to string) (CodexMove, error) {
 	}
 	refresh(mine, all)
 	var fs []file
-	price, titles := pricer(), codexTitleOf()
+	price, titles, orca := pricer(), codexTitleOf(), orcaTitleOf()
 	for _, g := range groups {
-		if one, _ := assembleListed(g, price, titles); one.ID == id && !one.ReadOnly {
+		if one, _ := assembleListed(g, price, titles, orca); one.ID == id && !one.ReadOnly {
 			fs = g
 			break
 		}

@@ -63,7 +63,7 @@ func findOne(agent, id string) (Session, bool) {
 		refresh(want, nil)
 		groups := byKey(mains, nil)
 		copies, branches := ccFamily(mains)
-		s, ok := assemble(own, pricer(), codexTitleOf())
+		s, ok := assemble(own, pricer(), codexTitleOf(), orcaTitle)
 		if !ok {
 			listed(&s)
 		} else if copies[key] == "" {
@@ -87,7 +87,7 @@ func findOne(agent, id string) (Session, bool) {
 			return Session{}, false
 		}
 		refresh(files, nil)
-		s, ok := assemble(fs, pricer(), codexTitleOf())
+		s, ok := assemble(fs, pricer(), codexTitleOf(), orcaTitle)
 		if !ok {
 			listed(&s)
 		}

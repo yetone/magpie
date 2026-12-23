@@ -480,6 +480,13 @@ func TestOrcaTitlesRespectTheAgentRead(t *testing.T) {
 	if n := orcaTitle("codex", "01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd"); n.name != "" {
 		t.Errorf("orcaTitle named the agent turned off: %q", n.name)
 	}
+	pass := orcaTitleOf()
+	if n := pass("codex", "01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd"); n.name != "" {
+		t.Errorf("a pass named the agent turned off: %q", n.name)
+	}
+	if n := pass("claude", "11111111-2222-3333-4444-555555555555"); n.name != "Claude 的名字" {
+		t.Errorf("a pass named the allowed agent's chat %q", n.name)
+	}
 	if CodexNames([]string{"01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd"})["01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd"] != "" {
 		t.Error("CodexNames named a thread of the agent turned off")
 	}

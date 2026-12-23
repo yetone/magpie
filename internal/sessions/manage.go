@@ -410,13 +410,13 @@ func listAgentWith(agent string, all []file, quick bool) []Managed {
 	}
 	copies, branches := ccFamily(mine)
 	copyIDs := copiesByKeeper(copies, groups)
-	price, titles := pricer(), codexTitleOf()
+	price, titles, orca := pricer(), codexTitleOf(), orcaTitleOf()
 	out := []Managed{}
 	for k, fs := range groups {
 		if copies[k] != "" {
 			continue
 		}
-		s, _ := assemble(fs, price, titles)
+		s, _ := assemble(fs, price, titles, orca)
 		s.Copies = copyIDs[k]
 		setBranch(&s, branches[k], groups)
 		setSessionCodexIdentity(&s, identities)
@@ -590,9 +590,9 @@ func DeleteSeen(agent, id string, seen func(key string) bool) (Trashed, error) {
 	var fs []file
 	var s Session
 	key := ""
-	price, titles := pricer(), codexTitleOf()
+	price, titles, orca := pricer(), codexTitleOf(), orcaTitleOf()
 	for k, g := range groups {
-		if one, _ := assembleListed(g, price, titles); one.ID == id {
+		if one, _ := assembleListed(g, price, titles, orca); one.ID == id {
 			fs, s, key = g, one, k
 			break
 		}

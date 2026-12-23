@@ -26,7 +26,7 @@ func TestSessionCostSummedInOneOrder(t *testing.T) {
 	price := func(string) *catalog.Price { return &catalog.Price{Input: 0.1} }
 	costs := map[uint64]bool{}
 	for range 200 {
-		got, ok := assembleListed([]file{f}, price, func(string) string { return "" })
+		got, ok := assembleListed([]file{f}, price, func(string) string { return "" }, orcaTitle)
 		if !ok {
 			t.Fatal("the session isn't listed")
 		}
