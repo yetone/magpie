@@ -36,19 +36,30 @@ type cToolCall struct {
 	ExtraContent json.RawMessage `json:"extra_content,omitempty"`
 }
 
+// cMessage is a message of a Chat request.
+type cMessage struct {
+	Role             string          `json:"role"`
+	Content          json.RawMessage `json:"content"`
+	ReasoningContent json.RawMessage `json:"reasoning_content,omitempty"`
+	Reasoning        json.RawMessage `json:"reasoning,omitempty"`
+	ReasoningText    json.RawMessage `json:"reasoning_text,omitempty"`
+	ReasoningDetails json.RawMessage `json:"reasoning_details,omitempty"`
+	ToolCalls        []cToolCall     `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+}
+
+// cFactMessage is what a parse for facts reads of one: an assistant's words
+// and calls, and what a tool answered, are no fact's.
+type cFactMessage struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
 type cRequest struct {
-	Model    string `json:"model"`
-	Messages []struct {
-		Role             string          `json:"role"`
-		Content          json.RawMessage `json:"content"`
-		ReasoningContent json.RawMessage `json:"reasoning_content,omitempty"`
-		Reasoning        json.RawMessage `json:"reasoning,omitempty"`
-		ReasoningText    json.RawMessage `json:"reasoning_text,omitempty"`
-		ReasoningDetails json.RawMessage `json:"reasoning_details,omitempty"`
-		ToolCalls        []cToolCall     `json:"tool_calls,omitempty"`
-		ToolCallID       string          `json:"tool_call_id,omitempty"`
-	} `json:"messages"`
-	Tools []struct {
+	Model string `json:"model"`
+	// a list of cMessage, read one after another (readChat)
+	Messages json.RawMessage `json:"messages"`
+	Tools    []struct {
 		Type string `json:"type"`
 		// a custom tool's, flat or in its custom object
 		// (chat_custom_tool.go); a field embedded here would have the
@@ -143,11 +154,11 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	body = liftMessageTools(body) // a request handle didn't see (#2322)
 	body = shapeChatTools(body)   // and its tools in another API's shape (#2622)
 	var c cRequest
-	decode := decodeJSONView
+	share := shareRaw
 	if facts {
-		decode = decodeJSONFacts
+		share = shareText
 	}
-	if err := decode(body, &c); err != nil {
+	if err := decodeJSONIn(body, &c, share); err != nil {
 		return nil, fmt.Errorf("invalid request: %v", err)
 	}
 	r := &Request{Model: c.Model, MaxTokens: c.MaxCompletionTokens, Temp: c.Temperature, TopP: c.TopP,
@@ -177,107 +188,125 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	}
 	var sys []string
 	replied := false
-	if len(c.Messages) > 0 {
-		r.Messages = make([]Message, 0, len(c.Messages))
+	// Each message is read where the one before it was (eachDecoded): the
+	// list of them, ~180 bytes each and as much again for a call, was made
+	// for each of a request's reads of a conversation and dropped after it.
+	var els [][]byte
+	switch raw := trimJSON(c.Messages); {
+	case len(raw) == 0 || string(raw) == "null":
+	case raw[0] == '[':
+		list := listElements(raw)
+		defer list.done()
+		els = list.els
+	default:
+		return nil, chatMisread(body, errSlowJSON)
 	}
-	// The one-part messages (a tool's result, a system turn after a
-	// reply) take their part from one slab, each capped at its own, so an
-	// append to one can't write over the next: a slice of its own each
-	// was an allocation for every tool round of the conversation.
-	var slab []Part
-	one := func(p Part) []Part {
-		if len(slab) == cap(slab) {
-			n := 0
-			for _, m := range c.Messages {
-				if m.Role == "tool" || m.Role == "system" || m.Role == "developer" {
-					n++
-				}
+	if len(els) > 0 {
+		r.Messages = make([]Message, 0, len(els))
+	}
+	slab := partSlab{left: len(els)}
+	system := func(role string, content json.RawMessage) {
+		// a rule's system condition reads every one (systemTexts)
+		r.systemRaw = append(r.systemRaw, keep(content))
+		if replied {
+			// One after a reply or a tool's result (ZCode's reminder
+			// on each turn and tool round) stays where it came, for
+			// the builders to say in that turn (responseInstructions),
+			// as a Responses (#502) or Anthropic client's is. Joined
+			// into the system prompt, each rewrote the top-level
+			// system a Messages upstream caches before the
+			// conversation, and every turn was a full cache write
+			// with no read (#7204).
+			if t := stringOrText(content); t != "" {
+				r.Messages = append(r.Messages, Message{Role: role, Parts: slab.of(Part{Kind: Text, Text: t})})
 			}
-			slab = make([]Part, 0, max(n, 1))
+			return
 		}
-		slab = append(slab, p)
-		return slab[len(slab)-1 : len(slab) : len(slab)]
+		sys = append(sys, stringOrText(content))
 	}
-	for _, m := range c.Messages {
-		switch m.Role {
-		case "system", "developer":
-			// a rule's system condition reads every one (systemTexts)
-			r.systemRaw = append(r.systemRaw, keep(m.Content))
-			if replied {
-				// One after a reply or a tool's result (ZCode's reminder
-				// on each turn and tool round) stays where it came, for
-				// the builders to say in that turn (responseInstructions),
-				// as a Responses (#502) or Anthropic client's is. Joined
-				// into the system prompt, each rewrote the top-level
-				// system a Messages upstream caches before the
-				// conversation, and every turn was a full cache write
-				// with no read (#7204).
-				if t := stringOrText(m.Content); t != "" {
-					r.Messages = append(r.Messages, Message{Role: m.Role, Parts: one(Part{Kind: Text, Text: t})})
-				}
-				continue
-			}
-			sys = append(sys, stringOrText(m.Content))
-		case "user":
-			if facts {
-				r.Messages = append(r.Messages, Message{Role: "user", Parts: chatFactParts(m.Content)})
-				continue
-			}
-			r.Messages = append(r.Messages, Message{Role: "user", Parts: chatParts(m.Content)})
-		case "assistant":
-			replied = true
-			if facts {
+	var said []Part // a message's words, read here and again for the next
+	var err error
+	if facts {
+		// what a tool answered is one part for every such message: a
+		// reader of facts asks only whether there is one, and who changes
+		// a message's parts makes them its own first (unsignCalls)
+		answered := []Part{{Kind: ToolResult}}
+		err = eachDecoded(els, share, func(m *cFactMessage) { *m = cFactMessage{} }, func(m *cFactMessage) bool {
+			switch m.Role {
+			case "system", "developer":
+				system(m.Role, m.Content)
+			case "user":
+				said = chatFactParts(emptied(said), m.Content)
+				r.Messages = append(r.Messages, Message{Role: "user", Parts: slab.of(said...)})
+			case "assistant":
+				replied = true
 				r.Messages = append(r.Messages, Message{Role: "assistant"})
-				continue
+			case "tool":
+				replied = true
+				r.Messages = append(r.Messages, Message{Role: "user", Parts: answered[:1:1]})
 			}
-			msg := Message{Role: "assistant"}
-			// an earlier turn's thinking comes back in any of
-			// messageReasoning's spellings, and every upstream that
-			// thinks wants it as the thinking part
-			think := chatReasoning(m.ReasoningContent, m.Reasoning, m.ReasoningText, m.ReasoningDetails)
-			said := chatParts(m.Content)
-			sig := textSignature(m.ReasoningDetails)
-			// the turn's parts at their size at once, where three appends
-			// grew them (thinking, words, calls) twice or more a turn
-			if n := len(said) + len(m.ToolCalls) + boolInt(think != "") + boolInt(sig != ""); n > len(said) {
-				msg.Parts = make([]Part, 0, n)
-				if think != "" {
-					msg.Parts = append(msg.Parts, Part{Kind: Thinking, Text: think})
+			slab.left--
+			return true
+		})
+	} else {
+		reuse := func(m *cMessage) { *m = cMessage{ToolCalls: emptied(m.ToolCalls)} }
+		err = eachDecoded(els, share, reuse, func(m *cMessage) bool {
+			switch m.Role {
+			case "system", "developer":
+				system(m.Role, m.Content)
+			case "user":
+				said = chatParts(emptied(said), m.Content)
+				r.Messages = append(r.Messages, Message{Role: "user", Parts: slab.of(said...)})
+			case "assistant":
+				replied = true
+				msg := Message{Role: "assistant"}
+				// an earlier turn's thinking comes back in any of
+				// messageReasoning's spellings, and every upstream that
+				// thinks wants it as the thinking part
+				think := chatReasoning(m.ReasoningContent, m.Reasoning, m.ReasoningText, m.ReasoningDetails)
+				said = chatParts(emptied(said), m.Content)
+				sig := textSignature(m.ReasoningDetails)
+				// the turn's parts at their size at once, where three appends
+				// grew them (thinking, words, calls) twice or more a turn
+				if n := len(said) + len(m.ToolCalls) + boolInt(think != "") + boolInt(sig != ""); n > 0 {
+					msg.Parts = slab.take(n)
+					if think != "" {
+						msg.Parts = append(msg.Parts, Part{Kind: Thinking, Text: think})
+					}
+					msg.Parts = append(msg.Parts, said...)
 				}
-				msg.Parts = append(msg.Parts, said...)
-			} else if len(said) > 0 {
-				msg.Parts = said // chatParts' own
-			}
-			if sig != "" {
-				// Gemini's signature on the turn's text, given in
-				// reasoning_details (textSigDetail): on the text it signed,
-				// or a text of its own when the client kept none
-				at := -1
-				for j, p := range msg.Parts {
-					if p.Kind == Text {
-						at = j
+				if sig != "" {
+					// Gemini's signature on the turn's text, given in
+					// reasoning_details (textSigDetail): on the text it signed,
+					// or a text of its own when the client kept none
+					at := -1
+					for j, p := range msg.Parts {
+						if p.Kind == Text {
+							at = j
+						}
+					}
+					if at >= 0 {
+						msg.Parts[at].Signature = sig
+					} else {
+						msg.Parts = append(msg.Parts, Part{Kind: Text, Signature: sig})
 					}
 				}
-				if at >= 0 {
-					msg.Parts[at].Signature = sig
-				} else {
-					msg.Parts = append(msg.Parts, Part{Kind: Text, Signature: sig})
+				for _, tc := range m.ToolCalls {
+					msg.Parts = append(msg.Parts, Part{Kind: ToolCall, ID: tc.ID, Name: tc.Function.Name, Args: parseArgs(tc.Function.Arguments),
+						Signature: googleSignature(tc.ExtraContent)})
 				}
+				r.Messages = append(r.Messages, msg)
+			case "tool":
+				replied = true
+				out, images, audio := toolOutput(m.Content)
+				r.Messages = append(r.Messages, Message{Role: "user", Parts: slab.of(Part{Kind: ToolResult, CallID: m.ToolCallID, Text: out, Images: images, Audio: audio})})
 			}
-			for _, tc := range m.ToolCalls {
-				msg.Parts = append(msg.Parts, Part{Kind: ToolCall, ID: tc.ID, Name: tc.Function.Name, Args: parseArgs(tc.Function.Arguments),
-					Signature: googleSignature(tc.ExtraContent)})
-			}
-			r.Messages = append(r.Messages, msg)
-		case "tool":
-			replied = true
-			if facts {
-				r.Messages = append(r.Messages, Message{Role: "user", Parts: one(Part{Kind: ToolResult, CallID: m.ToolCallID})})
-				continue
-			}
-			out, images, audio := toolOutput(m.Content)
-			r.Messages = append(r.Messages, Message{Role: "user", Parts: one(Part{Kind: ToolResult, CallID: m.ToolCallID, Text: out, Images: images, Audio: audio})})
-		}
+			slab.left--
+			return true
+		})
+	}
+	if err != nil {
+		return nil, chatMisread(body, err)
 	}
 	r.System = strings.Join(sys, "\n\n")
 	r.WebSearch = len(c.WebSearchOptions) > 0 && string(c.WebSearchOptions) != "null"
@@ -344,23 +373,36 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	return r, nil
 }
 
-// chatFactParts reads the part kinds and text of a Chat message for readFacts
-// without unquoting or copying inline image/file/video/audio payloads.
-func chatFactParts(raw json.RawMessage) []Part {
+// chatMisread is the error of a body whose messages can't be read, said as
+// decoding the body whole says it, with where in the body it is.
+func chatMisread(body []byte, err error) error {
+	var whole struct {
+		Messages []cMessage `json:"messages"`
+	}
+	if e := json.Unmarshal(body, &whole); e != nil {
+		err = e
+	}
+	return fmt.Errorf("invalid request: %v", err)
+}
+
+// chatFactParts adds the part kinds and text of a Chat message to had, for
+// readFacts, without unquoting or copying inline image/file/video/audio
+// payloads.
+func chatFactParts(had []Part, raw json.RawMessage) []Part {
 	trimmed := trimJSON(raw)
 	if len(trimmed) == 0 {
-		return nil
+		return had
 	}
 	if trimmed[0] == '"' {
 		if s, ok := factStringView(trimmed); ok && s != "" {
-			return []Part{{Kind: Text, Text: s}}
+			return append(had, Part{Kind: Text, Text: s})
 		}
-		return nil
+		return had
 	}
 	if trimmed[0] != '[' {
-		return nil
+		return had
 	}
-	var out []Part
+	out := had
 	fallback := false
 	eachElement(trimmed, func(el []byte) bool {
 		if len(el) == 0 || string(el) == "null" {
@@ -497,20 +539,23 @@ func chatFactParts(raw json.RawMessage) []Part {
 		return true
 	})
 	if fallback {
-		return chatParts(raw)
+		return chatParts(had, raw)
 	}
 	return out
 }
 
-// chatParts reads a message's content: a string, or an array of parts.
-func chatParts(raw json.RawMessage) []Part {
+// chatParts adds the parts of a message's content to out: a string, or an
+// array of parts.
+func chatParts(out []Part, raw json.RawMessage) []Part {
 	trimmed := trimJSON(raw)
-	var s string
-	if (len(trimmed) == 0 || trimmed[0] != '[') && decodeJSON(raw, &s) == nil {
-		if s == "" {
-			return nil
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		var s string
+		if decodeJSON(raw, &s) == nil {
+			if s == "" {
+				return out
+			}
+			return append(out, Part{Kind: Text, Text: s})
 		}
-		return []Part{{Kind: Text, Text: s}}
 	}
 	var items []struct {
 		Type     string `json:"type"`
@@ -538,7 +583,6 @@ func chatParts(raw json.RawMessage) []Part {
 		Filename  string `json:"filename"`
 	}
 	decodeJSON(raw, &items)
-	var out []Part
 	for _, it := range items {
 		switch it.Type {
 		case "text":
