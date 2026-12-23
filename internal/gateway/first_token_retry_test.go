@@ -26,6 +26,8 @@ type stallVendor struct {
 	refuse func(n int) int // a status the request is answered with at once, 0 for none
 	dials  atomic.Int32
 	mu     sync.Mutex
+	warmed []string // the connections of the requests warm made
+	warmup bool
 	conns  []string
 	protos []int
 	closed map[string]bool
@@ -36,6 +38,13 @@ func newStallVendor(t *testing.T, h2 bool, stall func(n int) time.Duration) *sta
 	v.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		v.mu.Lock()
+		if v.warmup {
+			v.warmed = append(v.warmed, r.RemoteAddr)
+			v.mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: {\"id\":\"warm\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"warm\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
 		n := len(v.conns)
 		v.conns = append(v.conns, r.RemoteAddr)
 		v.protos = append(v.protos, r.ProtoMajor)
@@ -76,6 +85,38 @@ func newStallVendor(t *testing.T, h2 bool, stall func(n int) time.Duration) *sta
 	t.Cleanup(v.srv.Close)
 	trustVendor(t, v.srv)
 	return v
+}
+
+// warm has s's connection to v up before the test asks anything: it asks
+// model, unstalled, until two requests in a row came on one connection,
+// and v numbers its requests and its dials from there. A try is let go
+// FirstToken after it was asked, its dial and TLS handshake in that: on a
+// loaded computer these alone took the second, the try let go never
+// reached v, and the one asked again, waited for, was v's stalled first.
+func (v *stallVendor) warm(t *testing.T, s *Server, model string) {
+	t.Helper()
+	v.mu.Lock()
+	v.warmup = true
+	v.mu.Unlock()
+	for deadline := time.Now().Add(time.Minute); ; {
+		if code, body := postAs(t, s, "", `{"model":"`+model+`","stream":true,"messages":[{"role":"user","content":"warm"}]}`); code != 200 || !strings.Contains(body, "warm") {
+			t.Fatalf("warming %s: %d %s", model, code, body)
+		}
+		v.mu.Lock()
+		n := len(v.warmed)
+		up := n > 1 && v.warmed[n-1] == v.warmed[n-2]
+		if up {
+			v.warmup = false
+			v.dials.Store(0)
+		}
+		v.mu.Unlock()
+		if up {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no connection to %s kept: asked on %v", model, v.warmed)
+		}
+	}
 }
 
 func (v *stallVendor) asked() (conns []string, protos []int) {
@@ -122,6 +163,7 @@ func TestLastOneSlowIsAskedAgainOnANewConnection(t *testing.T) {
 			v := newStallVendor(t, h2, stallFirst)
 			stalledOn(t, "a", 1, v)
 			s := New()
+			v.warm(t, s, "a/m")
 			began := time.Now()
 			code, body := postAs(t, s, "", `{"model":"a/m",`+streamHi)
 			took := time.Since(began)
@@ -138,8 +180,8 @@ func TestLastOneSlowIsAskedAgainOnANewConnection(t *testing.T) {
 			if want := map[bool]int{true: 2, false: 1}[h2]; protos[0] != want || protos[1] != want {
 				t.Fatalf("spoken HTTP/%v", protos)
 			}
-			if d := v.dials.Load(); d != 2 {
-				t.Fatalf("dialled %d times", d)
+			if d := v.dials.Load(); d != 1 {
+				t.Fatalf("dialled %d times since the first was up", d)
 			}
 			r := lastRoute(s)
 			if len(r.Tries) != 2 || r.Tries[0].Fail != failSlow || !strings.HasSuffix(r.Tries[0].Error, "no first token in 1s") || r.Tries[0].Rest != nil || r.Tries[1].Status != 200 {
@@ -173,6 +215,7 @@ func TestLastOneSlowDoesNotRest(t *testing.T) {
 	v.refuse = func(n int) int { return map[bool]int{true: http.StatusBadRequest}[n%2 == 1] }
 	stalledOn(t, "a", 1, v)
 	s := New()
+	v.warm(t, s, "a/m")
 	for i := range slowRests + 1 {
 		code, body := postAs(t, s, "", `{"model":"a/m",`+streamHi)
 		if want := fmt.Sprintf("refused try%d", 2*i+1); code != http.StatusBadRequest || !strings.Contains(body, want) {
@@ -206,6 +249,7 @@ func TestLastOneSlowIsAskedAgainOnce(t *testing.T) {
 	})
 	stalledOn(t, "a", 1, v)
 	s := New()
+	v.warm(t, s, "a/m")
 	code, body := postAs(t, s, "", `{"model":"a/m",`+streamHi)
 	conns, _ := v.asked()
 	if code != 200 || !strings.Contains(body, "answer 1") || len(conns) != 2 {
@@ -242,6 +286,8 @@ func TestGroupsLastMemberSlowIsAskedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New()
+	a.warm(t, s, "a/m")
+	b.warm(t, s, "b/m")
 	code, body := postAs(t, s, "", `{"model":"group/g",`+streamHi)
 	ac, _ := a.asked()
 	bc, _ := b.asked()
