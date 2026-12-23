@@ -49,9 +49,11 @@ test("md: anyone's text is drawn in bounded time and depth", () => {
   };
   for (const [name, src] of Object.entries(cases)) {
     for (const draw of [mdHTML, mdPlain]) {
-      const t = performance.now();
+      // the work it takes, not how long a busy machine keeps it waiting
+      const from = process.cpuUsage();
       draw(src);
-      const ms = performance.now() - t;
+      const used = process.cpuUsage(from);
+      const ms = (used.user + used.system) / 1000;
       assert.ok(ms < 1000, `${draw.name} of ${name} took ${ms.toFixed(0)}ms`);
     }
   }
