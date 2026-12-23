@@ -1,0 +1,55 @@
+name: Vulnerabilities
+
+# The Go toolchain and the modules magpie is built with, against Go's
+# vulnerability database: red when magpie's code reaches something with a
+# published advisory. Releases were built with Go 1.26.8 and x/net v0.56.0
+# for two months after #3208 named eleven such advisories (41 by the time
+# they were raised), and no check said so. Daily, because an advisory comes
+# out with no commit of ours, and in a workflow of its own, because a
+# release waits for Test and a new advisory must not hold a fix back.
+#
+# To mend a red one: `go get` the version each finding is "Fixed in" (the
+# Go one as go@1.26.x; CI, the release and the Dockerfile follow go.mod),
+# then `go mod tidy`.
+
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  push:
+    branches: [main]
+    paths: [go.mod, go.sum, .github/workflows/vuln.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vuln
+  cancel-in-progress: false
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The desktop app needs cgo but on Windows, so macOS and Linux are
+        # read as the terminal build, which has everything but the window.
+        include:
+          - {os: darwin, tags: 'nogui,grpcnotrace'}
+          - {os: linux, tags: 'nogui,grpcnotrace'}
+          - {os: windows, tags: 'production,grpcnotrace'}
+    name: govulncheck (${{ matrix.os }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: govulncheck -tags "$TAGS" ./...
+        env:
+          GOOS: ${{ matrix.os }}
+          CGO_ENABLED: '0'
+          TAGS: ${{ matrix.tags }}
