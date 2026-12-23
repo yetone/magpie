@@ -3,6 +3,13 @@
 // Default OFF; persists across versions via localStorage and/or plugin /api/prefs.
 
 const STORAGE_KEY = "magpie.deck.sound";
+const VOLUME_KEY = "magpie.deck.volume";
+// The slider's middle is where a new visitor starts: 8 dB over the level these
+// sounds first had, which couldn't be heard (chen on Discord). All the way up
+// is 6 dB more, and the loudest of them still peaks under 1.
+const LOUD = 4;
+const START = 0.5;
+const volumeOf = (v) => (typeof v === "number" && v > 0 && v <= 1 ? v : 0);
 
 function readLocal() {
   try { return localStorage.getItem(STORAGE_KEY) === "1"; } catch { return false; }
@@ -10,19 +17,35 @@ function readLocal() {
 function writeLocal(on) {
   try { localStorage.setItem(STORAGE_KEY, on ? "1" : "0"); } catch { /* sandboxed iframe */ }
 }
+function readVolume() {
+  try { return volumeOf(parseFloat(localStorage.getItem(VOLUME_KEY))) || START; } catch { return START; }
+}
+function writeVolume(v) {
+  try { localStorage.setItem(VOLUME_KEY, String(v)); } catch { /* sandboxed iframe */ }
+}
 
-export function createDeckSound({ button, prefsUrl } = {}) {
+export function createDeckSound({ button, slider, prefsUrl } = {}) {
   let enabled = readLocal();
+  let volume = readVolume(); // 0 to 1, and never 0: at 0 the sound is off
   let actx = null;
   let master = null;
+  let out = null;
   let noiseBuf = null;
   let lastPageAt = -1e9;
   const events = [];
 
-  function syncButton() {
-    if (!button) return;
-    button.classList.toggle("on", enabled);
-    button.setAttribute("aria-pressed", String(enabled));
+  function syncControls() {
+    if (button) {
+      button.classList.toggle("on", enabled);
+      button.setAttribute("aria-pressed", String(enabled));
+    }
+    if (slider) {
+      const at = enabled ? Math.round(volume * 100) : 0;
+      if (slider.value !== String(at)) slider.value = String(at);
+      slider.style.setProperty("--at", at + "%");
+      slider.setAttribute("aria-valuetext", at + "%");
+    }
+    if (out) out.gain.value = volume * LOUD;
   }
 
   function ensureAudio() {
@@ -40,7 +63,19 @@ export function createDeckSound({ button, prefsUrl } = {}) {
         master = actx.createGain();
         master.gain.value = 0.55;
         master.connect(comp);
-        comp.connect(actx.destination);
+        // how loud, after the compressor, which would take half of it back,
+        // and under a ceiling, so 100% doesn't crackle
+        out = actx.createGain();
+        out.gain.value = volume * LOUD;
+        const top = actx.createDynamicsCompressor();
+        top.threshold.value = -4;
+        top.knee.value = 0;
+        top.ratio.value = 20;
+        top.attack.value = 0.001;
+        top.release.value = 0.05;
+        comp.connect(out);
+        out.connect(top);
+        top.connect(actx.destination);
 
         // 2s of softly pink-weighted noise for organic linen cardstock friction
         const len = Math.floor(actx.sampleRate * 2);
@@ -241,13 +276,14 @@ export function createDeckSound({ button, prefsUrl } = {}) {
     return true;
   }
 
-  function persist(on) {
-    writeLocal(on);
+  function persist() {
+    writeLocal(enabled);
+    writeVolume(volume);
     if (prefsUrl && window.fetch) {
       fetch(prefsUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ deckSound: !!on }),
+        body: JSON.stringify({ deckSound: enabled, deckVolume: volume }),
         keepalive: true,
       }).catch(() => {});
     }
@@ -256,16 +292,33 @@ export function createDeckSound({ button, prefsUrl } = {}) {
   let userToggled = false;
   function setEnabled(on, { save = true, chime = false } = {}) {
     enabled = !!on;
-    syncButton();
-    if (save) persist(enabled);
+    syncControls();
+    if (save) persist();
     if (enabled && chime) {
       ensureAudio();
       play("toggle");
     }
   }
 
+  // Moving the slider is turning the sound on, all the way down is off; the
+  // button then brings back the level it had.
+  function setVolume(v, { save = true, chime = false } = {}) {
+    if (volumeOf(v)) volume = v;
+    setEnabled(v > 0, { save, chime });
+  }
+
+  syncControls();
+  if (slider) {
+    slider.addEventListener("input", () => {
+      userToggled = true;
+      setVolume(slider.value / 100, { save: false });
+    });
+    // let go of, or a key pressed: kept, and heard once at its new level
+    slider.addEventListener("change", () => setVolume(slider.value / 100, { save: true, chime: true }));
+    // with the focus gone the slider closes, and the arrow keys turn cards again
+    slider.addEventListener("pointerup", () => setTimeout(() => slider.blur()));
+  }
   if (button) {
-    syncButton();
     button.addEventListener("click", (e) => {
       userToggled = true;
       setEnabled(!enabled, { save: true, chime: true });
@@ -280,8 +333,10 @@ export function createDeckSound({ button, prefsUrl } = {}) {
         .then((p) => {
           if (!userToggled && p && typeof p.deckSound === "boolean") {
             enabled = p.deckSound;
+            volume = volumeOf(p.deckVolume) || volume;
             writeLocal(enabled);
-            syncButton();
+            writeVolume(volume);
+            syncControls();
           }
           return enabled;
         })
@@ -291,6 +346,8 @@ export function createDeckSound({ button, prefsUrl } = {}) {
   return {
     enabled: () => enabled,
     setEnabled,
+    volume: () => volume,
+    setVolume,
     play,
     ready,
     events,

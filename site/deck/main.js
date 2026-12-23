@@ -36,7 +36,7 @@ function placePill() {
   pill.style.transform = `translateX(${b.offsetLeft}px)`;
 }
 const builds = (n) => (n === 1 ? words.builds[0] : words.builds[1].replace("{n}", String(n)));
-const sound = createDeckSound({ button: $(".dk-sound"), prefsUrl: words.prefsUrl || "" });
+const sound = createDeckSound({ button: $(".dk-sound"), slider: $(".dk-vol input"), prefsUrl: words.prefsUrl || "" });
 const ui = {
   mode(m) { for (const b of modes.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.m === m)); placePill(); },
   at(c) {

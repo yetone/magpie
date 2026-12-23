@@ -267,6 +267,62 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             await page.click(".dk-sound");
             assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "true");
             assert.equal(await page.evaluate(() => localStorage.getItem("magpie.deck.sound")), "1");
+            // how loud (chen, #general): a slider right under the button while the pointer is there
+            const shut = async (on) => page.waitForFunction((on) => getComputedStyle(document.querySelector(".dk-vol")).visibility === (on ? "hidden" : "visible"), on, { timeout: 3000 });
+            const level = () => page.evaluate(() => [Number(document.querySelector(".dk-vol input").value), Math.round(window.__deck.sound.volume() * 100), window.__deck.sound.enabled()]);
+            const track = async (at) => { const b = await page.locator(".dk-vol input").boundingBox(); return [b.x + 19 + (b.width - 38) * at, b.y + b.height / 2]; };
+            const away = async () => { await page.mouse.move(640, 500); await shut(true); };
+            await away();
+            assert.deepEqual(await level(), [50, 50, true], `${name}: a new visitor's volume`);
+            await page.locator(".dk-sound").hover();
+            await shut(false);
+            await page.waitForTimeout(250);
+            const [btn, vol] = [await page.locator(".dk-sound").boundingBox(), await page.locator(".dk-vol input").boundingBox()];
+            assert.ok(vol.y - btn.y - btn.height >= 0 && vol.y - btn.y - btn.height <= 8 && Math.abs(vol.x + vol.width / 2 - btn.x - btn.width / 2) < 1, `${name}: the slider isn't under the button: ${JSON.stringify([btn, vol])}`);
+            if (shots) await page.screenshot({ path: `${shots}/${name}-volume.png`, clip: { x: 640, y: 0, width: 640, height: 160 } });
+            // down to it a pixel at a time, across the gap, and then a drag that leaves it
+            for (let y = btn.y + btn.height / 2; y < vol.y + vol.height / 2; y++) await page.mouse.move(btn.x + btn.width / 2, y);
+            await shut(false);
+            await page.mouse.move(...(await track(0.5)));
+            await page.mouse.down();
+            await page.mouse.move(...(await track(0.7)), { steps: 5 });
+            const [to] = await track(0.8);
+            await page.mouse.move(to, vol.y + 160, { steps: 5 });
+            await shut(false);
+            await page.mouse.up();
+            const [shown, kept] = await level();
+            assert.ok(Math.abs(shown - 80) <= 2 && kept === shown, `${name}: dragged to 80%: ${shown}, ${kept}`);
+            await away();
+            // let go of, the arrow keys turn cards again and leave the volume alone
+            const card = () => page.evaluate(() => document.querySelector(".dk-no").textContent);
+            const first = await card();
+            await page.keyboard.press("ArrowRight");
+            await page.waitForFunction((n) => document.querySelector(".dk-no").textContent !== n, first, { timeout: 3000 });
+            assert.deepEqual(await level(), [shown, shown, true], `${name}: a card's turn moved the volume`);
+            // with the keyboard on the slider they set it, and turn nothing
+            const second = await card();
+            await page.locator(".dk-sound").focus();
+            await page.keyboard.press("Tab");
+            await page.locator(".dk-vol input").focus(); // WebKit's Tab goes to text boxes only, as the Mac is set
+            await shut(false);
+            await page.keyboard.press("ArrowRight");
+            assert.deepEqual(await level(), [shown + 1, shown + 1, true], `${name}: the arrow key on the slider`);
+            await page.waitForTimeout(300);
+            assert.equal(await card(), second, `${name}: the slider's arrow key turned a card`);
+            await page.evaluate(() => document.activeElement.blur());
+            // all the way down is off, and the button brings the level back
+            await page.locator(".dk-sound").hover();
+            await shut(false);
+            await page.mouse.move(...(await track(0.8)));
+            await page.mouse.down();
+            await page.mouse.move((await track(0))[0] - 30, vol.y + vol.height / 2, { steps: 5 });
+            await page.mouse.up();
+            assert.deepEqual([...(await level()).slice(0, 1), (await level())[2], await page.locator(".dk-sound").getAttribute("aria-pressed")], [0, false, "false"], `${name}: down at 0`);
+            await page.locator(".dk-sound").click();
+            const [back, , on] = await level();
+            assert.ok(on && back > 0 && back <= shown + 1, `${name}: turned on again at ${back}`);
+            await page.evaluate(() => window.__deck.sound.setVolume(0.8, { save: true }));
+            await away();
             await page.evaluate(() => { window.__deck.sound.events.length = 0; });
             await page.keyboard.press("ArrowRight");
             await page.waitForTimeout(160);
@@ -280,6 +336,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             await page.reload({ waitUntil: "load" });
             await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
             assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "true");
+            assert.deepEqual(await level(), [80, 80, true], `${name}: the volume wasn't kept`);
             await page.click(".dk-sound");
             assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "false");
           }
