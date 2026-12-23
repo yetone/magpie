@@ -7141,6 +7141,9 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
    .msk-onebar) all paid the same blur cost. Every ground is already 86-92%
    opaque or a dim, so the Linux desktop app disables backdrop-filter globally. */
 body.linux *, body.linux *::before, body.linux *::after, body.linux ::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* and so a head held at the top is solid there: unblurred, the text scrolling
+   under its 92% showed through between the tabs */
+body.linux { --frost: var(--ground); }
 /* what syncs (#6428): the keys' tick under Providers; a preview's items */
 .editor.sync-form .sync-sub-tick { padding-left: 22px; }
 .editor.sync-form .sync-except { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
