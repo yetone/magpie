@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/base64"
+	"maps"
 	"strconv"
 	"strings"
 )
@@ -249,4 +250,48 @@ func parseWinAccelerator(accel string) (vk uint32, mods uint32, ok bool) {
 func functionKey(key string) bool {
 	n, err := strconv.Atoi(strings.TrimPrefix(key, "f"))
 	return err == nil && key[0] == 'f' && n >= 1 && n <= 12
+}
+
+// the least an artifact's window is: its shell's bar and a whole question fit
+const artifactWindowMinWidth, artifactWindowMinHeight = 360, 280
+
+// artifactPageLook is opts, a page's options, with what it left out as a new
+// window has it: how one held plain gets the page's look back.
+func artifactPageLook(opts map[string]any) map[string]any {
+	out := map[string]any{"alwaysOnTop": false, "opacity": 1.0}
+	for _, k := range []string{"alwaysOnTop", "opacity", "transparent", "backgroundColor"} {
+		if v, ok := opts[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// artifactPlainOptions is opts with nothing the page behind a question of its
+// shell's could hide the question with, or read a click through.
+func artifactPlainOptions(opts map[string]any) map[string]any {
+	out := maps.Clone(opts)
+	for k, v := range map[string]any{"alwaysOnTop": false, "opacity": 1.0, "transparent": false} {
+		if _, ok := out[k]; ok {
+			out[k] = v
+		}
+	}
+	if bg, ok := out["backgroundColor"].(string); ok {
+		if _, _, _, a, ok := parseHexColor(bg); ok && a < 255 {
+			delete(out, "backgroundColor")
+			out["transparent"] = false
+		}
+	}
+	return out
+}
+
+// windowInside is win, moved and if need be made smaller to be whole in area.
+func windowInside(win, area desktopRect) desktopRect {
+	if area.Width <= 0 || area.Height <= 0 {
+		return win
+	}
+	win.Width, win.Height = min(win.Width, area.Width), min(win.Height, area.Height)
+	win.X = min(max(win.X, area.X), area.X+area.Width-win.Width)
+	win.Y = min(max(win.Y, area.Y), area.Y+area.Height-win.Height)
+	return win
 }

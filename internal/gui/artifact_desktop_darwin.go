@@ -40,6 +40,10 @@ static void mpDesktopSetOpacity(void *win, double opacity) {
 	((NSWindow *)win).alphaValue = (CGFloat)opacity;
 }
 
+static void mpDesktopToBack(void *win) {
+	if (win) [(NSWindow *)win orderBack:nil];
+}
+
 // -- Draggable regions (CSS app-region: drag / no-drag) -------------------
 
 typedef struct {
@@ -318,6 +322,8 @@ func setArtifactWindowOpacity(win unsafe.Pointer, opacity float64) {
 	}
 	C.mpDesktopSetOpacity(win, C.double(opacity))
 }
+
+func artifactWindowToBack(win unsafe.Pointer) { C.mpDesktopToBack(win) }
 
 func setArtifactWindowDragRegions(win unsafe.Pointer, regs []map[string]any) {
 	if win == nil {

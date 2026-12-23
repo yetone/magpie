@@ -20,6 +20,7 @@ func setArtifactWindowTransparent(unsafe.Pointer, bool)                         
 func setArtifactWindowOpacity(unsafe.Pointer, float64)                             {}
 func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any)                {}
 func clearArtifactWindowDragRegions(unsafe.Pointer)                                {}
+func artifactWindowToBack(unsafe.Pointer)                                          {}
 func nativeSetDockIcon([]byte) error                                               { return nil }
 func nativeRegisterShortcut(string, string, string, gateway.DesktopEventSink) bool { return false }
 func nativeUnregisterShortcut(string, string)                                      {}

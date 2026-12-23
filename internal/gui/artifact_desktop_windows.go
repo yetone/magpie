@@ -19,6 +19,7 @@ var (
 	deskProcGetWindowLongPtrW     = user32DesktopDLL.NewProc("GetWindowLongPtrW")
 	deskProcSetWindowLongPtrW     = user32DesktopDLL.NewProc("SetWindowLongPtrW")
 	deskProcSetLayeredWindowAttrs = user32DesktopDLL.NewProc("SetLayeredWindowAttributes")
+	deskProcSetWindowPos          = user32DesktopDLL.NewProc("SetWindowPos")
 	deskProcRegisterHotKey        = user32DesktopDLL.NewProc("RegisterHotKey")
 	deskProcUnregisterHotKey      = user32DesktopDLL.NewProc("UnregisterHotKey")
 	deskProcGetMessageW           = user32DesktopDLL.NewProc("GetMessageW")
@@ -38,6 +39,10 @@ const (
 	winGWLExStyle      = ^uintptr(19) // -20 (GWL_EXSTYLE)
 	winWSExLayered     = 0x00080000
 	winLWAAlpha        = 0x00000002
+	winHWNDBottom      = 1
+	winSWPNoSize       = 0x0001
+	winSWPNoMove       = 0x0002
+	winSWPNoActivate   = 0x0010
 	winWMHotKey        = 0x0312
 	winWMApp           = 0x8000
 	winMFString        = 0x0000
@@ -106,6 +111,15 @@ func setArtifactWindowOpacity(hwnd unsafe.Pointer, opacity float64) {
 	}
 	alpha := uintptr(uint8(opacity*255 + 0.5))
 	_, _, _ = deskProcSetLayeredWindowAttrs.Call(uintptr(hwnd), 0, alpha, winLWAAlpha)
+}
+
+// artifactWindowToBack puts the window behind every other, giving no window
+// the keyboard.
+func artifactWindowToBack(hwnd unsafe.Pointer) {
+	if hwnd == nil {
+		return
+	}
+	_, _, _ = deskProcSetWindowPos.Call(uintptr(hwnd), winHWNDBottom, 0, 0, 0, 0, winSWPNoSize|winSWPNoMove|winSWPNoActivate)
 }
 
 func nativeCursorScreenPoint() (int, int, bool) {

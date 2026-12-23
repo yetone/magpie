@@ -449,6 +449,14 @@ Declaring:
   native standalone `WebviewWindow` controlled via `DesktopWindowController`,
   once the viewer says so: the shell asks first (`askDesktopInstall`), as it
   does for a tier, and not again until magpie restarts.
+  While any shell asks the viewer something (`armAsk`, `holdPlain` in
+  shell.js; `ask` in `artifacts_desktop_ask.go`), every artifact's window is
+  held plain: opaque, not on top of others, whole on the screen, taking
+  clicks, and not moved, shown or hidden by its page (EBUSY). The question's
+  buttons answer once the gateway says the windows are, and a tier that gives
+  more needs the id of a question of that artifact's which is up. A window
+  is 360 by 280 at least, so a question shows in it. A shell that is gone
+  holds them for two minutes at most.
   The window shows the shell from the gateway; the app's own address
   (`wails://localhost`) answers nothing asked from it (`appPageOnly`, see
   [plugin-runtime.md](plugin-runtime.md), "The window's address").

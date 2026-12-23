@@ -49,6 +49,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       desktopTier: "default",
       desktopFiles: {},
       desktopCalls: [],
+      asks: 0, asksUp: new Set(), holdReply: null,
       callOps: [],
       dragRegions: [],
       callToolResults: [],
@@ -296,6 +297,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         if (url.pathname === "/a/p5demo/_api/desktop") {
           srvState.desktopCalls.push(b);
+          // a question holds the windows; the answer to "on" waits for them
+          if (b.ask === "on") {
+            const id = "ask" + ++srvState.asks;
+            return void (srvState.holdReply || Promise.resolve()).then(() => { srvState.asksUp.add(id); sendJSON(200, { ok: true, value: id }); });
+          }
+          if (b.ask) { if (b.ask === "off") srvState.asksUp.delete(b.id); return sendJSON(200, { ok: true, value: true }); }
+          if (b.tier && b.tier !== "default" && !srvState.asksUp.has(b.id)) return sendJSON(403, { ok: false, error: { code: "EPERM", message: "no question is up" } });
           if (b.tier) { srvState.desktopTier = b.tier; return sendJSON(200, { ok: true, value: { tier: b.tier } }); }
           if (b.module === "permissions") {
             if (b.method === "state") return sendJSON(200, { ok: true, value: { tier: srvState.desktopTier } });
@@ -478,7 +486,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         res({ value: e.data.value, code: e.data.error && e.data.error.code });
       });
       parent.postMessage(Object.assign({ magpie: "artifact-shell", type: "desktop-rpc", req }, m), "*");
-      setTimeout(() => res({ code: "TIMEOUT" }), 3000);
+      setTimeout(() => res({ code: "TIMEOUT" }), 60000); // every one gets an answer; a busy machine takes seconds over a question
     }), msg);
     for (const m of [
       { module: "permissions", method: "setTier", args: ["full"] },
@@ -497,6 +505,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
     assert.deepEqual(srvState.desktopCalls.filter((c) => c.tier || c.method === "setTier"), [], "nothing the page sent carried a tier");
 
+    // A question's buttons wait for the windows to be held plain, whatever
+    // the page says of itself; it ends with the answer
+    let held;
+    srvState.holdReply = new Promise((res) => (held = res));
+    await frame.evaluate(() => parent.postMessage({ magpie: "artifact-shell", type: "hello", desktop: false }, "*"));
+    const slow = raw({ module: "permissions", method: "request", args: ["app"] });
+    await page.locator(".pop.save .ask").waitFor({ state: "visible" });
+    await page.waitForTimeout(900);
+    assert.equal(await page.locator(".pop.save .acts .btn:enabled").count(), 0, "a question took an answer before the windows were held");
+    held();
+    srvState.holdReply = null;
+    await page.locator(".pop.save .acts .btn.primary:enabled").waitFor();
+    assert.equal(srvState.asksUp.size, 1);
+    await page.locator(".pop.save .acts .btn:not(.primary)").click();
+    assert.equal((await slow).code, "EPERM");
+    await page.locator(".pop.save").waitFor({ state: "detached" });
+    await page.waitForTimeout(100);
+    assert.equal(srvState.asksUp.size, 0, "the windows are held after the answer");
+
     // A window of the page's own on the desktop opens when the viewer says
     // so, and not before; once they did, it opens again without asking
     const installs = () => srvState.desktopCalls.filter((c) => c.module === "install" && c.method === "request").length;
@@ -506,7 +533,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.match(await page.locator(".pop.save .ask").textContent(), /^Install “.+”\?$/);
     assert.equal(await page.locator(".pop.save .acts .btn.primary").isDisabled(), true, "a click meant for the page doesn't answer");
     assert.equal((await raw({ module: "permissions", method: "request", args: ["full"] })).code, "EBUSY", "another question while this one is up");
-    await page.waitForTimeout(420);
+    await page.locator(".pop.save .acts .btn.primary:enabled").waitFor();
     assert.equal(installs(), 0, "a window opened before the viewer answered");
     await page.locator(".pop.save .acts .btn:not(.primary)").click();
     assert.equal(await ask, "EPERM");
@@ -523,8 +550,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // Request Full Computer Access -> consent alertdialog with red .dwarn appears
     const reqFullP = frame.evaluate(() => window.requestDesktopFull());
     await page.locator(".dwarn").waitFor({ state: "visible" });
-    await page.waitForTimeout(420); // ARM click-protection delay
-    await page.locator(".pop.save .acts .btn.primary").click();
+    await page.locator(".pop.save .acts .btn.primary:enabled").click();
     const granted = await reqFullP;
     assert.equal(granted.tier, "full");
 
@@ -537,8 +563,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator(".perms").waitFor({ state: "visible" });
     const permsText = await page.locator(".perms").textContent();
     assert.match(permsText, /Desktop access/);
-    await page.locator(".perms .acts .btn").click();
+    // In the panel less access is one click, and Full says what it is first
+    const tierBtn = (name) => page.locator(".perms .perm", { hasText: "Desktop access" }).locator("button", { hasText: name });
+    await tierBtn("Default tier").click();
+    await page.locator(".perms button.on", { hasText: "Default tier" }).waitFor();
+    assert.equal(srvState.desktopTier, "default");
+    await tierBtn("App tier").click();
+    await page.locator(".perms button.on", { hasText: "App tier" }).waitFor();
+    assert.equal(srvState.desktopTier, "app");
+    await tierBtn("Full tier").click();
+    await page.locator(".dwarn").waitFor({ state: "visible" });
+    assert.equal(srvState.desktopTier, "app", "Full was given without its warning");
+    await page.locator(".pop.save:not(.perms) .acts .btn.primary:enabled").click();
+    await page.locator(".perms button.on", { hasText: "Full tier" }).waitFor();
+    assert.equal(srvState.desktopTier, "full");
+    await page.locator(".perms > .acts .btn").click();
     await permsP;
+    await page.waitForTimeout(100);
+    assert.equal(srvState.asksUp.size, 0, "the windows are held after the panel closed");
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   });

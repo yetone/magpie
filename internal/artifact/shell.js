@@ -703,6 +703,7 @@
     var p = pop;
     pop = null;
     stopMic(p.node);
+    if (p.plain) p.plain.end();
     p.node.classList.remove("in");
     setTimeout(function () { p.node.remove(); }, 120);
     if (p.onClose) p.onClose();
@@ -727,11 +728,49 @@
   // buttons take a click: a click meant for the page, under where it
   // appears, answers nothing
   var ARM = 400;
-  function holdClicks(node) {
-    var until = Date.now() + ARM;
+  function holdClicks(node, ready) {
+    var until = Infinity;
+    ready.then(function () { until = Date.now() + ARM; });
     node.addEventListener("click", function (e) {
       if (Date.now() < until) { e.stopPropagation(); e.preventDefault(); }
     }, true);
+  }
+  // an artifact's own window (claude.use("desktop")) looks as its page set
+  // it: see-through, or kept on top, over this very question. The gateway
+  // holds every one of them plain from here to end(); ready is once they
+  // are, or once it has said there are none to hold (another computer's
+  // viewer has none). What the page says of itself decides nothing here.
+  function holdPlain() {
+    var id = "", over = false, keep = 0;
+    var off = function () { desktopPost({ ask: "off", id: id }, true).catch(function () {}); };
+    var h = {
+      id: function () { return id; },
+      end: function () {
+        if (over) return;
+        over = true;
+        clearInterval(keep);
+        removeEventListener("pagehide", h.end);
+        if (id) off();
+      }
+    };
+    addEventListener("pagehide", h.end);
+    h.ready = desktopPost({ ask: "on" }).then(function (j) {
+      if (!j || !j.ok || typeof j.value !== "string") return;
+      id = j.value;
+      if (over) return off();
+      keep = setInterval(function () { desktopPost({ ask: "keep", id: id }).catch(function () {}); }, 45000);
+    }, function () {});
+    return h;
+  }
+  // a question's buttons: dead until the windows are plain and it has been
+  // up for ARM, since a click already on its way answers nothing
+  function armAsk(btns) {
+    var plain = holdPlain(), timer = 0, over = false;
+    btns.forEach(function (b) { b.disabled = true; });
+    plain.ready.then(function () {
+      if (!over) timer = setTimeout(function () { btns.forEach(function (b) { b.disabled = false; }); }, ARM);
+    });
+    return { id: plain.id, end: function () { over = true; clearTimeout(timer); plain.end(); } };
   }
   function composerBox(opts) {
     // opts: placeholder, submit(text, agent: who it goes to, or false)
@@ -908,12 +947,12 @@
     }
     // held: just opened by the page's word, nothing posts yet (a click or
     // a key the viewer meant for the page lands here otherwise)
-    var busy = false, held = 0;
+    var busy = false, held = false;
     function sync() {
       var empty = !ta.value.trim();
-      go.disabled = empty || busy || !!held;
-      if (send) send.disabled = empty || busy || !!held;
-      if (more) more.disabled = busy || !!held;
+      go.disabled = empty || busy || held;
+      if (send) send.disabled = empty || busy || held;
+      if (more) more.disabled = busy || held;
     }
     function submit(toAgent) {
       var text = ta.value.trim();
@@ -952,9 +991,9 @@
     sync();
     return {
       node: box, ta: ta, set: function (v) { ta.value = v; ta.dispatchEvent(new Event("input")); }, send: send,
-      hold: function () {
-        clearTimeout(held);
-        held = setTimeout(function () { held = 0; sync(); }, ARM);
+      hold: function (ready) {
+        held = true;
+        ready.then(function () { setTimeout(function () { held = false; sync(); }, ARM); });
         sync();
       }
     };
@@ -988,7 +1027,8 @@
     if (o.text) c.set(o.text);
     // every composer here is opened by the page's word: the viewer reads
     // it before anything posts, and a key goes to the text, never to Send
-    c.hold();
+    pop.plain = holdPlain();
+    c.hold(pop.plain.ready);
     c.ta.focus();
     return true;
   }
@@ -1055,9 +1095,7 @@
     node.appendChild(q);
     node.appendChild(el("div", "size", [sizeOf(size)]));
     node.appendChild(el("div", "acts", [no, yes]));
-    // a click already on its way when the prompt appears doesn't count
-    yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var arm = armAsk([no, yes]);
     var timer = setTimeout(function () { mine.done(false); }, 60000);
     var mine = {};
     var p = new Promise(function (res) {
@@ -1065,7 +1103,7 @@
         if (saving !== mine) return;
         saving = null;
         clearTimeout(timer);
-        clearTimeout(arm);
+        arm.end();
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         res(ok);
@@ -1207,8 +1245,7 @@
     node.appendChild(q);
     node.appendChild(el("div", "size", [t("It gets the words you say, never the sound.")]));
     node.appendChild(el("div", "acts", [no, yes]));
-    yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var arm = armAsk([no, yes]);
     var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
     var mine = { node: node };
     mine.p = new Promise(function (res) {
@@ -1216,7 +1253,7 @@
         if (dAsk !== mine) return;
         dAsk = null;
         clearTimeout(timer);
-        clearTimeout(arm);
+        arm.end();
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         if (a !== "dismissed") setGrant(a);
@@ -1481,10 +1518,7 @@
     node.appendChild(q);
     if (tools.length) node.appendChild(el("div", "size", [t("It can run {tools} as you.", { tools: shown })]));
     node.appendChild(el("div", "acts", [no, once, alwaysTool, yes]));
-    yes.disabled = no.disabled = true;
-    if (once) once.disabled = true;
-    if (alwaysTool) alwaysTool.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; if (once) once.disabled = false; if (alwaysTool) alwaysTool.disabled = false; }, ARM);
+    var arm = armAsk([no, once, alwaysTool, yes].filter(Boolean));
     var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
     var mine = { node: node, names: names };
     mine.p = new Promise(function (res) {
@@ -1492,7 +1526,7 @@
         if (mAsk !== mine) return;
         mAsk = null;
         clearTimeout(timer);
-        clearTimeout(arm);
+        arm.end();
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         if (a === "granted" || a === "denied") {
@@ -1653,15 +1687,14 @@
       node.appendChild(q);
       node.appendChild(path);
       node.appendChild(el("div", "acts", [no, yes]));
-      yes.disabled = no.disabled = true;
-      var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+      var arm = armAsk([no, yes]);
       var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
       return new Promise(function (res) {
         mine.done = function (a) {
           if (fAsk !== mine) return;
           fAsk = null;
           clearTimeout(timer);
-          clearTimeout(arm);
+          arm.end();
           node.classList.remove("in");
           setTimeout(function () { node.remove(); }, 120);
           if (a !== "dismissed") {
@@ -1756,15 +1789,14 @@
     var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
     node.appendChild(q);
     node.appendChild(el("div", "acts", [no, yes]));
-    yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var arm = armAsk([no, yes]);
     var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
     mine.p = new Promise(function (res) {
       mine.done = function (a) {
         if (cAsk !== mine) return;
         cAsk = null;
         clearTimeout(timer);
-        clearTimeout(arm);
+        arm.end();
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         if (a !== "dismissed") {
@@ -1844,15 +1876,14 @@
     var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
     node.appendChild(q);
     node.appendChild(el("div", "acts", [no, yes]));
-    yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var arm = armAsk([no, yes]);
     var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
     mine.p = new Promise(function (res) {
       mine.done = function (a) {
         if (pAsk !== mine) return;
         pAsk = null;
         clearTimeout(timer);
-        clearTimeout(arm);
+        arm.end();
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         if (a !== "dismissed") {
@@ -1931,15 +1962,14 @@
     var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
     node.appendChild(q);
     node.appendChild(el("div", "acts", [no, yes]));
-    yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var arm = armAsk([no, yes]);
     var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
     mine.p = new Promise(function (res) {
       mine.done = function (a) {
         if (devAsk !== mine) return;
         devAsk = null;
         clearTimeout(timer);
-        clearTimeout(arm);
+        arm.end();
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         if (a !== "dismissed") setDevGrant(cap, a);
@@ -2389,11 +2419,13 @@
     return desktopPost({ module: module, method: method, args: args || [] });
   }
   // the viewer's own choice of tier: a field of its own, which nothing the
-  // page asks for through desktopAPI can carry
-  function setDesktopTier(tier) { return desktopPost({ tier: tier }); }
-  function desktopPost(body) {
+  // page asks for through desktopAPI can carry. More access is given in
+  // answer to a question the gateway knows is up (holdPlain's id)
+  function setDesktopTier(tier, id) { return desktopPost({ tier: tier, id: id }); }
+  function desktopPost(body, last) {
     return fetch(C.api + "/desktop", {
       method: "POST",
+      keepalive: !!last,
       body: JSON.stringify(Object.assign({}, body, { t: C.token, version: C.pinned ? C.version : shown })),
       headers: { "Content-Type": "text/plain" },
       cache: "no-store"
@@ -2407,7 +2439,7 @@
       q: t("Grant “{name}” {tier} desktop access?", { name: C.title || "", tier: tierLabel }),
       more: tier === "full" && el("div", "dwarn", [t("Full computer access lets this artifact read/write any file and run commands on this computer.")]),
       no: t("Don't allow"), yes: t("Allow"), declined: "viewer declined desktop tier upgrade",
-      then: function () { return setDesktopTier(tier); }
+      then: function (id) { return setDesktopTier(tier, id); }
     });
   }
   // a window of its own on the viewer's desktop, away from this bar that
@@ -2432,18 +2464,20 @@
     if (o.more) node.appendChild(o.more);
     var no = button(o.no), yes = button(o.yes, "primary");
     node.appendChild(el("div", "acts", [no, yes]));
-    yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var arm = armAsk([no, yes]);
     var mine = { node: node, kind: kind };
     mine.p = new Promise(function (res) {
       mine.done = function (ok) {
         if (desktopAsk !== mine) return;
         desktopAsk = null;
-        clearTimeout(arm);
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
-        if (!ok) return res({ ok: false, error: { code: "EPERM", message: o.declined } });
-        o.then().then(res, function (e) { res({ ok: false, error: { code: "EIO", message: e.message } }); });
+        if (!ok) {
+          arm.end();
+          return res({ ok: false, error: { code: "EPERM", message: o.declined } });
+        }
+        // the answer names its question, which is over once it is given
+        o.then(arm.id()).catch(function (e) { return { ok: false, error: { code: "EIO", message: e.message } }; }).then(function (j) { arm.end(); res(j); });
       };
     });
     desktopAsk = mine;
@@ -2495,8 +2529,7 @@
     node.setAttribute("aria-labelledby", "perms-h");
     node.appendChild(h);
     // the page opens the panel: its choices wait, as a question's do
-    var choices = [];
-    var arm = setTimeout(function () { choices.forEach(function (b) { b.disabled = false; }); }, ARM);
+    var choices = [], arm;
     function row(label, get, set) {
       var seg = el("div", "seg");
       [["prompt", t("Ask")], ["granted", t("Allow")], ["denied", t("Don't allow")]].forEach(function (o) {
@@ -2566,7 +2599,8 @@
         dBtns.push({ tier: pair[0], btn: b });
         b.setAttribute("aria-pressed", String(dCur === pair[0]));
         b.addEventListener("click", function () {
-          setDesktopTier(pair[0]).then(function (j) {
+          // everything on this computer is said in full before it is given
+          (pair[0] === "full" && dCur !== "full" ? askDesktopTier("full") : setDesktopTier(pair[0], arm.id())).then(function (j) {
             if (!j || !j.ok) return;
             dCur = pair[0];
             dBtns.forEach(function (x) { x.btn.className = x.tier === dCur ? "on" : ""; x.btn.setAttribute("aria-pressed", String(x.tier === dCur)); });
@@ -2583,6 +2617,7 @@
         dBtns.forEach(function (x) { x.btn.className = x.tier === dCur ? "on" : ""; x.btn.setAttribute("aria-pressed", String(x.tier === dCur)); });
       }, function () {});
     }
+    arm = armAsk(choices);
     var statBox = el("div", "statlist");
     statBox.style.display = "none";
     node.appendChild(statBox);
@@ -2621,7 +2656,7 @@
     perms.done = function () {
       if (!perms) return;
       perms = null;
-      clearTimeout(arm);
+      arm.end();
       node.classList.remove("in");
       setTimeout(function () { node.remove(); }, 120);
       answer();
@@ -2792,8 +2827,9 @@
     c.ta.focus();
     if (prefill) c.set(prefill.text);
     if (prefill || byPage) {
-      c.hold();
-      holdClicks(node);
+      pop.plain = holdPlain();
+      c.hold(pop.plain.ready);
+      holdClicks(node, pop.plain.ready);
     }
   }
 

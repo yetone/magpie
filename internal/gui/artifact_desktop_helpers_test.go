@@ -119,3 +119,46 @@ func TestShortcutIsNoPlainKey(t *testing.T) {
 		}
 	}
 }
+
+// Held under a question of its shell's, a window is none of what its page
+// made it that hides the question or lets a click through, and is whole on
+// the screen; what the page set comes back after.
+func TestArtifactWindowHeldPlain(t *testing.T) {
+	page := map[string]any{"title": "Mine", "alwaysOnTop": true, "opacity": 0.05, "transparent": true, "backgroundColor": "#11223300", "minWidth": 400.0}
+	plain := artifactPlainOptions(artifactPageLook(page))
+	want := map[string]any{"alwaysOnTop": false, "opacity": 1.0, "transparent": false}
+	if !maps.Equal(plain, want) {
+		t.Errorf("held as %v, not %v", plain, want)
+	}
+	// a page that sets one of them while it is held
+	if got := artifactPlainOptions(map[string]any{"opacity": 0.1, "title": "New"}); !maps.Equal(got, map[string]any{"opacity": 1.0, "title": "New"}) {
+		t.Errorf("opacity set under a question: %v", got)
+	}
+	if got := artifactPlainOptions(map[string]any{"backgroundColor": "transparent"}); !maps.Equal(got, map[string]any{"transparent": false}) {
+		t.Errorf("a see-through colour set under a question: %v", got)
+	}
+	if got := artifactPlainOptions(map[string]any{"backgroundColor": "#fff"}); got["backgroundColor"] != "#fff" {
+		t.Errorf("a plain colour under a question: %v", got)
+	}
+	if back := artifactPageLook(page); back["opacity"] != 0.05 || back["alwaysOnTop"] != true || back["transparent"] != true {
+		t.Errorf("after the question: %v", back)
+	}
+	if back := artifactPageLook(nil); back["opacity"] != 1.0 || back["alwaysOnTop"] != false {
+		t.Errorf("after the question, of a page that set nothing: %v", back)
+	}
+
+	area := desktopRect{X: 0, Y: 25, Width: 1440, Height: 875}
+	for _, c := range []struct{ win, want desktopRect }{
+		{desktopRect{100, 100, 800, 600}, desktopRect{100, 100, 800, 600}},
+		{desktopRect{-700, 850, 800, 600}, desktopRect{0, 300, 800, 600}},
+		{desktopRect{1400, -500, 800, 600}, desktopRect{640, 25, 800, 600}},
+		{desktopRect{-2000, -2000, 9000, 9000}, area},
+	} {
+		if got := windowInside(c.win, area); got != c.want {
+			t.Errorf("%v is moved to %v, not %v", c.win, got, c.want)
+		}
+	}
+	if got := windowInside(desktopRect{5, 5, 50, 50}, desktopRect{}); got != (desktopRect{5, 5, 50, 50}) {
+		t.Errorf("no screen known: %v", got)
+	}
+}

@@ -13,6 +13,7 @@ func setArtifactWindowTransparent(unsafe.Pointer, bool)                         
 func setArtifactWindowOpacity(unsafe.Pointer, float64)                             {}
 func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any)                {}
 func clearArtifactWindowDragRegions(unsafe.Pointer)                                {}
+func artifactWindowToBack(unsafe.Pointer)                                          {}
 func nativeCursorScreenPoint() (int, int, bool)                                    { return 0, 0, false }
 func nativeSetDockBadge(string) error                                              { return nil }
 func nativeSetDockIcon([]byte) error                                               { return nil }

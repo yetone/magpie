@@ -48,6 +48,7 @@ func (w *stubDesktopWindow) SetDockBadge(b string)                  { w.badge = 
 func (w *stubDesktopWindow) SetTray(o map[string]any)               { w.tray = o }
 func (w *stubDesktopWindow) RemoveTray()                            { w.tray = nil }
 func (w *stubDesktopWindow) ShowNotification(string, string)        {}
+func (w *stubDesktopWindow) Hold(bool)                              {}
 
 func postLocalJSON(t *testing.T, handler http.Handler, path string, payload any) *httptest.ResponseRecorder {
 	t.Helper()
@@ -332,7 +333,7 @@ func TestPhase5DesktopShellTokenTierGatesAndNativeHost(t *testing.T) {
 
 	// The viewer's choice, in its own field -> childProcess.exec now succeeds.
 	rrUp := postLocalJSON(t, srv.Handler(), "/a/"+a.ID+"/_api/desktop", map[string]any{
-		"t": stok, "tier": "full",
+		"t": stok, "tier": "full", "id": askedDesktop(t, srv.Handler(), a.ID),
 	})
 	if rrUp.Code != http.StatusOK || !strings.Contains(rrUp.Body.String(), `"full"`) {
 		t.Fatalf("tier full failed: %d %s", rrUp.Code, rrUp.Body.String())
