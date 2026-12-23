@@ -152,6 +152,16 @@ other is asked, and the window says to choose another.
   commands decided on before that are given up (`Input`, `allowed`;
   `TestTakeover`). Input in the Skydive window doesn't count
   (`TestComposerIsNoTakeover`).
+- The model is told why a command wasn't done, as it goes on differently after
+  each: `interrupted` for one that was there when the user stepped in
+  (`user_input`, `review_cancelled`), `skipped` for one that came after it but
+  was decided on by a picture from before (`stale_context`), `failed` for one
+  that couldn't be done (`ResultOf`; `TestResults`). While the user is at it,
+  `computer.input.nack` says so at most ten times a second: what they are at,
+  since when and when last, in the seconds of `Engine.awake` that results and
+  pictures use too. It says nothing of keys or places, and isn't sent while
+  nothing is asked (`atHand`; `TestUserAtHand`). The gateway passes on
+  unmasked only one that says exactly that (`skydivePlain`).
 - Stop is the window's button, Esc twice within a second, or
   Cmd+Shift+Period. It holds from that moment: nothing decided on before it is
   done after "Keep going" (`TestStop`, `TestStopStaysAStop`). No picture is

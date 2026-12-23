@@ -68,9 +68,9 @@ type Executor struct {
 	// Frame is the picture sent now
 	Frame func() Frame
 	Speed func() Speed
-	// Allowed says why a command seen at t mustn't be done: the user has
+	// Allowed says why a command mustn't be done: the user has
 	// taken over, the session is paused, a review is up
-	Allowed func(c Command, seen time.Time) error
+	Allowed func(u Update) error
 	// Review shows the user what is about to be done and waits; an error
 	// is the user's no
 	Review func(ctx context.Context, c Command) error
@@ -118,7 +118,7 @@ func (e *Executor) wait(ctx context.Context, d time.Duration) error {
 
 // errInterrupted is a command given up because the user stopped it or took
 // the Mac over.
-var errInterrupted = &CommandError{Code: "execution_failed", Message: "interrupted by the user"}
+var errInterrupted = &CommandError{Code: byUser, Message: "interrupted by the user"}
 
 // Held are the modifiers the model holds down now.
 func (e *Executor) Held() []string {
@@ -143,7 +143,7 @@ func (e *Executor) Run(ctx context.Context, u Update) error {
 		return errInterrupted
 	}
 	if e.Allowed != nil {
-		if err := e.Allowed(u.Command, u.Seen); err != nil {
+		if err := e.Allowed(u); err != nil {
 			return err
 		}
 	}

@@ -105,12 +105,12 @@ func newMac(t *testing.T, o driver.Options, replies ...driver.Reply) *mac {
 	m := &mac{T: t, desk: &desk{}, said: make(chan string, 10), asks: make(chan driver.Ask, 500), at: time.UnixMilli(1_800_000_000_123)}
 	frame := skydive.FrameFor(skydive.Rect{W: 2560, H: 1440}) // sent as 1280 by 720
 	m.exec = &skydive.Executor{Desk: m.desk, Frame: func() skydive.Frame { return frame }, Speed: func() skydive.Speed { return skydive.Fast },
-		Allowed: func(c skydive.Command, seen time.Time) error {
+		Allowed: func(u skydive.Update) error {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			m.seen = append(m.seen, seen)
+			m.seen = append(m.seen, u.Seen)
 			if m.refuse != nil {
-				return m.refuse(c)
+				return m.refuse(u.Command)
 			}
 			return nil
 		}}
@@ -172,7 +172,7 @@ func (m *mac) tell(b []byte) error {
 				if err == nil && !m.idle {
 					err = m.exec.Run(context.Background(), u)
 				}
-				out = append(out, skydive.ResultOf(u.ID, time.Now(), err))
+				out = append(out, skydive.ResultOf(u.ID, time.Second, err))
 			}
 			m.d.Hear(skydive.ResultsEvent(out, nil))
 		}()
@@ -333,20 +333,22 @@ func TestNotDone(t *testing.T) {
 	for _, c := range []struct {
 		first driver.Call
 		why   string
-		over  bool
+		over  string
 	}{
-		{call("click", `{"x":10,"y":10}`), "(not done: the user was using the computer", true},
-		{call("click", `{"x":1300,"y":10}`), "(not done: the point is outside the picture)", false},
-		{call("click", `{"x":10}`), "(not done: it needs x and y)", false},
-		{call("click", `{"x":"left"}`), "is not a number)", false},
-		{call("click", ``), "its arguments can't be read", false},
-		{call("key", `{"keys":"nosuchkey"}`), "(not done: there is no such key)", false},
-		{call("fly", `{}`), "(not done: there is no such tool)", false},
-		{call("type", `{"text":"`+strings.Repeat("a", 9000)+`"}`), "type it in parts)", false},
+		{call("click", `{"x":10,"y":10}`), "(not done: the user is using the computer)", "user_input"},
+		{call("click", `{"x":10,"y":10}`), "(not done: the screen has changed since", "stale_context"},
+		{call("click", `{"x":10,"y":10}`), "(not done: the point is outside the picture", "execution_failed"},
+		{call("click", `{"x":1300,"y":10}`), "(not done: the point is outside the picture)", ""},
+		{call("click", `{"x":10}`), "(not done: it needs x and y)", ""},
+		{call("click", `{"x":"left"}`), "is not a number)", ""},
+		{call("click", ``), "its arguments can't be read", ""},
+		{call("key", `{"keys":"nosuchkey"}`), "(not done: there is no such key)", ""},
+		{call("fly", `{}`), "(not done: there is no such tool)", ""},
+		{call("type", `{"text":"`+strings.Repeat("a", 9000)+`"}`), "type it in parts)", ""},
 	} {
 		m := newMac(t, driver.Options{}, calls(c.first, call("type", `{"text":"secret"}`)), done("ok"))
-		if c.over {
-			m.refuse = func(skydive.Command) error { return &skydive.CommandError{Code: "execution_failed"} }
+		if c.over != "" {
+			m.refuse = func(skydive.Command) error { return &skydive.CommandError{Code: c.over} }
 		}
 		m.types("go")
 		m.ends("ok")

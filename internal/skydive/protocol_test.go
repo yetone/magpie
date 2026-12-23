@@ -3,6 +3,7 @@ package skydive
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -91,8 +92,9 @@ func TestParseOtherEvents(t *testing.T) {
 }
 
 func TestResults(t *testing.T) {
-	at := time.UnixMicro(1766484000123500)
-	b := ResultsEvent([]Result{ResultOf("a", at, nil), ResultOf("b", at, errors.New("x")), ResultOf("c", at, fails("unsupported_key", "k"))}, nil)
+	at := 1439060483 * time.Microsecond
+	b := ResultsEvent([]Result{ResultOf("a", at, nil), ResultOf("b", at, errors.New("x")), ResultOf("c", at, fails("unsupported_key", "k")),
+		ResultOf("d", at, errInterrupted), ResultOf("e", at, fails(byReview, "")), ResultOf("f", at, fails(tooOld, ""))}, nil)
 	var v struct {
 		Type    string
 		EventID string `json:"event_id"`
@@ -102,18 +104,20 @@ func TestResults(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Type != "computer.command.results" || v.EventID == "" || v.Held == nil || len(v.Results) != 3 {
+	if v.Type != "computer.command.results" || v.EventID == "" || v.Held == nil || len(v.Results) != 6 {
 		t.Fatalf("%s", b)
 	}
-	if r := v.Results[0]; r["status"] != "succeeded" || r["timestamp"] != 1766484000123.5 || r["code"] != nil {
+	if r := v.Results[0]; r["status"] != "succeeded" || r["timestamp"] != 1439.060483 || r["code"] != nil {
 		t.Errorf("done: %v", r)
 	}
 	// a failed result without a code is refused
 	if r := v.Results[1]; r["status"] != "failed" || r["code"] != "execution_failed" {
 		t.Errorf("failed: %v", r)
 	}
-	if r := v.Results[2]; r["code"] != "unsupported_key" {
-		t.Errorf("failed with a code: %v", r)
+	for i, want := range []string{"failed unsupported_key", "interrupted user_input", "interrupted review_cancelled", "skipped stale_context"} {
+		if r := v.Results[2+i]; fmt.Sprint(r["status"], " ", r["code"]) != want || r["timestamp"] != nil {
+			t.Errorf("%s: %v", want, r)
+		}
 	}
 }
 

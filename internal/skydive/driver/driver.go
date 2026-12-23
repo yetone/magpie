@@ -486,8 +486,12 @@ func (d *Driver) act(s *turn.Still, r Reply, step *Step) (say string, done bool)
 // reason is why a command wasn't done, by the client's code for it.
 func reason(code string) string {
 	switch code {
+	case "user_input":
+		return "the user is using the computer"
+	case "stale_context":
+		return "the screen has changed since the picture you saw"
 	case "execution_failed":
-		return "the user was using the computer, or the point is outside the picture"
+		return "the point is outside the picture, or the computer couldn't do it"
 	case "unsupported_key", "unsupported_hotkey":
 		return "there is no such key"
 	}

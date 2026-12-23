@@ -255,7 +255,7 @@ func TestStoppedMidway(t *testing.T) {
 		e := executor(d)
 		ctx, stop := context.WithCancel(context.Background())
 		e.sleep = func(ctx context.Context, _ time.Duration) error { stop(); return ctx.Err() }
-		if err := e.Run(ctx, command(t, raw)); code(err) != "execution_failed" {
+		if err := e.Run(ctx, command(t, raw)); code(err) != "user_input" {
 			t.Errorf("%s: %v", raw, err)
 		}
 		if d.held() != 0 {

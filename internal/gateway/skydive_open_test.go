@@ -589,6 +589,10 @@ func TestSkydiveMapped(t *testing.T) {
 
 // What passes unmasked is what came of a command and nothing else.
 func TestSkydivePlain(t *testing.T) {
+	const hand = `{"type":"computer.input.nack","event_id":"e1","held_modifiers":["shift"],"nack":"NACK user-input scope=keyboard since=1439.060483 latest=1441.120342\nNACK user-input scope=all since=1437.888064 latest=1438.020837"}`
+	if !skydivePlain([]byte(hand)) {
+		t.Error("the user's being at the computer is masked")
+	}
 	const ok = `{"type":"computer.command.results","event_id":"e1","results":[{"command_id":"c1","status":"succeeded","timestamp":1.5},{"command_id":"c2","status":"failed","timestamp":2,"code":"not_allowed"}],"held_modifiers":["shift"]}`
 	if !skydivePlain([]byte(ok)) {
 		t.Error("what came of a command is masked")
@@ -606,6 +610,15 @@ func TestSkydivePlain(t *testing.T) {
 		strings.Replace(ok, `"event_id"`, `"text"`, 1),
 		ok + ` {"text":"more"}`,
 		strings.TrimSuffix(ok, "}"),
+		strings.Replace(hand, `scope=all`, `scope=John`, 1),
+		strings.Replace(hand, `1438.020837"`, `1438.020837 call John Smith"`, 1),
+		strings.Replace(hand, `"NACK user`, `"John Smith NACK user`, 1),
+		strings.Replace(hand, `"shift"`, `"John Smith"`, 1),
+		strings.Replace(hand, `"event_id"`, `"text"`, 1),
+		strings.Replace(hand, `"computer.input.nack"`, `"input.text.append","text":"computer.input.nack"`, 1),
+		`{"type":"input.text.append","text":"\"computer.input.nack\""}`,
+		`{"type":"computer.input.nack","nack":""}`,
+		hand + ` {"text":"more"}`,
 	} {
 		if skydivePlain([]byte(c)) {
 			t.Errorf("goes unmasked: %s", c)

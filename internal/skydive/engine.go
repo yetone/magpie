@@ -231,16 +231,21 @@ type Engine struct {
 	barrier   time.Time
 	halted    time.Time // when the user last stopped or paused it
 	barrierBy string
-	quiet     time.Time
-	lastEsc   time.Time
-	review    chan bool
-	bitrate   int
-	stills    bool        // the model works in turns: it asks for each picture
-	atTurn    bool        // it was asked for something and isn't done
-	taking    atomic.Bool // one is being taken
-	idle      *time.Timer
-	settle    *time.Timer
-	answer    chan Order
+	// what the user is at, as the model is told; when it last was, and that
+	// it is about to be
+	hands   [len(userScopes)]atHand
+	handAt  time.Time
+	handing bool
+	quiet   time.Time
+	lastEsc time.Time
+	review  chan bool
+	bitrate int
+	stills  bool        // the model works in turns: it asks for each picture
+	atTurn  bool        // it was asked for something and isn't done
+	taking  atomic.Bool // one is being taken
+	idle    *time.Timer
+	settle  *time.Timer
+	answer  chan Order
 }
 
 // awake is how long the computer has been awake, the clock the model is told
@@ -400,6 +405,7 @@ func (e *Engine) start(cfg Config) {
 	e.cfg, e.voice, e.muted = cfg, false, false
 	e.created, e.seen, e.begun, e.open = false, false, false, false
 	e.hold, e.label, e.drawn, e.dark, e.turning = "", "", false, false, false
+	e.hands, e.handing, e.handAt = [len(e.hands)]atHand{}, false, time.Time{}
 	e.barrier, e.halted, e.quiet, e.bitrate = time.Time{}, time.Time{}, time.Time{}, maxBitrate
 	e.atTurn, e.told, e.aside = false, time.Time{}, ""
 	if e.stills = turn.ByStills(cfg.Model); e.stills {
@@ -875,12 +881,13 @@ func (e *Engine) message(b []byte) {
 			if u.Seen.IsZero() {
 				u.Seen = e.clock()
 			}
+			u.Got = e.clock()
 			select {
 			case q <- u:
 			case <-ctx.Done():
 				return
 			default:
-				over = append(over, ResultOf(u.ID, e.clock(), fails("execution_failed", "too many commands at once")))
+				over = append(over, ResultOf(u.ID, e.awake(), fails("execution_failed", "too many commands at once")))
 			}
 		}
 		e.report(over)
@@ -1060,7 +1067,7 @@ func (e *Engine) run(ctx context.Context) {
 			e.mu.Unlock()
 			// told before it is checked: a command refused still shows
 			// that the model is at work
-			may := e.allowed(u.Command, u.Seen) == nil
+			may := e.allowed(u) == nil
 			if may {
 				if u.Command.Kind() != "stop" {
 					e.wake() // it doesn't work blind
@@ -1092,7 +1099,7 @@ func (e *Engine) run(ctx context.Context) {
 				}
 				e.Tell(Note{Note: "trace", Event: "done " + u.Command.Type, Body: s})
 			}
-			done = append(done, ResultOf(u.ID, e.clock(), err))
+			done = append(done, ResultOf(u.ID, e.awake(), err))
 			if err == nil || len(queue) == 0 || len(done) == atOnce {
 				e.report(done)
 				done = nil
@@ -1140,27 +1147,41 @@ func (e *Engine) working() {
 // allowed says why a command seen at t isn't done now. The user's hand
 // comes first: nothing is done while they use the mouse or the keyboard,
 // nor from a picture older than their last input.
-func (e *Engine) allowed(c Command, seen time.Time) error {
+func (e *Engine) allowed(u Update) error {
+	c := u.Command
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch c.Kind() {
 	case "release", "stop", "hangup", "clear", "confirm.cancel":
 		return nil // only ever lets go
 	}
-	if e.hold != "" || seen.Before(e.halted) {
-		return fails("execution_failed", "paused by the user")
+	if e.hold != "" {
+		return fails(byUser, "paused by the user")
+	}
+	// one that was here already is given up for what the user did; one that
+	// comes after it was decided on by a picture from before
+	before := func(t time.Time, by string) error {
+		if u.Got.After(t) {
+			by = tooOld
+		}
+		return fails(by, "decided on before the user stepped in")
+	}
+	if u.Seen.Before(e.halted) {
+		return before(e.halted, byUser)
 	}
 	if e.turning {
-		return fails("execution_failed", "the display is changing")
+		return fails(tooOld, "the display is changing")
 	}
 	// a wait decided on before the user's input is given up with the rest:
 	// waited out, it would hold back what the model decides on next
-	draws := IsDrawing(c)
-	if !draws && seen.Before(e.barrier) || acts(c) && e.clock().Before(e.quiet) {
-		return fails(first(e.barrierBy, "execution_failed"), "the user is using the computer")
+	if !IsDrawing(c) && u.Seen.Before(e.barrier) {
+		return before(e.barrier, e.barrierBy)
+	}
+	if acts(c) && e.clock().Before(e.quiet) {
+		return fails(byUser, "the user is using the computer")
 	}
 	if e.typing && keyboard(c) {
-		return fails("execution_failed", "the user is typing")
+		return fails(byUser, "the user is typing")
 	}
 	return nil
 }
@@ -1260,12 +1281,57 @@ func (e *Engine) Input(u UserInput) {
 	}
 	e.mu.Unlock()
 	if fresh {
-		e.drop("execution_failed")
+		e.drop(byUser)
+	} else {
+		e.mu.Lock()
+		e.barrier = now
+		e.mu.Unlock()
+	}
+	e.atHand(u.Kind)
+}
+
+// A user who does nothing for handRest isn't at it any more, and the model
+// is told no oftener than every handTold that they are.
+const (
+	handRest = 1200 * time.Millisecond
+	handTold = 100 * time.Millisecond
+)
+
+// atHand tells the model of a task that the user is using the computer, as
+// they do: it needn't decide on what would be refused.
+func (e *Engine) atHand(k UserKind) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.stills || !e.open || e.hold != "" || !e.wanted {
 		return
 	}
-	e.mu.Lock()
-	e.barrier = now
-	e.mu.Unlock()
+	now, h := e.awake(), &e.hands[k]
+	if h.last == 0 || now-h.last > handRest {
+		h.since = now
+	}
+	h.last = now
+	if e.handing {
+		return
+	}
+	e.handing = true
+	ctx := e.ctx
+	tell := func() {
+		e.mu.Lock()
+		if e.handing = false; e.ctx != ctx || e.gone == nil {
+			e.mu.Unlock()
+			return
+		}
+		at, held := e.hands, e.exec.Held()
+		for i := range at {
+			if e.awake()-at[i].last > handRest {
+				at[i] = atHand{}
+			}
+		}
+		e.handAt = e.clock()
+		e.mu.Unlock()
+		e.send(NackEvent(at, held))
+	}
+	time.AfterFunc(e.handAt.Add(handTold).Sub(e.clock()), tell)
 }
 
 // ask shows the user what is about to be done and waits the time the model
@@ -1304,9 +1370,9 @@ func (e *Engine) ask(ctx context.Context, c Command) error {
 	e.mu.Unlock()
 	if !ok {
 		e.mu.Lock()
-		e.barrier, e.barrierBy = e.clock(), "review_cancelled"
+		e.barrier, e.barrierBy = e.clock(), byReview
 		e.mu.Unlock()
-		return fails("review_cancelled", "the user called it off")
+		return fails(byReview, "the user called it off")
 	}
 	return nil
 }
@@ -1360,7 +1426,7 @@ func (e *Engine) stop() {
 	e.atTurn = false // it is told, and waits
 	e.to(Paused, "stopped")
 	e.mu.Unlock()
-	e.drop("execution_failed")
+	e.drop(byUser)
 	if busy {
 		e.send(TextEvent(turn.StopText))
 	}
@@ -1378,7 +1444,7 @@ func (e *Engine) pause(reason string) {
 	e.atTurn = false // it is refused its next picture, and waits
 	e.to(Paused, reason)
 	e.mu.Unlock()
-	e.drop("execution_failed")
+	e.drop(byUser)
 	e.stillMic()
 }
 
@@ -1614,7 +1680,7 @@ func (e *Engine) look(told string) {
 	}
 	e.turning = true // no click lands by the old picture
 	e.mu.Unlock()
-	e.drop("execution_failed")
+	e.drop(tooOld)
 	e.Host.ClearDrawings()
 	f := FrameFor(d.Rect)
 	if err := e.shoot(ctx, d, f, rate); err != nil {

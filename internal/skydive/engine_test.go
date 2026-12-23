@@ -296,7 +296,7 @@ func (p *play) result(id string) string {
 		for _, v := range p.wire.all("computer.command.results") {
 			for _, r := range v["results"].([]any) {
 				if r := r.(map[string]any); r["command_id"] == id {
-					if got = r["status"].(string); got == "failed" {
+					if got = r["status"].(string); got != "succeeded" {
 						got = r["code"].(string)
 					}
 					return true
@@ -361,7 +361,7 @@ func TestTakeover(t *testing.T) {
 		t.Error("a key stays held under the user's hand")
 	}
 	p.box.take()
-	if got := p.result(p.model(`{"type":"click"}`)[0]); got != "execution_failed" {
+	if got := p.result(p.model(`{"type":"click"}`)[0]); got != "user_input" {
 		t.Errorf("a click while the user moves the mouse: %s", got)
 	}
 	// waiting and drawing go on meanwhile
@@ -371,7 +371,7 @@ func TestTakeover(t *testing.T) {
 	p.pass(5 * time.Second)
 	// one decided from a picture older than the user's move
 	p.wire.on.Message([]byte(fmt.Sprintf(`{"type":"computer.commands","updates":[{"command_id":"old","input_video_capture_ntp_ms":%f,"command":{"type":"click"}}]}`, unixMS(before)+ntpEpoch)))
-	if got := p.result("old"); got != "execution_failed" {
+	if got := p.result("old"); got != "stale_context" {
 		t.Errorf("a click decided before the takeover: %s", got)
 	}
 	p.box.take()
@@ -379,6 +379,72 @@ func TestTakeover(t *testing.T) {
 		t.Errorf("once the user is done: %s", got)
 	}
 	p.until("back at work", func() bool { s := p.last("state").State; return s == Ready || s == Working })
+	// what was there already is given up with the one being done
+	ids := p.model(`{"type":"sleep","ms":20000}`, `{"type":"click"}`)
+	p.state(Working)
+	p.pass(100 * time.Millisecond)
+	p.Input(UserInput{Kind: UserMoved, X: 6, Y: 6})
+	if a, b := p.result(ids[0]), p.result(ids[1]); a != "user_input" || b != "user_input" {
+		t.Errorf("given up: %s, %s", a, b)
+	}
+}
+
+// The model is told of the user's own hand while they are at it: at what,
+// since when, and not at every step of the pointer. One that was asked
+// nothing isn't told what they do.
+func TestUserAtHand(t *testing.T) {
+	p := started(t, Config{Speed: Fast})
+	var up atomic.Int64
+	p.up = func() time.Duration { return time.Duration(up.Load()) * time.Millisecond }
+	move := func() { p.Input(UserInput{Kind: UserMoved, X: 5, Y: 5}) }
+	told := func(lines ...string) {
+		t.Helper()
+		var got map[string]any
+		p.until("told "+strings.Join(lines, ", "), func() bool {
+			all := p.wire.all("computer.input.nack")
+			if len(all) > 0 {
+				got = all[len(all)-1]
+			}
+			return len(all) > 0 && got["nack"] == "NACK user-input "+strings.Join(lines, "\nNACK user-input ")
+		})
+		if fmt.Sprint(got["held_modifiers"]) != "[]" {
+			t.Errorf("%v", got)
+		}
+	}
+	quiet := func(when string) {
+		t.Helper()
+		n := len(p.wire.all("computer.input.nack"))
+		move()
+		time.Sleep(2 * handTold)
+		if len(p.wire.all("computer.input.nack")) != n {
+			t.Errorf("told %s", when)
+		}
+	}
+	up.Store(90_000)
+	quiet("with nothing asked")
+	p.pass(time.Second)
+	p.Do(Order{Do: "text", Text: "go"})
+	p.model(`{"type":"hold","key":"cmd"}`)
+	p.until("holding", func() bool { return p.box.held() == 1 })
+	up.Store(100_500)
+	move()
+	told("scope=pointer since=100.500000 latest=100.500000")
+	up.Store(101_000)
+	began := time.Now()
+	for range 100 {
+		move()
+		time.Sleep(time.Millisecond)
+	}
+	p.Input(UserInput{Kind: UserClicked})
+	told("scope=pointer since=100.500000 latest=101.000000", "scope=all since=101.000000 latest=101.000000")
+	if n, d := len(p.wire.all("computer.input.nack")), time.Since(began); n > 3+int(d/handTold) {
+		t.Errorf("told %d times in %v", n, d)
+	}
+	up.Store(102_300)
+	p.Input(UserInput{Kind: UserTyped})
+	told("scope=keyboard since=102.300000 latest=102.300000")
+	p.Do(Order{Do: "stop"})
+	quiet("once it was stopped")
 }
 
 func TestComposerIsNoTakeover(t *testing.T) {
@@ -394,7 +460,7 @@ func TestComposerIsNoTakeover(t *testing.T) {
 		t.Errorf("the pointer while a follow-up is typed: %s", got)
 	}
 	// but the model's keys mustn't land in what the user is writing
-	if got := p.result(p.model(`{"type":"text","text":"x"}`)[0]); got != "execution_failed" {
+	if got := p.result(p.model(`{"type":"text","text":"x"}`)[0]); got != "user_input" {
 		t.Errorf("the model's text while a follow-up is typed: %s", got)
 	}
 }
@@ -413,7 +479,7 @@ func TestStop(t *testing.T) {
 			began := time.Now()
 			stop(p)
 			p.state(Paused)
-			if a, b := p.result(ids[0]), p.result(ids[1]); a != "execution_failed" || b != "execution_failed" {
+			if a, b := p.result(ids[0]), p.result(ids[1]); a != "user_input" || b != "user_input" {
 				t.Errorf("stopped: %s, %s", a, b)
 			}
 			if d := time.Since(began); d > 10*time.Second {
@@ -423,7 +489,7 @@ func TestStop(t *testing.T) {
 				t.Errorf("the model wasn't told: %q", p.wire.texts())
 			}
 			p.pass(time.Minute)
-			if got := p.result(p.model(`{"type":"click"}`)[0]); got != "execution_failed" {
+			if got := p.result(p.model(`{"type":"click"}`)[0]); got != "user_input" {
 				t.Errorf("a click after the stop: %s", got)
 			}
 			if p.box.take() != "" {
@@ -448,7 +514,7 @@ func TestStop(t *testing.T) {
 		p.Do(Order{Do: "stop"})
 		held := p.model(wait, draw)
 		for _, id := range held {
-			if got := p.result(id); got != "execution_failed" {
+			if got := p.result(id); got != "user_input" {
 				t.Errorf("while it was stopped: %s", got)
 			}
 		}
@@ -458,7 +524,7 @@ func TestStop(t *testing.T) {
 			t.Errorf("after it: %s", got)
 		}
 		for _, id := range old {
-			if got := p.result(id); got != "execution_failed" {
+			if got := p.result(id); got != "user_input" {
 				t.Errorf("from before it: %s", got)
 			}
 		}
@@ -486,7 +552,7 @@ func TestManyResults(t *testing.T) {
 	p.state(Working)
 	p.Do(Order{Do: "stop"})
 	for _, id := range ids {
-		if got := p.result(id); got != "execution_failed" {
+		if got := p.result(id); got != "user_input" {
 			t.Fatalf("%s: %s", id, got)
 		}
 	}
@@ -1061,7 +1127,7 @@ func TestDisplaysChange(t *testing.T) {
 	p.box.opening = func(string) { during = p.result(p.model(`{"type":"click"}`)[0]) }
 	p.box.take()
 	p.Arranged()
-	if during != "execution_failed" {
+	if during != "stale_context" {
 		t.Errorf("a click by the old picture: %s", during)
 	}
 	if s := p.wire.texts(); !strings.HasPrefix(s, "go|The display changed.") {

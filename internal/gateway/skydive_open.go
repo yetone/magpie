@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -352,10 +353,27 @@ func (t *skydiveTry) masked(h maskHits, sent []byte) {
 	t.side.masked(noteMasked(t.r, "skydive", h, sentOf(h, sent), t.side.id(), t.c.p.ID, t.c.model))
 }
 
-// skydivePlain says msg is what came of the model's commands and nothing
-// else, which has none of the user's words in it: these come many times a
-// second, and aren't masked.
+// skydiveAtHand is what a client says of the user's using the computer
+// themselves: what they are at, and since when.
+var skydiveAtHand = regexp.MustCompile(`^(\n?NACK user-input scope=[a-z]{1,16} since=\d{1,12}\.\d{6} latest=\d{1,12}\.\d{6}){1,8}$`)
+
+// skydivePlain says msg is what came of the model's commands, or that the
+// user is at the computer, and nothing else, which has none of the user's
+// words in it: these come many times a second, and aren't masked.
 func skydivePlain(msg []byte) bool {
+	name := func(s string) bool {
+		return len(s) <= skydivePlainMost && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz_") == ""
+	}
+	if bytes.Contains(msg, []byte(`"computer.input.nack"`)) {
+		var m struct {
+			Type string   `json:"type"`
+			ID   string   `json:"event_id"`
+			Nack string   `json:"nack"`
+			Held []string `json:"held_modifiers"`
+		}
+		return onlyJSON(msg, &m) && m.Type == "computer.input.nack" && skydiveAtHand.MatchString(m.Nack) &&
+			!slices.ContainsFunc(m.Held, func(s string) bool { return !name(s) })
+	}
 	if !bytes.Contains(msg, []byte(`"computer.command.results"`)) {
 		return false
 	}
@@ -370,13 +388,8 @@ func skydivePlain(msg []byte) bool {
 		} `json:"results"`
 		Held []string `json:"held_modifiers"`
 	}
-	d := json.NewDecoder(bytes.NewReader(msg))
-	d.DisallowUnknownFields()
-	if d.Decode(&m) != nil || m.Type != "computer.command.results" || len(bytes.TrimSpace(msg[d.InputOffset():])) > 0 {
+	if !onlyJSON(msg, &m) || m.Type != "computer.command.results" {
 		return false
-	}
-	name := func(s string) bool {
-		return len(s) <= skydivePlainMost && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz_") == ""
 	}
 	for _, r := range m.Results {
 		if !name(r.Status) || !name(r.Code) {
@@ -384,6 +397,14 @@ func skydivePlain(msg []byte) bool {
 		}
 	}
 	return !slices.ContainsFunc(m.Held, func(s string) bool { return !name(s) })
+}
+
+// onlyJSON reads msg into v, and says it is one object with nothing in it v
+// has no place for.
+func onlyJSON(msg []byte, v any) bool {
+	d := json.NewDecoder(bytes.NewReader(msg))
+	d.DisallowUnknownFields()
+	return d.Decode(v) == nil && len(bytes.TrimSpace(msg[d.InputOffset():])) == 0
 }
 
 // asked is the offer's session, for the pages that show a call's bodies:
