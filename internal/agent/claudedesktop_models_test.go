@@ -164,9 +164,9 @@ func TestClaudeDesktopModelsList(t *testing.T) {
 // Claude Code ran it on the session's model. That id was then listed in
 // inferenceModels, which is Desktop's model menu, and showed as a model of
 // its own, "<name> · haiku" (yanghonghang on X). It goes in /v1/models
-// only, so the profile turns Desktop's discovery on beside the list while
-// a tier is shared, and off again after, unless the user set it. Claude
-// Code holds that id to the pick's window too.
+// only, so the profile turns Desktop's discovery on beside the list, and
+// off again when the list goes, unless the user set it. Claude Code holds
+// that id to the pick's window too.
 func TestClaudeDesktopModelsSharedTier(t *testing.T) {
 	home, p := desktopSandbox(t)
 	if err := provider.Save(provider.Provider{ID: "v", Name: "V", Chat: "http://127.0.0.1:1/v1", Key: "k", Models: []string{"a", "b"}}); err != nil {
@@ -218,11 +218,19 @@ func TestClaudeDesktopModelsSharedTier(t *testing.T) {
 		t.Fatalf("a's window under haiku's id in Claude Code's settings: %q\n%s", v, readFile(cc))
 	}
 
-	// the picks apart: discovery off again
+	// the picks apart: the list is still there, and so is discovery,
+	// which describes its models (TestClaudeDesktopMenuDescribesEveryModel)
 	set("haiku", "v/b")
-	if v := discovery(); v != "" {
+	if v := discovery(); v != "true" {
 		t.Fatalf("picks apart, discovery: %q", v)
 	}
+	// no pick, no list: magpie's discovery goes with it
+	set("haiku", "")
+	set("sonnet", "")
+	if v := discovery(); v != "" {
+		t.Fatalf("nothing picked, discovery: %q", v)
+	}
+	set("sonnet", "v/a")
 
 	// the user's own value stays, shared or not
 	if err := edit.SetJSON(p.prof, edit.KV{Path: "modelDiscoveryEnabled", Value: false}); err != nil {
@@ -232,12 +240,18 @@ func TestClaudeDesktopModelsSharedTier(t *testing.T) {
 	if v := discovery(); v != "false" {
 		t.Fatalf("the user's false: %q", v)
 	}
-	set("haiku", "v/b")
+	set("haiku", "")
+	set("sonnet", "")
+	if v := discovery(); v != "false" {
+		t.Fatalf("the user's false, nothing picked: %q", v)
+	}
+	set("sonnet", "v/a")
 	if err := edit.SetJSON(p.prof, edit.KV{Path: "modelDiscoveryEnabled", Value: true}); err != nil {
 		t.Fatal(err)
 	}
 	set("haiku", "v/a")
-	set("haiku", "v/b")
+	set("haiku", "")
+	set("sonnet", "")
 	if v := discovery(); v != "true" {
 		t.Fatalf("the user's true: %q", v)
 	}

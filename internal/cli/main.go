@@ -678,6 +678,9 @@ func run(args []string) error {
 	// serves as Desktop starts, and when its menu named a model magpie
 	// serves no more (fishstar on Discord)
 	gateway.DesktopListCheck = agent.SyncCatalogSoon
+	// and, while Desktop's profile lists its models, each one's row in
+	// /v1/models by the name Desktop looks it up by (lixiaoshuang15 on X)
+	gateway.DesktopListApplied = agent.DesktopListApplied
 	// a bare name an agent asks for goes to its own subscription, unless
 	// magpie set the agent to the group magpie found by that name
 	gateway.SetToGroup = agent.SetToGroup

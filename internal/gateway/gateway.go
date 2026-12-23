@@ -2606,8 +2606,15 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 	if chat {
 		shown := catalogFor(r)
 		if agent := agentOf(r); agent == "claude-desktop" {
-			data = desktopModels(shown, desktopKnowsMythos(r.Header.Get("User-Agent")), !listTrimmed(r))
-			data = append(data, DesktopTierRows(shown, data)...)
+			told := !listTrimmed(r)
+			data = desktopModels(shown, desktopKnowsMythos(r.Header.Get("User-Agent")), told)
+			more := DesktopTierRows(shown, data)
+			if told {
+				// the profile this computer's Desktop applies says
+				// nothing of another computer's
+				more = append(more, desktopNamedRows(data)...)
+			}
+			data = append(data, more...)
 		} else if agent == ScienceID {
 			data = scienceModels(shown)
 		} else {

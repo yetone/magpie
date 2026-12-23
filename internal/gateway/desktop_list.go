@@ -20,15 +20,24 @@ import (
 // of a profile (models.list in its app.asar, 4.4212: z3t hands Claude Code
 // modelPicker.options with each entry's behavesAs; the gateway's
 // behaves_as feeds Desktop's own effort profile only). A list there
-// replaces the gateway's /v1/models in Desktop's menu, and while none of
-// its names is a bare tier word Desktop doesn't read /v1/models at all
-// (adminListObviatesDiscovery), so the list magpie writes is the whole of
-// what /v1/models gives Desktop, in its order, by its ids, each with what
-// Desktop would have read off the row: its display_name as labelOverride,
-// supports1m for a window of 1M and up (and prefer1m for a model listed by
-// its 1M id alone), the tier of a pick. Older builds take the entries' names and
-// drop the rest (2.7032's entry is a zod object, which strips unknown
-// keys).
+// replaces the gateway's /v1/models in Desktop's menu, so the list magpie
+// writes is the whole of what /v1/models gives Desktop, in its order, by
+// its ids, each with what Desktop would have read off the row: its
+// display_name as labelOverride, supports1m for a window of 1M and up (and
+// prefer1m for a model listed by its 1M id alone), the tier of a pick.
+// Older builds take the entries' names and drop the rest (2.7032's entry
+// is a zod object, which strips unknown keys).
+//
+// An entry has no field for a description. Desktop takes one from the
+// /v1/models row whose id is the entry's name, letter for letter (Wcs in
+// its app.asar, 19.39161.7), and while no name in the list is a bare tier
+// word it reads /v1/models only when the profile's modelDiscoveryEnabled
+// says to (adminListObviatesDiscovery). So magpie's profile says to
+// wherever it has magpie's list (agent.desktopSyncModels), and the rows
+// listed by a "[1m]" id, which the list names without it, are there by
+// that name too (desktopNamedRows). Without the first every model lost
+// its note, its window and its provider once a tier was picked; without
+// the second those listed by "[1m]" did (lixiaoshuang15 on X).
 
 // desktopBehavesAs is the newest Claude model of each tier as Claude Code
 // 2.1.321 knows them (its latest_per_family; Fable 5.2 has a prompt bundle
@@ -123,15 +132,14 @@ func DesktopInferenceModels() (list []map[string]any, ok bool) {
 		e := shown[i]
 		id, _ := m["id"].(string)
 		name, long := strings.CutSuffix(id, "[1m]")
-		// Desktop reads /v1/models no more once a profile lists models
-		// whose names aren't bare tier words (adminListObviatesDiscovery
-		// in its app.asar, 4.4212), unless modelDiscoveryEnabled says to
-		// (DesktopDiscovers), and names an entry by its labelOverride,
-		// else its catalog's name, else the discovered row's, else the id
-		// itself (pzn, ngn): every mythos-magpie-<n> read as that id
-		// (chengming0v0 on Discord). Each entry is labelled as /v1/models
-		// labels its row, a catalog-named Claude model too, whose
-		// provider the skipped description said (desktopSaidBy).
+		// Desktop names an entry by its labelOverride, else its
+		// catalog's name, else the discovered row's, else the id itself
+		// (pzn, ngn in its app.asar, 4.4212), so where it reads no
+		// /v1/models (modelDiscoveryEnabled the user's false) every
+		// mythos-magpie-<n> read as that id (chengming0v0 on Discord).
+		// Each entry is labelled as /v1/models labels its row, a
+		// catalog-named Claude model too, whose provider only the
+		// row's description says (desktopSaidBy).
 		entry := map[string]any{"name": name, "labelOverride": m["display_name"]}
 		if long {
 			entry["supports1m"], entry["prefer1m"] = true, true
@@ -195,20 +203,41 @@ func desktopCatalogNamed(id string) string {
 	return ""
 }
 
-// DesktopDiscovers says magpie's Desktop profile has Desktop read
-// /v1/models beside its inferenceModels (modelDiscoveryEnabled): while a
-// model is picked for two tiers, whose later tiers only /v1/models gives
-// (DesktopTierRows). Desktop's Code tab pins a tier from a discovered row
-// tagged with it (shortnameIdentityOverrides in its app.asar, 2.7032 and
-// 4.23118) and one from inferenceModels over that, while its menu is the
-// list alone (gXn, 4.23118: the discovered rows only name the list's
-// entries), so the later tier gets its model and no row of its own in the
-// menu. ok is false when the picks can't be read.
-func DesktopDiscovers() (on, ok bool) {
-	if _, ok := desktopTiersKnown(); !ok {
-		return false, false
+// DesktopListApplied says the configuration Claude Desktop applies on this
+// computer lists models of its own (inferenceModels), magpie's list or the
+// user's (agent.DesktopListApplied). nil, it doesn't.
+var DesktopListApplied func() bool
+
+// desktopNamedRows are the /v1/models rows, after rows (desktopModels),
+// that Claude Desktop finds a listed model's description by while the
+// profile it applies has a list (DesktopListApplied). Desktop takes the
+// "[1m]" off a listed name (iS in its app.asar, 19.39161.7) and looks the
+// row up by what is left (Wcs), so a model listed by its "[1m]" id had no
+// row there, and its note, its window and its provider were on no line of
+// the menu (lixiaoshuang15 on X). Each is its model's row by that name,
+// with no tier: Desktop pins a tier from a tagged row by the row's id
+// (shortnameIdentityOverrides), which stays the "[1m]" one's. None shows
+// in the menu, which is the list. With no list the menu is these rows, and
+// Desktop makes one of a plain id beside its "[1m]" one into a 200K entry
+// and a 1M entry (Nwr, uDr), so there are none then.
+func desktopNamedRows(rows []map[string]any) []map[string]any {
+	if f := DesktopListApplied; f == nil || !f() {
+		return nil
 	}
-	return len(DesktopTierAliases()) > 0, true
+	var out []map[string]any
+	for _, m := range rows {
+		id, _ := m["id"].(string)
+		name, long := strings.CutSuffix(id, "[1m]")
+		if !long {
+			continue
+		}
+		r := maps.Clone(m)
+		r["id"] = name
+		delete(r, "anthropic_family_tier")
+		delete(r, "is_family_default")
+		out = append(out, r)
+	}
+	return out
 }
 
 // DesktopTierRows are the /v1/models rows, after rows (desktopModels of
@@ -216,8 +245,12 @@ func DesktopDiscovers() (on, ok bool) {
 // later ones (desktopSharedTiers): the model's row under its tier's id
 // (desktopTierAlias), tagged with that tier. Desktop keys its tiers by
 // model id and reads one tier off a row, so the model's own row can't
-// carry the second; the menu never shows these while inferenceModels is
-// written (DesktopDiscovers).
+// carry the second. Its Code tab pins a tier from a discovered row tagged
+// with it (shortnameIdentityOverrides in its app.asar, 2.7032 and 4.23118)
+// and one from inferenceModels over that, while its menu is the list alone
+// (gXn, 4.23118: the discovered rows only name and describe the list's
+// entries), so the later tier gets its model and no row of its own in the
+// menu while inferenceModels is written.
 func DesktopTierRows(shown []provider.Entry, rows []map[string]any) []map[string]any {
 	picked, ok := desktopTiersKnown()
 	if !ok {

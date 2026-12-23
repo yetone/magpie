@@ -149,9 +149,6 @@ func TestDesktopTierSharedPick(t *testing.T) {
 			t.Fatal("no list")
 		}
 		noTierEntry(t, list)
-		if on, ok := DesktopDiscovers(); !on || !ok {
-			t.Fatalf("a shared tier needs Desktop's discovery: %v %v", on, ok)
-		}
 		tiers := tierEntries(t, list)
 		if e := tiers["sonnet"]; e == nil || e["name"] != DesktopID(sonnet) {
 			t.Fatalf("sonnet: %v", list)
@@ -196,7 +193,7 @@ func TestDesktopTierSharedPick(t *testing.T) {
 			t.Fatalf("haiku's small task went to %q, want the haiku pick claude-sonnet-5-5", m)
 		}
 
-		// the picks apart again: no more rows, no discovery
+		// the picks apart again: no more rows
 		if err := SetDesktopTier("haiku", "fake/m1"); err != nil {
 			t.Fatal(err)
 		}
@@ -205,9 +202,6 @@ func TestDesktopTierSharedPick(t *testing.T) {
 		}
 		if a := DesktopTierAliases(); a != nil {
 			t.Fatalf("picks apart, tier aliases: %v", a)
-		}
-		if on, ok := DesktopDiscovers(); on || !ok {
-			t.Fatalf("picks apart, discovery: %v %v", on, ok)
 		}
 	})
 
