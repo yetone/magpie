@@ -15,12 +15,23 @@ const shellJS = read("shell.js"), shellCSS = read("shell.css"), runtimeJS = read
 
 const ENDED = "OpenAI ended gpt-4o-mini-tts on 2027-01-06. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini. (The model `gpt-4o-mini-tts` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations)";
 const SAID = {
-  en: ["No voice", "No voice: ", "Voice call", "the browser didn't play the reply", "Can't hear you", "Can't hear you: the voice model didn't connect"],
-  zh: ["没有声音", "没有声音：", "语音通话", "浏览器没有播放这段回复", "听不到你", "听不到你说话：语音模型没有连上"],
-  "zh-TW": ["沒有聲音", "沒有聲音：", "語音通話", "瀏覽器沒有播放這段回覆", "聽不到你", "聽不到你說話：語音模型沒有連上"],
-  ja: ["音声なし", "音声なし：", "音声通話", "ブラウザーが返答を再生しませんでした", "声が届いていません", "声が届いていません：音声モデルに接続できませんでした"],
-  de: ["Kein Ton", "Kein Ton: ", "Sprachanruf", "Der Browser hat die Antwort nicht abgespielt", "Nicht zu hören", "Nicht zu hören: Das Sprachmodell hat sich nicht verbunden"],
-  ko: ["소리 없음", "소리 없음: ", "음성 통화", "브라우저가 답변을 재생하지 않았어요", "목소리가 안 들려요", "목소리가 안 들려요: 음성 모델에 연결하지 못했어요"],
+  en: ["No voice", "No voice: ", "Voice call", "the browser didn't play the reply", "Can't hear you", "Can't hear you: ", "the voice model didn't connect"],
+  zh: ["没有声音", "没有声音：", "语音通话", "浏览器没有播放这段回复", "听不到你", "听不到你说话：", "语音模型没有连上"],
+  "zh-TW": ["沒有聲音", "沒有聲音：", "語音通話", "瀏覽器沒有播放這段回覆", "聽不到你", "聽不到你說話：", "語音模型沒有連上"],
+  ja: ["音声なし", "音声なし：", "音声通話", "ブラウザーが返答を再生しませんでした", "声が届いていません", "声が届いていません：", "音声モデルに接続できませんでした"],
+  de: ["Kein Ton", "Kein Ton: ", "Sprachanruf", "Der Browser hat die Antwort nicht abgespielt", "Nicht zu hören", "Nicht zu hören: ", "Das Sprachmodell hat sich nicht verbunden"],
+  ko: ["소리 없음", "소리 없음: ", "음성 통화", "브라우저가 답변을 재생하지 않았어요", "목소리가 안 들려요", "목소리가 안 들려요: ", "음성 모델에 연결하지 못했어요"],
+};
+
+// what the server says of a reply that failed, and of the voice's end
+const SERVER = ["the voice model answered with an error (out_of_credit)", "the voice model ended the call; Magpie's Usage says why", "Magpie ended the call: something in it may not be sent"];
+const SERVED = {
+  en: SERVER,
+  zh: ["语音模型返回了错误 (out_of_credit)", "语音模型结束了通话，原因见 Magpie 的用量", "Magpie 断开了语音：里面有不允许发出的内容"],
+  "zh-TW": ["語音模型傳回了錯誤 (out_of_credit)", "語音模型結束了通話，原因見 Magpie 的用量", "Magpie 中斷了語音：裡面有不允許送出的內容"],
+  ja: ["音声モデルがエラーを返しました (out_of_credit)", "音声モデルが通話を終えました。理由は Magpie の使用量にあります", "Magpie が音声を切りました：送信できない内容がありました"],
+  de: ["Das Sprachmodell hat mit einem Fehler geantwortet (out_of_credit)", "Das Sprachmodell hat den Anruf beendet; den Grund zeigt Magpie unter Nutzung", "Magpie hat die Sprachverbindung beendet: etwas darin darf nicht gesendet werden"],
+  ko: ["음성 모델이 오류로 답했어요 (out_of_credit)", "음성 모델이 통화를 끝냈어요. 이유는 Magpie의 사용량에 있어요", "Magpie가 음성을 끊었어요: 보낼 수 없는 내용이 있었어요"],
 };
 
 const launch = (engine) => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -98,17 +109,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           pause() { if (this.stop) this.stop(new DOMException("interrupted by pause()", "AbortError")); }
         };
       });
+      // its voice: the server above has none, until the test answers for it
+      const voice = { open: false, ws: null };
+      await page.routeWebSocket(/\/call\/ws/, (ws) => { if (voice.open) voice.ws = ws; else ws.connectToServer(); });
       await page.goto(`${base}/a/${lang}/`);
       await page.waitForFunction(() => document.querySelector("#page").getAttribute("src"));
       const frame = await (await page.locator("#page").elementHandle()).contentFrame();
       await frame.waitForFunction(() => window.go && window.claude);
-      return { context, page, frame, errors, why: page.locator(".call-why"), what: page.locator(".call-bar .what") };
+      return { context, page, frame, errors, voice, why: page.locator(".call-why"), what: page.locator(".call-bar .what") };
     };
 
-    for (const [lang, [none, lead, on, unplayed, deaf, unheard]] of Object.entries(SAID)) {
+    for (const [lang, [none, lead, on, unplayed, deaf, cant, unconnected]] of Object.entries(SAID)) {
       for (const width of [320, 420, 980]) {
-        const { context, page, frame, errors, why, what } = await open(lang, width);
-        const at = `${lang} ${width}`;
+        const { context, page, frame, errors, voice, why, what } = await open(lang, width);
+        const at = `${lang} ${width}`, unheard = cant + unconnected;
         const reads = (sel, want) => page.waitForFunction(([s, w]) => document.querySelector(s)?.textContent === w, [sel, want]).catch(async () => assert.equal(await page.locator(sel).textContent().catch(() => null), want, `${at}: ${sel}`));
 
         const fits = async (at) => {
@@ -198,6 +212,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.evaluate(() => window.players.at(-1).onended());
         await reads(".call-bar .what", deaf);
         assert.equal(await why.textContent(), unheard, at);
+        await frame.evaluate(() => window.call("end"));
+
+        // the server's own words, over a voice that opens
+        voice.open = true;
+        for (const i of [1, 2]) {
+          answers = [{ mode: "realtime", wsPath: `/a/${lang}/_api/call/ws` }];
+          await frame.evaluate(() => window.go());
+          await reads(".call-bar .what", deaf); // no microphone here
+          voice.ws.send(JSON.stringify({ type: "error", code: "upstream_error", message: SERVER[0], unanswered: true }));
+          await reads(".call-why", SERVED[lang][0]);
+          voice.ws.send(JSON.stringify({ type: "error", code: "upstream_error", message: SERVER[i] }));
+          await voice.ws.close();
+          await reads(".call-why", cant + SERVED[lang][i]);
+          await fits(`${at}, ${SERVER[i]}`);
+          await frame.evaluate(() => window.call("end"));
+        }
         assert.deepEqual(errors, [], at);
         await context.close();
       }

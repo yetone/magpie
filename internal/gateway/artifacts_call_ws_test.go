@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +24,8 @@ import (
 )
 
 // callVendor is a vendor with an OpenAI Realtime API and Gemini Live. It keeps
-// every frame it was sent and answers as say has it. At /v1/realtime and at
+// every frame it was sent and answers as say has it ("close 1011" ends the
+// session with that code). At /v1/realtime and at
 // OpenRouter's address it takes what OpenAI does now and refuses its beta
 // (callVoiceRefusal); at DashScope's it takes anything.
 type callVendor struct {
@@ -107,6 +109,11 @@ func (u *callVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, a := range says {
+			if n, ok := strings.CutPrefix(a, "close "); ok {
+				code, _ := strconv.Atoi(n)
+				c.Close(websocket.StatusCode(code), "org-SECRET may not")
+				return
+			}
 			spoke = spoke || strings.Contains(a, "audio.delta")
 			if c.Write(ctx, websocket.MessageText, []byte(a)) != nil {
 				return
@@ -881,6 +888,109 @@ func TestCallVoiceErrorNamesNoAccount(t *testing.T) {
 	e := callVoiceUntil(t, c, "error").String()
 	if strings.Contains(e, "SECRET") || strings.Contains(e, "example.com") || !strings.Contains(e, "insufficient_quota") {
 		t.Errorf("the page was told %s", e)
+	}
+}
+
+// A call the other side ended says so once, and says Magpie held it back only
+// when it did: a vendor closes with the same code.
+func TestCallVoiceSaysWhoEndedIt(t *testing.T) {
+	const over, held = "the voice model ended the call; Magpie's Usage says why", "Magpie ended the call: something in it may not be sent"
+	secret := "sk-ant-api03-" + strings.Repeat("Ab3x", 20)
+	for _, c := range []struct {
+		name, model, text string
+		says              []string
+		code, want        string
+	}{
+		{"refused", callVoiceOpenAI, "hi", []string{"close 1008"}, "upstream_error", over},
+		{"refused by Gemini", callVoiceGemini, "hi", []string{"close 1008"}, "upstream_error", over},
+		{"broken", callVoiceOpenAI, "hi", []string{"close 1011"}, "upstream_error", over},
+		{"after its own word", callVoiceOpenAI, "hi", []string{`{"type":"error","error":{"code":"session_expired","message":"org-SECRET"}}`, "close 4000"},
+			"upstream_error", "the voice model answered with an error (session_expired)"},
+		{"done", callVoiceOpenAI, "hi", []string{"close 1000"}, "", ""},
+		{"away", callVoiceOpenAI, "hi", []string{"close 1001"}, "", ""},
+		{"held back", callVoiceOpenAI, "key " + secret, nil, "not_granted", held},
+		{"held back from Gemini", callVoiceGemini, "key " + secret, nil, "not_granted", held},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := callVoiceServe(t, func(frame string) []string {
+				if gjson.Get(frame, "type").String() == "response.create" || gjson.Get(frame, "clientContent").Exists() {
+					return c.says
+				}
+				return nil
+			})
+			if err := settings.Save(settings.Settings{Redact: true, RedactActions: map[string]string{"API_KEY": "block"}}); err != nil {
+				t.Fatal(err)
+			}
+			ws := v.open(t, c.model, nil)
+			callVoiceSend(t, ws, map[string]any{"type": "text", "text": c.text})
+			errs := callVoiceErrors(t, ws)
+			v.u.waitClosed(t)
+			if c.want == "" {
+				if len(errs) != 0 {
+					t.Errorf("the page was told %s", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || errs[0].Get("message").String() != c.want || errs[0].Get("code").String() != c.code {
+				t.Errorf("the page was told %s, want %s %q", errs, c.code, c.want)
+			}
+			for _, f := range v.u.sent() {
+				if strings.Contains(f, secret) {
+					t.Errorf("the vendor was sent %s", f)
+				}
+			}
+		})
+	}
+}
+
+// A reply that failed comes with no error event of its own: the shell is told
+// before it listens again, and the call goes on.
+func TestCallVoiceSaysAReplyFailed(t *testing.T) {
+	n := 0
+	v := callVoiceServe(t, func(frame string) []string {
+		if gjson.Get(frame, "type").String() != "response.create" {
+			return nil
+		}
+		if n++; n > 1 {
+			return callVoiceOpenAISays(frame)
+		}
+		return []string{`{"type":"response.done","response":{"status":"failed","status_details":{"type":"failed","error":{"type":"insufficient_quota","code":"credit_gone","message":"org-SECRET is out of credit"}}}}`}
+	})
+	c := v.open(t, callVoiceOpenAI, nil)
+	callVoiceSend(t, c, map[string]any{"type": "text", "text": "hi"})
+	var told []string
+	for {
+		_, b := rtRead(t, c)
+		told = append(told, b)
+		if ev := gjson.Parse(b); ev.Get("type").String() == "state" && ev.Get("state").String() == "listening" {
+			break
+		}
+	}
+	if len(told) != 2 || gjson.Get(told[0], "message").String() != "the voice model answered with an error (credit_gone)" || !gjson.Get(told[0], "unanswered").Bool() {
+		t.Errorf("the page was told %s", told)
+	}
+	callVoiceSend(t, c, map[string]any{"type": "text", "text": "again"})
+	if ev := callVoiceUntil(t, c, "reply"); ev.Get("text").String() != "Sunny 22C" {
+		t.Errorf("the next one got %s", ev)
+	}
+}
+
+// callVoiceErrors is the errors the shell is told until its socket ends.
+func callVoiceErrors(t *testing.T, c *websocket.Conn) (errs []gjson.Result) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for {
+		_, b, err := c.Read(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				t.Fatal("the call's voice never ended")
+			}
+			return errs
+		}
+		if ev := gjson.ParseBytes(b); ev.Get("type").String() == "error" {
+			errs = append(errs, ev)
+		}
 	}
 }
 

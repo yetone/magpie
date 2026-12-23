@@ -287,6 +287,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	if geminiLive(r.Context()) {
 		sess.live, sess.host = true, provider.HostOf(c.p.Gemini)
 	}
+	sess.heldBack, _ = r.Context().Value(realtimeHeldBack{}).(*atomic.Bool)
 	sess.done = func(status int, u Usage) { recordRealtime(r, c, asked, status, u) }
 	if allowed := keyHeldAt(r, c.p); allowed != nil {
 		sess.hold = &realtimeHold{key: access.Caller(r.Context()).KeyName, to: c.p.ID, upstream: c.model, allowed: allowed}
@@ -635,6 +636,9 @@ type realtimeSession struct {
 	// stopped is why magpie ended the session itself (stop); nil while it
 	// hasn't
 	stopped atomic.Pointer[string]
+	// heldBack, if whoever opened the session wants to know, is set before
+	// it ends for a frame held back: a vendor closes with the same code
+	heldBack *atomic.Bool
 
 	mu      sync.Mutex
 	total   Usage
@@ -649,6 +653,9 @@ func (rs *realtimeSession) stop(client, up *websocket.Conn, reason string) {
 	go up.Close(websocket.StatusPolicyViolation, "")
 	client.Close(websocket.StatusPolicyViolation, reason)
 }
+
+// realtimeHeldBack is the context's key for a session's heldBack.
+type realtimeHeldBack struct{}
 
 // realtimeEndWait is how long a side that couldn't be written to has to
 // say how it ended: what it sent before it went is read first.
@@ -714,6 +721,9 @@ func (rs *realtimeSession) pipe(ctx context.Context, client, up *websocket.Conn)
 			status = http.StatusBadRequest
 		}
 		code, reason = websocket.StatusPolicyViolation, trimReason(why)
+		if rs.heldBack != nil {
+			rs.heldBack.Store(true)
+		}
 	case code == -1 || code == websocket.StatusNoStatusRcvd || code == websocket.StatusAbnormalClosure || code == websocket.StatusTLSHandshake:
 		if e.fromClient {
 			code, reason = websocket.StatusGoingAway, ""

@@ -1908,6 +1908,12 @@ usemagpie.ai, so its visitors use it together
     viewer's own "Don't allow" is no fault, and says nothing. The vendor's own
     errors go to the page alone, unless one was its last word or cost an
     answer (`unanswered`).
+  - The server tells who ended it: `not_granted` only when Magpie held a
+    frame back (`realtimeSession.heldBack`), since a vendor closes with 1008
+    too; a vendor's own end, when it said no error first, points to Usage
+    (`TestCallVoiceSaysWhoEndedIt`). A `response.done` that failed comes with
+    no error event, so its code is sent as one (`callVendorError`,
+    `TestCallVoiceSaysAReplyFailed`).
 - **Runtime Edge APIs, `artifact_repl` & Real-Visit Telemetry
   (`internal/artifact/runtime.js`, `shell.js`, `comments_watch.go`,
   `internal/gateway/artifacts_{self,pagemcp_artifact,telemetry,repl_mcp,check_mcp}.go`)**:
