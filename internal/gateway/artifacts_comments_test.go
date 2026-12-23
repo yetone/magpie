@@ -294,8 +294,7 @@ func TestArtifactCommentSend(t *testing.T) {
 	transcript := filepath.Join(t.TempDir(), "s1.jsonl")
 	os.WriteFile(transcript, []byte(`{"tool":"publish","id":"`+id+`"}`+"\n"), 0o600)
 
-	look, ses, run := sendLook, sendSessions, sendRun
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	keepSends(t)
 	sendLook = func(ag string) string {
 		if ag == "claude" {
 			return "/fake/claude"
@@ -412,6 +411,40 @@ func TestArtifactCommentSend(t *testing.T) {
 	close(hold)
 }
 
+// keepSends puts back how a thread is sent, which the test is about to
+// replace, once the test's runs are over: a run says it is done in the
+// thread's file, and its queue goes on a moment after that, reading what the
+// test's cleanup changes. Registered after artifacts' cleanup, it is through
+// before the folder goes. A run still at work is stopped.
+func keepSends(t *testing.T) {
+	t.Helper()
+	look, ses, run := sendLook, sendSessions, sendRun
+	t.Cleanup(func() {
+		sends.Lock()
+		clear(sends.queue)
+		for _, cancel := range sends.cancel {
+			cancel()
+		}
+		sends.Unlock()
+		sendsIdle(t)
+		sendLook, sendSessions, sendRun = look, ses, run
+	})
+}
+
+// sendsIdle waits for the send queues to be done with their last runs.
+func sendsIdle(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		sends.Lock()
+		n := len(sends.busy)
+		sends.Unlock()
+		if n == 0 {
+			return
+		}
+	}
+	t.Error("a send queue is still at work")
+}
+
 // The viewer's list says which threads are on the version shown, and which
 // version each other one opens on: a comment stays on its version, one the
 // agent took up goes on to what it published, from the publish on, through
@@ -425,8 +458,7 @@ func TestArtifactCommentsByVersion(t *testing.T) {
 		t.Fatalf("publish: %s", said)
 	}
 	id := publishedID(t, said)
-	look, ses, run := sendLook, sendSessions, sendRun
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	keepSends(t)
 	sendLook = func(ag string) string {
 		if ag == "claude" {
 			return "/fake/claude"

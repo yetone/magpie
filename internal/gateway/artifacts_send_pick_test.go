@@ -29,8 +29,7 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 	}
 	id := publishedID(t, said)
 
-	look, ses, run := sendLook, sendSessions, sendRun
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	keepSends(t)
 	var piGone atomic.Bool
 	sendLook = func(ag string) string {
 		if ag == "claude" || ag == "pi" && !piGone.Load() || ag == "dsh" {
@@ -60,28 +59,14 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 		}
 		return []byte("?"), nil, nil
 	}
-	// idle waits for the artifact's queue to be done with its last run,
-	// which goes on a moment after the run says so; the test ends only
-	// then, before its folder goes
-	idle := func() {
-		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-			sends.Lock()
-			busy := sends.busy[id]
-			sends.Unlock()
-			if !busy {
-				return
-			}
-		}
-		t.Errorf("the send queue of %s is still at work", id)
-	}
-	t.Cleanup(idle)
 	shell, _ := artifact.ShellToken(id)
 	settled := func(tid string) artifact.Thread {
 		t.Helper()
 		var th artifact.Thread
 		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 			if th, _ = artifact.GetThread(id, tid); th.Run != nil && (th.Run.State == "done" || th.Run.State == "failed") {
-				idle()
+				// the queue goes on a moment after the run says so
+				sendsIdle(t)
 				return th
 			}
 		}
@@ -136,7 +121,7 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 			break
 		}
 	}
-	idle()
+	sendsIdle(t)
 	if r, _ := lastRun(); r != "/fake/pi -p" || th.Run == nil || th.Run.Agent != "pi" || th.Run.State != "done" {
 		t.Fatalf("try again ran %q: %+v", r, th.Run)
 	}
@@ -154,7 +139,7 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 			break
 		}
 	}
-	idle()
+	sendsIdle(t)
 	if r, _ := lastRun(); r != "/fake/pi -p" || len(th.Comments) != n+2 || th.Comments[n+1].Agent != "pi" {
 		t.Fatalf("the reply ran %q: %+v", r, th)
 	}
@@ -192,7 +177,7 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 			break
 		}
 	}
-	idle()
+	sendsIdle(t)
 	if r, _ := lastRun(); !strings.HasPrefix(r, "/fake/claude -p ") || th.Run == nil || th.Run.Agent != "claude" {
 		t.Fatalf("try again with Pi gone ran %q: %+v", r, th.Run)
 	}
