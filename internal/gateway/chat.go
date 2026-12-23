@@ -2171,13 +2171,15 @@ func (d *chatDecoder) piece(p chatPiece, emit func(Event)) {
 	}
 }
 
-// heldCall is a tool call whose fragments came by turns with another's,
-// held until the reply ends.
+// heldCall is a tool call held back: until the reply ends when its
+// fragments came by turns with another's, or until a fragment names it
+// when it began without a name.
 type heldCall struct {
-	index    int
-	id, sent string // the id the upstream gave, and the one the client is given
-	name     string
-	args     strings.Builder
+	index int
+	id    string // the id the upstream gave
+	sig   string // Gemini's signature on it
+	name  string
+	args  strings.Builder
 }
 
 // toolCall reads one fragment of a tool call, the call at index idx. A
@@ -2185,15 +2187,30 @@ type heldCall struct {
 // on every fragment, where the spec sends it only on the first) or none
 // continues the latest call of its index; a new id or a new index starts
 // the next one.
+//
+// A call may begin with its id alone and be named by a later fragment
+// (#11235). It is held till then, since the client is told a call's name
+// as it starts, and streams on from there; one never named goes out when
+// the reply ends, for namelessEncoder to leave out.
 func (d *chatDecoder) toolCall(idx int, tc cToolCall, emit func(Event)) {
 	args := tc.Function.Arguments
 	newID := func(id string) bool { return tc.ID != "" && tc.ID != id }
 	for _, h := range slices.Backward(d.held) {
 		if h.index == idx {
-			if newID(h.id) {
+			unnamed := h.name == ""
+			if newID(h.id) && !(unnamed && h.id == "") {
 				break
 			}
 			h.args.WriteString(args)
+			if unnamed {
+				h.id = cmp.Or(h.id, tc.ID)
+				h.sig = cmp.Or(h.sig, googleSignature(tc.ExtraContent))
+				h.name = tc.Function.Name
+				if h.name != "" && len(d.held) == 1 && (d.tool < 0 || d.toolDone) {
+					d.held = nil
+					d.open(h, emit)
+				}
+			}
 			return
 		}
 	}
@@ -2214,19 +2231,25 @@ func (d *chatDecoder) toolCall(idx int, tc cToolCall, emit func(Event)) {
 		d.toolArgs(args, emit)
 		return
 	}
-	// a call Gemini signed goes to the client with an id carrying the
-	// signature, which comes back with it
-	sent := signedID(tc.ID, googleSignature(tc.ExtraContent))
-	if d.tool >= 0 && (!d.toolDone || len(d.held) > 0) {
-		h := &heldCall{index: idx, id: tc.ID, sent: sent, name: tc.Function.Name}
-		h.args.WriteString(args)
+	h := &heldCall{index: idx, id: tc.ID, sig: googleSignature(tc.ExtraContent), name: tc.Function.Name}
+	h.args.WriteString(args)
+	if h.name == "" || len(d.held) > 0 || d.tool >= 0 && !d.toolDone {
 		d.held = append(d.held, h)
 		return
 	}
-	d.tool, d.toolID, d.toolName, d.toolWhole, d.toolDone = idx, tc.ID, tc.Function.Name, jsonWhole{}, false
-	emit(Event{Kind: KToolStart, ID: sent, Name: tc.Function.Name})
-	d.toolArgs(args, emit)
+	d.open(h, emit)
 }
+
+// open starts a call the client is given as it comes.
+func (d *chatDecoder) open(h *heldCall, emit func(Event)) {
+	d.tool, d.toolID, d.toolName, d.toolWhole, d.toolDone = h.index, h.id, h.name, jsonWhole{}, false
+	emit(Event{Kind: KToolStart, ID: h.sent(), Name: h.name})
+	d.toolArgs(h.args.String(), emit)
+}
+
+// sent is the id the client is given: a call Gemini signed goes with an id
+// carrying the signature, which comes back with it.
+func (h *heldCall) sent() string { return signedID(h.id, h.sig) }
 
 // toolArgs gives a piece of the open call's arguments.
 func (d *chatDecoder) toolArgs(args string, emit func(Event)) {
@@ -2244,7 +2267,7 @@ func (d *chatDecoder) giveHeld(emit func(Event)) {
 	}
 	slices.SortStableFunc(d.held, func(a, b *heldCall) int { return a.index - b.index })
 	for _, h := range d.held {
-		emit(Event{Kind: KToolStart, ID: h.sent, Name: h.name})
+		emit(Event{Kind: KToolStart, ID: h.sent(), Name: h.name})
 		if h.args.Len() > 0 {
 			emit(Event{Kind: KToolArgs, Text: h.args.String()})
 		}

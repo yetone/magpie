@@ -2368,12 +2368,15 @@ type responsesDecoder struct {
 // an upstream may add every call of a turn before any is argued, and a
 // start given then would close the call before it with none of its own.
 // Its lines are kept as they came and read when its own first arguments
-// or its item done arrives.
+// or its item done arrives. One added without a name waits until its done
+// events name it (#11235), since the client is told a call's name as it
+// starts.
 type rCall struct {
 	itemID string
 	index  int      // the output_index its events name
 	lines  []string // its added, argument and item done lines
 	ended  bool     // its output_item.done came
+	name   string   // the first name an event gave it; it waits for one
 }
 
 // waitingCall is the call waiting whose item an event names, by item_id
@@ -2580,6 +2583,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 		OutputIndex *int   `json:"output_index"`
 		// function_call_arguments.done's
 		Arguments string `json:"arguments"`
+		Name      string `json:"name"`
 		Response  struct {
 			ID                string `json:"id"`
 			Model             string `json:"model"`
@@ -2620,7 +2624,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 		if ev.Item.Type == "function_call" {
 			if d.giving == nil {
 				// the call waits for its own arguments (#3985)
-				c := &rCall{itemID: ev.Item.ID, lines: []string{data}}
+				c := &rCall{itemID: ev.Item.ID, name: ev.Item.Name, lines: []string{data}}
 				if ev.OutputIndex != nil {
 					c.index = *ev.OutputIndex
 				}
@@ -2629,7 +2633,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 			}
 			d.called, d.calling, d.gave = true, true, true
 			d.noteGiven(ev.Item)
-			emit(Event{Kind: KToolStart, ID: ev.Item.CallID, Name: ev.Item.Name})
+			emit(Event{Kind: KToolStart, ID: ev.Item.CallID, Name: cmp.Or(ev.Item.Name, d.giving.name)})
 		}
 		if ev.Item.Type == "reasoning" {
 			// an item of its own, by the id the upstream gave it (#1445)
@@ -2666,8 +2670,8 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 		if d.giving == nil {
 			if c := d.waitingCall(ev.ItemID, ev.OutputIndex); c != nil {
 				c.lines = append(c.lines, data)
-				if d.calling {
-					return nil // the open call keeps its own; this one waits its turn
+				if d.calling || c.name == "" {
+					return nil // the open call keeps its own; this one waits its turn, or its name
 				}
 				return d.give(c, emit)
 			}
@@ -2681,6 +2685,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 		if d.giving == nil {
 			if c := d.waitingCall(ev.ItemID, ev.OutputIndex); c != nil {
 				c.lines = append(c.lines, data)
+				c.name = cmp.Or(c.name, ev.Name)
 				return nil
 			}
 		}
@@ -2693,6 +2698,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 			if d.giving == nil {
 				if c := d.waitingCall(ev.Item.ID, ev.OutputIndex); c != nil {
 					c.lines = append(c.lines, data)
+					c.name = cmp.Or(c.name, ev.Item.Name)
 					c.ended = true
 					if d.calling {
 						return nil // it goes when the open call is done with its own

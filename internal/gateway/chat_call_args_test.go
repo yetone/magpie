@@ -113,7 +113,7 @@ func chatCallVariants() []string {
 // anew each time: held calls are shared pointers.
 func chatCallStarts() []chatDecoder {
 	held := func(index int, id, args string) *heldCall {
-		h := &heldCall{index: index, id: id, sent: id, name: "Bash"}
+		h := &heldCall{index: index, id: id, name: "Bash"}
 		h.args.WriteString(args)
 		return h
 	}
@@ -137,7 +137,7 @@ func chatDecoderState(d chatDecoder) string {
 	d.held = nil
 	s := fmt.Sprintf("%#v", d)
 	for _, h := range held {
-		s += fmt.Sprintf(" held{%d %q %q %q %q}", h.index, h.id, h.sent, h.name, h.args.String())
+		s += fmt.Sprintf(" held{%d %q %q %q %q}", h.index, h.id, h.sent(), h.name, h.args.String())
 	}
 	return s
 }

@@ -72,13 +72,14 @@ import (
 // gateway counted the hit, but an agent on pi-ai (DeepSeek Harness), which
 // reads prompt_tokens_details.cached_tokens first, showed none.
 //
-// And a call whose first fragment names no function in a JSON string —
-// no name, null, another kind — is dropped, its later fragments with it,
-// and a finish of tool_calls with no call left ends stop (#1475): a
-// client that checks the shape of every frame refuses the chunk for it
-// and the whole reply with it, the turn not retryable and the call
-// already in the history, so the session is dead — while the gateway's
-// own log says the reply went (AricRedemption). A nameless call runs
+// And a call whose first fragment names no function in a JSON string — no
+// name, null, another kind — is held until a later one does, and goes out
+// named then (#11235); one never named is dropped, and a finish of
+// tool_calls with no call left ends stop (#1475): a client that checks the
+// shape of every frame refuses the chunk for it and the whole reply with
+// it, the turn not retryable and the call already in the history, so the
+// session is dead — while the gateway's own log says the reply went
+// (AricRedemption). A nameless call runs
 // nowhere, so it is no call, as a written block naming no offered tool
 // is; a name of another kind on a later fragment is left out, the first
 // one's kept. And a finish of tool_calls no delta ever carried a call
@@ -123,12 +124,12 @@ type chatTidy struct {
 	buf       []byte
 	ids       streamCallIDs
 	indexes   streamCallIndexes
-	called    map[int]bool    // the choices that made a call
-	named     map[int]bool    // the choices with a call whose name a client reads
-	seen      map[[2]int]bool // the streamed calls, to know a first fragment
-	bad       map[[2]int]bool // the calls naming no function, with their later fragments
-	object    bool            // a chunk with no object is given one: Copilot's stream
-	dropBlank bool            // drop the SSE blank separator line after a dropped magpie_search-only chunk
+	called    map[int]bool            // the choices that made a call
+	named     map[int]bool            // the choices with a call whose name a client reads
+	seen      map[[2]int]bool         // the streamed calls, to know a first fragment
+	unnamed   map[[2]int]*unnamedCall // the calls no fragment has named yet, held
+	object    bool                    // a chunk with no object is given one: Copilot's stream
+	dropBlank bool                    // drop the SSE blank separator line after a dropped magpie_search-only chunk
 }
 
 var (
@@ -698,15 +699,17 @@ func namesFunction(raw json.RawMessage) bool {
 	return decodeJSON(raw, &fn) == nil && fn.Name != ""
 }
 
-// nameless drops the fragments of a streamed call whose first one names
-// no function in a JSON string — no name, null, another kind — with the
-// later fragments of the same call (#1475): a client that checks the
-// shape of every frame refuses the chunk for it and the whole reply with
-// it, the turn not retryable and the call already in the history, so the
-// session is dead. A nameless call runs nowhere, so it is no call, as a
-// written block naming no offered tool is. A name of another kind on a
-// later fragment only loses the field, the first one's kept. It reports
-// the fragments kept, nil when none, and whether any was dropped.
+// nameless holds the fragments of a streamed call whose first one names
+// no function in a JSON string — no name, null, another kind — until a
+// later one does, and gives the call then as one fragment: its id from the
+// first, its name, and the arguments so far (#11235). A call never named
+// goes nowhere (#1475): a client that checks the shape of every frame
+// refuses the chunk for it and the whole reply with it, the turn not
+// retryable and the call already in the history, so the session is dead. A
+// nameless call runs nowhere, so it is no call, as a written block naming
+// no offered tool is. A name of another kind on a later fragment of a
+// named call only loses the field, the first one's kept. It reports the
+// fragments kept, nil when none, and whether any was held or changed.
 func (t *chatTidy) nameless(choice int, raw json.RawMessage) (json.RawMessage, bool) {
 	var calls []map[string]json.RawMessage
 	if decodeJSON(raw, &calls) != nil {
@@ -718,10 +721,6 @@ func (t *chatTidy) nameless(choice int, raw json.RawMessage) (json.RawMessage, b
 		idx := 0
 		decodeJSON(call["index"], &idx)
 		key := [2]int{choice, idx}
-		if t.bad[key] {
-			changed = true
-			continue
-		}
 		first := !t.seen[key]
 		if t.seen == nil {
 			t.seen = map[[2]int]bool{}
@@ -733,8 +732,18 @@ func (t *chatTidy) nameless(choice int, raw json.RawMessage) (json.RawMessage, b
 		if decodeJSON(call["function"], &fn) == nil {
 			name, has = fn["name"]
 		}
+		blank := string(name) == `""`
+		if u := t.unnamed[key]; u != nil {
+			changed = true
+			if !aName(name) || blank {
+				u.add(call, fn)
+				continue
+			}
+			delete(t.unnamed, key)
+			call = u.named(call, fn)
+		}
 		switch {
-		case has && aName(name):
+		case has && aName(name) && !(first && blank && callID(call["id"]) != ""):
 			if t.named == nil {
 				t.named = map[int]bool{}
 			}
@@ -753,12 +762,13 @@ func (t *chatTidy) nameless(choice int, raw json.RawMessage) (json.RawMessage, b
 				kept = append(kept, call)
 				continue
 			}
-			// no name the client reads, and a call's name goes with its
-			// first fragment: no fragment of this call will name it
-			if t.bad == nil {
-				t.bad = map[[2]int]bool{}
+			// no name the client reads yet
+			if t.unnamed == nil {
+				t.unnamed = map[[2]int]*unnamedCall{}
 			}
-			t.bad[key] = true
+			u := &unnamedCall{call: map[string]json.RawMessage{}}
+			u.add(call, fn)
+			t.unnamed[key] = u
 			changed = true
 		}
 	}
@@ -773,6 +783,37 @@ func (t *chatTidy) nameless(choice int, raw json.RawMessage) (json.RawMessage, b
 		return raw, false
 	}
 	return out, true
+}
+
+// unnamedCall is a streamed call no fragment has named yet: the fields its
+// fragments carried, the first of each, and its arguments so far.
+type unnamedCall struct {
+	call map[string]json.RawMessage
+	args strings.Builder
+}
+
+func (u *unnamedCall) add(call, fn map[string]json.RawMessage) {
+	for k, v := range call {
+		if k == "function" || string(v) == "null" || k == "id" && callID(v) == "" {
+			continue
+		}
+		if _, ok := u.call[k]; !ok {
+			u.call[k] = v
+		}
+	}
+	var args string
+	if decodeJSON(fn["arguments"], &args) == nil {
+		u.args.WriteString(args)
+	}
+}
+
+// named is the call as one fragment, call being the one whose function fn
+// names it.
+func (u *unnamedCall) named(call, fn map[string]json.RawMessage) map[string]json.RawMessage {
+	u.add(call, fn)
+	fn["arguments"], _ = marshalPlain(u.args.String())
+	u.call["function"], _ = marshalPlain(fn)
+	return u.call
 }
 
 // partsText reads a content that is an array of typed parts: its text,
