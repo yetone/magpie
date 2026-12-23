@@ -6093,7 +6093,17 @@ longer on (`realtimeKeyCheck`). Frames go both ways as they came; a
 client's text frame is masked as the settings say (failing closed: the
 session ends with a policy-violation close), the vendor's get the values
 back, and audio frames (`input_audio_buffer.append`, `*audio.delta`) are
-neither (`TestRealtimeMasked`). Each `response.done` with `usage` is a row
+neither (`TestRealtimeMasked`). A key held to some models is held inside
+the session too (`realtimeHold`, `heldFrame`): a model that a
+`session.update` or a `response.create` names and the key may not use is
+taken out as it is from a chat (`heldBody`), and a transcription asked of
+one goes whole, since without its model the vendor picks one of its own.
+To have what is said written down, the key needs that model as well
+(`openai/whisper-1` beside `openai/gpt-realtime`). `app.log` says once a
+session which model was left out. What was said (an `item`) goes as it
+came, an event in a binary frame is read as one in a text frame, and a text
+frame that isn't a JSON object ends the session
+(`TestRealtimeHeldKeyNamesNoOtherModel`). Each `response.done` with `usage` is a row
 in the usage ledger, operation `realtime`, its cached input as
 `CacheRead`; the session is one call on the Routing page with the sum.
 Either side's close is given to the other with its code and reason. When

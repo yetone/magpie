@@ -62,6 +62,42 @@ func heldBody(r *http.Request, p provider.Provider, proto provider.Protocol, ups
 	return body
 }
 
+// heldFrame is a client's Realtime event as a held key may send it:
+// without the models that its session or its response names and the key
+// may not use, and without a transcription asked of one. What was said
+// (an item) is never read for one. ok is false for what isn't a JSON
+// object, which a vendor may read some way of its own.
+func heldFrame(h *heldNames, b []byte) (out []byte, ok bool) {
+	raw := trimJSON(b)
+	if len(raw) == 0 || raw[0] != '{' || !jsonCheck(raw) {
+		return nil, false
+	}
+	ms, changed := bodyMembers(raw), false
+	kept := make([]bodyMember, 0, len(ms))
+	for _, m := range ms {
+		if name := plainName(m.key); name == "item" || heldContent[name] {
+			kept = append(kept, m)
+			continue
+		}
+		if m.val[0] == '{' {
+			if in, c := h.request(bodyMembers(m.val), false); c {
+				m.val, changed = objectOf(in), true
+			}
+			kept = append(kept, m)
+			continue
+		}
+		m, c, left := h.member(m)
+		changed = changed || c
+		if left {
+			kept = append(kept, m)
+		}
+	}
+	if !changed {
+		return b, true
+	}
+	return objectOf(kept), true
+}
+
 // heldExtra is the fields of an images or videos request a held key may
 // have sent on beside those magpie reads: a model they name must be one
 // the key may use at each of the providers it may be made at.
@@ -428,7 +464,13 @@ func (h *heldNames) member(m bodyMember) (out bodyMember, changed, ok bool) {
 	case name == "plugins" && m.val[0] == '[':
 		val, _ = h.tools(m.val, "id", map[string]bool{})
 	case !heldSchema[name]:
+		was := h.denied
 		val = h.value(m.val)
+		if h.denied > was && strings.HasSuffix(name, "transcription") {
+			// without the model named, the vendor writes down what is said
+			// with one of its own choosing
+			return m, true, false
+		}
 	}
 	return bodyMember{m.key, val}, !sameSlice(val, m.val), true
 }

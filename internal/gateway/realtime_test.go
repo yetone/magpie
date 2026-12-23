@@ -414,6 +414,109 @@ func TestRealtimeHeldToKeyLimit(t *testing.T) {
 	}
 }
 
+// A key held to some models is held inside its session too: an event that
+// names another, wherever and however it spells it, reaches the vendor
+// without it, and one that can't be read ends the session. What the user
+// said, and what a key that isn't held sends, goes as it came.
+func TestRealtimeHeldKeyNamesNoOtherModel(t *testing.T) {
+	u, _, ts := rtServe(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	keys, secrets := newCaller(t, "Held", "Whole", "Free")
+	for i, models := range [][]string{{"oa/gpt-realtime", "oa/listen"}, {"oa/*"}} {
+		if _, err := access.Update("models-key", access.Change{Key: keys[i].ID, Models: models}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dial := func(secret string) *websocket.Conn {
+		t.Helper()
+		c, resp, err := rtDial(t, ts, "/v1/realtime?model=oa/gpt-realtime", http.Header{"X-Test-Remote": {"192.168.1.9:5000"}, "Authorization": {"Bearer " + secret}})
+		if err != nil {
+			t.Fatalf("%v %v", err, resp)
+		}
+		return c
+	}
+	// sent is the event as the vendor had it
+	sent := func(c *websocket.Conn, typ websocket.MessageType, event string) string {
+		t.Helper()
+		rtSend(t, c, typ, event)
+		got, b := rtRead(t, c)
+		if got != typ {
+			t.Fatalf("a %v frame came back as %v", typ, got)
+		}
+		if typ == websocket.MessageText {
+			b = gjson.Get(b, "got").Raw
+		}
+		return b
+	}
+	events := []struct{ name, event, want string }{
+		{"the session's model", `{"type":"session.update","session":{"model":"evil","voice":"a"}}`, `{"type":"session.update","session":{"voice":"a"}}`},
+		{"its own", `{"type":"session.update","session":{"model":"gpt-realtime","voice":"a"}}`, ""},
+		{"a transcription", `{"type":"session.update","session":{"input_audio_transcription":{"model":"evil","language":"en"},"voice":"a"}}`, `{"type":"session.update","session":{"voice":"a"}}`},
+		{"a transcription by one it has", `{"type":"session.update","session":{"input_audio_transcription":{"model":"listen","language":"en"}}}`, ""},
+		{"a transcription that names none", `{"type":"session.update","session":{"input_audio_transcription":{"language":"en"}}}`, ""},
+		{"a transcription, as GA has it", `{"type":"session.update","session":{"type":"realtime","audio":{"input":{"transcription":{"model":"evil"},"format":{"rate":24000}}}}}`, `{"type":"session.update","session":{"type":"realtime","audio":{"input":{"format":{"rate":24000}}}}}`},
+		{"escaped", `{"type":"session.update","s\u0065ssion":{"mod\u0065l":"\u0065vil"}}`, `{"type":"session.update","s\u0065ssion":{}}`},
+		{"the session twice", `{"type":"session.update","session":{"voice":"a"},"session":{"model":"evil"}}`, `{"type":"session.update","session":{"voice":"a"},"session":{}}`},
+		{"said to be audio", `{"type":"input_audio_buffer.append","audio":"QUJD","type":"session.update","session":{"model":"evil"}}`, `{"type":"input_audio_buffer.append","audio":"QUJD","type":"session.update","session":{}}`},
+		{"beside the session", `{"type":"session.update","model":"evil"}`, `{"type":"session.update"}`},
+		{"what was said", `{"type":"conversation.item.create","item":{"type":"function_call_output","output":"x","model":"evil"}}`, ""},
+		{"a function's arguments", `{"type":"session.update","session":{"instructions":"model: evil","tools":[{"type":"function","name":"pick","parameters":{"type":"object","properties":{"model":{"type":"string"}}}}]}}`, ""},
+		{"audio", `{"type":"input_audio_buffer.append","audio":"QUJD"}`, ""},
+	}
+
+	held := dial(secrets[0])
+	for _, e := range events {
+		want := cmpOr(e.want, e.event)
+		if got := sent(held, websocket.MessageText, e.event); got != want {
+			t.Errorf("%s: the vendor was sent\n%s\nwant\n%s", e.name, got, want)
+		}
+		if got := sent(held, websocket.MessageBinary, e.event); got != want {
+			t.Errorf("%s, in a binary frame: the vendor was sent\n%s\nwant\n%s", e.name, got, want)
+		}
+	}
+	if got := sent(held, websocket.MessageBinary, "{\x00\xff\x01"); got != "{\x00\xff\x01" {
+		t.Errorf("audio in a binary frame was sent as %q", got)
+	}
+	rtSend(t, held, websocket.MessageText, `{"type":"response.create","response":{"model":"evil","input":[{"type":"message","content":"evil"}]}}`)
+	for {
+		if _, b := rtRead(t, held); gjson.Get(b, "type").String() == "response.done" {
+			break
+		}
+	}
+	u.mu.Lock()
+	last, n := u.frames[len(u.frames)-1], len(u.frames)
+	u.mu.Unlock()
+	if want := `{"type":"response.create","response":{"input":[{"type":"message","content":"evil"}]}}`; last != want {
+		t.Errorf("a response: the vendor was sent %s", last)
+	}
+
+	// a vendor may read this one, and magpie can't
+	rtSend(t, held, websocket.MessageText, `{"type":"session.update","session":{"model":"evil","temperature":NaN}}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, b, err := held.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Errorf("an event that isn't JSON: %q %v", b, err)
+	}
+	rtClosed(t, u)
+	u.mu.Lock()
+	if len(u.frames) != n {
+		t.Errorf("the vendor was sent %s", u.frames[len(u.frames)-1])
+	}
+	u.mu.Unlock()
+
+	for i, name := range map[int]string{1: "a key that may use all of the provider's", 2: "a key held to nothing"} {
+		c := dial(secrets[i])
+		for _, e := range events {
+			if got := sent(c, websocket.MessageText, e.event); got != e.event {
+				t.Errorf("%s: %s: the vendor was sent %s", name, e.name, got)
+			}
+		}
+		c.Close(websocket.StatusNormalClosure, "")
+		rtClosed(t, u)
+	}
+}
+
 // A key allowed one request at a time holds its slot for as long as its
 // realtime session lasts: a second session waits until the first ends.
 func TestRealtimeHoldsKeySlot(t *testing.T) {

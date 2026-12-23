@@ -273,6 +273,9 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := &realtimeSession{to: c.p.ID, host: provider.HostOf(c.p.OpenAIBase()), asked: asked, mask: mask}
 	sess.done = func(status int, u Usage) { recordRealtime(r, c, asked, status, u) }
+	if allowed := keyHeldAt(r, c.p); allowed != nil {
+		sess.hold = &realtimeHold{key: access.Caller(r.Context()).KeyName, to: c.p.ID, upstream: c.model, allowed: allowed}
+	}
 	status, why := s.relayRealtime(ctx, w, r, up, sess)
 	if status == 0 {
 		return
@@ -563,6 +566,7 @@ type realtimeSession struct {
 	host  string // and where, for what the client is told
 	asked string // the model the client named
 	mask  *realtimeMask
+	hold  *realtimeHold // for a gateway key held to some models
 	// done takes a response's usage as it ends; nil for a session whose
 	// usage isn't counted
 	done func(status int, u Usage)
@@ -594,8 +598,11 @@ func (rs *realtimeSession) pipe(ctx context.Context, client, up *websocket.Conn)
 	var held realtimeHeld
 	switch {
 	case errors.As(e.err, &held):
-		// a frame masking held back: the session ends, nothing of it sent
+		// a frame held back: the session ends, nothing of it sent
 		status, why = maskStatus(held.err), held.err.Error()
+		if errors.Is(held.err, errRealtimeNotJSON) {
+			status = http.StatusBadRequest
+		}
 		code, reason = websocket.StatusPolicyViolation, trimReason(why)
 	case code == -1 || code == websocket.StatusNoStatusRcvd || code == websocket.StatusAbnormalClosure || code == websocket.StatusTLSHandshake:
 		if e.fromClient {
@@ -634,18 +641,63 @@ func trimReason(s string) string {
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
-// realtimeHeld is a client's frame masking wouldn't let go.
+// realtimeHold keeps a session opened with a gateway key held to some
+// models to them: an event of the client's may name more of them than the
+// session was opened for (session.update's own model, the one that writes
+// down what is said), which the vendor would run on the user's account.
+type realtimeHold struct {
+	key, to  string // for the log
+	upstream string // the session's model, as the vendor knows it
+	allowed  func(model string) bool
+	told     bool
+}
+
+// errRealtimeNotJSON ends a held key's session: what can't be read can't
+// be held.
+var errRealtimeNotJSON = errors.New("a gateway key held to some models sends JSON events only in a realtime session")
+
+// out is a client's frame without the models its key may not use
+// (heldFrame), or the error to hold it back for. An event in a binary
+// frame is read as one in a text frame; any other is audio.
+func (rh *realtimeHold) out(typ websocket.MessageType, b []byte) ([]byte, error) {
+	h := &heldNames{upstream: rh.upstream, allowed: func(model string) bool {
+		if rh.allowed(model) {
+			return true
+		}
+		if !rh.told {
+			rh.told = true
+			log.Printf("realtime: the gateway key %s may not use %.200q, so it is left out of its session to %s", rh.key, model, rh.to)
+		}
+		return false
+	}}
+	kept, ok := heldFrame(h, b)
+	switch {
+	case ok:
+		return kept, nil
+	case typ == websocket.MessageBinary:
+		return b, nil
+	}
+	return nil, errRealtimeNotJSON
+}
+
+// realtimeHeld is a client's frame that masking, or the key's models,
+// wouldn't let go.
 type realtimeHeld struct{ err error }
 
 func (h realtimeHeld) Error() string { return h.err.Error() }
 
-// copy passes from's frames to to, masking a client's and counting the
-// vendor's usage, until from ends.
+// copy passes from's frames to to, holding a client's to its key's models,
+// masking it and counting the vendor's usage, until from ends.
 func (rs *realtimeSession) copy(ctx context.Context, from, to *websocket.Conn, fromClient bool) error {
 	for {
 		typ, b, err := from.Read(ctx)
 		if err != nil {
 			return err
+		}
+		if fromClient && rs.hold != nil {
+			if b, err = rs.hold.out(typ, b); err != nil {
+				return realtimeHeld{err}
+			}
 		}
 		if typ == websocket.MessageText {
 			kind := topGet(b, "type").String()
