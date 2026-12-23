@@ -69,9 +69,10 @@ func libContentType(name string) string {
 	}
 }
 
-// LibManifest returns the sorted list of available offline libraries
-// (local ~/.magpie/artifacts/_libs/ overrides take precedence over bundled).
-func LibManifest(prefix string) []LibEntry {
+// LibManifest returns the sorted list of available offline libraries; mine:
+// with the user's own, in ~/.magpie/artifacts/_libs/, which take precedence
+// over bundled.
+func LibManifest(prefix string, mine bool) []LibEntry {
 	byName := map[string]LibEntry{}
 	if ents, err := bundledLibsFS.ReadDir("libs"); err == nil {
 		for _, e := range ents {
@@ -94,30 +95,31 @@ func LibManifest(prefix string) []LibEntry {
 			}
 		}
 	}
-	localDir := filepath.Join(Dir(), "_libs")
-	if ents, err := os.ReadDir(localDir); err == nil {
-		for _, e := range ents {
-			if e.IsDir() {
-				continue
-			}
-			name, ok := cleanLibName(e.Name())
-			if !ok || name == "manifest.json" {
-				continue
-			}
-			fi, err := e.Info()
-			if err != nil || !fi.Mode().IsRegular() {
-				continue
-			}
-			prev := byName[name]
-			byName[name] = LibEntry{
-				Name:        name,
-				URL:         prefix + name,
-				ContentType: libContentType(name),
-				Size:        fi.Size(),
-				Source:      "local",
-				Global:      prev.Global,
-				Description: prev.Description,
-			}
+	var ents []os.DirEntry
+	if mine {
+		ents, _ = os.ReadDir(filepath.Join(Dir(), "_libs"))
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name, ok := cleanLibName(e.Name())
+		if !ok || name == "manifest.json" {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		prev := byName[name]
+		byName[name] = LibEntry{
+			Name:        name,
+			URL:         prefix + name,
+			ContentType: libContentType(name),
+			Size:        fi.Size(),
+			Source:      "local",
+			Global:      prev.Global,
+			Description: prev.Description,
 		}
 	}
 	out := make([]LibEntry, 0, len(byName))
@@ -129,14 +131,15 @@ func LibManifest(prefix string) []LibEntry {
 }
 
 // ReadLib returns the bytes, content-type, and whether the file came from the
-// bundled embed (cacheable) for library name under /a/_libs/.
-func ReadLib(name, prefix string) (data []byte, contentType string, bundled bool, err error) {
+// bundled embed (cacheable) for library name under /a/_libs/; mine: the
+// manifest lists the user's own files too.
+func ReadLib(name, prefix string, mine bool) (data []byte, contentType string, bundled bool, err error) {
 	clean, ok := cleanLibName(name)
 	if !ok {
 		return nil, "", false, ErrNotFound
 	}
 	if clean == "manifest.json" {
-		b, merr := json.MarshalIndent(map[string]any{"libraries": LibManifest(prefix)}, "", "  ")
+		b, merr := json.MarshalIndent(map[string]any{"libraries": LibManifest(prefix, mine)}, "", "  ")
 		return b, "application/json; charset=utf-8", false, merr
 	}
 	// Check local user overrides in ~/.magpie/artifacts/_libs/<name> first.

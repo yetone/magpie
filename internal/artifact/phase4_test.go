@@ -131,12 +131,12 @@ func TestPhase4AreaAnchorAndOfflineLibs(t *testing.T) {
 	}
 
 	// Bundled offline libraries + manifest + local override + traversal guard
-	manifest := LibManifest("/a/_libs/")
+	manifest := LibManifest("/a/_libs/", true)
 	if len(manifest) < 4 {
 		t.Fatalf("expected at least 4 bundled libs, got %d", len(manifest))
 	}
 	for _, name := range []string{"chart.js", "grid.js", "mermaid.js", "marked.js"} {
-		data, ct, bundled, err := ReadLib(name, "/a/_libs/")
+		data, ct, bundled, err := ReadLib(name, "/a/_libs/", true)
 		if err != nil || len(data) == 0 || !bundled || !strings.Contains(ct, "javascript") {
 			t.Fatalf("ReadLib(%q): len=%d ct=%q bundled=%v err=%v", name, len(data), ct, bundled, err)
 		}
@@ -145,7 +145,7 @@ func TestPhase4AreaAnchorAndOfflineLibs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("top-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ReadLib("../secret.txt", "/a/_libs/"); err == nil {
+	if _, _, _, err := ReadLib("../secret.txt", "/a/_libs/", true); err == nil {
 		t.Fatal("expected path traversal to be rejected")
 	}
 	// Local disk override takes precedence over bundled
@@ -156,7 +156,7 @@ func TestPhase4AreaAnchorAndOfflineLibs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localDir, "chart.js"), []byte("window.Chart = 'custom';"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data, _, bundled, err := ReadLib("chart.js", "/a/_libs/")
+	data, _, bundled, err := ReadLib("chart.js", "/a/_libs/", true)
 	if err != nil || bundled || string(data) != "window.Chart = 'custom';" {
 		t.Fatalf("expected local override, got bundled=%v data=%q err=%v", bundled, string(data), err)
 	}

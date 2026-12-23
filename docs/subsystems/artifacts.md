@@ -1347,6 +1347,12 @@ usemagpie.ai, so its visitors use it together
     (`chart.js`, `grid.js`, `mermaid.js`, `marked.js`) and
     `manifest.json` with CORS and `nosniff`, plus optional local disk
     overrides placed in `~/.magpie/artifacts/_libs/`.
+  - It is guarded as an artifact's files are: this computer's browser at
+    its own name, or one elsewhere while magpie is on the network, and
+    served under the page's sandbox CSP, so a file opened in its own tab
+    runs nothing at the gateway's origin. The manifest lists the local
+    files only to a program on this computer (no `Origin`), since any
+    website's sandboxed frame reads what an artifact's page does.
 
 ## Verification
 
