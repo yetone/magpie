@@ -365,6 +365,21 @@ starts a Bun host.
   fields and tables, so a page with no stylesheet reads as the window's
   and any rule of the page's wins. Tests: `TestWindowTitles`,
   `plugin-page.test.cjs`.
+- **The window's address.** The desktop window's `/api`, and Wails' own
+  `/wails/runtime`, ask for no gateway key, and any page of any window the
+  app opens can send to that address, a page from elsewhere in a frame too.
+  WebKit gives a custom scheme's request no `Origin` and no `Sec-Fetch-*`,
+  and asks no preflight, so nothing in the request tells such a page from
+  the app's own. `appPageOnly`
+  ([`window_peer.go`](../../internal/gui/window_peer.go)) comes before both:
+  it answers the windows `main` and `panel` alone (an artifact's window and
+  another magpie's get nothing), and a write only with the key `windowPage`
+  put in the app's page, which another origin can't read and a framed copy
+  doesn't take. A new window of magpie's own page has to be named there, and
+  a write goes through `window.fetch`, which adds the key: a form, a beacon,
+  an XHR or a worker's request is refused.
+  `TestAppAddressAnswersItsOwnPageOnly`,
+  `TestAPageFromElsewhereCannotWriteToTheApp` (a real WKWebView).
 - **The policy's scheme.** The desktop window serves on `wails://localhost`
   (macOS, Linux), and a sandboxed frame has an opaque origin, so a CSP
   source without a scheme matches only http(s) there. `ownWindow` puts the

@@ -35,7 +35,7 @@ import (
 // Their files are served under
 // pluginPagePrefix and a token only this run of magpie hands out, with a
 // policy that lets the page load nothing but its own files and reach
-// nothing over the network; it has no way to magpie's /api (apiFramed),
+// nothing over the network; it has no way to magpie's /api (apiFramed, appPageOnly),
 // and what it may read of magpie's it asks the window for, which asks
 // /api/plugin-pages/read for the reads its package declared.
 
@@ -471,8 +471,9 @@ func servePluginPage(rw http.ResponseWriter, r *http.Request, web bool) {
 // apiFramed is whether r is a request for /api that no page of the window's
 // own makes: one from a sandboxed frame (Origin: null, which a plugin's
 // page's fetch would send were its policy not to stop it), one that loads
-// /api into a frame, or one another site's page sends. The desktop
-// window's /api has no key, so this is what keeps a plugin's page out.
+// /api into a frame, or one another site's page sends. It is for a browser
+// (magpie web). WebKit names none of these on a custom scheme's requests, so
+// in the desktop window appPageOnly is what keeps such a page out.
 func apiFramed(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		return false

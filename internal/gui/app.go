@@ -4,6 +4,7 @@ package gui
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -346,6 +347,16 @@ func (h *host) zoomWindows() {
 	h.panel.SetSize(w, ht)
 }
 
+// appAssets serves the app's page to its own windows (ownWindow), and
+// nothing of it to a page from elsewhere (appPageOnly).
+func appAssets(page http.Handler) application.AssetOptions {
+	key := rand.Text()
+	return application.AssetOptions{
+		Handler:    ownWindow(windowPage(key, page)),
+		Middleware: func(next http.Handler) http.Handler { return appPageOnly(key, next) },
+	}
+}
+
 // windowsOptions are the app's Windows options. Portable, WebView2 keeps
 // its profile in data\webview2: left to Wails it is %APPDATA%\magpie.exe,
 // a folder a portable magpie must not leave behind (#508). Installed, it
@@ -485,7 +496,7 @@ func Run(version string, showMain bool, link string) error {
 		Name:           "magpie",
 		Description:    "one place to pick every agent's model",
 		Icon:           appIconFor(),
-		Assets:         application.AssetOptions{Handler: ownWindow(handler)},
+		Assets:         appAssets(handler),
 		Mac:            application.MacOptions{ActivationPolicy: policy},
 		Windows:        windowsOptions(),
 		Linux:          linuxOptions(),
