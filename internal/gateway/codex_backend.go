@@ -1281,6 +1281,17 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		// matching provider.codexBody on /v1/responses
 		body = codexTierTakenOut(body)
 	}
+	// a turn Codex asked on another model, a routing group's name say, and
+	// magpie put on this one: its metadata names the model that goes, as
+	// on an account's. One on the model Codex asked for goes as it came.
+	moved := ""
+	if base == provider.CodexBase {
+		if strings.HasPrefix(rest, "/images/") {
+			moved = modelOf(body) // for a chat on one of magpie's names
+		} else if asked, sent := codexAskedOf(r.Context()), modelOf(body); asked != "" && asked != sent {
+			moved, body = sent, withTurnModel(body, sent)
+		}
+	}
 	// Codex's own drawing, which asks size "auto" every time, is asked at
 	// the resolution Settings set (codexAskedTier); untiered is the call
 	// as Codex sent it, asked once more should OpenAI turn that size away
@@ -1574,6 +1585,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				return
 			}
 			copyHeaders(req.Header, r.Header)
+			provider.CodexTurnModelHeader(req.Header, rest, moved)
 			// Orca's Codex as the Codex TUI, when the user asked for it
 			orcaAsTUI(req.Header)
 			if on != nil {
@@ -3420,7 +3432,26 @@ func codexInputItemChanges(it []byte, magpieModel, native bool) bool {
 
 // turnMetadataHeader is where Codex says what a request is for, as it does
 // in client_metadata's x-codex-turn-metadata too.
-const turnMetadataHeader = "X-Codex-Turn-Metadata"
+const turnMetadataHeader = provider.CodexTurnMetadata
+
+// withTurnModel is body, a Codex request, with the turn's metadata in its
+// client_metadata naming model (provider.CodexTurnModel), every other byte
+// as it was.
+func withTurnModel(body []byte, model string) []byte {
+	meta := topGet(body, "client_metadata").Get("x-codex-turn-metadata")
+	if meta.Type != gjson.String || meta.Index <= 0 {
+		return body
+	}
+	to := provider.CodexTurnModel(meta.Str, model)
+	if to == meta.Str {
+		return body
+	}
+	raw, err := marshalPlain(to)
+	if err != nil {
+		return body
+	}
+	return slices.Concat(body[:meta.Index], raw, body[meta.Index+len(meta.Raw):])
+}
 
 // localCompactionTurn is Codex's turn metadata for a compaction magpie
 // summarises itself, as Codex says it of the summary it asks a provider

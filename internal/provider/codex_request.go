@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -63,6 +64,9 @@ func codexSign(token func(context.Context) (tok, accountID string, err error)) f
 		if strings.HasSuffix(req.URL.Path, "/responses") {
 			CodexRoutingHint(req.Header, body)
 		}
+		if model := gjson.GetBytes(body, "model"); model.Type == gjson.String {
+			CodexTurnModelHeader(req.Header, req.URL.Path, model.Str)
+		}
 		return nil
 	}
 }
@@ -106,6 +110,42 @@ func CodexRoutingHint(h http.Header, body []byte) {
 		}
 	}
 	h.Set(CodexRoutingHintHeader, v)
+}
+
+// CodexTurnMetadata is what Codex says of a turn in, a JSON object: a
+// header of the request, and under the same name, in lower case, a string
+// of its body's client_metadata.
+const CodexTurnMetadata = "X-Codex-Turn-Metadata"
+
+// CodexTurnModel is meta, a turn's metadata, naming model as the turn's,
+// every other byte as it was; meta itself when it names no model or that
+// one. Codex names there the model it asked for: one of magpie's by
+// magpie's name, a routing group by the text the user gave it, which
+// ChatGPT is neither asked for nor has any use for.
+func CodexTurnModel(meta, model string) string {
+	have := gjson.Get(meta, "model")
+	if have.Type != gjson.String || have.Str == model || model == "" || have.Index <= 0 || !gjson.Valid(meta) {
+		return meta
+	}
+	name, err := json.Marshal(model)
+	if err != nil {
+		return meta
+	}
+	return meta[:have.Index] + string(name) + meta[have.Index+len(have.Raw):]
+}
+
+// CodexTurnModelHeader is CodexTurnModel on h, the headers of a request to
+// path. Codex's image call asks a drawing model of its own and names the
+// chat's in the metadata, as Codex has it: there one of magpie's names
+// alone, which Codex's own models never look like, is replaced.
+func CodexTurnModelHeader(h http.Header, path, model string) {
+	meta := h.Get(CodexTurnMetadata)
+	if strings.Contains(path, "/images/") && !strings.Contains(gjson.Get(meta, "model").Str, "/") {
+		return
+	}
+	if to := CodexTurnModel(meta, model); to != meta {
+		h.Set(CodexTurnMetadata, to)
+	}
 }
 
 // codexClientHeaders are what every request Codex CLI makes carries,
@@ -535,6 +575,16 @@ func codexBodyOf(m map[string]any) []byte {
 		delete(m, "service_tier")
 	}
 	model, _ := m["model"].(string)
+	// the turn's metadata names the model this request asks for, the
+	// member's a group is on, as the header does (codexSign)
+	if cm, _ := m["client_metadata"].(map[string]any); cm != nil {
+		key := strings.ToLower(CodexTurnMetadata)
+		if meta, _ := cm[key].(string); CodexTurnModel(meta, model) != meta {
+			cm = maps.Clone(cm)
+			cm[key] = CodexTurnModel(meta, model)
+			m["client_metadata"] = cm
+		}
+	}
 	if s, ok := m["input"].(string); ok {
 		m["input"] = []any{map[string]any{"type": "message", "role": "user",
 			"content": []any{map[string]any{"type": "input_text", "text": s}}}}

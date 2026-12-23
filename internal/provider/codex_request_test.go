@@ -763,3 +763,31 @@ func TestCodexBodyKeepsToolChoice(t *testing.T) {
 		}
 	}
 }
+
+// A turn's metadata names the model the request asks for, every other byte
+// as Codex wrote it; metadata that names none, or that can't be read, is
+// left alone.
+func TestCodexTurnModel(t *testing.T) {
+	for _, c := range []struct{ meta, model, want string }{
+		{`{"turn_id":"t","model":"group/\u4e00 \"x\"","z":{"model":"kept"}}`, "gpt-6.2-sol", `{"turn_id":"t","model":"gpt-6.2-sol","z":{"model":"kept"}}`},
+		{`{"z":{"model":"kept"}, "a":"\u5de5<&>" , "model" : "group/一","n":1.0}`, "gpt-5.6-sol", `{"z":{"model":"kept"}, "a":"\u5de5<&>" , "model" : "gpt-5.6-sol","n":1.0}`},
+		{`{"model":"gpt-5\u002e5"}`, "gpt-5.5", `{"model":"gpt-5\u002e5"}`},
+		{`{"turn_id":"t","z":{"model":"kept"}}`, "gpt-5.5", `{"turn_id":"t","z":{"model":"kept"}}`},
+		{`{"model":null}`, "gpt-5.5", `{"model":null}`},
+		{`{"model":"group/mine"}`, "", `{"model":"group/mine"}`},
+		{`{"model":"group/mine"`, "gpt-5.5", `{"model":"group/mine"`},
+		{"group/mine", "gpt-5.5", "group/mine"},
+		{"", "gpt-5.5", ""},
+	} {
+		if got := CodexTurnModel(c.meta, c.model); got != c.want {
+			t.Errorf("%s on %q: %s, want %s", c.meta, c.model, got, c.want)
+		}
+	}
+	h := http.Header{}
+	for _, path := range []string{"/responses", "/images/edits"} {
+		CodexTurnModelHeader(h, path, "gpt-5.5")
+		if len(h) != 0 {
+			t.Errorf("a request to %s with no metadata was given some: %v", path, h)
+		}
+	}
+}

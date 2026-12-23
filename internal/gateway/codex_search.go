@@ -246,6 +246,10 @@ func (s *Server) alphaSearchAsked(w http.ResponseWriter, r *http.Request, body [
 				req.Header[k] = vs
 			}
 		}
+		if on.Account != nil {
+			// the model searched on, as the body names it
+			provider.CodexTurnModelHeader(req.Header, req.URL.Path, model)
+		}
 		if on.Account == nil {
 			// a relay is asked as Codex asks it: its originator, and its
 			// User-Agent where the provider passes it on

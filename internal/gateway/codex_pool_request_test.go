@@ -22,6 +22,14 @@ type poolHeard struct {
 	mu     sync.Mutex
 	header []http.Header
 	body   [][]byte
+	// refuses is a model the upstream says it doesn't serve
+	refuses string
+}
+
+func (h *poolHeard) forget() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.header, h.body = nil, nil
 }
 
 func (h *poolHeard) last(t *testing.T) (http.Header, []byte) {
@@ -64,7 +72,13 @@ func heardUpstream(t *testing.T, reply http.Header) (*poolHeard, string) {
 		heard.mu.Lock()
 		heard.header = append(heard.header, r.Header.Clone())
 		heard.body = append(heard.body, b)
+		refuses := heard.refuses
 		heard.mu.Unlock()
+		if refuses != "" && refuses == modelOf(b) {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"detail":"The '`+refuses+`' model is not supported when using Codex with a ChatGPT account."}`)
+			return
+		}
 		for k, vs := range reply {
 			w.Header()[k] = vs
 		}
