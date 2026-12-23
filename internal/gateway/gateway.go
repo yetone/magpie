@@ -11314,6 +11314,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	if ends != nil {
 		write(through(ends.flush()))
+		if ends.listed+ends.cut > 0 {
+			log.Printf("gateway: %s listed %d item(s) of a reply for %s only in its last event, given to the agent as events; %d call(s) there weren't whole and were left out", p.ID, ends.listed, model, ends.cut)
+		}
 	}
 	if tidy != nil {
 		out := tidy.flush()

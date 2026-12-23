@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,10 +28,20 @@ import (
 // Only what is open is kept, as the deltas wrote it: an item's end lets it
 // go, and response.completed's output, the whole reply again, is looked
 // into only when something is open.
+//
+// A message or a call that is only in response.completed's output, none of
+// its kind in the stream, is given there as a real reply streams it
+// (listedOnly).
 type unendedTidy struct {
 	buf  stageBuf
 	open []*openItem // in the order they were added
 	gave int64       // the events put in: later sequence_numbers move on by it
+	// the stream had a message, a call: an item, or a delta of one
+	message, call bool
+	used          []int64 // the output_index of each item it had
+	// listed and cut: the items given that only the last event had, and
+	// the calls there that weren't, as they aren't whole
+	listed, cut int
 }
 
 // openItem is an output item whose output_item.done hasn't come.
@@ -89,16 +100,20 @@ func (t *unendedTidy) event(ev []byte) []byte {
 	// whole reply again
 	switch typ := gjson.Get(bytesStr(data), "type").Str; typ {
 	case "response.output_item.added":
+		t.had(data)
 		t.add(data)
 	case "response.output_item.done":
+		t.had(data)
 		t.done(data)
 	case "response.completed":
 		return t.completed(ev, data)
 	case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
+		t.call = true
 		if it := t.of(data); it != nil {
 			it.keep(&it.said, inside(gjson.Get(bytesStr(data), "delta")))
 		}
 	case "response.function_call_arguments.done", "response.custom_tool_call_input.done":
+		t.call = true
 		if it := t.of(data); it != nil {
 			if s := gjson.Get(bytesStr(data), it.key()); s.Type == gjson.String {
 				it.said, it.saidDone = it.said[:0], true
@@ -108,6 +123,7 @@ func (t *unendedTidy) event(ev []byte) []byte {
 	case "response.content_part.added", "response.content_part.done",
 		"response.output_text.delta", "response.output_text.done",
 		"response.refusal.delta", "response.refusal.done":
+		t.message = t.message || !strings.HasPrefix(typ, "response.content_part")
 		if it := t.of(data); it != nil && it.typ == "message" {
 			it.partEvent(typ, data)
 		}
@@ -255,11 +271,13 @@ func (it *openItem) partEvent(typ string, data []byte) {
 func (t *unendedTidy) completed(ev, data []byte) []byte {
 	open := t.open
 	t.open = nil
-	if len(open) == 0 || !gjson.ValidBytes(data) {
+	// the list is the whole reply again: it is parsed only when something
+	// is open, or when it names a kind the stream had none of
+	if len(open) == 0 && !t.names(data) || !gjson.ValidBytes(data) {
 		return t.numbered(ev, data)
 	}
 	res := topView(data, "response")
-	if !endedWhole(res) {
+	if !endedWhole(res) || len(open) == 0 && !t.unsaid(res) {
 		return t.numbered(ev, data)
 	}
 	out := relayOut{named: bytes.HasPrefix(ev, []byte("event:")), seq: -1}
@@ -272,11 +290,180 @@ func (t *unendedTidy) completed(ev, data []byte) []byte {
 			it.end(&out, it.listedIn(output))
 		}
 	}
+	t.listedOnly(&out, output)
 	if out.n == 0 {
 		return t.numbered(ev, data)
 	}
 	t.gave += out.n
 	return append(out.b, t.numbered(ev, data)...)
+}
+
+// had notes an item the stream has, its end alone too.
+func (t *unendedTidy) had(data []byte) {
+	e := gjson.Parse(bytesStr(data))
+	switch kindOf(e.Get("item.type").Str) {
+	case "message":
+		t.message = true
+	case "call":
+		t.call = true
+	}
+	if at := e.Get("output_index"); at.Type == gjson.Number && !slices.Contains(t.used, at.Int()) {
+		t.used = append(t.used, at.Int())
+	}
+}
+
+// names says whether a response.completed may list an item of a kind the
+// stream had none of: it names one, in the list or in what the reply says.
+func (t *unendedTidy) names(data []byte) bool {
+	return !t.message && bytes.Contains(data, []byte(`"message"`)) || !t.call && namesCall(data)
+}
+
+// namesCall says whether data names a kind of call listedOnly gives. It
+// looks through data once for both: every reply without a call comes here
+// with all of its text.
+func namesCall(data []byte) bool {
+	for end := []byte(`_call"`); ; {
+		i := bytes.Index(data, end)
+		if i < 0 {
+			return false
+		}
+		if bytes.HasSuffix(data[:i], []byte(`"function`)) || bytes.HasSuffix(data[:i], []byte(`"custom_tool`)) {
+			return true
+		}
+		data = data[i+len(end):]
+	}
+}
+
+// kindOf is which of what listedOnly gives an item is.
+func kindOf(typ string) string {
+	switch typ {
+	case "message":
+		return "message"
+	case "function_call", "custom_tool_call":
+		return "call"
+	}
+	return ""
+}
+
+// unsaid says whether res lists an item of a kind the stream had none of.
+func (t *unendedTidy) unsaid(res gjson.Result) bool {
+	found := false
+	res.Get("output").ForEach(func(_, l gjson.Result) bool {
+		k := kindOf(l.Get("type").Str)
+		found = k == "message" && !t.message || k == "call" && !t.call
+		return !found
+	})
+	return found
+}
+
+// listedOnly gives, as a real reply streams them, the messages output
+// lists when the stream had no message at all, and the calls when it had
+// no call at all: a client reads its stream and not the list, so Pi
+// refused such a reply as empty, and a call there never ran. A stream that
+// had one of the kind is trusted to have had all of it, however the list
+// names them. A call that isn't whole is left out, and counted.
+func (t *unendedTidy) listedOnly(out *relayOut, output []gjson.Result) {
+	message, call := !t.message, !t.call
+	var ids []string
+	for i, l := range output {
+		typ := l.Get("type").Str
+		switch kindOf(typ) {
+		case "message":
+			if !message || listedShort(l) || !saysText(l) {
+				continue
+			}
+		case "call":
+			if !call {
+				continue
+			}
+			id := l.Get("call_id").Str
+			if id == "" || l.Get("name").Str == "" || slices.Contains(ids, id) || !listedWhole(l) {
+				t.cut++
+				continue
+			}
+			ids = append(ids, id)
+		default:
+			continue
+		}
+		at := int64(i)
+		if slices.Contains(t.used, at) {
+			// the stream had another item in its place
+			at = slices.Max(t.used) + 1
+		}
+		t.used = append(t.used, at)
+		giveListed(out, at, typ, l)
+		t.listed++
+	}
+}
+
+// saysText says whether a listed message has any text.
+func saysText(l gjson.Result) bool {
+	said := false
+	l.Get("content").ForEach(func(_, p gjson.Result) bool {
+		said = p.Get(partKey(p.Get("type").Str)).Str != ""
+		return !said
+	})
+	return said
+}
+
+// listedWhole says whether a listed call is known to be whole: its arguments
+// a whole JSON object, or, for a custom tool, whose input is any text,
+// listed as completed.
+func listedWhole(l gjson.Result) bool {
+	if l.Get("type").Str == "custom_tool_call" {
+		return l.Get("status").Str == "completed" && l.Get("input").Type == gjson.String
+	}
+	return !listedShort(l) && wholeObject(l.Get("arguments").Str)
+}
+
+// giveListed gives a listed item as a reply streams it.
+func giveListed(out *relayOut, at int64, typ string, l gjson.Result) {
+	id, item := l.Get("id").Str, json.RawMessage(l.Raw)
+	began := func(key string, v any) bool {
+		b := (&openItem{item: []byte(l.Raw)}).with(key, v, "in_progress")
+		if b != nil {
+			out.event("output_item.added", at, "", map[string]any{"item": b})
+		}
+		return b != nil
+	}
+	if typ == "message" {
+		if !began("content", []any{}) {
+			return
+		}
+		for i, p := range l.Get("content").Array() {
+			ptyp := p.Get("type").Str
+			key := partKey(ptyp)
+			text := p.Get(key)
+			var part map[string]any
+			if text.Type != gjson.String || decodeNumbers([]byte(p.Raw), &part) != nil {
+				continue
+			}
+			part[key] = ""
+			in := func(m map[string]any) map[string]any {
+				m["content_index"] = i
+				if _, whole := m["part"]; !whole && ptyp == "output_text" {
+					m["logprobs"] = []any{}
+				}
+				return m
+			}
+			out.event("content_part.added", at, id, in(map[string]any{"part": part}))
+			out.event(ptyp+".delta", at, id, in(map[string]any{"delta": json.RawMessage(text.Raw)}))
+			out.event(ptyp+".done", at, id, in(map[string]any{key: json.RawMessage(text.Raw)}))
+			out.event("content_part.done", at, id, in(map[string]any{"part": json.RawMessage(p.Raw)}))
+		}
+	} else {
+		key, ev := "arguments", "function_call_arguments"
+		if typ == "custom_tool_call" {
+			key, ev = "input", "custom_tool_call_input"
+		}
+		if !began(key, "") {
+			return
+		}
+		said := json.RawMessage(l.Get(key).Raw)
+		out.event(ev+".delta", at, id, map[string]any{"delta": said})
+		out.event(ev+".done", at, id, map[string]any{key: said})
+	}
+	out.event("output_item.done", at, "", map[string]any{"item": item})
 }
 
 // endedWhole says whether a response.completed's response is one the
@@ -373,7 +560,7 @@ func (it *openItem) endCall(out *relayOut, listed gjson.Result) {
 	}
 	item := json.RawMessage(listed.Raw)
 	if !listed.Exists() {
-		if item = it.with(key, said); item == nil {
+		if item = it.with(key, said, "completed"); item == nil {
 			return
 		}
 	}
@@ -392,13 +579,13 @@ func wholeObject(s string) bool {
 	return gjson.Valid(s) && gjson.Parse(s).IsObject()
 }
 
-// with is the item as it was added, completed, its key now v.
-func (it *openItem) with(key string, v any) json.RawMessage {
+// with is the item as it was added, its key now v and its status status.
+func (it *openItem) with(key string, v any, status string) json.RawMessage {
 	var m map[string]any
 	if decodeNumbers(it.item, &m) != nil {
 		return nil
 	}
-	m[key], m["status"] = v, "completed"
+	m[key], m["status"] = v, status
 	b, err := marshalPlain(m)
 	if err != nil {
 		return nil
@@ -443,7 +630,7 @@ func (it *openItem) endMessage(out *relayOut, listed gjson.Result) {
 	}
 	item := json.RawMessage(listed.Raw)
 	if !listed.Exists() {
-		if item = it.with("content", content); item == nil {
+		if item = it.with("content", content, "completed"); item == nil {
 			return
 		}
 	}
