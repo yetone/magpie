@@ -160,6 +160,22 @@ const liveSchema = (db) => madeOnce(made, db, async () => {
 });
 
 const enc = (s) => new TextEncoder().encode(s);
+
+// runesOn is where in s, from at on, n code points end, and how many of
+// them there were: fewer at its end.
+function runesOn(s, at, n) {
+  let i = 0;
+  for (; i < n && at < s.length; i++) at += s.codePointAt(at) > 0xffff ? 2 : 1;
+  return { at, n: i };
+}
+
+// spliceOf is a journaled text op as the ones after it are moved by it:
+// where it is, what it takes out and how many code points it puts in. One
+// that sets the whole text moves none.
+function spliceOf(seq, op) {
+  if (!op || typeof op.set === "string") return [];
+  return [{ seq, idx: Math.max(0, op.index | 0), del: Math.max(0, op.delete | 0), ins: [...String(op.insert || "")].length }];
+}
 function b64u(bytes) {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -1339,6 +1355,22 @@ export class ShareLive {
     if ((op === "sync" || op === "push") && ops.length) {
       if (!canWrite) return json({ error: { code: "not_permitted", message: "sign in to sync server operations" } }, 403);
       const over = this.serverWrite(() => {
+        // the texts these ops change, and the splices the journal has of
+        // each, read once: read again for every op, a call of 1000 over a
+        // full journal kept the page's object busy for some twenty seconds,
+        // and everyone on the page waiting
+        const texts = new Map();
+        const textOf = (k) => {
+          let t = texts.get(k);
+          if (!t) texts.set(k, (t = { v: this.sql.exec("SELECT v FROM server_texts WHERE k = ?", k).toArray()[0]?.v || "", prior: null }));
+          return t;
+        };
+        const priorOf = (t, k) => {
+          t.prior ??= this.sql.exec("SELECT seq, payload FROM server_ops WHERE kind = 'text' AND k = ? ORDER BY seq ASC", k).toArray().flatMap((r) => {
+            try { return spliceOf(r.seq, JSON.parse(r.payload)?.textOp); } catch { return []; }
+          });
+          return t.prior;
+        };
         for (const item of ops) {
           if (!item || typeof item !== "object") continue;
           const oid = String(item.id || viewerID()).slice(0, 128);
@@ -1346,42 +1378,35 @@ export class ShareLive {
           const kind = String(item.kind || "set").slice(0, 32);
           const k = String(item.key || "").slice(0, 200);
           if (kind === "text" && k && item.textOp && typeof item.textOp === "object") {
-            let cur = this.sql.exec("SELECT v FROM server_texts WHERE k = ?", k).toArray()[0]?.v || "";
+            const t = textOf(k);
             let effTextOp = item.textOp;
-            if (typeof item.textOp.set === "string") cur = item.textOp.set;
+            if (typeof item.textOp.set === "string") t.v = item.textOp.set;
             else {
               let idx = Math.max(0, item.textOp.index | 0);
               let del = Math.max(0, item.textOp.delete | 0);
               const baseSeq = Number(item.textOp.baseSeq) || 0;
               if (baseSeq > 0) {
-                const prior = this.sql.exec("SELECT payload FROM server_ops WHERE kind = 'text' AND k = ? AND seq > ? ORDER BY seq ASC", k, baseSeq).toArray();
-                for (const pr of prior) {
-                  let po = null;
-                  try { po = JSON.parse(pr.payload)?.textOp; } catch {}
-                  if (!po || typeof po.set === "string") continue;
-                  const pIdx = Math.max(0, po.index | 0);
-                  const pDel = Math.max(0, po.delete | 0);
-                  const pIns = [...String(po.insert || "")].length;
-                  const pEnd = pIdx + pDel;
+                for (const po of priorOf(t, k)) {
+                  if (!(po.seq > baseSeq)) continue;
+                  const pEnd = po.idx + po.del;
                   const myEnd = idx + del;
-                  if (pEnd <= idx) idx += pIns - pDel;
-                  else if (pIdx >= myEnd) {}
-                  else if (pIdx <= idx && pEnd >= myEnd) { idx = pIdx + pIns; del = 0; }
-                  else if (pIdx < idx) { del = Math.max(0, del - (pEnd - idx)); idx = pIdx + pIns; }
-                  else { del = Math.max(0, del - (Math.min(myEnd, pEnd) - pIdx)); }
+                  if (pEnd <= idx) idx += po.ins - po.del;
+                  else if (po.idx >= myEnd) {}
+                  else if (po.idx <= idx && pEnd >= myEnd) { idx = po.idx + po.ins; del = 0; }
+                  else if (po.idx < idx) { del = Math.max(0, del - (pEnd - idx)); idx = po.idx + po.ins; }
+                  else { del = Math.max(0, del - (Math.min(myEnd, pEnd) - po.idx)); }
                 }
               }
-              const runes = [...cur];
-              idx = Math.max(0, Math.min(runes.length, idx));
-              del = Math.max(0, Math.min(runes.length - idx, del));
               const ins = String(item.textOp.insert || "");
-              cur = runes.slice(0, idx).join("") + ins + runes.slice(idx + del).join("");
-              effTextOp = { ...item.textOp, index: idx, delete: del, insert: ins };
+              const from = runesOn(t.v, 0, idx);
+              const to = runesOn(t.v, from.at, del);
+              t.v = t.v.slice(0, from.at) + ins.toWellFormed() + t.v.slice(to.at);
+              effTextOp = { ...item.textOp, index: from.n, delete: to.n, insert: ins };
             }
-            if (enc(cur).length > MAX_SERVER_TEXT) throw new ServerFull(`a text is at most ${MAX_SERVER_TEXT >> 10} KiB`);
-            this.sql.exec("INSERT INTO server_ops (id, kind, k, payload, by_id, at) VALUES (?, ?, ?, ?, ?, ?)", oid, kind, k, JSON.stringify({ ...item, textOp: effTextOp }), viewer.id || "", now);
+            if (enc(t.v).length > MAX_SERVER_TEXT) throw new ServerFull(`a text is at most ${MAX_SERVER_TEXT >> 10} KiB`);
+            const { seq } = this.sql.exec("INSERT INTO server_ops (id, kind, k, payload, by_id, at) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq", oid, kind, k, JSON.stringify({ ...item, textOp: effTextOp }), viewer.id || "", now).one();
+            if (t.prior) t.prior.push(...spliceOf(seq, effTextOp));
             advanced = true;
-            this.sql.exec("INSERT INTO server_texts (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, cur);
             continue;
           }
           this.sql.exec("INSERT INTO server_ops (id, kind, k, payload, by_id, at) VALUES (?, ?, ?, ?, ?, ?)", oid, kind, k, JSON.stringify(item), viewer.id || "", now);
@@ -1392,6 +1417,7 @@ export class ShareLive {
             this.sql.exec("DELETE FROM server_kv WHERE k = ?", k);
           }
         }
+        for (const [k, t] of texts) this.sql.exec("INSERT INTO server_texts (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, t.v);
         this.sql.exec("DELETE FROM server_ops WHERE seq <= (SELECT MAX(seq) FROM server_ops) - ?", MAX_JOURNAL);
         // the newest that come to MAX_JOURNAL_BYTES
         this.sql.exec("DELETE FROM server_ops WHERE seq IN (SELECT seq FROM (SELECT seq, SUM(LENGTH(payload)) OVER (ORDER BY seq DESC) AS held FROM server_ops) WHERE held > ?) AND seq < (SELECT MAX(seq) FROM server_ops)", MAX_JOURNAL_BYTES);

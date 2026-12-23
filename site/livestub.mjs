@@ -41,7 +41,7 @@ function doStorage() {
     sql: {
       exec(q, ...b) {
         const st = db.prepare(q);
-        const rows = /^\s*(SELECT|PRAGMA|WITH)\b/i.test(q) ? st.all(...b) : (st.run(...b), []);
+        const rows = /^\s*(SELECT|PRAGMA|WITH)\b|\bRETURNING\b/i.test(q) ? st.all(...b) : (st.run(...b), []);
         return {
           toArray: () => rows,
           one() {

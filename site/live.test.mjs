@@ -1503,6 +1503,85 @@ test("live: server holds so much, and no more", async () => {
   assert.ok(Object.hasOwn((await srv({ op: "get" })).state, "__proto__"));
 });
 
+// Each op of a sync read the whole journal of its text again: a visitor's
+// call of 1000 over a full one kept the page's object busy for some twenty
+// seconds, and everyone on the page waiting.
+test("live: a sync reads a text's journal once, however many ops it has", async () => {
+  const s = setup();
+  const ann = await visitor(s, "Ann");
+  const made = async () => {
+    const sh = await share(s, { server: {} }, undefined);
+    const { token: t } = await session(s, sh.id, { visitor: ann.key });
+    const srv = async (ops) => (await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t, op: "sync", ops } })).json();
+    return { sh, srv };
+  };
+  // splices anywhere, from any time before, with characters of one and of
+  // two UTF-16 units, a half of one, and the odd whole text
+  let seed = 7;
+  const upTo = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const words = ["a", "bcd", "\u{1F426}", "\u4e2d\u6587", "", "x\u{1F98A}y", "\ud83d", "\udc26"];
+  const ops = Array.from({ length: 300 }, (_, i) => ({
+    id: "s" + i,
+    kind: "text",
+    key: upTo(4) ? "n" : "m",
+    textOp: upTo(40) ? { index: upTo(30), delete: upTo(6), insert: words[upTo(words.length)], baseSeq: upTo(i + 2) } : { set: "whole \u{1F426} " + i },
+  }));
+  // two halves that meet stay two characters
+  ops.push({ id: "h1", kind: "text", key: "h", textOp: { set: "\ud83d" } }, { id: "h2", kind: "text", key: "h", textOp: { index: 1, delete: 0, insert: "\udc26" } });
+  ops.push({ id: "h3", kind: "text", key: "h", textOp: { index: 1, delete: 0, insert: "|" } });
+  // one that sets the whole text moves none after it, whatever else it says
+  ops.push({ id: "h4", kind: "text", key: "h", textOp: { set: "abcdef", index: 0, delete: 0, insert: "zz" } }, { id: "h5", kind: "text", key: "h", textOp: { index: 2, delete: 1, insert: "-", baseSeq: ops.length } });
+  // what they come to, on lists of characters: each op moved by the
+  // splices of its text that came after what it was made on
+  const texts = {}, done = [];
+  ops.forEach(({ key, textOp: op }, i) => {
+    let kept = op;
+    if (op.set !== undefined) texts[key] = [...op.set.toWellFormed()];
+    else {
+      let at = op.index, end = op.index + op.delete;
+      for (const p of done) {
+        if (p.key !== key || p.seq <= op.baseSeq || !op.baseSeq) continue;
+        const gone = p.at + p.del;
+        if (gone <= at) (at += p.ins - p.del), (end += p.ins - p.del);
+        else if (p.at >= end) continue;
+        else if (p.at <= at && gone >= end) at = end = p.at + p.ins;
+        else if (p.at < at) (end = p.at + p.ins + (end - gone)), (at = p.at + p.ins);
+        else end -= Math.min(end, gone) - p.at;
+      }
+      const cur = (texts[key] ??= []);
+      at = Math.min(at, cur.length);
+      const del = Math.min(end - Math.min(at, end), cur.length - at);
+      cur.splice(at, del, ...op.insert.toWellFormed());
+      done.push({ key, seq: i + 1, at, del, ins: [...op.insert].length });
+      kept = { ...op, index: at, delete: del };
+    }
+    ops[i].kept = kept;
+  });
+  const want = Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, v.join("")]));
+  const wantKept = ops.map((o) => [o.key, o.kept]);
+  for (const o of ops) delete o.kept;
+  const one = await made();
+  let last;
+  for (const op of ops) last = await one.srv([op]);
+  assert.deepEqual(last.texts, want);
+  const all = await made();
+  await all.srv(ops.slice(0, 100));
+  const obj = s.env.LIVE.objs.get(all.sh.id);
+  const exec = obj.sql.exec;
+  const asked = [];
+  obj.sql.exec = (q, ...b) => (asked.push(q), exec.call(obj.sql, q, ...b));
+  const got = await all.srv(ops.slice(100));
+  obj.sql.exec = exec;
+  assert.equal(asked.filter((q) => /^SELECT .*payload.* AND k = /.test(q)).length, 3); // n's, m's and h's
+  assert.equal(asked.filter((q) => /^INSERT INTO server_texts/.test(q)).length, 3);
+  // and they come to the same, at once or one at a time
+  assert.deepEqual(got.texts, want);
+  for (const { sh } of [one, all]) {
+    const kept = s.env.LIVE.objs.get(sh.id).sql.exec("SELECT k, payload FROM server_ops ORDER BY seq").toArray();
+    assert.deepEqual(kept.map((r) => [r.k, JSON.parse(r.payload).textOp]), wantKept);
+  }
+});
+
 test("live: server's state is everyone's, so a page that asks for its own gets none", async () => {
   const s = setup();
   for (const scope of ["viewer", "room"]) {
