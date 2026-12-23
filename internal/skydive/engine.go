@@ -352,7 +352,9 @@ func (e *Engine) hidden() []uint32 {
 func contextText(c Config, f Frame, now time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Date: %s\nTime: %s\n", now.Format("Monday, January 2, 2006"), now.Format("15:04 MST"))
-	fmt.Fprintf(&b, "Coordinates are pixels in the image, which is %d by %d.\n", f.W, f.H)
+	if !turn.ByStills(c.Model) { // each still comes with its own size
+		fmt.Fprintf(&b, "Coordinates are pixels in the image, which is %d by %d.\n", f.W, f.H)
+	}
 	if c.Folder != "" {
 		fmt.Fprintf(&b, "Default save folder: %s\n", c.Folder)
 	}
@@ -1267,6 +1269,7 @@ func (e *Engine) stop() {
 	}
 	busy := e.state == Working || e.state == Yielding || e.state == Reviewing || e.work != nil || e.atTurn
 	e.hold, e.halted = "stopped", e.clock()
+	e.atTurn = false // it is told, and waits
 	e.to(Paused, "stopped")
 	e.mu.Unlock()
 	e.drop("execution_failed")
@@ -1284,6 +1287,7 @@ func (e *Engine) pause(reason string) {
 		return
 	}
 	e.hold, e.halted = reason, e.clock()
+	e.atTurn = false // it is refused its next picture, and waits
 	e.to(Paused, reason)
 	e.mu.Unlock()
 	e.drop("execution_failed")
@@ -1531,7 +1535,11 @@ func (e *Engine) look(told string) {
 	}
 	e.frame, e.shown, e.drawn, e.turning = f, d.ID, false, false
 	e.barrier = e.clock()
+	stills := e.stills
 	e.mu.Unlock()
+	if stills {
+		return // the next picture says it; a word here would begin a turn
+	}
 	e.send(TextEvent(fmt.Sprintf("%s Coordinates are pixels in its image, which is %d by %d.", told, f.W, f.H)))
 }
 

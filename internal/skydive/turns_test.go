@@ -55,10 +55,13 @@ func (p *play) gives(id string) *turn.Still {
 func TestTurns(t *testing.T) {
 	p := inTurns(t, Config{Voice: true})
 	body := p.last("offer").Body
-	for _, want := range []string{`"stills":{"types":["image/jpeg"]}`, `"model":"claude/some-model"`, "1280 by 720", "ask them and wait"} {
+	for _, want := range []string{`"stills":{"types":["image/jpeg"]}`, `"model":"claude/some-model"`, "ask them and wait"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the offer lacks %s: %s", want, body)
 		}
+	}
+	if strings.Contains(body, "1280 by 720") {
+		t.Error("the offer says how big the picture is, which each picture says itself")
 	}
 	if got := p.box.running(); got != "screen true mic false tap true" || p.box.rate != 0 {
 		t.Errorf("%s at %d", got, p.box.rate)
@@ -166,6 +169,48 @@ func TestTurnsStop(t *testing.T) {
 	p.Do(Order{Do: "stop"})
 	p.state(Paused)
 	if got := p.wire.texts(); got != "Open Notes|"+turn.StopText {
+		t.Errorf("told %q", got)
+	}
+	// and once it thought for so long that the window says it is ready
+	p = inTurns(t, Config{})
+	p.Do(Order{Do: "text", Text: "Open Notes"})
+	p.state(Working)
+	p.Engine.mu.Lock()
+	p.idle.Reset(0) // as after atWorkInTurns
+	p.Engine.mu.Unlock()
+	p.state(Ready)
+	p.Do(Order{Do: "stop"})
+	if got := p.wire.texts(); got != "Open Notes|"+turn.StopText {
+		t.Errorf("after a long thought, told %q", got)
+	}
+}
+
+// Another display is told of by its picture alone: a word would begin a
+// task.
+func TestTurnsDisplay(t *testing.T) {
+	p := inTurns(t, Config{})
+	p.wants("one")
+	was := p.gives("one")
+	p.Do(Order{Do: "display", ID: 2})
+	p.until("shown", func() bool { s := p.box.shots(); return s[len(s)-1].X == 1920 })
+	p.wants("two")
+	if s := p.gives("two"); s.Width*was.Height == was.Width*s.Height || s.Code != "" {
+		t.Errorf("%d by %d after %d by %d, %q", s.Width, s.Height, was.Width, was.Height, s.Code)
+	}
+	if got := p.wire.texts(); got != "" {
+		t.Errorf("told %q", got)
+	}
+}
+
+// What was paused is over, so a stop then has nothing to say of it.
+func TestTurnsHeldIsOver(t *testing.T) {
+	p := inTurns(t, Config{})
+	p.Do(Order{Do: "text", Text: "Open Notes"})
+	p.state(Working)
+	p.Do(Order{Do: "pause"})
+	p.state(Paused)
+	p.Do(Order{Do: "stop"})
+	if got := p.wire.texts(); got != "Open Notes" {
 		t.Errorf("told %q", got)
 	}
 }
