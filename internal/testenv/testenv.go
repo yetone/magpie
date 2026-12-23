@@ -336,12 +336,28 @@ func StandIns(bin string, names []string) error {
 // Zone sets time.Local for the test, and puts it back after. It first
 // waits out the stand-ins' first runs: they os.Stat what ran, which reads
 // time.Local, so a test that swaps it while they are under way races them.
+// What the package under test leaves running behind a read (ZoneQuiet) is
+// waited out too, before each of the two swaps.
 func Zone(t testing.TB, loc *time.Location) {
 	warming.Wait()
+	quiet := func() {
+		if ZoneQuiet != nil {
+			ZoneQuiet()
+		}
+	}
+	quiet()
 	old := time.Local
 	time.Local = loc
-	t.Cleanup(func() { time.Local = old })
+	t.Cleanup(func() {
+		quiet()
+		time.Local = old
+	})
 }
+
+// ZoneQuiet, set by a package's TestMain, waits for the work its code does
+// behind a read and that asks the clock: time.Now reads time.Local, so
+// Zone's swap races it.
+var ZoneQuiet func()
 
 // warming is the stand-ins' first runs under way.
 var warming sync.WaitGroup
