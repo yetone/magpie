@@ -671,10 +671,22 @@
   }
 
   // -- popovers ---------------------------------------------------------
+  // the microphone in use, and the box it writes in: it stops listening when
+  // that box goes, since nothing would show that it still does
+  var mic = null;
+  function stopMic(within) {
+    if (!mic || within && !within.contains(mic.at)) return;
+    var m = mic;
+    mic = null;
+    try { m.rec.abort(); } catch (e) {}
+    // an engine may say no end after an abort
+    if (m.rec.onend) m.rec.onend();
+  }
   function closePop() {
     if (!pop) return;
     var p = pop;
     pop = null;
+    stopMic(p.node);
     p.node.classList.remove("in");
     setTimeout(function () { p.node.remove(); }, 120);
     if (p.onClose) p.onClose();
@@ -782,14 +794,17 @@
       var micBtn = icon("mic", t("Dictate"));
       micBtn.addEventListener("click", function () {
         if (rec) { try { rec.stop(); } catch (e) {} return; }
+        stopMic();
         try {
           var r = new SR();
           r.lang = TAGS[lang] || "en";
           r.interimResults = false;
           r.continuous = false;
           rec = r;
+          mic = { rec: r, at: ta };
           micBtn.classList.add("rec");
           r.onresult = function (ev) {
+            if (rec !== r) return;
             var said = "";
             for (var i = ev.resultIndex; i < ev.results.length; i++) {
               if (ev.results[i].isFinal && ev.results[i][0]) said += ev.results[i][0].transcript;
@@ -800,9 +815,14 @@
               ta.focus();
             }
           };
-          r.onend = r.onerror = function () { rec = null; micBtn.classList.remove("rec"); };
+          r.onend = r.onerror = function () {
+            if (mic && mic.rec === r) mic = null;
+            if (rec !== r) return;
+            rec = null;
+            micBtn.classList.remove("rec");
+          };
           r.start();
-        } catch (e) { rec = null; micBtn.classList.remove("rec"); }
+        } catch (e) { rec = mic = null; micBtn.classList.remove("rec"); }
       });
       row.insertBefore(micBtn, row.firstChild);
     }
@@ -2588,8 +2608,12 @@
     node.classList.add("in");
   }
 
+  // who the page says is here. The words are the page's (or another viewer's),
+  // so they stay short, and a colour is only a colour: never a url() the
+  // viewer would fetch
   function drawFollowBar(peers, following) {
-    if (!peers || !peers.length) {
+    peers = peers.filter(function (p) { return p && typeof p === "object" && typeof p.peer === "string"; }).slice(0, 12);
+    if (!peers.length) {
       if (followBar) { followBar.remove(); followBar = null; }
       return;
     }
@@ -2603,8 +2627,10 @@
     peers.forEach(function (p) {
       var on = following === p.peer;
       var dot = el("span", "fdot");
-      if (p.color) dot.style.background = p.color;
-      var b = el("button", "fpeer" + (on ? " on" : ""), [dot, el("span", null, [on ? t("Following {name}", { name: p.name }) : t("Follow viewer {name}", { name: p.name })])]);
+      if (typeof p.color === "string") dot.style.backgroundColor = p.color;
+      var name = String(p.name == null ? "" : p.name).replace(/[\s\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069]+/g, " ").trim();
+      name = Array.from(name).slice(0, 40).join("") || p.peer.slice(0, 6);
+      var b = el("button", "fpeer" + (on ? " on" : ""), [dot, el("span", null, [on ? t("Following {name}", { name: name }) : t("Follow viewer {name}", { name: name })])]);
       b.type = "button";
       b.addEventListener("click", function () {
         if (on) toPage({ type: "room-follow-stop" });
@@ -2837,6 +2863,7 @@
     if (!drawer) return;
     var d = drawer;
     drawer = null;
+    stopMic(d);
     d.classList.remove("in");
     setTimeout(function () { d.remove(); }, 200);
     if (tab === "resolved") { tab = "open"; sendPins(); }
@@ -2846,6 +2873,7 @@
   function fillDrawer() {
     var keep = pageComposer && pageComposer.ta.value;
     var filterFocus = drawer && document.activeElement && document.activeElement.className === "dfilt-in";
+    stopMic(drawer);
     drawer.textContent = "";
     var close = icon("close", t("Close"));
     close.addEventListener("click", closeDrawer);

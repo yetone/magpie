@@ -277,21 +277,73 @@ func dbTotals(id string) (docs, bytes int64, err error) {
 }
 
 // ClearData deletes all documents stored in artifact id's data.db and notifies
-// any live subscribers.
+// any live subscribers. The documents are deleted in the database, not with
+// its file: another magpie (the gateway, when the CLI clears) may have it
+// open, and would go on serving, and writing, a file no longer there.
 func ClearData(id string) error {
 	defer lock()()
 	if _, err := readMeta(id); err != nil {
 		return err
 	}
-	closeDB(id)
-	dir := folder(id)
-	for _, name := range []string{dataName, dataName + "-wal", dataName + "-shm"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+	h, err := handle(id, false)
+	if err == nil && h != nil {
+		err = emptyDB(h)
+	}
+	if err != nil {
+		if !damaged(err) {
+			return unavailable(err)
+		}
+		// no database SQLite can read, so nobody is served from it
+		closeDB(id)
+		for _, name := range []string{dataName, dataName + "-wal", dataName + "-shm"} {
+			if err := os.Remove(filepath.Join(folder(id), name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	notify(id)
 	return nil
+}
+
+// emptyDB deletes every document in h, and what the file still holds of them.
+func emptyDB(h *sql.DB) error {
+	// the pragma and what follows it are one connection's: h has only one
+	if _, err := h.Exec(`PRAGMA secure_delete = ON`); err != nil {
+		return err
+	}
+	defer h.Exec(`PRAGMA secure_delete = OFF`)
+	tx, err := h.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM docs`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE totals SET docs = 0, bytes = 0`); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// the space, and the log's copy of what was written: a reader in another
+	// process can hold these back, and then its next checkpoint does it
+	h.Exec(`VACUUM`)
+	h.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return nil
+}
+
+// damaged is whether err says the file is no database, or a broken one.
+func damaged(err error) bool {
+	var e interface{ Code() int }
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Code() & 0xff {
+	case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
+		return true
+	}
+	return false
 }
 
 func unavailable(err error) error {
