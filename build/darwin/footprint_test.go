@@ -11,10 +11,19 @@ import (
 )
 
 // overlay runs footprint-overlay.sh into a test folder and returns its
-// -overlay flag.
+// -overlay flag. As the Makefile does, it first puts the go that takes the
+// overlay on PATH (overlay-go.sh).
 func overlay(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	first, err := exec.Command("sh", "overlay-go.sh", filepath.Join(dir, "ovl")).Output()
+	if err != nil {
+		t.Fatalf("overlay-go.sh: %v", err)
+	}
+	if len(first) > 0 {
+		t.Setenv("PATH", strings.TrimSpace(string(first))+os.Getenv("PATH"))
+		t.Setenv("GOROOT", "") // go test sets its own, which would win
+	}
 	out, err := exec.Command("sh", "footprint-overlay.sh", filepath.Join(dir, "ovl")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("footprint-overlay.sh: %v\n%s", err, out)

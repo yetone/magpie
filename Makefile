@@ -75,7 +75,9 @@ conpty-pair:
 # release of build/darwin/footprint-overlay.sh: with Go's own, heap Go
 # gave back stayed in Activity Monitor's Memory on macOS 27. It replaces
 # a darwin-only file, so other systems' builds are the same with it.
-OVERLAY = F=$$(sh build/darwin/footprint-overlay.sh .overlay) || exit 1;
+# overlay-go.sh: the go that takes the overlay, when go.mod's version was
+# fetched into the module cache.
+OVERLAY = P=$$(sh build/darwin/overlay-go.sh .overlay) || exit 1; export PATH="$$P$$PATH"; [ -z "$$P" ] || unset GOROOT; F=$$(sh build/darwin/footprint-overlay.sh .overlay) || exit 1;
 
 # The desktop app's release builds link the copies of Wails and go-toast
 # build/leandeps.sh makes, through its -modfile ($$M): each leaves out a
