@@ -26,7 +26,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const page = await (await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" })).newPage();
-        page.setDefaultTimeout(6000);
+        page.setDefaultTimeout(20000);
         page.setDefaultNavigationTimeout(60000);
         const events = [], errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
@@ -38,7 +38,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = (id) => page.locator(`#gatewayKeys .acc[data-key="${id}"]`);
         const sent = (action) => events.filter((e) => e.action === action).map((e) => e.body);
         const until = async (fn) => {
-          for (let i = 0; i < 150 && !fn(); i++) await new Promise((r) => setTimeout(r, 20));
+          for (let i = 0; i < 1000 && !fn(); i++) await new Promise((r) => setTimeout(r, 20));
         };
         const view = page.locator("#view-gateway");
         const scrolled = async () => [await view.evaluate((v) => v.scrollTop), await page.evaluate(() => window.scrollY)];

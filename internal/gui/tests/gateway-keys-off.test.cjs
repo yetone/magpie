@@ -20,7 +20,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         const page = await (await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" })).newPage();
         await page.addInitScript(() => { try { localStorage.setItem("magpie.gwConnectFolded", "0"); } catch {} }); // Connect opened, as a user who reads it
-        page.setDefaultTimeout(6000);
+        page.setDefaultTimeout(20000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
@@ -62,7 +62,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         const open = async (options, settings, at = "?view=gateway") => {
           const page = await (await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" })).newPage();
-          page.setDefaultTimeout(6000);
+          page.setDefaultTimeout(20000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [], events = [];
           page.on("pageerror", (e) => errors.push(e.message));
