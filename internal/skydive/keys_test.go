@@ -1,0 +1,82 @@
+package skydive
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestKeyNamed(t *testing.T) {
+	azerty := func(r rune) (uint16, bool) {
+		if r == 'a' {
+			return 12, true
+		}
+		return 0, false
+	}
+	for _, c := range []struct {
+		name   string
+		layout func(rune) (uint16, bool)
+		want   Key
+		ok     bool
+	}{
+		{"Return", nil, Key{Code: 36}, true},
+		{"Page_Up", nil, Key{Code: 116}, true},
+		{"ArrowLeft", nil, Key{Code: 123}, true},
+		{"KeyC", nil, Key{Code: 8}, true},
+		{"Digit1", nil, Key{Code: 18}, true},
+		{"A", nil, Key{Code: 0}, true},
+		{"a", azerty, Key{Code: 12}, true}, // where the user's keyboard has it
+		{"b", azerty, Key{Code: 11}, true},
+		{"command", nil, Key{Code: 55, Mod: ModCmd}, true},
+		{"Alt", nil, Key{Code: 58, Mod: ModOption}, true},
+		{" ", nil, Key{Code: 49}, true},
+		{"屏", nil, Key{}, false},
+		{"hyper", nil, Key{}, false},
+		{"", nil, Key{}, false},
+	} {
+		if k, ok := KeyNamed(c.name, c.layout); k != c.want || ok != c.ok {
+			t.Errorf("%q: %+v %v", c.name, k, ok)
+		}
+	}
+}
+
+func TestHotkeys(t *testing.T) {
+	for name, want := range map[string]chord{
+		"mission_control": {ModControl, "up"},
+		"Mission Control": {ModControl, "up"},
+		"cmd+shift+4":     {ModCmd | ModShift, "4"},
+		"ctrl+Page_Down":  {ModControl, "pagedown"},
+		"cmd++":           {ModCmd, "="},
+	} {
+		if c, ok := hotkeyChord(name, nil); !ok || c != want {
+			t.Errorf("%s: %+v %v", name, c, ok)
+		}
+	}
+	if c, ok := hotkeyChord("", []string{"cmd", "c"}); !ok || c != (chord{ModCmd, "c"}) {
+		t.Errorf("keys: %+v %v", c, ok)
+	}
+	for _, bad := range []string{"cmd+", "a+b", "cmd+shift", "", "nonsense thing"} {
+		if c, ok := hotkeyChord(bad, nil); ok {
+			if _, real := KeyNamed(c.key, nil); real {
+				t.Errorf("%q was taken as %+v", bad, c)
+			}
+		}
+	}
+	// every name the model is told is one the keyboard can press
+	names := HotkeyNames()
+	if !slices.IsSorted(names) || len(names) != len(hotkeys) {
+		t.Error("the names aren't all of them, in order")
+	}
+	for _, n := range names {
+		c, ok := hotkeyChord(n, nil)
+		if !ok {
+			t.Errorf("%s isn't read back", n)
+			continue
+		}
+		if _, ok := KeyNamed(c.key, nil); !ok {
+			t.Errorf("%s has no key %q", n, c.key)
+		}
+		if c.key == "q" && slices.Contains(deniedQ, c.mods) {
+			t.Errorf("%s is offered and never pressed", n)
+		}
+	}
+}

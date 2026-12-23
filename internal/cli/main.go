@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/termsafe"
 	"github.com/yetone/magpie/internal/tuitools"
 	// the settings MCP server's tools (gateway.SettingsMCP)
@@ -282,6 +283,11 @@ func Main(v string) {
 		// internal: a run_code script, in a process of its own; it reads
 		// and writes no file of magpie's
 		os.Exit(coderun.Main())
+	}
+	if len(os.Args) > 1 && os.Args[1] == skydive.EngineCommand {
+		// internal: the engine of a Skydive session, which the app starts
+		// (skydive.Client). It needs none of magpie's files or settings
+		os.Exit(skydive.Main())
 	}
 	if len(os.Args) > 1 && os.Args[1] == tuihelper.Command {
 		// internal: a plugin's terminal for an agent's interactive mode. It

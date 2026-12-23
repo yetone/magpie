@@ -1,0 +1,925 @@
+//go:build darwin && cgo && !nogui
+
+#import <AVFoundation/AVFoundation.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <Carbon/Carbon.h>
+#import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <VideoToolbox/VideoToolbox.h>
+#include <stdatomic.h>
+#include "native_darwin.h"
+
+// Go's side (native_darwin.go)
+extern void sdGoVideo(void *data, int len, int key, double at);
+extern void sdGoAudio(void *data, int len, double at);
+extern void sdGoUser(int kind, double x, double y, int code, uint64_t flags);
+extern void sdGoFailed(int what, char *why);
+extern void sdGoClear(void);
+extern void sdGoMoved(void);
+extern void sdGoAway(void);
+
+// every event the engine posts carries this, so the tap tells the user's
+// own from it
+static const int64_t kOurs = 0x534b5944;
+
+static char *say(NSString *s) { return strdup(s.UTF8String ?: "failed"); }
+
+static void onMain(void (^f)(void)) {
+	if (NSThread.isMainThread) f();
+	else dispatch_sync(dispatch_get_main_queue(), f);
+}
+
+#pragma mark app
+
+void sdRunApp(void) {
+	@autoreleasepool {
+		[NSApplication sharedApplication];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+		[NSApp run];
+	}
+}
+
+void sdStopApp(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[NSApp stop:nil];
+		// stop is seen after the next event
+		[NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:YES];
+	});
+}
+
+@interface SDWatch : NSObject
+@end
+@implementation SDWatch
+- (void)away:(NSNotification *)n { sdGoAway(); }
+- (void)moved:(NSNotification *)n { sdGoMoved(); }
+@end
+
+void sdWatch(void) {
+	static SDWatch *w;
+	w = [SDWatch new];
+	[NSNotificationCenter.defaultCenter addObserver:w selector:@selector(moved:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
+	NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
+	for (NSNotificationName name in @[ NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification, NSWorkspaceSessionDidResignActiveNotification ])
+		[ws addObserver:w selector:@selector(away:) name:name object:nil];
+	// an app that isn't in front gets these only when it asks for them at once
+	[NSDistributedNotificationCenter.defaultCenter addObserver:w selector:@selector(away:) name:@"com.apple.screenIsLocked" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+}
+
+int sdPermission(int which, int ask) {
+	switch (which) {
+	case 0:
+		if (CGPreflightScreenCaptureAccess()) return 1;
+		return ask ? CGRequestScreenCaptureAccess() : 0;
+	case 1:
+		return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt : ask ? @YES : @NO});
+	case 2: {
+		AVAuthorizationStatus s = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+		if (s == AVAuthorizationStatusNotDetermined && ask) {
+			dispatch_semaphore_t done = dispatch_semaphore_create(0);
+			__block BOOL ok = NO;
+			[AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
+				ok = granted;
+				dispatch_semaphore_signal(done);
+			}];
+			dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+			return ok;
+		}
+		return s == AVAuthorizationStatusAuthorized ? 1 : s == AVAuthorizationStatusNotDetermined ? 2 : 0;
+	}
+	}
+	return 0;
+}
+
+int sdDisplays(sdDisplay *out, int max) {
+	CGDirectDisplayID list[16], *ids = list; // a block takes a pointer, not an array
+	uint32_t n = 0;
+	if (CGGetActiveDisplayList(16, ids, &n) != kCGErrorSuccess) return 0;
+	__block int count = 0;
+	onMain(^{
+		NSMutableDictionary<NSNumber *, NSString *> *names = [NSMutableDictionary dictionary];
+		for (NSScreen *s in NSScreen.screens) {
+			NSNumber *id = s.deviceDescription[@"NSScreenNumber"];
+			if (id) names[id] = s.localizedName;
+		}
+		for (uint32_t i = 0; i < n && count < max; i++) {
+			CGRect b = CGDisplayBounds(ids[i]);
+			sdDisplay *d = &out[count++];
+			d->id = ids[i];
+			d->x = b.origin.x; d->y = b.origin.y; d->w = b.size.width; d->h = b.size.height;
+			d->main = CGDisplayIsMain(ids[i]);
+			strlcpy(d->name, names[@(ids[i])].UTF8String ?: "", sizeof d->name);
+		}
+	});
+	return count;
+}
+
+#pragma mark screen
+
+static double unixNow(void) { return NSDate.date.timeIntervalSince1970; }
+
+// unixAt is the wall-clock time of a moment on the host clock
+static double unixAt(CMTime t) {
+	return unixNow() - CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(CMClockGetHostTimeClock()), t));
+}
+
+static void encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef buf) {
+	if (status != noErr || !buf || !CMSampleBufferDataIsReady(buf)) return;
+	@autoreleasepool {
+		CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(buf, false);
+		BOOL key = YES;
+		if (att && CFArrayGetCount(att))
+			key = !CFDictionaryContainsKey(CFArrayGetValueAtIndex(att, 0), kCMSampleAttachmentKey_NotSync);
+		static const uint8_t start[4] = {0, 0, 0, 1};
+		NSMutableData *out = [NSMutableData data];
+		if (key) {
+			CMFormatDescriptionRef f = CMSampleBufferGetFormatDescription(buf);
+			size_t n = 0;
+			CMVideoFormatDescriptionGetH264ParameterSetAtIndex(f, 0, NULL, NULL, &n, NULL);
+			for (size_t i = 0; i < n; i++) {
+				const uint8_t *p; size_t len;
+				if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(f, i, &p, &len, NULL, NULL) == noErr) {
+					[out appendBytes:start length:4];
+					[out appendBytes:p length:len];
+				}
+			}
+		}
+		CMBlockBufferRef block = CMSampleBufferGetDataBuffer(buf);
+		size_t total = CMBlockBufferGetDataLength(block);
+		NSMutableData *raw = [NSMutableData dataWithLength:total];
+		if (CMBlockBufferCopyDataBytes(block, 0, total, raw.mutableBytes) != noErr) return;
+		const uint8_t *p = raw.bytes;
+		for (size_t at = 0; at + 4 <= total;) {
+			uint32_t len = (uint32_t)p[at] << 24 | p[at + 1] << 16 | p[at + 2] << 8 | p[at + 3];
+			at += 4;
+			if (len > total - at) return;
+			[out appendBytes:start length:4];
+			[out appendBytes:p + at length:len];
+			at += len;
+		}
+		CMTime pts = CMSampleBufferGetPresentationTimeStamp(buf);
+		sdGoVideo((void *)out.bytes, (int)out.length, key, unixAt(pts));
+	}
+}
+
+API_AVAILABLE(macos(12.3))
+@interface SDScreen : NSObject <SCStreamOutput, SCStreamDelegate> {
+@public
+	dispatch_queue_t q;
+	SCStream *stream;
+	SCDisplay *display;
+	VTCompressionSessionRef enc;
+	CVPixelBufferRef last;
+	dispatch_source_t still;
+	CMTime sent;
+	int width, height, fps;
+	_Atomic(int) wantKey;
+	_Atomic(int) fate; // 0 being started, 1 running, 2 given up
+	id<NSObject> awake;
+	BOOL stopped;
+}
+@end
+
+@implementation SDScreen
+
+- (void)dealloc {
+	if (enc) { VTCompressionSessionInvalidate(enc); CFRelease(enc); }
+	if (last) CVPixelBufferRelease(last);
+}
+
+- (NSString *)openEncoder:(int)bitrate {
+	OSStatus s = VTCompressionSessionCreate(NULL, width, height, kCMVideoCodecType_H264, NULL, NULL, NULL, encoded, NULL, &enc);
+	if (s != noErr) return [NSString stringWithFormat:@"the video encoder didn't open (%d)", (int)s];
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+	if (VTSessionSetProperty(enc, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel) != noErr)
+		VTSessionSetProperty(enc, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel);
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFTypeRef)@(fps));
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFTypeRef)@10);
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_MaxFrameDelayCount, (__bridge CFTypeRef)@0);
+	[self setBitrate:bitrate];
+	VTCompressionSessionPrepareToEncodeFrames(enc);
+	return nil;
+}
+
+- (void)setBitrate:(int)bitrate {
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFTypeRef)@(bitrate));
+	// bytes in a second: a sudden change of the whole screen isn't a burst
+	// the link can't take
+	VTSessionSetProperty(enc, kVTCompressionPropertyKey_DataRateLimits, (__bridge CFTypeRef) @[ @(bitrate / 8 * 2), @1 ]);
+}
+
+- (void)encode:(CVPixelBufferRef)px at:(CMTime)t {
+	if (stopped || !enc) return;
+	if (CMTIME_IS_VALID(sent) && CMTimeCompare(t, sent) <= 0) return;
+	sent = t;
+	NSDictionary *o = atomic_exchange(&wantKey, 0) ? @{(__bridge id)kVTEncodeFrameOptionKey_ForceKeyFrame : @YES} : nil;
+	VTCompressionSessionEncodeFrame(enc, px, t, kCMTimeInvalid, (__bridge CFDictionaryRef)o, NULL, NULL);
+}
+
+- (void)stream:(SCStream *)s didOutputSampleBuffer:(CMSampleBufferRef)buf ofType:(SCStreamOutputType)type {
+	if (type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(buf)) return;
+	CVPixelBufferRef px = CMSampleBufferGetImageBuffer(buf);
+	if (!px) return; // nothing changed
+	NSArray *att = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(buf, false);
+	NSNumber *status = [att.firstObject objectForKey:SCStreamFrameInfoStatus];
+	if (status && status.integerValue != SCFrameStatusComplete && status.integerValue != SCFrameStatusStarted) return;
+	CVPixelBufferRetain(px);
+	if (last) CVPixelBufferRelease(last);
+	last = px;
+	[self encode:px at:CMSampleBufferGetPresentationTimeStamp(buf)];
+}
+
+- (void)stream:(SCStream *)s didStopWithError:(NSError *)e {
+	dispatch_async(q, ^{
+		if (!self->stopped) sdGoFailed(0, (char *)e.localizedDescription.UTF8String);
+	});
+}
+
+// a still screen sends nothing by itself: the last picture is sent again,
+// so the model knows how things are now, and a loss is made good
+- (void)startStill {
+	still = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+	dispatch_source_set_timer(still, dispatch_time(DISPATCH_TIME_NOW, 0), 100 * NSEC_PER_MSEC, 20 * NSEC_PER_MSEC);
+	__weak SDScreen *me = self;
+	dispatch_source_set_event_handler(still, ^{
+		SDScreen *s = me;
+		if (!s || !s->last) return;
+		CMTime now = CMClockGetTime(CMClockGetHostTimeClock());
+		if (atomic_load(&s->wantKey) || CMTimeGetSeconds(CMTimeSubtract(now, s->sent)) > .2) [s encode:s->last at:now];
+	});
+	dispatch_resume(still);
+}
+
+@end
+
+static id screen; // the SDScreen running, touched under screenLock
+static NSLock *screenLock;
+
+__attribute__((constructor)) static void initLock(void) { screenLock = [NSLock new]; }
+
+API_AVAILABLE(macos(12.3))
+static SCContentFilter *filterFor(SCShareableContent *c, SCDisplay *d, NSSet<NSNumber *> *hide) {
+	NSMutableArray *out = [NSMutableArray array];
+	pid_t me = getpid();
+	for (SCWindow *w in c.windows)
+		if ([hide containsObject:@(w.windowID)] || w.owningApplication.processID == me) [out addObject:w];
+	return [[SCContentFilter alloc] initWithDisplay:d excludingWindows:out];
+}
+
+static NSSet *idSet(const uint32_t *ids, int n) {
+	NSMutableSet *s = [NSMutableSet set];
+	for (int i = 0; i < n; i++) [s addObject:@(ids[i])];
+	return s;
+}
+
+char *sdCaptureStart(uint32_t display, int w, int h, int fps, int bitrate, const uint32_t *hide, int hidden) {
+	sdCaptureStop();
+	if (@available(macOS 12.3, *)) {
+		NSSet *hides = idSet(hide, hidden);
+		__block NSString *why = nil;
+		dispatch_semaphore_t done = dispatch_semaphore_create(0);
+		SDScreen *me = [SDScreen new];
+		me->width = w; me->height = h; me->fps = fps;
+		me->sent = kCMTimeInvalid;
+		atomic_store(&me->wantKey, 1);
+		me->q = dispatch_queue_create("skydive.screen", DISPATCH_QUEUE_SERIAL);
+		if ((why = [me openEncoder:bitrate])) return say(why);
+		[SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *c, NSError *e) {
+			if (atomic_load(&me->fate) == 2) return;
+			for (SCDisplay *d in c.displays)
+				if (d.displayID == display) me->display = d;
+			if (!me->display) {
+				why = e.localizedDescription ?: @"the display is gone";
+				dispatch_semaphore_signal(done);
+				return;
+			}
+			SCStreamConfiguration *cfg = [SCStreamConfiguration new];
+			cfg.width = w;
+			cfg.height = h;
+			cfg.minimumFrameInterval = CMTimeMake(1, fps);
+			cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+			cfg.showsCursor = YES;
+			cfg.queueDepth = 5;
+			// the picture fills its size exactly, or every click is off by
+			// the bars
+			if (@available(macOS 14.0, *)) cfg.preservesAspectRatio = NO;
+			me->stream = [[SCStream alloc] initWithFilter:filterFor(c, me->display, hides) configuration:cfg delegate:me];
+			NSError *add = nil;
+			if (![me->stream addStreamOutput:me type:SCStreamOutputTypeScreen sampleHandlerQueue:me->q error:&add]) {
+				why = add.localizedDescription ?: @"no screen output";
+				dispatch_semaphore_signal(done);
+				return;
+			}
+			[me->stream startCaptureWithCompletionHandler:^(NSError *e) {
+				if (e) {
+					why = e.localizedDescription;
+				} else if (atomic_exchange(&me->fate, 1) == 2) {
+					// given up meanwhile: nobody else would stop it
+					[me->stream stopCaptureWithCompletionHandler:^(NSError *e) {}];
+					return;
+				}
+				dispatch_semaphore_signal(done);
+			}];
+		}];
+		int waiting = 0;
+		if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC)) && atomic_compare_exchange_strong(&me->fate, &waiting, 2)) {
+			dispatch_async(me->q, ^{ me->stopped = YES; });
+			return say(@"the screen didn't answer in 4 seconds");
+		}
+		if (why) return say(why);
+		[me startStill];
+		// the screen going to sleep would end the session in the middle of a
+		// long task
+		me->awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled reason:@"Skydive"];
+		[screenLock lock];
+		screen = me;
+		[screenLock unlock];
+		return NULL;
+	}
+	return say(@"needs macOS 12.3 or later");
+}
+
+static id current(void) {
+	[screenLock lock];
+	id s = screen;
+	[screenLock unlock];
+	return s;
+}
+
+void sdCaptureStop(void) {
+	[screenLock lock];
+	id was = screen;
+	screen = nil;
+	[screenLock unlock];
+	if (!was) return;
+	if (@available(macOS 12.3, *)) {
+		SDScreen *s = was;
+		dispatch_sync(s->q, ^{
+			s->stopped = YES;
+			if (s->still) dispatch_source_cancel(s->still);
+		});
+		if (s->awake) [NSProcessInfo.processInfo endActivity:s->awake];
+		[s->stream stopCaptureWithCompletionHandler:^(NSError *e) { (void)s; }];
+	}
+}
+
+void sdCaptureKeyframe(void) {
+	if (@available(macOS 12.3, *)) {
+		SDScreen *s = current();
+		if (s) atomic_store(&s->wantKey, 1);
+	}
+}
+
+void sdCaptureBitrate(int bitrate) {
+	if (@available(macOS 12.3, *)) {
+		SDScreen *s = current();
+		if (s) dispatch_async(s->q, ^{ if (!s->stopped) [s setBitrate:bitrate]; });
+	}
+}
+
+void sdCaptureHide(const uint32_t *hide, int hidden) {
+	if (@available(macOS 12.3, *)) {
+		SDScreen *s = current();
+		if (!s) return;
+		NSSet *hides = idSet(hide, hidden);
+		[SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *c, NSError *e) {
+			if (c) [s->stream updateContentFilter:filterFor(c, s->display, hides) completionHandler:^(NSError *e) {}];
+		}];
+	}
+}
+
+#pragma mark microphone
+
+@interface SDMic : NSObject {
+@public
+	AVAudioEngine *engine;
+	AVAudioConverter *toPCM, *toOpus;
+	AVAudioFormat *pcm;
+	NSMutableData *fifo;
+	dispatch_queue_t q;
+	id changed;
+}
+@end
+
+@implementation SDMic
+- (NSString *)start {
+	q = dispatch_queue_create("skydive.mic", DISPATCH_QUEUE_SERIAL);
+	fifo = [NSMutableData data];
+	engine = [AVAudioEngine new];
+	AVAudioInputNode *in = engine.inputNode;
+	pcm = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:48000 channels:1 interleaved:NO];
+	AudioStreamBasicDescription d = {0};
+	d.mSampleRate = 48000;
+	d.mFormatID = kAudioFormatOpus;
+	d.mFramesPerPacket = 960;
+	d.mChannelsPerFrame = 1;
+	AVAudioFormat *opus = [[AVAudioFormat alloc] initWithStreamDescription:&d];
+	toOpus = [[AVAudioConverter alloc] initFromFormat:pcm toFormat:opus];
+	if (!toOpus) return @"no Opus encoder";
+	toOpus.bitRate = 32000;
+	AVAudioFormat *f = [in outputFormatForBus:0];
+	if (f.sampleRate == 0 || f.channelCount == 0) return @"no microphone";
+	__weak SDMic *me = self;
+	[in installTapOnBus:0 bufferSize:960 format:f block:^(AVAudioPCMBuffer *b, AVAudioTime *t) {
+		SDMic *m = me;
+		if (!m) return;
+		double at = unixAt(CMClockMakeHostTimeFromSystemUnits(t.hostTime));
+		dispatch_async(m->q, ^{ [m take:b at:at]; });
+	}];
+	NSError *e = nil;
+	[engine prepare];
+	if (![engine startAndReturnError:&e]) return e.localizedDescription ?: @"the microphone didn't start";
+	changed = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioEngineConfigurationChangeNotification object:engine queue:nil usingBlock:^(NSNotification *n) {
+		sdGoFailed(1, "the microphone changed");
+	}];
+	return nil;
+}
+
+- (void)take:(AVAudioPCMBuffer *)b at:(double)at {
+	if (!toPCM || ![toPCM.inputFormat isEqual:b.format]) {
+		toPCM = [[AVAudioConverter alloc] initFromFormat:b.format toFormat:pcm];
+		// the first channel alone: the others of a processed or many-channel
+		// input aren't more of the voice
+		if (b.format.channelCount > 1) toPCM.channelMap = @[ @0 ];
+	}
+	AVAudioFrameCount room = (AVAudioFrameCount)(b.frameLength * 48000 / b.format.sampleRate) + 64;
+	AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:pcm frameCapacity:room];
+	__block BOOL given = NO;
+	NSError *e = nil;
+	[toPCM convertToBuffer:out error:&e withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount n, AVAudioConverterInputStatus *s) {
+		*s = given ? AVAudioConverterInputStatus_NoDataNow : AVAudioConverterInputStatus_HaveData;
+		AVAudioBuffer *r = given ? nil : b;
+		given = YES;
+		return r;
+	}];
+	if (e || !out.frameLength) return;
+	double head = at - fifo.length / 4 / 48000.0; // when the oldest sample held was heard
+	[fifo appendBytes:out.floatChannelData[0] length:out.frameLength * 4];
+	const NSUInteger packet = 960 * 4;
+	while (fifo.length >= packet) {
+		AVAudioPCMBuffer *in = [[AVAudioPCMBuffer alloc] initWithPCMFormat:pcm frameCapacity:960];
+		in.frameLength = 960;
+		memcpy(in.floatChannelData[0], fifo.bytes, packet);
+		[fifo replaceBytesInRange:NSMakeRange(0, packet) withBytes:NULL length:0];
+		AVAudioCompressedBuffer *c = [[AVAudioCompressedBuffer alloc] initWithFormat:toOpus.outputFormat packetCapacity:1 maximumPacketSize:1500];
+		__block BOOL fed = NO;
+		[toOpus convertToBuffer:c error:&e withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount n, AVAudioConverterInputStatus *s) {
+			*s = fed ? AVAudioConverterInputStatus_NoDataNow : AVAudioConverterInputStatus_HaveData;
+			AVAudioBuffer *r = fed ? nil : in;
+			fed = YES;
+			return r;
+		}];
+		if (c.byteLength) sdGoAudio(c.data, (int)c.byteLength, head);
+		head += .02;
+	}
+}
+
+- (void)stop {
+	if (changed) [NSNotificationCenter.defaultCenter removeObserver:changed];
+	[engine.inputNode removeTapOnBus:0];
+	[engine stop];
+	dispatch_sync(q, ^{});
+}
+@end
+
+static SDMic *mic;
+
+char *sdMicStart(void) {
+	sdMicStop();
+	SDMic *m = [SDMic new];
+	NSString *why = nil;
+	@try {
+		why = [m start];
+	} @catch (NSException *x) {
+		why = x.reason;
+	}
+	if (why) return say(why);
+	mic = m;
+	return NULL;
+}
+
+void sdMicStop(void) {
+	SDMic *m = mic;
+	mic = nil;
+	[m stop];
+}
+
+#pragma mark the user's own input
+
+static CFMachPortRef tap;
+static CFRunLoopRef tapLoop;
+static dispatch_semaphore_t tapGone; // its thread has ended
+
+static CGEventRef tapped(CGEventTapProxy p, CGEventType type, CGEventRef e, void *ref) {
+	if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+		if (tap) CGEventTapEnable(tap, true);
+		return e;
+	}
+	if (CGEventGetIntegerValueField(e, kCGEventSourceUserData) == kOurs) return e;
+	CGPoint at = CGEventGetLocation(e);
+	uint64_t flags = CGEventGetFlags(e);
+	switch (type) {
+	case kCGEventMouseMoved:
+	case kCGEventLeftMouseDragged:
+	case kCGEventRightMouseDragged:
+	case kCGEventOtherMouseDragged: {
+		// a nudged desk isn't the user taking over
+		static double moved;
+		static CGEventTimestamp since;
+		CGEventTimestamp now = CGEventGetTimestamp(e);
+		if (now - since > 150 * NSEC_PER_MSEC) { since = now; moved = 0; }
+		moved += fabs(CGEventGetDoubleValueField(e, kCGMouseEventDeltaX)) + fabs(CGEventGetDoubleValueField(e, kCGMouseEventDeltaY));
+		if (moved < 4) return e;
+		sdGoUser(0, at.x, at.y, 0, flags);
+		break;
+	}
+	case kCGEventScrollWheel: sdGoUser(1, at.x, at.y, 0, flags); break;
+	case kCGEventKeyDown: sdGoUser(3, at.x, at.y, (int)CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode), flags); break;
+	default: sdGoUser(2, at.x, at.y, 0, flags);
+	}
+	return e;
+}
+
+// While a password is typed, or Terminal's Secure Keyboard Entry is on, macOS
+// keeps every key from the tap. Cmd+Shift+Period is a hot key then, which it
+// still hears; only then, for a hot key is kept from the app in front, and
+// the model's own press of it would count as the user's.
+static EventHotKeyRef stopKey;
+static dispatch_source_t secureWatch;
+
+static OSStatus stopPressed(EventHandlerCallRef next, EventRef e, void *ref) {
+	sdGoUser(3, 0, 0, kVK_ANSI_Period, kCGEventFlagMaskCommand | kCGEventFlagMaskShift);
+	return noErr;
+}
+
+// on the main thread
+static void stopKeySet(BOOL on) {
+	if (on == (stopKey != NULL)) return;
+	if (on) {
+		static dispatch_once_t once;
+		dispatch_once(&once, ^{
+			EventTypeSpec pressed = {kEventClassKeyboard, kEventHotKeyPressed};
+			InstallApplicationEventHandler(stopPressed, 1, &pressed, NULL, NULL);
+		});
+		RegisterEventHotKey(kVK_ANSI_Period, cmdKey | shiftKey, (EventHotKeyID){(OSType)kOurs, 1}, GetApplicationEventTarget(), 0, &stopKey);
+	} else {
+		UnregisterEventHotKey(stopKey);
+		stopKey = NULL;
+	}
+}
+
+static void watchSecure(BOOL on) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (secureWatch) dispatch_source_cancel(secureWatch);
+		secureWatch = nil;
+		if (!on) {
+			stopKeySet(NO);
+			return;
+		}
+		secureWatch = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+		dispatch_source_set_timer(secureWatch, DISPATCH_TIME_NOW, NSEC_PER_SEC / 2, NSEC_PER_SEC / 10);
+		dispatch_source_set_event_handler(secureWatch, ^{ stopKeySet(IsSecureEventInputEnabled()); });
+		dispatch_resume(secureWatch);
+	});
+}
+
+char *sdTapStart(void) {
+	if (tap) return NULL;
+	CGEventMask mask = CGEventMaskBit(kCGEventMouseMoved) | CGEventMaskBit(kCGEventLeftMouseDragged) | CGEventMaskBit(kCGEventRightMouseDragged) |
+		CGEventMaskBit(kCGEventOtherMouseDragged) | CGEventMaskBit(kCGEventScrollWheel) | CGEventMaskBit(kCGEventKeyDown) |
+		CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown) | CGEventMaskBit(kCGEventOtherMouseDown);
+	CFMachPortRef t = CGEventTapCreate(kCGSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly, mask, tapped, NULL);
+	if (!t) return say(@"no leave to see the keyboard and mouse (Accessibility)");
+	tap = t;
+	dispatch_semaphore_t up = dispatch_semaphore_create(0), gone = dispatch_semaphore_create(0);
+	tapGone = gone;
+	NSThread *th = [[NSThread alloc] initWithBlock:^{
+		CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, t, 0);
+		// kept past its thread, whose loop ends by itself once the port is
+		// invalid
+		tapLoop = (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent());
+		CFRunLoopAddSource(tapLoop, src, kCFRunLoopCommonModes);
+		CFRelease(src);
+		dispatch_semaphore_signal(up);
+		CFRunLoopRun();
+		dispatch_semaphore_signal(gone);
+	}];
+	th.qualityOfService = NSQualityOfServiceUserInteractive;
+	[th start];
+	dispatch_semaphore_wait(up, DISPATCH_TIME_FOREVER);
+	watchSecure(YES);
+	return NULL;
+}
+
+void sdTapStop(void) {
+	if (!tap) return;
+	watchSecure(NO);
+	CGEventTapEnable(tap, false);
+	CFRunLoopStop(tapLoop);
+	// tapped may be telling the engine of an event, which waits for nobody
+	dispatch_semaphore_wait(tapGone, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
+	CFMachPortInvalidate(tap);
+	CFRelease(tapLoop);
+	CFRelease(tap);
+	tapLoop = NULL;
+	tap = NULL;
+}
+
+int sdOverWindow(double x, double y, const uint32_t *ids, int n) {
+	if (!n) return 0;
+	int over = 0;
+	@autoreleasepool {
+		const void *v[16];
+		CFIndex c = 0;
+		for (int i = 0; i < n && c < 16; i++) v[c++] = (const void *)(uintptr_t)ids[i];
+		CFArrayRef want = CFArrayCreate(NULL, v, c, NULL);
+		NSArray *info = CFBridgingRelease(CGWindowListCreateDescriptionFromArray(want));
+		CFRelease(want);
+		for (NSDictionary *w in info) {
+			CGRect r;
+			if ([w[(__bridge id)kCGWindowIsOnscreen] boolValue] && CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(__bridge id)kCGWindowBounds], &r) &&
+				CGRectContainsPoint(r, CGPointMake(x, y))) over = 1;
+		}
+	}
+	return over;
+}
+
+#pragma mark pointer and keyboard
+
+static CGEventSourceRef source(void) {
+	static CGEventSourceRef s;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		s = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+		CGEventSourceSetUserData(s, kOurs);
+		CGEventSourceSetLocalEventsSuppressionInterval(s, 0);
+	});
+	return s;
+}
+
+static void post(CGEventRef e) {
+	if (!e) return;
+	CGEventSetIntegerValueField(e, kCGEventSourceUserData, kOurs);
+	CGEventPost(kCGHIDEventTap, e);
+	CFRelease(e);
+}
+
+void sdCursor(double *x, double *y) {
+	CGEventRef e = CGEventCreate(NULL);
+	CGPoint p = CGEventGetLocation(e);
+	CFRelease(e);
+	*x = p.x;
+	*y = p.y;
+}
+
+// type 0 moves, 1 presses, 2 lets go; button -1 is none, 0 left, 1 right,
+// 2 middle
+void sdMouse(int type, double x, double y, int button, int clicks, uint64_t flags) {
+	static const CGEventType drag[3] = {kCGEventLeftMouseDragged, kCGEventRightMouseDragged, kCGEventOtherMouseDragged};
+	static const CGEventType down[3] = {kCGEventLeftMouseDown, kCGEventRightMouseDown, kCGEventOtherMouseDown};
+	static const CGEventType up[3] = {kCGEventLeftMouseUp, kCGEventRightMouseUp, kCGEventOtherMouseUp};
+	int b = button < 0 ? 0 : button;
+	CGEventType t = type == 1 ? down[b] : type == 2 ? up[b] : button < 0 ? kCGEventMouseMoved : drag[b];
+	CGEventRef e = CGEventCreateMouseEvent(source(), t, CGPointMake(x, y), (CGMouseButton)b);
+	if (!e) return;
+	if (type == 0) {
+		double cx, cy;
+		sdCursor(&cx, &cy);
+		CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, (int64_t)(x - cx));
+		CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, (int64_t)(y - cy));
+	} else {
+		CGEventSetIntegerValueField(e, kCGMouseEventClickState, clicks);
+	}
+	CGEventSetFlags(e, flags);
+	post(e);
+}
+
+void sdScroll(double dx, double dy, uint64_t flags) {
+	// the wheel's sign is the other way round: up is positive
+	CGEventRef e = CGEventCreateScrollWheelEvent(source(), kCGScrollEventUnitPixel, 2, (int32_t)lround(-dy), (int32_t)lround(-dx));
+	if (!e) return;
+	CGEventSetFlags(e, flags);
+	post(e);
+}
+
+void sdKey(uint16_t code, int down, uint64_t flags, int modifier) {
+	CGEventRef e = CGEventCreateKeyboardEvent(source(), code, down);
+	if (!e) return;
+	if (modifier) CGEventSetType(e, kCGEventFlagsChanged);
+	CGEventSetFlags(e, flags | (modifier ? 0 : CGEventGetFlags(e) & (kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn)));
+	post(e);
+}
+
+// What a process holds down stays down when it dies, and macOS doesn't say
+// whose it is: a key the user is holding just then comes up too.
+void sdLetGo(void) {
+	double x, y;
+	sdCursor(&x, &y);
+	for (int b = 0; b < 3; b++)
+		if (CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, b)) sdMouse(2, x, y, b, 1, 0);
+	for (int k = 0; k < 128; k++)
+		if (k != kVK_CapsLock && CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, k)) sdKey(k, 0, 0, k >= kVK_RightCommand && k <= kVK_Function);
+}
+
+void sdType(const uint16_t *s, int n) {
+	for (int down = 1; down >= 0; down--) {
+		CGEventRef e = CGEventCreateKeyboardEvent(source(), 0, down);
+		if (!e) return;
+		CGEventSetFlags(e, 0);
+		CGEventKeyboardSetUnicodeString(e, n, s);
+		post(e);
+	}
+}
+
+int sdKeyFor(uint32_t ch) {
+	__block int found = -1;
+	onMain(^{
+		TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
+		if (!src) return;
+		CFDataRef data = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+		if (data) {
+			const UCKeyboardLayout *l = (const UCKeyboardLayout *)CFDataGetBytePtr(data);
+			for (uint16_t code = 0; code < 128 && found < 0; code++) {
+				if (code >= 65 && code <= 92 && code != 0) continue; // the keypad's
+				UInt32 dead = 0;
+				UniChar out[4];
+				UniCharCount n = 0;
+				if (UCKeyTranslate(l, code, kUCKeyActionDown, 0, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &n, out) == noErr && n == 1 && out[0] == ch) found = code;
+			}
+		}
+		CFRelease(src);
+	});
+	return found;
+}
+
+// while text is typed no input method composes with it: the keyboard is
+// the plain one, and the user's own is put back after
+void sdPlainKeyboard(int on) {
+	static TISInputSourceRef was;
+	onMain(^{
+		if (on) {
+			if (was) return;
+			TISInputSourceRef now = TISCopyCurrentKeyboardInputSource();
+			CFStringRef type = now ? TISGetInputSourceProperty(now, kTISPropertyInputSourceType) : NULL;
+			if (!type || CFEqual(type, kTISTypeKeyboardLayout)) {
+				if (now) CFRelease(now);
+				return;
+			}
+			TISInputSourceRef plain = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+			if (plain && TISSelectInputSource(plain) == noErr) was = now;
+			else CFRelease(now);
+			if (plain) CFRelease(plain);
+		} else if (was) {
+			TISSelectInputSource(was);
+			CFRelease(was);
+			was = NULL;
+		}
+	});
+}
+
+#pragma mark drawings
+
+@interface SDClear : NSButton
+@end
+@implementation SDClear
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+- (void)press { sdGoClear(); }
+@end
+
+static NSWindow *sheet, *closer;
+static CALayer *art; // the shapes, counted from the upper left
+
+static NSWindow *plainWindow(NSRect r, BOOL clicks) {
+	NSPanel *w = [[NSPanel alloc] initWithContentRect:r styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+	w.opaque = NO;
+	w.backgroundColor = NSColor.clearColor;
+	w.hasShadow = NO;
+	w.ignoresMouseEvents = !clicks;
+	w.level = NSScreenSaverWindowLevel;
+	w.hidesOnDeactivate = NO;
+	w.releasedWhenClosed = NO;
+	w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary;
+	return w;
+}
+
+static CGColorRef colour(NSArray *c) {
+	if (![c isKindOfClass:NSArray.class] || c.count != 4) return NULL;
+	return [NSColor colorWithSRGBRed:[c[0] doubleValue] green:[c[1] doubleValue] blue:[c[2] doubleValue] alpha:[c[3] doubleValue]].CGColor;
+}
+
+static CALayer *layerFor(NSDictionary *s, CGRect *box, CGFloat scale) {
+	NSString *kind = s[@"kind"];
+	NSArray *pts = s[@"points"];
+	if (![pts isKindOfClass:NSArray.class] || !pts.count) return nil;
+	CGPoint (^at)(NSUInteger) = ^(NSUInteger i) { return CGPointMake([pts[i][0] doubleValue], [pts[i][1] doubleValue]); };
+	CGPoint p = at(0);
+	if ([kind isEqual:@"text"]) {
+		CGFloat size = [s[@"size"] doubleValue] ?: 16;
+		NSFont *font = [s[@"font"] length] ? [NSFont fontWithName:s[@"font"] size:size] : nil;
+		if (!font) font = [NSFont systemFontOfSize:size weight:[s[@"bold"] boolValue] ? NSFontWeightBold : NSFontWeightMedium];
+		NSDictionary *a = @{NSFontAttributeName : font, NSForegroundColorAttributeName : [NSColor colorWithCGColor:colour(s[@"stroke"]) ?: NSColor.redColor.CGColor]};
+		NSAttributedString *t = [[NSAttributedString alloc] initWithString:s[@"text"] ?: @"" attributes:a];
+		CGRect r = [t boundingRectWithSize:CGSizeMake(420, 2000) options:NSStringDrawingUsesLineFragmentOrigin];
+		CATextLayer *l = [CATextLayer layer];
+		l.string = t;
+		l.wrapped = YES;
+		l.contentsScale = scale;
+		l.frame = CGRectMake(p.x + 8, p.y + 5, ceil(r.size.width) + 2, ceil(r.size.height) + 2);
+		// words over any picture are read on a plain ground
+		CALayer *back = [CALayer layer];
+		back.frame = CGRectMake(p.x, p.y, l.frame.size.width + 16, l.frame.size.height + 10);
+		if ([s[@"bare"] boolValue]) {
+			l.frame = CGRectMake(p.x, p.y, l.frame.size.width, l.frame.size.height);
+			*box = l.frame;
+			return l;
+		}
+		back.backgroundColor = [NSColor colorWithWhite:.1 alpha:.82].CGColor;
+		back.cornerRadius = 7;
+		l.frame = CGRectOffset(l.frame, -p.x, -p.y);
+		[back addSublayer:l];
+		*box = back.frame;
+		return back;
+	}
+	CGMutablePathRef path = CGPathCreateMutable();
+	if ([kind isEqual:@"circle"] || [kind isEqual:@"arc"]) {
+		CGFloat r = [s[@"radius"] doubleValue], a = [s[@"start"] doubleValue] * M_PI / 180, b = [s[@"end"] doubleValue] * M_PI / 180;
+		if ([kind isEqual:@"circle"]) CGPathAddEllipseInRect(path, NULL, CGRectMake(p.x - r, p.y - r, 2 * r, 2 * r));
+		else CGPathAddArc(path, NULL, p.x, p.y, r, a, b, b < a);
+	} else if ([kind isEqual:@"rect"] || [kind isEqual:@"platter"]) {
+		CGPoint q = at(1);
+		CGRect r = CGRectStandardize(CGRectMake(p.x, p.y, q.x - p.x, q.y - p.y));
+		CGFloat c = MIN([s[@"radius"] doubleValue], MIN(r.size.width, r.size.height) / 2);
+		CGPathAddRoundedRect(path, NULL, r, c, c);
+	} else {
+		CGPathMoveToPoint(path, NULL, p.x, p.y);
+		for (NSUInteger i = 1; i < pts.count; i++) CGPathAddLineToPoint(path, NULL, at(i).x, at(i).y);
+		if (pts.count == 1) CGPathAddLineToPoint(path, NULL, p.x + .1, p.y);
+	}
+	CAShapeLayer *l = [CAShapeLayer layer];
+	l.path = path;
+	l.lineWidth = [s[@"width"] doubleValue] ?: 4;
+	l.lineCap = kCALineCapRound;
+	l.lineJoin = kCALineJoinRound;
+	l.strokeColor = colour(s[@"stroke"]);
+	l.fillColor = colour(s[@"fill"]);
+	*box = CGPathGetBoundingBox(path);
+	CGPathRelease(path);
+	return l;
+}
+
+// sdDraw shows the shapes json lists over the display at x, y, and nothing
+// for an empty list. The way to clear them is over their upper left corner.
+void sdDraw(const char *json, double x, double y, double w, double h) {
+	NSData *d = [NSData dataWithBytes:json length:strlen(json)];
+	NSArray *shapes = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (![shapes isKindOfClass:NSArray.class] || !shapes.count) {
+			[sheet orderOut:nil];
+			[closer orderOut:nil];
+			return;
+		}
+		// AppKit counts up from the main display's lower left
+		CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+		NSRect r = NSMakeRect(x, top - y - h, w, h);
+		if (!sheet) {
+			sheet = plainWindow(r, NO);
+			NSView *v = [NSView new];
+			v.layer = [CALayer layer];
+			v.wantsLayer = YES;
+			sheet.contentView = v;
+			// AppKit sets the view's own layer the way the view counts, so the
+			// turn is a layer of ours
+			art = [CALayer layer];
+			art.geometryFlipped = YES;
+			[v.layer addSublayer:art];
+			closer = plainWindow(NSMakeRect(0, 0, 24, 24), YES);
+			SDClear *b = [SDClear buttonWithImage:[NSImage imageWithSystemSymbolName:@"xmark.circle.fill" accessibilityDescription:@"Clear drawings"] target:nil action:@selector(press)];
+			b.target = b;
+			b.bordered = NO;
+			b.imageScaling = NSImageScaleProportionallyUpOrDown;
+			b.frame = NSMakeRect(0, 0, 24, 24);
+			closer.contentView = b;
+		}
+		[sheet setFrame:r display:NO];
+		[CATransaction begin];
+		CATransaction.disableActions = YES;
+		art.frame = CGRectMake(0, 0, w, h);
+		art.sublayers = nil;
+		CGRect all = CGRectNull;
+		for (NSDictionary *s in shapes) {
+			CGRect box = CGRectNull;
+			CALayer *l = [s isKindOfClass:NSDictionary.class] ? layerFor(s, &box, sheet.backingScaleFactor) : nil;
+			if (!l) continue;
+			[art addSublayer:l];
+			all = CGRectUnion(all, box);
+		}
+		[CATransaction commit];
+		[sheet orderFrontRegardless];
+		if (CGRectIsNull(all)) return;
+		CGFloat cx = MAX(0, MIN(all.origin.x - 28, w - 24)), cy = MAX(0, MIN(all.origin.y - 28, h - 24));
+		[closer setFrameOrigin:NSMakePoint(x + cx, top - y - cy - 24)];
+		[closer orderFrontRegardless];
+	});
+}
