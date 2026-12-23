@@ -16,10 +16,10 @@ const OG_ROUTE = /^\/c\/([^/]+)\/og\.jpg$/;
 export const WORDS = {
   en: {
     html: "en", wall: "/docs/contributors",
-    contributor: "Contributor", back: "Contributors",
+    back: "Contributors",
     title: (n, no) => `${n} · magpie contributor No. ${no}`,
     desc: (k, v) => `Credited in ${k === 1 ? "1 release" : `${k} releases`} of magpie${v ? `, since ${v}` : ""}.`,
-    built: "What I built for magpie", since: "Since", releases: "Releases", more: (n) => `+ ${n} more`,
+    since: "Since",
     flip: "Turn over", save: "Save image", copy: "Copy link", copied: "Copied", share: "Share on X",
     post: (no, t) => `I'm magpie contributor No. ${no}: ${t}.`,
     gone: "There's no card here. Find yours on the contributors page.",
@@ -27,10 +27,10 @@ export const WORDS = {
   },
   zh: {
     html: "zh-CN", wall: "/docs/zh/contributors",
-    contributor: "贡献者", back: "贡献者",
+    back: "贡献者",
     title: (n, no) => `${n} · magpie 第 ${no} 号贡献者`,
     desc: (k, v) => `在 magpie 的 ${k} 个版本中被致谢${v ? `，始于 ${v}` : ""}。`,
-    built: "我为 magpie 做的", since: "始于", releases: "版本", more: (n) => `还有 ${n} 项`,
+    since: "始于",
     flip: "翻面", save: "保存图片", copy: "复制链接", copied: "已复制", share: "分享到 X",
     post: (no, t) => `我是 magpie 的第 ${no} 号贡献者：${t}。`,
     gone: "这里没有贡献卡。去贡献者页面找到你自己的吧。",
@@ -38,10 +38,10 @@ export const WORDS = {
   },
   ja: {
     html: "ja", wall: "/docs/ja/contributors",
-    contributor: "コントリビューター", back: "コントリビューター",
+    back: "コントリビューター",
     title: (n, no) => `${n} · magpie コントリビューター No. ${no}`,
     desc: (k, v) => `magpie の ${k} リリースに名前が載っています${v ? `（${v} から）` : ""}。`,
-    built: "magpie で作ったもの", since: "Since", releases: "リリース", more: (n) => `ほか ${n} 件`,
+    since: "Since",
     flip: "裏返す", save: "画像を保存", copy: "リンクをコピー", copied: "コピーしました", share: "X で共有",
     post: (no, t) => `magpie のコントリビューター No. ${no}、${t}です。`,
     gone: "このカードはありません。コントリビューターのページで探してください。",
@@ -103,14 +103,12 @@ export function titleOf(c, lang) {
 // No. 0042: four digits at least, as a card's number
 export const number = (no) => String(no).padStart(4, "0");
 
-const PICS = "https://avatars.githubusercontent.com https://pbs.twimg.com";
-
 function headers(nonce, cache, connect = false) {
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": cache,
     Vary: "Accept-Language",
-    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}'; font-src 'self';${connect ? " connect-src 'self';" : ""} img-src 'self' data: blob: ${PICS}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}'; font-src 'self';${connect ? " connect-src 'self';" : ""} img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
@@ -125,14 +123,13 @@ const nonceOf = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uin
 export function clean(c) {
   if (!c || typeof c !== "object" || typeof c.id !== "string" || typeof c.name !== "string" || !Number.isInteger(c.no) || c.no < 1) return null;
   const str = (s) => (typeof s === "string" ? s : "");
-  const pic = /^https:\/\/(avatars\.githubusercontent\.com|pbs\.twimg\.com)\//.test(str(c.pic)) ? c.pic : "";
   const lines = (Array.isArray(c.lines) ? c.lines : [])
     .filter((l) => l && typeof l.t === "string" && typeof l.v === "string")
     .map((l) => ({ v: l.v, t: l.t, href: /^https:\/\//.test(str(l.href)) ? l.href : "" }));
   const since = c.since && typeof c.since.v === "string" ? { v: c.since.v, ...(Number.isFinite(c.since.t) ? { t: c.since.t } : {}) } : null;
   const role = Object.hasOwn(NAMES, str(c.role)) ? c.role : "builder";
   const focus = OF[role] && /^[A-Za-z][\w.-]{0,19}$/.test(str(c.focus)) ? c.focus : "";
-  return { id: c.id, name: c.name, no: c.no, n: Number.isInteger(c.n) ? c.n : 0, github: str(c.github), x: str(c.x), pic, since, lines, role, focus };
+  return { id: c.id, name: c.name, no: c.no, n: Number.isInteger(c.n) ? c.n : 0, github: str(c.github), x: str(c.x), since, lines, role, focus };
 }
 
 const idOf = (raw) => {
@@ -288,7 +285,7 @@ export async function page(req, env, ctx, shoot = browserShot) {
 <div class="cc-acts"><button class="btn cc-save" type="button" hidden>${esc(w.save)}</button><button class="btn ghost cc-copy" type="button" hidden data-done="${esc(w.copied)}">${esc(w.copy)}</button><a class="btn ghost" href="${esc(intent)}" target="_blank" rel="noopener">${esc(w.share)}</a></div>
 <section class="cc-list"><h1>${handle ? `<a href="${esc(handle)}">${esc(card.name)}</a>` : esc(card.name)} <span>No. ${number(card.no)}</span></h1><p class="cc-sub"><strong>${esc(role)}</strong> · ${esc(w.desc(card.n, card.since && card.since.v))}</p><ul>${list}</ul></section>
 </main>
-<script type="application/json" id="cc-data">${JSON.stringify({ card, link, w: { role, contributor: w.contributor, built: w.built, since: w.since, releases: w.releases, more: w.more(0).replace("0", "{n}"), lang: w.html } }).replace(/</g, "\\u003c")}</script>
+<script type="application/json" id="cc-data">${JSON.stringify({ card, link, w: { role, since: w.since, lang: w.html } }).replace(/</g, "\\u003c")}</script>
 <script src="/card.js" defer></script>`;
   // the preview's picture; drawn now, in the background, when it isn't yet,
   // so it is there by the time the link is shared (not for the drawing's
@@ -322,7 +319,7 @@ export async function deckPage(req) {
   const nonce = nonceOf();
   const link = `${SITE}/cards`;
   const modes = ["book", "wheel", "spread", "sky"].map((m, i) => `<button type="button" data-m="${m}" aria-pressed="${i ? "false" : "true"}">${esc(d[m])}</button>`).join("");
-  const words = { lang, contributor: w.contributor, built: w.built, since: w.since, releases: w.releases, more: w.more(0).replace("0", "{n}"), builds: [d.builds(1), d.builds(2).replace("2", "{n}")], none: d.none };
+  const words = { lang, since: w.since, builds: [d.builds(1), d.builds(2).replace("2", "{n}")], none: d.none };
   const html = `<!doctype html>
 <html lang="${w.html}" class="dk-page">
 <head>

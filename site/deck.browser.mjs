@@ -7,11 +7,10 @@
 //   node site/deck.browser.mjs [screenshot-dir]
 // The page comes from deckPage(), headers and all, so it runs under the
 // CSP it ships with; deck.json is made from the same data as the build
-// makes it. Pictures come from a fake, never the network.
+// makes it. Nothing is asked of the network.
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { deflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { cards, deck } from "./credits.mjs";
 import { deckPage } from "./cards.js";
@@ -28,15 +27,6 @@ const rp = JSON.parse(await readFile(process.env.REPLAY_JSON || new URL("contrib
 const times = Object.fromEntries(rp.v.map((v, i) => [v, rp.t0 + rp.t[i] * 60]));
 const list = deck(cards(data.people, times, data.plugins));
 const deckJSON = JSON.stringify(list) + "\n";
-
-function png(n, rgb) {
-  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
-  const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length); b.write(t, 4); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; };
-  const ih = Buffer.alloc(13); ih.writeUInt32BE(n); ih.writeUInt32BE(n, 4); ih[8] = 8; ih[9] = 2;
-  const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array(n).fill(Buffer.from(rgb)))]);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", deflateSync(Buffer.concat(Array(n).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
-}
-const RED = png(64, [200, 40, 40]);
 
 const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" };
 const server = createServer(async (req, res) => {
@@ -65,10 +55,11 @@ const server = createServer(async (req, res) => {
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-async function fakePictures(ctx) {
-  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => r.abort());
-  await ctx.route(/^https:\/\/avatars\.githubusercontent\.com\//, (r) => r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: RED }));
-  await ctx.route(/^https:\/\/pbs\.twimg\.com\//, (r) => r.fulfill({ status: 404, body: "" }));
+// a card asks for nothing but its own site's files: anything else is
+// stopped, and named at the end
+const outside = new Set();
+async function shut(ctx) {
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => { outside.add(r.request().url()); return r.abort(); });
 }
 
 // a card found by a name in Chinese: the first whose name the finder
@@ -223,7 +214,7 @@ for (const [ename, engine] of engines) {
         const name = `${ename}-${width}-${lang}${motion === "reduce" ? "-still" : ""}`;
         runs++;
         const ctx = await browser.newContext({ viewport: { width, height: width > 600 ? 820 : 844 }, locale: lang, deviceScaleFactor: 2, reducedMotion: motion, hasTouch: width < 600, isMobile: width < 600 && ename === "chromium" });
-        await fakePictures(ctx);
+        await shut(ctx);
         const page = await ctx.newPage();
         const errors = [];
         page.on("pageerror", (e) => errors.push(String(e)));
@@ -391,7 +382,7 @@ for (const [ename, engine] of engines) {
     const name = `${ename}-${width}@${dpr}-read-card-sharp`;
     runs++;
     const ctx = await browser.newContext({ viewport: { width, height }, locale: "en", deviceScaleFactor: dpr, hasTouch: width < 600, isMobile: width < 600 && ename === "chromium" });
-    await fakePictures(ctx);
+    await shut(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -433,7 +424,7 @@ for (const [ename, engine] of engines) {
     const name = `${ename}-${width}-no-crossing`;
     runs++;
     const ctx = await browser.newContext({ viewport: { width, height: width > 600 ? 820 : 844 }, locale: "en", deviceScaleFactor: 1 });
-    await fakePictures(ctx);
+    await shut(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -515,7 +506,7 @@ for (const [ename, engine] of engines) {
     const name = `${ename}-1920-${m}-turned`, most = m === "sky" ? 0.25 : 0.01;
     runs++;
     const ctx = await browser.newContext({ viewport: { width: 1920, height: 960 }, locale: "zh-CN", deviceScaleFactor: 1 });
-    await fakePictures(ctx);
+    await shut(ctx);
     const page = await ctx.newPage();
     try {
       await page.goto(`${base}/cards?lang=zh`, { waitUntil: "load" });
@@ -604,7 +595,7 @@ for (const [ename, engine] of engines) {
     const name = `${ename}-black-side`;
     runs++;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
-    await fakePictures(ctx);
+    await shut(ctx);
     const page = await ctx.newPage();
     try {
       await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
@@ -683,7 +674,7 @@ for (const [ename, engine] of engines) {
     const name = `${ename}-${width}-pile-layers`;
     runs++;
     const ctx = await browser.newContext({ viewport: { width, height: width > 600 ? 820 : 844 }, deviceScaleFactor: 2 });
-    await fakePictures(ctx);
+    await shut(ctx);
     const page = await ctx.newPage();
     try {
       await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
@@ -754,7 +745,7 @@ for (const [ename, engine] of engines) {
     const name = `${ename}-${width}-deal${motion === "reduce" ? "-still" : ""}`, H = width > 600 ? 820 : 844;
     runs++;
     const ctx = await browser.newContext({ viewport: { width, height: H }, locale: "en", deviceScaleFactor: 2, reducedMotion: motion });
-    await fakePictures(ctx);
+    await shut(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -1022,7 +1013,7 @@ for (const [ename, engine] of engines) {
   runs++;
   const browser = await chromium.launch({ args: ["--disable-webgl", "--disable-3d-apis"] });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
-  await fakePictures(ctx);
+  await shut(ctx);
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -1044,5 +1035,6 @@ for (const [ename, engine] of engines) {
 }
 
 server.close();
+if (outside.size) { fails++; runs++; console.log(`FAIL asked outside: ${[...outside].slice(0, 5).join(" ")}`); }
 console.log(`${runs - fails}/${runs} ok`);
 process.exit(fails ? 1 : 0);
