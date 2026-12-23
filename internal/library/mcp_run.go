@@ -906,6 +906,18 @@ func ServeRun(w http.ResponseWriter, r *http.Request, name string) {
 		http.Error(w, "magpie gives Codex no server called "+name, http.StatusNotFound)
 		return
 	}
+	// magpie's own server asks the gateway as this computer's own,
+	// whatever key this request came with
+	if ownRoute(&Server{Args: spec.Args}) == gateway.VisionMCPPath {
+		if why := gateway.HeldFromVideo(r, body); why != "" {
+			if len(m.ID) == 0 {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			runReply(w, rpcError(m.ID, -32602, why))
+			return
+		}
+	}
 	if m.Method == "initialize" {
 		m.Params = namedIfNone(m.Params, gateway.RunClient(r))
 		runInitialize(w, name, spec, m)

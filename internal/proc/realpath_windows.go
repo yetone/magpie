@@ -25,6 +25,11 @@ func RealPath(p string) (string, error) {
 		return "", err
 	}
 	defer windows.CloseHandle(h)
+	return HandlePath(h)
+}
+
+// HandlePath is where the file open as h is, as RealPath gives it.
+func HandlePath(h windows.Handle) (string, error) {
 	// the longest path there is; flags 0 is VOLUME_NAME_DOS, normalized
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)

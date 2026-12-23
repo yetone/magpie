@@ -55,7 +55,7 @@ func pngFile(t *testing.T) (string, string) {
 }
 
 // magpie's image recognition is an MCP server of its own beside the web
-// search's (JonahFu on X): an agent lists one analyze_image tool and calls
+// search's (JonahFu on X): an agent lists analyze_image first and calls
 // it with a file on this computer, and the model that describes images
 // answers — with a full description, or what the prompt asks.
 func TestVisionMCPAnalyzesImage(t *testing.T) {
@@ -68,7 +68,7 @@ func TestVisionMCPAnalyzesImage(t *testing.T) {
 		t.Fatalf("initialize: %+v", init)
 	}
 	list := readMCP(t, visionPost(h, here, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
-	if len(list.Result.Tools) != 1 || list.Result.Tools[0].Name != "analyze_image" || !slices.Equal(list.Result.Tools[0].InputSchema.Required, []string{"image"}) {
+	if len(list.Result.Tools) != 2 || list.Result.Tools[1].Name != readVideoTool || list.Result.Tools[0].Name != "analyze_image" || !slices.Equal(list.Result.Tools[0].InputSchema.Required, []string{"image"}) {
 		t.Fatalf("tools/list: %+v", list)
 	}
 

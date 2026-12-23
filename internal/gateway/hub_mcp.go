@@ -413,6 +413,7 @@ func hubServersOf(ctx context.Context, agent string) []HubServer {
 		ok, _ := who.MCPServer(s.Name)
 		return !v.Gives(s) || !ok
 	})
+	noVideo := HubVideoRefusal(ctx) != ""
 	for i, sv := range ss {
 		// one given at the gateway's own route has the tools it lists
 		// this caller
@@ -423,6 +424,12 @@ func hubServersOf(ctx context.Context, agent string) []HubServer {
 				json.Unmarshal(t.Spec["description"], &about)
 				ss[i].Tools = append(ss[i].Tools, HubToolNote{Name: t.Tool, About: about})
 			}
+			sv = ss[i]
+		}
+		// nor is a caller told of the tool that reads a video of this
+		// computer when the router won't run it for it
+		if noVideo && slices.ContainsFunc(sv.Tools, func(n HubToolNote) bool { return IsReadVideo(sv.Own, n.Name) }) {
+			ss[i].Tools = slices.DeleteFunc(slices.Clone(sv.Tools), func(n HubToolNote) bool { return IsReadVideo(sv.Own, n.Name) })
 			sv = ss[i]
 		}
 		// a key held to some tools of a server is told of those only

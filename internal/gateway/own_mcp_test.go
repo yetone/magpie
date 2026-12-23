@@ -153,7 +153,7 @@ func TestOwnUnreadyWhileNotListed(t *testing.T) {
 		t.Fatalf("a model sees: listed %v, unready %q", got, OwnUnready("magpie-vision"))
 	}
 	noVision(t)
-	if why := OwnUnready("magpie-vision"); !strings.Contains(why, "off in Settings") {
+	if why := OwnUnready("magpie-vision"); !strings.Contains(why, "off in Settings") || !strings.Contains(why, "read_video works without it") {
 		t.Fatalf("vision off: %q", why)
 	}
 	st := settings.Load()

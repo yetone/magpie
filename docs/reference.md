@@ -702,6 +702,24 @@ at a URL on the gateway kept for an hour (the same key reads it), a video at
 `--model`). Left out, the one in Settings is used. One that isn't listed, or
 that a gateway key may not use, is refused with the models that may be used.
 
+Magpie Image Recognition (*Library → MCP → Discover*, or
+`/mcp/magpie/vision` as an HTTP MCP server) has `read_video` beside
+`analyze_image`, for a model that sees but takes no video from its agent,
+such as GPT on a ChatGPT subscription in Codex, where a video dropped into
+the chat arrives as a path. The model calls it with that `path`, and
+optionally `start` and `end` in seconds and `fps`, and gets still frames with
+their times and the sound as WAV. One call returns at most 32 frames of up to
+768 px, 60 seconds of sound and 8 MB, and says what it left out, so a model
+looks at the whole video first and then at a short part at a higher rate. The
+frames stay in the conversation and are sent again with each turn, so they
+use up allowance as pictures do. Whether the sound reaches the model is up to
+the agent and the model: some drop audio. It reads MP4, MOV, MKV, WebM and
+AVI, on macOS those macOS itself can decode (H.264 and HEVC; not WebM), on
+Windows and Linux with `ffmpeg` and `ffprobe`, which have to be installed and
+on the `PATH`. It needs no image recognition model, and only an agent on the
+computer magpie runs on can use it, with a gateway key that isn't held to
+models, accounts or a spend limit.
+
 WorkBuddy's daily check-in (签到), in WorkBuddy (China) and, since its 5.12.5
 (plugin 0.2.71), WorkBuddy AI, is pressed from the app's Usage card
 (*Check in now*), `magpie accounts checkin`, or `c` on the TUI's Usage page,
@@ -5063,15 +5081,16 @@ magpie tools generate_image     # one tool in full
 magpie tool generate_image "a magpie on a branch, watercolour" --size 1536x1024 -o hero.png
 magpie tool generate_image --n 2 --quality high --background transparent "an app icon"   # hero.png, then numbered
 magpie tool analyze_image ./shot.png --prompt "what does the error say?"
+magpie tool read_video ./clip.mp4 --start 12 --end 13 --fps 20 -o frames/   # its frames and sound, as files
 magpie tool web_search "go 1.27 release notes"
 ```
 
 `magpie tool` calls a tool through the running magpie's own MCP servers
-(image generation, image recognition, web search and plugins' tools), as an
+(image generation, image recognition and video reading, web search and plugins' tools), as an
 agent's MCP call does, so it has the same tools and parameters, models from
 Settings, and the same usage counting. A parameter is `--<param> <value>`; the
 words left over are the tool's one required text. An unknown or missing
-parameter is refused before anything is called. An image or video it makes is
+parameter is refused before anything is called. An image, video or sound it gives is
 saved at `-o` (a file or a folder) or in the current folder, never over a file
 that is there; `--json` prints the raw answer. It needs magpie running (the
 app, `magpie serve` or the service); `MAGPIE_GATEWAY=<url>` points it at

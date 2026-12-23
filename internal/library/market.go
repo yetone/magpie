@@ -235,15 +235,16 @@ const visionServerName = "magpie-vision"
 
 // visionServer is Magpie Image Recognition: magpie's image recognition
 // (Settings › Models › Images › Image recognition) as an analyze_image
-// tool, through `magpie mcp vision`, which passes each call to the
-// gateway's VisionMCPPath. Settings named it by its address only, and the
-// Library had image generation and search but not it (matrix0487 on
-// Discord, #4653). A look costs what the model that sees charges, and
+// tool, and read_video, which gives the agent's own model a video of this
+// computer as frames and sound, through `magpie mcp vision`, which passes
+// each call to the gateway's VisionMCPPath. Settings named it by its
+// address only, and the Library had image generation and search but not it
+// (matrix0487 on Discord, #4653). A look costs what the model that sees charges, and
 // most agents' models see for themselves, so it is given only to the
 // agents picked for it.
 func visionServer() MarketServer {
 	m := localServer(visionServerName, "Magpie Image Recognition", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
-		"Read an image (a file, a URL, a screenshot) with the image recognition model set in Magpie (Settings › Models › Images), for a model that can't see.", magpieCommand, []string{"mcp", "vision"})
+		"Read images and videos. An image (a file, a URL, a screenshot) is read by the image recognition model set in Magpie (Settings › Models › Images), for a model that can't see. A video file on this computer is shown as frames and sound to a model that can.", magpieCommand, []string{"mcp", "vision"})
 	m.OptIn = true
 	return m
 }

@@ -22,7 +22,8 @@ import (
 // (JonahFu on X), so an agent on a model that can't see, or any agent at
 // all, can mount it as an analyze_image tool: Streamable HTTP at
 // VisionMCPPath, served and guarded as SearchMCPPath is (serveMCP), a
-// gateway key's limit holding each look (reserveFor).
+// gateway key's limit holding each look (reserveFor). read_video, for a
+// model that sees, is beside it (read_video_mcp.go).
 
 // VisionMCPPath is where the image recognition MCP server is served.
 const VisionMCPPath = "/mcp/magpie/vision"
@@ -66,23 +67,47 @@ func (s *Server) visionMCP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) visionMCPCall(r *http.Request, m mcpMessage) (any, map[string]any) {
 	switch m.Method {
 	case "initialize":
+		// what each tool is for comes within the first 250 letters: Codex
+		// shows its model that much until it looks for a tool
+		says := "analyze_image answers in text about an image, for a model or agent that can't see images, or to read a screenshot, chart or diagram, with the model magpie describes images with (Settings → Models → Image recognition)."
+		if videoRefusal(r) == "" {
+			says = "read_video shows you a video file on this computer as frames and sound: call it when you are given a video's path. " + says
+		}
 		return map[string]any{
 			"protocolVersion": mcpVersion(m),
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "magpie-vision", "title": "Magpie Image Recognition", "version": Version},
-			"instructions":    "analyze_image looks at an image with the model magpie describes images with (Settings → Models → Image recognition) and answers in text: for a model or agent that can't see images, or to read a screenshot, chart or diagram.",
+			"instructions":    says,
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": []any{map[string]any{
+		tools := []any{map[string]any{
 			"name":        visionMCPTool,
 			"title":       "Analyze image",
 			"description": "Looks at an image and answers in text: what the prompt asks of it, or, with no prompt, a full description with all its text transcribed. Use it to read screenshots, error dialogs, charts, diagrams and photos when you can't see images yourself.",
 			"inputSchema": visionMCPSchema,
 			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
-		}}}, nil
+		}}
+		// a caller it would refuse isn't shown it
+		if videoRefusal(r) == "" {
+			tools = append(tools, readVideoSpec())
+		}
+		return map[string]any{"tools": tools}, nil
 	case "tools/call":
+		if mcpCallName(m.Params) == readVideoTool {
+			var p struct {
+				Arguments readVideoArgs `json:"arguments"`
+			}
+			if err := json.Unmarshal(m.Params, &p); err != nil {
+				return nil, map[string]any{"code": -32602, "message": "invalid params: " + err.Error()}
+			}
+			res, err := readVideoRun(r, p.Arguments)
+			if err != nil {
+				return toolResult(err.Error(), true), nil
+			}
+			return res, nil
+		}
 		var p struct {
 			Name      string `json:"name"`
 			Arguments struct {
@@ -94,7 +119,7 @@ func (s *Server) visionMCPCall(r *http.Request, m mcpMessage) (any, map[string]a
 			return nil, map[string]any{"code": -32602, "message": "invalid params: " + err.Error()}
 		}
 		if p.Name != visionMCPTool {
-			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " + visionMCPTool}
+			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " + visionMCPTool + " and " + readVideoTool}
 		}
 		said, err := s.visionMCPRun(r, strings.TrimSpace(p.Arguments.Image), strings.TrimSpace(p.Arguments.Prompt))
 		if err != nil {

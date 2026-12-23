@@ -206,7 +206,7 @@ func TestVisionBridgePassesLines(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"analyze_image","arguments":{"image":"shots/a.png","prompt":"what"}}}` + "\n")
 	var out bytes.Buffer
-	if err := serveVision(in, &out, srv.URL, wd, nil); err != nil {
+	if err := serveVision(in, &out, srv.URL, wd, wd, nil); err != nil {
 		t.Fatal(err)
 	}
 	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 2 || !strings.Contains(out.String(), `"id":2`) {
@@ -221,7 +221,7 @@ func TestVisionBridgePassesLines(t *testing.T) {
 
 	out.Reset()
 	srv.Close()
-	if err := serveVision(strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/list"}`+"\n"), &out, srv.URL, "", nil); err != nil {
+	if err := serveVision(strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/list"}`+"\n"), &out, srv.URL, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), `"id":7`) || !strings.Contains(out.String(), "Magpie Image Recognition can't be reached") {
@@ -316,11 +316,14 @@ func TestVisionBridgeReadsWSLPaths(t *testing.T) {
 	}
 }
 
-// Only analyze_image's relative path is made the folder's: an absolute
-// path, the home's, a URL, a drive, another tool and another method go as
-// written, byte for byte.
-func TestImageFromLeavesTheRest(t *testing.T) {
+// Only analyze_image's and read_video's relative path is made the
+// folder's: an absolute path, the home's, a URL, a drive, another tool,
+// another argument and another method go as written, byte for byte.
+func TestPathFromLeavesTheRest(t *testing.T) {
 	wd := t.TempDir()
+	imageFrom := func(b []byte, wd string, toLocal func(string) string) []byte {
+		return pathFrom(b, "analyze_image", "image", wd, toLocal)
+	}
 	call := func(name, image string) string {
 		return `{"jsonrpc":"2.0","id":"x-1","method":"tools/call","params":{"name":"` + name + `","arguments":{"image":"` + image + `"}}}`
 	}
@@ -350,6 +353,87 @@ func TestImageFromLeavesTheRest(t *testing.T) {
 	}
 	if err := json.Unmarshal(got, &m); err != nil || m.ID != "x-1" || m.Params.Arguments.Image != filepath.Join(wd, "a.png") {
 		t.Fatalf("relative: %s", got)
+	}
+}
+
+// read_video's path is the agent's own folder's when the agent started
+// this program, a Linux agent's is mapped, and behind the MCP router,
+// which runs it in a folder of its own, a relative one goes as written
+// for the gateway to refuse rather than be another file.
+func TestVisionBridgeReadsVideoPaths(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var call struct {
+			ID     int
+			Params struct {
+				Arguments struct {
+					Path  string
+					Start float64
+				}
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&call); err != nil || call.Params.Arguments.Start != 1.5 {
+			t.Errorf("request: %v %+v", err, call)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": call.ID, "result": call.Params.Arguments.Path})
+	}))
+	defer srv.Close()
+	t.Setenv("MAGPIE_GATEWAY", srv.URL)
+	wd := t.TempDir()
+	const share = `\\wsl$\Magpie-Test`
+	wsl := func(p string) string { return share + strings.ReplaceAll(p, "/", `\`) }
+	line := func(p string) io.Reader {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "read_video", "arguments": map[string]any{"path": p, "start": 1.5}}})
+		return bytes.NewReader(append(b, '\n'))
+	}
+	abs := filepath.Join(wd, "abs.mp4")
+	for _, c := range []struct {
+		name, path, want string
+		serve            func(in io.Reader, out io.Writer) error
+	}{
+		{"the agent's own, relative", "clips/a.mp4", filepath.Join(wd, "clips", "a.mp4"), func(in io.Reader, out io.Writer) error { return serveVision(in, out, srv.URL, wd, wd, nil) }},
+		{"the agent's own, whole", abs, abs, func(in io.Reader, out io.Writer) error { return serveVision(in, out, srv.URL, wd, wd, nil) }},
+		{"a Linux agent's", "/home/me/a.mp4", share + `\home\me\a.mp4`, func(in io.Reader, out io.Writer) error { return serveVision(in, out, srv.URL, wd, wd, wsl) }},
+		{"the router's, relative", "clips/a.mp4", "clips/a.mp4", func(in io.Reader, out io.Writer) error { return Serve("vision")(in, out, wd) }},
+		{"the router's, whole", abs, abs, func(in io.Reader, out io.Writer) error { return Serve("vision")(in, out, wd) }},
+	} {
+		var out bytes.Buffer
+		if err := c.serve(line(c.path), &out); err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Result string }
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Result != c.want {
+			t.Errorf("%s: the gateway saw %q, want %q", c.name, got.Result, c.want)
+		}
+	}
+}
+
+// A call the agent gives up on ends at the gateway, which ends the program
+// decoding its video, and gets no answer.
+func TestVisionBridgeEndsACancelledCall(t *testing.T) {
+	asked, ended := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		close(asked)
+		<-r.Context().Done()
+		close(ended)
+	}))
+	defer srv.Close()
+	in, agent := io.Pipe()
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- serveVision(in, &out, srv.URL, "", "", nil) }()
+	io.WriteString(agent, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"read_video","arguments":{"path":"/a.mp4"}}}`+"\n")
+	<-asked
+	io.WriteString(agent, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}`+"\n")
+	select {
+	case <-ended:
+	case <-time.After(time.Minute):
+		t.Error("the gateway's request went on")
+		srv.CloseClientConnections()
+	}
+	agent.Close()
+	if err := <-done; err != nil || out.Len() != 0 {
+		t.Fatalf("%v, answered %q", err, out.String())
 	}
 }
 

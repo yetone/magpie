@@ -9,7 +9,8 @@
 // Search, which an agent is given as a command as it is Magpie Browser
 // (lutra_fs on Discord: the search was an address in Settings alone).
 // `magpie mcp vision` is image recognition's (gateway.VisionMCPPath), the
-// Library's Magpie Image Recognition (matrix0487 on Discord, #4653).
+// Library's Magpie Image Recognition (matrix0487 on Discord, #4653), with
+// read_video beside it.
 // `magpie mcp memory` is memory's (gateway.MemoryMCPPath), sent with the
 // folder the agent started it in, for the project its memories are kept
 // for, and the client name the agent gave at initialize, for which agent
@@ -77,7 +78,7 @@ func RunVision(args []string) error {
 		return err
 	}
 	wd, _ := os.Getwd()
-	return serveVision(os.Stdin, os.Stdout, gatewayBase(), wd, toLocal)
+	return serveVision(os.Stdin, os.Stdout, gatewayBase(), wd, wd, toLocal)
 }
 
 // RunMemory serves the memory MCP server on stdin and stdout until stdin
@@ -304,10 +305,15 @@ func serveSearch(in io.Reader, out io.Writer, base string) error {
 
 // serveVision passes each line to the gateway's image recognition server.
 // A message may hold an image as a data URL, up to what the gateway takes
-// (32 MiB), and a look by a slow model takes minutes.
-func serveVision(in io.Reader, out io.Writer, base, wd string, toLocal func(string) string) error {
+// (32 MiB), and a look by a slow model takes minutes. A relative path is
+// in wd for analyze_image and in videos for read_video, "" where the
+// caller's folder isn't known. A call its agent gives up on ends at the
+// gateway too, with the program decoding its video.
+func serveVision(in io.Reader, out io.Writer, base, wd, videos string, toLocal func(string) string) error {
 	return relay(in, &bridge{base: base, path: gateway.VisionMCPPath, title: "Magpie Image Recognition", client: &http.Client{Timeout: 5 * time.Minute}, out: out,
-		most: 32 << 20, fix: func(b []byte) []byte { return imageFrom(b, wd, toLocal) }})
+		most: 32 << 20, cancel: true, fix: func(b []byte) []byte {
+			return pathFrom(pathFrom(b, "analyze_image", "image", wd, toLocal), "read_video", "path", videos, toLocal)
+		}})
 }
 
 // serveMemory passes each line to the gateway's memory server, with wd,
@@ -378,32 +384,32 @@ func clientName(b []byte) string {
 	return n
 }
 
-// imageFrom gives the gateway a path it can open. An absolute Linux
-// path is mapped first, and a relative path uses the bridge's cwd.
-func imageFrom(b []byte, wd string, toLocal func(string) string) []byte {
+// pathFrom gives the gateway a path it can open in arg of a call of tool.
+// An absolute Linux path is mapped first, and a relative path is in wd.
+func pathFrom(b []byte, tool, arg, wd string, toLocal func(string) string) []byte {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(b, &m) != nil || string(m["method"]) != `"tools/call"` {
 		return b
 	}
 	var p map[string]json.RawMessage
 	var a map[string]json.RawMessage
-	var name, image string
-	if json.Unmarshal(m["params"], &p) != nil || json.Unmarshal(p["name"], &name) != nil || name != "analyze_image" ||
-		json.Unmarshal(p["arguments"], &a) != nil || json.Unmarshal(a["image"], &image) != nil {
+	var name, path string
+	if json.Unmarshal(m["params"], &p) != nil || json.Unmarshal(p["name"], &name) != nil || name != tool ||
+		json.Unmarshal(p["arguments"], &a) != nil || json.Unmarshal(a[arg], &path) != nil {
 		return b
 	}
-	image = strings.TrimSpace(image)
-	local := image
+	path = strings.TrimSpace(path)
+	local := path
 	if toLocal != nil {
-		local = wslFilePath(image, toLocal)
+		local = wslFilePath(path, toLocal)
 	}
-	if local == image {
-		if wd == "" || image == "" || filepath.IsAbs(image) || strings.HasPrefix(image, "~") || strings.Contains(image[:min(len(image), 12)], ":") {
+	if local == path {
+		if wd == "" || path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~") || strings.Contains(path[:min(len(path), 12)], ":") {
 			return b // absolute, the home's, or a URL (data:, http:, file:) or a drive (C:)
 		}
-		local = filepath.Join(wd, image)
+		local = filepath.Join(wd, path)
 	}
-	a["image"], _ = json.Marshal(local)
+	a[arg], _ = json.Marshal(local)
 	p["arguments"], _ = json.Marshal(a)
 	m["params"], _ = json.Marshal(p)
 	out, err := json.Marshal(m)
@@ -452,13 +458,13 @@ func relay(in io.Reader, s *bridge) error {
 		if s.fix != nil {
 			body = s.fix(body)
 		}
-		if s.stream && m.Method == "notifications/cancelled" {
+		if (s.stream || s.cancel) && m.Method == "notifications/cancelled" {
 			s.cancelNotification(m.Params)
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		untrack := func() {}
-		if s.stream && len(m.ID) > 0 {
+		if (s.stream || s.cancel) && len(m.ID) > 0 {
 			untrack = s.track(m.ID, cancel)
 		}
 		wg.Add(1)
@@ -489,12 +495,13 @@ func relay(in io.Reader, s *bridge) error {
 // header, when set, adds to each request's headers. stream, when set, asks
 // for Streamable HTTP SSE responses and writes each event (such as
 // notifications/progress) to out as it arrives, cancelling in-flight HTTP
-// calls on notifications/cancelled. keepSession, when set, sends on every
+// calls on notifications/cancelled; cancel does only the cancelling.
+// keepSession, when set, sends on every
 // request the Mcp-Session-Id the server answered initialize with, and
 // initialized, when set, is told it once initialize is answered.
 type bridge struct {
 	base, path, title, session string
-	stream                     bool
+	stream, cancel             bool
 	keepSession                bool
 	initialized                func(sid string)
 	sidMu                      sync.Mutex

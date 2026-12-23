@@ -9321,7 +9321,7 @@ A model that can see still gets the image itself, not a description.
 
 ## Image recognition MCP server
 
-Image recognition is also an MCP server (Streamable HTTP) with one analyze_image tool, which reads an image with the Image recognition model. The address is on the Image recognition MCP server row; by default:
+Image recognition is also an MCP server (Streamable HTTP) with an analyze_image tool, which reads an image with the Image recognition model, and a read_video tool, below. The address is on the Image recognition MCP server row; by default:
 
 ```
 http://127.0.0.1:3425/mcp/magpie/vision
@@ -9331,6 +9331,8 @@ http://127.0.0.1:3425/mcp/magpie/vision
 2. **Call analyze_image.** image is an http(s) URL, a data URL, or an absolute path to a file on this computer (`~/` and `file://` taken, up to 20 MB). An optional prompt asks a question about the image; without one, the image is described.
 
 A file path works only for a caller on this computer. From another computer (with magpie shared on the local network), send a gateway key as `Authorization: Bearer <key>` and the image as a URL or data URL. With Image recognition off, or no model that sees, the tool answers with an error that says where to pick one.
+
+**read_video** lets a model that can see look at a video file on this computer itself, when its agent can't send it one: a video dropped into Codex reaches the model as a path. It gives the model still frames with their times and the sound as audio, at most 32 frames and 60 seconds of sound a call; start, end and fps pick the part to look at. Some agents and models drop the sound. It needs no Image recognition model. macOS reads what it can decode itself (MP4 and MOV with H.264 or HEVC); Windows and Linux need ffmpeg installed. Only an agent on the computer magpie runs on can use it.
 
 ## Generating images and videos
 

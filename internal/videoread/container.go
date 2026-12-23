@@ -1,0 +1,73 @@
+package videoread
+
+import (
+	"bytes"
+	"encoding/binary"
+	"slices"
+)
+
+// Kind is a video container, told by a file's own bytes: its name says
+// nothing, and a decoder left to guess takes a playlist, or a list of files
+// to join, for a video and opens what that names.
+type Kind int
+
+const (
+	notVideo  Kind = iota
+	mp4            // MP4, M4V, 3GP: ISO base media
+	quickTime      // MOV
+	matroska       // MKV, WebM
+	avi
+)
+
+// sniffBytes is how much of a file's start tells its container.
+const sniffBytes = 4096
+
+// stills are the ISO base media brands of pictures: HEIC, AVIF, Canon's raw.
+var stills = []string{"heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "avif", "avis", "crx "}
+
+// sniff is the container head, the start of a file, begins.
+func sniff(head []byte) Kind {
+	if len(head) < 12 {
+		return notVideo
+	}
+	switch string(head[4:8]) {
+	case "ftyp":
+		switch brand := string(head[8:12]); {
+		case brand == "qt  ":
+			return quickTime
+		case slices.Contains(stills, brand):
+			return notVideo
+		}
+		return mp4
+	case "moov", "mdat", "wide", "free", "skip", "pnot":
+		// a QuickTime file from before there was an ftyp: its first box's
+		// length is what tells it from text that has the word there
+		if n := binary.BigEndian.Uint32(head); n == 1 || n >= 8 && head[0] < 0x20 {
+			return quickTime
+		}
+		return notVideo
+	}
+	if string(head[:4]) == "RIFF" && string(head[8:12]) == "AVI " {
+		return avi
+	}
+	if bytes.HasPrefix(head, []byte{0x1a, 0x45, 0xdf, 0xa3}) {
+		// EBML: its DocType (0x4282) says of what
+		if i := bytes.Index(head, []byte{0x42, 0x82}); i > 0 && i+3 < len(head) {
+			if doc := head[i+3:]; bytes.HasPrefix(doc, []byte("webm")) || bytes.HasPrefix(doc, []byte("matroska")) {
+				return matroska
+			}
+		}
+	}
+	return notVideo
+}
+
+// mime is what AVFoundation is told the file is: opened by its inode, it has
+// no name to go by.
+func (k Kind) mime() string {
+	return map[Kind]string{mp4: "video/mp4", quickTime: "video/quicktime", matroska: "video/x-matroska", avi: "video/avi"}[k]
+}
+
+// demuxer is ffmpeg's name for the container.
+func (k Kind) demuxer() string {
+	return map[Kind]string{mp4: "mov", quickTime: "mov", matroska: "matroska", avi: "avi"}[k]
+}

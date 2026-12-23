@@ -103,6 +103,12 @@ func (f *fakeTools) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"type": "object", "required": []string{"query"},
 				"properties": map[string]any{"query": map[string]any{"type": "string"}, "deep": map[string]any{"type": "boolean"}}}},
 		}}
+	case m.Method == "tools/list" && r.URL.Path == gateway.VisionMCPPath:
+		result = map[string]any{"tools": []any{
+			map[string]any{"name": "read_video", "description": "Shows you a video file.", "inputSchema": map[string]any{
+				"type": "object", "required": []string{"path"},
+				"properties": map[string]any{"path": map[string]any{"type": "string"}, "fps": map[string]any{"type": "number"}}}},
+		}}
 	case m.Method == "tools/list":
 		result = map[string]any{"tools": []any{}}
 	case m.Method == "tools/call" && f.call != nil:
@@ -338,6 +344,49 @@ func TestToolWaitsOnWhatIsStillMade(t *testing.T) {
 	saved := filesIn(t, filepath.Join(dir, "clips"))
 	if len(saved) != 1 || filepath.Ext(saved[0]) != ".mp4" || !strings.Contains(out, "saved") {
 		t.Fatalf("saved %v, printed %q", saved, out)
+	}
+}
+
+// read_video's frames and sound are saved as what they are, numbered in
+// the order they came, and what it says of them is printed.
+func TestToolSavesAVideosFramesAndSound(t *testing.T) {
+	f, dir := toolHere(t)
+	jpg, wav := []byte("\xff\xd8\xff\xe0frame"), []byte("RIFF\x04\x00\x00\x00WAVEfmt sound")
+	f.call = func(name string, args map[string]any) map[string]any {
+		if name != "read_video" || args["path"] != "/v.mp4" || args["fps"] != 2.5 {
+			t.Errorf("asked %s %v", name, args)
+		}
+		block := func(kind, mime string, b []byte) any {
+			return map[string]any{"type": kind, "mimeType": mime, "data": base64.StdEncoding.EncodeToString(b)}
+		}
+		text := func(s string) any { return map[string]any{"type": "text", "text": s} }
+		return map[string]any{"content": []any{text("The video is 8 s long"), text("Frame 1: 0.000 s"), block("image", "image/jpeg", jpg),
+			text("Frame 2: 0.400 s"), block("image", "image/jpeg", jpg), text("Sound: 0.000 s to 8.000 s"), block("audio", "audio/wav", wav)}}
+	}
+	out, err := runOut(t, "tool", "read_video", "/v.mp4", "--fps", "2.5", "-o", "frames/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "The video is 8 s long") || !strings.Contains(out, "Frame 2: 0.400 s") {
+		t.Errorf("printed %q", out)
+	}
+	saved := filesIn(t, filepath.Join(dir, "frames"))
+	if len(saved) != 3 {
+		t.Fatalf("saved %v", saved)
+	}
+	exts := map[string]int{}
+	for _, n := range saved {
+		b, err := os.ReadFile(filepath.Join(dir, "frames", n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		exts[filepath.Ext(n)]++
+		if want := map[string][]byte{".jpg": jpg, ".wav": wav}[filepath.Ext(n)]; !bytes.Equal(b, want) {
+			t.Errorf("%s holds %q", n, b)
+		}
+	}
+	if exts[".jpg"] != 2 || exts[".wav"] != 1 {
+		t.Errorf("saved %v", saved)
 	}
 }
 

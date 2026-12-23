@@ -39,9 +39,9 @@ const toolUsage = `usage:
 
   A parameter is --<param> <value> or --<param>=<value> (- and _ alike); a list
   parameter is given once per item. The words left over are the tool's one required
-  text (generate_image's prompt, web_search's query, analyze_image's image), else its
-  prompt. A file named in a parameter is read by magpie on this computer.
-  An image or video the tool makes is saved: -o names a file or a folder (with --n 2 or
+  text (generate_image's prompt, web_search's query, analyze_image's image,
+  read_video's path), else its prompt. A file named in a parameter is read by magpie on this computer.
+  An image, video or sound the tool gives is saved: -o names a file or a folder (with --n 2 or
   more a number is added to the name), else it goes in this folder, named from the
   prompt; a file that is there is never written over. Text is printed. --json prints
   the tool's answer as it came and saves nothing.
@@ -54,6 +54,7 @@ const toolUsage = `usage:
   e.g. magpie tool generate_image "a magpie on a branch, watercolour" --size 1536x1024 -o hero.png
        magpie tool generate_image --n 2 --quality high --background transparent "an app icon"
        magpie tool analyze_image ./shot.png --prompt "what does the error say?"
+       magpie tool read_video ./clip.mp4 --start 12 --end 13 --fps 20 -o frames/
        magpie tool web_search "go 1.27 release notes"`
 
 // toolAgent is the User-Agent the calls go with: magpie's own, as the
@@ -844,17 +845,17 @@ type made struct {
 	url  string
 }
 
-// saveMade saves the images and videos answer a brings, at output (a file
+// saveMade saves the images, videos and sound answer a brings, at output (a file
 // or a folder) or in this folder: the paths saved.
 func saveMade(g *toolGateway, a toolAnswer, output, prompt string) ([]string, error) {
 	var inline [][]byte
 	for _, c := range a.Content {
-		if c.Type != "image" && c.Type != "video" {
+		if c.Type != "image" && c.Type != "video" && c.Type != "audio" {
 			continue
 		}
 		b, err := base64.StdEncoding.DecodeString(c.Data)
 		if err != nil {
-			return nil, fmt.Errorf("an image came back broken: %v", err)
+			return nil, fmt.Errorf("the %s came back broken: %v", c.Type, err)
 		}
 		inline = append(inline, b)
 	}
@@ -931,6 +932,8 @@ func madeExt(data []byte) string {
 		return ".webm"
 	case strings.HasPrefix(ct, "video/"):
 		return ".mp4"
+	case ct == "audio/wave":
+		return ".wav"
 	}
 	return ".png"
 }

@@ -554,6 +554,19 @@ func ownRoute(s *Server) string {
 	return ""
 }
 
+// readsVideo is whether tool on s is magpie's own read_video, whether s
+// is the program that passes calls on to the gateway's route or is given
+// as that route's address.
+func readsVideo(s *Server, tool string) bool {
+	route := ownRoute(s)
+	if s.Remote() {
+		if u, err := url.Parse(s.URL); err == nil {
+			route = strings.TrimRight(u.Path, "/")
+		}
+	}
+	return gateway.IsReadVideo(route, tool)
+}
+
 // wantsCaller is whether a call of tool on s is made with the calling
 // agent's roots and name (imageMeta): magpie's image and memory servers,
 // and Magpie Artifacts' publish, which keeps who published a version and
@@ -614,6 +627,9 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 				if json.Unmarshal(t["name"], &name) != nil || name == "" || slices.Contains(s.DisabledTools, name) {
 					continue
 				}
+				if readsVideo(s, name) && gateway.HubVideoRefusal(ctx) != "" {
+					continue
+				}
 				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Client: wantsClient(s), Wait: s.callWait()})
 			}
 		}()
@@ -656,6 +672,13 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 	}
 	if slices.Contains(s.DisabledTools, tool) {
 		return nil, errors.New("the tool is turned off in magpie's Library")
+	}
+	// the router asks the gateway for it as this computer's own, so who
+	// asked is judged here, where every way to the router's tools passes
+	if readsVideo(s, tool) {
+		if why := gateway.HubVideoRefusal(ctx); why != "" {
+			return nil, errors.New(why)
+		}
 	}
 	var meta map[string]any
 	if wantsCaller(s, tool) {

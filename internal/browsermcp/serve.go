@@ -21,8 +21,11 @@ func Serve(name string) func(in io.Reader, out io.Writer, wd string) error {
 	case "search":
 		return func(in io.Reader, out io.Writer, _ string) error { return serveSearch(in, out, gatewayBase()) }
 	case "vision":
+		// wd is the router's, not the folder of the agent that asks: a
+		// relative path of a video would be another file, so read_video
+		// asks for a whole one
 		return func(in io.Reader, out io.Writer, wd string) error {
-			return serveVision(in, out, gatewayBase(), wd, nil)
+			return serveVision(in, out, gatewayBase(), wd, "", nil)
 		}
 	case "memory":
 		return func(in io.Reader, out io.Writer, wd string) error { return serveMemory(in, out, gatewayBase(), wd) }

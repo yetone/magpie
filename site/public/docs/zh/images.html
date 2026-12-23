@@ -186,13 +186,14 @@
     <p>每张图只描述一次，描述会被缓存，Agent 每轮重发同一张图时不会重复花钱。一个请求里的多张图同时描述，最多 4 张并行。模型旁边可以选思考强度，不选时用该模型最低的一档。</p>
     <p>能看图的模型收到的仍是原图，不经过描述。</p>
     <h2 id="mcp"><a class="anchor" href="#mcp">识图 MCP 服务器</a></h2>
-    <p>识图也是一个 MCP 服务器（Streamable HTTP），只有一个 analyze_image 工具，用识图模型读图。地址在 <span class="ui">识图 MCP 服务器</span> 一行，默认是：</p>
+    <p>识图也是一个 MCP 服务器（Streamable HTTP），其中 analyze_image 工具用识图模型读图，read_video 工具见下文。地址在 <span class="ui">识图 MCP 服务器</span> 一行，默认是：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="img-mcp">复制</button><pre id="img-mcp">http://127.0.0.1:3425/mcp/magpie/vision</pre></div>
     <ol class="steps">
       <li><b>把地址作为 MCP 服务器添加到 Agent</b>Cursor、Claude Desktop 或任何支持 Streamable HTTP 的 Agent 都行。</li>
       <li><b>调用 analyze_image</b>image 可以是 http(s) URL、data URL，或本机文件的绝对路径（支持 <code>~/</code> 和 <code>file://</code>，最大 20 MB）。可选的 prompt 用来就图片提问；不给时就描述图片。</li>
     </ol>
     <p>本机文件路径只对本机的调用有效。从其他电脑访问时（magpie 开着局域网共享），以 <code>Authorization: Bearer &lt;key&gt;</code> 发送网关密钥，图片用 URL 或 data URL。识图模型关闭或没有能看图的模型时，工具会返回错误，说明去哪里选。</p>
+    <p><b>read_video</b> 让能看图的模型自己看本机上的视频文件，适合 Agent 不能把视频直接发给模型的情况：拖进 Codex 的视频，模型收到的只是一个路径。它返回带时间的画面和声音，每次最多 32 帧画面和 60 秒声音，用 start、end 和 fps 指定看哪一段、每秒看几帧。有些 Agent 和模型会丢掉声音。它不需要识图模型。macOS 能读系统自己能解码的视频（H.264 或 HEVC 的 MP4、MOV）；Windows 和 Linux 需要先装好 ffmpeg。只有和 magpie 在同一台电脑上的 Agent 能用。</p>
     <h2 id="draw"><a class="anchor" href="#draw">生成图片和视频</a></h2>
     <p>Magpie Image 是 magpie 自带的 MCP 工具（<code>magpie mcp image</code>，stdio），在 <span class="ui">资源库</span> 里添加给 Agent，也可以在 <span class="ui">设置</span> › <span class="ui">模型</span> › <span class="ui">生图模型</span> 里点 <span class="ui">把 Magpie Image 添加给 Agent…</span>。它有三个工具：</p>
     <ul><li><b>generate_image：</b>按提示词生成图片，或用 reference_images 编辑、合成图片。可选 size（如 1024x1024 或 16:9）、n（1 到 4 张）、quality、background。</li><li><b>generate_video：</b>按提示词生成 1 到 15 秒的短视频，可以给一张图作为第一帧，或给参考图。</li><li><b>generation_result：</b>图片或视频还没做完时，用返回的 id 等它完成，拿到保存位置。</li></ul>

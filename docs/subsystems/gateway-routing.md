@@ -5109,8 +5109,8 @@ covered by `TestDescriptionSurvivesGatewayRestart` and
 
 `VisionMCPPath`, `/mcp/magpie/vision`, serves the model that describes
 images to a model that can't see them (`seer`: Settings › Models › Image
-recognition, else `AutoVision`'s) as an MCP server with one `analyze_image`
-tool (JonahFu on X). `serveMCP` is shared with the web search server, so it
+recognition, else `AutoVision`'s) as an MCP server with an `analyze_image`
+tool (JonahFu on X); its other tool is `read_video`, below. `serveMCP` is shared with the web search server, so it
 is answered, guarded and Origin-checked the same way, with a 32 MB body so
 an image fits as a data URL, and each call reserves the calling key's limit
 (`budget.Reserve`). The tool takes `image` and an optional `prompt`. With no
@@ -5131,6 +5131,61 @@ that says where to pick one. Settings › Models shows the address
 Covered by `TestVisionMCPAnalyzesImage`, `TestVisionMCPWithNoSeer`,
 `TestVisionMCPGuarded`, `TestVisionMCPHeldToKeyLimit` and
 `vision-mcp.test.cjs`.
+
+### Reading a video
+
+`read_video` ([`read_video_mcp.go`](../../internal/gateway/read_video_mcp.go))
+lets an agent's own model look at a video file: ChatGPT takes no video from
+Codex, and one dropped into Codex reaches the model as a path in the text
+(kakzyanaba, gpt666666 and hohopat1 on X; #9958, #10080, #10156). It asks no
+model of magpie's, so it needs none set up. magpie never looks for a path in
+a prompt, and Codex's own `video_read` is still relayed as it was sent.
+
+- **Takes:** `path`, and optionally `start` and `end` in seconds and `fps`.
+  With no `fps` it is 1, or as much less as spreads 32 frames over the range,
+  so a first look covers the whole video.
+- **Gives:** a text block that says what was read, then a text block with
+  each frame's number and time before its JPEG, then the sound as a 16 kHz
+  mono WAV block. The numbers hold on a translated route, which puts the
+  pictures after all the text. The times are those the frames come on screen
+  at, read from the file. There is no `structuredContent`: Codex gives its
+  model that alone when it is there. The text says that the sound may not
+  have arrived, since some apps and models drop audio, so a model doesn't
+  tell of what it never heard.
+- **Limits of one call:** 32 frames, 768 px on the longer side, 60 s of sound
+  and 8 MB as base64 (the constants of
+  [`internal/videoread`](../../internal/videoread/videoread.go)). A call cut
+  short by one says the range and rate it did return and how to ask for the
+  rest.
+- **Refused:** a caller that isn't `local` (another computer, a proxy or a
+  tunnel), a web page, an artifact page, and a gateway key held to models,
+  accounts or a spend limit (`videoRefusal`, before anything is said of the
+  path). Such a caller isn't listed the tool either, except at
+  `/mcp/run/magpie-vision`, where `ServeRun` passes on what the program
+  lists and refuses the call (`HeldFromVideo`). A URL, a relative path, a
+  folder, a pipe or device, and content whose bytes aren't MP4, MOV, MKV,
+  WebM or AVI (`sniff`) are refused too.
+- **The file read is the file checked:** it is opened once, judged through
+  that descriptor, and decoded by a name for what was opened, not by its
+  path (`source.pin`): `/.vol/<device>/<inode>` on macOS, or a private copy
+  on a disk without such names; the descriptor itself on Linux; on Windows
+  the path the open handle gives, held against being replaced.
+- **Decoders:** AVFoundation through `osascript` on macOS, for H.264, HEVC
+  and what else that Mac decodes, with references to other files forbidden;
+  the user's own `ffmpeg` and `ffprobe` on Windows and Linux, told the
+  demuxer the bytes call for, the `file` protocol only and no external
+  references. Without them the tool says that it needs ffmpeg. Media
+  Foundation isn't used, and macOS says that it can't decode WebM or, on
+  most Macs, AV1. Rotation is applied and HDR is brought to sRGB; an ffmpeg
+  too old to do that has the text say the colours look pale.
+- **Bounds:** two reads decode at a time, each at most 100 s in all and
+  2 GiB a process (`tree.RSS`), and the process ends with the request.
+
+Covered by [`internal/videoread`](../../internal/videoread/videoread_test.go)'s
+tests, each on both decoders where they are there, `TestReadVideo*`,
+`TestHubVideoRefusal`, `TestHeldFromVideo`, `TestVideoSays`,
+`TestVisionBridgeReadsVideoPaths`, `TestVisionBridgeEndsACancelledCall`,
+`TestRunGivesNoHeldKeyReadVideo` and `TestToolSavesAVideosFramesAndSound`.
 
 ## Image generation as an MCP server
 
@@ -5248,7 +5303,8 @@ reached its chats (ferock on Discord). A server is listed while an agent
 mounting it would get working tools: `magpie-web-search` while
 plugins/search serves and something searches (`canSearch`, so Off in
 Settings › Models › Web search with no search API leaves it out),
-`magpie-vision` while a model sees (`seer`, not Off), `magpie-image` while
+`magpie-vision` while a model sees (`seer`, not Off; with none, `read_video`
+still works for an agent given the server in the Library), `magpie-image` while
 a model draws (`drawer`, not Off), and `magpie-tools` while plugins/tools
 serves and a plugin that is on gives a tool (`plugin.ToolsOn`; a note that
 can't be read lists it, and its `tools/list` tells). The list holds no
