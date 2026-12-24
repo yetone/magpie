@@ -2,6 +2,7 @@ package backup
 
 import (
 	"encoding/json"
+	"net"
 	"strings"
 	"testing"
 
@@ -136,12 +137,25 @@ func TestUpdateHookStaysHome(t *testing.T) {
 // group. An older magpie, which doesn't know groups, reads one as its
 // first proxy; what it writes back (the same entry, no members) leaves
 // the group a group here, and an address it changed makes it that proxy.
+//
+// Both proxies take connections: a group's members are measured in the
+// background as it is first used, and of two that take none the one
+// refused first would be the group's first.
 func TestFailoverGroupInABackup(t *testing.T) {
 	home(t)
+	var addr [2]string
+	for i := range addr {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		addr[i] = l.Addr().String()
+	}
 	s := settings.Load()
 	s.Proxies = []settings.NamedProxy{
-		{ID: "px1", Name: "Home", URL: "http://10.0.0.1:8080", User: "me", Pass: "hunter2"},
-		{ID: "px2", Name: "Office", URL: "http://10.0.0.2:8080"},
+		{ID: "px1", Name: "Home", URL: "http://" + addr[0], User: "me", Pass: "hunter2"},
+		{ID: "px2", Name: "Office", URL: "http://" + addr[1]},
 		{ID: "px3", Name: "Either", Members: []string{"px1", "px2"}},
 	}
 	if err := settings.Save(s); err != nil {
@@ -160,7 +174,7 @@ func TestFailoverGroupInABackup(t *testing.T) {
 	}
 	raw, _ := json.Marshal(*b.Proxies)
 	var old []older
-	if err := json.Unmarshal(raw, &old); err != nil || len(old) != 3 || old[2].URL != "http://10.0.0.1:8080" || old[2].User != "me" || old[2].Pass != "hunter2" {
+	if err := json.Unmarshal(raw, &old); err != nil || len(old) != 3 || old[2].URL != "http://"+addr[0] || old[2].User != "me" || old[2].Pass != "hunter2" {
 		t.Fatalf("an older magpie reads the group as %+v (%v)", old, err)
 	}
 	home(t)
@@ -171,7 +185,7 @@ func TestFailoverGroupInABackup(t *testing.T) {
 	if !g.IsGroup() || len(g.Members) != 2 || g.Members[1] != "px2" {
 		t.Fatalf("restored: %+v", g)
 	}
-	if u, err := netproxy.Parse("@px3"); err != nil || u.Host != "10.0.0.1:8080" {
+	if u, err := netproxy.Parse("@px3"); err != nil || u.Host != addr[0] {
 		t.Fatalf("Parse(@px3) = %v, %v", u, err)
 	}
 	back := func(url string) []settings.NamedProxy {
