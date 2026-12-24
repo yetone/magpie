@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,11 +129,76 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out any = map[string]any{}
+	var visitors *artifact.Thread
+	if c.Thread != "" {
+		visitors, err = artifact.VisitorThread(id, c.Thread)
+	}
+	switch {
+	case err != nil:
+	case visitors != nil:
+		out, err = visitorComments(r.Context(), id, visitors, c)
+	default:
+		out, err = s.ownComments(r.Context(), a, who.ID, c)
+	}
+	if err != nil {
+		var ce *artifact.CommentError
+		switch {
+		case errors.As(err, &ce):
+			status := http.StatusBadRequest
+			if ce.Code == "not_found" {
+				status = http.StatusNotFound
+			}
+			artifactAPIError(w, status, ce.Code, ce.Message)
+		case errors.Is(err, artifact.ErrNotFound):
+			artifactAPIError(w, http.StatusNotFound, "unavailable", "the artifact is gone")
+		default:
+			artifactLinkError(w, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// artifactLinkError answers a failure that may be the share site's: the
+// shell says one that can't be reached in the viewer's words.
+func artifactLinkError(w http.ResponseWriter, err error) {
+	if artifact.LinkAway(err) {
+		artifactAPIError(w, http.StatusBadGateway, "link_unreachable", err.Error())
+		return
+	}
+	artifactAPIError(w, http.StatusInternalServerError, "upstream_error", err.Error())
+}
+
+// visitorComments does a comments call on t, a thread the artifact's
+// visitors started on its shared link: the viewer answers, resolves and
+// deletes it there. None of it goes to an agent.
+func visitorComments(ctx context.Context, id string, t *artifact.Thread, c artifactCommentCall) (any, error) {
+	switch {
+	case c.Op == "reply" && !c.Send && len(c.Images) == 0:
+		cm, err := artifact.ReplyVisitor(ctx, id, t, c.Text)
+		return map[string]any{"threadId": t.ID, "commentId": cm.ID}, err
+	case c.Op == "resolve":
+		return map[string]any{}, artifact.ResolveVisitor(ctx, id, t, c.Resolved)
+	case c.Op == "delete":
+		return map[string]any{}, artifact.DeleteVisitor(ctx, id, t, c.Comment)
+	}
+	return nil, &artifact.CommentError{Code: "unavailable", Message: "a visitor's comment is answered in words, resolved or deleted"}
+}
+
+// ownComments does a comments call on the viewer's own threads, or lists
+// them with the link's.
+func (s *Server) ownComments(ctx context.Context, a *artifact.Artifact, me string, c artifactCommentCall) (out any, err error) {
+	id := a.ID
+	out = map[string]any{}
 	switch c.Op {
-	case "list":
-		var ts []artifact.Thread
-		if ts, err = artifact.Threads(id); err == nil {
-			out = map[string]any{"threads": artifact.ListThreads(a, ts, c.Version), "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": who.ID, "customAnchors": pageAnchors(a, c.Version)}
+	case "pull", "list":
+		if c.Op == "pull" {
+			artifact.PullVisitors(ctx, id, true)
+		}
+		var ts []artifact.ListedThread
+		var link *artifact.LinkState
+		if ts, link, err = artifact.ListAll(a, c.Version); err == nil {
+			out = map[string]any{"threads": ts, "link": link, "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": me, "customAnchors": pageAnchors(a, c.Version)}
 		}
 	case "can":
 		out = map[string]any{"can": s.commentAgent(a).Can}
@@ -144,7 +210,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		var t artifact.Thread
-		t, err = artifact.StartThread(id, artifact.NewThread{Anchor: c.Anchor, Label: c.Label, Detail: c.Detail, Quote: c.Quote, Version: c.Version, Author: who.ID, Text: c.Text, Images: c.Images, Sent: c.Send})
+		t, err = artifact.StartThread(id, artifact.NewThread{Anchor: c.Anchor, Label: c.Label, Detail: c.Detail, Quote: c.Quote, Version: c.Version, Author: me, Text: c.Text, Images: c.Images, Sent: c.Send})
 		if err == nil {
 			if c.Send {
 				err = s.sendThread(a, t.ID, ag)
@@ -163,7 +229,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		var cm artifact.Comment
-		if cm, err = artifact.ReplyWithImages(id, c.Thread, who.ID, "", c.Text, c.Send, c.Images); err == nil {
+		if cm, err = artifact.ReplyWithImages(id, c.Thread, me, "", c.Text, c.Send, c.Images); err == nil {
 			if c.Send {
 				err = s.sendThread(a, c.Thread, ag)
 			}
@@ -171,7 +237,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 		}
 	case "edit":
 		var cm artifact.Comment
-		if cm, err = artifact.EditComment(id, c.Thread, c.Comment, who.ID, c.Text); err == nil {
+		if cm, err = artifact.EditComment(id, c.Thread, c.Comment, me, c.Text); err == nil {
 			out = map[string]any{"comment": cm}
 		}
 	case "send":
@@ -204,23 +270,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = &artifact.CommentError{Code: "capability_removed", Message: c.Op + " isn't a comments call"}
 	}
-	if err != nil {
-		var ce *artifact.CommentError
-		switch {
-		case errors.As(err, &ce):
-			status := http.StatusBadRequest
-			if ce.Code == "not_found" {
-				status = http.StatusNotFound
-			}
-			artifactAPIError(w, status, ce.Code, ce.Message)
-		case errors.Is(err, artifact.ErrNotFound):
-			artifactAPIError(w, http.StatusNotFound, "unavailable", "the artifact is gone")
-		default:
-			artifactAPIError(w, http.StatusInternalServerError, "upstream_error", err.Error())
-		}
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	return out, err
 }
 
 // artifactCommentImageUpload stores one image attachment for a comment,
@@ -329,9 +379,10 @@ func shellVersions(a *artifact.Artifact) []artifactShellVersion {
 
 // artifactShellEvents is the viewer shell's stream, at
 // <page>/_api/shell?t=<shell token>: {"comments":true} when the threads
-// change, here or in another process, and {"version":n} when a version
-// is published, so a shell showing the newest loads it (a comment sent
-// to the agent ends in one).
+// change, here or in another process, {"link":true} when the shared link
+// or its visitors' comments do, and {"version":n} when a version is
+// published, so a shell showing the newest loads it (a comment sent to the
+// agent ends in one). The link's comments are fetched while it is open.
 func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -367,12 +418,19 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 	if !send("retry: 2000\n: magpie\n\n") {
 		return
 	}
-	newest, stamp := a.Latest().N, artifact.CommentsStamp(id)
+	ctx, leave := context.WithCancel(r.Context())
+	left := make(chan struct{})
+	go func() {
+		defer close(left)
+		artifact.FollowVisitors(ctx, id)
+	}()
+	defer func() { leave(); <-left }()
+	newest, stamp, linkStamp := a.Latest().N, artifact.CommentsStamp(id), artifact.LinkStamp(id)
 	poll := time.NewTicker(artifactPollEvery)
 	defer poll.Stop()
 	beat := time.NewTicker(artifactBeat)
 	defer beat.Stop()
-	const comments = "data: {\"comments\":true}\n\n"
+	const comments, link = "data: {\"comments\":true}\n\n", "data: {\"link\":true}\n\n"
 	for {
 		var line string
 		select {
@@ -385,12 +443,15 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 			case c.Comments:
 				stamp = artifact.CommentsStamp(id)
 				line = comments
+			case c.Link:
+				linkStamp = artifact.LinkStamp(id)
+				line = link
 			case c.Version > newest:
 				newest = c.Version
 				line = fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
 			case c.Version == 0 && c.Paths == nil:
 				// fell behind: the threads again, and the newest version
-				line = comments
+				line = link
 				if a, err := artifact.Get(id); err == nil && a.Latest().N > newest {
 					newest = a.Latest().N
 					line += fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
@@ -405,6 +466,10 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 			if st := artifact.CommentsStamp(id); st != stamp {
 				stamp = st
 				line = comments
+			}
+			if st := artifact.LinkStamp(id); st != linkStamp {
+				linkStamp = st
+				line = link
 			}
 			if err == nil && a.Latest().N > newest {
 				newest = a.Latest().N

@@ -45,11 +45,11 @@
 
   // -- words ------------------------------------------------------------
   var WORDS = {
-    zh: { "Other versions ({n})": "其他版本（{n}）", "Comment": "评论", "Comments": "评论", "Add comments": "添加评论", "Add a comment": "添加评论", "Reply": "回复", "Send to {agent}": "发给 {agent}", "Choose an agent": "选择 agent", "Open": "未解决", "Resolved": "已解决", "Resolve": "解决", "Reopen": "重新打开", "Delete": "删除", "Delete?": "确定删除？", "Edit": "编辑", "Edited": "已编辑", "Attach image": "添加图片", "Remove image": "移除图片", "Mute": "静音", "Unmute": "取消静音", "Allow once": "仅此次允许", "Always allow {tool}": "始终允许 {tool}", "Close": "关闭", "Stop": "停止", "Try again": "重试", "{agent} is working…": "{agent} 正在处理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 没能完成：{error}", "It quit before answering.": "它还没回答就退出了。", "No comments yet": "还没有评论", "No resolved comments": "没有已解决的评论", "Comment on the page": "评论整个页面", "You": "你", "The whole page": "整个页面", "Couldn't post: {error}": "没能发出：{error}", "1 reply": "1 条回复", "{n} replies": "{n} 条回复", "magpie can't be reached": "连不上 magpie", "No agent can take it on this computer": "这台电脑上没有能处理它的 agent", "Save “{name}”?": "保存“{name}”？", "Save": "保存", "Cancel": "取消", "Reading aloud": "正在朗读", "Listening": "正在听", "Let “{name}” take dictation?": "允许“{name}”听写？", "It gets the words you say, never the sound.": "它只拿到你说的文字，拿不到声音。", "Allow": "允许", "Don't allow": "不允许", "Ask": "询问", "Permissions": "权限", "Dictation": "听写", "Let “{name}” use {server}?": "允许“{name}”使用 {server}？", "the artifact “{title}”": "Artifact“{title}”", "It can read all resources of {server}.": "它能读取 {server} 的所有资源。", "It can get all prompts of {server}.": "它能获取 {server} 的所有提示词。", "resources": "资源", "prompts": "提示词", "It can run {tools} as you.": "它能以你的身份运行 {tools}。", "Let “{name}” read the files in {folder}?": "允许“{name}”读取 {folder} 里的文件？", "Files": "文件", "Let “{name}” comment as you?": "允许“{name}”以你的身份评论？", "Clipboard": "剪贴板", "Let “{name}” read your clipboard?": "允许“{name}”读取你的剪贴板？", "Camera": "摄像头", "Microphone": "麦克风", "Location": "位置信息", "MIDI": "MIDI 设备", "Motion sensors": "动作传感器", "Screen share": "屏幕共享", "Speech recognition": "语音识别", "Let “{name}” use {device}?": "允许“{name}”使用{device}？", "Network": "网络访问", "Share": "分享", "Link copied": "已复制链接", "People": "在线成员", "Install as app": "安装为应用", "Install “{name}”?": "安装“{name}”？", "It opens in its own window, always at its newest version.": "它在自己的窗口里打开，总是最新版本。", "Install": "安装", "In Safari, choose File › Add to Dock.": "在 Safari 里选择“文件 › 添加到程序坞”。", "Use the app button in the address bar.": "使用地址栏里的应用按钮。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "这个浏览器不能安装应用。请在 Chrome、Edge 或 Safari 里打开这个页面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由页面保存", "More": "更多", "Theme": "外观", "System": "跟随系统", "Light": "浅色", "Dark": "深色", "Viewport": "视口宽度", "Full": "全宽", "View source": "查看源代码", "Find in page": "页面内查找", "Export HTML": "导出 HTML", "Export ZIP": "导出 ZIP", "Print": "打印", "Rename page…": "重命名页面…", "Rename": "重命名", "Duplicate": "创建副本", "Duplicated": "已创建副本", "Permissions & storage": "权限与存储", "Storage": "存储", "Database": "数据库", "Assets": "资源文件", "Clear data": "清空数据", "Clear assets": "清空资源", "Copy": "复制", "Copied": "已复制", "No matches": "无匹配", "Previous": "上一个", "Next": "下一个", "Dictate": "语音输入", "All": "全部", "Agents": "Agent", "Filter comments": "筛选评论", "Copy comment link": "复制评论链接", "Following {name}": "正在跟随 {name}", "Follow viewer {name}": "跟随 {name}", "Deleted": "已删除", "{n} docs": "{n} 条文档", "{n} files": "{n} 个文件", "Binary file ({size})": "二进制文件（{size}）", "File too large to preview ({size})": "文件过大无法预览（{size}）", "Title": "标题", "Voice call": "语音通话", "Hang up": "挂断", "Speaking": "正在说话", "Thinking": "思考中", "Desktop access": "桌面权限", "Default tier": "默认沙盒", "App tier": "应用访问", "Full tier": "完全访问", "Grant “{name}” {tier} desktop access?": "授予“{name}”{tier}桌面权限？", "Full computer access lets this artifact read/write any file and run commands on this computer.": "完全访问权限允许该 Artifact 读写本机任意文件并执行命令。", "No voice": "没有声音", "No voice: {why}": "没有声音：{why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI 已于 {date} 停用 {model}。请添加另一个供应商，例如 Gemini。", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI 已于 {date} 停用 {model}。请在设置里另选一个模型。", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请添加另一个供应商，例如 Gemini。", "the browser didn't play the reply": "浏览器没有播放这段回复", "Can't hear you": "听不到你", "Can't hear you: {why}": "听不到你说话：{why}", "the microphone isn't allowed": "麦克风没有权限", "no microphone was found": "没有找到麦克风", "the microphone didn't open": "麦克风打不开", "the microphone stopped": "麦克风断开了", "this browser can't use a microphone": "这个浏览器用不了麦克风", "the voice model didn't connect": "语音模型没有连上", "the voice connection ended": "语音连接断开了", "the voice model ended the call; Magpie's Usage says why": "语音模型结束了通话，原因见 Magpie 的用量", "Magpie ended the call: something in it may not be sent": "Magpie 断开了语音：里面有不允许发出的内容", "the voice model answered with an error": "语音模型返回了错误" },
-    "zh-TW": { "Other versions ({n})": "其他版本（{n}）", "Comment": "留言", "Comments": "留言", "Add comments": "新增留言", "Add a comment": "新增留言", "Reply": "回覆", "Send to {agent}": "傳給 {agent}", "Choose an agent": "選擇 agent", "Open": "未解決", "Resolved": "已解決", "Resolve": "解決", "Reopen": "重新開啟", "Delete": "刪除", "Delete?": "確定刪除？", "Edit": "編輯", "Edited": "已編輯", "Attach image": "附加圖片", "Remove image": "移除圖片", "Mute": "靜音", "Unmute": "取消靜音", "Allow once": "僅此次允許", "Always allow {tool}": "永遠允許 {tool}", "Close": "關閉", "Stop": "停止", "Try again": "重試", "{agent} is working…": "{agent} 正在處理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 沒能完成：{error}", "It quit before answering.": "它還沒回答就結束了。", "No comments yet": "還沒有留言", "No resolved comments": "沒有已解決的留言", "Comment on the page": "留言給整個頁面", "You": "你", "The whole page": "整個頁面", "Couldn't post: {error}": "沒能送出：{error}", "1 reply": "1 則回覆", "{n} replies": "{n} 則回覆", "magpie can't be reached": "連不上 magpie", "No agent can take it on this computer": "這台電腦上沒有能處理它的 agent", "Save “{name}”?": "儲存「{name}」？", "Save": "儲存", "Cancel": "取消", "Reading aloud": "正在朗讀", "Listening": "正在聽", "Let “{name}” take dictation?": "允許「{name}」聽寫？", "It gets the words you say, never the sound.": "它只拿到你說的文字，拿不到聲音。", "Allow": "允許", "Don't allow": "不允許", "Ask": "詢問", "Permissions": "權限", "Dictation": "聽寫", "Let “{name}” use {server}?": "允許「{name}」使用 {server}？", "the artifact “{title}”": "Artifact「{title}」", "It can read all resources of {server}.": "它能讀取 {server} 的所有資源。", "It can get all prompts of {server}.": "它能取得 {server} 的所有提示詞。", "resources": "資源", "prompts": "提示詞", "It can run {tools} as you.": "它能以你的身分執行 {tools}。", "Let “{name}” read the files in {folder}?": "允許「{name}」讀取 {folder} 裡的檔案？", "Files": "檔案", "Let “{name}” comment as you?": "允許「{name}」以你的身分留言？", "Clipboard": "剪貼簿", "Let “{name}” read your clipboard?": "允許「{name}」讀取你的剪貼簿？", "Camera": "相機", "Microphone": "麥克風", "Location": "位置資訊", "MIDI": "MIDI 裝置", "Motion sensors": "動作感測器", "Screen share": "螢幕分享", "Speech recognition": "語音辨識", "Let “{name}” use {device}?": "允許「{name}」使用{device}？", "Network": "網路存取", "Share": "分享", "Link copied": "已複製連結", "People": "線上成員", "Install as app": "安裝為應用程式", "Install “{name}”?": "安裝「{name}」？", "It opens in its own window, always at its newest version.": "它在自己的視窗裡開啟，永遠是最新版本。", "Install": "安裝", "In Safari, choose File › Add to Dock.": "在 Safari 裡選擇「檔案 › 加入 Dock」。", "Use the app button in the address bar.": "使用網址列裡的應用程式按鈕。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "這個瀏覽器無法安裝應用程式。請在 Chrome、Edge 或 Safari 裡開啟這個頁面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由頁面儲存", "More": "更多", "Theme": "外觀", "System": "跟隨系統", "Light": "淺色", "Dark": "深色", "Viewport": "視窗寬度", "Full": "全寬", "View source": "檢視原始碼", "Find in page": "在頁面中尋找", "Export HTML": "匯出 HTML", "Export ZIP": "匯出 ZIP", "Print": "列印", "Rename page…": "重新命名頁面…", "Rename": "重新命名", "Duplicate": "建立副本", "Duplicated": "已建立副本", "Permissions & storage": "權限與儲存空間", "Storage": "儲存空間", "Database": "資料庫", "Assets": "資源檔案", "Clear data": "清除資料", "Clear assets": "清除資源", "Copy": "複製", "Copied": "已複製", "No matches": "無符合項目", "Previous": "上一個", "Next": "下一個", "Dictate": "語音輸入", "All": "全部", "Agents": "Agent", "Filter comments": "篩選留言", "Copy comment link": "複製留言連結", "Following {name}": "正在跟隨 {name}", "Follow viewer {name}": "跟隨 {name}", "Deleted": "已刪除", "{n} docs": "{n} 筆文件", "{n} files": "{n} 個檔案", "Binary file ({size})": "二進位檔案（{size}）", "File too large to preview ({size})": "檔案過大無法預覽（{size}）", "Title": "標題", "Voice call": "語音通話", "Hang up": "掛斷", "Speaking": "正在說話", "Thinking": "思考中", "Desktop access": "桌面權限", "Default tier": "預設沙盒", "App tier": "應用存取", "Full tier": "完全存取", "Grant “{name}” {tier} desktop access?": "授予「{name}」{tier}桌面權限？", "Full computer access lets this artifact read/write any file and run commands on this computer.": "完全存取權限允許該 Artifact 讀寫本機任意檔案並執行指令。", "No voice": "沒有聲音", "No voice: {why}": "沒有聲音：{why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI 已於 {date} 停用 {model}。請新增另一個供應商，例如 Gemini。", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI 已於 {date} 停用 {model}。請在設定裡另選一個模型。", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請新增另一個供應商，例如 Gemini。", "the browser didn't play the reply": "瀏覽器沒有播放這段回覆", "Can't hear you": "聽不到你", "Can't hear you: {why}": "聽不到你說話：{why}", "the microphone isn't allowed": "麥克風沒有權限", "no microphone was found": "找不到麥克風", "the microphone didn't open": "麥克風打不開", "the microphone stopped": "麥克風中斷了", "this browser can't use a microphone": "這個瀏覽器用不了麥克風", "the voice model didn't connect": "語音模型沒有連上", "the voice connection ended": "語音連線中斷了", "the voice model ended the call; Magpie's Usage says why": "語音模型結束了通話，原因見 Magpie 的用量", "Magpie ended the call: something in it may not be sent": "Magpie 中斷了語音：裡面有不允許送出的內容", "the voice model answered with an error": "語音模型傳回了錯誤" },
-    ja: { "Other versions ({n})": "他のバージョン（{n}）", "Comment": "コメント", "Comments": "コメント", "Add comments": "コメントを追加", "Add a comment": "コメントを追加", "Reply": "返信", "Send to {agent}": "{agent} に送る", "Choose an agent": "agent を選ぶ", "Open": "未解決", "Resolved": "解決済み", "Resolve": "解決", "Reopen": "再開", "Delete": "削除", "Delete?": "削除しますか？", "Edit": "編集", "Edited": "編集済み", "Attach image": "画像を添付", "Remove image": "画像を削除", "Mute": "ミュート", "Unmute": "ミュート解除", "Allow once": "今回のみ許可", "Always allow {tool}": "{tool} を常に許可", "Close": "閉じる", "Stop": "停止", "Try again": "再試行", "{agent} is working…": "{agent} が作業中…", "Waiting for {agent}…": "{agent} を待っています…", "{agent} couldn't finish: {error}": "{agent} は完了できませんでした：{error}", "It quit before answering.": "回答する前に終了しました。", "No comments yet": "コメントはまだありません", "No resolved comments": "解決済みのコメントはありません", "Comment on the page": "ページ全体にコメント", "You": "あなた", "The whole page": "ページ全体", "Couldn't post: {error}": "投稿できませんでした：{error}", "1 reply": "返信 1 件", "{n} replies": "返信 {n} 件", "magpie can't be reached": "magpie に接続できません", "No agent can take it on this computer": "このコンピュータには対応できる agent がありません", "Save “{name}”?": "「{name}」を保存しますか？", "Save": "保存", "Cancel": "キャンセル", "Reading aloud": "読み上げ中", "Listening": "聞き取り中", "Let “{name}” take dictation?": "「{name}」に音声入力を許可しますか？", "It gets the words you say, never the sound.": "渡るのは話した言葉だけで、音声は渡りません。", "Allow": "許可", "Don't allow": "許可しない", "Ask": "毎回確認", "Permissions": "権限", "Dictation": "音声入力", "Let “{name}” use {server}?": "「{name}」に {server} の使用を許可しますか？", "the artifact “{title}”": "アーティファクト「{title}」", "It can read all resources of {server}.": "{server} のすべてのリソースを読み取れます。", "It can get all prompts of {server}.": "{server} のすべてのプロンプトを取得できます。", "resources": "リソース", "prompts": "プロンプト", "It can run {tools} as you.": "あなたとして {tools} を実行できます。", "Let “{name}” read the files in {folder}?": "「{name}」に {folder} のファイルの読み取りを許可しますか？", "Files": "ファイル", "Let “{name}” comment as you?": "「{name}」にあなたとしてのコメントを許可しますか？", "Clipboard": "クリップボード", "Let “{name}” read your clipboard?": "「{name}」にクリップボードの読み取りを許可しますか？", "Camera": "カメラ", "Microphone": "マイク", "Location": "位置情報", "MIDI": "MIDI デバイス", "Motion sensors": "モーションセンサー", "Screen share": "画面共有", "Speech recognition": "音声認識", "Let “{name}” use {device}?": "「{name}」に{device}の使用を許可しますか？", "Network": "ネットワーク", "Share": "共有", "Link copied": "リンクをコピーしました", "People": "参加者", "Install as app": "アプリとしてインストール", "Install “{name}”?": "「{name}」をインストールしますか？", "It opens in its own window, always at its newest version.": "専用のウインドウで、常に最新のバージョンで開きます。", "Install": "インストール", "In Safari, choose File › Add to Dock.": "Safari で「ファイル › Dock に追加」を選んでください。", "Use the app button in the address bar.": "アドレスバーのアプリボタンを使ってください。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "このブラウザはアプリをインストールできません。Chrome、Edge または Safari でページを開いてください。", "OK": "OK", "Versions": "バージョン", "Version {n}": "バージョン {n}", "Latest": "最新", "Saved from the page": "ページから保存", "More": "その他", "Theme": "テーマ", "System": "システム", "Light": "ライト", "Dark": "ダーク", "Viewport": "表示幅", "Full": "全幅", "View source": "ソースを表示", "Find in page": "ページ内検索", "Export HTML": "HTML を書き出す", "Export ZIP": "ZIP を書き出す", "Print": "印刷", "Rename page…": "ページ名を変更…", "Rename": "名前を変更", "Duplicate": "複製", "Duplicated": "複製しました", "Permissions & storage": "権限とストレージ", "Storage": "ストレージ", "Database": "データベース", "Assets": "アセット", "Clear data": "データを消去", "Clear assets": "アセットを消去", "Copy": "コピー", "Copied": "コピーしました", "No matches": "一致なし", "Previous": "前へ", "Next": "次へ", "Dictate": "音声入力", "All": "すべて", "Agents": "エージェント", "Filter comments": "コメントを絞り込む", "Copy comment link": "コメントのリンクをコピー", "Following {name}": "{name} をフォロー中", "Follow viewer {name}": "{name} をフォロー", "Deleted": "削除しました", "{n} docs": "{n} 件のドキュメント", "{n} files": "{n} 件のファイル", "Binary file ({size})": "バイナリファイル（{size}）", "File too large to preview ({size})": "ファイルが大きすぎてプレビューできません（{size}）", "Title": "タイトル", "Voice call": "音声通話", "Hang up": "終了", "Speaking": "発話中", "Thinking": "考え中", "Desktop access": "デスクトップ権限", "Default tier": "標準", "App tier": "アプリ", "Full tier": "フル", "Grant “{name}” {tier} desktop access?": "「{name}」に{tier}デスクトップ権限を許可しますか？", "Full computer access lets this artifact read/write any file and run commands on this computer.": "フルアクセスでは、このアーティファクトが任意のファイルを読み書きしコマンドを実行できます。", "No voice": "音声なし", "No voice: {why}": "音声なし：{why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI は {date} に {model} の提供を終了しました。Gemini など、別のプロバイダを追加してください。", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI は {date} に {model} の提供を終了しました。設定で別のモデルを選んでください。", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。Gemini など、別のプロバイダを追加してください。", "the browser didn't play the reply": "ブラウザーが返答を再生しませんでした", "Can't hear you": "声が届いていません", "Can't hear you: {why}": "声が届いていません：{why}", "the microphone isn't allowed": "マイクが許可されていません", "no microphone was found": "マイクが見つかりません", "the microphone didn't open": "マイクを開けませんでした", "the microphone stopped": "マイクが切れました", "this browser can't use a microphone": "このブラウザーではマイクを使えません", "the voice model didn't connect": "音声モデルに接続できませんでした", "the voice connection ended": "音声の接続が切れました", "the voice model ended the call; Magpie's Usage says why": "音声モデルが通話を終えました。理由は Magpie の使用量にあります", "Magpie ended the call: something in it may not be sent": "Magpie が音声を切りました：送信できない内容がありました", "the voice model answered with an error": "音声モデルがエラーを返しました" },
-    de: { "Other versions ({n})": "Andere Versionen ({n})", "Comment": "Kommentieren", "Comments": "Kommentare", "Add comments": "Kommentare hinzufügen", "Add a comment": "Kommentar hinzufügen", "Reply": "Antworten", "Send to {agent}": "An {agent} senden", "Choose an agent": "Agent wählen", "Open": "Offen", "Resolved": "Erledigt", "Resolve": "Erledigen", "Reopen": "Wieder öffnen", "Delete": "Löschen", "Delete?": "Löschen?", "Edit": "Bearbeiten", "Edited": "Bearbeitet", "Attach image": "Bild anhängen", "Remove image": "Bild entfernen", "Mute": "Stummschalten", "Unmute": "Ton einschalten", "Allow once": "Einmal erlauben", "Always allow {tool}": "{tool} immer erlauben", "Close": "Schließen", "Stop": "Stoppen", "Try again": "Erneut versuchen", "{agent} is working…": "{agent} arbeitet…", "Waiting for {agent}…": "Wartet auf {agent}…", "{agent} couldn't finish: {error}": "{agent} wurde nicht fertig: {error}", "It quit before answering.": "Beendet, bevor eine Antwort kam.", "No comments yet": "Noch keine Kommentare", "No resolved comments": "Keine erledigten Kommentare", "Comment on the page": "Die ganze Seite kommentieren", "You": "Du", "The whole page": "Die ganze Seite", "Couldn't post: {error}": "Nicht gesendet: {error}", "1 reply": "1 Antwort", "{n} replies": "{n} Antworten", "magpie can't be reached": "magpie ist nicht erreichbar", "No agent can take it on this computer": "Kein Agent auf diesem Computer kann es übernehmen", "Save “{name}”?": "„{name}“ sichern?", "Save": "Sichern", "Cancel": "Abbrechen", "Reading aloud": "Wird vorgelesen", "Listening": "Hört zu", "Let “{name}” take dictation?": "„{name}“ Diktieren erlauben?", "It gets the words you say, never the sound.": "Die Seite bekommt nur deine Wörter, nie den Ton.", "Allow": "Erlauben", "Don't allow": "Nicht erlauben", "Ask": "Fragen", "Permissions": "Berechtigungen", "Dictation": "Diktieren", "Let “{name}” use {server}?": "„{name}“ {server} verwenden lassen?", "the artifact “{title}”": "das Artifact „{title}“", "It can read all resources of {server}.": "Die Seite kann alle Ressourcen von {server} lesen.", "It can get all prompts of {server}.": "Die Seite kann alle Prompts von {server} abrufen.", "resources": "Ressourcen", "prompts": "Prompts", "It can run {tools} as you.": "Die Seite kann {tools} in deinem Namen ausführen.", "Let “{name}” read the files in {folder}?": "„{name}“ die Dateien in {folder} lesen lassen?", "Files": "Dateien", "Let “{name}” comment as you?": "„{name}“ in deinem Namen kommentieren lassen?", "Clipboard": "Zwischenablage", "Let “{name}” read your clipboard?": "„{name}“ deine Zwischenablage lesen lassen?", "Camera": "Kamera", "Microphone": "Mikrofon", "Location": "Standort", "MIDI": "MIDI-Geräte", "Motion sensors": "Bewegungssensoren", "Screen share": "Bildschirmfreigabe", "Speech recognition": "Spracherkennung", "Let “{name}” use {device}?": "„{name}“ Zugriff auf {device} erlauben?", "Network": "Netzwerk", "Share": "Teilen", "Link copied": "Link kopiert", "People": "Personen", "Install as app": "Als App installieren", "Install “{name}”?": "„{name}“ installieren?", "It opens in its own window, always at its newest version.": "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Install": "Installieren", "In Safari, choose File › Add to Dock.": "Wähle in Safari „Ablage › Zum Dock hinzufügen“.", "Use the app button in the address bar.": "Nutze die App-Taste in der Adressleiste.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "Dieser Browser kann keine Apps installieren. Öffne die Seite in Chrome, Edge oder Safari.", "OK": "OK", "Versions": "Versionen", "Version {n}": "Version {n}", "Latest": "Aktuell", "Saved from the page": "Von der Seite gespeichert", "More": "Mehr", "Theme": "Design", "System": "System", "Light": "Hell", "Dark": "Dunkel", "Viewport": "Ansichtsbreite", "Full": "Voll", "View source": "Quellcode anzeigen", "Find in page": "Auf Seite suchen", "Export HTML": "HTML exportieren", "Export ZIP": "ZIP exportieren", "Print": "Drucken", "Rename page…": "Seite umbenennen…", "Rename": "Umbenennen", "Duplicate": "Duplizieren", "Duplicated": "Dupliziert", "Permissions & storage": "Berechtigungen & Speicher", "Storage": "Speicher", "Database": "Datenbank", "Assets": "Dateien", "Clear data": "Daten löschen", "Clear assets": "Dateien löschen", "Copy": "Kopieren", "Copied": "Kopiert", "No matches": "Keine Treffer", "Previous": "Zurück", "Next": "Weiter", "Dictate": "Diktieren", "All": "Alle", "Agents": "Agents", "Filter comments": "Kommentare filtern", "Copy comment link": "Kommentarlink kopieren", "Following {name}": "Folgt {name}", "Follow viewer {name}": "{name} folgen", "Deleted": "Gelöscht", "{n} docs": "{n} Dokumente", "{n} files": "{n} Dateien", "Binary file ({size})": "Binärdatei ({size})", "File too large to preview ({size})": "Datei zu groß für Vorschau ({size})", "Title": "Titel", "Voice call": "Sprachanruf", "Hang up": "Auflegen", "Speaking": "Spricht", "Thinking": "Denkt nach", "Desktop access": "Desktop-Zugriff", "Default tier": "Standard", "App tier": "App", "Full tier": "Voll", "Grant “{name}” {tier} desktop access?": "„{name}“ {tier}-Desktop-Zugriff gewähren?", "Full computer access lets this artifact read/write any file and run commands on this computer.": "Vollzugriff erlaubt diesem Artifact, beliebige Dateien zu lesen/schreiben und Befehle auszuführen.", "No voice": "Kein Ton", "No voice: {why}": "Kein Ton: {why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI hat {model} am {date} eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini.", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI hat {model} am {date} eingestellt. Wähle in den Einstellungen ein anderes Modell.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini.", "the browser didn't play the reply": "Der Browser hat die Antwort nicht abgespielt", "Can't hear you": "Nicht zu hören", "Can't hear you: {why}": "Nicht zu hören: {why}", "the microphone isn't allowed": "Das Mikrofon ist nicht erlaubt", "no microphone was found": "Es wurde kein Mikrofon gefunden", "the microphone didn't open": "Das Mikrofon ließ sich nicht öffnen", "the microphone stopped": "Das Mikrofon wurde getrennt", "this browser can't use a microphone": "Dieser Browser kann kein Mikrofon nutzen", "the voice model didn't connect": "Das Sprachmodell hat sich nicht verbunden", "the voice connection ended": "Die Sprachverbindung ist beendet", "the voice model ended the call; Magpie's Usage says why": "Das Sprachmodell hat den Anruf beendet; den Grund zeigt Magpie unter Nutzung", "Magpie ended the call: something in it may not be sent": "Magpie hat die Sprachverbindung beendet: etwas darin darf nicht gesendet werden", "the voice model answered with an error": "Das Sprachmodell hat mit einem Fehler geantwortet" },
-    ko: { "Other versions ({n})": "다른 버전({n})", "Comment": "댓글 달기", "Comments": "댓글", "Add comments": "댓글 추가", "Add a comment": "댓글 추가", "Reply": "답글", "Send to {agent}": "{agent}에 보내기", "Choose an agent": "에이전트 선택", "Open": "미해결", "Resolved": "해결됨", "Resolve": "해결", "Reopen": "다시 열기", "Delete": "삭제", "Delete?": "삭제할까요?", "Edit": "편집", "Edited": "편집됨", "Attach image": "이미지 첨부", "Remove image": "이미지 제거", "Mute": "음소거", "Unmute": "음소거 해제", "Allow once": "이번만 허용", "Always allow {tool}": "{tool} 항상 허용", "Close": "닫기", "Stop": "중지", "Try again": "다시 시도", "{agent} is working…": "{agent} 작업 중…", "Waiting for {agent}…": "{agent} 기다리는 중…", "{agent} couldn't finish: {error}": "{agent} 작업을 끝내지 못했어요: {error}", "It quit before answering.": "답변하기 전에 종료됐어요.", "No comments yet": "아직 댓글이 없어요", "No resolved comments": "해결된 댓글이 없어요", "Comment on the page": "페이지 전체에 댓글 달기", "You": "나", "The whole page": "페이지 전체", "Couldn't post: {error}": "올리지 못했어요: {error}", "1 reply": "답글 1개", "{n} replies": "답글 {n}개", "magpie can't be reached": "magpie에 연결할 수 없어요", "No agent can take it on this computer": "이 컴퓨터에는 이 일을 맡을 에이전트가 없어요", "Save “{name}”?": "“{name}” 파일을 저장할까요?", "Save": "저장", "Cancel": "취소", "Reading aloud": "소리 내어 읽는 중", "Listening": "듣는 중", "Let “{name}” take dictation?": "“{name}”에 받아쓰기를 허용할까요?", "It gets the words you say, never the sound.": "말한 내용만 전달되고 소리는 전달되지 않아요.", "Allow": "허용", "Don't allow": "허용 안 함", "Ask": "매번 묻기", "Permissions": "권한", "Dictation": "받아쓰기", "Let “{name}” use {server}?": "“{name}”에 {server} 사용을 허용할까요?", "the artifact “{title}”": "아티팩트 “{title}”", "It can read all resources of {server}.": "{server}의 모든 리소스를 읽을 수 있어요.", "It can get all prompts of {server}.": "{server}의 모든 프롬프트를 가져올 수 있어요.", "resources": "리소스", "prompts": "프롬프트", "It can run {tools} as you.": "내 권한으로 {tools} 툴을 실행할 수 있어요.", "Let “{name}” read the files in {folder}?": "“{name}”에 {folder} 폴더의 파일 읽기를 허용할까요?", "Files": "파일", "Let “{name}” comment as you?": "“{name}”에 내 이름으로 댓글 달기를 허용할까요?", "Clipboard": "클립보드", "Let “{name}” read your clipboard?": "“{name}”에 클립보드 읽기를 허용할까요?", "Camera": "카메라", "Microphone": "마이크", "Location": "위치 정보", "MIDI": "MIDI 장치", "Motion sensors": "동작 센서", "Screen share": "화면 공유", "Speech recognition": "음성 인식", "Let “{name}” use {device}?": "“{name}”에 {device} 사용을 허용할까요?", "Network": "네트워크", "Share": "공유", "Link copied": "링크 복사됨", "People": "참여자", "Install as app": "앱으로 설치", "Install “{name}”?": "“{name}” 앱을 설치할까요?", "It opens in its own window, always at its newest version.": "전용 창에서 항상 최신 버전으로 열려요.", "Install": "설치", "In Safari, choose File › Add to Dock.": "Safari에서 파일 › Dock에 추가를 선택해 주세요.", "Use the app button in the address bar.": "주소창의 앱 버튼을 사용해 주세요.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "이 브라우저에서는 앱을 설치할 수 없어요. Chrome, Edge 또는 Safari에서 페이지를 열어 주세요.", "OK": "확인", "Versions": "버전", "Version {n}": "버전 {n}", "Latest": "최신", "Saved from the page": "페이지에서 저장함", "More": "더 보기", "Theme": "테마", "System": "시스템", "Light": "라이트", "Dark": "다크", "Viewport": "화면 너비", "Full": "전체", "View source": "소스 보기", "Find in page": "페이지에서 찾기", "Export HTML": "HTML 내보내기", "Export ZIP": "ZIP 내보내기", "Print": "인쇄", "Rename page…": "페이지 이름 바꾸기…", "Rename": "이름 바꾸기", "Duplicate": "복제", "Duplicated": "복제됨", "Permissions & storage": "권한 및 저장소", "Storage": "저장소", "Database": "데이터베이스", "Assets": "에셋", "Clear data": "데이터 지우기", "Clear assets": "에셋 지우기", "Copy": "복사", "Copied": "복사됨", "No matches": "결과 없음", "Previous": "이전", "Next": "다음", "Dictate": "음성 입력", "All": "전체", "Agents": "에이전트", "Filter comments": "댓글 필터", "Copy comment link": "댓글 링크 복사", "Following {name}": "{name} 팔로우 중", "Follow viewer {name}": "{name} 팔로우", "Deleted": "삭제됨", "{n} docs": "문서 {n}개", "{n} files": "파일 {n}개", "Binary file ({size})": "바이너리 파일 ({size})", "File too large to preview ({size})": "미리보기에는 파일이 너무 커요 ({size})", "Title": "제목", "Voice call": "음성 통화", "Hang up": "끊기", "Speaking": "말하는 중", "Thinking": "생각 중", "Desktop access": "데스크톱 권한", "Default tier": "기본", "App tier": "앱", "Full tier": "전체", "Grant “{name}” {tier} desktop access?": "“{name}”에 {tier} 데스크톱 권한을 허용할까요?", "Full computer access lets this artifact read/write any file and run commands on this computer.": "전체 접근 권한은 이 아티팩트가 모든 파일을 읽고 쓰며 명령을 실행할 수 있게 해요.", "No voice": "소리 없음", "No voice: {why}": "소리 없음: {why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI가 {date}에 {model} 제공을 종료했어요. Gemini 같은 다른 provider를 추가하세요.", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI가 {date}에 {model} 제공을 종료했어요. 설정에서 다른 모델을 고르세요.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI가 2027-01-06에 텍스트 음성 변환 모델 제공을 종료했어요. Gemini 같은 다른 provider를 추가하세요.", "the browser didn't play the reply": "브라우저가 답변을 재생하지 않았어요", "Can't hear you": "목소리가 안 들려요", "Can't hear you: {why}": "목소리가 안 들려요: {why}", "the microphone isn't allowed": "마이크 권한이 없어요", "no microphone was found": "마이크를 찾을 수 없어요", "the microphone didn't open": "마이크를 열지 못했어요", "the microphone stopped": "마이크 연결이 끊겼어요", "this browser can't use a microphone": "이 브라우저에서는 마이크를 쓸 수 없어요", "the voice model didn't connect": "음성 모델에 연결하지 못했어요", "the voice connection ended": "음성 연결이 끊겼어요", "the voice model ended the call; Magpie's Usage says why": "음성 모델이 통화를 끝냈어요. 이유는 Magpie의 사용량에 있어요", "Magpie ended the call: something in it may not be sent": "Magpie가 음성을 끊었어요: 보낼 수 없는 내용이 있었어요", "the voice model answered with an error": "음성 모델이 오류로 답했어요" }
+    zh: { "Other versions ({n})": "其他版本（{n}）", "Comment": "评论", "Comments": "评论", "Add comments": "添加评论", "Add a comment": "添加评论", "Reply": "回复", "Send to {agent}": "发给 {agent}", "Choose an agent": "选择 agent", "Open": "未解决", "Resolved": "已解决", "Resolve": "解决", "Reopen": "重新打开", "Delete": "删除", "Delete?": "确定删除？", "Edit": "编辑", "Edited": "已编辑", "Attach image": "添加图片", "Remove image": "移除图片", "Mute": "静音", "Unmute": "取消静音", "Allow once": "仅此次允许", "Always allow {tool}": "始终允许 {tool}", "Close": "关闭", "Stop": "停止", "Try again": "重试", "{agent} is working…": "{agent} 正在处理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 没能完成：{error}", "It quit before answering.": "它还没回答就退出了。", "No comments yet": "还没有评论", "No resolved comments": "没有已解决的评论", "Comment on the page": "评论整个页面", "You": "你", "The whole page": "整个页面", "Couldn't post: {error}": "没能发出：{error}", "1 reply": "1 条回复", "{n} replies": "{n} 条回复", "magpie can't be reached": "连不上 magpie", "No agent can take it on this computer": "这台电脑上没有能处理它的 agent", "Save “{name}”?": "保存“{name}”？", "Save": "保存", "Cancel": "取消", "Reading aloud": "正在朗读", "Listening": "正在听", "Let “{name}” take dictation?": "允许“{name}”听写？", "It gets the words you say, never the sound.": "它只拿到你说的文字，拿不到声音。", "Allow": "允许", "Don't allow": "不允许", "Ask": "询问", "Permissions": "权限", "Dictation": "听写", "Let “{name}” use {server}?": "允许“{name}”使用 {server}？", "the artifact “{title}”": "Artifact“{title}”", "It can read all resources of {server}.": "它能读取 {server} 的所有资源。", "It can get all prompts of {server}.": "它能获取 {server} 的所有提示词。", "resources": "资源", "prompts": "提示词", "It can run {tools} as you.": "它能以你的身份运行 {tools}。", "Let “{name}” read the files in {folder}?": "允许“{name}”读取 {folder} 里的文件？", "Files": "文件", "Let “{name}” comment as you?": "允许“{name}”以你的身份评论？", "Clipboard": "剪贴板", "Let “{name}” read your clipboard?": "允许“{name}”读取你的剪贴板？", "Camera": "摄像头", "Microphone": "麦克风", "Location": "位置信息", "MIDI": "MIDI 设备", "Motion sensors": "动作传感器", "Screen share": "屏幕共享", "Speech recognition": "语音识别", "Let “{name}” use {device}?": "允许“{name}”使用{device}？", "Network": "网络访问", "Share": "分享", "Link copied": "已复制链接", "People": "在线成员", "Install as app": "安装为应用", "Install “{name}”?": "安装“{name}”？", "It opens in its own window, always at its newest version.": "它在自己的窗口里打开，总是最新版本。", "Install": "安装", "In Safari, choose File › Add to Dock.": "在 Safari 里选择“文件 › 添加到程序坞”。", "Use the app button in the address bar.": "使用地址栏里的应用按钮。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "这个浏览器不能安装应用。请在 Chrome、Edge 或 Safari 里打开这个页面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由页面保存", "More": "更多", "Theme": "外观", "System": "跟随系统", "Light": "浅色", "Dark": "深色", "Viewport": "视口宽度", "Full": "全宽", "View source": "查看源代码", "Find in page": "页面内查找", "Export HTML": "导出 HTML", "Export ZIP": "导出 ZIP", "Print": "打印", "Rename page…": "重命名页面…", "Rename": "重命名", "Duplicate": "创建副本", "Duplicated": "已创建副本", "Permissions & storage": "权限与存储", "Storage": "存储", "Database": "数据库", "Assets": "资源文件", "Clear data": "清空数据", "Clear assets": "清空资源", "Copy": "复制", "Copied": "已复制", "No matches": "无匹配", "Previous": "上一个", "Next": "下一个", "Dictate": "语音输入", "All": "全部", "Agents": "Agent", "Filter comments": "筛选评论", "Copy comment link": "复制评论链接", "Following {name}": "正在跟随 {name}", "Follow viewer {name}": "跟随 {name}", "Deleted": "已删除", "{n} docs": "{n} 条文档", "{n} files": "{n} 个文件", "Binary file ({size})": "二进制文件（{size}）", "File too large to preview ({size})": "文件过大无法预览（{size}）", "Title": "标题", "Voice call": "语音通话", "Hang up": "挂断", "Speaking": "正在说话", "Thinking": "思考中", "Desktop access": "桌面权限", "Default tier": "默认沙盒", "App tier": "应用访问", "Full tier": "完全访问", "Grant “{name}” {tier} desktop access?": "授予“{name}”{tier}桌面权限？", "Full computer access lets this artifact read/write any file and run commands on this computer.": "完全访问权限允许该 Artifact 读写本机任意文件并执行命令。", "No voice": "没有声音", "No voice: {why}": "没有声音：{why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI 已于 {date} 停用 {model}。请添加另一个供应商，例如 Gemini。", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI 已于 {date} 停用 {model}。请在设置里另选一个模型。", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请添加另一个供应商，例如 Gemini。", "the browser didn't play the reply": "浏览器没有播放这段回复", "Can't hear you": "听不到你", "Can't hear you: {why}": "听不到你说话：{why}", "the microphone isn't allowed": "麦克风没有权限", "no microphone was found": "没有找到麦克风", "the microphone didn't open": "麦克风打不开", "the microphone stopped": "麦克风断开了", "this browser can't use a microphone": "这个浏览器用不了麦克风", "the voice model didn't connect": "语音模型没有连上", "the voice connection ended": "语音连接断开了", "the voice model ended the call; Magpie's Usage says why": "语音模型结束了通话，原因见 Magpie 的用量", "Magpie ended the call: something in it may not be sent": "Magpie 断开了语音：里面有不允许发出的内容", "the voice model answered with an error": "语音模型返回了错误", "Invite comments": "邀请评论", "Anyone with the link can open this page on {host}, comment, and see each other's comments. Your own stay on this computer, except answers to visitors.": "拿到链接的人都能在 {host} 打开这个页面并评论，也能看到彼此的评论。你自己的评论只留在这台电脑上，回复访客的除外。", "Visitor": "访客", "Visitors": "访客", "The link can't be reached right now": "现在连不上这个链接", "The link takes no comments any more": "这个链接已不再接受评论", "Comments on the link can't be read right now.": "暂时读不到链接上的评论。", "Comments on the link can't be read right now. Last read {time}.": "暂时读不到链接上的评论，上次读取 {time}。", "Stop sharing?": "停止分享？", "The link stops working. The page stays on this computer.": "链接会失效，页面仍保留在这台电脑上。", "The link stops working. The page and visitors' comments stay on this computer.": "链接会失效，页面和访客的评论仍保留在这台电脑上。", "Invite and copy link": "邀请并复制链接", "Copy link": "复制链接", "Stop comments": "停止评论", "Stop sharing": "停止分享" },
+    "zh-TW": { "Other versions ({n})": "其他版本（{n}）", "Comment": "留言", "Comments": "留言", "Add comments": "新增留言", "Add a comment": "新增留言", "Reply": "回覆", "Send to {agent}": "傳給 {agent}", "Choose an agent": "選擇 agent", "Open": "未解決", "Resolved": "已解決", "Resolve": "解決", "Reopen": "重新開啟", "Delete": "刪除", "Delete?": "確定刪除？", "Edit": "編輯", "Edited": "已編輯", "Attach image": "附加圖片", "Remove image": "移除圖片", "Mute": "靜音", "Unmute": "取消靜音", "Allow once": "僅此次允許", "Always allow {tool}": "永遠允許 {tool}", "Close": "關閉", "Stop": "停止", "Try again": "重試", "{agent} is working…": "{agent} 正在處理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 沒能完成：{error}", "It quit before answering.": "它還沒回答就結束了。", "No comments yet": "還沒有留言", "No resolved comments": "沒有已解決的留言", "Comment on the page": "留言給整個頁面", "You": "你", "The whole page": "整個頁面", "Couldn't post: {error}": "沒能送出：{error}", "1 reply": "1 則回覆", "{n} replies": "{n} 則回覆", "magpie can't be reached": "連不上 magpie", "No agent can take it on this computer": "這台電腦上沒有能處理它的 agent", "Save “{name}”?": "儲存「{name}」？", "Save": "儲存", "Cancel": "取消", "Reading aloud": "正在朗讀", "Listening": "正在聽", "Let “{name}” take dictation?": "允許「{name}」聽寫？", "It gets the words you say, never the sound.": "它只拿到你說的文字，拿不到聲音。", "Allow": "允許", "Don't allow": "不允許", "Ask": "詢問", "Permissions": "權限", "Dictation": "聽寫", "Let “{name}” use {server}?": "允許「{name}」使用 {server}？", "the artifact “{title}”": "Artifact「{title}」", "It can read all resources of {server}.": "它能讀取 {server} 的所有資源。", "It can get all prompts of {server}.": "它能取得 {server} 的所有提示詞。", "resources": "資源", "prompts": "提示詞", "It can run {tools} as you.": "它能以你的身分執行 {tools}。", "Let “{name}” read the files in {folder}?": "允許「{name}」讀取 {folder} 裡的檔案？", "Files": "檔案", "Let “{name}” comment as you?": "允許「{name}」以你的身分留言？", "Clipboard": "剪貼簿", "Let “{name}” read your clipboard?": "允許「{name}」讀取你的剪貼簿？", "Camera": "相機", "Microphone": "麥克風", "Location": "位置資訊", "MIDI": "MIDI 裝置", "Motion sensors": "動作感測器", "Screen share": "螢幕分享", "Speech recognition": "語音辨識", "Let “{name}” use {device}?": "允許「{name}」使用{device}？", "Network": "網路存取", "Share": "分享", "Link copied": "已複製連結", "People": "線上成員", "Install as app": "安裝為應用程式", "Install “{name}”?": "安裝「{name}」？", "It opens in its own window, always at its newest version.": "它在自己的視窗裡開啟，永遠是最新版本。", "Install": "安裝", "In Safari, choose File › Add to Dock.": "在 Safari 裡選擇「檔案 › 加入 Dock」。", "Use the app button in the address bar.": "使用網址列裡的應用程式按鈕。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "這個瀏覽器無法安裝應用程式。請在 Chrome、Edge 或 Safari 裡開啟這個頁面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由頁面儲存", "More": "更多", "Theme": "外觀", "System": "跟隨系統", "Light": "淺色", "Dark": "深色", "Viewport": "視窗寬度", "Full": "全寬", "View source": "檢視原始碼", "Find in page": "在頁面中尋找", "Export HTML": "匯出 HTML", "Export ZIP": "匯出 ZIP", "Print": "列印", "Rename page…": "重新命名頁面…", "Rename": "重新命名", "Duplicate": "建立副本", "Duplicated": "已建立副本", "Permissions & storage": "權限與儲存空間", "Storage": "儲存空間", "Database": "資料庫", "Assets": "資源檔案", "Clear data": "清除資料", "Clear assets": "清除資源", "Copy": "複製", "Copied": "已複製", "No matches": "無符合項目", "Previous": "上一個", "Next": "下一個", "Dictate": "語音輸入", "All": "全部", "Agents": "Agent", "Filter comments": "篩選留言", "Copy comment link": "複製留言連結", "Following {name}": "正在跟隨 {name}", "Follow viewer {name}": "跟隨 {name}", "Deleted": "已刪除", "{n} docs": "{n} 筆文件", "{n} files": "{n} 個檔案", "Binary file ({size})": "二進位檔案（{size}）", "File too large to preview ({size})": "檔案過大無法預覽（{size}）", "Title": "標題", "Voice call": "語音通話", "Hang up": "掛斷", "Speaking": "正在說話", "Thinking": "思考中", "Desktop access": "桌面權限", "Default tier": "預設沙盒", "App tier": "應用存取", "Full tier": "完全存取", "Grant “{name}” {tier} desktop access?": "授予「{name}」{tier}桌面權限？", "Full computer access lets this artifact read/write any file and run commands on this computer.": "完全存取權限允許該 Artifact 讀寫本機任意檔案並執行指令。", "No voice": "沒有聲音", "No voice: {why}": "沒有聲音：{why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI 已於 {date} 停用 {model}。請新增另一個供應商，例如 Gemini。", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI 已於 {date} 停用 {model}。請在設定裡另選一個模型。", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請新增另一個供應商，例如 Gemini。", "the browser didn't play the reply": "瀏覽器沒有播放這段回覆", "Can't hear you": "聽不到你", "Can't hear you: {why}": "聽不到你說話：{why}", "the microphone isn't allowed": "麥克風沒有權限", "no microphone was found": "找不到麥克風", "the microphone didn't open": "麥克風打不開", "the microphone stopped": "麥克風中斷了", "this browser can't use a microphone": "這個瀏覽器用不了麥克風", "the voice model didn't connect": "語音模型沒有連上", "the voice connection ended": "語音連線中斷了", "the voice model ended the call; Magpie's Usage says why": "語音模型結束了通話，原因見 Magpie 的用量", "Magpie ended the call: something in it may not be sent": "Magpie 中斷了語音：裡面有不允許送出的內容", "the voice model answered with an error": "語音模型傳回了錯誤", "Invite comments": "邀請留言", "Anyone with the link can open this page on {host}, comment, and see each other's comments. Your own stay on this computer, except answers to visitors.": "拿到連結的人都能在 {host} 開啟這個頁面並留言，也能看到彼此的留言。你自己的留言只留在這台電腦上，回覆訪客的除外。", "Visitor": "訪客", "Visitors": "訪客", "The link can't be reached right now": "現在連不上這個連結", "The link takes no comments any more": "這個連結已不再接受留言", "Comments on the link can't be read right now.": "暫時讀不到連結上的留言。", "Comments on the link can't be read right now. Last read {time}.": "暫時讀不到連結上的留言，上次讀取 {time}。", "Stop sharing?": "停止分享？", "The link stops working. The page stays on this computer.": "連結會失效，頁面仍保留在這台電腦上。", "The link stops working. The page and visitors' comments stay on this computer.": "連結會失效，頁面和訪客的留言仍保留在這台電腦上。", "Invite and copy link": "邀請並複製連結", "Copy link": "複製連結", "Stop comments": "停止留言", "Stop sharing": "停止分享" },
+    ja: { "Other versions ({n})": "他のバージョン（{n}）", "Comment": "コメント", "Comments": "コメント", "Add comments": "コメントを追加", "Add a comment": "コメントを追加", "Reply": "返信", "Send to {agent}": "{agent} に送る", "Choose an agent": "agent を選ぶ", "Open": "未解決", "Resolved": "解決済み", "Resolve": "解決", "Reopen": "再開", "Delete": "削除", "Delete?": "削除しますか？", "Edit": "編集", "Edited": "編集済み", "Attach image": "画像を添付", "Remove image": "画像を削除", "Mute": "ミュート", "Unmute": "ミュート解除", "Allow once": "今回のみ許可", "Always allow {tool}": "{tool} を常に許可", "Close": "閉じる", "Stop": "停止", "Try again": "再試行", "{agent} is working…": "{agent} が作業中…", "Waiting for {agent}…": "{agent} を待っています…", "{agent} couldn't finish: {error}": "{agent} は完了できませんでした：{error}", "It quit before answering.": "回答する前に終了しました。", "No comments yet": "コメントはまだありません", "No resolved comments": "解決済みのコメントはありません", "Comment on the page": "ページ全体にコメント", "You": "あなた", "The whole page": "ページ全体", "Couldn't post: {error}": "投稿できませんでした：{error}", "1 reply": "返信 1 件", "{n} replies": "返信 {n} 件", "magpie can't be reached": "magpie に接続できません", "No agent can take it on this computer": "このコンピュータには対応できる agent がありません", "Save “{name}”?": "「{name}」を保存しますか？", "Save": "保存", "Cancel": "キャンセル", "Reading aloud": "読み上げ中", "Listening": "聞き取り中", "Let “{name}” take dictation?": "「{name}」に音声入力を許可しますか？", "It gets the words you say, never the sound.": "渡るのは話した言葉だけで、音声は渡りません。", "Allow": "許可", "Don't allow": "許可しない", "Ask": "毎回確認", "Permissions": "権限", "Dictation": "音声入力", "Let “{name}” use {server}?": "「{name}」に {server} の使用を許可しますか？", "the artifact “{title}”": "アーティファクト「{title}」", "It can read all resources of {server}.": "{server} のすべてのリソースを読み取れます。", "It can get all prompts of {server}.": "{server} のすべてのプロンプトを取得できます。", "resources": "リソース", "prompts": "プロンプト", "It can run {tools} as you.": "あなたとして {tools} を実行できます。", "Let “{name}” read the files in {folder}?": "「{name}」に {folder} のファイルの読み取りを許可しますか？", "Files": "ファイル", "Let “{name}” comment as you?": "「{name}」にあなたとしてのコメントを許可しますか？", "Clipboard": "クリップボード", "Let “{name}” read your clipboard?": "「{name}」にクリップボードの読み取りを許可しますか？", "Camera": "カメラ", "Microphone": "マイク", "Location": "位置情報", "MIDI": "MIDI デバイス", "Motion sensors": "モーションセンサー", "Screen share": "画面共有", "Speech recognition": "音声認識", "Let “{name}” use {device}?": "「{name}」に{device}の使用を許可しますか？", "Network": "ネットワーク", "Share": "共有", "Link copied": "リンクをコピーしました", "People": "参加者", "Install as app": "アプリとしてインストール", "Install “{name}”?": "「{name}」をインストールしますか？", "It opens in its own window, always at its newest version.": "専用のウインドウで、常に最新のバージョンで開きます。", "Install": "インストール", "In Safari, choose File › Add to Dock.": "Safari で「ファイル › Dock に追加」を選んでください。", "Use the app button in the address bar.": "アドレスバーのアプリボタンを使ってください。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "このブラウザはアプリをインストールできません。Chrome、Edge または Safari でページを開いてください。", "OK": "OK", "Versions": "バージョン", "Version {n}": "バージョン {n}", "Latest": "最新", "Saved from the page": "ページから保存", "More": "その他", "Theme": "テーマ", "System": "システム", "Light": "ライト", "Dark": "ダーク", "Viewport": "表示幅", "Full": "全幅", "View source": "ソースを表示", "Find in page": "ページ内検索", "Export HTML": "HTML を書き出す", "Export ZIP": "ZIP を書き出す", "Print": "印刷", "Rename page…": "ページ名を変更…", "Rename": "名前を変更", "Duplicate": "複製", "Duplicated": "複製しました", "Permissions & storage": "権限とストレージ", "Storage": "ストレージ", "Database": "データベース", "Assets": "アセット", "Clear data": "データを消去", "Clear assets": "アセットを消去", "Copy": "コピー", "Copied": "コピーしました", "No matches": "一致なし", "Previous": "前へ", "Next": "次へ", "Dictate": "音声入力", "All": "すべて", "Agents": "エージェント", "Filter comments": "コメントを絞り込む", "Copy comment link": "コメントのリンクをコピー", "Following {name}": "{name} をフォロー中", "Follow viewer {name}": "{name} をフォロー", "Deleted": "削除しました", "{n} docs": "{n} 件のドキュメント", "{n} files": "{n} 件のファイル", "Binary file ({size})": "バイナリファイル（{size}）", "File too large to preview ({size})": "ファイルが大きすぎてプレビューできません（{size}）", "Title": "タイトル", "Voice call": "音声通話", "Hang up": "終了", "Speaking": "発話中", "Thinking": "考え中", "Desktop access": "デスクトップ権限", "Default tier": "標準", "App tier": "アプリ", "Full tier": "フル", "Grant “{name}” {tier} desktop access?": "「{name}」に{tier}デスクトップ権限を許可しますか？", "Full computer access lets this artifact read/write any file and run commands on this computer.": "フルアクセスでは、このアーティファクトが任意のファイルを読み書きしコマンドを実行できます。", "No voice": "音声なし", "No voice: {why}": "音声なし：{why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI は {date} に {model} の提供を終了しました。Gemini など、別のプロバイダを追加してください。", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI は {date} に {model} の提供を終了しました。設定で別のモデルを選んでください。", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。Gemini など、別のプロバイダを追加してください。", "the browser didn't play the reply": "ブラウザーが返答を再生しませんでした", "Can't hear you": "声が届いていません", "Can't hear you: {why}": "声が届いていません：{why}", "the microphone isn't allowed": "マイクが許可されていません", "no microphone was found": "マイクが見つかりません", "the microphone didn't open": "マイクを開けませんでした", "the microphone stopped": "マイクが切れました", "this browser can't use a microphone": "このブラウザーではマイクを使えません", "the voice model didn't connect": "音声モデルに接続できませんでした", "the voice connection ended": "音声の接続が切れました", "the voice model ended the call; Magpie's Usage says why": "音声モデルが通話を終えました。理由は Magpie の使用量にあります", "Magpie ended the call: something in it may not be sent": "Magpie が音声を切りました：送信できない内容がありました", "the voice model answered with an error": "音声モデルがエラーを返しました", "Invite comments": "コメントに招待", "Anyone with the link can open this page on {host}, comment, and see each other's comments. Your own stay on this computer, except answers to visitors.": "リンクを知っている人は誰でも {host} でこのページを開いてコメントでき、お互いのコメントも見られます。あなたのコメントは、訪問者への返信を除き、このパソコンにだけ残ります。", "Visitor": "訪問者", "Visitors": "訪問者", "The link can't be reached right now": "今はリンクに接続できません", "The link takes no comments any more": "このリンクはもうコメントを受け付けていません", "Comments on the link can't be read right now.": "今はリンク上のコメントを読み込めません。", "Comments on the link can't be read right now. Last read {time}.": "今はリンク上のコメントを読み込めません。前回の読み込み：{time}", "Stop sharing?": "共有を停止しますか？", "The link stops working. The page stays on this computer.": "リンクは使えなくなります。ページはこのパソコンに残ります。", "The link stops working. The page and visitors' comments stay on this computer.": "リンクは使えなくなります。ページと訪問者のコメントはこのパソコンに残ります。", "Invite and copy link": "招待してリンクをコピー", "Copy link": "リンクをコピー", "Stop comments": "コメントを停止", "Stop sharing": "共有を停止" },
+    de: { "Other versions ({n})": "Andere Versionen ({n})", "Comment": "Kommentieren", "Comments": "Kommentare", "Add comments": "Kommentare hinzufügen", "Add a comment": "Kommentar hinzufügen", "Reply": "Antworten", "Send to {agent}": "An {agent} senden", "Choose an agent": "Agent wählen", "Open": "Offen", "Resolved": "Erledigt", "Resolve": "Erledigen", "Reopen": "Wieder öffnen", "Delete": "Löschen", "Delete?": "Löschen?", "Edit": "Bearbeiten", "Edited": "Bearbeitet", "Attach image": "Bild anhängen", "Remove image": "Bild entfernen", "Mute": "Stummschalten", "Unmute": "Ton einschalten", "Allow once": "Einmal erlauben", "Always allow {tool}": "{tool} immer erlauben", "Close": "Schließen", "Stop": "Stoppen", "Try again": "Erneut versuchen", "{agent} is working…": "{agent} arbeitet…", "Waiting for {agent}…": "Wartet auf {agent}…", "{agent} couldn't finish: {error}": "{agent} wurde nicht fertig: {error}", "It quit before answering.": "Beendet, bevor eine Antwort kam.", "No comments yet": "Noch keine Kommentare", "No resolved comments": "Keine erledigten Kommentare", "Comment on the page": "Die ganze Seite kommentieren", "You": "Du", "The whole page": "Die ganze Seite", "Couldn't post: {error}": "Nicht gesendet: {error}", "1 reply": "1 Antwort", "{n} replies": "{n} Antworten", "magpie can't be reached": "magpie ist nicht erreichbar", "No agent can take it on this computer": "Kein Agent auf diesem Computer kann es übernehmen", "Save “{name}”?": "„{name}“ sichern?", "Save": "Sichern", "Cancel": "Abbrechen", "Reading aloud": "Wird vorgelesen", "Listening": "Hört zu", "Let “{name}” take dictation?": "„{name}“ Diktieren erlauben?", "It gets the words you say, never the sound.": "Die Seite bekommt nur deine Wörter, nie den Ton.", "Allow": "Erlauben", "Don't allow": "Nicht erlauben", "Ask": "Fragen", "Permissions": "Berechtigungen", "Dictation": "Diktieren", "Let “{name}” use {server}?": "„{name}“ {server} verwenden lassen?", "the artifact “{title}”": "das Artifact „{title}“", "It can read all resources of {server}.": "Die Seite kann alle Ressourcen von {server} lesen.", "It can get all prompts of {server}.": "Die Seite kann alle Prompts von {server} abrufen.", "resources": "Ressourcen", "prompts": "Prompts", "It can run {tools} as you.": "Die Seite kann {tools} in deinem Namen ausführen.", "Let “{name}” read the files in {folder}?": "„{name}“ die Dateien in {folder} lesen lassen?", "Files": "Dateien", "Let “{name}” comment as you?": "„{name}“ in deinem Namen kommentieren lassen?", "Clipboard": "Zwischenablage", "Let “{name}” read your clipboard?": "„{name}“ deine Zwischenablage lesen lassen?", "Camera": "Kamera", "Microphone": "Mikrofon", "Location": "Standort", "MIDI": "MIDI-Geräte", "Motion sensors": "Bewegungssensoren", "Screen share": "Bildschirmfreigabe", "Speech recognition": "Spracherkennung", "Let “{name}” use {device}?": "„{name}“ Zugriff auf {device} erlauben?", "Network": "Netzwerk", "Share": "Teilen", "Link copied": "Link kopiert", "People": "Personen", "Install as app": "Als App installieren", "Install “{name}”?": "„{name}“ installieren?", "It opens in its own window, always at its newest version.": "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Install": "Installieren", "In Safari, choose File › Add to Dock.": "Wähle in Safari „Ablage › Zum Dock hinzufügen“.", "Use the app button in the address bar.": "Nutze die App-Taste in der Adressleiste.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "Dieser Browser kann keine Apps installieren. Öffne die Seite in Chrome, Edge oder Safari.", "OK": "OK", "Versions": "Versionen", "Version {n}": "Version {n}", "Latest": "Aktuell", "Saved from the page": "Von der Seite gespeichert", "More": "Mehr", "Theme": "Design", "System": "System", "Light": "Hell", "Dark": "Dunkel", "Viewport": "Ansichtsbreite", "Full": "Voll", "View source": "Quellcode anzeigen", "Find in page": "Auf Seite suchen", "Export HTML": "HTML exportieren", "Export ZIP": "ZIP exportieren", "Print": "Drucken", "Rename page…": "Seite umbenennen…", "Rename": "Umbenennen", "Duplicate": "Duplizieren", "Duplicated": "Dupliziert", "Permissions & storage": "Berechtigungen & Speicher", "Storage": "Speicher", "Database": "Datenbank", "Assets": "Dateien", "Clear data": "Daten löschen", "Clear assets": "Dateien löschen", "Copy": "Kopieren", "Copied": "Kopiert", "No matches": "Keine Treffer", "Previous": "Zurück", "Next": "Weiter", "Dictate": "Diktieren", "All": "Alle", "Agents": "Agents", "Filter comments": "Kommentare filtern", "Copy comment link": "Kommentarlink kopieren", "Following {name}": "Folgt {name}", "Follow viewer {name}": "{name} folgen", "Deleted": "Gelöscht", "{n} docs": "{n} Dokumente", "{n} files": "{n} Dateien", "Binary file ({size})": "Binärdatei ({size})", "File too large to preview ({size})": "Datei zu groß für Vorschau ({size})", "Title": "Titel", "Voice call": "Sprachanruf", "Hang up": "Auflegen", "Speaking": "Spricht", "Thinking": "Denkt nach", "Desktop access": "Desktop-Zugriff", "Default tier": "Standard", "App tier": "App", "Full tier": "Voll", "Grant “{name}” {tier} desktop access?": "„{name}“ {tier}-Desktop-Zugriff gewähren?", "Full computer access lets this artifact read/write any file and run commands on this computer.": "Vollzugriff erlaubt diesem Artifact, beliebige Dateien zu lesen/schreiben und Befehle auszuführen.", "No voice": "Kein Ton", "No voice: {why}": "Kein Ton: {why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI hat {model} am {date} eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini.", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI hat {model} am {date} eingestellt. Wähle in den Einstellungen ein anderes Modell.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini.", "the browser didn't play the reply": "Der Browser hat die Antwort nicht abgespielt", "Can't hear you": "Nicht zu hören", "Can't hear you: {why}": "Nicht zu hören: {why}", "the microphone isn't allowed": "Das Mikrofon ist nicht erlaubt", "no microphone was found": "Es wurde kein Mikrofon gefunden", "the microphone didn't open": "Das Mikrofon ließ sich nicht öffnen", "the microphone stopped": "Das Mikrofon wurde getrennt", "this browser can't use a microphone": "Dieser Browser kann kein Mikrofon nutzen", "the voice model didn't connect": "Das Sprachmodell hat sich nicht verbunden", "the voice connection ended": "Die Sprachverbindung ist beendet", "the voice model ended the call; Magpie's Usage says why": "Das Sprachmodell hat den Anruf beendet; den Grund zeigt Magpie unter Nutzung", "Magpie ended the call: something in it may not be sent": "Magpie hat die Sprachverbindung beendet: etwas darin darf nicht gesendet werden", "the voice model answered with an error": "Das Sprachmodell hat mit einem Fehler geantwortet", "Invite comments": "Zum Kommentieren einladen", "Anyone with the link can open this page on {host}, comment, and see each other's comments. Your own stay on this computer, except answers to visitors.": "Wer den Link hat, kann diese Seite auf {host} öffnen, kommentieren und die Kommentare der anderen sehen. Deine eigenen bleiben auf diesem Computer, außer Antworten an Besucher.", "Visitor": "Besucher", "Visitors": "Besucher", "The link can't be reached right now": "Der Link ist gerade nicht erreichbar", "The link takes no comments any more": "Der Link nimmt keine Kommentare mehr an", "Comments on the link can't be read right now.": "Die Kommentare am Link lassen sich gerade nicht laden.", "Comments on the link can't be read right now. Last read {time}.": "Die Kommentare am Link lassen sich gerade nicht laden. Zuletzt geladen: {time}", "Stop sharing?": "Nicht mehr teilen?", "The link stops working. The page stays on this computer.": "Der Link funktioniert dann nicht mehr. Die Seite bleibt auf diesem Computer.", "The link stops working. The page and visitors' comments stay on this computer.": "Der Link funktioniert dann nicht mehr. Die Seite und die Kommentare der Besucher bleiben auf diesem Computer.", "Invite and copy link": "Einladen und Link kopieren", "Copy link": "Link kopieren", "Stop comments": "Kommentare beenden", "Stop sharing": "Teilen beenden" },
+    ko: { "Other versions ({n})": "다른 버전({n})", "Comment": "댓글 달기", "Comments": "댓글", "Add comments": "댓글 추가", "Add a comment": "댓글 추가", "Reply": "답글", "Send to {agent}": "{agent}에 보내기", "Choose an agent": "에이전트 선택", "Open": "미해결", "Resolved": "해결됨", "Resolve": "해결", "Reopen": "다시 열기", "Delete": "삭제", "Delete?": "삭제할까요?", "Edit": "편집", "Edited": "편집됨", "Attach image": "이미지 첨부", "Remove image": "이미지 제거", "Mute": "음소거", "Unmute": "음소거 해제", "Allow once": "이번만 허용", "Always allow {tool}": "{tool} 항상 허용", "Close": "닫기", "Stop": "중지", "Try again": "다시 시도", "{agent} is working…": "{agent} 작업 중…", "Waiting for {agent}…": "{agent} 기다리는 중…", "{agent} couldn't finish: {error}": "{agent} 작업을 끝내지 못했어요: {error}", "It quit before answering.": "답변하기 전에 종료됐어요.", "No comments yet": "아직 댓글이 없어요", "No resolved comments": "해결된 댓글이 없어요", "Comment on the page": "페이지 전체에 댓글 달기", "You": "나", "The whole page": "페이지 전체", "Couldn't post: {error}": "올리지 못했어요: {error}", "1 reply": "답글 1개", "{n} replies": "답글 {n}개", "magpie can't be reached": "magpie에 연결할 수 없어요", "No agent can take it on this computer": "이 컴퓨터에는 이 일을 맡을 에이전트가 없어요", "Save “{name}”?": "“{name}” 파일을 저장할까요?", "Save": "저장", "Cancel": "취소", "Reading aloud": "소리 내어 읽는 중", "Listening": "듣는 중", "Let “{name}” take dictation?": "“{name}”에 받아쓰기를 허용할까요?", "It gets the words you say, never the sound.": "말한 내용만 전달되고 소리는 전달되지 않아요.", "Allow": "허용", "Don't allow": "허용 안 함", "Ask": "매번 묻기", "Permissions": "권한", "Dictation": "받아쓰기", "Let “{name}” use {server}?": "“{name}”에 {server} 사용을 허용할까요?", "the artifact “{title}”": "아티팩트 “{title}”", "It can read all resources of {server}.": "{server}의 모든 리소스를 읽을 수 있어요.", "It can get all prompts of {server}.": "{server}의 모든 프롬프트를 가져올 수 있어요.", "resources": "리소스", "prompts": "프롬프트", "It can run {tools} as you.": "내 권한으로 {tools} 툴을 실행할 수 있어요.", "Let “{name}” read the files in {folder}?": "“{name}”에 {folder} 폴더의 파일 읽기를 허용할까요?", "Files": "파일", "Let “{name}” comment as you?": "“{name}”에 내 이름으로 댓글 달기를 허용할까요?", "Clipboard": "클립보드", "Let “{name}” read your clipboard?": "“{name}”에 클립보드 읽기를 허용할까요?", "Camera": "카메라", "Microphone": "마이크", "Location": "위치 정보", "MIDI": "MIDI 장치", "Motion sensors": "동작 센서", "Screen share": "화면 공유", "Speech recognition": "음성 인식", "Let “{name}” use {device}?": "“{name}”에 {device} 사용을 허용할까요?", "Network": "네트워크", "Share": "공유", "Link copied": "링크 복사됨", "People": "참여자", "Install as app": "앱으로 설치", "Install “{name}”?": "“{name}” 앱을 설치할까요?", "It opens in its own window, always at its newest version.": "전용 창에서 항상 최신 버전으로 열려요.", "Install": "설치", "In Safari, choose File › Add to Dock.": "Safari에서 파일 › Dock에 추가를 선택해 주세요.", "Use the app button in the address bar.": "주소창의 앱 버튼을 사용해 주세요.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "이 브라우저에서는 앱을 설치할 수 없어요. Chrome, Edge 또는 Safari에서 페이지를 열어 주세요.", "OK": "확인", "Versions": "버전", "Version {n}": "버전 {n}", "Latest": "최신", "Saved from the page": "페이지에서 저장함", "More": "더 보기", "Theme": "테마", "System": "시스템", "Light": "라이트", "Dark": "다크", "Viewport": "화면 너비", "Full": "전체", "View source": "소스 보기", "Find in page": "페이지에서 찾기", "Export HTML": "HTML 내보내기", "Export ZIP": "ZIP 내보내기", "Print": "인쇄", "Rename page…": "페이지 이름 바꾸기…", "Rename": "이름 바꾸기", "Duplicate": "복제", "Duplicated": "복제됨", "Permissions & storage": "권한 및 저장소", "Storage": "저장소", "Database": "데이터베이스", "Assets": "에셋", "Clear data": "데이터 지우기", "Clear assets": "에셋 지우기", "Copy": "복사", "Copied": "복사됨", "No matches": "결과 없음", "Previous": "이전", "Next": "다음", "Dictate": "음성 입력", "All": "전체", "Agents": "에이전트", "Filter comments": "댓글 필터", "Copy comment link": "댓글 링크 복사", "Following {name}": "{name} 팔로우 중", "Follow viewer {name}": "{name} 팔로우", "Deleted": "삭제됨", "{n} docs": "문서 {n}개", "{n} files": "파일 {n}개", "Binary file ({size})": "바이너리 파일 ({size})", "File too large to preview ({size})": "미리보기에는 파일이 너무 커요 ({size})", "Title": "제목", "Voice call": "음성 통화", "Hang up": "끊기", "Speaking": "말하는 중", "Thinking": "생각 중", "Desktop access": "데스크톱 권한", "Default tier": "기본", "App tier": "앱", "Full tier": "전체", "Grant “{name}” {tier} desktop access?": "“{name}”에 {tier} 데스크톱 권한을 허용할까요?", "Full computer access lets this artifact read/write any file and run commands on this computer.": "전체 접근 권한은 이 아티팩트가 모든 파일을 읽고 쓰며 명령을 실행할 수 있게 해요.", "No voice": "소리 없음", "No voice: {why}": "소리 없음: {why}", "OpenAI ended {model} on {date}. Add another provider, such as Gemini.": "OpenAI가 {date}에 {model} 제공을 종료했어요. Gemini 같은 다른 provider를 추가하세요.", "OpenAI ended {model} on {date}. Pick another model in Settings.": "OpenAI가 {date}에 {model} 제공을 종료했어요. 설정에서 다른 모델을 고르세요.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.": "OpenAI가 2027-01-06에 텍스트 음성 변환 모델 제공을 종료했어요. Gemini 같은 다른 provider를 추가하세요.", "the browser didn't play the reply": "브라우저가 답변을 재생하지 않았어요", "Can't hear you": "목소리가 안 들려요", "Can't hear you: {why}": "목소리가 안 들려요: {why}", "the microphone isn't allowed": "마이크 권한이 없어요", "no microphone was found": "마이크를 찾을 수 없어요", "the microphone didn't open": "마이크를 열지 못했어요", "the microphone stopped": "마이크 연결이 끊겼어요", "this browser can't use a microphone": "이 브라우저에서는 마이크를 쓸 수 없어요", "the voice model didn't connect": "음성 모델에 연결하지 못했어요", "the voice connection ended": "음성 연결이 끊겼어요", "the voice model ended the call; Magpie's Usage says why": "음성 모델이 통화를 끝냈어요. 이유는 Magpie의 사용량에 있어요", "Magpie ended the call: something in it may not be sent": "Magpie가 음성을 끊었어요: 보낼 수 없는 내용이 있었어요", "the voice model answered with an error": "음성 모델이 오류로 답했어요", "Invite comments": "댓글 초대", "Anyone with the link can open this page on {host}, comment, and see each other's comments. Your own stay on this computer, except answers to visitors.": "링크가 있으면 누구나 {host}에서 이 페이지를 열고 댓글을 달고 서로의 댓글을 볼 수 있어요. 내 댓글은 방문자에게 단 답글을 빼고 이 컴퓨터에만 남아요.", "Visitor": "방문자", "Visitors": "방문자", "The link can't be reached right now": "지금은 링크에 연결할 수 없어요", "The link takes no comments any more": "이 링크는 더 이상 댓글을 받지 않아요", "Comments on the link can't be read right now.": "지금은 링크의 댓글을 불러올 수 없어요.", "Comments on the link can't be read right now. Last read {time}.": "지금은 링크의 댓글을 불러올 수 없어요. 마지막으로 불러온 시각: {time}", "Stop sharing?": "공유를 중지할까요?", "The link stops working. The page stays on this computer.": "링크는 더 이상 열리지 않습니다. 페이지는 이 컴퓨터에 남습니다.", "The link stops working. The page and visitors' comments stay on this computer.": "링크는 더 이상 열리지 않습니다. 페이지와 방문자의 댓글은 이 컴퓨터에 남습니다.", "Invite and copy link": "초대하고 링크 복사", "Copy link": "링크 복사", "Stop comments": "댓글 중지", "Stop sharing": "공유 중지" }
   };
   var TAGS = { en: "en", zh: "zh-CN", "zh-TW": "zh-TW", ja: "ja-JP", de: "de-DE", ko: "ko-KR" };
   function sysLang(s) {
@@ -72,6 +72,14 @@
     if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
     if (s < 86400 * 30) return rtf.format(-Math.round(s / 86400), "day");
     return new Date(iso).toLocaleDateString(TAGS[lang]);
+  }
+
+  // clock is a moment as itself, not as how long ago: what says it may
+  // stand for hours
+  function clock(iso) {
+    var d = new Date(iso), at = { hour: "numeric", minute: "2-digit" };
+    if (d.toDateString() !== new Date().toDateString()) { at.month = "short"; at.day = "numeric"; }
+    return d.toLocaleString(TAGS[lang], at);
   }
 
   // -- DOM --------------------------------------------------------------
@@ -102,6 +110,9 @@
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 15.5h-.5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     mic: '<rect x="9" y="3.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     link: '<path d="M10 14l4-4M8.5 10.5l-2 2a3 3 0 0 0 4.2 4.2l2-2M15.5 13.5l2-2a3 3 0 0 0-4.2-4.2l-2 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    commentOff: '<path d="M8.4 3h9.1A2.5 2.5 0 0 1 20 5.5v8c0 .6-.2 1.2-.6 1.6M16 16h-6l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5v-8c0-.6.2-1.1.5-1.5M4 3l16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    linkOff: '<path d="M8.5 10.5l-2 2a3 3 0 0 0 4.2 4.2l2-2M15.5 13.5l2-2a3 3 0 0 0-4.2-4.2l-2 2M5 5l14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    invite: '<circle cx="10" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 19.5c.4-3.6 3-5.5 6.5-5.5 1.6 0 3 .4 4.1 1.2M18 13.5v6M15 16.5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     shield: '<path d="M12 3.5 5 6.5v5.5c0 4.2 3 7.2 7 8.5 4-1.3 7-4.3 7-8.5V6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
     up: '<path d="m7 14 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
   };
@@ -131,6 +142,18 @@
   }
 
   // -- the API ----------------------------------------------------------
+  // errorOf is what magpie answered a call with, in the viewer's language
+  // where the shell has the words
+  function errorOf(said) {
+    var words = {
+      claude_unavailable: "No agent can take it on this computer",
+      link_unreachable: "The link can't be reached right now",
+      link_closed: "The link takes no comments any more"
+    }[said.code];
+    var e = new Error(words ? t(words) : said.message || said.code);
+    e.code = said.code;
+    return e;
+  }
   function api(op, body) {
     return fetch(C.api + "/comments", { method: "POST", body: JSON.stringify(Object.assign({ t: C.token, op: op }, body || {})), headers: { "Content-Type": "text/plain" }, cache: "no-store" })
       .then(function (r) {
@@ -139,11 +162,7 @@
         return { error: { code: "unavailable", message: t("magpie can't be reached") } };
       })
       .then(function (j) {
-        if (j && j.error) {
-          var e = new Error(j.error.code === "claude_unavailable" ? t("No agent can take it on this computer") : j.error.message || j.error.code);
-          e.code = j.error.code;
-          throw e;
-        }
+        if (j && j.error) throw errorOf(j.error);
         return j;
       });
   }
@@ -189,7 +208,7 @@
         return r.blob().then(function (blob) { return { blob: blob, filename: fname }; });
       }
       return r.json().catch(function () { return { error: { code: "unavailable", message: "magpie answered " + r.status } }; }).then(function (j) {
-        if (j && j.error) throw new Error(j.error.message || j.error.code);
+        if (j && j.error) throw errorOf(j.error);
         return j;
       });
     });
@@ -210,8 +229,13 @@
   // loading: the list on its way, so a thread the page has just heard of
   // is waited for, not called missing
   var loading = null;
-  function load() {
-    var p = api("list", { version: C.pinned ? C.version : 0 }).then(function (j) {
+  // link: how the comments on the shared link stand (LinkState in
+  // visitors.go); null when it has none
+  var link = null;
+  function load() { return fetchList("list"); }
+  // "pull" has magpie ask the link for its comments first
+  function fetchList(op) {
+    var p = api(op, { version: C.pinned ? C.version : 0 }).then(function (j) {
       threads = j.threads || [];
       versions = Array.isArray(j.versions) ? j.versions : [];
       var top = Math.max(latest, j.version || 0, versions.length ? versions[0].n || 0 : 0);
@@ -221,6 +245,7 @@
       }
       agent = j.agent || { can: "no_session" };
       me = j.me || "";
+      link = j.link || null;
       caOK = !!j.customAnchors;
       render();
       caSettle();
@@ -251,6 +276,11 @@
   function whoName(c) {
     if (c.agent) return agentName(c.agent);
     return !c.author || c.author === me ? t("You") : c.author.slice(0, 8);
+  }
+  // who wrote c, for a line of its own. A visitor typed their name, so it
+  // is never without the word that says so: one called "You" isn't you
+  function whoNodes(c) {
+    return c.visitor ? [el("bdi", null, [c.visitor]), el("span", "guest", [t("Visitor")])] : [whoName(c)];
   }
   function whereOf(th) {
     return th.label || (th.anchor ? th.anchor.name || "" : "") || t("The whole page");
@@ -781,14 +811,16 @@
   function asking() { return !!(saving || dAsk || fAsk || cAsk || mAsk || pAsk || devAsk || callAsk || desktopAsk); }
   function composerBox(opts) {
     // opts: placeholder, submit(text, agent: who it goes to, or false)
-    // -> Promise, onEsc, agent: who a send goes to first
+    // -> Promise, onEsc, agent: who a send goes to first; alone: it goes
+    // to none; most: the characters it may hold
     var ta = el("textarea");
     ta.placeholder = opts.placeholder;
     ta.rows = 1;
+    if (opts.most) ta.maxLength = opts.most;
     grow(ta);
     var err = el("div", "err");
     var go = button(opts.submitWord, "primary"), send = null, more = null, sendBox = null, menu = null;
-    var agents = sendAgents(), to = agents.length ? sendPick(opts.agent) : "";
+    var agents = opts.alone ? [] : sendAgents(), to = agents.length ? sendPick(opts.agent) : "";
     if (agents.length) sendBox = send = button(t("Send to {agent}", { agent: agentName(to) }));
     // another agent: picked from the menu beside the button, which sends
     // to the one picked last
@@ -3044,8 +3076,11 @@
     node.appendChild(msgs);
     var run = el("div");
     node.appendChild(run);
+    // a visitor's thread: answered on the link, in words, and by no agent
+    var visitors = !!th.link;
     var c = composerBox({
-      placeholder: t("Reply"), submitWord: t("Reply"), title: true, images: true,
+      placeholder: t("Reply"), submitWord: t("Reply"), title: true, images: !visitors,
+      alone: visitors, most: visitors ? 2000 : 0,
       // a reply goes on with the agent the thread went to
       agent: th.run && th.run.agent,
       onEsc: function () { closePop(); },
@@ -3074,17 +3109,24 @@
       if (!cur) { closePop(); return; }
       msgs.textContent = "";
       cur.comments.forEach(function (cm) {
-        var kids = [whoName(cm), el("time", null, [ago(cm.at)])];
+        var kids = whoNodes(cm).concat(el("time", null, [ago(cm.at)]));
         if (cm.edited) kids.push(el("span", "edited", ["(" + t("Edited") + ")"]));
         var mine = !cm.agent && (cm.author === me || !cm.author);
-        if (mine) {
+        // on the link the first one goes with its thread
+        var gone = visitors ? cm !== cur.comments[0] : mine && cur.comments.length > 1;
+        if (gone || mine && !visitors) {
           var acts = el("span", "wacts");
-          var ed = icon("edit", t("Edit"));
-          ed.addEventListener("click", function () { editingId = cm.id; fill(); });
-          acts.appendChild(ed);
-          if (cur.comments.length > 1) {
+          if (!visitors) {
+            var ed = icon("edit", t("Edit"));
+            ed.addEventListener("click", function () { editingId = cm.id; fill(); });
+            acts.appendChild(ed);
+          }
+          if (gone) {
             var x = icon("trash", t("Delete"));
-            x.addEventListener("click", function () { api("delete", { thread: id, comment: cm.id }).then(load, function () {}); });
+            x.addEventListener("click", function () {
+              x.disabled = true;
+              api("delete", { thread: id, comment: cm.id }).then(load, function (e) { x.disabled = false; flash(e.message); });
+            });
             acts.appendChild(x);
           }
           kids.push(acts);
@@ -3138,8 +3180,11 @@
       }
       resolve.replaceWith(resolve = icon(cur.resolved ? "reopen" : "check", cur.resolved ? t("Reopen") : t("Resolve")));
       resolve.addEventListener("click", function () {
-        api("resolve", { thread: id, resolved: !byId(id).resolved }).then(function () { closePop(); return load(); }, function () {});
+        resolve.disabled = true;
+        api("resolve", { thread: id, resolved: !byId(id).resolved }).then(function () { closePop(); return load(); }, function (e) { resolve.disabled = false; flash(e.message); });
       });
+      // no box where no answer is taken; words already in it stay
+      if (visitors) c.node.hidden = !(cur.onLink && link && link.on) && !c.ta.value.trim();
       msgs.scrollTop = msgs.scrollHeight;
     }
     // delete asks once more, in place, for three seconds
@@ -3158,23 +3203,23 @@
         return;
       }
       clearTimeout(armed);
-      api("delete", { thread: id }).then(function () { closePop(); return load(); }, disarm);
+      api("delete", { thread: id }).then(function () { closePop(); return load(); }, function (e) { disarm(); flash(e.message); });
     });
     close.addEventListener("click", closePop);
     pop = { node: node, thread: id, fill: fill, dirty: function () { return !!c.ta.value.trim(); }, onClose: function () { if (prefill) prefill.onClose(); } };
     fill();
     var p = placed[id], f = frame.getBoundingClientRect(), x, y;
     if (at) { x = at.x; y = at.y; }
+    else if (p && typeof p.left === "number") { x = f.left + p.left + 4; y = f.top + p.top + 22; } // under its pin
     else if (p) { x = f.left + p.x; y = f.top + p.y; }
     else { x = innerWidth - (drawer ? 360 : 40); y = innerHeight / 3; }
     if (drawer && x > innerWidth - 360) x = innerWidth - 352 - 14 - 320;
-    else if (p && typeof p.left === "number") { x = f.left + p.left + 4; y = f.top + p.top + 22; } // under its pin
     place(node, Math.max(12, x), y);
     drawPins();
     if (caReg) toPage({ type: "ca-reveal", id: id });
     else if (th.anchor && th.anchor.path) toPage({ type: "reveal", path: th.anchor.path });
     if (caReg && caReg.ui) caSendUI();
-    c.ta.focus();
+    (c.node.hidden ? close : c.ta).focus();
     if (prefill) c.set(prefill.text);
     if (prefill || byPage) {
       pop.plain = holdPlain();
@@ -3200,7 +3245,8 @@
         else answer({ error: "not_found" });
         return;
       }
-      if (pop && pop.dirty && pop.dirty()) { answer({ error: "unavailable" }); return; }
+      // what is said to a visitor is the viewer's own to write
+      if (byId(d.threadId).link || pop && pop.dirty && pop.dirty()) { answer({ error: "unavailable" }); return; }
       if (pop && pop.thread === d.threadId) closePop();
       openCard(d.threadId, null, {
         text: d.text,
@@ -3286,11 +3332,12 @@
     var b = el("button", "mi" + (danger ? " danger" : ""), [s, el("span", null, [label])]);
     b.type = "button";
     b.setAttribute("role", "menuitem");
-    b.addEventListener("click", function () { closeMoreMenu(); fn(); });
+    b.addEventListener("click", function () { closeMoreMenu(); closeInviteMenu(); fn(); });
     return b;
   }
   function openMoreMenu() {
     closeVerMenu();
+    closeInviteMenu();
     if (moreMenu) closeMoreMenu();
     var m = el("div", "menu more-menu");
     m.setAttribute("role", "menu");
@@ -3502,14 +3549,15 @@
     inp.select();
   }
 
-  function confirmDeleteArtifact() {
+  // confirmPop asks before act, a promise, is done: it stays on a failure
+  function confirmPop(ask, sub, word, act) {
     if (renamePop) closeRenamePop();
     var node = el("div", "pop save");
     node.setAttribute("role", "alertdialog");
-    var q = el("div", "ask", [t("Delete?")]);
-    var no = button(t("Cancel")), yes = button(t("Delete"), "primary");
-    node.appendChild(q);
-    node.appendChild(el("div", "size", [C.title || ""]));
+    node.setAttribute("aria-label", ask);
+    var no = button(t("Cancel")), yes = button(word, "primary");
+    node.appendChild(el("div", "ask", [ask]));
+    node.appendChild(el("div", "size", [sub]));
     node.appendChild(el("div", "acts", [no, yes]));
     var close = function () {
       if (renamePop && renamePop.node === node) renamePop = null;
@@ -3519,12 +3567,18 @@
     no.addEventListener("click", close);
     yes.addEventListener("click", function () {
       yes.disabled = true;
-      shellAPI("delete").then(function () { close(); flash(t("Deleted")); }, function (e) { yes.disabled = false; flash(e.message); });
+      act().then(close, function (e) { yes.disabled = false; flash(e.message); });
     });
     renamePop = { node: node, done: close };
     ui.appendChild(node);
     node.getBoundingClientRect();
     node.classList.add("in");
+    no.focus();
+  }
+  function confirmDeleteArtifact() {
+    confirmPop(t("Delete?"), C.title || "", t("Delete"), function () {
+      return shellAPI("delete").then(function () { flash(t("Deleted")); });
+    });
   }
 
   // who the page says is here. The words are the page's (or another viewer's),
@@ -3657,6 +3711,123 @@
     ui.appendChild(node);
     node.getBoundingClientRect();
     node.classList.add("in");
+  }
+
+  // -- comments on the shared link --------------------------------------
+  // The link's visitors comment on it once the owner invites them (live.js
+  // on the share's site). The button is there only when that site takes
+  // comments, which magpie asks it: an older one has no button here.
+  var invite = null, inviteBtn = null, inviteMenu = null;
+  function setInvite(r) { invite = r && r.can ? r : null; drawInvite(); }
+  function loadInvite() { shellAPI("invite").then(setInvite, function () {}); }
+  // copyText copies text, or what a promise of it gives, and tells whether
+  // it did. It is called in the click itself: a browser may take no later.
+  function copyText(text) {
+    var cb = navigator.clipboard, w;
+    var typed = function (s) {
+      var ta = el("textarea");
+      ta.value = s;
+      ta.style.cssText = "position:fixed;opacity:0";
+      ui.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      ta.remove();
+      return ok;
+    };
+    if (typeof text === "string") {
+      if (!cb || !cb.writeText) return Promise.resolve(typed(text));
+      w = cb.writeText(text);
+    } else {
+      var plain = function () { return text.then(function (s) { return cb && cb.writeText ? cb.writeText(s) : typed(s) || Promise.reject(); }); };
+      try { w = cb.write([new ClipboardItem({ "text/plain": text.then(function (s) { return new Blob([s], { type: "text/plain" }); }) })]).catch(plain); } catch (e) { w = plain(); }
+    }
+    return w.then(function () { return true; }, function () { return false; });
+  }
+  function inviteCopy(yes) {
+    yes.disabled = true;
+    var on = shellAPI("invite-on").then(function (r) { setInvite(r); return r.url; }), copied = copyText(on);
+    on.then(function () {
+      fetchList("pull");
+      return copied;
+    }).then(function (ok) {
+      if (!ok) return openInviteMenu(); // which has Copy link now
+      closeInviteMenu();
+      flash(t("Link copied"));
+    }, function (e) { yes.disabled = false; flash(e.message); });
+  }
+  function drawInvite() {
+    if (!invite) {
+      closeInviteMenu();
+      if (inviteBtn) { inviteBtn.remove(); inviteBtn = null; }
+      return;
+    }
+    if (!inviteBtn) {
+      inviteBtn = icon("invite", t("Invite comments"), "inv");
+      inviteBtn.setAttribute("aria-haspopup", "dialog");
+      inviteBtn.setAttribute("aria-expanded", "false");
+      inviteBtn.addEventListener("click", function () { inviteMenu ? closeInviteMenu(true) : openInviteMenu(); });
+      bar.insertBefore(inviteBtn, installBtn || moreBtn);
+    }
+    inviteBtn.classList.toggle("live", !!invite.on);
+  }
+  function inviteOutside(e) {
+    if (inviteMenu && !inviteMenu.contains(e.target) && !inviteBtn.contains(e.target)) closeInviteMenu();
+  }
+  function inviteLost() { closeInviteMenu(); }
+  function closeInviteMenu(focus) {
+    if (!inviteMenu) return;
+    inviteMenu.remove();
+    inviteMenu = null;
+    document.removeEventListener("pointerdown", inviteOutside, true);
+    removeEventListener("blur", inviteLost);
+    if (inviteBtn) {
+      inviteBtn.classList.remove("on");
+      inviteBtn.setAttribute("aria-expanded", "false");
+      if (focus) inviteBtn.focus();
+    }
+  }
+  function openInviteMenu() {
+    if (!invite) return;
+    closeVerMenu();
+    closeMoreMenu();
+    closeInviteMenu();
+    var m = el("div", "menu inv-menu");
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-label", t("Invite comments"));
+    if (!invite.on) {
+      var yes = button(t("Invite and copy link"), "primary");
+      yes.addEventListener("click", function () { inviteCopy(yes); });
+      m.appendChild(el("div", "inv-ask", [t("Anyone with the link can open this page on {host}, comment, and see each other's comments. Your own stay on this computer, except answers to visitors.", { host: invite.host }), yes]));
+    }
+    if (invite.url) {
+      if (!invite.on) m.appendChild(el("div", "msep"));
+      m.appendChild(menuItem("link", t("Copy link"), function () {
+        var u = invite.url;
+        copyText(u).then(function (ok) { flash(ok ? t("Link copied") : u); });
+      }));
+      if (invite.on) m.appendChild(menuItem("commentOff", t("Stop comments"), function () {
+        shellAPI("invite-off").then(function (r) { setInvite(r); load(); }, function (e) { flash(e.message); });
+      }));
+      m.appendChild(menuItem("linkOff", t("Stop sharing"), function () {
+        // they are copied here first, or it stays up
+        var kept = invite.on || threads.some(function (th) { return th.link; });
+        confirmPop(t("Stop sharing?"), kept ? t("The link stops working. The page and visitors' comments stay on this computer.") : t("The link stops working. The page stays on this computer."), t("Stop sharing"), function () {
+          return shellAPI("unshare").then(function (r) { setInvite(r); load(); });
+        });
+      }, true));
+    }
+    ui.appendChild(m);
+    var r = inviteBtn.getBoundingClientRect();
+    m.style.right = Math.max(8, innerWidth - r.right) + "px";
+    m.style.bottom = Math.max(8, innerHeight - r.top + 6) + "px";
+    m.style.transformOrigin = "100% 100%";
+    inviteMenu = m;
+    inviteBtn.classList.add("on");
+    inviteBtn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", inviteOutside, true);
+    addEventListener("blur", inviteLost);
+    requestAnimationFrame(function () { if (inviteMenu === m) m.classList.add("in"); });
   }
 
   // -- version switcher -------------------------------------------------
@@ -3820,7 +3991,10 @@
     drawer.appendChild(seg);
     // Author & search filter strip
     var whoWrap = el("div", "dwho");
-    [["all", t("All")], ["you", t("You")], ["agents", t("Agents")]].forEach(function (pair) {
+    // visitors have one once there is a comment of theirs
+    var visited = threads.some(function (th) { return (th.comments || []).some(function (c) { return !!c.visitor; }); });
+    if (!visited && filterAuthor === "visitors") filterAuthor = "all";
+    [["all", t("All")], ["you", t("You")], ["agents", t("Agents")]].concat(visited ? [["visitors", t("Visitors")]] : []).forEach(function (pair) {
       var fb = el("button", filterAuthor === pair[0] ? "on" : "", [pair[1]]);
       fb.type = "button";
       fb.addEventListener("click", function () { filterAuthor = pair[0]; fillDrawer(); });
@@ -3832,11 +4006,21 @@
     finp.value = filterText;
     finp.addEventListener("input", function () { filterText = finp.value; fillDrawer(); });
     drawer.appendChild(el("div", "dfilt", [whoWrap, finp]));
+    if (link && link.failed) {
+      var again = button(t("Try again"));
+      again.className = "";
+      again.addEventListener("click", function () {
+        again.disabled = true;
+        fetchList("pull").then(function () { again.disabled = false; });
+      });
+      drawer.appendChild(el("div", "run", [el("span", "grow", [link.at ? t("Comments on the link can't be read right now. Last read {time}.", { time: clock(link.at) }) : t("Comments on the link can't be read right now.")]), again]));
+    }
     var list = el("div", "list"), q = filterText.trim().toLowerCase();
     function passes(th) {
       var cs = th.comments || [];
       if (filterAuthor === "agents" && !cs.some(function (c) { return !!c.agent; })) return false;
-      if (filterAuthor === "you" && !cs.some(function (c) { return !c.agent && (!c.author || c.author === me); })) return false;
+      if (filterAuthor === "you" && !cs.some(function (c) { return !c.agent && !c.visitor && (!c.author || c.author === me); })) return false;
+      if (filterAuthor === "visitors" && !cs.some(function (c) { return !!c.visitor; })) return false;
       return !q || (whereOf(th) + " " + (th.quote || "")).toLowerCase().indexOf(q) >= 0 ||
         cs.some(function (c) { return (c.text || "").toLowerCase().indexOf(q) >= 0; });
     }
@@ -3844,14 +4028,19 @@
       var first = th.comments[0] || { text: "" }, replies = th.comments.length - 1;
       var where = el("div", "where", [whereOf(th)]);
       if (th.run && (th.run.state === "working" || th.run.state === "waiting")) where.insertBefore(el("span", "spin"), where.firstChild);
-      var meta = (isHere(th) ? "" : "v" + th.home + " · ") + whoName(first) + " · " + ago(th.created) + (replies > 0 ? " · " + (replies === 1 ? t("1 reply") : t("{n} replies", { n: replies })) : "");
-      var it = el("button", "item" + (pop && pop.thread === th.id ? " on" : ""), [where, el("div", "first", [first.text]), el("div", "meta", [meta])]);
+      var meta = [];
+      (isHere(th) ? [] : ["v" + th.home]).concat(whoNodes(first), ago(th.created), replies > 0 ? (replies === 1 ? t("1 reply") : t("{n} replies", { n: replies })) : []).forEach(function (x) {
+        if (meta.length) meta.push(" · ");
+        meta.push(x);
+      });
+      var it = el("button", "item" + (pop && pop.thread === th.id ? " on" : ""), [where, el("div", "first", [first.text]), el("div", "meta", meta)]);
       it.type = "button";
       it.addEventListener("click", function () { go(th, it); });
       return it;
     }
     var listed = (tab === "open" ? open : done).filter(passes);
-    if (!listed.length) list.appendChild(el("div", "empty", [tab === "open" ? t("No comments yet") : t("No resolved comments")]));
+    // none is said only once the link's are known
+    if (!listed.length && !(link && (link.failed || link.on && !link.at))) list.appendChild(el("div", "empty", [tab === "open" ? t("No comments yet") : t("No resolved comments")]));
     listed.reverse().forEach(function (th) {
       list.appendChild(item(th, function (th, it) {
         var r = it.getBoundingClientRect();
@@ -3949,6 +4138,7 @@
       else if (readingBar) toPage({ type: "tts-stop" });
       else if (findBar) closeFindBar();
       else if (moreMenu) closeMoreMenu(true);
+      else if (inviteMenu) closeInviteMenu(true);
       else if (verMenu) closeVerMenu(true);
       else if (pop) closePop();
       else if (mode) setMode(false);
@@ -3968,7 +4158,8 @@
     es.onmessage = function (e) {
       var d;
       try { d = JSON.parse(e.data); } catch (x) { return; }
-      var reload = !!d.comments;
+      var reload = !!d.comments || !!d.link;
+      if (d.link && !C.pinned) loadInvite();
       if (d.version > latest) {
         latest = d.version;
         // a page that follows its versions reloads itself
@@ -3983,5 +4174,6 @@
     };
   }
   load();
+  if (!C.pinned) loadInvite();
   listen();
 })

@@ -256,7 +256,7 @@ func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
 				}
 				newest = c.Version
 				line = fmt.Sprintf("data: {\"version\":%d}\n\n", c.Version)
-			case c.Comments:
+			case c.Comments, c.Link:
 				// the shell's (artifactShellEvents), not the page's
 				continue
 			case c.Paths == nil:

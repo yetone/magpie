@@ -1568,6 +1568,60 @@ What the link's page does with them (asked for by GeorgeGogoC on X), in
 - `node site/linkcomments.browser.mjs [screenshot-dir]` runs all of it in
   Chromium and WebKit. CI has no browsers for it.
 
+What the owner's magpie does with them
+([internal/artifact/visitors.go](../../internal/artifact/visitors.go),
+`visitorComments` in
+[artifacts_comments.go](../../internal/gateway/artifacts_comments.go),
+"comments on the shared link" in shell.js):
+
+- The viewer's bar has a button for it only when the site the page is
+  shared on, or would be, says `pins` (`LinkInvite`, shell op
+  `invite`); an older one has none, and is asked again in an hour. It
+  names the host the page goes to before anything is uploaded. Inviting
+  sends the newest version again even when the link shows it, since the
+  pins are the runtime's, which goes into the page as it is shared.
+- On the link are the visitors' threads and the owner's answers in them,
+  and nothing else. The owner's own threads, from before the link or
+  after, and the agents' answers in them are in no ask to the site; the
+  card says so before anything is shared.
+- They are kept in `visitors.json` beside `comments.json`, never in it.
+  `comments.json` is what agents read: the threads of `artifact_comments`
+  and `read_artifact`, what a run is given, what `watch` waits on. A
+  visitor is a stranger, so none of their words go there, and nothing but
+  visitors.go reads that file. A visitor's thread has no Send, and magpie
+  refuses one (`unavailable`). `ListAll` puts both together for the viewer
+  alone; the page hears of a visitor's thread its id, element path and
+  point.
+- They are asked for while the page is open and no longer
+  (`FollowVisitors`, for as long as the shell's stream is), once a minute;
+  a site that fails, 429 and 5xx included, is asked half as often each
+  time, down to every 15 minutes, and a link that takes no comments every
+  15 minutes too, since another of the owner's computers may have invited
+  them. `Try again` asks at once.
+- A failed read is said, over what was read last and when (`LinkState`);
+  "No comments yet" is only for a link that was read.
+- Answers, resolving and deleting go to the site first, and here once it
+  took them. A link stopped or taken down elsewhere is found out by the
+  next read or answer (`linkGone`, `link_closed`), and what was written
+  stays, to be read, resolved and deleted here. A copy asked for before a
+  write here is never put over it (`Rev`).
+- Stopping the comments and stopping the sharing both copy them first.
+  Sharing ends with `?comments=<seq>`, again after a 409, and stays up
+  when they can't be copied, so the confirm can say they stay on this
+  computer.
+- A visitor's name is what they typed: the shell writes `Visitor` after
+  it, and "You" only for what the site says is the owner's. The list's
+  filters have one for visitors while it holds a comment of theirs. Text
+  loses its control and direction characters, and a path that isn't one
+  its anchor.
+- [linktest](../../internal/artifact/linktest/linktest.go) is that site
+  for tests, answering as shares.js and live.js do:
+  `internal/artifact/visitors_test.go`,
+  `internal/gateway/artifacts_link_comments_test.go`
+  (`TestArtifactVisitorsWordsReachNoAgent`,
+  `TestArtifactOwnCommentsStayOffTheLink`), and in both engines
+  `internal/gui/tests/artifact-link-comments.test.cjs`.
+
 ### Live sharing
 
 A shared page that declares `db`, `room` or `user` is served them on

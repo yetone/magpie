@@ -68,10 +68,13 @@ type Comment struct {
 	ID     string `json:"id"`
 	Author string `json:"author"`
 	// Agent, for a comment an agent wrote: who (claude, codex, …)
-	Agent  string     `json:"agent,omitempty"`
-	Text   string     `json:"text"`
-	At     time.Time  `json:"at"`
-	Edited *time.Time `json:"edited,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	// Visitor, for one written on the artifact's link: the name its writer
+	// typed there, which proves nothing (visitors.go)
+	Visitor string     `json:"visitor,omitempty"`
+	Text    string     `json:"text"`
+	At      time.Time  `json:"at"`
+	Edited  *time.Time `json:"edited,omitempty"`
 	// Images are comment-image IDs stored under <artifact>/comment-images/
 	Images []string `json:"images,omitempty"`
 	// Sent: the comment was sent to an agent
@@ -123,6 +126,9 @@ type Thread struct {
 	Resolved bool      `json:"resolved,omitempty"`
 	Comments []Comment `json:"comments"`
 	Run      *Run      `json:"run,omitempty"`
+	// Link is the shared link the thread was started on, by its id; ""
+	// for one of the viewer's own
+	Link string `json:"link,omitempty"`
 }
 
 // ListedThread is a thread as the viewer's list has it, for the version
@@ -134,6 +140,8 @@ type ListedThread struct {
 	// newest when that one is unknown or gone
 	Here bool `json:"here"`
 	Home int  `json:"home"`
+	// OnLink is whether the link a visitor's thread is on is still up
+	OnLink bool `json:"onLink,omitempty"`
 }
 
 // ListThreads is ts as the viewer lists them on version n of a. A

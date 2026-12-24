@@ -187,6 +187,9 @@ type Share struct {
 	// page's data, which goes back to the store here when it stops being
 	// shared, whatever the version shown then declares
 	Data bool `json:"data,omitempty"`
+	// Comments is whether the link takes comments, as the site last said;
+	// nil when it never did (visitors.go)
+	Comments *bool `json:"comments,omitempty"`
 	// Note is what didn't go with it (assets left out), for the user;
 	// never kept
 	Note string `json:"-"`
@@ -247,6 +250,11 @@ func Shared(id string) (*Share, error) {
 
 func writeShare(id string, s *Share) error {
 	defer lock()()
+	return putShare(id, s)
+}
+
+// putShare is writeShare under the store's lock.
+func putShare(id string, s *Share) error {
 	if _, err := readMeta(id); err != nil {
 		return err
 	}
@@ -254,6 +262,9 @@ func writeShare(id string, s *Share) error {
 		err := os.Remove(filepath.Join(folder(id), shareName))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
+		}
+		if err == nil {
+			tell(Change{Artifact: id, Link: true})
 		}
 		return err
 	}
@@ -265,14 +276,82 @@ func writeShare(id string, s *Share) error {
 	if err := edit.WriteAtomic(p, b); err != nil {
 		return err
 	}
-	return os.Chmod(p, 0o600)
+	os.Chmod(p, 0o600)
+	tell(Change{Artifact: id, Link: true})
+	return nil
 }
 
-// ShareLatest shares the artifact's newest version: at a new link, or,
-// shared already, at its link in place of the version it showed.
+// changeShare lets fn change the artifact's share.json while it is still
+// about link sid; fn returning false leaves it.
+func changeShare(id, sid string, fn func(*Share) bool) error {
+	defer lock()()
+	s, err := Shared(id)
+	if err != nil || s == nil || s.ID != sid || !fn(s) {
+		return err
+	}
+	return putShare(id, s)
+}
+
+// ShareLatest shares the artifact's newest version, as the user asks: at a
+// new link, or, shared already, at its link in place of the version it
+// showed.
 func ShareLatest(ctx context.Context, id string) (*Share, error) {
 	shareMu.Lock()
 	defer shareMu.Unlock()
+	return shareNewest(ctx, id, false)
+}
+
+// InviteComments has the artifact's link take comments, sharing its newest
+// version first when it isn't shared. The page is sent again even at the
+// version the link shows: what a visitor picks a place with goes into it
+// as it is shared (runtime.js).
+func InviteComments(ctx context.Context, id string) (*Share, error) {
+	if ok, err := LinkComments(ctx, id); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, errors.New("this share site takes no comments on a link")
+	}
+	shareMu.Lock()
+	defer shareMu.Unlock()
+	return shareNewest(ctx, id, true)
+}
+
+// StopComments has the link take no more comments. What was written is
+// copied here once nothing can be added; if that fails nothing is lost,
+// since the site keeps it, and the next opening copies it.
+func StopComments(ctx context.Context, id string) (*Share, error) {
+	shareMu.Lock()
+	defer shareMu.Unlock()
+	s, err := Shared(id)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, errors.New("it isn't shared")
+	}
+	no := false
+	got, err := SetShareAccess(ctx, id, ShareAccessPatch{Comments: &no})
+	if errors.Is(err, ErrSharedGone) {
+		_, err := sharedGone(id, errShareNotFound)
+		return nil, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	if got.Comments == nil || *got.Comments {
+		return nil, errors.New("the site still takes comments on the link")
+	}
+	if _, _, err := pullVisitors(ctx, id, s); err != nil {
+		// not known to be copied: asked again at the next opening
+		if err := changeShare(id, s.ID, func(s *Share) bool { s.Comments = nil; return true }); err != nil {
+			return nil, err
+		}
+	}
+	return Shared(id)
+}
+
+// shareNewest is ShareLatest under shareMu; invite asks for comments too.
+func shareNewest(ctx context.Context, id string, invite bool) (*Share, error) {
 	a, err := readMeta(id)
 	if err != nil {
 		return nil, err
@@ -293,8 +372,8 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 	v := a.Latest()
 	var body []byte
 	var ctype string
-	if old == nil || old.Version != v.N {
-		if body, ctype, err = shareBody(a, v); err != nil {
+	if old == nil || old.Version != v.N || invite {
+		if body, ctype, err = shareBody(a, v, invite); err != nil {
 			return nil, err
 		}
 	}
@@ -307,7 +386,7 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 			}
 			note = err.Error()
 		}
-		if old.Version == v.N {
+		if old.Version == v.N && !invite {
 			old.Note = note
 			return old, nil
 		}
@@ -317,10 +396,11 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 		method, u = http.MethodPut, site+"/api/shares/"+old.ID
 	}
 	var got struct {
-		ID      string `json:"id"`
-		URL     string `json:"url"`
-		Token   string `json:"token"`
-		Version int    `json:"version"`
+		ID       string `json:"id"`
+		URL      string `json:"url"`
+		Token    string `json:"token"`
+		Version  int    `json:"version"`
+		Comments *bool  `json:"comments"`
 	}
 	status, err := shareAsk(ctx, method, u, old, body, ctype, &got)
 	if err = gone(status, err); old != nil && errors.Is(err, errShareNotFound) {
@@ -330,9 +410,12 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Share{ID: got.ID, URL: got.URL, Token: got.Token, Site: site, Version: v.N, At: time.Now().UTC()}
+	s := &Share{ID: got.ID, URL: got.URL, Token: got.Token, Site: site, Version: v.N, At: time.Now().UTC(), Comments: got.Comments}
 	if old != nil {
 		s.ID, s.URL, s.Token, s.Data = old.ID, old.URL, old.Token, old.Data
+		if s.Comments == nil {
+			s.Comments = old.Comments
+		}
 	}
 	s.Data = s.Data || v.Capabilities.Has("db")
 	if !validShareID(s.ID) || !strings.HasPrefix(s.URL, "https://") && !strings.HasPrefix(s.URL, site) || s.Token == "" {
@@ -348,6 +431,9 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 		}
 	}
 	s.Note = note
+	if invite && (got.Comments == nil || !*got.Comments) {
+		return nil, errors.New("the page is shared, but the site takes no comments on its link")
+	}
 	return s, nil
 }
 
@@ -393,12 +479,45 @@ func unshare(ctx context.Context, id string, keep bool) error {
 			return err
 		}
 	}
-	// a 404 that doesn't say the share is gone isn't taken for one: the
-	// token that takes it down would be lost with it still up
-	if err := gone(shareAsk(ctx, http.MethodDelete, site+"/api/shares/"+s.ID, s, nil, "", nil)); err != nil && !errors.Is(err, errShareNotFound) {
-		return err
+	for range 5 {
+		// and what they wrote about it: the site deletes that with the link,
+		// so a copy that isn't whole leaves the link up
+		after := ""
+		if keep {
+			if after, err = takeComments(ctx, id, site, s); err != nil {
+				return fmt.Errorf("the comments on its link weren't copied to this computer, so it is still shared: %w", err)
+			}
+		}
+		// a 404 that doesn't say the share is gone isn't taken for one: the
+		// token that takes it down would be lost with it still up
+		var status int
+		status, err = shareAsk(ctx, http.MethodDelete, site+"/api/shares/"+s.ID+after, s, nil, "", nil)
+		if err = gone(status, err); err == nil || errors.Is(err, errShareNotFound) {
+			return writeShare(id, nil)
+		}
+		if after == "" || status != http.StatusConflict {
+			return err
+		}
+		// one was written since: that one comes too
 	}
-	return writeShare(id, nil)
+	return err
+}
+
+// takeComments copies the link's comments here, and is what the site is
+// told of it as the link ends (?comments=): how far the copy goes, so that
+// one written since is never deleted unread. "" for a site that takes none.
+func takeComments(ctx context.Context, id, site string, s *Share) (string, error) {
+	if ok, err := linkCommentsAt(ctx, site); err != nil || !ok {
+		return "", err
+	}
+	seq, err := keepVisitors(ctx, id, s)
+	if errors.Is(err, errShareNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("?comments=%d", seq), nil
 }
 
 // takeBack writes the shared page's data on usemagpie.ai into the
@@ -478,15 +597,19 @@ func validShareID(id string) bool {
 }
 
 // shareBody is version v of a as site/shares.js reads it: a meta part,
-// then part i holding files[i], the page first.
-func shareBody(a *Artifact, v *Version) ([]byte, string, error) {
+// then part i holding files[i], the page first. invite asks for comments on
+// the link; without it the site leaves them as they are.
+func shareBody(a *Artifact, v *Version, invite bool) ([]byte, string, error) {
 	if v.Size > MaxShared {
 		return nil, "", fmt.Errorf("%s is %.1f MB with its files; a shared page holds %d MB at most", a.Title, float64(v.Size)/(1<<20), MaxShared>>20)
 	}
 	names := append([]string{Page}, v.Files...)
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	m := map[string]any{"title": a.Title, "description": a.Description, "files": names}
+	m := map[string]any{"title": a.Title, "description": a.Description, "files": names, "artifactVersion": v.N}
+	if invite {
+		m["comments"] = true
+	}
 	rt := SharedRuntime(v)
 	if len(rt.Caps) > 0 {
 		// what usemagpie.ai serves the page (site/live.js), and who on it
@@ -595,13 +718,7 @@ func shareAskWith(ctx context.Context, method, u string, s *Share, body []byte, 
 		return res.StatusCode, fmt.Errorf("usemagpie.ai's answer is over %d MB", maxShareAnswer>>20)
 	}
 	if res.StatusCode/100 != 2 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Error != "" {
-			return res.StatusCode, fmt.Errorf("usemagpie.ai: %s", e.Error)
-		}
-		return res.StatusCode, fmt.Errorf("usemagpie.ai answered %s", res.Status)
+		return res.StatusCode, siteError(res, b)
 	}
 	if out != nil {
 		if err := json.Unmarshal(b, out); err != nil {
@@ -609,6 +726,34 @@ func shareAskWith(ctx context.Context, method, u string, s *Share, body []byte, 
 		}
 	}
 	return res.StatusCode, nil
+}
+
+// SiteError is a share site's refusal, with the code it gave: some of its
+// answers say it in words alone.
+type SiteError struct {
+	Status        int
+	Code, Message string
+}
+
+func (e *SiteError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("usemagpie.ai answered %d %s", e.Status, http.StatusText(e.Status))
+	}
+	return "usemagpie.ai: " + e.Message
+}
+
+func siteError(res *http.Response, body []byte) error {
+	var e struct {
+		Error json.RawMessage `json:"error"`
+	}
+	said := &SiteError{Status: res.StatusCode}
+	if json.Unmarshal(body, &e) == nil && json.Unmarshal(e.Error, &said.Message) != nil {
+		var in struct{ Code, Message string }
+		if json.Unmarshal(e.Error, &in) == nil {
+			said.Code, said.Message = in.Code, in.Message
+		}
+	}
+	return said
 }
 
 // htmlName is whether a file is served as a page (text/html).
@@ -622,6 +767,7 @@ func htmlName(name string) bool {
 type ShareAccessState struct {
 	Access      string            `json:"access"`      // "anyone" | "invited"
 	DefaultRole string            `json:"defaultRole"` // "view" | "comment" | "interact" | "edit" | "admin"
+	Comments    *bool             `json:"comments,omitempty"`
 	ACL         []ShareACLEntry   `json:"acl"`
 	Requests    []ShareAccessReq  `json:"requests"`
 	Links       []ShareInviteLink `json:"links"`
@@ -661,6 +807,8 @@ type ShareAccessPatch struct {
 	InviteID    string `json:"inviteVisitor,omitempty"`
 	InviteRole  string `json:"inviteRole,omitempty"`
 	Remove      string `json:"remove,omitempty"`
+	// Comments is whether the link takes comments
+	Comments *bool `json:"comments,omitempty"`
 }
 
 // GetShareAccess reads the sharing server's ACL, requests, and active links.

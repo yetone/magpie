@@ -1226,6 +1226,9 @@ type Change struct {
 	Version int
 	// Comments: the artifact's comments changed, and no data did
 	Comments bool
+	// Link: the artifact's shared link or its visitors' comments changed
+	// (visitors.go), which are the viewer's alone to hear of
+	Link bool
 }
 
 var (

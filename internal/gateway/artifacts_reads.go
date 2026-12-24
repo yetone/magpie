@@ -171,7 +171,7 @@ func (s *Server) artifactReadsEvents(w http.ResponseWriter, r *http.Request) {
 		case <-s.streamsEnding():
 			return
 		case c := <-changes:
-			if c.Comments || c.Version > 0 {
+			if c.Comments || c.Link || c.Version > 0 {
 				continue
 			}
 			payload := map[string]any{"alias": alias}

@@ -19,8 +19,8 @@ import (
 // The viewer shell's management API (<page>/_api/shell, POST): authenticated
 // solely by the artifact's ShellToken (never callable from the sandboxed page).
 // Serves the viewer shell's source code inspector, HTML/ZIP export, in-viewer
-// rename/pin/archive/folder, duplication, deletion, storage stats, and
-// db/assets clearing.
+// rename/pin/archive/folder, duplication, deletion, storage stats,
+// db/assets clearing, and the shared link with the comments it takes.
 
 const (
 	maxShellSourceFileBytes = 512 << 10
@@ -308,6 +308,22 @@ func (s *Server) artifactShellAction(w http.ResponseWriter, r *http.Request) {
 		st, _ := artifact.StorageStats(id)
 		h.Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"cleared": c.What, "stats": st})
+
+	case "invite", "invite-on", "invite-off", "unshare":
+		var lerr error
+		switch c.Op {
+		case "invite-on":
+			_, lerr = artifact.InviteComments(r.Context(), id)
+		case "invite-off":
+			_, lerr = artifact.StopComments(r.Context(), id)
+		case "unshare":
+			lerr = artifact.Unshare(r.Context(), id)
+		}
+		if lerr != nil {
+			artifactLinkError(w, lerr)
+			return
+		}
+		writeJSON(w, http.StatusOK, artifact.LinkInvite(r.Context(), id))
 
 	default:
 		artifactAPIError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("unknown shell op %q", c.Op))
