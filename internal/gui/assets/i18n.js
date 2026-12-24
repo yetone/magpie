@@ -5372,6 +5372,7 @@ const I18N = {
 
     // sync
     "Model lists refreshed": "模型列表已刷新",
+    "Model lists refreshed, {n} not read: {names}": "模型列表已刷新，{n} 个没读到：{names}",
     "Sync failed: {e}": "同步失败：{e}",
 
     // settings
@@ -12390,6 +12391,7 @@ const I18N = {
     "What it cost in its plan's credits, as the reply said": "依回覆所述，這次請求消耗的方案積分",
     "{n} cached": "快取 {n}",
     "Model lists refreshed": "模型列表已重新整理",
+    "Model lists refreshed, {n} not read: {names}": "模型列表已重新整理，{n} 個沒讀到：{names}",
     "Sync failed: {e}": "同步失敗：{e}",
     "Preferences": "偏好",
     "General": "常規",
@@ -19409,6 +19411,7 @@ const I18N = {
     "What it cost in its plan's credits, as the reply said": "このリクエストが消費したプランのクレジット（応答の申告どおり）",
     "{n} cached": "キャッシュ {n}",
     "Model lists refreshed": "モデル一覧を更新しました",
+    "Model lists refreshed, {n} not read: {names}": "モデル一覧を更新しました。{n} 件は読み取れませんでした：{names}",
     "Sync failed: {e}": "同期に失敗しました：{e}",
     "Preferences": "環境設定",
     "General": "一般",
@@ -26453,6 +26456,7 @@ const I18N = {
     "What it cost in its plan's credits, as the reply said": "Was die Anfrage laut Antwort an Credits des Tarifs gekostet hat",
     "{n} cached": "{n} im Cache",
     "Model lists refreshed": "Modelllisten aktualisiert",
+    "Model lists refreshed, {n} not read: {names}": "Modelllisten aktualisiert, {n} nicht gelesen: {names}",
     "Sync failed: {e}": "Synchronisierung fehlgeschlagen: {e}",
     "Preferences": "Einstellungen",
     "General": "Allgemein",
@@ -33485,6 +33489,7 @@ const I18N = {
     "What it cost in its plan's credits, as the reply said": "응답 기준으로 이 request가 쓴 플랜 크레딧",
     "{n} cached": "캐시 {n}",
     "Model lists refreshed": "모델 목록을 새로 고쳤어요",
+    "Model lists refreshed, {n} not read: {names}": "모델 목록을 새로 고쳤어요. {n}개는 읽지 못했어요: {names}",
     "Sync failed: {e}": "동기화하지 못했어요: {e}",
     "Preferences": "환경설정",
     "General": "일반",

@@ -37,7 +37,7 @@ func TestRefreshListsSaysHowEachListChanged(t *testing.T) {
 		ids = list
 		mu.Unlock()
 		got := RefreshLists(context.Background())
-		if len(got) != 1 || got[0].ID != "here" {
+		if len(got) != 1 || got[0].ID != "here" || got[0].Err != nil {
 			t.Fatalf("RefreshLists = %+v", got)
 		}
 		return got[0]

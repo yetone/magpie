@@ -232,21 +232,32 @@ func seekMoved(ctx context.Context, id string) (*Provider, bool) {
 		if !isRemote(ctx, *p, u.Scheme, at) {
 			continue
 		}
-		q, err := Find(id)
-		if err != nil || q.Chat != p.Chat {
-			return nil, false // changed meanwhile: the user's word stands
-		}
-		was := q.Chat
-		q.Chat, q.Responses, q.Anthropic, q.Decide = u.Scheme+"://"+at, "", "", ""
-		if err := saveKept(*q); err != nil { // found, not the user's edit
+		if ok, err := movedTo(id, p.Chat, u.Scheme+"://"+at); err != nil {
 			log.Printf("%s: found at %s, not saved: %v", id, at, err)
 			return nil, false
+		} else if !ok {
+			return nil, false // changed meanwhile: the user's word stands
 		}
-		log.Printf("%s: %s didn't answer; found at %s, saved there", id, was, at)
-		q, err = Find(id)
+		log.Printf("%s: %s didn't answer; found at %s, saved there", id, p.Chat, at)
+		q, err := Find(id)
 		return q, err == nil
 	}
 	return nil, false
+}
+
+// movedTo saves Remote magpie id at base, when it is still at was.
+func movedTo(id, was, base string) (bool, error) {
+	learnMu.Lock()
+	defer learnMu.Unlock()
+	q, err := Find(id)
+	if err != nil || q.Chat != was {
+		return false, nil
+	}
+	q.Chat, q.Responses, q.Anthropic, q.Decide = base, "", "", ""
+	if err := saveKept(*q); err != nil { // found, not the user's edit
+		return false, err
+	}
+	return true, nil
 }
 
 // isRemote says the magpie at at is p's: it proves it holds p's key, then

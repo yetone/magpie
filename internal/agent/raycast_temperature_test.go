@@ -59,7 +59,7 @@ func TestRaycastAutoSaysNoTemperature(t *testing.T) {
 	os.MkdirAll(filepath.Join(cfg, "github-copilot"), 0o755)
 	os.WriteFile(filepath.Join(cfg, "github-copilot", "apps.json"),
 		[]byte(`{"github.com:Iv1.x":{"user":"student","oauth_token":"gho_student8146"}}`), 0o600)
-	if ls := provider.RefreshLists(context.Background()); !slices.ContainsFunc(ls, func(l provider.Listed) bool { return l.ID == "copilot" }) {
+	if ls := provider.RefreshLists(context.Background()); !slices.ContainsFunc(ls, func(l provider.Listed) bool { return l.ID == "copilot" && l.Err == nil }) {
 		t.Fatalf("Copilot's list wasn't fetched: %+v", ls)
 	}
 

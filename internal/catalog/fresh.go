@@ -98,7 +98,10 @@ var askedAfter = 10 * time.Minute
 // list the user asked for (hhdaxia on X: Fable 5.2, on models.dev and in
 // Claude Code's /model, not after Fetch models again). Only in a process
 // that keeps the catalog fresh (KeepFresh), one fetch at a time, and a
-// failed one leaves the catalog as it was.
+// failed one leaves the catalog as it was. While a Sync runs already (the
+// refresh of every list, provider.RefreshAll) there is nothing to ask:
+// what it reads is in the list once it ends, and a models.dev that says
+// nothing held the Claude provider's turn for its whole time.
 func Asked(ctx context.Context) {
 	if !keeping.Load() || time.Since(time.Unix(0, lastFetch.Load())) < askedAfter {
 		return
@@ -108,7 +111,7 @@ func Asked(ctx context.Context) {
 			return
 		}
 	}
-	if !fetching.CompareAndSwap(false, true) {
+	if len(syncCh) > 0 || !fetching.CompareAndSwap(false, true) {
 		return
 	}
 	defer fetching.Store(false)

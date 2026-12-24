@@ -295,6 +295,8 @@ func takeMatching(id string, isNew func(string) bool, stamps stampMode) ([]strin
 	if len(taken) == 0 {
 		return nil, nil
 	}
+	learnMu.Lock()
+	defer learnMu.Unlock()
 	f, err := read()
 	if err != nil {
 		return nil, err

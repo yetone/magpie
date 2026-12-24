@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,5 +67,32 @@ func TestKeepFresh(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := hits.Load(); n != 1 {
 		t.Fatalf("%d fetches, want 1", n)
+	}
+}
+
+// While the refresh of every list reads the catalog, the Claude provider's
+// own ask for it (Asked) waits for nothing: with a models.dev that says
+// nothing it held that provider's turn for its whole time (#7026).
+func TestAskedWhileSyncing(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Cleanup(Reset)
+	Reset()
+	asked := make(chan struct{}, 9)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(KeepFreshForTest(srv.URL))
+	ctx, stop := context.WithCancel(t.Context())
+	synced := make(chan error, 1)
+	go func() { synced <- Sync(ctx) }()
+	t.Cleanup(func() { stop(); <-synced })
+	<-asked
+	turn, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	Asked(turn)
+	if turn.Err() != nil {
+		t.Fatal("Asked waited for the Sync that runs, its whole turn")
 	}
 }

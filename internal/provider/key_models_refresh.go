@@ -130,6 +130,8 @@ func refreshKeyModels(id string, before, now map[string]map[string]bool) int {
 	}
 	// read again: the user may have set a key's models while the lists
 	// were asked for, and what they set stands
+	learnMu.Lock()
+	defer learnMu.Unlock()
 	q, err := Find(id)
 	if err != nil {
 		return 0

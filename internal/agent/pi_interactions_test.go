@@ -52,7 +52,7 @@ func TestPiCopilotInteractions(t *testing.T) {
 	cfg := os.Getenv("XDG_CONFIG_HOME")
 	os.MkdirAll(filepath.Join(cfg, "github-copilot"), 0o755)
 	os.WriteFile(filepath.Join(cfg, "github-copilot", "apps.json"), []byte(`{"github.com:Iv1.x":{"user":"neon","oauth_token":"gho_neon"}}`), 0o600)
-	if ls := provider.RefreshLists(context.Background()); !slices.ContainsFunc(ls, func(l provider.Listed) bool { return l.ID == "copilot" }) {
+	if ls := provider.RefreshLists(context.Background()); !slices.ContainsFunc(ls, func(l provider.Listed) bool { return l.ID == "copilot" && l.Err == nil }) {
 		t.Fatalf("Copilot's list wasn't fetched: %+v", ls)
 	}
 	// the gateway's own memory of what Copilot named is gone, as after a

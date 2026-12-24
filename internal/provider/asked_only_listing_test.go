@@ -144,7 +144,7 @@ func TestRefreshListsTellsPluginsToRefresh(t *testing.T) {
 	quiet("a fetch magpie starts", func() error { _, err := p.Fetch(ctx); return err })
 	t0 := told.Load()
 	ls := RefreshLists(ctx)
-	if !slices.ContainsFunc(ls, func(l Listed) bool { return l.ID == p.ID }) || told.Load() == t0 {
+	if !slices.ContainsFunc(ls, func(l Listed) bool { return l.ID == p.ID && l.Err == nil }) || told.Load() == t0 {
 		t.Fatalf("RefreshLists = %+v, the hook told refresh %d times", ls, told.Load()-t0)
 	}
 }

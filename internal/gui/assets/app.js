@@ -22411,7 +22411,10 @@ async function refreshPage(kind) {
   }
   state = await api("sync", {});
   renderAgents();
+  const missed = state.unread;
   if (providers) await loadProviders();
+  // a list not read stays the one it was (#7026)
+  if (missed) return [t("Model lists refreshed, {n} not read: {names}", { n: missed.length, names: missed.join(t(", ")) }), "warn", 9000];
   return t("Model lists refreshed");
 }
 syncTitle();
@@ -22422,7 +22425,8 @@ $("#sync").onclick = async () => {
   b.classList.add("spin");
   const kind = refreshKind();
   try {
-    status(await refreshPage(kind), "ok");
+    const done = await refreshPage(kind);
+    Array.isArray(done) ? status(...done) : status(done, "ok");
   } catch (e) {
     status(kind === "models" ? t("Sync failed: {e}", { e: e.message }) : e.message, "err");
   } finally {

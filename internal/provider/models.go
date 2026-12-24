@@ -404,42 +404,6 @@ func (p Provider) liveAll() ([]catalog.Model, bool) {
 	return l.ms, l.ok
 }
 
-// Listed is a provider RefreshLists asked, how many models it listed,
-// and how its list differs from the one before (nil on a first fetch).
-type Listed struct {
-	ID     string
-	Models int
-	Change *ListChange
-}
-
-// refreshEach is how long RefreshLists waits for each provider's list.
-var refreshEach = 8 * time.Second
-
-// RefreshLists asks every provider that is ready, and not switched off,
-// for its model list, each for at most refreshEach, and answers those that
-// answered, in order: the Refresh of every list (the GUI's, `magpie
-// sync`). One switched off is asked nothing and keeps the list it had
-// (ChangQiu on Discord: Off means no request goes to it). It is the
-// user's own refresh, so a plugin that keeps its list is told to ask its
-// vendor again (plugin.UserRefresh).
-func RefreshLists(ctx context.Context) []Listed {
-	ctx = plugin.UserRefresh(ctx)
-	var out []Listed
-	for _, p := range All() {
-		if !p.Ready() || p.Off || p.ListsOff() {
-			continue
-		}
-		before, had := p.ListedIDs()
-		c, cancel := context.WithTimeout(ctx, refreshEach)
-		ms, err := p.Fetch(c)
-		cancel()
-		if err == nil {
-			out = append(out, Listed{p.ID, len(ms), p.ListChangeSince(before, had)})
-		}
-	}
-	return out
-}
-
 // Fetch asks the vendor which models it serves and remembers the answer.
 func (p Provider) Fetch(ctx context.Context) ([]catalog.Model, error) {
 	ms, _, err := p.Refetch(ctx)
@@ -566,6 +530,8 @@ func liveIDs(id string) map[string]bool {
 // not forgotten, and those of its Delisted now has go back among the picks
 // (relistPicks): a list that shrank for a while gives back what it took.
 func dropGonePicks(id string, before, now map[string]bool) ([]string, error) {
+	learnMu.Lock()
+	defer learnMu.Unlock()
 	f, err := read()
 	if err != nil {
 		return nil, err
@@ -1829,6 +1795,8 @@ func (p Provider) servesAtBase(ctx context.Context, base string) bool {
 func (p Provider) setV1(base string) string {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	fixed := base + "/v1"
+	learnMu.Lock()
+	defer learnMu.Unlock()
 	f, err := read()
 	if err != nil {
 		return base

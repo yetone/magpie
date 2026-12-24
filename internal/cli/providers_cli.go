@@ -2312,12 +2312,22 @@ func ago(t time.Time) string {
 	}
 }
 
-// refreshLive re-fetches the model list of every ready provider not
-// switched off; `magpie sync` calls it after the catalog download. A list
-// that changed says how, as `magpie provider <id> models` does.
-func refreshLive(ctx context.Context) {
+// refreshLive is `magpie sync`: models.dev's catalog, then the model list
+// of every ready provider not switched off (provider.RefreshAll). A list
+// that changed says how, as `magpie provider <id> models` does, and one
+// that wasn't read says why; its provider keeps the list it had. A catalog
+// that wasn't read is its error, with the lists asked for all the same.
+func refreshLive(ctx context.Context) error {
+	lists, err := provider.RefreshAll(ctx)
+	if err == nil {
+		fmt.Println(green.Render("✓"), "catalog saved to", catalog.CachePath())
+	}
 	var names []string
-	for _, l := range provider.RefreshLists(ctx) {
+	for _, l := range lists {
+		if l.Err != nil {
+			fmt.Fprintf(os.Stderr, "%s %s: its list wasn't read: %v\n", amber.Render("!"), l.ID, termsafe.Text(l.Err.Error()))
+			continue
+		}
 		n := fmt.Sprint(l.Models)
 		if c := l.Change; c != nil && len(c.Added)+len(c.Removed) > 0 {
 			n += " · " + listChangeNote(c)
@@ -2327,6 +2337,10 @@ func refreshLive(ctx context.Context) {
 	if len(names) > 0 {
 		fmt.Println(green.Render("✓"), "model lists:", strings.Join(names, ", "))
 	}
+	if err != nil {
+		return fmt.Errorf("the models.dev catalog wasn't read: %w", err)
+	}
+	return nil
 }
 
 // keyNote says who the gateway takes any key from: this machine (in a

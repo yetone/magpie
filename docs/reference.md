@@ -5197,7 +5197,7 @@ magpie use work                 # switch back
 magpie profiles
 magpie rm work
 
-magpie sync                     # refresh the models.dev catalog and every live model list
+magpie sync                     # refresh the models.dev catalog and every live model list; one that isn't read is named with why, and stays as it was
 
 magpie settings                 # every setting the window's Settings saves, its value and default (--json too)
 magpie settings get usageAlert

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"net/http"
 	"net/url"
@@ -2249,14 +2250,28 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}{s, applied.Changed, applied.Library})
 	})
 	mux.HandleFunc("POST /api/sync", func(rw http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		if err := catalog.Sync(ctx); err != nil {
-			fail(rw, err)
-			return
+		lists, err := provider.RefreshAll(r.Context())
+		var unread []string
+		for _, l := range lists {
+			if l.Err != nil {
+				log.Printf("refresh: %s: %v", l.ID, l.Err)
+				unread = append(unread, l.Name)
+			}
 		}
-		provider.RefreshLists(ctx)
-		writeJSON(rw, state())
+		if err != nil {
+			if len(unread) == len(lists) { // nothing was read: no network, say
+				fail(rw, err)
+				return
+			}
+			log.Println("refresh:", err)
+			unread = append([]string{"models.dev"}, unread...)
+		}
+		writeJSON(rw, struct {
+			stateJSON
+			// Unread names what wasn't read: a provider keeps the list it
+			// had, and models.dev's catalog stays the last one
+			Unread []string `json:"unread,omitempty"`
+		}{state(), unread})
 	})
 	providerRoutes(mux, w)
 	providerGroupRoutes(mux)
