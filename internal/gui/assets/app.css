@@ -5044,6 +5044,9 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 /* its labels are longer (Anthropic 地址, Responses-URL): their column takes
    the longest, on one line, rather than wrap a last 址 under it (#875) */
 .editor .more .inner { display: grid; grid-template-columns: minmax(var(--ed-lab, 72px), max-content) minmax(0, 1fr); gap: 10px 14px; align-items: first baseline; padding-top: 8px; }
+/* an address or a rule a line: as wide as the fields around it, not a
+   browser's 20 characters */
+.editor textarea.words { width: 100%; min-width: 0; }
 /* Field names keep their column; a tick's words wrap inside its control */
 .editor .more .inner label:not(.tick) { white-space: nowrap; }
 .editor .more .inner > .adv-head { grid-column: 1 / -1; font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--muted); margin-top: 8px; }
@@ -5083,6 +5086,12 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .ep { display: flex; align-items: center; gap: 8px; height: 24px; min-width: 0; }
 .ep .pl { flex: none; width: 64px; font-size: 11.5px; color: var(--muted); }
 .ep code { color: var(--fg-2); font-size: 11.5px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: text; -webkit-user-select: text; cursor: text; }
+/* the address gives way to how it answered, and then that to the row's
+   edge: with its copy button after it a refusal ran past a phone's */
+.ep > code { flex: 1 1 0; }
+.ep > code ~ .res { flex-shrink: 1; min-width: 0; }
+.ep .res > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.ep .res > svg { flex: none; }
 /* an address changed on its own row (decisionsurl.js): text as the others
    are till its pencil is pressed, then a field whose text starts there */
 .ep-at { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -5102,13 +5111,17 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .eps .text { align-self: flex-start; margin: 5px 0 0 72px; }
 /* Detect: which APIs answer at the base URL typed */
 .detect { display: flex; flex-direction: column; gap: 6px; }
-.detect-row { display: flex; align-items: center; gap: 8px; }
+/* where the row is too short for the model's name to be read, Each picked
+   model goes under it: a phone left the field two letters wide */
+.detect-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .detect-row .text { flex: none; }
-.detect-row .detect-model { flex: 1; min-width: 0; height: 27px; font-size: 12px; }
+.detect-row .detect-model { flex: 1 1 120px; min-width: 0; height: 27px; font-size: 12px; }
 .detect-out[hidden] { display: none; }
 .detect-out .ep .pl { width: 72px; }
 .detect-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-top: 2px; }
 .eps .detect-acts .text { margin: 0; }
+/* it names the model whole, on more lines where the form is too narrow */
+.detect-acts .pick-api { max-width: 100%; height: auto; min-height: 27px; padding-block: 4px; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .detect-acts .pick-api.on { background: var(--pill); }
 .detect-acts .hint { font-size: 11.5px; color: var(--faint); }
 /* what is missing or went wrong, said under the buttons (#1545) */
@@ -5118,9 +5131,8 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .detect-row .detect-each { flex: none; }
 /* the ids typed, with Fetch models and Test models after them: the
    buttons go under the field where a narrow window leaves it too short */
-.add-models .detect-row { flex-wrap: wrap; row-gap: 6px; }
 .add-models .detect-row input { flex: 1 1 160px; min-width: 0; }
-.add-models-acts { display: flex; flex: none; gap: 8px; }
+.add-models-acts { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 /* fetched chips and embedding/rerank groups flow inside the dialog's own
    body instead of nesting scrollers or crushing .mchips next to .rgroup (#10254) */
 .add-models-list .mchips { max-height: none; overflow-y: visible; }
@@ -5217,7 +5229,7 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 /* the foot of a long list: draws the models left out of it (#685) */
 .mchips .mchips-rest { flex: none; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; box-shadow: none; }
 .mfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 27px; }
-.mfoot .hint { white-space: nowrap; }
+.mfoot .hint { padding: 6px 0; line-height: 15px; }
 .mfoot > input { height: 27px; }
 .mfoot .text.action { flex: none; }
 .mfoot input { max-width: 200px; height: 27px !important; }
@@ -6276,7 +6288,10 @@ body.panel .modal { padding: 16px 12px; }
   body.web .modal { padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
   body.web .modal .editor.framed > .ebody, body.web .editor { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; align-items: start; }
   body.web .editor label { text-align: left; }
-  body.web :is(.editor, .modal .editor.framed > .ebody) > label:where(:not(.tick)) { padding-top: 8px; }
+  /* Advanced's rows as the form's above them: beside a name on one line, a
+     box or a button was wider than what was left and ran off the side */
+  body.web .editor .more .inner { grid-template-columns: minmax(0, 1fr); gap: 6px; align-items: start; }
+  body.web :is(.editor, .modal .editor.framed > .ebody, .editor .more .inner) > label:where(:not(.tick)) { padding-top: 8px; }
   body.web .editor .segs { max-width: 100%; flex-wrap: wrap; }
   body.web .editor .route-pick .opt { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 28px; }
   body.web .editor .proxy-row { flex-wrap: wrap; }

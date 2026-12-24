@@ -42,8 +42,10 @@ window.endpointTest = async (p, slots) => {
       s.replaceChildren();
       s.append(svg(x.ok ? CHECK : "M4.5 4.5l7 7M11.5 4.5l-7 7", 10, 2));
       const result = x.ok ? ledTook(x.ms) : testSaid(x);
-      s.append(el("span", "", x.account ? t("Tested {user}: {result}", { user: shownText(p, x.account), result }) : result));
-      s.title = x.ok ? t("model {model}", { model: x.model }) : x.status ? tHint(x.error) : testSaid(x);
+      const said = x.account ? t("Tested {user}: {result}", { user: shownText(p, x.account), result }) : result;
+      s.append(el("span", "", said));
+      // a long account's name leaves the time no room in the row
+      s.title = x.ok ? (x.account ? said + "\n" : "") + t("model {model}", { model: x.model }) : x.status ? tHint(x.error) : testSaid(x);
       // a failed test's words can be copied whole, to hand to an agent
       // (imwritingbugs on X)
       s.nextElementSibling?.classList.contains("copy") && s.nextElementSibling.remove();
