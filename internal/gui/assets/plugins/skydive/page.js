@@ -220,6 +220,20 @@ window.skydivePage = (() => {
     return list;
   }
 
+  // the languages a speech-to-text model is told by name, the user's own
+  // first, each called what the interface calls it
+  const SPOKEN = "ar cs da de el en es fi fr he hi hu id it ja ko nl no pl pt ro ru sv th tr uk vi zh".split(" ");
+  function spoken(p) {
+    const lang = intlLang(), name = new Intl.DisplayNames([lang], { type: "language" });
+    const mine = [lang, ...navigator.languages].map((l) => l.split("-")[0]).filter((l, i, all) => SPOKEN.includes(l) && all.indexOf(l) === i);
+    const rest = [...new Set([...SPOKEN, ...(p.language ? [p.language] : [])])].filter((l) => !mine.includes(l));
+    const opts = [...mine, ...rest.sort((a, b) => name.of(a).localeCompare(name.of(b), lang))].map((v) => ({ v, name: name.of(v) }));
+    const m = ui.menu([{ v: "", name: t("Automatic") }, ...opts], p.language || "", "", (v) => set({ language: v }));
+    m.dataset.at = "language";
+    m.setAttribute("aria-label", t("The language you speak"));
+    return ui.row(t("The language you speak"), "", m);
+  }
+
   function seldom() {
     const p = now.prefs;
     const [fold, body] = advFold({ cls: "sky-more", open: more, keep: (o) => { more = o; }, inner: "list prefs" });
@@ -275,7 +289,7 @@ window.skydivePage = (() => {
       save.disabled = false;
     });
     save.dataset.at = "diagnostics";
-    body.append(told,
+    body.append(told, ...(p.by ? [spoken(p)] : []),
       ui.row(t("Where it saves files"), t("Unless you name another folder"), where),
       ui.row(see, t("Off, the window is left out of the picture"), sees),
       ui.row(past, now.wordsOff ? t("Off, as Show request content is off in Settings") : t("What you asked and what it did, kept on this Mac for 30 days"), keeps),

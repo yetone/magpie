@@ -430,6 +430,8 @@ type Offer struct {
 	SDP     string
 	// Inspect says that the screen can be shown closer.
 	Inspect bool
+	// Speech is told to a model of the user's others.
+	Speech turn.Speech
 }
 
 // Body is the signalling request's.
@@ -462,6 +464,9 @@ func (o Offer) Body() []byte {
 		computer["inspect"] = true
 	}
 	session := map[string]any{"type": "skydive", "model": model, "computer": computer}
+	if turn.ByStills(model) && (o.Speech.Language != "" || len(o.Speech.Known) > 0) {
+		session[turn.SpeechKey] = o.Speech
+	}
 	if c := CutText(strings.TrimSpace(o.Context), MaxContext); c != "" {
 		session["context"] = c
 	}

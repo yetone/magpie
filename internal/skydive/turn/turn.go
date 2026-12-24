@@ -44,6 +44,10 @@ const (
 	UnheardEvent = "input.audio.failed"
 	Spoken       = "spoken"
 
+	// SpeechKey is the member of an offer's session that says what the user
+	// speaks, as a Speech, for the model that writes it down.
+	SpeechKey = "speech"
+
 	// StopText is what the client sends when the user presses Stop, and
 	// GoOnText when they press Resume and say nothing else. A model that
 	// watches a video reads them like anything the user says; one that works
@@ -65,6 +69,13 @@ const (
 	// MaxStill is the most bytes a picture may have.
 	MaxStill = 8 << 20
 )
+
+// Speech is what a client knows of the languages its user speaks, as tags
+// (zh, en-US).
+type Speech struct {
+	Language string   `json:"language,omitempty"` // the one they chose
+	Known    []string `json:"known,omitempty"`    // else the ones they use their Mac in
+}
 
 // ByStills says model is one that works in turns, seeing still pictures:
 // any but ChatGPT's own desktop models (sd-…), "" being the usual one of

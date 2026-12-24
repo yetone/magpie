@@ -199,6 +199,8 @@ type Config struct {
 	Shades       []uint32 `json:"shades"`   // the ones drawn under them, which let the pointer through
 	Drawing      []string `json:"drawing"`
 	Trace        bool     `json:"trace"`
+	// Speech is what the user speaks, for a model that takes words.
+	Speech turn.Speech `json:"speech,omitzero"`
 }
 
 // Order is what the engine is told, one JSON line each.
@@ -754,7 +756,7 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 	if err != nil {
 		return err
 	}
-	offer := Offer{Model: cfg.Model, Context: contextText(cfg, s, e.clock()), Drawing: cfg.Drawing, SDP: sdp,
+	offer := Offer{Model: cfg.Model, Context: contextText(cfg, s, e.clock()), Drawing: cfg.Drawing, SDP: sdp, Speech: cfg.Speech,
 		Inspect: !stills && slices.ContainsFunc(e.Host.Displays(), func(d Display) bool { return d.Pixels > 0 })}
 	if offer.Drawing == nil && !stills {
 		offer.Drawing = DrawingNames()

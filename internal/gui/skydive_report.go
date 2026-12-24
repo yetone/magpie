@@ -34,10 +34,14 @@ func skydiveReport(now time.Time, p settings.SkydivePrefs, masks bool, logs ...[
 			by = bare
 		}
 	}
+	var hears [][2]string // ChatGPT's own hears for itself
+	if p.By != "" {
+		hears = [][2]string{{"Language spoken", cmp.Or(record.Word(p.Language), "as heard")}}
+	}
 	var b strings.Builder
 	b.WriteString("Skydive diagnostics\n\n")
 	b.WriteString(diagnostics("app"))
-	for _, l := range [][2]string{
+	for _, l := range slices.Concat([][2]string{
 		{"Saved", now.Format("2006-01-02 15:04:05 -0700")},
 		{"Model", by},
 		{"Account", yes(p.Account == "", "whichever magpie picks", "one chosen")},
@@ -48,7 +52,7 @@ func skydiveReport(now time.Time, p settings.SkydivePrefs, masks bool, logs ...[
 		{"Instructions", yes(p.Instructions == "", "none", "given")},
 		{"Folder", yes(p.Folder == "", "none", "given")},
 		{"Masking", yes(masks, "on", "off")},
-	} {
+	}, hears) {
 		fmt.Fprintf(&b, "\n%s: %s", l[0], l[1])
 	}
 	b.WriteString("\n\nThere are no pictures here, nothing that was typed, said or read on the screen, and no names of accounts, apps or files.\n\n")

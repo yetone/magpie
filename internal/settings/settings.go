@@ -2017,6 +2017,10 @@ type SkydivePrefs struct {
 	// out since stays chosen: its sessions are refused, not opened on
 	// another's allowance.
 	Account string `json:"account,omitempty"`
+	// Language is the one the user speaks, by its ISO 639-1 code, told to
+	// the speech-to-text model when another model than ChatGPT's works the
+	// screen. "" leaves it to be heard.
+	Language string `json:"language,omitempty"`
 	// Speed is how the pointer and keys go: "" (balanced), "deliberate"
 	// or "fast".
 	Speed string `json:"speed,omitempty"`
@@ -2060,6 +2064,8 @@ func (p SkydivePrefs) Check() error {
 		return fmt.Errorf("%q isn't a Skydive model", p.Model)
 	case p.Speed != "" && p.Speed != "deliberate" && p.Speed != "fast":
 		return fmt.Errorf("%q isn't a Skydive speed", p.Speed)
+	case p.Language != "" && (len(p.Language) != 2 || strings.Trim(p.Language, "abcdefghijklmnopqrstuvwxyz") != ""):
+		return fmt.Errorf("%.40q isn't a language's code", p.Language)
 	case len(p.Account) > 200 || strings.ContainsFunc(p.Account, func(r rune) bool { return r <= ' ' || r > '~' }):
 		return fmt.Errorf("%.40q isn't an account's id", p.Account)
 	case len(p.Instructions) > SkydiveInstructionsMost:

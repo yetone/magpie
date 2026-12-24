@@ -22,6 +22,8 @@ import (
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/skydive/live"
 	"github.com/yetone/magpie/internal/skydive/memory"
+	"github.com/yetone/magpie/internal/skydive/turn"
+	"github.com/yetone/magpie/internal/uilang"
 )
 
 // Skydive in the app: a small window over everything, opened by a shortcut,
@@ -238,7 +240,7 @@ func (d *skydiveDesk) ahead(s settings.Settings) {
 	d.asked = time.Now() // the engine stays for as long as it waits
 	d.mu.Unlock()
 	c := d.session()
-	conf, _ := d.config(s.SkydivePrefs, false)
+	conf, _ := d.config(s, false)
 	_ = c.Do(skydive.Order{Do: "ahead", Config: conf})
 }
 
@@ -255,12 +257,13 @@ func (d *skydiveDesk) unasked() {
 
 // config is a session as the user's choices have it, and whether the
 // keyboard is in the window now.
-func (d *skydiveDesk) config(p settings.SkydivePrefs, voice bool) (*skydive.Config, bool) {
+func (d *skydiveDesk) config(s settings.Settings, voice bool) (*skydive.Config, bool) {
+	p := s.SkydivePrefs
 	c := &skydive.Config{Model: skydive.ModelDefault, Speed: skydiveSpeed(p), Display: p.Display, Voice: voice,
 		Instructions: p.Instructions, Folder: p.Folder, SeeComposer: p.SeeComposer}
 	switch {
 	case p.By != "":
-		c.Model = p.By
+		c.Model, c.Speech = p.By, skydiveSpeech(s)
 	case p.Model == "fastest":
 		c.Model = skydive.ModelFastest
 	}
@@ -268,6 +271,22 @@ func (d *skydiveDesk) config(p settings.SkydivePrefs, voice bool) (*skydive.Conf
 	defer d.mu.Unlock()
 	c.Composer, c.Shades = slices.Clone(d.ids), slices.Clone(d.shades)
 	return c, d.typing
+}
+
+// systemLangs are the languages the user has the system in (uilang.Systems).
+var systemLangs = uilang.Systems
+
+// skydiveSpeech is the language the user chose to be heard in, else the ones
+// they use: magpie's, if they picked it, and the system's.
+func skydiveSpeech(s settings.Settings) (l turn.Speech) {
+	if l.Language = s.SkydivePrefs.Language; l.Language != "" {
+		return l
+	}
+	if s.Lang != "" && s.Lang != "system" {
+		l.Known = append(l.Known, s.Lang)
+	}
+	l.Known = append(l.Known, systemLangs()...)
+	return l
 }
 
 func skydiveSpeed(p settings.SkydivePrefs) skydive.Speed {
@@ -348,7 +367,7 @@ func (d *skydiveDesk) do(host skydiver, a skydiveAsk) error {
 		if a.Do != "text" && (a.Do != "voice" || !a.On) {
 			return nil // about a session that is over
 		}
-		conf, typing := d.config(s.SkydivePrefs, a.Do == "voice")
+		conf, typing := d.config(s, a.Do == "voice")
 		if err := c.Do(skydive.Order{Do: "start", Config: conf}); err != nil {
 			return err
 		}

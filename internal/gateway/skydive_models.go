@@ -71,6 +71,8 @@ type skydiveSession struct {
 	id    string
 	model string // as the offer names it
 	notes *skydiveNotes
+	// speech is what is known of the languages the user speaks
+	speech skydiveSpeech
 	// ready is closed once what is below is there
 	ready  chan struct{}
 	bridge *skybridge.Bridge
@@ -122,7 +124,7 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 		return
 	}
 
-	t := &skydiveSession{s: &s.skydives, from: from, id: skydiveID(), model: named, ready: make(chan struct{}), counted: time.Now()}
+	t := &skydiveSession{s: &s.skydives, from: from, id: skydiveID(), model: named, speech: skydiveSpoken(body), ready: make(chan struct{}), counted: time.Now()}
 	// it goes on after the offer is answered
 	ctx, stop := context.WithCancel(context.WithoutCancel(r.Context()))
 	steps, stopSteps := context.WithCancel(context.WithoutCancel(from.ctx))

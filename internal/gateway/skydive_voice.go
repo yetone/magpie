@@ -76,14 +76,18 @@ func (t *skydiveSession) voice() func(seq uint16, at uint32, opus []byte) {
 	}
 }
 
-// words asks what is said in a WAV file.
-func (t *skydiveSession) words(ctx context.Context, wav []byte) (string, error) {
+// wordsIn asks what is said in a WAV file, in a language or, with "", in the
+// one it is heard to be in (skydive_speech.go).
+func (t *skydiveSession) wordsIn(ctx context.Context, wav []byte, language string) (string, error) {
 	if code, why := skydiveMay(t.r, true); why != "" {
 		return "", skydiveSaid{code, why}
 	}
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)
 	mw.WriteField("response_format", "json")
+	if language != "" {
+		mw.WriteField("language", language)
+	}
 	part, _ := mw.CreatePart(textproto.MIMEHeader{
 		"Content-Disposition": {`form-data; name="file"; filename="speech.wav"`}, "Content-Type": {"audio/wav"}})
 	part.Write(wav)

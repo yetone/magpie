@@ -74,12 +74,13 @@ func TestSetSkydivePrefs(t *testing.T) {
 		t.Errorf("choices nobody made are in the file: %s", b)
 	}
 	want := SkydivePrefs{By: "claude/m 1", Model: "fastest", Speed: "deliberate", Display: 7, Instructions: "Speak briefly.",
-		Folder: "/tmp/out", SeeComposer: true, Shortcut: SkydiveNoShortcut, Account: "me@example.com", NoMemory: true}
+		Folder: "/tmp/out", SeeComposer: true, Shortcut: SkydiveNoShortcut, Account: "me@example.com", NoMemory: true, Language: "zh"}
 	if err := SetSkydivePrefs(want); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []SkydivePrefs{{By: " m"}, {By: "a\nb"}, {By: strings.Repeat("x", 301)}, {Model: "slowest"}, {Speed: "warp"}, {Instructions: strings.Repeat("x", SkydiveInstructionsMost+1)},
-		{Account: "a\r\nX-Other: 1"}, {Account: "é"}, {Account: strings.Repeat("x", 201)}} {
+		{Account: "a\r\nX-Other: 1"}, {Account: "é"}, {Account: strings.Repeat("x", 201)},
+		{Language: "zh-CN"}, {Language: "Z1"}, {Language: "中"}} {
 		if err := SetSkydivePrefs(bad); err == nil {
 			t.Errorf("took %.40v", bad)
 		}

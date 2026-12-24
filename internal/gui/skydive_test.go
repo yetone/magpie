@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/skydive/memory"
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 // skyHost is an app with a Skydive window, which keeps what was asked of it.
@@ -546,6 +548,33 @@ func TestSkydiveByModel(t *testing.T) {
 	s.orders("start composer")
 	if c := s.eng.config(); c.Model != "plan/m1" || !c.Voice {
 		t.Errorf("spoken to, started with %+v", c)
+	}
+	skydiveSpeaks(t)
+}
+
+// skydiveSpeaks: a session is told the languages the user has magpie and the
+// Mac in, or the one they chose; ChatGPT's own is told of none.
+func skydiveSpeaks(t *testing.T) {
+	t.Helper()
+	was := systemLangs
+	t.Cleanup(func() { systemLangs = was })
+	systemLangs = func() []string { return []string{"en-US", "zh-Hans-US"} }
+	d := &skydiveDesk{}
+	for _, c := range []struct {
+		lang string
+		p    settings.SkydivePrefs
+		want turn.Speech
+	}{
+		{"", settings.SkydivePrefs{By: "plan/m1"}, turn.Speech{Known: []string{"en-US", "zh-Hans-US"}}},
+		{"system", settings.SkydivePrefs{By: "plan/m1"}, turn.Speech{Known: []string{"en-US", "zh-Hans-US"}}},
+		{"ja", settings.SkydivePrefs{By: "plan/m1"}, turn.Speech{Known: []string{"ja", "en-US", "zh-Hans-US"}}},
+		{"ja", settings.SkydivePrefs{By: "plan/m1", Language: "ko"}, turn.Speech{Language: "ko"}},
+		{"ja", settings.SkydivePrefs{Language: "ko"}, turn.Speech{}},
+	} {
+		conf, _ := d.config(settings.Settings{Lang: c.lang, SkydivePrefs: c.p}, true)
+		if !reflect.DeepEqual(conf.Speech, c.want) {
+			t.Errorf("magpie in %q, with %+v: told %+v, want %+v", c.lang, c.p, conf.Speech, c.want)
+		}
 	}
 }
 

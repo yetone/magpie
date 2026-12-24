@@ -53,14 +53,13 @@ func Env(getenv func(string) string) string {
 	return ""
 }
 
-// firstAppleLang is the first entry `defaults read -g AppleLanguages`
-// prints: ( "zh-Hans-CN", "en-US" ), one to a line, quoted or not.
-func firstAppleLang(out string) string {
+// appleLangs are the entries `defaults read -g AppleLanguages` prints:
+// ( "zh-Hans-CN", "en-US" ), one to a line, quoted or not.
+func appleLangs(out string) (langs []string) {
 	for _, line := range strings.Split(out, "\n") {
-		s := strings.Trim(strings.TrimSpace(line), `",`)
-		if s != "" && s != "(" && s != ")" {
-			return s
+		if s := strings.Trim(strings.TrimSpace(line), `",`); s != "" && s != "(" && s != ")" {
+			langs = append(langs, s)
 		}
 	}
-	return ""
+	return langs
 }

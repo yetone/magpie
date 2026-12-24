@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 func code(err error) string {
@@ -173,6 +175,17 @@ func TestOfferBody(t *testing.T) {
 		if b := (Offer{Inspect: on}).Body(); strings.Contains(string(b), `"inspect":true`) != on || strings.Contains(string(b), `"inspect":false`) {
 			t.Errorf("shown closer %v: %s", on, b)
 		}
+	}
+	// what the user speaks is for a model that takes words, not ChatGPT's
+	speaks := turn.Speech{Known: []string{"zh", "en-US"}}
+	for model, want := range map[string]bool{"": false, ModelFastest: false, "plan/m1": true} {
+		b := string(Offer{Model: model, Speech: speaks}.Body())
+		if strings.Contains(b, `"`+turn.SpeechKey+`":{"known":["zh","en-US"]}`) != want || strings.Contains(b, `"known"`) != want {
+			t.Errorf("%q is told what they speak, want %v: %s", model, want, b)
+		}
+	}
+	if b := (Offer{Model: "plan/m1"}).Body(); strings.Contains(string(b), turn.SpeechKey) {
+		t.Errorf("told what nobody knows: %s", b)
 	}
 	if b := (Offer{Model: ModelFastest}).Body(); strings.Contains(string(b), `"context"`) || !strings.Contains(string(b), ModelFastest) {
 		t.Errorf("%s", b)

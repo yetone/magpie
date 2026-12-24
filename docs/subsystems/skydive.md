@@ -277,6 +277,18 @@ help it: one that writes down what is said, and the Mac's own voice.
   the gateway's own `/v1/audio/transcriptions`, as a request of the same client
   (`skydive_voice.go`). So **what is said goes to that model's provider**, and
   is counted and limited there. Silence is sent to nobody.
+- **It is written down in the user's language** (`skydive_speech.go`). A
+  transcription model takes a few words of Chinese for Korean or Japanese
+  (#11427), and one that is told a language writes that one whatever is
+  spoken. So the offer says which languages the user has magpie and the Mac in
+  (`session.speech.known`, never told to ChatGPT), a piece is first asked for
+  with none, and only what comes back in Chinese, Japanese or Korean when
+  theirs is another of the three is asked for once more, in theirs. A second
+  answer that is no better leaves the first
+  (`TestSkydiveHeardInTheirLanguage`). Someone whose Mac says nothing of the
+  language they speak chooses it under Advanced (`session.speech.language`):
+  it is then sent with every piece, unless the model refuses it
+  (`TestSkydiveLanguageRefused`).
 - **The words go the way typed ones go**, masked as those are. They stop the
   ask the model is at, so what is said while it works is heeded at once
   (`driver.Hear`). The client is told them (`input.audio.transcribed`) and

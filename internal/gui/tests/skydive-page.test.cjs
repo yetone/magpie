@@ -370,7 +370,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         { id: "gemini/flash", name: "Gemini Flash", provider: "gemini", providerName: "Gemini", icon: "gemini" },
       ];
       d.accounts = [{ id: "a", user: "a@example.com", name: "a", plan: "pro" }, { id: "b", user: "b@example.com", name: "b", plan: "plus" }];
-      const page = await start(browser, d);
+      const page = await start(browser, d, { locale: "ja-JP" });
       await openPage(page);
       const pick = page.locator('#skyPage [data-at="by"]'), pop = page.locator("#pop.model-picker:not([hidden])");
       assert.equal((await pick.textContent()).trim(), "ChatGPT");
@@ -394,10 +394,27 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.deepEqual(logo.size, [14, 14]);
       assert.ok(logo.over >= 4 && logo.under >= 4, `clear of the button's edges: ${JSON.stringify(logo)}`);
       // what is ChatGPT's alone isn't offered with it
-      assert.deepEqual(await names(page), ["Let Claude Opus use this Mac", "Skydive's window", "Model", "Action speed", "What it should always know", "Where it saves files", "Let it see Skydive's window", "Remember earlier sessions", "Diagnostic file"]);
+      assert.deepEqual(await names(page), ["Let Claude Opus use this Mac", "Skydive's window", "Model", "Action speed", "What it should always know", "The language you speak", "Where it saves files", "Let it see Skydive's window", "Remember earlier sessions", "Diagnostic file"]);
       assert.match(await row(page, "Let Claude Opus use this Mac").locator(".sub").textContent(), /Each step sends it a picture of the screen/);
       assert.equal(await row(page, "Let Claude Opus use this Mac").getByRole("switch", { name: "Let Claude Opus use this Mac" }).getAttribute("aria-checked"), "true");
       assert.ok(!/ChatGPT/.test(await page.locator("#skyPage").textContent()), "nothing of the page speaks of ChatGPT");
+      // the language spoken to it: heard by itself, or one of a list that
+      // starts with the user's own
+      await page.locator("#skyPage details > summary").click();
+      const speaks = page.locator('#skyPage [data-at="language"]'), langs = page.locator(".proto-menu .pm-item");
+      assert.equal((await speaks.textContent()).trim(), "Automatic");
+      await speaks.click();
+      await langs.first().waitFor();
+      const all = (await langs.locator(".pm-name").allTextContents());
+      assert.deepEqual(all.slice(0, 4), ["Automatic", "English", "Japanese", "Arabic"]);
+      assert.equal(all.at(-1), "Vietnamese");
+      assert.equal(new Set(all).size, 29);
+      await langs.filter({ hasText: "Chinese" }).click();
+      await until("the language is kept", () => d.did().at(-1) === '{"language":"zh"}');
+      assert.equal((await speaks.textContent()).trim(), "Chinese");
+      await speaks.click();
+      await langs.filter({ hasText: "Automatic" }).click();
+      await until("automatic again", () => d.did().at(-1) === '{"language":""}');
       // the pictures it is given are masked as every image is, or aren't
       const note = () => page.locator("#skyPage .usage-note").last().textContent();
       assert.equal(await note(), "With masking on, what you type is masked. The pictures of the screen and your voice aren't.");
@@ -441,7 +458,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         d.view.grants = by ? [2, 0, 0] : [1, 1, 0];
         d.own = d.old = !by || undefined;
         d.view.displays = [{ id: 1, name: "", main: true }, { id: 7, name: "" }];
-        d.prefs = { folder: "/Users/me/Documents/A rather long folder/and one more in it/Skydive", account: "gone", by };
+        d.prefs = { folder: "/Users/me/Documents/A rather long folder/and one more in it/Skydive", account: "gone", by, language: width === 420 ? "zh" : "" };
         d.accounts = [{ id: "a", user: "me@example.com", name: "me@example.com", plan: "pro" }];
         const page = await start(browser, d, { viewport: { width, height: 900 }, colorScheme: "light" });
         await openPage(page);
