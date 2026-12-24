@@ -35,7 +35,6 @@ var severalWrites = []string{
 	"opencode",
 	"openmausbot",
 	"paimon",
-	"reasonix",
 	"stepcode",
 	"t3code",
 }

@@ -89,13 +89,24 @@ func reasonixIn(at place) *Agent {
 		goos, getenv = "linux", func(string) string { return "" }
 	}
 	dir := at.open(reasonixHome(goos, at.home, getenv))
-	gwKey := func() string { return agentKeyAt("reasonix", at.gw()) }
 	if absolute, err := filepath.Abs(dir); err == nil {
 		dir = absolute
 	}
 	path, env := filepath.Join(dir, "config.toml"), filepath.Join(dir, ".env")
 	sum := sha256.Sum256([]byte(filepath.Clean(dir)))
 	statePath := filepath.Join(filepath.Dir(provider.Path()), fmt.Sprintf("reasonix-%x.json", sum[:8]))
+	a := inTurn(at, func(at place, files []string) *Agent {
+		return reasonixOn(at, dir, files[2], files[1], files[0])
+	}, statePath, env, path)
+	a.files = []string{path, env, statePath}
+	return serializedReasonix(a)
+}
+
+// reasonixOn is Reasonix on its config.toml at path, the .env beside it and
+// magpie's restore record at statePath: the files, or their text in memory
+// while a change to them is made (oneWrite).
+func reasonixOn(at place, dir, path, env, statePath string) *Agent {
+	gwKey := func() string { return agentKeyAt("reasonix", at.gw()) }
 	load := func() (reasonixConfig, *reasonixState, error) {
 		cfg, err := readReasonix(path)
 		if err != nil {
@@ -222,7 +233,7 @@ func reasonixIn(at place) *Agent {
 			path string
 			made bool
 		}{{path, state.NewConfig}, {env, state.NewEnv}} {
-			if _, err := os.Stat(f.path); os.IsNotExist(err) {
+			if edit.Gone(f.path) {
 				continue
 			}
 			if b, err := edit.Read(f.path); err != nil {
@@ -245,9 +256,7 @@ func reasonixIn(at place) *Agent {
 			return err
 		}
 		if currentState == nil {
-			_, cErr := os.Stat(path)
-			_, eErr := os.Stat(env)
-			currentState = &reasonixState{Version: 1, Default: cfg.DefaultModel, NewConfig: os.IsNotExist(cErr), NewEnv: os.IsNotExist(eErr)}
+			currentState = &reasonixState{Version: 1, Default: cfg.DefaultModel, NewConfig: edit.Gone(path), NewEnv: edit.Gone(env)}
 			currentState.AddedAccess = cfg.Desktop.Access != nil && !slices.Contains(cfg.Desktop.Access, magpieID)
 		}
 		p := reasonixCatalogAt(models, selected, cfg.magpie().Effort, at.v1())
@@ -526,7 +535,7 @@ func reasonixIn(at place) *Agent {
 	}
 	a.Fields[0].Label = "executor"
 	a.Fields = append(a.Fields, planner)
-	return serializedReasonix(atomic(a, path, env, statePath))
+	return a
 }
 
 func serializedReasonix(a *Agent) *Agent {
@@ -559,6 +568,13 @@ func serializedReasonix(a *Agent) *Agent {
 			reasonixEdits.RLock()
 			defer reasonixEdits.RUnlock()
 			return check()
+		}
+	}
+	if whole := a.whole; whole != nil {
+		a.whole = func(do func(in *Agent) error) error {
+			reasonixEdits.Lock()
+			defer reasonixEdits.Unlock()
+			return whole(do)
 		}
 	}
 	if sync := a.Sync; sync != nil {
