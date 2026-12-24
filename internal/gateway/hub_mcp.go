@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -176,6 +177,9 @@ type Hub interface {
 // is what it is for, "" when magpie doesn't know.
 type HubServer struct {
 	Name, About string
+	// says is About in whole sentences, for the server a model is to use
+	// first: the first of them is never cut (hubTold)
+	says []string
 	// Title is the name the server gives itself (initialize's
 	// serverInfo.title), "" when it gives none: another magpie's router
 	// says "Magpie MCP hub · <its name>"
@@ -770,6 +774,60 @@ const hubLineMax = 250
 // server take what the rest leaves.
 const hubSayMax = 2000
 
+// What Magpie Memory is for, as a model is told it. The Library's card says
+// it to the user, and a line cut to fit kept of it "Agents search it." and
+// not when: a model asked for something said before read another server's
+// API reference instead (cheez_ai on X). So the first sentence is when to
+// search it, whole however short the line, and its first clause is all
+// HubLine says; of the others as many as fit.
+const (
+	hubMemoryWhen  = "Search it first, when you start a task and before you ask the user something they may have told you."
+	hubMemoryHolds = "It holds their preferences, rules and what each project needs, shared by every agent."
+	hubMemorySave  = "Save what they ask you to remember."
+)
+
+// hubTold are ss as a model is told of them: Magpie Memory first, with
+// what is said of it above, then the others in their order. Without it, or
+// with its search turned off, they are ss.
+func hubTold(ss []HubServer) []HubServer {
+	has := func(s HubServer, tool string) bool {
+		return len(s.Tools) == 0 || slices.ContainsFunc(s.Tools, func(t HubToolNote) bool { return t.Name == tool })
+	}
+	i := slices.IndexFunc(ss, func(s HubServer) bool { return s.Memory && has(s, memorySearchTool) })
+	if i < 0 || len(ss[0].says) > 0 {
+		return ss
+	}
+	m := ss[i]
+	m.says = []string{hubMemoryWhen, hubMemoryHolds}
+	if has(m, memorySaveTool) {
+		m.says = append(m.says, hubMemorySave)
+	}
+	m.About = strings.Join(m.says, " ")
+	return slices.Concat([]HubServer{m}, ss[:i], ss[i+1:])
+}
+
+// hubWhole is as many of the sentences said as fit in n characters, the
+// first whatever n is, without the last one's full stop.
+func hubWhole(said []string, n int) string {
+	kept := 1
+	for kept < len(said) && runeLen(strings.Join(said[:kept+1], " ")) <= n {
+		kept++
+	}
+	return strings.TrimSuffix(strings.Join(said[:kept], " "), ".")
+}
+
+// hubLineLeast is how many characters s's line takes with its first
+// sentence and its tools by name.
+func hubLineLeast(s HubServer) int {
+	s.says = s.says[:1]
+	s.About = s.says[0]
+	s.Tools = slices.Clone(s.Tools)
+	for i := range s.Tools {
+		s.Tools[i].About = ""
+	}
+	return runeLen(hubServerLine(s, 1<<20))
+}
+
 // hubAbout is the instructions: HubLine, then here (what the router says
 // of where it is, when it has a name), then a line for each server with
 // what it is for and its tools (hubDetails), then tail, within hubSayMax.
@@ -789,11 +847,13 @@ func hubAbout(ss []HubServer, here, tail string) string {
 }
 
 // hubDetails is a line for each server that magpie knows anything of,
-// within max characters in all: its name, its own title, what it is for,
+// within room characters in all: its name, its own title, what it is for,
 // and its tools, each with the first clause of its description. A line
 // too long for its share says its tools by name only, then as many of
-// them as fit; the room a short line leaves goes to the others.
-func hubDetails(ss []HubServer, max int) string {
+// them as fit; the room a short line leaves goes to the others. Magpie
+// Memory's comes first and says at least when to search it (hubTold).
+func hubDetails(ss []HubServer, room int) string {
+	ss = hubTold(ss)
 	order := make([]int, 0, len(ss))
 	full := make([]string, len(ss))
 	for i, s := range ss {
@@ -801,11 +861,17 @@ func hubDetails(ss []HubServer, max int) string {
 			order = append(order, i)
 		}
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return runeLen(full[a]) - runeLen(full[b]) })
+	slices.SortStableFunc(order, func(a, b int) int {
+		// the one with sentences of its own, then the one with less to say
+		return cmp.Or(min(len(ss[b].says), 1)-min(len(ss[a].says), 1), runeLen(full[a])-runeLen(full[b]))
+	})
 	lines := make([]string, len(ss))
-	left := max
+	left := room
 	for j, i := range order {
 		share := left/(len(order)-j) - len("\n")
+		if len(ss[i].says) > 0 {
+			share = max(share, min(hubLineLeast(ss[i]), left-len("\n")))
+		}
 		if l := hubServerLine(ss[i], share); l != "" {
 			lines[i] = l
 			left -= runeLen(l) + len("\n")
@@ -868,7 +934,9 @@ func hubServerLine(s HubServer, room int) string {
 	// too long: what it is for in half the room at most, then as many
 	// names as fit, the rest counted
 	if about != "" {
-		if n := room/2 - runeLen(head) - len(": ."); n < 12 {
+		if n := room/2 - runeLen(head) - len(": ."); len(s.says) > 0 {
+			about = hubWhole(s.says, n)
+		} else if n < 12 {
 			about = ""
 		} else {
 			about = strings.TrimRight(strings.TrimSuffix(hubCut(about, n), "…"), ".:;")
@@ -942,13 +1010,15 @@ func hubToolClause(d string) string {
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // HubLine is one line naming the servers behind the hub, each with what
-// it is for cut to fit hubLineMax: "" when there is none.
+// it is for cut to fit hubLineMax, Magpie Memory first (hubTold): "" when
+// there is none.
 func HubLine(ss []HubServer) string {
 	if len(ss) == 0 {
 		return ""
 	}
 	const head = "Tools of "
 	const room = hubLineMax - len(".")
+	ss = hubTold(ss)
 	short := make([]string, len(ss))
 	for i, s := range ss {
 		// another magpie's router says "Tools of a (…), b.": the line
@@ -969,19 +1039,24 @@ func HubLine(ss []HubServer) string {
 		}
 		return head + strings.Join(parts, ", ")
 	}
-	// the names first: as many as fit, the rest counted
-	none := make([]string, len(ss))
+	// the names first: as many as fit, the rest counted. Magpie Memory's
+	// has its words with it, whole, however many the others are
+	abouts := make([]string, len(ss))
+	for i, s := range ss {
+		if len(s.says) > 0 {
+			abouts[i] = short[i]
+		}
+	}
 	kept := len(ss)
-	for kept > 0 && runeLen(line(none, kept)) > room {
+	for kept > 0 && runeLen(line(abouts, kept)) > room {
 		kept--
 	}
 	// what's left goes to the abouts, the short ones whole, the rest an
 	// equal share, cut at a word; a share too small to say anything is none
-	abouts := make([]string, len(ss))
-	left := room - runeLen(line(none, kept))
+	left := room - runeLen(line(abouts, kept))
 	order := make([]int, 0, kept)
 	for i := range kept {
-		if short[i] != "" {
+		if short[i] != "" && abouts[i] == "" {
 			order = append(order, i)
 		}
 	}

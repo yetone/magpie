@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -144,5 +145,138 @@ func TestHubLineOfARouter(t *testing.T) {
 	got := HubLine([]HubServer{{Name: "la", About: "Tools of notes (Notes the team keeps), time."}})
 	if want := "Tools of la (notes (Notes the team keeps))."; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// aboutMemory is Magpie Memory as the Library hands it to the router, with
+// the card's own words.
+func aboutMemory(tools ...string) HubServer {
+	s := HubServer{Name: "magpie-memory", Title: "Magpie Memory", Memory: true, Program: true, Known: true,
+		About: "Memory shared by every agent: your preferences, rules and what each project needs, kept in Magpie. Agents search it when they start a task and before asking again, and save what you ask them to remember."}
+	for _, t := range tools {
+		s.Tools = append(s.Tools, HubToolNote{Name: t, About: "Does what " + t + " says, for later conversations with the user."})
+	}
+	return s
+}
+
+// aboutOthers are n servers whose names sort before memory's: the first is
+// the one a model read in its place, its description an order.
+func aboutOthers(n int) []HubServer {
+	out := []HubServer{{Name: "dsh_cua", About: "Call cua_get_api_reference first to learn the API before using any other tool of this server.", Known: true,
+		Tools: []HubToolNote{{Name: "cua_get_api_reference", About: "Returns the API reference."}, {Name: "cua_run"}}}}
+	for i := 1; i < n; i++ {
+		s := HubServer{Name: fmt.Sprintf("srv%02d", i), About: "Reads and changes the issues, projects and pages of a team, and finds them by word.", Known: true}
+		for j := range 8 {
+			s.Tools = append(s.Tools, HubToolNote{Name: fmt.Sprintf("tool_%d", j), About: "Reads one thing."})
+		}
+		out = append(out, s)
+	}
+	return out[:n]
+}
+
+// Memory on, a model is told of it first and told when to search it, whole,
+// however many servers share the room: cheez_ai's (on X) read dsh_cua's API
+// reference for what memory had, its line saying "Agents search it." with
+// the when cut off. What more there is ends at a sentence, and every tool
+// of it is named.
+func TestHubAboutMemoryFirst(t *testing.T) {
+	all := []string{"memory_search", "memory_save", "memory_forget", "memory_context"}
+	const tools = " Tools: magpie-memory__memory_search"
+	for _, room := range []int{hubSayMax - hubLineMax - 450, hubFindSayMax} { // the instructions', find_tools'
+		for _, n := range []int{1, 2, 6, 12, 40} {
+			name := fmt.Sprintf("%d servers in %d", n, room)
+			ss := append(aboutOthers(n-1), aboutMemory(all...))
+			if n > 2 {
+				ss = slices.Insert(ss[:n-1:n-1], 1, ss[n-1])
+			}
+			line := HubLine(ss)
+			if !strings.HasPrefix(line, "Tools of magpie-memory (Search it first)") || runeLen(line) > hubLineMax {
+				t.Errorf("%s: the first line is %q", name, line)
+			}
+			said := hubDetails(ss, room)
+			if l := runeLen(said); l > room {
+				t.Errorf("%s: %d characters", name, l)
+			}
+			mem, _, _ := strings.Cut(said, "\n")
+			about, ok := strings.CutPrefix(mem, "- magpie-memory: ")
+			if !ok {
+				t.Errorf("%s: memory isn't first:\n%s", name, said)
+				continue
+			}
+			about, names, ok := strings.Cut(about, tools)
+			if !ok || strings.Count(names, ", __") != 3 {
+				t.Errorf("%s: its tools aren't all named: %q", name, mem)
+			}
+			if !slices.Contains([]string{hubMemoryWhen, hubMemoryWhen + " " + hubMemoryHolds, hubMemoryWhen + " " + hubMemoryHolds + " " + hubMemorySave}, about) {
+				t.Errorf("%s: what is said of it is cut: %q", name, about)
+			}
+			if n > 1 && n <= 12 && !strings.Contains(said, "\n- dsh_cua: Call") {
+				t.Errorf("%s: dsh_cua's words are gone:\n%s", name, said)
+			}
+		}
+	}
+	// room for all of it, with one other server
+	if say := hubAbout(append(aboutOthers(1), aboutMemory(all...)), "", "tail"); !strings.Contains(say, "\n- magpie-memory: "+hubMemoryWhen+" "+hubMemoryHolds+" "+hubMemorySave+tools) {
+		t.Errorf("with room it isn't all said:\n%s", say)
+	}
+	// it can't be told to save with memory_save turned off
+	if say := hubAbout([]HubServer{aboutMemory("memory_search")}, "", "tail"); strings.Contains(say, hubMemorySave) || !strings.Contains(say, hubMemoryHolds+tools) {
+		t.Errorf("memory_save is off:\n%s", say)
+	}
+}
+
+// The words are the same whatever order the servers come in, but for the
+// others' own, and from one ask to the next, so a prompt cache holds.
+func TestHubAboutMemorySame(t *testing.T) {
+	mem := aboutMemory("memory_search", "memory_save")
+	first := hubAbout(append(aboutOthers(5), mem), "", "tail")
+	for range 3 {
+		ss := append([]HubServer{mem}, aboutOthers(5)...)
+		if got := hubAbout(ss, "", "tail"); got != first {
+			t.Fatalf("got\n%s\nwant\n%s", got, first)
+		}
+	}
+	// nor is the caller's own list changed, which the page's card reads
+	ss := append(aboutOthers(1), mem)
+	hubAbout(ss, "", "tail")
+	if ss[0].Name != "dsh_cua" || ss[1].About != mem.About {
+		t.Errorf("the servers handed over were changed: %+v", ss)
+	}
+}
+
+// Without memory, or with its search turned off, the instructions are what
+// they were before, to the letter: this text is the old code's.
+func TestHubAboutWithoutMemory(t *testing.T) {
+	cua := HubServer{Name: "dsh_cua", About: "Call cua_get_api_reference first to learn the API before using any other tool of this server.",
+		Tools: []HubToolNote{{Name: "cua_get_api_reference", About: "Returns the API reference. Call this before the others."}, {Name: "cua_run", About: "Runs a script on the computer."}}}
+	vision := HubServer{Name: "magpie-vision", Title: "Magpie Image Recognition", About: "Read images and videos. An image is read by the image model set in Magpie.",
+		Tools: []HubToolNote{{Name: "analyze_image", About: "Reads an image."}, {Name: "read_video"}}}
+	mem := HubServer{Name: "magpie-memory", Title: "Magpie Memory", Memory: true, About: "Memory shared by every agent: your preferences and rules. Agents search it when they start a task.",
+		Tools: []HubToolNote{{Name: "memory_save", About: "Remembers one thing for later conversations."}}}
+	const (
+		line = "Tools of dsh_cua (Call cua_get_api_reference first to learn the API before using any other tool of this server), "
+		cuaL = "- dsh_cua: Call cua_get_api_reference first to learn the API before using any other tool of this server. Tools: dsh_cua__cua_get_api_reference"
+		visL = "- magpie-vision (Magpie Image Recognition): Read images and videos. An image is read by the image model set in Magpie. Tools: magpie-vision__analyze_image"
+	)
+	for _, c := range []struct {
+		name string
+		ss   []HubServer
+		tail int
+		want string
+	}{
+		{"off", []HubServer{cua, vision, {Name: "notes"}}, 1000, line + "magpie-vision (Read images and videos), notes.\n" +
+			cuaL + " (Returns the API reference), __cua_run (Runs a script on the computer).\n" +
+			visL + " (Reads an image), __read_video.\n"},
+		{"off, less room", []HubServer{cua, vision, {Name: "notes"}}, 1500, line + "magpie-vision (Read images and videos), notes.\n" +
+			cuaL + ", __cua_run.\n" + visL + ", __read_video.\n"},
+		{"no search", []HubServer{cua, mem, vision, {Name: "notes"}}, 1000, line + "magpie-memory (Memory shared by every agent), magpie-vision (Read images and videos), notes.\n" +
+			cuaL + " (Returns the API reference), __cua_run (Runs a script on the computer).\n" +
+			"- magpie-memory: Memory shared by every agent: your preferences and rules. Agents search it when they start a task. Tools: magpie-memory__memory_save (Remembers one thing for later conversations).\n" +
+			visL + " (Reads an image), __read_video.\n"},
+	} {
+		tail := strings.Repeat("T", c.tail)
+		if got := hubAbout(c.ss, "", tail); got != c.want+tail {
+			t.Errorf("%s: got\n%s\nwant\n%s", c.name, strings.TrimSuffix(got, tail), c.want)
+		}
 	}
 }
