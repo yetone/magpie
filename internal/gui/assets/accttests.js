@@ -56,6 +56,10 @@ window.testEveryAccount = async (p, id, anchor, redraw) => {
     if (protoMenu !== menu) return;
     const note = menu.box.querySelectorAll(".pm-item .pm-note")[i];
     note?.replaceChildren(el("span", dot(x)), (picks[i].note ? t(picks[i].note) + " · " : "") + said(x));
+    // an answer is taller than the wait was: placed again where the menu
+    // would run past the window's foot
+    const { box } = menu;
+    if (box.offsetTop + box.offsetHeight > innerHeight - 8) box.placed();
   };
   picks.forEach((_, i) => show(i, null));
   const got = new Array(picks.length);

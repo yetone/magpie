@@ -8,14 +8,17 @@
 // account's answer. An account's own model chips (its picker, acctmodels.js)
 // take the same right-click: Test this model asks that account alone, and
 // its chip gets the dot. Each account's chip shows how it answered. In
-// every language, at a narrow width too, in Chromium and WebKit.
+// every language, at a narrow width too, in Chromium and WebKit. The
+// answers are taller than "Testing…": a menu with just the room to wait
+// ran past the window's foot as they came, and is placed again then.
+// MAGPIE_ASSETS selects older assets to see it fail.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const USERS = ["a@gmail.com", "b@gmail.com", "c@gmail.com", "d@gmail.com"];
 const BAD = "b@gmail.com", REFUSED = "RESOURCE_EXHAUSTED: this account has used its quota";
 const MODEL = "gemini-4-hydrogen", NAME = "Gemini 4 Hydrogen";
@@ -44,9 +47,9 @@ function serve(lang, seen) {
       seen.tests.push(body);
       seen.now++;
       seen.most = Math.max(seen.most, seen.now);
-      await new Promise((r) => setTimeout(r, 150));
+      await (seen.held || new Promise((r) => setTimeout(r, 150)));
       seen.now--;
-      const bad = body.account === BAD;
+      const bad = seen.held || body.account === BAD;
       return json({ results: body.test.map((model) => bad ? { ok: false, model, status: 429, error: REFUSED, account: body.account } : { ok: true, ms: 321, model, account: body.account }) });
     }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -143,4 +146,55 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the menu stays in the window as the answers come`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    for (const [lang, width] of [["en", 420], ["zh", 420], ["en", 1100]]) await t.test(`${lang} ${width}px`, async () => {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+      try {
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(8000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [], seen = { tests: [], now: 0, most: 0 };
+        let answer;
+        seen.held = new Promise((r) => { answer = r; });
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve(lang, seen));
+        await page.goto("http://magpie.test/?view=providers");
+        await page.locator(".row.provider", { hasText: "Antigravity" }).first().click();
+        const chip = page.locator(".editor .mchips .mchip", { hasText: NAME });
+        const list = page.locator(".pop.proto-menu.acct-tests");
+        const at = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const b = document.querySelector(".pop.acct-tests");
+          r(b && { top: b.offsetTop, foot: innerHeight - 8 - b.offsetTop - b.offsetHeight, up: b.classList.contains("up"), h: b.offsetHeight, win: innerHeight });
+        }))));
+        // a resize closes the menu: it is opened again in each window
+        const open = async () => {
+          await chip.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(200);
+          await chip.click({ button: "right" });
+          await page.locator(".pop.row-menu").getByRole("menuitem", { name: await page.evaluate(() => t("Test on every account")), exact: true }).click();
+          await list.waitFor();
+          return at();
+        };
+        // a window with just the room for the menu under its chip
+        let got = await open();
+        for (let i = 0; i < 12 && !(got.foot >= 0 && got.foot < 12 && !got.up); i++) {
+          await page.setViewportSize({ width, height: got.up ? got.win + 60 : got.win - Math.max(1, Math.floor(got.foot) - 4) });
+          await list.waitFor({ state: "detached" });
+          got = await open();
+        }
+        assert.ok(!got.up && got.foot >= 0 && got.foot < 12, `the menu waits right above the foot: ${JSON.stringify(got)}`);
+        answer();
+        await page.waitForFunction(() => document.querySelectorAll(".acct-tests .pm-note .tdot.bad").length === 4);
+        const end = await at();
+        assert.ok(end.h > got.h + 12 || end.up, `the answers are taller: ${got.h} to ${end.h}`);
+        assert.ok(end.foot >= 0 && end.top >= 0, `the menu is in the window: ${JSON.stringify(end)}`);
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    });
+  });
 }
