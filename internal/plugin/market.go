@@ -977,8 +977,11 @@ func Search(ctx context.Context, q string) ([]Hit, error) {
 
 // markMalware marks the hits whose version an advisory calls malware. A
 // hit that couldn't be checked isn't marked: its install is checked as
-// any other (refuseMalware).
+// any other (refuseMalware). A search waits for the marks 15 seconds at
+// most, whatever the sources take.
 func markMalware(ctx context.Context, hits []Hit) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	want := map[string]string{}
 	for _, h := range hits {
 		if checkedVersion(h.Version) {

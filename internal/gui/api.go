@@ -5185,6 +5185,10 @@ func fail(rw http.ResponseWriter, err error) {
 	var unchecked *plugin.AdvisoryUnknownError
 	if errors.As(err, &unchecked) {
 		out["code"], out["said"], out["name"], out["v"] = "advisory_unknown", advisoryUnknownSaid, unchecked.Package, unchecked.Version
+		// which source didn't answer and the way it was asked: "npm or
+		// GitHub can be reached" alone left a reader whose network works
+		// with nothing to go by (gstory on Discord)
+		out["detail"] = redactProxyErr(unchecked.Err.Error())
 	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {
@@ -5511,10 +5515,10 @@ const (
 
 // malwareSaid and advisoryUnknownSaid are what the page says for a plugin
 // version refused as malware and for one the advisories couldn't be read
-// for: i18n.js keys, with {name} and {v} from the reply
+// for: i18n.js keys, with {name}, {v} and {detail} from the reply
 const (
 	malwareSaid         = "{name} v{v} is flagged as malware, so magpie won't install it or switch it on. Treat a computer that installed or ran it as compromised: change its keys and passwords from another computer"
-	advisoryUnknownSaid = "Couldn't check {name} v{v} against the malware advisories, so it wasn't installed. Try again when npm or GitHub can be reached"
+	advisoryUnknownSaid = "Couldn't check {name} v{v} against the malware advisories, so it wasn't installed. Try again when npm or GitHub can be reached ({detail})"
 )
 
 // sizeName is n bytes as a limit is said: 64 KiB, 1 MiB.
