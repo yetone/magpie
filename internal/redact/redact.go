@@ -1645,6 +1645,7 @@ func ruleSpans(s string, o Options) []span {
 			found = append(found, codeSpans(s)...)          // mdvalue.go
 			found = append(found, codeValueSpans(s)...)     // codevalue.go
 			found = append(found, cellSpans(s)...)          // mdvalue.go
+			found = append(found, apartSpans(s)...)         // apartvalue.go
 		}
 		found = append(found, boldPersonal(s, lower, o)...) // boldperson.go
 		for _, sp := range split {
