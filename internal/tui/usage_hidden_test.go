@@ -66,7 +66,8 @@ func TestUsagePageLeavesOutWhatTheAppHides(t *testing.T) {
 
 // Settings' Allowance card details can take a card's resets off (CardHide
 // "resets", Yi_timeL on X); the TUI's Usage page leaves them off too, a
-// Codex account's and a GLM plan's by window alike, and keeps the windows.
+// Codex account's and a GLM plan's by window alike, with when one is used
+// by itself, and keeps the windows.
 func TestUsagePageLeavesOutResetsTheAppHides(t *testing.T) {
 	home(t)
 	readQ := readQuotas
@@ -77,22 +78,28 @@ func TestUsagePageLeavesOutResetsTheAppHides(t *testing.T) {
 			{Provider: "zhipu-coding", Name: "GLM", Windows: []provider.QuotaWindow{{Name: "5h", Used: 30}}, Resets: &provider.ResetCredits{Count: 3, ByWindow: true, FiveHour: 3}},
 		}, false
 	}
+	set := settings.Settings{CodexAutoReset: []string{"a@b.c"}, CodexAutoResetOnly: map[string]string{"a@b.c": "week"}}
+	if err := settings.Save(set); err != nil {
+		t.Fatal(err)
+	}
+	const auto = "auto when the week runs out"
 	lines := func() string {
 		t.Helper()
 		msg := quotasCmd(false, 0)().(quotaMsg)
 		return strings.Join(quotaLines(msg.qs, true, false, 200, time.Now()), "\n")
 	}
 	all := lines()
-	for _, want := range []string{"↺ 2 resets", "↺ 3 five-hour resets"} {
+	for _, want := range []string{"↺ 2 resets", "↺ 3 five-hour resets", auto} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("nothing hidden: missing %q in\n%s", want, all)
 		}
 	}
-	if err := settings.Save(settings.Settings{CardHide: []string{"resets"}}); err != nil {
+	set.CardHide = []string{"resets"}
+	if err := settings.Save(set); err != nil {
 		t.Fatal(err)
 	}
 	got := lines()
-	if strings.Contains(got, "↺") {
+	if strings.Contains(got, "↺") || strings.Contains(got, auto) {
 		t.Errorf("resets are taken off the cards, but show:\n%s", got)
 	}
 	for _, want := range []string{"20% used", "30% used"} {

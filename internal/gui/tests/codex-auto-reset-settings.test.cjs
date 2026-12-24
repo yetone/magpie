@@ -6,7 +6,9 @@
 // and one about to expire (#2078, alanwalk): Off for every account to begin
 // with, a pick posts settings/codex-auto-reset for that account and that
 // time and turns that switch alone, and with no Codex account the row isn't
-// there. Each time's words stand clear of its switch. Five languages, 1100
+// there. Each time's words stand clear of its switch. With Resets off in
+// Allowance card details (Yi_timeL on X) no card says them any more, and
+// this list is where they are still turned on and off. Five languages, 1100
 // and 420 wide, both engines; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -22,14 +24,14 @@ const onIs = (seg, want) => seg.locator(".opt.on", { hasText: want }).waitFor();
 
 const assets = path.resolve(__dirname, "../assets");
 
-function server(lang, users, posts) {
+function server(lang, users, posts, over = {}) {
   const fixed = {
     theme: "light", lang, tray: "panel", quotaLeft: false, currency: "usd", dock: false, dockWindow: false, proxy: "",
     redact: false, redactPersonal: false, redactWords: [], codexWarmup: "", claudeWarmup: "", codexWarmAt: "", claudeWarmAt: "",
     trayUsage: "", trayUsageEvery: 3, vision: "", imageGen: "", version: "0.1.900", dir: "~/.config/magpie",
     gateway: "http://127.0.0.1:3425", proxyNow: "none", proxySource: "none", visionModels: [], imageGenModels: [], lanURLs: [],
     fx: { rate: 7.2, at: new Date().toISOString(), stale: false },
-    codexUsers: users, codexAutoReset: [], codexAutoResetOnly: {},
+    codexUsers: users, codexAutoReset: [], codexAutoResetOnly: {}, ...over,
   };
   let cur = fixed;
   return async (route) => {
@@ -37,7 +39,7 @@ function server(lang, users, posts) {
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" }, fx: fixed.fx });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light", ...over }, fx: fixed.fx });
     if (url.pathname === "/api/settings/codex-auto-reset") {
       const body = req.postDataJSON();
       posts.push(body);
@@ -164,6 +166,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+
+  test(`${engine}: with the cards' Resets off, each account's are still turned on and off here`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const page = await (await browser.newContext({ viewport: { width: 900, height: 700 }, reducedMotion: "reduce" })).newPage();
+    t.after(() => browser.close());
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    const errors = [], posts = [];
+    recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
+    await page.route("**/*", server("en", users, posts, { cardHide: ["resets"], codexAutoReset: [users[0]] }));
+    await watchSettingsReads(page);
+    await openProvPrefs(page, "codex");
+    await settingsDrawn(page);
+    assert.equal(await page.evaluate(() => resetsShown()), false, "the cards leave them out");
+    const at = (i, c) => page.locator(".ar-own").nth(i).locator(`.ar-own-case[data-case="${c}"]`);
+    await at(1, "expiring").waitFor();
+    for (const c of ["week", "expiring"]) {
+      assert.equal(await at(0, c).locator(".opt.on").textContent(), "On", "as it was set");
+      assert.equal(await at(1, c).locator(".opt.on").textContent(), "Off");
+    }
+    await inEditor(page, at(0, "week").locator(".opt", { hasText: "Off" }));
+    await at(0, "week").locator(".opt", { hasText: "Off" }).click();
+    await onIs(at(0, "week"), "Off");
+    assert.deepEqual(posts, [{ user: users[0], on: false, when: "week" }]);
+    assert.equal(await at(0, "expiring").locator(".opt.on").textContent(), "On", "the other time kept");
+    assert.deepEqual(errors, []);
+  });
 
   test(`${engine}: with no Codex account the row isn't there`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

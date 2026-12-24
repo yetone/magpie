@@ -62,8 +62,9 @@ function quotaEveryPref(s) {
 }
 
 // what an allowance card shows beside a window's reset time, which always
-// stays, and its row of resets (settings.CardHide, Yi_timeL on X, who
-// found the cards cluttered, then asked for the resets' row off too):
+// stays, and its row of resets with the Auto-use resets lines
+// (settings.CardHide, Yi_timeL on X, who found the cards cluttered, then
+// asked for the resets off too; app.js's resetsShown):
 // every part ticked unless taken off; seldom changed, so under Advanced,
 // open when one is off
 const CARD_PARTS = [["pace", "Pace number"], ["whole", "Whole-window estimate"], ["cost", "Whole-window API price"], ["resets", "Resets"]];
