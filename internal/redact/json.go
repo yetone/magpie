@@ -2301,22 +2301,22 @@ func typeOf(data []byte) string {
 }
 
 // RestoreJSON puts the values back in a response body.
-func RestoreJSON(body []byte) []byte { return restoreJSON(body, nil, nil) }
+func RestoreJSON(body []byte) []byte { return restoreJSON(nil, body, nil, nil) }
 
-// restoreJSON is RestoreJSON, counting in put and unresolved as restore
-// does.
-func restoreJSON(body []byte, put map[string]int, unresolved *int) []byte {
+// restoreJSON is RestoreJSON, with g, put and unresolved as restore has
+// them.
+func restoreJSON(g *given, body []byte, put map[string]int, unresolved *int) []byte {
 	// an answer with no "{{" has no placeholder to count, so it is never
 	// walked for the count alone
-	if !heldIn(body) && !hasShapes(body) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
+	if !heldIn(g, body) && !hasShapes(body) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
 		return body
 	}
 	typ := typeOf(body)
 	out, ok := walk(body, func(path, key, s string) string {
-		return restore(s, asJSON(key, typ), put, unresolved)
+		return restore(g, s, asJSON(key, typ), put, unresolved)
 	})
 	if !ok {
-		return []byte(restore(string(body), false, put, unresolved))
+		return []byte(restore(g, string(body), false, put, unresolved))
 	}
 	return out
 }
@@ -2326,7 +2326,7 @@ func restoreJSON(body []byte, put map[string]int, unresolved *int) []byte {
 // case, with its braces or without. Looked for "{{" alone, a whole reply
 // whose model wrote PERSON_kb32hzkg or {PERSON_kb32hzkg} kept it, while a
 // stream had it put back.
-func heldIn(b []byte) bool {
+func heldIn(g *given, b []byte) bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	if len(values) == 0 {
@@ -2338,7 +2338,7 @@ func heldIn(b []byte) bool {
 			return false
 		}
 		i += j + 1
-		if miscopiedHeld(b, i) {
+		if g.miscopiedHeld(b, i) {
 			return true
 		}
 		z := i + 8
@@ -2356,7 +2356,7 @@ func heldIn(b []byte) bool {
 			}
 		}
 		// as a model read it off an image: a 1 for an l (lookalike)
-		if lookHeld(b, i) {
+		if g.lookHeld(b, i) {
 			return true
 		}
 	}

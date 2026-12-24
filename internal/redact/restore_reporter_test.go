@@ -97,10 +97,14 @@ func protos(r *rand.Rand) []proto {
 	}
 }
 
-func runStream(p proto, pieces []string) string {
+func runStream(p proto, pieces []string) string { return runStreamGiven(p, nil, pieces) }
+
+// runStreamGiven is runStream for a request that had given put in it.
+func runStreamGiven(p proto, given, pieces []string) string {
 	rec := httptest.NewRecorder()
 	rec.Header().Set("Content-Type", "text/event-stream")
 	w := NewWriter(rec)
+	w.Given(given)
 	w.WriteHeader(200)
 	for i, s := range pieces {
 		w.Write([]byte(p.ev(i, s)))

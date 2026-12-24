@@ -1018,7 +1018,6 @@ func placeholder(kind, v string) string {
 		values[p] = v
 		kinds[kind] = true
 		addKnown(p, v)
-		addLook(p)
 	}
 	touch(p)
 	mu.Unlock()
@@ -1062,7 +1061,6 @@ func makeRoom() {
 		}
 	}
 	reindexKnown()
-	reindexLooks()
 }
 
 // put is how o sends a value: as its placeholder, or as a made-up key of
@@ -2550,15 +2548,17 @@ var (
 // braces, or changes the case. Any of those is put back too when what is
 // left names a placeholder this magpie made: its kind and the 8 of its
 // hash, which no other text has by chance (shensmart on Discord).
-func Restore(s string, escaped bool) string { return restore(s, escaped, nil, nil) }
+func Restore(s string, escaped bool) string { return restore(nil, s, escaped, nil, nil) }
 
 // restore is Restore, counting in put, when it isn't nil, each
 // placeholder it put a value back for, and in unresolved each placeholder
-// it no longer has a value for. Where it put each value back is
+// it no longer has a value for. g is the placeholders the model was given,
+// for one it misread or miscopied (lookalike, miscopied); nil puts back
+// only one copied right. Where it put each value back is
 // remembered (putback.go): a turn the vendor signs goes back with its
 // placeholder there, and nowhere else.
-func restore(s string, escaped bool, put map[string]int, unresolved *int) string {
-	out, backs := restoreNoting(s, escaped, put, unresolved, true)
+func restore(g *given, s string, escaped bool, put map[string]int, unresolved *int) string {
+	out, backs := restoreNoting(g, s, escaped, put, unresolved, true)
 	if len(backs) > 0 {
 		t := trail{json: escaped, whole: true}
 		rememberPutBack(t.contexts(out, backs, nil))
@@ -2568,11 +2568,11 @@ func restore(s string, escaped bool, put map[string]int, unresolved *int) string
 
 // restoreNoting is restore, with where in what it gives back each value
 // was put back when note is set.
-func restoreNoting(s string, escaped bool, put map[string]int, unresolved *int, note bool) (string, []putBack) {
+func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresolved *int, note bool) (string, []putBack) {
 	mu.RLock()
 	defer mu.RUnlock()
 	if unresolved != nil {
-		*unresolved += unresolvedIn(s)
+		*unresolved += unresolvedIn(g, s)
 	}
 	if len(values) == 0 {
 		return s, nil
@@ -2612,7 +2612,7 @@ func restoreNoting(s string, escaped bool, put map[string]int, unresolved *int, 
 		if a < last || a > 0 && isWordByte(s[a-1]) && !encodedBefore(s[:a]) || z < len(s) && isWordByte(s[z]) {
 			continue
 		}
-		p, ok := meant(s, a, z)
+		p, ok := meant(g, s, a, z)
 		if !ok {
 			continue
 		}
@@ -2657,13 +2657,13 @@ func restoreNoting(s string, escaped bool, put map[string]int, unresolved *int, 
 // unresolvedIn counts placeholders in s that values has no value for.
 // A canonical placeholder is enough to know magpie made one: its kind and
 // eight-letter hash are not ordinary text (canonical).
-func unresolvedIn(s string) int {
+func unresolvedIn(g *given, s string) int {
 	if !strings.Contains(s, "{{") || !strings.Contains(s, "_") {
 		return 0
 	}
 	n := 0
 	for _, m := range placeholderRe.FindAllStringIndex(s, -1) {
-		if _, ok := meant(s, m[0]+2, m[1]-2); !ok {
+		if _, ok := meant(g, s, m[0]+2, m[1]-2); !ok {
 			n++
 		}
 	}

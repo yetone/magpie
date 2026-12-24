@@ -77,8 +77,31 @@ func redactedHits(ctx context.Context, w http.ResponseWriter, body []byte) (http
 	// placeholders a turn of only new, unmasked words doesn't carry, and
 	// the model writes them back in its answer
 	rw, done := m.Writer(w)
+	toldGiven(rw, h)
 	done = toldBack(rw, done, &h)
 	return rw, masked, done, h, nil
+}
+
+// toldGiven tells rw, where it asks, the placeholders masking put in the
+// request, those drawn in its pictures last: only one of these is put back
+// where the model misread or miscopied it, never one of somebody else's
+// request (redact.Writer's Given). The model may be going on from pictures
+// the vendor holds, that this request has none of: what it misreads of
+// those stays as it wrote it.
+func toldGiven(rw http.ResponseWriter, h maskHits) {
+	g, ok := rw.(interface{ Given([]string) })
+	if !ok {
+		return
+	}
+	ps := make([]string, 0, len(h.hits))
+	for _, drawn := range []bool{false, true} {
+		for _, x := range h.hits {
+			if x.Image == drawn && x.Placeholder != "" {
+				ps = append(ps, x.Placeholder)
+			}
+		}
+	}
+	g.Given(ps)
 }
 
 // maskJSONHits is body, a JSON one, masked by m, maskingFor's for ctx, and
@@ -157,6 +180,7 @@ func redactedPromptHits(ctx context.Context, w http.ResponseWriter, prompt strin
 	}
 	// put back even with nothing masked, as redactedHits does
 	rw, done := m.Writer(w)
+	toldGiven(rw, h)
 	done = toldBack(rw, done, &h)
 	return rw, masked, done, h, nil
 }

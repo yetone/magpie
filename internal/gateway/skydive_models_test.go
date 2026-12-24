@@ -522,11 +522,23 @@ func (skydiveReader) Read(*image.RGBA) ([]imgmask.Line, error) {
 // What the masking covers in a picture can still be copied: the model types
 // the name drawn over it, as it is told to, and the client gets the text.
 func TestSkydiveByModelCopiesCovered(t *testing.T) {
-	t.Cleanup(imgmask.SetEngine(skydiveReader{}))
 	name, _ := redact.Mask(skydiveSecret, redact.Options{Secrets: true})
 	if !strings.HasPrefix(name, "{{") {
 		t.Fatalf("the secret goes as %q", name)
 	}
+	t.Run("as it is drawn", func(t *testing.T) { skydiveCopies(t, name) })
+	// a small model reads one of the name's letters wrong; the request has
+	// the name nowhere but in its picture
+	last := "a"
+	if strings.HasSuffix(name, "a}}") {
+		last = "b"
+	}
+	t.Run("a letter wrong", func(t *testing.T) { skydiveCopies(t, name[:len(name)-3]+last+"}}") })
+}
+
+// skydiveCopies has the model type name for the secret its picture covers.
+func skydiveCopies(t *testing.T, name string) {
+	t.Cleanup(imgmask.SetEngine(skydiveReader{}))
 	s, eye := skydiveEyed(t, func(n int, body string) ([]string, int, string) {
 		if n > 1 {
 			return []string{skydiveDone}, 0, ""
@@ -542,6 +554,11 @@ func TestSkydiveByModelCopiesCovered(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, offer := skydiveAsksModel(t, "plan/m1", true)
+	// nowhere in the words sent, so what is put back is the picture's own
+	offer = strings.Replace(offer, skydiveSecret, "please", 1)
+	if strings.Contains(offer, skydiveSecret) {
+		t.Fatal("the secret is in the words too")
+	}
 	m := skydiveMacs(t, c, skydivePost(s, offer, nil))
 	data := shot.Bytes()
 	m.shows.Store(&data)
