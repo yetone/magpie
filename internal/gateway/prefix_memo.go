@@ -159,14 +159,16 @@ func prefixSettled(list []byte, n int, els [][]byte) (count, end int) {
 	if count <= 0 {
 		return 0, 0
 	}
-	last := els[count-1]
-	at, ok := offsetIn(list, last)
-	// what ends without a bracket may go on in another list: 1, then 12
-	if !ok || last[len(last)-1] != '}' {
-		return 0, 0
-	}
-	if end = at + len(last); count < prefixMore && end-n < prefixStep {
+	at, ok := offsetIn(list, els[count-1])
+	if end = at + len(els[count-1]); !ok || !prefixWorth(list, n, count, end) {
 		return 0, 0
 	}
 	return count, end
+}
+
+// prefixWorth says whether to keep list's first part up to end, the end of
+// the count-th element after its first n bytes, which are kept already.
+func prefixWorth(list []byte, n, count, end int) bool {
+	// what ends without a bracket may go on in another list: 1, then 12
+	return list[end-1] == '}' && (count >= prefixMore || end-n >= prefixStep)
 }

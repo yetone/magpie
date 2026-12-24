@@ -168,6 +168,10 @@ type heldLong struct {
 	valid   bool
 	members []memberSpan
 	seen    *bodySeen // for holdBodyScoped's pre: what is known of it already
+	// past is what is known of the first part of its conversation, which
+	// starts at list in the body; nil when nothing is
+	past *bodyPast
+	list int
 }
 
 // heldBodiesMost bounds heldBodies: a body past it is decoded with copies, as
@@ -1315,16 +1319,9 @@ func heldLongOf(data []byte) (heldLong, bool) {
 	if f := validScanned.Load(); f != nil {
 		(*f)(data)
 	}
-	if e.valid = jsonCheck(data); e.valid {
-		if raw := trimJSON(data); raw[0] == '{' {
-			if f := topSplit.Load(); f != nil {
-				(*f)(data)
-			}
-			e.members = []memberSpan{}
-			eachMemberAt(raw, func(k0, k1, v0, v1 int) bool {
-				e.members = append(e.members, memberSpan{k0, k1, v0, v1})
-				return true
-			})
+	if e.valid, e.members, e.list, e.past = checkTop(data); e.members != nil {
+		if f := topSplit.Load(); f != nil {
+			(*f)(data)
 		}
 	}
 	heldBodies.Lock()

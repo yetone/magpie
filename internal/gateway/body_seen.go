@@ -25,6 +25,12 @@ type bodySeen struct {
 
 	quoted sync.Once
 	words  *wordSet
+	// base is where the body is, for a part of it to be placed in it
+	base uintptr
+	// past is what is known of the first part of its conversation, which
+	// starts at list in the body; nil when nothing is
+	past *bodyPast
+	list int
 }
 
 // seenMost bounds the needles kept of one body: those of the steps are
@@ -54,15 +60,37 @@ func seenOf(b []byte) (s *bodySeen, whole bool) {
 			return nil, false // let go meanwhile
 		}
 		s.quoted.Do(func() {
+			s.base = at
 			if s.words == nil { // a changed body's come with it (seenAfter)
-				s.words = new(wordSet)
-				s.words.add(h, 0, len(h))
+				s.read(h)
 			}
 		})
 		return s, len(h) == len(b)
 	}
 	return nil, false
 }
+
+// read makes the words of h, the body s is of, from those of what is known
+// of its conversation (bodyPast) and what comes before and after that.
+func (s *bodySeen) read(h []byte) {
+	s.words = new(wordSet)
+	e, _ := heldLongOf(h)
+	if e.past == nil {
+		s.words.add(h, 0, len(h))
+		return
+	}
+	s.past, s.list = e.past, e.list
+	*s.words = s.past.words
+	head := len(h)
+	if q := bytes.IndexByte(h[s.list:], '"'); q >= 0 {
+		head = s.list + q + 1
+	}
+	s.words.add(h, 0, head)
+	s.words.add(h, quoteBefore(h, s.list+s.past.n), len(h))
+}
+
+// startOf is where b is.
+func startOf(b []byte) uintptr { return uintptr(unsafe.Pointer(unsafe.SliceData(b))) }
 
 // index is bodyIndex(b, sep) in what s is known of, or a part of it.
 func (s *bodySeen) index(b []byte, sep string, whole bool) int {
@@ -75,8 +103,7 @@ func (s *bodySeen) index(b []byte, sep string, whole bool) int {
 	if ok && (whole || at < 0) {
 		return at
 	}
-	n := needleIn(b, sep)
-	at = n.index(b)
+	at = s.search(b, sep)
 	if whole {
 		s.Lock()
 		defer s.Unlock()
@@ -215,7 +242,7 @@ func seenAfter(body, out []byte, edits ...bodyEdit) *bodySeen {
 		return nil
 	}
 	words := *s.words
-	n := &bodySeen{words: &words, at: map[string]int{}}
+	n := &bodySeen{words: &words, at: map[string]int{}, past: s.past, list: s.list}
 	// changed is the part of out each edit wrote, with room bytes around
 	changed := func(room int, f func(part []byte)) {
 		moved := 0
@@ -229,9 +256,14 @@ func seenAfter(body, out []byte, edits ...bodyEdit) *bodySeen {
 	for _, e := range edits {
 		at := e.at + moved
 		moved += e.now - e.old
-		// from the last quote the edit is out of reach of (openAt's 8
-		// bytes) to the first after it
-		from := max(0, bytes.LastIndexByte(out[:max(0, at-8)], '"'))
+		if n.past != nil && e.at < s.list+n.past.n { // not after what is known
+			if n.list += e.now - e.old; e.at+e.old > s.list {
+				n.past = nil
+			}
+		}
+		// from the last quote the edit is out of reach of to the first
+		// after it
+		from := quoteBefore(out, at)
 		to := at + e.now
 		if q := bytes.IndexByte(out[to:], '"'); q >= 0 {
 			to += q + 1
@@ -279,7 +311,13 @@ type wordCursor struct {
 }
 
 func cursorIn(b []byte, sep string) wordCursor {
-	return wordCursor{b: b, n: needleIn(b, sep), at: -1}
+	c := wordCursor{b: b, n: needleIn(b, sep), at: -1}
+	if s, whole := seenOf(b); s != nil { // the first may be known
+		if c.at = s.index(b, sep, whole); c.at < 0 {
+			c.at = len(b)
+		}
+	}
+	return c
 }
 
 // in says whether b[from:to] holds the needle.

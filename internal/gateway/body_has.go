@@ -218,10 +218,23 @@ func (n *needle) indexPair(b []byte) int {
 
 // bodyCount is bytes.Count(b, sep), counted no further than most.
 func bodyCount(b []byte, sep string, most int) int {
-	if s, _ := seenOf(b); s != nil && s.words.lack(sep) {
-		return 0
-	}
 	n := needleIn(b, sep)
+	if s, _ := seenOf(b); s != nil {
+		if s.words.lack(sep) {
+			return 0
+		}
+		if at, past := s.pastIn(b); past != nil && past.index(b[at:at+past.n], n) < 0 {
+			over := len(sep) - 1
+			head, rest := b[:min(len(b), at+over)], b[max(0, at+past.n-over):]
+			c := n.count(head, most)
+			return c + n.count(rest, most-c)
+		}
+	}
+	return n.count(b, most)
+}
+
+// count is how many times b holds the needle, counted no further than most.
+func (n *needle) count(b []byte, most int) int {
 	for i, c := 0, 0; ; c++ {
 		if c == most {
 			return c
@@ -230,7 +243,7 @@ func bodyCount(b []byte, sep string, most int) int {
 		if p < 0 {
 			return c
 		}
-		i += p + len(sep)
+		i += p + len(n.sep)
 	}
 }
 
@@ -383,24 +396,36 @@ func bodyHasValue(b []byte, key string, vals ...string) bool {
 		if vals = s.words.valuesLeft(vals, room[:]); len(vals) == 0 {
 			return false
 		}
+		if at, past := s.pastIn(b); past != nil {
+			end := at + past.n
+			return past.hasValue(b[at:end], key, vals) || valueIn(b, 0, at, key, vals) >= 0 ||
+				valueIn(b, end, len(b), key, vals) >= 0
+		}
 	}
+	return valueIn(b, 0, len(b), key, vals) >= 0
+}
+
+// valueIn is where in b, of the places from from up to to, key is first
+// with one of vals after it (bodyHasValue), or -1.
+func valueIn(b []byte, from, to int, key string, vals []string) int {
 	find := needleIn(b, key) // once: it looks again past each key found
-	for i := 0; i < len(b); {
-		n := find.index(b[i:])
+	most := min(len(b), to+len(key)-1)
+	for i := from; i < most; {
+		n := find.index(b[i:most])
 		if n < 0 {
-			return false
+			return -1
 		}
 		if j := skipRESpace(b, i+n+len(key)); j < len(b) && b[j] == ':' {
 			j = skipRESpace(b, j+1)
 			for _, v := range vals {
 				if len(b)-j >= len(v) && string(b[j:j+len(v)]) == v {
-					return true
+					return i + n
 				}
 			}
 		}
 		i += n + 1
 	}
-	return false
+	return -1
 }
 
 // skipRESpace is the index of b's first byte from i on that regexp's \s
@@ -437,7 +462,7 @@ func mayEscapeASCII(b []byte) bool {
 	if known < 0 || known > 0 && whole {
 		return known > 0
 	}
-	may := escapesASCII(b)
+	may := s.escapes(b)
 	if whole {
 		s.Lock()
 		defer s.Unlock()
