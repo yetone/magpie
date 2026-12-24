@@ -270,7 +270,7 @@ func (s *Server) forwardAsSent(ctx context.Context, p provider.Provider, to prov
 	}
 	req.Header.Set(provider.ConversationHeader, conversationID(in, body))
 	tellPluginSession(ctx, req.Header, in, body)
-	tellWorkPlace(req.Header, to, body)
+	tellWorkPlace(ctx, req.Header, to, body)
 	tellCaller(ctx, req.Header)
 	if hasFallback(ctx) {
 		req.Header.Set(provider.FallbackHeader, "1")

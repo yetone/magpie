@@ -125,8 +125,17 @@ func saveFastGroup(t *testing.T, members, fast []string) {
 
 func postProto(t *testing.T, s *Server, path, body string) Route {
 	t.Helper()
+	return postProtoFrom(t, s, "", path, body)
+}
+
+// postProtoFrom is postProto by an agent at from, "" for httptest's.
+func postProtoFrom(t *testing.T, s *Server, from, path, body string) Route {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	if from != "" {
+		req.RemoteAddr = from
+	}
 	if strings.HasSuffix(path, "/messages") {
 		req.Header.Set("anthropic-version", "2023-06-01")
 	}

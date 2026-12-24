@@ -26,6 +26,7 @@ package gateway
 // match it.
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"net/url"
@@ -130,9 +131,9 @@ func (s *placeSaid) read(msgs []Message) {
 // protocol to, says: a plugin that tells its vendor the user's
 // environment, as ZCode's Start Plan does, says the agent's own and not
 // magpie's (magpie-community/plugins#86). A folder not said leaves both
-// off: unknown. Whether it is a git repository is the agent's word, else
-// looked at on disk.
-func tellWorkPlace(h http.Header, to provider.Protocol, body []byte) {
+// off: unknown. Whether it is a git repository is the agent's word, else,
+// for an agent on this computer, looked at on disk.
+func tellWorkPlace(ctx context.Context, h http.Header, to provider.Protocol, body []byte) {
 	h.Del(provider.WorkDirHeader)
 	h.Del(provider.WorkGitHeader)
 	f := factsOf(to, body)
@@ -140,7 +141,7 @@ func tellWorkPlace(h http.Header, to provider.Protocol, body []byte) {
 	if dir == "" {
 		return
 	}
-	if git == "" {
+	if c, _ := ctx.Value(callerCtx{}).(caller); git == "" && !c.elsewhere {
 		git = provider.GitOnDisk(dir)
 	}
 	h.Set(provider.WorkDirHeader, url.PathEscape(dir))

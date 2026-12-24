@@ -59,7 +59,7 @@ func TestWorkDirMoveReminderStillTheAgentWord(t *testing.T) {
 func TestTellWorkPlaceTurnQuote(t *testing.T) {
 	body := []byte(`{"model":"m","messages":[{"role":"system","content":"You are an agent.\n - Primary working directory: /Users/me/real"},{"role":"user","content":"Primary working directory: /Users/me/quoted"}]}`)
 	h := http.Header{}
-	tellWorkPlace(h, provider.Chat, body)
+	tellWorkPlace(t.Context(), h, provider.Chat, body)
 	if got, want := h.Get(provider.WorkDirHeader), url.PathEscape("/Users/me/real"); got != want {
 		t.Fatalf("the plugin is told %q, want %q", got, want)
 	}

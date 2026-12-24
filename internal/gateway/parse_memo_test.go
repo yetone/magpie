@@ -54,7 +54,7 @@ func TestReadersOfAHeldBodyParseItOnce(t *testing.T) {
 	readers := allocated(func() {
 		turn, within = turnOf(provider.Anthropic, body)
 		dir = dirOf(provider.Anthropic, body)()
-		tellWorkPlace(h, provider.Anthropic, body)
+		tellWorkPlace(t.Context(), h, provider.Anthropic, body)
 	})
 	if turn != wantTurn || within != wantWithin || turn != 1 || !within {
 		t.Fatalf("turnOf = %d %v, a parse of its own says %d %v", turn, within, wantTurn, wantWithin)

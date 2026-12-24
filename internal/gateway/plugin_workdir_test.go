@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -87,24 +88,29 @@ func TestPluginToldWhereTheAgentWorks(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, body string
 		dir, git         string // "" for not told
+		from             string // the agent's address: one on this computer unless given
 	}{
 		// Claude Code says its folder and that it isn't a git repository;
 		// to a model on Anthropic Messages and to one on Chat
-		{"claude code, messages", "/v1/messages", asAgent("claude-code-2.1.296.json", "fake-claude"), "/Users/me/work/proj/a&b <c> 中文", "no"},
-		{"claude code, chat", "/v1/messages", asAgent("claude-code-2.1.296.json", "fake-1"), "/Users/me/work/proj/a&b <c> 中文", "no"},
+		{"claude code, messages", "/v1/messages", asAgent("claude-code-2.1.296.json", "fake-claude"), "/Users/me/work/proj/a&b <c> 中文", "no", ""},
+		{"claude code, chat", "/v1/messages", asAgent("claude-code-2.1.296.json", "fake-1"), "/Users/me/work/proj/a&b <c> 中文", "no", ""},
 		// Codex says its folder only; not a folder on this computer, so
 		// whether it is a git repository isn't known
-		{"codex", "/v1/responses", asAgent("codex-0.162.0.json", "fake-1"), "/Users/me/work/proj/a&b <c> 中文", ""},
+		{"codex", "/v1/responses", asAgent("codex-0.162.0.json", "fake-1"), "/Users/me/work/proj/a&b <c> 中文", "", ""},
 		// a folder here: looked at on disk, the repository above it too
-		{"in a repository", "/v1/chat/completions", piAsks(inRepo), filepath.ToSlash(inRepo), "yes"},
-		{"not in one", "/v1/chat/completions", piAsks(plain), filepath.ToSlash(plain), "no"},
-		{"not in one, under an empty .git", "/v1/chat/completions", piAsks(underEmpty), filepath.ToSlash(underEmpty), "no"},
-		{"no folder said", "/v1/chat/completions", `{"model":"` + pid + `/fake-1","messages":[{"role":"user","content":"hi"}]}`, "", ""},
+		{"in a repository", "/v1/chat/completions", piAsks(inRepo), filepath.ToSlash(inRepo), "yes", ""},
+		{"not in one", "/v1/chat/completions", piAsks(plain), filepath.ToSlash(plain), "no", ""},
+		{"not in one, under an empty .git", "/v1/chat/completions", piAsks(underEmpty), filepath.ToSlash(underEmpty), "no", ""},
+		// an agent on another computer: its own word, or none
+		{"another computer's", "/v1/chat/completions", piAsks(inRepo), filepath.ToSlash(inRepo), "", "192.0.2.7:51000"},
+		{"another computer's, another folder", "/v1/chat/completions", piAsks(plain), filepath.ToSlash(plain), "", "192.0.2.7:51000"},
+		{"another computer's, which says", "/v1/messages", asAgent("claude-code-2.1.296.json", "fake-claude"), "/Users/me/work/proj/a&b <c> 中文", "no", "192.0.2.7:51000"},
+		{"no folder said", "/v1/chat/completions", `{"model":"` + pid + `/fake-1","messages":[{"role":"user","content":"hi"}]}`, "", "", ""},
 	} {
 		mu.Lock()
 		got = nil
 		mu.Unlock()
-		rt := postProto(t, New(), tc.path, tc.body)
+		rt := postProtoFrom(t, New(), cmp.Or(tc.from, "127.0.0.1:51000"), tc.path, tc.body)
 		mu.Lock()
 		sent := slices.Clone(got)
 		mu.Unlock()
