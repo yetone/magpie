@@ -91,7 +91,7 @@ test("Phase 23: rt/search searches share-scoped collaborators with familiar filt
   assert.equal(sessRes.status, 200, await sessRes.clone().text());
   const sess = await sessRes.json();
 
-  // Broad search for "bob" returns both Bob Collaborator and Bob PendingGuest, NEVER Bob UnrelatedShare!
+  // Broad search for "bob" returns Bob Collaborator, NEVER Bob PendingGuest, who only asked, or Bob UnrelatedShare!
   const rAll = await liveAPI(new Request(`https://magpieusercontent.com/api/shares/${sh1.id}/rt/search`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -99,10 +99,10 @@ test("Phase 23: rt/search searches share-scoped collaborators with familiar filt
   }), s.env, s.ctx);
   assert.equal(rAll.status, 200);
   const allUsers = (await rAll.json()).users;
-  assert.deepEqual(allUsers.map((u) => u.name), ["Bob Collaborator", "Bob PendingGuest"]);
+  assert.deepEqual(allUsers.map((u) => u.name), ["Bob Collaborator"]);
   assert.ok(!allUsers.some((u) => u.email !== undefined), "must never leak email");
 
-  // Familiar search filters out pending guest requester, keeps ACL collaborator.
+  // Familiar search keeps the ACL collaborator.
   const rFam = await liveAPI(new Request(`https://magpieusercontent.com/api/shares/${sh1.id}/rt/search`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

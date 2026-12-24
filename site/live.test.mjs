@@ -1770,3 +1770,41 @@ test("live: server OT transforms concurrent text splices by baseSeq and endpoint
   assert.equal(filtered.body.items.length, 1);
   assert.equal(filtered.body.items[0].title, "C");
 });
+
+test("live: who has access is told to those who were given it, and who only asked to nobody", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const access = async (json) => {
+    const r = await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json });
+    assert.equal(r.status, 200, await r.clone().text());
+  };
+  const ann = await visitor(s, "Ann Invited"), dan = await visitor(s, "Dan Stranger");
+  const bob = await signIn(s, "bob.secret@example.com", { name: "Bob Signed" });
+  await access({ access: "invited", inviteVisitor: ann.id, inviteRole: "view" });
+  await access({ inviteEmail: "bob.secret@example.com", inviteRole: "interact" });
+  await access({ inviteEmail: "never.came@example.com", inviteRole: "interact" });
+  for (const name of ["Eve Asked", "Fay Denied"]) {
+    const v = await visitor(s, name);
+    assert.equal((await call(s, `/api/shares/${sh.id}/requests`, { json: { visitor: v.key, note: "let me in" } })).status, 201);
+  }
+  s.env.SHARES_DB.raw.prepare("UPDATE share_requests SET status = 'denied' WHERE name = 'Fay Denied'").run();
+  // the link is opened to all again: those who asked are still on record
+  await access({ access: "anyone" });
+
+  const search = async (token, more = {}) => {
+    const r = await call(s, `/api/shares/${sh.id}/rt/search`, { json: { t: token, query: "", ...more } });
+    assert.equal(r.status, 200);
+    const text = await r.text();
+    for (const x of ["example.com", "***", "Asked", "Denied"]) assert.equal(text.includes(x), false, x);
+    return JSON.parse(text).users.map((u) => u.name);
+  };
+  const as = async (body) => (await session(s, sh.id, body)).token;
+  assert.deepEqual(await search(await as({ visitor: ann.key })), ["Ann Invited", "Bob Signed"]);
+  assert.deepEqual(await search(await as({ visitor: ann.key }), { query: "signed", familiar: true }), ["Bob Signed"]);
+  assert.deepEqual(await search(await as({ visitor: bob.key })), ["Ann Invited", "Bob Signed"]);
+  assert.deepEqual(await search(await as({ visitor: dan.key })), ["Dan Stranger"]);
+  assert.deepEqual(await search(await as({})), []);
+  // the owner's agent sees who the owner let in
+  const agent = await call(s, `/api/shares/${sh.id}/rt/search`, { token: sh.token, json: { query: "" } });
+  assert.deepEqual((await agent.json()).users.map((u) => u.name), ["Ann Invited", "Bob Signed"]);
+});

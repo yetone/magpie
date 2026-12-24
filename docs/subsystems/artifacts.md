@@ -2109,7 +2109,10 @@ usemagpie.ai, so its visitors use it together
       `embed.render()` handle (`takes`, `chip`, `zooms`, `onKey`, `over_cap`,
       `render_artifact` target, input propagation); `ui.comment` `set({avoid})`;
       `call.onClosing` warning & time-limit expiry; share-scoped
-      `user.search(q, {familiar})` (`rt/search`); Linux GTK3/GTK4 native
+      `user.search(q, {familiar})` (`rt/search`: the owner and the caller;
+      the people given access, for a caller who is one of them, the owner or
+      the owner's agent; never who only asked for access, nor an invited
+      address); Linux GTK3/GTK4 native
       drag regions & dock icon support.
 
 ## Verification

@@ -938,20 +938,19 @@ export async function api(req, env, ctx, now = Date.now()) {
     };
     if (row.owner_id && row.owner_name) add(row.owner_id, row.owner_name, false, true);
     if (viewer.id && viewer.name) add(viewer.id, viewer.name, !!viewer.guest, !viewer.guest || viewer.level >= LEVEL.interact);
-    const aclRows = await db
-      .prepare("SELECT a.subject, a.label, v.id AS vid, v.name AS vname, EXISTS (SELECT 1 FROM identities i WHERE i.visitor = v.id) AS signed FROM share_acl a LEFT JOIN visitors v ON v.id = a.subject WHERE a.share = ?1")
-      .bind(id)
-      .all();
-    for (const r of aclRows.results || []) {
-      if (r.vid) add(r.vid, r.vname || r.label || "", !r.signed, true);
-    }
-    const reqRows = await db
-      .prepare("SELECT r.visitor, r.name, r.status, v.name AS vname, EXISTS (SELECT 1 FROM identities i WHERE i.visitor = v.id) AS signed FROM share_requests r LEFT JOIN visitors v ON v.id = r.visitor WHERE r.share = ?1")
-      .bind(id)
-      .all();
-    for (const r of reqRows.results || []) {
-      add(r.visitor, r.vname || r.name || "", !r.signed, r.status === "approved");
-    }
+    // who else has access is told to those who were given it, as the page's
+    // people picker needs; a link's other visitors, and anyone who only
+    // asked, see the owner and themselves. An ACL subject is a visitor's or
+    // an identity's; its label is the owner's note (an address), not a name.
+    const acl = (
+      await db
+        .prepare(
+          "SELECT v.id, v.name, EXISTS (SELECT 1 FROM identities i WHERE i.visitor = v.id) AS signed FROM visitors v WHERE v.id IN (SELECT substr(subject, 9) FROM share_acl WHERE share = ?1 AND subject LIKE 'visitor:%' UNION SELECT i.visitor FROM share_acl a JOIN identities i ON i.provider = substr(a.subject, 1, instr(a.subject, ':') - 1) AND i.subject = substr(a.subject, instr(a.subject, ':') + 1) WHERE a.share = ?1)",
+        )
+        .bind(id)
+        .all()
+    ).results || [];
+    if (viewer.agent || viewer.level >= LEVEL.owner || acl.some((r) => r.id === viewer.id)) for (const r of acl) add(r.id, r.name || "", !r.signed, true);
     const users = [...byId.values()]
       .filter((u) => (!familiarOnly || u.familiar) && (!needle || u.name.toLowerCase().includes(needle)))
       .sort((a, b2) => a.name.localeCompare(b2.name))
