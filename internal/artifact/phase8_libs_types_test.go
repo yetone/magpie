@@ -30,6 +30,7 @@ func TestPhase8UpstreamOfflineLibsAndFonts(t *testing.T) {
 		{"grid.js", 50_000, "text/javascript", "MagpieGrid", "5.0.2"},
 		{"grid.css", 5_000, "text/css", "gridjs", "5.0.2"},
 		{"mermaid.js", 1_000_000, "text/javascript", "MagpieMermaid", "11.17.2"},
+		{"pele.js", 500_000, "text/javascript", "var pele=", "1.13.0"},
 		{"marked.js", 25_000, "text/javascript", "MagpieMarked", "15.0.12"},
 		{"fonts.css", 200, "text/css", "@font-face", "1.0"},
 		{"inter.woff2", 100_000, "font/woff2", "wOF2", "4.0"},

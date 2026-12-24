@@ -93,6 +93,17 @@ var offlineImportGlobals = map[string]string{
 	"katex":            "katex",
 	"marked":           "marked",
 	"mermaid":          "mermaid",
+	"pele":             "pele",
+}
+
+// offlineImportWord is what declares an offline library's global under the
+// name local. pele.js declares its own with a top-level var, which a const
+// of the same name in another script can't follow ("already declared").
+func offlineImportWord(local, glob string) string {
+	if local == glob && glob == "pele" {
+		return "var "
+	}
+	return "const "
 }
 
 // IsTranspilableScript reports whether path is a .jsx, .tsx, or .ts script
@@ -147,7 +158,7 @@ func rewriteOfflineModuleImports(code string) string {
 		if strings.HasPrefix(clause, "*") {
 			parts := strings.Fields(clause)
 			if len(parts) == 3 && parts[1] == "as" {
-				return "const " + parts[2] + " = " + expr + ";"
+				return offlineImportWord(parts[2], glob) + parts[2] + " = " + expr + ";"
 			}
 		}
 		if brace := strings.IndexByte(clause, '{'); brace >= 0 {
@@ -157,7 +168,7 @@ func rewriteOfflineModuleImports(code string) string {
 				inside := strings.TrimSpace(clause[brace+1 : endBrace])
 				var out []string
 				if before != "" {
-					out = append(out, "const "+before+" = "+expr+";")
+					out = append(out, offlineImportWord(before, glob)+before+" = "+expr+";")
 				}
 				if inside != "" {
 					mapped := jsxAsAliasRe.ReplaceAllString(inside, "$1: $2")
@@ -166,7 +177,7 @@ func rewriteOfflineModuleImports(code string) string {
 				return strings.Join(out, " ")
 			}
 		}
-		return "const " + clause + " = " + expr + ";"
+		return offlineImportWord(clause, glob) + clause + " = " + expr + ";"
 	})
 }
 
@@ -318,6 +329,9 @@ func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte
 	}
 	if strings.Contains(low, `"mermaid"`) || strings.Contains(low, `'mermaid'`) {
 		extraHead.WriteString(`  <script src="/a/_libs/mermaid.js"></script>` + "\n")
+	}
+	if strings.Contains(low, `"pele"`) || strings.Contains(low, `'pele'`) {
+		extraHead.WriteString(`  <script src="/a/_libs/pele.js"></script>` + "\n")
 	}
 	if strings.Contains(low, `"recharts"`) || strings.Contains(low, `'recharts'`) || strings.Contains(src, "Recharts.") {
 		extraHead.WriteString(`  <script src="/a/_libs/recharts.js"></script>` + "\n")

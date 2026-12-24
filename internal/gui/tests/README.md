@@ -558,6 +558,14 @@ no WebSocket through an EventSource tells it all. Both engines.
 `overSockets(server)` the server-sent events its handler writes go out over
 the WebSockets the pages ask for first.
 
+`artifact-pele.test.cjs` checks pele.js, which draws Mermaid's diagram text
+for an artifact page: by a script tag, by an import through the import map,
+in a TSX page and beside mermaid.js, with nothing asked of the network. Then
+it draws hostile diagrams of each kind (scripts, handlers, script links,
+foreignObject, loosened configs), by render and by mount, clicks them, and
+checks that nothing ran or is left in the SVG. Both engines, under the
+sandbox CSP.
+
 `artifact-runtime.test.cjs` checks the page runtime (internal/artifact/runtime.js)
 as a page written for claude.ai's meets it: window.claude before the page's
 scripts, db and user resolved and the rest null, a bad path a TypeError at

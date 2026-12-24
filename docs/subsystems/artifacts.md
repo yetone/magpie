@@ -1843,9 +1843,9 @@ usemagpie.ai, so its visitors use it together
     reopenable onboarding Guide toggle.
 - **Offline bundled libraries (`GET /a/_libs/{name}`,
   `internal/artifact/libs.go`)**:
-  - Serves the upstream builds of Chart.js, Grid.js, Mermaid and Marked
-    (`chart.js`, `grid.js`, `mermaid.js`, `marked.js`, kept gzipped), web
-    fonts, and `manifest.json` with CORS and `nosniff`, plus optional local
+  - Serves the upstream builds of Chart.js, Grid.js, Mermaid, Pele and
+    Marked (`chart.js`, `grid.js`, `mermaid.js`, `pele.js`, `marked.js`, kept
+    gzipped), web fonts, and `manifest.json` with CORS and `nosniff`, plus optional local
     disk overrides placed in `~/.magpie/artifacts/_libs/`.
   - `marked.js` is served with `internal/artifact/marked_safe.js` after it.
     Marked itself passes raw HTML and `javascript:` links through and leaves
@@ -1854,6 +1854,16 @@ usemagpie.ai, so its visitors use it together
     guard writes raw HTML as text (bare tags such as `<br>` aside) and drops
     such links, in every `Renderer` and `Marked` a page makes. A page's own
     renderer method answers for itself, and so does a `marked.js` in `_libs/`.
+  - `pele.js` is [Pele](https://github.com/obsidianmd/pele)'s
+    `dist/pele.global.js` as published: a second renderer of Mermaid's
+    diagram text, beside `mermaid.js`, which draws an SVG string at once
+    (`pele.render(text).svg`). It writes no script, handler or HTML from a
+    diagram and drops `javascript:`, `data:` and `vbscript:` links by itself
+    (`internal/gui/tests/artifact-pele.test.cjs`), so it has no guard of
+    magpie's. A diagram's `img:` may ask for an http(s) picture unless the
+    page passes `images: false`. It declares its global with a top-level
+    `var`, so an import of that name is compiled to `var`, not `const`
+    (`offlineImportWord`).
   - It is guarded as an artifact's files are: this computer's browser at
     its own name, or one elsewhere while magpie is on the network, and
     served under the page's sandbox CSP, so a file opened in its own tab
@@ -1925,7 +1935,7 @@ usemagpie.ai, so its visitors use it together
     compiler + `<script type="text/tsx">` runner + `LucideReact` proxy,
     `Twind 1.0.8` Tailwind CSS v3, `Lucide 0.469.0`, `D3 7.9.0`, `Three.js r170`,
     `KaTeX 0.16.21`, `Chart.js 4.5.0`, `Grid.js 5.0.2 + CSS`, `Mermaid 11.17.2`,
-    `Marked 15.0.12`) and SIL OFL fonts (`Inter`, `DM Sans`, `Space Grotesk`),
+    `Pele 1.13.0`, `Marked 15.0.12`) and SIL OFL fonts (`Inter`, `DM Sans`, `Space Grotesk`),
     design conventions, and working zero-CDN interactive starter studios.
   - Server-side `.jsx`/`.tsx`/`.ts` transpilation (`internal/artifact/jsx.go`,
     powered by embedded Sucrase inside in-process `moejs` with SHA-256 caching)

@@ -76,8 +76,15 @@
     "chart.js/auto": "Chart",
     "katex": "katex",
     "marked": "marked",
-    "mermaid": "mermaid"
+    "mermaid": "mermaid",
+    "pele": "pele"
   };
+
+  // pele.js declares its global with a top-level var, which a const of the
+  // same name in another script can't follow (offlineImportWord in jsx.go).
+  function importWord(local, glob) {
+    return local === glob && glob === "pele" ? "var " : "const ";
+  }
 
   function rewriteOfflineImports(code) {
     return String(code || "").replace(
@@ -89,19 +96,19 @@
         var expr = "(globalThis." + glob + " || {})";
         var parts = [];
         var mStar = c.match(/^\*\s+as\s+([A-Za-z_$][\w$]*)$/);
-        if (mStar) return "const " + mStar[1] + " = " + expr + ";";
+        if (mStar) return importWord(mStar[1], glob) + mStar[1] + " = " + expr + ";";
         var braceIdx = c.indexOf("{");
         if (braceIdx >= 0) {
           var before = c.slice(0, braceIdx).replace(/,\s*$/, "").trim();
           var inside = c.slice(braceIdx + 1, c.lastIndexOf("}")).trim();
-          if (before) parts.push("const " + before + " = " + expr + ";");
+          if (before) parts.push(importWord(before, glob) + before + " = " + expr + ";");
           if (inside) {
             var mapped = inside.replace(/\b([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)\b/g, "$1: $2");
             parts.push("const { " + mapped + " } = " + expr + ";");
           }
           return parts.join(" ");
         }
-        return "const " + c + " = " + expr + ";";
+        return importWord(c, glob) + c + " = " + expr + ";";
       }
     );
   }

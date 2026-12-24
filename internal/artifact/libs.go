@@ -64,6 +64,7 @@ var bundledLibMeta = map[string]struct{ version, global, desc string }{
 	"lucide.js":           {"0.469.0", "lucide", "Full Lucide 0.469.0 UMD icon set (1500+ SVG icons)"},
 	"lodash.js":           {"4.17.21", "_", "Full Lodash 4.17.21 utility library (collections, objects, debounce, throttle, deep clone)"},
 	"mermaid.js":          {"11.17.2", "mermaid / MagpieMermaid", "Full Mermaid 11.17.2 diagram renderer (flowchart, sequence, gantt, class, state, ER, mindmap, timeline)"},
+	"pele.js":             {"1.13.0", "pele", "Full Pele 1.13.0, draws Mermaid's diagram text to an SVG string at once: pele.render(text).svg, or pele.mount(element, text)"},
 	"marked.js":           {"15.0.12", "marked / MagpieMarked", "Full Marked 15.0.12 GFM Markdown parser, safe for text from others: raw HTML comes out as text (bare tags such as <br> aside), a javascript: link as its text"},
 	"papaparse.js":        {"5.5.2", "Papa", "Full PapaParse 5.5.2 RFC 4180 CSV parser & serializer"},
 	"react.js":            {"18.3.1", "React", "React 18.3.1 production UMD"},
@@ -282,6 +283,7 @@ var offlineESMLibs = []esmLibSpec{
 	{esmFile: "esm-katex.mjs", umdFile: "katex.js", global: "katex", exports: []string{"render", "renderToString"}},
 	{esmFile: "esm-chart.mjs", umdFile: "chart.js", global: "Chart", exports: []string{"Chart", "registerables"}},
 	{esmFile: "esm-mermaid.mjs", umdFile: "mermaid.js", global: "mermaid", exports: []string{"initialize", "render", "run", "parse"}},
+	{esmFile: "esm-pele.mjs", umdFile: "pele.js", global: "pele", exports: []string{"render", "mount", "parse", "detectType", "supports", "enableZoom", "forgetTextWidths", "register", "registered", "PeleError"}},
 	{esmFile: "esm-marked.mjs", umdFile: "marked.js", global: "marked", exports: []string{"parse", "parseInline", "marked"}},
 }
 
@@ -309,6 +311,7 @@ func ImportMapJSON(prefix string) string {
 		"chart.js":         prefix + "esm-chart.mjs",
 		"chart.js/auto":    prefix + "esm-chart.mjs",
 		"mermaid":          prefix + "esm-mermaid.mjs",
+		"pele":             prefix + "esm-pele.mjs",
 		"marked":           prefix + "esm-marked.mjs",
 	}
 	b, _ := json.MarshalIndent(map[string]any{"imports": imports}, "", "  ")
