@@ -2853,6 +2853,11 @@ func SaveGroupPinnedSince(g Group) error { return saveGroup(g, false, true) }
 // no Placed keeps its members' own order, rather than each kept from the
 // group saved. pinned is SaveGroupPinnedSince's.
 func saveGroup(g Group, whole, pinned bool) error {
+	// the catalog is built once for every member checked: the TUI and the
+	// CLI save with nothing holding it, and each built it again (43 times
+	// for a group of 40). The write drops it, so a caller reading the group
+	// back has the one saved, in a Hold of its own too
+	defer Hold()()
 	f, err := read()
 	if err != nil {
 		return err

@@ -20,6 +20,9 @@ var decisionEndpoints = []string{"/v1/systemone", "/v1/decisions"}
 // and fail (baranwang on X: a plugin wiring magpie's judging models into
 // its agent had no way to learn them). [] for none, never nil.
 func pluggedDecisionModels(agent string) []map[string]any {
+	// one catalog for all: each group's members are looked up in it
+	// (Group.Decides), and with nothing holding it each built it again
+	defer provider.Hold()()
 	ds := provider.OfferedDeciders(nil)
 	for i := range ds {
 		ds[i].Name = cmp.Or(ds[i].Name, ds[i].Model)
