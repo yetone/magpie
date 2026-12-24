@@ -336,7 +336,16 @@ type desktopDragRect struct {
 	Draggable           bool
 }
 
+// The rectangles are the page's own words, and each move of the mouse over its
+// window looks through them on magpie's own UI thread: no more than
+// maxDragRects are kept, with numbers a C int adds up without overflow.
+const (
+	maxDragRects = 256
+	maxDragPx    = 1 << 20
+)
+
 func parseDragRects(regs []map[string]any) []desktopDragRect {
+	regs = regs[:min(len(regs), maxDragRects)]
 	out := make([]desktopDragRect, 0, len(regs))
 	for _, r := range regs {
 		x, _ := anyToInt(r["x"])
@@ -346,6 +355,8 @@ func parseDragRects(regs []map[string]any) []desktopDragRect {
 		if w <= 0 || h <= 0 {
 			continue
 		}
+		x, y = max(-maxDragPx, min(x, maxDragPx)), max(-maxDragPx, min(y, maxDragPx))
+		w, h = min(w, maxDragPx), min(h, maxDragPx)
 		drag, _ := r["draggable"].(bool)
 		out = append(out, desktopDragRect{X: x, Y: y, Width: w, Height: h, Draggable: drag})
 	}

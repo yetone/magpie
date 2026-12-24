@@ -70,3 +70,24 @@ func TestPhase23LinuxDragAndDockIconHelpers(t *testing.T) {
 		t.Fatalf("expected custom icon removed after reset, err=%v", err)
 	}
 }
+
+// A page's drag regions are looked through at each move of the mouse, on the
+// UI thread, and go to C as ints.
+func TestDragRectsAreBounded(t *testing.T) {
+	many := make([]map[string]any, 100_000)
+	for i := range many {
+		many[i] = map[string]any{"x": 1e9, "y": -1e9, "width": 2e9, "height": 2e9, "draggable": true}
+	}
+	got := parseDragRects(many)
+	if len(got) != maxDragRects {
+		t.Fatalf("%d regions kept, want %d", len(got), maxDragRects)
+	}
+	for _, r := range got {
+		if r.X != maxDragPx || r.Y != -maxDragPx || r.Width != maxDragPx || r.Height != maxDragPx || !r.Draggable {
+			t.Fatalf("not held to what a C int adds up: %+v", r)
+		}
+	}
+	if got := parseDragRects([]map[string]any{{"x": -4.0, "y": 3.0, "width": 900.0, "height": 32.0}}); len(got) != 1 || got[0] != (desktopDragRect{X: -4, Y: 3, Width: 900, Height: 32}) {
+		t.Fatalf("an ordinary region is changed: %+v", got)
+	}
+}
