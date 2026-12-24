@@ -209,6 +209,26 @@ func TestWallpaperFolderReachesOnlyItsPictures(t *testing.T) {
 	}
 }
 
+// With no folder set, as after another window let go of it while this one's
+// dialog was open, no name is a picture: not one in the folder magpie was
+// started in either.
+func TestWallpaperFolderNoneSet(t *testing.T) {
+	srv := appearanceHome(t)
+	dir, trashed := wallDir(t, "mine.png")
+	t.Chdir(dir)
+	for _, body := range []m{{"use": "mine.png"}, {"rename": "mine.png", "to": "x"}, {"remove": []string{"mine.png"}}, {"remove": []string{"mine.png"}, "forever": true}} {
+		if a, ok := folderPost(t, srv, body); ok {
+			t.Errorf("%v was taken: %+v", body, a)
+		}
+	}
+	if _, err := os.Stat("mine.png"); err != nil || len(*trashed) != 0 {
+		t.Fatalf("the file in the working folder: %v, trashed %v", err, *trashed)
+	}
+	if s := settings.Load(); s.Wallpaper != 0 || s.WallpaperFile != "" {
+		t.Fatalf("a picture is behind the pages: %+v", s.WallpaperFile)
+	}
+}
+
 // Deleting goes to the trash, or for good only when the page says so. The
 // one behind the pages gives its place to the next, and an empty folder
 // stays set with no picture.

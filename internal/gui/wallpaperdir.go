@@ -61,10 +61,11 @@ var wallTrash, wallHasTrash = proc.TrashPath, proc.HasTrash
 
 // wallpaperDirFile is the picture called name right in dir: a base name,
 // not hidden, with a picture's extension, a regular file of maxWallpaper at
-// most whose first bytes are a picture's.
+// most whose first bytes are a picture's. With no folder set there is none:
+// name alone would be one in the folder magpie was started in.
 func wallpaperDirFile(dir, name string) (wallFile, error) {
 	none := fmt.Errorf("%q isn't a picture in that folder", name)
-	if !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") ||
+	if dir == "" || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") ||
 		!wallpaperExts[strings.ToLower(filepath.Ext(name))] {
 		return wallFile{}, none
 	}
