@@ -65,18 +65,18 @@ func codexVoiceSync(at place, path string, provider bool) error {
 		want = codexVoiceURL(at.gw())
 	}
 	mark := at.key(codexVoiceMark)
-	was := stashShared()[mark]
+	was := at.stashShared()[mark]
 	cur, set := edit.GetTOMLTop(path, codexVoiceKey)
 	switch {
 	case set && (was == "" || cur != was):
 		// the user's own, or changed by them since
 		if was != "" {
-			forget(mark)
+			at.forget(mark)
 		}
 		return nil
 	case !set && want == "":
 		if was != "" {
-			forget(mark)
+			at.forget(mark)
 		}
 		return nil
 	case set && cur == want:
@@ -89,11 +89,11 @@ func codexVoiceSync(at place, path string, provider bool) error {
 	}
 	// marked first: written with no mark it would read as the user's, and
 	// never be taken out again
-	if err := stashSave(map[string]string{mark: want}); err != nil {
+	if err := at.stashSave(mark, want, func(err error) error { return err }); err != nil {
 		return err
 	}
 	if err := edit.SetTOMLTop(path, edit.KV{Path: codexVoiceKey, Value: want}); err != nil {
-		stash(map[string]string{mark: was})
+		at.stash(map[string]string{mark: was})
 		return err
 	}
 	return nil

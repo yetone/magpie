@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"os"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -76,7 +75,7 @@ func codexProviderName(at place, path, table string) string {
 			return n
 		}
 	}
-	if n := stashShared()[at.key(codexNameKey)]; n != "" {
+	if n := at.stashShared()[at.key(codexNameKey)]; n != "" {
 		return n
 	}
 	return osUserName()
@@ -122,7 +121,7 @@ func codexNameField(at place, path, table string) Field {
 			// a file that can't be read is unknown: the name kept for it
 			t, err := edit.GetTOMLTable(path, table)
 			if err != nil || t == nil {
-				return stashShared()[at.key(codexNameKey)]
+				return at.stashShared()[at.key(codexNameKey)]
 			}
 			if n := strings.TrimSpace(t["name"]); n == "" || n == magpieID || n == osUserName() {
 				return ""
@@ -147,7 +146,7 @@ func codexNameField(at place, path, table string) Field {
 					return err
 				}
 			}
-			stash(map[string]string{at.key(codexNameKey): v})
+			at.stash(map[string]string{at.key(codexNameKey): v})
 			return nil
 		},
 	}
@@ -209,13 +208,13 @@ func codexScopeField(at place, self func() *Agent, connected func() bool) Field 
 		if v != "" && v != "profile" {
 			return fmt.Errorf("applies to is all of Codex or the profile alone, not %q", v)
 		}
-		if v == stashLoad()[at.key(codexScopeKey)] {
+		if v == at.stashLoad()[at.key(codexScopeKey)] {
 			return nil
 		}
 		if connected() {
 			return fmt.Errorf("disconnect Codex from magpie first, then change what it applies to")
 		}
-		stash(map[string]string{at.key(codexScopeKey): v})
+		at.stash(map[string]string{at.key(codexScopeKey): v})
 		return nil
 	}
 	return Field{
@@ -276,8 +275,16 @@ func codexConnectOn(b *Agent, was map[string]string) error {
 // codexProfileIn is Codex wired by its profile alone.
 func codexProfileIn(at place) *Agent {
 	dir := at.codexHome()
-	path := filepath.Join(dir, codexProfileFile)
-	catalogPath := filepath.Join(dir, "magpie-models.json")
+	ask := func() { magpieModels("codex") } // slow the first time, and kept
+	return oneWrite(at, ask, func(at place, files []string) *Agent {
+		return codexProfileOn(at, files[1], files[0])
+	}, filepath.Join(dir, "magpie-models.json"), filepath.Join(dir, codexProfileFile))
+}
+
+// codexProfileOn is codexProfileIn on the profile at path, which names the
+// list at catalogPath: the files, or their text in memory (oneWrite).
+func codexProfileOn(at place, path, catalogPath string) *Agent {
+	dir := at.codexHome()
 	table := "model_providers." + magpieID
 	get := func(k string) string { v, _ := edit.GetTOMLTop(path, k); return v }
 	// the catalog as Codex reads it from this file: beside it, so by name
@@ -297,10 +304,10 @@ func codexProfileIn(at place) *Agent {
 		}
 		b := list()
 		if string(codexcat.Keep(cur, b)) == string(b) {
-			if err := lastgood.KeepUnparsed(catalogPath, catalogParses); err != nil {
+			if err := lastgood.KeepUnparsed(at.real(catalogPath), catalogParses); err != nil {
 				return
 			}
-			os.Remove(catalogPath)
+			edit.RemoveLast(catalogPath)
 		}
 	}
 	wired := func() bool { return get("model_provider") == magpieID && isMagpie(get("model")) }
@@ -318,7 +325,7 @@ func codexProfileIn(at place) *Agent {
 		if err := edit.SetTOMLTable(path, table, codexProviderTable(at.v1(), codexKeptToken(path, table, at.gwKey()), codexProviderName(at, path, table))...); err != nil {
 			return err
 		}
-		if err := writeOwnList(catalogPath, ownList()); err != nil {
+		if err := writeOwnList(at, catalogPath, ownList()); err != nil {
 			return err
 		}
 		if err := edit.SetTOMLTop(path,
@@ -332,10 +339,10 @@ func codexProfileIn(at place) *Agent {
 	}
 	// drop removes magpie's profile and its list: these two files only
 	drop := func() error {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := edit.RemoveName(path); err != nil {
 			return err
 		}
-		forget(at.key(codexVoiceMark))
+		at.forget(at.key(codexVoiceMark))
 		dropList()
 		return nil
 	}
@@ -354,7 +361,7 @@ func codexProfileIn(at place) *Agent {
 				if get("model_provider") == magpieID && get("model_catalog_json") == catalogRef {
 					if cur, err := edit.Read(catalogPath); err == nil {
 						if b := ownList(); string(b) != string(cur) {
-							return writeOwnList(catalogPath, b)
+							return writeOwnList(at, catalogPath, b)
 						}
 					}
 				}
@@ -372,7 +379,7 @@ func codexProfileIn(at place) *Agent {
 				return err
 			}
 			if b := ownList(); string(b) != string(fileBytes(catalogPath)) {
-				return writeOwnList(catalogPath, b)
+				return writeOwnList(at, catalogPath, b)
 			}
 			return nil
 		},
@@ -422,7 +429,7 @@ func codexProfileIn(at place) *Agent {
 					if err != nil || !wired() {
 						return err
 					}
-					return writeOwnList(catalogPath, ownList())
+					return writeOwnList(at, catalogPath, ownList())
 				},
 				Options: func(cur map[string]string) []Option { return codexEfforts(magpieModels("codex"), cur["model"]) },
 			},

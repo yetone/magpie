@@ -828,9 +828,9 @@ func claudeIn(at place) *Agent {
 		u, _ := edit.GetJSON(path, "env.ANTHROPIC_BASE_URL")
 		claudeAsk(at, path, u)
 	}
-	return oneWrite(at, path, ask, func(at place, file string) *Agent {
-		return claudeAt(at, file, &stale)
-	})
+	return oneWrite(at, ask, func(at place, files []string) *Agent {
+		return claudeAt(at, files[0], &stale)
+	}, path)
 }
 
 // claudeAt is claudeIn's agent with its settings.json at path: the file's

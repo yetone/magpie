@@ -31,7 +31,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/filememo"
 )
 
 const (
@@ -77,7 +76,7 @@ func (s codexStatusState) free() bool {
 // garbage on every window poll that asked for Codex's values, and the
 // file's 1.5 MB held for good, for a few keys (#2278).
 func codexStatusRead(path string) codexStatusState {
-	s, err := filememo.ReadNow("codex status line", path, func(b []byte) (codexStatusState, error) {
+	s, err := edit.ReadNow("codex status line", path, func(b []byte) (codexStatusState, error) {
 		return codexStatusParse(edit.TrimBOM(b)), nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
@@ -185,13 +184,13 @@ func codexStatusField(at place, path string, here bool) Field {
 						return err
 					}
 				}
-				if peek(flagKey)[flagKey] != "" {
+				if at.peek(flagKey)[flagKey] != "" {
 					if s.flag == "true" {
 						if err := edit.DelTOMLKey(path, "features", codexStatusFeature); err != nil {
 							return err
 						}
 					}
-					forget(flagKey)
+					at.forget(flagKey)
 				}
 				return nil
 			case "on":
@@ -202,10 +201,10 @@ func codexStatusField(at place, path string, here bool) Field {
 					return fmt.Errorf("magpie's status line is for Codex on this computer, not in WSL")
 				}
 				if !s.readable {
-					return fmt.Errorf("%s can't be read; magpie leaves it as it is", at.native(path))
+					return fmt.Errorf("%s can't be read; magpie leaves it as it is", at.native(at.real(path)))
 				}
 				if !s.free() {
-					return fmt.Errorf("%s has a status line provider, an [mcp_servers.%s] or a %s of its own; magpie leaves them as they are", at.native(path), codexStatusServer, codexStatusFeature)
+					return fmt.Errorf("%s has a status line provider, an [mcp_servers.%s] or a %s of its own; magpie leaves them as they are", at.native(at.real(path)), codexStatusServer, codexStatusFeature)
 				}
 				was, err := edit.Read(path)
 				if err != nil {
@@ -214,7 +213,7 @@ func codexStatusField(at place, path string, here bool) Field {
 				stashed := false
 				undo := func(err error) error {
 					if stashed {
-						forget(flagKey)
+						at.forget(flagKey)
 					}
 					if was == nil {
 						edit.DelTOMLKey(path, "tui", "status_line_provider")
@@ -226,7 +225,7 @@ func codexStatusField(at place, path string, here bool) Field {
 					return err
 				}
 				if s.flag == "" {
-					stash(map[string]string{flagKey: "1"})
+					at.stash(map[string]string{flagKey: "1"})
 					stashed = true
 					if err := edit.SetTOMLKey(path, "features", codexStatusFeature, true); err != nil {
 						return undo(err)
@@ -254,7 +253,7 @@ func codexStatusField(at place, path string, here bool) Field {
 				// a file whose tui or features were spelled so the keys
 				// landed beside them (dotted keys up top) reads back other
 				if !codexStatusRead(path).ours() {
-					return undo(fmt.Errorf("%s didn't read back as magpie wrote it; it is left as it was", at.native(path)))
+					return undo(fmt.Errorf("%s didn't read back as magpie wrote it; it is left as it was", at.native(at.real(path))))
 				}
 				return nil
 			}

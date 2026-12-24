@@ -142,7 +142,7 @@ func TestTuneCodexTakeOverAsync(t *testing.T) {
 	sync := func() {
 		t.Helper()
 		s := settings.Load()
-		if err := codexAsyncSync(path, key, true, s.CodexAsyncCompact, s.CodexAsyncCompactPercent, true); err != nil {
+		if err := codexAsyncSync(here(tuneHome(home)), path, key, true, s.CodexAsyncCompact, s.CodexAsyncCompactPercent, true); err != nil {
 			t.Fatal(err)
 		}
 	}
