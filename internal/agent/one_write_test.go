@@ -15,26 +15,32 @@ import (
 )
 
 // severalWrites are the agents whose change is still several writes of one
-// file, to be made one with edit.Once (#11288). An agent comes off this
-// list with its fix, and none goes on it. Those marked so write the file
-// magpie made for them emptied, which says what no file does, and then take
-// it away (beforeMagpie.restore, once Disconnect has set every field).
+// file (#11288). An agent comes off this list when its change is made one
+// with edit.Once, and none goes on it without a reason why the file in
+// between does no harm.
 var severalWrites = []string{
-	"antigravity",
+	// magpie's provider goes in before the default that names it, and the
+	// default out before the provider: in between is a provider nobody uses.
 	"bub",
-	"claude-desktop",
 	"deveco",
-	"ds-bot",
-	"dsh",
-	"dsh-desktop",
 	"mimocode",
-	"morph",
 	"mothx",
 	"omp",
 	"opencode",
+	// All of it goes in one write, and what is left empty by it in the next.
+	"morph",
 	"openmausbot",
 	"paimon",
+	// Each of T3 Code's instances is a whole of its own.
 	"t3code",
+	// Read as the app starts, not while it runs. Claude Desktop's switch to
+	// magpie goes on after what it points at, and off before.
+	"antigravity",
+	"claude-desktop",
+	// Still to do: several profiles, in a lock and a memo of their own.
+	"ds-bot",
+	"dsh",
+	"dsh-desktop",
 }
 
 // ownConfigs are configs of the user's own, with a model of theirs, for
@@ -53,6 +59,7 @@ var ownConfigs = map[string]string{
   "providers": {"mine": {"baseUrl": "https://llm.example/v1"}}
 }
 `,
+	"hermes": "# mine\nmodel:\n  provider: mine\n  default: glm-4.6\nproviders:\n  mine:\n    base_url: https://llm.example/v1\nagent:\n  reasoning_effort: high\n",
 	"zed": `{
   // mine
   "theme": "One Dark",
@@ -65,7 +72,6 @@ var ownConfigs = map[string]string{
   "providers": {"mine": {"base_url": "https://llm.example/v1"}}
 }
 `,
-	"hermes": "# mine\nmodel:\n  provider: mine\n  default: glm-4.6\nproviders:\n  mine:\n    base_url: https://llm.example/v1\nagent:\n  reasoning_effort: high\n",
 	"claude": `{
   "model": "opus[1m]",
   "effortLevel": "high",
