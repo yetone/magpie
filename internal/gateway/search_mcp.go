@@ -131,9 +131,14 @@ func mcpServes(w http.ResponseWriter, r *http.Request, what, server string) bool
 // web page turned away. Each tools/call is a row of the request log
 // (callMCPTool).
 func serveMCP(w http.ResponseWriter, r *http.Request, what, server string, limit int64, call func(*http.Request, mcpMessage) (any, map[string]any)) {
-	if !mcpServes(w, r, what, server) {
-		return
+	if mcpServes(w, r, what, server) {
+		answerMCP(w, r, server, limit, call)
 	}
+}
+
+// answerMCP is serveMCP for a request already known to be one the server
+// may answer.
+func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int64, call func(*http.Request, mcpMessage) (any, map[string]any)) {
 	if r.Method != http.MethodPost {
 		// no stream of the server's own (GET) and no session to end (DELETE)
 		w.Header().Set("Allow", "POST")

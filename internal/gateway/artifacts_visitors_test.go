@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,6 +41,7 @@ type visitorHand struct {
 	secret  string // the run's, as in its address
 	servers string // the MCP servers' file
 	line    func([]byte) error
+	dial    bool // ask at the address the run was given, not p.h itself
 }
 
 func (v *visitorHand) post(path, body string, hdr ...string) *httptest.ResponseRecorder {
@@ -51,7 +55,27 @@ func (v *visitorHand) post(path, body string, hdr ...string) *httptest.ResponseR
 		r.Header.Set(hdr[i], hdr[i+1])
 	}
 	w := httptest.NewRecorder()
-	v.h.ServeHTTP(w, r)
+	if !v.dial {
+		v.h.ServeHTTP(w, r)
+		return w
+	}
+	out, err := http.NewRequest(r.Method, v.env["ANTHROPIC_BASE_URL"]+path, strings.NewReader(body))
+	if err != nil {
+		v.t.Error(err)
+		return w
+	}
+	out.Header = r.Header
+	c := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second}
+	res, err := c.Do(out)
+	if err != nil {
+		v.t.Error(err)
+		w.Code = 0
+		return w
+	}
+	defer res.Body.Close()
+	w.Code = res.StatusCode
+	maps.Copy(w.Header(), res.Header)
+	io.Copy(w.Body, res.Body)
 	return w
 }
 
@@ -67,14 +91,18 @@ func (v *visitorHand) tool(id, name string, args map[string]any) (string, bool) 
 	return m.Result.Content[0].Text, m.Result.IsError
 }
 
-// ask is a request to the model with messages, as Claude Code writes it.
-func (v *visitorHand) ask(messages ...any) *httptest.ResponseRecorder {
+// turn is a request to the model with messages, as Claude Code writes it.
+func (v *visitorHand) turn(messages ...any) []byte {
 	b, _ := json.Marshal(map[string]any{
 		"model": v.env["ANTHROPIC_MODEL"], "max_tokens": 1000, "stream": true, "messages": messages,
 		"system": []any{map[string]any{"type": "text", "text": "You are a Claude agent."}, map[string]any{"type": "text", "text": visitorSystem}},
 		"tools":  []any{map[string]any{"name": "mcp__page__read_file", "description": "Read", "input_schema": map[string]any{"type": "object"}}, map[string]any{"name": "mcp__page__edit_file", "description": "Edit", "input_schema": map[string]any{"type": "object"}}},
 	})
-	return v.post("/v1/messages?beta=true", string(b))
+	return b
+}
+
+func (v *visitorHand) ask(messages ...any) *httptest.ResponseRecorder {
+	return v.post("/v1/messages?beta=true", string(v.turn(messages...)))
 }
 
 func (v *visitorHand) says(l map[string]any) error {
@@ -576,6 +604,119 @@ func TestArtifactVisitorsRunTakesNoKey(t *testing.T) {
 		t.Fatalf("%+v", th.Run)
 	}
 	refused("once it is over", last.secret)
+}
+
+// A run is on this computer, so its secret opens nothing from another one,
+// with a gateway key or without, nor through a tunnel or the page's port.
+// A gateway listening on one address of this computer's is called from that
+// address, and is answered.
+func TestArtifactVisitorsRunIsHere(t *testing.T) {
+	p := newVisitorPage(t, "Bigger")
+	_, secrets := newCaller(t, "Laptop")
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	p.hand = func(_ context.Context, v *visitorHand) error {
+		v.begins()
+		asks := map[string]string{"/mcp": list, "/v1/messages": string(v.turn(userTurn(plainText(v.stdin))))}
+		for _, c := range []struct {
+			who, from, at, key string
+			hdr                []string
+			ok                 bool
+		}{
+			{who: "the run", from: "127.0.0.1", at: "127.0.0.1", ok: true},
+			{who: "the run over IPv6", from: "::1", at: "::1", ok: true},
+			{who: "the run, the gateway on a LAN address", from: "192.168.1.5", at: "192.168.1.5", ok: true},
+			{who: "another computer", from: "192.168.1.9", at: "192.168.1.5"},
+			{who: "another computer with a key", from: "192.168.1.9", at: "192.168.1.5", key: secrets[0]},
+			{who: "another computer that says it is this one", from: "192.168.1.9", at: "192.168.1.5", hdr: []string{"X-Forwarded-For", "192.168.1.5", "X-Real-Ip", "127.0.0.1"}},
+			{who: "a tunnel here", from: "127.0.0.1", at: "127.0.0.1", hdr: []string{"Cf-Connecting-Ip", "203.0.113.9"}},
+			{who: "Tailscale Serve here", from: "127.0.0.1", at: "127.0.0.1", hdr: []string{"X-Forwarded-For", "100.64.0.9", "Tailscale-User-Login", "ada@example.com"}},
+			{who: "Tailscale Serve here, to the LAN address", from: "192.168.1.5", at: "192.168.1.5", hdr: []string{"Tailscale-User-Login", "ada@example.com"}},
+			{who: "a proxy here, on the LAN address", from: "192.168.1.5", at: "192.168.1.5", hdr: []string{"X-Forwarded-For", "203.0.113.9"}},
+			{who: "the page's port", from: "127.0.0.1", at: "127.0.0.1", hdr: []string{PagePortHeader, "1"}},
+			{who: "the page's port on the LAN address", from: "192.168.1.5", at: "192.168.1.5", hdr: []string{PagePortHeader, "1"}},
+			{who: "a page elsewhere, opened here", from: "192.168.1.5", at: "192.168.1.5", hdr: []string{"Origin", "https://pages.example"}},
+			{who: "a page without an origin", from: "192.168.1.5", at: "192.168.1.5", hdr: []string{"Origin", "null"}},
+			{who: "a page of the gateway's own address", from: "192.168.1.5", at: "192.168.1.5", hdr: []string{"Origin", "http://192.168.1.5:3425"}},
+			{who: "a page on loopback", from: "127.0.0.1", at: "127.0.0.1", hdr: []string{"Origin", "http://127.0.0.1:3425"}},
+		} {
+			for path, body := range asks {
+				resetAuthThrottle()
+				asked := len(p.model.bodies())
+				r := httptest.NewRequest(http.MethodPost, visitorRunPath+v.secret+path, strings.NewReader(body))
+				r.RemoteAddr, r.Host = net.JoinHostPort(c.from, "50009"), net.JoinHostPort(c.at, "3425")
+				r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, net.Addr(&net.TCPAddr{IP: net.ParseIP(c.at), Port: 3425})))
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Anthropic-Version", "2023-06-01")
+				r.Header.Set("X-Api-Key", c.key)
+				for i := 0; i+1 < len(c.hdr); i += 2 {
+					r.Header.Set(c.hdr[i], c.hdr[i+1])
+				}
+				w := httptest.NewRecorder()
+				p.h.ServeHTTP(w, r)
+				if (w.Code == 200) != c.ok {
+					t.Errorf("%s on %s: %d %.200s", c.who, path, w.Code, w.Body)
+				}
+				if n := len(p.model.bodies()) - asked; !c.ok && n != 0 {
+					t.Errorf("%s on %s: the model was asked %d times", c.who, path, n)
+				}
+			}
+		}
+		return v.ends("ok")
+	}
+	if th := p.send(); th.Run == nil || th.Run.State != "done" {
+		t.Fatalf("%+v", th.Run)
+	}
+}
+
+// On a gateway whose address is set by hand (MAGPIE_ADDR on one
+// interface), a run is told that address, asks the model there, and reads
+// and changes the page there: over real connections.
+func TestArtifactVisitorsRunAtASetAddress(t *testing.T) {
+	var at net.IP
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
+			at = n.IP
+			break
+		}
+	}
+	if at == nil {
+		t.Skip("no private IPv4 address on this computer")
+	}
+	p := newVisitorPage(t, "The title should say Roadmap")
+	ln, err := net.Listen("tcp", net.JoinHostPort(at.String(), "0"))
+	if err != nil {
+		t.Skip(err)
+	}
+	srv := httptest.NewUnstartedServer(p.h)
+	srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+	t.Setenv("MAGPIE_ADDR", ln.Addr().String())
+	p.hand = func(_ context.Context, v *visitorHand) error {
+		if want := "http://" + ln.Addr().String() + visitorRunPath; !strings.HasPrefix(v.env["ANTHROPIC_BASE_URL"], want) || !strings.Contains(v.servers, want) {
+			t.Errorf("told %s and %s", v.env["ANTHROPIC_BASE_URL"], v.servers)
+		}
+		v.dial = true
+		v.begins()
+		if w := v.ask(userTurn(plainText(v.stdin))); w.Code != 200 || !strings.Contains(w.Body.String(), "Done.") {
+			t.Errorf("the model: %d %s", w.Code, w.Body)
+		}
+		if said, bad := v.tool("t1", "read_file", map[string]any{"path": artifact.Page}); bad || !strings.Contains(said, "<h1 id=top>Plan</h1>") {
+			t.Errorf("read_file: %s", said)
+		}
+		if said, bad := v.tool("t2", "edit_file", map[string]any{"path": artifact.Page, "old_string": "Plan", "new_string": "Roadmap"}); bad {
+			t.Errorf("edit_file: %s", said)
+		}
+		return v.ends("The title says Roadmap now.")
+	}
+	if th := p.send(); th.Run == nil || th.Run.State != "done" || th.Draft == nil || !th.Draft.Changes {
+		t.Fatalf("%+v %+v", th.Run, th.Draft)
+	}
+	if b, _ := json.Marshal(p.call("changes", nil)["files"]); !strings.Contains(string(b), "Roadmap") {
+		t.Errorf("the change: %s", b)
+	}
 }
 
 // The page's files, as the run's tools have them.

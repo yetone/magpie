@@ -1644,11 +1644,12 @@ stranger's, so the run is not `Send`'s:
   what an endpoint runs isn't among them (`DraftFiles`). Anything else it
   reaches for ends the run (`errVisitorTool`).
 - It reaches its model and its tools at `/v1/magpie/page-run/<secret>/`,
-  which is there while the run is. The request that goes on to the model
-  is made here (`visitorRun.ask`): the run's own prompt, the model's own
-  words and calls, and the tools' answers as this run gave them. What
-  else Claude Code wrote into it stays here. The run is in no session
-  record; Usage has its calls.
+  which is there while the run is, for calls from this computer alone
+  (`visitorRunOf`). The request that goes on to the model is made here
+  (`visitorRun.ask`): the run's own prompt, the model's own words and
+  calls, and the tools' answers as this run gave them. What else Claude
+  Code wrote into it stays here. The run is in no session record; Usage
+  has its calls.
 - What it makes is a draft: edits kept with the thread in
   `visitors.json`, in no version, which neither runs nor is read by an
   agent. The viewer is shown what changes in each file's source (shell op

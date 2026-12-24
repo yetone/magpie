@@ -98,9 +98,12 @@ func visitorRunOn(id, tid string) bool {
 
 // visitorRunOf is the run now going whose secret r's path has; nil for any
 // other request. The secret, unguessable and handed to that run's agent
-// alone, is what lets it in, as ownCallback's token does.
+// alone, is what lets it in, as ownCallback's token does. That agent is
+// always on this computer, so from any other the secret is worth nothing;
+// with MAGPIE_ADDR on one interface's address it calls from that address
+// and not from loopback (#1546), which FromThisComputer knows.
 func visitorRunOf(r *http.Request) *visitorRun {
-	if fromBrowser(r) || r.URL.RawPath != "" {
+	if fromBrowser(r) || r.URL.RawPath != "" || !FromThisComputer(r) {
 		return nil
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, visitorRunPath)
@@ -616,7 +619,9 @@ func visitorRunMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	in := r.Clone(r.Context())
 	in.URL.Path = visitorRunPath + "mcp" // Usage's row of a call has the path, not the secret
-	serveMCP(w, in, "a page's files", visitorServer, 4<<20, v.mcp)
+	// not serveMCP: visitorRunOf has said who asks, and serveMCP would turn
+	// the run away where it calls from the gateway's own address
+	answerMCP(w, in, visitorServer, 4<<20, v.mcp)
 }
 
 var visitorToolList = json.RawMessage(`[
