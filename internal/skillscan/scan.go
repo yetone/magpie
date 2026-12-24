@@ -312,17 +312,38 @@ func isShell(ext string, lines []string) bool {
 	return shellExts[ext] || len(lines) > 0 && shellShebang.MatchString(lines[0])
 }
 
-// packageDoc is a plugin package's README, changelog or licence: what npm
-// and the plugin's page show the person installing it.
+// packageDoc is a plugin package's README, changelog or licence, what npm
+// and the plugin's page show the person installing it, or one of GitHub's
+// templates (repoTemplate).
 func packageDoc(rel string) bool {
-	if strings.Contains(rel, "/") {
+	n := strings.ToLower(rel)
+	if repoTemplate(n) {
+		return true
+	}
+	if strings.Contains(n, "/") {
 		return false
 	}
-	n := strings.ToLower(rel)
 	for _, p := range []string{"readme", "changelog", "changes", "history", "license", "licence", "contributing"} {
 		if strings.HasPrefix(n, p) {
 			return true
 		}
+	}
+	return false
+}
+
+// repoTemplate is whether n, a lower-case path, is where GitHub has a
+// repository's pull request and issue templates, which a plugin installed
+// from its repository comes with. Their comments tell the person who opens
+// one what to write there (#11364). The rest of .github is read:
+// copilot-instructions.md and instructions/ are for an agent.
+func repoTemplate(n string) bool {
+	dir, name := path.Split(n)
+	switch dir {
+	case "", ".github/", "docs/":
+		name = strings.TrimSuffix(name, path.Ext(name))
+		return name == "pull_request_template" || name == "issue_template"
+	case ".github/pull_request_template/", ".github/issue_template/":
+		return true
 	}
 	return false
 }
