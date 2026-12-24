@@ -166,7 +166,10 @@ function renderSidebar() {
   for (const ly of state.layers) {
     const row = document.createElement("div");
     row.className = "layer-item" + (ly.id === selectedId ? " on" : "");
-    row.innerHTML = `<span class="swatch" style="background:${ly.color}"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ly.text || ly.kind}</span>`;
+    // a layer comes from db, which everyone the page is shared with writes
+    const swatch = document.createElement("span"); swatch.className = "swatch"; swatch.style.backgroundColor = ly.color;
+    const name = document.createElement("span"); name.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"; name.textContent = ly.text || ly.kind;
+    row.append(swatch, name);
     row.onclick = () => { selectedId = ly.id; renderSidebar(); };
     layersEl.appendChild(row);
   }
@@ -196,7 +199,7 @@ function renderTracks() {
     const sp = document.createElement("div"); sp.className = "track-span";
     sp.style.left = (ly.start / state.duration) * 100 + "%";
     sp.style.width = Math.max(2, ((ly.end - ly.start) / state.duration) * 100) + "%";
-    sp.style.background = ly.color;
+    sp.style.backgroundColor = ly.color;
     const ph = document.createElement("div"); ph.className = "playhead"; ph.style.left = pct + "%";
     bar.append(sp, ph); row.append(nm, bar); tracksEl.appendChild(row);
   }
