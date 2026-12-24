@@ -27,7 +27,7 @@ func TestInspectFor(t *testing.T) {
 		{1920, 1080, 0, ""}, // it can't be taken
 	} {
 		d := Display{Rect: Rect{-c.w, 10, c.w, c.h}, Pixels: c.pixels}
-		f, ok := InspectFor(d)
+		f, ok := InspectFor(d, FrameFor(d.Rect))
 		got := ""
 		if ok {
 			got = fmt.Sprintf("%dx%d", f.W, f.H)

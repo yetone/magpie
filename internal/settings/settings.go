@@ -2004,7 +2004,7 @@ type SkydivePrefs struct {
 	// Speed is how the pointer and keys go: "" (balanced), "deliberate"
 	// or "fast".
 	Speed string `json:"speed,omitempty"`
-	// Display is the display shown to the model, 0 for the main one. One
+	// Display is the only display shown to the model, 0 for all of them. One
 	// that is no longer connected counts as the main one.
 	Display uint32 `json:"display,omitempty"`
 	// Instructions are the user's own, given to the model as a session

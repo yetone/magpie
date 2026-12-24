@@ -17,7 +17,18 @@ void sdWatch(void);
 int sdPermission(int which, int ask);
 int sdDisplays(sdDisplay *out, int max);
 
-char *sdCaptureStart(uint32_t display, int w, int h, int fps, int bitrate, const uint32_t *hide, int hidden);
+// a picture's shape: w by h, of which the side pixels at the right have each of
+// the n displays small, the one that is on with a red line around it
+typedef struct {
+	uint32_t id;
+	int x, y, w, h, on;
+} sdThumb;
+typedef struct {
+	int w, h, side, n;
+	sdThumb thumbs[16];
+} sdShape;
+
+char *sdCaptureStart(uint32_t display, sdShape shape, int fps, int bitrate, const uint32_t *hide, int hidden);
 void sdCaptureStop(void);
 void sdCaptureKeyframe(void);
 void sdCaptureBitrate(int bitrate);
@@ -26,9 +37,13 @@ void sdCaptureHide(const uint32_t *hide, int hidden);
 // screen was seen to be like that
 void *sdCaptureStill(int *n, double *at);
 
-// one picture of the display being taken, w by h, by its own pixels: a whole
+// one picture of the display being taken, of that shape, by its own pixels: a whole
 // one of H.264 (Annex B), to be freed; NULL for none, with why, to be freed too
-void *sdCaptureInspect(int w, int h, int *n, double *at, char **why);
+void *sdCaptureInspect(sdShape shape, int *n, double *at, char **why);
+
+// for the tests: a picture of that shape in BGRA, 4 * w * h bytes, made of a
+// green screen and blue small ones, the last of which has none yet
+int sdStripTried(sdShape shape, int bgra, uint8_t *out);
 
 char *sdMicStart(void);
 void sdMicStop(void);

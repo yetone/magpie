@@ -26,15 +26,17 @@ const (
 // errNoCloser is why the model isn't sent one.
 var errNoCloser = fails(noDetail, "the video shows all there is")
 
-// InspectFor is the picture sent of d when the model asks to see it closer:
-// as large as inspectSide and d's own pixels let it be. There is none when
-// the video shows about as much already.
-func InspectFor(d Display) (Frame, bool) {
-	scale := math.Min(d.Pixels, inspectSide/math.Max(d.W, d.H))
+// InspectFor is the picture sent of d when the model asks to see it closer
+// than in was, the video's: as large as inspectSide and d's own pixels let it
+// be, the displays at its side as much larger. There is none when the video
+// shows about as much already.
+func InspectFor(d Display, was Frame) (Frame, bool) {
+	beside := float64(was.Side) / float64(was.wide())
+	scale := math.Min(d.Pixels, inspectSide/math.Max(d.W*(1+beside), d.H))
 	side := func(v float64) int { return int(math.Round(v*scale/2)) * 2 } // colours are by twos
-	f := Frame{W: side(d.W), H: side(d.H), Display: d.Rect}
-	was := FrameFor(d.Rect)
-	return f, max(f.W, f.H)*10 >= max(was.W, was.H)*11
+	f := Frame{H: side(d.H), Side: side(d.W * beside), Display: d.Rect}
+	f.W = side(d.W) + f.Side
+	return f, max(f.wide(), f.H)*10 >= max(was.wide(), was.H)*11
 }
 
 // closeUp is one of those pictures.
@@ -56,7 +58,7 @@ type closeUp struct {
 // ChatGPT says nothing of another.
 func (e *Engine) inspect(ctx context.Context, seen time.Time) error {
 	e.mu.Lock()
-	session, shown, was := e.ctx, e.shown, e.frame.Display
+	session, was, want := e.ctx, e.shot, e.cfg.Display
 	if n := len(e.closeUps); n > 0 {
 		// of this display: what was decided on before a change of it is stale
 		if c := e.closeUps[n-1]; c.seen && seen.UnixMilli() < c.from {
@@ -65,11 +67,10 @@ func (e *Engine) inspect(ctx context.Context, seen time.Time) error {
 		}
 	}
 	e.mu.Unlock()
-	d, ok := e.display(shown)
-	if !ok || d.ID != shown || d.Rect != was {
+	if s, ok := e.toSee(want, was.ID); !ok || !s.same(was) {
 		return fails(tooOld, "the display is changing")
 	}
-	f, more := InspectFor(d)
+	f, more := InspectFor(was.Display, was.frame)
 	if !more {
 		return errNoCloser
 	}
@@ -94,17 +95,17 @@ func (e *Engine) inspect(ctx context.Context, seen time.Time) error {
 			e.Host.Keyframe()
 		}
 	}()
-	pic, at, err := e.Host.Inspect(f)
+	pic, at, err := e.Host.Inspect(f, was.thumbs(f))
 	if err != nil {
 		return fails("execution_failed", err.Error())
 	}
-	now := e.awake()
+	now, view := e.awake(), e.sview()
 	e.mu.Lock()
 	if ctx.Err() != nil || !e.watched() { // paused, maybe: it isn't shown this
 		e.mu.Unlock()
 		return errInterrupted
 	}
-	c.pic, c.at, c.from = timed(pic, at, now-e.clock().Sub(at), asStill), at, at.UnixMilli()
+	c.pic, c.at, c.from = timed(pic, at, now-e.clock().Sub(at), asStill, view), at, at.UnixMilli()
 	e.closeUps = append(e.closeUps, c)
 	if n := len(e.closeUps); n > inspectKept {
 		e.closeUps = append([]*closeUp(nil), e.closeUps[n-inspectKept:]...)
@@ -160,5 +161,5 @@ func (e *Engine) frameAt(at time.Time) Frame {
 			return c.Frame
 		}
 	}
-	return e.frame
+	return e.shot.frame
 }

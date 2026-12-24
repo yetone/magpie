@@ -334,11 +334,44 @@ other is asked, and the window says to choose another.
 
 ## Displays
 
-The model sees one display. Choosing another, or a change of the arrangement,
-takes the picture again (`look`); commands are refused meanwhile, for their
-coordinates are of the old picture (`TestOtherDisplay`, `TestDisplaysChange`,
-`TestStopWhileTheDisplayChanges`). The Skydive window is left out of the
-picture unless the user shows it.
+The model sees one display at a time (`shotOf`, `strip.go`). With "All
+displays", which is what it is unless the user chose one, and more than one
+there, it begins with the main one and goes to another by itself:
+
+- A black strip of 128 pixels at the right of the picture has every display
+  small, in one order, with a red line around the one shown (`thumbs`,
+  `TestThumbs`; drawn by `beside` in `native_darwin.m`, `TestStripDrawn`). The
+  picture is no wider for it: the screen gets the other 1152. The one shown is
+  as new there as in the rest of the picture; each other one is taken once a
+  second, and is grey until it was.
+- The offer lists them in that order, with where each is on the desktop and
+  how large 20 points of text are in its picture (`list`, `TestDisplayList`).
+  A model that is given stills is told what the strip is in a sentence.
+- Every picture of the video names the one shown, the one the pointer is on
+  and the pointer's place, in a second SEI message after the time (`sview`,
+  `TestSview`).
+- A click in the strip, or a move there and a click where the pointer is,
+  shows the model that display (`inStrip`, `turnTo`,
+  `TestAnotherDisplayByItsSmallPicture`). The Mac's own pointer stays where it
+  is, and the result has no `timestamp`, as no input was made. Anything else
+  there is refused, and so is a click between them all and the bottom
+  (`TestSmallPictureCommands`). A move there is forgotten once the user uses
+  the mouse (`TestUserAfterAMoveOntoASmallPicture`).
+- What is for the pointer or draws and was decided on before the change is
+  refused as `stale_context`, one without a point too, as the pointer is
+  somewhere else then (`Engine.allowed`); a key isn't, for it goes where it
+  went before.
+- The closer picture has the strip as well (`TestInspectWithTheStrip`).
+
+A display the user chose is all the model sees: no strip, and nothing says that
+there are others (`TestOnlyTheDisplayChosen`).
+
+Choosing another, or a change of the arrangement, takes the picture again
+(`look`), also of one that is only in the strip (`TestAnotherOfThemMoves`);
+commands are refused meanwhile, for their coordinates are of the old picture
+(`TestOtherDisplay`, `TestDisplaysChange`, `TestStopWhileTheDisplayChanges`).
+The Skydive window is left out of the picture, and of the small ones, unless
+the user shows it.
 
 ## An engine that ends or hangs
 
@@ -371,10 +404,9 @@ either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
 
 ## Not covered
 
-ChatGPT's task recordings, sound the server sends, and thumbnails
-of the displays (a menu names them). Windows and Linux have no engine. Another
-model has no voice, and works for no client that sends a video alone: nothing
-here decodes one.
+ChatGPT's task recordings, and sound the server sends. Windows and Linux have
+no engine. Another model has no voice, and works for no client that sends a
+video alone: nothing here decodes one.
 
 ## Verify
 
@@ -383,6 +415,7 @@ here decodes one.
   long they took. A step that always takes 1.2s to see means something on the
   screen never keeps still.
 - `skydive-page.test.cjs`, `skydive-window.test.cjs` in `internal/gui/tests`
-- The native half (capture, event tap, key posting) has no test: it needs the
-  grants and a real session. Try it on a Mac that may be typed on, for a model
-  that misses its window types into the one behind.
+- The native half (capture, event tap, key posting) has no test but for how the
+  strip is drawn: it needs the grants and a real session. Try it on a Mac that
+  may be typed on, for a model that misses its window types into the one
+  behind.

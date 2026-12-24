@@ -16,27 +16,33 @@ import (
 // box is a Host that keeps what was asked of it.
 type box struct {
 	desk
-	grants   [3]Grant
-	screens  []Rect
-	hidden   []uint32
-	screen   bool
-	mic      bool
-	micErr   error
-	tap      bool
-	over     bool                          // the pointer is over the composer
-	picture  func([]byte, bool, time.Time) // takes a whole picture when asked for one
-	noScreen []error                       // what the next captures fail with
-	letGo    int
-	opening  func(what string) // runs as the capture or the microphone opens
-	asked    func()            // runs as macOS asks for the microphone
-	asks     int
-	arranged []Display // the displays, nil for the usual two
-	rate     int       // the bitrate the capture was last started at
-	stills   int       // how many pictures were asked for one by one
-	still    func() ([]byte, time.Time, error)
-	closer   func(Frame) ([]byte, time.Time, error)
-	keys     int // how often a whole picture was asked for
+	grants       [3]Grant
+	screens      []Rect
+	hidden       []uint32
+	screen       bool
+	mic          bool
+	micErr       error
+	tap          bool
+	over         bool                          // the pointer is over the composer
+	picture      func([]byte, bool, time.Time) // takes a whole picture when asked for one
+	noScreen     []error                       // what the next captures fail with
+	letGo        int
+	opening      func(what string) // runs as the capture or the microphone opens
+	asked        func()            // runs as macOS asks for the microphone
+	asks         int
+	arranged     []Display // the displays, nil for the usual two
+	rate         int       // the bitrate the capture was last started at
+	stills       int       // how many pictures were asked for one by one
+	still        func() ([]byte, time.Time, error)
+	closer       func(Frame) ([]byte, time.Time, error)
+	keys         int // how often a whole picture was asked for
+	frame        Frame
+	beside       []Thumb // with the picture, and with the last one taken closer
+	besideCloser []Thumb
 }
+
+// only is the shot of a display that is the only one.
+func only(r Rect) shot { return shot{Display: Display{Rect: r}, frame: FrameFor(r)} }
 
 func (b *box) begins(what string) {
 	defer b.lock()()
@@ -71,7 +77,7 @@ func (b *box) Permission(p Permission, ask bool) Grant {
 	}
 	return b.grants[p]
 }
-func (b *box) StartScreen(d Display, _ Frame, _, rate int, hide []uint32) error {
+func (b *box) StartScreen(d Display, f Frame, beside []Thumb, _, rate int, hide []uint32) error {
 	b.begins("screen")
 	defer b.lock()()
 	b.rate = rate
@@ -81,6 +87,7 @@ func (b *box) StartScreen(d Display, _ Frame, _, rate int, hide []uint32) error 
 		return err
 	}
 	b.screens, b.screen, b.hidden = append(b.screens, d.Rect), true, hide
+	b.frame, b.beside = f, beside
 	return nil
 }
 func (b *box) StopScreen() { defer b.lock()(); b.screen = false }
@@ -101,9 +108,10 @@ func (b *box) Still(context.Context, time.Duration, time.Duration) ([]byte, time
 	b.desk.mu.Unlock()
 	return f()
 }
-func (b *box) Inspect(f Frame) ([]byte, time.Time, error) {
+func (b *box) Inspect(f Frame, beside []Thumb) ([]byte, time.Time, error) {
 	b.desk.mu.Lock()
 	take := b.closer
+	b.besideCloser = beside
 	b.desk.mu.Unlock()
 	return take(f)
 }
@@ -285,13 +293,16 @@ func started(t *testing.T, c Config) *play {
 
 // send has the model ask for commands it decided on seeing the picture of
 // now, and returns their ids.
-func (p *play) model(cmds ...string) []string {
+func (p *play) model(cmds ...string) []string { return p.modelAt(p.clock(), cmds...) }
+
+// modelAt is that of the picture of at.
+func (p *play) modelAt(at time.Time, cmds ...string) []string {
 	var ups, ids []string
 	for _, c := range cmds {
 		p.seq++
 		id := fmt.Sprintf("c%d", p.seq)
 		ids = append(ids, id)
-		ups = append(ups, fmt.Sprintf(`{"op":"ready","command_id":%q,"input_video_capture_ntp_ms":%f,"command":%s}`, id, unixMS(p.clock())+ntpEpoch, c))
+		ups = append(ups, fmt.Sprintf(`{"op":"ready","command_id":%q,"input_video_capture_ntp_ms":%f,"command":%s}`, id, unixMS(at)+ntpEpoch, c))
 	}
 	p.wire.on.Message([]byte(`{"type":"computer.commands","batch_seq":1,"updates":[` + strings.Join(ups, ",") + `]}`))
 	return ids
@@ -318,7 +329,7 @@ func (p *play) result(id string) string {
 }
 
 func TestSession(t *testing.T) {
-	p := started(t, Config{Model: ModelFastest, Instructions: "Speak briefly.", Folder: "/tmp/x", Speed: Fast, Composer: []uint32{9}})
+	p := started(t, Config{Model: ModelFastest, Display: 1, Instructions: "Speak briefly.", Folder: "/tmp/x", Speed: Fast, Composer: []uint32{9}})
 	body := p.last("offer").Body
 	for _, want := range []string{ModelFastest, "Speak briefly.", "/tmp/x", "1280 by 720", "v=0 offer"} {
 		if !strings.Contains(body, want) {
@@ -1225,7 +1236,7 @@ func TestNextBitrate(t *testing.T) {
 // wishes, and names no product.
 func TestContext(t *testing.T) {
 	at := time.Date(2026, 12, 23, 15, 4, 0, 0, time.UTC)
-	got := contextText(Config{Folder: "/Users/a/Desktop", Instructions: " Use British spelling. "}, Display{Rect: Rect{0, 0, 1920, 1080}}, at)
+	got := contextText(Config{Folder: "/Users/a/Desktop", Instructions: " Use British spelling. "}, only(Rect{0, 0, 1920, 1080}), at)
 	for _, want := range []string{"Wednesday, December 23, 2026", "15:04 UTC", "1280 by 720", "/Users/a/Desktop", "Use British spelling.\n", "ask them with a label on the screen"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
@@ -1234,7 +1245,7 @@ func TestContext(t *testing.T) {
 	if strings.Contains(strings.ToLower(got), "magpie") {
 		t.Errorf("names magpie:\n%s", got)
 	}
-	if got := contextText(Config{}, Display{Rect: Rect{0, 0, 16, 16}}, at); strings.Contains(got, "folder") || strings.Contains(got, "instructions") || strings.Contains(got, "inspect") {
+	if got := contextText(Config{}, only(Rect{0, 0, 16, 16}), at); strings.Contains(got, "folder") || strings.Contains(got, "instructions") || strings.Contains(got, "inspect") {
 		t.Errorf("tells what the user never set:\n%s", got)
 	}
 }

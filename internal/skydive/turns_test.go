@@ -53,7 +53,7 @@ func (p *play) gives(id string) *turn.Still {
 // A model that works in turns is given no video and no sound, but each
 // picture it asks for, and is at work until it says it is done.
 func TestTurns(t *testing.T) {
-	p := inTurns(t, Config{Voice: true})
+	p := inTurns(t, Config{Display: 1, Voice: true})
 	body := p.last("offer").Body
 	for _, want := range []string{`"stills":{"types":["image/jpeg"]}`, `"model":"claude/some-model"`, "ask them and wait"} {
 		if !strings.Contains(body, want) {

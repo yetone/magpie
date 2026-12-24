@@ -4,7 +4,7 @@ package skydive
 
 /*
 #cgo CFLAGS: -fobjc-arc -Wno-deprecated-declarations
-#cgo LDFLAGS: -framework Cocoa -framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework QuartzCore -framework ScreenCaptureKit -framework VideoToolbox
+#cgo LDFLAGS: -framework Accelerate -framework Cocoa -framework ApplicationServices -framework Carbon -framework AVFoundation -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework QuartzCore -framework ScreenCaptureKit -framework VideoToolbox
 #include <stdlib.h>
 #include "native_darwin.h"
 */
@@ -311,22 +311,50 @@ func (m *mac) Permission(p Permission, ask bool) Grant {
 	return Grant(C.sdPermission(C.int(p), a))
 }
 
-func (m *mac) StartScreen(d Display, f Frame, fps, bitrate int, hide []uint32) error {
+func (m *mac) StartScreen(d Display, f Frame, beside []Thumb, fps, bitrate int, hide []uint32) error {
 	C.sdCaptureStop() // none of its pictures come after this
 	screenStill.forget()
 	p, n := windowIDs(hide)
-	return cErr(C.sdCaptureStart(C.uint32_t(d.ID), C.int(f.W), C.int(f.H), C.int(fps), C.int(bitrate), p, n))
+	return cErr(C.sdCaptureStart(C.uint32_t(d.ID), shapeOf(f, beside), C.int(fps), C.int(bitrate), p, n))
 }
+
+// shapeOf is a picture's shape for the capture.
+func shapeOf(f Frame, beside []Thumb) C.sdShape {
+	s := C.sdShape{w: C.int(f.W), h: C.int(f.H), side: C.int(f.Side)}
+	for _, t := range beside[:min(len(beside), len(s.thumbs))] {
+		on := C.int(0)
+		if t.On {
+			on = 1
+		}
+		s.thumbs[s.n] = C.sdThumb{id: C.uint32_t(t.ID), x: C.int(t.X), y: C.int(t.Y), w: C.int(t.W), h: C.int(t.H), on: on}
+		s.n++
+	}
+	return s
+}
+
+// stripTried is a picture of f, for the tests, which can't call C: BGRA, made
+// of a green screen and, for all but the last of the others, a blue one.
+func stripTried(f Frame, beside []Thumb, bgra bool) []byte {
+	out, kind := make([]byte, 4*f.W*f.H), C.int(0)
+	if bgra {
+		kind = 1
+	}
+	if C.sdStripTried(shapeOf(f, beside), kind, (*C.uint8_t)(unsafe.Pointer(&out[0]))) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (m *mac) StopScreen()       { C.sdCaptureStop() }
 func (m *mac) Keyframe()         { C.sdCaptureKeyframe() }
 func (m *mac) Bitrate(b int)     { C.sdCaptureBitrate(C.int(b)) }
 func (m *mac) Hide(ids []uint32) { p, n := windowIDs(ids); C.sdCaptureHide(p, n) }
 
-func (m *mac) Inspect(f Frame) ([]byte, time.Time, error) {
+func (m *mac) Inspect(f Frame, beside []Thumb) ([]byte, time.Time, error) {
 	var n C.int
 	var at C.double
 	var why *C.char
-	p := C.sdCaptureInspect(C.int(f.W), C.int(f.H), &n, &at, &why)
+	p := C.sdCaptureInspect(shapeOf(f, beside), &n, &at, &why)
 	if p == nil {
 		return nil, time.Time{}, cErr(why)
 	}

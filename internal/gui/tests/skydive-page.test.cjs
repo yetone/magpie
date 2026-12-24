@@ -197,7 +197,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await page.locator('#skyPage [data-at="display"]').click();
       const opts = page.locator("#protoMenu button, .proto-menu button");
       await until("the menu", async () => (await opts.count()) === 3);
-      assert.deepEqual((await opts.allTextContents()).map((x) => x.trim()), ["The main display", "Display 1", "Studio"]);
+      assert.deepEqual((await opts.allTextContents()).map((x) => x.trim()), ["All displays", "Display 1", "Studio"]);
       await opts.nth(2).click();
       await sent("the display", { display: 7 });
 

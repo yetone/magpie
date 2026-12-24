@@ -79,6 +79,11 @@ type Executor struct {
 	// Review shows the user what is about to be done and waits; an error
 	// is the user's no
 	Review func(ctx context.Context, c Command) error
+	// Thumb is the display whose small picture is at a point of the picture
+	// taken at seen, 0 for none there; in is false for one of the screen
+	Thumb func(seen time.Time, x, y float64) (id uint32, in bool)
+	// Turn shows the model that display
+	Turn func(id uint32) error
 	// Inspect shows the model the screen closer; nil when it can't be
 	Inspect func(ctx context.Context, seen time.Time) error
 	// Hangup ends the session, as the model asked
@@ -87,9 +92,11 @@ type Executor struct {
 	now   func() time.Time
 	sleep func(context.Context, time.Duration) error
 
-	seen time.Time // of the command being done
+	seen   time.Time // of the command being done
+	beside bool      // that one was done in the strip, not on the desktop
 
 	mu     sync.Mutex
+	aim    uint32 // the display whose small picture the model's pointer is on
 	mods   Mod
 	keys   []Key
 	button string
@@ -156,12 +163,68 @@ func (e *Executor) Run(ctx context.Context, u Update) error {
 			return err
 		}
 	}
-	e.seen = u.Seen
-	err := e.do(ctx, u.Command)
+	e.seen, e.beside = u.Seen, false
+	done, err := e.inStrip(u.Command)
+	if !done {
+		err = e.do(ctx, u.Command)
+	}
 	if err != nil && ctx.Err() != nil {
 		return errInterrupted
 	}
 	return err
+}
+
+// inStrip does a command that is about the small pictures of the displays, by
+// which the model chooses the one it sees. The Mac's own pointer stays where
+// it is. It says whether c was one, done or not.
+func (e *Executor) inStrip(c Command) (bool, error) {
+	if !mouse(c) {
+		return false, nil
+	}
+	kind := c.Kind()
+	id := e.aimed()
+	in := id != 0
+	if c.X != nil || c.Y != nil {
+		if c.X == nil || c.Y == nil || c.X.Relative || c.Y.Relative {
+			if !in {
+				return false, nil
+			}
+			return true, fails("execution_failed", "the pointer is on a display's small picture: give a point")
+		}
+		if in = false; e.Thumb != nil {
+			id, in = e.Thumb(e.seen, c.X.Value, c.Y.Value)
+		}
+	}
+	if !in {
+		e.aimAt(0)
+		return false, nil
+	}
+	e.beside = true
+	switch {
+	case id == 0:
+		return true, fails("execution_failed", "no display is there")
+	case kind != "move" && kind != "click":
+		return true, fails("execution_failed", "a display's small picture can only be clicked")
+	case e.heldButton() != "":
+		return true, fails("execution_failed", "a mouse button is held")
+	case kind == "move":
+		e.aimAt(id)
+		return true, nil
+	}
+	e.aimAt(0)
+	return true, e.Turn(id)
+}
+
+func (e *Executor) aimed() uint32 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.aim
+}
+
+func (e *Executor) aimAt(id uint32) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.aim = id
 }
 
 func fails(code, msg string) error { return &CommandError{Code: code, Message: msg} }

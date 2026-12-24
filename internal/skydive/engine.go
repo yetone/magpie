@@ -1,6 +1,7 @@
 package skydive
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -80,8 +81,9 @@ type Host interface {
 	Permission(p Permission, ask bool) Grant
 	// StartScreen tells the engine's Picture of each picture. At a bitrate
 	// of 0 there is no video: Picture is told of a whole one being there,
-	// with nothing in it, and Still gives them.
-	StartScreen(d Display, f Frame, fps, bitrate int, hide []uint32) error
+	// with nothing in it, and Still gives them. beside are the displays in
+	// f's strip.
+	StartScreen(d Display, f Frame, beside []Thumb, fps, bitrate int, hide []uint32) error
 	StopScreen()
 	Keyframe()
 	Bitrate(b int)
@@ -92,7 +94,7 @@ type Host interface {
 	Still(ctx context.Context, quiet, most time.Duration) ([]byte, time.Time, error)
 	// Inspect is the screen being taken as it is now, once and at f's size:
 	// one whole picture of H.264 (Annex B), without the hidden windows.
-	Inspect(f Frame) ([]byte, time.Time, error)
+	Inspect(f Frame, beside []Thumb) ([]byte, time.Time, error)
 	StartMic() error
 	StopMic()
 	StartTap() error
@@ -127,7 +129,7 @@ type LinkEvents struct {
 type Config struct {
 	Model        string   `json:"model"`
 	Speed        Speed    `json:"speed"`
-	Display      uint32   `json:"display"`
+	Display      uint32   `json:"display"` // 0 for all of them, one at a time
 	Voice        bool     `json:"voice"`
 	Muted        bool     `json:"muted,omitempty"` // the voice begins with the microphone off
 	Instructions string   `json:"instructions"`
@@ -210,8 +212,7 @@ type Engine struct {
 	mu        sync.Mutex
 	cfg       Config
 	link      Link
-	frame     Frame
-	shown     uint32 // the display in the picture
+	shot      shot // what is in the picture
 	state     string
 	reason    string
 	label     string
@@ -237,8 +238,9 @@ type Engine struct {
 	ctx       context.Context
 	work      context.CancelFunc // ends the command being done
 	queue     chan Update
-	turning   bool     // the picture is going to another display
-	texts     []string // typed and not sent yet
+	turning   bool      // the picture is going to another display
+	texts     []string  // typed and not sent yet
+	turned    time.Time // since when the picture has been of what it is of
 	barrier   time.Time
 	halted    time.Time // when the user last stopped or paused it
 	barrierBy string
@@ -267,7 +269,7 @@ type Engine struct {
 // over; without one it ends by itself.
 type unasked struct {
 	cfg Config
-	on  Display
+	on  shot
 	end *time.Timer
 }
 
@@ -387,22 +389,48 @@ func (e *Engine) to(state, reason string) {
 	e.tellState()
 }
 
-func (e *Engine) display(id uint32) (Display, bool) {
-	ds := e.Host.Displays()
-	for _, d := range ds {
-		if d.ID == id {
-			return d, true
-		}
+// toSee is what the model is to be shown now: display want or, with 0, all of
+// them beginning with on.
+func (e *Engine) toSee(want, on uint32) (shot, bool) { return shotOf(e.Host.Displays(), want, on) }
+
+// thumbAt is the display whose small picture is at a point of the picture
+// taken at seen, 0 for none there. in is false for a point of the screen.
+func (e *Engine) thumbAt(seen time.Time, x, y float64) (id uint32, in bool) {
+	f := e.frameAt(seen)
+	if !f.InStrip(x, y) {
+		return 0, false
 	}
-	for _, d := range ds {
-		if d.Main {
-			return d, true
-		}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	id, _ = e.shot.thumbAt(f, y)
+	return id, true
+}
+
+// turnTo shows the model display id, as it asked by a click on its small
+// picture.
+func (e *Engine) turnTo(id uint32) error {
+	e.look(id, "")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case e.gone == nil:
+		return errInterrupted
+	case e.shot.ID != id:
+		return fails("execution_failed", "that display is gone")
 	}
-	if len(ds) > 0 {
-		return ds[0], true
+	return nil
+}
+
+// sview is what each picture says of the displays, nil when only one is
+// shown.
+func (e *Engine) sview() []byte {
+	e.mu.Lock()
+	s := e.shot
+	e.mu.Unlock()
+	if s.all == nil {
+		return nil
 	}
-	return Display{}, false
+	return s.sview(e.Host.Cursor())
 }
 
 func (e *Engine) hidden() []uint32 {
@@ -413,11 +441,14 @@ func (e *Engine) hidden() []uint32 {
 }
 
 // contextText is what the model is told beside the picture.
-func contextText(c Config, d Display, now time.Time) string {
+func contextText(c Config, s shot, now time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Date: %s\nTime: %s\n", now.Format("Monday, January 2, 2006"), now.Format("15:04 MST"))
-	if !turn.ByStills(c.Model) { // each still comes with its own size
-		b.WriteString("Coordinates are pixels in the image, which is " + sizes(d) + "\n")
+	switch {
+	case !turn.ByStills(c.Model):
+		b.WriteString("Coordinates are pixels in the image" + s.sizes() + "\n")
+	case s.all != nil: // each still comes with its own size
+		b.WriteString("This Mac has several displays and you see one at a time. The black strip at the right edge of the screenshot shows all of them small, the one you see with a red line around it: click another there to see that one and work on it.\n")
 	}
 	if c.Folder != "" {
 		fmt.Fprintf(&b, "Default save folder: %s\n", c.Folder)
@@ -427,20 +458,24 @@ func contextText(c Config, d Display, now time.Time) string {
 		ask = "ask them"
 	}
 	fmt.Fprintf(&b, "Before sending, buying or permanently deleting something the user didn't plainly ask for, %s and wait for the answer.\n", ask)
-	if s := strings.TrimSpace(c.Instructions); s != "" {
-		fmt.Fprintf(&b, "User's custom instructions:\n%s\n", s)
+	if own := strings.TrimSpace(c.Instructions); own != "" {
+		fmt.Fprintf(&b, "User's custom instructions:\n%s\n", own)
 	}
 	return b.String()
 }
 
-// sizes says how large the pictures of d are, for the model to give points in.
-func sizes(d Display) string {
-	f := FrameFor(d.Rect)
-	s := fmt.Sprintf("%d by %d.", f.W, f.H)
-	if c, more := InspectFor(d); more {
-		s += fmt.Sprintf(" Screen %d×%d, inspect %d×%d.", f.W, f.H, c.W, c.H)
+// sizes says how large the pictures are, for the model to give points in, or
+// which displays they are of where it is several.
+func (s shot) sizes() string {
+	if s.all != nil {
+		return ".\n" + strings.TrimSuffix(s.list(), "\n")
 	}
-	return s
+	f := s.frame
+	out := fmt.Sprintf(", which is %d by %d.", f.W, f.H)
+	if c, more := InspectFor(s.Display, f); more {
+		out += fmt.Sprintf(" Screen %d×%d, inspect %d×%d.", f.W, f.H, c.W, c.H)
+	}
+	return out
 }
 
 // start begins a session and connects it on its own goroutine. The session
@@ -455,7 +490,7 @@ func (e *Engine) start(cfg Config) {
 		return // one session at a time
 	}
 	if on {
-		if d, ok := e.display(cfg.Display); ok && ahead.fits(cfg, d) && e.asked(cfg, d) {
+		if s, ok := e.toSee(cfg.Display, 0); ok && ahead.fits(cfg, s) && e.asked(cfg, s) {
 			return
 		}
 		e.unused(ahead)
@@ -470,7 +505,7 @@ func (e *Engine) connectAhead(cfg Config) {
 	if turn.ByStills(cfg.Model) || e.Host.Permission(ScreenRecording, false) != Granted || e.Host.Permission(Accessibility, false) != Granted {
 		return
 	}
-	d, ok := e.display(cfg.Display)
+	s, ok := e.toSee(cfg.Display, 0)
 	if !ok {
 		return
 	}
@@ -479,14 +514,14 @@ func (e *Engine) connectAhead(cfg Config) {
 	e.mu.Lock()
 	on, ahead, early := e.gone != nil, e.ahead, e.clock().Before(e.aheadTo)
 	e.mu.Unlock()
-	if early || on && (ahead == nil || ahead.fits(cfg, d)) {
+	if early || on && (ahead == nil || ahead.fits(cfg, s)) {
 		return
 	}
 	if on {
 		e.unused(ahead)
 	}
 	cfg.Voice = false
-	u := &unasked{cfg: cfg, on: d}
+	u := &unasked{cfg: cfg, on: s}
 	u.end = time.AfterFunc(aheadFor, func() {
 		e.life.Lock()
 		defer e.life.Unlock()
@@ -495,16 +530,16 @@ func (e *Engine) connectAhead(cfg Config) {
 	e.openSession(cfg, u)
 }
 
-// fits says a session as cfg has it, of d, would be offered as u was.
-func (u *unasked) fits(cfg Config, d Display) bool {
-	told := func(c Config) string { return contextText(c, d, time.Time{}) }
-	return u.on == d && u.cfg.Model == cfg.Model && slices.Equal(u.cfg.Drawing, cfg.Drawing) && told(u.cfg) == told(cfg)
+// fits says a session as cfg has it, of s, would be offered as u was.
+func (u *unasked) fits(cfg Config, s shot) bool {
+	told := func(c Config) string { return contextText(c, s, time.Time{}) }
+	return u.on.same(s) && u.cfg.Model == cfg.Model && slices.Equal(u.cfg.Drawing, cfg.Drawing) && told(u.cfg) == told(cfg)
 }
 
 // asked has the session connected ahead be the one the user asks for, as cfg
 // has it, with life held: from here on the screen is seen. It is false when
 // that one is ending.
-func (e *Engine) asked(cfg Config, d Display) bool {
+func (e *Engine) asked(cfg Config, s shot) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.ctx.Err() != nil {
@@ -512,12 +547,14 @@ func (e *Engine) asked(cfg Config, d Display) bool {
 	}
 	e.ahead.end.Stop()
 	e.ahead = nil
-	cfg.Display = d.ID
+	if cfg.Display != 0 {
+		cfg.Display = s.ID
+	}
 	e.cfg, e.wanted = cfg, cfg.Voice
 	e.to(Connecting, "")
 	ctx, rate := e.ctx, e.bitrate
 	go func() {
-		if err := e.see(ctx, d, FrameFor(d.Rect), rate); err != nil && ctx.Err() == nil {
+		if err := e.see(ctx, s, rate); err != nil && ctx.Err() == nil {
 			e.end("", err)
 		}
 	}()
@@ -546,6 +583,7 @@ func (e *Engine) openSession(cfg Config, ahead *unasked) {
 	e.hold, e.label, e.drawn, e.dark, e.turning = "", "", false, false, false
 	e.hands, e.handing, e.handAt = [len(e.hands)]atHand{}, false, time.Time{}
 	e.barrier, e.halted, e.quiet, e.bitrate = time.Time{}, time.Time{}, time.Time{}, maxBitrate
+	e.turned = time.Time{}
 	e.atTurn, e.told, e.aside = false, time.Time{}, ""
 	if e.stills = turn.ByStills(cfg.Model); e.stills {
 		e.bitrate = 0
@@ -556,7 +594,8 @@ func (e *Engine) openSession(cfg Config, ahead *unasked) {
 	e.answer = make(chan Order, 1)
 	answer := e.answer
 	e.exec = &Executor{Desk: e.Host, now: e.now,
-		Frame:   e.frameAt,
+		Frame: e.frameAt,
+		Thumb: e.thumbAt, Turn: e.turnTo,
 		Speed:   func() Speed { e.mu.Lock(); defer e.mu.Unlock(); return e.cfg.Speed },
 		Allowed: e.allowed, Review: e.ask,
 		Hangup: func() { go e.end("hangup", nil) },
@@ -586,11 +625,10 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 			return &CommandError{Code: "permission", Message: p.name}
 		}
 	}
-	d, ok := e.display(cfg.Display)
+	s, ok := e.toSee(cfg.Display, 0)
 	if !ok {
 		return errors.New("no display")
 	}
-	f := FrameFor(d.Rect)
 	link, err := e.NewLink(LinkEvents{
 		Message:  e.message,
 		Keyframe: e.whole,
@@ -606,16 +644,16 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 		link.Close()
 		return ctx.Err()
 	}
-	e.link, e.frame, e.shown = link, f, d.ID
+	e.link, e.shot = link, s
 	stills, rate := e.stills, e.bitrate
-	if e.cfg.Display == cfg.Display { // no other chosen since
-		e.cfg.Display = d.ID // this one, whatever is plugged in later
+	if cfg.Display != 0 && e.cfg.Display == cfg.Display { // no other chosen since
+		e.cfg.Display = s.ID // this one, whatever is plugged in later
 	}
 	e.mu.Unlock()
 	// the picture comes before the offer: a screen that can't be had costs
 	// no session. None of it is sent until the connection is up
 	if asked {
-		if err := e.see(ctx, d, f, rate); err != nil {
+		if err := e.see(ctx, s, rate); err != nil {
 			return err
 		}
 	}
@@ -626,7 +664,7 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 	if err != nil {
 		return err
 	}
-	offer := Offer{Model: cfg.Model, Context: contextText(cfg, d, e.clock()), Drawing: cfg.Drawing, SDP: sdp,
+	offer := Offer{Model: cfg.Model, Context: contextText(cfg, s, e.clock()), Drawing: cfg.Drawing, SDP: sdp,
 		Inspect: !stills && slices.ContainsFunc(e.Host.Displays(), func(d Display) bool { return d.Pixels > 0 })}
 	if offer.Drawing == nil && !stills {
 		offer.Drawing = DrawingNames()
@@ -667,10 +705,10 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 	return nil
 }
 
-// see starts what the session is to know of this Mac: the picture of d, and
-// when the user has the mouse or the keyboard.
-func (e *Engine) see(ctx context.Context, d Display, f Frame, rate int) error {
-	if err := e.shoot(ctx, d, f, rate); err != nil {
+// see starts what the session is to know of this Mac: the picture, and when
+// the user has the mouse or the keyboard.
+func (e *Engine) see(ctx context.Context, s shot, rate int) error {
+	if err := e.shoot(ctx, s, rate); err != nil {
 		return &CommandError{Code: "capture", Message: err.Error()}
 	}
 	if err := e.living(ctx, e.Host.StartTap); err != nil {
@@ -695,12 +733,12 @@ func (e *Engine) living(ctx context.Context, on func() error) error {
 	return on()
 }
 
-// shoot starts the picture of d.
-func (e *Engine) shoot(ctx context.Context, d Display, f Frame, rate int) error {
+// shoot starts the picture as s has it.
+func (e *Engine) shoot(ctx context.Context, s shot, rate int) error {
 	hidden := func() []uint32 { e.mu.Lock(); defer e.mu.Unlock(); return e.hidden() }
 	return e.living(ctx, func() error {
 		hide := hidden()
-		if err := e.Host.StartScreen(d, f, fps, rate, hide); err != nil {
+		if err := e.Host.StartScreen(s.Display, s.frame, s.thumbs(s.frame), fps, rate, hide); err != nil {
 			return err
 		}
 		if now := hidden(); !slices.Equal(now, hide) { // the composer opened meanwhile
@@ -811,7 +849,7 @@ func (e *Engine) Picture(b []byte, key bool, at time.Time) {
 	if l := e.linked(); l != nil && e.shared(key, at) {
 		if len(b) > 0 {
 			now := e.awake()
-			b = timed(b, at, now-e.clock().Sub(at), now)
+			b = timed(b, at, now-e.clock().Sub(at), now, e.sview())
 		}
 		if (len(b) == 0 || l.Video(b, at)) && key {
 			e.pictured()
@@ -1152,7 +1190,7 @@ func (e *Engine) still(r turn.Request) {
 	defer e.taking.Store(false)
 	for end := time.Now().Add(stillWait); ; {
 		e.mu.Lock()
-		held, wait, turning, f := e.hold != "", e.quiet.Sub(e.clock()), e.turning, e.frame
+		held, wait, turning, f := e.hold != "", e.quiet.Sub(e.clock()), e.turning, e.shot.frame
 		e.mu.Unlock()
 		if held {
 			tell(turn.Still{Code: turn.Paused})
@@ -1162,7 +1200,7 @@ func (e *Engine) still(r turn.Request) {
 			e.working()
 			b, at, err := e.Host.Still(ctx, r.Quiet, r.Most)
 			e.mu.Lock()
-			same := e.hold == "" && !e.turning && e.frame == f
+			same := e.hold == "" && !e.turning && e.shot.frame == f
 			after := !at.Before(e.barrier)
 			e.mu.Unlock()
 			switch {
@@ -1299,7 +1337,11 @@ func (e *Engine) run(ctx context.Context) {
 				}
 				e.Tell(Note{Note: "trace", Event: "done " + u.Command.Type, Body: s})
 			}
-			done = append(done, ResultOf(u.ID, e.awake(), err))
+			r := ResultOf(u.ID, e.awake(), err)
+			if exec.beside {
+				r.At = 0 // nothing was done on the screen at any moment
+			}
+			done = append(done, r)
 			if err == nil || len(queue) == 0 || len(done) == atOnce {
 				e.report(done)
 				done = nil
@@ -1372,6 +1414,9 @@ func (e *Engine) allowed(u Update) error {
 	if e.turning {
 		return fails(tooOld, "the display is changing")
 	}
+	if (IsDrawing(c) || mouse(c)) && u.Seen.Before(e.turned) {
+		return fails(tooOld, "decided on before the display changed")
+	}
 	// a wait decided on before the user's input is given up with the rest:
 	// waited out, it would hold back what the model decides on next
 	if !IsDrawing(c) && u.Seen.Before(e.barrier) {
@@ -1391,6 +1436,18 @@ func (e *Engine) allowed(u Update) error {
 func acts(c Command) bool {
 	k := c.Kind()
 	return k != "sleep" && k != "wait" && k != "inspect" && !IsDrawing(c)
+}
+
+// mouse says whether c is for the pointer. One without a point is for where the
+// pointer is.
+func mouse(c Command) bool {
+	switch c.Kind() {
+	case "move", "click", "drag", "scroll":
+		return true
+	case "hold":
+		return c.Key == ""
+	}
+	return false
 }
 
 func keyboard(c Command) bool {
@@ -1413,8 +1470,11 @@ func (e *Engine) drop(code string) {
 	if work != nil {
 		work()
 	}
-	if ex != nil && ex.Holding() {
-		_ = ex.ReleaseAll()
+	if ex != nil {
+		ex.aimAt(0) // the pointer is where the user has it
+		if ex.Holding() {
+			_ = ex.ReleaseAll()
+		}
 	}
 }
 
@@ -1832,7 +1892,7 @@ func (e *Engine) Cleared() { go e.clearDrawings() }
 
 // Arranged is the displays being others than they were, or elsewhere.
 func (e *Engine) Arranged() {
-	e.look("The display changed.")
+	e.look(0, "The display changed.")
 	e.status()
 }
 
@@ -1846,24 +1906,25 @@ func (e *Engine) setDisplay(id uint32) {
 	e.mu.Lock()
 	e.cfg.Display = id
 	e.mu.Unlock()
-	go e.look("You now see another display.")
+	go e.look(0, "You now see another display.")
 }
 
-// look takes the picture again when it isn't of the display it is to be of,
-// or that is elsewhere now, by which every click would be off. told is what
-// the model is told of it.
-func (e *Engine) look(told string) {
+// look takes the picture again when it isn't of what it is to be of, or that
+// is elsewhere now, by which every click would be off. told is what the model
+// is told of it, and to the display it chose itself, 0 for none: then it
+// knows, and what it is doing goes on.
+func (e *Engine) look(to uint32, told string) {
 	e.turn.Lock()
 	defer e.turn.Unlock()
 	e.mu.Lock()
-	want, shown, was := e.cfg.Display, e.shown, e.frame.Display
+	want, was := e.cfg.Display, e.shot
 	begun, ctx, rate := e.begun && e.gone != nil, e.ctx, e.bitrate
 	e.mu.Unlock()
 	if !begun {
 		return // begin comes here then
 	}
-	d, ok := e.display(want)
-	if ok && d.ID == shown && d.Rect == was {
+	s, ok := e.toSee(want, cmp.Or(to, was.ID))
+	if ok && s.same(was) {
 		return
 	}
 	fail := func(why string) {
@@ -1880,15 +1941,31 @@ func (e *Engine) look(told string) {
 		e.mu.Unlock()
 		return
 	}
-	if e.cfg.Display == want {
-		e.cfg.Display = d.ID
+	if want != 0 && e.cfg.Display == want {
+		e.cfg.Display = s.ID
 	}
 	e.turning = true // no click lands by the old picture
 	e.mu.Unlock()
-	e.drop(tooOld)
+	if to == 0 {
+		e.drop(tooOld)
+	}
 	e.Host.ClearDrawings()
-	f := FrameFor(d.Rect)
-	if err := e.shoot(ctx, d, f, rate); err != nil {
+	// every picture from here on is the new one's
+	if e.living(ctx, func() error { e.Host.StopScreen(); return nil }) != nil {
+		return
+	}
+	e.mu.Lock()
+	if e.ctx != ctx || e.gone == nil {
+		e.mu.Unlock()
+		return
+	}
+	e.shot, e.turned = s, e.clock()
+	e.closer, e.closeUps = nil, nil // of the one before
+	if to == 0 {
+		e.barrier = e.turned
+	}
+	e.mu.Unlock()
+	if err := e.shoot(ctx, s, rate); err != nil {
 		fail(err.Error())
 		return
 	}
@@ -1897,13 +1974,14 @@ func (e *Engine) look(told string) {
 		e.mu.Unlock()
 		return
 	}
-	e.frame, e.shown, e.drawn, e.turning = f, d.ID, false, false
-	e.barrier = e.clock()
+	e.drawn, e.turning = false, false
 	stills := e.stills
-	told = fmt.Sprintf("%s Coordinates are pixels in its image, which is %s", told, sizes(d))
-	if !e.wanted {
-		e.aside = told
-		told = ""
+	if told != "" {
+		told += " Coordinates are pixels in its image" + s.sizes()
+		if !e.wanted {
+			e.aside = told
+			told = ""
+		}
 	}
 	e.mu.Unlock()
 	if stills || told == "" {

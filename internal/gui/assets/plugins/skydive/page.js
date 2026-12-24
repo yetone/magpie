@@ -196,7 +196,7 @@ window.skydivePage = (() => {
     const all = now.view?.displays || [];
     if (all.length > 1 || p.display) {
       const name = (d, i) => d.name || t("Display {n}", { n: i + 1 });
-      const opts = [{ v: 0, name: t("The main display") }, ...all.map((d, i) => ({ v: d.id, name: name(d, i) }))];
+      const opts = [{ v: 0, name: t("All displays") }, ...all.map((d, i) => ({ v: d.id, name: name(d, i) }))];
       // one chosen before and unplugged now is still what is chosen
       if (p.display && !all.some((d) => d.id === p.display)) opts.push({ v: p.display, name: t("A display that isn't connected") });
       const m = ui.menu(opts, p.display || 0, "", (v) => set({ display: v }));

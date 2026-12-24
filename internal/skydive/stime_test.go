@@ -55,7 +55,7 @@ func TestPictureSaysWhenItWasTaken(t *testing.T) {
 		{"no H.264", [][]byte{[]byte("pic")}, [][]byte{[]byte("pic")}},
 		{"nothing", nil, nil},
 	} {
-		if got := timed(slices.Concat(c.pic...), at, up, now); !bytes.Equal(got, slices.Concat(c.out...)) {
+		if got := timed(slices.Concat(c.pic...), at, up, now, nil); !bytes.Equal(got, slices.Concat(c.out...)) {
 			t.Errorf("%s: % x", c.name, got)
 		}
 	}
@@ -87,7 +87,7 @@ func TestPictureTimeReadsBack(t *testing.T) {
 // What cuts the picture into packets leaves the message in.
 func TestPictureTimeIsSent(t *testing.T) {
 	big := slices.Concat(idr, bytes.Repeat([]byte{7}, 5000))
-	pic := timed(slices.Concat(sps, pps, big), time.UnixMilli(1766484000123), time.Hour, time.Hour)
+	pic := timed(slices.Concat(sps, pps, big), time.UnixMilli(1766484000123), time.Hour, time.Hour, nil)
 	var got []byte
 	in := &codecs.H264Packet{}
 	for _, p := range new(codecs.H264Payloader).Payload(1200, pic) {
@@ -106,7 +106,7 @@ func TestPictureTimeIsSent(t *testing.T) {
 // A picture goes to the model with the moment it was taken, not the one it
 // was sent at.
 func TestVideoSaysWhen(t *testing.T) {
-	p := started(t, Config{Speed: Fast})
+	p := started(t, Config{Display: 1, Speed: Fast})
 	p.Engine.up = func() time.Duration { return time.Hour }
 	p.Do(Order{Do: "text", Text: "open Notes"})
 	at := p.clock().Add(-30 * time.Millisecond)

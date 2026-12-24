@@ -194,16 +194,17 @@ func TestAheadAskedAsItBreaks(t *testing.T) {
 
 // What the model was told as it connected has to be so still.
 func TestAheadOfAnother(t *testing.T) {
-	was := Config{Model: ModelDefault, Instructions: "Be brief.", Folder: "/tmp/a", Speed: Balanced}
+	was := Config{Model: ModelDefault, Display: 1, Instructions: "Be brief.", Folder: "/tmp/a", Speed: Balanced}
 	for name, c := range map[string]struct {
 		change func(*Config)
 		same   bool
 	}{
 		"the same":          {func(c *Config) {}, true},
-		"by its number":     {func(c *Config) { c.Display = 1 }, true},
+		"one that is gone":  {func(c *Config) { c.Display = 7 }, true}, // the main one for it
 		"the composer":      {func(c *Config) { c.Composer, c.Voice = []uint32{4}, true }, true},
 		"another model":     {func(c *Config) { c.Model = ModelFastest }, false},
 		"another display":   {func(c *Config) { c.Display = 2 }, false},
+		"all displays":      {func(c *Config) { c.Display = 0 }, false},
 		"other words":       {func(c *Config) { c.Instructions = "Be exact." }, false},
 		"another folder":    {func(c *Config) { c.Folder = "/tmp/b" }, false},
 		"another drawing":   {func(c *Config) { c.Drawing = []string{"none"} }, false},
