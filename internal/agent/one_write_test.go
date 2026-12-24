@@ -41,7 +41,6 @@ var severalWrites = []string{
 	"reasonix",
 	"stepcode",
 	"t3code",
-	"zed",
 }
 
 // ownConfigs are configs of the user's own, with a model of theirs, for
@@ -58,6 +57,13 @@ var ownConfigs = map[string]string{
 	"qoder": `{
   "model": {"name": "own-1", "reasoningEffort": "high", "preferences": {"own-1": {"reasoning": {"effort": "high"}}}},
   "providers": {"mine": {"baseUrl": "https://llm.example/v1"}}
+}
+`,
+	"zed": `{
+  // mine
+  "theme": "One Dark",
+  "agent": {"default_model": {"provider": "zed.dev", "model": "claude-sonnet-4"}},
+  "language_models": {"openai_compatible": {"mine": {"api_url": "https://llm.example/v1", "available_models": []}}}
 }
 `,
 	"claude": `{

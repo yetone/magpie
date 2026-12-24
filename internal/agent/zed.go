@@ -56,16 +56,23 @@ func zedAt(dir string) *Agent {
 }
 
 func zedAtWith(dir, bin string, processes []string) *Agent {
-	path := filepath.Join(dir, "settings.json")
+	return oneWrite(place{}, func() {}, func(at place, files []string) *Agent {
+		return zedOn(at, dir, files[0], bin, processes)
+	}, filepath.Join(dir, "settings.json"))
+}
+
+// zedOn is Zed on its settings.json at path: the file, or its text in
+// memory while a change to it is made (oneWrite).
+func zedOn(in place, dir, path, bin string, processes []string) *Agent {
 	get := func(k string) string { v, _ := edit.GetJSON(path, k); return v }
 	model := pairGet(func(k string) (string, bool) { return edit.GetJSON(path, k) }, zedModel+".provider", zedModel+".model")
-	key := "zed:" + path + ":"
+	key := "zed:" + in.real(path) + ":"
 	// at is where Zed's magpie provider reaches the gateway: its own
 	// address, or a proxy to it where magpie answers (#1985), such as
 	// billion-context's /bili/ prefix, which a sync and a pick keep
 	at := func() string { return zedReach(path) }
 	routed := func() bool { return zedRouted(path) }
-	return atomic(&Agent{
+	return &Agent{
 		ID: "zed", Name: "Zed", Icon: "zed", Bin: bin, Dir: dir, Path: path, Spelled: prefixed,
 		UA: []string{"zed"},
 		Notice: func() string {
@@ -101,7 +108,7 @@ func zedAtWith(dir, bin string, processes []string) *Agent {
 						if !routed() {
 							previous[key+"provider"] = get(zedProvider)
 						}
-						stash(previous)
+						in.stash(previous)
 					}
 					return edit.SetJSON(path,
 						edit.KV{Path: zedProvider, Value: zedProviderJSON(path, url)},
@@ -115,10 +122,10 @@ func zedAtWith(dir, bin string, processes []string) *Agent {
 				if routed() || usesMagpie(model()) {
 					for _, entry := range []struct{ name, field string }{{"provider", zedProvider}, {"model", zedModel}} {
 						if entry.name == "model" && !usesMagpie(model()) {
-							forget(key + entry.name)
+							in.forget(key + entry.name)
 							continue
 						}
-						if was := unstash(key + entry.name); was != "" {
+						if was := in.unstash(key + entry.name); was != "" {
 							if err := edit.SetJSON(path, edit.KV{Path: entry.field, Value: json.RawMessage(was)}); err != nil {
 								return err
 							}
@@ -144,7 +151,7 @@ func zedAtWith(dir, bin string, processes []string) *Agent {
 				return withVia(group("Zed", own), "zed", magpieID+"/")
 			},
 		}},
-	}, path, stashPath())
+	}
 }
 
 func zedProcessNames() []string {
