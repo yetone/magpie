@@ -4,7 +4,7 @@ package provider
 // agents=a,b intent="…" compact time=09:00-18:00 days=mon-fri tz=Asia/Shanghai
 // folders=~/work,"~/My Project" except-folders=~/work/old, or
 // when="effort is not off" when="message contains run the tests" (rulecond.go),
-// pause=<model> time=… days=… agents=… folders=… except-folders=… — by
+// pause=<model> after=100m [cache-reads] time=… days=… agents=… folders=… except-folders=… — by
 // magpie group rule and the
 // TUI's routing page.
 
@@ -85,9 +85,14 @@ func ParseTimeWindow(v string) (*TimeWindow, error) {
 
 // InZoneHere puts a rule's window typed with no time zone in this
 // computer's (LocalZone), as magpie group rule and the TUI read it: the
-// hours are the ones the person typing them means. It stays without one
-// when this computer's zone has no IANA name.
+// hours are the ones the person typing them means, and so is the day of an
+// amount typed with none (Rule.After). It stays without one when this
+// computer's zone has no IANA name.
 func (r *Rule) InZoneHere() {
+	if r.After != nil && r.Time == nil && LocalZone() != "" {
+		w := r.amountWindow()
+		r.Time = &w
+	}
 	if r.Time != nil && r.Time.Zone == "" {
 		r.Time.Zone = LocalZone()
 	}
@@ -106,6 +111,7 @@ const UnknownRuleWord = "unknown "
 // given, at the place asked for (from 1) when one was.
 func ParseRule(g Group, words []string) (r Rule, at int, classifier string, err error) {
 	zone, zoned := "", false // tz=, or time=…@zone
+	cacheReads := false
 	for _, w := range words {
 		k, v, hasV := strings.Cut(w, "=")
 		k = strings.ToLower(strings.TrimSpace(k))
@@ -133,6 +139,21 @@ func ParseRule(g Group, words []string) (r Rule, at int, classifier string, err 
 				return r, 0, "", err
 			}
 			r.Use, r.More, r.Pause = id, nil, true
+		case "after":
+			n, err := ParseTokenCount(v)
+			if err != nil {
+				return r, 0, "", fmt.Errorf("after is how many tokens the model uses before the pause holds, up to %d: after=100m (100000000, 1.5b), not %q", int64(MaxBudgetTokens), v)
+			}
+			r.After = &PauseAfter{Tokens: n}
+		case "cache-reads", "cachereads", "cache":
+			switch strings.ToLower(v) {
+			case "", "yes", "true", "on", "1":
+				cacheReads = true
+			case "no", "false", "off", "0":
+				cacheReads = false
+			default:
+				return r, 0, "", fmt.Errorf("cache-reads takes no value (or yes/no), not %q", v)
+			}
 		case "tokens", "context", "longer":
 			n, err := ParseTokens(v)
 			if err != nil {
@@ -235,8 +256,20 @@ func ParseRule(g Group, words []string) (r Rule, at int, classifier string, err 
 			}
 			at = n
 		default:
-			return r, 0, "", fmt.Errorf(UnknownRuleWord+"%q (use, use-effort, pause, tokens, images, effort, agents, intent, compact, time, days, tz, folders, except-folders, when, classifier, at)", w)
+			return r, 0, "", fmt.Errorf(UnknownRuleWord+"%q (use, use-effort, pause, after, cache-reads, tokens, images, effort, agents, intent, compact, time, days, tz, folders, except-folders, when, classifier, at)", w)
 		}
+	}
+	if r.After != nil {
+		if !r.Pause {
+			return r, 0, "", fmt.Errorf("after= is a pause's: pause=<model> after=100m leaves the model out once it has used that many tokens")
+		}
+		r.After.CacheReads = cacheReads
+		if zoned && r.Time == nil {
+			w := r.amountWindow()
+			r.Time = &w // the day it counts is that zone's
+		}
+	} else if cacheReads {
+		return r, 0, "", fmt.Errorf("cache-reads counts them in after=: give it too (after=100m cache-reads)")
 	}
 	if zoned {
 		if r.Time == nil {
@@ -255,10 +288,10 @@ func ParseRule(g Group, words []string) (r Rule, at int, classifier string, err 
 	}
 	if r.Pause && (r.Tokens > 0 || r.Images || r.Effort != "" || r.Intent != "" || r.Compact ||
 		slices.ContainsFunc(r.Where, func(c Cond) bool { return c.Field != "agent" })) {
-		return r, 0, "", fmt.Errorf("pause=<model> holds by time=, days=, agents=, folders=, except-folders= or when=\"agent …\" only")
+		return r, 0, "", fmt.Errorf("pause=<model> holds by after=, time=, days=, agents=, folders=, except-folders= or when=\"agent …\" only")
 	}
-	if r.Pause && r.Time == nil && len(r.Agents) == 0 && len(r.Where) == 0 && !r.ByFolder() {
-		return r, 0, "", fmt.Errorf("pause=<model> needs time=, days=, agents=, folders= or except-folders=: when the model is left out")
+	if r.Pause && r.After == nil && r.Time == nil && len(r.Agents) == 0 && len(r.Where) == 0 && !r.ByFolder() {
+		return r, 0, "", fmt.Errorf("pause=<model> needs time=, days=, agents=, folders=, except-folders= or after=: when the model is left out")
 	}
 	if r.Intent != "" && classifier == "" && g.Classifier == "" {
 		return r, 0, "", fmt.Errorf("a rule with an intent needs the group's classifier, the model that tells which intent a message is: add classifier=<model>, best a small fast one")
@@ -332,6 +365,12 @@ func (r Rule) Line() string {
 	if r.Pause {
 		out[0] = "pause=" + r.Use
 	}
+	if r.After != nil {
+		out = append(out, "after="+tokensWord(r.After.Tokens))
+		if r.After.CacheReads {
+			out = append(out, "cache-reads")
+		}
+	}
 	if r.UseEffort != "" {
 		out = append(out, "use-effort="+r.UseEffort)
 	}
@@ -354,7 +393,7 @@ func (r Rule) Line() string {
 		out = append(out, "compact")
 	}
 	if r.Time != nil {
-		if r.Time.From != r.Time.To || len(r.Time.Days) == 0 {
+		if r.Time.From != r.Time.To || len(r.Time.Days) == 0 && r.After == nil {
 			out = append(out, "time="+r.Time.From+"-"+r.Time.To)
 		}
 		if len(r.Time.Days) > 0 {
@@ -400,4 +439,15 @@ func parseFolders(v string) ([]string, error) {
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// tokensWord is n as it is typed: 100m, 1500k, 1234.
+func tokensWord(n int64) string {
+	switch {
+	case n >= 1e6 && n%1e6 == 0:
+		return strconv.FormatInt(n/1e6, 10) + "m"
+	case n >= 1e3 && n%1e3 == 0:
+		return strconv.FormatInt(n/1e3, 10) + "k"
+	}
+	return strconv.FormatInt(n, 10)
 }

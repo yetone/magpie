@@ -108,9 +108,11 @@ func (s *Server) serveDecisionGroup(w http.ResponseWriter, r *http.Request, body
 		return
 	}
 	// a model a pause rule holds for now is out, as for a chat
-	ms, paused := provider.PausedOut(g, ms, ruleAgentOf(r), "", ruleClock())
+	ms, paused := provider.PausedOut(g, ms, ruleAgentOf(r), "", ruleClock(), amountUsed)
 	if len(ms) == 0 && len(paused) > 0 {
-		writeError(w, provider.Chat, http.StatusServiceUnavailable, pausedError(asked, paused))
+		st, msg, back := pausedRefusal(asked, paused, withKey(r.Context()), ruleClock())
+		retryAfterOn(w, back)
+		writeError(w, provider.Chat, st, msg)
 		return
 	}
 	// a request with audio asks only the members that read it (#7790)
@@ -366,7 +368,7 @@ func (s *Server) askDecisionGroup(wait time.Duration, who access.Identity, model
 		return verdict{}, false, nil
 	}
 	g = g.Live()
-	ms, _ = provider.PausedOut(g, ms, RouterAgent, "", ruleClock())
+	ms, _ = provider.PausedOut(g, ms, RouterAgent, "", ruleClock(), amountUsed)
 	cs, _, _ := s.decideTries(g, ms)
 	// held to the group's own accounts, if it is: no request carries a
 	// caller here to hold (heldByGroup); and to who's, the accounts the

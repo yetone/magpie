@@ -25,7 +25,9 @@ package provider
 // folders (or outside them: #1606, an account's quota kept for the long
 // task in one project). It is
 // looked at on every request, not as a turn begins: a paused model is
-// paid nothing in its hours, so a turn on it moves when they begin.
+// paid nothing in its hours, so a turn on it moves when they begin. One
+// with an amount (Rule.After, pauseafter.go) holds only once the model has
+// used that many tokens in its hours.
 
 import (
 	"fmt"
@@ -109,6 +111,12 @@ type Rule struct {
 	// clock, its agent and the folder it says, never what it asks for — a pause keeps the model out of the
 	// request whatever it is.
 	Pause bool `json:"pause,omitempty"`
+	// After: a pause holds only once its model has used this many tokens
+	// since the hours it holds in began, or since the day did where it has
+	// none (pauseafter.go). A rule with one is kept with its conditions
+	// inside it (MarshalJSON), so that a magpie from before amounts
+	// ignores the rule rather than pausing all through its hours.
+	After *PauseAfter `json:"after,omitempty"`
 }
 
 // Uses are the members the rule sends to, in order: Use, then More.
@@ -443,7 +451,7 @@ func (r Rule) Conditions() []string {
 	if r.Compact {
 		out = append(out, "compacting")
 	}
-	if r.Time != nil {
+	if r.Time != nil && (r.After == nil || !r.Time.allDay()) {
 		out = append(out, "time "+r.Time.Text())
 	}
 	if len(r.Folders) > 0 {
@@ -454,6 +462,16 @@ func (r Rule) Conditions() []string {
 	}
 	for _, c := range r.Where {
 		out = append(out, c.Text())
+	}
+	if r.After != nil {
+		s := r.After.Text()
+		if w := r.amountWindow(); w.allDay() {
+			s += " a day"
+			if w.Zone != "" {
+				s += " (" + w.Zone + ")"
+			}
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -482,10 +500,23 @@ func cleanRules(rules []Rule, members []string) ([]Rule, error) {
 			if err := w.clean(); err != nil {
 				return nil, fmt.Errorf("rule %d: %w", n, err)
 			}
-			if w.From == w.To && len(w.Days) == 0 {
+			if w.allDay() && r.After == nil {
 				return nil, fmt.Errorf("rule %d: its hours are the whole day, every day: give days or other hours", n)
 			}
 			r.Time = &w
+			if w.allDay() && w.Zone == "" {
+				r.Time = nil // an amount a day, on this computer's clock
+			}
+		}
+		if r.After != nil {
+			if !r.Pause {
+				return nil, fmt.Errorf("rule %d: only a pause has an amount: a rule that sends to a model has none", n)
+			}
+			a := *r.After
+			if err := a.clean(); err != nil {
+				return nil, fmt.Errorf("rule %d: %w", n, err)
+			}
+			r.After = &a
 		}
 		if len(r.Where) == 0 {
 			r.Where = nil
@@ -589,7 +620,7 @@ func (r Rule) Matches(q RuleRequest) bool {
 // MatchesBesidesIntent is Matches but for the rule's intent: whether the
 // classifier's answer is all it waits on.
 func (r Rule) MatchesBesidesIntent(q RuleRequest) bool {
-	if r.Pause {
+	if r.Pause || r.After != nil {
 		return false
 	}
 	if r.Tokens > 0 && q.Tokens < r.Tokens {
@@ -773,9 +804,11 @@ func ruledEntry(e *Entry, g Group, ms []Member, entries []Entry) {
 }
 
 // Pauses reports whether a pause rule holds for a request from agent at
-// the time given, working in folder ("" when it didn't say).
+// the time given, working in folder ("" when it didn't say). One with an
+// amount (After) leaves its model out only once that is gone too, which
+// PausedOut asks.
 func (r Rule) Pauses(agent, folder string, at time.Time) bool {
-	if !r.Pause || r.Time == nil && len(r.Agents) == 0 && len(r.Where) == 0 && !r.ByFolder() {
+	if !r.Pause || r.After == nil && r.Time == nil && len(r.Agents) == 0 && len(r.Where) == 0 && !r.ByFolder() {
 		return false
 	}
 	if r.Time != nil && !r.Time.Holds(at) {
@@ -830,6 +863,9 @@ type Paused struct {
 	// folder of a rule's ExceptFolders.
 	Folder   string `json:"folder,omitempty"`
 	ByFolder bool   `json:"byFolder,omitempty"`
+	// After: how much of the rule's amount is gone, when it has one
+	// (Rule.After), and when the model is back
+	After *PausedAfter `json:"after,omitempty"`
 }
 
 // PausedOut leaves out of ms the models a pause rule holds for now, for a
@@ -837,7 +873,12 @@ type Paused struct {
 // read: see PausesByFolder): the group's own, or those of a group in it on
 // the way to them. A rule naming a group in the group pauses every model
 // of it.
-func PausedOut(g Group, ms []Member, agent, folder string, at time.Time) (kept []Member, paused []Paused) {
+//
+// A rule with an amount (Rule.After) leaves its models out only when judge
+// says it is gone; the members kept carry the amounts that hold for them
+// (Member.Amounts), to be looked at again as one is asked. A nil judge is
+// of a time whose use isn't known (a past request): no amount is judged.
+func PausedOut(g Group, ms []Member, agent, folder string, at time.Time, judge AmountJudge) (kept []Member, paused []Paused) {
 	if !slices.ContainsFunc(g.Rules, func(r Rule) bool { return r.Pause }) &&
 		!slices.ContainsFunc(ms, func(m Member) bool {
 			return slices.ContainsFunc(m.Via, func(v Group) bool { return slices.ContainsFunc(v.Rules, func(r Rule) bool { return r.Pause }) })
@@ -846,19 +887,35 @@ func PausedOut(g Group, ms []Member, agent, folder string, at time.Time) (kept [
 	}
 	for _, m := range ms {
 		var hit *Paused
+		m.Amounts = nil
 		for d := 0; d <= len(m.Via) && hit == nil; d++ {
 			by, in := g, ""
 			if d > 0 {
 				by, in = m.Via[d-1], m.Via[d-1].ID
 			}
 			for i, r := range by.Rules {
-				if d < len(m.Path) && pathNames(m.Path[d:], r.Use) && r.Pauses(agent, folder, at) {
-					hit = &Paused{Member: m.Spelled(), Group: in, Rule: i + 1, Use: r.Use, When: r.Conditions(), ByFolder: r.ByFolder()}
-					if r.ByFolder() {
-						hit.Folder = folder
-					}
-					break
+				if d >= len(m.Path) || r.After != nil && judge == nil || !pathNames(m.Path[d:], r.Use) || !r.Pauses(agent, folder, at) {
+					continue
 				}
+				by := Paused{Member: m.Spelled(), Group: in, Rule: i + 1, Use: r.Use, When: r.Conditions(), ByFolder: r.ByFolder()}
+				if r.ByFolder() {
+					by.Folder = folder
+				}
+				if r.After != nil {
+					a := PauseAmount{PauseAfter: *r.After, By: by, Models: modelsAt(ms, m, d, r.Use)}
+					var ok bool
+					if a.Start, a.End, a.Next, ok = r.amountWindow().Span(at); !ok {
+						continue
+					}
+					u := judge(a)
+					if !u.Spent(a.PauseAfter) {
+						m.Amounts = append(m.Amounts, a)
+						continue
+					}
+					by = a.Held(u, at)
+				}
+				hit = &by
+				break
 			}
 		}
 		if hit != nil {

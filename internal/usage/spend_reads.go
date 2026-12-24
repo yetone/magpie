@@ -6,7 +6,7 @@ import (
 )
 
 // spendBook is what a memo of what was spent (spendMemo,
-// providerSpendMemo) has besides its sums: which log they are of, and the
+// providerSpendMemo, modelSpendMemo) has besides its sums: which log they are of, and the
 // reads of it under way, one an id (a key's or a provider's). Every request
 // for a key or a provider with a cap or a budget asks such a memo before it
 // is routed, so a cold one is asked by all the requests in flight at once,

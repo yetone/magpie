@@ -8,7 +8,14 @@ import "time"
 // read from usage.jsonl once, counted up by Append after, read again once
 // spendFresh old. A provider has a sum a budget, its day's, week's and
 // month's.
-var providerSpendMemo struct {
+var providerSpendMemo useMemo
+
+// modelSpendMemo keeps the same of a provider's model, for the amount a
+// group's pause rule waits for (provider.PauseAfter).
+var modelSpendMemo useMemo
+
+// useMemo keeps what ids' calls used, each from starts of its own.
+type useMemo struct {
 	spendBook
 	sums map[spendSlot]providerSum
 }
@@ -77,62 +84,88 @@ func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool)
 // caller's. reset and the error are KeySpent's: when the usage log can't be
 // read whole, what was last read of it goes on being counted up.
 func ProviderUsed(id string, start, reset time.Time) (ProviderUse, error) {
-	slot := spendSlot{id, start.UTC()}
 	cost := lateCoster()
+	return providerSpendMemo.used(id, start, reset, func(r Record) bool { return r.Provider == id }, func(r Record) float64 {
+		c, _ := cost(r)
+		return c
+	})
+}
+
+// ModelUsed is ProviderUsed of one of its models, without what its calls
+// cost: nothing asks for that.
+func ModelUsed(id, model string, start, reset time.Time) (ProviderUse, error) {
+	return modelSpendMemo.used(modelKey(id, model), start, reset, func(r Record) bool { return r.Provider == id && r.Model == model }, unpriced)
+}
+
+// modelKey is a provider's model in modelSpendMemo.
+func modelKey(id, model string) string { return id + "\x00" + model }
+
+func unpriced(Record) float64 { return 0 }
+
+// used is what the calls of id, which of tells apart, cost and used from
+// start on.
+func (m *useMemo) used(id string, start, reset time.Time, of func(Record) bool, cost func(Record) float64) (ProviderUse, error) {
+	slot := spendSlot{id, start.UTC()}
 	sum := tally(start, func(u *ProviderUse, r Record) {
-		if r.Provider == id && providerSpendCounts(r) && !r.Time.Before(start) {
-			c, _ := cost(r)
-			u.add(r, c)
+		if of(r) && providerSpendCounts(r) && !r.Time.Before(start) {
+			u.add(r, cost(r))
 		}
 	}, asIs)
 	keep := func(slot spendSlot, v providerSum) {
-		if providerSpendMemo.sums == nil {
-			providerSpendMemo.sums = map[spendSlot]providerSum{}
+		if m.sums == nil {
+			m.sums = map[spendSlot]providerSum{}
 		}
-		providerSpendMemo.sums[slot] = v
+		m.sums[slot] = v
 	}
 	return spendAsk[ProviderUse]{
-		id: id, want: slot, forget: func() { providerSpendMemo.sums = nil },
+		id: id, want: slot, forget: func() { m.sums = nil },
 		hit: func() (ProviderUse, bool) {
-			v, ok := providerSpendMemo.sums[slot]
+			v, ok := m.sums[slot]
 			return v.ProviderUse, ok && !v.own && isFresh(v.at)
 		},
 		read: sum,
 		keep: func(v ProviderUse, at time.Time) {
-			dropStale(providerSpendMemo.sums, id, func(v providerSum) time.Time { return v.at })
+			dropStale(m.sums, id, func(v providerSum) time.Time { return v.at })
 			keep(slot, providerSum{ProviderUse: v, at: at})
 		},
 		last: func() (ProviderUse, bool) {
-			v, ok := providerSpendMemo.sums[slot]
+			v, ok := m.sums[slot]
 			return v.ProviderUse, ok && (!v.own || logOwnSince(start))
 		},
 		soon: func() {
 			if next, ok := slot.next(reset); ok {
-				if _, begun := providerSpendMemo.sums[next]; !begun {
+				if _, begun := m.sums[next]; !begun {
 					keep(next, providerSum{at: reset, own: true})
 				}
 			}
 		},
-	}.get(&providerSpendMemo.spendBook)
+	}.get(&m.spendBook)
 }
 
 // providerSpentNew counts a call Append wrote in the sums of its provider
-// kept.
+// and of its model kept.
 func providerSpentNew(r Record) {
 	if !providerSpendCounts(r) {
 		return
 	}
-	m := &providerSpendMemo
+	cost := lateCoster()
+	providerSpendMemo.wroteCall(r.Provider, r, func(r Record) float64 {
+		c, _ := cost(r)
+		return c
+	})
+	modelSpendMemo.wroteCall(modelKey(r.Provider, r.Model), r, unpriced)
+}
+
+// wroteCall counts r, a call of id Append wrote, in the sums of id kept.
+func (m *useMemo) wroteCall(id string, r Record, cost func(Record) float64) {
 	m.Lock()
 	defer m.Unlock()
-	m.wrote(r.Provider)
-	cost := lateCoster()
+	m.wrote(id)
 	for s, v := range m.sums {
-		if s.key != r.Provider || r.Time.Before(s.start) {
+		if s.key != id || r.Time.Before(s.start) {
 			continue
 		}
-		c, _ := cost(r)
-		v.add(r, c)
+		v.add(r, cost(r))
 		m.sums[s] = v
 	}
 }

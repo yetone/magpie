@@ -134,6 +134,10 @@ var spendReaders = []struct {
 		use, _ := ProviderUsed(o.provider, start, time.Time{})
 		return use.USD
 	}, func() int { return len(providerSpendMemo.sums) }},
+	{"ModelUsed", func(o spendOn, start time.Time) float64 {
+		use, _ := ModelUsed(o.provider, "gpt-9", start, time.Time{})
+		return float64(use.Input) / 1e6
+	}, func() int { return len(modelSpendMemo.sums) }},
 }
 
 func spendBubble(t *testing.T, test func(t *testing.T, usd func(spendOn, time.Time) float64, kept func() int, reads *logReads)) {
@@ -334,8 +338,8 @@ func TestSpendNeverBehindTheLog(t *testing.T) {
 				}
 				wg.Wait()
 			}
-			if len(spendMemo.writes)+len(providerSpendMemo.writes) != 0 {
-				t.Errorf("calls still being written after the last: %v %v", spendMemo.writes, providerSpendMemo.writes)
+			if len(spendMemo.writes)+len(providerSpendMemo.writes)+len(modelSpendMemo.writes) != 0 {
+				t.Errorf("calls still being written after the last: %v %v %v", spendMemo.writes, providerSpendMemo.writes, modelSpendMemo.writes)
 			}
 		})
 	}

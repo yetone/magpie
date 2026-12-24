@@ -1521,6 +1521,13 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
 .rt-cond.tm { cursor: text; }
 .rt-cond.tm input.clock, .editor .rt-cond.tm input.clock[type="text"] { width: 5.5ch; text-align: center; }
 .rt-cond.tm.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
+/* a pause's token limit: a count in the pill, typed; one that isn't is marked */
+.rt-cond.am { cursor: text; }
+.rt-cond.am > span { flex: none; }
+.rt-cond.am > input { min-width: 0; flex: 0 1 auto; text-align: center; }
+/* a phone's line holds the count or the cache reads beside it, not both */
+.rt-c[data-k="after"] { flex-wrap: wrap; }
+.rt-cond.am.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
 /* how a pill compares (aipha2025 on X): a word in the pill that opens the
    app's menu, quiet until it is pointed at */
 .rt-aopw { display: contents; }

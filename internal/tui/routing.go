@@ -379,7 +379,8 @@ intent="a quick question" (the group's classifier=<model> tells it) · compact
 time=09:00-18:00 (22:00-08:00 runs past midnight) · days=mon-fri · tz=Asia/Shanghai (this computer's zone if none) · folders=~/work/acme,~/oss · except-folders=~/old · at=<n> for its place
 when="effort is not off" · when="tokens < 20k" · when="agent is not codex" · when=subagent · when="message contains …" · when="system matches ^You are a title"
 use-effort=low|medium|high|xhigh|max: the reasoning the model is asked for, whatever the agent asked
-or pause=<model> time=… days=… agents=… folders=… except-folders=…: the model is left out of the group then, not even a fallback`
+or pause=<model> time=… days=… agents=… folders=… except-folders=…: the model is left out of the group then, not even a fallback
+with after=100m, only once it has used that many tokens in those hours, or that day if none are given (cache-reads: cache reads count too)`
 
 // openRule asks for a rule: a new one, or rule i (from 0) typed again.
 func (m *model) openRule(g provider.Group, i int) {

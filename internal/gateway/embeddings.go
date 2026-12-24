@@ -166,10 +166,11 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	if isGroup {
 		// a model a pause rule holds for now is left out, as for a chat
 		var paused []provider.Paused
-		if ms, paused = provider.PausedOut(g.Live(), ms, ruleAgentOf(r), "", ruleClock()); len(ms) == 0 && len(paused) > 0 {
-			msg := pausedError(asked, paused)
-			call.Status, call.Error = 503, msg
-			writeError(w, provider.Chat, 503, msg)
+		if ms, paused = provider.PausedOut(g.Live(), ms, ruleAgentOf(r), "", ruleClock(), amountUsed); len(ms) == 0 && len(paused) > 0 {
+			st, msg, back := pausedRefusal(asked, paused, withKey(r.Context()), ruleClock())
+			retryAfterOn(w, back)
+			call.Status, call.Error = st, msg
+			writeError(w, provider.Chat, st, msg)
 			call.refused = true
 			s.record(call)
 			return

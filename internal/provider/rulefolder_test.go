@@ -209,11 +209,11 @@ func TestPauseByFolderRule(t *testing.T) {
 	if !PausesByFolder(g, ms) || PausesByFolder(Group{Rules: []Rule{{Use: "claude/opus", Folders: []string{"/x"}}}}, ms) {
 		t.Error("PausesByFolder: a pause by folder reads the folder, a send-to rule's doesn't")
 	}
-	kept, paused := PausedOut(g, ms, "claude", "/home/me/small", at)
+	kept, paused := PausedOut(g, ms, "claude", "/home/me/small", at, nil)
 	if len(kept) != 1 || kept[0].ID != "openrouter/opus" || len(paused) != 1 || paused[0].Folder != "/home/me/small" || !paused[0].ByFolder {
 		t.Errorf("elsewhere: kept %+v paused %+v", kept, paused)
 	}
-	if kept, paused = PausedOut(g, ms, "claude", "/home/me/big-task", at); len(kept) != 2 || len(paused) != 0 {
+	if kept, paused = PausedOut(g, ms, "claude", "/home/me/big-task", at, nil); len(kept) != 2 || len(paused) != 0 {
 		t.Errorf("in the task: kept %+v paused %+v", kept, paused)
 	}
 }

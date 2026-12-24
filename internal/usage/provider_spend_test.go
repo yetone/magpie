@@ -12,9 +12,11 @@ import (
 )
 
 func forgetProviderSpend() {
-	providerSpendMemo.Lock()
-	providerSpendMemo.path, providerSpendMemo.sums = "", nil
-	providerSpendMemo.Unlock()
+	for _, m := range []*useMemo{&providerSpendMemo, &modelSpendMemo} {
+		m.Lock()
+		m.path, m.sums = "", nil
+		m.Unlock()
+	}
 }
 
 // ProviderSpent (#1410's budget) is what magpie's calls to a provider cost
@@ -133,4 +135,39 @@ func TestProviderUsedCountsTokensUnpriced(t *testing.T) {
 	if u, _ := ProviderUsed("free", start, time.Time{}); u.Tokens(false) != 136 || u.Tokens(true) != 1136 {
 		t.Fatalf("read fresh: %+v", u)
 	}
+}
+
+// ModelUsed (the amount a pause rule waits for) counts one model's calls:
+// not another model's of the provider, nor the same name's of another
+// provider, nor one turned away; one Append writes after the sum is read at
+// once, and a period begun before its time (reset) has only its own.
+func TestModelUsedCountsTheModel(t *testing.T) {
+	spendHome(t)
+	forgetProviderSpend()
+	t.Cleanup(forgetProviderSpend)
+	now := time.Now()
+	start := now.Add(-2 * time.Hour)
+	call := func(prov, model string, ago time.Duration, in, out, cr, cw int) Record {
+		return Record{Time: now.Add(-ago), Agent: "claude", Provider: prov, Model: model, Input: in, Output: out, CacheRead: cr, CacheWrite: cw, Status: 200}
+	}
+	Append(call("relay", "a/big", time.Hour, 100, 20, 1000, 5))
+	Append(call("relay", "small", time.Hour, 9e6, 0, 0, 0))
+	Append(call("relay/a", "big", time.Hour, 9e6, 0, 0, 0))
+	Append(call("relay", "a/big", 3*time.Hour, 9e6, 0, 0, 0)) // before
+	rejected := call("relay", "a/big", time.Hour, 9e6, 0, 0, 0)
+	rejected.Rejected = true
+	Append(rejected)
+	is := func(when string, calls int, tokens, withReads int64) {
+		t.Helper()
+		u, err := ModelUsed("relay", "a/big", start, now.Add(time.Hour))
+		if err != nil || u.Calls != calls || u.Tokens(false) != tokens || u.Tokens(true) != withReads {
+			t.Fatalf("%s: %+v (%v), want %d calls, %d tokens, %d with cache reads", when, u, err, calls, tokens, withReads)
+		}
+	}
+	is("read", 1, 125, 1125)
+	Append(call("relay", "a/big", time.Minute, 10, 1, 0, 0))
+	Append(call("relay", "small", time.Minute, 9e6, 0, 0, 0))
+	is("after one more", 2, 136, 1136)
+	forgetProviderSpend()
+	is("read fresh", 2, 136, 1136)
 }

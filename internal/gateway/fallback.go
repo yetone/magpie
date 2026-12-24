@@ -112,6 +112,10 @@ type candidate struct {
 	// what a member listed after it stands in for (standsInFor)
 	member string
 	place  int
+	// amounts are the amounts of the pause rules that hold for the member
+	// now, none gone as it was planned (provider.Member.Amounts): checked
+	// again as it is asked (amountTake)
+	amounts []provider.PauseAmount
 	// caps are the caps on requests at once (Group.Caps) of the members
 	// it is of, the group asked for's first and a group in it's after:
 	// each a lane of its own, taken before its key's or account's
@@ -1025,6 +1029,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				l[i].redact = m.Masking()
 				l[i].patience = innerPatience(m)
 				l[i].caps = caps
+				l[i].amounts = m.Amounts
 				if len(m.Path) > 0 {
 					l[i].member = m.Path[0]
 				}

@@ -580,6 +580,10 @@ type Member struct {
 	// the group asks once, where it was met first: a rule naming a later
 	// group in the group still has it, in that group's own order (#2361).
 	Also []Member
+	// Amounts are the amounts of the pause rules that hold for it now
+	// (Rule.After), none gone when PausedOut last looked: they are looked
+	// at again as it is asked.
+	Amounts []PauseAmount
 }
 
 // In is the member as the group's member id has it: itself, where it was
@@ -637,7 +641,7 @@ func (m Member) Groups() []string {
 // Below is the member as the group at depth (0 the group itself, 1 the
 // group in it Path[0] names, …) has it.
 func (m Member) Below(depth int) Member {
-	out := Member{ID: m.Path[depth], Path: m.Path[depth:], Via: m.Via[depth:], Redact: m.Redact, Provider: m.Provider, Model: m.Model, Effort: m.Effort, Levels: m.Levels, EffortMap: m.EffortMap, Fast: m.Fast, Ultra: m.Ultra, Account: m.Account, At: m.At}
+	out := Member{ID: m.Path[depth], Path: m.Path[depth:], Via: m.Via[depth:], Redact: m.Redact, Provider: m.Provider, Model: m.Model, Effort: m.Effort, Levels: m.Levels, EffortMap: m.EffortMap, Fast: m.Fast, Ultra: m.Ultra, Account: m.Account, At: m.At, Amounts: m.Amounts}
 	// its other places in the same group at depth
 	for _, o := range m.Also {
 		if len(o.Path) > depth && slices.Equal(o.Path[:depth], m.Path[:depth]) {
@@ -721,6 +725,10 @@ func cloneGroups(gs []Group) []Group {
 					t := *r.Time
 					t.Days = slices.Clone(t.Days)
 					r.Time = &t
+				}
+				if r.After != nil {
+					a := *r.After
+					r.After = &a
 				}
 				rs[j] = r
 			}
@@ -947,6 +955,10 @@ func (g Group) own() Group {
 			w := *r.Time
 			w.Days = slices.Clone(w.Days)
 			g.Rules[i].Time = &w
+		}
+		if r.After != nil {
+			a := *r.After
+			g.Rules[i].After = &a
 		}
 	}
 	return g

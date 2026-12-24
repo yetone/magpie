@@ -166,7 +166,8 @@ func Replay(g provider.Group, ms []provider.Member, routes []Route) ReplayResult
 			row.Effort = "on"
 		}
 		// the pauses at its time, as the gateway reads them before the
-		// rules; one by folder needs the folder
+		// rules; one by folder needs the folder, and one with an amount
+		// is let be, as what was used by then isn't known here
 		folder := ""
 		if provider.PausesByFolder(g, ms) {
 			if !folderKnown {
@@ -174,7 +175,7 @@ func Replay(g provider.Group, ms []provider.Member, routes []Route) ReplayResult
 			}
 			folder = q.Folder
 		}
-		live, _ := provider.PausedOut(g, ms, strings.ToLower(r.Agent), folder, r.Time)
+		live, _ := provider.PausedOut(g, ms, strings.ToLower(r.Agent), folder, r.Time, nil)
 		if len(live) == 0 && len(ms) > 0 {
 			row.Paused = true
 			out.Paused++

@@ -297,3 +297,47 @@ func TestGroupRuleTimeZoneCmd(t *testing.T) {
 		t.Errorf("zone %q from TZ=UTC+8", g.Rules[3].Time.Zone)
 	}
 }
+
+// A pause that holds once its model has used an amount (IsaacInJoy on X).
+func TestGroupRuleAfterCmd(t *testing.T) {
+	groupsHome(t)
+	t.Setenv("TZ", "Asia/Shanghai")
+	if _, err := addGroup("Peak", []string{"models=a/claude-opus-5-5,b/gpt-5.5"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, words := range [][]string{
+		{"add", "peak", "pause=claude-opus-5-5", "time=08:30-17:30", "after=100m"},
+		{"add", "peak", "pause=gpt-5.5", "after=1.5b", "cache-reads"},
+	} {
+		if err := ruleCmd(words); err != nil {
+			t.Fatalf("%v: %v", words, err)
+		}
+	}
+	for _, words := range [][]string{
+		{"add", "peak", "pause=gpt-5.5", "after=0"},
+		{"add", "peak", "pause=gpt-5.5", "after=lots"},
+		{"add", "peak", "pause=gpt-5.5", "after"},
+		{"add", "peak", "pause=gpt-5.5", "time=09:00-18:00", "cache-reads"},
+		{"add", "peak", "use=gpt-5.5", "time=09:00-18:00", "after=100m"},
+	} {
+		if err := ruleCmd(words); err == nil {
+			t.Errorf("%v: saved", words)
+		}
+	}
+	g, err := findGroup("peak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, r := range g.Rules {
+		lines = append(lines, r.Line())
+	}
+	if got, want := strings.Join(lines, "\n"), "pause=a/claude-opus-5-5 after=100m time=08:30-17:30 tz=Asia/Shanghai\npause=b/gpt-5.5 after=1500m cache-reads tz=Asia/Shanghai"; got != want {
+		t.Errorf("rules\n%s\nnot\n%s", got, want)
+	}
+	for _, w := range []string{"[after=<tokens> [cache-reads]]", "after=100m"} {
+		if !strings.Contains(ruleUsage, w) {
+			t.Errorf("magpie group rule --help doesn't say %s", w)
+		}
+	}
+}

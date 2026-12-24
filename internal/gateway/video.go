@@ -1238,8 +1238,10 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	tries := []provider.Member{{Provider: p, Model: model}}
 	if isGroup {
 		var paused []provider.Paused
-		if ms, paused = provider.PausedOut(g.Live(), ms, ruleAgentOf(r), "", ruleClock()); len(ms) == 0 && len(paused) > 0 {
-			refuse(503, pausedError(f.Model, paused))
+		if ms, paused = provider.PausedOut(g.Live(), ms, ruleAgentOf(r), "", ruleClock(), amountUsed); len(ms) == 0 && len(paused) > 0 {
+			st, msg, back := pausedRefusal(f.Model, paused, withKey(r.Context()), ruleClock())
+			retryAfterOn(w, back)
+			refuse(st, msg)
 			return
 		}
 		var keeps map[string]bool

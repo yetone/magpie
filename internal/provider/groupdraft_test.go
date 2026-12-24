@@ -333,3 +333,24 @@ func TestDraftGroupKeepsNamedDeciderPastCap(t *testing.T) {
 		t.Errorf("unnamed: want the first %d offered:\n%s", draftDecidersMost, f.asked[0])
 	}
 }
+
+// A limit of tokens told in words (IsaacInJoy on X) is a pause with an
+// amount: in the hours named, or by the day in the user's zone.
+func TestDraftGroupWithATokenLimit(t *testing.T) {
+	deepseekHome(t, "deepseek-v4-pro", "deepseek-v4-flash")
+	f := &fakeDrafter{answers: []string{`{"name": "Work", "id": "work", "summary": "s",
+		"members": ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"], "routing": "order",
+		"rules": [{"use": "deepseek/deepseek-v4-pro", "pause": true, "time": {"from": "08:30", "to": "17:30"}, "after": {"tokens": 100000000}},
+		          {"use": "deepseek/deepseek-v4-flash", "pause": true, "after": {"tokens": 5000000}}]}`}}
+	d, err := DraftGroup(context.Background(), DraftAsk{Text: "8:30到17:30限额1亿token", Lang: "zh", Zone: "Asia/Shanghai"}, f.ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, r := range d.Group.Rules {
+		lines = append(lines, r.Line())
+	}
+	if want := []string{"pause=deepseek/deepseek-v4-pro after=100m time=08:30-17:30 tz=Asia/Shanghai", "pause=deepseek/deepseek-v4-flash after=5m tz=Asia/Shanghai"}; d.Tries != 1 || !slices.Equal(lines, want) {
+		t.Errorf("%d tries, rules %q, want %q", d.Tries, lines, want)
+	}
+}

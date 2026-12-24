@@ -26,9 +26,12 @@ const ruleUsage = `usage:
                                           the rule sends it, whatever the agent asked: at the model's nearest
                                           level, or as the agent asked when its levels aren't known
   magpie group rule add <group> pause=<model> [time=HH:MM-HH:MM] [days=mon-fri] [tz=<zone>] [agents=a,b…]
-                        [folders=<folder>,…] [except-folders=<folder>,…] [when="agent is not <a,b…>"] [at=<n>]
+                        [folders=<folder>,…] [except-folders=<folder>,…] [when="agent is not <a,b…>"]
+                        [after=<tokens> [cache-reads]] [at=<n>]
                                           a pause: while it holds, <model> is left out of the group — sent
-                                          nothing, not even when the others fail or a conversation was on it
+                                          nothing, not even when the others fail or a conversation was on it.
+                                          With after= it holds once <model> has used that many tokens since
+                                          the hours began, or with no hours since the day did
   magpie group rule rm <group> <n>        remove rule n
   magpie group rule mv <group> <n> <to>   move rule n to place <to>
   magpie group rule classifier <group> <model>[,<model>…]
@@ -38,7 +41,7 @@ const ruleUsage = `usage:
   Rules are looked at top first when you send a message (a new turn); the first that
   matches puts its model first, and the group's others stay behind it if it fails.
   A pause is looked at on every request and leaves its model out while it holds; its
-  conditions are time, days, agents, folders, except-folders and when="agent …" only.
+  conditions are time, days, agents, folders, except-folders, when="agent …" and after only.
   The agent's tool results within the turn stay with the model the turn began on.
   Every condition given must hold:
   tokens   the request is at least this long (200000, 200k, 1m): estimated from its size, or
@@ -71,6 +74,12 @@ const ruleUsage = `usage:
            tell its folder isn't known to be in one, so it holds for it: pause=<model>
            except-folders=~/big-task keeps <model> for the task in ~/big-task — every other request,
            a subagent's or a small model's too when it doesn't tell its folder, goes elsewhere
+  after    (a pause's) the model has used this many tokens (100000000, 100m, 1.5b) since the rule's
+           hours began, or since midnight without hours: its uncached input, output and cache writes in
+           magpie's usage, and its cache reads too with cache-reads, whichever group or agent asked.
+           Requests under way are held at its mean call. It is back when the hours end. The usage log
+           unread leaves the model out, asked again a minute later. A magpie from before after= ignores
+           the rule
   when     a condition as a field, a way to compare and a value, quoted; give several, each must hold:
              tokens   >= > < <= a length            when="tokens < 20k"
              effort   is, is not: off, on or a level; >= <= a level
@@ -95,6 +104,7 @@ const ruleUsage = `usage:
        magpie group rule add cheap use=glm/glm-5.3 time=14:00-18:00 days=mon-fri
        magpie group rule add cheap pause=glm/glm-5.3 time=14:00-18:00 days=mon-fri
        magpie group rule add cheap pause=glm/glm-5.3 time=09:00-18:00 days=mon-fri tz=Asia/Shanghai
+       magpie group rule add cheap pause=glm/glm-5.3 time=08:30-17:30 after=100m
        magpie group rule add opus-anywhere use=kimi/kimi-k2.6 folders=~/oss
        magpie group rule add auto-claude-opus-5-5 pause=claude/claude-opus-5-5 except-folders=~/big-task
        magpie group rule add opus-anywhere use=deepseek/deepseek-v4-flash intent="a quick question" classifier=groq/llama-3.1-8b-instant

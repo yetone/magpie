@@ -1527,6 +1527,10 @@ function routingPage(part) {
       out.push(p.group
         ? t("{model} is paused by rule {n} of {group} ({when}), so it is left out until that ends.", { model: p.member, n: p.rule, group: r.group?.subs?.find((s) => s.id === p.group)?.name || p.group, when })
         : t("{model} is paused by rule {n} ({when}), so it is left out until that ends.", { model: p.member, n: p.rule, when }));
+      // one with an amount: what the model had used of it, and when it is back
+      if (p.after) out[out.length - 1] += " " + (p.after.unread
+        ? t("magpie's usage can't be read right now, so what it has used isn't known. It is looked at again within a minute.")
+        : t("It had used {n} tokens; {when}.", { n: countText(roughly((p.after.used || 0) + (p.after.flight || 0))), when: restWhen(p.after, at(r.time)) }));
       // a pause by folder (#1606) says the folder it read, or that none was said
       if (p.byFolder) out[out.length - 1] += " " + (p.folder ? t("The agent works in {folder}.", { folder: p.folder }) : t("The agent didn't say which folder it works in."));
     }
@@ -1857,6 +1861,10 @@ function routingPage(part) {
     if ((m = /^agent (.+)$/.exec(c))) return m[1].split("|").map(agentName).join(" / ");
     if ((m = /^not folder (.+)$/.exec(c))) return t("not in {folders}", { folders: m[1].split("|").join(" / ") });
     if ((m = /^folder (.+)$/.exec(c))) return t("in {folders}", { folders: m[1].split("|").join(" / ") });
+    if ((m = /^after (\S+) tokens( with cache reads)?( a day)?(?: \(([^)]+)\))?$/.exec(c))) {
+      const zone = m[4] ? zoneNote({ zone: m[4] }) : "";
+      return amountText({ cacheReads: !!m[2] }, !!m[3], m[1]) + (zone ? ` (${zone})` : "");
+    }
     if ((m = /^time (all day|(\d\d:\d\d)–(\d\d:\d\d))(?: ([^ (]+))?(?: \(([^)]+)\))?$/.exec(c))) {
       // the days as the gateway writes them: Mon–Fri, Sat,Sun, Mon,Wed–Fri;
       // the zone the hours are in after them, in brackets, when they have one
@@ -8933,8 +8941,43 @@ function routingPage(part) {
   // one pools (provider.Group.Within, #3847)
   const GROUP_NEST = "A group among the models, and a model whose provider routes its accounts or keys other than Quota first, keeps its own routing: this group only picks between it and the others, weighing it by the account or key it would try first, then tries it whole in its own order. A group among the models left on Quota first is routed as this group is, unless this one goes In order, By weight or Manual.";
   const EFFORTS = ["low", "medium", "high", "xhigh", "max"]; // provider.Efforts
+  // a pause's amount (provider.PauseAfter; IsaacInJoy on X): the model is out
+  // once it has used so many tokens in the rule's hours. It is kept with the
+  // rule's conditions inside it, so an older magpie doesn't read the pause
+  // without its amount; here they are the rule's own, as any other rule's
+  const ruleIn = (r) => {
+    if (!r?.after || typeof r.after !== "object") return r;
+    const { tokens, cacheReads, typed: _, ...conds } = r.after;
+    return { ...r, ...conds, after: { tokens: Number.isFinite(tokens) ? tokens : 0, cacheReads: !!cacheReads } };
+  };
+  // counted a day, hours and days unset: its window is the whole day, kept
+  // for the zone whose day it is
+  const dayAmount = (r) => !!(r.after && (!r.time || r.time.from === r.time.to && !r.time.days?.length));
+  const COUNT_UNITS = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
+  // a count in the unit that says it whole: 100M, 1.5B, 123,456,789
+  const countText = (n) => {
+    const u = COUNT_UNITS.find(([d]) => n >= d);
+    return u && n % (u[0] / 1000) === 0 ? n / u[0] + u[1] : n.toLocaleString("en-US");
+  };
+  // a count as typed: 500K, 100m, 2B, 1亿 or 100,000,000; 0 for anything else
+  const countOf = (v) => {
+    const m = /^(\d+(?:[.,]\d+)?)\s*([kmbgt万萬亿億억]?)\s*(?:tokens?)?$/i.exec(String(v ?? "").replace(/[\uff10-\uff19]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)).replace(/[,，_\s](?=\d{3})/g, "").trim());
+    const n = m ? Math.round(+m[1].replace(",", ".") * ({ k: 1e3, m: 1e6, b: 1e9, g: 1e9, t: 1e12, 万: 1e4, 萬: 1e4, 亿: 1e8, 億: 1e8, 억: 1e8 }[m[2].toLowerCase()] || 1)) : 0;
+    return n >= 1 && n <= 1e15 ? n : 0;
+  };
+  // the rule as it is sent: its amount alone, and the whole day of this
+  // browser's zone when it has no hours
+  const ruleOut = (r) => {
+    const { after, ...rest } = r;
+    return after ? { ...rest, after: { tokens: after.tokens, cacheReads: !!after.cacheReads },
+      time: dayAmount(r) ? { from: "00:00", to: "00:00", days: [], zone: r.time?.zone || browserZone() } : r.time } : rest;
+  };
+  // to three figures, for what was used: 103M, not 102,934,117
+  const roughly = (n) => n < 1000 ? n : Number(n.toPrecision(3));
+  const amountText = (a, day, n = countText(a.tokens)) => t(day ? "after {n} tokens a day" : "after {n} tokens", { n }) + (a.cacheReads ? " · " + t("cache reads included") : "");
   // what a rule matches, in words
   function ruleText(r) {
+    r = ruleIn(r);
     const bits = [];
     if (r.tokens) bits.push(t("≥ {n} tokens", { n: r.tokens.toLocaleString(intlLang()) }));
     if (r.images) bits.push(t("has an image"));
@@ -8942,10 +8985,14 @@ function routingPage(part) {
     if (r.agents?.length) bits.push(r.agents.map((id) => ownNamed((state.clients || state.agents || []).find((a) => a.id === id))?.name || id).join(" / "));
     if (r.intent) bits.push(t("asks for “{intent}”", { intent: r.intent }));
     if (r.compact) bits.push(t("compacting"));
-    if (r.time) bits.push(timeText(r.time));
+    if (r.time && !dayAmount(r)) bits.push(timeText(r.time));
     if (r.folders?.length) bits.push(t("in {folders}", { folders: r.folders.join(" / ") }));
     if (r.exceptFolders?.length) bits.push(t("not in {folders}", { folders: r.exceptFolders.join(" / ") }));
     for (const c of r.where || []) bits.push(whereText(c));
+    if (r.after) {
+      const zone = r.time && dayAmount(r) ? zoneNote(r.time) : "";
+      bits.push(amountText(r.after, dayAmount(r)) + (zone ? ` (${zone})` : ""));
+    }
     return bits.join(" · ");
   }
   // a rule in a line: what it matches → the models it sends to, each
@@ -9076,7 +9123,7 @@ function routingPage(part) {
     const group = (g) => ({ ...g, id: String(g.id ?? ""), name: typeof g.name === "string" && g.name ? g.name : String(g.id ?? ""), first: typeof g.first === "string" ? g.first : "",
       members: ids(g.members), memberInfo: objs(g.memberInfo), holds: ids(g.holds), offers: ids(g.offers), shared: ids(g.shared), patterns: objs(g.patterns),
       match: opt(g.match, ids), matched: opt(g.matched, ids), off: opt(g.off, ids), fast: opt(g.fast, ids), ultra: opt(g.ultra, ids), standard: opt(g.standard, ids), levels: opt(g.levels, ids), weights: g.weights || g.weightTenths ? joinWeights(g.weights, g.weightTenths) : undefined, weightTenths: undefined, caps: opt(g.caps, capsOf), effortMaps: opt(g.effortMaps, effortMapsOf), groupEfforts: opt(g.groupEfforts, groupEffortsOf), keys: opt(g.keys, ids),
-      rules: opt(g.rules, (rs) => objs(rs).map((r) => ({ ...r, agents: opt(r.agents, ids), folders: opt(r.folders, ids), exceptFolders: opt(r.exceptFolders, ids), where: opt(r.where, objs) }))) });
+      rules: opt(g.rules, (rs) => objs(rs).map(ruleIn).map((r) => ({ ...r, agents: opt(r.agents, ids), folders: opt(r.folders, ids), exceptFolders: opt(r.exceptFolders, ids), where: opt(r.where, objs) }))) });
     const refs = (v) => objs(v).filter((m) => typeof m.id === "string");
     return { ...x, groups: objs(x.groups).filter((g) => typeof g.id === "string" && g.id).map(group),
       models: refs(x.models), deciders: refs(x.deciders), decisions: refs(x.decisions), pools: objs(x.pools), gatewayKeys: x.gatewayKeys == null ? null : refs(x.gatewayKeys),
@@ -9341,7 +9388,7 @@ function routingPage(part) {
     return true;
   };
   // editDraftOf: the editor's draft of g as it is now
-  const editDraftOf = (g) => ({ name: g.name, note: g.note || "", listedAs: g.listedAs || "", members: [...g.members], match: [...(g.match || [])], matched: [...(g.matched || [])], fast: [...(g.fast || [])], ultra: [...(g.ultra || [])], speed: g.speed || "", standard: [...(g.standard || [])], off: [...(g.off || [])], weights: { ...(g.weights || {}) }, caps: { ...(g.caps || {}) }, effortMaps: Object.fromEntries(Object.entries(g.effortMaps || {}).map(([id, m]) => [id, { ...m }])), groupEfforts: { ...(g.groupEfforts || {}) }, accounts: [...(g.accounts || [])], keys: [...(g.keys || [])], redact: g.redact || "", routing: g.routing || "", pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: sinkModeOf(g), waitFull: !!g.waitFull, unlists: !!g.unlists, firstToken: g.firstToken || 0, patience: g.patience || 0, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, effort: g.effort || "", levels: [...(g.levels || [])], rules: (g.rules || []).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })) });
+  const editDraftOf = (g) => ({ name: g.name, note: g.note || "", listedAs: g.listedAs || "", members: [...g.members], match: [...(g.match || [])], matched: [...(g.matched || [])], fast: [...(g.fast || [])], ultra: [...(g.ultra || [])], speed: g.speed || "", standard: [...(g.standard || [])], off: [...(g.off || [])], weights: { ...(g.weights || {}) }, caps: { ...(g.caps || {}) }, effortMaps: Object.fromEntries(Object.entries(g.effortMaps || {}).map(([id, m]) => [id, { ...m }])), groupEfforts: { ...(g.groupEfforts || {}) }, accounts: [...(g.accounts || [])], keys: [...(g.keys || [])], redact: g.redact || "", routing: g.routing || "", pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: sinkModeOf(g), waitFull: !!g.waitFull, unlists: !!g.unlists, firstToken: g.firstToken || 0, patience: g.patience || 0, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, effort: g.effort || "", levels: [...(g.levels || [])], rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })) });
   // offIn: the members of a group magpie found whose provider is switched
   // off (XYenon on Discord). magpie keeps them in the group so agents on it
   // aren't moved while one is off (#2671), but the gateway skips them, so a
@@ -11152,7 +11199,7 @@ function routingPage(part) {
       const d = await api("groups/draft", { text, lang: locale, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "", job, ...(before ? { before: goGroup(before) } : {}) }, null, ctl.signal);
       if (gSmartAbort !== ctl) return; // cancelled or closed meanwhile
       // again: the ask a model picked in the draft's Drafted by asks again
-      if (d.group) d.group = { ...d.group, weights: joinWeights(d.group.weights, d.group.weightTenths), weightTenths: undefined };
+      if (d.group) d.group = { ...d.group, ...(Array.isArray(d.group.rules) ? { rules: d.group.rules.map(ruleIn) } : {}), weights: joinWeights(d.group.weights, d.group.weightTenths), weightTenths: undefined };
       gSmart = { ...(was.of ? { of: was.of } : {}), draft: d, asked: before ? was.asked : text, again: { text, before } };
       smartMore.value = "";
     } catch (e) {
@@ -11239,7 +11286,7 @@ function routingPage(part) {
     gSmart = null;
     gSmartFlow = null;
     gMorph = [SMART_SLOT, ""];
-    gEdit = { id: "", draft: { name: g.name, slug: freeId(g.id), members: [...g.members], match: [], matched: [], fast: [], ultra: [], off: [], weights: { ...(g.weights || {}) }, routing: g.routing || "", affinity: "", rules: (g.rules || []).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })), classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], effort: "", levels: [] } };
+    gEdit = { id: "", draft: { name: g.name, slug: freeId(g.id), members: [...g.members], match: [], matched: [], fast: [], ultra: [], off: [], weights: { ...(g.weights || {}) }, routing: g.routing || "", affinity: "", rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })), classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], effort: "", levels: [] } };
     renderGroups();
     const ed = gList.querySelector(".rt-gedit");
     if (ed && window.scrollOnPurpose?.(ev)) ed.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -11441,7 +11488,10 @@ function routingPage(part) {
   // planFact: the one thing that put r where it is in the preview
   function planFact(r, i, routing, out) {
     const now = Date.now(), inD = (s) => s && known0(s) && Date.parse(s) > now ? dur(Date.parse(s) - now) : "";
-    if (r.paused) return t("paused");
+    if (r.paused) {
+      const d = r.after && !r.after.unread && inD(r.after.until);
+      return r.after?.unread ? t("usage not known") : d ? t("used up · back in {d}", { d }) : t("paused");
+    }
     if (r.rest) {
       const d = inD(r.rest.until);
       return r.rest.why === "rate" ? (d ? t("rate limited · back in {d}", { d }) : t("rate limited")) : (d ? t("resting · back in {d}", { d }) : t("resting"));
@@ -13066,7 +13116,7 @@ function routingPage(part) {
     if (groupDirty() && !(await confirmDiscard())) return;
     const g = tp.group;
     gSel = null;
-    gEdit = { id: "", draft: { name: tplName(tp), slug: g.id, members: [...g.members], match: [], matched: [], fast: [], ultra: [], off: [], routing: g.routing || "", affinity: "", rules: (g.rules || []).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [], exceptFolders: [], where: (r.where || []).map((c) => ({ ...c })), time: null })), classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], effort: "", levels: [], template: tp.kind } };
+    gEdit = { id: "", draft: { name: tplName(tp), slug: g.id, members: [...g.members], match: [], matched: [], fast: [], ultra: [], off: [], routing: g.routing || "", affinity: "", rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [], exceptFolders: [], where: (r.where || []).map((c) => ({ ...c })), time: null })), classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], effort: "", levels: [], template: tp.kind } };
     renderGroups();
     const ed = gList.querySelector(".rt-gedit");
     if (ed && window.scrollOnPurpose?.(ev)) ed.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -14770,7 +14820,7 @@ function routingPage(part) {
     // from the draft, as a Manual group's pick is on its card
     const firstNow = () => (g && !g.auto && groups?.groups.find((x) => x.id === g.id)?.first) || "";
     const jumpTo = g && !g.auto ? (r) => jumpInGroup(g.id, planAccount(r), (r.kind !== "provider" && r.who ? whoOnly(r) : "") || r.name || r.provider) : null;
-    const gPlan = groupPlanBox(() => ({ id: idOf(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => d.members.includes(x)), fast: d.fast.filter((x) => d.members.includes(x)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => d.members.includes(x))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r)) }), jumpTo);
+    const gPlan = groupPlanBox(() => ({ id: idOf(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => d.members.includes(x)), fast: d.fast.filter((x) => d.members.includes(x)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => d.members.includes(x))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo);
     planSoon = gPlan.soon;
     gPlanRefresh = gPlan.refresh;
     rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => { d.routing = v; rHint.textContent = gHint(v); drawFig(); draw(); drawRules(); drawSink(); drawWaitFull(); }), rHint, rFig, gPlan.box);
@@ -15069,13 +15119,16 @@ function routingPage(part) {
     // a rule with nothing to match by can't be saved (provider.cleanRules
     // refuses it too): one Save refused for it says so under it, with the
     // way out, until it has a condition or is removed
-    const bareRule = (r) => r.pause ? !condSet(r, "time") && !condSet(r, "agents") && !r.folders?.length && !r.exceptFolders?.length
+    const bareRule = (r) => r.pause ? !condSet(r, "time") && !condSet(r, "after") && !condSet(r, "agents") && !r.folders?.length && !r.exceptFolders?.length
       : !COND_KINDS.some(([k]) => condSet(r, k));
     const refused = new WeakSet();
+    // an amount whose box doesn't read as a count: never saved without it,
+    // which would pause the model for the whole of the hours
+    const noAmount = (r) => !!r.after && !(r.after.tokens > 0);
     // what a rule can hold, in the order a rule reads: [kind, its name in
     // the menu, whether a pause takes it]. A pause holds by hours, days,
-    // agents and folders only: the others are about a request, and a pause
-    // keeps the model out of every one.
+    // agents, folders and a token limit of its own only: the others are
+    // about a request, and a pause keeps the model out of every one
     const COND_KINDS = [
       ["intent", "asks for", false],
       ["message", "Message text", false],
@@ -15091,24 +15144,30 @@ function routingPage(part) {
       ["folders", "in folder", true],
       ["exceptFolders", "not in folder", true],
       ["time", "Hours and days", true],
+      ["after", "Token limit", "only"],
     ];
+    const takes = (r, p) => r.pause ? !!p : p !== "only";
     // the field of a kind's conditions in the rule's where
     const KIND_FIELD = { tokens: "tokens", effort: "effort", agents: "agent", subagent: "subagent", refused: "refused", message: "message", system: "system", last: "last" };
     const keepWhere = (c) => c.field === "subagent" || c.field === "refused" || (String(c.value ?? "").trim() && !(c.field === "tokens" && !(+c.value > 0)));
     const condSet = (r, k) => {
       const c = KIND_FIELD[k] && whereOf(r, KIND_FIELD[k]);
       if (c && keepWhere(c)) return true;
-      return k === "time" ? !!(r.time && (r.time.from || r.time.to || r.time.days?.length))
+      if (k === "after") return r.after?.tokens > 0;
+      return k === "time" ? !!(r.time && !dayAmount(r) && (r.time.from || r.time.to || r.time.days?.length))
         : !(k in condNone) ? false : Array.isArray(r[k]) ? r[k].length > 0 : !!r[k];
     };
     // a condition taken off is the value saved for none, as before
-    const condNone = { intent: "", tokens: 0, images: false, effort: "", compact: false, agents: [], folders: [], exceptFolders: [], time: null };
+    const condNone = { intent: "", tokens: 0, images: false, effort: "", compact: false, agents: [], folders: [], exceptFolders: [], time: null, after: null };
     const addCond = (r, k) => {
       // a new rule's intent box left empty gives way to the condition
       // picked instead (MinglunZhu on X: hours took an × and a +)
       if (k !== "intent" && !r.intent?.trim()) openedOf(r).delete("intent");
       openedOf(r).add(k);
       if (k === "images" || k === "compact") r[k] = true;
+      // hours for an amount counted a day: they start empty, not at midnight
+      if (k === "time" && dayAmount(r)) r.time = null;
+      if (k === "after") r.after = r.after || { tokens: 0, cacheReads: false };
       if (k === "subagent" || k === "refused") setWhere(r, k, { op: "is" });
       if (TEXT_FIELDS.includes(k) && !whereOf(r, k)) setWhere(r, k, { op: "contains", value: "" });
       if (k === "intent" && !d.classifier && deciders.length) d.classifier = deciders[0].id;
@@ -15120,6 +15179,7 @@ function routingPage(part) {
       // the pill's own: the rule's field when it is set, else the field's
       // first condition (one more, from the CLI, keeps its own pill)
       const own = k in condNone && (Array.isArray(r[k]) ? r[k].length > 0 : !!r[k]);
+      if (k === "after" && dayAmount(r) && !openedOf(r).has("time")) r.time = null; // the whole day was the amount's
       if (k in condNone) r[k] = Array.isArray(condNone[k]) ? [] : condNone[k];
       if (KIND_FIELD[k] && !own) setWhere(r, KIND_FIELD[k], null);
       focusCond = { r, k: "+" };
@@ -15127,13 +15187,14 @@ function routingPage(part) {
     };
     // a text box as wide as what is in it (or its placeholder), measured
     // in the box's own font (a phone's page sets inputs at 16px), between
-    // 6 and 44 columns; a box not yet on the page is measured once it is
+    // 6 and 44 columns; a box not yet on the page is measured once it is.
+    // Its digits are tabular, each as wide as a 0, a 1 as well
     const fitCanvas = document.createElement("canvas").getContext("2d");
     const fitBox = (b) => {
       const s = b.value || b.placeholder || "";
       const cs = getComputedStyle(b.isConnected ? b : document.body);
       fitCanvas.font = `${b.isConnected ? cs.fontSize : "12px"} ${cs.fontFamily}`;
-      const w = Math.ceil(fitCanvas.measureText(s).width) + 8; // its 2px sides, and room for the caret so the text never scrolls in its box
+      const w = Math.ceil(fitCanvas.measureText(s.replace(/\d/g, "0")).width) + 8; // its 2px sides, and room for the caret so the text never scrolls in its box
       b.style.width = `clamp(6ch, ${w}px, 44ch)`;
       if (!b.isConnected) requestAnimationFrame(() => { if (b.isConnected) fitBox(b); });
     };
@@ -15207,11 +15268,12 @@ function routingPage(part) {
       d.rules.forEach((r, i) => {
         const row = el("div", "rt-rule" + (r.pause ? " pause" : ""));
         const line = el("div", "rt-line when");
-        const shown = (k, pauses) => (pauses || !r.pause) && (condSet(r, k) || openedOf(r).has(k));
+        const shown = (k, pauses) => takes(r, pauses) && (condSet(r, k) || openedOf(r).has(k));
         const kinds = COND_KINDS.filter(([k, , p]) => shown(k, p)).map(([k]) => k);
         const mine = focusCond?.r === r ? focusCond.k : null;
         // the where conditions a pill shows; any other is drawn on its own
         const inPill = new Set();
+        let drawAmount = null; // the token limit's words, which follow the hours
         // how a pill compares (aipha2025 on X), picked in the app's menu
         const opBtn = (text, options, value, onPick) => {
           const b = el("button", "rt-op", text);
@@ -15553,6 +15615,47 @@ function routingPage(part) {
           wrap("time", tm, dayBtn, zoneTag);
           if (mine === "time") focus = () => tFrom.focus({ preventScroll: true });
         }
+        // a pause's token limit: the model stays until it has used so many
+        // in the rule's hours, or in a day when it has none. The box stands
+        // where the number is in the words, and beside it whether cache
+        // reads count
+        if (kinds.includes("after")) {
+          const a = r.after || (r.after = { tokens: 0, cacheReads: false });
+          const am = el("span", "rt-cond am");
+          am.onclick = (e) => { if (e.target === am || e.target.tagName === "SPAN") ai.focus({ preventScroll: true }); };
+          const ai = input(a.typed ?? (a.tokens ? countText(a.tokens) : ""), "100M");
+          ai.maxLength = 24;
+          ai.autocomplete = "off";
+          ai.setAttribute("aria-label", t("Token limit"));
+          const pre = el("span"), post = el("span"), zoneTag = el("span", "rt-zone");
+          const readsBtn = el("button", "rt-cond");
+          readsBtn.type = "button";
+          drawAmount = () => {
+            const day = !condSet(r, "time");
+            t(day ? "after {n} tokens a day" : "after {n} tokens", { n: "\n" }).split("\n").forEach((x, i) => setText([pre, post][i], x.trim()));
+            pre.hidden = !pre.textContent;
+            post.hidden = !post.textContent;
+            am.classList.toggle("on", a.tokens > 0);
+            am.classList.toggle("bad", !a.tokens && (!!ai.value.trim() || refused.has(r)) && document.activeElement !== ai);
+            am.title = t(a.cacheReads ? "Counted from magpie's usage: every call to this model, from any agent, key or group, its uncached input, output, cache writes and cache reads"
+              : "Counted from magpie's usage: every call to this model, from any agent, key or group, its uncached input, output and cache writes");
+            setText(readsBtn, t(a.cacheReads ? "cache reads included" : "cache reads left out"));
+            readsBtn.classList.toggle("on", a.cacheReads);
+            // whose day it is, when that is another's than the server's
+            setText(zoneTag, day && r.time?.from ? zoneNote(r.time) : "");
+            zoneTag.hidden = !zoneTag.textContent;
+          };
+          ai.oninput = () => { a.typed = ai.value; a.tokens = countOf(ai.value); fitBox(ai); warn(); };
+          ai.onblur = () => { if (a.tokens) { ai.value = countText(a.tokens); delete a.typed; fitBox(ai); } warn(); };
+          ai.onkeydown = (e) => e.stopPropagation();
+          readsBtn.onclick = (ev) => pickFrom("", readsBtn, ev, [
+            { value: "", label: t("cache reads left out") }, { value: "yes", label: t("cache reads included") },
+          ], (v) => { a.cacheReads = !!v; warn(); }, a.cacheReads ? "yes" : "");
+          fitBox(ai);
+          am.append(pre, ai, post);
+          wrap("after", am, readsBtn, zoneTag);
+          if (mine === "after") focus = () => ai.focus({ preventScroll: true });
+        }
         // a condition no pill shows (a second on one field, typed in the
         // CLI): said in words, and taken off by its ×
         for (const c of (r.where || []).filter((c) => !inPill.has(c) && (c.field === "subagent" || c.field === "refused" || String(c.value ?? "").trim()))) {
@@ -15568,7 +15671,7 @@ function routingPage(part) {
         }
         // the quiet + that adds a condition: what the rule doesn't show yet,
         // in the app's menu; said in words while the rule has none
-        const free = COND_KINDS.filter(([k, , p]) => (p || !r.pause) && !kinds.includes(k));
+        const free = COND_KINDS.filter(([k, , p]) => takes(r, p) && !kinds.includes(k));
         if (free.length) {
           const add = el("button", "rt-addc" + (kinds.length ? "" : " wide"));
           add.type = "button";
@@ -15689,10 +15792,11 @@ function routingPage(part) {
         // WebKit laid the page out with the others gone for a moment, and
         // the Save the reader was pressing moved from under the pointer
         const warn = () => {
+          drawAmount?.();
           need.hidden = !(refused.has(r) && bareRule(r));
-          setText(need, need.hidden ? "" : t(r.pause ? "A pause needs hours, days, agents or folders. Add one with its +, or remove the rule from its ⋯ menu" : "This rule has no condition. Add one with its +, or remove the rule from its ⋯ menu"));
+          setText(need, need.hidden ? "" : t(r.pause ? "A pause needs hours, days, agents, folders or a token limit. Add one with its +, or remove the rule from its ⋯ menu" : "This rule has no condition. Add one with its +, or remove the rule from its ⋯ menu"));
           const bits = [], uses = rUses(r);
-          if (r.pause) bits.push(t("left out of the group then: not tried, not a fallback"));
+          if (r.pause) bits.push(t(r.after ? "left out of the group once they are used: not tried, not a fallback" : "left out of the group then: not tried, not a fallback"));
           // each model the rule names, by name when it names more than one
           for (const u of r.pause ? [] : uses) {
             const m = infoOf(u), of = (s) => bits.push(uses.length > 1 ? `${memberName(u)}: ${s}` : s);
@@ -15719,8 +15823,11 @@ function routingPage(part) {
             delete r.more;
             Object.assign(r, { tokens: 0, images: false, effort: "", intent: "", compact: false, useEffort: "" });
             r.where = (r.where || []).filter((c) => c.field === "agent");
-            for (const [k, , p] of COND_KINDS) if (!p) openedOf(r).delete(k);
+          } else if (r.after) {
+            if (dayAmount(r)) r.time = null;
+            r.after = null;
           }
+          for (const [k, , p] of COND_KINDS) if (!takes(r, p)) openedOf(r).delete(k);
           drawRules();
         };
         if (r.pause) {
@@ -16082,7 +16189,7 @@ function routingPage(part) {
         const from = clockOf(w.from), to = clockOf(w.to);
         if (!from || !to) return true;
         w.from = from; w.to = to;
-        return from === to && !w.days?.length;
+        return from === to && !w.days?.length && !r.after;
       });
       if (badTime >= 0) {
         const w = d.rules[badTime].time;
@@ -16093,6 +16200,7 @@ function routingPage(part) {
       // a condition left without its value is none (an emptied box): prune on
       // a shallow copy so failed validation never detaches live rule inputs
       const cleanRules = d.rules.map((r) => {
+        r = ruleOut(r);
         if (!r.where) return r;
         const w = r.where.filter(keepWhere);
         if (w.length) return { ...r, where: w };
@@ -16112,7 +16220,14 @@ function routingPage(part) {
         const n = d.rules.indexOf(bares[0]);
         focusCond = { r: bares[0], k: "+" };
         drawRules();
-        return status(t(bares[0].pause ? "Rule {n}: a pause needs hours, days, agents or folders. Add one with its +, or remove the rule from its ⋯ menu" : "Rule {n} has no condition. Add one with its +, or remove the rule from its ⋯ menu", { n: n + 1 }), "warn");
+        return status(t(bares[0].pause ? "Rule {n}: a pause needs hours, days, agents, folders or a token limit. Add one with its +, or remove the rule from its ⋯ menu" : "Rule {n} has no condition. Add one with its +, or remove the rule from its ⋯ menu", { n: n + 1 }), "warn");
+      }
+      const unsaid = d.rules.findIndex(noAmount);
+      if (unsaid >= 0) {
+        refused.add(d.rules[unsaid]);
+        focusCond = { r: d.rules[unsaid], k: "after" };
+        drawRules();
+        return status(t("Rule {n}: a token limit is a count above 0, as 500K, 100M or 2B", { n: unsaid + 1 }), "warn");
       }
       if (d.rules.some((r) => r.intent) && !d.classifier) return status(t("Choose the model that tells which intent a message is"), "warn");
       if (d.effort === "auto" && !d.classifier) return status(t("Choose the model that rates how hard a turn is"), "warn");
