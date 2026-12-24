@@ -158,7 +158,7 @@ func TestPluginLoginToAnAccount(t *testing.T) {
 func fakeCoHome(t *testing.T) context.Context {
 	t.Helper()
 	bun := testenv.Bun(t)
-	home := t.TempDir()
+	home := testenv.TempDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))

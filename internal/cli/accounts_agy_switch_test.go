@@ -19,7 +19,7 @@ import (
 // agy-cli's id) or not, and two of its accounts, a@x.com first.
 func agyCLIHome(t *testing.T, added bool) {
 	t.Helper()
-	home := t.TempDir()
+	home := testenv.TempDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))

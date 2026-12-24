@@ -17,7 +17,7 @@ import (
 // provider's id, as a built-in subscription's.
 func TestAccountsOfAPlugin(t *testing.T) {
 	bun := testenv.Bun(t)
-	home := t.TempDir()
+	home := testenv.TempDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
