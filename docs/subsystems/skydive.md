@@ -34,6 +34,14 @@ environment is stripped of keys (`TestSpawnKeepsKeysOut`). It is a process of
 its own since macOS reads the Screen Recording grant once a process, and a
 hung capture can then be ended without the app.
 
+Whoever starts the engine holds its stdin, and with it the screen and the
+keys. So it runs only where macOS holds another process responsible for it
+(`proc.AnswersForItself`), as the app is for its own: it then has that one's
+grants and no more. Opened through macOS (`open magpie.app --args
+skydive-engine`) or started to answer for itself, it would have magpie's
+grants, and it ends at once (`TestEngineTakesNoOrdersOnItsOwn`). A trial by
+hand is started from a terminal or by the app, not through `open`.
+
 `/api/skydive…` answers only the app's own windows (`skydiveDesk.from`,
 `appPageOnly`): not a browser's page, `magpie web` or another computer
 (`TestSkydiveOnlyInItsWindow`).

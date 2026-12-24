@@ -52,3 +52,13 @@ func ChildrenAnswerToStarter() bool {
 	}()
 	return Responsible(cmd.Process.Pid) == self
 }
+
+// AnswersForItself reports whether macOS holds this process responsible for
+// itself, so that a grant it uses is one given to its own program: an app
+// opened from the Finder, or anything one has macOS open. A child started
+// the plain way answers to its starter, and has only what that was given.
+// True as well where Responsible can't tell.
+func AnswersForItself() bool {
+	r := Responsible(os.Getpid())
+	return r == 0 || r == os.Getpid()
+}
