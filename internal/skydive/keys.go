@@ -3,6 +3,7 @@ package skydive
 import (
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -270,4 +271,23 @@ func keystrokes(text string) []keystroke {
 		}
 	}
 	return out
+}
+
+// An app that has the user's input method takes up the plain keyboard a
+// moment after it is switched to: of a text typed at once the first
+// characters were lost or came twice, up to 5ms after and not 10ms after.
+const plainTaken = 50 * time.Millisecond
+
+// typeText types the text with the plain keyboard. plain switches to it, and
+// back, and says whether the user had another.
+func typeText(text string, plain func(on bool) bool, press func(keystroke), wait func(time.Duration)) {
+	switched := plain(true)
+	defer plain(false)
+	if switched {
+		wait(plainTaken)
+	}
+	for _, k := range keystrokes(text) {
+		press(k)
+		wait(time.Millisecond)
+	}
 }

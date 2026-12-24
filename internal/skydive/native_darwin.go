@@ -211,9 +211,7 @@ func (m *mac) Key(k Key, down bool, mods Mod) error {
 }
 
 func (m *mac) Type(text string) error {
-	C.sdPlainKeyboard(1)
-	defer C.sdPlainKeyboard(0)
-	for _, k := range keystrokes(text) {
+	typeText(text, func(on bool) bool { return C.sdPlainKeyboard(flag(on)) != 0 }, func(k keystroke) {
 		if k.key != "" {
 			code := C.uint16_t(namedKeys[k.key])
 			C.sdKey(code, 1, 0, 0)
@@ -221,8 +219,7 @@ func (m *mac) Type(text string) error {
 		} else {
 			C.sdType((*C.uint16_t)(unsafe.Pointer(&k.text[0])), C.int(len(k.text)))
 		}
-		time.Sleep(time.Millisecond)
-	}
+	}, time.Sleep)
 	return nil
 }
 

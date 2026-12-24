@@ -1,8 +1,11 @@
 package skydive
 
 import (
+	"fmt"
 	"slices"
 	"testing"
+	"time"
+	"unicode/utf16"
 )
 
 func TestKeyNamed(t *testing.T) {
@@ -108,6 +111,32 @@ func TestTypedACharacterAnEvent(t *testing.T) {
 	for _, k := range got {
 		if _, ok := namedKeys[k.key]; k.key != "" && !ok {
 			t.Errorf("no key %q", k.key)
+		}
+	}
+}
+
+// An app with the user's input method takes up the plain keyboard a moment
+// after the switch: "ilse.baumgart@…" typed at once came out without its
+// "au", in one of six runs of a form. Nothing is waited for without one.
+func TestTypedOnceTheKeyboardIsTaken(t *testing.T) {
+	for _, other := range []bool{true, false} {
+		var did []string
+		typeText("a\n", func(on bool) bool {
+			did = append(did, fmt.Sprint("plain ", on))
+			return other
+		}, func(k keystroke) {
+			did = append(did, "press "+k.key+string(utf16.Decode(k.text)))
+		}, func(d time.Duration) {
+			if d >= 10*time.Millisecond {
+				did = append(did, "wait")
+			}
+		})
+		want := []string{"plain true", "wait", "press a", "press return", "plain false"}
+		if !other {
+			want = slices.Delete(want, 1, 2)
+		}
+		if !slices.Equal(did, want) {
+			t.Errorf("another keyboard %v: %q, want %q", other, did, want)
 		}
 	}
 }

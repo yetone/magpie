@@ -1192,9 +1192,10 @@ int sdKeyFor(uint32_t ch, int *shift) {
 }
 
 // while text is typed no input method composes with it: the keyboard is
-// the plain one, and the user's own is put back after
-void sdPlainKeyboard(int on) {
+// the plain one, and the user's own is put back after; whether it was switched
+int sdPlainKeyboard(int on) {
 	static TISInputSourceRef was;
+	__block int did = 0;
 	onMain(^{
 		if (on) {
 			if (was) return;
@@ -1205,15 +1206,19 @@ void sdPlainKeyboard(int on) {
 				return;
 			}
 			TISInputSourceRef plain = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
-			if (plain && TISSelectInputSource(plain) == noErr) was = now;
-			else CFRelease(now);
+			if (plain && TISSelectInputSource(plain) == noErr) {
+				was = now;
+				did = 1;
+			} else CFRelease(now);
 			if (plain) CFRelease(plain);
 		} else if (was) {
 			TISSelectInputSource(was);
 			CFRelease(was);
 			was = NULL;
+			did = 1;
 		}
 	});
+	return did;
 }
 
 #pragma mark drawings
