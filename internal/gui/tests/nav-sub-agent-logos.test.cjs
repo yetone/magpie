@@ -23,7 +23,8 @@ const lib = {
   instructions: { agents: [], sets: [] }, foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
 };
 
-function serve(lang, theme) {
+// read: what the library's answer waits for
+function serve(lang, theme, read) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -32,7 +33,7 @@ function serve(lang, theme) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme } });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { url: "http://127.0.0.1:3425", running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
-    if (url.pathname === "/api/library") return json(lib);
+    if (url.pathname === "/api/library") { await read; return json(lib); }
     if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.3.0", plugins: [], movable: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname.startsWith("/api/")) return json({});
@@ -74,11 +75,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", serve(lang, theme));
+      const read = Promise.withResolvers();
+      await page.route("**/*", serve(lang, theme, read.promise));
       await page.goto("http://magpie.test/");
       await page.waitForSelector("#nav button.on");
       await page.locator('#nav button[data-view="library"]').click();
       await page.waitForFunction(() => window.NAV_SUB_IC && document.querySelectorAll('.nav-sub[data-view="library"]:not(.leaving) .nav-s').length >= 10);
+      // Pi's tab comes with the library, which answers after the first list
+      // here, as on a loaded machine: the rows are read once it is listed
+      read.resolve();
+      await page.waitForFunction(() => {
+        const tabs = [...document.querySelectorAll("#view-library .lib-tabs > button")];
+        return tabs.some((b) => b.dataset.seg === "pi") && document.querySelectorAll('.nav-sub[data-view="library"]:not(.leaving) .nav-s').length === tabs.length;
+      });
       await page.waitForFunction(() => [...document.querySelectorAll(".nav-sub, .nav-sub *")].every((e) => e.getAnimations().every((a) => a.playState !== "running")));
 
       const rows = await page.evaluate(() => {

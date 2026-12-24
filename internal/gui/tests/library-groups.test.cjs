@@ -20,14 +20,15 @@ const lib = {
   servers: Array.from({ length: 30 }, (_, i) => ({ name: `server-${i + 1}`, transport: "stdio", command: "npx", args: ["fs-mcp"], agents: ["codex"] })),
 };
 
-function server(lang) {
+// read: what the library's answer waits for
+function server(lang, read) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
-    if (url.pathname === "/api/library") return json(lib);
+    if (url.pathname === "/api/library") { await read; return json(lib); }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
@@ -65,11 +66,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", server(lang));
+      const read = Promise.withResolvers();
+      await page.route("**/*", server(lang, read.promise));
       await page.goto("http://magpie.test/");
       await page.waitForSelector("#nav button.on");
       await page.locator('#nav button[data-view="library"]').click();
-      await page.locator("#side .nav-sub:not(.leaving) .nav-s").first().waitFor();
+      // the list is drawn before the library is read, and Pi's tab comes
+      // with it (client.js hasPi): the answer comes after the first list
+      // here, as on a loaded machine, and the rows are counted once the
+      // sidebar has every tab of the strip
+      await page.waitForFunction(() => document.querySelector("#side .nav-sub:not(.leaving) .nav-sl"));
+      read.resolve();
+      await page.waitForFunction(() => {
+        const tabs = [...document.querySelectorAll("#view-library .lib-tabs > button")];
+        return tabs.some((b) => b.dataset.seg === "pi") && document.querySelectorAll("#side .nav-sub:not(.leaving) .nav-s").length === tabs.length;
+      });
       return { page, context, errors };
     };
 
@@ -77,7 +88,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       AGENTS = [agent("codex", "Codex"), agent("pi", "Pi")];
       const { page, context, errors } = await open(lang, 1100);
       t.after(() => context.close());
-      await page.waitForFunction(() => document.querySelector("#side .nav-sub .nav-sl"));
       const rows = await order(page);
       assert.equal(rows.length, 17, rows.join(","));
       assert.deepEqual(rows.filter((x) => x[0] === "#"), ["#" + a, "#" + b, "#" + c]);
@@ -104,10 +114,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       AGENTS = [agent("codex", "Codex"), agent("pi", "Pi")];
       const { page, context } = await open("en", 1100);
       t.after(() => context.close());
-      await page.waitForFunction(() => document.querySelector("#side .nav-sub .nav-sl"));
       // Claude plugins and Pi packages hidden: "One agent" has nothing to list
       await page.evaluate(() => { for (const b of document.querySelectorAll("#view-library .lib-tabs button")) if (["plugins", "pi"].includes(b.dataset.seg)) b.hidden = true; navSubs(); });
-      await page.waitForFunction(() => !document.querySelector("#side .nav-sub .nav-s[data-of]") || document.querySelectorAll("#side .nav-sub .nav-s").length === 12);
+      await page.waitForFunction(() => document.querySelectorAll("#side .nav-sub .nav-s").length === 12);
       assert.deepEqual(await heads(page), ["Every agent", "magpie"]);
       // one section left: no names at all
       await page.evaluate(() => { for (const b of document.querySelectorAll("#view-library .lib-tabs button")) if (["rtk", "bili", "ctxmode"].includes(b.dataset.seg)) b.hidden = true; navSubs(); });
