@@ -129,6 +129,13 @@ func (x *Exporter) enabled() bool {
 	return err == nil && config.Enabled
 }
 
+// transcriptTells is whether an agent's own transcript holds its calls of
+// this kind: its turns, and omp's requests for a title, each of which it
+// keeps as a model_usage entry (sessions' traces read it).
+func transcriptTells(agent, kind string) bool {
+	return kind == "" || agent == "omp" && kind == "title"
+}
+
 // Ledger offers a usage row. One of a request the gateway sent as spans
 // (Watched), or a local agent's turn its own transcript sends, is passed
 // over.
@@ -148,7 +155,7 @@ func (x *Exporter) Ledger(r Record) {
 	if session == "" {
 		session = r.Session
 	}
-	if r.Local && r.CallerKeyID == "" && r.Via == "" && r.Kind == "" && e.sessionObserved(r.Agent, session, config) {
+	if r.Local && r.CallerKeyID == "" && r.Via == "" && transcriptTells(r.Agent, r.Kind) && e.sessionObserved(r.Agent, session, config) {
 		return
 	}
 	e.offerWith(r, nil, config)

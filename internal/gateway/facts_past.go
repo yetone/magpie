@@ -419,7 +419,7 @@ func (t *factsTalk) last(past *factsRead, el []byte) (bodyFacts, bool) {
 		now.dir, now.git = place.dir, place.git
 	}
 	now.read(msgs, true)
-	f := bodyFacts{turn: now.turn, within: now.within, dir: strings.Clone(now.dir), git: strings.Clone(now.git), compact: compacting(req), summary: now.summary}
+	f := bodyFacts{turn: now.turn, within: now.within, dir: strings.Clone(now.dir), git: strings.Clone(now.git), compact: compacting(req), title: titling(req), summary: now.summary}
 	if !f.summary {
 		f.summary, _ = compactedAt(req)
 	}

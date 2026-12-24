@@ -135,6 +135,8 @@ func conversationTurn(proto provider.Protocol, input, output []byte) sessions.Ga
 		t.Model = q.Model
 		if compacting(q) {
 			t.Kind = KindCompact
+		} else if titling(q) {
+			t.Kind = KindTitle
 		}
 		if q.System != "" {
 			t.Input = append(t.Input, sessions.Part{Role: "system", Kind: "context", Name: "System prompt", Text: q.System})

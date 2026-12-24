@@ -63,6 +63,10 @@ func (g *factsGrown) words() string {
 		return ""
 	case 7:
 		return "<system-reminder>\n" + plain + "\n</system-reminder>"
+	case 8:
+		return titleFork + " " + plain
+	case 9:
+		return titleSystems[n%len(titleSystems)] + " " + plain
 	}
 	return plain
 }

@@ -3794,6 +3794,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	if call.Kind == "" && (factsOf(from, plain).compact || unaryCompact(r)) {
 		call.Kind = KindCompact
 	}
+	// one naming its conversation is recorded as the title it is: dsh's
+	// says so nowhere but in its prompt, and read as a turn (cxzlw on
+	// Discord)
+	if call.Kind == "" && factsOf(from, plain).title {
+		call.Kind = KindTitle
+	}
 	// Claude Code's auto mode classifier and AgentSummary name themselves
 	// nowhere: told by their content, recorded as inferred
 	if call.Kind == "" {

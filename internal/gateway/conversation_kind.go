@@ -28,8 +28,8 @@ const KindSubagent = "subagent"
 // its usage row is (requestCallKind, a compaction asked on
 // /responses/compact, inferredKind), a Claude Code subagent's turn, or a
 // Claude Code helper's (observedKind); "" for a turn the user asked. Codex's
-// turns on Luna Reserve are the user's. A compaction told by its content
-// is conversationTurn's, which has the request parsed.
+// turns on Luna Reserve are the user's. A compaction or a title told by its
+// content is conversationTurn's, which has the request parsed.
 func conversationKind(r *http.Request, proto provider.Protocol, body []byte) string {
 	k := requestCallKind(r.Header, requestSessionMetadata(r.Header, body))
 	if k == "luna_reserve" {
@@ -54,8 +54,8 @@ func conversationKind(r *http.Request, proto provider.Protocol, body []byte) str
 
 // asideTurn is sessions.GatewayAside: whether a turn recorded before turns
 // had a Kind was a call the agent made for itself, told by its request as
-// the record keeps it: a compaction, Claude Code's auto mode check or
-// AgentSummary, or a Claude Code call with no tools (a title, a
+// the record keeps it: a compaction, a title, Claude Code's auto mode check
+// or AgentSummary, or a Claude Code call with no tools (a title, a
 // suggestion). What told the others apart (headers) wasn't recorded.
 func asideTurn(t sessions.GatewayTurn) bool {
 	req := &Request{}
@@ -85,7 +85,7 @@ func asideTurn(t sessions.GatewayTurn) bool {
 			req.Messages = append(req.Messages, Message{Role: role, Parts: []Part{part}})
 		}
 	}
-	if compacting(req) || agentSummaryReq(req) {
+	if compacting(req) || titling(req) || agentSummaryReq(req) {
 		return true
 	}
 	if !tools && autoModeClassifier(req) {

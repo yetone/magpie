@@ -2732,6 +2732,15 @@ recorded the relayed helpers unmarked (recih, #7852). The header counts
 only on a magpie's request, so a direct one that sets it is not taken for
 Claude Code's.
 
+An agent's request to name its conversation is told the same way, by the
+prompt it opens with (`titling`, titling.go): DeepSeek Harness's, OpenCode's,
+Qwen Code's and omp's say nowhere else what they are for. The row's Kind is
+`title`, under the Title purpose with Codex's own, which names itself in a
+header. A prompt quoted by the user, or more than `compactLead` bytes into
+the system prompt, stays a turn. The fact is read with the compaction's
+(`bodyFacts`), and marks the kept conversation's turn too. Another agent's
+title prompt goes into `titleSystems`, copied from its release.
+
 A requests page also holds `BigWrite` (big_write.go): the gateway-served
 row that wrote the most to the cache, kept per chunk (`chunkPart.big`) and
 merged as the cells are. Rows read from session files have no request to

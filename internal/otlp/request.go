@@ -62,7 +62,7 @@ func (x *Exporter) Begin(q usage.Request) usage.Watch {
 	if !x.enabled() {
 		return nil
 	}
-	candidate := q.Kind == "" && q.Plain
+	candidate := transcriptTells(q.Agent, q.Kind) && q.Plain
 	if candidate && x.Session(q.Agent, q.Session) {
 		return nil
 	}
