@@ -90,14 +90,26 @@ func ante(home string) *Agent { return anteAt(here(home)) }
 func anteIn(at place) *Agent { return anteAt(at) }
 
 // anteAt is Ante with its home at at.home, reaching the gateway as at does.
+//
+// Each change is one write of each file: the catalog before the settings
+// that name its provider and its model, and Disconnect the other way round.
 func anteAt(at place) *Agent {
 	dir := anteDir(at)
-	path := filepath.Join(dir, "catalog.json")
-	settingsPath := filepath.Join(dir, "settings.json")
+	path, settingsPath := filepath.Join(dir, "catalog.json"), filepath.Join(dir, "settings.json")
+	return inTurn(at, func(at place, files []string) *Agent {
+		return anteOn(at, dir, files[0], files[1])
+	}, path, settingsPath)
+}
+
+// anteOn is Ante on its catalog.json at path and its settings.json at
+// settingsPath: the files, or their text in memory while a change to them
+// is made (oneWrite).
+func anteOn(at place, dir, path, settingsPath string) *Agent {
+	stash, unstash, forget := at.stash, at.unstash, at.forget
 	// keyNew marks a file magpie made, which goes again once magpie's own
 	// keys are taken out of it and nothing is left
-	keyNew := "ante:" + path + ":new"
-	keyNewSettings := "ante:" + settingsPath + ":new"
+	keyNew := "ante:" + at.real(path) + ":new"
+	keyNewSettings := "ante:" + at.real(settingsPath) + ":new"
 	// the provider and model Ante starts on, stashed for stepping out
 	keyProvider := at.key("ante.provider")
 	keyModel := at.key("ante.model")
@@ -147,7 +159,7 @@ func anteAt(at place) *Agent {
 				}
 			}
 		}
-		if !isFile(path) {
+		if edit.Gone(path) {
 			return nil
 		}
 		if err := edit.DelJSON(path, anteProvider); err != nil {
@@ -183,10 +195,10 @@ func anteAt(at place) *Agent {
 			// already on magpie: the model it was started on stays
 			model = m
 		}
-		if !wired() && !isFile(path) {
+		if edit.Gone(path) {
 			stash(map[string]string{keyNew: "1"})
 		}
-		if !isFile(settingsPath) {
+		if edit.Gone(settingsPath) {
 			stash(map[string]string{keyNewSettings: "1"})
 		}
 		if err := edit.SetJSON(path, edit.KV{Path: anteProvider, Value: entry()}); err != nil {
@@ -197,7 +209,7 @@ func anteAt(at place) *Agent {
 		}
 		return set(anteModelKey, model)
 	}
-	return atomic(&Agent{
+	return &Agent{
 		ID: "ante", Name: "Ante", Icon: "generic",
 		Bin: "ante", Dir: dir, Path: path,
 		Notice: func() string {
@@ -297,7 +309,8 @@ func anteAt(at place) *Agent {
 				return viaMagpie("ante", "")
 			},
 		}},
-	}, path, settingsPath)
+		files: []string{settingsPath},
+	}
 }
 
 // anteProviderJSON is magpie's entry in Ante's catalog: the gateway's /v1 on

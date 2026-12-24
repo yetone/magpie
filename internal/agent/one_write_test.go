@@ -20,7 +20,6 @@ import (
 // magpie made for them emptied, which says what no file does, and then take
 // it away (beforeMagpie.restore, once Disconnect has set every field).
 var severalWrites = []string{
-	"ante",
 	"antigravity",
 	"bub",
 	"claude-desktop",
