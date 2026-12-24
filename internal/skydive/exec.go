@@ -48,15 +48,15 @@ const (
 )
 
 // rate is the points a second the pointer moves at over 600 points; 0
-// moves at once.
+// moves at once. The two are ChatGPT's own app's.
 func (s Speed) rate() float64 {
 	switch s {
 	case Deliberate:
-		return 900
+		return 2600
 	case Fast:
 		return 0
 	}
-	return 2400
+	return 5200
 }
 
 // moveTime is how long the pointer takes over d points: longer for a

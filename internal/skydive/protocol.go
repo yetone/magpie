@@ -441,7 +441,7 @@ func (o Offer) Body() []byte {
 	}
 	computer := map[string]any{
 		"platform":           "macos",
-		"reasoning_effort":   "low",
+		"reasoning_effort":   "xhigh", // as its own app asks
 		"command_extensions": []string{"hangup"},
 		"drawing":            map[string]any{"supported": list(o.Drawing)},
 		"previews":           []string{},

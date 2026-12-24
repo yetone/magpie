@@ -1533,7 +1533,8 @@ func TestNextBitrate(t *testing.T) {
 func TestContext(t *testing.T) {
 	at := time.Date(2026, 12, 23, 15, 4, 0, 0, time.UTC)
 	got := contextText(Config{Folder: "/Users/a/Desktop", Instructions: " Use British spelling. "}, only(Rect{0, 0, 1920, 1080}), at)
-	for _, want := range []string{"Wednesday, December 23, 2026", "15:04 UTC", "1280 by 720", "/Users/a/Desktop", "Use British spelling.\n", "ask them with a label on the screen"} {
+	for _, want := range []string{"Wednesday, December 23, 2026", "15:04 UTC", "1280 by 720", "/Users/a/Desktop", "Use British spelling.\n", "ask them with a label on the screen",
+		"Pointer speed: balanced as", "balanced 5200 points a second, deliberate 2600"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
 		}

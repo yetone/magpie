@@ -136,8 +136,14 @@ beside them, then `ended`.
     ([the offer](gateway-routing.md#a-skydive-sessions-offer)). Another model
     isn't offered it: it is sent stills as it is.
 - `session.context` has the date, the picture's size, the folder to save in,
-  the user's own instructions, and that the model is to ask with a label before it sends,
-  buys or deletes. It names neither magpie nor a limit of the vendor's.
+  the user's own instructions, and that the model is to ask with a label before it
+  sends a message, pays real money or deletes for good what the user didn't plainly
+  ask it to; what only counts inside a game needs no asking. ChatGPT's own model is
+  told the pointer's speed too, and how to give a move one of its own, as ChatGPT's
+  app tells it. It names neither magpie nor a limit of the vendor's (`TestContext`).
+- The offer asks for `reasoning_effort: xhigh`, as ChatGPT's app does. On 12-24 the
+  first command came 1.1s and 1.2s after the words with it, and 1.0s with `low`. What
+  it takes of the account's allowance wasn't measured.
 - **The model may draw over the screen** (`computer.ink`,
   `computer.annotations.clear`; `ink.go`): pens, a marker (`bg`), a rubber, a
   lasso (`selection`) and texts, each a whole stroke or down, move and lift.

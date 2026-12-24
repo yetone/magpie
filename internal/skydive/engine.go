@@ -504,6 +504,9 @@ func contextText(c Config, s shot, now time.Time) string {
 	switch {
 	case !turn.ByStills(c.Model):
 		b.WriteString("Coordinates are pixels in the image" + s.sizes() + "\n")
+		speed := cmp.Or(c.Speed, Balanced)
+		fmt.Fprintf(&b, "Pointer speed: %s as the session begins. `move X,Y` goes at it (balanced %.0f points a second, deliberate %.0f, fast at once) and `move X,Y SPEED` at SPEED points a second. For a straight drag, hold the button, send one timed move to where it ends, such as `move X,Y %.0f`, and release: the way there is filled in. Send several moves for a curve. Be quick in games and with other controls that don't wait.\n",
+			speed, Balanced.rate(), Deliberate.rate(), Balanced.rate())
 	case s.all != nil: // each still comes with its own size
 		b.WriteString("This Mac has several displays and you see one at a time. The black strip at the right edge of the screenshot shows all of them small, the one you see with a red line around it: click another there to see that one and work on it.\n")
 	}
@@ -514,7 +517,7 @@ func contextText(c Config, s shot, now time.Time) string {
 	if turn.ByStills(c.Model) {
 		ask = "ask them"
 	}
-	fmt.Fprintf(&b, "Before sending, buying or permanently deleting something the user didn't plainly ask for, %s and wait for the answer.\n", ask)
+	fmt.Fprintf(&b, "Before sending a message, paying real money or permanently deleting something the user didn't plainly ask for, %s and wait for the answer. What only counts inside a game needs no asking.\n", ask)
 	if own := strings.TrimSpace(c.Instructions); own != "" {
 		fmt.Fprintf(&b, "User's custom instructions:\n%s\n", own)
 	}
