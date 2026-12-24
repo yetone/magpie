@@ -1696,6 +1696,10 @@ func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, af
 				if p > 0 {
 					hit.Instead = ids[p]
 				}
+			} else {
+				// one outside the rule has the turn, and none of the
+				// rule's could take it back: as the turn's first said
+				hit.Unready = true
 			}
 			return cs, pl
 		}

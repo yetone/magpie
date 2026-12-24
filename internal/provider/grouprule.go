@@ -476,6 +476,20 @@ func (r Rule) Conditions() []string {
 	return out
 }
 
+// RuleGone is a list of rules refused because rule N, counted from 1, sends
+// to a model the group doesn't have. The whole list is refused whatever was
+// changed in it, so it says which rule holds it up and what lets it save
+// (jackyfan01, #5142: a rule left from before kept another from being
+// removed).
+type RuleGone struct {
+	N     int
+	Model string
+}
+
+func (e *RuleGone) Error() string {
+	return fmt.Sprintf("rule %d: %s is not in the group. Remove rule %d, or give it a model of the group, and the rules can be saved", e.N, e.Model, e.N)
+}
+
 func cleanRules(rules []Rule, members []string) ([]Rule, error) {
 	var out []Rule
 	for i, r := range rules {
@@ -536,7 +550,7 @@ func cleanRules(rules []Rule, members []string) ([]Rule, error) {
 			return nil, fmt.Errorf("rule %d: which model it sends to is missing", n)
 		case slices.ContainsFunc(r.Uses(), func(u string) bool { return !slices.Contains(members, u) }):
 			u := r.Uses()[slices.IndexFunc(r.Uses(), func(u string) bool { return !slices.Contains(members, u) })]
-			return nil, fmt.Errorf("rule %d: %s is not in the group", n, u)
+			return nil, &RuleGone{N: n, Model: u}
 		case r.Pause && len(r.More) > 0:
 			return nil, fmt.Errorf("rule %d: a pause names one model: give each its own rule", n)
 		case r.Tokens < 0:

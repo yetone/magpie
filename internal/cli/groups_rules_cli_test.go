@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -184,6 +186,61 @@ func TestGroupRuleIntentCmd(t *testing.T) {
 	if gs := storedGroups(t); gs[0]["classifier"] != nil {
 		t.Fatalf("stored: %v", gs)
 	}
+}
+
+// A rule left from before, its model no longer the group's, holds the whole
+// list up: removing another rule is refused (jackyfan01, #5142). The refusal
+// names that rule by its number in the list as it still is, not in the one
+// the command would have left, and says that removing it lets the list save,
+// which it does.
+func TestGroupRuleGoneModel(t *testing.T) {
+	groupsHome(t)
+	if _, err := addGroup("Opus", []string{"models=a/claude-opus-5-5,b/gpt-5.5"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, use := range []string{"a/claude-opus-5-5", "b/gpt-5.5", "b/gpt-5.5"} {
+		if err := ruleCmd([]string{"add", "opus", "use=" + use, "tokens=" + strconv.Itoa(1000*(1+len(storedRules(t))))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(provider.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the third rule's model goes from the group behind magpie's back
+	i := strings.LastIndex(string(b), `"b/gpt-5.5"`)
+	if err := os.WriteFile(provider.Path(), []byte(string(b[:i])+`"b/gone"`+string(b[i+len(`"b/gpt-5.5"`):])), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedRules(t); len(got) != 3 || got[2] != "b/gone" {
+		t.Fatalf("fixture: %v", got)
+	}
+	for _, cmd := range [][]string{{"rm", "opus", "1"}, {"mv", "opus", "3", "1"}, {"add", "opus", "use=b/gpt-5.5", "tokens=5", "at=1"}} {
+		err := ruleCmd(cmd)
+		if err == nil || !strings.Contains(err.Error(), "rule 3: b/gone is not in the group") || !strings.Contains(err.Error(), "Remove rule 3") {
+			t.Errorf("%v: %v", cmd, err)
+		}
+	}
+	if got := storedRules(t); len(got) != 3 {
+		t.Fatalf("a refused change was kept: %v", got)
+	}
+	if err := ruleCmd([]string{"rm", "opus", "3"}); err != nil {
+		t.Fatalf("removing the rule it named: %v", err)
+	}
+	if err := ruleCmd([]string{"rm", "opus", "1"}); err != nil || strings.Join(storedRules(t), " ") != "b/gpt-5.5" {
+		t.Fatalf("then the first: %v %v", err, storedRules(t))
+	}
+}
+
+// storedRules: the models the only group's rules send to, as the file has them.
+func storedRules(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	rules, _ := storedGroups(t)[0]["rules"].([]any)
+	for _, r := range rules {
+		out = append(out, r.(map[string]any)["use"].(string))
+	}
+	return out
 }
 
 func TestGroupMemberNames(t *testing.T) {

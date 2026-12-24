@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,6 +168,7 @@ func ruleCmd(args []string) error {
 		}
 		return n - 1, nil
 	}
+	was := slices.Clone(g.Rules)
 	switch verb {
 	case "add", "new":
 		r, at, classifier, err := parseRule(g, rest[1:])
@@ -216,6 +219,14 @@ func ruleCmd(args []string) error {
 		return fmt.Errorf("magpie group rule has no %q\n\n%s", verb, ruleUsage)
 	}
 	if err := provider.SaveGroup(g); err != nil {
+		// a rule holding the list up is named by its number in the list
+		// as it still is, not as this command would have left it
+		if gone := (*provider.RuleGone)(nil); errors.As(err, &gone) {
+			held := func(r provider.Rule) bool { return reflect.DeepEqual(r, g.Rules[gone.N-1]) }
+			if i := slices.IndexFunc(was, held); i >= 0 {
+				gone.N = i + 1
+			}
+		}
 		return err
 	}
 	g, err = findGroup(g.ID)

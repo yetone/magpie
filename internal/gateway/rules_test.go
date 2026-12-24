@@ -307,6 +307,22 @@ func TestRuleUnreadyMember(t *testing.T) {
 	if b.n() != 1 || a.n() != 2 {
 		t.Fatalf("a %d b %d", a.n(), b.n())
 	}
+	// and so do the turn's tool rounds, which stay where they are: the
+	// turn whose first request b failed too
+	for _, session := range []string{"two", "one"} {
+		code, out = postAs(t, s, session, chat(long(25000), nil, 1, ""))
+		r = lastRoute(s)
+		if code != 200 || !strings.Contains(out, "from ka") || !r.Rule.Held || r.Rule.Use != "b/big" || !r.Rule.Unready || r.Rule.Instead != "" {
+			t.Fatalf("%s, tool round: %d %s %+v", session, code, out, r.Rule)
+		}
+	}
+	// b's rest over, the turn goes back to it, and the rule is as it was
+	s.UnrestAll("b")
+	code, out = postAs(t, s, "two", chat(long(25000), nil, 2, ""))
+	r = lastRoute(s)
+	if code != 200 || !strings.Contains(out, "from kb") || !r.Rule.Held || r.Rule.Unready {
+		t.Fatalf("tool round after the rest: %d %s %+v", code, out, r.Rule)
+	}
 }
 
 // A rule for images sends them where they are seen; without one, they go
