@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -49,7 +50,8 @@ func File(name string) ([]byte, error) { return files.ReadFile("ext/" + name) }
 // gateway that asks no key of this computer's callers), replacing what an
 // older magpie wrote there.
 // A file is written only when it changed, so a browser that has the folder
-// loaded sees no change it has to reload for.
+// loaded sees no change it has to reload for. config.js holds the key, so
+// it is the user's alone to read, the browser being theirs too.
 func Write(dir, gatewayURL, key string) error {
 	cfg, err := config(gatewayURL, key)
 	if err != nil {
@@ -60,11 +62,22 @@ func Write(dir, gatewayURL, key string) error {
 	}
 	return each(cfg, func(name string, b []byte) error {
 		to := filepath.Join(dir, filepath.FromSlash(name))
+		mode := os.FileMode(0o644)
+		if name == configFile {
+			mode = 0o600
+		}
 		if old, err := os.ReadFile(to); err == nil && bytes.Equal(old, b) {
+			if st, err := os.Stat(to); err == nil && name == configFile && st.Mode().Perm()&0o077 != 0 {
+				_ = os.Chmod(to, mode) // one an older magpie wrote
+			}
 			return nil
 		}
 		tmp := to + ".tmp"
-		if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		// one a write cut short left would keep its mode
+		if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := os.WriteFile(tmp, b, mode); err != nil {
 			return err
 		}
 		return os.Rename(tmp, to)
@@ -99,6 +112,10 @@ func Zip(gatewayURL, key string) ([]byte, error) {
 // Folder is the name of the extension's folder.
 const Folder = "Magpie Browser Extension"
 
+// configFile is the extension's file that says which gateway it talks to,
+// and the key it is taken there with.
+const configFile = "config.js"
+
 // config is the extension's config.js for the gateway at gatewayURL
 // (http://127.0.0.1:3425) and key ("" for none, a gateway on this
 // computer's loopback that asks none).
@@ -121,7 +138,7 @@ func each(cfg []byte, put func(name string, b []byte) error) error {
 			return err
 		}
 		name := strings.TrimPrefix(p, "ext/")
-		if name == "config.js" {
+		if name == configFile {
 			b = cfg
 		}
 		return put(name, b)
