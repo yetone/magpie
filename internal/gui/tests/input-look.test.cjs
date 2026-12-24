@@ -10,6 +10,10 @@
 // have the browser's inset border, and none is white on the dark theme.
 // Every language, Chromium and WebKit, light and dark, wide and narrow; no
 // backend, the API is faked here.
+// A provider's two boxes of a few lines, Other addresses and Connect to, are
+// the same field as the URL above them: its font, size, colours, border,
+// padding, placeholder and focus ring. The rules named inputs only, so both
+// boxes were drawn in the browser's own small monospace.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -22,6 +26,7 @@ const relay = {
   id: "relay", name: "Relay", icon: "generic", chat: "https://relay.example.com/v1", responses: "", anthropic: "", catalog: "",
   models: [{ id: "model-a", name: "Model A", on: true }], agents: [], fallback: [], headers: {},
   key: { set: true, masked: "sk-…one" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "",
+  takesAddresses: true, takesResolve: true,
 };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
@@ -35,7 +40,7 @@ const groups = {
   groups: [{ id: "work", name: "Work", members: ["relay/model-a"], routing: "order", ready: true, accounts: [], memberInfo: [{ id: "relay/model-a", ready: true }] }],
 };
 
-function serve(lang, theme) {
+function serve(lang, theme, web = true) {
   const settings = {
     theme, lang, tray: "panel", currency: "usd", textSize: 100, version: "test", dir: "/test", gateway: "http://127.0.0.1:3425",
     proxy: "", proxyNow: "none", proxySource: "none", pluginProxy: "", updateProxy: "", syncProxy: "", lanURLs: [], visionModels: [], imageGenModels: [],
@@ -45,7 +50,7 @@ function serve(lang, theme) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme, web: true })};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme, web })};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme } });
     if (url.pathname === "/api/settings") return json(settings);
@@ -153,5 +158,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+  }
+  for (const [web, width] of [[false, 980], [false, 560], [false, 420], [true, 360]]) for (const theme of ["light", "dark"]) {
+    test(`${engine} ${web ? "phone" : "window"} ${width} ${theme}: a box of a few lines looks like the fields beside it`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", colorScheme: theme })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.route("**/*", serve("en", theme, web));
+      await page.goto("http://magpie.test/?view=providers&edit=relay");
+      await page.locator(".editor details.advanced").waitFor({ state: "attached" });
+      await unfold(page, ".editor details");
+      for (const box of [".other-addresses", ".resolve-rules"]) await page.locator(".editor textarea" + box).waitFor();
+      const look = (sel, focused) => page.evaluate(async ([sel, focused]) => {
+        const e = document.querySelector(sel);
+        document.activeElement?.blur();
+        if (focused) e.focus({ preventScroll: true });
+        await Promise.all(e.getAnimations().map((a) => a.finished.catch(() => {})));
+        const s = getComputedStyle(e), out = { placeholder: getComputedStyle(e, "::placeholder").color, outline: focused ? s.outlineStyle : "" };
+        for (const k of ["fontFamily", "fontSize", "fontWeight", "color", "backgroundColor", "borderTopWidth", "borderTopStyle", "borderTopColor", "borderTopLeftRadius", "paddingLeft", "paddingRight", "boxShadow"]) out[k] = s[k];
+        return out;
+      }, [sel, focused]);
+      const url = '.editor input[type="url"]';
+      for (const box of [".editor textarea.other-addresses", ".editor textarea.resolve-rules"]) {
+        for (const focused of [false, true]) assert.deepEqual(await look(box, focused), await look(url, focused), box + (focused ? ", typed in" : ""));
+        assert.equal(await page.evaluate((box) => { const e = document.querySelector(box); return e.offsetWidth - e.parentElement.clientWidth; }, box), 0, box + " is as wide as its field");
+      }
+      assert.notEqual((await look(url, true)).boxShadow, "none", "a field typed in has its ring");
+      const hint = await look(".editor textarea.other-addresses");
+      assert.notEqual(hint.placeholder, hint.color, "an example in an empty box is fainter than what is typed");
+    });
   }
 }

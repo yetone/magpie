@@ -253,7 +253,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: def
    .led-spd-check's 0 padding, and 检查… sat low in its 20px */
 .text { font-size: 12px; color: var(--ctl-fg); padding: calc(3px + var(--trim, 0px)) 7px; border-radius: 6px; transition: background .12s, color .12s; white-space: nowrap; }
 button:focus-visible, input:focus-visible { outline: var(--ring-w) solid var(--accent); outline-offset: var(--ring-off); }
-input { font: inherit; color: var(--fg); }
+input, textarea { font: inherit; color: var(--fg); }
 /* a text field no rule names still looks like the app's own (input.words),
    never the browser's white inset box; :where keeps every named rule ahead */
 :where(input:not([type=checkbox], [type=radio], [type=range], [type=hidden], [type=file], [type=color], [type=button], [type=submit]), textarea) { border: 1px solid var(--line); border-radius: 7px; background: var(--card); }
@@ -4930,11 +4930,11 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
   font-size: 12.5px; outline: none; width: 100%; min-width: 0;
   transition: border-color .12s, box-shadow .12s;
 }
-.editor input:focus, .editor .headers textarea.json:focus, .editor .extra-body textarea.json:focus, .acc input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); outline: none; }
+.editor input:focus, .editor textarea:focus, .editor .headers textarea.json:focus, .editor .extra-body textarea.json:focus, .acc input:focus, .acc.adding .bulk-keys:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); outline: none; }
 /* a spend cap typed in place keeps its narrow field, so the currency button
    beside it stays on the row (the generic input rule above stretches it) */
 .acc input.aspend-in { width: 72px; }
-.editor input::placeholder, .acc input::placeholder { color: var(--faint); }
+.editor input::placeholder, .editor textarea::placeholder, .acc input::placeholder, .acc textarea::placeholder { color: var(--faint); }
 .editor .pair { display: flex; gap: 8px; align-items: center; }
 .editor .pair input:first-child { flex: 1; }
 .editor .pair.queue-row { flex-wrap: wrap; gap: 6px 14px; }
@@ -5108,7 +5108,7 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .editor .more .inner { display: grid; grid-template-columns: minmax(var(--ed-lab, 72px), max-content) minmax(0, 1fr); gap: 10px 14px; align-items: first baseline; padding-top: 8px; }
 /* an address or a rule a line: as wide as the fields around it, not a
    browser's 20 characters */
-.editor textarea.words { width: 100%; min-width: 0; }
+.editor textarea.words { width: 100%; }
 /* Field names keep their column; a tick's words wrap inside its control */
 .editor .more .inner label:not(.tick) { white-space: nowrap; }
 .editor .more .inner > .adv-head { grid-column: 1 / -1; font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--muted); margin-top: 8px; }
@@ -5708,12 +5708,14 @@ img.nav-ic { border-radius: 3px; object-fit: contain; }
 .proxy-segs { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
 .proxy-controls, .proxy-auth { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .proxy-auth[hidden] { display: none; }
-.proxy-segs input.proxy, .proxy-segs input.proxy-credential, input.words { width: 180px; max-width: 100%; min-width: 0; height: 27px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; outline: none; transition: border-color .12s, box-shadow .12s; }
+.proxy-segs input.proxy, .proxy-segs input.proxy-credential, input.words, textarea.words { width: 180px; max-width: 100%; min-width: 0; height: 27px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; outline: none; transition: border-color .12s, box-shadow .12s; }
 .proxy-segs input.proxy-credential { width: 140px; }
 .proxy-auth .text { flex: none; }
-.proxy-segs input:focus, input.words:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-.proxy-segs input::placeholder, input.words::placeholder { color: var(--faint); }
+.proxy-segs input:focus, input.words:focus, textarea.words:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.proxy-segs input::placeholder, input.words::placeholder, textarea.words::placeholder { color: var(--faint); }
 input.words { width: 240px; max-width: 100%; }
+/* the same field, a few lines of it: its first line sits where a field's does */
+textarea.words { height: auto; padding: 4px 9px; line-height: 1.45; resize: vertical; }
 /* Settings → Long conversations: 272K or the size typed, beside it (#876) */
 .compact-at { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .row.pref .compact-at .segs { margin-left: 0; }
@@ -6343,6 +6345,8 @@ body.panel .modal { padding: 16px 12px; }
   body.web .connect .val { height: auto; min-height: 44px; }
   body.web input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
   body.web textarea, body.web select { font-size: 16px; min-height: 44px; }
+  body.web textarea { font-size: 16px !important; } /* a box's own size out-ranks the line above */
+  body.web .rate-win .rate-models { width: 100%; } /* at that size its hint needs the row */
   /* the row makes room for its field, which was drawn over the address above */
   body.web .ep:has(input) { height: auto; }
   body.web { --field-h: 44px; } /* the height above, for the names beside such a field */
