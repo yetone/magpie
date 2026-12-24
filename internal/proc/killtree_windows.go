@@ -26,9 +26,22 @@ func cancelTree(cmd *exec.Cmd) {
 // start: a child starts after its parent.
 func killDescendants(pid int) { killAll(descendants(uint32(pid))) }
 
-// EndWithChildren has nothing to add: every command's context ends what it
-// started with it here (cancelTree).
-func EndWithChildren(*exec.Cmd) {}
+// EndWithChildren is cancelTree, which every command has here, then ended
+// with the command lines of what was ended with cmd: TerminateProcess gave
+// them no time to take away what they wrote.
+func EndWithChildren(cmd *exec.Cmd, ended func(args []string)) {
+	cmd.Cancel = func() error {
+		kids := descendants(uint32(cmd.Process.Pid))
+		var args []string
+		for _, pid := range kids {
+			args = append(args, commandLine(pid))
+		}
+		killAll(kids)
+		err := cmd.Process.Kill()
+		ended(args)
+		return err
+	}
+}
 
 // endTree is end, with every process pid started ended too. TerminateProcess
 // ends pid alone, where a SIGTERM lets a program end its children first: the

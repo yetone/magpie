@@ -484,7 +484,7 @@ var bunCommand = func(ctx context.Context, bun, dir string, args ...string) *exe
 		e = append(e, silenceEnv(e)...)
 		// one stopped takes the git clone it runs with it, and what that
 		// had of the repository
-		proc.EndWithChildren(cmd)
+		proc.EndWithChildren(cmd, dropClones)
 	}
 	cmd.Env = append(netproxy.EnvForBun(e), "BUN_INSTALL_CACHE_DIR="+installCacheDir())
 	cmd.Env = append(cmd.Env, caEnv(cmd.Env, dir)...)

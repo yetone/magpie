@@ -4,6 +4,8 @@ package proc
 
 import (
 	"bufio"
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -116,4 +118,50 @@ func TestTreeStopKillsOneThatStays(t *testing.T) {
 		t.Fatalf("its child %d outlived Stop", child)
 	}
 	tree.Kill() // ended already: a no-op
+}
+
+// A command ended with its children ends them, and says their command
+// lines, whether or not ps answers: ps -A hung for a minute on a Mac at a
+// load of 500, and git was left running with its half clone (#11418).
+func TestEndWithChildrenNeedsNoPS(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	// the child holds the pipe until it ends
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	cmd := CommandContext(ctx, "/bin/sh", "-c", "/bin/sleep 61 1 & echo started; wait")
+	cmd.Stdout = w
+	var said []string
+	EndWithChildren(cmd, func(args []string) { said = args })
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	_ = r.SetReadDeadline(time.Now().Add(30 * time.Second))
+	out := bufio.NewReader(r)
+	if line, err := out.ReadString('\n'); err != nil {
+		t.Fatalf("the command said %q: %v", line, err)
+	}
+	// till the shell's child is sleep, not the shell's own copy yet
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if k := startedUnder(cmd.Process.Pid); len(k) == 1 && strings.HasPrefix(k[0].Args, "/bin/sleep") {
+			break
+		}
+	}
+	stop()
+	_ = cmd.Wait()
+	if len(said) != 1 || said[0] != "/bin/sleep 61 1" {
+		t.Errorf("ended %q, want its child's command line", said)
+	}
+	if _, err := io.ReadAll(out); err != nil {
+		t.Errorf("the child is running still: %v", err)
+	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -416,12 +417,101 @@ func fetchDir(t *distTarball) (dir string, err error) {
 	return dir, nil
 }
 
-// fetchLeft is how old a fetch's folder is taken for left behind at,
-// whoever made it.
+// cloneName is the name Bun has git clone a repository, or check one out,
+// under in the install cache, till it is whole. It is made afresh each
+// time, so nothing uses one that was left, or takes it out.
+var cloneName = lazyre.New(`\.[0-9a-fA-F]+-[0-9a-fA-F]+\.tmp`)
+
+// dropClone takes out the clone or checkout at d, with the lock git has
+// beside a checkout while it writes it, and says whether there was any of
+// it.
+func dropClone(d string) (was bool) {
+	for _, p := range []string{d, d + ".index.lock"} {
+		if _, err := os.Lstat(p); err == nil {
+			was = true
+			_ = os.RemoveAll(p)
+		}
+	}
+	return was
+}
+
+// dropClones takes out the unfinished clones named in args, the command
+// lines of what was ended with a bun run: no other install's. git takes its
+// own away when it is asked to end, but gets no time to on Linux, where Bun
+// has the kernel kill it once Bun is dead, nor on Windows (#11418).
+func dropClones(args []string) {
+	var dirs []string
+	for _, a := range args {
+		if name := cloneName.FindString(a); name != "" {
+			dirs = append(dirs, filepath.Join(installCacheDir(), name))
+		}
+	}
+	// looked at again till all are gone: git may be ending still
+	for until := time.Now().Add(5 * time.Second); len(dirs) > 0 && time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		left := false
+		for _, d := range dirs {
+			left = dropClone(d) || left
+		}
+		if !left {
+			return
+		}
+	}
+}
+
+// sweepClones takes out the unfinished clones left with nobody to take
+// them out: magpie or Bun crashed, or was killed. The install cache is
+// magpie's own, and in it one is known by Bun's name for it and by what git
+// put there (gitMade), not by its age alone. One that a running process
+// names is in use, and all are when who runs can't be told.
+func sweepClones() {
+	root := installCacheDir()
+	es, _ := os.ReadDir(root)
+	var left []string
+	for _, e := range es {
+		if !e.IsDir() || cloneName.FindString(e.Name()) != e.Name() {
+			continue
+		}
+		d := filepath.Join(root, e.Name())
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > fetchLeft && gitMade(d) {
+			left = append(left, d)
+		}
+	}
+	if len(left) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ps, err := proc.Family(ctx)
+	if err != nil {
+		return
+	}
+	for _, d := range left {
+		if !slices.ContainsFunc(ps, func(p proc.Kin) bool { return strings.Contains(p.Args, filepath.Base(d)) }) {
+			dropClone(d)
+		}
+	}
+}
+
+// gitMade says whether d is a clone (a bare repository), or a package
+// checked out (all of it, or git's lock is still beside it), or was to be
+// one and has nothing in it.
+func gitMade(d string) bool {
+	for _, p := range []string{filepath.Join(d, "objects"), filepath.Join(d, "package.json"), d + ".index.lock"} {
+		if _, err := os.Lstat(p); err == nil {
+			return true
+		}
+	}
+	es, err := os.ReadDir(d)
+	return err == nil && len(es) == 0
+}
+
+// fetchLeft is how old a fetch's folder, or a clone's, is taken for left
+// behind at, whoever made it.
 const fetchLeft = 24 * time.Hour
 
 // sweepFetches takes out the fetch folders a magpie that crashed, or was
-// killed, left: they can hold a registry's token.
+// killed, left: they can hold a registry's token. The clones it left go
+// too, unless an install is running.
 func sweepFetches() {
 	fetchDirsMu.Lock()
 	defer fetchDirsMu.Unlock()
@@ -430,6 +520,7 @@ func sweepFetches() {
 	if err != nil {
 		return
 	}
+	running := false
 	for _, e := range es {
 		rest, ok := strings.CutPrefix(e.Name(), fetchPrefix)
 		if !ok || !e.IsDir() {
@@ -447,5 +538,9 @@ func sweepFetches() {
 		if !used {
 			_ = os.RemoveAll(dir)
 		}
+		running = running || used
+	}
+	if !running {
+		sweepClones()
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -468,7 +469,8 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // The folders a magpie that was killed left are taken out: they have the
-// registry's token. One another magpie fetches in now stays.
+// registry's token. One another magpie fetches in now stays. So for the
+// clones git was at.
 func TestSweepFetches(t *testing.T) {
 	storeSandbox(t)
 	root := appdir.Runtime("bun")
@@ -500,7 +502,7 @@ func TestSweepFetches(t *testing.T) {
 	fetchDirs[inUse] = true
 	fetchDirsMu.Unlock()
 	defer dropFetchDir(inUse)
-	stay := []string{inUse, mk(fetchPrefix+parent+"-1", false), mk("install-cache", true), mk("1.5.0", true)}
+	stay := []string{inUse, mk(fetchPrefix+parent+"-1", false), mk("1.5.0", true), mk("install-cache", true)}
 	gone := []string{mk(fetchPrefix+me+"-2", false), mk(fetchPrefix+parent+"-2", true), mk(fetchPrefix+"what", true)}
 	if runtime.GOOS != "windows" { // pidAlive takes any for running there
 		gone = append(gone, mk(fetchPrefix+strconv.Itoa(ran.Process.Pid)+"-1", false))
@@ -515,6 +517,112 @@ func TestSweepFetches(t *testing.T) {
 		if _, err := os.Stat(d); err == nil {
 			t.Errorf("%s is still there", filepath.Base(d))
 		}
+	}
+}
+
+// What a crash left of a clone goes: only what git made, under the name Bun
+// has for it, in magpie's own install cache, and only once nobody can be
+// using it.
+func TestSweepClones(t *testing.T) {
+	storeSandbox(t)
+	root := installCacheDir()
+	// mk makes a folder of an install that ended two days ago, with has in it
+	mk := func(dir, name string, has ...string) string {
+		t.Helper()
+		d := filepath.Join(dir, name)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range has {
+			p := filepath.Join(d, filepath.FromSlash(h))
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("x"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := time.Now().Add(-2 * fetchLeft)
+		if err := os.Chtimes(d, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	const pack = "objects/pack/tmp_pack_1"
+	half := mk(root, ".f012b141aa163ab6-00000002.tmp", "README.md")
+	lock := half + ".index.lock"
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone := []string{mk(root, ".f012b141aa163ab6-0000000A.tmp", pack), half, lock,
+		mk(root, ".f012b141aa163ab6-00000003.tmp"), mk(root, ".f012b141aa163ab6-00000008.tmp", "package.json")}
+	fresh := mk(root, ".f012b141aa163ab6-00000001.tmp", pack)
+	if err := os.Chtimes(fresh, time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	stay := map[string]string{
+		"a new clone":                   fresh,
+		"a whole clone":                 mk(root, "f012b141aa163ab6.git", pack),
+		"a package":                     mk(root, "plug@1.0.0@@@1", "package.json"),
+		"a clone's name and more":       mk(root, ".f012b141aa163ab6-00000004.tmp.kept", pack),
+		"what git didn't make":          mk(root, ".f012b141aa163ab6-00000005.tmp", "notes.txt"),
+		"a clone not in magpie's cache": mk(filepath.Dir(root), ".f012b141aa163ab6-00000006.tmp", pack),
+	}
+	is := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+	// a fetch of this magpie's is running
+	running := mk(filepath.Dir(root), fetchPrefix+strconv.Itoa(os.Getpid())+"-1")
+	fetchDirsMu.Lock()
+	fetchDirs[running] = true
+	fetchDirsMu.Unlock()
+	sweepFetches()
+	for _, d := range gone {
+		if !is(d) {
+			t.Errorf("%s was taken out while a fetch was running", filepath.Base(d))
+		}
+	}
+	dropFetchDir(running)
+
+	// a process names one: another magpie's git
+	var used string
+	end := func() {}
+	if runtime.GOOS != "windows" {
+		used = mk(root, ".f012b141aa163ab6-00000007.tmp", pack)
+		git := exec.Command("sh", "-c", "read x", "git", "clone", "--", used)
+		in, err := git.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := git.Start(); err != nil {
+			t.Fatal(err)
+		}
+		end = sync.OnceFunc(func() { _ = in.Close(); _ = git.Wait() })
+		defer end()
+	}
+	// a sweep that can't tell who runs takes nothing, and the next one does:
+	// ps hung for a minute on a Mac at a load of 500
+	sweep := func(gone ...string) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Minute); ; time.Sleep(100 * time.Millisecond) {
+			sweepFetches()
+			left := slices.DeleteFunc(slices.Clone(gone), func(d string) bool { return !is(d) })
+			if len(left) == 0 {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("still there: %v", left)
+			}
+		}
+	}
+	sweep(gone...)
+	for what, d := range stay {
+		if !is(d) {
+			t.Errorf("%s was taken out", what)
+		}
+	}
+	if used != "" {
+		if !is(used) {
+			t.Error("a clone a running git writes was taken out")
+		}
+		end()
+		sweep(used)
 	}
 }
 
@@ -682,16 +790,6 @@ func TestStoppedInstallTakesItsGitWithIt(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- install(ictx, "git+"+n.URL+"/o/r.git") }()
 	n.waitAsked(t, ctx, "o/r.git/info/refs")
-	// Bun has git clone into <id>.tmp, and names it <id>.git once it is whole
-	clones := func() (names []string) {
-		es, _ := os.ReadDir(installCacheDir())
-		for _, e := range es {
-			if x := filepath.Ext(e.Name()); x == ".git" || x == ".tmp" {
-				names = append(names, e.Name())
-			}
-		}
-		return names
-	}
 	if len(clones()) == 0 {
 		t.Error("no clone was begun in Bun's cache")
 	}
@@ -704,10 +802,73 @@ func TestStoppedInstallTakesItsGitWithIt(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Error("the install stopped is done")
 	}
-	for until := time.Now().Add(10 * time.Second); len(clones()) > 0; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(until) {
-			t.Fatalf("left of the clone: %v", clones())
+	if left := clones(); len(left) > 0 {
+		t.Errorf("left of the clone: %v", left)
+	}
+}
+
+// clones are the repositories in Bun's cache, whole or not: Bun has git
+// clone into a .tmp folder, and names it <id>.git once it is whole.
+func clones() (names []string) {
+	es, _ := os.ReadDir(installCacheDir())
+	for _, e := range es {
+		if x := filepath.Ext(e.Name()); x == ".git" || x == ".tmp" {
+			names = append(names, e.Name())
 		}
+	}
+	return names
+}
+
+// A git that ends with no time to take its clone away leaves none behind
+// either. Linux's kernel kills git once Bun is dead, which on CI was before
+// git had been asked to end (#11418), and Windows always kills it; here a
+// stand-in ends as they do, on any Unix.
+func TestStoppedInstallTakesAKilledGitsClone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in git is a shell script")
+	}
+	n := newStandNPM(t)
+	standSandbox(t, n, "50")
+	bin := t.TempDir()
+	const git = `#!/bin/sh
+case " $* " in *" clone "*) ;; *) exit 1 ;; esac
+trap 'exit 1' TERM
+for to; do :; done
+mkdir -p "$to/objects/pack" && echo some > "$to/objects/pack/tmp_pack_1"
+while :; do sleep 0.1; done
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := ctxOf(t, 45*time.Second)
+	ictx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- install(ictx, "git+"+n.URL+"/o/r.git") }()
+	for {
+		if got, _ := filepath.Glob(filepath.Join(installCacheDir(), ".*.tmp", "objects", "pack", "tmp_pack_1")); len(got) == 1 {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("no clone was begun: %v", err)
+		case <-ctx.Done():
+			t.Fatal("no clone was begun")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	// another install's, still going
+	const other = ".0123456789abcdef-00000001.tmp"
+	if err := os.MkdirAll(filepath.Join(installCacheDir(), other, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	if err := <-done; err == nil {
+		t.Error("the install stopped is done")
+	}
+	if left := clones(); !slices.Equal(left, []string{other}) {
+		t.Errorf("left of the clone: %v, want another install's alone (%s)", left, other)
 	}
 }
 
