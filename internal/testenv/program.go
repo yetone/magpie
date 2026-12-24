@@ -30,12 +30,20 @@ func Program[S ~string | ~[]byte](t testing.TB, path string, script S) {
 	if err := WriteProgram(path, script); err != nil {
 		t.Fatal(err)
 	}
+	if OnProgram != nil {
+		OnProgram(t, path)
+	}
 	// a file the test only wrote over (a stand-in TestMain made) stays,
 	// as it would have
 	if !existed {
 		t.Cleanup(func() { reclaim(path) })
 	}
 }
+
+// OnProgram, when a package's TestMain sets it, is told of each program a
+// test writes with Program: the gateway's knows by it which test the runs of
+// a stand-in for Claude Code are for.
+var OnProgram func(t testing.TB, path string)
 
 // WriteProgram is Program for a fake that lasts the whole test binary, made
 // from TestMain, or written by a stand-in for the code under test: it is

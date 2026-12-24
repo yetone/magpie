@@ -165,7 +165,7 @@ func (nopStdin) Close() error                { return nil }
 func TestRewrittenRunWaitsParkLongestForItsOwnResults(t *testing.T) {
 	oldPark := parkLongest
 	parkLongest = time.Second
-	defer func() { parkLongest = oldPark }()
+	t.Cleanup(func() { parkLongest = oldPark })
 
 	s := New()
 	b := s.subscription

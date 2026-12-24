@@ -144,6 +144,8 @@ func isolatedTests(m *testing.M) (int, error) {
 		return p
 	}
 	claudeFind = findClaude
+	// and what a run of one starts ends with its test
+	runsEndWithTheirTests()
 	// a stand-in isn't run to ask its version, which is then unknown
 	claudeCodeVersion = func(string) string { return "" }
 	restoreClaude := provider.ClaudeExecutableForTest(findClaude)
@@ -161,7 +163,7 @@ func isolatedTests(m *testing.M) (int, error) {
 	awaitAllowance = func(context.Context, string, string) bool { return false }
 	// no route writes a request body in place while it is held
 	guardHeldBodies()
-	return heldWrittenAfter(m.Run()), nil
+	return runsLeftAfter(heldWrittenAfter(m.Run())), nil
 }
 
 // The package's tests run as an isolated test binary: nothing the marker
