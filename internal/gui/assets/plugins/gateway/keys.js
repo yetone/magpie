@@ -144,7 +144,8 @@ async function gatewayKeyAction(action, body, quiet) {
     gatewayKeys = out.keys || [];
     gatewayAccountNames = out.accountNames || gatewayAccountNames;
     gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
-    gatewayKeyDraft = null;
+    // a key being named stays through what is done to another
+    if (action === "add-key") gatewayKeyDraft = null;
     if (action === "limit-key" || !gatewayKeys.some((k) => k.id === gatewayLimit?.id)) gatewayLimit = null;
     renderGatewayKeys();
     if (view === "gateway" && providers) selectConnectKey(connectKeyID);
@@ -197,6 +198,12 @@ function gatewayRename(k) {
   return b;
 }
 
+// gatewaySeen: all of x is in sight on the Gateway page
+const gatewaySeen = (x) => {
+  const r = x.getBoundingClientRect(), v = $("#view-gateway").getBoundingClientRect();
+  return r.top >= v.top && r.bottom <= v.bottom;
+};
+
 function gatewayKeyForm() {
   const box = el("div", "acc adding");
   const name = input(gatewayKeyDraft, t("Key name, e.g. Laptop"));
@@ -208,22 +215,36 @@ function gatewayKeyForm() {
   own.autocomplete = "off";
   own.oninput = () => { gatewayOwnDraft = own.value; };
   const add = el("button", "text primary", t("Create"));
-  const go = async () => {
+  const go = async (e) => {
     add.disabled = true;
+    // the key made goes after the last: from a list ending out of sight,
+    // the press that made it takes the reader to its row, for the Copy the
+    // toast tells of
+    const until = !gatewaySeen(box.parentElement.lastElementChild) && scrollOnPurpose(e, 3000) ? performance.now() + 3000 : 0;
+    const had = new Set(gatewayKeys.map((k) => k.id));
     const mine = own.value.trim() !== "";
     const body = mine ? { name: name.value, secret: own.value } : { name: name.value };
     if (gatewayGroupDraft) body.group = gatewayGroupDraft;
     const out = await (mine ? gatewayOwnKeyAction : gatewayKeyAction)("add-key", body);
-    if (!out) { add.disabled = false; return; }
+    if (!out) {
+      add.disabled = false;
+      if (until) arrived($("#view-gateway"));
+      return;
+    }
     gatewayOwnDraft = "";
     gatewayGroupDraft = "";
     status(t(mine ? "Gateway key created. Clients that send this key reach magpie now." : "Gateway key created. Use Copy on its row to connect a client."), "ok");
+    // asked first whether a provider's key is meant, the press is long past
+    if (performance.now() >= until) return;
+    const made = [...$("#gatewayKeys").querySelectorAll(".acc[data-key]")].find((r) => !had.has(r.dataset.key));
+    if (made && !gatewaySeen(made)) made.scrollIntoView({ block: "center" });
+    arrived($("#view-gateway"));
   };
   add.onclick = go;
   const cancelled = () => { gatewayKeyDraft = null; gatewayOwnDraft = ""; gatewayGroupDraft = ""; renderGatewayKeys(); };
   for (const i of [name, own]) i.onkeydown = (e) => {
     e.stopPropagation();
-    if (e.key === "Enter" && !add.disabled) go();
+    if (e.key === "Enter" && !add.disabled) go(e);
     else if (e.key === "Escape") cancelled();
   };
   const cancel = el("button", "text", t("Cancel"));
@@ -233,8 +254,22 @@ function gatewayKeyForm() {
   const bar = el("div", "kb");
   bar.append(...gatewayGroupDraftPick(), el("span", "grow"), cancel, add);
   box.append(fields, bar);
-  queueMicrotask(() => name.focus({ preventScroll: true }));
   return box;
+}
+
+// addGatewayKey opens the form at the top of the list, right under the
+// button: after the keys, it opened out of sight below a long list, and the
+// button seemed to do nothing (Yi_timeL on X). The page stays where it is,
+// but for a button at the window's foot, whose form is brought up whole.
+function addGatewayKey(e) {
+  gatewayKeyDraft ??= "";
+  renderGatewayKeys();
+  const form = $("#gatewayKeys .adding");
+  if (!form) return;
+  form.querySelector("input").focus({ preventScroll: true });
+  if (gatewaySeen(form) || !scrollOnPurpose(e, 400)) return;
+  form.scrollIntoView({ block: "nearest" });
+  arrived($("#view-gateway"));
 }
 
 function copyCallerKeyBtn(k) {
@@ -255,8 +290,14 @@ function renderGatewayKeys() {
   const box = $("#gatewayKeys");
   $("#gatewayKeysBlock").hidden = !gwKeysShown();
   $("#gatewayKeysOff").hidden = gwKeysShown();
+  // where the reader is on the page and in the form of a key being added,
+  // kept as the list is drawn again: WebKit lays the page out as the box
+  // with the focus goes, the list empty, and is at the top
+  const v = $("#view-gateway"), at = v.scrollTop;
+  const f = document.activeElement, field = [...box.querySelectorAll(".adding input")].indexOf(f);
+  const caret = field < 0 ? [] : [f.selectionStart, f.selectionEnd];
   box.replaceChildren();
-  $("#addGatewayKey").onclick = () => { gatewayKeyDraft = ""; renderGatewayKeys(); };
+  $("#addGatewayKey").onclick = addGatewayKey;
   $("#accountGroups").onclick = () => gatewayAccountGroupsEditor();
   gatewayUsageButton();
   // keys: a badge left unset folds away until the row is pointed at, as
@@ -266,6 +307,8 @@ function renderGatewayKeys() {
     if (gatewayKeysErr) list.append(el("div", "none", t(gatewayKeysErr))), box.append(list);
     return;
   }
+  if (gatewayKeyDraft !== null) list.append(gatewayKeyForm());
+  else if (!gatewayKeys.length) list.append(el("div", "none", t("No gateway keys yet")));
   const rows = [];
   for (const k of gatewayKeys) {
     const row = el("div", "acc" + (k.off ? " off" : " in-use"));
@@ -283,12 +326,14 @@ function renderGatewayKeys() {
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
   }
-  if (gatewayKeyDraft !== null) list.append(gatewayKeyForm());
-  else if (!gatewayKeys.length) list.append(el("div", "none", t("No gateway keys yet")));
   box.append(list);
   gatewayKeysArrange(list, rows);
   const page = gatewayKeyPage();
   if (page) box.append(page);
+  if (v.scrollTop !== at) v.scrollTop = at;
+  const back = field < 0 ? null : list.querySelectorAll(".adding input")[field];
+  back?.focus({ preventScroll: true });
+  back?.setSelectionRange(...caret);
 }
 
 // gatewayUsageButton: Hide usage, or Show usage while hidden, beside
