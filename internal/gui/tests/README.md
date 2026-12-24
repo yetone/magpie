@@ -537,6 +537,16 @@ after asking, with no click opening the row twice. None says so, and a
 find field shows from 8. Every language, both engines, a window at 1000
 and 560 and a browser at 420, with no sideways scroll and the API faked.
 
+`artifact-many-open.test.cjs` opens fourteen artifact pages in one browser,
+two for each stream an artifact has, against a real HTTP/1.1 server (#9043):
+all load and hear what changes with none of the browser's six connections
+to a host held, a stream lost and back brings what came meanwhile, and with
+no WebSocket through an EventSource tells it all. Both engines.
+
+`artifact-streams.cjs` is for a test with a fake magpie of its own: with
+`overSockets(server)` the server-sent events its handler writes go out over
+the WebSockets the pages ask for first.
+
 `artifact-runtime.test.cjs` checks the page runtime (internal/artifact/runtime.js)
 as a page written for claude.ai's meets it: window.claude before the page's
 scripts, db and user resolved and the rest null, a bad path a TypeError at

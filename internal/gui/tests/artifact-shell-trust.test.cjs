@@ -10,6 +10,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { overSockets } = require("./artifact-streams.cjs");
 
 const artDir = path.resolve(__dirname, "../../artifact");
 const shellJS = fs.readFileSync(path.join(artDir, "shell.js"), "utf8");
@@ -50,6 +51,7 @@ async function serve(t) {
     res.writeHead(404);
     res.end();
   });
+  overSockets(server);
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   t.after(() => server.close());
   return { base: "http://127.0.0.1:" + server.address().port, asked };

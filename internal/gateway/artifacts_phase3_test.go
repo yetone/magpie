@@ -135,7 +135,7 @@ func TestArtifactReadsAPIAndLiveEvents(t *testing.T) {
 	sc := bufio.NewScanner(res.Body)
 	// wait for initial comment
 	for sc.Scan() {
-		if strings.HasPrefix(sc.Text(), ": reads") {
+		if strings.HasPrefix(sc.Text(), ": magpie") {
 			break
 		}
 	}

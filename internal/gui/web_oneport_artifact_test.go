@@ -1,11 +1,14 @@
 package gui
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/gateway"
 )
@@ -38,7 +41,8 @@ func TestWebOnePortOpensAnArtifact(t *testing.T) {
 	browser := []string{"User-Agent", "Mozilla/5.0 (Macintosh) Chrome/140", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "X-Forwarded-For", "203.0.113.9"}
 	frame := []string{"User-Agent", "Mozilla/5.0 (Macintosh) Chrome/140", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe", "X-Forwarded-For", "203.0.113.9"}
 	tok, _ := artifact.PageToken(a.ID)
-	if tok == "" {
+	shell, _ := artifact.ShellToken(a.ID)
+	if tok == "" || shell == "" {
 		t.Fatal("no page token")
 	}
 	store := func(at, body string, hdr ...string) *httptest.ResponseRecorder {
@@ -74,8 +78,21 @@ func TestWebOnePortOpensAnArtifact(t *testing.T) {
 		if body := w.Body.String(); w.Code != 200 || reached || !strings.Contains(body, "<p>hi") || strings.Contains(body, `"shared":true`) || !strings.Contains(body, tok) || !strings.Contains(body, loc+"_api") {
 			t.Fatalf("%s, the frame: %d, page reached %v: %.600s", where, w.Code, reached, body)
 		}
+		// the page's stream and the viewer's, each a WebSocket through the
+		// page's port (#9043)
+		heard := webStream(t, h, proxy, loc+"_api/events?t="+tok, "null")
+		viewer := webStream(t, h, proxy, loc+"_api/shell?t="+shell, "http://"+proxy)
 		if w := store(loc, `{"t":"`+tok+`","op":"set","path":"seen/x","data":{"where":"`+where+`"}}`); w.Code != 200 {
 			t.Fatalf("%s, a write: %d %s", where, w.Code, w.Body)
+		}
+		if m := heard(); !strings.Contains(m, `"seen/x"`) {
+			t.Errorf("%s, the page's stream after a write: %s", where, m)
+		}
+		if _, err := artifact.PublishPage(artifact.Publish{ID: a.ID, Page: []byte("<title>T</title><p>hi")}); err != nil {
+			t.Fatal(err)
+		}
+		if m := viewer(); !strings.Contains(m, `"version":`) {
+			t.Errorf("%s, the viewer's stream after a version: %s", where, m)
 		}
 		if w := store(loc, `{"t":"`+tok+`","op":"get","path":"seen/x"}`); w.Code != 200 || !strings.Contains(w.Body.String(), where) {
 			t.Fatalf("%s, a read: %d %s", where, w.Code, w.Body)
@@ -126,8 +143,42 @@ func TestWebOnePortOpensAnArtifact(t *testing.T) {
 			t.Errorf("%s with the page's key went to the gateway: %d %s", p, w.Code, w.Body)
 		}
 	}
+	// a proxy that ends TLS on a port of its own and passes its name on
+	// without it: the viewer's origin is the address the user named
+	t.Setenv("MAGPIE_WEB_URL", "https://"+proxy+":666")
+	viewer := webStream(t, h, proxy, webArtifactPrefix+webArtifactToken(a.ID)+"/"+a.ID+"/_api/shell?t="+shell, "https://"+proxy+":666")
+	if _, err := artifact.PublishPage(artifact.Publish{ID: a.ID, Page: []byte("<title>T</title><p>hi")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := viewer(); !strings.Contains(m, `"version":`) {
+		t.Errorf("behind a proxy's own port, the viewer's stream after a version: %s", m)
+	}
 	// a made-up token's folder takes no write
 	if w := store(webArtifactPrefix+"00112233445566778899aabbccddeeff/"+a.ID+"/", `{"t":"`+tok+`","op":"set","path":"seen/y","data":{}}`); w.Code < 400 {
 		t.Errorf("a made-up token's folder: %d %s", w.Code, w.Body)
+	}
+}
+
+// webStream dials the stream at path through h, as a browser does behind a
+// proxy at host; the func is the next event told.
+func webStream(t *testing.T, h http.Handler, host, path, origin string) func() string {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+path, &websocket.DialOptions{Host: host, HTTPHeader: http.Header{
+		"Origin": {origin}, "User-Agent": {"Mozilla/5.0 (Macintosh) Chrome/140"}, "X-Forwarded-For": {"203.0.113.9"},
+	}})
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	return func() string {
+		_, b, err := ws.Read(ctx)
+		if err != nil {
+			return err.Error()
+		}
+		return string(b)
 	}
 }

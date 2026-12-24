@@ -8,6 +8,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { overSockets } = require("./artifact-streams.cjs");
 
 const artDir = path.resolve(__dirname, "../../artifact");
 const read = (f) => fs.readFileSync(path.join(artDir, f), "utf8");
@@ -90,6 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         json({ ok: true });
       });
     });
+    overSockets(server);
     const base = await new Promise((r) => server.listen(0, "127.0.0.1", () => r("http://127.0.0.1:" + server.address().port)));
     t.after(() => { server.closeAllConnections(); server.close(); });
     const browser = await launch(engine);

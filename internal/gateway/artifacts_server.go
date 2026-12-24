@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -101,36 +102,38 @@ func (s *Server) artifactServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) artifactServerEvents(w http.ResponseWriter, r *http.Request) {
-	a, _, ok := artifactAPIOpen(w, r, r.URL.Query().Get("t"), "server")
+	a, n, ok := artifactAPIOpen(w, r, r.URL.Query().Get("t"), "server")
 	if !ok {
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		artifactAPIError(w, http.StatusInternalServerError, "unavailable", "streaming unsupported")
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(": ok\n\n"))
-	flusher.Flush()
-
 	ch, stop := artifact.WatchServer(a.ID)
 	defer stop()
+	p, ok := openPageStream(w, r, false)
+	if !ok {
+		return
+	}
+	defer p.close()
+	// where the server is now: a page that is behind it, from before its
+	// stream was open or while it was down, syncs
+	if st, err := artifact.GetServerState(a.ID, n, math.MaxInt64); err == nil && !p.send(map[string]any{"seq": st.Seq}) {
+		return
+	}
 	beat := time.NewTicker(artifactBeat)
 	defer beat.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-p.ctx.Done():
+			return
+		case <-s.streamsEnding():
 			return
 		case seq := <-ch:
-			b, _ := json.Marshal(map[string]any{"seq": seq})
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
-			flusher.Flush()
+			if !p.send(map[string]any{"seq": seq}) {
+				return
+			}
 		case <-beat.C:
-			_, _ = w.Write([]byte(": ping\n\n"))
-			flusher.Flush()
+			if !p.beat() {
+				return
+			}
 		}
 	}
 }

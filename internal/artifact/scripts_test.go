@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,5 +41,16 @@ func TestScriptsDeclareEachNameOnce(t *testing.T) {
 		if _, err := check("twice.js", []byte(js)); err == nil {
 			t.Errorf("passed:\n%s", js)
 		}
+	}
+}
+
+// The page's runtime and the viewer's shell are two scripts with nothing
+// shared between them, and both hear magpie with the one function: a fix
+// to it goes to both.
+func TestScriptsShareOneStream(t *testing.T) {
+	re := regexp.MustCompile(`(?s)\n  // stream hears .*?\n  function stream\(.*?\n  }\n`)
+	page, shell := re.Find(runtimeJS), re.Find(shellJS)
+	if len(page) == 0 || !bytes.Equal(page, shell) {
+		t.Errorf("stream differs:\nruntime.js:%s\nshell.js:%s", page, shell)
 	}
 }

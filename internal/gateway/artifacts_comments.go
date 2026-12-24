@@ -428,38 +428,28 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	changes, stop := artifact.Watch(id)
 	defer stop()
-	rc := http.NewResponseController(w)
-	defer rc.SetWriteDeadline(time.Time{})
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	send := func(line string) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if _, err := io.WriteString(w, line); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
-	}
-	if !send("retry: 2000\n: magpie\n\n") {
+	newest, stamp, linkStamp := a.Latest().N, artifact.CommentsStamp(id), artifact.LinkStamp(id)
+	p, ok := openPageStream(w, r, true)
+	if !ok {
 		return
 	}
-	ctx, leave := context.WithCancel(r.Context())
+	defer p.close()
+	ctx, leave := context.WithCancel(p.ctx)
 	left := make(chan struct{})
 	go func() {
 		defer close(left)
 		artifact.FollowVisitors(ctx, id)
 	}()
 	defer func() { leave(); <-left }()
-	newest, stamp, linkStamp := a.Latest().N, artifact.CommentsStamp(id), artifact.LinkStamp(id)
 	poll := time.NewTicker(artifactPollEvery)
 	defer poll.Stop()
 	beat := time.NewTicker(artifactBeat)
 	defer beat.Stop()
-	const comments, link = "data: {\"comments\":true}\n\n", "data: {\"link\":true}\n\n"
+	comments, link := map[string]any{"comments": true}, map[string]any{"link": true}
 	for {
-		var line string
+		var tell []any
 		select {
-		case <-r.Context().Done():
+		case <-p.ctx.Done():
 			return
 		case <-s.streamsEnding():
 			return
@@ -467,19 +457,19 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case c.Comments:
 				stamp = artifact.CommentsStamp(id)
-				line = comments
+				tell = append(tell, comments)
 			case c.Link:
 				linkStamp = artifact.LinkStamp(id)
-				line = link
+				tell = append(tell, link)
 			case c.Version > newest:
 				newest = c.Version
-				line = fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
+				tell = append(tell, map[string]any{"version": newest})
 			case c.Version == 0 && c.Paths == nil:
 				// fell behind: the threads again, and the newest version
-				line = link
+				tell = append(tell, link)
 				if a, err := artifact.Get(id); err == nil && a.Latest().N > newest {
 					newest = a.Latest().N
-					line += fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
+					tell = append(tell, map[string]any{"version": newest})
 				}
 			}
 		case <-poll.C:
@@ -490,20 +480,22 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 			// another process's writes (`magpie mcp artifacts`)
 			if st := artifact.CommentsStamp(id); st != stamp {
 				stamp = st
-				line = comments
+				tell = append(tell, comments)
 			}
 			if st := artifact.LinkStamp(id); st != linkStamp {
 				linkStamp = st
-				line = link
+				tell = append(tell, link)
 			}
 			if err == nil && a.Latest().N > newest {
 				newest = a.Latest().N
-				line += fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
+				tell = append(tell, map[string]any{"version": newest})
 			}
 		case <-beat.C:
-			line = ": beat\n\n"
+			if !p.beat() {
+				return
+			}
 		}
-		if line != "" && !send(line) {
+		if !p.send(tell...) {
 			return
 		}
 	}

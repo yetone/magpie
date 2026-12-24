@@ -356,11 +356,13 @@ Declaring:
   `language` / `model` / `canShare`, and `desktop`'s window geometry/title
   options are checked at publish.
 - Cross-artifact read-only data (`reads`): `POST /a/<ref>/_api/reads`
-  (`get`/`query`, never mutates) and `GET /a/<ref>/_api/reads/events` (SSE)
+  (`get`/`query`, never mutates) and `GET /a/<ref>/_api/reads/events` (a
+  [stream](#streams))
   serve live read-only snapshots of another local artifact's `db` declared
   under `capabilities.reads`.
 - Persistent AI threads (`session`): `POST /a/<ref>/_api/session` (`list`,
-  `warm`, `send`, `stop`) and `GET /a/<ref>/_api/session/events` (SSE) keep
+  `warm`, `send`, `stop`) and `GET /a/<ref>/_api/session/events` (a
+  [stream](#streams)) keep
   per-artifact threads in `<artifact>/sessions.json` and stream assistant
   replies through the gateway's Messages routing under `SampleAgent`. A turn
   goes on after the page is closed, so it spends the page's `sample` calls a
@@ -386,7 +388,8 @@ Declaring:
   `POST /api/shares/<id>/rt/endpoints` backed by `ShareLive`'s SQLite store
   (and declarative `x-response` definitions).
 - Local-first sync engine (`server`): `POST /a/<ref>/_api/server` and
-  `GET /a/<ref>/_api/server/events` (SSE) persist an idempotent operation
+  `GET /a/<ref>/_api/server/events` (a [stream](#streams)) persist an
+  idempotent operation
   journal, materialized `state`, `computed` projections (optionally via
   `_server.js` reducer in `moejs`), collaborative `texts` (set/splice), and
   scoped `files` in `<artifact>/server.json`; `runtime.js` queues offline
@@ -434,7 +437,8 @@ Declaring:
   reads what to do about it, in their language (`callSaid`); the page is told
   the whole reason.
 - Native desktop bridge (`desktop`): `POST /a/<ref>/_api/desktop` and
-  `GET /a/<ref>/_api/desktop/events` (SSE, shell-token-only) implement the
+  `GET /a/<ref>/_api/desktop/events` (a [stream](#streams),
+  shell-token-only) implement the
   `claude.use("desktop")` surface (`fs`, `os`, `shell`, `window`,
   `notification`, `screen`, `childProcess`, `pty`, `globalShortcut`, `Menu`,
   `app.dock`, `tray`, `permissions`, `install`) plus CSS `app-region`
@@ -505,7 +509,7 @@ On the page:
   the runtime.
 - Store calls are `POST /a/<ref>/_api/db` with JSON as `text/plain` (a
   simple request, so no preflight from the opaque origin); changes come on
-  `GET /a/<ref>/_api/events` (SSE, the token in `t`), which a write by the
+  `GET /a/<ref>/_api/events` (a [stream](#streams)), which a write by the
   page, by the agent, or by another magpie process (looked for every 2s)
   is told on, and `onSnapshot` queries again. A call needs this computer
   at a loopback Host, the artifact's own token, and a version declaring
@@ -735,7 +739,7 @@ The viewer shell:
   the list holds Open and Resolved and a composer for the whole page.
   ⌘↩ posts, ⌘⇧↩ sends to the agent picked. Which threads show depends on
   the version ([Comments by version](#comments-by-version)).
-- `<page>/_api/shell?t=<shell token>` is its stream: `{"comments":true}`
+- `<page>/_api/shell?t=<shell token>` is its [stream](#streams): `{"comments":true}`
   when threads change, in this process or another, and `{"version":n}`
   when one is published, so a shell on the newest loads it and reloads
   its list (which also carries `versions`, newest first, with `n`, `at`,
@@ -1177,6 +1181,55 @@ sharing](#live-sharing)), on the same wire.
   confirmation) sends structured JSON to the artifact's agent session.
 - Nothing is kept: a page that needs state for a late joiner keeps it
   in `db`.
+
+### Streams
+
+What changes while a page is open is told to it, and to the viewer round
+it, on up to four streams (`pageStream` in
+[internal/gateway/artifacts_stream.go](../../internal/gateway/artifacts_stream.go),
+`stream` in runtime.js and shell.js, the same function in both,
+`TestScriptsShareOneStream`). Each is a WebSocket at the address that is
+an EventSource's too, with the token in `t`; magpie sends JSON objects and
+reads nothing.
+
+- A browser keeps six connections to an HTTP/1.1 host, for all its tabs
+  together, and an EventSource holds one of them for as long as it is
+  open. The viewer held one, and a page that follows anything another, so
+  the seventh page open never loaded, or the fourth (chiyan171, #9043).
+  WebSockets aren't among the six (Chromium
+  allows 255 in all, Firefox 200), so pages open side by side, all in
+  sight, work as well as hidden tabs do, and a hidden page's streams stay
+  open: a listener that saves, a session's run or a server feed goes on.
+  Closing a hidden page's streams would have stopped those, and left the
+  seventh page in sight waiting; one stream shared by the browser's tabs
+  would have to be relayed by the viewer into each page, whose own origin
+  is opaque.
+- An EventSource is what is left where no WebSocket gets through: a page
+  loaded before magpie was updated, or a proxy that passes no upgrade. A
+  stream that has been a WebSocket comes back as one.
+- `/shell` and `/desktop/events` are opened as WebSockets from the viewer's
+  own origin alone (this host's, or the one magpie web's page was opened
+  at, `viewerOrigin`); the page's four take its token, as its own origin is
+  opaque. A stream ends with its gateway (`streamsEnding`), and is
+  asked for again after a second, then up to every ten.
+- One that was lost and is back brings what came meanwhile:
+
+  | Stream | On coming back |
+  | --- | --- |
+  | `/shell` | the threads, the newest version (loaded in the frame, unless it is pinned) and the link are read again |
+  | `/events` | every `onSnapshot` asks again, and magpie tells a version newer than the page's `v` |
+  | `/reads/events` | every `onSnapshot` of that source asks again |
+  | `/session/events` | magpie sends the threads whole on opening |
+  | `/server/events` | magpie sends its `seq` on opening, and a page behind it syncs |
+  | `/desktop/events` | nothing: what a program said to no page is gone, so it stays open as long as the page |
+
+  Until then a page asks again itself: its data every 30 seconds, its
+  session every 15.
+
+Tests: `TestArtifactStreamsAreWebSockets` in internal/gateway,
+`TestWebOnePortOpensAnArtifact` through magpie web's port, and
+internal/gui/tests/artifact-many-open.test.cjs, fourteen pages in one
+browser in both engines.
 
 ## Added by the user, and Claude Code's own tool
 

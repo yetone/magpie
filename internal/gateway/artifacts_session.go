@@ -377,19 +377,11 @@ func (s *Server) artifactSessionEvents(w http.ResponseWriter, r *http.Request) {
 	thread := r.URL.Query().Get("thread")
 	changes, stop := artifact.SessionWatch(a.ID)
 	defer stop()
-	rc := http.NewResponseController(w)
-	defer rc.SetWriteDeadline(time.Time{})
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	send := func(line string) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if _, err := io.WriteString(w, line); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
+	p, ok := openPageStream(w, r, false)
+	if !ok {
+		return
 	}
+	defer p.close()
 	pushSnapshot := func() bool {
 		msgs, err := artifact.SessionMessages(a.ID, thread)
 		if err != nil {
@@ -398,17 +390,16 @@ func (s *Server) artifactSessionEvents(w http.ResponseWriter, r *http.Request) {
 		if msgs == nil {
 			msgs = []artifact.SessionMessage{}
 		}
-		b, _ := json.Marshal(map[string]any{"messages": msgs})
-		return send("data: " + string(b) + "\n\n")
+		return p.send(map[string]any{"messages": msgs})
 	}
-	if !send("retry: 2000\n: session\n\n") || !pushSnapshot() {
+	if !pushSnapshot() {
 		return
 	}
 	beat := time.NewTicker(artifactBeat)
 	defer beat.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-p.ctx.Done():
 			return
 		case <-s.streamsEnding():
 			return
@@ -417,7 +408,7 @@ func (s *Server) artifactSessionEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-beat.C:
-			if !send(": beat\n\n") {
+			if !p.beat() {
 				return
 			}
 		}

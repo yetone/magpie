@@ -13,6 +13,7 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { overSockets } = require("./artifact-streams.cjs");
 
 const artDir = path.resolve(__dirname, "../../artifact");
 const guiAssets = path.resolve(__dirname, "../assets");
@@ -34,6 +35,7 @@ function pageWithRuntime(bodyHTML, cfg) {
 }
 
 function listen(server) {
+  overSockets(server);
   return new Promise((res) => server.listen(0, "127.0.0.1", () => res("http://127.0.0.1:" + server.address().port)));
 }
 

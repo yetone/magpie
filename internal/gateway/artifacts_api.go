@@ -230,37 +230,27 @@ func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
 	_, versions := a.Version(n).Capabilities.PagePublishes()
 	changes, stop := artifact.Watch(id)
 	defer stop()
-	rc := http.NewResponseController(w)
-	defer rc.SetWriteDeadline(time.Time{})
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	send := func(line string) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if _, err := io.WriteString(w, line); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
-	}
-	hello := "retry: 2000\n: magpie\n\n"
-	if versions && a.Latest().N > newest {
-		// published while the page loaded
-		newest = a.Latest().N
-		hello += fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
-	}
-	if !send(hello) {
+	seen := artifact.DataVersion(id)
+	p, ok := openPageStream(w, r, false)
+	if !ok {
 		return
+	}
+	defer p.close()
+	if versions && a.Latest().N > newest {
+		// published while the page loaded, or while its stream was down
+		newest = a.Latest().N
+		if !p.send(map[string]any{"version": newest}) {
+			return
+		}
 	}
 	poll := time.NewTicker(artifactPollEvery)
 	defer poll.Stop()
 	beat := time.NewTicker(artifactBeat)
 	defer beat.Stop()
-	seen := artifact.DataVersion(id)
 	for {
-		var line string
+		var tell []any
 		select {
-		case <-r.Context().Done():
+		case <-p.ctx.Done():
 			return
 		case <-s.streamsEnding():
 			return
@@ -271,20 +261,19 @@ func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				newest = c.Version
-				line = fmt.Sprintf("data: {\"version\":%d}\n\n", c.Version)
+				tell = append(tell, map[string]any{"version": newest})
 			case c.Comments, c.Link:
 				// the shell's (artifactShellEvents), not the page's
 				continue
 			case c.Paths == nil:
 				// one that fell behind: every path, and the newest version
-				line = "data: {}\n\n"
+				tell = append(tell, map[string]any{})
 				if a, err := artifact.Get(id); versions && err == nil && a.Latest().N > newest {
 					newest = a.Latest().N
-					line += fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
+					tell = append(tell, map[string]any{"version": newest})
 				}
 			default:
-				b, _ := json.Marshal(map[string]any{"paths": c.Paths})
-				line = "data: " + string(b) + "\n\n"
+				tell = append(tell, map[string]any{"paths": c.Paths})
 			}
 		case <-poll.C:
 			a, err := artifact.Get(id)
@@ -295,16 +284,18 @@ func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
 			// another process's, as this one's have been told already
 			if v := artifact.DataVersion(id); v != seen {
 				seen = v
-				line = "data: {}\n\n"
+				tell = append(tell, map[string]any{})
 			}
 			if versions && err == nil && a.Latest().N > newest {
 				newest = a.Latest().N
-				line += fmt.Sprintf("data: {\"version\":%d}\n\n", newest)
+				tell = append(tell, map[string]any{"version": newest})
 			}
 		case <-beat.C:
-			line = ": beat\n\n"
+			if !p.beat() {
+				return
+			}
 		}
-		if line != "" && !send(line) {
+		if !p.send(tell...) {
 			return
 		}
 	}

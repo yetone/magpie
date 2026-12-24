@@ -431,33 +431,30 @@ func (s *Server) artifactDesktopEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, _ := artifact.ParseDesktopConfig(v.Capabilities["desktop"])
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		artifactAPIError(w, http.StatusInternalServerError, "unavailable", "streaming unsupported")
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(": ok\n\n"))
-	flusher.Flush()
-
 	st := desktopStateOf(id, cfg)
 	ch, stop := st.subscribe()
 	defer stop()
+	p, ok := openPageStream(w, r, true)
+	if !ok {
+		return
+	}
+	defer p.close()
 	beat := time.NewTicker(artifactBeat)
 	defer beat.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-p.ctx.Done():
+			return
+		case <-s.streamsEnding():
 			return
 		case ev := <-ch:
-			b, _ := json.Marshal(ev)
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
-			flusher.Flush()
+			if !p.send(ev) {
+				return
+			}
 		case <-beat.C:
-			_, _ = w.Write([]byte(": ping\n\n"))
-			flusher.Flush()
+			if !p.beat() {
+				return
+			}
 		}
 	}
 }

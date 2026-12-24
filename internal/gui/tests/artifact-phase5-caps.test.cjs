@@ -12,6 +12,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { overSockets } = require("./artifact-streams.cjs");
 
 const artDir = path.resolve(__dirname, "../../artifact");
 const shellJS = fs.readFileSync(path.join(artDir, "shell.js"), "utf8");
@@ -31,6 +32,7 @@ function pageWithRuntime(bodyHTML, cfg) {
 }
 
 function listen(server) {
+  overSockets(server);
   return new Promise((res) => server.listen(0, "127.0.0.1", () => res("http://127.0.0.1:" + server.address().port)));
 }
 
@@ -352,7 +354,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     const base = await listen(server);
     server.on("upgrade", (req, sock) => {
-      if (!req.url.startsWith("/a/p5demo/_api/call/ws")) return sock.destroy();
+      if (!req.url.startsWith("/a/p5demo/_api/call/ws")) return; // the events' (overSockets)
       const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
       sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
       const sendFrame = (obj) => {

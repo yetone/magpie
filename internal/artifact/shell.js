@@ -241,11 +241,7 @@
     var p = api(op, { version: C.pinned ? C.version : 0 }).then(function (j) {
       threads = j.threads || [];
       versions = Array.isArray(j.versions) ? j.versions : [];
-      var top = Math.max(latest, j.version || 0, versions.length ? versions[0].n || 0 : 0);
-      if (top > latest) {
-        latest = top;
-        if (!C.pinned) shown = top;
-      }
+      newer(Math.max(j.version || 0, versions.length ? versions[0].n || 0 : 0));
       agent = j.agent || { can: "no_session" };
       me = j.me || "";
       link = j.link || null;
@@ -2804,11 +2800,10 @@
   // -- desktop (native Magpie desktop host & 3-tier permissions) --------
   var desktopES = null, desktopAsk = null;
   function ensureDesktopEvents() {
-    if (desktopES || !window.EventSource) return;
-    desktopES = new EventSource(C.api + "/desktop/events?t=" + encodeURIComponent(C.token));
-    desktopES.onmessage = function (ev) {
-      try { toPage({ type: "desktop-ev", ev: JSON.parse(ev.data || "{}") }); } catch (e) {}
-    };
+    if (desktopES) return;
+    // what a program said while no stream was open is said to nobody: it
+    // stays open for as long as the page does
+    desktopES = stream("/desktop/events", function (ev) { toPage({ type: "desktop-ev", ev: ev }); });
   }
   function desktopAPI(module, method, args) {
     return desktopPost({ module: module, method: method, args: args || [] });
@@ -4489,26 +4484,81 @@
   });
 
   // -- changes ----------------------------------------------------------
+  // stream hears an artifact's events, each a JSON object, at path until it
+  // is closed: got has each, up every opening (again: after a loss, so what
+  // came meanwhile is asked for), down each loss. It is a WebSocket: a
+  // browser keeps six other connections to a host, for all its tabs
+  // together, and an EventSource holds one of them. That one is for where
+  // no WebSocket gets through (pageStream in the gateway's
+  // artifacts_stream.go). runtime.js and shell.js have the same function.
+  function stream(path, got, up, down) {
+    var conn, timer = 0, wait = 1000, socket = false, lost = false, over = false;
+    function address() {
+      var u = new URL(C.api + path, location.href);
+      u.searchParams.set("t", C.token);
+      return u;
+    }
+    function hear(e) {
+      var m;
+      try { m = JSON.parse(e.data); } catch (_) { return; }
+      if (m && typeof m === "object") got(m);
+    }
+    function opened() {
+      var again = lost;
+      lost = false;
+      wait = 1000;
+      if (up) up(again);
+    }
+    function gone() {
+      if (over) return;
+      lost = true;
+      if (down) down();
+      timer = setTimeout(dial, wait);
+      wait = Math.min(wait * 2, 10000);
+    }
+    function dial() {
+      var u = address();
+      u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+      try { conn = new WebSocket(u.href); } catch (_) { return events(); }
+      conn.onopen = function () { socket = true; opened(); };
+      conn.onmessage = hear;
+      // one that has opened here will again: it is magpie that is away
+      conn.onclose = function () { if (socket) gone(); else events(); };
+    }
+    function events() {
+      if (over) return;
+      if (typeof EventSource !== "function") return gone();
+      lost = true;
+      conn = new EventSource(address().href);
+      conn.onopen = opened;
+      conn.onmessage = hear;
+      conn.onerror = function () { conn.close(); gone(); };
+    }
+    dial();
+    return { close: function () { over = true; clearTimeout(timer); if (conn) conn.close(); } };
+  }
+  // magpie has version n; true: it is newer than those known. A page that
+  // follows its versions reloads itself
+  function newer(n) {
+    if (!(n > latest)) return false;
+    latest = n;
+    if (!C.pinned) {
+      var prev = shown;
+      shown = n;
+      if (!pageFollows) hotReload(n, false, prev);
+    }
+    return true;
+  }
   function listen() {
-    if (!window.EventSource) return;
-    var es = new EventSource(C.api + "/shell?t=" + encodeURIComponent(C.token));
-    es.onmessage = function (e) {
-      var d;
-      try { d = JSON.parse(e.data); } catch (x) { return; }
-      var reload = !!d.comments || !!d.link;
+    stream("/shell", function (d) {
       if (d.link && !C.pinned) loadInvite();
-      if (d.version > latest) {
-        latest = d.version;
-        // a page that follows its versions reloads itself
-        if (!C.pinned) {
-          var prev = shown;
-          shown = d.version;
-          if (!pageFollows) hotReload(d.version, false, prev);
-        }
-        reload = true;
-      }
-      if (reload) load();
-    };
+      if (newer(d.version) || d.comments || d.link) load();
+    }, function (again) {
+      // the threads, the newest version and the link, as they are now
+      if (!again) return;
+      if (!C.pinned) loadInvite();
+      load();
+    });
   }
   load();
   if (!C.pinned) loadInvite();

@@ -13,6 +13,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { overSockets } = require("./artifact-streams.cjs");
 
 const dir = path.resolve(__dirname, "../../artifact");
 const runtime = fs.readFileSync(path.join(dir, "runtime.js"), "utf8").replace(/\n+$/, "");
@@ -131,6 +132,7 @@ async function fakeMagpie(t, lang, caps) {
     res.end();
   });
   t.after(() => { for (const s of streams) s.destroy(); server.close(); });
+  overSockets(server);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   site.base = `http://127.0.0.1:${server.address().port}`;
   return site;

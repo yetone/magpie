@@ -284,23 +284,74 @@
       else location.reload();
     }, 30);
   }
+  // stream hears an artifact's events, each a JSON object, at path until it
+  // is closed: got has each, up every opening (again: after a loss, so what
+  // came meanwhile is asked for), down each loss. It is a WebSocket: a
+  // browser keeps six other connections to a host, for all its tabs
+  // together, and an EventSource holds one of them. That one is for where
+  // no WebSocket gets through (pageStream in the gateway's
+  // artifacts_stream.go). runtime.js and shell.js have the same function.
+  function stream(path, got, up, down) {
+    var conn, timer = 0, wait = 1000, socket = false, lost = false, over = false;
+    function address() {
+      var u = new URL(C.api + path, location.href);
+      u.searchParams.set("t", C.token);
+      return u;
+    }
+    function hear(e) {
+      var m;
+      try { m = JSON.parse(e.data); } catch (_) { return; }
+      if (m && typeof m === "object") got(m);
+    }
+    function opened() {
+      var again = lost;
+      lost = false;
+      wait = 1000;
+      if (up) up(again);
+    }
+    function gone() {
+      if (over) return;
+      lost = true;
+      if (down) down();
+      timer = setTimeout(dial, wait);
+      wait = Math.min(wait * 2, 10000);
+    }
+    function dial() {
+      var u = address();
+      u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+      try { conn = new WebSocket(u.href); } catch (_) { return events(); }
+      conn.onopen = function () { socket = true; opened(); };
+      conn.onmessage = hear;
+      // one that has opened here will again: it is magpie that is away
+      conn.onclose = function () { if (socket) gone(); else events(); };
+    }
+    function events() {
+      if (over) return;
+      if (typeof EventSource !== "function") return gone();
+      lost = true;
+      conn = new EventSource(address().href);
+      conn.onopen = opened;
+      conn.onmessage = hear;
+      conn.onerror = function () { conn.close(); gone(); };
+    }
+    dial();
+    return { close: function () { over = true; clearTimeout(timer); if (conn) conn.close(); } };
+  }
   function connect() {
     // a shared copy hears its writes on the room's socket (live)
     if (C.shared) return;
-    if (source || !(listeners.size || follows) || typeof EventSource !== "function") return;
-    source = new EventSource(C.api + "/events?t=" + encodeURIComponent(C.token) + (follows ? "&v=" + version : ""));
-    source.onmessage = function (e) {
-      var m;
-      try { m = JSON.parse(e.data); } catch (_) { return; }
+    if (source || !(listeners.size || follows)) return;
+    // v: magpie tells a version newer than it on opening, so one that came
+    // while the stream was down is heard too
+    source = stream("/events" + (follows ? "?v=" + version : ""), function (m) {
       if (m.version) return newer(+m.version);
       heard(m.paths || null);
-    };
-    source.onopen = function () {
-      if (poll) { clearInterval(poll); poll = null; heard(null); }
-    };
-    source.onerror = function () {
+    }, function (again) {
+      if (poll) { clearInterval(poll); poll = null; }
+      if (again) heard(null);
+    }, function () {
       if (!poll) poll = setInterval(function () { heard(null); }, 30000);
-    };
+    });
   }
   function disconnect() {
     if (listeners.size || follows) return;
@@ -4504,12 +4555,9 @@
       var notify = function (paths) {
         entry.listeners.forEach(function (x) { if (!paths || x.touches(paths)) x.refresh(); });
       };
-      if (typeof EventSource === "function" && !C.shared) {
-        entry.es = new EventSource(C.api + "/reads/events?t=" + encodeURIComponent(C.token) + "&alias=" + encodeURIComponent(alias));
-        entry.es.onmessage = function (e) {
-          var m;
-          try { m = JSON.parse(e.data); } catch (_) { return; }
-          if (m && m.error) {
+      if (!C.shared) {
+        entry.es = stream("/reads/events?alias=" + encodeURIComponent(alias), function (m) {
+          if (m.error) {
             var err = dbError(m.error.code || "unavailable", m.error.message || "source unavailable");
             Array.from(entry.listeners).forEach(function (x) {
               x.dead = true;
@@ -4518,10 +4566,13 @@
             });
             return;
           }
-          notify(Array.isArray(m && m.paths) ? m.paths : null);
-        };
-        entry.es.onopen = function () { if (entry.poll) { clearInterval(entry.poll); entry.poll = null; notify(null); } };
-        entry.es.onerror = function () { if (!entry.poll) entry.poll = setInterval(function () { notify(null); }, 30000); };
+          notify(Array.isArray(m.paths) ? m.paths : null);
+        }, function (again) {
+          if (entry.poll) { clearInterval(entry.poll); entry.poll = null; }
+          if (again) notify(null);
+        }, function () {
+          if (!entry.poll) entry.poll = setInterval(function () { notify(null); }, 30000);
+        });
       } else {
         entry.poll = setInterval(function () { notify(null); }, 5000);
       }
@@ -5186,19 +5237,16 @@
   }
   function sessConnect() {
     if (sessES || sessPoll || !sessSubs.size) return;
-    if (typeof EventSource === "function" && !C.shared) {
-      sessES = new EventSource(C.api + "/session/events?t=" + encodeURIComponent(C.token));
-      sessES.onmessage = function (e) {
-        var m;
-        try { m = JSON.parse(e.data); } catch (_) { return; }
-        if (m && Array.isArray(m.messages)) sessDeliver(m.messages, m.problem);
-      };
-      sessES.onerror = function () {
-        if (!sessPoll) sessPoll = setInterval(sessFetchAll, 15000);
-      };
-      sessES.onopen = function () {
+    if (!C.shared) {
+      // magpie tells every message on opening, so none that came while the
+      // stream was down is missed
+      sessES = stream("/session/events", function (m) {
+        if (Array.isArray(m.messages)) sessDeliver(m.messages, m.problem);
+      }, function () {
         if (sessPoll) { clearInterval(sessPoll); sessPoll = null; }
-      };
+      }, function () {
+        if (!sessPoll) sessPoll = setInterval(sessFetchAll, 15000);
+      });
     } else {
       sessFetchAll();
       sessPoll = setInterval(sessFetchAll, 3000);
@@ -5902,7 +5950,9 @@
     var cfg = C.caps.server && typeof C.caps.server === "object" ? C.caps.server : {};
     var scope = cfg.scope || "artifact";
     var seq = 0, journal = [], state = {}, computed = {}, texts = {}, files = {}, unsent = [];
-    var syncState = "idle", es = null, syncing = null;
+    // told: the newest seq heard of, which a sync already on its way may
+    // have left before
+    var syncState = "idle", es = null, syncing = null, told = 0;
     var jSubs = new Set(), uSubs = new Set(), cSubs = new Set(), sSubs = new Set(), tSubs = {}, fSubs = new Set();
     var lazyCache = {}, followingPeer = null;
     function canonJSON(v) {
@@ -5986,18 +6036,16 @@
     function ensureSSE() {
       if (C.shared) {
         onSharedServer = function (m) {
-          if (typeof m.seq === "number" && m.seq > seq) doSync();
+          if (typeof m.seq === "number" && m.seq > seq) { told = m.seq; doSync(); }
         };
         return;
       }
-      if (es || typeof EventSource !== "function") return;
-      es = new EventSource(C.api + "/server/events?t=" + encodeURIComponent(C.token));
-      es.onmessage = function (ev) {
-        try {
-          var m = JSON.parse(ev.data || "{}");
-          if (typeof m.seq === "number" && m.seq > seq) doSync();
-        } catch (e) {}
-      };
+      if (es) return;
+      // magpie tells its seq on opening, so what came while the stream was
+      // down is synced too
+      es = stream("/server/events", function (m) {
+        if (typeof m.seq === "number" && m.seq > seq) { told = m.seq; doSync(); }
+      });
     }
     // A sync takes at most 200 ops (server_sync.go) and 1 MiB with all else
     // in it; what is left goes next. most is halved when one is refused, to
@@ -6030,7 +6078,9 @@
           persistUnsent();
         }
         applySnap(snap);
-        if (unsent.length) more = true;
+        var behind = told > seq;
+        told = 0;
+        if (unsent.length || behind) more = true;
         else { most = 200; setSyncState("synced"); }
         return snap;
       }, function (err) {
