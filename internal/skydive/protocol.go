@@ -128,7 +128,15 @@ func ParseCommand(raw json.RawMessage) (Command, error) {
 	}
 	switch c.Kind() {
 	case "release", "hold":
-		if c.Character != "" || c.Key != "" && c.Button != "" {
+		// a character's key can be held as one with a name can: ChatGPT's
+		// model holds 1, W or A by "character"
+		n := 0
+		for _, s := range []string{c.Key, c.Character, c.Button} {
+			if s != "" {
+				n++
+			}
+		}
+		if n > 1 {
 			return c, &CommandError{Code: "ambiguous_key_change"}
 		}
 	case "press", "key":

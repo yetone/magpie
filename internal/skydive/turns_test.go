@@ -101,6 +101,30 @@ func TestTurns(t *testing.T) {
 	}
 }
 
+// A key the model holds stays down from one picture to the next, which say
+// so, and is let go when it is done: nothing else would let it go.
+func TestTurnsHoldAKey(t *testing.T) {
+	p := inTurns(t, Config{})
+	p.Do(Order{Do: "text", Text: "Play"})
+	p.state(Working)
+	p.wants("one")
+	if s := p.gives("one"); len(s.Held) != 0 {
+		t.Errorf("holds %q before it did anything", s.Held)
+	}
+	if got := p.result(p.model(`{"type":"computer.hold","key":"1"}`)[0]); got != "succeeded" {
+		t.Fatalf("told %s", got)
+	}
+	p.wants("two")
+	if s := p.gives("two"); strings.Join(s.Held, " ") != "1" || p.box.held() != 1 {
+		t.Errorf("the next picture says it holds %q; %d down", s.Held, p.box.held())
+	}
+	p.wire.on.Message(turn.Finished("e1", "Won"))
+	p.state(Ready)
+	if n := p.box.held(); n != 0 {
+		t.Errorf("%d keys still down after it was done", n)
+	}
+}
+
 // ChatGPT's own models are told of no still pictures and given none.
 func TestTurnsNotForChatGPT(t *testing.T) {
 	p := started(t, Config{})

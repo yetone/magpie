@@ -105,6 +105,7 @@ type Still struct {
 	Width, Height int
 	Type          string
 	At            time.Time // when the screen was like this
+	Held          []string  // the keys and buttons the model holds down
 	Data          []byte
 
 	Code, Message string
@@ -120,6 +121,7 @@ type stillJSON struct {
 	Height int        `json:"height,omitempty"`
 	Media  string     `json:"media_type,omitempty"`
 	At     float64    `json:"capture_ntp_ms,omitempty"`
+	Held   []string   `json:"held,omitempty"`
 	Data   []byte     `json:"data,omitempty"`
 	Error  *errorJSON `json:"error,omitempty"`
 }
@@ -141,7 +143,7 @@ func (s Still) Events() [][]byte {
 			return [][]byte{b}
 		}
 		if i == 0 {
-			v.Width, v.Height, v.Media, v.At = s.Width, s.Height, s.Type, NTP(s.At)
+			v.Width, v.Height, v.Media, v.At, v.Held = s.Width, s.Height, s.Type, NTP(s.At), s.Held
 		}
 		v.Data = s.Data[i*partBytes : min(len(s.Data), (i+1)*partBytes)]
 		b, _ := json.Marshal(v)
@@ -177,7 +179,7 @@ func (j *Joiner) Add(b []byte) (*Still, error) {
 			*j = Joiner{}
 			return nil, fmt.Errorf("a picture of %d parts, %d by %d", v.Parts, v.Width, v.Height)
 		}
-		*j = Joiner{s: Still{ID: v.ID, Width: v.Width, Height: v.Height, Type: orElse(v.Media, StillType), At: FromNTP(v.At)}, parts: v.Parts}
+		*j = Joiner{s: Still{ID: v.ID, Width: v.Width, Height: v.Height, Type: orElse(v.Media, StillType), At: FromNTP(v.At), Held: v.Held}, parts: v.Parts}
 	} else if v.ID != j.s.ID || v.Seq != j.next {
 		return nil, fmt.Errorf("part %d of picture %q, after %d of %q", v.Seq, v.ID, j.next-1, j.s.ID)
 	}

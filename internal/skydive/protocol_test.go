@@ -56,14 +56,18 @@ func TestParseCommands(t *testing.T) {
 
 func TestAmbiguousCommands(t *testing.T) {
 	for raw, want := range map[string]string{
-		`{"type":"hold","key":"a","button":"left"}`:    "ambiguous_key_change",
-		`{"type":"press","key":"a","character":"b"}`:   "ambiguous_key_command",
-		`{"type":"hotkey","name":"copy","key":"c"}`:    "ambiguous_key_command",
-		`{"type":"hotkey"}`:                            "unsupported_hotkey",
-		`{"x":1}`:                                      "invalid_command",
-		`{"type":"move","x":{"absolute":1}}`:           "",
-		`{"type":"move","x":{}}`:                       "invalid_command",
-		`{"type":"hotkey","keys":["mission_control"]}`: "",
+		`{"type":"hold","key":"a","button":"left"}`:          "ambiguous_key_change",
+		`{"type":"hold","character":"1"}`:                    "", // as ChatGPT's model sends it
+		`{"type":"release","character":"1"}`:                 "",
+		`{"type":"hold","character":"1","key":"a"}`:          "ambiguous_key_change",
+		`{"type":"release","character":"1","button":"left"}`: "ambiguous_key_change",
+		`{"type":"press","key":"a","character":"b"}`:         "ambiguous_key_command",
+		`{"type":"hotkey","name":"copy","key":"c"}`:          "ambiguous_key_command",
+		`{"type":"hotkey"}`:                                  "unsupported_hotkey",
+		`{"x":1}`:                                            "invalid_command",
+		`{"type":"move","x":{"absolute":1}}`:                 "",
+		`{"type":"move","x":{}}`:                             "invalid_command",
+		`{"type":"hotkey","keys":["mission_control"]}`:       "",
 	} {
 		if _, err := ParseCommand(json.RawMessage(raw)); code(err) != want {
 			t.Errorf("%s: %v, want %q", raw, err, want)

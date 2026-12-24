@@ -535,7 +535,7 @@ func reason(code string) string {
 	case "stale_context":
 		return "the screen has changed since the picture you saw"
 	case "execution_failed":
-		return "the point is outside the picture, or the computer couldn't do it"
+		return "the point is outside the picture, the key is held down already, or the computer couldn't do it"
 	case "unsupported_key", "unsupported_hotkey":
 		return "there is no such key"
 	}

@@ -514,8 +514,10 @@ func TestComposerIsNoTakeover(t *testing.T) {
 		t.Errorf("the pointer while a follow-up is typed: %s", got)
 	}
 	// but the model's keys mustn't land in what the user is writing
-	if got := p.result(p.model(`{"type":"text","text":"x"}`)[0]); got != "user_input" {
-		t.Errorf("the model's text while a follow-up is typed: %s", got)
+	for _, raw := range []string{`{"type":"text","text":"x"}`, `{"type":"hold","key":"a"}`, `{"type":"hold","character":"1"}`} {
+		if got := p.result(p.model(raw)[0]); got != "user_input" || p.box.held() != 0 {
+			t.Errorf("%s while a follow-up is typed: %s, %d held", raw, got, p.box.held())
+		}
 	}
 }
 

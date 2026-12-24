@@ -1111,10 +1111,13 @@ void sdScroll(double dx, double dy, uint64_t flags) {
 	post(e);
 }
 
-void sdKey(uint16_t code, int down, uint64_t flags, int modifier) {
+// s, of n, is the character the key gives, whatever the keyboard in use has
+// there; n 0 leaves it to that
+void sdKey(uint16_t code, int down, uint64_t flags, int modifier, const uint16_t *s, int n) {
 	CGEventRef e = CGEventCreateKeyboardEvent(source(), code, down);
 	if (!e) return;
 	if (modifier) CGEventSetType(e, kCGEventFlagsChanged);
+	if (n) CGEventKeyboardSetUnicodeString(e, n, s);
 	CGEventSetFlags(e, flags | (modifier ? 0 : CGEventGetFlags(e) & (kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn)));
 	post(e);
 }
@@ -1127,7 +1130,7 @@ void sdLetGo(void) {
 	for (int b = 0; b < 3; b++)
 		if (CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, b)) sdMouse(2, x, y, b, 1, 0);
 	for (int k = 0; k < 128; k++)
-		if (k != kVK_CapsLock && CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, k)) sdKey(k, 0, 0, k >= kVK_RightCommand && k <= kVK_Function);
+		if (k != kVK_CapsLock && CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, k)) sdKey(k, 0, 0, k >= kVK_RightCommand && k <= kVK_Function, NULL, 0);
 }
 
 void sdType(const uint16_t *s, int n) {

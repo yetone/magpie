@@ -1236,7 +1236,7 @@ func (e *Engine) still(r turn.Request) {
 			e.working()
 			b, at, err := e.Host.Still(ctx, r.Quiet, r.Most)
 			e.mu.Lock()
-			same := e.hold == "" && !e.turning && e.shot.frame == f
+			same, ex := e.hold == "" && !e.turning && e.shot.frame == f, e.exec
 			after := !at.Before(e.barrier)
 			e.mu.Unlock()
 			switch {
@@ -1246,7 +1246,11 @@ func (e *Engine) still(r turn.Request) {
 				tell(turn.Still{Code: turn.Failure, Message: err.Error()})
 				return
 			case same && after:
-				tell(turn.Still{Width: f.W, Height: f.H, Type: turn.StillType, At: at, Data: b})
+				s := turn.Still{Width: f.W, Height: f.H, Type: turn.StillType, At: at, Data: b}
+				if ex != nil {
+					s.Held = ex.Down()
+				}
+				tell(s)
 				return
 			}
 		}
@@ -1283,11 +1287,21 @@ func settled(ctx context.Context, quiet, most time.Duration, still func() time.D
 }
 
 // finished is the model being done with what it was asked, or waiting for
-// the user: say is its words to them.
+// the user: say is its words to them. What it still holds down is let go,
+// as nothing would until its next task.
 func (e *Engine) finished(say string) {
 	e.mu.Lock()
+	ex, live := e.exec, e.gone != nil && e.stills
+	e.mu.Unlock()
+	if !live {
+		return
+	}
+	if ex != nil {
+		_ = ex.ReleaseAll()
+	}
+	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.gone == nil || !e.stills {
+	if e.gone == nil {
 		return
 	}
 	if e.idle != nil {
@@ -1483,7 +1497,7 @@ func mouse(c Command) bool {
 	case "move", "click", "drag", "scroll":
 		return true
 	case "hold":
-		return c.Key == ""
+		return c.Key == "" && c.Character == ""
 	}
 	return false
 }
@@ -1493,7 +1507,7 @@ func keyboard(c Command) bool {
 	case "press", "key", "hotkey", "text", "type":
 		return true
 	case "hold":
-		return c.Key != ""
+		return c.Key != "" || c.Character != ""
 	}
 	return false
 }

@@ -206,16 +206,29 @@ func (m *mac) Key(k Key, down bool, mods Mod) error {
 	if k.Mod != 0 {
 		mod = 1
 	}
-	C.sdKey(C.uint16_t(k.Code), d, flagsOf(mods), mod)
+	C.sdKey(C.uint16_t(k.Code), d, flagsOf(mods), mod, nil, 0)
+	return nil
+}
+
+// plainKeyboard keeps an input method from composing with what is typed.
+func plainKeyboard(on bool) bool { return C.sdPlainKeyboard(flag(on)) != 0 }
+
+func (m *mac) Press(k Key, mods Mod, text string) error {
+	typeText(text, plainKeyboard, func(s keystroke) {
+		u, n := (*C.uint16_t)(unsafe.Pointer(&s.text[0])), C.int(len(s.text))
+		C.sdKey(C.uint16_t(k.Code), 1, flagsOf(mods), 0, u, n)
+		time.Sleep(pressed)
+		C.sdKey(C.uint16_t(k.Code), 0, flagsOf(mods), 0, u, n)
+	}, time.Sleep)
 	return nil
 }
 
 func (m *mac) Type(text string) error {
-	typeText(text, func(on bool) bool { return C.sdPlainKeyboard(flag(on)) != 0 }, func(k keystroke) {
+	typeText(text, plainKeyboard, func(k keystroke) {
 		if k.key != "" {
 			code := C.uint16_t(namedKeys[k.key])
-			C.sdKey(code, 1, 0, 0)
-			C.sdKey(code, 0, 0, 0)
+			C.sdKey(code, 1, 0, 0, nil, 0)
+			C.sdKey(code, 0, 0, 0, nil, 0)
 		} else {
 			C.sdType((*C.uint16_t)(unsafe.Pointer(&k.text[0])), C.int(len(k.text)))
 		}

@@ -91,6 +91,9 @@ func (d *desk) Key(k Key, down bool, m Mod) error {
 	d.mark(fmt.Sprint(k), down)
 	return d.add("%d%s%s", k.Code, sign(down), strings.Join(m.Names(), ""))
 }
+func (d *desk) Press(k Key, m Mod, s string) error {
+	return d.add("%d(%s)%s", k.Code, s, strings.Join(m.Names(), ""))
+}
 func (d *desk) Type(s string) error { return d.add("type(%s)", s) }
 func (d *desk) Layout(r rune) (uint16, bool, bool) {
 	c, ok := d.layout[r]
@@ -248,7 +251,7 @@ func deniedInParts(t *testing.T, d *desk) {
 		}
 	}
 	d.take()
-	for _, raw := range []string{`{"type":"press","key":"q"}`, `{"type":"press","character":"q"}`, `{"type":"hold","key":"q"}`} {
+	for _, raw := range []string{`{"type":"press","key":"q"}`, `{"type":"press","character":"q"}`, `{"type":"hold","key":"q"}`, `{"type":"hold","character":"q"}`} {
 		if err := e.Run(context.Background(), command(t, raw)); code(err) != "unsupported_hotkey" {
 			t.Errorf("%s: %v, %q", raw, err, d.take())
 		}
@@ -315,6 +318,82 @@ func TestHeldKeys(t *testing.T) {
 	}
 	if err := run(`{"type":"release","key":"cmd"}`); err != nil {
 		t.Errorf("letting go of what isn't held: %v", err)
+	}
+}
+
+// A game wants 1 kept down, 2 pressed and then an arrow, all with 1 still
+// down. ChatGPT's model holds and presses such a key by its character.
+func TestHeldCharacter(t *testing.T) {
+	d := &desk{}
+	e := executor(d)
+	for _, c := range []struct{ raw, want, held string }{
+		{`{"type":"computer.hold","character":"1"}`, "18+", "[1]"},
+		{`{"type":"computer.press","character":"2"}`, "19(2)", "[1]"},
+		{`{"type":"computer.press","key":"left"}`, "123+ 123-", "[1]"},
+		{`{"type":"computer.hold","character":"W"}`, "13+", "[1 w]"},
+		{`{"type":"computer.release","character":"1"}`, "18-", "[w]"},
+		{`{"type":"computer.press","character":"1"}`, "18(1)", "[w]"},
+		{`{"type":"computer.hold","button":"left"}`, "left+1@0,0", "[w the left mouse button]"},
+		{`{"type":"computer.release"}`, "left-1@0,0 13-", "[]"},
+	} {
+		if err := e.Run(t.Context(), command(t, c.raw)); err != nil {
+			t.Fatalf("%s: %v", c.raw, err)
+		}
+		if got := d.take(); got != c.want {
+			t.Errorf("%s did %q, want %q", c.raw, got, c.want)
+		}
+		if got := fmt.Sprint(e.Down()); got != c.held {
+			t.Errorf("after %s it holds %s, want %s", c.raw, got, c.held)
+		}
+	}
+	if err := e.Run(t.Context(), command(t, `{"type":"computer.hold","character":"é"}`)); code(err) != "unsupported_key" || e.Holding() {
+		t.Errorf("holding what no key has: %v", err)
+	}
+}
+
+// Pressing a key that is held would let it go, so it is refused and stays
+// down.
+func TestPressedWhileHeld(t *testing.T) {
+	d := &desk{}
+	e := executor(d)
+	if err := e.Run(t.Context(), command(t, `{"type":"hold","key":"a"}`)); err != nil {
+		t.Fatal(err)
+	}
+	d.take()
+	for _, raw := range []string{`{"type":"press","key":"a"}`, `{"type":"press","character":"a"}`, `{"type":"press","character":"A"}`, `{"type":"press","key":"cmd+a"}`} {
+		err := e.Run(t.Context(), command(t, raw))
+		if code(err) != "execution_failed" || !strings.Contains(err.Error(), "held already") {
+			t.Errorf("%s: %v", raw, err)
+		}
+		if got := d.take(); got != "" || d.held() != 1 {
+			t.Errorf("%s did %q, %d held", raw, got, d.held())
+		}
+	}
+}
+
+// A character is pressed on its own key, with the character on it: a game
+// goes by the key and a text field by the character.
+func TestCharacterIsItsKey(t *testing.T) {
+	for _, c := range []struct {
+		char, want string
+		layout     map[rune]uint16
+	}{
+		{"a", "0(a)", nil},
+		{"a", "12(a)", map[rune]uint16{'a': 12}}, // AZERTY
+		{"A", "0(A)shift", nil},
+		{"!", "18(!)shift", nil},
+		{" ", "49( )", nil},
+		{"é", "type(é)", nil},
+		{"你", "type(你)", nil},
+		{"ab", "type(ab)", nil},
+	} {
+		d := &desk{layout: c.layout}
+		if err := executor(d).Run(t.Context(), command(t, fmt.Sprintf(`{"type":"press","character":%q}`, c.char))); err != nil {
+			t.Errorf("%s: %v", c.char, err)
+		}
+		if got := d.take(); got != c.want {
+			t.Errorf("%s did %q, want %q", c.char, got, c.want)
+		}
 	}
 }
 

@@ -53,7 +53,7 @@ void sdTapStop(void);
 void sdCursor(double *x, double *y);
 void sdMouse(int type, double x, double y, int button, int clicks, uint64_t flags);
 void sdScroll(double dx, double dy, uint64_t flags);
-void sdKey(uint16_t code, int down, uint64_t flags, int modifier);
+void sdKey(uint16_t code, int down, uint64_t flags, int modifier, const uint16_t *s, int n);
 void sdType(const uint16_t *s, int n);
 void sdLetGo(void);
 int sdKeyFor(uint32_t ch, int *shift);

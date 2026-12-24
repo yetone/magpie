@@ -198,6 +198,12 @@ computer.command.results → computer.still.request → …`, till the model cal
   (`TestNotDone`). There was a tool for each action before, and the model was
   told it could call several in an answer. gpt-6.2-sol never did, though asked
   twice as plainly: a click and the text for it were two answers, 3 s each.
+- **A key can be held** (`TestHold`): `hold` leaves keys down through what
+  follows, in the same answer and the next ones, until `release`, and `key` with
+  `seconds` keeps one down that long. Each picture says what is held
+  (`Still.Held`, from `Executor.Down`) and the ask tells the model, since a held
+  key can't be seen. The engine lets everything go when the task ends
+  (`finished`, `TestTurnsHoldAKey`): nothing else would until the next one.
 - **Where a model points** is in the picture's pixels, or in thousandths of its
   sides for those that learned that (`GridOf`: Gemini, Qwen 3 and later, GLM-V),
   each by its maker's own documents (`TestGrid`). A model that is in neither
@@ -297,6 +303,15 @@ other is asked, and the window says to choose another.
   plain keyboard is switched to for the typing, and the typing waits 50ms for
   the app to take it up (`typeText`, `TestTypedOnceTheKeyboardIsTaken`): typed
   at once, the first characters were lost or came twice.
+- A single character is pressed on the key it is on, with the character set on
+  the event (`Executor.character`, `Desktop.Press`; `TestCharacterIsItsKey`): a
+  text field goes by the character and a game by the key, and one typed as text
+  has the code of A whatever it is. One that no key has is typed.
+- A key is held by its name or by its character: ChatGPT's model holds 1 or W
+  as `{"type":"computer.hold","character":"1"}` (`TestHeldCharacter`). Until
+  12-24 that was refused as ambiguous, so it could play nothing that wants a key
+  kept down. Pressing a key that is held is refused, with why
+  (`TestPressedWhileHeld`): the press would end by letting it go.
 - The user's own mouse or keyboard ends the command being done and holds the
   model off for 0.8s (moved, scrolled), 1.2s (clicked) or 1.5s (typed), and
   commands decided on before that are given up (`Input`, `allowed`;

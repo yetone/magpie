@@ -273,6 +273,10 @@ func keystrokes(text string) []keystroke {
 	return out
 }
 
+// pressed is how long a key that is pressed stays down: a game looks once a
+// frame at what is.
+const pressed = 20 * time.Millisecond
+
 // An app that has the user's input method takes up the plain keyboard a
 // moment after it is switched to: of a text typed at once the first
 // characters were lost or came twice, up to 5ms after and not 10ms after.

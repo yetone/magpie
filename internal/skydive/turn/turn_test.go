@@ -3,6 +3,7 @@ package turn
 import (
 	"bytes"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func noise(n int) []byte {
 func TestStillParts(t *testing.T) {
 	at := time.UnixMilli(1_800_000_000_123)
 	for _, n := range []int{1, partBytes - 1, partBytes, partBytes + 1, 700_001} {
-		in := Still{ID: "s1", Width: 1280, Height: 720, Type: StillType, At: at, Data: noise(n)}
+		in := Still{ID: "s1", Width: 1280, Height: 720, Type: StillType, At: at, Held: []string{"1", "shift"}, Data: noise(n)}
 		evs := in.Events()
 		var j Joiner
 		var got *Still
@@ -40,7 +41,7 @@ func TestStillParts(t *testing.T) {
 		if got == nil {
 			t.Fatalf("%d bytes: never whole", n)
 		}
-		if !bytes.Equal(got.Data, in.Data) || got.ID != "s1" || got.Width != 1280 || got.Height != 720 || got.Type != StillType || got.At.UnixMilli() != at.UnixMilli() {
+		if !bytes.Equal(got.Data, in.Data) || got.ID != "s1" || got.Width != 1280 || got.Height != 720 || got.Type != StillType || got.At.UnixMilli() != at.UnixMilli() || !slices.Equal(got.Held, in.Held) {
 			t.Errorf("%d bytes: got %d bytes, %+v", n, len(got.Data), got.At)
 		}
 	}

@@ -22,6 +22,9 @@ type desk struct {
 	mu   sync.Mutex
 	did  []string
 	x, y float64
+	ups  bool // keys let go are written down too
+	down map[uint16]time.Time
+	kept map[uint16]time.Duration // how long each key was down
 }
 
 func (d *desk) add(f string, a ...any) error {
@@ -58,10 +61,26 @@ func (d *desk) Button(b string, down bool, x, y float64, clicks int, m skydive.M
 }
 func (d *desk) Scroll(dx, dy float64, _ skydive.Mod) error { return d.add("scroll %.0f,%.0f", dx, dy) }
 func (d *desk) Key(k skydive.Key, down bool, m skydive.Mod) error {
+	d.mu.Lock()
+	if d.down == nil {
+		d.down, d.kept = map[uint16]time.Time{}, map[uint16]time.Duration{}
+	}
+	if down {
+		d.down[k.Code] = time.Now()
+	} else {
+		d.kept[k.Code] = time.Since(d.down[k.Code])
+	}
+	d.mu.Unlock()
+	if !down && d.ups {
+		return d.add("key %d up", k.Code)
+	}
 	if !down {
 		return nil
 	}
 	return d.add("key %d mods %d", k.Code, m)
+}
+func (d *desk) Press(k skydive.Key, _ skydive.Mod, s string) error {
+	return d.add("press %d %s", k.Code, s)
 }
 func (d *desk) Type(s string) error                       { return d.add("type %s", s) }
 func (d *desk) Layout(rune) (uint16, bool, bool)          { return 0, false, false }
@@ -173,7 +192,7 @@ func (m *mac) tell(b []byte) error {
 			s = m.still(n)
 		}
 		m.mu.Unlock()
-		s.ID = r.ID
+		s.ID, s.Held = r.ID, m.exec.Down()
 		go func() {
 			for _, e := range s.Events() {
 				m.d.Hear(e)
@@ -342,6 +361,45 @@ func TestTools(t *testing.T) {
 	}
 }
 
+// A key held stays down through what is done after it, in this answer and
+// the next, until it is let go, and the model is told that it is down.
+func TestHold(t *testing.T) {
+	m := newMac(t, driver.Options{},
+		calls(act(call("hold", `{"keys":"1"}`), call("key", `{"keys":"2"}`))),
+		calls(act(call("key", `{"keys":"left"}`), call("click", `{"x":10,"y":20,"modifiers":["cmd"]}`))),
+		calls(act(call("release", `{"keys":"1"}`), call("hold", `{"keys":"shift+w"}`), call("release", ``))),
+		calls(act(call("key", `{"keys":"d","seconds":0.2}`))),
+		done("ok"))
+	m.desk.ups = true
+	m.types("play")
+	m.ends("ok")
+	m.did("key 18 mods 0", "key 19 mods 0", "key 19 up",
+		"key 123 mods 0", "key 123 up", "key 55 mods 1", "move 20,40 ", "down left 20,40 x1 mods 1", "up left", "key 55 up",
+		"key 18 up", "key 56 mods 2", "key 13 mods 2", "key 13 up", "key 56 up",
+		"key 2 mods 0", "key 2 up")
+	if d := m.desk.kept[2]; d < 200*time.Millisecond {
+		t.Errorf("d was down for %v, not the 0.2 seconds asked for", d)
+	}
+	for i, held := range []bool{false, true, true, false, false} {
+		if a := m.asked(); strings.Contains(a.After, "You are holding down 1.") != held {
+			t.Errorf("ask %d: holding is told %v, want %v:\n%s", i+1, !held, held, a.After)
+		}
+	}
+}
+
+func TestKeysOfAChord(t *testing.T) {
+	for in, want := range map[string][]string{
+		"1": {"key 18 mods 0"}, "+": {"key 24 mods 0"}, "cmd++": {"key 55 mods 1", "key 24 mods 1"}, " cmd + a ": {"key 55 mods 1", "key 0 mods 1"},
+	} {
+		m := newMac(t, driver.Options{}, calls(act(call("hold", fmt.Sprintf(`{"keys":%q}`, in)))), done("ok"))
+		m.types("go")
+		m.ends("ok")
+		if got := m.desk.all(); !slices.Equal(got, want) {
+			t.Errorf("%q held %q, want %q", in, got, want)
+		}
+	}
+}
+
 // What can't be done is told to the model with why, and nothing after it is
 // done: a text isn't typed when the click into its field failed.
 func TestNotDone(t *testing.T) {
@@ -358,6 +416,8 @@ func TestNotDone(t *testing.T) {
 		{call("click", `{"x":"left"}`), "is not a number)", ""},
 		{call("click", ``), "its arguments can't be read", ""},
 		{call("key", `{"keys":"nosuchkey"}`), "(not done: there is no such key)", ""},
+		{call("hold", `{"keys":"nosuchkey"}`), "(not done: there is no such key)", ""},
+		{call("hold", `{}`), "(not done: there is no key)", ""},
 		{call("fly", `{}`), "(not done: there is no such action)", ""},
 		{call("type", `{"text":"`+strings.Repeat("a", 9000)+`"}`), "type it in parts)", ""},
 	} {

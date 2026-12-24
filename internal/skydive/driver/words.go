@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -41,7 +42,7 @@ const actTool = "act"
 // tools are what the model may do.
 var tools = []Tool{
 	{actTool, "Act on the computer: one action or many, done in order, without a new picture between them.", schema(`{"type":"object","properties":{"actions":{"type":"array","items":{"type":"object","properties":{` +
-		`"do":{"type":"string","enum":["click","move","drag","scroll","type","key","wait"],"description":"click at x, y. move the pointer to x, y without clicking. drag: press the left button at x, y, move to to_x, to_y and let go, to move something or to select. scroll what is at x, y. type text where the keyboard's focus is. key: press a key or a shortcut. wait for something that is still loading."},` +
+		`"do":{"type":"string","enum":["click","move","drag","scroll","type","key","hold","release","wait"],"description":"click at x, y. move the pointer to x, y without clicking. drag: press the left button at x, y, move to to_x, to_y and let go, to move something or to select. scroll what is at x, y. type text where the keyboard's focus is. key: press a key or a shortcut, or keep it down for seconds. hold: press keys and leave them down through the actions after it, in this answer and the next ones, until release, as when one key is to be held while others are pressed. release: let keys go again, or everything held when keys is left out. wait for something that is still loading, or while keys are held."},` +
 		`"x":{"type":"number"},"y":{"type":"number"},"to_x":{"type":"number"},"to_y":{"type":"number"},` +
 		`"button":{"type":"string","enum":["left","right","middle"],"description":"click: left when left out"},` +
 		`"count":{"type":"integer","description":"click: 2 for a double click, 3 for a triple. key: how many times. 1 when left out"},` +
@@ -49,8 +50,8 @@ var tools = []Tool{
 		`"direction":{"type":"string","enum":["up","down","left","right"],"description":"scroll: down shows what is further down"},` +
 		`"pages":{"type":"number","description":"scroll: how far, in heights of the picture; 0.5 when left out"},` +
 		`"text":{"type":"string","description":"type: the text. A line break presses return"},` +
-		`"keys":{"type":"string","description":"key: such as return, tab, escape, backspace, down, cmd+a or cmd+shift+4"},` +
-		`"seconds":{"type":"number","description":"wait: at most 10"}},"required":["do"]}}},"required":["actions"]}`)},
+		`"keys":{"type":"string","description":"key, hold, release: such as return, tab, escape, backspace, down, w, 1, cmd+a or cmd+shift+4"},` +
+		`"seconds":{"type":"number","description":"wait: at most 10. key: how long it is kept down, at most 10; just pressed when left out"}},"required":["do"]}}},"required":["actions"]}`)},
 	{doneTool, "End the task, or ask the user something: nothing more is done until they answer.", schema(`{"type":"object","properties":{"say":{"type":"string","description":"what the user is told"}},"required":["say"]}`)},
 }
 
@@ -163,6 +164,9 @@ func (d *Driver) ask(s *turn.Still, same bool) Ask {
 	if same {
 		a.WriteString(" The screen looks exactly as it did before the last step.")
 	}
+	if len(s.Held) > 0 {
+		a.WriteString(" You are holding down " + cut(strings.Join(s.Held, ", "), labels) + ".")
+	}
 	a.WriteString(" What next?")
 	return Ask{System: sys.String(), Before: b.String(), After: a.String(), Picture: s.Data, Tools: tools}
 }
@@ -238,6 +242,20 @@ type args struct {
 	Seconds   *num
 }
 
+// chordKeys are the keys of a shortcut, in order: "cmd+a" is two, and "+"
+// and "cmd++" have the key + in them.
+func chordKeys(s string) []string {
+	var out []string
+	for s = strings.TrimSpace(s); s != ""; {
+		i := strings.IndexByte(s[1:], '+') // a + that comes first is a key
+		if i < 0 {
+			return append(out, s)
+		}
+		out, s = append(out, strings.TrimSpace(s[:i+1])), strings.TrimSpace(s[i+2:])
+	}
+	return out
+}
+
 // commands is c in the protocol's commands, for a picture of w by h that
 // the model places points on by grid.
 func commands(c Call, w, h, grid int) ([]map[string]any, error) {
@@ -271,6 +289,13 @@ func commands(c Call, w, h, grid int) ([]map[string]any, error) {
 		}
 		return min(max(int(*a.Count), 1), most)
 	}
+	sleep := func() map[string]any {
+		s := 1.0
+		if a.Seconds != nil {
+			s = min(max(float64(*a.Seconds), 0.1), 10)
+		}
+		return cmd("sleep", map[string]any{"ms": math.Round(s * 1000)})
+	}
 	switch c.Name {
 	case "click":
 		p, err := at(a.X, a.Y)
@@ -294,8 +319,8 @@ func commands(c Call, w, h, grid int) ([]map[string]any, error) {
 		for range times(3) - 1 {
 			out = append(out, cmd("click", map[string]any{"button": button})) // where the pointer is
 		}
-		if len(a.Modifiers) > 0 {
-			out = append(out, cmd("release", nil))
+		for _, m := range slices.Backward(a.Modifiers) { // these alone: the model may hold others
+			out = append(out, cmd("release", map[string]any{"key": m}))
 		}
 		return out, nil
 	case "move":
@@ -354,9 +379,28 @@ func commands(c Call, w, h, grid int) ([]map[string]any, error) {
 			}
 		}
 		return out, nil
-	case "key":
-		if strings.TrimSpace(a.Keys) == "" {
+	case "key", "hold", "release":
+		keys := chordKeys(a.Keys)
+		if len(keys) == 0 && c.Name == "release" {
+			return []map[string]any{cmd("release", nil)}, nil
+		}
+		if len(keys) == 0 {
 			return nil, errors.New("there is no key")
+		}
+		var down, up []map[string]any
+		for _, k := range keys {
+			down = append(down, cmd("hold", map[string]any{"key": k}))
+		}
+		for _, k := range slices.Backward(keys) {
+			up = append(up, cmd("release", map[string]any{"key": k}))
+		}
+		switch {
+		case c.Name == "hold":
+			return down, nil
+		case c.Name == "release":
+			return up, nil
+		case a.Seconds != nil && *a.Seconds > 0:
+			return slices.Concat(down, []map[string]any{sleep()}, up), nil
 		}
 		var out []map[string]any
 		for range times(30) {
@@ -364,11 +408,7 @@ func commands(c Call, w, h, grid int) ([]map[string]any, error) {
 		}
 		return out, nil
 	case "wait":
-		s := 1.0
-		if a.Seconds != nil {
-			s = min(max(float64(*a.Seconds), 0.1), 10)
-		}
-		return []map[string]any{cmd("sleep", map[string]any{"ms": math.Round(s * 1000)})}, nil
+		return []map[string]any{sleep()}, nil
 	case actTool:
 		return nil, errors.New("it needs actions, each with what to do")
 	}
