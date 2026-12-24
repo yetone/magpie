@@ -37,6 +37,12 @@ window.wholeHint = function (q, short) {
   // sizes the box and picks; --hint-s keeps the short hint room on a
   // phone-wide row
   let due = 0;
+  // the sheet is drawn again at each step of a sign-in: a new box starts at
+  // the size last measured, or a frame later its row wrapped and pushed the
+  // tiles down
+  const size = (at) => { for (const k in at) q.style.setProperty(k, at[k]); };
+  const seen = (window.wholeHint.at ||= {});
+  size(seen[long]);
   const fit = new ResizeObserver(() => {
     if (!q.isConnected) return fit.disconnect();
     due ||= requestAnimationFrame(() => {
@@ -45,10 +51,28 @@ window.wholeHint = function (q, short) {
       c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
       const wide = (s) => Math.ceil(c.measureText(s).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) * 2) + 2;
       const w = wide(long);
-      q.style.setProperty("--hint-w", w + "px");
-      q.style.setProperty("--hint-s", wide(short) + "px");
+      size(seen[long] = { "--hint-w": w + "px", "--hint-s": wide(short) + "px" });
       pick(w);
     });
   });
   fit.observe(q);
+};
+
+// signInSeen: a sign-in started in the Providers add sheet is drawn under
+// the last tile of its section, where a press of one seemed to do nothing:
+// the press takes the reader there when it is cut off, with room around it
+// for what the sign-in asks next. go: scrollOnPurpose of that press, e
+window.signInSeen = async function (e, go, id, o) {
+  const was = signing, p = startSignIn(id, false, undefined, o), v = $("#view-providers");
+  if (!go) return;
+  const box = () => $("#addSheet .signing"), cut = () => box() && cutOff(box(), v);
+  const take = () => { if (cut()) box().scrollIntoView({ block: "center" }); arrived(v); };
+  // one that asks something first is drawn once its script is in
+  if (signing === was) await p;
+  take();
+  // a plugin's field comes after its first line: again when that cut it off
+  // and the reader hasn't moved since
+  const at = v.scrollTop;
+  await p;
+  if (v.scrollTop === at && cut() && scrollOnPurpose(e)) take();
 };
