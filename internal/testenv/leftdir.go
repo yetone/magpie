@@ -21,6 +21,10 @@ import (
 // magpie code at that moment, so the next red names the writer instead
 // of a path.
 //
+// Only a removal that fails is named. A writer that writes nothing while
+// the folder is taken away, and makes it again later, isn't seen here, as
+// it isn't by t.TempDir.
+//
 // Windows keeps t.TempDir: testing retries its removal there while
 // another process still holds a file, and a plain RemoveAll doesn't.
 func TempDir(t testing.TB) string {
@@ -28,12 +32,19 @@ func TempDir(t testing.TB) string {
 	if runtime.GOOS == "windows" {
 		return t.TempDir()
 	}
+	return tempDir(t, os.RemoveAll)
+}
+
+// tempDir is TempDir with the removal given, so a test can have a late
+// write land inside it.
+func tempDir(t testing.TB, removeAll func(string) error) string {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "magpietest")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		err := os.RemoveAll(dir)
+		err := removeAll(dir)
 		if err == nil {
 			return
 		}

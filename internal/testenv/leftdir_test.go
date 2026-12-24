@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 // cleanupTB is a testing.TB whose cleanups run when the test says, and
@@ -27,20 +26,20 @@ func (c *cleanupTB) end() {
 	}
 }
 
-// lateWriter keeps writing into dir until stop is closed, as a goroutine
-// a test started and never waited for does.
-func lateWriter(dir string, stop chan struct{}, wrote chan struct{}) {
+// lateWriter writes a file into dir each time it is asked and answers when
+// it is there, until write is closed: a goroutine a test started and never
+// waited for.
+func lateWriter(dir string, write <-chan struct{}, wrote chan<- error) {
+	defer close(wrote)
 	for i := 0; ; i++ {
-		select {
-		case <-stop:
+		if _, ok := <-write; !ok {
 			return
-		default:
 		}
-		os.MkdirAll(filepath.Join(dir, "magpie"), 0o755)
-		os.WriteFile(filepath.Join(dir, "magpie", fmt.Sprintf("late-%d", i)), []byte("x"), 0o644)
-		if i == 10 {
-			close(wrote)
+		err := os.MkdirAll(filepath.Join(dir, "magpie"), 0o755)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, "magpie", fmt.Sprintf("late-%d", i)), []byte("x"), 0o644)
 		}
+		wrote <- err
 	}
 }
 
@@ -61,36 +60,68 @@ func TestTempDirNamesALateWriter(t *testing.T) {
 		t.Fatalf("an idle folder is left: %v", err)
 	}
 
-	// RemoveAll could win the race against the writer now and then; it
-	// lost on the first try in every run on macOS and Linux, so 20 tries
-	// that all end without a red are the report gone missing.
-	for try := 0; try < 20; try++ {
-		busy := &cleanupTB{TB: t}
-		dir := TempDir(busy)
-		stop, wrote := make(chan struct{}), make(chan struct{})
-		go lateWriter(dir, stop, wrote)
-		select {
-		case <-wrote:
-		case <-time.After(10 * time.Second):
-			t.Fatal("the writer never wrote")
+	// os.RemoveAll empties the folder, then removes it, and fails when a
+	// write lands between the two. A writer left to the scheduler can miss
+	// that moment every time on a busy machine, and the folder is then
+	// really gone, with nothing to name. So the removal here takes the same
+	// two steps and has the write made between them.
+	write, wrote := make(chan struct{}), make(chan error)
+	late := func() error { write <- struct{}{}; return <-wrote }
+	busy := &cleanupTB{TB: t}
+	dir = tempDir(busy, func(dir string) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
 		}
-		busy.end()
-		close(stop)
-		os.RemoveAll(dir)
-		if len(busy.errs) == 0 {
-			continue
-		}
-		t.Logf("red on try %d", try+1)
-		got := strings.Join(busy.errs, "\n")
-		// the folder the writer writes into, not one of its files: the
-		// listing can come after RemoveAll took the late-N files out and
-		// before the next is written, and see only magpie/ (#10043)
-		for _, want := range []string{"left in it:", "  magpie/", "written ", "testenv.lateWriter"} {
-			if !strings.Contains(got, want) {
-				t.Fatalf("the red lacks %q:\n%s", want, got)
+		for _, e := range entries {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
 			}
 		}
-		return
+		if err := late(); err != nil {
+			return err
+		}
+		return os.Remove(dir)
+	})
+	go lateWriter(dir, write, wrote)
+	if err := late(); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("a folder written into after its test was removed with nothing said, 20 times")
+	busy.end()
+	close(write)
+	<-wrote
+	got := strings.Join(busy.errs, "\n")
+	for _, want := range []string{"directory not empty", "left in it:", "  magpie/  written ", "  magpie/late-1  written ", "testenv.lateWriter"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the red lacks %q:\n%s", want, got)
+		}
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the folder is left after its red: %v", err)
+	}
+}
+
+// What TempDir removes with by itself is named when it fails too.
+func TestTempDirNamesWhatCantBeRemoved(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user can't empty")
+	}
+	c := &cleanupTB{TB: t}
+	dir := TempDir(c)
+	held := filepath.Join(dir, "held")
+	if err := os.Mkdir(held, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(held, "kept"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(held, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	c.end()
+	os.Chmod(held, 0o755)
+	os.RemoveAll(dir)
+	if got := strings.Join(c.errs, "\n"); !strings.Contains(got, "  held/kept  written ") {
+		t.Errorf("a folder that couldn't be removed isn't named:\n%s", got)
+	}
 }
