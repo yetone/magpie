@@ -55,6 +55,18 @@ func nativePathModel(path string) (model string, from, to int) {
 	return model, from, strings.LastIndexByte(path, ':')
 }
 
+// nativePathRead is path, escaped as its caller liked, as the vendor reads
+// it: "models/m%3AgenerateContent", "%6dodels/m:generateContent" and
+// "models/m:generateContent/" are one path.
+func nativePathRead(path string) string {
+	as, err := url.PathUnescape(path)
+	if err != nil {
+		return path // nativeTarget refuses it
+	}
+	segs := strings.FieldsFunc(as, func(c rune) bool { return c == '/' })
+	return (&url.URL{Path: strings.Join(segs, "/")}).EscapedPath()
+}
+
 // nativePathWithinKeyLevels is path with the model it names at a level the
 // calling key may use, for one whose id says its level (sentIDFor).
 func nativePathWithinKeyLevels(ctx context.Context, p provider.Provider, path string) string {
@@ -62,14 +74,19 @@ func nativePathWithinKeyLevels(ctx context.Context, p provider.Provider, path st
 	if held.Open() {
 		return path
 	}
-	model, from, to := nativePathModel(path)
+	read := nativePathRead(path)
+	model, from, to := nativePathModel(read)
 	if model == "" {
 		return path
 	}
-	if id := p.LevelMember(model, held.Fit); id != model {
-		return path[:from] + url.PathEscape(id) + path[to:]
+	id := p.LevelMember(model, held.Fit)
+	if id == model {
+		return path
 	}
-	return path
+	if m, a, b := nativePathModel(path); m == model {
+		read, from, to = path, a, b // the rest of it stays as it was escaped
+	}
+	return read[:from] + url.PathEscape(id) + read[to:]
 }
 
 // nativeWithinKeyLevels is body, JSON for the path of p's own API, within
@@ -84,6 +101,7 @@ func (s *Server) nativeWithinKeyLevels(ctx context.Context, p provider.Provider,
 	if held.Open() {
 		return body, model
 	}
+	path = nativePathRead(path)
 	if id := p.LevelMember(model, held.Fit); model != "" && id != model {
 		body, model = rewriteModel(body, id), id
 	}

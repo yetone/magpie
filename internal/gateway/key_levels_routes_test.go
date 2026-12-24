@@ -470,6 +470,66 @@ func TestKeyLevelsHoldTheNativeAPIsNames(t *testing.T) {
 	}
 }
 
+// The path of a vendor's own API names the same model and the same API
+// however its caller escaped it.
+func TestKeyLevelsHoldTheNativeAPIHoweverEscaped(t *testing.T) {
+	fresh(t)
+	up := newVendorAPI(t)
+	saveVendor(t, provider.Provider{ID: "rl", Name: "Relay", Chat: up.URL + "/v1", Gemini: up.URL + "/v1beta", Key: "rk"})
+	var ms []catalog.Model
+	for _, id := range []string{"gemini-4-argon-high", "gemini-4-argon-low", "gemini-4-argon-medium", "glm-5"} {
+		ms = append(ms, catalog.Model{ID: id})
+	}
+	if err := catalog.SaveLive("rl", up.URL+"/v1", ms); err != nil {
+		t.Fatal(err)
+	}
+	saveVendor(t, provider.Provider{ID: "o", Name: "O", Responses: up.URL + "/v1", Key: "ok", Models: []string{"gpt-5.5"}})
+	if err := provider.SetModelEfforts("o/gpt-5.5", []string{"low", "medium", "high"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Held")
+	h := nativeServe(t)
+	contents, unasked := `{"contents":[]}`, `{"model":"gpt-5.5","input":"hi"}`
+	for _, c := range []struct{ path, body, held string }{
+		// a model whose id says its level
+		{"rl/v1beta/models/gemini-4-argon-high%3AgenerateContent", contents, "/v1beta/models/gemini-4-argon-low:generateContent"},
+		{"rl/v1beta/%6dodels/gemini-4-argon-high:generateContent", contents, "/v1beta/models/gemini-4-argon-low:generateContent"},
+		{"rl/v1beta/models%2Fgemini-4-argon-high:generateContent", contents, "/v1beta/models/gemini-4-argon-low:generateContent"},
+		{"rl/v1beta/models/gemini-4-argon-hig%68:generateContent", contents, "/v1beta/models/gemini-4-argon-low:generateContent"},
+		{"rl/v1%62eta/models/gemini-4-argon-high:generateContent/", contents, "/v1%62eta/models/gemini-4-argon-low:generateContent/"},
+		// one that thinks above the key's highest when no level is named
+		{"o/v1/responses", unasked, ""},
+		{"o/v1/respons%65s", unasked, ""},
+		{"o/v1/responses/", unasked, ""},
+		{"o/v1%2Fresponses", unasked, ""},
+	} {
+		for _, highest := range []string{"", "low"} {
+			holdLevels(t, keys[0].ID, "", highest)
+			n := len(up.asked())
+			rec := nativeDo(h, "POST", "http://127.0.0.1:3425"+NativePath+c.path, "127.0.0.1:1", c.body, "Content-Type", "application/json", "Authorization", "Bearer "+secrets[0])
+			got := up.asked()
+			if len(got) != n+1 {
+				t.Fatalf("%s: %d %s", c.path, rec.Code, rec.Body)
+			}
+			_, uri, _ := strings.Cut(c.path, "/")
+			uri = "/" + uri
+			if highest != "" && c.held != "" {
+				uri = c.held
+			}
+			if got[n].uri != uri {
+				t.Errorf("%s, highest %q: went to %s, want %s", c.path, highest, got[n].uri, uri)
+			}
+			if c.held != "" || highest == "" {
+				if got[n].body != c.body {
+					t.Errorf("%s, highest %q: went %s, want it as it came", c.path, highest, got[n].body)
+				}
+			} else if at := gjson.Get(got[n].body, "reasoning.effort").String(); at != highest {
+				t.Errorf("%s, highest %q: went %s, at %q", c.path, highest, got[n].body, at)
+			}
+		}
+	}
+}
+
 // A Realtime session's frames that name a level, and no others, are held.
 func TestKeyLevelsHoldRealtime(t *testing.T) {
 	_, _, ts := rtServe(t)

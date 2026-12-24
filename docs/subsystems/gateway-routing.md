@@ -2606,7 +2606,8 @@ it goes on the wire (`forwardOnce`), which only lowers. What goes another way
 is held where it is sent: Codex's own requests to OpenAI, their websocket and
 unary compaction among them (`codexWithinKeyLevels`, over the level's value
 alone), its search (`namedWithinKeyLevels`), `count_tokens`, a request a
-plugin takes as sent, a vendor's own API (`native.go`), Realtime and Codex's
+plugin takes as sent, a vendor's own API (`native.go`; its path is read as the
+vendor reads it, however it is escaped: `nativePathRead`), Realtime and Codex's
 voice, and a relay's id with the level written in it (`sentIDFor`), in whatever case
 it is asked and whatever id the user lists its family by. A call
 magpie makes for the request on a model of its own settings (a title, a
