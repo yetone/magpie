@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 // EngineCommand is the hidden subcommand of magpie's binary that is the engine.
@@ -99,6 +101,8 @@ type Client struct {
 	Used func(ctx context.Context, account string) (float64, bool)
 	// Trace is told every event of a session started with Config.Trace.
 	Trace func(event, body string)
+	// Forgets says the next session won't know what was said in this one.
+	Forgets func() bool
 
 	every time.Duration // usageEvery, for tests
 
@@ -112,6 +116,12 @@ type Client struct {
 	reading *float64           // what used was before the session was asked for
 	early   []Order            // a session's orders until its offer, for afresh
 	heard   int                // the notes of the process so far
+	conf    Config             // what the session was started with, and set to since
+	words   string             // and the last it was asked for in words
+	begun   bool               // which it has worked on
+	window  Order              // the last there was to say of magpie's own window
+	rested  time.Time          // since when it has had nothing to do
+	lost    bool               // it is paused, and ChatGPT has ended it: going on begins another
 
 	closeIn, answerIn time.Duration // for tests
 }
@@ -120,6 +130,24 @@ type Client struct {
 func (c *Client) Do(o Order) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	switch o.Do {
+	case "composer":
+		c.window = o
+	case "speed":
+		c.conf.Speed = o.Speed
+	case "display":
+		c.conf.Display = o.ID
+	}
+	if c.lost {
+		if done, err := c.regain(o); done {
+			return err
+		}
+	}
+	return c.do(o)
+}
+
+// do is Do with mu held.
+func (c *Client) do(o Order) error {
 	if c.proc == nil {
 		if o.Do == "end" || o.Do == "unasked" || o.Do == "composer" {
 			return nil // nothing to end, or to say it to
@@ -134,13 +162,16 @@ func (c *Client) Do(o Order) error {
 			return nil // one session at a time
 		}
 		c.session()
-		c.early = []Order{}
+		c.early, c.conf, c.words = []Order{}, Config{}, ""
+		if o.Config != nil {
+			c.conf = *o.Config
+		}
 	case "ahead":
-		if c.view.Live() {
+		if c.view.Live() && !c.lost {
 			return nil
 		}
 	case "unasked": // ends what was connected ahead, never what the user asked for
-		if c.view.Live() {
+		if c.view.Live() && !c.lost {
 			return nil
 		}
 		o.Do = "end"
@@ -148,6 +179,9 @@ func (c *Client) Do(o Order) error {
 		if c.view.State == Paused && c.view.Reason == "usage" {
 			c.going = true
 		}
+	}
+	if o.Do == "text" {
+		c.words, c.begun = o.Text, c.view.State == Working
 	}
 	if r := c.reading; r != nil && (o.Do == "text" || o.Do == "start" && o.Config != nil && o.Config.Voice) {
 		c.reading = nil
@@ -169,6 +203,97 @@ func (c *Client) Do(o Order) error {
 		return errors.New("the engine takes no more orders")
 	}
 }
+
+// restEnds is how long a session has had nothing to do when ChatGPT ends it
+// for that, which it does a minute after the last picture.
+var restEnds = 50 * time.Second
+
+// ended is what becomes of a session the model's side closed, with mu held.
+// ChatGPT closes one it has been shown nothing of for a minute, as an error
+// of its own. One the user paused is still theirs to go on with, and one with
+// nothing to do is over as any other that waited too long.
+func (c *Client) ended(n *Note) (kept bool) {
+	v := &c.view
+	if n.Reason != "closed" {
+		return false
+	}
+	switch {
+	case v.State == Paused:
+		c.lost, c.early = true, nil
+		v.Trouble, v.TroubleS, v.Checking = "", "", false
+		c.done()
+		return true
+	case v.State == Ready && (!v.Voice || v.Muted) && time.Since(c.rested) >= restEnds:
+		v.Trouble, v.TroubleS = "", ""
+		n.Reason, n.Error = "idle", ""
+	}
+	return false
+}
+
+// regain is an order to a paused session that ChatGPT has ended, with mu
+// held: what has it go on begins another, which is told to. It is false for
+// one that is the engine's all the same.
+func (c *Client) regain(o Order) (bool, error) {
+	conf, words := c.conf, c.words
+	conf.Voice, conf.Muted = c.view.Voice, c.view.Muted
+	resumed := o.Do == "resume"
+	switch o.Do {
+	case "ahead", "unasked", "composer", "status", "ask":
+		return false, nil
+	case "end":
+		c.lost = false
+		c.view.State, c.view.Reason, c.view.Error = Ended, o.Reason, ""
+		c.tell()
+		return true, nil
+	case "voice":
+		if !o.On {
+			c.view.Voice, c.view.Muted = false, false
+			c.tell()
+			return true, nil
+		}
+		conf.Voice, conf.Muted = true, false
+	case "mute":
+		if c.view.Voice && c.view.Muted != o.On {
+			c.view.Muted = o.On
+			c.tell()
+		}
+		return true, nil
+	case "resume":
+		switch o = (Order{Do: "text", Text: turn.GoOnText}); {
+		case words == "":
+		case !c.begun: // it was never told
+			o.Text = words
+		case c.Forgets != nil && c.Forgets():
+			o.Text = words + againText
+		}
+	case "text":
+	default: // it is stopped already
+		return true, nil
+	}
+	going := c.going || c.view.Reason == "usage"
+	c.lost = false
+	c.view.State, c.view.Reason = Ended, ""
+	if err := c.do(Order{Do: "start", Config: &conf}); err != nil {
+		c.tell()
+		return true, err
+	}
+	c.going = going
+	if c.window.Do != "" {
+		_ = c.do(c.window)
+	}
+	if o.Do == "voice" {
+		return true, nil
+	}
+	err := c.do(o)
+	if resumed {
+		c.words = words
+	}
+	return true, err
+}
+
+// againText follows what the user had asked for, told to a session that
+// doesn't know the one before.
+const againText = "\n\n(This was begun and then paused. See what is done already, and go on from there.)"
 
 // answered sees that a process told to stop is there to hear it, with mu
 // held: one that says nothing more is ended, and the session with it.
@@ -301,7 +426,7 @@ func (c *Client) read(p *Process) {
 	close(c.send)
 	c.proc, c.send = nil, nil
 	c.done()
-	if c.view.Live() {
+	if c.view.Live() && !c.lost {
 		go letGo(c.Spawn)
 		c.view.State, c.view.Reason, c.view.Error = Ended, "crashed", "the engine stopped"
 		if err != nil {
@@ -371,7 +496,7 @@ func (c *Client) note(p *Process, n Note) {
 		if n.Error != "" {
 			log.Println("skydive: connecting ahead:", n.Reason, n.Error)
 		}
-		if !c.view.Live() { // it wasn't asked for meanwhile
+		if !c.view.Live() || c.lost { // it wasn't asked for meanwhile
 			c.done()
 		}
 		return
@@ -386,7 +511,17 @@ func (c *Client) note(p *Process, n Note) {
 			if n.Reason == "capture" && c.afresh() {
 				return
 			}
+			if c.ended(&n) {
+				c.tell()
+				return
+			}
 			c.early = nil
+		}
+		if n.State == Working {
+			c.begun = true
+		}
+		if n.State == Ready && v.State != Ready {
+			c.rested = time.Now()
 		}
 		if n.State == Ready || n.State == Working {
 			c.early = nil // it has its picture
@@ -543,10 +678,13 @@ func (c *Client) Wait(ctx context.Context, seen int64) View {
 func (c *Client) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.proc == nil {
+	if c.proc == nil && !c.lost {
 		return
 	}
-	c.part(c.within())
+	if c.proc != nil {
+		c.part(c.within())
+	}
+	c.lost = false
 	if c.view.Live() {
 		c.view.State, c.view.Reason, c.view.Error = Ended, "", ""
 	}

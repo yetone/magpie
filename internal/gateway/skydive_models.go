@@ -141,13 +141,13 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 	}
 	t.bridge = bridge
 	var past *memory.Tasks
-	if skydiveRemembers() {
+	if SkydiveRemembers() {
 		past = t.s.book.Tasks(vendor, skydiveWhose(r))
 	}
 	t.driver = driver.New(ctx, driver.Options{
 		Context:  gjson.GetBytes(body, "session.context").String(),
 		Platform: skydivePlatform(gjson.GetBytes(body, "session.computer.platform").Str),
-		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step, Memory: past, Keeps: skydiveRemembers,
+		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step, Memory: past, Keeps: SkydiveRemembers,
 	})
 	err = t.s.add(t, skydiveWhose(r))
 	close(t.ready)

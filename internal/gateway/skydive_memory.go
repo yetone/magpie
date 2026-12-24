@@ -19,11 +19,11 @@ import (
 	"github.com/yetone/magpie/internal/skydive/memory"
 )
 
-// skydiveRemembers says what a session leaves is kept for the next one:
+// SkydiveRemembers says what a session leaves is kept for the next one:
 // unless the user turned that off, or has magpie keep no request's words.
 // It is asked as a session begins and again each time there is something
 // to keep, since either may be turned off while one goes on.
-func skydiveRemembers() bool {
+func SkydiveRemembers() bool {
 	return !settings.Shared().SkydivePrefs.NoMemory && !HidesRequestText()
 }
 
@@ -43,7 +43,7 @@ func (t *skydiveTry) remember(offer []byte) ([]byte, error) {
 		masking = "masked anew"
 		mask = &memory.Mask{Mask: t.maskAll, Restore: func(s string) string { return t.mask.Restore(s, true) }}
 	}
-	if skydiveRemembers() {
+	if SkydiveRemembers() {
 		store = t.s.book.Store(t.c.who(), skydiveWhose(t.r), masking)
 	}
 	m, err := store.Begin(time.Now(), mask)
@@ -95,7 +95,7 @@ func (t *skydiveTry) remembered(msg []byte, stream func(iter.Seq[[]byte])) (back
 	if t.memory == nil {
 		return nil, false
 	}
-	if gjson.GetBytes(msg, "type").Str == "memory.update" && !skydiveRemembers() {
+	if gjson.GetBytes(msg, "type").Str == "memory.update" && !SkydiveRemembers() {
 		t.memory.Quit()
 	}
 	back, pages, ok := t.memory.Take(msg)

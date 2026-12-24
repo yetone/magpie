@@ -111,6 +111,7 @@ func (d *skydiveDesk) session() *skydive.Client {
 	defer d.mu.Unlock()
 	if d.client == nil {
 		d.client = d.make()
+		d.client.Forgets = func() bool { return !gateway.SkydiveRemembers() }
 		if !d.closed {
 			ctx, stop := context.WithCancel(context.Background())
 			d.stop = stop

@@ -312,6 +312,20 @@ other is asked, and the window says to choose another.
 - One that waits is ended: 1 minute with the window hidden, 5 with it shown,
   10 while it listens or is paused (`skydiveIdle`). The engine's process stays
   1 minute with no session.
+- ChatGPT ends a session itself 60 seconds after the last picture it was sent:
+  an `error` (`service_unavailable_error`), then `session.closed` with
+  `server_closed`. With the voice listening pictures go on, and so does the
+  session. So it happens to one that is paused, and to one that has nothing to
+  do (`Client.ended`):
+  - A paused one stays paused for the user, who may still go on with it.
+    "Keep going", words typed or the voice begin another session, set as the
+    last one was, which is told to go on (`Client.regain`,
+    `TestClientPausedTooLong`). It knows what was done from what the last one
+    left (Memory). Where nothing is kept it is told the task again, and that it
+    was begun. The voice is muted from the start if it was
+    (`TestClientPausedVoice`).
+  - One at rest ends as one that waited does, with no error shown
+    (`TestClientClosedAtRest`). Any other end is said as a failure.
 
 ## Displays
 

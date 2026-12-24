@@ -129,6 +129,7 @@ type Config struct {
 	Speed        Speed    `json:"speed"`
 	Display      uint32   `json:"display"`
 	Voice        bool     `json:"voice"`
+	Muted        bool     `json:"muted,omitempty"` // the voice begins with the microphone off
 	Instructions string   `json:"instructions"`
 	Folder       string   `json:"folder"`
 	SeeComposer  bool     `json:"seeComposer"`
@@ -845,7 +846,9 @@ func (e *Engine) begin(ctx context.Context) (begun bool) {
 		return false
 	}
 	e.open = true
-	e.voice = e.voice || e.cfg.Voice
+	if !e.voice && e.cfg.Voice {
+		e.voice, e.muted = true, e.cfg.Muted
+	}
 	if e.hold != "" { // paused while it was connecting: resume begins it
 		e.mu.Unlock()
 		return true

@@ -273,6 +273,238 @@ func TestClientPausedWhileConnecting(t *testing.T) {
 	d.until("the words", func() bool { return d.wire.texts() == "tidy the desktop" })
 }
 
+// shuts has the model's side end the session as ChatGPT does one it has seen
+// nothing of for a minute.
+func (d *duo) shuts() {
+	d.wire.on.Message([]byte(`{"type":"error","error":{"type":"service_unavailable_error","code":"internal_error","message":"The service is temporarily unavailable."}}`))
+	d.wire.on.Message([]byte(`{"type":"session.closed","reason":"server_closed"}`))
+}
+
+// gone says ChatGPT has ended the paused session.
+func (d *duo) gone() bool { d.Client.mu.Lock(); defer d.Client.mu.Unlock(); return d.lost }
+
+// asked is how many sessions there have been.
+func (d *duo) asked() int { d.mu.Lock(); defer d.mu.Unlock(); return len(d.offers) }
+
+// again waits for the nth session and has it created.
+func (d *duo) again(n int) (offer struct{ Session map[string]any }) {
+	d.Helper()
+	d.until("another offer", func() bool { return d.asked() == n })
+	d.mu.Lock()
+	_ = json.Unmarshal([]byte(d.offers[n-1]), &offer)
+	d.mu.Unlock()
+	d.until("the answer", d.wire.answered)
+	d.wire.on.Message([]byte(`{"type":"session.created","session":{"id":"s"}}`))
+	return offer
+}
+
+// A session the user paused is theirs to go on with after ChatGPT has ended
+// it, in another that is told to.
+func TestClientPausedTooLong(t *testing.T) {
+	for name, c := range map[string]struct {
+		forgets bool
+		usage   bool
+		say     []Order // what the user does then
+		told    string  // and the new session is
+	}{
+		"go on":              {say: []Order{{Do: "resume"}}, told: "Go on."},
+		"other words":        {say: []Order{{Do: "text", Text: "no, the notes"}}, told: "no, the notes"},
+		"stopped twice":      {say: []Order{{Do: "stop"}, {Do: "mute", On: true}, {Do: "resume"}}, told: "Go on."},
+		"nothing remembered": {forgets: true, say: []Order{{Do: "resume"}}, told: "tidy the desktop" + againText},
+		"half used":          {usage: true, say: []Order{{Do: "resume"}}, told: "Go on."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDuo(t)
+			d.Forgets = func() bool { return c.forgets }
+			d.up()
+			d.order(Order{Do: "composer", IDs: []uint32{7}})
+			d.order(Order{Do: "text", Text: "tidy the desktop"})
+			d.state(Working, "")
+			d.until("the words", func() bool { return d.wire.texts() == "tidy the desktop" })
+			why := "stopped"
+			if c.usage {
+				why = "usage"
+				d.used(55)
+				d.until("a reading", func() bool { return d.View().Used == 55 })
+			} else {
+				d.order(Order{Do: "stop"})
+			}
+			d.state(Paused, why)
+			had := d.wire.texts()
+			seq := d.View().Seq
+			d.shuts()
+			d.until("the end", func() bool { return d.gone() && d.View().Seq > seq })
+			if v := d.View(); v.State != Paused || v.Reason != why || v.Trouble != "" || v.Error != "" || !v.Live() {
+				t.Fatalf("after ChatGPT ended it: %+v", v)
+			}
+			for _, o := range c.say {
+				if v := d.View(); v.State != Paused || d.asked() != 1 {
+					t.Fatalf("before %s: %+v", o.Do, v)
+				}
+				d.order(o)
+			}
+			d.again(2)
+			d.until("the words", func() bool { return d.wire.texts() == had+"|"+c.told })
+			d.state(Working, "")
+			time.Sleep(20 * time.Millisecond) // several readings
+			d.until("the window kept out of the picture", func() bool { defer d.box.lock()(); return slices.Equal(d.box.hidden, []uint32{7}) })
+			if v := d.View(); v.State != Working || d.spawns != 1 {
+				t.Errorf("after going on: %+v, %d processes", v, d.spawns)
+			}
+			d.Client.mu.Lock()
+			defer d.Client.mu.Unlock()
+			want := "tidy the desktop"
+			if c.say[len(c.say)-1].Do == "text" {
+				want = "no, the notes"
+			}
+			if d.words != want {
+				t.Errorf("what was asked for is now %q", d.words)
+			}
+		})
+	}
+}
+
+// What was typed and never told, as the pause came first, is told as it is.
+func TestClientPausedUntold(t *testing.T) {
+	d := newDuo(t)
+	d.used(70)
+	d.order(Order{Do: "start", Config: &Config{Speed: Fast}})
+	d.order(Order{Do: "text", Text: "tidy the desktop"})
+	d.state(Paused, "usage")
+	d.again(1)
+	d.order(Order{Do: "speed", Speed: Deliberate})
+	d.shuts()
+	d.until("the end", d.gone)
+	d.order(Order{Do: "resume"})
+	d.again(2)
+	d.until("the words", func() bool { return d.wire.texts() == "tidy the desktop" })
+	d.state(Working, "")
+	d.Client.mu.Lock()
+	defer d.Client.mu.Unlock()
+	if d.conf.Speed != Deliberate {
+		t.Errorf("it went on as it was set at first: %+v", d.conf)
+	}
+}
+
+// With the voice on it goes on listening, muted if it was.
+func TestClientPausedVoice(t *testing.T) {
+	for _, c := range []struct{ was, muted bool }{{}, {true, true}, {false, true}, {true, false}} {
+		muted := c.muted
+		d := newDuo(t)
+		d.up()
+		d.order(Order{Do: "voice", On: true})
+		d.until("the voice", func() bool { return d.View().Voice })
+		d.order(Order{Do: "mute", On: c.was})
+		d.order(Order{Do: "stop"})
+		d.state(Paused, "stopped")
+		d.until("muted", func() bool { return d.View().Muted == c.was })
+		d.shuts()
+		d.until("the end", d.gone)
+		d.order(Order{Do: "mute", On: muted})
+		var opened atomic.Bool
+		d.until("the microphone shut", func() bool { return strings.Contains(d.box.running(), "mic false") })
+		var watch func(what string)
+		watch = func(what string) {
+			defer d.box.lock()()
+			opened.Store(opened.Load() || what == "mic")
+			d.box.opening = watch
+		}
+		watch("")
+		d.order(Order{Do: "resume"})
+		seq := d.View().Seq
+		d.again(2)
+		d.until("a word to the model", func() bool { return strings.HasSuffix(d.wire.texts(), "Go on.") })
+		d.until("the voice again", func() bool { v := d.View(); return v.Voice && v.Muted == muted && v.Seq > seq })
+		if muted {
+			time.Sleep(20 * time.Millisecond)
+		} else {
+			d.until("the microphone", opened.Load)
+		}
+		if opened.Load() == muted {
+			t.Errorf("%+v: the microphone was opened: %v", c, !muted)
+		}
+	}
+}
+
+// One paused that ChatGPT has ended is over when the user, or the time it
+// may wait, says so, and a crash of the engine takes nothing from it.
+func TestClientPausedEnds(t *testing.T) {
+	d := newDuo(t)
+	d.up()
+	d.order(Order{Do: "text", Text: "tidy the desktop"})
+	d.state(Working, "")
+	d.order(Order{Do: "stop"})
+	d.state(Paused, "stopped")
+	d.shuts()
+	d.until("the end", d.gone)
+	d.order(Order{Do: "end", Reason: "idle"})
+	d.state(Ended, "idle")
+	d.order(Order{Do: "resume"})
+	time.Sleep(20 * time.Millisecond)
+	if v := d.View(); v.State != Ended || d.asked() != 1 {
+		t.Errorf("a session that was over went on: %+v", v)
+	}
+}
+
+// Its engine is let go meanwhile, as it is with no session on: another goes
+// on with it.
+func TestClientPausedWithoutEngine(t *testing.T) {
+	for _, over := range []bool{false, true} {
+		d := newDuo(t)
+		d.up()
+		d.order(Order{Do: "text", Text: "tidy the desktop"})
+		d.state(Working, "")
+		d.order(Order{Do: "stop"})
+		d.state(Paused, "stopped")
+		d.shuts()
+		d.until("the end", d.gone)
+		d.Client.mu.Lock()
+		p := d.proc
+		p.In.Close()
+		d.Client.mu.Unlock()
+		<-p.over
+		d.until("no engine", func() bool { d.Client.mu.Lock(); defer d.Client.mu.Unlock(); return d.proc == nil })
+		if v := d.View(); v.State != Paused || v.Reason != "stopped" || v.Error != "" {
+			t.Fatalf("with its engine gone: %+v", v)
+		}
+		if over {
+			d.Close()
+			d.state(Ended, "")
+			continue
+		}
+		had := d.wire.texts()
+		d.order(Order{Do: "resume"})
+		d.again(2)
+		d.until("the words", func() bool { return d.wire.texts() == had+"|Go on." })
+		d.state(Working, "")
+	}
+}
+
+// ChatGPT's end of one that has had nothing to do for that long is no
+// failure; any other end is said.
+func TestClientClosedAtRest(t *testing.T) {
+	defer func(d time.Duration) { restEnds = d }(restEnds)
+	for _, c := range []struct {
+		rests  time.Duration
+		voice  bool
+		reason string
+	}{{0, false, "idle"}, {time.Hour, false, "closed"}, {0, true, "closed"}} {
+		restEnds = c.rests
+		d := newDuo(t)
+		d.up()
+		d.state(Ready, "")
+		if c.voice {
+			d.order(Order{Do: "voice", On: true})
+			d.until("the voice", func() bool { return d.View().Voice })
+		}
+		d.shuts()
+		d.state(Ended, c.reason)
+		if v := d.View(); c.reason == "idle" && (v.Error != "" || v.Trouble != "") || c.reason == "closed" && v.Error == "" {
+			t.Errorf("%+v: %+v", c, v)
+		}
+	}
+}
+
 // The screen that isn't answered is asked for once more by a new process,
 // with what was typed meanwhile, and before any session is asked for.
 func TestClientNoPicture(t *testing.T) {

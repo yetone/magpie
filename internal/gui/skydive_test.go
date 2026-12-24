@@ -775,3 +775,20 @@ func TestSkydiveNothingAhead(t *testing.T) {
 		t.Errorf("told %s", s.eng.done())
 	}
 }
+
+// Whether the next session knows what was said in this one is as the user
+// set it when it is asked.
+func TestSkydiveSessionForgets(t *testing.T) {
+	s := newSky(t)
+	c := s.desk.session()
+	for _, off := range []bool{false, true, false} {
+		st := settings.Load()
+		st.SkydivePrefs.NoMemory = off
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Forgets(); got != off {
+			t.Errorf("with nothing kept set to %v it forgets: %v", off, got)
+		}
+	}
+}
