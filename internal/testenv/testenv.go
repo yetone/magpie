@@ -5,7 +5,8 @@
 // CLIs on PATH are failing stand-ins, so that no test reads or writes the
 // files of the user running it. Setting HOME alone isn't that: on Windows
 // Go reads the home from USERPROFILE, and a test then meets the real
-// ~/.claude. A package uses it from its TestMain:
+// ~/.claude. They are off the network too (Offline). A package uses it from
+// its TestMain:
 //
 //	func TestMain(m *testing.M) { testenv.Main(m) }
 //
@@ -98,8 +99,10 @@ func Run(m *testing.M) int {
 }
 
 // RunIn is Run with setup called on the temporary home before the tests,
-// for fixtures that live in it.
+// for fixtures that live in it. Both, and a binary one of the tests
+// started again, are held off the network first (Offline).
 func RunIn(m *testing.M, setup func(home string)) int {
+	Offline()
 	if home := os.Getenv(Marker); home != "" {
 		// started again by one of the tests: keep what it set up
 		if err := checkChild(home); err != nil {

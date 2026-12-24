@@ -66,7 +66,7 @@ func TestMain(m *testing.M) {
 	// a test's Codex effort is built from a few files: its first answer
 	// waits for it, never going without it on a loaded machine
 	effortFirstWait = time.Hour
-	os.Exit(testenv.RunIn(m, func(string) { testenv.Offline() }))
+	testenv.Main(m)
 }
 
 // A signed-in account's Codex models are refused at once, never asked of

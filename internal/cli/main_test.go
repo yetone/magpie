@@ -56,7 +56,7 @@ func TestMain(m *testing.M) {
 		hostThenExit(how)
 	}
 	testenv.NoTestLog() // #8401
-	os.Exit(testenv.RunIn(m, func(string) { testenv.Offline() }))
+	testenv.Main(m)
 }
 
 // A host start's models.dev fetch is refused at once, never sent (#1922).

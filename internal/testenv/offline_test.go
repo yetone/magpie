@@ -1,8 +1,13 @@
 package testenv
 
 import (
+	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -19,6 +24,85 @@ func TestLocal(t *testing.T) {
 		if got := local(addr); got != want {
 			t.Errorf("local(%q) = %v, want %v", addr, got, want)
 		}
+	}
+}
+
+// An address of this computer's own interfaces is this computer: a test of
+// a LAN or a peer serves there. Its neighbours, its network's own address
+// and broadcast, and a link-local one with a zone are not.
+func TestLocalOwnAddress(t *testing.T) {
+	was := interfaceAddrs
+	t.Cleanup(func() { interfaceAddrs = was })
+	interfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.ParseIP("10.0.0.111"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("fd0f:4c0d:342::fbc6"), Mask: net.CIDRMask(64, 128)},
+			&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
+			&net.IPNet{IP: net.ParseIP("198.18.0.1"), Mask: net.CIDRMask(15, 32)}, // a VPN's TUN
+		}, nil
+	}
+	for addr, want := range map[string]bool{
+		"10.0.0.111:49766": true, "10.0.0.111": true, "[fd0f:4c0d:342::fbc6]:51199": true, "[::ffff:10.0.0.111]:80": true,
+		"10.0.0.1:8080": false, "10.0.0.110:80": false, "10.0.0.112:80": false, "10.0.0.0:80": false, "10.0.0.255:80": false,
+		"[fd0f:4c0d:342::fbc7]:51199": false, "[fe80::1%en0]:80": false, "198.18.0.5:443": false,
+		"192.168.1.2:80": false, "8.8.8.8:443": false, "models.dev:443": false,
+	} {
+		if got := local(addr); got != want {
+			t.Errorf("local(%q) = %v, want %v", addr, got, want)
+		}
+	}
+	interfaceAddrs = func() ([]net.Addr, error) { return nil, errors.New("not told") }
+	if local("10.0.0.111:80") {
+		t.Error("an address of no known interface passed")
+	}
+}
+
+// underRunEnv has the test binary run its tests under Run, as another
+// package's does.
+const underRunEnv = "TESTENV_UNDER_RUN"
+
+// Every package whose TestMain is testenv's is held off the network before
+// its first test, with no word of its own, and so is its binary when a
+// test starts it again (#11299).
+func TestRunHoldsTheNetwork(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, marker := range map[string]string{"a package's run": "", "started again by a test": t.TempDir()} {
+		cmd := exec.Command(exe, "-test.run=^TestHeldUnderRun$", "-test.v")
+		home := t.TempDir()
+		for _, k := range []string{"PATH", "PATHEXT", "SystemRoot", "ComSpec", "TMPDIR", "TMP", "TEMP"} {
+			if v, ok := os.LookupEnv(k); ok {
+				cmd.Env = append(cmd.Env, k+"="+v)
+			}
+		}
+		for _, k := range folderVars {
+			cmd.Env = append(cmd.Env, k+"="+home)
+		}
+		cmd.Env = append(cmd.Env, underRunEnv+"=1", Marker+"="+marker)
+		if out, _ := cmd.CombinedOutput(); !strings.Contains(string(out), "--- PASS: TestHeldUnderRun") {
+			t.Errorf("%s:\n%s", name, out)
+		}
+	}
+}
+
+// TestRunHoldsTheNetwork's binary: asked for a documentation address
+// (TEST-NET-1) with a context already ended, so that no packet goes out
+// without the hold either.
+func TestHeldUnderRun(t *testing.T) {
+	if os.Getenv(underRunEnv) == "" {
+		t.Skip("run by TestRunHoldsTheNetwork")
+	}
+	const addr = "192.0.2.1:443"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dial := http.DefaultTransport.(*http.Transport).DialContext
+	if _, err := dial(ctx, "tcp", addr); err == nil || !strings.Contains(err.Error(), "tests stay off the network") {
+		t.Errorf("http.DefaultTransport: %v", err)
+	}
+	if err := netguard.Held(addr); err == nil || !strings.Contains(err.Error(), "tests stay off the network") {
+		t.Errorf("magpie's own connections: %v", err)
 	}
 }
 

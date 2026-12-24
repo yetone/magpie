@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -15,7 +14,7 @@ import (
 // up to 30s, and on a runner where it didn't answer two starts spent a
 // test's whole minute (#1922).
 func TestMain(m *testing.M) {
-	os.Exit(testenv.RunIn(m, func(string) { testenv.Offline() }))
+	testenv.Main(m)
 }
 
 // A host start's models.dev fetch is refused at once, never sent: the

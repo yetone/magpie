@@ -24,7 +24,6 @@ const testSelfPID = 1 << 30
 func TestMain(m *testing.M) {
 	testenv.NoTestLog() // #8401
 	os.Exit(testenv.RunIn(m, func(home string) {
-		testenv.Offline()
 		// nor is Claude Code downloaded for an account a test adds
 		// (FetchClaudeCode), isolated or not
 		downloadClaudeCode = func(context.Context) error { return errors.New("no Claude Code download in tests") }
