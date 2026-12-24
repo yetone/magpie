@@ -751,62 +751,120 @@ func npmAsk(ctx context.Context, name string) (NPM, error) {
 }
 
 // npmAskOf is npmAsk, its download counts asked only when weekly is set.
+//
+// A @magpie-community package npm doesn't have yet, or has an older
+// version of, is as the community repo's dist branch has it, which magpie
+// installs it from (dist.go). The branch is asked beside npm: asked after
+// it, an npm that takes the ask and never answers left the branch none of
+// ctx's time, and Update found no newest version (Wayne90760587 on X).
+// Once the branch has said, a silent npm is waited for npmGrace more and
+// not to the end of ctx, unless a newer version is known to exist.
 func npmAskOf(ctx context.Context, name string, askWeekly bool) (NPM, error) {
-	var info NPM
-	var wg sync.WaitGroup
-	var latestErr error
-	wg.Add(2)
+	type said struct {
+		info NPM
+		ok   bool // of the branch: whether it has the package
+		err  error
+	}
+	nctx, cut := context.WithCancel(ctx)
+	defer cut()
+	npm, branch, weekly := make(chan said, 1), make(chan said, 1), make(chan int, 1)
 	go func() {
-		defer wg.Done()
-		b, err := fetchLatest(ctx, name, 1<<20)
-		if err != nil {
-			latestErr = err
-			return
-		}
 		var l npmLatest
-		if err := json.Unmarshal(b, &l); err != nil {
-			latestErr = err
+		b, err := fetchLatest(nctx, name, 1<<20)
+		if err == nil {
+			err = json.Unmarshal(b, &l)
+		}
+		if err != nil {
+			npm <- said{err: err}
 			return
 		}
-		info = npmOf(l)
+		npm <- said{info: npmOf(l)}
 	}()
-	var weekly int
 	go func() {
-		defer wg.Done()
+		d, ok, err := distInfo(ctx, name)
+		branch <- said{d, ok, err}
+	}()
+	go func() {
 		// npm's download counts are npm's own (api.npmjs.org): a registry
 		// the user named has none, and a network that allows only it
 		// warns of every request to npm (#8233), so they go unsaid
 		if _, _, official := npmBase(name); !official || !askWeekly {
+			weekly <- 0
 			return
 		}
-		b, err := fetchJSON(ctx, npmDownloads+"/downloads/point/last-week/"+npmPath(name), 64<<10)
-		if err != nil {
-			return
-		}
+		b, err := fetchJSON(nctx, npmDownloads+"/downloads/point/last-week/"+npmPath(name), 64<<10)
 		var d struct{ Downloads int }
-		if json.Unmarshal(b, &d) == nil {
-			weekly = d.Downloads
+		if err != nil || json.Unmarshal(b, &d) != nil {
+			d.Downloads = 0
 		}
+		weekly <- d.Downloads
 	}()
-	wg.Wait()
-	// a @magpie-community package npm doesn't have yet, or has an older
-	// version of, is as the community repo's dist branch has it, which
-	// magpie installs it from (dist.go)
-	d, ok, derr := distInfo(ctx, name)
-	if ok && (latestErr != nil || update.Newer(d.Version, info.Version)) {
-		info, latestErr = d, nil
+	var n, d said
+	select {
+	case n = <-npm:
+		d = <-branch
+	case d = <-branch:
+		if !d.ok || distBehind(name, d.info.Version) != nil || update.Newer(newestSaidLast(name), d.info.Version) {
+			n = <-npm
+			break
+		}
+		t := time.NewTimer(npmGrace)
+		select {
+		case n = <-npm:
+		case <-t.C:
+			cut()
+			if n = <-npm; n.err != nil {
+				n.err = context.DeadlineExceeded
+			}
+		}
+		t.Stop()
 	}
-	// npm not having it is "missing" only once the dist branch has
-	// said it hasn't either: the branch not read leaves it unknown, and
-	// it is asked again, not kept as missing for an hour (ferock)
-	if errors.Is(latestErr, errNotFound) && derr != nil {
-		latestErr = derr
+	switch {
+	case !d.ok:
+		// npm not having it is "missing" only once the dist branch has
+		// said it hasn't either: the branch not read leaves it unknown, and
+		// it is asked again, not kept as missing for an hour (ferock)
+		if errors.Is(n.err, errNotFound) && d.err != nil {
+			n.err = d.err
+		}
+	case n.err == nil && update.Newer(d.info.Version, n.info.Version), errors.Is(n.err, errNotFound):
+		n = d
+	case n.err != nil:
+		// the branch's word alone: npm may well have a newer one, so it is
+		// no reason to go back to one older than what is installed
+		if err := distBehind(name, d.info.Version); err != nil {
+			n.err = fmt.Errorf("%w; %w", n.err, err)
+		} else {
+			n = d
+		}
 	}
-	info.Weekly = weekly
-	if latestErr != nil {
-		return NPM{}, latestErr
+	n.info.Weekly = <-weekly
+	if n.err != nil {
+		return NPM{}, n.err
 	}
-	return info, nil
+	return n.info, nil
+}
+
+// newestSaidLast is the package's newest version as an earlier ask found
+// it, "" when none has.
+func newestSaidLast(name string) string {
+	npmMu.Lock()
+	defer npmMu.Unlock()
+	return npmCached()[name].Info.Version
+}
+
+// distBehind is why the version the dist branch names as the package's
+// newest is none to go to while npm doesn't say: it is older than the one
+// installed, or that one can't be read. nil when it is one.
+func distBehind(name, version string) error {
+	have, known := installedVersion(name)
+	switch {
+	case !known:
+		return errors.New("the version installed can't be read")
+	case have != "" && update.Newer(have, version):
+		return fmt.Errorf("the community repo's dist branch has %s, older than the %s installed", version, have)
+	}
+	return nil
 }
 
 var (
