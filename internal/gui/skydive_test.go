@@ -301,7 +301,7 @@ func TestSkydiveTyped(t *testing.T) {
 	}
 	s.ok("/api/skydive/on", `{"on":true}`)
 	s.ok("/api/skydive/prefs", `{"model":"fastest","speed":"deliberate","display":7,"instructions":" Be brief. ","folder":"/tmp/x"}`)
-	s.desk.window([]uint32{42}, true, true)
+	s.desk.window([]uint32{42}, nil, true, true)
 	s.host.take()
 	s.ok("/api/skydive/do", `{"do":"text","text":"  "}`)
 	s.ok("/api/skydive/do", `{"do":"stop"}`)
@@ -648,9 +648,11 @@ func TestSkydiveWaits(t *testing.T) {
 // they change, and only when what it draws does.
 func TestSkydiveLooksAsSettingsSay(t *testing.T) {
 	s := newSky(t)
-	was := theSkydive
+	was, dress := theSkydive, skydiveDress
 	theSkydive = s.desk
-	t.Cleanup(func() { theSkydive = was })
+	var dressed atomic.Int32
+	skydiveDress = func() { dressed.Add(1) }
+	t.Cleanup(func() { theSkydive, skydiveDress = was, dress })
 	h := Handler(nil, nil)
 	set := func(change func(*settings.Settings)) {
 		t.Helper()
@@ -704,6 +706,9 @@ func TestSkydiveLooksAsSettingsSay(t *testing.T) {
 			t.Fatalf("%s: still waiting", c.what)
 		}
 	}
+	if n := dressed.Load(); n != 1 {
+		t.Errorf("what is behind the page was told %d times of one new theme", n)
+	}
 	set(func(s *settings.Settings) { s.TextSize = 110 }) // nothing of the window's
 	if now := s.ok("/api/skydive", ""); now.View.Seq != st.View.Seq {
 		t.Error("woken by what it doesn't draw")
@@ -740,7 +745,7 @@ func TestSkydiveWindowHasThePanelsColours(t *testing.T) {
 		`:root[data-theme="light"] body.panel`, `:root[data-theme="dark"] body.panel`,
 		`:root:not([data-theme="light"]) body.panel`, `:root:not([data-theme="dark"]) body.panel`} {
 		theirs, ours := vars(app, sel), vars(own, sel)
-		if len(ours) < 5 {
+		if len(ours) < 3 {
 			t.Errorf("%s sets only %v", sel, ours)
 		}
 		for k, v := range ours {
@@ -885,25 +890,28 @@ func TestSkydiveBootSaysWhereItIs(t *testing.T) {
 func TestSkydiveConnectsAhead(t *testing.T) {
 	s := newSky(t)
 	skyAccounts(t)
-	keys := func() { s.desk.window([]uint32{42}, true, false); s.desk.window([]uint32{42}, true, true) }
+	keys := func() { s.desk.window([]uint32{42}, nil, true, false); s.desk.window([]uint32{42}, nil, true, true) }
 	keys() // off
 	s.ok("/api/skydive/on", `{"on":true}`)
 	s.ok("/api/skydive/prefs", `{"instructions":"Be brief.","folder":"/tmp/x"}`)
-	s.desk.window([]uint32{42}, true, false)
+	s.desk.window([]uint32{42}, nil, true, false)
 	time.Sleep(20 * time.Millisecond)
 	if s.eng.runs != 0 {
 		t.Fatalf("told %s with nobody at it", s.eng.done())
 	}
 	s.host.take()
-	s.desk.window([]uint32{42}, true, true)
+	s.desk.window([]uint32{42}, nil, true, true)
 	s.orders("ahead")
 	want := skydive.Config{Model: skydive.ModelDefault, Speed: skydive.Balanced, Instructions: "Be brief.", Folder: "/tmp/x", Composer: []uint32{42}}
 	if got := s.eng.config(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("connected with %+v", got)
 	}
-	s.desk.window([]uint32{42, 43}, true, true) // it has had the keyboard all along
+	s.desk.window([]uint32{42}, []uint32{43}, true, true) // it has had the keyboard all along
 	s.ok("/api/skydive/do", `{"do":"ahead"}`)
 	s.orders("ahead composer+ ahead")
+	if got := s.eng.config(); !slices.Equal(got.Composer, []uint32{42}) || !slices.Equal(got.Shades, []uint32{43}) {
+		t.Errorf("the window is %v over %v", got.Composer, got.Shades)
+	}
 	if got := s.host.take(); got != "" {
 		t.Errorf("the host did %q", got)
 	}
@@ -932,7 +940,7 @@ func TestSkydiveConnectsAhead(t *testing.T) {
 func TestSkydiveNothingAhead(t *testing.T) {
 	s := newSky(t)
 	s.ok("/api/skydive/on", `{"on":true}`)
-	s.desk.window([]uint32{42}, true, true)
+	s.desk.window([]uint32{42}, nil, true, true)
 	s.ok("/api/skydive/do", `{"do":"ahead"}`)
 	time.Sleep(20 * time.Millisecond)
 	if s.eng.runs != 0 {

@@ -63,6 +63,41 @@ static void endSheet(void *p, void *s) {
 	[(NSWindow *)s release];
 }
 
+// What is behind the page of w: out is the glass's radius (-1 for no
+// glass), the radius the window's content is cut to (0 for not cut), whether
+// the window is dark, whether the page draws a ground of its own, and the
+// width and height of the content, the page and the glass.
+static void behind(void *p, double *out) {
+	NSWindow *w = (NSWindow *)p;
+	NSView *room = w.contentView, *page = [w performSelector:@selector(webView)], *glass = nil;
+	Class made = NSClassFromString(@"NSGlassEffectView");
+	for (NSView *v in room.subviews) {
+		if (v == page) break; // the rest is over it
+		if (made && [v isKindOfClass:made]) glass = v;
+	}
+	out[0] = glass ? [[glass valueForKey:@"cornerRadius"] doubleValue] : -1;
+	out[1] = room.layer.masksToBounds ? room.layer.cornerRadius : 0;
+	out[2] = [[w.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
+		isEqualToString:NSAppearanceNameDarkAqua];
+	out[3] = [[page valueForKey:@"drawsBackground"] boolValue];
+	NSView *all[3] = {room, page, glass};
+	for (int i = 0; i < 3; i++) {
+		out[4 + 2 * i] = NSWidth(all[i].frame);
+		out[5 + 2 * i] = NSHeight(all[i].frame);
+	}
+	out[10] = w.hasShadow;
+	NSWindow *shade = w.childWindows.firstObject;
+	out[11] = shade != nil;
+	out[12] = shade.ignoresMouseEvents && !shade.hasShadow && !shade.opaque && shade.alphaValue == 1;
+	NSRect in = w.frame, f = shade.frame;
+	out[13] = NSMinX(in) - NSMinX(f);
+	out[14] = NSMinY(in) - NSMinY(f);
+	out[15] = NSMaxX(f) - NSMaxX(in);
+	out[16] = NSMaxY(f) - NSMaxY(in);
+}
+
+static int windows(void) { return (int)NSApp.windows.count; }
+
 static BOOL moreContrast;
 static BOOL increaseContrast(id self, SEL _cmd) { return moreContrast; }
 
@@ -145,6 +180,38 @@ func TitlebarMenu(w unsafe.Pointer) []string {
 	}
 	return nil
 }
+
+// Ground is what a window has behind its page.
+type Ground struct {
+	Glass   bool       // a sheet of macOS's glass
+	Radius  float64    // of the glass's corners
+	Cut     float64    // the radius the window's content is cut to, 0 for none
+	Dark    bool       // the window is dark, whatever the Mac is
+	Drawn   bool       // the page draws a ground of its own, over all that
+	Content [2]float64 // the window's content, wide and high
+	Page    [2]float64
+	Sheet   [2]float64 // the glass
+	Shadow  bool       // macOS casts the window's shadow
+	Shade   bool       // a window of its own under it has the shadow
+	Through bool       // the pointer goes through that one, which is clear
+	Spread  [4]float64 // how far it is out on the left, below, right and above
+}
+
+// Behind measures what the NSWindow w, one of Wails', has behind its page.
+// Call it on the main thread.
+func Behind(w unsafe.Pointer) Ground {
+	var out [17]C.double
+	C.behind(w, &out[0])
+	at := func(i int) [2]float64 { return [2]float64{float64(out[i]), float64(out[i+1])} }
+	return Ground{Glass: out[0] >= 0, Radius: float64(out[0]), Cut: float64(out[1]), Dark: out[2] != 0, Drawn: out[3] != 0,
+		Content: at(4), Page: at(6), Sheet: at(8),
+		Shadow: out[10] != 0, Shade: out[11] != 0, Through: out[12] != 0,
+		Spread: [4]float64{float64(out[13]), float64(out[14]), float64(out[15]), float64(out[16])}}
+}
+
+// Windows is how many windows the app has, shown or not. Call it on the main
+// thread.
+func Windows() int { return int(C.windows()) }
 
 // BeginSheet shows a sheet height points tall on w. Call it on the main
 // thread, and EndSheet once done.

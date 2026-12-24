@@ -95,6 +95,7 @@ type skydiveDesk struct {
 	shown  bool      // the window is on the screen
 	typing bool      // and has the keyboard
 	ids    []uint32  // it, as the system numbers it
+	shades []uint32  // and the shadow under it
 	bound  string    // the shortcut in force
 	taken  string    // the one that couldn't be
 	by     [2]string // the model chosen in ChatGPT's place and its name, once found
@@ -201,17 +202,18 @@ func (d *skydiveDesk) keep(ctx context.Context, c *skydive.Client) {
 	}
 }
 
-// window says how the Skydive window is now: its numbers, whether it is on
-// the screen and whether it has the keyboard.
-func (d *skydiveDesk) window(ids []uint32, shown, typing bool) {
+// window says how the Skydive window is now: its numbers, those of what is
+// drawn under it, whether it is on the screen and whether it has the
+// keyboard.
+func (d *skydiveDesk) window(ids, shades []uint32, shown, typing bool) {
 	d.mu.Lock()
-	same := d.shown == shown && d.typing == typing && slices.Equal(d.ids, ids)
+	same := d.shown == shown && d.typing == typing && slices.Equal(d.ids, ids) && slices.Equal(d.shades, shades)
 	came := typing && !d.typing
-	d.shown, d.typing, d.ids = shown, typing, slices.Clone(ids)
+	d.shown, d.typing, d.ids, d.shades = shown, typing, slices.Clone(ids), slices.Clone(shades)
 	c := d.client
 	d.mu.Unlock()
 	if !same && c != nil {
-		_ = c.Do(skydive.Order{Do: "composer", IDs: ids, On: typing})
+		_ = c.Do(skydive.Order{Do: "composer", IDs: ids, Shades: shades, On: typing})
 		c.Touch()
 	}
 	if came {
@@ -259,7 +261,7 @@ func (d *skydiveDesk) config(p settings.SkydivePrefs, voice bool) (*skydive.Conf
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	c.Composer = slices.Clone(d.ids)
+	c.Composer, c.Shades = slices.Clone(d.ids), slices.Clone(d.shades)
 	return c, d.typing
 }
 
@@ -343,7 +345,7 @@ func (d *skydiveDesk) do(host skydiver, a skydiveAsk) error {
 		if err := c.Do(skydive.Order{Do: "start", Config: conf}); err != nil {
 			return err
 		}
-		_ = c.Do(skydive.Order{Do: "composer", IDs: conf.Composer, On: typing})
+		_ = c.Do(skydive.Order{Do: "composer", IDs: conf.Composer, Shades: conf.Shades, On: typing})
 	}
 	// a session just started for voice listens as it is
 	if a.Do != "voice" || live {
@@ -448,6 +450,10 @@ var skydiveThrough = func(on bool) {}
 // the Mac app sets it.
 var skydiveLoud = func(level float64) {}
 
+// skydiveDress has what is behind the Skydive window's page follow the theme
+// the user picks; skydive_darwin.go sets it.
+var skydiveDress = func() {}
+
 // skydiveKeyHeld says the system itself uses the shortcut; the Mac app sets
 // it.
 var skydiveKeyHeld = func(string) bool { return false }
@@ -536,6 +542,9 @@ func lookOf(s settings.Settings) *skydiveLook {
 func (d *skydiveDesk) looked(in, cur settings.Settings) {
 	if reflect.DeepEqual(lookOf(in), lookOf(cur)) {
 		return
+	}
+	if in.Theme != cur.Theme {
+		skydiveDress()
 	}
 	d.mu.Lock()
 	c := d.client

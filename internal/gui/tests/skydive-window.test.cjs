@@ -1,5 +1,5 @@
 // Skydive's own window (plugins/skydive/window.html): what is typed goes to
-// the session, the line under it says where that is, and the window is as
+// the session, the empty field says where that is, and the window is as
 // tall as its page, in every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -73,13 +73,13 @@ function desk(boot = {}) {
   return d;
 }
 
-async function open(browser, d, opts = {}) {
-  const context = await browser.newContext({ viewport: { width: 440, height: 400 }, ...opts });
+async function open(browser, d, { glass, ...opts } = {}) {
+  const context = await browser.newContext({ viewport: { width: 460, height: 400 }, ...opts });
   const page = await context.newPage();
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   await page.route("**/*", d.route);
-  await page.goto("http://magpie.test/plugins/skydive/window.html");
+  await page.goto("http://magpie.test/plugins/skydive/window.html" + (glass ? "?glass=1" : ""));
   await page.waitForFunction(() => document.getElementById("text").placeholder);
   await until(() => d.tall);
   return page;
@@ -97,15 +97,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(engine + ": Skydive's window", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    const said = (page, s) => until(async () => (await page.locator("#say").textContent()) === s && await page.locator("#line").isVisible(), s);
+    // what is said, and that it can be seen: a few words stand in the empty
+    // field, and what the field has no room for on a line under it
+    const said = (page, s) => until(() => page.evaluate((s) => {
+      const line = document.getElementById("line"), text = document.getElementById("text");
+      if (line.hidden || document.getElementById("say").textContent !== s) return false;
+      return line.classList.contains("told") ? text.placeholder === s && text.title === s : text.placeholder !== s && line.getBoundingClientRect().height > 30;
+    }, s), s);
+    // the row's buttons that show, from left to right
+    const row = (page) => page.evaluate(() => [...document.querySelectorAll(".row > button, .row > .used")].filter((e) => e.getClientRects().length).map((e) => (e.id === "go" ? [...e.classList].slice(2).join(" ") : e.id)).join(","));
 
     await t.test("words typed start a session and are given up on Return", async () => {
       const d = desk(), page = await open(browser, d);
       const text = page.locator("#text");
       assert.equal(await page.evaluate(() => document.activeElement.id), "text", "the keyboard is in the field");
       assert.equal(await page.locator("#line").isVisible(), false, "nothing to say of no session");
-      assert.equal(await page.locator("#go").isDisabled(), true);
-      assert.equal(d.tall, 52, "the height the app opens it with");
+      assert.equal(await row(page), "mic,set,away", "nor to give");
+      assert.equal(d.tall, 56, "the height the app opens it with");
       await page.keyboard.press("Enter");
       await text.fill("  Open Notes ");
       // the Return that ends a word in an input method sends nothing
@@ -120,6 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(d.did(), ["text:Open Notes"], "and the keyboard goes back");
       await said(page, "Connecting to ChatGPT…");
       assert.equal(await text.inputValue(), "");
+      await until(() => d.tall === 56, "one row again, while it works too");
       d.set({ state: "working", label: "" });
       await said(page, "Working on it…");
       d.set({ label: "Opening Notes" });
@@ -134,7 +143,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await until(() => d.did().length === 3);
       assert.deepEqual(d.did().slice(1), ["text:faster", "stop"]);
       d.set({ state: "paused", reason: "stopped" });
-      await said(page, "Stopped. What should it do instead?");
+      await said(page, "Stopped. What next?");
+      assert.equal(d.tall, 56);
       await text.press("Enter");
       await until(() => d.did().length === 4);
       d.set({ state: "ready", reason: "" });
@@ -145,9 +155,43 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(d.did().slice(3), ["resume", "end"], "Escape hides no window with a session on");
       d.set({ state: "ended", reason: "" });
       await until(async () => !(await page.locator("#line").isVisible()));
-      await until(() => d.tall === 52, "small again");
+      assert.equal(await text.getAttribute("placeholder"), "What should ChatGPT do on this Mac?");
+      assert.equal(d.tall, 56);
       await text.press("Escape");
       await until(() => d.did().at(-1) === "hide");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await t.test("the row has what can be done now, and no more", async () => {
+      const d = desk(), page = await open(browser, d), text = page.locator("#text");
+      const has = async (v, want, what) => {
+        d.set({ label: "", reason: "", error: "", voice: false, shows: false, used: -1, ...v });
+        for (let i = 0; i < 200 && (await row(page)) !== want; i++) await page.waitForTimeout(25);
+        assert.equal(await row(page), want, what);
+      };
+      await has({ state: "connecting" }, "mic,stop busy,away", "connecting");
+      await has({ state: "working" }, "mic,stop busy,away", "working");
+      await has({ state: "working", shows: true, used: 43.9 }, "mic,used,wipe,stop busy,away", "working, with drawings up");
+      assert.equal(await page.locator("#used").textContent(), "43%");
+      await has({ state: "working", used: 39.9 }, "mic,stop busy,away", "what is used, far from half");
+      await has({ state: "yielding" }, "mic,stop,away", "the user has the mouse");
+      await has({ state: "reviewing", label: "Send it", reviewMs: 9e3, shows: true, used: 45 }, "mic,stop,away", "a review");
+      await has({ state: "paused", reason: "stopped" }, "mic,end,resume,away", "stopped");
+      await has({ state: "paused", reason: "usage", used: 50 }, "mic,used,end,away", "half used");
+      await has({ state: "ready" }, "mic,end,away", "ready");
+      await text.fill("Open Notes");
+      assert.equal(await row(page), "mic,send,away", "words to give");
+      await has({ state: "paused", reason: "stopped" }, "mic,send,away", "to one stopped too");
+      await has({ state: "working" }, "mic,send busy,away", "and to one at work");
+      await text.fill("");
+      // the button the keyboard is on goes, and the field has it
+      await page.locator("#go").focus();
+      await has({ state: "ready" }, "mic,end,away", "done");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "text");
+      await has({ state: "ended" }, "mic,set,away", "no session");
+      // whatever has no words has a name
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".row > button")].filter((b) => !b.title || b.title !== b.getAttribute("aria-label")).map((b) => b.id)), []);
       assert.deepEqual(page.errors, []);
       await page.context().close();
     });
@@ -313,11 +357,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await said(page, long);
       await until(() => page.evaluate(() => { const s = document.getElementById("say"); return s.scrollWidth <= s.clientWidth + 1 && s.getBoundingClientRect().bottom <= document.getElementById("sky").getBoundingClientRect().bottom + 1; }), "all of it can be read");
       // it is talked to as ChatGPT is, and what it said stays to be read
-      const mic = page.locator("#mic"), dot = page.locator("#dot");
+      const mic = page.locator("#mic");
       d.set({ voice: true });
       await until(async () => /\bon\b/.test(await mic.getAttribute("class")));
       await said(page, long);
-      assert.match(await dot.getAttribute("class"), /\bhear\b/);
+      assert.equal(await text.getAttribute("placeholder"), "Say it, or type here");
       d.set({ label: "" });
       await said(page, "Listening to you…");
       d.set({ state: "working", label: "“open my notes”" });
@@ -344,44 +388,101 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.context().close();
     });
 
-    await t.test("the microphone moves with the user's voice", async () => {
+    await t.test("the user's voice goes out from the microphone in rings", async () => {
       const d = desk(), page = await open(browser, d);
       const loud = (l) => page.evaluate((l) => window.skydiveLoud(l), l);
-      // the ground behind the microphone: how large and how strong
-      const ring = () => page.evaluate(() => { const s = getComputedStyle(document.getElementById("mic"), "::before"); return [s.transform === "none" ? 1 : new DOMMatrix(s.transform).a, +s.opacity]; });
-      const near = (size, strength) => until(async () => { const [a, b] = await ring(); return Math.abs(a - size) < .01 && Math.abs(b - strength) < .01; }, `${size}, ${strength}`);
+      // the rings on their way, as drawn: how large each gets and how strong it is at its strongest
+      const rings = () => page.evaluate(() => [...document.querySelectorAll("#mic .ring")].flatMap((e) => (getComputedStyle(e).visibility === "hidden" ? [] : e.getAnimations())).filter((a) => a.playState === "running").map((a) => {
+        const k = a.effect.getKeyframes();
+        return { size: new DOMMatrix(k.at(-1).transform).a, strength: Math.max(...k.map((f) => +f.opacity)), ends: +k.at(-1).opacity };
+      }));
+      const ground = () => page.evaluate(() => +getComputedStyle(document.getElementById("mic"), "::before").opacity);
+      const none = (what) => until(async () => (await rings()).length === 0, what);
       await loud(1);
-      assert.equal((await ring())[1], 0, "nothing while it isn't listened to");
+      assert.deepEqual(await rings(), [], "none while it isn't listened to");
       await loud(0);
       d.set({ state: "ready", voice: true });
       await said(page, "Listening to you…");
-      await near(.8, 0);
+      assert.deepEqual(await rings(), [], "none while nothing is heard");
+      const tall = d.tall;
       await loud(.2);
-      await near(.9, .192);
-      await loud(1);
-      await near(1.3, .24);
-      const tall = d.tall, [mic, row] = await page.evaluate(() => ["#mic", ".row"].map((q) => document.querySelector(q).getBoundingClientRect().toJSON()));
-      assert.ok(mic.top - mic.height * .15 >= row.top && mic.bottom + mic.height * .15 <= row.bottom, "inside its row at its largest");
+      await until(async () => (await rings()).length >= 3, "one follows another");
+      const low = (await rings())[0];
       await loud(0);
-      await near(.8, 0);
-      assert.equal(d.tall, tall, "and moves nothing else");
+      await none("they end with the voice");
       await loud(1);
+      await until(async () => (await rings()).length >= 3, "again");
+      const high = (await rings())[0];
+      await page.evaluate(() => { for (let i = 0; i < 9; i++) window.skydiveLoud(1); });
+      assert.ok((await rings()).length <= 4, "no more of them however often the level is told");
+      assert.ok(high.size > low.size + .2 && high.strength > low.strength + .2, `farther and clearer the louder: ${JSON.stringify([low, high])}`);
+      assert.ok(low.ends === 0 && high.ends === 0, "and gone at the end");
+      assert.equal(d.tall, tall, "and nothing else moves");
+      const [sky, over] = await page.evaluate(() => { const m = document.getElementById("sky"); return [getComputedStyle(m).overflow, m.scrollWidth - m.clientWidth]; });
+      assert.ok(sky === "hidden" && over <= 0, "nor do they leave the window");
+      // a click on what they cross is for that
+      const box = await page.locator("#text").boundingBox();
+      assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [box.x + 4, box.y + box.height / 2]), "text");
       d.set({ muted: true });
       await said(page, "Your voice is muted");
-      await until(async () => (await ring())[1] === 0, "still when muted");
+      assert.deepEqual(await rings(), [], "gone at once when muted");
       // put away as the user spoke, and shown again
       d.set({ muted: false });
       await said(page, "Listening to you…");
-      await near(1.3, .24);
+      await loud(1);
+      await until(async () => (await rings()).length > 0, "heard again");
       await page.evaluate(() => window.skydiveShown());
-      await near(.8, 0);
-      // Settings' Reduce motion: it is seen, and doesn't move
+      await none("not after it was put away");
+      // no motion, as Settings say or the Mac: it is seen, and doesn't move
+      const quiet = await ground();
+      const seen = async (what) => {
+        await loud(1);
+        await until(async () => (await ground()) > quiet + .1, what);
+        assert.deepEqual(await rings(), [], what);
+        await loud(0);
+        await until(async () => (await ground()) < quiet + .01, what);
+      };
       d.look = { ...d.look, still: true };
       d.set({});
-      await loud(1);
-      await near(1, .24);
+      await until(() => page.evaluate(() => document.documentElement.dataset.motion === "reduce"), "Settings' Reduce motion");
+      await seen("Settings' Reduce motion");
+      d.look = { ...d.look, still: false };
+      d.set({});
+      await until(() => page.evaluate(() => !document.documentElement.dataset.motion), "motion");
+      await page.evaluate(() => { matchMedia("(prefers-reduced-motion: reduce)").onchange = () => (window.told = true); });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await until(() => page.evaluate(() => window.told), "the Mac's Reduce motion is told");
+      await seen("the Mac's Reduce motion");
       assert.deepEqual(page.errors, []);
       await page.context().close();
+    });
+
+    await t.test("with glass behind it, more of it shows and its greys are clearer", async () => {
+      for (const theme of ["light", "dark"]) {
+        const at = async (glass, more = {}) => {
+          const page = await open(browser, desk({ theme }), { ...more, glass });
+          const out = await page.evaluate(() => {
+            const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            const rgb = (v, on) => { c.clearRect(0, 0, 1, 1); for (const f of [on, v]) if (f) { c.fillStyle = f; c.fillRect(0, 0, 1, 1); } return [...c.getImageData(0, 0, 1, 1).data]; };
+            const veil = getComputedStyle(document.body, "::before"), edge = getComputedStyle(document.body, "::after"), ground = getComputedStyle(document.body).getPropertyValue("--bg");
+            document.getElementById("set").style.transition = "none";
+            const words = rgb(getComputedStyle(document.body).color)[0];
+            const away = [getComputedStyle(document.getElementById("set")), getComputedStyle(document.getElementById("text"), "::placeholder")].map((s) => Math.abs(rgb(s.color, ground)[0] - words));
+            return { veil: rgb(veil.backgroundColor)[3] / 255, corner: [veil.borderTopLeftRadius, veil.top, edge.borderTopLeftRadius, edge.top], edge: edge.boxShadow, line: getComputedStyle(document.body).color, away };
+          });
+          await page.context().close();
+          return out;
+        };
+        const [clear, frosted] = [await at(true), await at(false)];
+        assert.ok(clear.veil > .5 && clear.veil < .65 && frosted.veil > .65 && frosted.veil < .8, `${theme}: ${clear.veil}, ${frosted.veil}`);
+        assert.ok(clear.away.every((n, i) => n < frosted.away[i] - 10), `${theme}: greys ${clear.away} from the words on glass, and ${frosted.away} without`);
+        assert.deepEqual([clear.corner, frosted.corner], [["27px", "1px", "27px", "0px"], ["28px", "0px", "28px", "0px"]]);
+        assert.ok(clear.edge.includes("0.5px") && !frosted.edge.includes("0.5px"), `${theme}: the glass has light on its edge, and the frosted panel a line: ${clear.edge}; ${frosted.edge}`);
+        for (const glass of [true, false]) {
+          const plain = await at(glass, { contrast: "more" });
+          assert.ok(plain.veil === 1 && plain.edge === `${plain.line} 0px 0px 0px 1px inset`, `${theme}, glass ${!!glass}: nothing shows through for whoever wants contrast, and its edge is the words' colour: ${plain.veil}, ${plain.edge}`);
+        }
+      }
     });
 
     await t.test("voice, a review, the usage pause and drawings", async () => {
@@ -415,9 +516,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await said(page, "ChatGPT's safety check stopped this");
       d.set({ checkedSaid: "This risks the mailbox." });
       await said(page, "ChatGPT's safety check stopped this: This risks the mailbox.");
-      d.set({ checked: "allowed", shows: true, used: 34.6 });
+      d.set({ checked: "allowed", shows: true });
       await said(page, "Working on it…");
-      assert.equal(await page.locator("#used").textContent(), "34%");
       await page.locator("#wipe").click();
       d.set({ state: "paused", reason: "usage", used: 51, shows: false, voice: false });
       await said(page, "Half of your allowance is used. Keep going?");
@@ -428,11 +528,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await until(() => d.did().length === 10);
       assert.deepEqual(d.did().slice(5), ["reject", "approve", "clear", "resume", "voice:true"]);
       d.set({ state: "yielding", reason: "" });
-      await said(page, "You have the mouse and keyboard");
-      await page.locator("#set").click();
+      await said(page, "You're in control");
       await page.locator("#away").click();
+      await until(() => d.did().length === 11);
+      d.set({ state: "ended" });
+      await page.locator("#set").click();
       await until(() => d.did().length === 12);
-      assert.deepEqual(d.did().slice(10), ["page", "hide"]);
+      assert.deepEqual(d.did().slice(10), ["hide", "page"]);
       assert.deepEqual(page.errors, []);
       await page.context().close();
     });
@@ -525,33 +627,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.context().close();
     });
 
-    // what the window is drawn in: its ground's red, green and blue, and Send's
+    // what the window is drawn in: its ground's red, green and blue, Send's
+    // and its arrow, the words, a button, and what shows where the keyboard is
     const looks = (page) => page.evaluate(() => {
       const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
       const rgb = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
-      const of = (e, k) => rgb(getComputedStyle(e)[k]);
-      const hex = (e, k) => "#" + of(e, k).slice(0, 3).map((n) => n.toString(16).padStart(2, "0")).join("");
-      const go = document.getElementById("go"), was = go.disabled;
-      go.disabled = false; go.style.transition = "none";
-      const out = { ground: of(document.body, "backgroundColor"), go: hex(go, "backgroundColor"), arrow: hex(go, "color"), text: hex(document.body, "color"), mic: hex(document.getElementById("set"), "color") };
-      go.disabled = was;
-      return out;
+      const hex = (v) => "#" + rgb(v).slice(0, 3).map((n) => n.toString(16).padStart(2, "0")).join("");
+      const on = (e, pseudo) => { if (!pseudo) e.style.transition = "none"; return getComputedStyle(e, pseudo); };
+      const go = document.getElementById("go"), set = document.getElementById("set"), mic = document.getElementById("mic"), was = document.activeElement;
+      mic.focus();
+      const ring = hex(on(mic).outlineColor);
+      was.focus();
+      return { ground: rgb(getComputedStyle(document.body, "::before").backgroundColor), go: hex(on(go, "::before").backgroundColor), arrow: hex(on(go).color), text: hex(getComputedStyle(document.body).color), set: hex(on(set).color), ring };
     });
     const near = (got, hex, what) => {
       const want = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-      assert.ok(want.every((n, i) => Math.abs(n - got[i]) <= 2) && got[3] > 225 && got[3] < 250, `${what}: ${got}, not the frosted ${hex}`);
+      assert.ok(want.every((n, i) => Math.abs(n - got[i]) <= 2) && got[3] > 170 && got[3] < 200, `${what}: ${got}, not the frosted ${hex}`);
     };
 
     await t.test("it has magpie's theme and accent", async () => {
-      for (const [theme, key, ground, go, arrow] of [
-        ["light", "", "#f2f2f5", "#4f46e5", "#ffffff"], ["dark", "", "#1b1c20", "#a5b4fc", "#14142a"],
-        ["light", "teal", "#eff4f6", "#0d9488", "#ffffff"], ["dark", "teal", "#151d21", "#2dd4bf", "#04211e"],
-        ["light", "rose", "#f7f0f3", "#be123c", "#ffffff"], ["dark", "rose", "#221a1f", "#fda4af", "#2a0a10"],
+      // Send is the words' colour and its arrow the ground's: the accent is
+      // where the keyboard is
+      for (const [theme, key, ground, ring] of [
+        ["light", "", "#f2f2f5", "#4f46e5"], ["dark", "", "#1b1c20", "#a5b4fc"],
+        ["light", "teal", "#eff4f6", "#0d9488"], ["dark", "teal", "#151d21", "#2dd4bf"],
+        ["light", "rose", "#f7f0f3", "#be123c"], ["dark", "rose", "#221a1f", "#fda4af"],
       ]) for (const system of ["light", "dark"]) for (const left of theme === system ? [false, true] : [false]) {
         const d = desk({ theme: left ? "system" : theme, key }), page = await open(browser, d, { colorScheme: system });
         const at = `${theme} ${key || "magpie's own"} on a ${system} Mac${left ? ", left to it" : ""}`, now = await looks(page);
         near(now.ground, ground, at);
-        assert.deepEqual([now.go, now.arrow], [go, arrow], at);
+        const words = theme === "dark" ? "#ededf1" : "#1c1c21";
+        assert.deepEqual([now.text, now.go, now.arrow, now.ring], [words, words, ground, ring], at);
         assert.equal(d.sheets, 0, "boot.js gave it the stylesheet already");
         if (process.env.SHOTS && !left) {
           d.set({ state: "paused", reason: "usage", used: 52, voice: true, shows: true, grants: [1, 0, 1] });
@@ -570,8 +676,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       d.set({ state: "ready", voice: true });
       await said(page, "Listening to you…");
       await page.locator("#text").fill("half a sent");
-      await wear({ key: "teal" }, (l) => l.go === "#0d9488", "the accent");
-      await wear({ theme: "dark" }, (l) => l.go === "#2dd4bf" && l.text === "#ededf1", "the dark theme");
+      await wear({ key: "teal" }, (l) => l.ring === "#0d9488", "the accent");
+      await wear({ theme: "dark" }, (l) => l.ring === "#2dd4bf" && l.text === "#ededf1" && l.go === "#ededf1", "the dark theme");
       near((await looks(page)).ground, "#151d21", "dark, in teal");
       const sheets = d.sheets;
       d.set({ label: "Opening Notes", state: "working" });
@@ -580,19 +686,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       d.lost = 1; // a read that fails is made again
       await wear({ key: "rose" }, () => d.lost === 0, "the read that fails");
       d.set({});
-      await until(async () => (await looks(page)).go === "#fda4af", "the next accent");
-      await wear({ key: "more" }, (l) => l.go === "#a5b4fc" && l.mic === "#a1a1aa", "magpie's own again, with more contrast");
+      await until(async () => (await looks(page)).ring === "#fda4af", "the next accent");
+      await wear({ key: "more" }, (l) => l.ring === "#a5b4fc" && l.set === "#a1a1aa", "magpie's own again, with more contrast");
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--line").trim()), "#77777f");
       await page.emulateMedia({ colorScheme: "dark" });
-      await wear({ theme: "system", key: "" }, (l) => l.go === "#a5b4fc", "left to a dark Mac");
+      await wear({ theme: "system", key: "" }, (l) => l.ring === "#a5b4fc" && l.go === "#ededf1", "left to a dark Mac");
       await page.emulateMedia({ colorScheme: "light" });
-      await until(async () => (await looks(page)).go === "#4f46e5", "and to a light one");
+      await until(async () => (await looks(page)).ring === "#4f46e5", "and to a light one");
       await wear({ still: true }, () => page.evaluate(() => document.documentElement.dataset.motion === "reduce"), "no motion");
       await wear({ still: false }, () => page.evaluate(() => !document.documentElement.dataset.motion), "motion");
       await wear({ uiFont: { family: "Georgia", name: "Georgia", weight: 400, style: "normal", stretch: 100 } }, () => page.evaluate(() => /Georgia/.test(getComputedStyle(document.getElementById("text")).fontFamily)), "the font");
       d.set({ state: "ready", label: "", voice: true });
       await wear({ lang: "de" }, async () => (await page.locator("#say").textContent()) === I18N.de["Listening to you…"], "the language");
-      assert.equal(await page.locator("#end").textContent(), I18N.de["End the session"]);
+      assert.equal(await page.locator("#end").getAttribute("title"), I18N.de["End the session"]);
       assert.equal(await page.locator("#away").getAttribute("aria-label"), I18N.de["Put this window away"]);
       assert.equal(await page.locator("#text").inputValue(), "half a sent", "what is typed stays");
       assert.deepEqual(page.errors, []);
@@ -605,7 +711,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         d.prefs = { by: "p/m" };
         d.byName = "Model 4.5 Flash";
         const page = await open(browser, d), say = (s) => (lang === "en" ? s : I18N[lang][s]);
-        const f = await page.evaluate(() => { const f = document.getElementById("text"), c = document.createElement("canvas").getContext("2d"); c.font = getComputedStyle(f).font; return [f.placeholder, c.measureText(f.placeholder).width - (f.clientWidth - 8)]; });
+        const f = await page.evaluate(() => { const f = document.getElementById("text"), c = document.createElement("canvas").getContext("2d"); c.font = getComputedStyle(f).font; return [f.placeholder, c.measureText(f.placeholder).width - (f.clientWidth - 10)]; });
         assert.equal(f[0], say("What should {model} do?").replace("{model}", d.byName));
         assert.ok(f[1] <= 0, `${lang}: the placeholder is ${f[1]}px too long`);
         d.set({ state: "connecting" });
@@ -615,36 +721,58 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(page.errors, []);
         await page.context().close();
       }
+      const out = [];
       for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) for (const theme of ["light", "dark"]) {
         const d = desk({ lang, theme }), page = await open(browser, d);
         const say = (s) => (lang === "en" ? s : I18N[lang][s]);
         assert.equal(await page.locator("#text").getAttribute("placeholder"), say("What should ChatGPT do on this Mac?"));
         const fits = async (what) => {
-          const out = await page.evaluate(() => {
+          const bad = await page.evaluate(() => {
             const main = document.getElementById("sky"), w = main.clientWidth, bad = [];
             if (main.scrollWidth > w) bad.push(`the page is ${main.scrollWidth} wide`);
-            for (const e of main.querySelectorAll("button, .say, .used, .need > span")) {
+            for (const e of main.querySelectorAll("button, .say, .used, .need > span")) { // the microphone's rings are larger than it is, and what turns round Stop is wider at an angle
               const r = e.getBoundingClientRect();
-              if (r.width && (r.right > w || r.left < 0 || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline"))) bad.push(e.id || e.textContent);
+              if (r.width && !e.closest(".told") && (r.right > w || r.left < 0 || (!["mic", "go"].includes(e.id) && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline"))) bad.push(e.id || e.textContent);
             }
             const f = document.getElementById("text"), c = document.createElement("canvas").getContext("2d");
             c.font = getComputedStyle(f).font;
-            if (c.measureText(f.placeholder).width > f.clientWidth - 8) bad.push("placeholder: " + f.placeholder);
+            if (c.measureText(f.placeholder).width > f.clientWidth - 10) bad.push("placeholder: " + f.placeholder);
             return bad;
           });
-          assert.deepEqual(out, [], `${lang} ${theme} ${what}`);
+          out.push(...bad.map((b) => `${lang} ${theme}, ${what}: ${b}`));
           if (process.env.SHOTS) await page.locator("#sky").screenshot({ path: path.join(process.env.SHOTS, `${engine}-${lang}-${theme}-${what}.png`) });
         };
         await fits("idle");
         d.set({ state: "paused", reason: "usage", used: 52, shows: true });
         await said(page, say("Half of your allowance is used. Keep going?"));
         await fits("paused");
-        d.set({ state: "reviewing", reason: "", reviewMs: 5000 });
+        d.set({ state: "ready", reason: "", voice: false, trouble: "microphone" });
+        await said(page, say("The microphone can't be used"));
+        assert.equal(await page.locator("#text").getAttribute("placeholder"), say("What should {model} do?").replace("{model}", "ChatGPT"));
+        await fits("ready");
+        d.set({ state: "reviewing", trouble: "", reviewMs: 5000 });
         await said(page, say("Skydive is about to do this"));
         await fits("review");
         d.set({ state: "ready", voice: true, shows: true });
         await said(page, say("Listening to you…"));
         await fits("listening");
+        if (theme === "light") for (const [v, s] of [
+          [{ state: "connecting" }, "Connecting to ChatGPT…"],
+          [{ state: "working" }, "Working on it…"],
+          [{ state: "working", checking: true }, "Checking that this is safe…"],
+          [{ state: "yielding", checking: false }, "You're in control"],
+          [{ state: "paused", reason: "stopped" }, "Stopped. What next?"],
+          [{ state: "paused", reason: "yours" }, "Skydive is paused"],
+          [{ state: "ready", muted: true }, "Your voice is muted"],
+          [{ state: "ready", voice: false }, "Ready for the next task"],
+        ]) {
+          for (const more of [{ shows: false, used: -1 }, { shows: true, used: 43 }]) { // alone, and with all there can be beside it
+            d.set({ voice: true, muted: false, reason: "", ...more, ...v });
+            await said(page, say(s));
+            await until(async () => (await page.locator(".used").isVisible()) === (more.used > 0), s);
+            await fits(s + (more.shows ? " +" : ""));
+          }
+        }
         d.set({ state: "idle", grants: [0, 0, 2] });
         await until(() => page.locator("#needs").isVisible());
         await fits("needs");
@@ -655,6 +783,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(page.errors, []);
         await page.context().close();
       }
+      assert.deepEqual(out, []);
     });
   });
 }

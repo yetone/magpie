@@ -1,105 +1,140 @@
-/* Skydive's own window: a field on the frosted panel the quick panel has
-   too. The colours are app.css's, which is too long to load for this.
-   What the user set in Settings (theme, accent, contrast) is laid over it by
-   boot.js's stylesheet (appearance.go lookCSS), which knows these names on
-   body.panel: TestSkydiveWindowHasThePanelsColours. */
+/* Skydive's own window: a capsule of glass with a field in it. The glass is
+   macOS's, behind this page (skydive_darwin.go), and body.glass says there
+   is one; an older macOS has its frosted panel, and the edge drawn here. The
+   corner is half the height of one line, stays as the window grows, and is
+   skydiveCorner there; the round buttons sit as far from it all round.
+   Nothing on it has a colour of its own: the words' and the glass's, and the
+   accent only round what the keyboard is on.
+   The colours are app.css's, which is too long to load for this. What the
+   user set in Settings (theme, accent, contrast) is laid over it by boot.js's
+   stylesheet (appearance.go lookCSS), which knows these names on body.panel:
+   TestSkydiveWindowHasThePanelsColours. */
 :root {
   color-scheme: light dark;
-  --fg: #1c1c21; --muted: #68686f; --ctl-fg: #63636b;
-  --accent: #4f46e5; --accent-soft: #eeedfd; --accent-fg: #ffffff;
-  --green: #189a58; --red: #c13232; --amber: #b45309;
+  --fg: #1c1c21; --muted: #68686f; --ctl-fg: #63636b; --accent: #4f46e5;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --fg: #ededf1; --muted: #9c9ca6; --ctl-fg: #a1a1aa;
-  --accent: #a5b4fc; --accent-soft: #2b2c47; --accent-fg: #14142a;
-  --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
+  --fg: #ededf1; --muted: #9c9ca6; --ctl-fg: #a1a1aa; --accent: #a5b4fc;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --fg: #ededf1; --muted: #9c9ca6; --ctl-fg: #a1a1aa;
-    --accent: #a5b4fc; --accent-soft: #2b2c47; --accent-fg: #14142a;
-    --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
+    --fg: #ededf1; --muted: #9c9ca6; --ctl-fg: #a1a1aa; --accent: #a5b4fc;
   }
-  :root:not([data-theme="light"]) body.panel { --bg: #1b1c20; --line: rgba(255, 255, 255, .07); --pill: #2e2f36; --pill-hover: #383942; --pill-line: rgba(255, 255, 255, .11); --pill-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
+  :root:not([data-theme="light"]) body.panel { --bg: #1b1c20; --pill: #2e2f36; --pill-line: rgba(255, 255, 255, .11); }
 }
-:root[data-theme="dark"] body.panel { --bg: #1b1c20; --line: rgba(255, 255, 255, .07); --pill: #2e2f36; --pill-hover: #383942; --pill-line: rgba(255, 255, 255, .11); --pill-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
+:root[data-theme="dark"] body.panel { --bg: #1b1c20; --pill: #2e2f36; --pill-line: rgba(255, 255, 255, .11); }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) body.panel { --bg: #f2f2f5; --line: rgba(0, 0, 0, .07); --pill: #ffffff; --pill-hover: #f4f4f7; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); }
+  :root:not([data-theme="dark"]) body.panel { --bg: #f2f2f5; --pill: #ffffff; --pill-line: rgba(0, 0, 0, .12); }
 }
-:root[data-theme="light"] body.panel { --bg: #f2f2f5; --line: rgba(0, 0, 0, .07); --pill: #ffffff; --pill-hover: #f4f4f7; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); }
+:root[data-theme="light"] body.panel { --bg: #f2f2f5; --pill: #ffffff; --pill-line: rgba(0, 0, 0, .12); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: transparent; }
 body {
-  margin: 0; overflow: hidden; border-radius: 12px; cursor: default;
-  background: var(--bg); background: color-mix(in srgb, var(--bg) 93%, transparent); color: var(--fg);
+  margin: 0; overflow: hidden; cursor: default; color: var(--fg);
   font: var(--ui-style, normal) var(--ui-weight, 400) 13px/1.45 var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%);
   user-select: none; -webkit-user-select: none; --wails-draggable: drag;
 }
+#sky { position: relative; overflow: hidden; border-radius: 28px; }
+/* what the words are read on: as large as the window, which follows the
+   page's height a moment later, and short of the glass's edge, which has a
+   light of its own */
+body::before { content: ""; position: fixed; z-index: -1; inset: 0; border-radius: 28px; background: var(--bg); background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.glass::before { inset: 1px; border-radius: 27px; background: color-mix(in srgb, var(--bg) 60%, transparent); }
+/* the light its edge catches */
+.glass::after { content: ""; position: fixed; inset: 0; border-radius: 27px; pointer-events: none; box-shadow: inset 0 0 0 .5px color-mix(in srgb, white 20%, transparent), inset 0 1px .5px color-mix(in srgb, white 28%, transparent); }
+/* what is behind the glass shows through, so its greys are nearer the words' own */
+.glass { --muted: color-mix(in srgb, var(--fg) 72%, transparent); --ctl-fg: color-mix(in srgb, var(--fg) 88%, transparent); }
+/* the light on the edge, over all the window holds */
+body:not(.glass)::after { content: ""; position: fixed; inset: 0; border-radius: 28px; pointer-events: none; box-shadow: inset 0 0 0 1px var(--pill-line), inset 0 1px 0 color-mix(in srgb, var(--pill) 70%, transparent); }
 button, textarea { font: inherit; color: inherit; background: none; border: 0; margin: 0; --wails-draggable: no-drag; }
 button { cursor: default; appearance: none; -webkit-appearance: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.row { display: flex; align-items: flex-end; gap: 4px; padding: 10px; }
-.ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--ctl-fg); transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-.ic:active:not(:disabled), .act:active { transform: scale(.97); }
+.row { display: flex; align-items: flex-end; padding: 10px; }
+.row > * { position: relative; }
+.ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; color: var(--ctl-fg); transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.ic > svg { grid-area: 1 / 1; }
+.ic:active, .act:active { transform: scale(.95); }
 @media (hover: hover) and (pointer: fine) {
-  .ic:hover:not(:disabled), .act:hover { background: var(--pill); color: var(--fg); }
+  .ic:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); color: var(--fg); }
 }
 #text {
-  flex: 1; min-width: 0; height: 32px; padding: 6px 4px; resize: none; overflow: hidden; outline: 0;
-  font-size: 14px; line-height: 20px; user-select: text; -webkit-user-select: text; cursor: text;
+  flex: 1; min-width: 0; height: 36px; margin: 0 6px 0 4px; padding: 6px 4px; resize: none; overflow: hidden; outline: 0;
+  font-size: 16px; line-height: 24px; letter-spacing: -.01em; user-select: text; -webkit-user-select: text; cursor: text;
 }
 #text:placeholder-shown { text-overflow: ellipsis; white-space: nowrap; } /* a model's name can be long */
-#text::placeholder { color: var(--muted); opacity: 1; white-space: nowrap; }
+#text::placeholder { color: var(--muted); opacity: 1; white-space: nowrap; text-indent: 2px; } /* clear of the caret, 2 px wide */
+#away { color: var(--muted); }
+/* what takes another's place at the end of the row comes in there */
+.row > .ic:not(#mic, #away) { animation: come .16s cubic-bezier(.23, 1, .32, 1); }
+@keyframes come { from { opacity: 0; transform: scale(.9); } }
+
 #mic .slash { display: none; }
-#mic.on { color: var(--accent); }
-/* behind it, how loud the user is heard (skydiveLoud) */
-#mic { position: relative; isolation: isolate; }
-#mic::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: var(--accent); opacity: 0; transition: transform .12s cubic-bezier(.23, 1, .32, 1), opacity .12s ease; pointer-events: none; }
-#mic.on::before { opacity: calc(min(1, var(--loud, 0) * 4) * .24); transform: scale(calc(.8 + var(--loud, 0) * .5)); }
 #mic.off .slash { display: inline; }
-.go { border-radius: 50%; width: 28px; height: 28px; margin: 2px; background: var(--accent); color: var(--accent-fg); }
-.go:disabled { background: var(--pill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--pill-line); }
-.go .halt, .go.stop .send { display: none; }
-.go.stop .halt { display: block; }
-.go.stop { background: var(--fg); color: var(--bg); }
-@media (hover: hover) and (pointer: fine) {
-  .go:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
-  .go.stop:hover:not(:disabled) { background: var(--fg); color: var(--bg); }
-}
+/* while the user is heard: a still ground, and rings that go out from it
+   under the words, as on water (skydiveLoud) */
+#mic { isolation: isolate; }
+#mic::before, #mic .ring { content: ""; position: absolute; z-index: -1; border-radius: 50%; opacity: 0; pointer-events: none; }
+#mic::before { inset: 0; background: var(--fg); transition: opacity .2s ease; }
+#mic.on { color: var(--fg); }
+#mic.on::before { opacity: .1; }
+#mic .ring { left: 50%; top: 50%; width: 90px; height: 90px; margin: -45px; border: 1.5px solid color-mix(in srgb, var(--fg) 70%, transparent); }
+#mic:not(.on) .ring { visibility: hidden; }
 
-.line { display: flex; flex-wrap: wrap; align-items: center; min-height: 36px; padding: 5px 10px 5px 21px; border-top: 1px solid var(--line); }
-.dot { flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
-.dot.good { background: var(--green); }
-.dot.hear { background: var(--accent); }
-.dot.wait { background: var(--amber); }
-.dot.bad { background: var(--red); }
-.dot.busy { width: 10px; height: 10px; margin: 0 7px 0 -1px; background: none; border: 1.6px solid var(--line); border-top-color: var(--accent); animation: turn .8s linear infinite; }
+/* one button: give it, stop it, go on */
+.go::before { content: ""; position: absolute; inset: 3px; z-index: -1; border-radius: 50%; background: var(--fg); transition: opacity .15s ease; }
+.go { isolation: isolate; color: var(--bg); }
+.go > svg { display: none; }
+.go.send > .send, .go.stop > .halt, .go.resume > .on { display: block; }
+.go.stop, .go.resume { color: var(--fg); }
+.go.stop::before, .go.resume::before { opacity: .1; }
+.go.busy > .turn { display: block; color: var(--fg); animation: turn .9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
-.say { flex: 1 1 170px; min-width: 0; padding: 3px 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --wails-draggable: no-drag; }
-/* beside what is said, or under it where a language needs the room */
-.acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
-#left { color: var(--muted); font-variant-numeric: tabular-nums; }
-.used { flex: none; padding: 0 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.used.much { color: var(--amber); }
-.act { flex: none; padding: 3px 8px; border-radius: 7px; color: var(--ctl-fg); white-space: nowrap; transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-/* the one that goes on, and what asks macOS for a permission */
-.act.main { background: var(--accent); color: var(--accent-fg); font-weight: calc(500 + var(--ui-shift, 0)); }
-.need .act, .tell .act { background: var(--pill); color: var(--fg); box-shadow: inset 0 0 0 1px var(--pill-line), var(--pill-shadow); }
 @media (hover: hover) and (pointer: fine) {
-  .act.main:hover { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
-  .need .act:hover, .tell .act:hover { background: var(--pill-hover); }
+  .go:hover { background: none; color: var(--bg); }
+  .go.send:hover::before { opacity: .86; }
+  .go.stop:hover, .go.resume:hover { color: var(--fg); }
+  .go.stop:hover::before, .go.resume:hover::before { opacity: .17; }
+}
+.used { flex: none; align-self: center; margin-right: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* what the field has no room for: an answer, a question, what went wrong */
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 38px; margin-top: -6px; padding: 0 14px 12px 54px; animation: fade .18s ease; }
+@keyframes fade { from { opacity: 0; } }
+/* said in the field, so only read out here */
+.line.told { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.mark { flex: none; margin: 0 8px 0 -34px; align-self: flex-start; }
+.line:not(.bad) .mark { display: none; }
+.say { flex: 1 1 170px; min-width: 0; line-height: 20px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --wails-draggable: no-drag; }
+/* beside what is said, or under it where a language needs the room */
+.acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+#left { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.act { flex: none; height: 28px; padding: 0 12px; border-radius: 14px; background: color-mix(in srgb, var(--fg) 10%, transparent); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; transition: background-color .15s ease, opacity .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+/* the one that goes on */
+.act.main { background: var(--fg); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) {
+  .act:hover { background: color-mix(in srgb, var(--fg) 17%, transparent); }
+  .act.main:hover { background: var(--fg); opacity: .86; }
 }
 
-.needs { padding: 6px 10px 8px 21px; border-top: 1px solid var(--line); }
-.need { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.needs { margin-top: -10px; padding: 0 14px 12px 54px; }
+.need { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .need > span { flex: 1; min-width: 0; }
-.need > svg { flex: none; margin-right: 9px; color: var(--green); }
+.need > svg { flex: none; margin-right: 6px; }
 @media (prefers-reduced-motion: reduce) {
-  .dot.busy { animation: none; border-color: var(--accent); }
-  .ic:active:not(:disabled), .act:active, #mic.on::before { transform: none; }
+  .row > .ic:not(#mic, #away) { animation-name: fade; }
+  .go.busy > .turn { animation: none; }
+  .ic:active, .act:active { transform: none; }
+  #mic.on::before { opacity: calc(.08 + min(1, var(--loud, 0) * 4) * .2); }
+}
+/* whoever asked macOS for less to see through, or for more contrast */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  body::before, .glass::before { background: var(--bg); }
+}
+@media (prefers-contrast: more) {
+  .glass::after, body:not(.glass)::after { box-shadow: inset 0 0 0 1px var(--fg); }
 }

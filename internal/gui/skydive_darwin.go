@@ -7,6 +7,7 @@ package gui
 #cgo LDFLAGS: -framework Cocoa -framework Carbon
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 
 // The window as the window server numbers it, which says it apart in a
 // picture of the screen; 0 with none.
@@ -29,6 +30,75 @@ static NSPoint skydivePut;
 
 static NSPoint skydiveTop(NSRect f) { return NSMakePoint(NSMidX(f), NSMaxY(f)); }
 
+// The shadow under the window, soft and wide, in a window of its own that the
+// pointer goes through. One macOS casts comes with a line round the window,
+// and in a margin of the window's it would take the clicks meant for the
+// app that is there.
+static NSWindow *skydiveShade;
+static const CGFloat skydiveSpread = 48; // how far it reaches at most
+static CGFloat skydiveRound;             // the window's corners
+
+static CALayer *skydiveCast(CGRect all, CGPathRef shape, CGFloat down, CGFloat soft, float dark) {
+	CALayer *l = [CALayer layer];
+	l.frame = all;
+	l.shadowPath = shape;
+	l.shadowColor = NSColor.blackColor.CGColor;
+	l.shadowOffset = CGSizeMake(0, -down);
+	l.shadowRadius = soft;
+	l.shadowOpacity = dark;
+	return l;
+}
+
+// skydiveShadow has the shadow as the window is now.
+static void skydiveShadow(NSWindow *w) {
+	NSRect f = NSInsetRect(w.frame, -skydiveSpread, -skydiveSpread);
+	if (!skydiveShade) {
+		skydiveShade = [[NSWindow alloc] initWithContentRect:f styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+		skydiveShade.releasedWhenClosed = NO;
+		skydiveShade.opaque = NO;
+		skydiveShade.backgroundColor = NSColor.clearColor;
+		skydiveShade.hasShadow = NO;
+		skydiveShade.ignoresMouseEvents = YES;
+		skydiveShade.collectionBehavior = w.collectionBehavior;
+		skydiveShade.contentView.wantsLayer = YES;
+		[skydiveShade setAccessibilityElement:NO];
+		// moved, raised, hidden and shown again with it from here on; only
+		// not made as large
+		[w addChildWindow:skydiveShade ordered:NSWindowBelow];
+	}
+	[skydiveShade setFrame:f display:YES];
+	CGRect all = CGRectMake(0, 0, f.size.width, f.size.height), in = CGRectInset(all, skydiveSpread, skydiveSpread);
+	CGPathRef shape = CGPathCreateWithRoundedRect(in, skydiveRound, skydiveRound, NULL);
+	// none of it under the glass, which would show it: half a point in, where
+	// the glass's edge is over it
+	CGMutablePathRef round = CGPathCreateMutable();
+	CGPathAddRect(round, NULL, all);
+	CGPathAddRoundedRect(round, NULL, CGRectInset(in, .5, .5), skydiveRound - .5, skydiveRound - .5);
+	CAShapeLayer *mask = [CAShapeLayer layer];
+	mask.frame = all;
+	mask.contentsScale = 2;
+	mask.fillRule = kCAFillRuleEvenOdd;
+	mask.path = round;
+	CALayer *room = skydiveShade.contentView.layer;
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	room.sublayers = @[ skydiveCast(all, shape, 10, 17, .16), skydiveCast(all, shape, 2, 4, .08) ];
+	room.mask = mask;
+	[CATransaction commit];
+	CGPathRelease(round);
+	CGPathRelease(shape);
+}
+
+// The number of the shadow's window, 0 with none.
+static unsigned int skydiveShadeNumber(void) { return skydiveShade ? skydiveNumber(skydiveShade) : 0; }
+
+static void skydiveDrop(void) {
+	[skydiveShade.parentWindow removeChildWindow:skydiveShade];
+	[skydiveShade close];
+	[skydiveShade release];
+	skydiveShade = nil;
+}
+
 // Under the menu bar in the middle of the screen the pointer is on, unless
 // the user has dragged it somewhere on that screen.
 static void skydivePlace(void *win, int width, int fresh) {
@@ -40,6 +110,58 @@ static void skydivePlace(void *win, int width, int fresh) {
 	f = NSMakeRect(round(NSMidX(room) - width / 2.0), NSMaxY(room) - 8 - f.size.height, width, f.size.height);
 	[w setFrame:f display:YES];
 	skydivePut = skydiveTop(f);
+	skydiveShadow(w);
+}
+
+// The glass of macOS 26 and later; nil before.
+static Class skydiveGlassClass(void) { return NSClassFromString(@"NSGlassEffectView"); }
+
+static int skydiveHasGlass(void) { return skydiveGlassClass() != nil; }
+
+// skydiveClear has the page draw no ground of its own, by the key tintPanel
+// uses: Wails leaves that to a build tag magpie isn't built with. Says 0 when
+// it can't be done, and what is behind the page is then out of sight.
+static int skydiveClear(NSWindow *w) {
+	if (![w respondsToSelector:@selector(webView)]) return 0;
+	NSView *web = [w performSelector:@selector(webView)];
+	@try {
+		[web setValue:@NO forKey:@"drawsBackground"];
+	} @catch (NSException *e) {
+		return 0;
+	}
+	// Wails made it a point larger than the window, which would lay the
+	// page's ground over the light on the glass's edge
+	web.frame = web.superview.bounds;
+	return web != nil;
+}
+
+// The window's corners, and whether it is dark (0 or 1; -1 as the Mac is),
+// which what is behind its page goes by. That is a sheet of glass where
+// macOS has it, and else the frosted panel Wails put there.
+static void skydiveDress(void *win, double corner, int dark) {
+	NSWindow *w = (NSWindow *)win;
+	w.appearance = dark < 0 ? nil : [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+	NSView *room = w.contentView, *glass = nil;
+	Class made = skydiveGlassClass();
+	double cut = corner;
+	if (skydiveClear(w) && made) {
+		for (NSView *v in room.subviews)
+			if ([v isKindOfClass:made]) glass = v;
+		if (!glass) {
+			glass = [[[made alloc] initWithFrame:room.bounds] autorelease];
+			glass.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+			[room addSubview:glass positioned:NSWindowBelow relativeTo:nil];
+		}
+		[glass setValue:@(corner) forKey:@"cornerRadius"];
+		// The glass casts a shadow of its own, which would fill the window's
+		// corners. A point wider than the glass's, this leaves the light on
+		// its edge.
+		cut = corner - 1;
+	}
+	room.layer.cornerRadius = cut; // Wails has it cut to them
+	w.hasShadow = NO;
+	skydiveRound = corner;
+	skydiveShadow(w);
 }
 
 // As tall as its page, its top edge where it is, on the screen it is on.
@@ -50,6 +172,7 @@ static void skydiveFit(void *win, int width, int height) {
 	if (f.size.width == width && f.size.height == height) return;
 	f = NSMakeRect(round(NSMidX(f) - width / 2.0), MAX(NSMaxY(f) - height, NSMinY(room)), width, height);
 	[w setFrame:f display:YES];
+	skydiveShadow(w);
 }
 
 // The keyboard goes back to the app in front, which a panel that takes it
@@ -86,6 +209,7 @@ import "C"
 import (
 	"fmt"
 	"log"
+	"net/url"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -99,11 +223,13 @@ import (
 // the front, so what the model types goes to the app the user was in. Its
 // page is assets/plugins/skydive/window.html, what it does is skydive.go's.
 
-// skydiveWidth is the window's width, and skydiveStart the height it opens
-// with until its page says its own; at the text size of 100%.
+// skydiveWidth is the window's width, skydiveStart the height it opens with
+// until its page says its own, and skydiveCorner the radius of its corners,
+// as window.css has it; at the text size of 100%.
 const (
-	skydiveWidth = 440
-	skydiveStart = 52
+	skydiveWidth  = 460
+	skydiveStart  = 56
+	skydiveCorner = 28
 )
 
 // skydiveHost is what the app keeps for the window; win, placed and page are
@@ -139,6 +265,7 @@ func (h *host) startSkydive(before int) {
 			}
 		})
 	}
+	skydiveDress = func() { application.InvokeAsync(h.dressSkydive) }
 	h.app.OnShutdown(theSkydive.close)
 	go func() {
 		<-h.ready
@@ -169,15 +296,21 @@ func (h *host) dropSkydive() {
 	}
 	hideWebview(w)
 	dropWebView(w)
+	C.skydiveDrop()
 	h.sky.win, h.sky.placed = nil, false
 	w.Close()
 	h.saySkydive()
 }
 
-func skydiveOptions(query string) application.WebviewWindowOptions {
+func skydiveOptions(query string, glass bool) application.WebviewWindowOptions {
 	o := panelOptions("darwin", "")
 	o.Name, o.Title, o.URL = skydiveWindow, "Skydive", skydiveAsset+"?"+query
 	o.HideOnEscape, o.HideOnFocusLost = false, false
+	o.Mac.CornerRadius = skydiveCorner
+	if glass { // which goes behind the page in place of the frosted panel (dressSkydive)
+		o.Mac.Backdrop = application.MacBackdropTransparent
+		o.URL += "&glass=1"
+	}
 	return o
 }
 
@@ -188,7 +321,7 @@ func (h *host) skydiveWin() *application.WebviewWindow {
 		return h.sky.win
 	}
 	z := h.zoom()
-	o := skydiveOptions(h.query)
+	o := skydiveOptions(h.query, C.skydiveHasGlass() != 0)
 	o.Width, o.Height, o.Zoom = zoomed(skydiveWidth, z), zoomed(skydiveStart, z), z
 	w := h.app.Window.NewWithOptions(o)
 	h.sky.win = w
@@ -213,7 +346,7 @@ func (h *host) saySkydive() {
 	go func() {
 		h.sky.say.Lock()
 		defer h.sky.say.Unlock()
-		var ids []uint32
+		var ids, shades []uint32
 		var shown, keyed bool
 		application.InvokeSync(func() {
 			w := h.sky.win
@@ -224,11 +357,14 @@ func (h *host) saySkydive() {
 				if n := uint32(C.skydiveNumber(p)); n != 0 {
 					ids = []uint32{n}
 				}
+				if n := uint32(C.skydiveShadeNumber()); n != 0 {
+					shades = []uint32{n}
+				}
 				shown = windowOpen(w)
 				keyed = shown && C.skydiveKeyed(p) != 0
 			}
 		})
-		theSkydive.window(ids, shown, keyed)
+		theSkydive.window(ids, shades, shown, keyed)
 	}()
 }
 
@@ -243,6 +379,7 @@ func (h *host) showSkydive() {
 	if p == nil {
 		return
 	}
+	h.dressSkydive()
 	if !windowOpen(w) {
 		C.skydivePlace(p, C.int(zoomed(skydiveWidth, h.zoom())), C.int(boolInt(!h.sky.placed)))
 		h.sky.placed = true
@@ -290,8 +427,32 @@ func (h *host) fitSkydive() {
 func (h *host) zoomSkydive() {
 	if h.sky.win != nil {
 		setPageZoom(h.sky.win, h.zoom())
+		h.dressSkydive()
 		h.fitSkydive()
 	}
+}
+
+// dressSkydive has what is behind the window's page look as the page does:
+// its corners, and light or dark as Settings say; on the main thread.
+func (h *host) dressSkydive() {
+	if w := h.sky.win; w != nil && w.NativeWindow() != nil {
+		C.skydiveDress(w.NativeWindow(), C.double(skydiveCorner*h.zoom()), C.int(skydiveDark(h.query, settings.Load().Theme)))
+	}
+}
+
+// skydiveDark is whether the window is dark: 1 or 0, and -1 for as the Mac
+// is. A theme in the query goes before the one set, as for its page.
+func skydiveDark(query, set string) int {
+	if q, err := url.ParseQuery(query); err == nil && q.Get("theme") != "" {
+		set = q.Get("theme")
+	}
+	switch set {
+	case "light":
+		return 0
+	case "dark":
+		return 1
+	}
+	return -1
 }
 
 func (h *host) BindSkydive(s string) error {

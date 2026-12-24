@@ -1,6 +1,6 @@
 // Skydive's own window: what the user types or says goes to ChatGPT, or to
-// another model of theirs, which works on this Mac's screen, and a line
-// under it says how that goes. The session is magpie's (internal/skydive),
+// another model of theirs, which works on this Mac's screen, and the empty
+// field says how that goes. The session is magpie's (internal/skydive),
 // told here by /api/skydive; the window is internal/gui/skydive_darwin.go's.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -8,6 +8,7 @@
 
   // the language as i18n.js picks it
   const query = new URLSearchParams(location.search);
+  document.body.classList.toggle("glass", query.has("glass")); // there is some behind the page
   let words = {};
   function speak(set) {
     const sys = (navigator.language || "").toLowerCase(), asked = query.get("locale") || set || "system";
@@ -145,12 +146,14 @@
     return t("The session ended: {why}", { why: v.error || v.reason });
   }
 
-  // line is the dot and what is said beside it, null for nothing to say.
+  // line is what there is to say, null for nothing, and how: "told" is a few
+  // words, in the empty field's place; an answer ("said"), a question ("ask")
+  // and what went wrong ("bad") have a line of their own under it.
   function line(v) {
     if (fault) return ["bad", fault];
     if (now && !now.available) return ["bad", t("This window needs magpie's Mac app")];
-    if (v.state === "reviewing") return ["wait", v.label || t("Skydive is about to do this")];
-    if (v.checking) return ["busy", t("Checking that this is safe…")];
+    if (v.state === "reviewing") return ["ask", v.label || t("Skydive is about to do this")];
+    if (v.checking) return ["told", t("Checking that this is safe…")];
     if (blocked && live()) return ["bad", v.checkedSaid ? t("ChatGPT's safety check stopped this: {why}", { why: v.checkedSaid }) : t("ChatGPT's safety check stopped this")];
     if (v.trouble && live()) {
       if (v.trouble === "microphone" || v.troubleSaid === "microphone") return ["bad", t("The microphone can't be used")];
@@ -159,17 +162,16 @@
       return ["bad", v.troubleSaid || v.trouble];
     }
     switch (v.state) {
-      case "connecting": return ["busy", other() ? t("Connecting…") : t("Connecting to ChatGPT…")];
-      case "working": return ["busy", v.label || t("Working on it…")];
-      case "yielding": return ["wait", t("You have the mouse and keyboard")];
+      case "connecting": return ["told", other() ? t("Connecting…") : t("Connecting to ChatGPT…")];
+      case "working": return ["told", v.label || t("Working on it…")];
+      case "yielding": return ["told", t("You're in control")];
       case "paused":
-        if (v.reason === "usage") return ["wait", t("Half of your allowance is used. Keep going?")];
-        if (v.reason === "stopped") return ["wait", t("Stopped. What should it do instead?")];
-        return ["wait", t("Skydive is paused")];
+        if (v.reason === "usage") return ["ask", t("Half of your allowance is used. Keep going?")];
+        if (v.reason === "stopped") return ["told", t("Stopped. What next?")];
+        return ["told", t("Skydive is paused")];
       case "ready": {
-        const said = other() && v.label;
-        if (v.voice) return v.muted ? ["", said || t("Your voice is muted")] : ["hear", said || t("Listening to you…")];
-        return ["good", said || t("Ready for the next task")];
+        if (other() && v.label) return ["said", v.label];
+        return ["told", !v.voice ? t("Ready for the next task") : v.muted ? t("Your voice is muted") : t("Listening to you…")];
       }
       case "ended": return ended(v) ? ["bad", ended(v)] : null;
     }
@@ -189,41 +191,53 @@
   }
 
   function draw() {
-    const v = now?.view || {}, on = live(), busy = BUSY.includes(v.state), typed = !!text.value.trim();
+    const v = now?.view || {}, on = live(), busy = BUSY.includes(v.state), typed = !!text.value.trim(), had = document.activeElement;
     const mic = $("mic"), go = $("go"), model = other();
+    const l = line(v), told = l?.[0] === "told" ? l[1] : "";
+    const review = v.state === "reviewing", paused = v.state === "paused", asks = review || (paused && v.reason === "usage");
     mic.className = "ic" + (on && v.voice ? (v.muted ? " off" : " on") : "");
     name(mic, !on || !v.voice ? t("Talk to Skydive") + " (⌘D)" : v.muted ? t("Let Skydive hear you") : t("Mute your voice"));
-    go.className = "ic go" + (busy && !typed ? " stop" : "");
-    go.disabled = !busy && !typed;
-    name(go, busy && !typed ? t("Stop this task") + " (esc esc)" : t("Give it to Skydive") + " (⏎)");
-    text.placeholder = on && v.voice && !v.muted ? t("Say it, or type here") : busy ? t("Add to the task") : model ? t("What should {model} do?", { model }) : t("What should ChatGPT do on this Mac?");
-    text.setAttribute("aria-label", text.placeholder);
 
-    const l = line(v), review = v.state === "reviewing", paused = v.state === "paused";
+    // one place at the end of the row, for what can be done next
+    const next = typed ? "send" : busy ? "stop" : paused && !asks ? "resume" : "";
+    go.hidden = !next;
+    go.className = "ic go " + next + (v.checking || ["connecting", "working"].includes(v.state) ? " busy" : "");
+    name(go, next === "stop" ? t("Stop this task") + " (esc esc)" : next === "resume" ? t("Keep going") + " (⏎)" : t("Give it to Skydive") + " (⏎)");
+    $("end").hidden = !on || busy || typed;
+    $("set").hidden = on || typed;
+    $("wipe").hidden = !on || !v.shows || review;
+    const used = on && v.used >= 0 ? Math.floor(v.used) : -1;
+    $("used").hidden = used < 40 || review; // half of it is where it is asked whether to go on
+    put($("used"), used + "%");
+    $("used").title = t("{n}% of this account's allowance is used", { n: used });
+
+    const task = on && v.voice && !v.muted ? t("Say it, or type here") : busy || asks ? t("Add to the task") : model || on ? t("What should {model} do?", { model: model || "ChatGPT" }) : t("What should ChatGPT do on this Mac?");
+    if (text.getAttribute("aria-label") !== task) text.setAttribute("aria-label", task);
+    if (text.placeholder !== (told || task)) {
+      const first = !text.placeholder;
+      text.placeholder = told || task;
+      if (!first && !text.value) text.animate([{ opacity: .3 }, { opacity: 1 }], { duration: 180, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    }
+    text.title = told; // the name of a step can be long
+
     $("line").hidden = !l;
     if (l) {
-      $("dot").className = "dot " + l[0];
+      $("line").className = "line " + l[0];
       put($("say"), l[1]);
       $("say").title = v.state === "ended" && v.error !== l[1] ? v.error || "" : "";
     }
-    $("yes").hidden = !review && !paused;
+    $("yes").hidden = !asks;
     put($("yes"), review ? t("Do it now") : t("Keep going"));
     $("no").hidden = !review;
-    $("wipe").hidden = !on || !v.shows || review;
-    const used = on && v.used >= 0 ? Math.floor(v.used) : -1;
-    $("used").hidden = used < 10 || review;
-    put($("used"), used + "%");
-    $("used").title = t("{n}% of this account's allowance is used", { n: used });
-    $("used").classList.toggle("much", used >= 40);
-    $("end").hidden = !on || busy;
     put($("no"), t("Don't do it"));
-    put($("wipe"), t("Wipe its drawings"));
-    put($("end"), t("End the session"));
+    name($("wipe"), t("Wipe its drawings"));
+    name($("end"), t("End the session"));
     name($("set"), t("Skydive's settings"));
     name($("away"), t("Put this window away"));
     needs();
     tell();
     tick();
+    if (had?.closest("[hidden]")) text.focus(); // the button that had the keyboard went
   }
 
   // tell says so where there is more than one, until it is answered.
@@ -320,10 +334,10 @@
 
   // grow makes the field as tall as its words, up to six lines.
   function grow() {
-    text.style.height = "32px";
+    text.style.height = "36px";
     const tall = text.scrollHeight;
-    text.style.height = Math.min(tall, 132) + "px";
-    text.style.overflowY = tall > 132 ? "auto" : "hidden";
+    text.style.height = Math.min(tall, 156) + "px";
+    text.style.overflowY = tall > 156 ? "auto" : "hidden";
     // with nothing in it to select, the field drags the window
     text.style.setProperty("--wails-draggable", text.value ? "no-drag" : "drag");
   }
@@ -392,7 +406,11 @@
     if (live() && v.voice && v.state !== "paused") ask("mute", { on: !v.muted });
     else ask("voice", { on: true });
   };
-  $("go").onclick = () => (text.value.trim() ? send() : ask(now?.view?.state === "connecting" ? "end" : "stop"));
+  $("go").onclick = () => {
+    const state = now?.view?.state;
+    if (text.value.trim()) send();
+    else ask(state === "paused" ? "resume" : state === "connecting" ? "end" : "stop");
+  };
   $("yes").onclick = () => ask(now?.view?.state === "reviewing" ? "approve" : "resume");
   $("no").onclick = () => ask("reject");
   $("wipe").onclick = () => ask("clear");
@@ -401,8 +419,32 @@
   $("away").onclick = () => ask("hide");
   $("one").onclick = () => told({ display: main().id });
   $("all").onclick = () => told({ knowsAll: true });
-  // how loud the user is heard, 0 to 1, told while the window shows
-  window.skydiveLoud = (level) => $("mic").style.setProperty("--loud", level);
+
+  // How loud the user is heard, 0 to 1, is told as it changes, while the
+  // window shows. As long as it isn't 0 a ring goes out from the microphone
+  // every so often, the farther and the clearer the louder: a line and no
+  // more, round as the window's end is, and faint by the words. Whoever wants no
+  // motion has the microphone's ground answer instead (window.css).
+  const EVERY = 400, LASTS = 1500; // ms: five rings are enough
+  let loud = 0, next = 0, nth = 0;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  function ripple() {
+    next = 0;
+    const mic = $("mic");
+    if (!loud || document.hidden || !mic.classList.contains("on") || still.matches || document.documentElement.dataset.motion === "reduce") return;
+    const rings = mic.getElementsByClassName("ring");
+    rings[nth++ % rings.length].animate([
+      { transform: "scale(.4)", opacity: .5 + loud * .5 }, // the button's own size
+      { transform: "scale(.64)", opacity: .25 + loud * .25, offset: .4 }, // the window's edge
+      { transform: `scale(${.8 + loud * .4})`, opacity: 0 },
+    ], LASTS);
+    next = setTimeout(ripple, EVERY);
+  }
+  window.skydiveLoud = (level) => {
+    loud = level;
+    $("mic").style.setProperty("--loud", level);
+    if (!next) ripple();
+  };
   // the window says when it is shown
   window.skydiveShown = () => {
     window.skydiveLoud(0); // as it was when the window was put away
