@@ -32,12 +32,21 @@ type talkRead struct {
 // talkEndsOf is where the elements of arr end, when arr is the whole
 // conversation of a held body that has been checked.
 func talkEndsOf(arr []byte) (ends talkEnds, ok bool) {
+	t, ok := talkOf(arr)
+	if ok {
+		ends = t.all()
+	}
+	return ends, ok
+}
+
+// talkOf is what was read of arr with that check.
+func talkOf(arr []byte) (t talkRead, ok bool) {
 	if len(arr) < prefixMin {
-		return ends, false
+		return t, false
 	}
 	l := heldBodies.list.Load()
 	if l == nil {
-		return ends, false
+		return t, false
 	}
 	p := startOf(arr)
 	for _, h := range *l {
@@ -49,14 +58,20 @@ func talkEndsOf(arr []byte) (ends talkEnds, ok bool) {
 		e := heldBodies.long[unsafe.SliceData(h)]
 		heldBodies.Unlock()
 		if !e.indexed || e.n != len(h) || int(p-at) != e.list || len(arr) != e.end-e.list {
-			return ends, false
+			return t, false
 		}
-		if ends.rest = e.ends; e.past != nil {
-			ends.first = e.past.ends
-		}
-		return ends, true
+		return e.talkRead, true
 	}
-	return ends, false
+	return t, false
+}
+
+// all is where every element ends.
+func (t talkRead) all() talkEnds {
+	ends := talkEnds{rest: t.ends}
+	if t.past != nil {
+		ends.first = t.past.ends
+	}
+	return ends
 }
 
 // after is what was read of the conversation of a body, of the body edits

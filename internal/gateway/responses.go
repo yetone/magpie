@@ -1723,6 +1723,10 @@ func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 		!bodyHas(body, `_output"`) {
 		return body, false
 	}
+	talk, held := knownTalkIn(body, "input")
+	if held && !required && talk.textGiven() {
+		return body, false
+	}
 	var q map[string]json.RawMessage
 	if decodeJSONView(body, &q) != nil {
 		return body, false
@@ -1734,59 +1738,10 @@ func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 	changed := false
 	kinds := make([]stepKind, len(items))
 	for i, raw := range items {
-		if !required {
-			// only a reasoning item can change, and kinds are read for a
-			// required step alone: its type is read first, so no message's
-			// texts are decoded (copied) only to be passed over. A type
-			// that isn't a string fails both decodes
-			var t struct {
-				Type string `json:"type"`
-			}
-			if decodePart(raw, &t, shareRaw) != nil || t.Type != "reasoning" {
-				continue
-			}
-		}
-		var it struct {
-			Type    string  `json:"type"`
-			Role    string  `json:"role"`
-			Summary []rText `json:"summary"`
-			Content []rText `json:"content"`
-			Enc     string  `json:"encrypted_content"`
-		}
-		if decodePart(raw, &it, shareRaw) != nil {
-			continue
-		}
-		kinds[i] = stepKindOf(it.Type, it.Role)
-		if it.Type != "reasoning" ||
-			slices.ContainsFunc(it.Content, func(c rText) bool { return c.Type == "reasoning_text" && c.Text != "" }) {
-			continue
-		}
-		// the offer stops at an item that rides a seal: it replays to the
-		// upstream that sealed it as it came (#1445), and a summary beside
-		// a seal is no text of the conversation's own
-		if !required && it.Enc != "" {
-			continue
-		}
-		var b strings.Builder
-		for _, s := range it.Summary {
-			b.WriteString(s.Text)
-		}
-		if b.Len() == 0 {
-			if !required {
-				// an item with no text to give goes as it came: no
-				// placeholder is put in for an upstream that reads what
-				// it is given without refusing its absence
-				continue
-			}
-			b.WriteString(noReasoning)
-		}
-		var m map[string]json.RawMessage
-		if decodeJSONView(raw, &m) != nil {
-			continue
-		}
-		m["content"], _ = json.Marshal([]map[string]string{{"type": "reasoning_text", "text": b.String()}})
-		if nb, err := marshalJSON(m); err == nil {
-			items[i], changed = nb, true
+		if nb, kind, given := withItemText(raw, required); given {
+			items[i], kinds[i], changed = nb, kind, true
+		} else {
+			kinds[i] = kind
 		}
 	}
 	if required {
@@ -1799,6 +1754,9 @@ func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 		}
 	}
 	if !changed {
+		if held && !required {
+			talk.goneOver(&talk.known.texted, talk.first)
+		}
 		return body, false
 	}
 	q["input"], _ = marshalJSON(items)
@@ -1807,6 +1765,64 @@ func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 		return body, false
 	}
 	return nb, placed
+}
+
+// withItemText is an item of an input with the text withReasoningText gives
+// it, when it gives it one, and, for a required step, what kind it is.
+func withItemText(raw json.RawMessage, required bool) (_ json.RawMessage, kind stepKind, given bool) {
+	if !required {
+		// only a reasoning item can change, and kinds are read for a
+		// required step alone: its type is read first, so no message's
+		// texts are decoded (copied) only to be passed over. A type
+		// that isn't a string fails both decodes
+		var t struct {
+			Type string `json:"type"`
+		}
+		if decodePart(raw, &t, shareRaw) != nil || t.Type != "reasoning" {
+			return nil, kind, false
+		}
+	}
+	var it struct {
+		Type    string  `json:"type"`
+		Role    string  `json:"role"`
+		Summary []rText `json:"summary"`
+		Content []rText `json:"content"`
+		Enc     string  `json:"encrypted_content"`
+	}
+	if decodePart(raw, &it, shareRaw) != nil {
+		return nil, kind, false
+	}
+	kind = stepKindOf(it.Type, it.Role)
+	if it.Type != "reasoning" ||
+		slices.ContainsFunc(it.Content, func(c rText) bool { return c.Type == "reasoning_text" && c.Text != "" }) {
+		return nil, kind, false
+	}
+	// the offer stops at an item that rides a seal: it replays to the
+	// upstream that sealed it as it came (#1445), and a summary beside
+	// a seal is no text of the conversation's own
+	if !required && it.Enc != "" {
+		return nil, kind, false
+	}
+	var b strings.Builder
+	for _, s := range it.Summary {
+		b.WriteString(s.Text)
+	}
+	if b.Len() == 0 {
+		if !required {
+			// an item with no text to give goes as it came: no
+			// placeholder is put in for an upstream that reads what
+			// it is given without refusing its absence
+			return nil, kind, false
+		}
+		b.WriteString(noReasoning)
+	}
+	var m map[string]json.RawMessage
+	if decodeJSONView(raw, &m) != nil {
+		return nil, kind, false
+	}
+	m["content"], _ = json.Marshal([]map[string]string{{"type": "reasoning_text", "text": b.String()}})
+	nb, err := marshalJSON(m)
+	return nb, kind, err == nil
 }
 
 // stepKind is what a Responses input item is to a step of the model's: its

@@ -76,7 +76,19 @@ func messagesPairedFast(msgs []byte) bool {
 		at := startIn(msgs, content)
 		return escaped || kinds.in(at, at+len(content))
 	}
-	eachElement(msgs, func(el []byte) bool {
+	// the first messages, when they are known to pair, are passed over.
+	// closed is how many of those known have every call's result among them
+	t, held := knownTalkOf(msgs)
+	at := 0
+	if held {
+		at = t.from(&t.known.paired)
+	}
+	closed := at
+	message := func(el []byte) bool {
+		if len(pending) == 0 && at <= t.first {
+			closed = at
+		}
+		at++
 		if len(el) == 0 || el[0] != '{' {
 			// matches pairedMessages' valid=false -> (nil, false)
 			pending = pending[:0]
@@ -184,7 +196,13 @@ func messagesPairedFast(msgs []byte) bool {
 		answered = answered[:0]
 		answeredCount = 0
 		return true
-	})
+	}
+	if held {
+		t.after(at, message)
+		t.goneOver(&t.known.paired, closed)
+	} else {
+		eachElement(msgs, message)
+	}
 	return ok && answeredCount == len(pending)
 }
 

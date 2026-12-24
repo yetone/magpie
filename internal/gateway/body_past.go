@@ -33,6 +33,9 @@ type bodyPast struct {
 	// was is at of the part this one went on from, its first wasN bytes
 	was  map[string]int
 	wasN int
+
+	// known is what the steps that go over the conversation know of it
+	known talkKnown
 }
 
 // pastName is the longest name kept of what was looked for. Those of the
@@ -164,6 +167,7 @@ func (p *bodyPast) with(first []byte, ends []int32) *bodyPast {
 		p.mu.Lock()
 		next.was = maps.Clone(p.at)
 		p.mu.Unlock()
+		next.known.from(&p.known)
 	}
 	if len(ends) > 0 && (p == nil || p.ends != nil) {
 		var were []int32

@@ -66,7 +66,7 @@ func clientToolUseIDs(body []byte) *heldIDs {
 	// which of their blocks, need reading
 	escaped := mayEscapeASCII(body)
 	kinds := cursorIn(msgs, bytesStr(toolUseType))
-	eachElement(msgs, func(el []byte) bool {
+	message := func(el []byte) bool {
 		ms := startIn(msgs, el)
 		mi := ms + len(el)
 		if len(el) > 0 && el[0] == '{' && (escaped || kinds.in(ms, mi)) {
@@ -119,7 +119,11 @@ func clientToolUseIDs(body []byte) *heldIDs {
 			}
 		}
 		return true
-	})
+	}
+	if t, held := knownTalkOf(msgs); held {
+		return t.idsOf(&seen, message)
+	}
+	eachElement(msgs, message)
 	return seen
 }
 

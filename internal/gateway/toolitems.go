@@ -1,6 +1,9 @@
 package gateway
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"unsafe"
+)
 
 // toolItems is a Responses body's input as joinToolRuns,
 // orphanedToolOutputs and pairToolItems read it. Each of them decoded the
@@ -59,26 +62,29 @@ func readToolItems(body []byte) *toolItems {
 	}
 	t := &toolItems{q: q, input: input, items: make([]toolItem, len(input))}
 	for i, raw := range input {
-		it := &t.items[i]
-		// an item is a raw value of the decoded body, so valid JSON
-		// (decodePart), and none of its strings outlives the three
-		// (shareText)
-		if decodePart(raw, &it.toolFields, shareText) == nil {
-			continue
-		}
-		it.toolFields, it.joinBad = toolFields{}, true
-		var narrow struct {
-			Type   string          `json:"type"`
-			CallID string          `json:"call_id"`
-			Output json.RawMessage `json:"output"`
-		}
-		if decodePart(raw, &narrow, shareText) != nil {
-			it.bad = true
-			continue
-		}
-		it.Type, it.CallID, it.Output = narrow.Type, narrow.CallID, narrow.Output
+		t.items[i].read(raw)
 	}
 	return t
+}
+
+// read is raw as the three read it. raw is a value of the decoded body, so
+// valid JSON (decodePart), and none of its strings outlives the three
+// (shareText).
+func (it *toolItem) read(raw []byte) {
+	if decodePart(raw, &it.toolFields, shareText) == nil {
+		return
+	}
+	it.toolFields, it.joinBad = toolFields{}, true
+	var narrow struct {
+		Type   string          `json:"type"`
+		CallID string          `json:"call_id"`
+		Output json.RawMessage `json:"output"`
+	}
+	if decodePart(raw, &narrow, shareText) != nil {
+		it.bad = true
+		return
+	}
+	it.Type, it.CallID, it.Output = narrow.Type, narrow.CallID, narrow.Output
 }
 
 // toolsSettled says that mendToolItems has nothing to do on the input
@@ -145,6 +151,11 @@ func toolsSettled(input []any) bool {
 // (orphans), then pairToolItems of a Responses body, its input read once
 // for the three unless one of them changes it.
 func mendToolItems(body []byte, join, orphans bool) []byte {
+	talk, held := knownTalkIn(body, "input")
+	if held && talk.itemsPair() {
+		return body
+	}
+	came := body
 	var t *toolItems
 	var changed bool
 	if join {
@@ -158,5 +169,9 @@ func mendToolItems(body []byte, join, orphans bool) []byte {
 		}
 	}
 	body, _ = pairToolItemsIn(body, &t)
+	if held && t != nil && unsafe.SliceData(body) == unsafe.SliceData(came) {
+		// nothing was changed: t is of the conversation as it came
+		talk.itemsRead(t.items)
+	}
 	return body
 }
