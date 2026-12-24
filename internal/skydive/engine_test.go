@@ -34,6 +34,7 @@ type box struct {
 	letGo        int
 	opening      func(what string) // runs as the capture or the microphone opens
 	asked        func()            // runs as macOS asks for the microphone
+	looked       func()            // runs once, as the displays are asked for
 	asks         int
 	arranged     []Display // the displays, nil for the usual two
 	rate         int       // the bitrate the capture was last started at
@@ -66,6 +67,12 @@ func (b *box) lock() func() { b.desk.mu.Lock(); return b.desk.mu.Unlock }
 
 func (b *box) Displays() []Display {
 	defer b.lock()()
+	if f := b.looked; f != nil {
+		b.looked = nil
+		b.desk.mu.Unlock()
+		f()
+		b.desk.mu.Lock()
+	}
 	if b.arranged != nil {
 		return slices.Clone(b.arranged)
 	}
@@ -191,9 +198,15 @@ type wire struct {
 	audio  string // each packet
 	up     bool   // answered
 	ending func() // runs as it is closed
+	made   func() // runs as its offer is made
 }
 
-func (w *wire) Offer(context.Context) (string, error) { return "v=0 offer", nil }
+func (w *wire) Offer(context.Context) (string, error) {
+	if w.made != nil {
+		w.made()
+	}
+	return "v=0 offer", nil
+}
 func (w *wire) Answer(sdp string) error {
 	if !strings.HasPrefix(sdp, "v=0 answer") {
 		return fmt.Errorf("answered with %q", sdp)

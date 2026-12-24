@@ -370,16 +370,50 @@ func TestClientAheadWhileLive(t *testing.T) {
 	}
 }
 
+// One that ends as its offer is being written is offered to nobody: told
+// after the end, the offer had the gateway open a session no one was in.
+func TestEndsBeforeItsOffer(t *testing.T) {
+	for _, do := range []string{"ahead", "start"} {
+		p := newPlay(t)
+		ended := make(chan struct{})
+		p.wire.made = func() {
+			defer p.box.lock()()
+			p.box.looked = func() { // the offer says what there is to see
+				defer close(ended)
+				if do == "start" {
+					p.end("stop", nil)
+					return
+				}
+				p.life.Lock()
+				defer p.life.Unlock()
+				p.unused(p.Engine.ahead)
+			}
+		}
+		p.Do(Order{Do: do, Config: &Config{}})
+		<-ended
+		time.Sleep(20 * time.Millisecond)
+		if n := p.last("offer"); n.Body != "" {
+			t.Errorf("%s: offered after its end", do)
+		}
+		if n := p.last(map[string]string{"ahead": "ahead", "start": "state"}[do]); do == "ahead" && n.Note == "" || do == "start" && n.State != Ended {
+			t.Errorf("%s: its end was told as %+v", do, n)
+		}
+	}
+}
+
 // One that ended by itself leaves nothing on, and nothing is said.
 func TestClientAheadOver(t *testing.T) {
 	short(t, &aheadFor, 20*time.Millisecond)
 	d := newDuo(t)
 	d.used(10)
-	d.order(Order{Do: "ahead", Config: &Config{}})
 	d.until("the end of it", func() bool {
+		if d.offered() == 0 { // none yet, or it ended before its offer on a busy machine
+			d.order(Order{Do: "ahead", Config: &Config{}})
+			return false
+		}
 		d.Client.mu.Lock()
 		defer d.Client.mu.Unlock()
-		return d.offered() == 1 && d.over == nil
+		return d.over == nil
 	})
 	if v := d.View(); v.State != Idle || v.Error != "" {
 		t.Errorf("told %+v", v)

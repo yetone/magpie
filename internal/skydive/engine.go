@@ -759,7 +759,16 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 	if offer.Drawing == nil && !stills {
 		offer.Drawing = DrawingNames()
 	}
-	e.Tell(Note{Note: "offer", Body: string(offer.Body())})
+	body := string(offer.Body())
+	// told with mu held, so that the session's end is told after it: one
+	// offered after its end is opened by the gateway for nobody
+	e.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.Tell(Note{Note: "offer", Body: body})
+	e.mu.Unlock()
 	var o Order
 	select {
 	case o = <-answer:
