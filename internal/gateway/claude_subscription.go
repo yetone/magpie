@@ -409,8 +409,11 @@ type subscriptionRun struct {
 	// askerSession is that request's session, which its advisor calls
 	// are recorded in (adviseForKey)
 	askerSession adviseFor
-	adviceSaid   []string
-	advised      int
+	// adds is how what magpie's own tools answer the run with is masked,
+	// as the request it answers now was (lateMasked)
+	adds       *lateMask
+	adviceSaid []string
+	advised    int
 	// sideCtx is what the run's own calls for a turn (advisor, web search,
 	// web_fetch) end with besides their own limits: sideStop ends it as
 	// the turn is taken back (letGo) or the run ends, since Claude Code
@@ -8246,8 +8249,14 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 	call.Name = resolveBridgeTool(run.names, run.tools, call.Name)
 	search, searchName, answerName := run.search, run.searchName, run.answerName
 	fetch, ownFetch, fetchFor := run.fetch, run.fetchNames[call.Name], run.fetchFor
-	advice, asker := run.advice, run.asker
+	advice, asker, adds := run.advice, run.asker, run.adds
 	run.mu.Unlock()
+	// what one of magpie's own tools gives back, masked as the request
+	// the run answers was: its Claude Code sends it on to Anthropic
+	answered := func(ctx context.Context, text string, failed bool) {
+		p := lateMaskedResult(context.WithValue(ctx, lateMaskKey{}, adds), Part{Text: text, IsError: failed})
+		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": p.Text}}, IsError: p.IsError})
+	}
 	if answerName != "" && call.Name == answerName {
 		run.answer(w, call.Arguments)
 		return
@@ -8266,7 +8275,7 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		defer context.AfterFunc(run.sideCalls(), cancel)()
 		res, ev := advice(ctx, q, said, Part{Kind: ToolCall, ID: call.ToolCallID, Name: advisorTool}, n)
 		run.emit(ev)
-		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": res.Text}}, IsError: res.IsError})
+		answered(ctx, res.Text, res.IsError)
 		return
 	}
 	if search != nil && call.Name == searchName {
@@ -8281,11 +8290,11 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		defer context.AfterFunc(run.sideCalls(), cancel)()
 		found, hits, err := search(ctx, a.Query)
 		if err != nil {
-			writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": "search failed: " + err.Error()}}, IsError: true})
+			answered(ctx, "search failed: "+err.Error(), true)
 			return
 		}
 		run.emit(Event{Kind: KSearch, Text: a.Query, Hits: hits})
-		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": found}}})
+		answered(ctx, found, false)
 		return
 	}
 	if ownFetch {
@@ -8310,10 +8319,10 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 				log.Printf("claude: web_fetch refused: %v", refused)
 				msg = "web_fetch isn't available for this turn."
 			}
-			writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": msg}}, IsError: true})
+			answered(ctx, msg, true)
 			return
 		}
-		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": got}}})
+		answered(ctx, got, false)
 		return
 	}
 	run.mu.Lock()
@@ -9486,6 +9495,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			run.mu.Lock()
 			run.allowed = allowedTools(req)
 			run.readClaim, _ = r.Context().Value(readClaimKey{}).(readClaim)
+			run.adds = lateMaskOf(r.Context())
 			bindFetch(run)
 			run.mu.Unlock()
 			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)
@@ -9547,6 +9557,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			run.mu.Lock()
 			run.tools = tools
 			run.readClaim, _ = r.Context().Value(readClaimKey{}).(readClaim)
+			run.adds = lateMaskOf(r.Context())
 			if search.Name != "" {
 				run.search, run.searchName = s.webSearch, search.Name
 			}

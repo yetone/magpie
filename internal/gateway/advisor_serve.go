@@ -445,7 +445,8 @@ func (s *Server) advise(ctx context.Context, q *Request, said []Part, model stri
 
 // adviceRound answers the model's nth advisor call, c, made after said:
 // the result the model is given, and the event the client is told of it
-// by.
+// by. The advice has the values q's placeholders stand for put back: the
+// client's is as it is, the caller masks the model's (lateMaskedResult).
 func (s *Server) adviceRound(ctx context.Context, q *Request, said []Part, c Part, n int) (Part, Event) {
 	res := Part{Kind: ToolResult, CallID: c.ID}
 	ev := Event{Kind: KAdvice, ID: adviceOutID(c.ID)}

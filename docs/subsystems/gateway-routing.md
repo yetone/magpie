@@ -4671,6 +4671,29 @@ it went out as the agent wrote it (lc on Discord); `searchMCPRun` puts the
 values back in what it returns (`redact.Restore`). What a model's own
 web_search finds goes back to its vendor as found, placeholders and all.
 
+What magpie adds to a request after `serve` masked it is masked on its way
+in, too ([`late_mask.go`](../../internal/gateway/late_mask.go)): an image's
+description (`seenBody`), the advisor's advice, a web search's findings, a
+page read (`searchRounds`), and the same three as a Claude subscription run
+gets them (`mcpCall`; `subscriptionRun.adds` is its request's). Each comes
+from an ask of magpie's own, whose answer has its values put back, or from
+the web, and went on in the clear to the model that asked, whose vendor had
+been sent placeholders. `serve` puts a `lateMask` in the request's context:
+its caller (a key has its own say), where it goes, and whether it goes
+unmasked there, in which case what is added does too. A value has one
+placeholder, so what the request already had goes in as the same one, and
+the client reads the values. A result with a value of a kind set to block is
+replaced by a note (`lateHeldBack`); a description with one ends the request
+as the user's own words would, and a group goes on to a member that sees the
+picture itself. A request another magpie masked (`maskedBefore`) goes on as
+it came, with what is added here masked, and put back, here. What is masked
+in advice, findings and pages isn't in the Masking record, and a placeholder
+from them that the model writes back nearly right stays as it wrote it: only
+the request's own are given to the writer (`toldGiven`).
+(`TestAdviceStaysMasked`, `TestSearchFindings…`, `TestFetchedPageStaysMasked`,
+`TestDescribedImage…`, `TestClaudeRunToolAnswersStayMasked`,
+`TestClaudeRunSearchAndAdviceStayMasked`.)
+
 Tavily's `depth` (`provider.SearchAPI.Depth`, #10799; `magpie search add tavily … depth=basic|auto|advanced|fast|ultra-fast`, or the depth picker on Tavily's row in Settings › Models › Web search) chooses how `askSearchAPI` calls `POST /search`: `""` (`basic`, default) sends `search_depth: "basic"`, `auto` sends `auto_parameters: true` without `search_depth` so Tavily decides depth, topic and time range per query, and `advanced`, `fast`, `ultra-fast` send that `search_depth`. Other vendors reject a non-empty `depth`; `POST /api/settings/search-api` keeps an existing base URL when `url` is omitted.
 
 What each Tavily key has used is read from `GET /usage` with that key
