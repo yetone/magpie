@@ -9598,7 +9598,7 @@ function slides(list) {
   for (const d of due) if (d.set) thumbs.set(...d.set);
   thumbsPut(moves.map(({ th, to }) => [th, to]));
   for (const { th, from, to } of moves) {
-    if (!from || thumbSame(from, to)) continue;
+    if (!from || thumbSame(from, to) || calm()) continue;
     // the height is the strip's unless it wraps: only a wrapped one's glides
     const f = thumbAt(from), t = thumbAt(to);
     if (from.h && to.h) { f.height = from.h + "px"; t.height = to.h + "px"; }

@@ -1714,6 +1714,14 @@ Chromium's CPU):
 node --test internal/gui/tests/segs-glide.test.cjs
 ```
 
+`thumb-reduced-motion.test.cjs` clicks the header's tabs, a switch in
+Settings, the tray panel's tabs and the icon rail of the model picker, with
+motion allowed, reduced by the system and reduced in Settings. Reduced, no
+movement starts on the pill and it is under the pick at every frame;
+allowed, it glides once, for as long and on the curve it had. Chromium and
+WebKit, six languages, 900 or 440px and the panel's 420px. `MAGPIE_ASSETS`
+selects older assets to see it fail.
+
 `update-check.test.cjs` checks the version row: the button stays, dimmed,
 through a check, a second click asks nothing, and the answer puts it back.
 A read still out cannot draw "checking" over that answer. A row drawn again
