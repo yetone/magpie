@@ -397,6 +397,23 @@ func TestCharacterIsItsKey(t *testing.T) {
 	}
 }
 
+// A tab and a new line are pressed as their keys, on a keyboard that says
+// which keys give them, as a Mac's does. Set as text on an event a tab had
+// none, and reading its first unit ended magpie.
+func TestTabAndNewLineAreKeys(t *testing.T) {
+	for _, c := range []struct{ char, want string }{
+		{"\t", "48+ 48-"}, {"\r", "36+ 36-"}, {"\n", "36+ 36-"}, {"\r\n", "36+ 36-"},
+	} {
+		d := &desk{layout: map[rune]uint16{'\t': 48, '\r': 36}}
+		if err := executor(d).Run(t.Context(), command(t, fmt.Sprintf(`{"type":"press","character":%q}`, c.char))); err != nil {
+			t.Errorf("%q: %v", c.char, err)
+		}
+		if got := d.take(); got != c.want {
+			t.Errorf("%q did %q, want %q", c.char, got, c.want)
+		}
+	}
+}
+
 // A key that couldn't be pressed isn't held after: what is typed next goes.
 func TestKeyRefused(t *testing.T) {
 	d := &desk{stuck: 8}

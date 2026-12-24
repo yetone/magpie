@@ -306,7 +306,10 @@ other is asked, and the window says to choose another.
 - A single character is pressed on the key it is on, with the character set on
   the event (`Executor.character`, `Desktop.Press`; `TestCharacterIsItsKey`): a
   text field goes by the character and a game by the key, and one typed as text
-  has the code of A whatever it is. One that no key has is typed.
+  has the code of A whatever it is. One that no key has is typed. A tab and a
+  new line are their keys, with no text on the event
+  (`TestTabAndNewLineAreKeys`): from v0.1.7410 until the fix of 12-24 a
+  tab asked for as a character ended magpie.
 - A key is held by its name or by its character: ChatGPT's model holds 1 or W
   as `{"type":"computer.hold","character":"1"}` (`TestHeldCharacter`). Until
   12-24 that was refused as ambiguous, so it could play nothing that wants a key

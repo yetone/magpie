@@ -112,6 +112,10 @@ func TestTypedACharacterAnEvent(t *testing.T) {
 		if _, ok := namedKeys[k.key]; k.key != "" && !ok {
 			t.Errorf("no key %q", k.key)
 		}
+		// a key by its name has no text, and asking for it is no crash
+		if p, n := k.units(); n != len(k.text) || (n == 0) != (p == nil) || n > 0 && *p != k.text[0] {
+			t.Errorf("%v: units %v, %d", k, p, n)
+		}
 	}
 }
 

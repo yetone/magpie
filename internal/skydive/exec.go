@@ -728,6 +728,13 @@ func (e *Executor) tap(ctx context.Context, c Command) error {
 // character presses the key s is on, which gives the app s: a text field
 // takes the character, and a game the key. One no key has is typed as text.
 func (e *Executor) character(ctx context.Context, s string) error {
+	// a tab and a new line are what their keys do, no text to set on an event
+	switch s {
+	case "\t":
+		return e.chord(ctx, chord{key: "tab"})
+	case "\r", "\n", "\r\n":
+		return e.chord(ctx, chord{key: "return"})
+	}
 	r, size := utf8.DecodeRuneInString(s)
 	k, ok := KeyNamed(s, e.Desk.Layout)
 	if !ok || size != len(s) {
