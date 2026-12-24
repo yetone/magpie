@@ -592,6 +592,17 @@ has no room for them, and can be read while the user types. The line is read
 out in either case (`line` in `window.js`). Six languages have to fit the
 field beside its widest row (`skydive-window.test.cjs`).
 
+An answer is another model's last words (the label of `computer.turn.finished`).
+ChatGPT's own model sends no words with a task's end, so there is none to show
+for it. An answer keeps its line breaks, can be marked and copied, and takes
+ten lines and a half at most: past that it scrolls, by the keyboard too, and
+the half line shows that there is more. A screen less than 768 points high has
+six lines and a half of it, so that six lines being typed over it fit too, at
+the largest text size. No timer takes it away. It stays while the user types,
+for it can end with a question, and when the session ends by itself for want of
+work. It goes when the next words are sent or said, or the next task starts
+(`reply` in `window.js`).
+
 While the user speaks, rings go out from the microphone's button, the farther
 and the clearer the louder they are; with less motion its ground answers
 instead (`skydive-window.test.cjs`). The engine measures what it sends

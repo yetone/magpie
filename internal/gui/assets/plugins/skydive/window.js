@@ -27,6 +27,7 @@
   let fault = null; // what was refused here, until the next thing asked
   let blocked = false; // the safety check stopped something, until then too
   let until = 0; // when a reviewed action goes ahead
+  let reply = null; // another model's last words, and whether something was sent since
   let sent = []; // words no session has taken yet
   const tried = new Set(); // the permissions macOS was had ask for
 
@@ -60,6 +61,11 @@
     if (v.state === "reviewing") until = performance.now() + (v.reviewMs || 0);
     if (v.checked !== was.checked || v.checking !== was.checking) blocked = !v.checking && v.checked === "blocked";
     now = s;
+    // a session that ended by itself leaves it, for it may not be read yet
+    if (v.state === "ready") {
+      if (!other() || !v.label) reply = null;
+      else if (reply?.text !== v.label) reply = { text: v.label };
+    } else if (v.state !== "ended" || !["idle", "away"].includes(v.reason)) reply = null;
     if (s.look) dress(s.look);
     if (v.state === "ready" || v.state === "working") sent = [];
     if (v.state === "ended" && began && sent.length) { // it never began: they are the user's again
@@ -148,7 +154,8 @@
 
   // line is what there is to say, null for nothing, and how: "told" is a few
   // words, in the empty field's place; an answer ("said"), a question ("ask")
-  // and what went wrong ("bad") have a line of their own under it.
+  // and what went wrong ("bad") have a line of their own under it. The answer
+  // can ask something, so it is there until what is typed under it is sent.
   function line(v) {
     if (fault) return ["bad", fault];
     if (now && !now.available) return ["bad", t("This window needs magpie's Mac app")];
@@ -161,6 +168,7 @@
       if (v.trouble === "unheard") return ["bad", v.troubleSaid ? t("What you said wasn't understood: {why}", { why: v.troubleSaid.replace(/^HTTP \d+: /, "") }) : t("None of your models turns speech into text, so type it here")];
       return ["bad", v.troubleSaid || v.trouble];
     }
+    const said = reply && !reply.past && ["said", reply.text];
     switch (v.state) {
       case "connecting": return ["told", other() ? t("Connecting…") : t("Connecting to ChatGPT…")];
       case "working": return ["told", v.label || t("Working on it…")];
@@ -169,11 +177,10 @@
         if (v.reason === "usage") return ["ask", t("Half of your allowance is used. Keep going?")];
         if (v.reason === "stopped") return ["told", t("Stopped. What next?")];
         return ["told", t("Skydive is paused")];
-      case "ready": {
-        if (other() && v.label) return ["said", v.label];
-        return ["told", !v.voice ? t("Ready for the next task") : v.muted ? t("Your voice is muted") : t("Listening to you…")];
-      }
-      case "ended": return ended(v) ? ["bad", ended(v)] : null;
+      case "ready": return said || ["told", !v.voice ? t("Ready for the next task") : v.muted ? t("Your voice is muted") : t("Listening to you…")];
+      case "ended":
+        if (reply) return said || null;
+        return ended(v) ? ["bad", ended(v)] : null;
     }
     return null;
   }
@@ -223,8 +230,13 @@
     $("line").hidden = !l;
     if (l) {
       $("line").className = "line " + l[0];
+      const box = $("say").parentElement, anew = $("say").textContent !== l[1];
       put($("say"), l[1]);
-      $("say").title = v.state === "ended" && v.error !== l[1] ? v.error || "" : "";
+      // a long answer scrolls, with the keyboard as well
+      if (anew) box.scrollTop = 0;
+      if (box.scrollHeight > box.clientHeight + 1 && l[0] === "said") box.tabIndex = 0;
+      else box.removeAttribute("tabindex");
+      $("say").title = v.state === "ended" && l[0] === "bad" && v.error !== l[1] ? v.error || "" : "";
     }
     $("yes").hidden = !asks;
     put($("yes"), review ? t("Do it now") : t("Keep going"));
@@ -323,10 +335,14 @@
     text.value = "";
     grow();
     blocked = false;
+    const read = reply || {};
+    read.past = true;
+    if ($("line").classList.contains("said")) $("line").hidden = true; // with the words, not once they are taken
     const first = !live();
     if (first) sent.push(s);
     if (await ask("text", { text: s })) return;
     sent = sent.filter((w) => w !== s);
+    read.past = false; // nothing was asked
     text.value = text.value ? s + "\n" + text.value : s;
     grow();
     draw();
@@ -398,9 +414,13 @@
   addEventListener("keydown", (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.metaKey && e.code === "KeyD") { e.preventDefault(); talk(); }
+    // the answer was scrolled or marked to be copied: what is typed next is
+    // the field's all the same
+    if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey && !document.activeElement?.closest("textarea, button")) text.focus();
     // with a session on, Escape twice stops it, seen by magpie itself
     if (e.key === "Escape" && !live()) { e.preventDefault(); ask("hide"); }
   });
+  $("say").parentElement.addEventListener("click", () => { if (getSelection().isCollapsed) text.focus(); });
   $("mic").onclick = () => {
     const v = now?.view || {};
     if (live() && v.voice && v.state !== "paused") ask("mute", { on: !v.muted });

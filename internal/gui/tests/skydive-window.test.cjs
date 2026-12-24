@@ -59,6 +59,7 @@ function desk(boot = {}) {
             d.prefs = { ...d.prefs, ...a, ...(a.display && { knowsAll: true }) };
             d.seq++;
           }
+          if (a.do === "text") await d.held;
           if (d.refuse && a.do === "text") return route.fulfill({ status: 400, json: { error: d.refuse } });
           return route.fulfill({ json: d.state() });
         }
@@ -74,7 +75,7 @@ function desk(boot = {}) {
 }
 
 async function open(browser, d, { glass, ...opts } = {}) {
-  const context = await browser.newContext({ viewport: { width: 460, height: 400 }, ...opts });
+  const context = await browser.newContext({ viewport: { width: 460, height: 400 }, screen: { width: 1440, height: 900 }, ...opts });
   const page = await context.newPage();
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
@@ -386,6 +387,134 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
       assert.deepEqual(page.errors, []);
       await page.context().close();
+    });
+
+    await t.test("another model's answer stays until the next thing is sent, and a long one scrolls", async () => {
+      const d = desk();
+      d.prefs = { by: "claude/opus" };
+      d.byName = "Claude Opus";
+      const page = await open(browser, d), text = page.locator("#text"), shown = () => page.locator("#line.said").isVisible();
+      const box = () => page.evaluate(() => {
+        const b = document.querySelector("#line .say"), r = b.getBoundingClientRect();
+        return { high: b.clientHeight, holds: b.scrollHeight, wide: b.scrollWidth - b.clientWidth, at: b.scrollTop, over: getComputedStyle(b).overflowY, tab: b.tabIndex, x: r.x + 40, y: r.y + 10, inside: r.bottom <= document.getElementById("sky").getBoundingClientRect().bottom };
+      });
+      const answers = async (label) => {
+        d.set({ state: "working", reason: "", label: "Reading" });
+        await said(page, "Reading");
+        d.set({ state: "ready", label });
+        await said(page, label);
+      };
+      // a few words are one line, as they were
+      const short = "The mail is open.", rest = d.tall;
+      await answers(short);
+      await until(() => d.tall === rest + 32, "one line");
+      assert.equal((await box()).tab, -1, "nothing to scroll, nothing to stop at");
+      // its paragraphs are kept
+      await answers("Two are left:\n\n1. the bill\n2. the trip");
+      await until(() => d.tall === rest + 86, "four lines");
+      // a long one is as tall as ten lines and a half, however long it is
+      const long = (n) => Array.from({ length: n }, (_, i) => `${i + 1}. A mail from the bank about the statement of last month, which I left unread`).join("\n");
+      for (const n of [20, 200]) {
+        await answers(long(n));
+        await until(() => d.tall === rest + 216, "ten lines and a half");
+        const b = await box();
+        assert.ok(b.holds > b.high && b.high === 210 && b.over === "auto" && b.wide <= 0 && b.tab === 0 && b.at === 0 && b.inside, `${n}: ${JSON.stringify(b)}`);
+      }
+      const at = await box();
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(0, 30000);
+      await until(async () => { const b = await box(); return b.at > 0 && b.at >= b.holds - b.high - 1; }, "its last words are scrolled to");
+      // it is marked and copied, and the keys are the field's again after that
+      await page.evaluate(() => document.addEventListener("copy", (e) => { window.copied = String(getSelection()); e.preventDefault(); }));
+      await page.mouse.click(at.x, at.y, { clickCount: 3 });
+      await page.keyboard.press("ControlOrMeta+c");
+      const copied = await page.evaluate(() => window.copied);
+      assert.match(copied || "", /^\d+\. A mail from the bank/);
+      assert.ok(await shown(), "it stays while it is copied");
+      // what else changes in the window leaves it marked, and where it was scrolled to
+      const end = (await box()).at, marked = () => page.evaluate(() => String(getSelection())), mark = await marked();
+      assert.ok(mark && end > 0);
+      d.set({ used: 41 });
+      await until(() => page.locator("#used").isVisible(), "it was drawn again");
+      assert.equal(await marked(), mark, "still marked");
+      assert.equal((await box()).at, end, "and still there");
+      // it can end with a question, so it is there while that is answered: the
+      // window doesn't move for the first key, and grows with the field alone
+      const fits = () => d.asked.filter((a) => a.do === "fit").length, before = fits();
+      await page.keyboard.type("and");
+      assert.equal(await text.inputValue(), "and");
+      await until(() => page.locator("#go.send").isVisible(), "the words can be sent");
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      assert.ok(await shown(), "it stays while something is typed");
+      assert.equal(fits(), before, "the window is as tall as it was");
+      assert.equal((await box()).at, end, "scrolled to where it was");
+      for (const n of [2, 6, 9]) { // lines, of which the field shows six
+        await text.fill(Array(n).fill("and this").join("\n"));
+        await until(() => d.tall === rest + 216 + 24 * (Math.min(n, 6) - 1), n + " lines typed");
+        const b = await box();
+        assert.ok(b.high === 210 && b.at === end && b.inside, `${n} lines typed: ${JSON.stringify(b)}`);
+      }
+      // words that weren't taken have asked nothing
+      await text.fill("Keep the first");
+      d.refuse = "No account is left";
+      await text.press("Enter");
+      await said(page, "No account is left");
+      d.refuse = "";
+      await text.fill("Keep the second");
+      await said(page, long(200));
+      await text.fill("");
+      // a click that marks nothing gives the field the keyboard too
+      const back = await box();
+      await page.evaluate(() => { document.activeElement.blur(); getSelection().removeAllRanges(); });
+      await page.mouse.click(back.x, back.y);
+      await until(() => page.evaluate(() => document.activeElement.id === "text"), "the field has the keyboard");
+      // a session that ends by itself leaves it; what is asked next doesn't
+      for (const reason of ["idle", "away"]) {
+        await answers(short);
+        d.set({ state: "ended", reason, label: "" });
+        await until(() => page.evaluate(() => document.getElementById("end").hidden), "the session is over");
+        await said(page, short);
+        assert.ok(await shown());
+        await text.fill("Close it");
+        assert.ok(await shown(), "nor does typing take it away then");
+        let taken;
+        d.held = new Promise((ok) => (taken = ok));
+        await text.press("Enter");
+        await until(() => d.did().at(-1) === "text:Close it");
+        await until(async () => (await text.inputValue()) === "");
+        assert.ok(!(await shown()), "it goes with the words, before magpie has taken them");
+        const drawn = page.waitForResponse((r) => r.url().endsWith("/api/skydive/do") && r.request().postData()?.includes('"text"'));
+        taken();
+        await drawn;
+        await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+        assert.ok(!(await shown()), "and isn't back once they are taken");
+      }
+      d.set({ state: "connecting", reason: "" });
+      await said(page, "Connecting…");
+      // nor does it come back in a session that goes on
+      await answers(short);
+      await text.fill("Close it");
+      await text.press("Enter");
+      await until(async () => (await text.inputValue()) === "");
+      await said(page, "Ready for the next task");
+      // the same words again are another answer
+      await answers(short);
+      assert.ok(await shown());
+      d.set({ state: "ended", reason: "closed", label: "" });
+      await said(page, "The session ended");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+
+      // the window isn't let grow past its screen, and what would be cut off is
+      // the answer's end: on a low one six lines typed over it fit at 150%
+      const low = await open(browser, d, { screen: { width: 1024, height: 640 } });
+      d.set({ state: "ready", reason: "", label: long(200) });
+      await said(low, long(200));
+      await low.locator("#text").fill(Array(6).fill("and this").join("\n"));
+      await until(() => d.tall === rest + 136 + 120, "six lines and a half under six");
+      assert.ok(d.tall * 1.5 <= 640 - 38 - 80 - 16, `${d.tall} is too tall below the menu bar and over the Dock`);
+      assert.deepEqual(low.errors, []);
+      await low.context().close();
     });
 
     await t.test("the user's voice goes out from the microphone in rings", async () => {

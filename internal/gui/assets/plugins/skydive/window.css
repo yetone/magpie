@@ -110,6 +110,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mark { flex: none; margin: 0 8px 0 -34px; align-self: flex-start; }
 .line:not(.bad) .mark { display: none; }
 .say { flex: 1 1 170px; min-width: 0; line-height: 20px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --wails-draggable: no-drag; }
+/* an answer: ten lines of it and half of the next, which says that there is
+   more and that it scrolls. The bar goes beside the words, not on them. */
+.line.said .say { max-height: 210px; margin-right: -8px; padding-right: 8px; overflow-y: auto; cursor: text; }
+/* a low screen has room for six and a half under six lines being typed, at the
+   largest text size too */
+@media (max-device-height: 767px) { .line.said .say { max-height: 130px; } }
+.line.said #say { white-space: pre-wrap; }
+.say:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 /* beside what is said, or under it where a language needs the room */
 .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
 #left { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
