@@ -76,8 +76,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a click that leaves the page, and the button, where they were
       const still = async (loc, what) => {
-        await loc.scrollIntoViewIfNeeded();
+        // brought into view with the wheel, as a reader does: a script's own
+        // scroll soon after a click is undone (the page's hold)
+        const under = await loc.evaluate((e) => e.getBoundingClientRect().bottom - e.closest(".ebody").getBoundingClientRect().bottom);
+        if (under > 0) await page.mouse.wheel(0, Math.ceil(under) + 8);
         await page.waitForTimeout(120);
+        assert.ok(await loc.evaluate((e) => { const r = e.getBoundingClientRect(), b = e.closest(".ebody").getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom; }), what + " is in view before the click");
         const before = await loc.evaluate((e) => e.getBoundingClientRect().top);
         const y = await page.evaluate(() => [scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop)].join());
         await loc.click();
