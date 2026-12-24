@@ -29,7 +29,8 @@ for (const [name, launcher] of Object.entries(engines)) {
         github: { stars: 70, owner: "a" }, summary: { en: "River pay-as-you-go inference." },
       }];
       const settings = { lang: "en", theme: "light", tray: "panel", currency: "usd", window: true };
-      await page.route("**/*", async (route) => {
+      let asked = 0;
+      const answer = async (route) => {
         const url = new URL(route.request().url());
         const p = url.pathname;
         if (p === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: 'window.bootPrefs = {lang:"en",theme:"light",web:false};' });
@@ -42,6 +43,9 @@ for (const [name, launcher] of Object.entries(engines)) {
         if (p === "/api/plugins/listings") return route.fulfill({ json: { listings } });
         if (p === "/api/plugins/market") return route.fulfill({ json: { listings, state: { bun: true, bunVersion: "1.3.0", plugins: [] } } });
         if (p === "/api/plugins/counts") return route.fulfill({ json: { plugins: {}, liked: [] } });
+        // npm answers after the cards are drawn, as it does for a reader:
+        // till then the button only waits, and takes no focus and no press
+        if (p === "/api/plugins/npm") await new Promise((r) => setTimeout(r, 400));
         if (p === "/api/plugins/npm") return route.fulfill({ json: { npm: {} } });
         if (p === "/api/plugins/page") return route.fulfill({ json: { readme: "# River" } });
         if (p === "/api/plugins/add") {
@@ -52,29 +56,42 @@ for (const [name, launcher] of Object.entries(engines)) {
         if (url.hostname !== "magpie.test") return route.fulfill({ status: 404, body: "" });
         const file = path.join(assets, p === "/" ? "index.html" : p);
         try { return await route.fulfill({ body: await fs.readFile(file), contentType: MIME[path.extname(file)] }); } catch { return route.fulfill({ status: 404, body: "" }); }
-      });
+      };
+      await page.route("**/*", async (route) => { asked++; try { await answer(route); } finally { asked--; } });
+
+      // until waits for what it is given to be true
+      const until = async (what, is) => {
+        for (const end = Date.now() + 20000; !await is(); ) {
+          assert.ok(Date.now() < end, what);
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+        }
+      };
+      // An answer draws the cards again and the focus goes with the old
+      // ones, so a press waits for Install to be there with nothing more
+      // asked for, three looks a frame apart.
+      const install = page.locator(".pm-card button.pm-act.get:enabled").first();
+      const press = async (key, on) => {
+        let quiet = 0;
+        await until("Install must be there to press", async () => (quiet = asked === 0 && await install.count() ? quiet + 1 : 0) > 2);
+        await on.focus();
+        await page.keyboard.press(key);
+      };
 
       await page.goto("http://magpie.test/");
       await page.locator('#nav button[data-view="plugins"]').click();
-      await page.waitForSelector(".pm-card button.pm-act");
 
       // Enter on Install button activates Install and does not open detail modal.
-      await page.locator(".pm-card button.pm-act").first().focus();
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(150);
-      assert.equal(added.length, 1, "Enter on Install button must call /api/plugins/add");
+      await press("Enter", install);
+      await until("Enter on Install button must call /api/plugins/add", () => added.length === 1);
       assert.equal(await page.evaluate(() => document.querySelector("#modal").hidden), true, "Enter on Install button must not open detail modal");
 
       // Space on Install button activates Install and does not open detail modal.
-      await page.locator(".pm-card button.pm-act").first().focus();
-      await page.keyboard.press("Space");
-      await page.waitForTimeout(150);
-      assert.equal(added.length, 2, "Space on Install button must call /api/plugins/add");
+      await press("Space", install);
+      await until("Space on Install button must call /api/plugins/add", () => added.length === 2);
       assert.equal(await page.evaluate(() => document.querySelector("#modal").hidden), true, "Space on Install button must not open detail modal");
 
       // Enter on the card itself still opens the detail modal.
-      await page.locator(".pm-card").first().focus();
-      await page.keyboard.press("Enter");
+      await press("Enter", page.locator(".pm-card").first());
       await page.waitForSelector("#modal:not([hidden])");
     } finally {
       await browser.close();
