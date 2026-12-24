@@ -24,7 +24,7 @@ func init() {
 func qoderMover(id string) *mover {
 	return &mover{
 		pkg:    "@magpie-community/opencode-qoder-auth",
-		min:    "0.2.113", // 0.2.113: a tool schema with a $ref is sent again resolved to a model that refuses one (plugins#2887); 0.2.110: a renewal whose lock fails renews nothing instead of spending the refresh token again (plugins#2156); 0.2.108: a personal account with an empty catalog keeps its models instead of showing 0 (plugins#2704); the reasons for earlier mins are in this line's git history
+		min:    "0.2.114", // 0.2.114: a schema property named $ref is said in the description to a model that refuses it (plugins#2887); 0.2.113: a tool schema with a $ref is sent again resolved to a model that refuses one (plugins#2887); 0.2.110: a renewal whose lock fails renews nothing instead of spending the refresh token again (plugins#2156); 0.2.108: a personal account with an empty catalog keeps its models instead of showing 0 (plugins#2704); the reasons for earlier mins are in this line's git history
 		agents: []string{id},
 		out: func() ([]Moving, error) {
 			// nothing else writes the pairs while they are read
