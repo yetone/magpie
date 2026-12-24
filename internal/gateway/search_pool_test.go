@@ -388,7 +388,9 @@ func TestSearchKeyNeverInFull(t *testing.T) {
 		m.Range(func(k, v any) bool { said = append(said, fmt.Sprintf("%v %+v", k, v)); return true })
 	}
 	all := strings.Join(said, "\n")
-	for _, k := range []string{k1, k2, "SECRET"} {
+	// A part of either key, not "SECRET" alone: that is also what redact
+	// writes for one, [REDACTED:SECRET].
+	for _, k := range []string{k1, k2, "SECRETone", "SECRETtwo"} {
 		if strings.Contains(all, k) {
 			t.Errorf("%q is said in full:\n%s", k, all)
 		}
