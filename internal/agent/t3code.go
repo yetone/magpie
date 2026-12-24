@@ -326,6 +326,9 @@ func t3InstanceAt(home, path, gw string) (map[string]any, t3Window) {
 		{"name": "ANTHROPIC_BASE_URL", "value": gw, "sensitive": false},
 		{"name": "ANTHROPIC_AUTH_TOKEN", "value": t3Key(gw), "sensitive": false},
 	}
+	if t3KeyHelped(gw) {
+		environment = append(environment, map[string]any{"name": t3KeyVar, "value": t3Key(gw), "sensitive": false})
+	}
 	// auto mode's review off unless every model it lists is one whose
 	// review comes back, as for Claude Code itself (claudeReviewEnv), and
 	// while the Claude Code it runs heeds it (claudeLocalCheckEnds); a value
@@ -348,7 +351,7 @@ func t3InstanceAt(home, path, gw string) (map[string]any, t3Window) {
 // t3Env is the environment variables of magpie's instance that magpie
 // sets: the gateway's address and key, and auto mode's review. Tool search
 // (claudeSearchEnv) is magpie's only until the user gives it a value there.
-var t3Env = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", claudeReviewEnv}
+var t3Env = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", t3KeyVar, claudeReviewEnv}
 
 // t3EnvOf is the value of the environment variable named k on magpie's
 // instance in the T3 settings at path.
@@ -510,14 +513,24 @@ func t3CodexBase(gw string) string {
 // discovery against chatgpt.com and disconnected magpie · Codex whenever
 // that timed out (luckypfu on X), and Codex withheld the actor-auth image
 // tool.
+//
+// A key that is a secret (t3Secret) isn't among them: T3 Code gives them to
+// Codex on its command line, which every account on the computer reads with
+// ps, and the key is asked to keep those out. Codex takes it from the
+// instance's environment then (t3CodexJSON), env_key coming before an
+// experimental_bearer_token of ~/.codex/config.toml's.
 func t3CodexArgs(path, gw string) string {
 	p := "model_providers." + magpieID + "."
+	key := t3Arg(p+"experimental_bearer_token", t3TOML(keyAt(gw)))
+	if t3Secret(gw) {
+		key = t3Arg(p+"env_key", t3TOML(t3KeyVar))
+	}
 	return strings.Join([]string{
 		t3Arg("model_provider", t3TOML(magpieID)),
 		t3Arg(p+"name", t3TOML("magpie")),
 		t3CodexBase(gw),
 		t3Arg(p+"wire_api", t3TOML("responses")),
-		t3Arg(p+"experimental_bearer_token", t3TOML(keyAt(gw))),
+		key,
 		t3Arg(p+"requires_openai_auth", "false"),
 		// the image tool, as on Codex's own table (putProvider)
 		t3Arg(p+"http_headers", `{"x-openai-actor-authorization"="magpie"}`),
@@ -539,11 +552,16 @@ func t3CodexJSON(path, gw string) map[string]any {
 			config[k] = v
 		}
 	}
-	return map[string]any{"driver": "codex", "displayName": "magpie · Codex", "enabled": true, "config": config}
+	v := map[string]any{"driver": "codex", "displayName": "magpie · Codex", "enabled": true, "config": config}
+	if t3Secret(gw) {
+		v["environment"] = []map[string]any{{"name": t3KeyVar, "value": keyAt(gw), "sensitive": false}}
+	}
+	return v
 }
 
 // t3CodexMerged is t3CodexJSON merged into the instance at path: the
-// user's name, whether it is on, and keys magpie doesn't write stay.
+// user's name, whether it is on, keys magpie doesn't write and environment
+// variables besides the key's (t3KeyVar) stay.
 func t3CodexMerged(path, gw string) any {
 	want := t3CodexJSON(path, gw)
 	cur, ok := edit.GetJSON(path, t3CodexInstance)
@@ -562,12 +580,22 @@ func t3CodexMerged(path, gw string) any {
 	if json.Unmarshal(have["enabled"], &on) == nil {
 		want["enabled"] = on
 	}
+	var env []map[string]any
+	_ = json.Unmarshal(have["environment"], &env)
+	theirs := slices.DeleteFunc(slices.Clone(env), func(v map[string]any) bool { return v["name"] == t3KeyVar })
+	if ours, _ := want["environment"].([]map[string]any); len(ours) > 0 {
+		want["environment"] = append(ours, theirs...)
+	} else if len(theirs) == 0 && len(env) > 0 {
+		delete(have, "environment")
+	} else if len(theirs) < len(env) {
+		want["environment"] = theirs
+	}
 	b, err := json.Marshal(want)
 	var w map[string]json.RawMessage
 	if err != nil || json.Unmarshal(b, &w) != nil {
 		return want
 	}
-	return mergeTheirs(have, w, nil)
+	return mergeTheirs(have, w, []string{"environment"})
 }
 
 // t3CodexPut writes magpie's Codex instance and its catalog into T3
@@ -797,7 +825,7 @@ func t3ClaudeArgsWindows(args, gw string, want, had t3Window) (string, t3Window)
 		env = map[string]any{}
 	}
 	env["ANTHROPIC_BASE_URL"] = gw
-	env["ANTHROPIC_AUTH_TOKEN"] = t3Key(gw)
+	t3ClaudeKey(m, env, gw)
 	// the thread's model for every call Claude Code makes beside its
 	// turns, not the models Claude Code's own settings name (t3Thread); a
 	// value of the user's own here stays
@@ -1031,6 +1059,64 @@ func t3Windows(home, path string, inline map[string]any, had t3Window) t3Window 
 var t3Thread = []string{
 	tierEnv("haiku"), tierEnv("sonnet"), tierEnv("opus"),
 	"ANTHROPIC_SMALL_FAST_MODEL", claudeAutoModeEnv,
+}
+
+// t3KeyVar is the environment variable magpie's instances in T3 Code have
+// their key in while it is a secret (t3Secret). A name of its own: what an
+// agent there runs inherits it, magpie too, which takes MAGPIE_KEY for its
+// plugins' (internal/plugin).
+const t3KeyVar = "MAGPIE_T3CODE_KEY"
+
+// t3KeyHelper is the command Claude Code asks its key of then
+// (apiKeyHelper): the shell's own echo, so the key is on no command line
+// here either.
+const t3KeyHelper = "echo $" + t3KeyVar
+
+// t3Secret says the key magpie's instances reach the gateway at gw with is
+// one it asks for (the local key, the sharing key), not gateway.Token,
+// which anyone may know. T3 Code hands an instance's launch arguments to
+// the agent on its command line, and any account on the computer reads
+// that with ps, but not a process' environment.
+func t3Secret(gw string) bool { return keyAt(gw) != gateway.Token }
+
+// t3KeyHelped says magpie's Claude instance takes its key by t3KeyHelper:
+// a secret one, but on Windows, where another account can't read a
+// process' command line and the shell isn't sh.
+func t3KeyHelped(gw string) bool { return t3Secret(gw) && t3OS != "windows" }
+
+// t3OS is runtime.GOOS, a var for the tests.
+var t3OS = runtime.GOOS
+
+// t3ClaudeKey puts the key for the gateway at gw in m, the --settings of
+// magpie's Claude instance, whose env is env.
+//
+// One to be kept off the command line (t3KeyHelped) goes by apiKeyHelper,
+// which Claude Code asks once it has no ANTHROPIC_AUTH_TOKEN: an empty one
+// here is none, whatever its own settings files say. T3 Code's probe of the
+// instance takes the env from here and not the helper, and with no key at
+// all it read the user's own Claude sign-in as the instance's, its address
+// and plan limits shown on magpie; ANTHROPIC_API_KEY is there for it, the
+// name the gateway knows the instance by and no secret (Claude Code sends
+// it as x-api-key beside the helper's Authorization). An apiKeyHelper the
+// user gave magpie's instance gives way, as an ANTHROPIC_AUTH_TOKEN does:
+// it had no say beside magpie's token.
+func t3ClaudeKey(m, env map[string]any, gw string) {
+	name := gateway.TokenFor(gateway.T3Key)
+	if t3KeyHelped(gw) {
+		env["ANTHROPIC_AUTH_TOKEN"] = ""
+		if v, _ := env["ANTHROPIC_API_KEY"].(string); v == "" {
+			env["ANTHROPIC_API_KEY"] = name
+		}
+		m["apiKeyHelper"] = t3KeyHelper
+		return
+	}
+	env["ANTHROPIC_AUTH_TOKEN"] = t3Key(gw)
+	if m["apiKeyHelper"] == t3KeyHelper {
+		delete(m, "apiKeyHelper")
+		if env["ANTHROPIC_API_KEY"] == name {
+			delete(env, "ANTHROPIC_API_KEY")
+		}
+	}
 }
 
 // t3Key is the key magpie's Claude instance in T3 Code reaches the
