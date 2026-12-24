@@ -100,7 +100,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.goto("http://magpie.test/?view=usage");
         const row = p.locator(`#usageModels .row.stat[data-id="${KNOWN.id}"]`);
         await row.waitFor();
-        await row.scrollIntoViewIfNeeded();
 
         // the row's "…": Set price… above Clear usage…
         await row.locator(".us-more").click();
@@ -176,7 +175,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.goto("http://magpie.test/?view=usage");
         const bar = p.locator("#sessModels .sess-bar").first();
         await bar.waitFor();
-        await bar.scrollIntoViewIfNeeded();
         await bar.click({ button: "right" });
         const only = p.locator(".row-menu .rm-item");
         assert.deepEqual((await only.allTextContents()).map((s) => s.trim()), [w.item]);

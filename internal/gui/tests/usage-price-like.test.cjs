@@ -216,8 +216,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // a model with a list price is offered none of it
           const row = p.locator('#usageModels .row.stat[data-id="relay/sol-7"]');
-          await row.scrollIntoViewIfNeeded();
-          await row.click({ button: "right" });
+          await row.click({ button: "right" }); // it scrolls to the row, and finds a redrawn one again (#10646)
           await p.locator(".row-menu .rm-item").first().click();
           await sheet.waitFor();
           assert.equal(await sheet.locator(".price-like").count(), 0);
