@@ -566,8 +566,11 @@ func notCode(s string, a, b int) bool {
 	if a > 0 && (s[a-1] == '"' || s[a-1] == '\'') || !strings.HasSuffix(strings.TrimRight(s[:a], " \t"), ":") {
 		return true
 	}
-	return rest == "" || !strings.ContainsRune(";,)}]|?&<>", rune(rest[0]))
+	return rest == "" || strings.IndexByte(codeAfter, rest[0]) < 0
 }
+
+// codeAfter is what code goes on with after a type or a read (notCode).
+const codeAfter = ";,)}]|?&<>"
 
 // notUserinfo turns away what looks like an email at s[a:b] but is a
 // URL's user:password@host or user@host: its @ ends the userinfo, so
@@ -1617,6 +1620,7 @@ func ruleSpans(s string, o Options) []span {
 		if o.Secrets {
 			found = append(found, harSpans(s)...)           // har.go
 			found = append(found, markedSpans(s, lower)...) // marked.go
+			found = append(found, boldSpans(s)...)          // boldlabel.go
 		}
 		for _, sp := range split {
 			found = slices.DeleteFunc(found, func(f span) bool {
