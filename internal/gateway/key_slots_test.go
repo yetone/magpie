@@ -50,6 +50,9 @@ var keySlotFree = []string{
 	// rest go as a lifted one does (toldAsked)
 	"GET " + ToldPath,
 	"POST " + ToldPath,
+	// a permission question of Claude Code's on this computer alone, asked
+	// beside the turn it is of (claudeCheckAsked)
+	"POST " + ClaudeCheckPath,
 	// the chat page's files are kept in magpie, never sent to a model
 	"POST " + ChatPagePath + "/anthropic/v1/files", "DELETE " + ChatPagePath + "/anthropic/v1/files/{id}",
 }
