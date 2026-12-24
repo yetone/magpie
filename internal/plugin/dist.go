@@ -319,59 +319,82 @@ func distWanted(spec string) (name, version string, ok bool) {
 var exactVersion = lazyre.New(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
 // installDist installs the package's version from the dist branch: its
-// tarball fetched, checked against the index's sha512, kept in
-// plugins/dist (bun.lock names it there, and a later bun add installs it
-// again from it), and added with bun, the copy Bun made checked against it
-// (addDist). It says the version it added (at
-// "latest", the branch's newest), "" when it got no further than knowing
-// the branch has none. installMu held.
+// tarball fetched (fetchDist) and added (distTarball.add). It says the
+// version it added (at "latest", the branch's newest), "" when it got no
+// further than knowing the branch has none. installMu held.
 func installDist(ctx context.Context, bun, name, version string) (string, error) {
+	t, err := fetchDist(ctx, name, version)
+	if err != nil {
+		return t.version, err
+	}
+	return t.version, t.add(ctx, bun)
+}
+
+// distTarball is a version's tarball on the dist branch, its bytes the
+// ones the branch's index names.
+type distTarball struct {
+	name, version, file string
+	b                   []byte
+}
+
+// fetchDist gets the package's version ("latest": the branch's newest)
+// from the dist branch, checked against the index's sha512. Nothing of
+// plugins/ is read or written, so it needs no installMu. With an error,
+// only the version is said: "" when the branch has none, or that isn't
+// known.
+func fetchDist(ctx context.Context, name, version string) (distTarball, error) {
 	d, err := distPkg(ctx, name)
 	if err != nil {
-		return "", err
+		return distTarball{}, err
 	}
 	if d == nil {
-		return "", fmt.Errorf("the community repo's dist branch has no %s", name)
+		return distTarball{}, fmt.Errorf("the community repo's dist branch has no %s", name)
 	}
 	if version == "latest" {
 		version = d.Latest
 	}
 	v, ok := d.Versions[version]
 	if !ok {
-		return "", fmt.Errorf("the community repo's dist branch has no %s@%s", name, version)
+		return distTarball{}, fmt.Errorf("the community repo's dist branch has no %s@%s", name, version)
 	}
 	if !distFile.MatchString(v.File) {
-		return version, fmt.Errorf("the community repo's dist branch names %q for %s@%s, not a tarball of its own", v.File, name, version)
+		return distTarball{version: version}, fmt.Errorf("the community repo's dist branch names %q for %s@%s, not a tarball of its own", v.File, name, version)
 	}
 	b, err := fetchJSONFaithful(ctx, distBase+"/"+v.File, 64<<20)
 	if err != nil {
-		return version, err
+		return distTarball{version: version}, err
 	}
 	sum := sha512.Sum512(b)
 	if got := "sha512-" + base64.StdEncoding.EncodeToString(sum[:]); got != v.Integrity {
-		return version, fmt.Errorf("%s from the community repo's dist branch isn't the tarball its index names (sha512 %s, not %s)", v.File, got, v.Integrity)
+		return distTarball{version: version}, fmt.Errorf("%s from the community repo's dist branch isn't the tarball its index names (sha512 %s, not %s)", v.File, got, v.Integrity)
 	}
+	return distTarball{name: name, version: version, file: path.Base(v.File), b: b}, nil
+}
+
+// add keeps the tarball in plugins/dist (bun.lock names it there, and a
+// later bun add installs it again from it) and adds it with bun, the copy
+// Bun made checked against it (addDist). installMu held.
+func (t distTarball) add(ctx context.Context, bun string) error {
 	dir := filepath.Join(Dir(), "dist")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return version, err
+		return err
 	}
-	file := path.Base(v.File)
-	tmp, err := os.CreateTemp(dir, file+".*")
+	tmp, err := os.CreateTemp(dir, t.file+".*")
 	if err != nil {
-		return version, err
+		return err
 	}
-	_, werr := tmp.Write(b)
+	_, werr := tmp.Write(t.b)
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Rename(tmp.Name(), filepath.Join(dir, file))
+		werr = os.Rename(tmp.Name(), filepath.Join(dir, t.file))
 	}
 	if werr != nil {
 		os.Remove(tmp.Name())
-		return version, werr
+		return werr
 	}
-	return version, addDist(ctx, bun, name, file, b)
+	return addDist(ctx, bun, t.name, t.file, t.b)
 }
 
 // pruneDist takes out the tarballs in plugins/dist that neither

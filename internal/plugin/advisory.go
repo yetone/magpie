@@ -496,10 +496,17 @@ func askGitHubEach(ctx context.Context, want map[string]string) (map[string]Malw
 // add (afterInstall) mostly finds its answer had. Nothing for a path or
 // a git spec: the advisories are of npm's versions.
 //
-// A version that couldn't be checked is refused here, unless the
-// community repo's dist branch may serve it (distWanted): that one is
-// unsure, and afterInstall keeps it only as the branch's own tarball.
-func refuseMalware(ctx context.Context, spec string) (unsure *AdvisoryUnknownError, err error) {
+// A version that couldn't be checked is refused, unless it is the
+// community repo's own: the advisories are of what npm serves, and the
+// dist branch's tarball isn't npm's. It is built from magpie-community's
+// repo and held to the sha512 the branch's index names, so whoever can
+// push there is who is trusted, as for every install from there. vouched
+// is that tarball, had already: npm's copy of the same version has nothing
+// to vouch for it while the advisories are out of reach, so it is never
+// added, not even to be replaced (a plugin host starting in between would
+// load it), and a branch that can't be read is waited for here, before
+// installMu, not with every other install behind it.
+func refuseMalware(ctx context.Context, spec string) (vouched *distTarball, err error) {
 	if IsPath(spec) || IsGit(spec) {
 		return nil, nil
 	}
@@ -517,10 +524,33 @@ func refuseMalware(ctx context.Context, spec string) (unsure *AdvisoryUnknownErr
 		want = v
 	}
 	err = CheckVersion(ctx, name, want)
-	if _, _, ok := distWanted(spec); ok && errors.As(err, &unsure) {
-		return unsure, nil
+	var unsure *AdvisoryUnknownError
+	if _, _, ok := distWanted(spec); !ok || !errors.As(err, &unsure) {
+		return nil, err
 	}
-	return nil, err
+	t, derr := vouchedDist(ctx, name, want)
+	if derr != nil {
+		return nil, unsureOf(unsure, derr)
+	}
+	log.Printf("plugins: %s: %v; installing the community repo's own tarball", spec, err)
+	return &t, nil
+}
+
+// vouchedDist is fetchDist for a version whose npm copy can't be checked.
+// A minimumReleaseAge in the user's bunfig holds back a version by the day
+// npm published it, which Bun reads and a tarball doesn't say: with one
+// set, the branch's copy isn't installed round it.
+func vouchedDist(ctx context.Context, name, version string) (distTarball, error) {
+	if at := bunfigHolds(); at != "" {
+		return distTarball{}, fmt.Errorf("not installed from there: the minimumReleaseAge in %s holds back new versions", at)
+	}
+	return fetchDist(ctx, name, version)
+}
+
+// unsureOf is ue with why the community repo's own copy isn't installed in
+// its place.
+func unsureOf(ue *AdvisoryUnknownError, derr error) *AdvisoryUnknownError {
+	return &AdvisoryUnknownError{Package: ue.Package, Version: ue.Version, Err: fmt.Errorf("%w; the community repo's dist branch: %w", ue.Err, derr)}
 }
 
 // malwarePath keeps the installed plugins found flagged, for the page
@@ -656,18 +686,14 @@ func CheckInstalled(ctx context.Context) error {
 // tag or a range leaves to Bun (its minimumReleaseAge, the user's
 // registry): one flagged, or one that can't be checked, is taken out
 // again and the version before it put back. installMu held; the answer
-// is mostly had already (refuseMalware asked of npm's newest, and unsure
-// is what it couldn't check), and the ask is bounded by each source's
-// time (askAdvisories) otherwise.
+// is mostly had already (refuseMalware asked of npm's newest), and the ask
+// is bounded by each source's time (askAdvisories) otherwise.
 //
 // One that can't be checked stays when it is the community repo's own
-// tarball: the advisories are of what npm serves, and this isn't npm's.
-// It is built from magpie-community's repo, and installDist holds it to
-// the sha512 the dist branch's index names, so whoever can push there is
-// who is trusted, as for every install from there. npm's copy of the same
-// version has nothing to vouch for it while the advisories are out of
-// reach, so the branch's is put in its place, or none.
-func afterInstall(ctx context.Context, bun, spec string, before depsState, unsure *AdvisoryUnknownError) error {
+// tarball (refuseMalware says why). npm's copy gets here unchecked only
+// when npm's newest wasn't known before the add: the branch's is put in
+// its place, or none.
+func afterInstall(ctx context.Context, bun, spec string, before depsState) error {
 	if IsPath(spec) || IsGit(spec) || testing.Testing() && !advisoryInTests {
 		return nil
 	}
@@ -676,28 +702,25 @@ func afterInstall(ctx context.Context, bun, spec string, before depsState, unsur
 	if known && v == "" {
 		return nil
 	}
-	var err error
-	if unsure != nil && unsure.Version == v {
-		// asked a moment ago: a source that hangs isn't waited for again
-		// with every other install behind it
-		err = unsure
-	} else {
-		err = CheckVersion(ctx, name, v)
-	}
+	err := CheckVersion(ctx, name, v)
 	if err == nil {
 		return nil
 	}
+	var unsure *AdvisoryUnknownError
 	if _, _, ok := distWanted(spec); ok && known && errors.As(err, &unsure) {
 		var derr error
 		if !fromDist(name) {
-			_, derr = installDist(ctx, bun, name, v)
+			var t distTarball
+			if t, derr = vouchedDist(ctx, name, v); derr == nil {
+				derr = t.add(ctx, bun)
+			}
 		}
 		if derr == nil && fromDist(name) {
 			log.Printf("plugins: %s: %v; kept, as the community repo's own tarball", spec, err)
 			return nil
 		}
 		if derr != nil {
-			err = &AdvisoryUnknownError{Package: name, Version: v, Err: fmt.Errorf("%w; the community repo's dist branch: %w", unsure.Err, derr)}
+			err = unsureOf(unsure, derr)
 		}
 	}
 	log.Printf("plugins: %s: %v; taking it out again", spec, err)

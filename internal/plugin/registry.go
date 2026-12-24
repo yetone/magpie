@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -313,6 +314,43 @@ func bunfigRegistry(path string) string {
 	case map[string]any:
 		u, _ := r["url"].(string)
 		return u
+	}
+	return ""
+}
+
+// bunfigHolds is the first bunfig bun reads that holds back new versions
+// (install.minimumReleaseAge), "" when none does. One that is there and
+// can't be read counts: what it asks isn't known.
+func bunfigHolds() string {
+	for _, f := range registryFiles() {
+		if !f.bunfig {
+			continue
+		}
+		b, err := os.ReadFile(f.path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		var c struct {
+			Install struct {
+				MinimumReleaseAge any `toml:"minimumReleaseAge"`
+			} `toml:"install"`
+		}
+		if err != nil || edit.UnmarshalTOML(b, &c) != nil {
+			return f.path
+		}
+		switch n := c.Install.MinimumReleaseAge.(type) {
+		case nil:
+		case int64:
+			if n > 0 {
+				return f.path
+			}
+		case float64:
+			if n > 0 {
+				return f.path
+			}
+		default:
+			return f.path
+		}
 	}
 	return ""
 }
