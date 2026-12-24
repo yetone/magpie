@@ -21,6 +21,30 @@ const (
 	dshTitleUser = "Generate the session title from this JSON array of human messages:\n" + `[{"seq":8,"text":"test"}]`
 )
 
+// almaTitleSystem and the rest are Alma's: a chat's title (titleInstructions
+// in server-go/internal/threadshttp/title.go), what is put behind it when
+// the title is looked at again and when the user has instructions of their
+// own, a board card's (g162_boardgo.go) and a saved excerpt's
+// (g396_fromturns.go).
+const (
+	almaTitleSystem = "You are a helpful assistant that generates concise, descriptive titles for chat conversations.\n" +
+		"Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.\n" +
+		"The title should be clear and informative, not generic.\n" +
+		"IMPORTANT: The title MUST be in the same language as the user's message. If the user writes in Chinese, respond with a Chinese title. If the user writes in Japanese, respond with a Japanese title. If the user writes in English, respond with an English title. And so on for any other language.\n" +
+		"Do NOT use quotes around the title.\n" +
+		"Do NOT include any explanation, just output the title directly."
+	almaTitleAgain = "\n\nThe conversation already has a title. If it still fits what the conversation is now mainly about, output the current title exactly as it is. Only when the main task or topic has clearly changed, output a new title."
+	almaTitleOwn   = "\n\nThe user's own instructions for titles, which take precedence over the above:\nStart with an emoji."
+	almaCardSystem = "You name tasks on a kanban board. Given what the task is, answer with a short title for its card (3-8 words) that says what is to be done.\n" +
+		"The title MUST be in the same language as the task.\n" +
+		"Do NOT use quotes around the title. Do NOT include any explanation, just output the title."
+	almaExcerptSystem = "You name saved conversation excerpts. Reply with ONLY a short title (max 12 Chinese characters or 6 English words), no quotes, in the same language as the content."
+	almaTitleUser     = "Generate a concise title for this conversation:\n\nuser: 今天几号\n\nassistant: 25 号\n\nThe user writes in Chinese: write the title in Chinese."
+	almaTitleLater    = "Current title: 今天几号\n\nKeep it or give a new title for this conversation:\n\nuser: 今天几号"
+	// its commit messages open alike and are no title
+	almaCommitSystem = "You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification."
+)
+
 // titleCases are requests as the agents send them, and turns that hold a
 // title prompt without being one.
 var titleCases = []struct {
@@ -39,6 +63,14 @@ var titleCases = []struct {
 	{"omp fork", "/v1/messages", `{"model":"fake/m1","stream":true,"max_tokens":300,"system":"You are a coding agent.","tools":[{"name":"bash","description":"Run","input_schema":{"type":"object"}}],"messages":[` +
 		`{"role":"user","content":"fix it"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"bash","input":{}}]},` +
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"},{"type":"text","text":"<title-request>\nSession UI request, not from the user. Your main reply continues separately; NEVER start on the task here.\nName this session"}]}]}`, true},
+
+	{"alma chat", "/v1/chat/completions", `{"model":"fake/m1","stream":true,"messages":[{"role":"system","content":` + quote(almaTitleSystem) + `},{"role":"user","content":` + quote(almaTitleUser) + `}]}`, true},
+	{"alma responses", "/v1/responses", `{"model":"fake/m1","stream":true,"input":[{"role":"developer","content":` + quote(almaTitleSystem) + `},{"role":"user","content":[{"type":"input_text","text":` + quote(almaTitleUser) + `}]}]}`, true},
+	{"alma messages", "/v1/messages", `{"model":"fake/m1","stream":true,"max_tokens":4096,"system":[{"type":"text","text":` + quote(almaTitleSystem) + `}],"messages":[{"role":"user","content":[{"type":"text","text":` + quote(almaTitleUser) + `}]}]}`, true},
+	{"alma again", "/v1/chat/completions", `{"model":"fake/m1","stream":true,"messages":[{"role":"system","content":` + quote(almaTitleSystem+almaTitleAgain+almaTitleOwn) + `},{"role":"user","content":` + quote(almaTitleLater) + `}]}`, true},
+	{"alma card", "/v1/chat/completions", `{"model":"fake/m1","stream":true,"messages":[{"role":"system","content":` + quote(almaCardSystem) + `},{"role":"user","content":"买牛奶"}]}`, true},
+	{"alma excerpt", "/v1/chat/completions", `{"model":"fake/m1","stream":true,"messages":[{"role":"system","content":` + quote(almaExcerptSystem) + `},{"role":"user","content":"> 买牛奶"}]}`, true},
+	{"alma commit", "/v1/chat/completions", `{"model":"fake/m1","stream":true,"messages":[{"role":"system","content":` + quote(almaCommitSystem) + `},{"role":"user","content":"diff"}]}`, false},
 
 	{"turn", "/v1/chat/completions", `{"model":"fake/m1","stream":true,"messages":[{"role":"system","content":"You are a coding agent."},{"role":"user","content":"fix it"}]}`, false},
 	// the user's words are never the agent's prompt

@@ -7,8 +7,9 @@ import "strings"
 // for: no header, no metadata (Codex's names itself, requestCallKind).
 // The prompts are the agents' own, read from each one's release.
 
-// KindTitle is the Kind of a call an agent made to name its conversation,
-// told by its prompt (usage's "Title" purpose).
+// KindTitle is the Kind of a call an agent made to name its conversation
+// (or, in Alma, a board's card or a saved excerpt), told by its prompt
+// (usage's "Title" purpose).
 const KindTitle = "title"
 
 // titleSystems open the system prompt of a request for a title.
@@ -26,6 +27,13 @@ var titleSystems = []string{
 	// card it puts at a title's head)
 	"You are a title function for a coding agent.",
 	"You head coding-agent session titles with a small card.",
+	// Alma (threadshttp/title.go, electron/server.ts): the same opening
+	// whether it names a chat, looks at its name again later or has the
+	// user's own instructions behind it; then a board's card and a saved
+	// excerpt
+	"You are a helpful assistant that generates concise, descriptive titles for chat conversations.",
+	"You name tasks on a kanban board.",
+	"You name saved conversation excerpts.",
 }
 
 // titleFork opens the last user message of omp's other request for a title
