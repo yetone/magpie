@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A plugin's page showed a README's ```mermaid block as its source
 // (originalFactor's magpie-advanced-provider, 12-22). Its diagrams are now
-// drawn by Mermaid 11.17.2, which magpie serves itself (vendor/mermaid) and
+// drawn by Mermaid 11.17.2, which magpie serves itself (its artifact pages' copy) and
 // the page loads only when a README has one: a README with none asks for
 // neither mdmermaid.js nor Mermaid, and nothing is asked of any other host.
 // Each is shown as a picture (an <img> of its SVG), so nothing a README
@@ -23,6 +23,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
+const mermaidJS = require("node:zlib").gunzipSync(require("node:fs").readFileSync(path.join(__dirname, "../../artifact/libs/mermaid.js.gz"))).toString();
 const LANGS = (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",");
 const WIDTHS = (process.env.WIDTHS || "980,420").split(",").map(Number);
 
@@ -73,6 +74,8 @@ function server(lang, theme, asked, text = readme) {
     if (url.pathname === "/api/plugins/page") return json({ readme: url.searchParams.get("name") === "magpie-advanced-provider" ? text : "# Zed\n\nNo diagram here:\n\n```js\nflowchart()\n```", updated: "2026-12-01T00:00:00Z" });
     if (url.pathname.startsWith("/api/")) return json({});
     if (!/^\/[\w./-]*$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
+    // the server unpacks this one (readme_mermaid.go)
+    if (url.pathname === "/vendor/mermaid/mermaid.min.js") return route.fulfill({ contentType: "text/javascript", body: mermaidJS });
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" }[path.extname(file)];
     try { await route.fulfill({ body: await fs.readFile(file), contentType }); } catch { await route.fulfill({ status: 404, body: "" }); }

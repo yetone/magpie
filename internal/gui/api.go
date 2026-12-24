@@ -1595,6 +1595,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	mux := http.NewServeMux()
 	page := devPage(revalidated(http.FileServer(http.FS(staticFS()))))
 	markRoutes(mux, page)
+	mux.HandleFunc("GET /vendor/mermaid/mermaid.min.js", readmeMermaid)
 	mux.Handle("/", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if warmsSessions(r) {
 			warmSessions()

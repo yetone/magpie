@@ -142,6 +142,10 @@ func readBundledLibBytes(canonical string) ([]byte, error) {
 	return raw, nil
 }
 
+// MermaidGz is the bundled mermaid.js, still gzipped, never the user's own
+// in ~/.magpie/artifacts/_libs/: the window draws a README's diagrams with it.
+func MermaidGz() ([]byte, error) { return bundledLibsFS.ReadFile("libs/mermaid.js.gz") }
+
 // LibManifest returns the sorted list of available offline libraries and fonts;
 // mine: with the user's own, in ~/.magpie/artifacts/_libs/, which take
 // precedence over bundled.

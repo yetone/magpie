@@ -721,8 +721,10 @@ Upstream: Mermaid v11.17.2, https://github.com/mermaid-js/mermaid
           (sha512-V6K3C8EBdEsPFZXSKMJe6ppQOENxuHARr9GvHX4hh47lAbhMRD9qf4oEK7LoaRQxULMa80/qt5gHO73aCleBBg==)
 License:  MIT
 
-Files, unchanged from the package's dist/:
-  internal/gui/assets/vendor/mermaid/mermaid.min.js
+File, the package's dist/mermaid.min.js gzipped, with one line added at its
+end that names it MagpieMermaid too for artifact pages, which load the same
+copy (internal/artifact/libs/THIRD_PARTY_LICENSES.txt):
+  internal/artifact/libs/mermaid.js.gz
 
 The file is Mermaid's own bundle, which carries the libraries it is built
 from, with their license lines in the file as published: among them

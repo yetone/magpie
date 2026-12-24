@@ -3530,7 +3530,8 @@ node --test internal/gui/tests/plugin-readme-math.test.cjs
 ```mermaid diagrams (magpie-advanced-provider's own lines, then
 privacy-gate's flowchart and powercontext's sequence diagram) and checks
 each is drawn by Mermaid, which the page asks of magpie
-(`vendor/mermaid`) only then, once, and never of another host; a README
+(`/vendor/mermaid/mermaid.min.js`, unpacked here from
+`internal/artifact/libs/mermaid.js.gz`) only then, once, and never of another host; a README
 with none loads nothing. Each is a picture of well-formed SVG with its
 labels as SVG text (edge labels, a `<br/>` as two lines), in the window's
 colours, light and dark; HTML and a `click` in a label neither run nor

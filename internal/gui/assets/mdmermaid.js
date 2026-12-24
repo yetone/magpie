@@ -1,9 +1,9 @@
 // Diagrams in markdown (originalFactor's magpie-advanced-provider README
 // showed its ```mermaid flowchart as source, 12-22). pluginmd.js marks each
 // block (pre.pm-mermaid) and imports this only when a text has one.
-// Mermaid 11.17.2 draws it; it is vendored in vendor/mermaid (MIT,
-// THIRD_PARTY_NOTICES) and loaded from magpie itself the first time, never
-// from the network. 13.0.0 colours its edge labels with relative color
+// Mermaid 11.17.2 draws it (MIT, THIRD_PARTY_NOTICES), the copy artifact
+// pages have (readme_mermaid.go), loaded from magpie itself the first time,
+// never from the network. 13.0.0 colours its edge labels with relative color
 // syntax (color(from …)), which no engine magpie runs in draws, so its
 // labels came out empty.
 // The drawing is shown as a picture, an <img> of its SVG: whatever a README

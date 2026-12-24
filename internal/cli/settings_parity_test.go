@@ -176,8 +176,8 @@ func TestPagesSourceIsMagpiesOwn(t *testing.T) {
 	if !strings.Contains(pages, "window.vendorRows = function rows(") {
 		t.Error("vendorrows.js, a page script of magpie's own, isn't read")
 	}
-	if strings.Contains(pages, "__esbuild_esm_mermaid_nm") {
-		t.Error("vendor/mermaid/mermaid.min.js, a library shipped as published, is read as a page")
+	if strings.Contains(pages, "var temml=function(){") {
+		t.Error("vendor/temml/temml.min.js, a library shipped as published, is read as a page")
 	}
 }
 

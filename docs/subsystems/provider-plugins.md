@@ -499,8 +499,11 @@ A literal text (a rule or instructions shared on usemagpie.ai, where
 A fenced block whose info string is `mermaid` is a diagram: it is kept as
 its source in a `pre.pm-mermaid` and, when a text has one,
 [`mdmermaid.js`](../../internal/gui/assets/mdmermaid.js) is imported and
-loads Mermaid 11.17.2 (MIT, `vendor/mermaid`, served by magpie, never from
-the network; THIRD_PARTY_NOTICES). It draws each in the window's own
+loads Mermaid 11.17.2 (MIT, THIRD_PARTY_NOTICES) from magpie, never from the
+network: `/vendor/mermaid/mermaid.min.js` is the window's own address for the
+copy artifact pages have
+([`readme_mermaid.go`](../../internal/gui/readme_mermaid.go)), and a user's
+own `mermaid.js` in `~/.magpie/artifacts/_libs/` is never served there. It draws each in the window's own
 colours (Mermaid's base theme from `--card`, `--fg` and the rest) with
 `securityLevel: "strict"` and SVG text for labels, and shows the SVG as an
 `<img>`: a picture can't run a script, follow a link or load anything,
