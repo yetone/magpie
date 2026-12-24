@@ -70,15 +70,6 @@ function serve(st, log) {
           st.wallpaper = 0;
           st.wallpaperOff = false;
           st.wallpaperDir = "";
-        } else if (b.chooseFolder) {
-          st.wallpaper = 1700000000000 + log.length;
-          st.wallpaperOff = false;
-          st.wallpaperDir = "/Users/test/Wallpapers";
-        } else if (b.dir) {
-          if (b.dir === "/empty") return r.fulfill({ status: 400, json: { error: "no PNG, JPEG, GIF or WebP images found in that folder" } });
-          st.wallpaper = 1700000000000 + log.length;
-          st.wallpaperOff = false;
-          st.wallpaperDir = b.dir;
         } else {
           st.wallpaper = 1700000000000 + log.length;
           st.wallpaperOff = false;
@@ -87,6 +78,11 @@ function serve(st, log) {
         return json(settings());
       }
       return r.fulfill({ body: PNG, contentType: "image/png" });
+    }
+    if (url.pathname === "/api/appearance/folder") {
+      log.push(["folder", JSON.parse(r.request().postData())]);
+      Object.assign(st, { wallpaper: 1700000000000 + log.length, wallpaperOff: false, wallpaperDir: "/Users/test/Wallpapers" });
+      return json({ settings: settings(), folder: { dir: st.wallpaperDir, files: [], now: "", order: "", trash: true } });
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
@@ -396,10 +392,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => document.getElementById("lookCSS"));
     assert.ok(log.some(([k]) => k === "css"));
 
-    // desktop Choose folder sends {chooseFolder: true} and shows the folder path
+    // desktop Choose folder asks for it in the system's picker, then shows
+    // its pictures (wall-folder.test.cjs) and its path on the row
     await row.locator("button", { hasText: "Choose folder" }).click();
-    await page.locator("#wallpaperRow .wall-dir").waitFor();
-    assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { chooseFolder: true });
+    await page.locator("#modal .wall-folder").waitFor();
+    assert.deepEqual(log.filter(([k]) => k === "folder").at(-1)[1], { choose: true });
+    await page.locator("#modal .wall-folder button", { hasText: "Done" }).click();
+    await page.locator("#modal .wall-folder").waitFor({ state: "detached" });
+    assert.deepEqual(await row.locator("button.text").allTextContents(), ["Manage images", "Choose image", "Remove"]);
     assert.equal(await page.locator("#wallpaperRow .wall-dir").textContent(), "/Users/test/Wallpapers");
 
     // clicking the thumbnail mutes the wallpaper while keeping the folder & thumbnail with a yellow X (chen B15)
@@ -427,25 +427,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { remove: true });
     assert.deepEqual(await row.locator("button").allTextContents(), ["Choose folder", "Choose image"]);
     assert.equal(await page.locator("#wallpaperRow .wall-dir").count(), 0);
-    assert.deepEqual(errors, []);
-  });
-
-  test(`${engine}: web/Docker wallpaper folder modal`, async (t) => {
-    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
-    t.after(() => browser.close());
-    const st = { web: true };
-    const { page, errors, log } = await open(browser, st, 1000);
-    await page.locator("#wallpaperPick button", { hasText: "Choose folder" }).click();
-    const modal = page.locator("#modal .wall-dir-ask");
-    await modal.waitFor();
-    await modal.locator("input").fill("/empty");
-    await modal.locator("button.primary").click();
-    await page.waitForFunction(() => document.querySelector("#modal .editor-error")?.textContent?.includes("no PNG"));
-    await modal.locator("input").fill("/wallpapers");
-    await modal.locator("button.primary").click();
-    await page.locator("#wallpaperRow .wall-dir").waitFor();
-    assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { dir: "/wallpapers" });
-    assert.equal(await page.locator("#wallpaperRow .wall-dir").textContent(), "/wallpapers");
     assert.deepEqual(errors, []);
   });
 

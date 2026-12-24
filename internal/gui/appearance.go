@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -665,6 +663,7 @@ func appearanceRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, settingsState())
 	})
+	wallpaperDirRoutes(mux, w)
 }
 
 // setWallpaperOff hides or re-enables the saved background image while keeping
@@ -762,57 +761,6 @@ func expandWallpaperDir(raw string) (string, error) {
 	return filepath.Clean(dir), nil
 }
 
-// wallpaperDirImages lists regular PNG, JPEG, GIF and WebP files directly in
-// dir whose size fits maxWallpaper and whose leading bytes sniff as a
-// supported image type. Non-image files are filtered out.
-func wallpaperDirImages(dir string) ([]string, error) {
-	fi, err := os.Stat(dir)
-	if err != nil {
-		return nil, err
-	}
-	if !fi.IsDir() {
-		return nil, errors.New("that path isn't a folder")
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	var hdr [512]byte
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || strings.HasPrefix(name, ".") {
-			continue
-		}
-		if !wallpaperExts[strings.ToLower(filepath.Ext(name))] {
-			continue
-		}
-		full := filepath.Join(dir, name)
-		st, err := os.Stat(full)
-		if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxWallpaper {
-			continue
-		}
-		f, err := os.Open(full)
-		if err != nil {
-			continue
-		}
-		n, _ := io.ReadFull(f, hdr[:])
-		_ = f.Close()
-		if n <= 0 {
-			continue
-		}
-		if _, err := wallpaperType(hdr[:n]); err != nil {
-			continue
-		}
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	if len(names) == 0 {
-		return nil, errors.New("no PNG, JPEG, GIF or WebP images found in that folder")
-	}
-	return names, nil
-}
-
 // readRandomWallpaper picks a valid image from names in dir at random,
 // avoiding avoid when more than one image is available.
 func readRandomWallpaper(dir string, names []string, avoid string) (string, []byte, error) {
@@ -838,16 +786,8 @@ func readRandomWallpaper(dir string, names []string, avoid string) (string, []by
 		cands[idx] = cands[len(cands)-1]
 		cands = cands[:len(cands)-1]
 
-		f, err := os.Open(filepath.Join(dir, picked))
+		b, err := readWallpaperFile(dir, picked)
 		if err != nil {
-			continue
-		}
-		b, err := io.ReadAll(io.LimitReader(f, maxWallpaper+1))
-		_ = f.Close()
-		if err != nil {
-			continue
-		}
-		if _, err := wallpaperType(b); err != nil {
 			continue
 		}
 		return picked, b, nil
@@ -856,8 +796,8 @@ func readRandomWallpaper(dir string, names []string, avoid string) (string, []by
 }
 
 // setWallpaperDir validates raw as a folder containing supported images,
-// immediately picks one at random as the background, and saves the folder so
-// future opens pick a new image from it.
+// immediately picks one as the background (pickWallpaper), and saves the
+// folder so future opens pick a new image from it.
 func setWallpaperDir(raw string) error {
 	dir, err := expandWallpaperDir(raw)
 	if err != nil {
@@ -873,28 +813,20 @@ func setWallpaperDir(raw string) error {
 	if err != nil {
 		return err
 	}
-	avoid := ""
+	last := ""
 	if s.WallpaperDir == dir {
-		avoid = s.WallpaperFile
+		last = s.WallpaperFile
 	}
-	picked, b, err := readRandomWallpaper(dir, names, avoid)
+	picked, b, err := pickWallpaper(s.WallpaperOrder, dir, names, last)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
-		return err
-	}
-	if err := edit.WriteAtomic(settings.WallpaperPath(), b); err != nil {
-		return err
-	}
 	s.WallpaperDir = dir
-	s.WallpaperFile = picked
 	s.WallpaperOff = false
-	s.Wallpaper = max(time.Now().UnixMilli(), s.Wallpaper+1)
-	return settings.Save(s)
+	return wearWallpaper(s, picked, b)
 }
 
-// rotateWallpaperDir picks a fresh image from WallpaperDir when configured,
+// rotateWallpaperDir picks the next image from WallpaperDir when configured,
 // leaving any previous cached wallpaper untouched if the folder is missing or
 // currently empty.
 func rotateWallpaperDir() {
@@ -908,17 +840,9 @@ func rotateWallpaperDir() {
 	if err != nil {
 		return
 	}
-	picked, b, err := readRandomWallpaper(s.WallpaperDir, names, s.WallpaperFile)
+	picked, b, err := pickWallpaper(s.WallpaperOrder, s.WallpaperDir, names, s.WallpaperFile)
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
-		return
-	}
-	if err := edit.WriteAtomic(settings.WallpaperPath(), b); err != nil {
-		return
-	}
-	s.WallpaperFile = picked
-	s.Wallpaper = max(time.Now().UnixMilli(), s.Wallpaper+1)
-	_ = settings.Save(s)
+	_ = wearWallpaper(s, picked, b)
 }

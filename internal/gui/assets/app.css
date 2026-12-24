@@ -4282,6 +4282,54 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 .wall-pick .wall-thumb-x path { fill: none; stroke-linecap: round; }
 .wall-pick .wall-thumb-x .halo { stroke: rgba(0, 0, 0, .55); stroke-width: 4; }
 .wall-pick .wall-thumb-x .mark { stroke: #facc15; stroke-width: 2.2; }
+/* the background image folder (wallfolder.js): its path, how the next one is
+   picked, and the pictures, in tiles all one size whatever their shape */
+/* a column, not .ebody's grid: WebKit gave the pictures' row a height they
+   don't have, an empty strip over them */
+.modal .editor.framed.wall-folder > .ebody { display: flex; flex-direction: column; gap: 12px; }
+.modal .editor.wall-folder > .ebody > * { flex: none; align-self: stretch; min-width: 0; margin: 0; }
+.wall-folder [hidden] { display: none !important; }
+.wall-folder .wf-where, .wall-folder .wf-tools, .wall-folder .wf-order { display: flex; align-items: center; gap: 8px; }
+.wall-folder .wf-where > input { flex: 1; min-width: 0; }
+.wall-folder .wf-tools { flex-wrap: wrap; row-gap: 8px; }
+.wall-folder .wf-count { margin-right: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wall-folder .wf-next { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wall-folder .wf-none { padding: 40px 0; text-align: center; color: var(--muted); }
+.wall-folder .wf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 12px 10px; padding: 3px 3px 6px; }
+.wf-tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 5px; min-width: 0; }
+.wf-pic { display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--pill); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .12s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.wf-pic img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .16s ease; }
+.wf-pic img.in { opacity: 1; }
+.wf-pic:active { transform: scale(.98); }
+.wf-pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-tile.now .wf-pic { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.wf-tile.on .wf-pic img.in { opacity: .6; }
+.wf-pic.open { box-shadow: 0 0 0 1.5px var(--muted); }
+.wf-tile.now .wf-pic.open { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+.wf-name { overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 11.5px; line-height: 22px; color: var(--muted); }
+.wf-tile.now .wf-name { color: var(--fg); }
+.wf-rename { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.wall-folder .wf-rename input { flex: 1; min-width: 0; width: 100%; height: 22px; padding: 0 5px; font-size: 11.5px; }
+.wf-ext { flex: none; font-size: 11px; color: var(--faint); }
+/* its tick, in the picture's corner: on a pointer's hover, or while some
+   are picked; always where nothing hovers */
+.wf-tick { position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; color: transparent; background: rgba(0, 0, 0, .34); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .92); opacity: 0; transition: opacity .12s ease; }
+.wf-tile.on .wf-tick { color: #fff; background: var(--accent); }
+.wf-tile.on .wf-tick, .wf-grid.picking .wf-tick { opacity: 1; }
+.wf-tick:focus-visible { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .wf-tile:hover .wf-tick { opacity: 1; }
+  .wf-tile:not(.now):hover .wf-pic { box-shadow: 0 0 0 1.5px var(--muted); }
+}
+@media (hover: none) { .wf-tick { opacity: 1; } }
+/* the bar's first button starts where the pictures do */
+.wall-folder > .bar { flex-wrap: wrap; }
+.wall-folder > .bar > .text:not(.primary) { margin-left: -7px; margin-right: 7px; }
+@media (max-width: 560px) {
+  .wall-folder .wf-order { order: 1; flex: 1 0 100%; justify-content: space-between; }
+  .wall-folder > .bar > .text { padding-left: 7px; padding-right: 7px; }
+  .wall-folder > .bar > .text:not(.primary) { margin-right: 0; }
+}
 .pop.proto-menu { width: 262px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; gap: 1px; }
 .proto-menu .pm-head { padding: 6px 8px 5px; font-size: 11px; color: var(--muted); }
 /* the test's account menu: its accounts shown from its head, where one
@@ -6055,6 +6103,9 @@ body.window.mac .modal-grip { top: calc(-1 * var(--grip-h)); }
 .modal .dialog { display: flex; flex-direction: column; }
 .modal .editor.framed { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; min-height: 0; overflow: hidden; }
 .modal .editor.framed > .ebody {
+  /* full width though it starts with a field (.at-top, above, sets a
+     grid's row at its top; here it would narrow the body to its text) */
+  align-self: stretch;
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   display: grid; grid-template-columns: inherit; gap: 10px 14px; align-items: first baseline; padding: 14px 18px;
   /* each row at least as tall as what it holds, so a body taller than the

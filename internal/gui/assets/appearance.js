@@ -228,57 +228,14 @@ function wallShow(s) {
   return track;
 }
 
-function askWallpaperFolder(s) {
-  const ed = el("div", "editor restore-ask wall-dir-ask");
-  const head = el("div", "ehead");
-  head.append(el("b", "", t("Background image folder")));
-  ed.append(head);
-  ed.append(el("p", "lib-confirm", t("Pick a folder on the computer or container running magpie. Each time magpie opens, a random PNG, JPEG, GIF or WebP image from it is used as the background.")));
-  const inp = input(s.wallpaperDir || "", "/wallpapers");
-  const err = el("p", "editor-error", "");
-  ed.append(...field(t("Folder path"), inp), err);
-  const bar = el("div", "bar");
-  const go = el("button", "text primary", t("Save"));
-  go.type = "button";
-  const submit = async () => {
-    const dir = inp.value.trim();
-    if (!dir) {
-      err.textContent = t("Enter a folder path");
-      inp.focus();
-      return;
-    }
-    go.disabled = true;
-    go.classList.add("busy");
-    err.textContent = "";
-    try {
-      prefs = await writingPrefs(api("appearance/wallpaper", { dir }));
-      if (state) state.settings = prefs;
-      closeConfirmAsk();
-      applyPrefs(prefs);
-      renderSettings();
-    } catch (x) {
-      go.disabled = false;
-      go.classList.remove("busy");
-      err.textContent = x.message;
-    }
-  };
-  go.onclick = (e) => { e.stopPropagation(); submit(); };
-  inp.onkeydown = (e) => {
-    e.stopPropagation();
-    if (e.key === "Enter") { e.preventDefault(); submit(); }
-    else if (e.key === "Escape") cancelAsk();
-  };
-  const cancel = el("button", "text", t("Cancel"));
-  cancel.type = "button";
-  cancel.onclick = cancelAsk;
-  bar.append(el("span", "grow"), cancel, go);
-  ed.append(bar);
-  confirmAsk = ed;
-  openModal(ed);
-  $("#modal").classList.add("lib");
-  inp.focus(NO_SCROLL);
-  inp.select();
-}
+// a picture as base64 in JSON: the app's web view drops a File sent as the
+// body (wallfolder.js too)
+window.wallBase64 = async function (f) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
 
 function drawWallpaper(s) {
   const box = $("#wallpaperPick");
@@ -309,19 +266,39 @@ function drawWallpaper(s) {
     const f = file.files[0];
     if (!f) return;
     if (f.size > 16 << 20) { statusErr(new Error(t("A background image is 16 MB at most"))); return; }
-    // as base64 in JSON: the app's web view drops a File sent as the body
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    send({ data: btoa(bin) });
+    send({ data: await wallBase64(f) });
   };
-  const folder = el("button", "text", t("Choose folder"));
+  // the folder's pictures, in a dialog of their own (wallfolder.js); the app
+  // asks for the folder in the system's picker first
+  const folder = el("button", "text", t(s.wallpaperDir ? "Manage images" : "Choose folder"));
   folder.type = "button";
-  folder.onclick = () => (window.bootPrefs?.web ? askWallpaperFolder(s) : send({ chooseFolder: true }));
+  folder.onclick = async () => {
+    folder.disabled = true;
+    try {
+      const sheet = import("./wallfolder.js");
+      let at;
+      if (s.wallpaperDir || window.bootPrefs?.web) at = await api("appearance/folder");
+      else {
+        const r = await writingPrefs(api("appearance/folder", { choose: true }));
+        at = r.folder;
+        if (!at.dir) return; // the picker was closed
+        prefs = r.settings;
+        if (state) state.settings = prefs;
+        applyPrefs(prefs);
+        renderSettings();
+      }
+      await sheet;
+      wallpaperFolderSheet(at);
+    } catch (e) { statusErr(e); } finally { folder.disabled = false; }
+  };
   const choose = el("button", "text", t("Choose image"));
   choose.type = "button";
   choose.onclick = () => file.click();
-  if (!s.wallpaper) { box.replaceChildren(folder, choose, file); return; }
+  const remove = el("button", "text", t("Remove"));
+  remove.type = "button";
+  remove.onclick = () => send({ remove: true });
+  // a folder with no picture yet can still be opened, and let go
+  if (!s.wallpaper) { box.replaceChildren(folder, choose, ...(s.wallpaperDir ? [remove] : []), file); return; }
   const off = !!s.wallpaperOff;
   const wrap = el("span", "wall-thumb-wrap" + (off ? " off" : ""));
   wrap.setAttribute("role", "button");
@@ -364,8 +341,5 @@ function drawWallpaper(s) {
       toggleOff();
     }
   };
-  const remove = el("button", "text", t("Remove"));
-  remove.type = "button";
-  remove.onclick = () => send({ remove: true });
   box.replaceChildren(wallShow(s), wrap, folder, choose, remove, file);
 }

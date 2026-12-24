@@ -46,6 +46,8 @@ func revealPath(path string) error {
 	return nil
 }
 
+func hasTrash() bool { return true }
+
 // trashPath sends path to the Recycle Bin, the path in a variable rather
 // than in the script. Only a disk of this computer's own has one: from
 // anywhere else Windows would delete it for good.

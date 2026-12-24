@@ -67,3 +67,8 @@ func trashPath(path string) error {
 	}
 	return ran(Command(bin, "trash", "--", path))
 }
+
+func hasTrash() bool {
+	_, err := exec.LookPath("gio")
+	return err == nil
+}

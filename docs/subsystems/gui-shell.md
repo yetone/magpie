@@ -635,6 +635,37 @@ unsaved, and `gFoldTo` makes the fold's scroll (`foldInSight`, or
 `foldTo` without motion) bring the row's top to where the heading was.
 See `group-head-sticky.test.cjs`.
 
+### Background image folder
+
+Settings › General › Background image › Choose folder (Manage images once
+one is set) opens the folder's dialog, `window.wallpaperFolderSheet` in
+[`wallfolder.js`](../../internal/gui/assets/wallfolder.js), loaded on the
+first click. It shows the folder's pictures as thumbnails with their names,
+read again each time it opens. A click uses a picture; the tick, or a click
+with Shift, Command or Control, picks several. Rename and Delete are in the
+right-click menu, on F2 and Delete, and in the bar, since a phone has no
+right click. Import images copies pictures into the folder one after
+another, and Next image says whether the folder turns at random or by name
+(`WallpaperOrder`).
+
+The routes are in
+[`wallpaperdir.go`](../../internal/gui/wallpaperdir.go), under
+`/api/appearance/folder`:
+
+- Every name the page sends is looked up among the folder's own pictures
+  (`wallpaperDirFile`), so no request reaches another file, a folder in it
+  or a path outside it. A rename keeps the extension and never lands on
+  another file; an import is a picture by its bytes and takes a free name.
+- Delete uses the system's trash. Where there is none (`proc.HasTrash`, a
+  Docker container for one), or the trash refuses a picture, the dialog
+  asks again before it deletes for good.
+- Order by name is a person's (2 before 10), the same in the dialog and
+  when the picture turns.
+- The dialog's `.ebody` is a flex column. In the grid the other dialogs
+  use, WebKit gave the thumbnails' row more height than they have.
+
+See `wall-folder.test.cjs` and `wallpaperdir_test.go` (chen, 12-24).
+
 ### Routing key labels
 
 The request list, decision line and request story identify an API key by

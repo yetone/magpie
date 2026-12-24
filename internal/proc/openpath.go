@@ -41,6 +41,10 @@ func TrashPath(path string) error {
 	return trashPath(path)
 }
 
+// HasTrash is whether this system has a trash for TrashPath at all. A
+// single file can still be refused: a disk of its own may have none.
+func HasTrash() bool { return hasTrash() }
+
 // onDisk: path is absolute, so no opener takes it for an option or an
 // address, and there.
 func onDisk(path string) error {

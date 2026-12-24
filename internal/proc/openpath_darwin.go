@@ -7,9 +7,15 @@ func revealPath(path string) error { return ran(Command("/usr/bin/open", "-R", p
 
 // trashPath uses macOS's own trash command, there since macOS 14.
 func trashPath(path string) error {
-	const bin = "/usr/bin/trash"
-	if _, err := os.Stat(bin); err != nil {
+	if !hasTrash() {
 		return ErrNoTrash
 	}
-	return ran(Command(bin, path))
+	return ran(Command(trashBin, path))
+}
+
+const trashBin = "/usr/bin/trash"
+
+func hasTrash() bool {
+	_, err := os.Stat(trashBin)
+	return err == nil
 }
