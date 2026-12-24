@@ -1165,4 +1165,5 @@ func resetSent() {
 	sentFile.fresh, sentFile.lost = nil, true // the file is written whole, without what was let go of
 	sentFile.Unlock()
 	resetKept()
+	resetClean()
 }

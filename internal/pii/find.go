@@ -107,6 +107,22 @@ type boundedKey struct{}
 // IsBounded says whether ctx is Bounded.
 func IsBounded(ctx context.Context) bool { v, _ := ctx.Value(boundedKey{}).(bool); return v }
 
+// TellUnread is ctx for a caller that has to know whether every text was
+// read: v is set where a Find for it answers without that, an answer with
+// no error included (Bounded's, of texts an earlier request sent unread).
+func TellUnread(ctx context.Context, v *atomic.Bool) context.Context {
+	return context.WithValue(ctx, unreadKey{}, v)
+}
+
+type unreadKey struct{}
+
+// SayUnread says a text of ctx's Find was not read (TellUnread).
+func SayUnread(ctx context.Context) {
+	if v, _ := ctx.Value(unreadKey{}).(*atomic.Bool); v != nil {
+		v.Store(true)
+	}
+}
+
 // Full is ctx for a caller that needs every text read, not the early
 // answer for what an earlier request sent unread: a rule pack is asked
 // for all of its texts and fails closed if any is left.
@@ -333,6 +349,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 						err = errWontFit
 					} else if lenient {
 						err = nil // as before: nothing found in the rest
+						SayUnread(ctx)
 					}
 					if err != nil {
 						err = &Partial{Missing: len(miss), Of: len(texts), Err: err}

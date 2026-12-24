@@ -103,6 +103,8 @@ func optionsCtx(ctx context.Context) redact.Options {
 	o := redact.Options{Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords, WordsAnyCase: st.RedactWordsAnyCase, WordsWhole: st.RedactWordsWhole, Rules: st.RedactRules,
 		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape}
 	o.Route, _ = ctx.Value(routeKey{}).(string)
+	o.Unread = new(atomic.Bool)
+	ctx = pii.TellUnread(ctx, o.Unread)
 	if forced && !Wanted(st) {
 		o.Secrets, o.Personal = true, true
 		st.Redact, st.RedactPersonal = true, true
@@ -322,6 +324,9 @@ func model(ctx context.Context, m pii.Model, min float64, strict bool) redact.Mo
 		call, cancel := context.WithTimeout(call, wait)
 		defer cancel()
 		got, err := find(call, m, texts)
+		if err != nil {
+			pii.SayUnread(ctx)
+		}
 		var p *pii.Partial
 		switch {
 		case errors.As(err, &p):

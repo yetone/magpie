@@ -299,6 +299,36 @@ func TestBoundedAnswersBeforeItsBacklog(t *testing.T) {
 	}
 }
 
+// An answer that leaves some of the backlog unread has no error, and says
+// so to a caller that asked (TellUnread): redact would remember such a
+// text as one with nothing in it. An answer with every text read doesn't.
+func TestUnreadBacklogIsTold(t *testing.T) {
+	r := newReader(t, guardChunk)
+	var olds []string
+	for i := range 3 {
+		olds = append(olds, filler(fmt.Sprintf("old %d", i), 3000))
+	}
+	sent(t, r, olds)
+	texts := append(copyOf(olds), "Alice in Z's turn")
+	ask := func(ctx context.Context) bool {
+		var unread atomic.Bool
+		if _, err := r.find(TellUnread(ctx, &unread), texts); err != nil {
+			t.Fatal(err)
+		}
+		return unread.Load()
+	}
+	if !ask(Bounded(context.Background())) {
+		t.Error("nothing is said of the backlog left unread")
+	}
+	if ask(context.Background()) {
+		t.Error("a request that waited for all of it is told some is unread")
+	}
+	if ask(Bounded(context.Background())) {
+		t.Error("a request with every text read is told some is unread")
+	}
+	SayUnread(context.Background()) // nobody asked
+}
+
 // A request isn't held for text of its own the model won't read before
 // the request's bound, at the speed it reads at: it goes with the rules'
 // masking of what it adds, as at the bound, but at once, and the model

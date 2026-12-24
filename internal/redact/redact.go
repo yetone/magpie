@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 	"unsafe"
@@ -91,6 +92,12 @@ type Options struct {
 	// whose files or launcher changed (pii.Model's Generation) finds
 	// afresh what the old one found in a text sent before (sentSpans)
 	ModelGeneration string
+	// Unread is set by Model and ExtraModels, before they answer, where
+	// they answer without having read every text they were asked about:
+	// what they say of those is nothing yet, not that nothing is in them.
+	// Without it no message is remembered as having nothing in it while
+	// there is a model (cleanmemo.go).
+	Unread *atomic.Bool
 	// Route names where a request masked for a vendor may go (the gateway
 	// sets it: the providers a model, its fallbacks or a routing group's
 	// members are served by). A text sent on it before goes on it again
@@ -148,6 +155,9 @@ type Options struct {
 	at func(start, end int, h Hit)
 	// keys makes the keys of this request's texts (keystate.go)
 	keys *textKeys
+	// touched, where set, is set where something is found in a text,
+	// whatever becomes of it (cleanmemo.go)
+	touched *bool
 }
 
 // covers says o masks what a rule of category cat finds: "" are the
@@ -1523,6 +1533,9 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	if o.sent {
 		// the model was asked about raw
 		now := append(modelSpans(raw, o), pluginSpans(raw, o)...)
+		if len(now) > 0 {
+			o.touch()
+		}
 		kept := sentSpans(sentModel, raw, o, func() []span { return now })
 		learnLate(raw, now, kept, o, escaped)
 		found = append(found, kept...)
@@ -1531,6 +1544,9 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		found = append(found, modelSpans(raw, o)...) // the model was asked about raw
 		found = append(found, pluginSpans(raw, o)...)
 		found = append(found, knownSpans(s, o)...)
+	}
+	if len(found) > 0 {
+		o.touch()
 	}
 	if escaped {
 		found = inStrings(raw, outsideEscapes(raw, found))

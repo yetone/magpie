@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -111,4 +112,72 @@ func TestModelReadingLateKeepsTheSentPrefix(t *testing.T) {
 	if none, _ := (Masker{}).JSONHitsContext(context.Background(), body(turn1)); strings.Contains(string(none), name) {
 		t.Errorf("no route got the name as written: %s", none)
 	}
+}
+
+// A long conversation's messages are read once: the ones nothing was found
+// in are passed over with the next request (redact's cleanMemo), but only
+// once the model has read them, whatever stopped it before.
+func TestModelReadsOnlyWhatIsNew(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	if err := settings.Save(settings.Settings{Redact: true, RedactPersonal: true, RedactModelAuto: true, RedactModelName: pii.AstrLinkGuard}); err != nil {
+		t.Fatal(err)
+	}
+	m := &countingReader{slowReader: slowReader{fake: fake{installed: true}, name: "Fatima Rossi", read: map[string]bool{}}}
+	wasPicked, wasFetch, wasDisk := picked, fetch, onDisk
+	picked = func(settings.Settings) pii.Model { return m }
+	fetch = func(pii.Model, bool) {}
+	onDisk = func() bool { return true }
+	t.Cleanup(func() { picked, fetch, onDisk = wasPicked, wasFetch, wasDisk })
+
+	var ms []string
+	send := func(text string) int {
+		b, _ := json.Marshal(map[string]string{"role": "user", "content": text})
+		ms = append(ms, string(b))
+		m.asked = 0
+		Masker{}.JSONHitsContext(WithRoute(context.Background(), "reads-new"), []byte(`{"model":"m","messages":[`+strings.Join(ms, ",")+`]}`))
+		return m.asked
+	}
+	for i := range 40 {
+		b, _ := json.Marshal(map[string]string{"role": "user", "content": strconv.Itoa(i) + strings.Repeat(" of the talk", 90)})
+		ms = append(ms, string(b))
+	}
+	if n := send("first"); n != 41 {
+		t.Fatalf("the first request asked about %d texts, want 41", n)
+	}
+	if n := send("second"); n != 42 {
+		t.Errorf("asked about %d texts after an answer with none of them read, want 42", n)
+	}
+	// the one before left the 42nd unread
+	if n := send("third"); n != 43 {
+		t.Errorf("asked about %d texts after an answer that left one unread, want 43", n)
+	}
+	m.all = true
+	if n := send("fourth"); n != 44 {
+		t.Errorf("asked about %d texts after an answer that left one unread, want 44", n)
+	}
+	if n := send("fifth"); n != 1 {
+		t.Errorf("asked about %d texts with the rest read and nothing in them, want the new one", n)
+	}
+}
+
+// countingReader is a slowReader that counts the texts it is asked about,
+// and with all set reads each in time.
+type countingReader struct {
+	slowReader
+	asked int
+	all   bool
+}
+
+func (m *countingReader) Find(ctx context.Context, texts []string) ([][]redact.Found, error) {
+	m.asked += len(texts)
+	if m.all {
+		m.mu.Lock()
+		for _, s := range texts {
+			m.read[s] = true
+		}
+		m.mu.Unlock()
+	}
+	return m.slowReader.Find(ctx, texts)
 }
