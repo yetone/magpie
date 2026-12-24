@@ -246,3 +246,43 @@ func TestEndsInLabelMissesNone(t *testing.T) {
 		}
 	}
 }
+
+// The rules of a name in English before 为, 是 or ： are run only around the
+// marks such a name can stand before (namedBefore), and find what they found
+// around every one.
+func TestNamedBeforeMissesNone(t *testing.T) {
+	n := 0
+	for i, r := range append(append([]rule{}, rules...), markLabels...) {
+		if r.near == nil {
+			continue
+		}
+		src := r.re.String()
+		names := labelPhrases(src[:strings.Index(src, `[为為是]`)])
+		long := []string{"key", "pin", "PIN code", "the pin", "spring.datasource.app2.password", strings.Repeat("a", 90) + "_token"}
+		for k, name := range append(long, names...) {
+			for _, joint := range []string{"为", " 是 ", "：", " 為：", "是 ： ", "\"：\"", `\"：\"`, "'：“", "\t：", "：为 "} {
+				value := "k9mPq2v17x"
+				if k < len(long) {
+					value = strings.Repeat(value, 30) // more than is read past a mark
+				}
+				s := "先看：" + name + joint + value + "，下一个是别的"
+				every := r
+				every.near = nil
+				low := lowerASCII(s)
+				want, got := every.matches(s, low), r.matches(s, low)
+				n += len(want)
+				// after a long name more of the value can be read than before
+				if len(got) < len(want) || len(want) > 0 && (got[len(got)-1][0] != want[len(want)-1][0] || got[len(got)-1][1] < want[len(want)-1][1]) {
+					t.Errorf("rule %d, %q: found %v, want %v", i, s, got, want)
+				}
+			}
+		}
+	}
+	if n < 1000 {
+		t.Errorf("only %d matches looked at", n)
+	}
+	// a name longer than what is read before a mark, with no other mark near
+	if got := markedIn("spring.datasource.reporting.password：k9mPq2v17x"); len(got) != 1 || got[0] != "k9mPq2v17x" {
+		t.Errorf("after a long name: found %q", got)
+	}
+}

@@ -204,6 +204,9 @@ type rule struct {
 	// one of fold a match can be: the pattern is only run there, as one
 	// that takes its words in any case is slow over all of a long text
 	back, ahead int
+	// near, where set, says a match can have its fold marker at s[at]: the
+	// pattern isn't run around one where none can
+	near func(s string, at int) bool
 	// cat is what turns the rule on (Options.covers): "" the secrets
 	cat string
 	// field is a rule that takes a value after a field's name and = or :,
@@ -341,7 +344,7 @@ var rules = append([]rule{
 	// password = … and API_KEY: … in a config are the SECRET rule's above.
 	{kind: "SECRET", re: lazyre.New(`(?i)(?:` + secretNames.pattern() + `|pwd|api[ ]key|access[ ]key|secret[ ]key|key|\bpin(?:[ ]?code)?)` + quote +
 		`[ \t]*(?:[为為是][ \t]*[:：]?|：)[ \t]*(?:\\?["'“「])?(` + secretCh + `{3,}[A-Za-z0-9_\-/+=~!@#%^&*])`),
-		fold: cjkCopulas, back: 24, ahead: 260, at: keyAt, field: true},
+		fold: cjkCopulas, back: 24, ahead: 260, near: namedBefore, at: keyAt, field: true},
 
 	{kind: "EMAIL", re: lazyre.New(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), markers: []string{"@"}, bound: alnum + "_%+-", ok: realEmail, at: emailAt, cat: catPersonal},
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, may: digitRun(17), ok: chineseID, at: orderIDAt, cat: catPersonal},
@@ -2113,6 +2116,9 @@ func (r rule) matches(s, lower string) [][]int {
 			}
 			at := i + j
 			i = at + len(f)
+			if r.near != nil && !r.near(s, at) {
+				continue
+			}
 			// from the line's start, or from where a word starts no further
 			// back than back: what the pattern takes for the text's start is
 			// where a line or a word starts in s too. The line's start is
@@ -2122,12 +2128,18 @@ func (r rule) matches(s, lower string) [][]int {
 			start := max(0, at-r.back)
 			if nl := strings.LastIndexByte(s[start:at], '\n'); nl >= 0 {
 				start += nl + 1
-			} else if start > 0 {
+			} else if start > 0 && r.near == nil {
 				for start < at && (strings.IndexByte(alnum+"_.-", s[start-1]) >= 0 || s[start]&0xc0 == 0x80) {
 					start++
 				}
 				if start == at && strings.IndexByte(alnum+"_", s[at-1]) >= 0 {
 					continue // inside a longer word
+				}
+			} else {
+				// the name near has seen can end a longer word:
+				// spring.datasource.reporting.password：
+				for s[start]&0xc0 == 0x80 {
+					start++
 				}
 			}
 			wins = append(wins, [2]int{start, min(len(s), i+r.ahead)})
@@ -2151,6 +2163,30 @@ func (r rule) matches(s, lower string) [][]int {
 		}
 	}
 	return out
+}
+
+// namedBefore says a name of a secret in English can end right before the 为,
+// 是 or ： at s[at], as few of a Chinese text's do.
+func namedBefore(s string, at int) bool {
+	head := strings.TrimRight(s[max(0, at-64):at], " \t")
+	for _, c := range cjkCopulas {
+		if t, ok := strings.CutSuffix(head, c); ok { // 密钥为：
+			head = strings.TrimRight(t, " \t")
+			break
+		}
+	}
+	if t := strings.TrimRight(head, `"'`); len(head)-len(t) == 1 {
+		head = strings.TrimSuffix(t, `\`)
+	}
+	return head != "" && head[len(head)-1] < 0x80 && (endsInLabel(head) || endsInPin(head))
+}
+
+// endsInPin says s ends in pin, pincode or pin code.
+func endsInPin(s string) bool {
+	if n := len(s) - len("code"); n > 0 && strings.EqualFold(s[n:], "code") {
+		s = strings.TrimSuffix(s[:n], " ")
+	}
+	return len(s) >= 3 && strings.EqualFold(s[len(s)-3:], "pin")
 }
 
 // findAll are r's matches in s: each of them, or, for a rule that reads

@@ -56,7 +56,7 @@ var labelByte = func() (t [256]bool) {
 var markLabels = []rule{
 	{kind: "PASSWORD", re: cjkLabel(cjkPasswordNames), fold: lowerAll(cjkPasswordNames), back: 64, ahead: 40},
 	{kind: "SECRET", re: cjkLabel(cjkKeyNames), fold: lowerAll(cjkKeyNames), back: 64, ahead: 40},
-	{kind: "SECRET", re: lazyre.New(copulaLabel), fold: cjkCopulas, back: 24, ahead: 40},
+	{kind: "SECRET", re: lazyre.New(copulaLabel), fold: cjkCopulas, back: 24, ahead: 40, near: namedBefore},
 }
 
 // cjkLabel is cjkNamed up to where the value starts.
