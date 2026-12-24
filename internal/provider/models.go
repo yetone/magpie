@@ -2118,13 +2118,38 @@ func (p Provider) keyLists() (*keyLists, bool) {
 func (p Provider) ServesNone() bool { return p.NoModels && !p.picking() }
 
 // waitsForPicks is a provider whose every pick its list stopped listing
-// (Delisted, none left in Models) less than pickWait ago: none are served
-// until one comes back, not the vendor's whole list as for a provider
-// nothing was picked of. Past pickWait, or set aside with no time kept,
-// the picks are taken as gone for good and the list is served as if none
-// were picked; they still come back with a list that has them.
+// (Delisted, none left in Models) less than its picksWait ago: none are
+// served until one comes back, not the vendor's whole list as for a
+// provider nothing was picked of. Past that, or set aside with no time
+// kept, the picks are taken as gone for good and the list is served as if
+// none were picked; they still come back with a list that has them.
 func (p Provider) waitsForPicks() bool {
-	return !p.picking() && len(p.Delisted) > 0 && !p.DelistedAt.IsZero() && time.Since(p.DelistedAt) < pickWait
+	return !p.picking() && len(p.Delisted) > 0 && !p.DelistedAt.IsZero() && time.Since(p.DelistedAt) < p.picksWait()
+}
+
+// PicksAway are the picks a provider that serves none waits for
+// (waitsForPicks): what its row and its editor say isn't listed now. None
+// while any pick is served.
+func (p Provider) PicksAway() []string {
+	if !p.waitsForPicks() {
+		return nil
+	}
+	return slices.Clone(p.Delisted)
+}
+
+// DropAway gives up the picks p's list stopped listing, at the next Save:
+// the vendor's list, Best in family or Free only was asked for in their
+// place, and is served at once. A Save that says nothing of them keeps them
+// (delistedWith).
+func (p *Provider) DropAway() { p.Delisted, p.DelistedAt = []string{}, time.Time{} }
+
+// picksWait is how long p waits for its picks: pickWait, or relayPickWait
+// for a provider of the user's own.
+func (p Provider) picksWait() time.Duration {
+	if p.ownList() && !p.IsRemoteMagpie() {
+		return relayPickWait
+	}
+	return pickWait
 }
 
 // pickWait is how long a provider whose every pick left its list waits for
@@ -2134,6 +2159,15 @@ func (p Provider) waitsForPicks() bool {
 // none of the provider's models served is as long as the user is left
 // without them.
 const pickWait = time.Hour
+
+// relayPickWait is pickWait for a provider of the user's own, a relay or a
+// vendor by its key. A relay changes what it lists from hour to hour: glm-6.3
+// alone, then a lot of others without it, then it again (33333 on Discord).
+// Its list is read every few hours, so one read without the pick outlasted
+// an hour, and everything the relay listed was given to agents until the
+// next. A user who picked one of its models would rather have none than the
+// others, for a week; after it the model is taken as gone for good.
+const relayPickWait = 7 * 24 * time.Hour
 
 // Exposed lists the models magpie offers to agents for this provider: the
 // user's picks; else the preset's; else everything, when that is few, the
@@ -2568,7 +2602,8 @@ func (p Provider) PicksOf(avail []catalog.Model) []string {
 // toggles) was served the list as it was then, and never Haiku 5.5 when
 // models.dev listed it (wakaka on Discord, after 9b51428e). A model that
 // was listed and left unpicked stays left out, and so do new ones beside
-// picks that left any out. A subscription's picks saved before PickedFrom
+// picks that left any out, listed today or not (leftOut). A subscription's
+// picks saved before PickedFrom
 // was kept are taken to have held every model when they hold every one
 // released up to the newest of them, and a model released after it is the
 // new one. A provider of keys has no such rule: its picks without
@@ -2592,6 +2627,10 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 	picked := make(map[string]bool, len(picks))
 	for _, id := range picks {
 		picked[id] = true
+	}
+	partial := p.leftOut(picked)
+	if partial && !remote {
+		return picks
 	}
 	var isNew func(catalog.Model) bool
 	if p.PickedFrom != nil {
@@ -2621,7 +2660,6 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 		isNew = func(m catalog.Model) bool { return m.Released > newest }
 	}
 	var added, groups []string
-	partial := false
 	for _, m := range avail {
 		if picked[m.ID] {
 			continue
@@ -2642,6 +2680,23 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 		return picks
 	}
 	return p.newFirst(added, picks)
+}
+
+// leftOut says the picks left out a model the vendor listed when they were
+// saved, whether it lists that one today or not. Judged by today's list
+// alone, a relay that listed glm-6.3 and none of the others it had then
+// read as one whose every model was picked, and all it listed next came
+// beside the one pick (33333 on Discord). A pick its list dropped since
+// (Delisted) wasn't left out. The one model of a relay that listed one
+// counts as left out of: its editor offers no Select all for a list of one,
+// so its tick is that model, not every one.
+func (p Provider) leftOut(picked map[string]bool) bool {
+	if len(p.PickedFrom) == 1 && p.ownList() && !p.IsRemoteMagpie() {
+		return true
+	}
+	return slices.ContainsFunc(p.PickedFrom, func(id string) bool {
+		return !picked[id] && !slices.Contains(p.Delisted, id)
+	})
 }
 
 // RejectsTemperature reports whether the model is known to refuse

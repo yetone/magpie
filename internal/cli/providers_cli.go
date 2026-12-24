@@ -619,7 +619,9 @@ func notExposed(p provider.Provider) ([]string, string) {
 		}
 	}
 	why := "not picked"
-	if !p.Picking() && p.BestInFamily {
+	if away := p.PicksAway(); len(away) > 0 {
+		why = "only " + listSome(away, 6) + " picked, not in its list now"
+	} else if !p.Picking() && p.BestInFamily {
 		why = "best in family: an older one of its family"
 		// a family past the first 48 is left out whole (#9871,
 		// provider's bestMany)
@@ -1071,6 +1073,9 @@ func providerCmd(args []string) error {
 			}
 			groupsByModel := routingGroupsByModel(p.ID)
 			p.Models, p.NoModels, p.BestInFamily, p.FreeOnly = picks, none, best, free
+			if len(picks) == 0 {
+				p.DropAway() // all asks for the list, not for the picks it lacks now
+			}
 			p.ByHand = append(p.ByHand, namedPicks(p.ID, picks, rest[1:])...)
 			if err := provider.Save(*p); err != nil {
 				return err
@@ -1646,7 +1651,9 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		case "catalog":
 			p.Catalog = v
 		case "models":
-			p.Models = splitIDs(v, nil)
+			if p.Models = splitIDs(v, nil); len(p.Models) == 0 {
+				p.DropAway()
+			}
 			p.ByHand = append(p.ByHand, p.Models...) // named here, listed or not
 		case "website":
 			p.Website = v

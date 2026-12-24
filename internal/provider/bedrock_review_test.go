@@ -119,9 +119,9 @@ func TestBedrockPicksKeepTheirFirst(t *testing.T) {
 	}
 	// Mantle's list is AWS's own: only what the account may be refused goes after
 	mantle := Provider{ID: "m", Chat: "https://bedrock-mantle.us-west-2.api.aws/v1",
-		Models: []string{"anthropic.claude-opus-5-5"}, PickedFrom: []string{"anthropic.claude-opus-5-5"}}
-	want = []string{"anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-5", "anthropic.claude-opus-5-6"}
-	if got := mantle.PicksOf(modelsNamed("anthropic.claude-opus-5-6", "anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-5")); !slices.Equal(got, want) {
+		Models: []string{"anthropic.claude-opus-5-5", "anthropic.claude-haiku-5-5"}, PickedFrom: []string{"anthropic.claude-opus-5-5", "anthropic.claude-haiku-5-5"}}
+	want = []string{"anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-5", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-5-6"}
+	if got := mantle.PicksOf(modelsNamed("anthropic.claude-opus-5-6", "anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-5", "anthropic.claude-haiku-5-5")); !slices.Equal(got, want) {
 		t.Errorf("Mantle: %v, want %v", got, want)
 	}
 	relay := Provider{ID: "r", Chat: "https://relay.example.invalid/v1", Models: before, PickedFrom: before}

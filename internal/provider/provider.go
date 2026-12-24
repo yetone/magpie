@@ -1006,7 +1006,7 @@ type Provider struct {
 	Delisted []string `json:"delisted,omitempty"`
 	// DelistedAt is when the list left out the last pick still in Models,
 	// so that every pick is in Delisted: none is served until then and
-	// pickWait after it (waitsForPicks), and the list is served as if none
+	// picksWait after it (waitsForPicks), and the list is served as if none
 	// were picked from then on. A vendor takes a model off for good too:
 	// WorkBuddy AI's free deepseek-v4.1-flash, a Free plan account's one
 	// pick, left its list for hy3, and the account was served none
@@ -2104,9 +2104,10 @@ func sameStored(a, b Provider) bool {
 // delistedWith is what p.Delisted is saved as: what was set aside before,
 // as an editor sends none and couldn't show them to unpick, less what p
 // picks again; none after Select none, or the vendor's list picked in
-// place of picks (no picks saved over some).
+// place of picks (no picks saved over some, or those set aside given up,
+// DropAway), Best in family and Free only too.
 func delistedWith(p Provider, was *Provider) []string {
-	if p.ServesNone() || len(p.Models) == 0 && was != nil && len(was.Models) > 0 {
+	if p.ServesNone() || len(p.Models) == 0 && (p.BestInFamily || p.FreeOnly || was != nil && len(was.Models) > 0) {
 		return nil
 	}
 	d := p.Delisted
@@ -2197,6 +2198,9 @@ func delistedAtWith(p Provider, was *Provider) time.Time {
 // when the picks were saved before are kept too: a model the user saw and
 // left unpicked isn't new when the list that left it out for a while has it
 // again (an Our Free Model channel not read yet when the picks were saved).
+// So is one left unpicked before when the same picks are saved again: an
+// editor's Save of a new name, made while a relay lists less, says nothing
+// of it (33333 on Discord).
 // A list short of no pick is taken as it is: what it left out and lists
 // again later is new (TestClaudePicksOfEveryModelTakeOnesListedSince). A
 // provider of keys saved before PickedFrom was kept is given it at its next
@@ -2228,9 +2232,11 @@ func listedWith(p Provider, was *Provider, picked bool) []string {
 		// no list read now says nothing of what the user saw
 		return was.PickedFrom
 	}
-	if was != nil && len(ids) > 0 && len(delistedWith(p, was)) > 0 {
+	if was != nil && len(ids) > 0 {
+		short := len(delistedWith(p, was)) > 0
 		for _, id := range was.PickedFrom {
-			if !slices.Contains(ids, id) {
+			left := same && !slices.Contains(was.Models, id) && !slices.Contains(was.Delisted, id)
+			if (short || left) && !slices.Contains(ids, id) {
 				ids = append(ids, id)
 			}
 		}

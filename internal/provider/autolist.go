@@ -105,9 +105,17 @@ const LiveFilterEvery = "6h"
 // it only when told.
 const KeptListEvery = "6h"
 
+// AwayListEvery is how often, as RefreshEvery writes it, the gateway
+// fetches the list of a provider of the user's own that serves nothing
+// while its picks are off the list (waitsForPicks), when its user set no
+// RefreshEvery: a relay that lists glm-6.3 again is given back within the
+// half hour, not at the next KeptListEvery (33333 on Discord).
+const AwayListEvery = "30m"
+
 // RefreshSchedule is the schedule the provider's list is fetched on, as
 // written: its user's, or else a Remote magpie's default
-// (RemoteMagpieEvery), a live filter's (LiveFilterEvery), an OpenCode
+// (RemoteMagpieEvery), one whose picks are all off its list's
+// (AwayListEvery), a live filter's (LiveFilterEvery), an OpenCode
 // Go or Zen provider's (OpenCodeListEvery), one whose list holds the
 // window its user set (HeldListEvery, list_holds_window.go) or any other
 // whose list was fetched (KeptListEvery). "off" as its user set it, and
@@ -120,6 +128,8 @@ func (p Provider) RefreshSchedule() string {
 		switch {
 		case p.IsRemoteMagpie():
 			return RemoteMagpieEvery
+		case p.waitsForPicks():
+			return AwayListEvery
 		case p.followsByRule():
 			return LiveFilterEvery
 		case p.openCodeCatalog() != "":
