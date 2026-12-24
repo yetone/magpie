@@ -103,7 +103,7 @@ var iconClient = guardClient
 func guardClient() *http.Client {
 	c := *http.DefaultClient
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	dial := t.DialContext
+	dial := netguard.Dial(t.DialContext)
 	var proxies sync.Map // host:port of the proxies this client was sent to
 	if proxy := t.Proxy; proxy != nil {
 		t.Proxy = func(req *http.Request) (*url.URL, error) {
@@ -132,7 +132,7 @@ func guardClient() *http.Client {
 // for a fetch the proxy will make. A name that doesn't resolve
 // here is left to the proxy, which may be the only way to reach it.
 func publicHost(ctx context.Context, host string) error {
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	ips, err := netguard.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil
 	}
@@ -186,7 +186,7 @@ func publicDial(ctx context.Context, dial func(context.Context, string, string) 
 	if err != nil {
 		return nil, err
 	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	ips, err := netguard.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, err
 	}

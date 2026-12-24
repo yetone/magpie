@@ -18,6 +18,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/wslrun"
 )
@@ -43,7 +44,7 @@ var reachProbe = realReachProbe
 func realReachProbe(base string) bool {
 	// a certificate magpie made itself isn't one this computer trusts, and
 	// whether something answers is all that is asked here
-	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DialContext: netguard.Dial(nil)}}
 	res, err := c.Get(strings.TrimSuffix(base, "/") + "/v1/models")
 	if err != nil {
 		return false

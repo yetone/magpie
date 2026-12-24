@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -137,6 +138,9 @@ func onTailnet(ip net.IP) bool {
 
 // remoteLookup resolves a name as the window will; a var for tests.
 var remoteLookup = func(host string) ([]net.IP, error) {
+	if err := netguard.Held(host); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	return net.DefaultResolver.LookupIP(ctx, "ip", host)

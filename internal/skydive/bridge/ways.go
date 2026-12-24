@@ -14,6 +14,7 @@ import (
 
 	"github.com/pion/transport/v5/packetio"
 
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/skydive/relay"
 )
 
@@ -170,7 +171,11 @@ func openDoor(at netip.Addr) (*door, error) {
 	if err != nil {
 		return nil, err
 	}
-	send := func(p []byte, to netip.AddrPort) { _, _ = conn.WriteToUDPAddrPort(p, to) }
+	send := func(p []byte, to netip.AddrPort) {
+		if netguard.HeldAddrPort(to) == nil {
+			_, _ = conn.WriteToUDPAddrPort(p, to)
+		}
+	}
 	where := conn.LocalAddr().(*net.UDPAddr).AddrPort()
 	return &door{at: at, conn: conn, checks: newChecks(netip.AddrPortFrom(where.Addr().Unmap(), where.Port()), send)}, nil
 }
@@ -307,9 +312,7 @@ func (b *Bridge) stream(f *far) error {
 	defer cancel()
 	open := b.o.Dial
 	if open == nil {
-		open = func(ctx context.Context, addr string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-		}
+		open = func(ctx context.Context, addr string) (net.Conn, error) { return netguard.Dial(nil)(ctx, "tcp", addr) }
 	}
 	conn, err := open(dial, f.Addr)
 	if err != nil {

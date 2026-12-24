@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 // A restart to update hands the gateway over rather than ending it
@@ -125,6 +127,9 @@ func sameAddr(a net.Addr, addr string) bool {
 	ips := []net.IP{net.ParseIP(host)}
 	if ips[0] == nil {
 		// a name (localhost): any of its addresses
+		if netguard.Held(host) != nil {
+			return false
+		}
 		var err error
 		if ips, err = net.LookupIP(host); err != nil {
 			return false

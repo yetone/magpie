@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 // clientOf is the other computer req came from, for the Routing page's
@@ -141,6 +143,9 @@ func cleanHostName(n string) string {
 // of itself over multicast DNS (a Mac, Linux with Avahi), asked of it
 // alone, on its own port 5353, rather than of the whole network.
 func lookClientName(ctx context.Context, a netip.Addr) string {
+	if netguard.Held(a.String()) != nil {
+		return ""
+	}
 	if ns, err := net.DefaultResolver.LookupAddr(ctx, a.String()); err == nil {
 		for _, n := range ns {
 			if n = cleanHostName(n); n != "" {
@@ -170,8 +175,7 @@ func mdnsName(ctx context.Context, a netip.Addr) string {
 	if err != nil {
 		return ""
 	}
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "udp", netip.AddrPortFrom(a, 5353).String())
+	conn, err := netguard.Dial(nil)(ctx, "udp", netip.AddrPortFrom(a, 5353).String())
 	if err != nil {
 		return ""
 	}

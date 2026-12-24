@@ -31,17 +31,8 @@ func dialTCP(ctx context.Context, wait time.Duration, addr string) (net.Conn, er
 // (resolveTLS), as well as a vendor's. A dial that isn't a net.Dialer's own
 // is left as it is: a test's, which takes a vendor's name to its server.
 func held(t *http.Transport) {
-	dial := t.DialContext
-	if dial == nil {
-		dial = (&net.Dialer{}).DialContext
-	} else if reflect.ValueOf(dial).Pointer() != dialerDial {
-		return
-	}
-	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if err := netguard.Held(addr); err != nil {
-			return nil, err
-		}
-		return dial(ctx, network, addr)
+	if t.DialContext == nil || reflect.ValueOf(t.DialContext).Pointer() == dialerDial {
+		t.DialContext = netguard.Dial(t.DialContext)
 	}
 }
 

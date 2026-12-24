@@ -1,6 +1,11 @@
 package netguard
 
-import "sync/atomic"
+import (
+	"context"
+	"net"
+	"net/netip"
+	"sync/atomic"
+)
 
 var hold atomic.Pointer[func(addr string) error]
 
@@ -29,4 +34,39 @@ func Held(addr string) error {
 		return (*f)(addr)
 	}
 	return nil
+}
+
+// HeldAddrPort is Held for a packet's address, spelled out only where
+// something is held: it is asked once a packet.
+func HeldAddrPort(at netip.AddrPort) error {
+	if hold.Load() == nil {
+		return nil
+	}
+	return Held(at.String())
+}
+
+// Dial is dial (nil: a plain net.Dialer's) without the addresses Hold
+// refuses, for a connection of magpie's own. A transport given it speaks
+// HTTP/2 only with ForceAttemptHTTP2, as with any dial but its default.
+func Dial(dial func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if err := Held(addr); err != nil {
+			return nil, err
+		}
+		return dial(ctx, network, addr)
+	}
+}
+
+// LookupIPAddr asks the system's resolver for host's addresses, unless
+// Hold refuses the name; one that is an address already asks nobody.
+func LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if _, err := netip.ParseAddr(host); err != nil {
+		if err := Held(host); err != nil {
+			return nil, err
+		}
+	}
+	return net.DefaultResolver.LookupIPAddr(ctx, host)
 }

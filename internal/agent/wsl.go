@@ -2681,6 +2681,9 @@ var wslViaCandidates = func() []string {
 // another process looks for new vias every 3s. A var for the tests.
 var wslViaListening = func(ip string) bool {
 	addr := net.JoinHostPort(ip, gateway.Port())
+	if netguard.Held(addr) != nil {
+		return false
+	}
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
 		if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 			c.Close()

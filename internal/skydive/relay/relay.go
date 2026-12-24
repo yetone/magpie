@@ -24,6 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 const (
@@ -414,9 +416,9 @@ func (r *Relay) dial(to far) (net.Conn, error) {
 		if r.o.Dial != nil {
 			return r.o.Dial(ctx, to.addr)
 		}
-		return (&net.Dialer{}).DialContext(ctx, "tcp", to.addr)
+		return netguard.Dial(nil)(ctx, "tcp", to.addr)
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "udp", to.addr)
+	conn, err := netguard.Dial(nil)(ctx, "udp", to.addr)
 	if u, ok := conn.(*net.UDPConn); ok {
 		_ = u.SetReadBuffer(1 << 20)
 		_ = u.SetWriteBuffer(1 << 20)

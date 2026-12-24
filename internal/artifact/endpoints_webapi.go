@@ -153,10 +153,13 @@ func newEndpointFetchClient(allowedOrigins []string) (*http.Client, func(*http.R
 		return nil
 	}
 
-	dialer := &net.Dialer{Timeout: 8 * time.Second}
+	dial := netguard.Dial((&net.Dialer{Timeout: 8 * time.Second}).DialContext)
 	safeDial := func(dctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
+			return nil, err
+		}
+		if err := netguard.Held(addr); err != nil {
 			return nil, err
 		}
 		// each answer is dialled by address, so nothing resolves twice
@@ -170,7 +173,7 @@ func newEndpointFetchClient(allowedOrigins []string) (*http.Client, func(*http.R
 		}
 		var lastErr error
 		for _, a := range addrs {
-			c, derr := dialer.DialContext(dctx, network, net.JoinHostPort(a.Unmap().String(), port))
+			c, derr := dial(dctx, network, net.JoinHostPort(a.Unmap().String(), port))
 			if derr == nil {
 				return c, nil
 			}

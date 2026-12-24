@@ -42,6 +42,7 @@ import (
 	"github.com/pion/sctp"
 	"github.com/pion/srtp/v3"
 
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/skydive/relay"
 )
 
@@ -300,7 +301,7 @@ func (b *Bridge) reach(to []relay.Far) {
 			}
 			f.udp = netip.AddrPortFrom(at.Addr().Unmap(), at.Port())
 			udp := b.udp.to(f.udp.Addr())
-			if udp == nil {
+			if udp == nil || netguard.HeldAddrPort(f.udp) != nil {
 				continue
 			}
 			f.way = &way{name: t.String(), send: func(p []byte) {

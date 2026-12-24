@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 // A LazyCat (懒猫微服) app's container is on a bridge network of the box's
@@ -99,7 +101,7 @@ func (c *cachedLookup) get() []net.IP {
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, c.name)
+	addrs, err := netguard.LookupIPAddr(ctx, c.name)
 	var ips []net.IP
 	for _, a := range addrs {
 		ips = append(ips, a.IP)

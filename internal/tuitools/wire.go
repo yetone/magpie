@@ -12,6 +12,7 @@ package tuitools
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 // bodyMost is the most of a body either end reads.
@@ -40,7 +43,7 @@ func post(rawURL string, body []byte) (int, []byte, error) {
 	if u.Port() == "" {
 		addr = net.JoinHostPort(u.Hostname(), "80")
 	}
-	c, err := (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).Dial("tcp", addr)
+	c, err := netguard.Dial((&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext)(context.Background(), "tcp", addr)
 	if err != nil {
 		return 0, nil, err
 	}

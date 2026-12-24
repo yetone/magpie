@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 // A host on the user's own network — another computer's magpie (a Remote
@@ -22,7 +24,7 @@ import (
 
 // lanLookup resolves a name to its addresses; tests replace it.
 var lanLookup = func(ctx context.Context, host string) ([]net.IPAddr, error) {
-	return net.DefaultResolver.LookupIPAddr(ctx, host)
+	return netguard.LookupIPAddr(ctx, host)
 }
 
 // lanWait is how long a name is looked up for before it is taken as not

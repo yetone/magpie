@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -246,7 +247,7 @@ func realProxyProbe(base, proxy string) bool {
 	if strings.HasPrefix(strings.ToLower(p.Scheme), "socks") {
 		p.Scheme = "http"
 	}
-	c := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(p)}}
+	c := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(p), DialContext: netguard.Dial(nil), ForceAttemptHTTP2: true}}
 	u, nonce := selfAsk(base)
 	res, err := c.Get(u)
 	if err != nil {

@@ -324,7 +324,7 @@ func proofAt(at string) string {
 // dialable dialled it (no proxy), and follows no redirect.
 var proveClient = func() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = nil
+	t.Proxy, t.DialContext = nil, netguard.Dial(t.DialContext)
 	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }()
 
