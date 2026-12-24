@@ -48,6 +48,10 @@ import (
 //     known_marketplaces.json, and turned on in cowork_settings.json. A
 //     copy is magpie's by its mark (.magpie-plugin); one of the user's own
 //     under that name is never touched.
+//   - Antigravity, through agy's `agy plugin install <folder>` (1.5.6 and
+//     later), which turns a Claude Code plugin into its own and copies it
+//     to ~/.gemini/config/plugins/<name>, where the app reads it too. It is
+//     magpie's by the same mark (plugin_native_agy.go).
 //
 // Every other agent gets the parts as before. A plugin is given whole
 // only as it came: one whose parts the user took out one by one, a Pi
@@ -235,7 +239,7 @@ type nativeLane struct {
 func nativeLanes(all []*Target) []*nativeLane {
 	var out []*nativeLane
 	for _, a := range detected() {
-		if a.WSL != "" || a.ID != "claude" && a.ID != "codex" {
+		if a.WSL != "" || a.ID != "claude" && a.ID != "codex" && !agyPlugs(a) {
 			continue
 		}
 		bin := nativeBin(a)
@@ -243,6 +247,8 @@ func nativeLanes(all []*Target) []*nativeLane {
 		case bin == "":
 		case a.ID == "claude":
 			out = append(out, claudeLane(a, bin))
+		case a.ID == "agy":
+			out = append(out, agyLane(a, bin))
 		default:
 			out = append(out, codexLane(a, bin))
 		}
@@ -289,7 +295,7 @@ func (l *Library) nativeWants(lanes []*nativeLane) (map[string]map[string]*Plugi
 func (l *Library) nativeFor(id string) []*Plugin {
 	var out []*Plugin
 	for _, b := range l.Plugins {
-		if !b.Off && slices.Contains(b.Agents, id) && l.nativeWhole(b) {
+		if !b.Off && b.nativeTo(id) && l.nativeWhole(b) {
 			out = append(out, b)
 		}
 	}
@@ -497,7 +503,7 @@ func (l *Library) kickNative() {
 		// no delivery yet, and so no lanes to compare: a plugin imported
 		// by a command before magpie's first sync
 		if slices.ContainsFunc(l.Plugins, func(b *Plugin) bool {
-			return !b.Off && slices.ContainsFunc(b.Agents, nativeAgent) && l.nativeWhole(b)
+			return !b.Off && (slices.ContainsFunc(b.Agents, nativeAgent) || b.nativeTo("agy")) && l.nativeWhole(b)
 		}) {
 			resync("a plugin change")
 		}
@@ -531,8 +537,10 @@ func nativeGiven() map[string][]string {
 			continue
 		}
 		for name := range given {
-			if !slices.Contains(out[name], id) {
-				out[name] = append(out[name], id)
+			for _, id := range nativeIDs(id) {
+				if !slices.Contains(out[name], id) {
+					out[name] = append(out[name], id)
+				}
 			}
 		}
 	}
@@ -546,7 +554,8 @@ func nativeGiven() map[string][]string {
 // installed in its own plugin system, for one step of a sync, as
 // claudeAside does for Claude Code: the returned func puts each back.
 // Codex's skills, servers and hooks; Desktop's skills alone, as its
-// servers are its chats' too.
+// servers are its chats' too, and Antigravity's, whose servers magpie
+// gives it apart from the plugin.
 func (l *Library) nativeAside(t *Target) func() {
 	if t == nil || t.Agent == nil || len(l.Plugins) == 0 {
 		return func() {}
@@ -559,15 +568,20 @@ func (l *Library) nativeAside(t *Target) func() {
 		names = codexMagpiePlugins(t.Agent.Dir)
 	case t.Desktop != nil && (id == "claude-desktop" || id == agent.DesktopTwinID):
 		names, skillsOnly = coworkMagpiePlugins(t.Desktop), true
+	case (id == "agy" || id == "antigravity") && t.Agent.WSL == "":
+		names, skillsOnly = agyMagpiePlugins(), true
 	}
 	if len(names) == 0 {
 		return func() {}
 	}
 	var undo []func()
+	// both of Antigravity's: its skills folder is one, and a skill the other
+	// is given would stay in it
+	ids := nativeIDs(id)
 	take := func(agents *[]string) {
-		if slices.Contains(*agents, id) {
+		if slices.ContainsFunc(*agents, func(a string) bool { return slices.Contains(ids, a) }) {
 			old := *agents
-			*agents = slices.DeleteFunc(slices.Clone(old), func(a string) bool { return a == id })
+			*agents = slices.DeleteFunc(slices.Clone(old), func(a string) bool { return slices.Contains(ids, a) })
 			undo = append(undo, func() { *agents = old })
 		}
 	}

@@ -1890,6 +1890,10 @@ func (l *Library) pluginsView() []PluginView {
 	given := nativeGiven()
 	for _, b := range l.Plugins {
 		v := PluginView{Plugin: b, Dir: pluginDir(b.Name), Check: lastPluginCheck(b.Name), Native: given[b.Name], whole: l.nativeWhole(b)}
+		// of Antigravity's two, only the one it is given to is named
+		v.Native = slices.DeleteFunc(v.Native, func(id string) bool {
+			return len(nativeIDs(id)) > 1 && !slices.Contains(b.Agents, id)
+		})
 		if id := natives[b.Name]; slices.Contains(b.Agents, "claude") && !strings.HasSuffix(id, "@"+nativeMarket) {
 			// magpie's own install of it is Native's
 			v.ClaudeNative = id
