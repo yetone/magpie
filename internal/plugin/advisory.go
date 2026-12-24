@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -86,12 +87,18 @@ var (
 	advisoryInTests = false
 	// how long a clean answer stands; a flagged one stands for good
 	advisoryCleanFor = time.Hour
-	// how long each source has. GitHub's time starts once npm's is over:
-	// with one deadline over both, an npm that never answered left GitHub
-	// none, and a network that reaches GitHub alone installed nothing
-	// (gstory on Discord)
+	// how long each source has: with one deadline over both, an npm that
+	// never answered left GitHub none, and a network that reaches GitHub
+	// alone installed nothing (gstory on Discord)
 	advisoryNPMFor    = 10 * time.Second
 	advisoryGitHubFor = 15 * time.Second
+	// how long npm's own is asked alone. One silent for longer has GitHub
+	// asked beside it (Wayne90760587 on X); one that answers, as it mostly
+	// does well before, spends none of GitHub's 60 an hour
+	advisoryHeadStart = 3 * time.Second
+	// how long after a connection that failed the source is asked again,
+	// once
+	advisoryAgainAfter = 500 * time.Millisecond
 )
 
 const bulkPath = "/-/npm/v1/security/advisories/bulk"
@@ -180,13 +187,36 @@ func CheckVersion(ctx context.Context, name, version string) error {
 	return nil
 }
 
-// askAdvisories asks each package's registry's bulk endpoint, then npm's
-// own for the ones a registry of the user's in npm's place couldn't say,
-// then GitHub for what is left: what is flagged, and why each package
-// none could say is unknown. Each registry has advisoryNPMFor, and GitHub
-// advisoryGitHubFor for all it is asked, within ctx.
+// advisoryAnswer is what asking the advisories came to: the packages
+// flagged, and why each one that couldn't be said is unknown. A package
+// asked of and in neither is clean.
+type advisoryAnswer struct {
+	flagged map[string]Malware
+	unknown map[string]error
+}
+
+// or is a and b together, both asked of the same packages: what either
+// flagged is flagged, whatever the other said, and only what neither
+// could say is unknown.
+func (a advisoryAnswer) or(b advisoryAnswer) advisoryAnswer {
+	out := advisoryAnswer{map[string]Malware{}, map[string]error{}}
+	maps.Copy(out.flagged, a.flagged)
+	maps.Copy(out.flagged, b.flagged)
+	for n, why := range a.unknown {
+		if also := b.unknown[n]; also != nil {
+			out.unknown[n] = fmt.Errorf("%w; %w", why, also)
+		}
+	}
+	return out
+}
+
+// askAdvisories asks each package's registry's bulk endpoint, npm's own
+// for the ones a registry of the user's in npm's place couldn't say, and
+// GitHub for what npm's own is silent on: what is flagged, and why each
+// package none could say is unknown. A registry of the user's has
+// advisoryNPMFor to itself, for its packages' names go to nobody else
+// while it may still say; the rest is askNPMAndGitHub's.
 func askAdvisories(ctx context.Context, want map[string]string) (map[string]Malware, map[string]error) {
-	flagged, unknown := map[string]Malware{}, map[string]error{}
 	// by the endpoint each package's registry has, as npm audit asks it
 	type group struct {
 		url, token string
@@ -209,42 +239,110 @@ func askAdvisories(ctx context.Context, want map[string]string) (map[string]Malw
 		}
 		g.want[n] = v
 	}
-	left := map[string]error{} // what no registry could say, and why
-	ask := func(g *group) bool {
-		start := time.Now()
-		nctx, cancel := context.WithTimeout(ctx, advisoryNPMFor)
-		got, err := askBulk(nctx, g.url, g.token, g.want)
-		cancel()
-		if err != nil {
-			log.Printf("plugins: npm's advisories (%s) didn't answer: %v", g.url, err)
-			why := unsaidBy(ctx, g.url, start, err)
-			for n := range g.want {
-				if left[n] != nil {
-					left[n] = fmt.Errorf("%w; %w", left[n], why)
-				} else {
-					left[n] = why
-				}
-			}
-			return false
-		}
-		for n := range g.want {
-			delete(left, n)
-		}
-		maps.Copy(flagged, got)
-		return true
-	}
+	answers := make(chan advisoryAnswer, len(groups))
 	for _, g := range groups {
-		if !ask(g) && g.inNPMsPlace && g.url != advisoryBulk {
-			ask(&group{url: advisoryBulk, want: g.want})
+		go func() {
+			if g.url == advisoryBulk {
+				answers <- askNPMAndGitHub(ctx, g.want)
+				return
+			}
+			a := askRegistry(ctx, g.url, g.token, g.want)
+			switch {
+			case len(a.unknown) == 0:
+			case g.inNPMsPlace:
+				a = a.or(askNPMAndGitHub(ctx, g.want))
+			default:
+				a = a.or(askGitHub(ctx, g.want))
+			}
+			answers <- a
+		}()
+	}
+	flagged, unknown := map[string]Malware{}, map[string]error{}
+	for range groups {
+		a := <-answers
+		maps.Copy(flagged, a.flagged)
+		maps.Copy(unknown, a.unknown)
+	}
+	return flagged, unknown
+}
+
+// askNPMAndGitHub asks npm's own bulk endpoint, and GitHub when npm
+// couldn't say or has said nothing for advisoryHeadStart. The first to say
+// of every package is who is heard, with what the other has flagged by
+// then; the other is left.
+func askNPMAndGitHub(ctx context.Context, want map[string]string) advisoryAnswer {
+	ctx, leave := context.WithCancel(ctx)
+	var asking sync.WaitGroup
+	defer asking.Wait()
+	defer leave()
+	npm, github := make(chan advisoryAnswer, 1), make(chan advisoryAnswer, 1)
+	asking.Go(func() { npm <- askRegistry(ctx, advisoryBulk, "", want) })
+	besideIt := sync.OnceFunc(func() {
+		asking.Go(func() { github <- askGitHub(ctx, want) })
+	})
+	headStart := time.NewTimer(advisoryHeadStart)
+	defer headStart.Stop()
+	var fromNPM, fromGitHub *advisoryAnswer
+	for {
+		select {
+		case a := <-npm:
+			fromNPM = &a
+		case a := <-github:
+			fromGitHub = &a
+		case <-headStart.C:
+			besideIt()
+			continue
+		}
+		// the other's too, when it is in: a select takes either
+		select {
+		case a := <-npm:
+			fromNPM = &a
+		case a := <-github:
+			fromGitHub = &a
+		default:
+		}
+		switch {
+		case fromNPM != nil && fromGitHub != nil:
+			return fromNPM.or(*fromGitHub)
+		case fromNPM != nil && len(fromNPM.unknown) == 0:
+			return *fromNPM
+		case fromGitHub != nil && len(fromGitHub.unknown) == 0:
+			return *fromGitHub
+		case fromNPM != nil:
+			besideIt()
 		}
 	}
-	if len(left) == 0 {
-		return flagged, unknown
+}
+
+// askRegistry asks one registry's bulk endpoint within advisoryNPMFor. It
+// says of all of want or of none.
+func askRegistry(ctx context.Context, u, token string, want map[string]string) advisoryAnswer {
+	start := time.Now()
+	nctx, cancel := context.WithTimeout(ctx, advisoryNPMFor)
+	defer cancel()
+	got, err := connectedOnceMore(nctx, func() (map[string]Malware, error) { return askBulk(nctx, u, token, want) })
+	if err == nil {
+		return advisoryAnswer{flagged: got}
 	}
+	if ctx.Err() == nil {
+		log.Printf("plugins: npm's advisories (%s) didn't answer: %v", u, err)
+	}
+	a := advisoryAnswer{unknown: map[string]error{}}
+	why := unsaidBy(ctx, u, start, err)
+	for n := range want {
+		a.unknown[n] = why
+	}
+	return a
+}
+
+// askGitHub asks GitHub's advisory database within advisoryGitHubFor,
+// gitHubAffects packages a request.
+func askGitHub(ctx context.Context, want map[string]string) advisoryAnswer {
 	start := time.Now()
 	gctx, cancel := context.WithTimeout(ctx, advisoryGitHubFor)
 	defer cancel()
-	for names := range slices.Chunk(slices.Sorted(maps.Keys(left)), gitHubAffects) {
+	a := advisoryAnswer{map[string]Malware{}, map[string]error{}}
+	for names := range slices.Chunk(slices.Sorted(maps.Keys(want)), gitHubAffects) {
 		some := map[string]string{}
 		for _, n := range names {
 			some[n] = want[n]
@@ -253,13 +351,32 @@ func askAdvisories(ctx context.Context, want map[string]string) (map[string]Malw
 		if err != nil {
 			why := unsaidBy(ctx, advisoryGitHub, start, err)
 			for _, n := range names {
-				unknown[n] = fmt.Errorf("%w; %w", left[n], why)
+				a.unknown[n] = why
 			}
 			continue
 		}
-		maps.Copy(flagged, got)
+		maps.Copy(a.flagged, got)
 	}
-	return flagged, unknown
+	return a
+}
+
+// connectedOnceMore is ask, asked once more after a moment when its
+// connection failed (refused, reset, cut before the whole reply), as a
+// poor way to npm or GitHub does now and then. Whatever the source itself
+// answered stands: a 403, a 429 and an answer nothing can be read from
+// aren't asked for again.
+func connectedOnceMore[T any](ctx context.Context, ask func() (T, error)) (T, error) {
+	got, err := ask()
+	var failed net.Error
+	if err == nil || !errors.As(err, &failed) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return got, err
+	}
+	select {
+	case <-ctx.Done():
+		return got, err
+	case <-time.After(advisoryAgainAfter):
+	}
+	return ask()
 }
 
 // advisoryUnsaid is why one advisory source couldn't say, short enough
@@ -418,7 +535,9 @@ func askGitHubAdvisories(ctx context.Context, want map[string]string) (map[strin
 	v := url.Values{"type": {"malware"}, "ecosystem": {"npm"}, "affects": {strings.Join(affects, ",")}, "per_page": {strconv.Itoa(most)}}
 	// GitHub's own, never a mirror's copy: a stand-in's empty answer
 	// would read as clean
-	b, err := fetchJSONFrom(ctx, advisoryGitHub+"?"+v.Encode(), 16<<20, source.DoOfficial)
+	b, err := connectedOnceMore(ctx, func() ([]byte, error) {
+		return fetchJSONFrom(ctx, advisoryGitHub+"?"+v.Encode(), 16<<20, source.DoOfficial)
+	})
 	if err != nil {
 		return nil, err
 	}
