@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,9 @@ done
 			args, _ := os.ReadFile(filepath.Join(dir, "args"))
 			if got := strings.Contains(string(args), `"deny":["`+textOnlyRule+`"]`); got != c.rule {
 				t.Errorf("the rule in the settings: %v\n%s", got, args)
+			}
+			if got := slices.Contains(strings.Split(string(args), "\n"), wordsOnlyFlag); got != (c.version == textRuleFrom) {
+				t.Errorf("started with %s: %v\n%s", wordsOnlyFlag, got, args)
 			}
 
 			// the words sent beside tool results

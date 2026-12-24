@@ -508,6 +508,9 @@ func TestTextOnlyRule(t *testing.T) {
 			t.Errorf("%q in WSL: its version isn't known", v)
 		}
 	}
+	if slices.Contains(claudeUsageArgs(), wordsOnlyFlag) {
+		t.Error("magpie's own read of the usage is a command, and is started without them")
+	}
 	if strings.Contains(claudeRunSettings, "permissions") {
 		t.Error("the interactive mode is started with these settings: its images are pasted as files")
 	}

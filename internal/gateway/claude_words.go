@@ -38,6 +38,13 @@ const textOnlyRule = "Read(//**)"
 // textRuleFrom is the oldest Claude Code textOnlyRule was measured on.
 const textRuleFrom = "2.1.312"
 
+// wordsOnlyFlag starts a run without the commands of Claude Code's own that
+// it can be started without: none is the caller's to give, nor magpie's in a
+// run of the bridge. It stands beside what is done to the words, not in
+// its place. Its requests are the same with it, in both modes, from
+// textRuleFrom on; an older one may not know it.
+const wordsOnlyFlag = "--disable-slash-commands"
+
 // claudeCodeVersion is claudecode.VersionOf, a var so that tests' stand-ins
 // aren't run to ask theirs.
 var claudeCodeVersion = claudecode.VersionOf

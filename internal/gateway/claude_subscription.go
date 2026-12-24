@@ -1468,6 +1468,9 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	if known && !tui {
 		args, words.ruled = textOnlyArgs(args), true
 	}
+	if known {
+		args = append(args, wordsOnlyFlag)
+	}
 	// a schema is the request's, of any size: -p is given one that fits
 	// a command line there (startValueMax), and a larger one with its
 	// initialize (initSchema), as the Agent SDK hands it over; Linux

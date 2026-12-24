@@ -3,6 +3,7 @@ package claudetui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -65,5 +66,14 @@ func TestChildEnvAndArgsContainNoMagpie(t *testing.T) {
 		if k == "BUN_OPTIONS" || k == tapEnv || k == tapGuardEnv {
 			noMagpie("childEnv "+k, kv)
 		}
+	}
+}
+
+// What the interactive mode has a flag of its own for goes to it as it came.
+func TestInteractiveArgsKeepWhatTheModeHas(t *testing.T) {
+	got := interactiveArgs([]string{"-p", "--output-format", "stream-json", "--mcp-config", "{}", "--disable-slash-commands"})
+	want := []string{"--mcp-config", "{}", "--disable-slash-commands"}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("started with %q, want first %q", got, want)
 	}
 }
