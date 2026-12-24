@@ -556,7 +556,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 		ListOnly:    true,
 		Sync: func() error {
 			models := pick("models")
-			if err := syncYAML(models, "providers."+magpieID, func() any { return ompProvider(models) }); err != nil {
+			if err := syncYAML(at, models, "providers."+magpieID, func() any { return ompProvider(models) }); err != nil {
 				return err
 			}
 			// an entry on a model magpie no longer gives omp names nothing

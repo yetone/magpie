@@ -391,7 +391,8 @@ func mergeKept(have, want map[string]any, own []string) map[string]any {
 	return out
 }
 
-// syncYAML is syncJSON for a YAML file.
+// syncYAML is syncJSON for a YAML file: one of the place's, or its text in
+// memory while a change to it is made (place.once).
 //
 // A round that finds the file as magpie would write it parsed the whole
 // file and what it would write again to say so: with omp's models.yml of
@@ -399,8 +400,8 @@ func mergeKept(have, want map[string]any, own []string) map[string]any {
 // parse is now kept with the file (filememo), and a round that finds the
 // same parse and the same value as the last one that read alike skips the
 // compare: 4 MB.
-func syncYAML(path, key string, value func() any) error {
-	d, err := filememo.ReadNow("sync yaml", path, parseYAMLDoc)
+func syncYAML(p place, path, key string, value func() any) error {
+	d, err := edit.ReadNow("sync yaml", path, parseYAMLDoc)
 	if err != nil || !d.ok {
 		return nil
 	}
@@ -417,7 +418,7 @@ func syncYAML(path, key string, value func() any) error {
 		return err
 	}
 	seen := yamlSeen{weak.Make(d), sha256.Sum256(b)}
-	at := path + "\x00" + key
+	at := p.real(path) + "\x00" + key
 	yamlAlike.Lock()
 	same := yamlAlike.m[at] == seen
 	yamlAlike.Unlock()

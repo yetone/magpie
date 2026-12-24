@@ -57,17 +57,16 @@ func hermes(home string) *Agent { return hermesIn(here(home)) }
 // gateway as the distro reaches it.
 func hermesIn(at place) *Agent {
 	dir := hermesActive(at)
-	path := filepath.Join(dir, "config.yaml")
-	// spread puts magpie's providers, as they are now, into every other
-	// profile's config beside the one magpie connects
-	spread := func() error {
-		var errs []error
-		for _, p := range hermesOthers(at, dir) {
-			errs = append(errs, hermesPut(at, p, true))
-		}
-		return errors.Join(errs...)
-	}
-	key := "hermes:" + path + ":"
+	return oneWrite(at, func() {}, func(at place, files []string) *Agent {
+		return hermesOn(at, dir, files[0])
+	}, filepath.Join(dir, "config.yaml"))
+}
+
+// hermesOn is Hermes on the config.yaml at path in dir: the file, or its
+// text in memory while a change to it is made (oneWrite). The other
+// profiles' are written after it, each once (hermesEach).
+func hermesOn(at place, dir, path string) *Agent {
+	key := "hermes:" + at.real(path) + ":"
 	// setKey holds the model magpie last set in the connected config,
 	// which the profiles still on it follow
 	setKey := key + "magpie.default"
@@ -82,7 +81,7 @@ func hermesIn(at place) *Agent {
 		var del []string
 		var kvs []edit.KV
 		for _, k := range []string{"model.provider", "model.default"} {
-			if v := unstash(key + k); v != "" {
+			if v := at.unstash(key + k); v != "" {
 				kvs = append(kvs, edit.KV{Path: k, Value: v})
 			} else {
 				del = append(del, k)
@@ -106,18 +105,16 @@ func hermesIn(at place) *Agent {
 			if err := hermesPut(at, path, false); err != nil {
 				return err
 			}
-			if joined() {
-				return spread()
-			}
-			// a bot put on magpie by its own picker keeps magpie's
-			// provider current while the connected config isn't
-			var errs []error
-			for _, p := range hermesOthers(at, dir) {
-				if edit.GetYAMLMap(p, "providers."+magpieID) != nil {
-					errs = append(errs, hermesPut(at, p, false))
+			// magpie's providers, as they are now, in every other profile's
+			// config too. A bot put on magpie by its own picker keeps them
+			// current while the connected config has none
+			add := joined()
+			return hermesEach(at, dir, func(at place, p string) error {
+				if !add && edit.GetYAMLMap(p, "providers."+magpieID) == nil {
+					return nil
 				}
-			}
-			return errors.Join(errs...)
+				return hermesPut(at, p, add)
+			})
 		},
 		Notice: func() string {
 			if Running(`(^|/)hermes( |$)`) {
@@ -129,23 +126,25 @@ func hermesIn(at place) *Agent {
 		// Disconnect takes magpie's provider out; the model, when it is
 		// magpie's, goes back by the field
 		Unwire: func() error {
-			var errs []error
 			// the model the user had in the connected config, which a bot
 			// on magpie goes onto, read before the field's Set puts it back
 			// and forgets it; while the config is on a model of its own, that
 			// one. The model magpie set (setKey) stays recorded, for the bots
 			// put back on it to follow the next one once connected again.
-			own := hermesModel{Provider: stashShared()[key+"model.provider"], Default: stashShared()[key+"model.default"]}
+			had := at.stashShared()
+			own := hermesModel{Provider: had[key+"model.provider"], Default: had[key+"model.default"]}
 			if !onMagpie() {
 				own = hermesModel{Provider: getKey("model.provider"), Default: getKey("model.default")}
 			}
 			if joined() {
-				errs = append(errs, hermesUnwireEntries(path))
+				if err := hermesUnwireEntries(path); err != nil {
+					return err
+				}
 			}
-			for _, p := range hermesOthers(at, dir) {
-				errs = append(errs, hermesUnwireProfile(path, p, own))
-			}
-			return errors.Join(errs...)
+			main := at.real(path)
+			return hermesEach(at, dir, func(at place, p string) error {
+				return hermesUnwireProfile(at, main, p, own)
+			})
 		},
 		Check: func() string {
 			if !onMagpie() {
@@ -199,13 +198,13 @@ func hermesIn(at place) *Agent {
 					// and the one it is on through magpie now, which Hermes
 					// seeds a new bot with too, picked there by `hermes
 					// model` or before the record was kept
-					was := stashShared()[setKey]
+					was := at.stashShared()[setKey]
 					now := ""
 					if onMagpie() {
 						now = getKey("model.default")
 					}
 					if !onMagpie() {
-						stash(map[string]string{
+						at.stash(map[string]string{
 							key + "model.provider": getKey("model.provider"),
 							key + "model.default":  getKey("model.default"),
 						})
@@ -219,8 +218,16 @@ func hermesIn(at place) *Agent {
 					); err != nil {
 						return err
 					}
-					stash(map[string]string{setKey: ref})
-					return errors.Join(spread(), hermesBack(at, dir, ref), hermesFollow(at, dir, was, now, ref))
+					at.stash(map[string]string{setKey: ref})
+					return hermesEach(at, dir, func(at place, p string) error {
+						if err := hermesPut(at, p, true); err != nil {
+							return err
+						}
+						if err := hermesBack(at, p, ref); err != nil {
+							return err
+						}
+						return hermesFollow(at, p, was, now, ref)
+					})
 				}
 				if onMagpie() {
 					if err := restore(); err != nil {
@@ -252,6 +259,19 @@ func hermesIn(at place) *Agent {
 	a.Fields = append(a.Fields, hermesAuxFields(at, path)...)
 	a.through = func(prefix string) error { return hermesThrough(at, dir, path, prefix) }
 	return a
+}
+
+// hermesEach makes do's change to each profile's config but the one at dir,
+// which magpie connects: one write of each, once that one is written, and
+// one that can't be written keeps none of the others from theirs.
+func hermesEach(at place, dir string, do func(at place, p string) error) error {
+	return at.then(func() error {
+		var errs []error
+		for _, p := range hermesOthers(at, dir) {
+			errs = append(errs, at.once(func(at place, files []string) error { return do(at, files[0]) }, p))
+		}
+		return errors.Join(errs...)
+	})
 }
 
 // HermesThrough points magpie's providers in Hermes's configs (a, Hermes)
@@ -400,7 +420,6 @@ func hermesUnslug(name string) string {
 // hermesProfileField is the model field of the profile whose config is at
 // p, under key.
 func hermesProfileField(at place, p, key, label string) Field {
-	k := "hermes:" + p + ":"
 	return Field{
 		Key: key, Label: label, Quiet: true,
 		Get: func() string {
@@ -410,58 +429,73 @@ func hermesProfileField(at place, p, key, label string) Field {
 			}
 			return m.Default
 		},
+		// after the connected config's own write, when this is part of a
+		// change to it
 		Set: func(v string) error {
-			cur := hermesModelOf(p)
-			if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
-				if !hermesOurs(cur.Provider) {
-					stash(map[string]string{k + "model.provider": cur.Provider, k + "model.default": cur.Default})
-				}
-				if err := hermesPut(at, p, true); err != nil {
-					return err
-				}
-				if err := edit.SetYAML(p,
-					edit.KV{Path: "model.provider", Value: hermesRoute(p, ref)},
-					edit.KV{Path: "model.default", Value: ref},
-				); err != nil {
-					return err
-				}
-				stash(map[string]string{k + "picked": ref})
-				return nil
-			}
-			forget(k + "picked")
-			if hermesOurs(cur.Provider) {
-				// back to the provider and model it had before magpie
-				var del []string
-				var kvs []edit.KV
-				for _, f := range []string{"model.provider", "model.default"} {
-					if was := unstash(k + f); was != "" {
-						kvs = append(kvs, edit.KV{Path: f, Value: was})
-					} else {
-						del = append(del, f)
-					}
-				}
-				if len(del) > 0 {
-					if err := edit.DelYAML(p, del...); err != nil {
-						return err
-					}
-				}
-				if len(kvs) > 0 {
-					if err := edit.SetYAML(p, kvs...); err != nil {
-						return err
-					}
-				}
-			}
-			// unset: the profile keeps its own model, which Hermes
-			// needs to start there
-			if v == "" {
-				return nil
-			}
-			return edit.SetYAML(p, edit.KV{Path: "model.default", Value: v})
+			return at.then(func() error {
+				return at.once(func(at place, files []string) error {
+					return hermesProfileSet(at, files[0], v)
+				}, p)
+			})
 		},
 		Options: func(cur map[string]string) []Option {
 			return withVia(ownOptions("", cur[key]), "hermes", magpieID+"/")
 		},
 	}
+}
+
+// hermesProfileSet is the pick v for the profile whose config is at p.
+func hermesProfileSet(at place, p, v string) error {
+	k := "hermes:" + at.real(p) + ":"
+	cur := hermesModelOf(p)
+	if v == "" && !hermesOurs(cur.Provider) {
+		return nil // Disconnect took it off magpie already (hermesUnwireProfile)
+	}
+	if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
+		if !hermesOurs(cur.Provider) {
+			at.stash(map[string]string{k + "model.provider": cur.Provider, k + "model.default": cur.Default})
+		}
+		if err := hermesPut(at, p, true); err != nil {
+			return err
+		}
+		if err := edit.SetYAML(p,
+			edit.KV{Path: "model.provider", Value: hermesRoute(p, ref)},
+			edit.KV{Path: "model.default", Value: ref},
+		); err != nil {
+			return err
+		}
+		at.stash(map[string]string{k + "picked": ref})
+		return nil
+	}
+	at.forget(k + "picked")
+	if hermesOurs(cur.Provider) {
+		// back to the provider and model it had before magpie
+		var del []string
+		var kvs []edit.KV
+		for _, f := range []string{"model.provider", "model.default"} {
+			if was := at.unstash(k + f); was != "" {
+				kvs = append(kvs, edit.KV{Path: f, Value: was})
+			} else {
+				del = append(del, f)
+			}
+		}
+		if len(del) > 0 {
+			if err := edit.DelYAML(p, del...); err != nil {
+				return err
+			}
+		}
+		if len(kvs) > 0 {
+			if err := edit.SetYAML(p, kvs...); err != nil {
+				return err
+			}
+		}
+	}
+	// unset: the profile keeps its own model, which Hermes
+	// needs to start there
+	if v == "" {
+		return nil
+	}
+	return edit.SetYAML(p, edit.KV{Path: "model.default", Value: v})
 }
 
 // hermesProfileAgents are Hermes's other profiles as agents of their own,
@@ -615,39 +649,23 @@ func hermesOthers(at place, dir string) []string {
 	return out
 }
 
-// hermesFollow moves every profile but the one at dir that is on magpie's
-// model was, the one magpie had set in the connected config, onto ref, the
-// one it sets now. Hermes gives a new profile a copy of the launch
-// profile's model (_seed_model_config, or --clone's config.yaml) and never
-// reads it again, so without this each bot stayed on the model magpie set
-// when it was made. A profile on another model, magpie's or its own, was
-// set there by its user and is left alone.
-func hermesFollow(at place, dir, was, now, ref string) error {
-	from := func(v string) bool { return v != "" && v != ref && (v == was || v == now) }
-	if !from(was) && !from(now) {
+// hermesFollow moves the profile whose config is at p onto ref, the model
+// magpie sets in the connected config now, when it is on magpie's model
+// was, the one magpie had set there. Hermes gives a new profile a copy of
+// the launch profile's model (_seed_model_config, or --clone's config.yaml)
+// and never reads it again, so without this each bot stayed on the model
+// magpie set when it was made. A profile on another model, magpie's or its
+// own, was set there by its user and is left alone.
+func hermesFollow(at place, p, was, now, ref string) error {
+	// Hermes reads model.model when default is unset (_read_config_model)
+	m := hermesModelOf(p)
+	// one picked for this profile on the Agents page is the user's
+	// (hermesProfileFields)
+	if !hermesOurs(m.Provider) || m.Default == "" || m.Default == ref || m.Default != was && m.Default != now ||
+		at.stashShared()["hermes:"+at.real(p)+":picked"] == m.Default {
 		return nil
 	}
-	var errs []error
-	picked := stashLoad()
-	for _, p := range hermesOthers(at, dir) {
-		if v, _ := edit.GetYAML(p, "model.provider"); !hermesOurs(v) {
-			continue
-		}
-		k := "model.default"
-		v, _ := edit.GetYAML(p, k)
-		if v == "" {
-			// Hermes reads model.model when default is unset
-			// (_read_config_model)
-			k = "model.model"
-			v, _ = edit.GetYAML(p, k)
-		}
-		// one picked for this profile on the Agents page is the user's
-		// (hermesProfileFields)
-		if from(v) && picked["hermes:"+p+":picked"] != v {
-			errs = append(errs, edit.SetYAML(p, edit.KV{Path: "model.provider", Value: hermesRoute(p, ref)}, edit.KV{Path: k, Value: ref}))
-		}
-	}
-	return errors.Join(errs...)
+	return edit.SetYAML(p, edit.KV{Path: "model.provider", Value: hermesRoute(p, ref)}, edit.KV{Path: m.Key, Value: ref})
 }
 
 // hermesModel is a config's model: model.provider, and model.default, or
@@ -692,7 +710,7 @@ type hermesOff struct {
 // it lost its model every time, and `hermes` in that bot failed at start
 // after magpie was switched off and on again (tjhhhh on Discord). What it
 // was on is kept for hermesBack.
-func hermesUnwireProfile(path, p string, own hermesModel) error {
+func hermesUnwireProfile(at place, path, p string, own hermesModel) error {
 	if edit.GetYAMLMap(p, "providers."+magpieID) == nil && edit.GetYAMLMap(p, "providers."+hermesAnthropicID) == nil {
 		return nil
 	}
@@ -700,11 +718,11 @@ func hermesUnwireProfile(path, p string, own hermesModel) error {
 	if !hermesOurs(cur.Provider) {
 		return hermesUnwireEntries(p)
 	}
-	k := "hermes:" + p + ":"
-	st := stashLoad()
+	k := "hermes:" + at.real(p) + ":"
+	st := at.stashShared()
 	if mine := (hermesModel{Provider: st[k+"model.provider"], Default: st[k+"model.default"]}); mine.Provider != "" || mine.Default != "" {
 		own = mine
-		forget(k+"model.provider", k+"model.default")
+		at.forget(k+"model.provider", k+"model.default")
 	}
 	if err := hermesUnwireEntries(p); err != nil {
 		return err
@@ -730,14 +748,14 @@ func hermesUnwireProfile(path, p string, own hermesModel) error {
 		}
 	}
 	b, _ := json.Marshal(hermesOff{Magpie: cur, Left: hermesModelOf(p)})
-	stash(map[string]string{hermesOffKey(p): string(b)})
+	at.stash(map[string]string{hermesOffKey(at.real(p)): string(b)})
 	return nil
 }
 
 // hermesEntry is the entry under providers named name in the config at
 // path, whole, or nil
 func hermesEntry(path, name string) any {
-	b, err := os.ReadFile(path)
+	b, err := edit.Read(path)
 	if err != nil {
 		return nil
 	}
@@ -750,31 +768,30 @@ func hermesEntry(path, name string) any {
 	return c.Providers[name]
 }
 
-// hermesBack, as magpie connects Hermes again, puts every other profile
-// Disconnect took off magpie back on the model it was on, when nothing has
-// changed it since. A profile with no model at all (one an older magpie's
-// Disconnect emptied, or made from a config with none), which `hermes`
-// can't start in, gets ref, the one magpie sets, as Hermes would seed it.
-func hermesBack(at place, dir, ref string) error {
-	var errs []error
-	for _, p := range hermesOthers(at, dir) {
-		cur := hermesModelOf(p)
-		var off hermesOff
-		if raw := unstash(hermesOffKey(p)); raw != "" && json.Unmarshal([]byte(raw), &off) == nil && off.Magpie.Default != "" {
-			if cur.Provider != off.Left.Provider || cur.Default != off.Left.Default {
-				continue
-			}
-			if off.Magpie.Key == "model.model" {
-				errs = append(errs, edit.DelYAML(p, "model.default"))
-			}
-			errs = append(errs, edit.SetYAML(p, edit.KV{Path: "model.provider", Value: hermesRoute(p, off.Magpie.Default)}, edit.KV{Path: off.Magpie.Key, Value: off.Magpie.Default}))
-			continue
+// hermesBack, as magpie connects Hermes again, puts the profile whose
+// config is at p, one Disconnect took off magpie, back on the model it was
+// on, when nothing has changed it since. A profile with no model at all
+// (one an older magpie's Disconnect emptied, or made from a config with
+// none), which `hermes` can't start in, gets ref, the one magpie sets, as
+// Hermes would seed it.
+func hermesBack(at place, p, ref string) error {
+	cur := hermesModelOf(p)
+	var off hermesOff
+	if raw := at.unstash(hermesOffKey(at.real(p))); raw != "" && json.Unmarshal([]byte(raw), &off) == nil && off.Magpie.Default != "" {
+		if cur.Provider != off.Left.Provider || cur.Default != off.Left.Default {
+			return nil
 		}
-		if v, ok := edit.GetYAML(p, "model"); cur.Provider == "" && cur.Default == "" && (!ok || v == "") {
-			errs = append(errs, edit.SetYAML(p, edit.KV{Path: "model.provider", Value: hermesRoute(p, ref)}, edit.KV{Path: "model.default", Value: ref}))
+		if off.Magpie.Key == "model.model" {
+			if err := edit.DelYAML(p, "model.default"); err != nil {
+				return err
+			}
 		}
+		return edit.SetYAML(p, edit.KV{Path: "model.provider", Value: hermesRoute(p, off.Magpie.Default)}, edit.KV{Path: off.Magpie.Key, Value: off.Magpie.Default})
 	}
-	return errors.Join(errs...)
+	if v, ok := edit.GetYAML(p, "model"); cur.Provider == "" && cur.Default == "" && (!ok || v == "") {
+		return edit.SetYAML(p, edit.KV{Path: "model.provider", Value: hermesRoute(p, ref)}, edit.KV{Path: "model.default", Value: ref})
+	}
+	return nil
 }
 
 type hermesProviderEntry struct {
@@ -949,7 +966,7 @@ func hermesPut(at place, path string, add bool) error {
 				del = append(del, "providers."+name)
 			}
 		case there:
-			if err := syncYAML(path, "providers."+name, func() any { return v }); err != nil {
+			if err := syncYAML(at, path, "providers."+name, func() any { return v }); err != nil {
 				return err
 			}
 		case add || name == hermesAnthropicID && edit.GetYAMLMap(path, "providers."+magpieID) != nil:
@@ -1065,7 +1082,7 @@ func hermesKey(at place, path, v string) (key string, known bool) {
 			known = false
 			return ref
 		}
-		if val, ok := edit.GetEnvFile(hermesEnvFile(path), name); ok {
+		if val, ok := edit.GetEnvFile(hermesEnvFile(at.real(path)), name); ok {
 			return val
 		}
 		if at.spell == nil {
@@ -1101,10 +1118,11 @@ func hermesKeptKey(at place, path, entry, want string) string {
 	}
 	// a .env made here holds a key, so only its owner reads it, as
 	// Hermes writes its own (_write_env_lines)
-	if f, err := os.OpenFile(hermesEnvFile(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+	env := hermesEnvFile(at.real(path))
+	if f, err := os.OpenFile(env, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
 		f.Close()
 	}
-	if edit.SetEnvFile(hermesEnvFile(path), edit.KV{Path: name, Value: want}) != nil {
+	if edit.SetEnvFile(env, edit.KV{Path: name, Value: want}) != nil {
 		return want
 	}
 	return raw

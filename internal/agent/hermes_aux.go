@@ -70,7 +70,7 @@ func hermesAuxFields(at place, path string) []Field {
 
 func hermesAuxField(at place, path, task, label string) Field {
 	blk := hermesAuxBlock(task)
-	k := "hermes:" + path + ":" + blk
+	k := "hermes:" + at.real(path) + ":" + blk
 	route := func() map[string]string {
 		m := edit.GetYAMLMap(path, blk)
 		out := map[string]string{}
@@ -108,7 +108,7 @@ func hermesAuxField(at place, path, task, label string) Field {
 				if !hermesOurs(cur["provider"]) {
 					// as it was, keys it didn't have too ("{}")
 					b, _ := json.Marshal(cur)
-					stash(map[string]string{k: string(b)})
+					at.stash(map[string]string{k: string(b)})
 				}
 				if err := hermesPut(at, path, true); err != nil {
 					return err
@@ -130,7 +130,7 @@ func hermesAuxField(at place, path, task, label string) Field {
 				)
 			}
 			if hermesOurs(cur["provider"]) {
-				if err := hermesAuxBack(path, blk, cur, unstash(k)); err != nil {
+				if err := hermesAuxBack(path, blk, cur, at.unstash(k)); err != nil {
 					return err
 				}
 			}

@@ -38,7 +38,7 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 	want := ompBlock(t, doc)
 	value := func() any { return want }
 	for range 3 {
-		if err := syncYAML(path, "providers.magpie", value); err != nil {
+		if err := syncYAML(place{}, path, "providers.magpie", value); err != nil {
 			t.Fatal(err)
 		}
 		info, _ := os.Stat(path)
@@ -52,7 +52,7 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 		var v any
 		yaml.Unmarshal([]byte(doc), &v)
 	})
-	round := testing.AllocsPerRun(5, func() { syncYAML(path, "providers.magpie", value) })
+	round := testing.AllocsPerRun(5, func() { syncYAML(place{}, path, "providers.magpie", value) })
 	if round > parse/2 {
 		t.Fatalf("an unchanged round allocated %.0f times, a parse of the file %.0f", round, parse)
 	}
@@ -67,7 +67,7 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 	// another program changes a model of magpie's: written back
 	changed := strings.Replace(doc, "name: Model 7\n", "name: Theirs\n", 1)
 	os.WriteFile(path, []byte(changed), 0o644)
-	if err := syncYAML(path, "providers.magpie", value); err != nil {
+	if err := syncYAML(place{}, path, "providers.magpie", value); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); strings.Contains(got, "Theirs") || !strings.Contains(got, "z/one") {
@@ -81,7 +81,7 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 	var next any
 	yaml.Unmarshal([]byte(ompModelsYAML(41, "")), &next)
 	want = next.(map[string]any)["providers"].(map[string]any)["magpie"]
-	if err := syncYAML(path, "providers.magpie", value); err != nil {
+	if err := syncYAML(place{}, path, "providers.magpie", value); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(read(), "vendor/model-40") {
@@ -89,7 +89,7 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 	}
 	// and a round after it writes nothing
 	info, _ := os.Stat(path)
-	if err := syncYAML(path, "providers.magpie", value); err != nil {
+	if err := syncYAML(place{}, path, "providers.magpie", value); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := os.Stat(path)
@@ -99,7 +99,7 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 
 	// a file with no magpie block is left alone
 	os.WriteFile(path, []byte("providers:\n  openrouter: {}\n"), 0o644)
-	if err := syncYAML(path, "providers.magpie", value); err != nil {
+	if err := syncYAML(place{}, path, "providers.magpie", value); err != nil {
 		t.Fatal(err)
 	}
 	if read() != "providers:\n  openrouter: {}\n" {
@@ -128,7 +128,7 @@ func BenchmarkSyncYAMLUnchanged(b *testing.B) {
 	b.Run("syncYAML", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			syncYAML(path, "providers.magpie", func() any { return want })
+			syncYAML(place{}, path, "providers.magpie", func() any { return want })
 		}
 	})
 	b.Run("ompScopeSynced", func(b *testing.B) {

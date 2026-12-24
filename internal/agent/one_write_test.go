@@ -29,7 +29,6 @@ var severalWrites = []string{
 	"ds-bot",
 	"dsh",
 	"dsh-desktop",
-	"hermes",
 	"mimocode",
 	"morph",
 	"mothx",
@@ -70,6 +69,7 @@ var ownConfigs = map[string]string{
   "providers": {"mine": {"base_url": "https://llm.example/v1"}}
 }
 `,
+	"hermes": "# mine\nmodel:\n  provider: mine\n  default: glm-4.6\nproviders:\n  mine:\n    base_url: https://llm.example/v1\nagent:\n  reasoning_effort: high\n",
 	"claude": `{
   "model": "opus[1m]",
   "effortLevel": "high",
@@ -169,6 +169,9 @@ func TestEachChangeIsOneWrite(t *testing.T) {
 				if n > 1 {
 					more = append(more, name+": "+filepath.Base(p)+" changed "+strings.Repeat("|", n))
 				}
+			}
+			for _, where := range draftNamed(t, home) {
+				t.Errorf("%s: %s names a file that was only in memory (place.real)", name, where)
 			}
 			return err
 		})
@@ -306,6 +309,23 @@ func changes(t *testing.T, a *Agent, do func(name string, change func() error) e
 	pick(func(o Option) bool { return o.Ref == "" })
 	made("connect again", a.Connect)
 	made("disconnect", a.Disconnect)
+}
+
+// draftNamed are the files under home, magpie's own too, that name one a
+// change only had in memory (edit.Once): what the stash keeps by a file's
+// path, kept by that one's, is never found again.
+func draftNamed(t *testing.T, home string) (in []string) {
+	t.Helper()
+	filepath.WalkDir(home, func(p string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return nil
+		}
+		if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("\x00once-")) || bytes.Contains(b, []byte(`\u0000once-`)) {
+			in = append(in, p)
+		}
+		return nil
+	})
+	return in
 }
 
 // writeOrder is the files among names fn wrote, in turn.
