@@ -29,6 +29,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/awake"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexrelay"
@@ -1278,6 +1279,8 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		// and keeps the community's plugins up to date, noting others' updates, and the Bun they run on
 		work.Go("plugin.KeepUpdated", func() { plugin.KeepUpdated(ctx) })
 		work.Go("plugin.KeepBunUpdated", func() { plugin.KeepBunUpdated(ctx) })
+		// and executes declarative endpoints.schedules for active local artifacts
+		work.Go("artifact.KeepEndpointSchedules", func() { artifact.KeepEndpointSchedules(ctx) })
 		for _, f := range WhileServing {
 			work.Go(loopName(f), func() { f(ctx) })
 		}

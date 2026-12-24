@@ -10,6 +10,8 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"maps"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -455,4 +457,42 @@ func buildICOFromPNG(pngBytes []byte) (ico []byte, w, h int, err error) {
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(22))
 	buf.Write(pngBytes)
 	return buf.Bytes(), cfg.Width, cfg.Height, nil
+}
+
+// isPNGBytes reports whether b begins with a valid PNG header and decodes as
+// an image within sane desktop icon dimensions (1..512 px).
+func isPNGBytes(b []byte) bool {
+	cfg, err := png.DecodeConfig(bytes.NewReader(b))
+	return err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= 512 && cfg.Height <= 512
+}
+
+// writeLinuxThemeDockIcon writes a validated PNG icon into the user's XDG
+// hicolor icon theme directory and returns the icon theme name for GTK4's
+// gtk_window_set_default_icon_name. Passing empty bytes removes the custom
+// icon and returns the default "magpie" icon name.
+func writeLinuxThemeDockIcon(pngBytes []byte) (string, error) {
+	base := strings.TrimSpace(os.Getenv("XDG_DATA_HOME"))
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "magpie", fmt.Errorf("cannot locate user home for icon dir")
+		}
+		base = filepath.Join(home, ".local", "share")
+	}
+	iconDir := filepath.Join(base, "icons", "hicolor", "256x256", "apps")
+	iconPath := filepath.Join(iconDir, "magpie-artifact.png")
+	if len(pngBytes) == 0 {
+		_ = os.Remove(iconPath)
+		return "magpie", nil
+	}
+	if !isPNGBytes(pngBytes) {
+		return "", fmt.Errorf("invalid png icon")
+	}
+	if err := os.MkdirAll(iconDir, 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(iconPath, pngBytes, 0o600); err != nil {
+		return "", err
+	}
+	return "magpie-artifact", nil
 }

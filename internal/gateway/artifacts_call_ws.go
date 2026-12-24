@@ -709,6 +709,13 @@ func (b *callBridge) watch(r *http.Request) error {
 			if lookupCallSession(b.cs.id, b.cs.artID) != b.cs || !callDeclared(b.cs) || !artifactViewerOK(r) {
 				return errCallOver
 			}
+			if warn, expired, rem := b.cs.closingCheck(time.Now().UTC()); expired {
+				_ = b.sendClient(map[string]any{"type": "error", "code": "time_limit", "message": "call reached its time limit"})
+				endCallSession(b.cs.id, b.cs.artID)
+				return errCallOver
+			} else if warn {
+				_ = b.sendClient(map[string]any{"type": "closing", "reason": "time_limit", "remainingMs": rem})
+			}
 		}
 	}
 }

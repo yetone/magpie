@@ -214,7 +214,7 @@ func artifactsMCPTools() []any {
 					"version":          map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
 					"force":            map[string]any{"type": "boolean", "description": "Bypass version lock"},
 					"overwrite_unread": map[string]any{"type": "boolean", "description": "Bypass unread-version check"},
-					"type":             map[string]any{"type": "string", "description": "Starter template: docs, slides, design, sheets, data, whiteboard, 3d"},
+					"type":             map[string]any{"type": "string", "description": "Starter template: docs, slides, motion, design, sheets, data, whiteboard, 3d"},
 					"icon":             map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
 					"session_context":  map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
 					"pin":              map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
@@ -238,7 +238,7 @@ func artifactsMCPTools() []any {
 				"type": "object",
 				"properties": map[string]any{
 					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\", \"types\"]; left out, every one"},
-					"type":         map[string]any{"type": "string", "description": "Optional artifact type manifest to inspect: docs, slides, design, sheets, data, whiteboard, 3d, or all"},
+					"type":         map[string]any{"type": "string", "description": "Optional artifact type manifest to inspect: docs, slides, motion, design, sheets, data, whiteboard, 3d, or all"},
 				},
 			},
 			// not always loaded: only a page that uses a capability needs it,

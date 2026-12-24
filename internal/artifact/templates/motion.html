@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+*{box-sizing:border-box}
+:root{--bg:#0d1017;--panel:#151923;--line:#262d3d;--fg:#eef2ff;--muted:#94a3b8;--accent:#6366f1;--accent2:#22d3ee}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.4 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-rows:48px 1fr 164px;height:100%}
+header{display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{margin:0;font:600 14px/1 'Space Grotesk','Inter',sans-serif;margin-right:auto}
+.main{display:grid;grid-template-columns:1fr 270px;min-height:0}
+.stage-wrap{display:flex;align-items:center;justify-content:center;padding:18px;background:radial-gradient(circle at 50% 45%,#1a2033 0%,#0b0e15 70%);min-width:0;min-height:0}
+canvas{max-width:100%;max-height:100%;aspect-ratio:16/9;border-radius:12px;border:1px solid var(--line);box-shadow:0 24px 60px rgba(0,0,0,.55);background:#090b12}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:12px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.section-title{font:600 11px/1 'Inter',sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.layer-list{display:flex;flex-direction:column;gap:4px}
+.layer-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,.03);cursor:pointer}
+.layer-item.on{border-color:var(--accent);background:rgba(99,102,241,.16)}
+.swatch{width:10px;height:10px;border-radius:3px;flex:none}
+.field{display:grid;grid-template-columns:68px 1fr;align-items:center;gap:6px}
+.field label{font-size:11px;color:var(--muted)}
+input,select,button{font:inherit;color:var(--fg);background:#0f131d;border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+button{cursor:pointer;background:rgba(255,255,255,.06)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.on{background:rgba(34,211,238,.18);border-color:var(--accent2);color:#cffafe}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.timeline{border-top:1px solid var(--line);background:var(--panel);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.timecode{font:500 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent2);min-width:96px}
+.scrub{flex:1;min-width:160px;accent-color:var(--accent)}
+.tracks{flex:1;overflow:auto;display:flex;flex-direction:column;gap:5px}
+.track{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:8px}
+.track-name{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-bar{position:relative;height:18px;border-radius:6px;background:#0c1018;border:1px solid var(--line);overflow:hidden}
+.track-span{position:absolute;top:2px;bottom:2px;border-radius:4px;opacity:.85}
+.playhead{position:absolute;top:0;bottom:0;width:2px;background:#f43f5e;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>{{TITLE}}</h1>
+    <button id="addLayer" type="button">+ Layer</button>
+    <button id="exportPng" type="button">Export PNG</button>
+    <button id="exportWebm" type="button" class="primary">Export WebM</button>
+  </header>
+  <div class="main">
+    <div class="stage-wrap">
+      <canvas id="stage" width="1280" height="720"></canvas>
+    </div>
+    <aside>
+      <div class="section-title">Layers</div>
+      <div id="layers" class="layer-list"></div>
+      <div class="section-title">Inspector</div>
+      <div id="inspector"></div>
+    </aside>
+  </div>
+  <div class="timeline">
+    <div class="controls">
+      <button id="playBtn" type="button" class="primary">Pause</button>
+      <button id="resetBtn" type="button">Reset</button>
+      <button id="loopBtn" type="button" class="on">Loop</button>
+      <span id="timecode" class="timecode">0.00s / 4.00s</span>
+      <input id="scrub" class="scrub" type="range" min="0" max="4" step="0.01" value="0">
+      <select id="easeSel" aria-label="Easing">
+        <option value="cubic">Ease In-Out</option>
+        <option value="spring">Spring</option>
+        <option value="back">Ease Out Back</option>
+        <option value="linear">Linear</option>
+      </select>
+    </div>
+    <div id="tracks" class="tracks"></div>
+  </div>
+</div>
+<script>
+const TITLE = {{TITLE_JS}};
+const DESC = {{DESC_JS}};
+const canvas = document.getElementById("stage"), ctx = canvas.getContext("2d");
+const layersEl = document.getElementById("layers"), inspEl = document.getElementById("inspector"), tracksEl = document.getElementById("tracks");
+const playBtn = document.getElementById("playBtn"), resetBtn = document.getElementById("resetBtn"), loopBtn = document.getElementById("loopBtn");
+const scrub = document.getElementById("scrub"), timecode = document.getElementById("timecode"), easeSel = document.getElementById("easeSel");
+
+let state = {
+  duration: 4.0,
+  easing: "cubic",
+  layers: [
+    { id: "l1", kind: "pill", text: "MOTION STUDIO", color: "#22d3ee", start: 0.0, end: 1.4, x0: 640, y0: 190, x1: 640, y1: 235, s0: 0.72, s1: 1.0, r0: -4, r1: 0, o0: 0, o1: 1 },
+    { id: "l2", kind: "title", text: TITLE || "Motion Studio", color: "#f8fafc", start: 0.25, end: 1.9, x0: 640, y0: 410, x1: 640, y1: 350, s0: 0.88, s1: 1.0, r0: 0, r1: 0, o0: 0, o1: 1 },
+    { id: "l3", kind: "subtitle", text: DESC || "Offline keyframe motion canvas", color: "#94a3b8", start: 0.65, end: 2.3, x0: 640, y0: 470, x1: 640, y1: 430, s0: 0.94, s1: 1.0, r0: 0, r1: 0, o0: 0, o1: 1 },
+    { id: "l4", kind: "orb", text: "", color: "#6366f1", start: 0.0, end: 4.0, x0: 210, y0: 560, x1: 1070, y1: 180, s0: 0.8, s1: 1.3, r0: 0, r1: 90, o0: 0.45, o1: 0.85 }
+  ]
+};
+let selectedId = "l2", playing = true, looping = true, curTime = 0, lastTs = 0, db = null, saveTimer = 0;
+
+function ease(kind, u) {
+  const t = Math.max(0, Math.min(1, u));
+  if (kind === "linear") return t;
+  if (kind === "back") { const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
+  if (kind === "spring") return 1 - Math.exp(-6.5 * t) * Math.cos(11 * t);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+function lerp(a, b, p) { return a + (b - a) * p; }
+
+function drawFrame(t) {
+  const W = canvas.width, H = canvas.height;
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, "#0b1020"); bg.addColorStop(1, "#13172b");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(148,163,184,0.08)"; ctx.lineWidth = 1;
+  for (let gx = 80; gx < W; gx += 80) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+  for (let gy = 80; gy < H; gy += 80) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+
+  for (const ly of state.layers) {
+    const span = Math.max(0.05, ly.end - ly.start);
+    const raw = (t - ly.start) / span;
+    const p = raw <= 0 ? 0 : raw >= 1 ? 1 : ease(state.easing, raw);
+    const x = lerp(ly.x0, ly.x1, p), y = lerp(ly.y0, ly.y1, p);
+    const sc = lerp(ly.s0, ly.s1, p), rot = lerp(ly.r0, ly.r1, p) * Math.PI / 180;
+    const op = Math.max(0, Math.min(1, lerp(ly.o0, ly.o1, p)));
+    ctx.save();
+    ctx.globalAlpha = op;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(sc, sc);
+    if (ly.kind === "orb") {
+      const rg = ctx.createRadialGradient(0, 0, 8, 0, 0, 110);
+      rg.addColorStop(0, ly.color); rg.addColorStop(1, "rgba(99,102,241,0)");
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, 110, 0, Math.PI * 2); ctx.fill();
+    } else if (ly.kind === "pill") {
+      ctx.font = "600 18px 'Space Grotesk','Inter',sans-serif";
+      const tw = ctx.measureText(ly.text).width + 38;
+      ctx.fillStyle = "rgba(34,211,238,0.14)";
+      ctx.strokeStyle = ly.color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(-tw / 2, -20, tw, 40, 20); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = ly.color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(ly.text, 0, 1);
+    } else if (ly.kind === "card") {
+      ctx.fillStyle = "rgba(21,25,35,0.88)"; ctx.strokeStyle = ly.color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(-150, -55, 300, 110, 16); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#f8fafc"; ctx.font = "600 26px 'Space Grotesk','Inter',sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(ly.text || "Card", 0, 0);
+    } else {
+      ctx.fillStyle = ly.color;
+      ctx.font = ly.kind === "title" ? "700 64px 'Space Grotesk','Inter',sans-serif" : "400 26px 'Inter',sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(ly.text, 0, 0);
+    }
+    ctx.restore();
+  }
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    if (!db) return;
+    try { await db.doc("project/main").set(state); } catch (_) {}
+  }, 300);
+}
+
+function renderSidebar() {
+  layersEl.textContent = "";
+  for (const ly of state.layers) {
+    const row = document.createElement("div");
+    row.className = "layer-item" + (ly.id === selectedId ? " on" : "");
+    row.innerHTML = `<span class="swatch" style="background:${ly.color}"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ly.text || ly.kind}</span>`;
+    row.onclick = () => { selectedId = ly.id; renderSidebar(); };
+    layersEl.appendChild(row);
+  }
+  const cur = state.layers.find((x) => x.id === selectedId) || state.layers[0];
+  inspEl.textContent = "";
+  if (!cur) return;
+  const mk = (label, el) => { const f = document.createElement("div"); f.className = "field"; const l = document.createElement("label"); l.textContent = label; f.append(l, el); inspEl.appendChild(f); };
+  const txt = document.createElement("input"); txt.value = cur.text; txt.oninput = () => { cur.text = txt.value; drawFrame(curTime); renderTracks(); scheduleSave(); }; mk("Text", txt);
+  const col = document.createElement("input"); col.type = "color"; col.value = cur.color; col.oninput = () => { cur.color = col.value; drawFrame(curTime); renderSidebar(); renderTracks(); scheduleSave(); }; mk("Color", col);
+  const num = (k, step = 1) => { const i = document.createElement("input"); i.type = "number"; i.step = String(step); i.value = String(cur[k]); i.oninput = () => { cur[k] = Number(i.value) || 0; drawFrame(curTime); renderTracks(); scheduleSave(); }; return i; };
+  const g1 = document.createElement("div"); g1.className = "grid2"; g1.append(num("start", 0.1), num("end", 0.1)); mk("Start/End", g1);
+  const g2 = document.createElement("div"); g2.className = "grid2"; g2.append(num("x0", 10), num("x1", 10)); mk("X 0→1", g2);
+  const g3 = document.createElement("div"); g3.className = "grid2"; g3.append(num("y0", 10), num("y1", 10)); mk("Y 0→1", g3);
+  const g4 = document.createElement("div"); g4.className = "grid2"; g4.append(num("s0", 0.05), num("s1", 0.05)); mk("Scale", g4);
+  const del = document.createElement("button"); del.textContent = "Delete Layer"; del.type = "button";
+  del.onclick = () => { state.layers = state.layers.filter((x) => x.id !== cur.id); selectedId = state.layers[0]?.id || ""; renderSidebar(); renderTracks(); drawFrame(curTime); scheduleSave(); };
+  inspEl.appendChild(del);
+}
+
+function renderTracks() {
+  tracksEl.textContent = "";
+  const pct = (curTime / state.duration) * 100;
+  for (const ly of state.layers) {
+    const row = document.createElement("div"); row.className = "track";
+    const nm = document.createElement("div"); nm.className = "track-name"; nm.textContent = ly.text || ly.kind;
+    const bar = document.createElement("div"); bar.className = "track-bar";
+    const sp = document.createElement("div"); sp.className = "track-span";
+    sp.style.left = (ly.start / state.duration) * 100 + "%";
+    sp.style.width = Math.max(2, ((ly.end - ly.start) / state.duration) * 100) + "%";
+    sp.style.background = ly.color;
+    const ph = document.createElement("div"); ph.className = "playhead"; ph.style.left = pct + "%";
+    bar.append(sp, ph); row.append(nm, bar); tracksEl.appendChild(row);
+  }
+}
+
+function tick(ts) {
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(0.05, (ts - lastTs) / 1000);
+  lastTs = ts;
+  if (playing) {
+    curTime += dt;
+    if (curTime > state.duration) curTime = looping ? 0 : state.duration;
+    if (!looping && curTime >= state.duration) { playing = false; playBtn.textContent = "Play"; }
+  }
+  scrub.value = curTime.toFixed(2);
+  timecode.textContent = curTime.toFixed(2) + "s / " + state.duration.toFixed(2) + "s";
+  drawFrame(curTime);
+  document.querySelectorAll(".playhead").forEach((el) => { el.style.left = (curTime / state.duration) * 100 + "%"; });
+  requestAnimationFrame(tick);
+}
+
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? "Pause" : "Play"; };
+resetBtn.onclick = () => { curTime = 0; drawFrame(0); };
+loopBtn.onclick = () => { looping = !looping; loopBtn.classList.toggle("on", looping); };
+scrub.oninput = () => { curTime = Number(scrub.value) || 0; playing = false; playBtn.textContent = "Play"; drawFrame(curTime); };
+easeSel.onchange = () => { state.easing = easeSel.value; scheduleSave(); };
+document.getElementById("addLayer").onclick = () => {
+  const id = "l" + (Date.now() % 100000);
+  state.layers.push({ id, kind: "card", text: "New Card", color: "#a855f7", start: 0.4, end: 2.2, x0: 360, y0: 540, x1: 640, y1: 540, s0: 0.8, s1: 1.0, r0: -6, r1: 0, o0: 0, o1: 1 });
+  selectedId = id; renderSidebar(); renderTracks(); scheduleSave();
+};
+document.getElementById("exportPng").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  canvas.toBlob(async (b) => { if (dl && b) await dl.save({ filename: "motion-frame.png", data: b }); });
+};
+document.getElementById("exportWebm").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  if (!dl || typeof MediaRecorder === "undefined" || !canvas.captureStream) return;
+  const chunks = [], rec = new MediaRecorder(canvas.captureStream(30), { mimeType: "video/webm" });
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => { await dl.save({ filename: "motion.webm", data: new Blob(chunks, { type: "video/webm" }) }); };
+  curTime = 0; playing = true; rec.start();
+  setTimeout(() => rec.stop(), state.duration * 1000);
+};
+
+(async () => {
+  try {
+    db = await window.claude?.use("db");
+    const snap = db && await db.doc("project/main").get();
+    if (snap && snap.exists && Array.isArray(snap.data?.layers)) { state = snap.data; easeSel.value = state.easing || "cubic"; }
+  } catch (_) {}
+  renderSidebar(); renderTracks(); requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

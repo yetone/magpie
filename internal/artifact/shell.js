@@ -508,6 +508,7 @@
   });
   frame.addEventListener("load", function () {
     pageThere = false;
+    uiAvoidRect = null;
     drawReading("idle");
     if (soundBtn) { soundBtn.remove(); soundBtn = null; }
     caReg = caWant = null;
@@ -751,6 +752,7 @@
     drawPins();
   }
   // place node near point (x, y) in the window, inside it
+  var uiAvoidRect = null;
   function place(node, x, y) {
     ui.appendChild(node);
     var w = node.offsetWidth, h = node.offsetHeight, W = innerWidth, H = innerHeight;
@@ -758,6 +760,16 @@
     if (left + w > W - 12) left = Math.max(12, x - w - 14);
     if (top + h > H - 12) top = Math.max(12, H - h - 12);
     if (top < 12) top = 12;
+    if (uiAvoidRect) {
+      var a = uiAvoidRect, gap = 8;
+      var hits = left < a.right + gap && left + w > a.left - gap && top < a.bottom + gap && top + h > a.top - gap;
+      if (hits) {
+        if (a.bottom + gap + h <= H - 12) top = a.bottom + gap;
+        else if (a.top - gap - h >= 12) top = a.top - gap - h;
+        else if (a.right + gap + w <= W - 12) left = a.right + gap;
+        else if (a.left - gap - w >= 12) left = a.left - gap - w;
+      }
+    }
     node.style.left = left + "px";
     node.style.top = top + "px";
     node.style.transformOrigin = (left > x ? "0 " : "100% ") + Math.max(0, Math.min(h, y - top)) + "px";
@@ -2158,6 +2170,21 @@
   }
   function handleUIAction(d) {
     if (d.kind === "comment") {
+      if (d.popupAt !== undefined) {
+        if (d.popupAt && typeof d.popupAt === "object") {
+          var fr = frame.getBoundingClientRect();
+          var ax = fr.left + (Number(d.popupAt.x) || 0);
+          var ay = fr.top + (Number(d.popupAt.y) || 0);
+          uiAvoidRect = {
+            left: ax,
+            top: ay,
+            right: ax + Math.max(0, Number(d.popupAt.width) || 0),
+            bottom: ay + Math.max(0, Number(d.popupAt.height) || 0),
+          };
+        } else {
+          uiAvoidRect = null;
+        }
+      }
       if (d.menu !== undefined) {
         if (d.menu) openDrawer(); else closeDrawer();
       } else if (d.list !== undefined) {
@@ -2451,6 +2478,10 @@
         case "tool":
           emitCallEv({ type: "tool", id: m.id, name: m.name, input: m.input || {} });
           break;
+        case "closing":
+          if (callSess) callSess.closingNotified = true;
+          emitCallEv({ type: "closing", reason: m.reason || "time_limit", remainingMs: m.remainingMs | 0 });
+          break;
         case "error":
           // magpie won't send it on: it isn't tried another way
           if (m.code === "not_granted") callSess.asked = [];
@@ -2587,6 +2618,10 @@
   }
   function deliverCallReply(j) {
     if (!callSess) return;
+    if (j && j.closing && !callSess.closingNotified) {
+      callSess.closingNotified = true;
+      emitCallEv({ type: "closing", reason: j.closing.reason || "time_limit", remainingMs: j.closing.remainingMs | 0 });
+    }
     if (j.userText) emitCallEv({ type: "user", text: j.userText });
     if (Array.isArray(j.toolCalls) && j.toolCalls.length) {
       j.toolCalls.forEach(function (tc) { emitCallEv({ type: "tool", id: tc.id, name: tc.name, input: tc.input }); });
@@ -2628,6 +2663,7 @@
     stopCallAudio();
     stopCallRealtime();
     var prev = callSess;
+    if (prev && prev.closingTimer) { clearTimeout(prev.closingTimer); prev.closingTimer = 0; }
     callSess = null;
     if (callAsk) callAsk.done("dismissed");
     drawCallBar();
@@ -2654,6 +2690,16 @@
           callSess.id = j.callId;
           callSess.canShare = !!j.canShare;
           callSess.micRate = j.micRate;
+          if (j.maxDurationMs > 0) {
+            var lead = j.closingLeadMs > 0 ? j.closingLeadMs : 60000;
+            var delay = Math.max(0, j.maxDurationMs - lead);
+            var sessRef = callSess;
+            sessRef.closingTimer = setTimeout(function () {
+              if (callSess !== sessRef || sessRef.closingNotified) return;
+              sessRef.closingNotified = true;
+              emitCallEv({ type: "closing", reason: "time_limit", remainingMs: lead });
+            }, delay);
+          }
           setCallState("listening");
           if (j.mode === "realtime" && j.wsPath) openCallRealtimeWS(j.wsPath, j.callId);
           deliverCallReply(j);

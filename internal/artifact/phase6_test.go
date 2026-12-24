@@ -14,7 +14,7 @@ import (
 func TestPhase6ArtifactTypesEcosystemAndGuide(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	types := ArtifactTypes()
-	wantIDs := []string{"docs", "slides", "design", "sheets", "data", "whiteboard", "3d"}
+	wantIDs := []string{"docs", "slides", "motion", "design", "sheets", "data", "whiteboard", "3d"}
 	if len(types) != len(wantIDs) {
 		t.Fatalf("got %d types, want %d", len(types), len(wantIDs))
 	}

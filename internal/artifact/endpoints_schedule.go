@@ -166,3 +166,29 @@ func RunDueEndpointSchedules(ctx context.Context, now time.Time) int {
 	}
 	return ran
 }
+
+// endpointScheduleTick is how often KeepEndpointSchedules scans for due
+// declarative endpoint schedules (minimum declared interval is 60s).
+var endpointScheduleTick = 30 * time.Second
+
+// KeepEndpointSchedules periodically runs due declarative endpoints.schedules
+// for active local artifacts until ctx is canceled.
+func KeepEndpointSchedules(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	tick := endpointScheduleTick
+	if tick <= 0 {
+		tick = 30 * time.Second
+	}
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			RunDueEndpointSchedules(ctx, now)
+		}
+	}
+}

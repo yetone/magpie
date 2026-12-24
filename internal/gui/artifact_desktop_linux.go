@@ -26,11 +26,6 @@ func setArtifactWindowTransparent(win unsafe.Pointer, on bool) {
 	}
 }
 
-func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any) {}
-func clearArtifactWindowDragRegions(unsafe.Pointer)                 {}
-
-func nativeSetDockIcon([]byte) error { return nil }
-
 // XDG Desktop Portal GlobalShortcuts bridge over Session D-Bus.
 var (
 	linuxShortcutMu    sync.Mutex

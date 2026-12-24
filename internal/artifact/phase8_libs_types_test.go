@@ -88,8 +88,8 @@ func TestPhase8RichBuiltInTypesTemplates(t *testing.T) {
 	})
 
 	types := ArtifactTypes()
-	if len(types) != 7 {
-		t.Fatalf("expected 7 built-in types, got %d", len(types))
+	if len(types) != 8 {
+		t.Fatalf("expected 8 built-in types, got %d", len(types))
 	}
 	avail := map[string]bool{}
 	for _, n := range BundledLibNames() {

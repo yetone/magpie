@@ -60,6 +60,20 @@ var builtInTypes = []ArtifactType{
 		TemplateFile: "templates/slides.html",
 	},
 	{
+		ID:          "motion",
+		Name:        "Motion Studio",
+		Description: "16:9 interactive keyframe motion graphics studio with timeline scrubbing, easing curves, layer inspector, db persistence, and PNG/WebM export.",
+		Icon:        "film",
+		Capabilities: map[string]any{
+			"db":        map[string]any{},
+			"comments":  map[string]any{},
+			"downloads": map[string]any{},
+		},
+		OfflineLibs:  []string{"/a/_libs/fonts.css"},
+		DesignNotes:  "Use a 16:9 HTML5 Canvas stage with timeline scrubber, cubic/spring/back easing, editable animated layers, db autosave, and PNG/WebM export via downloads.save().",
+		TemplateFile: "templates/motion.html",
+	},
+	{
 		ID:          "design",
 		Name:        "Design Canvas",
 		Description: "Interactive UI/visual design studio with pan/zoom canvas, draggable layers, property inspector, SVG export, and spatial comments.",

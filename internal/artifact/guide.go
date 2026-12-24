@@ -202,16 +202,17 @@ Declare {"reads": {"sources": {"inventory": "<artifact-id-or-url>"}}} (or {"alia
   const qs = await inv.collection("items").where("active", "==", true).orderBy("name").limit(50).get()
   const off = inv.collection("items").onSnapshot((qs) => render(qs.docs), (err) => show(err))
 Read-only: no set/update/delete/add. Codes: invalid_argument, not_granted, unavailable.`},
-	{"embed", `embed: embed pinned components or other local artifacts inside the page via <artifact-embed src="..."> or embed.render(el, target).
+	{"embed", `embed: embed pinned components or other local artifacts inside the page via <artifact-embed src="...">, embed.render(el, target), or embed.picture(el, linkOrId).
 Declare {"embed": {}} (or {"embed": {"frames": true, "pins": [{"uuid": "...", "path": "_dep/0/"}]}}).
   const embed = await claude.use("embed")
   await embed.list()                          // pinned components
-  const h = await embed.render(el, {slug: "<id-or-url>"})   // {status, onStatus, onMessage, update, remove, chip, zooms}
+  const h = await embed.render(el, {slug: "<id-or-url>"})   // {status, onStatus, onMessage, onKey, takes, chip, zooms, update, remove}
+  const pic = await embed.picture(el, "<id-or-url>")        // lazy inert preview snapshot ({remove})
   // Declarative custom element: <artifact-embed src="<id-or-url>"></artifact-embed> (dispatches "claude:embed" with detail.state: loading|ready|error|unresolved)`},
 	{"ui", `ui: native viewer controls and custom elements (<claude-share>, <claude-comment>, <claude-people>, <claude-header>, <claude-composer>) bridged to the viewer shell.
 Declare {"ui": {}} (add {"composer": true} for <claude-composer>).
   const ui = await claude.use("ui")
-  const ctl = await ui.comment({at: btn, change: (s) => ...})   // {set({open, menu, list}), release()}
+  const ctl = await ui.comment({at: btn, change: (s) => ...})   // {set({open, menu, list, avoid}), release()}
   await ui.share({at: btn, change: (s) => ...})
   await ui.people({at: btn, change: (s) => ...})
   await ui.composer({in: host, grows: "up", change: (s) => ...})`},
