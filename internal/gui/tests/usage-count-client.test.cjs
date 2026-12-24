@@ -16,8 +16,9 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const reader = require("./reader.cjs");
+const linkOut = require("./linkglyph.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const BRIDGE = "hermes-codex-thread-bridge";
 
 const G = (id, name, calls, tokens, icon) => ({ id, name, icon: icon || "generic", calls, input: tokens - 100, output: 100, cache_read: 0, cache_write: 0, cost: 0 });
@@ -135,6 +136,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // Codex's "…" counts the bridge on its own again
           await openMenu("codex");
           assert.deepEqual(await items(), [w.own, w.hide]);
+          // it counts, it opens nothing: not drawn as a link out
+          const drawn = await p.locator(".row-menu .rm-item", { hasText: w.own }).locator("svg path").first().getAttribute("d");
+          assert.equal(linkOut(drawn), false, `${w.own} is drawn as a link out: ${drawn}`);
           await p.locator(".row-menu .rm-item", { hasText: w.own }).click();
           await p.waitForFunction((b) => !!document.querySelector(`#usageAgents .row.stat[data-id="${b}"]`), BRIDGE);
           assert.deepEqual(posts.at(-1), { count: { client: BRIDGE, as: "" } });

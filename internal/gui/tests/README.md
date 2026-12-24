@@ -3931,6 +3931,18 @@ Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it fail,
 node --test internal/gui/tests/nav-motion.test.cjs
 ```
 
+## A link out opens something
+
+A box with an arrow leaving its upper right corner says "opens somewhere
+else". m0eaki on X took the button that keeps a skill out of the skill
+router for a link to the skill's page, as it was drawn that way.
+`linkglyph.cjs` tells that drawing by its shape, however its path is
+written. `skill-router.test.cjs` holds the button to another drawing, a
+different one on than off, `group-share.test.cjs` a routing group's Share…,
+and `usage-count-client.test.cjs` Usage's Count … on its own. A new control
+that opens nothing asks `linkglyph.cjs` too. `MAGPIE_ASSETS` selects older
+assets to see each fail.
+
 ## Boxes read in one step
 
 A page that is still loading, or watching a run, draws its rows and cards

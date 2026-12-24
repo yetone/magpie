@@ -18,6 +18,9 @@
 // through the router (direct and manual-only), with counts. In every
 // language, both engines, wide and narrow, in each part: no sideways
 // scroll.
+// Its button opens nothing, so it is never drawn as a link out
+// (linkglyph.cjs, m0eaki on X), and on and off are two drawings;
+// MAGPIE_ASSETS selects older assets to see it fail.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -25,10 +28,15 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const linkOut = require("./linkglyph.cjs");
 // the sidebar's Skills star, as navicons.js draws it
 const SKILLS_STAR = require("node:fs").readFileSync(path.join(__dirname, "../assets/navicons.js"), "utf8").match(/\n    skills: \[\["sk", "([^"]+)"/)[1];
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
+// what the app draws on what does open somewhere else: the main window, a
+// page on the web, another app, a plugin's place on Plugins
+const LINKS = [["index.html", /id="open"[^]*?<path d="([^"]+)"/], ["app.js", /const OUT = "([^"]+)"/], ["plugins.js", /const OUTL = "([^"]+)"/], ["pluginpagemenu.js", /const GO = "([^"]+)"/], ["plugins/library/client.js", /\n    out: "([^"]+)"/]]
+  .map(([f, re]) => require("node:fs").readFileSync(path.join(assets, f), "utf8").match(re)[1]);
 const HOME = "/Users/mg";
 const fixture = (st) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
@@ -225,6 +233,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await pdf.count(), 1);
         assert.match(await pdf.textContent(), /pdf/);
         assert.equal(await pdf.locator(".lib-routedirect").getAttribute("aria-pressed"), "false");
+        // it opens nothing, so it isn't drawn as a link out (m0eaki on X)
+        const glyph = () => v.locator(".lib-routedirect svg path").evaluateAll((ps) => ps.map((p) => p.getAttribute("d")).join(" "));
+        const listed = await glyph();
+        assert.ok(LINKS.length > 3 && LINKS.every(linkOut), "the app's link glyphs are told as links out");
+        assert.equal(linkOut(listed), false, `the router button is drawn as a link out: ${listed}`);
         assert.equal(await v.locator(".lib-skillrouter").count(), 0, "the router row is not in the library part");
         assert.equal(await v.locator(".lib-hub-why").count(), 0, "the router's asides are not in the library part");
         assert.equal(await v.locator(".lib-skillmore").count(), 0, "the tab's Advanced is not in the library part");
@@ -308,6 +321,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual((await skillNames()).sort(), ["deploy", "pdf"]);
         assert.equal((await v.locator(".lib-tag.lib-direct").textContent()).trim(), w("Not through the router"));
         assert.equal(await v.locator(".lib-routedirect.on").getAttribute("aria-pressed"), "true");
+        // kept out, it is another drawing, not the same one in a colour
+        assert.notEqual(await glyph(), listed, "on and off are the same drawing");
+        assert.equal(linkOut(await glyph()), false, `kept out, the router button is drawn as a link out: ${await glyph()}`);
         assert.deepEqual(await sideways(page), []);
         await shot(page, `${engine}-${lang}-${width}-direct`);
 

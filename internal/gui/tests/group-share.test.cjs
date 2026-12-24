@@ -23,8 +23,9 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const linkOut = require("./linkglyph.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const models = [
   { id: "a/m", name: "m", providerName: "A", icon: "generic" },
   { id: "a/x", name: "x", providerName: "A", icon: "generic" },
@@ -206,7 +207,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".rt-group[data-id=one] .main").click({ button: "right" });
       await menu.waitFor();
       await within(menu, "menu");
-      await menu.getByRole("menuitem", { name: await say("Share…"), exact: true }).click();
+      const item = menu.getByRole("menuitem", { name: await say("Share…"), exact: true });
+      // it opens a sheet here, not a page: not drawn as a link out
+      const drawn = await item.locator("svg path").first().getAttribute("d");
+      assert.equal(linkOut(drawn), false, `Share is drawn as a link out: ${drawn}`);
+      await item.click();
       const sheet = page.locator("#modal .rt-gshare");
       await sheet.waitFor();
       await within(sheet, "share sheet");
