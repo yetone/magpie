@@ -97,9 +97,8 @@ func TestTextKeysForgetTheRequestsMaps(t *testing.T) {
 		k := &textKeys{h: sha256.New().(stateHash)}
 		k.sent(mac, "text", sentKnown, &o, false)
 		change(&o)
-		held := k
-		giveKeys(k)
-		if got, want := held.sent(mac, "text", sentKnown, &o, false), plainSentKey(mac, "text", sentKnown, o, false); got != want {
+		k.forget() // not given back: it is used again here
+		if got, want := k.sent(mac, "text", sentKnown, &o, false), plainSentKey(mac, "text", sentKnown, o, false); got != want {
 			t.Errorf("%+v: the key is of the options before", o)
 		}
 	}
@@ -107,7 +106,7 @@ func TestTextKeysForgetTheRequestsMaps(t *testing.T) {
 	o := Options{Secrets: true, Rules: rules}
 	k := &textKeys{h: sha256.New().(stateHash)}
 	before := k.rules("text", &o)
-	giveKeys(k)
+	k.forget()
 	rules[0].Prefix = "two-"
 	if k.rules("text", &o) == before {
 		t.Error("a rule changed, and a text has the key it had")
@@ -146,7 +145,7 @@ func TestRuleKeysApart(t *testing.T) {
 	two := []Rule{{Kind: "B", Prefix: "x"}, {Kind: "B", Prefix: "y"}}
 	see("two rules", Options{Secrets: true, Rules: two})
 	see("the first of them", Options{Secrets: true, Rules: two[:1]})
-	giveKeys(k)
+	k.forget()
 	day = day.AddDate(0, 0, 1)
 	see("the next day", Options{Secrets: true, Personal: true})
 }

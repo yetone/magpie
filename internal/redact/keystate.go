@@ -95,13 +95,18 @@ func takeKeys() *textKeys { return textKeysPool.Get().(*textKeys) }
 // giveKeys keeps k for a later request, without the states of headers
 // made from what this one's Options hold.
 func giveKeys(k *textKeys) {
+	k.forget()
+	textKeysPool.Put(k)
+}
+
+// forget drops what k holds of a request that has ended.
+func (k *textKeys) forget() {
 	for i := range k.at {
 		if k.at[i].of.held() {
 			k.at[i].of = header{}
 		}
 	}
 	k.day = ""
-	textKeysPool.Put(k)
 }
 
 // start is h with the header of written, from its kept state if it has
