@@ -1,3 +1,5 @@
+//go:build darwin && cgo && !nogui
+
 package skydive
 
 import "testing"
