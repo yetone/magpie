@@ -2404,7 +2404,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 /* modelButton: a model picked, its logo before its name as the Agents page's field shows it */
 .sess-pick.model-btn { gap: 6px; color: var(--fg); }
 .sess-pick.model-btn > .ic, .sess-pick.model-btn > .ic-stack { flex: none; overflow: visible; }
-.sess-pick.model-btn > .ic { width: 14px; height: 14px; }
+body .sess-pick.model-btn > .ic { width: 14px; height: 14px; } /* body: over a window row's own, which are bigger */
 .sess-pick.model-btn > .ic svg { opacity: 1; }
 .pop.proto-menu.sess-menu { width: 340px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; display: block; background: var(--card); }
 .pop.proto-menu.sess-menu:has(> .sc-top:first-child) { padding-top: 0; }

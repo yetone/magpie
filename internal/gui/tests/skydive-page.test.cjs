@@ -347,6 +347,13 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await until("it is chosen", () => d.did().at(-1) === '{"by":"claude/opus"}');
       await until("the page is the model's", async () => (await names(page))[0] === "Let Claude Opus use this Mac");
       assert.equal((await pick.textContent()).trim(), "Claude Opus");
+      // its logo is the button's own size, not the bigger one of a row's
+      const logo = await pick.evaluate((b) => {
+        const box = b.getBoundingClientRect(), r = b.querySelector(".ic").getBoundingClientRect();
+        return { size: [r.width, r.height], over: r.top - box.top, under: box.bottom - r.bottom };
+      });
+      assert.deepEqual(logo.size, [14, 14]);
+      assert.ok(logo.over >= 4 && logo.under >= 4, `clear of the button's edges: ${JSON.stringify(logo)}`);
       // what is ChatGPT's alone isn't offered with it
       assert.deepEqual(await names(page), ["Let Claude Opus use this Mac", "Skydive's window", "Model", "Action speed", "What it should always know", "Where it saves files", "Let it see Skydive's window", "Remember earlier sessions", "Diagnostic file"]);
       assert.match(await row(page, "Let Claude Opus use this Mac").locator(".sub").textContent(), /Each step sends it a picture of the screen/);
