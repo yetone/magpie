@@ -9,7 +9,10 @@
 // Keep as written (saves Off). The descriptions stay as written until the
 // yes; after it they are translated and the line goes; after Keep as
 // written nothing is translated and the line goes. In English nothing is
-// asked. Every language, a phone's width and a desk's, both engines; the
+// asked. Off picked in Settings later shows what was translated as written
+// again at once, and Automatic picked there translates it, also when the
+// page was opened under Off. Every
+// language, a phone's width and a desk's, both engines; the
 // line never runs over. No backend: the API is faked here.
 // MAGPIE_ASSETS picks another assets folder (the old code, to see it red).
 const assert = require("node:assert/strict");
@@ -18,6 +21,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const { reach, pickItem } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const { I18N } = strings();
@@ -69,11 +73,12 @@ function serve(lang, cur, seen) {
       // the listings' answer waits for the later batch to be asked, and
       // that one's for the question to be up
       const read = body.items.every((it) => it.text === already);
+      const at = { ...cur };
       if (read) seen.later.asked.resolve();
       await (read ? seen.later.answer : seen.later.asked).promise;
-      // as gui's route does
-      if (cur.translate === "off") return json({ texts: body.items.map(() => "") });
-      if (!cur.translate && !cur.translateOK) return json({ texts: body.items.map(() => ""), unanswered: true, ...(body.items.some((it) => it.text !== already) && { ask: { model: "openai/gpt-5-mini" } }) });
+      // as gui's route does, by the settings as they were when asked
+      if (at.translate === "off") return json({ texts: body.items.map(() => "") });
+      if (!at.translate && !at.translateOK) return json({ texts: body.items.map(() => ""), unanswered: true, ...(body.items.some((it) => it.text !== already) && { ask: { model: "openai/gpt-5-mini" } }) });
       return json({ texts: body.items.map((it) => translated(it.text)) });
     }
     if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.3.0", plugins: [] });
@@ -91,7 +96,7 @@ function serve(lang, cur, seen) {
     if (url.pathname === "/api/library/market/about") return json({});
     if (url.pathname === "/api/library/icon") return route.fulfill({ status: 404, body: "" });
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
-    if (url.pathname === "/api/providers") return json({ providers: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/window/fit") return route.fulfill({ status: 204 });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -204,5 +209,82 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await context.close();
       });
     }
+  });
+
+  test(`${engine}: Off in Settings shows the listings as written again, and Automatic translates them`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const from = [
+      ["", false, false],
+      [", picked while the translations are on their way", false, true],
+      [", opened under Off", true, false],
+      [", opened under Off and turned on before the answer", true, true],
+    ];
+    for (const width of [420, 1100]) for (const [name, url, scope, desc, texts, tab] of places) for (const [how, off, late] of from) await t.test(`zh, ${width}px, ${name}${how}`, async () => {
+      const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const cur = { translate: off ? "off" : "", translateOK: true };
+      const seen = { asks: [], posts: [], later: { asked: Promise.withResolvers(), answer: Promise.withResolvers() } };
+      if (!late) seen.later.asked.resolve();
+      await page.route("**/*", serve("zh", cur, seen));
+      if (tab) await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "discover"); } catch {} }, tab);
+      await page.goto("http://magpie.test" + url);
+      const now = () => page.locator(`${scope} ${desc}`).evaluateAll((ps) => ps.map((p) => ({ text: p.textContent, title: p.title, marked: "translated" in p.dataset })));
+      if (off || late) await until(page, async () => seen.asks.length > 0, "the descriptions asked for");
+      else await until(page, async () => (await now()).some((p) => p.text.startsWith("译：")), "a translated description");
+      const titled = name === "Library";
+
+      // Settings, from this page: its state is what is asked about
+      const pick = async (label) => {
+        await page.evaluate(() => show("settings"));
+        await page.evaluate(() => $("#setTab-models").click()); // the sidebar has it at some widths
+        const more = page.locator("#modelsMore");
+        await more.waitFor();
+        if (!(await more.evaluate((d) => d.open))) {
+          await reach(page, more.locator("summary"));
+          await more.locator("summary").click();
+        }
+        const b = page.locator("#modelsMoreList #translateRow button.rt-cond");
+        await reach(page, b);
+        await b.click();
+        await page.locator("#pop").waitFor({ state: "visible" });
+        const n = seen.posts.length;
+        await pickItem(page, page.locator("#list li:not(.group):not(.cur)", { hasText: label }).first());
+        await until(page, async () => seen.posts.length > n, "the pick saved");
+      };
+      const answered = async () => {
+        const come = page.waitForResponse((r) => r.url().includes("/api/library/market/translate"));
+        seen.later.asked.resolve();
+        await (await come).finished();
+        await page.waitForTimeout(300);
+      };
+      if (!off) await pick(tr("zh", "shown as written"));
+      assert.equal(cur.translate, "off");
+      if (late && !off) await answered();
+      // nothing translated is left in the page, before it is drawn again
+      await until(page, async () => (await now()).every((p) => texts.includes(p.text)), "the descriptions as written");
+      for (const p of await now()) {
+        assert.equal(p.marked, false);
+        assert.equal(p.title, titled ? p.text : "", "the tooltip no longer says a model translated it");
+      }
+      await page.evaluate((view) => show(view), name.toLowerCase());
+      await page.locator(`${scope} ${desc}`).first().waitFor();
+      await page.waitForTimeout(500);
+      for (const p of await now()) assert(texts.includes(p.text), `as written: ${p.text}`);
+
+      // on again: they are asked for anew, at once
+      const n = seen.asks.length;
+      await pick(tr("zh", "Automatic"));
+      if (late && off) await answered();
+      await page.evaluate((view) => show(view), name.toLowerCase());
+      await until(page, async () => (await now()).some((p) => p.text.startsWith("译：")), "translated again");
+      assert(seen.asks.length > n);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
   });
 }

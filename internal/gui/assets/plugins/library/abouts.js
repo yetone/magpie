@@ -31,9 +31,13 @@
   const shown = new WeakMap();
   let queue = [];
   // the model the route would translate with while the user hasn't
-  // answered, the paragraphs held for the answer, and the pages' lines
+  // answered, the paragraphs as written until an answer or a pick in
+  // Settings asks for them again, and the pages' lines
   let asking = null;
   const held = new Set();
+  let room = 400, sweep = 0;
+  // Off picked in this page, and how often anything was
+  let off = false, picks = 0;
   const lines = new Map();
   let timer = 0;
   let io = null;
@@ -59,19 +63,24 @@
     return io;
   }
 
+  // p as written
+  const plain = (p, s) => {
+    if (s.title) p.title = s.text;
+    else if ("translated" in p.dataset) p.removeAttribute("title");
+    delete p.dataset.translated;
+    p.textContent = s.text;
+  };
+
   // p shows text, the description of name; title: p's tooltip says it too
   function aboutIn(p, name, text, title) {
     text = (text || "").trim();
-    shown.set(p, { name: name || "", text, title: !!title, lang: locale });
-    if (title) p.title = text;
-    else if ("translated" in p.dataset) p.removeAttribute("title");
-    delete p.dataset.translated;
-    p.textContent = text;
+    const s = { name: name || "", text, title: !!title, lang: locale };
+    shown.set(p, s);
+    plain(p, s);
     if (locale === "en" || !text) return p;
     const tr = known(locale).get(text);
     if (tr) { put(p, tr); return p; }
-    if (asking) { hold(p); return p; }
-    if (rested(locale, text) && !waiting.has(locale + "\0" + text)) return p;
+    if (asking || (rested(locale, text) && !waiting.has(locale + "\0" + text))) { hold(p); return p; }
     const o = watch();
     if (o) o.observe(p);
     else setTimeout(() => want(p));
@@ -97,34 +106,39 @@
       const k = lang + "\0" + s.text;
       const w = waiting.get(k);
       if (w) { w.add(p); continue; }
-      if (rested(lang, s.text)) continue;
+      if (rested(lang, s.text)) { hold(p); continue; }
       asked.set(k, Date.now());
       waiting.set(k, new Set([p]));
       items.push({ name: s.name, text: s.text });
     }
     for (let i = 0; i < items.length; i += BATCH) {
-      const part = items.slice(i, i + BATCH);
+      const part = items.slice(i, i + BATCH), was = picks;
       api("library/market/translate", { lang, items: part }).then((r) => {
+        const texts = Array.isArray(r?.texts) ? r.texts : [];
+        if (was !== picks && (off || !texts.some(Boolean))) {
+          // asked before a pick in Settings: Off shows none of it, and
+          // what came with nothing is asked for again
+          if (!off) for (const it of part) for (const p of waiting.get(lang + "\0" + it.text) || []) want(p);
+          return;
+        }
         if (r?.ask?.model) {
           // not answered: shown as written, asked again once it is
-          for (const it of part) {
-            const k = lang + "\0" + it.text;
-            asked.delete(k);
-            for (const p of waiting.get(k) || []) hold(p);
-          }
+          for (const it of part) asked.delete(lang + "\0" + it.text);
           if (asking?.model !== r.ask.model) { asking = { model: r.ask.model }; drawLines(); }
           return;
         }
         // unanswered: these are in this language already, so there is
         // nothing to ask for them, and what others ask still stands
         if (asking && !r?.unanswered) { asking = null; drawLines(); }
-        const texts = Array.isArray(r?.texts) ? r.texts : [];
         part.forEach((it, j) => { if (typeof texts[j] === "string" && texts[j].trim()) known(lang).set(it.text, texts[j].trim()); });
       }).catch(() => {}).finally(() => {
         for (const it of part) {
           const k = lang + "\0" + it.text;
           const tr = known(lang).get(it.text);
-          for (const p of waiting.get(k) || []) if (tr && lang === locale && fresh(p, shown.get(p))) put(p, tr);
+          for (const p of waiting.get(k) || []) {
+            if (!tr) hold(p);
+            else if (lang === locale && fresh(p, shown.get(p))) put(p, tr);
+          }
           waiting.delete(k);
         }
       });
@@ -132,23 +146,35 @@
   }
 
   function hold(p) {
-    if (held.size > 400) for (const x of held) if (!x.isConnected) held.delete(x);
     held.add(p);
+    // those a redraw left behind go, once what is being drawn is in the page
+    if (held.size > room && !sweep) sweep = setTimeout(() => {
+      sweep = 0;
+      for (const x of held) if (!x.isConnected) held.delete(x);
+      room = Math.max(400, held.size * 2);
+    });
   }
 
   // asked again: what was held waits no more (an answer given here, or a
-  // pick in Settings)
+  // pick in Settings). Off: what was translated is as written again, and
+  // waits with the rest for a pick that turns it on
   function again() {
     asking = null;
+    off = prefs?.translate === "off";
+    picks++;
+    asked.clear();
     drawLines();
+    if (off) {
+      had.clear();
+      for (const p of document.querySelectorAll("[data-translated]")) {
+        const s = shown.get(p);
+        if (s) { plain(p, s); hold(p); }
+      }
+      return;
+    }
     const ps = [...held];
     held.clear();
-    for (const p of ps) {
-      const s = shown.get(p);
-      if (!fresh(p, s)) continue;
-      asked.delete(s.lang + "\0" + s.text);
-      want(p);
-    }
+    for (const p of ps) want(p);
   }
 
   // the line a page puts by its listings, one for each place (key): drawn
