@@ -20,9 +20,6 @@ import (
 func dearFixture(t *testing.T, providers, models, groups int) {
 	sandboxHome(t)
 	resetSavings := func() {
-		savings.Lock()
-		savings.out = nil
-		savings.Unlock()
 		routingSaved.Lock()
 		routingSaved.out = nil
 		routingSaved.Unlock()

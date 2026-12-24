@@ -53,9 +53,6 @@ func savingsFixture(t *testing.T) { savingsFixtureAt(t, time.Now()) }
 // test that holds its clock (TestSavedReadAgainOnlyOnChange)
 func savingsFixtureAt(t *testing.T, now time.Time) {
 	sandboxHome(t)
-	savings.Lock()
-	savings.out = nil
-	savings.Unlock()
 	routingSaved.Lock()
 	routingSaved.out = nil
 	routingSaved.Unlock()

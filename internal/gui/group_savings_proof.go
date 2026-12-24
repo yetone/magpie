@@ -108,7 +108,7 @@ type proofCall struct {
 	Alone        float64   `json:"alone"`
 }
 
-// add counts a call sumSavings gave the group: p is its price, nil for
+// add counts a call savedWeigh gave the group: p is its price, nil for
 // none. A nil proof is a new one.
 func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64) *savedProof {
 	if pr == nil {
@@ -191,8 +191,23 @@ func memberIs(member, provider, model string) bool {
 func (pr *savedProof) latest() {
 	pr.newest()
 	if len(pr.Recent) > proofRecent {
-		pr.Recent = pr.Recent[:proofRecent:proofRecent]
+		// in room of their own: what is kept of a group until its next
+		// reading held the room of four times as many
+		pr.Recent = slices.Clone(pr.Recent[:proofRecent])
 	}
+}
+
+// clone is pr apart from it, for done, which cuts and sorts it.
+func (pr *savedProof) clone() *savedProof {
+	c := *pr
+	c.Members, c.Recent, c.PeakMembers = slices.Clone(pr.Members), slices.Clone(pr.Recent), slices.Clone(pr.PeakMembers)
+	for i := range c.Members {
+		if p := c.Members[i].Price; p != nil {
+			at := *p
+			c.Members[i].Price = &at // add writes the next price in its place
+		}
+	}
+	return &c
 }
 
 // newest puts the newest calls first.
@@ -216,15 +231,10 @@ func (pr *savedProof) done(id string, p usage.Period, d dear, s groupSaving) {
 // page: false when the group saved nothing to show in it (no priced call).
 func savedProofOf(now time.Time, p usage.Period, id string) (savedProof, bool) {
 	routingSaved.Lock()
-	_, proofs := savedLocked(now, p)
-	pr := proofs[id]
+	pr := savedLocked(now, p).proofs[id]
 	var out savedProof
 	if pr != nil && pr.Calls > 0 {
-		// a copy: the kept one is read by the next asker too
-		out = *pr
-		out.Members = slices.Clone(pr.Members)
-		out.Recent = slices.Clone(pr.Recent)
-		out.PeakMembers = slices.Clone(pr.PeakMembers)
+		out = *pr.clone() // the kept one is read by the next asker too
 	}
 	routingSaved.Unlock()
 	if out.ID == "" {

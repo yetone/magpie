@@ -67,9 +67,7 @@ func TestSavedReadAgainOnlyOnChange(t *testing.T) {
 	}
 }
 
-// Each part of what a reading is made from tells it apart: in one process
-// a call also moves the Stamp, so the log's part is seen alone here (a
-// call another magpie logged moves the log only).
+// Each part of what a reading is made from tells it apart.
 func TestSavedFromEachPartCounts(t *testing.T) {
 	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	price := catalog.Price{Input: 1, Output: 2, Tiers: []catalog.Tier{{Above: 200_000, Input: 2, Output: 4}}}

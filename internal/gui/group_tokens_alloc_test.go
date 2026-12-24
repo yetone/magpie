@@ -26,11 +26,16 @@ func TestGroupPassesAllocateLittleACall(t *testing.T) {
 	}
 	sumGroupTokens(now)
 	tokens := testing.AllocsPerRun(3, func() { sumGroupTokens(now) })
-	dearest := dearNow(now)
-	if len(dearest) == 0 {
+	if len(dearNow(now)) == 0 {
 		t.Fatal("no group priced")
 	}
-	savings := testing.AllocsPerRun(3, func() { sumSavings(now.AddDate(0, 0, -14), time.Time{}, dearest, nil) })
+	// a reading of every call of the month, nothing kept to go on from
+	savings := testing.AllocsPerRun(3, func() {
+		routingSaved.Lock()
+		routingSaved.out = nil
+		routingSaved.Unlock()
+		routingSavings(now, usage.Month)
+	})
 	t.Logf("%d calls: tokens %.0f allocations, savings %.0f", calls, tokens, savings)
 	// ~5,200 and ~2,800 now, the page's own reads with them; ~23,000 and
 	// ~18,000 when each call was a stat and a date's string

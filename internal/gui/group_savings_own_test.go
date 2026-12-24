@@ -22,9 +22,6 @@ func savingsHome(t *testing.T, prices map[string]settings.ModelPrice) (save func
 	t.Helper()
 	sandboxHome(t)
 	fresh := func() {
-		savings.Lock()
-		savings.out = nil
-		savings.Unlock()
 		routingSaved.Lock()
 		routingSaved.out = nil
 		routingSaved.Unlock()

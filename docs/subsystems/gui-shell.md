@@ -1369,10 +1369,17 @@ plugin page's picture, twice a second at most); `magpie web` uses
 `pageshare.js` instead (`TestWindowSharesAPicture`,
 `routing-saved-sharecard.test.cjs`). `GET
 /api/groups/saved?period=` (`routingSavings`) answers it: the same
-calls priced the same way (`sumSavings`, shared with `groupSavings`),
+calls priced the same way (`savedLocked`, `group_savings_read.go`; the
+week's reading is `groupSavings`' too),
 summed, by group most saved first, and by day in this computer's zone,
 every day of the period there, each group's own days beside them
-(`daily`, [cost, alone] a day), kept a minute a period. The chart, and
+(`daily`, [cost, alone] a day), kept a minute a period. When only the
+log has grown since a period's last reading, that one is gone on from:
+the calls of the log's full blocks stay added up, and those after them
+are weighed (`usage.VisitFrom`; `TestSavingsContinuedAreWhole` holds it
+to a reading of every call, to the last digit). A price, account, group
+or day changed, or ten minutes gone by (`savedRebuild`), weighs every
+call again. The chart, and
 the one in Share's picture, is scaled by both lines, as a day can cost
 more than its `alone`; a pointer over such a day says how much more and
 that its cached input is why (its input, when the day's `input` is set). Nothing is shown
@@ -1462,7 +1469,7 @@ the row (the owner, 12-05: so the figure isn't taken on trust;
 the open group's box as it draws the rows and for the glide when a
 click opens or closes one). `GET /api/groups/saved/proof?group=&period=`
 (`savedProofOf`, `group_savings_proof.go`) answers from the same cached
-pass as the row (`savedLocked` keeps each group's `savedProof` beside
+pass as the row (`savedReading` keeps each group's `savedProof` beside
 the sums), so its total is the row's figure to the cent: the priciest
 member, named with its input, output and cache prices per 1M tokens;
 each member that answered, by provider and model, with its calls,
