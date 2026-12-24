@@ -67,6 +67,14 @@ func hostStartAs(t testing.TB, o Options, set func(*webrtc.SettingEngine), offer
 	return c
 }
 
+// isOpen waits for d to be open here: the other side has it open first.
+func isOpen(t testing.TB, d *webrtc.DataChannel) {
+	t.Helper()
+	open := make(chan struct{}, 1)
+	d.OnOpen(func() { open <- struct{}{} })
+	take(t, open, "the channel to be open here too")
+}
+
 func TestHost(t *testing.T) {
 	for _, setup := range []string{"actpass", "active", "passive"} {
 		t.Run(setup, func(t *testing.T) {
@@ -133,6 +141,7 @@ func TestHost(t *testing.T) {
 func TestHostAnswersAMessage(t *testing.T) {
 	c := hostStart(t, Options{Message: func(m Message) ([]byte, []byte) { return []byte("nowhere"), append([]byte("got "), m.Data...) }}, nil, nil)
 	take(t, c.open, "the channel to open")
+	isOpen(t, c.up)
 	if err := c.up.SendText("one"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +225,7 @@ func TestHostChannelsAtOnce(t *testing.T) {
 			t.Fatalf("opened %q, want %d", got, i)
 		}
 	}
+	isOpen(t, last)
 	if err := last.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +263,7 @@ func TestHostLongMessage(t *testing.T) {
 		return strings.ReplaceAll(a, told, "a=max-message-size:1000000")
 	})
 	take(t, c.open, "the channel to open")
+	isOpen(t, c.up)
 	closed := make(chan struct{})
 	c.up.OnClose(func() { close(closed) })
 	if err := c.up.SendText(strings.Repeat("x", takes)); err != nil {
