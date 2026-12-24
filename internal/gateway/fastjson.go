@@ -152,6 +152,8 @@ var heldBodies struct {
 	// seen: what the searches of a held body found, by its first byte;
 	// every held body has one
 	seen map[*byte]*bodySeen
+	// ends: what ends each body's hold, by its first byte, for endHold
+	ends map[*byte]func()
 }
 
 // heldString is a string value of a held body, decoded: n is its length
@@ -198,7 +200,8 @@ func holdBody(ctx context.Context, body []byte) {
 // context.AfterFunc goroutine. When pre is non-nil, its validated top-level
 // member spans are recorded immediately so readers never re-validate or hash
 // a rewritten body. Returns nil when body is short, already held, or past
-// heldBodiesMost.
+// heldBodiesMost. The hold ends once: the function run again does nothing, and
+// kept past its first run it keeps none of body's memory.
 func holdBodyScoped(body []byte, pre *heldLong) func() {
 	if len(body) < validMemoMin {
 		return nil
@@ -235,23 +238,54 @@ func holdBodyScoped(body []byte, pre *heldLong) func() {
 	if checkHeldBody != nil {
 		unchanged = checkHeldBody(body)
 	}
-	return func() {
-		if unchanged != nil {
-			unchanged()
+	end := func() {
+		// once: another body may be read into the same memory when this
+		// one is let go, and be held by the same first byte
+		heldBodies.Lock()
+		held, same := key, unchanged
+		key, unchanged = nil, nil
+		heldBodies.Unlock()
+		if held == nil {
+			return
+		}
+		if same != nil {
+			same()
 		}
 		heldBodies.Lock()
 		defer heldBodies.Unlock()
 		cur := *heldBodies.list.Load()
-		i := slices.IndexFunc(cur, func(b []byte) bool { return unsafe.SliceData(b) == key })
+		i := slices.IndexFunc(cur, func(b []byte) bool { return unsafe.SliceData(b) == held })
 		if i < 0 {
 			return
 		}
-		delete(heldBodies.facts, key)
-		delete(heldBodies.long, key)
-		delete(heldBodies.unq, key)
-		delete(heldBodies.seen, key)
+		delete(heldBodies.facts, held)
+		delete(heldBodies.long, held)
+		delete(heldBodies.unq, held)
+		delete(heldBodies.seen, held)
+		delete(heldBodies.ends, held)
 		next := slices.Delete(slices.Clone(cur), i, i+1)
 		heldBodies.list.Store(&next)
+	}
+	heldBodies.Lock()
+	if heldBodies.ends == nil {
+		heldBodies.ends = map[*byte]func(){}
+	}
+	heldBodies.ends[key] = end
+	heldBodies.Unlock()
+	return end
+}
+
+// endHold ends the hold of body before whoever took it does: nothing reads
+// body from here on, or it is read as one no longer held is.
+func endHold(body []byte) {
+	if len(body) < validMemoMin {
+		return
+	}
+	heldBodies.Lock()
+	end := heldBodies.ends[unsafe.SliceData(body)]
+	heldBodies.Unlock()
+	if end != nil {
+		end()
 	}
 }
 

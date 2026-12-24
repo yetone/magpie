@@ -112,16 +112,22 @@ func estimateWithImages(req *Request) (n int, whole bool) {
 	return estimate(req) + images*imageTokens, whole
 }
 
+// countsApart says whether p's model has counted its cache apart from its
+// input before: cacheOnce then changes none of its answers.
+func (s *Server) countsApart(p provider.Provider, model string) bool {
+	_, apart := s.cacheApart.Load(p.ID + "\x00" + model)
+	return apart
+}
+
 // cacheOnce books an answer from p's model on the Anthropic wire with its
 // cache counted once (cacheTakenOut). An answer that counted it apart
 // marks the model as one that does (cacheApart), and is never changed.
 func (s *Server) cacheOnce(p provider.Provider, model string, from provider.Protocol, body []byte, u Usage) Usage {
-	key := p.ID + "\x00" + model
 	if cacheApart(u) {
-		s.cacheApart.Store(key, true)
+		s.cacheApart.Store(p.ID+"\x00"+model, true)
 		return u
 	}
-	if _, apart := s.cacheApart.Load(key); apart {
+	if s.countsApart(p, model) {
 		return u
 	}
 	c := u.CacheRead + u.CacheWrite

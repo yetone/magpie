@@ -193,6 +193,9 @@ func (f *startFill) lines(b []byte) []byte {
 		}
 		f.done = true
 		nb, ok := f.filled(bytes.TrimSpace(data))
+		// asked once: it holds the request's body, which the rest of the
+		// reply would keep
+		f.estimate = nil
 		if !ok {
 			out = append(out, line...)
 			continue

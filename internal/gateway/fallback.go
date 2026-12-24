@@ -4039,10 +4039,24 @@ type holdWriter struct {
 	over       *refusalHandover
 	handedOver bool
 
+	// kept is what to do once the reply is the agent's for good
+	// (onceKept)
+	kept []func()
+
 	// retold is how the vendor's error the try wrote is told to the
 	// agent (retell): the held bytes keep magpie's reading of it, which
 	// the rest, the rate hold and the retired model are read from
 	retold []retelling
+}
+
+// onceKept has f called once the reply is the agent's for good: some of it
+// has gone through, and none of it is still read for a refusal to hand to
+// the next candidate. What the try was asked with isn't read again from
+// there on. f runs at the next piece the try writes, by whoever writes it.
+func (h *holdWriter) onceKept(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.kept = append(h.kept, f)
 }
 
 // onLoop sets what is told of a loop before it ends the reply (reask),
@@ -4150,6 +4164,12 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 	}
 	if h.handedOver {
 		return 0, errHandedOver
+	}
+	if h.kept != nil && h.passing && (h.over == nil || h.over.spoke) {
+		for _, f := range h.kept {
+			f()
+		}
+		h.kept = nil
 	}
 	if h.status == 0 {
 		h.writeHeader(http.StatusOK)

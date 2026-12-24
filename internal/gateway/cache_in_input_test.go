@@ -115,6 +115,46 @@ func TestAnthropicInputHoldingTheCacheCountsItOnce(t *testing.T) {
 	}
 }
 
+// Told apart by the request's own size, so the request is still there to
+// be measured at the end of a reply that came in pieces: the rest of what
+// is kept of it is let go at the reply's second one (onceKept).
+func TestAnthropicInputHoldingTheCacheInPieces(t *testing.T) {
+	const model = "deepseek-v4.1-flash-1017"
+	fresh(t)
+	said := make(chan struct{}, 2)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		rec := httptest.NewRecorder()
+		cacheInInputReply(rec, true, model, 38700, 37760, 1321)
+		evs := strings.SplitAfter(rec.Body.String(), "\n\n")
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, part := range [][]string{evs[:3], evs[2:3], evs[3:]} {
+			io.WriteString(w, strings.Join(part, ""))
+			w.(http.Flusher).Flush()
+			<-said
+		}
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "okodo", Name: "OpenKodo", Key: "k", Models: []string{model}, Anthropic: up.URL}); err != nil {
+		t.Fatal(err)
+	}
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		saw(t, pr, "It doesn't.", said)
+		saw(t, pr, "It doesn't.", said)
+		said <- struct{}{}
+		io.Copy(io.Discard, pr)
+	}()
+	New().Handler().ServeHTTP(&streamingHold{h: http.Header{}, w: pw}, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(cacheInInputTurn(t, "okodo/"+model, true))))
+	pw.Close()
+	<-done
+	if r := lastUsage(t); r.Input != 940 || r.CacheRead != 37760 || r.Output != 1321 {
+		t.Errorf("recorded in %d, cache read %d, out %d; want 940, 37760, 1321", r.Input, r.CacheRead, r.Output)
+	}
+}
+
 // A vendor that counts the Anthropic way is booked as it tells, whatever
 // its numbers: a warm reply (less input than cache) and, after it, a
 // reply whose input alone is about the estimate and whose cache is most
