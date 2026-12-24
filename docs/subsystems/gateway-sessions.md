@@ -3077,6 +3077,20 @@ aggregation and meaning.
 These are fields on the existing API responses; no endpoint or statistics
 structure is added.
 
+The Sessions tab counts a Git repository as one project, whichever clone or
+worktree a session ran in ([`session_repos.go`](../../internal/gui/session_repos.go),
+cheez_ai on X). The stats answer carries `repos` (folder to `host/owner/name`,
+only for folders whose repository is known) and, with usage synced from other
+computers, `others`: what each used in a repository over the same range
+([`usage.OthersRepoUse`](../../internal/usage/shared_use.go), kept a day at a
+time and read again only for a day that changed). Everything else in the answer
+stays per folder and this computer's. `/api/sessions/overview?repo=` narrows to
+a repository's folders as `cwd=` does to one. Folders are looked up by
+[`gitrepo.Keys`](../../internal/gitrepo/known.go): each once, off the reader's
+goroutine, and kept in `repo-folders.json` (0600, bounded, never synced). A
+folder that is gone or can't be read is unknown, never "no repository", and
+stays its own project. No `git` is run.
+
 In the Usage request APIs, `session_role` classifies the canonical Codex actor as
 `main`, `subagent` or `unknown`. For a confirmed identity, `session` is its root
 thread ID; when the actor is known but its root is not, `session` is empty. An

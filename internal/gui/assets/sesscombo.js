@@ -38,7 +38,7 @@
       const tick = el("span", "pm-tick");
       const words = el("span", "pm-words");
       words.append(el("span", "pm-name", o.name), el("span", "pm-note", o.note));
-      b.title = o.v;
+      b.title = o.title || o.v;
       // a menu of agents shows each one's icon; "All" keeps the room blank
       b.append(tick, ...(iconed ? [o.icon ? icon(o.icon) : el("span", "ic")] : []), words);
       tickOf(b, o.v);
@@ -57,7 +57,7 @@
     };
     const draw = () => {
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const hit = !words.length ? opts : opts.filter((o) => { const h = (o.name + " " + o.v).toLowerCase(); return words.every((w) => h.includes(w)); });
+      const hit = !words.length ? opts : opts.filter((o) => { const h = (o.name + " " + (o.title || o.v)).toLowerCase(); return words.every((w) => h.includes(w)); });
       const shown = hit.slice(0, SESS_COMBO_MAX);
       // the ones picked stay in reach when they are past the first ones
       const cur = words.length ? [] : opts.filter((o) => o.v && isOn(o.v) && !shown.includes(o));

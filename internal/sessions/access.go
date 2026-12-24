@@ -236,6 +236,12 @@ func allowed(fs []file) []file {
 	return out
 }
 
+// Unread are the agents with a session store on this computer (Found) magpie
+// may not read.
+func Unread() []string {
+	return slices.DeleteFunc(Found(), Reads)
+}
+
 // Found is the agents with a session store on this computer, by a look at
 // their folders only (nothing in them is read): those the consent lists.
 // After them those found only in a WSL distro, as its last listing has them

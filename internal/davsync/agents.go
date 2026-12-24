@@ -15,8 +15,6 @@ package davsync
 // others'.
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +24,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -126,15 +123,7 @@ func agentsWith(ctx context.Context, c Config, a *agentsState, fs files) error {
 		if plain, err = json.Marshal(mine); err != nil {
 			return err
 		}
-		var z bytes.Buffer
-		w := gzip.NewWriter(&z)
-		w.Write(plain)
-		w.Close()
-		sealed, err := backup.SealData(z.Bytes(), c.Passphrase)
-		if err != nil {
-			return err
-		}
-		if err := fs.write(ctx, id+agentsExt, sealed); err != nil {
+		if err := writeSealed(ctx, fs, id+agentsExt, plain, c.Passphrase); err != nil {
 			return err
 		}
 		a.Sent, a.SentAt = h, mine.At

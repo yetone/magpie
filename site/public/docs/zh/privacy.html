@@ -234,6 +234,7 @@
       <tr><td><code>plugin-likes.json</code></td><td>你在 Discover 里点过赞的插件</td></tr>
       <tr><td><code>shared-groups.json</code></td><td>你分享的路由组（各自的链接和修改它所用的 token）、你从链接导入的路由组和导入的版本，以及你点过赞的分享路由组</td></tr>
       <tr><td><code>shared-library.json</code></td><td>你分享的规则和指令（各自的链接和修改它所用的 token）、你从市场导入的规则和指令及各自来自哪个分享，以及你点过赞的条目</td></tr>
+      <tr><td><code>repo-folders.json</code></td><td>Agent 用过的每个文件夹属于哪个 Git 仓库，让同一仓库的多个克隆和 worktree 算作一个项目。不同步，也不进备份</td></tr>
       <tr><td><code>partner-counts.json</code>（缓存文件夹）</td><td>还没发送的合作伙伴次数，最多保留 14 天</td></tr>
     </table></div>
     <p><code>install-id</code> 和 <code>stats-sent</code> 在 magpie 的文件夹里：macOS 和 Linux 上是 <code>~/.config/magpie</code>，Windows 上是 <code>%USERPROFILE%\.config\magpie</code>，设置了 <code>$XDG_CONFIG_HOME</code> 时是 <code>$XDG_CONFIG_HOME/magpie</code>，便携版则在它的数据文件夹里。<code>partner-counts.json</code> 在 <code>~/.cache/magpie</code>（或 <code>$XDG_CACHE_HOME/magpie</code>，便携版数据文件夹里的 <code>cache</code>）。这些文件都可以删：删掉 <code>install-id</code> 后，下次发送会生成新的随机 ID，你会被算作新用户；关掉计数后，它们都不会再写入。</p>

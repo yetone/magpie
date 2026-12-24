@@ -361,7 +361,8 @@ func TestCCSwitchSessionsReadLater(t *testing.T) {
 		// as a sync right after a start, before any page read the clears
 		clearedAs.Store(nil)
 		n := 0
-		for _, d := range OwnDays(day.AddDate(0, 0, -1)) {
+		days, _ := OwnDays(day.AddDate(0, 0, -1))
+		for _, d := range days {
 			n += len(d)
 		}
 		if n != want {

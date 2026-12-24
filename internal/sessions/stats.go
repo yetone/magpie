@@ -806,6 +806,15 @@ type Skill struct {
 // Overview sums up st's sessions of agent, with model and in folder cwd
 // ("" for any), with the n that spent the most each way.
 func (st Stats) Overview(agent, model, cwd string, n int) Overview {
+	if cwd == "" {
+		return st.OverviewIn(agent, model, nil, n)
+	}
+	return st.OverviewIn(agent, model, func(d string) bool { return d == cwd }, n)
+}
+
+// OverviewIn is Overview of the sessions in the folders in says, every one
+// for nil: a repository's clones and worktrees.
+func (st Stats) OverviewIn(agent, model string, in func(cwd string) bool, n int) Overview {
 	out := Overview{Days: []int{}, Top: map[string][]Summary{}}
 	first, err1 := time.ParseInLocation(time.DateOnly, st.From, Local())
 	last, err2 := time.ParseInLocation(time.DateOnly, st.To, Local())
@@ -817,18 +826,18 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 	// the Sessions page's poll copied all of them four times, ~1.5 GB in
 	// two minutes over 34k sessions while an agent worked (#2278)
 	all := len(st.Sessions) + len(st.gateway)
-	in := make([]*Summary, 0, all)
+	of := make([]*Summary, 0, all)
 	st.eachSession(func(s *Summary) {
-		if agent != "" && s.Agent != agent || cwd != "" && s.Cwd != cwd || model != "" && !slices.Contains(s.Models, model) {
+		if agent != "" && s.Agent != agent || in != nil && !in(s.Cwd) || model != "" && !slices.Contains(s.Models, model) {
 			return
 		}
-		in = append(in, s)
+		of = append(of, s)
 	})
 	// what is counted is conversations: a Codex subagent thread is summed
 	// into the conversation over it (shangyuan0818 on X)
-	in = conversationsOf(in)
-	spent := make([]int, 0, len(in))
-	for _, s := range in {
+	of = conversationsOf(of)
+	spent := make([]int, 0, len(of))
+	for _, s := range of {
 		spent = append(spent, s.Input+s.Output)
 		for _, d := range s.Days {
 			if d += st.shift; d >= 0 && d < len(out.Days) {
@@ -842,25 +851,25 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 			}
 		}
 	}
-	out.Shape = shapes(in)
+	out.Shape = shapes(of)
 	// a session's days are after the day st.shift days after From
-	out.Tools = toolUse(in, first.AddDate(0, 0, st.shift), n)
-	out.Skills = skillUse(in, n)
-	out.Count = len(in)
+	out.Tools = toolUse(of, first.AddDate(0, 0, st.shift), n)
+	out.Skills = skillUse(of, n)
+	out.Count = len(of)
 	if len(spent) > 0 {
 		sort.Ints(spent)
 		// the nearest rank
 		rank := func(p float64) int { return spent[max(0, int(math.Ceil(p*float64(len(spent))))-1)] }
 		out.Median, out.P90 = rank(0.5), rank(0.9)
 	}
-	top := make([]*Summary, len(in))
+	top := make([]*Summary, len(of))
 	for by, v := range map[string]func(*Summary) float64{
 		"tokens":            func(s *Summary) float64 { return float64(s.Input + s.Output) },
 		"tokens_with_cache": func(s *Summary) float64 { return float64(s.Tokens.sum()) },
 		"cost":              func(s *Summary) float64 { return s.Cost },
 		"active":            func(s *Summary) float64 { return float64(s.Active) },
 	} {
-		copy(top, in)
+		copy(top, of)
 		sort.SliceStable(top, func(i, j int) bool { return v(top[i]) > v(top[j]) })
 		k := 0
 		for k < len(top) && k < n && v(top[k]) > 0 {

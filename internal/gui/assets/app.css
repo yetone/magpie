@@ -2481,11 +2481,11 @@ body .sess-pick.model-btn > .ic { width: 14px; height: 14px; } /* body: over a w
 .sess-bar { display: grid; grid-template-columns: minmax(0, var(--sb0, max-content)) minmax(5em, 1fr) var(--sb2, auto) 4.2em; align-items: center; gap: 10px; height: 26px; padding: 0 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); font: inherit; font-size: 12px; text-align: left; cursor: default; }
 .sess-bars.tools > .sess-bar { grid-template-columns: minmax(0, var(--sb0, max-content)) minmax(5em, 1fr) var(--sb2, auto) var(--sb3, auto) 2.8em; }
 .sess-bars.fit > .sess-bar, .sess-skills.fit .line { width: max-content; }
-.sess-bar:hover { background: var(--pill); }
+.sess-bar:not(.away):hover { background: var(--pill); }
 .sess-bar.on { background: var(--pill); color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
 .sess-bar .n { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .sess-bar .track { height: var(--px6); border-radius: 3px; background: var(--pill); overflow: hidden; }
-.sess-bar.on .track, .sess-bar:hover .track { background: var(--card); }
+.sess-bar.on .track, .sess-bar:not(.away):hover .track { background: var(--card); }
 .sess-bar .track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); opacity: .75; }
 .sess-bar .v { font-variant-numeric: tabular-nums; color: var(--fg-2); font-weight: calc(400 + var(--ui-shift, 0)); }
 .sess-bar .c { font-variant-numeric: tabular-nums; color: var(--green); text-align: right; font-size: 11.5px; font-weight: calc(400 + var(--ui-shift, 0)); }

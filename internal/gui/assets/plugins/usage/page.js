@@ -5468,7 +5468,52 @@ try {
 } catch {}
 let sessStats = null; // { from, to, days: [{ date, usage, active }], agents } for sessRange
 let sessModel = ""; // "" for every model
-let sessFolder = ""; // "" for every folder
+let sessFolder = ""; // "" for every folder; a folder's place (sessPlace)
+// the repository (host/owner/name) each folder seen is in: a session counts
+// under it, whichever clone or worktree of it it ran in (cheez_ai on X). The
+// range's stats say it of the folders in them (st.repos).
+const sessRepos = new Map();
+let sessReposOf = null; // the stats sessRepos has taken in
+const sessPlace = (x) => sessRepos.get(x.cwd) || x.cwd;
+const sessIsRepo = (v) => [...sessRepos.values()].includes(v);
+function takeSessRepos(st) {
+  if (st === sessReposOf) return;
+  sessReposOf = st;
+  for (const d of st.days) for (const x of [...d.usage, ...d.active]) if (!st.repos?.[x.cwd]) sessRepos.delete(x.cwd);
+  for (const [d, k] of Object.entries(st.repos || {})) sessRepos.set(d, k);
+  // the folder picked turned out to be in a repository, or another of its
+  // clones spells it another way
+  if (!sessFolder) return;
+  const low = sessFolder.toLowerCase();
+  sessFolder = sessRepos.get(sessFolder) || Object.values(st.repos || {}).find((k) => k.toLowerCase() === low) || sessFolder;
+}
+// sessPlaces is what each place is called and where it is. A repository goes
+// by its own name, with as much of its owner and host before it as tells it
+// from another of that name; where is its address and the folders of the
+// range that are of it, a line each. A folder goes by its last part.
+const SESS_DIRS = 6;
+function sessPlaces(st) {
+  const names = new Map(), dirs = new Map();
+  let left = [...new Set([...sessRepos.values(), ...(st.others || []).map((x) => x.repo)])];
+  for (let n = 1; left.length; n++) {
+    const tail = (k) => k.split("/").slice(-n).join("/");
+    const times = new Map();
+    for (const k of left) times.set(tail(k).toLowerCase(), (times.get(tail(k).toLowerCase()) || 0) + 1);
+    left = left.filter((k) => {
+      if (tail(k) !== k && times.get(tail(k).toLowerCase()) > 1) return true;
+      names.set(k, tail(k));
+      return false;
+    });
+  }
+  for (const [d, k] of Object.entries(st.repos || {})) dirs.set(k, [...(dirs.get(k) || []), d]);
+  return {
+    name: (v) => names.get(v) || baseName(v),
+    tip: (v) => {
+      const of = (dirs.get(v) || []).sort();
+      return [v, ...of.slice(0, SESS_DIRS), of.length > SESS_DIRS ? t("+{n} more", { n: of.length - SESS_DIRS }) : ""].filter(Boolean).join("\n");
+    },
+  };
+}
 // the sessions of the range summed up under the filters, by the server:
 // { count, median, p90, days, top: { tokens, cost, active } }, and the
 // query it answers
@@ -5624,7 +5669,7 @@ function readOnce(path, signal) {
 const sessOverview = (q, signal) => readOnce("sessions/overview?" + q, signal);
 
 // the overview's query: the range and the filters
-const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, cwd: sessFolder }).toString();
+const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, [sessIsRepo(sessFolder) ? "repo" : "cwd"]: sessFolder }).toString();
 // loadSessOverview reads the overview again when a filter changes, and draws
 // the page once it is in; one read at a time for a query
 function loadSessOverview() {
@@ -5947,8 +5992,10 @@ function renderSessions() {
   renderSessRange();
   const all = sessions?.sessions || [];
   const st = sessStats || { from: "", to: "", days: [], agents: {} };
-  const rows = st.days.flatMap((d) => d.usage.map((u) => ({ ...u, date: d.date })));
+  takeSessRepos(st);
+  const rows = st.days.flatMap((d) => d.usage.map((u) => ({ ...u, date: d.date, place: sessPlace(u) })));
   const acts = st.days.flatMap((d) => d.active.map((a) => ({ ...a, date: d.date })));
+  const places = sessPlaces(st);
 
   // the agent filter is a menu, as the model and folder ones beside it: a
   // strip of a segment per agent ran past the window with a dozen of them
@@ -5961,14 +6008,14 @@ function renderSessions() {
   // the model and folder filters offer what the range has, under the other filters
   const byAgent = (x) => sessAgent === "all" || (x.app || x.agent) === sessAgent;
   const byModel = (x) => !sessModel || x.model === sessModel;
-  const byFolder = (x) => !sessFolder || x.cwd === sessFolder;
+  const byFolder = (x) => !sessFolder || sessPlace(x) === sessFolder;
   const spent = (list, key) => {
     const m = new Map();
     for (const r of list) if (r[key]) m.set(r[key], (m.get(r[key]) || 0) + usageTokens(r));
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   };
   const models = spent(rows.filter((r) => byAgent(r) && byFolder(r)), "model").map(([v, n]) => ({ v, name: v, note: t("{n} tokens", { n: fmtN(n) }) }));
-  const folders = spent(rows.filter((r) => byAgent(r) && byModel(r)), "cwd").map(([v, n]) => ({ v, name: baseName(v), note: v + " · " + t("{n} tokens", { n: fmtN(n) }) }));
+  const folders = spent(rows.filter((r) => byAgent(r) && byModel(r)), "place").map(([v, n]) => ({ v, name: places.name(v), title: places.tip(v), note: v + " · " + t("{n} tokens", { n: fmtN(n) }) }));
   const agentSpent = new Map(spent(rows.filter((r) => byModel(r) && byFolder(r)), "agent"));
   const agentIcons = new Map(all.map((s) => [s.app || s.agent, s.icon]));
   const agentOpts = agents.map(([v, name]) => ({ v, name: name || v, note: agentSpent.has(v) ? t("{n} tokens", { n: fmtN(agentSpent.get(v)) }) : "", icon: agentIcons.get(v) || (state.agents || []).find((a) => a.id === v)?.icon || "generic" }))
@@ -5976,6 +6023,7 @@ function renderSessions() {
   sessPick($("#sessAgent"), "All agents", sessAgent === "all" ? "" : sessAgent, agentOpts, "Agent", (v) => { sessAgent = v || "all"; renderSessions(); });
   sessPick($("#sessModel"), "All models", sessModel, models, "Model", (v) => { sessModel = v; renderSessions(); });
   sessPick($("#sessFolder"), "All folders", sessFolder, folders, "Folder", (v) => { sessFolder = v; renderSessions(); });
+  if (sessFolder) $("#sessFolder").title = places.tip(sessFolder);
 
   // the list: the sessions at work in the range, under every filter. Which
   // ones were at work is the range's own answer (st.keys, the sessions
@@ -5986,7 +6034,7 @@ function renderSessions() {
   const inRange = st.keys ? new Set(st.keys) : null;
   const from = !inRange && sessDays() && st.from ? sessDate(st.from) : null;
   const q = sessQuery.trim().toLowerCase();
-  const list = sessConversations(all.filter((s) => byAgent(s) && (!sessFolder || s.cwd === sessFolder) &&
+  const list = sessConversations(all.filter((s) => byAgent(s) && byFolder(s) &&
     (!sessModel || s.models.some((m) => m.model === sessModel)) &&
     (inRange ? inRange.has(s.agent + ":" + s.id) : !from || new Date(s.last) >= from) &&
     (!q || [s.title, s.cwd, s.id, s.name, ...s.models.map((m) => m.model)].some((x) => (x || "").toLowerCase().includes(q)))));
@@ -6095,17 +6143,19 @@ function renderSessions() {
     tile(fmtN(tot.cache_read), t("cache read"), tot.cache_read && prompt ? t("hit rate {p}", { p: hitPct(tot.cache_read / prompt) }) : "", tipOf(tot.cache_read && hitTip(tot.cache_read, prompt), tot.cache_write ? t("{n} written", { n: fmtN(tot.cache_write) }) : ""));
     tile(active == null ? "—" : fmtDur(active), t("active"), active == null ? t("not kept by model") : t(days === 1 ? "on {n} day" : "on {n} days", { n: days }),
       t("The time the sessions were at work: the pauses between one message and the next, each under five minutes"), "dur");
-    // how many folders, and how much of it the first took
-    const byCwd = sessSums(used, "cwd");
-    const lead = byCwd[0], spentAll = byCwd.reduce((n, f) => n + f.n, 0);
-    tile(String(byCwd.length), t("projects"), !lead ? "" : byCwd.length > 1 && spentAll ? t("{p} in {name}", { p: Math.round(100 * lead.n / spentAll) + "%", name: baseName(lead.v) }) : baseName(lead.v), lead?.v || "");
+    // how many repositories, and folders in none, and how much of it the
+    // first took; this computer's, as every other tile
+    const byPlace = sessSums(used, "place");
+    const lead = byPlace[0], spentAll = byPlace.reduce((n, f) => n + f.n, 0);
+    tile(String(byPlace.length), t("projects"), !lead ? "" : byPlace.length > 1 && spentAll ? t("{p} in {name}", { p: Math.round(100 * lead.n / spentAll) + "%", name: places.name(lead.v) }) : places.name(lead.v), lead ? places.tip(lead.v) : "");
 
     const actsIn = sessModel ? null : acts.filter((a) => byAgent(a) && byFolder(a));
     renderSessChart(chart, st, used, ov, actsIn);
     grid.hidden = false;
     // the folders and models to pick from, as the pickers offer them
-    sessBars($("#sessProjects"), "Projects", sessSums(rows.filter((r) => byAgent(r) && byModel(r)), "cwd"), sessFolder, (v) => { sessFolder = v; renderSessions(); }, baseName);
-    sessBars($("#sessModels"), "Models", sessSums(rows.filter((r) => byAgent(r) && byFolder(r)), "model"), sessModel, (v) => { sessModel = v; renderSessions(); }, (v) => v, (r, v) => openRowMenu(r, [{ name: "Set price…", icon: PRICE_TAG, run: () => setModelPrice(v.slice(v.lastIndexOf("/") + 1)) }]));
+    const projects = sessProjects(rows.filter((r) => byAgent(r) && byModel(r)), (st.others || []).filter((x) => byAgent(x) && (!sessModel || x.model === sessModel.toLowerCase())));
+    sessBars($("#sessProjects"), "Projects", projects.items, sessFolder, (v) => { sessFolder = v; renderSessions(); }, { ...places, of: projects.all && "All computers" });
+    sessBars($("#sessModels"), "Models", sessSums(rows.filter((r) => byAgent(r) && byFolder(r)), "model"), sessModel, (v) => { sessModel = v; renderSessions(); }, { menu: (r, v) => openRowMenu(r, [{ name: "Set price…", icon: PRICE_TAG, run: () => setModelPrice(v.slice(v.lastIndexOf("/") + 1)) }]) });
     renderSessHours($("#sessHours"), actsIn);
     renderSessTop();
     renderSessShape();
@@ -6145,6 +6195,29 @@ function renderSessions() {
   }
   if (dirs) parts.push(dirs);
   $("#sessNote").textContent = parts.join(" · ");
+}
+
+// sessProjects is what each place took, this computer's rows (here) and what
+// the other computers spent in each repository (away): of one they had a
+// part in, the tip says each computer's; one only they had is away. all is
+// whether they had any.
+function sessProjects(here, away) {
+  const items = sessSums([...here, ...away.map((x) => ({ ...x, place: x.repo }))], "place");
+  if (!away.length) return { items, all: false };
+  const ours = new Map(sessSums(here, "place").map((x) => [x.v, x.n]));
+  const theirs = new Map();
+  for (const x of away) {
+    const m = theirs.get(x.repo) || new Map();
+    m.set(x.computer, (m.get(x.computer) || 0) + usageTokens(x));
+    theirs.set(x.repo, m);
+  }
+  for (const x of items) {
+    const m = theirs.get(x.v);
+    if (!m) continue;
+    x.away = !ours.has(x.v);
+    x.on = [...(x.away ? [] : [[t("This computer"), ours.get(x.v)]]), ...[...m].sort((a, b) => b[1] - a[1])];
+  }
+  return { items, all: true };
 }
 
 // sessSums adds up usage rows by one of their fields, the most tokens first
@@ -6189,9 +6262,9 @@ function sessWeekdays() {
   const loc = intlLang();
   return Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(loc, { weekday: "short" }));
 }
-function sessCardHead(title) {
+function sessCardHead(title, of) {
   const h = el("div", "sess-card-head");
-  h.append(el("span", "label", t(title)));
+  h.append(el("span", "label", t(title) + (of ? " · " + t(of) : "")));
   return h;
 }
 function sessSegs(opts, cur, choose) {
@@ -6790,28 +6863,30 @@ function sessLineUp(box) {
   w.forEach((x, i) => box.style.setProperty("--sb" + i, Math.ceil(x) + "px"));
 }
 
-// sessBars is a card of folders or models as bars of the tokens each took;
-// a click shows that one alone, and a click on it again every one
+// sessBars is a card of projects or models as bars of the tokens each took;
+// a click shows that one alone, and a click on it again every one. A project
+// only the other computers had (away) has no sessions here to show.
 const SESS_BARS = 6;
-function sessBars(box, title, items, cur, choose, name, menu) {
+function sessBars(box, title, items, cur, choose, { name = (v) => v, tip = name, menu, of }) {
   box.replaceChildren();
-  box.append(sessCardHead(title));
+  box.append(sessCardHead(title, of));
   const body = el("div", "sess-bars");
   let shown = items.slice(0, SESS_BARS);
   const picked = cur && items.find((x) => x.v === cur);
   if (picked && !shown.includes(picked)) shown = [...shown.slice(0, SESS_BARS - 1), picked];
   const peak = Math.max(1, ...items.map((x) => x.n));
   for (const x of shown) {
-    const r = el("button", "sess-bar" + (x.v === cur ? " on" : ""));
-    r.type = "button";
-    r.title = [name(x.v) !== x.v ? x.v : "", x.v === cur ? t("Click again to show every one") : t("Click to show only this")].filter(Boolean).join("\n");
+    const r = el(x.away ? "div" : "button", "sess-bar" + (x.v === cur ? " on" : "") + (x.away ? " away" : ""));
+    if (!x.away) r.type = "button";
+    r.title = [name(x.v) !== tip(x.v) ? tip(x.v) : "", ...(x.on || []).map(([who, n]) => who + " · " + t("{n} tokens", { n: fmtN(n) })),
+      x.away ? "" : x.v === cur ? t("Click again to show every one") : t("Click to show only this")].filter(Boolean).join("\n");
     const track = el("span", "track");
     const fill = el("i");
     fill.style.width = Math.max(1.5, 100 * x.n / peak).toFixed(1) + "%";
     track.append(fill);
     const fc = x.cost ? fmtCost(x) : "";
     r.append(el("span", "n", name(x.v)), track, el("span", "v", fmtN(x.n)), el("span", "c", fc || ""));
-    r.onclick = () => choose(x.v === cur ? "" : x.v);
+    if (!x.away) r.onclick = () => choose(x.v === cur ? "" : x.v);
     // a model's bar: its price, on a right-click
     if (menu) r.oncontextmenu = (e) => { e.preventDefault(); menu(r, x.v); };
     body.append(r);

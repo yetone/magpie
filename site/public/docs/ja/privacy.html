@@ -234,6 +234,7 @@
       <tr><td><code>plugin-likes.json</code></td><td>Discover でいいねしたプラグイン</td></tr>
       <tr><td><code>shared-groups.json</code></td><td>共有したルーティンググループ（それぞれのリンクと変更に使うトークン）、リンクからインポートしたグループとその版、いいねした共有グループ</td></tr>
       <tr><td><code>shared-library.json</code></td><td>共有したルールと指示（それぞれのリンクと変更に使うトークン）、マーケットからインポートしたものとその共有元、いいねした項目</td></tr>
+      <tr><td><code>repo-folders.json</code></td><td>エージェントが使った各フォルダーがどの Git リポジトリのものか。同じリポジトリのクローンやワークツリーを 1 つのプロジェクトとして数えるためのものです。同期もバックアップもされません</td></tr>
       <tr><td><code>partner-counts.json</code>（キャッシュフォルダー）</td><td>まだ送っていないパートナーの回数。最大 14 日分</td></tr>
     </table></div>
     <p><code>install-id</code> と <code>stats-sent</code> は magpie のフォルダーにあります。macOS と Linux では <code>~/.config/magpie</code>、Windows では <code>%USERPROFILE%\.config\magpie</code>、<code>$XDG_CONFIG_HOME</code> が設定されていれば <code>$XDG_CONFIG_HOME/magpie</code>、ポータブル版ではそのデータフォルダーです。<code>partner-counts.json</code> は <code>~/.cache/magpie</code>（<code>$XDG_CACHE_HOME/magpie</code>、ポータブル版ではデータフォルダーの <code>cache</code>）にあります。どれも削除できます。<code>install-id</code> を消すと次の送信で新しいランダムな ID が作られ、新しいユーザーとして数えられます。カウントをオフにすれば、どれも再び書かれません。</p>

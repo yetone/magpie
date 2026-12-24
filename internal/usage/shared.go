@@ -5,7 +5,9 @@ package usage
 // its own, and brings the others' down to usage-others beside usage.jsonl.
 // The Usage page adds them to this computer's, each row saying which
 // computer it was made on. What goes is what the ledger shows of a call —
-// times, tokens, models, providers, status — never a request's content.
+// times, tokens, models, providers, status — and the git repository its
+// session ran in (host/owner/repo, shared_repo.go), never a folder or a
+// request's content.
 
 import (
 	"crypto/rand"
@@ -49,6 +51,10 @@ type SharedDay struct {
 type SharedCall struct {
 	Record
 	Source string `json:"source,omitempty"`
+	// Repo is the git repository the call's session ran in, as gitrepo.Key
+	// writes it: host/owner/repo. "" for none, for one with no remote, for a
+	// call of no session, and from a magpie before it.
+	Repo string `json:"repo,omitempty"`
 }
 
 func dir() string { return filepath.Dir(provider.Path()) }
@@ -120,13 +126,15 @@ func ValidComputer(id string) bool { return validID(id) }
 // OwnDays are this computer's calls since the day of since, by day, as the
 // Usage page lists them: a call another magpie passed on here is left to
 // that computer, which counts it itself, and where the request archive
-// keeps a call is this computer's own.
-func OwnDays(since time.Time) map[string][]SharedCall {
+// keeps a call is this computer's own. unsure are the days with calls whose
+// repository may be known later (FillRepos).
+func OwnDays(since time.Time) (days map[string][]SharedCall, unsure map[string][]string) {
 	reader := LogCalls
 	if reader == nil {
 		reader = sessions.Calls
 	}
-	rows, _, _, _ := ledgerWith(since, Filter{}, gatewayRecords(since.Add(-24*time.Hour)), reader(since))
+	logs := reader(since)
+	rows, _, _, _ := ledgerWith(since, Filter{}, gatewayRecords(since.Add(-24*time.Hour)), logs)
 	// a session file's call whose twin was written from CC Switch: the
 	// other computers count the record (ccswitch.go)
 	held := ccsHeldAs.Load()
@@ -143,7 +151,7 @@ func OwnDays(since time.Time) map[string][]SharedCall {
 		day := r.Time.Local().Format(time.DateOnly)
 		out[day] = append(out[day], SharedCall{Record: r.Record, Source: r.Source})
 	}
-	return out
+	return out, nameRepos(out, folders(out, since, logs))
 }
 
 // sharedFile is where another computer's day is kept here.

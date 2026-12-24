@@ -160,24 +160,26 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 				agents[a.Agent] = cmp.Or(names[a.Agent], a.Agent)
 			}
 		}
+		repos := sessionRepos(st, gen)
+		others := otherSessions(st, n, repos)
 		// the page has this very answer: told so without encoding and
 		// hashing a long history's ~6 MB of it again on every poll (#2278)
 		statsTags.Lock()
 		t, ok := statsTags.m[n]
 		statsTags.Unlock()
-		if ok && t.gen == gen && maps.Equal(t.agents, agents) && r.Header.Get("X-Magpie-Had") == t.tag {
+		if ok && t.gen == gen && maps.Equal(t.agents, agents) && maps.Equal(t.repos, repos) && t.others == others.stamp && r.Header.Get("X-Magpie-Had") == t.tag {
 			rw.Header().Set("X-Magpie-Tag", t.tag)
 			rw.Header().Set("X-Magpie-Same", "1")
 			rw.WriteHeader(http.StatusOK)
 			return
 		}
-		tag := writeSame(rw, r, func(w io.Writer) error { return statsAnswer(w, st, agents) })
+		tag := writeSame(rw, r, func(w io.Writer) error { return statsAnswer(w, st, agents, repos, others.use) })
 		if tag != "" {
 			statsTags.Lock()
 			if statsTags.m == nil || len(statsTags.m) >= statsMemoMost {
 				statsTags.m = map[int]statsTag{}
 			}
-			statsTags.m[n] = statsTag{gen, agents, tag}
+			statsTags.m[n] = statsTag{gen, agents, repos, others.stamp, tag}
 			statsTags.Unlock()
 		}
 	}))
@@ -188,7 +190,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		defer sessions.ShareListing()()
 		q := r.URL.Query()
 		n, _ := strconv.Atoi(q.Get("days"))
-		writeOverview(rw, max(0, n), q.Get("agent"), q.Get("model"), q.Get("cwd"))
+		writeOverview(rw, max(0, n), q.Get("agent"), q.Get("model"), q.Get("cwd"), q.Get("repo"))
 	}))
 	// progress is how far the reading of the session files has got, for
 	// the page to show while its first read takes a while.
@@ -633,6 +635,8 @@ var statsTags struct {
 type statsTag struct {
 	gen    uint64
 	agents map[string]string
+	repos  map[string]string
+	others string // othersUse's stamp
 	tag    string
 }
 
@@ -678,6 +682,7 @@ type overviewKey struct {
 	days              int
 	gen               uint64
 	agent, model, cwd string
+	in                string // the folders of the repository asked for
 }
 
 // overviews are the last few overviews sent, encoded. The Sessions page
@@ -703,14 +708,22 @@ var overviewsMade atomic.Int64
 
 const overviewsKept = 8
 
-func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd string) {
+func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd, repo string) {
 	if model != "" {
 		if alias := provider.UsageAlias(); alias != nil {
 			model = alias(model)
 		}
 	}
 	st, gen := statsForGen(days)
-	key := overviewKey{days, gen, agentID, model, cwd}
+	key := overviewKey{days: days, gen: gen, agent: agentID, model: model, cwd: cwd}
+	var in func(string) bool
+	if repo != "" {
+		dirs := foldersIn(st, gen, repo)
+		key.cwd, key.in = "", repo+"\x00"+strings.Join(dirs, "\x00")
+		in = func(d string) bool { _, ok := slices.BinarySearch(dirs, d); return ok }
+	} else if cwd != "" {
+		in = func(d string) bool { return d == cwd }
+	}
 	overviews.Lock()
 	k := overviews.m[key]
 	overviews.Unlock()
@@ -718,7 +731,7 @@ func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd string)
 		overviewsMade.Add(1)
 		// Keep both token rankings in one response: the cache switch
 		// changes the top eight without requesting another overview.
-		k = &overviewKept{out: st.Overview(agentID, model, cwd, 8)}
+		k = &overviewKept{out: st.OverviewIn(agentID, model, in, 8)}
 		for _, top := range k.out.Top {
 			for i := range top {
 				k.codex = k.codex || top[i].Agent == "codex"
@@ -960,6 +973,7 @@ func letGoStats() bool {
 	statsTags.Lock()
 	statsTags.m = nil
 	statsTags.Unlock()
+	letGoRepos()
 	sessions.ForgetKeptRanges()
 	// what every range's gateway sessions are read out of, built for them
 	usage.ForgetGatewaySessions()
@@ -1497,11 +1511,11 @@ func viaOf(x usage.ViaIndex, s sessions.Session) []usage.Via {
 }
 
 // statsAnswer writes the stats answer to w as an Encoder of
-// struct{ sessions.Stats; Agents } does, a part at a time: encoded whole,
+// struct{ sessions.Stats; Agents; Repos; Others } does, a part at a time: encoded whole,
 // the Encoder's own buffer grew to the ~6 MB answer from nothing after
 // each collection, ~200 MB of 90 s of polls while an agent worked, and a
 // buffer kept for the next held it between polls (#2278).
-func statsAnswer(w io.Writer, st sessions.Stats, agents map[string]string) error {
+func statsAnswer(w io.Writer, st sessions.Stats, agents, repos map[string]string, others []usage.RepoUse) error {
 	var part bytes.Buffer
 	enc := json.NewEncoder(&part)
 	// v as Marshal writes it: Encode ends it with a newline
@@ -1565,6 +1579,22 @@ func statsAnswer(w io.Writer, st sessions.Stats, agents map[string]string) error
 	}
 	if err := put(agents); err != nil {
 		return err
+	}
+	if len(repos) > 0 {
+		if err := text(`,"repos":`); err != nil {
+			return err
+		}
+		if err := put(repos); err != nil {
+			return err
+		}
+	}
+	if len(others) > 0 {
+		if err := text(`,"others":`); err != nil {
+			return err
+		}
+		if err := put(others); err != nil {
+			return err
+		}
 	}
 	return text("}\n")
 }

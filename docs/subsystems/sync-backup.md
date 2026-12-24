@@ -96,7 +96,36 @@ clone a working tree or synchronize arbitrary files.
   A day also carries `served`, the rids of the calls a plugin listed as its
   own (`usage.ServedDays`, plugins#1835); a day older than yesterday whose
   list changed is put again (`usageState.Served`,
-  `TestUsageServedCallsShared`). After each sync `usage.SettleShared`
+  `TestUsageServedCallsShared`).
+  A call names the Git repository it was made in (`SharedCall.Repo`,
+  `host/owner/name`; cheez_ai on X), so the Projects chart counts one
+  across computers. It is what the agent's session file says, else what
+  [`gitrepo`](../../internal/gitrepo/known.go) knows of the session's
+  folder, always through `gitrepo.Key`, which gives nothing for a path, a
+  `file:` URL, this computer's own address, a path in someone's home on an
+  SSH server or one with a query or a token in it, and drops the user,
+  password and port. The folder is never in a day
+  (`TestSharedCallsNameTheRepositoryAlone`). A sync never looks in a
+  folder macOS asks about (Desktop, Documents, Downloads, other volumes):
+  it takes what the Sessions tab found there. Days put before, or with a
+  folder not known yet (`usageState.Repos.Unsure`), are filled in by
+  `shareRepos`, `repoDays` (10) a round and the newest first
+  (`TestDaysSharedBeforeGetTheirRepositories`,
+  `TestARepositoryKnownLaterReachesItsDays`), and all of them again once
+  magpie may read an agent's sessions it wasn't allowed to
+  (`usageState.Repos.Unread`, `TestAnAgentReadLaterReachesItsDays`): the day's
+  own file is read back, the repositories written into it and the rest left
+  as it was, and it is put only if that changed it. The other computers'
+  days an older magpie kept here are fetched again the same way
+  (`Repos.Again`, `TestOthersDaysKeptWithoutRepositoriesComeAgain`). An
+  older magpie reads a day with `repo` in it and skips the field; a day
+  without one counts under no project. A computer writes only its own days,
+  so an older one never writes another's. An older magpie sharing from the
+  same computer (a second gateway, an older command line) puts yesterday
+  and today without them: such days are named again once a day (`namedOn`
+  in `usageState.Sent`, which it leaves), so the two don't write over each
+  other's files at every share
+  (`TestAnOlderMagpieSharingFromHereToo`). After each sync `usage.SettleShared`
   ([`shared_settle.go`](../../internal/usage/shared_settle.go)) counts each
   reported call once across the kept days: this computer's own row first,
   then a gateway that served it, then the largest copy (cost, tokens, then
@@ -738,8 +767,9 @@ written is left out, and a part that can't be read fails the backup), their coun
 history (`provider.QuotaHistoryData`). `Collect` never adds it, so a sync, a
 join and an automatic backup carry no usage: sync shares usage by day files
 (`usage.go`), and an automatic backup would hold the whole log every day.
-Routing history (debug data) and `usage-others` (the other computers' days)
-are never in a backup file.
+Routing history (debug data), `usage-others` (the other computers' days) and
+`repo-folders.json` (which repository each folder here belongs to) are never
+in a backup file.
 
 `Restore` with `Parts.Usage` (on in `All`; `magpie restore --no-usage` and
 the Import form's tick turn it off) merges, never replaces:

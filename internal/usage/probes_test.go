@@ -75,7 +75,8 @@ func TestProbeRowsListedNotCounted(t *testing.T) {
 		t.Fatal("a probe is a request from agent magpie")
 	}
 	n := 0
-	for _, calls := range OwnDays(now.Add(-time.Hour)) {
+	days, _ := OwnDays(now.Add(-time.Hour))
+	for _, calls := range days {
 		n += len(calls)
 	}
 	if n != 1 {

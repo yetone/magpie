@@ -9459,6 +9459,8 @@ magpie sessions read              # which agents' history magpie may read
 
 An agent's own session files are read only once you allow that agent; none are read until then. Once allowed, calls that didn't go through magpie (Claude Code signed in to claude.ai directly, say) reach Usage from those files too.
 
+Usage → Sessions counts a Git repository as one project, whichever clone or worktree a session ran in; hover over it for the folders. With [usage shared by sync](https://usemagpie.ai/docs/sync), its Projects chart counts your other computers' part of each repository too.
+
 ## Search what was said
 
 The Sessions page's search, `magpie sessions search` and the Magpie Sessions MCP server (Library → MCP) find the sessions of every agent whose prompts or replies say the words, newest first, each with a snippet. `magpie sessions show` prints one as text, from where the words were said, so an agent can look up an earlier conversation, decision or fix by itself:
@@ -10378,6 +10380,8 @@ Each computer can also keep its own provider settings, so only the providers' li
 ## Pick what syncs, preview, undo
 
 Under What syncs in the sync's form, untick what each computer should keep as its own: providers, settings, agents' models, the library or memory (profiles, usage and sign-ins are under Advanced). A part not ticked is neither sent nor taken: this computer keeps its own, and the server keeps the others'. Ticked again later, it is joined like a first sync, with this computer's copy kept in the sync folder first. Preview a sync lists what would come here and what would go to the server, item by item, before anything changes; Sync now there runs that sync only if nothing changed since. Undo the last sync puts back what the last sync brought in, on this computer only.
+
+With usage shared (under Advanced, on each computer), a computer puts one sealed file a day, for the last 90 days: what the Requests list shows of each call (time, agent, account, model, tokens, cost, how it went), and the Git repository it was made in as `host/owner/name`, taken from the remote's address without the user name or token in it. What was said isn't in it, nor the folder. Usage → Sessions then counts the other computers in its Projects chart, one bar a repository. After the update that added the repository, each computer adds it to the days it had shared, ten days each time usage is shared. A call made outside a repository, or whose session files are gone, has none: it isn't in that chart's count of other computers, and counts everywhere else as before.
 
 ```
 magpie webdav set providers=no settings=no agents=no   # only the library and memory sync
@@ -12685,6 +12689,7 @@ The MCP servers magpie starts, or writes into an agent’s config, are asked not
 | `plugin-likes.json` | The plugins you liked in Discover |
 | `shared-groups.json` | The routing groups you shared (each one’s link, and the token that changes it), the ones you imported from a link and the version imported, and the shared groups you liked |
 | `shared-library.json` | The rules and sets of instructions you shared (each one’s link, and the token that changes it), the ones you imported from the markets and which shared item each came from, and the shared items you liked |
+| `repo-folders.json` | Which Git repository each folder your agents worked in belongs to, so its clones and worktrees count as one project. It is not synced and not in a backup |
 | `partner-counts.json` (in the cache folder) | Partner counts not yet sent, at most 14 days |
 
 `install-id` and `stats-sent` are in magpie’s folder: `~/.config/magpie` on macOS and Linux, `%USERPROFILE%\.config\magpie` on Windows, `$XDG_CONFIG_HOME/magpie` when that is set, and the data folder of a portable magpie. `partner-counts.json` is in `~/.cache/magpie` (`$XDG_CACHE_HOME/magpie`, or `cache` in a portable magpie’s data folder). You can delete any of them: a deleted `install-id` is replaced by a new random one at the next send, so you are counted as a new user; with the count off, none of them is written again.

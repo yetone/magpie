@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // statsAnswer writes the stats answer a day at a time, and the answer is
@@ -28,22 +29,26 @@ func TestStatsAnswerWritesWhatEncodeDid(t *testing.T) {
 			Active: []sessions.Active{active}}
 	}
 	for _, c := range []struct {
-		st     sessions.Stats
-		agents map[string]string
+		st            sessions.Stats
+		agents, repos map[string]string
+		others        []usage.RepoUse
 	}{
-		{sessions.Stats{}, nil},
-		{sessions.Stats{From: "2026-10-01", To: "2026-10-30", Days: []sessions.Day{}, Keys: []string{}}, map[string]string{}},
-		{sessions.Stats{From: "<", To: "&", Days: []sessions.Day{day("2026-10-29"), {Date: "2026-10-30"}, day("x")}, Keys: []string{"codex:1", "a<b"}, Sessions: []sessions.Summary{{Key: "hidden"}}}, map[string]string{"codex": "Codex", "z": "<Z>"}},
+		{sessions.Stats{}, nil, nil, nil},
+		{sessions.Stats{From: "2026-10-01", To: "2026-10-30", Days: []sessions.Day{}, Keys: []string{}}, map[string]string{}, map[string]string{}, []usage.RepoUse{}},
+		{sessions.Stats{From: "<", To: "&", Days: []sessions.Day{day("2026-10-29"), {Date: "2026-10-30"}, day("x")}, Keys: []string{"codex:1", "a<b"}, Sessions: []sessions.Summary{{Key: "hidden"}}}, map[string]string{"codex": "Codex", "z": "<Z>"},
+			map[string]string{"/a<b>&c": "github.com/a/b"}, []usage.RepoUse{{Computer: "<Studio>", Repo: "github.com/a/b", Agent: "codex", Model: "gpt x", Tokens: sessions.Tokens{Input: 3}, Cost: 1e21, Priced: true}}},
 	} {
 		var want bytes.Buffer
 		if err := json.NewEncoder(&want).Encode(struct {
 			sessions.Stats
 			Agents map[string]string `json:"agents"`
-		}{c.st, c.agents}); err != nil {
+			Repos  map[string]string `json:"repos,omitempty"`
+			Others []usage.RepoUse   `json:"others,omitempty"`
+		}{c.st, c.agents, c.repos, c.others}); err != nil {
 			t.Fatal(err)
 		}
 		var got bytes.Buffer
-		if err := statsAnswer(&got, c.st, c.agents); err != nil {
+		if err := statsAnswer(&got, c.st, c.agents, c.repos, c.others); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {

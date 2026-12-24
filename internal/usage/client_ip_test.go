@@ -21,7 +21,8 @@ func TestClientIPKeptHereNotShared(t *testing.T) {
 		t.Fatalf("the ledger's row: %+v", page.Rows)
 	}
 	n := 0
-	for _, calls := range OwnDays(now.Add(-time.Hour)) {
+	days, _ := OwnDays(now.Add(-time.Hour))
+	for _, calls := range days {
 		for _, c := range calls {
 			n++
 			b, _ := json.Marshal(c)
