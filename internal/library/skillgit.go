@@ -247,11 +247,17 @@ func gitEnv(git string) []string {
 }
 
 // runGit runs git with args in dir, and gives back its output, or an
-// error saying plainly what went wrong for src.
+// error saying plainly what went wrong for src. ctx ends (a timeout), and
+// what git started ends with it.
 func runGit(ctx context.Context, git string, env []string, dir string, src Source, args ...string) ([]byte, error) {
 	// A downloaded skill's scripts keep their LF bytes even when the
 	// Windows user's own checkouts use CRLF (#8490)
-	cmd := proc.CommandContext(ctx, git, append([]string{"-c", "protocol.ext.allow=never", "-c", "core.symlinks=false", "-c", "core.autocrlf=false"}, args...)...)
+	//
+	// ProbeContext: git asks the host through git-remote-https or ssh, and
+	// for a sign-in through the user's credential helper. Given up on, git
+	// was killed alone and left them running for good, a macOS keychain
+	// helper waiting for a dialog no one sees among them.
+	cmd := proc.ProbeContext(ctx, git, append([]string{"-c", "protocol.ext.allow=never", "-c", "core.symlinks=false", "-c", "core.autocrlf=false"}, args...)...)
 	cmd.Dir, cmd.Env = dir, env
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

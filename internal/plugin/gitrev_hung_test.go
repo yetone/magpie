@@ -1,0 +1,42 @@
+//go:build !windows
+
+package plugin
+
+import (
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
+
+// Both of a git plugin's asks of its repository, given up on, end what git
+// started: the git-remote-http that asked the host, and the user's
+// credential helper it waited on, were left running for good when git
+// alone was killed.
+func TestGitGivenUpOnLeavesNothingRunning(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git isn't installed")
+	}
+	t.Run("which commit it is at", func(t *testing.T) {
+		h := testenv.NewHungGit(t)
+		if sha, err := lsRemote(h.GivenUpOn(t), h.URL, ""); err == nil {
+			t.Fatalf("a host whose sign-in never comes named %q", sha)
+		}
+		h.Ended(t)
+	})
+	t.Run("the clone in bun's cache", func(t *testing.T) {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		h := testenv.NewHungGit(t)
+		dir := filepath.Join(installCacheDir(), "abc.git")
+		for _, args := range [][]string{{"init", "-q", "--bare", dir}, {"-C", dir, "remote", "add", "origin", h.URL}} {
+			if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+		if err := refreshGitCache(h.GivenUpOn(t), "git+"+h.URL); err == nil {
+			t.Fatal("a fetch from a host whose sign-in never comes passed")
+		}
+		h.Ended(t)
+	})
+}

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // hexSHA is a commit, whole or abbreviated: 40 hex digits for a SHA-1
@@ -120,6 +122,17 @@ func cloneOrigin(dir string) string {
 	return first
 }
 
+// gitCommand is git asking a repository's host, through plugin downloads'
+// proxy, with every question asked on a terminal turned off. ctx ends (a
+// timeout), and what git started ends with it (ProbeContext): the
+// git-remote-https, the ssh or the user's credential helper that hadn't
+// answered was left running for good when git alone was killed.
+func gitCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := proc.ProbeContext(ctx, "git", args...)
+	cmd.Env = append(dlEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	return cmd
+}
+
 // fetchEach is how long a fetch into bun's cache is waited for.
 const fetchEach = time.Minute
 
@@ -156,8 +169,7 @@ func refreshGitCache(ctx context.Context, spec string) error {
 			continue
 		}
 		fctx, cancel := context.WithTimeout(ctx, fetchEach)
-		cmd := command(fctx, "git", "-C", dir, "fetch", "--quiet", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
-		cmd.Env = append(dlEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+		cmd := gitCommand(fctx, "-C", dir, "fetch", "--quiet", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
 		out, err := cmd.CombinedOutput()
 		cancel()
 		if err != nil {
@@ -306,9 +318,7 @@ func lsRemote(ctx context.Context, remote, ref string) (string, error) {
 	} else {
 		args = append(args, "refs/heads/"+ref, "refs/tags/"+ref, "refs/tags/"+ref+"^{}")
 	}
-	cmd := command(ctx, "git", args...)
-	cmd.Env = append(dlEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
-	out, err := cmd.Output()
+	out, err := gitCommand(ctx, args...).Output()
 	if err != nil {
 		return "", fmt.Errorf("git ls-remote %s: %w", remote, err)
 	}
