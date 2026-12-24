@@ -2,12 +2,14 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -120,7 +122,7 @@ func (o *nativeOff) path(raw string) {
 	}
 }
 
-// query asks for a ?model=.
+// query asks for a ?model=, or another that names one.
 func (o *nativeOff) query(raw string) {
 	q, _ := url.ParseQuery(raw) // what it can read of one that is malformed
 	o.values(q)
@@ -128,9 +130,9 @@ func (o *nativeOff) query(raw string) {
 
 func (o *nativeOff) values(q url.Values) {
 	for k, vs := range q {
-		if strings.EqualFold(k, "model") {
+		if fieldNamesModel(&k) {
 			for _, v := range vs {
-				o.ask(v)
+				o.names().field(k, v)
 			}
 		}
 	}
@@ -168,39 +170,89 @@ func bareJSON(body []byte) []byte {
 // where it is a batch: Anthropic's requests[].params, Google's
 // batch.input_config.requests.requests[].request and an embeddings batch's
 // requests[], and requests[].body, as a line of OpenAI's batch file has it.
+// Each is asked for the models it names beside its own too.
 func (o *nativeOff) json(v gjson.Result, depth int) {
 	if depth > 8 || !v.IsObject() && !v.IsArray() {
 		return
 	}
 	list := v.IsArray()
+	if !list {
+		o.beside(v.Raw)
+	}
 	v.ForEach(func(k, m gjson.Result) bool {
 		if list {
 			o.json(m, depth+1)
 			return o.msg == ""
 		}
-		switch strings.ToLower(k.String()) {
-		case "model":
+		switch k := strings.ToLower(k.String()); {
+		case k == "model":
 			if m.Type == gjson.String {
 				o.ask(strings.Clone(m.String()))
 			}
-		case "requests", "batch", "input_config", "inputconfig", "params", "request", "body":
+		case nativeRequestIn[k]:
 			o.json(m, depth+1)
 		}
 		return o.msg == ""
 	})
 }
 
-// form asks for a form's "model", and for those a file of batched requests
-// names, one a line, where the form's purpose says the file is one.
+// nativeRequestIn are the members of a batch that lead to the requests it
+// holds.
+var nativeRequestIn = map[string]bool{"requests": true, "batch": true, "input_config": true, "inputconfig": true, "params": true, "request": true, "body": true}
+
+// beside asks for the models an object names in its other fields: a
+// fallback, a tool's or an advisor's own model (key_model_fields.go). What
+// leads to a batch's requests is left to json, which reads each as a
+// request.
+func (o *nativeOff) beside(obj string) {
+	b := []byte(obj)
+	if !jsonCheck(b) { // JSON with something after it
+		var first json.RawMessage
+		if json.NewDecoder(bytes.NewReader(b)).Decode(&first) != nil {
+			return
+		}
+		b = first
+	}
+	o.names().request(slices.DeleteFunc(bodyMembers(trimJSON(b)), func(m bodyMember) bool {
+		k, _ := unquoteJSON(m.key)
+		return nativeRequestIn[strings.ToLower(k)]
+	}), false)
+}
+
+// names judges each model it is shown, and changes nothing: the first
+// that is off is the refusal.
+func (o *nativeOff) names() *heldNames {
+	return &heldNames{offOnly: true, allowed: func(model string) bool {
+		o.ask(model)
+		return o.msg == ""
+	}}
+}
+
+// fieldNamesModel says a form's or a query's field is one that names models, its
+// name then without the [] some write a list's with.
+func fieldNamesModel(field *string) bool {
+	name := strings.TrimSuffix(*field, "[]")
+	quoted, _ := json.Marshal(name)
+	is, _ := namesModels(plainName(quoted))
+	if is {
+		*field = name
+	}
+	return is
+}
+
+// form asks for the models a form's fields name, and for those a file of
+// batched requests names, one a line, where the form's purpose says the
+// file is one.
 func (o *nativeOff) form(body []byte, boundary string) error {
 	batch := false
 	if err := eachPart(body, boundary, func(name string, part io.Reader) error {
-		if !strings.EqualFold(name, "model") && !strings.EqualFold(name, "purpose") {
+		models, purpose := fieldNamesModel(&name), strings.EqualFold(name, "purpose")
+		if !models && !purpose {
 			return nil
 		}
-		b, err := io.ReadAll(io.LimitReader(part, 4<<10))
-		if strings.EqualFold(name, "model") {
-			o.ask(string(b))
+		b, err := io.ReadAll(io.LimitReader(part, 64<<10))
+		if models {
+			o.names().field(name, string(b))
 		} else if bytes.Contains(bytes.ToLower(b), []byte("batch")) {
 			batch = true
 		}

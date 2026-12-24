@@ -10183,8 +10183,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// a relay's effort family goes as the id of the effort asked
 	// (effort_variants.go); any other model as magpie knows it
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, sentIDFor(r.Context(), p, model, sentEffortIf(p, model, proto, body)))
-	// the other models the request names, for a key held to some
-	// (key_model_fields.go)
+	// the other models the request names, for a key held to some, and for
+	// those the user turned off (key_model_fields.go)
 	body = heldBody(r, p, proto, upstream, body)
 	var relModel func()
 	cuts := passthroughCuts(p, proto, model, upstream)
@@ -10487,7 +10487,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// Claude Code's advisor, named by magpie's id (advisor.go); its
 		// calls' usage rows go by that id (advisorRows)
 		advisor = advisorKeyModel(advisorNamed(r, advisorAsked(provider.Anthropic, body)))
-		body = advisorTools(r, body, p, upstream, wiresOf(r.Context()), keyAllows(r, p))
+		body = advisorTools(r, body, p, upstream, wiresOf(r.Context()), advisorAllowed(r, p))
 		if p.IsBedrock() {
 			// Claude Code's metadata.user_id, a JSON string these days, is
 			// not the plain id Bedrock checks it against (#176)

@@ -6145,14 +6145,26 @@ Nothing is disabled by default.
   sub-agent pick onto a disabled model is kept on its lead's model
   (`codexSubagentPick`, "it is disabled in magpie"), and an Antigravity
   CLI one on the Gemini model agy asked for (`agySubagentPick`).
+- What a request names beside its own model is judged as a held key's is
+  (`heldBody`,
+  [`key_model_fields.go`](../../internal/gateway/key_model_fields.go)),
+  whatever key it came with: a disabled model in `models`, `fallbacks`, a
+  tool's own or an advisor's, a Realtime session's or a field sent on
+  beside those magpie reads is taken out, and the request goes on without
+  it. For a key held to no model (`heldNames.offOnly`) only what names a
+  disabled model goes: a `preset` or a tool with no model fixed stays, and a
+  body that names none is sent byte for byte. Not covered: a model a vendor
+  picks by itself (a preset, `openrouter/auto`).
 - A provider's own API (`/v1/magpie/native/<provider>/…`) takes requests
   magpie doesn't know, so `nativeOff`
   ([`internal/gateway/native_off.go`](../../internal/gateway/native_off.go))
   looks for a disabled model wherever such an API names one: the path (after
   `models/`, `deployments/`, `engines/` or `run/`, and an id the provider
   lists anywhere in it), `?model=`, a form's `model`, a JSON body's, and each
-  request of a batch. A lookup or a delete (GET, DELETE) isn't refused by
-  its path. While any model is disabled a form that can't be read is refused
+  request of a batch. The others these name (`fallbacks`, a tool's model)
+  are found as above, and the request is refused, as nothing is taken out
+  of one here. A lookup or a delete (GET, DELETE) isn't refused by its
+  path. While any model is disabled a form that can't be read is refused
   with a 400, as magpie can't tell what it names. Not covered: a vendor's
   field that names a model by another word, and what a job or a file made
   before the model was turned off goes on to run.
@@ -6166,7 +6178,9 @@ Nothing is disabled by default.
   `internal/gui/assets/disabledmodels.js`, imported the first time Settings
   is drawn (`modDraw`), out of the core script.
 - Tests: `TestDisabled*` in `internal/gateway`, `internal/provider`, the
-  other ids of a model in `internal/gateway/local_id_off_test.go`,
+  other ids of a model in `internal/gateway/local_id_off_test.go`, the
+  models a request names beside its own in `off_model_fields_test.go`
+  (`TestOffModel*`), a provider's own API in `native_off_test.go`,
   `TestModelDisableCmd`, `TestDisabledModelsSetting`, and
   `internal/gui/tests/disabled-models.test.cjs`.
 

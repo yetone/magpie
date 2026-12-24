@@ -23,6 +23,12 @@ import (
 // models, model_id, analysis_models, fallbacks, judgeModel… names models.
 // What the user and the agent wrote (messages, a function's schema, a
 // reply's format) is never read for one.
+//
+// A model the user turned off (disabled.go) is taken out the same way,
+// whoever asks: the request's own model was asked about and the ones
+// beside it were not, so the vendor ran a disabled model that a request
+// named as its fallback or its advisor's. A request that names none goes
+// as it came.
 
 // keyHeldAt is keyAllows, nil too for a key that may use every model of p:
 // there is nothing to take out of its requests.
@@ -39,12 +45,41 @@ func keyHeldAt(r *http.Request, p provider.Provider) func(model string) bool {
 	return func(model string) bool { return modelAllowed(who, p, model) }
 }
 
-// heldBody is a request's body for p as a held key may send it, upstream
-// the name its model goes to p by. A body that names no other model, and
-// that of a key that isn't held, is returned as it is.
+// offAt says whether one of p's models, by any id it is known by, is one
+// the user turned off; nil when none is.
+func offAt(p provider.Provider) func(model string) bool {
+	if !provider.DisabledUnknown() && len(provider.DisabledModels()) == 0 {
+		return nil
+	}
+	return func(model string) bool {
+		_, off := modelOff(p, model, model)
+		return off
+	}
+}
+
+// judgedNames judges the models a request for p names beside its own: those
+// its key may not use and those the user turned off go. nil when there is
+// nothing to take out.
+func judgedNames(r *http.Request, p provider.Provider) *heldNames {
+	allowed, off := keyHeldAt(r, p), offAt(p)
+	switch {
+	case off == nil && allowed == nil:
+		return nil
+	case off == nil:
+		return &heldNames{allowed: allowed}
+	}
+	return &heldNames{offOnly: allowed == nil, allowed: func(model string) bool {
+		return (allowed == nil || allowed(model)) && !off(model)
+	}}
+}
+
+// heldBody is a request's body for p as a held key may send it, and
+// without the models the user turned off (judgedNames), upstream the name its
+// model goes to p by. A body that names no other model is returned as it
+// is.
 func heldBody(r *http.Request, p provider.Provider, proto provider.Protocol, upstream string, body []byte) []byte {
-	allowed := keyHeldAt(r, p)
-	if allowed == nil {
+	h := judgedNames(r, p)
+	if h == nil {
 		return body
 	}
 	raw, spans, ok := topMembers(body)
@@ -55,7 +90,7 @@ func heldBody(r *http.Request, p provider.Provider, proto provider.Protocol, ups
 	for i, m := range spans {
 		ms[i] = bodyMember{raw[m.k0:m.k1], raw[m.v0:m.v1:m.v1]}
 	}
-	h := &heldNames{allowed: allowed, upstream: upstream, advisor: proto == provider.Anthropic}
+	h.upstream, h.advisor = upstream, proto == provider.Anthropic
 	if ms, changed := h.request(ms, true); changed {
 		return objectOf(ms)
 	}
@@ -92,7 +127,7 @@ func heldFrame(h *heldNames, b []byte) (out []byte, ok bool) {
 			kept = append(kept, m)
 		}
 	}
-	if !changed {
+	if !changed || h.offOnly && h.found == 0 {
 		return b, true
 	}
 	return objectOf(kept), true
@@ -100,19 +135,24 @@ func heldFrame(h *heldNames, b []byte) (out []byte, ok bool) {
 
 // heldExtra is the fields of an images or videos request a held key may
 // have sent on beside those magpie reads: a model they name must be one
-// the key may use at each of the providers it may be made at.
+// the key may use, and one the user didn't turn off, at each of the
+// providers it may be made at.
 func heldExtra(r *http.Request, tries []provider.Member, extra map[string]any) map[string]any {
-	var all []func(string) bool
-	for _, t := range tries {
-		if f := keyHeldAt(r, t.Provider); f != nil {
-			all = append(all, f)
-		}
-	}
-	if len(all) == 0 || len(extra) == 0 {
+	if len(extra) == 0 {
 		return extra
 	}
-	h := &heldNames{allowed: func(model string) bool {
-		return !slices.ContainsFunc(all, func(f func(string) bool) bool { return !f(model) })
+	var all []*heldNames
+	offOnly := true
+	for _, t := range tries {
+		if h := judgedNames(r, t.Provider); h != nil {
+			all, offOnly = append(all, h), offOnly && h.offOnly
+		}
+	}
+	if len(all) == 0 {
+		return extra
+	}
+	h := &heldNames{offOnly: offOnly, allowed: func(model string) bool {
+		return !slices.ContainsFunc(all, func(at *heldNames) bool { return !at.allowed(model) })
 	}}
 	out := make(map[string]any, len(extra))
 	for k, v := range extra {
@@ -152,12 +192,19 @@ func (h *heldNames) field(k string, v any) (kept any, ok bool) {
 	return kept, true
 }
 
-// heldNames takes the models a key may not use out of a request.
+// heldNames takes the models a key may not use, and those the user turned
+// off, out of a request.
 type heldNames struct {
 	allowed  func(model string) bool
 	upstream string // the request's own model, as the vendor knows it
 	advisor  bool   // Claude Code's advisor is advisorTools' to judge
-	denied   int    // the names taken out so far
+	// offOnly: the key may use any model, so only one the user turned off
+	// goes, by its name. What may run a model it doesn't name (a preset, a
+	// tool with none fixed) stays, and a request that names none that is
+	// off isn't written again.
+	offOnly bool
+	denied  int // the names taken out so far, but for those of a tool that went with them
+	found   int // every name that was not allowed
 }
 
 // may says the key may use the model name, an empty one naming none.
@@ -166,6 +213,7 @@ func (h *heldNames) may(name string) bool {
 		return true
 	}
 	h.denied++
+	h.found++
 	return false
 }
 
@@ -216,6 +264,15 @@ func namesModels(name string) (names, many bool) {
 // request is a request's top-level fields. rewritten says its "model" is
 // magpie's to write, and was asked about.
 func (h *heldNames) request(ms []bodyMember, rewritten bool) ([]bodyMember, bool) {
+	was := h.found
+	out, changed := h.fields(ms, rewritten)
+	if h.offOnly && h.found == was {
+		return ms, false
+	}
+	return out, changed
+}
+
+func (h *heldNames) fields(ms []bodyMember, rewritten bool) ([]bodyMember, bool) {
 	changed := false
 	// what is judged here is what the vendor reads, however it reads a
 	// name given twice
@@ -235,7 +292,7 @@ func (h *heldNames) request(ms []bodyMember, rewritten bool) ([]bodyMember, bool
 			val := h.input(m.val)
 			changed = changed || !sameSlice(val, m.val)
 			out = append(out, bodyMember{m.key, val})
-		case name == "preset" && m.val[0] == '"': // OpenRouter's: models of the account's own choosing
+		case name == "preset" && m.val[0] == '"' && !h.offOnly: // OpenRouter's: models of the account's own choosing
 			h.denied++
 			changed = true
 		case name == "extrabody" && m.val[0] == '{':
@@ -277,7 +334,7 @@ func (h *heldNames) request(ms []bodyMember, rewritten bool) ([]bodyMember, bool
 // declare tools as the request's own tools do; the rest is the
 // conversation.
 func (h *heldNames) input(raw []byte) []byte {
-	if raw[0] != '[' {
+	if raw[0] != '[' || !mayHoldWord(raw, "additional_tools") {
 		return raw
 	}
 	var out [][]byte
@@ -286,8 +343,11 @@ func (h *heldNames) input(raw []byte) []byte {
 		if el[0] == '{' {
 			ms := bodyMembers(el)
 			if slices.ContainsFunc(ms, func(m bodyMember) bool {
+				if !jsonFieldIs(m.key, "TYPE") {
+					return false
+				}
 				t, _ := unquoteJSON(m.val)
-				return jsonFieldIs(m.key, "TYPE") && t == "additional_tools"
+				return t == "additional_tools"
 			}) {
 				ms, c := lastNamed(ms, "TOOLS", "tools")
 				for i, m := range ms {
@@ -375,6 +435,9 @@ func (h *heldNames) tool(ms []bodyMember, kind string) (out []bodyMember, change
 			return ms, changed, true
 		case h.advisor && strings.HasPrefix(typ, "advisor_"):
 			ms, c := lastNamed(ms, "MODEL", "model")
+			if changed || c {
+				h.found++ // sent as written here, for advisorTools to read
+			}
 			return ms, changed || c, true
 		}
 	}
@@ -387,6 +450,9 @@ func (h *heldNames) tool(ms []bodyMember, kind string) (out []bodyMember, change
 		// Codex sends OpenAI's image tool with every turn: it draws with
 		// the tool's own model without the one named
 		return ms, true, typ == "image_generation"
+	}
+	if h.offOnly {
+		return ms, changed, true
 	}
 	params := ms
 	if kind == "type" {
@@ -516,7 +582,7 @@ func (h *heldNames) models(raw []byte, many, fallback bool) (out []byte, ok bool
 				named := slices.ContainsFunc(bodyMembers(val), func(m bodyMember) bool { return jsonFieldIs(m.key, "MODEL") })
 				// what is left of one that named another model runs the
 				// request's own again, or nothing
-				if ok = h.denied == was && (named || !fallback); !ok && h.denied == was {
+				if ok = h.denied == was && (named || !fallback || h.offOnly); !ok && h.denied == was {
 					h.denied++
 				}
 			}
@@ -570,6 +636,23 @@ func choosesGone(raw []byte, gone map[string]bool) bool {
 		return slices.ContainsFunc(elementsOf(raw), func(el json.RawMessage) bool { return choosesGone(el, gone) })
 	}
 	return false
+}
+
+// mayHoldWord says a string in raw, valid JSON, may be word, letters and
+// _ alone: raw has it as it is, or has one of those characters escaped.
+func mayHoldWord(raw []byte, word string) bool {
+	if bodyHas(raw, word) {
+		return true
+	}
+	for rest := raw; ; {
+		i := bodyIndex(rest, `\u00`)
+		if i < 0 {
+			return false
+		}
+		if rest = rest[i+4:]; len(rest) > 0 && '4' <= rest[0] && rest[0] <= '7' {
+			return true
+		}
+	}
 }
 
 // sameSlice says b is a itself, nothing in it written again.

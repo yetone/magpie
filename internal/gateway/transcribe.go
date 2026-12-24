@@ -69,10 +69,9 @@ type audioForm struct {
 	// named is how many parts of the form the vendor could read a model
 	// in, one with a file name among them
 	named int
-	// held says which of the provider's models the calling key may use,
-	// when it is held to some (keyHeldAt): the form's other fields name
-	// none but those
-	held func(model string) bool
+	// held says which of the provider's models the form's other fields may
+	// name, when its key is held to some or some are turned off (judgedNames)
+	held *heldNames
 	// op is the API asked: transcriptions or translations
 	op string
 	// language and format are the form's language and response_format,
@@ -240,9 +239,18 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 			if err != nil {
 				return nil, "", errors.New("the multipart form doesn't parse: " + err.Error())
 			}
-			h := &heldNames{allowed: a.held, upstream: model}
+			h := &heldNames{allowed: a.held.allowed, upstream: model, offOnly: a.held.offOnly}
 			if kept, ok := h.field(strings.TrimSuffix(name, "[]"), string(v)); ok {
 				text, _ := kept.(string)
+				if h.offOnly && name == p.FormName() && text == string(v) {
+					// as it came, its own headers with it
+					pw, err := mw.CreatePart(p.Header)
+					if err != nil {
+						return nil, "", err
+					}
+					pw.Write(v)
+					continue
+				}
 				if err := mw.WriteField(name, text); err != nil {
 					return nil, "", err
 				}

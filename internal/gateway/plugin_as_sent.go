@@ -147,9 +147,10 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 	asked := s.withinKeyLevels(r.Context(), proto, a.body, p, model)
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, sentIDFor(r.Context(), p, model, sentEffortIf(p, model, proto, asked)))
 	body := heldBody(r, p, proto, upstream, asked)
-	if proto == provider.Anthropic && keyHeldAt(r, p) != nil {
-		// as sent, but for an advisor the key may not use (advisor.go)
-		body = advisorTools(r, body, p, upstream, wiresOf(r.Context()), keyAllows(r, p))
+	if proto == provider.Anthropic && (keyHeldAt(r, p) != nil || advisorOff(r, p, body)) {
+		// as sent, but for an advisor the key may not use, or one the user
+		// turned off (advisor.go)
+		body = advisorTools(r, body, p, upstream, wiresOf(r.Context()), advisorAllowed(r, p))
 	}
 	body = rewriteModel(body, upstream)
 	r = r.WithContext(provider.WithSentName(r.Context(), p.ID, upstream))

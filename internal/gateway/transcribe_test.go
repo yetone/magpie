@@ -281,19 +281,22 @@ func TestGPTTranscribeGetsItsLanguages(t *testing.T) {
 			t.Errorf("%s: %d bytes of audio to %q", c.model, len(audio), vals["model"])
 		}
 	}
-	// a key held to some models has its form's fields read one by one
-	body, ctype := audioFormBody(t, "model", "ears/gpt-transcribe", "language", "zh")
-	a, err := readAudioForm(ctype, body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.held = func(string) bool { return true }
-	out, ctype, err := a.forModel("gpt-transcribe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := languagesOf(t, ctype, out); !reflect.DeepEqual(got, map[string][]string{"languages[]": {"zh"}}) {
-		t.Errorf("with a held key the vendor reads %v", got)
+	// a key held to some models has its form's fields read one by one, and
+	// so has every key's while a model is turned off
+	for _, offOnly := range []bool{false, true} {
+		body, ctype := audioFormBody(t, "model", "ears/gpt-transcribe", "language", "zh")
+		a, err := readAudioForm(ctype, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.held = &heldNames{allowed: func(string) bool { return true }, offOnly: offOnly}
+		out, ctype, err := a.forModel("gpt-transcribe")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := languagesOf(t, ctype, out); !reflect.DeepEqual(got, map[string][]string{"languages[]": {"zh"}}) {
+			t.Errorf("read one by one (offOnly %t), the vendor reads %v", offOnly, got)
+		}
 	}
 }
 

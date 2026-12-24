@@ -56,6 +56,7 @@ func TestNativeOffWhereverItIsNamed(t *testing.T) {
 	h := nativeServe(t)
 	const js = "application/json"
 	form, formBody := makeForm(t, "file", "RIFF", "Model", "gem-off")
+	form2, form2Body := makeForm(t, "file", "RIFF", "model", "gem-on", "fallback_models[]", `["gem-off"]`)
 	batch, batchBody := makeForm(t, "file", `{"custom_id":"a","url":"/v1/chat/completions","body":{"model":"gem-on"}}`+"\n"+`{"custom_id":"b","url":"/v1/chat/completions","body":{"model":"gem-off"}}`+"\n", "purpose", "batch")
 	for _, c := range []struct{ name, method, path, ctype, body string }{
 		{"Google", "POST", "v1beta/models/gem-off:generateContent", js, `{"contents":[]}`},
@@ -70,6 +71,7 @@ func TestNativeOffWhereverItIsNamed(t *testing.T) {
 		{"fal, one no list has", "POST", "fal-ai/new-off", js, `{"prompt":"x"}`},
 		{"a method said in a header", "GET", "v1beta/models/gem-off:generateContent", "", ""},
 		{"query", "POST", "v1/listen?q=1&model=gem-off", "audio/wav", "RIFF"},
+		{"query, a fallback", "POST", "v1/listen?model=gem-on&fallback_model=gem-off", "audio/wav", "RIFF"},
 		{"form", "POST", "v1/audio/transcriptions", form, formBody},
 		{"form, url encoded", "POST", "v1/speech", "application/x-www-form-urlencoded", "text=x&model=gem%2Doff"},
 		{"a file of a batch", "POST", "v1/files", batch, batchBody},
@@ -80,12 +82,20 @@ func TestNativeOffWhereverItIsNamed(t *testing.T) {
 		{"more after the JSON", "POST", "v1/chat/completions", js, `{"model":"gem-off"} {}`},
 		{"a byte order mark", "POST", "v1/chat/completions", js, "\xef\xbb\xbf" + `{"model":"gem-off"}`},
 		{"UTF-16", "POST", "v1/chat/completions", js, inUTF16(`{"model":"gem-off"}`)},
+		{"a fallback", "POST", "v1/messages", js, `{"model":"gem-on","fallbacks":[{"model":"claude-on"},{"model":"gem-off"}]}`},
+		{"models, escaped", "POST", "v1/chat/completions", js, `{"model":"gem-on","model\u0073":["gem\u002doff"]}`},
+		{"a tool's model", "POST", "v1/responses", js, `{"model":"gem-on","tools":[{"type":"openrouter:advisor","parameters":{"model":"gem-off"}}]}`},
+		{"an advisor", "POST", "v1/messages", js, `{"model":"gem-on","tools":[{"type":"advisor_20260301","name":"advisor","model":"gem-off"}]}`},
+		{"a field nobody knows", "POST", "v1/chat/completions", js, `{"model":"gem-on","router":{"judge-model":"gem-off"}}`},
+		{"a batch's fallback", "POST", "v1/messages/batches", js, `{"requests":[{"custom_id":"a","params":{"model":"gem-on","fallbacks":[{"model":"gem-off"}]}}]}`},
+		{"a fallback, more after the JSON", "POST", "v1/chat/completions", js, `{"models":["gem-off"]} {}`},
+		{"a form's fallback", "POST", "v1/audio/transcriptions", form2, form2Body},
 		{"UTF-16, marked", "POST", "v1/chat/completions", js, "\xff\xfe" + inUTF16(`{"model":"gem-off"}`)},
 	} {
 		for _, on := range []bool{false, true} {
 			path, body := c.path, c.body
 			if on {
-				turnOn := strings.NewReplacer("-off", "-on", "%2Doff", "%2Don", inUTF16("-off"), inUTF16("-on"))
+				turnOn := strings.NewReplacer("-off", "-on", "%2Doff", "%2Don", "u002doff", "u002don", inUTF16("-off"), inUTF16("-on"))
 				path, body = turnOn.Replace(path), turnOn.Replace(body)
 			}
 			hdr := []string{"Content-Type", c.ctype}
@@ -128,6 +138,9 @@ func TestNativeOffLeavesTheRest(t *testing.T) {
 		{"a method a pattern matches", "POST", "v1beta/models/claude:1:generateImages", js, `{}`},
 		{"a file", "POST", "v1/files", file, fileBody},
 		{"text", "POST", "v1/chat/completions", js, `{"model":"other","messages":[{"role":"user","content":"{\"model\":\"m\"}"}]}`},
+		{"what a tool was asked", "POST", "v1/messages", js, `{"model":"other","messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"model":"m"}}]}],"fallbacks":[{"model":"other"}]}`},
+		{"what a tool was asked, in a batch", "POST", "v1/messages/batches", js, `{"requests":[{"params":{"model":"other","messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"model":"m"}}]}]}}]}`},
+		{"Google's", "POST", "v1beta/models/other:generateContent", js, `{"contents":[{"parts":[{"functionCall":{"args":{"model":"m"}}}]}],"tools":[{"functionDeclarations":[{"name":"f","parameters":{"properties":{"model":{"enum":["m"]}}}}]}]}`},
 		{"a tool's argument", "POST", "v1/chat/completions", js, `{"model":"other","tools":[{"function":{"parameters":{"properties":{"model":"m"}}}}]}`},
 	} {
 		before := len(up.asked())

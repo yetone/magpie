@@ -350,7 +350,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			out, ctype = nat.body, cmp.Or(nat.ctype, "application/json")
 		} else {
 			if a, ok := req.(*audioForm); ok {
-				a.held = keyHeldAt(r, c.p)
+				a.held = judgedNames(r, c.p)
 			}
 			if out, ctype, err = req.forModel(own); err == nil && ctype == "application/json" {
 				out = heldBody(r, c.p, provider.Chat, own, out)

@@ -3,7 +3,10 @@ package gateway
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
@@ -25,9 +28,10 @@ import (
 // API knows no such tool): the turn is answered without one, as a model
 // that isn't on magpie would be. What Claude Code put in the conversation
 // for an advisor left out goes with it (withoutAdvisor). allowed says
-// whether the calling key may use one of p's models (keyAllows): the
-// advisor's model is the client's to name, and the vendor runs it on the
-// user's account, so a key held to some models is held here too.
+// whether one of p's models may be run (advisorAllowed): the advisor's
+// model is the client's to name, and the vendor runs it on the user's
+// account, so a key held to some models is held here too, and one the user
+// turned off is off here too.
 func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream string, wires map[string]string, allowed func(model string) bool) []byte {
 	if !bodyHas(body, `"advisor_`) {
 		return body
@@ -88,6 +92,29 @@ func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream st
 		return body
 	}
 	return out
+}
+
+// advisorAllowed says whether an advisor may be one of p's models: the
+// calling key may use it (keyAllows) and the user didn't turn it off. nil
+// when any may be.
+func advisorAllowed(r *http.Request, p provider.Provider) func(model string) bool {
+	allowed, off := keyAllows(r, p), offAt(p)
+	if off == nil {
+		return allowed
+	}
+	return func(model string) bool { return (allowed == nil || allowed(model)) && !off(model) }
+}
+
+// advisorOff says a Messages request for p asks for an advisor model the
+// user turned off.
+func advisorOff(r *http.Request, p provider.Provider, body []byte) bool {
+	off := offAt(p)
+	if off == nil || !bodyHas(body, `"advisor_`) {
+		return false
+	}
+	return slices.ContainsFunc(topGet(body, "tools").Array(), func(t gjson.Result) bool {
+		return strings.HasPrefix(t.Get("type").String(), "advisor_") && off(advisorKeyModel(advisorNamed(r, t.Get("model").String())))
+	})
 }
 
 // advisorID is the advisor model Claude Code names, taken to the id magpie
