@@ -103,6 +103,12 @@ type shim struct {
 	images  string
 	nimages int
 
+	// began is when Claude Code was started, and pastes the texts pasted
+	// into it as one paste (paste_cache.go)
+	began    time.Time
+	pastesMu sync.Mutex
+	pastes   []string
+
 	// wsl is a Claude Code in a WSL distro (WSLEnv); nil for this
 	// machine's. wslr reads its transcript inside the distro, when
 	// Windows can't (wslread.go)
@@ -215,19 +221,18 @@ func Run(args []string) error {
 		}
 	}
 	defer s.statusLine.drop()
+	s.began = time.Now()
 	if err := s.Start(path, append(slices.Clone(wslArgs(wsl)), args...), childEnv(s.env...)); err != nil {
 		s.tap.drop()
 		return fail(fmt.Sprintf("Claude Code's interactive mode could not start (%v)", err))
 	}
-	defer s.Stop()
-	defer s.dropImages()
+	defer s.end()
 	go dropLeft()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, tuidrive.EndSignals...)
 	go func() {
 		<-sigs
-		s.Stop()
-		s.dropImages()
+		s.end()
 		s.tap.drop()
 		os.Exit(1)
 	}()
@@ -235,8 +240,7 @@ func Run(args []string) error {
 		started := time.Now()
 		t := time.AfterFunc(time.Until(by), func() {
 			s.say(os.Stderr, s.late(time.Since(started)))
-			s.Stop()
-			s.dropImages()
+			s.end()
 			s.tap.drop()
 			os.Exit(1)
 		})
@@ -261,6 +265,13 @@ func Run(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// end ends Claude Code and removes the files its messages left.
+func (s *shim) end() {
+	s.Stop()
+	s.dropImages()
+	s.dropPastes()
 }
 
 // say writes, on w (the helper's stderr), why it ends, on the lines magpie
@@ -1510,6 +1521,7 @@ func (s *shim) typeText(text string, after int) (int, error) {
 		return s.shown(text, after, typedWait(len(text)))
 	}
 	s.ClearScreen()
+	s.keepPaste(middle)
 	if _, err := io.WriteString(s.Term, "\x1b[200~"+middle+"\x1b[201~"); err != nil {
 		return 0, err
 	}

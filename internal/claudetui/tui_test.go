@@ -468,7 +468,13 @@ func fakeClaude(args []string) {
 	var mu sync.Mutex
 	var typed, drawn, paste strings.Builder
 	pasting, taking, pasted := false, false, 0
-	pastes := 0    // the message's pastes so far
+	pastes := 0 // the message's pastes so far
+	keep := func(string) {}
+	if os.Getenv("FAKE_KEEP") == "1" {
+		var ended func()
+		keep, ended = fakeKeep(sid)
+		defer ended()
+	}
 	swallowed := 0 // Enters swallowed (FAKE_SWALLOW)
 	take := func(text, draw string) {
 		// FAKE_COMPOSE: a paste is taken with its letters composed, as
@@ -509,6 +515,7 @@ func fakeClaude(args []string) {
 		// 2.1.316 counts a JS string's length, UTF-16 units, a tab as four
 		units := len(utf16.Encode([]rune(strings.ReplaceAll(p, "\t", "    "))))
 		if breaks := strings.Count(p, "\n"); units > 800 || breaks > 2 {
+			keep(p)
 			pasted++
 			draw = fmt.Sprintf("[Pasted text #%d +%d lines]", pasted, breaks)
 			p = fmt.Sprintf("\n<pasted_content id=\"%04d\">\n%s\n</pasted_content id=\"%04d\">\n", pasted, p, pasted)
@@ -727,19 +734,26 @@ func fakeFrames(b []byte) {
 // input and returns what it wrote, once it wrote want lines.
 func runShim(t *testing.T, env []string, pargs []string, lines []string, want int) []map[string]any {
 	t.Helper()
+	out, _, _ := startShim(t, env, pargs, lines, want)
+	return out
+}
+
+// startShim is runShim, the shim still running, and its input.
+func startShim(t *testing.T, env []string, pargs []string, lines []string, want int) (out []map[string]any, cmd *exec.Cmd, stdin io.Closer) {
+	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
 	cfg := filepath.Join(home, "claude")
-	cmd := exec.Command(exe, pargs...)
+	cmd = exec.Command(exe, pargs...)
 	tmp := filepath.Join(home, "tmp")
 	_ = os.Mkdir(tmp, 0o700)
 	cmd.Env = append(os.Environ(), "MAGPIE_TUI_TEST=shim", "HOME="+home, "XDG_CACHE_HOME="+filepath.Join(home, "cache"), "LOCALAPPDATA="+filepath.Join(home, "cache"),
 		"TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp, "CLAUDE_CONFIG_DIR="+cfg)
 	cmd.Env = append(cmd.Env, env...)
-	stdin, _ := cmd.StdinPipe()
+	in, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -753,7 +767,7 @@ func runShim(t *testing.T, env []string, pargs []string, lines []string, want in
 	for _, l := range lines {
 		// a line after "raw:" is said as it is
 		if raw, ok := strings.CutPrefix(l, "raw:"); ok {
-			_, _ = io.WriteString(stdin, raw+"\n")
+			_, _ = io.WriteString(in, raw+"\n")
 			continue
 		}
 		// a line that is JSON is the message's content blocks
@@ -762,7 +776,7 @@ func runShim(t *testing.T, env []string, pargs []string, lines []string, want in
 			content = json.RawMessage(l)
 		}
 		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
-		_, _ = stdin.Write(append(b, '\n'))
+		_, _ = in.Write(append(b, '\n'))
 	}
 	got := make(chan map[string]any)
 	go func() {
@@ -773,7 +787,6 @@ func runShim(t *testing.T, env []string, pargs []string, lines []string, want in
 			got <- m
 		}
 	}()
-	var out []map[string]any
 	by := time.After(30 * time.Second)
 	for len(out) < want {
 		select {
@@ -783,7 +796,7 @@ func runShim(t *testing.T, env []string, pargs []string, lines []string, want in
 			t.Fatalf("the shim wrote %d lines of %d in 30s: %v", len(out), want, out)
 		}
 	}
-	return out
+	return out, cmd, in
 }
 
 func strconvQuote(s string) string {
