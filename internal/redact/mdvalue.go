@@ -172,21 +172,27 @@ func endsInOne(s string) bool {
 	return false
 }
 
-// docWords are what documentation has where a value would be: its type,
+// docWord says w is what documentation has where a value would be: its type,
 // whether it is needed, the field's own name.
-var docWords = map[string]bool{
-	"string": true, "text": true, "char": true, "varchar": true, "bytes": true, "byte": true, "number": true, "integer": true,
-	"boolean": true, "bool": true, "object": true, "array": true, "file": true, "input": true, "float": true, "double": true,
-	"required": true, "optional": true, "none": true, "null": true, "undefined": true, "true": true, "false": true, "empty": true,
-	"hidden": true, "masked": true, "redacted": true, "encrypted": true, "plaintext": true,
-	"password": true, "passwords": true, "passwd": true, "passphrase": true, "pass": true,
+func docWord(w string) bool {
+	switch w {
+	case "string", "text", "char", "varchar", "bytes", "byte", "number", "integer", "boolean", "bool", "object", "array", "file", "input", "float",
+		"double", "required", "optional", "none", "null", "undefined", "true", "false", "empty", "hidden", "masked", "redacted", "encrypted", "plaintext",
+		"password", "passwords", "passwd", "passphrase", "pass":
+		return true
+	}
+	return false
 }
 
-// docKeyWords are more of them after a label that is no password's: 令牌
-// `bearer`, 密钥 `secret`.
-var docKeyWords = map[string]bool{
-	"token": true, "secret": true, "secrets": true, "credential": true, "credentials": true, "apikey": true, "username": true, "user": true,
-	"bearer": true, "basic": true, "default": true, "random": true, "value": true, "bcrypt": true, "scrypt": true, "hash": true, "digest": true,
+// docKeyWord is docWord for more words, after a label that is no password's:
+// 令牌 `bearer`, 密钥 `secret`.
+func docKeyWord(w string) bool {
+	switch w {
+	case "token", "secret", "secrets", "credential", "credentials", "apikey", "username", "user", "bearer", "basic", "default", "random", "value",
+		"bcrypt", "scrypt", "hash", "digest":
+		return true
+	}
+	return false
 }
 
 var (
@@ -207,12 +213,15 @@ var (
 	docNumRe   = lazyre.New(`(?i)^(?:key|token|secret|cred|credential)s?[-_]?\d{1,2}$`)
 )
 
-// keptIn are the extensions of the files a secret is kept in that sourceExt
-// has not.
-var keptIn = map[string]bool{
-	"txt": true, "key": true, "pem": true, "crt": true, "cer": true, "csr": true, "der": true, "pfx": true, "jks": true,
-	"env": true, "conf": true, "cfg": true, "ini": true, "log": true, "lock": true, "properties": true, "pub": true, "gpg": true,
-	"asc": true, "csv": true, "bak": true, "tpl": true, "tmpl": true, "service": true, "plist": true, "bat": true, "exe": true,
+// keptIn says ext is the extension of a file a secret is kept in that
+// sourceExt has not.
+func keptIn(ext string) bool {
+	switch ext {
+	case "txt", "key", "pem", "crt", "cer", "csr", "der", "pfx", "jks", "env", "conf", "cfg", "ini", "log", "lock", "properties", "pub", "gpg", "asc",
+		"csv", "bak", "tpl", "tmpl", "service", "plist", "bat", "exe":
+		return true
+	}
+	return false
 }
 
 // docName says v, as code or in a cell after a label of this kind, is a name
@@ -220,7 +229,7 @@ var keptIn = map[string]bool{
 func docName(kind labelKind, v string) bool {
 	digit := strings.ContainsAny(v, digits)
 	low := lowerASCII(v)
-	if docWords[low] || kind != password && docKeyWords[low] {
+	if docWord(low) || kind != password && docKeyWord(low) {
 		return true
 	}
 	if strings.ContainsAny(v, "$({<[") && (docCallRe.MatchString(v) || docTmplRe.MatchString(v)) ||
@@ -232,7 +241,7 @@ func docName(kind labelKind, v string) bool {
 		if pathValue(v) || v[0] == '/' && (!digit || strings.Count(v, "/") > 1) && docRouteRe.MatchString(v) && !scattered(v) {
 			return true
 		}
-		if i := strings.LastIndexByte(v, '.'); i > 0 && len(v)-i > 2 && (sourceExt[v[i+1:]] || keptIn[v[i+1:]]) {
+		if i := strings.LastIndexByte(v, '.'); i > 0 && len(v)-i > 2 && (sourceExt[v[i+1:]] || keptIn(v[i+1:])) {
 			return true
 		}
 		if a, b, ok := strings.Cut(v, "/"); ok && a == b {
