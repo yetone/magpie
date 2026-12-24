@@ -2027,9 +2027,10 @@ files it read counts once (`again`). A conversation of 32 KB or more is read
 on from where the request before it left off: what its first messages came to
 is kept by a hash of their bytes (`promptPast`,
 [`prompt_past.go`](../../internal/gateway/prompt_past.go)): the sizes and the
-names of the tools and files, not the text. 32 readings are kept at most, and
-none in a gateway at rest. The last six messages, the system prompt and the
-tools are read every time (`TestPromptReadOnIsTheWholePrompt`). `upParts`
+names of the tools and files, not the text. 32 readings of at most 2 MB
+(`pastMost`, `TestPromptPastIsBounded`) are kept, and none in a gateway at
+rest. The last six messages, the system prompt and the tools are read every
+time (`TestPromptReadOnIsTheWholePrompt`). `upParts`
 scales those to the bytes that went on the wire into the row's `UpParts`. A
 row gets none when its
 bytes up aren't its body's: a Responses WebSocket delta, a body whose images

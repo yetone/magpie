@@ -25,6 +25,45 @@ type pastItem struct {
 // gateway at rest keeps none of it (releaseIfResting).
 var promptPast prefixMemo[*promptSoFar]
 
+// pastMost is about how many bytes what is kept of one conversation may
+// come to; one that comes to more is read on from what was kept before it
+// did. A thousand messages come to a few hundred KB, but a body of nothing
+// but short turns to more than twice its own size, and it stays after its
+// request, whose own bytes bodyRoom bounds, has ended.
+const pastMost = 2 << 20
+
+// What an item and a call come to beside their words: the item and its
+// name's own allocation, the call and its room in a map.
+const (
+	pastItemCost = 80
+	pastCallCost = 120
+)
+
+// pastSize is about how many bytes soFar would keep, counted no further
+// than past pastMost.
+func (b *promptBuilder) pastSize() int {
+	n := 0
+	for _, m := range b.parts {
+		for _, it := range m {
+			if n += pastItemCost + len(it.Name) + len(it.Tag); n > pastMost {
+				return n
+			}
+		}
+	}
+	for _, calls := range []map[string]toolCall{b.past, b.calls} {
+		for id, c := range calls {
+			n += pastCallCost + len(id) + len(c.name)
+			for _, f := range c.files {
+				n += 16 + len(f)
+			}
+			if n > pastMost {
+				return n
+			}
+		}
+	}
+	return n
+}
+
 // promptList is raw where it is a list, nothing where it is null or left
 // out, and not ok where it is something else.
 func promptList(raw []byte) (list []byte, ok bool) {
@@ -77,7 +116,9 @@ func (b *promptBuilder) conversation(list []byte, read func(els [][]byte) bool) 
 		if !read(els[:n]) {
 			return false
 		}
-		promptPast.keep(prefixKeyOf(of, list[:end]), was, b.soFar())
+		if b.pastSize() <= pastMost {
+			promptPast.keep(prefixKeyOf(of, list[:end]), was, b.soFar())
+		}
 		els = els[n:]
 	}
 	return read(els)
@@ -104,7 +145,7 @@ func (b *promptBuilder) soFar() *promptSoFar {
 		}
 		for id, c := range b.calls {
 			// an id and a name may be the request's own bytes; the files
-			// are unquoted, and so are not
+			// are copies (callOf, filesOfCommand)
 			c.name = strings.Clone(c.name)
 			p.calls[strings.Clone(id)] = c
 		}

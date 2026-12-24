@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -341,6 +342,92 @@ func TestPromptReadOnAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// What is kept of a conversation is bounded, whatever fills it, and one that
+// comes to more is counted the same, read on from what was kept before.
+func TestPromptPastIsBounded(t *testing.T) {
+	t.Cleanup(promptPast.forget)
+	turn := func(i int) string { return `{"role":"user","content":"a"}` }
+	use := func(id, name, input string) string {
+		return `{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"` + name + `","input":` + input + `}]}`
+	}
+	long := strings.Repeat("x", pastMost)
+	for what, c := range map[string]struct {
+		n   int
+		say func(i int) string
+	}{
+		"short turns":   {40000, turn},
+		"calls":         {40000, func(i int) string { return use(fmt.Sprint("c", i), "Bash", `{}`) }},
+		"a call's id":   {1, func(i int) string { return use(long, "Bash", `{}`) }},
+		"a tool's name": {1, func(i int) string { return use("c", long, `{}`) }},
+		"a result's tool": {1, func(i int) string {
+			return use("c", long[pastMost/2:], `{}`) + `,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"done"}]}`
+		}},
+		"a file's name": {1, func(i int) string { return use("c", "Read", `{"file_path":"`+long+`"}`) }},
+		"a command's files": {1, func(i int) string {
+			return use("c", "Bash", `{"command":"cat`+strings.Repeat(" a", pastMost/16)+`"}`)
+		}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			promptPast.forget()
+			var s strings.Builder
+			s.WriteString(`{"model":"m","messages":[`)
+			for i := range 400 {
+				s.WriteString(turn(i) + `,{"role":"assistant","content":"` + strings.Repeat("w ", 60) + `"},`)
+			}
+			body := func() []byte { return []byte(strings.TrimSuffix(s.String(), ",") + `]}`) }
+			promptOf(provider.Anthropic, body())
+			if promptsKept() != 1 {
+				t.Fatal("nothing was kept of an ordinary conversation")
+			}
+			for i := range c.n {
+				s.WriteString(c.say(i) + ",")
+			}
+			for range prefixRest {
+				s.WriteString(turn(0) + ",")
+			}
+			b := body()
+			got, want := promptOf(provider.Anthropic, b), wholePromptOf(provider.Anthropic, b)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("read on from what was kept: %d tokens in %d turns, whole: %d in %d", got.Tokens, got.Turns, want.Tokens, want.Turns)
+			}
+			if promptsKept() != 1 {
+				t.Errorf("%d parts of it are kept, want the first one alone", promptsKept())
+			}
+			for _, e := range promptPast.kept {
+				n := 0
+				for _, it := range e.read.items {
+					n += int(unsafe.Sizeof(it)) + len(it.Name) + len(it.Tag)
+				}
+				for id, c := range e.read.calls {
+					n += int(unsafe.Sizeof(id)+unsafe.Sizeof(c)) + len(id) + len(c.name)
+					for _, f := range c.files {
+						n += int(unsafe.Sizeof(f)) + len(f)
+					}
+				}
+				if n > pastMost {
+					t.Errorf("%d bytes are kept of it, want at most %d", n, pastMost)
+				}
+			}
+		})
+	}
+}
+
+// The files of a command are not pieces of it: a call's are kept past its
+// request, and would keep the command's whole text.
+func TestFilesOfCommandAreCopies(t *testing.T) {
+	cmd := strings.Clone("cat a.go --token=secret b.go")
+	files := filesOfCommand(cmd)
+	if !reflect.DeepEqual(files, []string{"a.go", "b.go"}) {
+		t.Fatalf("files %q", files)
+	}
+	at := uintptr(unsafe.Pointer(unsafe.StringData(cmd)))
+	for _, f := range files {
+		if p := uintptr(unsafe.Pointer(unsafe.StringData(f))); p >= at && p < at+uintptr(len(cmd)) {
+			t.Errorf("%q is a piece of the command", f)
+		}
+	}
 }
 
 // A gateway at rest keeps nothing of the conversations it read.

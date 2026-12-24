@@ -885,7 +885,9 @@ func filesOfCommand(cmd string) []string {
 		if _, err := strconv.Atoi(a); err == nil {
 			continue
 		}
-		files = append(files, a)
+		// a copy: a call is kept past its request (promptSoFar), and a
+		// piece of the command would keep all of its text
+		files = append(files, strings.Clone(a))
 	}
 	return files
 }
