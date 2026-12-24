@@ -208,8 +208,16 @@ func TestWhatARunStartsEndsWithItsTest(t *testing.T) {
 		if code, msg := h.s.serveClaudeSubscription(httptest.NewRecorder(), httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)), provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u); code != 200 {
 			t.Fatalf("%d %s", code, msg)
 		}
-		if going := strings.Join(bridgesGoing(), "\n\n"); !strings.Contains(going, "replyWritten") {
-			t.Fatalf("the ask's run isn't waiting for the reply's line:\n%s", going)
+		// the wait is a goroutine's, which may not have begun as the ask is
+		// answered (#11344)
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			going := strings.Join(bridgesGoing(), "\n\n")
+			if strings.Contains(going, "replyWritten") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the ask's run isn't waiting for the reply's line:\n%s", going)
+			}
 		}
 	})
 	if going := bridgesGoing(); len(going) > 0 {
