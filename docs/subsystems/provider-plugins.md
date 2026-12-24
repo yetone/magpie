@@ -440,7 +440,7 @@ An npm plugin version that an advisory calls malware is never installed, and one
   - A tag or a range is asked at npm's newest first. The version Bun installed is checked after the add (`afterInstall`). A flagged or unknown one is taken out again and the version before put back.
   - Path and git plugins aren't checked: the advisories are of npm versions.
   - Not checked: a plugin's dependencies, and the CLIs a plugin installs itself (`installCli`).
-- **Installed plugins.** `CheckInstalled` asks for every npm plugin's installed version in one request. It runs at start and with each update look (`KeepUpdated`, `CheckNow`), never on a request.
+- **Installed plugins.** `CheckInstalled` asks for every npm plugin's installed version in one request. It runs at start and with each update look (`KeepUpdated`, `CheckNow`), never on a request; *Check for updates* (`CheckNow`) asks beside npm's versions, not before them, and waits for both.
   - A flagged plugin is turned off. Its advisory is kept in `plugin-malware.json` in magpie's settings folder.
   - `SetOff` refuses to switch it on (`MalwareError`) while that version is installed.
   - `/api/plugins` gives each flagged entry `malware`. The Plugins page says so over every tab, and the row says it in place of "Off", with an *Advisory* button and *Switch on* disabled. The row stays in the list rather than folding into the turned-off list.

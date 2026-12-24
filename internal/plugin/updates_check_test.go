@@ -4,9 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -131,5 +134,66 @@ func TestCheckNowOffline(t *testing.T) {
 	}
 	if p := PendingUpdates(); len(p.Waiting) != 1 || p.Waiting[0].Latest != "0.2.0" {
 		t.Fatalf("waiting %+v", p.Waiting)
+	}
+}
+
+// Check for updates asks the malware advisories and npm at the same time,
+// not one after the other: each here answers only once the other has been
+// asked. A plugin found flagged meanwhile is off in what the check says,
+// and its update doesn't wait for the reader.
+func TestCheckNowAsksAdvisoriesBesideNPM(t *testing.T) {
+	const ok, bad = "opencode-ok-auth", "opencode-bad-auth"
+	depsSandbox(t, map[string]string{ok: ok, bad: bad}, `{"plugins":[{"spec":"`+ok+`"},{"spec":"`+bad+`"}]}`)
+	installedAt(t, ok, "0.1.2")
+	installedAt(t, bad, "0.1.2")
+	_, srv := serveAdvisories(t, bad+"@0.1.2")
+	advisories, npm := make(chan struct{}), make(chan struct{})
+	var askedAdvisories, askedNPM sync.Once
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	wait := func(c chan struct{}) {
+		select {
+		case <-c:
+		case <-ctx.Done():
+		}
+	}
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := httputil.NewSingleHostReverseProxy(target)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		askedAdvisories.Do(func() { close(advisories) })
+		wait(npm)
+		pass.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	advisoryBulk = front.URL + bulkPath // put back by serveAdvisories
+	// npm's advisories alone, for as long as it takes: GitHub answering in
+	// their place would end the look with the versions not asked yet
+	head, each := advisoryHeadStart, advisoryNPMFor
+	t.Cleanup(func() { advisoryHeadStart, advisoryNPMFor = head, each })
+	advisoryHeadStart, advisoryNPMFor = time.Hour, time.Hour
+	fakeNPM(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/downloads/") {
+			w.Write([]byte(`{"downloads":1}`))
+			return
+		}
+		askedNPM.Do(func() { close(npm) })
+		wait(advisories)
+		w.Write([]byte(`{"version":"0.1.4"}`))
+	})
+
+	c := CheckNow(ctx)
+	if ctx.Err() != nil {
+		t.Fatal("one was asked only after the other had answered")
+	}
+	for _, p := range c.Plugins {
+		if p.Status != "update" || p.Latest != "0.1.4" || p.Off != (p.Package == bad) {
+			t.Errorf("%+v", p)
+		}
+	}
+	if p := PendingUpdates(); len(p.Waiting) != 1 || p.Waiting[0].Package != ok {
+		t.Errorf("waiting %+v, want %s's alone", p.Waiting, ok)
 	}
 }

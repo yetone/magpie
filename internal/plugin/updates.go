@@ -561,8 +561,16 @@ var checkEach = 15 * time.Second
 // Upgrade. What npm says is kept, as Info keeps it, and the updates found
 // for the reader (someone else's, or pinned) wait for them as the
 // background look's do, putting the dot on Plugins.
+//
+// The malware advisories are asked beside npm, not before it: with neither
+// answering, the reader waited for the one's whole time and then the
+// other's.
 func CheckNow(ctx context.Context, only ...string) VersionChecks {
-	lookForMalware(ctx)
+	looked := make(chan struct{})
+	go func() {
+		defer close(looked)
+		lookForMalware(ctx)
+	}()
 	es := Load().Plugins
 	if len(only) > 0 {
 		es = slices.DeleteFunc(slices.Clone(es), func(e Entry) bool { return !slices.Contains(only, e.Spec) })
@@ -645,6 +653,13 @@ func CheckNow(ctx context.Context, only ...string) VersionChecks {
 		}(&out[i])
 	}
 	wg.Wait()
+	<-looked
+	// one flagged just now was turned off meanwhile
+	for _, e := range Load().Plugins {
+		if i := slices.IndexFunc(out, func(c VersionCheck) bool { return c.Spec == e.Spec }); i >= 0 {
+			out[i].Off, out[i].Auto = e.Off, AutoUpdates(e)
+		}
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 
 	// the updates found wait for the reader, as the background look's do;
