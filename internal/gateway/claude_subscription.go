@@ -9394,9 +9394,11 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			req.clientCache = &clientCache{own: own, count: own.marks, print: claudeTUIOn(), kept: tui}
 		}
 	}
-	if name == "Claude Code" && wantTUI(req) && urlImages(req.Messages) > 0 {
+	if name == "Claude Code" && claudeTUIOn() && urlImages(req.Messages) > 0 {
 		// the interactive mode is pasted files: an image known by its URL
-		// is downloaded first, as -p's Claude Code had Anthropic fetch it
+		// is downloaded first, as -p's Claude Code had Anthropic fetch it.
+		// A turn that runs as claude -p with the mode on is given the bytes
+		// too: it was an interactive run first, or its next may be one
 		if err := fetchURLImages(r.Context(), req.Messages); err != nil {
 			return writeError(w, from, 400, "Claude Code: "+err.Error()), err.Error()
 		}

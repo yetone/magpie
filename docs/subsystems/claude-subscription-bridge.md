@@ -1226,7 +1226,11 @@ must read as an image (`http.DetectContentType`), and the last 32 are
 kept by URL (`urlImageBytes`), since a conversation hands the same URLs
 over each turn. One that can't be had fails the request, saying which
 and why; no Claude Code runs it. With the bytes in, the request is an
-ordinary one with a pasted image (`TestClaudeTUIImageByURL`).
+ordinary one with a pasted image (`TestClaudeTUIImageByURL`). A turn that
+runs as `-p` with the interactive mode on (refused or not taken there,
+kept for its cache marks, or for auto mode's check) has its images
+downloaded too: until then such a turn with one was refused with a 400
+(`TestClaudeImageByURLRunsAsPrint`).
 
 Safeguards are taken, each turn's in every request (#4804). Interactive
 Claude Code reads `CLAUDE_CODE_EXTRA_BODY` from its own environment as
