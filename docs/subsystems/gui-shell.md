@@ -1068,20 +1068,8 @@ same sum). `GET /api/groups/savings` (`groupSavings` in
 - a member billed double in its peak hours (`catalog.Peak`: DeepSeek's
   own API, OpenCode Go's DeepSeek models) can cost more in them than the
   priciest does. A call is weighed against the member priciest at the
-  hour it was made (`dear.at`);
-- a call whose own model has the dearer list price at that hour and
-  prompt size is weighed at its own price (`dear.weigh`), so it saved
-  nothing: a call on a dear model since taken out of the group, or one
-  past a price step the priciest has none of. Weighed against the cheaper
-  member each was a loss, and all time said less was saved than the last
-  30 days (iTialx on X, 12-24);
-- a call can still cost more than on the priciest member, for its input
-  alone: a model of a lower output price may read its cache at a higher
-  one (kimi-k3 at $0.30 beside claude-opus-5-6 at $0.20). That is a loss
-  in the sums, so a period can save less than a shorter one in it, and
-  what those calls lost is counted apart (`dearerCalls`: `moreCalls`,
-  `more`, `moreInput` when their uncached input cost more too), for the
-  evidence, the tooltips and a day's hover to say why;
+  hour it was made (`dear.at`), so no call on a member of the group costs
+  more than the group's priciest alone;
 - each call of the week (`usage.Visit`, through the ledger index) whose
   `Requested` names the group (`savingGroupOf`: `group/<id>`, with an
   agent's `:high` and Claude Code's `[1m]` taken off) is priced as the
@@ -1372,10 +1360,7 @@ plugin page's picture, twice a second at most); `magpie web` uses
 calls priced the same way (`sumSavings`, shared with `groupSavings`),
 summed, by group most saved first, and by day in this computer's zone,
 every day of the period there, each group's own days beside them
-(`daily`, [cost, alone] a day), kept a minute a period. The chart, and
-the one in Share's picture, is scaled by both lines, as a day can cost
-more than its `alone`; a pointer over such a day says how much more and
-that its cached input is why (its input, when the day's `input` is set). Nothing is shown
+(`daily`, [cost, alone] a day), kept a minute a period. Nothing is shown
 anywhere until a period has a call of a known price. One whose calls
 saved nothing keeps the cards, saying so: $0.00 in the sidebar's and the
 tray panel's, "Nothing saved in this period" on the page's, with what was
@@ -1470,12 +1455,7 @@ tokens, its own list price, what the calls cost and what the same
 tokens would have cost on the priciest member, and the difference;
 the members whose calls had no known price, counted apart; and the 20
 latest calls (time, agent, model, tokens, cost beside the priciest's),
-behind Latest calls. Under the table too, each only when there are any:
-the calls weighed at their own price (`own`) and why they saved nothing,
-and those that cost more than on the priciest member, by how much and
-why (`more`, a cent or more; `savedLost` in saved.js, which the figure's
-tooltip says too, as a group that saved nothing has no row to unfold).
-Calls made in a member's peak hours are counted
+behind Latest calls. Calls made in a member's peak hours are counted
 under the table with the members they were on (`peakCalls`,
 `peakMembers`), as the prices listed are the ones off peak. A group with
 no call in the period is a 404. The
@@ -1483,9 +1463,7 @@ Usage page's Requests has no group filter, so the calls are listed
 there. The box opens with a height glide (240ms, the strong ease-out),
 closes faster (180ms) and is then removed; with motion reduced it only
 fades. A box is read once a period and group, again only when the row's
-figure changes. See `TestRoutingSavedProof`,
-`TestSavingsOfADearMemberThatLeft`, `TestSavingsPastAPriceStep`,
-`TestSavingsLostToCachedInput` and
+figure changes. See `TestRoutingSavedProof` and
 `routing-saved-proof.test.cjs`.
 
 On the Routing stage, a request a group made cheaper says so as its
@@ -1494,8 +1472,7 @@ answer lands: a coin turns and rises from its agent with "Saved $…"
 only faded with motion reduced. The trace gives each route priced
 whole the cost its calls would have had on its group's priciest member
 (`alone`, `routeAlone` in `group_savings.go`, the same price
-`dearMembers` gives the groups page, kept a minute, or its own by
-`dear.weigh`); a route of no
+`dearMembers` gives the groups page, kept a minute); a route of no
 group, not priced whole, or that saved nothing has no coin. See
 `TestRouteAloneOnItsGroupsPriciest` and `routing-saved-coin.test.cjs`.
 
