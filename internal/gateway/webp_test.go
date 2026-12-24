@@ -97,8 +97,10 @@ func TestZhipuImageRefusalWords(t *testing.T) {
 		if got := shapeRefused(400, []byte(b)); got != want {
 			t.Errorf("shapeRefused(400, %s) = %v, want %v", b, got, want)
 		}
-		if got := retryable(400, []byte(b)); got != want {
-			t.Errorf("retryable(400, %s) = %v, want %v", b, got, want)
+		// a dead key's 400 is asked of the next key, for its own reason
+		again := want || keyRefused(400, []byte(b))
+		if got := retryable(400, []byte(b)); got != again {
+			t.Errorf("retryable(400, %s) = %v, want %v", b, got, again)
 		}
 	}
 }
