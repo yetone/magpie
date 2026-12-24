@@ -130,7 +130,7 @@ func compactedOn(scope, key string, kin []string, a *Affinity, cs []candidate) (
 		if last.who == "" {
 			continue
 		}
-		if a.Mode == "" && (reorderedSince(last, cs) || reroutedSince(scope, last)) {
+		if a.Mode == "" && (reorderedSince(last, cs) || reroutedSince(scope, last, cs)) {
 			return stick{}, false
 		}
 		return last, i == 0

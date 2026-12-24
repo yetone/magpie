@@ -2676,8 +2676,10 @@ result for every request: who went first, and why.
    last 5 minutes. A first turn reads nothing and writes the whole prompt,
     so the second stays to read it; a vendor that keeps a prompt cached
     without reporting it (OpenAI's automatic prefix cache, Gemini) is taken
-    to have written what it was sent. This
-   never brings back an account that is resting, nor one that has used 98%
+    to have written what it was sent. A change of yours counts at the
+   conversation's next turn, cached or not: another routing, the accounts
+   in another order, or a group's member put ahead of the one it is on.
+   This never brings back an account that is resting, nor one that has used 98%
    of a window (100% In order). *Stays: Strict* does, and asks no other:
    the conversation stays on its account, resting, spent or past its cap,
    and its errors go to the agent.
@@ -5317,7 +5319,8 @@ Keys in the terminal version:
 | `q`        | quit                                  |
 
 Agents read their config at startup, so a running session keeps its model
-until you start a new one.
+until you start a new one. When the model is a routing group, what the group
+routes to can change under an open session: it follows at its next turn.
 
 ### Moving to another machine
 

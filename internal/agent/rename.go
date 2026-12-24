@@ -79,6 +79,11 @@ func SaveGroup(g provider.Group) ([]string, error) {
 	return relisted(g.ID, g.ListedAs, func() error { return provider.SaveGroup(g) })
 }
 
+// SaveGroupPinnedSince is SaveGroup over provider.SaveGroupPinnedSince.
+func SaveGroupPinnedSince(g provider.Group) ([]string, error) {
+	return relisted(g.ID, g.ListedAs, func() error { return provider.SaveGroupPinnedSince(g) })
+}
+
 // RestoreGroup is provider.RestoreGroup, moving the agents on the group
 // as SaveGroup does when the version is listed as another name than the
 // group is now.

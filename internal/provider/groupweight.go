@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // MemberWeight is the share of the group's requests its member id takes
@@ -26,8 +27,20 @@ func (g *Group) SetMemberWeight(id string, weight float64) {
 }
 
 // renameWeights spells each member the group weighs as to spells it now,
-// those it gives "" dropped.
+// those it gives "" dropped, and so when each was last put behind
+// another (BehindAt).
 func (g *Group) renameWeights(to func(string) string) {
+	behind := g.BehindAt
+	g.BehindAt = nil
+	for m, at := range behind {
+		if m = to(m); m == "" || !at.After(g.BehindAt[m]) {
+			continue
+		}
+		if g.BehindAt == nil {
+			g.BehindAt = map[string]time.Time{}
+		}
+		g.BehindAt[m] = at
+	}
 	g.Weights, g.WeightTenths = splitWeights(renamedWeights(joinWeights(g.Weights, g.WeightTenths), to))
 }
 

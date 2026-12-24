@@ -862,7 +862,10 @@ func groupRoutes(mux *http.ServeMux) {
 		var body struct {
 			provider.Group
 			From string `json:"from"` // the id the group had: another is a rename
-			On   bool   `json:"on"`   // found: magpie finds groups on its own; ofone: of one provider too; pin: held at the top
+			// save: the group was pinned (Group.First) after the order it
+			// is saved with was made, in its open editor
+			PinnedSince bool `json:"pinnedSince"`
+			On          bool `json:"on"` // found: magpie finds groups on its own; ofone: of one provider too; pin: held at the top
 			// skip: the providers kept out of found groups
 			// (provider.SetAutoGroupSkip)
 			Skip []string `json:"skip"`
@@ -922,10 +925,14 @@ func groupRoutes(mux *http.ServeMux) {
 			moved, err = agent.Reseat(func() error { return provider.SetAutoGroupSkip(body.Skip) })
 		case "save":
 			to := strings.ToLower(strings.TrimSpace(in.ID))
+			save := agent.SaveGroup
+			if body.PinnedSince {
+				save = agent.SaveGroupPinnedSince
+			}
 			// the agents on it follow a change to the id it is listed by
 			// (agent.SaveGroup), as they do a new id
 			if body.From == "" || body.From == to {
-				_, err = agent.SaveGroup(in)
+				_, err = save(in)
 				break
 			}
 			if to == "" || to != provider.GroupSlug(to) {
@@ -933,7 +940,7 @@ func groupRoutes(mux *http.ServeMux) {
 				break
 			}
 			in.ID = body.From
-			if _, err = agent.SaveGroup(in); err == nil {
+			if _, err = save(in); err == nil {
 				// the agents on group/<from> move to group/<to>
 				_, err = agent.RenameGroup(body.From, to)
 			}

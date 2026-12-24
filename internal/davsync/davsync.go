@@ -1429,12 +1429,12 @@ func syncedProviders(ps []provider.Provider) []provider.Provider {
 }
 
 // syncedGroups is gs as they are compared and uploaded: this computer's
-// own Routing-stage pin (First) and local reroute stamp (RoutedAt), kept
-// by Mirror and never synced, left out.
+// own Routing-stage pin (First) and local reroute stamps (RoutedAt,
+// BehindAt), kept by Mirror and never synced, left out.
 func syncedGroups(gs []provider.Group) []provider.Group {
 	gs = slices.Clone(gs)
 	for i := range gs {
-		gs[i].First, gs[i].RoutedAt = "", time.Time{}
+		gs[i].First, gs[i].RoutedAt, gs[i].BehindAt = "", time.Time{}, nil
 	}
 	return gs
 }

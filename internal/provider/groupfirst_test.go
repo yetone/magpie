@@ -2,6 +2,7 @@ package provider
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +166,7 @@ func TestFirstInGroup(t *testing.T) {
 // the local pin when the backup carries none, and restores an explicit pin.
 func TestFirstInGroupKeptAcrossMirrorAndRestore(t *testing.T) {
 	isolate(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, p := range []Provider{
 		{ID: "a", Name: "A", Key: "ka", Chat: "https://a.test/v1", Models: []string{"x"}},
 		{ID: "b", Name: "B", Key: "kb", Chat: "https://b.test/v1", Models: []string{"x"}},
@@ -233,5 +235,118 @@ func TestFirstInGroupKeptAcrossMirrorAndRestore(t *testing.T) {
 	gs, _ = StoredGroups()
 	if len(gs) != 1 || gs[0].First != acct {
 		t.Fatalf("RestoreGroups with explicit First: %+v", gs)
+	}
+}
+
+// The newest thing the user did wins: a pin made on the Routing page ends
+// with an edit of the group that puts another member first, and with its
+// member taken out, so the order the page lists is the one requests take
+// (missdeerme on X). Any other edit keeps it.
+func TestPinEndsWhenAnotherIsPutFirst(t *testing.T) {
+	const a, b, c = "a/x", "b/x", "c/x"
+	acct := func(p string) string { return p + "/" + KeyID("k"+p) }
+	group := func(ms ...string) Group {
+		return Group{ID: "one", Name: "One", Members: ms, Routing: Ordered}
+	}
+	off := func(g Group, ms ...string) Group { g.Off = ms; return g }
+	for _, tc := range []struct {
+		name  string
+		was   Group
+		first string
+		now   Group
+		kept  bool
+	}{
+		{"another moved first", group(a, b, c), "member:a/x", group(b, a, c), false},
+		{"another moved first, an account pinned", group(a, b, c), acct("a"), group(b, a, c), false},
+		{"one added first", group(a, b), "member:b/x", group(c, a, b), false},
+		{"the first replaced", group(a, b), acct("b"), group(c, b), false},
+		{"another moved first behind one that is off", off(group(a, c, b), a), "member:c/x", off(group(a, b, c), a), false},
+		{"the pinned one taken out", group(a, b, c), "member:c/x", group(a, b), false},
+
+		{"nothing moved", group(a, b, c), "member:c/x", group(a, b, c), true},
+		{"others swapped behind the first", group(a, b, c), "member:c/x", group(a, c, b), true},
+		{"one added last", group(a, b), acct("b"), group(a, b, c), true},
+		{"the first taken out", group(a, b, c), "member:c/x", group(b, c), true},
+		{"the pinned one moved first", group(a, b, c), "member:c/x", group(c, a, b), true},
+		{"its account's member moved first", group(a, b, c), acct("c"), group(c, a, b), true},
+		{"the first at another effort", group(a, b), "member:b/x", group(a+":high", b), true},
+		{"the first switched on", off(group(a, b, c), a), "member:c/x", group(a, b, c), true},
+		{"the pinned one switched off", group(a, b, c), "member:c/x", off(group(a, b, c), c), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			for _, p := range []string{"a", "b", "c"} {
+				if err := Save(Provider{ID: p, Name: strings.ToUpper(p), Key: "k" + p, Chat: "https://" + p + ".test/v1", Models: []string{"x"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := SaveGroup(tc.was); err != nil {
+				t.Fatal(err)
+			}
+			if err := FirstInGroup("one", tc.first); err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if tc.kept {
+				want = tc.first
+			}
+			pinnedOn := strings.TrimPrefix(tc.first, FirstMemberPrefix)
+			if !strings.HasPrefix(tc.first, FirstMemberPrefix) {
+				pinnedOn = strings.SplitN(tc.first, "/", 2)[0] + "/x"
+			}
+			first := func() string {
+				t.Helper()
+				gs, err := StoredGroups()
+				if err != nil || len(gs) != 1 {
+					t.Fatalf("groups: %v %v", gs, err)
+				}
+				return gs[0].First
+			}
+			draft := tc.now
+			draft.First = tc.first
+			if got := FirstSaved("one", draft, false); got != want {
+				t.Fatalf("previewed: first %q, want %q", got, want)
+			}
+			// a pin made after that order, in the open editor, is the newer
+			newer := tc.first
+			if !slices.Contains(tc.now.Members, pinnedOn) {
+				newer = ""
+			}
+			if got := FirstSaved("one", draft, true); got != newer {
+				t.Fatalf("previewed, pinned since: first %q, want %q", got, newer)
+			}
+			if err := SaveGroup(tc.now); err != nil {
+				t.Fatal(err)
+			}
+			if got := first(); got != want {
+				t.Fatalf("saved: first %q, want %q", got, want)
+			}
+
+			// brought by a sync or a backup it counts the same
+			for how, bring := range map[string]func() error{
+				"synced": func() error {
+					ps, err := Stored()
+					if err != nil {
+						return err
+					}
+					return Mirror(ps, []Group{tc.now})
+				},
+				"restored": func() error { return RestoreGroups([]Group{tc.now}) },
+			} {
+				if err := SaveGroup(tc.was); err != nil {
+					t.Fatal(err)
+				}
+				if err := FirstInGroup("one", tc.first); err != nil {
+					t.Fatal(err)
+				}
+				if err := bring(); err != nil {
+					t.Fatal(err)
+				}
+				if got := first(); got != want {
+					t.Fatalf("%s: first %q, want %q", how, got, want)
+				}
+			}
+		})
 	}
 }

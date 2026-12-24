@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -170,7 +171,12 @@ func groupReplayRoute(mux *http.ServeMux) {
 func groupPlanRoute(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/groups/plan", func(rw http.ResponseWriter, r *http.Request) {
 		var ask struct {
-			Group provider.Group `json:"group"`
+			Group struct {
+				provider.Group
+				// as groups/save has them
+				From        string `json:"from"`
+				PinnedSince bool   `json:"pinnedSince"`
+			} `json:"group"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
 			fail(rw, err)
@@ -179,10 +185,14 @@ func groupPlanRoute(mux *http.ServeMux) {
 		if strings.TrimSpace(ask.Group.ID) == "" && provider.GroupSlug(ask.Group.Name) == "" {
 			ask.Group.ID = "draft"
 		}
-		g, err := provider.CheckGroup(ask.Group)
+		g, err := provider.CheckGroup(ask.Group.Group)
 		if err != nil {
 			fail(rw, err)
 			return
+		}
+		if g.First != "" {
+			// a pin the draft's own order lets go once saved
+			g.First = provider.FirstSaved(cmp.Or(ask.Group.From, g.ID), g, ask.Group.PinnedSince)
 		}
 		// with its pattern's models, where the gateway routes them
 		writeJSON(rw, gateway.PlanGroup(provider.AsRead(g)))

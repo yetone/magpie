@@ -268,3 +268,63 @@ test("every word the preview says is in each language", async () => {
     for (const lang of ["zh", "zh-TW", "ja", "de"]) assert.ok(strings[lang]?.[k], `${lang} lacks ${k}`);
   }
 });
+
+// The pin a row's dot makes is saved at once, apart from the draft, and a
+// save whose order puts another first lets an older pin go (missdeerme on
+// X). Which of the two is newer is known here alone: the preview and Save
+// both say whether the pin came after the order.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine} zh 1024px: a pin made after the draft's order is said to be the newer one, and one before it isn't`, async (t) => {
+    const errors = [], posts = [], firsts = [], saves = [];
+    const row = (r, acct) => ({ ...r, kind: "key", who: acct, accountId: acct });
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const page = await (await browser.newContext({ viewport: { width: 1024, height: 1400 } })).newPage();
+    t.after(() => browser.close());
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.stack || e.message); });
+    let first = "";
+    const all = serve("zh", posts, () => ({ routing: "order", rows: [row(BIG, "ka"), row(SMALL, "kb")] }));
+    const groups = () => ({ models, pools: [], deciders: [], found: true, links: {}, from: {},
+      groups: [{ id: "duo", name: "Duo", members, routing: "order", first, ready: true, memberInfo: members.map((id) => ({ id, ready: true })) }] });
+    await page.route("**/*", (r) => {
+      const at = new URL(r.request().url()).pathname;
+      if (at === "/api/groups/first") {
+        firsts.push(r.request().postDataJSON());
+        first = firsts.at(-1).first;
+      }
+      if (at === "/api/groups/save") saves.push(r.request().postDataJSON());
+      return ["/api/groups", "/api/groups/first", "/api/groups/save"].includes(at) ? r.fulfill({ json: groups() }) : all(r);
+    });
+    await page.goto("http://magpie.test/?view=groups");
+    await page.locator('.rt-group[data-id="duo"]').click();
+    const ed = page.locator('.rt-gedit[data-gslot="duo"]');
+    await settled(ed);
+    // the last preview asked for, once it is of this order and pin
+    const asked = async (placed, pin, since) => {
+      const want = JSON.stringify([placed, pin, since]);
+      const last = () => { const g = posts.at(-1); return JSON.stringify([g?.placed, g?.first, g?.pinnedSince]); };
+      for (let i = 0; i < 100 && last() !== want; i++) await page.waitForTimeout(50);
+      assert.equal(last(), want);
+    };
+    const [a, b] = members;
+    await asked([a, b], "", false);
+    assert.equal(posts[0].from, "duo");
+    // the second put first, then the other pinned: the pin is the newer
+    const up = () => ed.locator('.rt-mhandle[data-at="1"]').press("Alt+ArrowUp");
+    await up();
+    await asked([b, a], "", false);
+    await ed.locator(".rt-gplan-list > li").first().locator(".dot.pin").click();
+    await asked([b, a], "a/ka", true);
+    assert.deepEqual(firsts, [{ id: "duo", first: "a/ka" }]);
+    // moved again, the order is; and as it was when pinned, the pin
+    await up();
+    await asked([a, b], "a/ka", false);
+    await up();
+    await asked([b, a], "a/ka", true);
+    await ed.getByRole("button", { name: await page.evaluate(() => t("Save")), exact: true }).click();
+    for (let i = 0; i < 100 && !saves.length; i++) await page.waitForTimeout(50);
+    assert.deepEqual(saves.map((s) => [s.placed, s.pinnedSince]), [[[b, a], true]]);
+    assert.deepEqual(errors, []);
+  });
+}

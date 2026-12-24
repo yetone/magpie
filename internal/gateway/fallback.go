@@ -112,6 +112,10 @@ type candidate struct {
 	// what a member listed after it stands in for (standsInFor)
 	member string
 	place  int
+	// rerouted is when the user last changed, in the group asked for or
+	// in one of its groups this one is reached through, how it routes or
+	// what it lists ahead of this one (provider.Member.ReroutedAt)
+	rerouted time.Time
 	// amounts are the amounts of the pause rules that hold for the member
 	// now, none gone as it was planned (provider.Member.Amounts): checked
 	// again as it is asked (amountTake)
@@ -1004,6 +1008,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 	keys := func(m provider.Member) []candidate {
 		cs, aside, left, barred := perKeyBarred(m.Provider, m.Model, from)
 		caps := memberCaps(root, m)
+		rerouted := m.ReroutedAt(&root)
 		// a group the member is reached through that is held to some
 		// accounts (Group.Accounts) holds it to them: one it leaves out
 		// is said on the plan's left, held, as a gateway key's are
@@ -1035,6 +1040,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				l[i].patience = innerPatience(m)
 				l[i].caps = caps
 				l[i].amounts = m.Amounts
+				l[i].rerouted = rerouted
 				if len(m.Path) > 0 {
 					l[i].member = m.Path[0]
 				}

@@ -89,12 +89,10 @@ func RestoreGroups(gs []Group) error {
 			// Keep this computer's manual stage pin when restoring a backup
 			// that does not carry one of its own.
 			if g.First == "" && !g.Hidden && !f.Groups[i].Hidden && f.Groups[i].First != "" {
-				g.First = f.Groups[i].First
-				if g.Routing == f.Groups[i].Routing {
-					g.RoutedAt = f.Groups[i].RoutedAt
-				} else {
-					g.RoutedAt = time.Now().UTC()
-				}
+				g.First = pinKept(providerEntries(), f.Groups, f.Groups[i], g, false)
+			}
+			if !g.Hidden && !f.Groups[i].Hidden {
+				g.savedOver(providerEntries(), f.Groups[i])
 			}
 			f.Groups[i] = g
 		} else {
@@ -189,16 +187,14 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 		}
 		// Group.First (an account or folded member pinned on the Routing
 		// stage) is this computer's own: keep what is pinned here across
-		// syncs and never take another computer's pin in.
+		// syncs, but for an edit that puts another member first (pinKept),
+		// and never take another computer's pin in.
 		if h, ok := hereGroups[g.ID]; ok {
-			g.First = h.First
-			if g.Routing == h.Routing {
-				g.RoutedAt = h.RoutedAt
-			} else {
-				g.RoutedAt = time.Now().UTC()
-			}
+			entries := providerEntries()
+			g.First = pinKept(entries, f.Groups, h, *g, false)
+			g.savedOver(entries, h)
 		} else {
-			g.First, g.RoutedAt = "", time.Time{}
+			g.First, g.RoutedAt, g.BehindAt = "", time.Time{}, nil
 		}
 	}
 	// each as edited on the computer it came from, not here now
