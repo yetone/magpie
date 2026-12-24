@@ -143,8 +143,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const sheet = p.locator("#modal .price-ask");
           const open = async (model) => {
             const row = p.locator(`#usageModels .row.stat[data-id="relay/${model}"]`);
-            await row.waitFor();
-            await row.scrollIntoViewIfNeeded();
+            // the click brings the row into view itself, and looks it up
+            // again when a late redraw of the list has replaced it; a scroll
+            // asked for on its own fails there (#10646)
             await row.click({ button: "right" });
             await p.locator(".row-menu .rm-item").first().click();
             await sheet.waitFor();
