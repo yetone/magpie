@@ -40,7 +40,6 @@ var severalWrites = []string{
 	"paimon",
 	"qoder",
 	"qoder-cn",
-	"qwen",
 	"reasonix",
 	"stepcode",
 	"t3code",
