@@ -91,9 +91,9 @@ func TestBoldLabelRestored(t *testing.T) {
 // ten times as many is ten times the reading, not a hundred.
 func TestBoldLabelsReadOnce(t *testing.T) {
 	read := func(s string) uint64 {
-		before := boldBytes.Load()
+		before := labelledBytes.Load()
 		boldSpans(s)
-		return boldBytes.Load() - before
+		return labelledBytes.Load() - before
 	}
 	for _, s := range []string{
 		"**Password:** hunter2pass9 ", "**密码** ", "**Token:**", "**Password:** \"", "*key*: a, ", "**密码：**hunter2pass9，", "**Token:** " + strings.Repeat("x", 200) + " ",

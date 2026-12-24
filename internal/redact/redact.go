@@ -1554,7 +1554,7 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	// a document's or a collaboration page's link is an address, not a
 	// secret (doclink.go), after the other finders so that a value known
 	// from elsewhere is no placeholder in a link of it either
-	found = noCharClasses(s, noDocLinks(s, noNumbers(s, noIDs(s, found))))
+	found = noAnchors(s, noCharClasses(s, noDocLinks(s, noNumbers(s, noIDs(s, found)))))
 	if o.sent {
 		noteScores(raw, found) // what is masked for a vendor, not a preview
 	}
@@ -1637,6 +1637,7 @@ func ruleSpans(s string, o Options) []span {
 			found = append(found, harSpans(s)...)           // har.go
 			found = append(found, markedSpans(s, lower)...) // marked.go
 			found = append(found, boldSpans(s)...)          // boldlabel.go
+			found = append(found, anchoredSpans(s)...)      // yamlanchor.go
 		}
 		for _, sp := range split {
 			found = slices.DeleteFunc(found, func(f span) bool {

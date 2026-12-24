@@ -108,9 +108,8 @@ const (
 	labelJoints = " \t\"'\\*_“「" + labelSeps
 )
 
-// boldBytes counts what the rules have read after labels between marks (a
-// test reads it).
-var boldBytes atomic.Uint64
+// labelledBytes counts what labelled has read (a test reads it).
+var labelledBytes atomic.Uint64
 
 // boldLabel is a label between marks and where the first value after it can
 // start.
@@ -192,7 +191,6 @@ func boldSpans(s string) []span {
 				blank(b, b+1)
 			}
 		}
-		boldBytes.Add(uint64(len(text)))
 		for _, f := range labelled(string(text)) {
 			f.start += l.open
 			f.end += l.open
@@ -226,6 +224,7 @@ var (
 
 // labelled are what the rules that read a label, and markedSpans, find in s.
 func labelled(s string) []span {
+	labelledBytes.Add(uint64(len(s)))
 	lower := lowerASCII(s)
 	var found []span
 	for _, r := range labelRules {
