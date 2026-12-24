@@ -111,8 +111,9 @@ func TestCompactedTurnKeepsItsRule(t *testing.T) {
 // What the turn a compaction came in was decided is the turn's alone: a
 // /compact the user typed, then their own words, is a turn of its own,
 // decided as one; and a conversation that names no session (whose rule
-// key is any conversation's with the same first words) is decided as
-// before.
+// key is any conversation's with the same first words) is one no model is
+// known to have answered once its summary opens it: the turn is decided at
+// the first request seen, not taken for the one before.
 func TestCompactedTurnOnlyCarriesOnItsTurn(t *testing.T) {
 	first := "the parser deadlocks under load, find out why"
 	s, _, _, cls := intented(t, provider.Rule{Use: "b/big", Intent: "debugging"})
@@ -130,7 +131,7 @@ func TestCompactedTurnOnlyCarriesOnItsTurn(t *testing.T) {
 		t.Errorf("after /compact: %s %+v, classifier asked %d more times", out, r.Rule, cls.n()-asked)
 	}
 
-	// no session: Waits, as before
+	// no session: decided anew, by the summary's words for want of others
 	cls.set("1", 0)
 	again := first + " again"
 	for _, ms := range []string{ccUser(again), join(ccUser(again), ccTool("t1"), ccResult("t1", ccCompactAsk)), join(ccUser(ccSummary), ccTool("t2"), ccResult("t2"))} {
@@ -140,7 +141,7 @@ func TestCompactedTurnOnlyCarriesOnItsTurn(t *testing.T) {
 			t.Fatalf("no session: %d %s", rec.Code, rec.Body.String())
 		}
 	}
-	if r := lastRoute(s); r.Rule == nil || !r.Rule.Waits {
+	if r := lastRoute(s); r.Rule == nil || r.Rule.Waits || r.Rule.Held {
 		t.Errorf("no session: %+v", r.Rule)
 	}
 }

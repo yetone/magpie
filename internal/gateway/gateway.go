@@ -4360,6 +4360,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// passes over who refused it, and a refusal is noted under it
 	refusedBody := body
 	refusedKey := sync.OnceValue(func() string { return refusedKeyOf(r.Header, refusedBody) })
+	// whether the group or the model asked for has answered the
+	// conversation, by the scopes its affinity may keep it under: read, and
+	// the conversation's opening hashed, only for a turn the rules didn't
+	// see begin
+	answeredIn := func(scopes ...string) func() bool {
+		return sync.OnceValue(func() bool {
+			return slices.ContainsFunc(scopes, func(scope string) bool {
+				return convAnswered(stickKey(scope, r.Header, refusedBody))
+			})
+		})
+	}
 	if isGroup && slices.ContainsFunc(ms, func(m provider.Member) bool {
 		return g.Ruled() || slices.ContainsFunc(m.Via, provider.Group.Ruled)
 	}) {
@@ -4368,6 +4379,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			ruleReq.subagent = subOf(r.Header) != "" ||
 				(agent == "codex" || fromCodex(r.Header)) && usage.PurposeOf(call.Kind) == "kind:collab_spawn"
 			ruleReq.sessioned = sessionNamed(r.Header)
+			// kept with its first words while the group has rules, and
+			// without them before it had any
+			ruleReq.answered = answeredIn(provider.GroupPrefix+g.ID+"|"+words, provider.GroupPrefix+g.ID)
 			ruleReq.refused = anyRefused() && len(refusedIn(refusedKey())) > 0 ||
 				anyXAIRefused() && refusedByXAI(xaiConvKey(refusedKey()), time.Now())
 		}
@@ -4387,6 +4401,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				req.subagent = subOf(r.Header) != "" ||
 					(agent == "codex" || fromCodex(r.Header)) && usage.PurposeOf(call.Kind) == "kind:collab_spawn"
 				req.sessioned = sessionNamed(r.Header)
+				req.answered = answeredIn(p.ID + "/" + model)
 				eg, ems := provider.EffortGroup(p, model, by)
 				ruleAt = ruleKey(eg, r.Header, req)
 				hit = ruleFor(ruleAt, eg, ems, req, agent, ask, "")

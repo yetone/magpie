@@ -274,10 +274,10 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <li><b>Held.</b> Every request within the turn goes to the model the turn began on, and the classifier isn’t asked again. Switching models mid-turn would throw away what the vendor cached of the conversation (prompt caching), and some vendors reject reasoning that another one wrote.</li>
       <li><b>Failover sticks.</b> If the rule’s model failed and another member answered, that member keeps the rest of the turn (with <span class="ui">Stays</span> on <em>Auto</em>, <em>Session</em> or <em>Within a turn</em>). The rule decides again at your next message.</li>
       <li><b>Outgrown.</b> The one exception: if the conversation grows within the turn to 95% of the current model’s context, magpie checks the rules again, keeping the classifier’s earlier answer. If a rule sends it to a model with <em>more</em> context, it moves. It never moves to a model with less.</li>
-      <li><b>Waits.</b> If magpie didn’t see the turn begin (it was started or restarted in the middle of one), or the rule that decided it was removed or now sends to another model, no rule moves the turn. The rules decide again at your next message.</li>
+      <li><b>Waits.</b> If the rule that decided the turn was removed or now sends to another model, no rule moves the turn, and the rules decide again at your next message. The same goes for a turn magpie didn’t see begin (the group’s rules were turned on in the middle of it) when one of the group’s models has been answering the conversation, as that model has it cached. If none has, the rules decide at the first request magpie sees.</li>
       <li><b>Subagents.</b> A subagent’s turns are decided on their own, from the subagent’s own messages. A rule can send a subagent elsewhere while its agent stays where it is.</li>
     </ul>
-    <p>Decisions are kept in memory for 24 hours after a conversation’s last request. Restarting magpie clears them, and the next message decides afresh.</p>
+    <p>Decisions are kept for 30 days after a conversation’s last request, and restarting magpie doesn’t clear them. An agent that drops or sums up older messages in the middle of a turn doesn’t either: the turn is still known by the message you began it with.</p>
 
     <h2 id="trace"><a class="anchor" href="#trace">Reading the trace</a></h2>
     <p>The <span class="ui">Routing</span> tab shows each group’s latest request: who answered it, and under <span class="ui">How the last request was routed</span>, why.</p>
@@ -304,7 +304,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <ul>
       <li><b>Latency.</b> Only the first request of a turn waits for the classifier, typically a few hundred milliseconds on a fast provider (323 ms in the screenshot) with a configured timeout of 15 seconds by default. Tool rounds within the turn, turns where no intent could decide, and cached answers add nothing.</li>
       <li><b>Cost.</b> One short call per turn: roughly the size of your message plus the intents in, and one or two tokens out. In the example above that was 212 tokens in and 1 out. With a subscription model as the classifier, these calls count against that subscription’s limits.</li>
-      <li><b>Privacy.</b> The text of your message (up to about 4,000 characters) goes to the classifier’s provider. To keep it on your machine, use a local model from Ollama or LM Studio as the classifier. magpie keeps only a hash of the message and the answer, in memory, for 10 minutes. The message itself isn’t stored or logged.</li>
+      <li><b>Privacy.</b> The text of your message (up to about 4,000 characters) goes to the classifier’s provider. To keep it on your machine, use a local model from Ollama or LM Studio as the classifier. magpie keeps a hash of the message: with the answer, in memory, for 10 minutes, and with the turn’s decision, on this computer, to know the turn by. The message itself isn’t kept for either.</li>
     </ul>
 
     <h2 id="tips"><a class="anchor" href="#tips">Writing good intents</a></h2>
@@ -324,7 +324,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <tr><td>Classifier timeout</td><td>15 s by default; configurable from 1 to 60 s, including its provider’s failover</td></tr>
       <tr><td>Rest after a failure</td><td>30 s, per classifier model</td></tr>
       <tr><td>Answer cache</td><td>10 min, per classifier + intents + message; in memory</td></tr>
-      <tr><td>Turn decisions kept</td><td>24 h after the conversation’s last request; in memory</td></tr>
+      <tr><td>Turn decisions kept</td><td>30 days after the conversation’s last request; a restart keeps them</td></tr>
       <tr><td>Message sent</td><td>Up to 4,000 characters; longer is first 3,000 + last 1,000</td></tr>
       <tr><td>Classifier request</td><td>temperature 0, max_tokens 2048, the least reasoning the model has, not streamed</td></tr>
       <tr><td>Intent length</td><td>Up to 200 characters; spaces collapsed, compared without case</td></tr>
@@ -355,7 +355,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <li>another condition on the rule didn’t hold (tokens, images, reasoning or agent);</li>
       <li>no account or key for the rule’s model could take this request;</li>
       <li>it was a tool round in a turn that began elsewhere;</li>
-      <li>magpie didn’t see the turn begin (“the rules wait”).</li>
+      <li>magpie didn’t see the turn begin, and one of the group’s models was already answering the conversation (“the rules wait”).</li>
     </ul>
 
     <h3>Two rules have the same intent. What happens?</h3>
@@ -379,7 +379,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <p>Any agent that sends to a routing group through magpie: Claude Code, Codex, OpenCode, Gemini CLI and the rest. Turns are detected from the request itself (a message with text and no tool results), whatever API the agent speaks.</p>
 
     <h3>Is my message stored anywhere?</h3>
-    <p>magpie keeps a hash of it (for the cache) and the classifier’s answer, in memory only. The text goes to the classifier’s provider, like any request, under that provider’s terms. The classifier’s usage record holds its token counts, not the text.</p>
+    <p>magpie keeps a hash of it with the classifier’s answer, in memory, and with the turn’s decision, on this computer. The text goes to the classifier’s provider, like any request, under that provider’s terms. The classifier’s usage record holds its token counts, not the text.</p>
 
     <h3>How accurate is it?</h3>
     <p>That depends on the classifier and on how distinct your intents are. With a few clearly different kinds, a small model picks well; with overlapping ones it will sometimes guess. Since a wrong or missing answer only changes which model answers, start with two or three broad intents, watch the trace for a day and adjust the wording.</p>

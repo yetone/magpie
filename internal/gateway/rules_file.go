@@ -76,6 +76,8 @@ type savedPrior struct {
 // savedRule is a turnRule as the file has it.
 type savedRule struct {
 	Turn       int           `json:"turn"`
+	Said       string        `json:"said,omitempty"`
+	Nth        int           `json:"nth,omitempty"`
 	Use        string        `json:"use,omitempty"`
 	N          int           `json:"n,omitempty"`
 	At         time.Time     `json:"at"`
@@ -118,13 +120,13 @@ func (s savedAnswer) answer() answeredBy {
 }
 
 func saveRule(tr turnRule) savedRule {
-	return savedRule{Turn: tr.turn, Use: tr.use, N: tr.n, At: tr.at, Input: tr.input, Intent: tr.intent, RuleIntent: tr.ruleIntent,
+	return savedRule{Turn: tr.turn, Said: tr.said, Nth: tr.nth, Use: tr.use, N: tr.n, At: tr.at, Input: tr.input, Intent: tr.intent, RuleIntent: tr.ruleIntent,
 		By: saveAnswer(tr.by), Effort: tr.effort, Wanted: tr.wanted, Answered: tr.answered, Size: tr.size,
 		Hour: tr.hour.tokens, HourAt: tr.hour.at, Cold: tr.cold, Step: tr.step, Down: tr.down, Reqs: tr.reqs, UpAt: tr.upAt, DownAt: tr.downAt}
 }
 
 func (s savedRule) rule() turnRule {
-	return turnRule{turn: s.Turn, use: s.Use, n: s.N, at: s.At, input: s.Input, intent: s.Intent, ruleIntent: s.RuleIntent,
+	return turnRule{turn: s.Turn, said: s.Said, nth: s.Nth, use: s.Use, n: s.N, at: s.At, input: s.Input, intent: s.Intent, ruleIntent: s.RuleIntent,
 		by: s.By.answer(), effort: s.Effort, wanted: s.Wanted, answered: s.Answered, size: s.Size,
 		hour: hourCache{tokens: s.Hour, at: s.HourAt}, cold: s.Cold, step: s.Step, down: s.Down, reqs: s.Reqs, upAt: s.UpAt, downAt: s.DownAt}
 }

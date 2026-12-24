@@ -405,6 +405,15 @@ func stickOf(key string) (stick, bool) {
 	return st, ok
 }
 
+// convAnswered is whether key's conversation was answered while its
+// stick is kept.
+func convAnswered(key string) bool {
+	sticks.Lock()
+	defer sticks.Unlock()
+	st, had := stickOf(key)
+	return had && time.Since(st.at) <= stickKeep
+}
+
 // saveSticks writes the latest conversations' answerers to the file, only
 // for this user to read.
 func saveSticks() {
@@ -645,6 +654,8 @@ type turnFold struct {
 	// answered: the model spoke last; results: a tool did, and the user
 	// hasn't since
 	answered, results bool
+	// begun is told where each turn begins, in order, by whoever asks
+	begun func(turnAt)
 }
 
 // add reads m, message n of the request.
@@ -672,6 +683,9 @@ func (f *turnFold) add(n int, m Message) {
 			f.turn++
 			f.within = false
 			f.at = here
+			if f.begun != nil {
+				f.begun(here)
+			}
 		case f.answered:
 			f.within = f.turn > 0
 		}
@@ -698,6 +712,53 @@ func (f *turnFold) add(n int, m Message) {
 		}
 	}
 	read(Message{Role: m.Role, Parts: m.Parts[from:]}, turnAt{n, from})
+}
+
+// opened is the user message a turn began with, by where it did.
+func (at turnAt) opened(req *Request) Message {
+	m := req.Messages[at.msg]
+	parts := m.Parts[at.part:]
+	if i := slices.IndexFunc(parts[min(1, len(parts)):], func(p Part) bool { return p.opens }); i >= 0 {
+		parts = parts[:i+1]
+	}
+	return Message{Role: m.Role, Parts: parts}
+}
+
+// turnSaid is what the user began the request's turn with, as a short
+// hash of it, and which of the request's turns begun with the same words
+// this one is, from 1: "continue" sent again and again is a turn each time.
+// It tells a turn from another where how many came before it can't, as an
+// agent drops or sums up the conversation's older messages in the middle
+// of a turn. A message of images or files alone goes by how many there are
+// and how long. "" and 0 when the user said nothing yet.
+func turnSaid(req *Request) (said string, nth int) {
+	var words []string
+	f := turnFold{begun: func(at turnAt) {
+		m := at.opened(req)
+		w := userSaid(m)
+		if w == "" {
+			for _, p := range m.Parts {
+				if p.Kind == Image || p.Kind == File {
+					w += "\x00" + p.MediaType + " " + strconv.Itoa(len(p.Data)+len(p.URL))
+				}
+			}
+		}
+		words = append(words, w)
+	}}
+	for n, m := range req.Messages {
+		f.add(n, m)
+	}
+	if len(words) == 0 {
+		return "", 0
+	}
+	last := words[len(words)-1]
+	for _, w := range words {
+		if w == last {
+			nth++
+		}
+	}
+	h := sha256.Sum256([]byte(last))
+	return hex.EncodeToString(h[:12]), nth
 }
 
 // strictKeep is, for a conversation that stays strictly where it is

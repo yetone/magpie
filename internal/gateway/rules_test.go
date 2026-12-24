@@ -193,10 +193,19 @@ func TestRuleTokensFloorFromUsage(t *testing.T) {
 	}
 }
 
-// A turn magpie didn't see begin — magpie restarted, the rules changed —
-// isn't moved by them; the next turn is looked at.
+// A turn magpie didn't see begin, of a conversation one of the group's
+// models has been answering (the rules were turned on in the middle of
+// it), isn't moved by them; the next turn is looked at.
 func TestRuleWaitsForATurnItDidNotSeeBegin(t *testing.T) {
-	s, a, b := ruled(t, provider.Rule{Use: "b/big", Tokens: 20000})
+	s, a, b := ruled(t)
+	if code, out := postAs(t, s, "sess", chat(long(25000), nil, 1, "")); code != 200 || !strings.Contains(out, "from ka") {
+		t.Fatalf("%d %s", code, out)
+	}
+	g, _, _ := provider.FindGroup("group/r")
+	g.Rules = []provider.Rule{{Use: "b/big", Tokens: 20000}}
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
 	code, out := postAs(t, s, "sess", chat(long(25000), nil, 2, ""))
 	r := lastRoute(s)
 	if code != 200 || !strings.Contains(out, "from ka") || !r.Rule.Waits || r.Rule.N != 0 {
@@ -207,7 +216,7 @@ func TestRuleWaitsForATurnItDidNotSeeBegin(t *testing.T) {
 		t.Fatalf("%d %s %+v", code, out, r.Rule)
 	}
 	// the rule's member changed within the turn: it waits again
-	g, _, _ := provider.FindGroup("group/r")
+	g, _, _ = provider.FindGroup("group/r")
 	g.Rules[0].Use = "a/small"
 	if err := provider.SaveGroup(g); err != nil {
 		t.Fatal(err)
@@ -216,7 +225,7 @@ func TestRuleWaitsForATurnItDidNotSeeBegin(t *testing.T) {
 	if r = lastRoute(s); !r.Rule.Waits || r.Rule.Use != "" {
 		t.Fatalf("changed rule: %+v", r.Rule)
 	}
-	if a.n() != 1 || b.n() != 2 {
+	if a.n() != 2 || b.n() != 2 {
 		t.Fatalf("a %d b %d", a.n(), b.n())
 	}
 }

@@ -443,6 +443,10 @@ type Request struct {
 	// that opens with the same words; a compaction's turn is carried
 	// over only then (carryCompacted)
 	sessioned bool
+	// answered: one of the models the request may go to answered its
+	// conversation before, as its affinity remembers; asked only for a
+	// turn the rules didn't see begin (answeredBefore). nil is not known
+	answered func() bool
 
 	// systemParts: each block of the system prompt as the client sent it
 	// (Anthropic's system blocks, a system or developer message, Responses'
