@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -70,10 +72,13 @@ var (
 	// doesn't have it ("[NOT_IMPLEMENTED] /-/npm/v1/security/*"), so with
 	// 「国内镜像」 it is still npm's own that is asked. A registry of the
 	// user's own is asked in its place (#8233), with their token: npm
-	// audit asks it there too.
+	// audit asks it there too. One that can't say (npmmirror set as the
+	// user's own, Huawei's mirror: Blues and tuke on Discord) has npm's
+	// own asked after it.
 	advisoryBulk = "https://registry.npmjs.org/-/npm/v1/security/advisories/bulk"
-	// GitHub's advisory database, asked when the bulk endpoint can't be
-	// (one request a package: 60 an hour without a token)
+	// GitHub's advisory database, asked when the bulk endpoint can't be:
+	// gitHubAffects packages a request, for it answers 60 requests an
+	// hour without a token
 	advisoryGitHub = "https://api.github.com/advisories"
 	// advisoryInTests has a test ask the endpoints above (its own fake
 	// servers). Every other test's install is taken as checked: tests
@@ -90,6 +95,10 @@ var (
 )
 
 const bulkPath = "/-/npm/v1/security/advisories/bulk"
+
+// gitHubAffects is how many packages one GitHub request asks of. It takes
+// 1000, but their names go in the address.
+const gitHubAffects = 100
 
 // advisories are the answers had, by name@version.
 var advisories struct {
@@ -171,46 +180,62 @@ func CheckVersion(ctx context.Context, name, version string) error {
 	return nil
 }
 
-// askAdvisories asks each package's registry's bulk endpoint, then
-// GitHub for the ones it couldn't say: what is flagged, and why each
-// package neither could say is unknown. Each registry has advisoryNPMFor,
-// and GitHub advisoryGitHubFor for all it is asked, within ctx.
+// askAdvisories asks each package's registry's bulk endpoint, then npm's
+// own for the ones a registry of the user's in npm's place couldn't say,
+// then GitHub for what is left: what is flagged, and why each package
+// none could say is unknown. Each registry has advisoryNPMFor, and GitHub
+// advisoryGitHubFor for all it is asked, within ctx.
 func askAdvisories(ctx context.Context, want map[string]string) (map[string]Malware, map[string]error) {
 	flagged, unknown := map[string]Malware{}, map[string]error{}
 	// by the endpoint each package's registry has, as npm audit asks it
 	type group struct {
 		url, token string
 		want       map[string]string
+		// inNPMsPlace is a registry the user has every package come from,
+		// not one a scope of theirs has: npm's own knows its packages too
+		inNPMsPlace bool
 	}
 	groups := map[string]*group{}
+	all := Registry().URL
 	for n, v := range want {
-		u, token := advisoryBulk, ""
+		u, token, inPlace := advisoryBulk, "", false
 		if base, tok, official := npmBase(n); !official {
-			u, token = strings.TrimRight(base, "/")+bulkPath, tok
+			u, token, inPlace = strings.TrimRight(base, "/")+bulkPath, tok, base == all
 		}
 		g := groups[u]
 		if g == nil {
-			g = &group{url: u, token: token, want: map[string]string{}}
+			g = &group{url: u, token: token, want: map[string]string{}, inNPMsPlace: inPlace}
 			groups[u] = g
 		}
 		g.want[n] = v
 	}
-	left := map[string]error{} // what npm's couldn't say, and why
-	for _, g := range groups {
+	left := map[string]error{} // what no registry could say, and why
+	ask := func(g *group) bool {
 		start := time.Now()
 		nctx, cancel := context.WithTimeout(ctx, advisoryNPMFor)
 		got, err := askBulk(nctx, g.url, g.token, g.want)
 		cancel()
-		if err == nil {
-			for n, m := range got {
-				flagged[n] = m
+		if err != nil {
+			log.Printf("plugins: npm's advisories (%s) didn't answer: %v", g.url, err)
+			why := unsaidBy(ctx, g.url, start, err)
+			for n := range g.want {
+				if left[n] != nil {
+					left[n] = fmt.Errorf("%w; %w", left[n], why)
+				} else {
+					left[n] = why
+				}
 			}
-			continue
+			return false
 		}
-		log.Printf("plugins: npm's advisories (%s) didn't answer: %v", g.url, err)
-		why := unsaidBy(ctx, g.url, start, err)
 		for n := range g.want {
-			left[n] = why
+			delete(left, n)
+		}
+		maps.Copy(flagged, got)
+		return true
+	}
+	for _, g := range groups {
+		if !ask(g) && g.inNPMsPlace && g.url != advisoryBulk {
+			ask(&group{url: advisoryBulk, want: g.want})
 		}
 	}
 	if len(left) == 0 {
@@ -219,14 +244,20 @@ func askAdvisories(ctx context.Context, want map[string]string) (map[string]Malw
 	start := time.Now()
 	gctx, cancel := context.WithTimeout(ctx, advisoryGitHubFor)
 	defer cancel()
-	for n, why := range left {
-		m, ok, err := askGitHubAdvisory(gctx, n, want[n])
-		switch {
-		case err != nil:
-			unknown[n] = fmt.Errorf("%w; %w", why, unsaidBy(ctx, advisoryGitHub, start, err))
-		case ok:
-			flagged[n] = m
+	for names := range slices.Chunk(slices.Sorted(maps.Keys(left)), gitHubAffects) {
+		some := map[string]string{}
+		for _, n := range names {
+			some[n] = want[n]
 		}
+		got, err := askGitHubAdvisories(gctx, some)
+		if err != nil {
+			why := unsaidBy(ctx, advisoryGitHub, start, err)
+			for _, n := range names {
+				unknown[n] = fmt.Errorf("%w; %w", left[n], why)
+			}
+			continue
+		}
+		maps.Copy(flagged, got)
 	}
 	return flagged, unknown
 }
@@ -373,31 +404,90 @@ func ghsaOf(u string) string {
 	return ""
 }
 
-// askGitHubAdvisory asks GitHub's advisory database whether name at
-// version is malware.
-func askGitHubAdvisory(ctx context.Context, name, version string) (Malware, bool, error) {
-	v := url.Values{"type": {"malware"}, "ecosystem": {"npm"}, "affects": {name + "@" + version}, "per_page": {"5"}}
+// askGitHubAdvisories asks GitHub's advisory database, in one request,
+// which of want (name → version) are malware. The answer is one list for
+// all of them, and each advisory names the packages it covers. One that
+// covers several of want is asked again of each alone: the list doesn't
+// say at whose version it was found.
+func askGitHubAdvisories(ctx context.Context, want map[string]string) (map[string]Malware, error) {
+	const most = 100 // advisories a page holds
+	var affects []string
+	for _, n := range slices.Sorted(maps.Keys(want)) {
+		affects = append(affects, advisoryKey(n, want[n]))
+	}
+	v := url.Values{"type": {"malware"}, "ecosystem": {"npm"}, "affects": {strings.Join(affects, ",")}, "per_page": {strconv.Itoa(most)}}
 	// GitHub's own, never a mirror's copy: a stand-in's empty answer
 	// would read as clean
-	b, err := fetchJSONFrom(ctx, advisoryGitHub+"?"+v.Encode(), 4<<20, source.DoOfficial)
+	b, err := fetchJSONFrom(ctx, advisoryGitHub+"?"+v.Encode(), 16<<20, source.DoOfficial)
 	if err != nil {
-		return Malware{}, false, err
+		return nil, err
 	}
 	var got []struct {
-		GHSA    string `json:"ghsa_id"`
-		URL     string `json:"html_url"`
-		Summary string `json:"summary"`
-		Type    string `json:"type"`
+		GHSA            string `json:"ghsa_id"`
+		URL             string `json:"html_url"`
+		Summary         string `json:"summary"`
+		Type            string `json:"type"`
+		Vulnerabilities []struct {
+			Package struct {
+				Name string `json:"name"`
+			} `json:"package"`
+		} `json:"vulnerabilities"`
 	}
 	if err := json.Unmarshal(b, &got); err != nil {
-		return Malware{}, false, fmt.Errorf("unreadable answer from GitHub: %w", err)
+		return nil, fmt.Errorf("unreadable answer from GitHub: %w", err)
 	}
+	if len(got) >= most && len(want) > 1 {
+		// there may be more of them than the page holds
+		return askGitHubEach(ctx, want)
+	}
+	out := map[string]Malware{}
 	for _, a := range got {
-		if a.Type == "" || a.Type == "malware" {
-			return Malware{Package: name, Version: version, ID: a.GHSA, URL: a.URL, Title: a.Summary}, true, nil
+		if a.Type != "" && a.Type != "malware" {
+			continue
+		}
+		covers := map[string]string{}
+		for _, vu := range a.Vulnerabilities {
+			for n, ver := range want {
+				if strings.EqualFold(n, vu.Package.Name) {
+					covers[n] = ver
+				}
+			}
+		}
+		if len(want) == 1 {
+			covers = want // asked of it alone, so it is of it
+		}
+		switch len(covers) {
+		case 0:
+			// flagged, and not said which: none of them reads as clean
+			return askGitHubEach(ctx, want)
+		case 1:
+			for n, ver := range covers {
+				if _, ok := out[n]; !ok {
+					out[n] = Malware{Package: n, Version: ver, ID: a.GHSA, URL: a.URL, Title: a.Summary}
+				}
+			}
+		default:
+			each, err := askGitHubEach(ctx, covers)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(out, each)
 		}
 	}
-	return Malware{}, false, nil
+	return out, nil
+}
+
+// askGitHubEach asks GitHub's advisory database of each of want alone.
+func askGitHubEach(ctx context.Context, want map[string]string) (map[string]Malware, error) {
+	out := map[string]Malware{}
+	for n, v := range want {
+		got, err := askGitHubAdvisories(ctx, map[string]string{n: v})
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, got)
+	}
+	return out, nil
 }
 
 // refuseMalware is the check an install of an npm spec makes before Bun

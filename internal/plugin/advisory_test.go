@@ -37,7 +37,10 @@ type fakeAdvisories struct {
 	flagged          map[string]bool
 	bulkDown, ghDown bool
 	bulk, gh         []string // name@version asked, by where
+	ghAsks           int      // requests GitHub was asked in
 	paths, auths     []string // the bulk asks' paths and Authorization
+	// a path with no bulk endpoint, which answers as npmmirror does
+	noBulkAt string
 }
 
 func (f *fakeAdvisories) asked() (bulk, gh []string) {
@@ -83,6 +86,11 @@ func serveAdvisories(t *testing.T, flagged ...string) (*fakeAdvisories, *httptes
 			}
 			f.paths = append(f.paths, r.URL.Path)
 			f.auths = append(f.auths, r.Header.Get("Authorization"))
+			if f.noBulkAt != "" && strings.HasPrefix(r.URL.Path, f.noBulkAt) {
+				w.WriteHeader(http.StatusNotFound)
+				w.Write([]byte(`{"error":"[NOT_IMPLEMENTED] /-/npm/v1/security/* not implemented yet"}`))
+				return
+			}
 			out := map[string]any{}
 			for n, vs := range want {
 				for _, v := range vs {
@@ -102,18 +110,27 @@ func serveAdvisories(t *testing.T, flagged ...string) (*fakeAdvisories, *httptes
 			return
 		}
 		if r.URL.Path == "/advisories" {
-			nv := r.URL.Query().Get("affects")
-			f.gh = append(f.gh, nv)
+			affects := strings.Split(r.URL.Query().Get("affects"), ",")
+			f.gh = append(f.gh, affects...)
+			f.ghAsks++
 			if f.ghDown || r.URL.Query().Get("type") != "malware" {
 				http.Error(w, "down", http.StatusServiceUnavailable)
 				return
 			}
-			if !f.flagged[nv] {
-				w.Write([]byte("[]"))
-				return
+			out := []json.RawMessage{}
+			for _, nv := range affects {
+				if !f.flagged[nv] {
+					continue
+				}
+				at := strings.LastIndex(nv, "@")
+				var one []json.RawMessage
+				if err := json.Unmarshal([]byte(strings.NewReplacer(malPkg, nv[:at], "= "+malVer, "= "+nv[at+1:]).Replace(ghAns)), &one); err != nil {
+					http.Error(w, err.Error(), 500)
+					return
+				}
+				out = append(out, one...)
 			}
-			n, v, _ := strings.Cut(nv, "@")
-			w.Write([]byte(strings.NewReplacer(malPkg, n, "= "+malVer, "= "+v).Replace(ghAns)))
+			json.NewEncoder(w).Encode(out)
 			return
 		}
 		http.NotFound(w, r)
