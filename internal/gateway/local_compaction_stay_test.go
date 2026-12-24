@@ -279,13 +279,19 @@ func TestLocalCompactionStaysInTurn(t *testing.T) {
 	if err := provider.SetRouting("codex", provider.Rotate); err != nil {
 		t.Fatal(err)
 	}
+	// the user's new choice counts at the next turn, a compacted
+	// conversation's too, as a reorder of the accounts does (#6718)
+	if code, out := localTurn(t, srv, "sess-a", compactedInput()...); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	on := b.took()
 	for range 3 {
 		if code, out := localTurn(t, srv, "sess-a", compactedInput()...); code != 200 {
 			t.Fatalf("%d %s", code, out)
 		}
 	}
-	if got := b.took(); got != "acct-2,acct-2,acct-2" {
-		t.Errorf("compacted: went to %q, want acct-2 each time", got)
+	if got := b.took(); got != on+","+on+","+on {
+		t.Errorf("compacted: went to %q, want %s each time", got, on)
 	}
 	say := codexsummary.UserMessage
 	for range 2 {

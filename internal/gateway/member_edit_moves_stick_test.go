@@ -200,6 +200,38 @@ func TestEditedMembersTakeTheConversationAtItsNextTurn(t *testing.T) {
 	})
 }
 
+// #6718: a provider's own accounts routed another way take the
+// conversation at its next turn too, by the way chosen now; a save that
+// leaves the routing as it was doesn't.
+func TestReroutedAccountsTakeTheConversationAtItsNextTurn(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(*provider.Provider)
+		want string
+	}{
+		{"rerouted", func(p *provider.Provider) { p.Routing = provider.LeastUsed }, "a a b b"},
+		{"renamed keeps its cache", func(p *provider.Provider) { p.Name = "Two" }, "a a a a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			talk := talkOn(t)
+			p := provider.Provider{ID: "two", Name: "2", Key: "a", Keys: []provider.KeyAccount{{Key: "b"}}, Models: []string{"m1"},
+				Routing: provider.Ordered, Anthropic: talk.url + "/v1"}
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			talk.turn(t, "two/m1")
+			talk.turn(t, "two/m1")
+			c.edit(&p)
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			talk.turn(t, "two/m1")
+			talk.turn(t, "two/m1")
+			talk.want(t, c.want)
+		})
+	}
+}
+
 func saveG(t *testing.T, g provider.Group) {
 	t.Helper()
 	if err := provider.SaveGroup(g); err != nil {

@@ -2036,9 +2036,13 @@ func save(p Provider, picked bool, stamps stampMode) error {
 	i := slices.IndexFunc(f.Providers, func(q Provider) bool { return q.ID == p.ID })
 	var was *Provider
 	var hadCards []string // its keys' cards, before f.Providers[i] is p
+	// its keys or accounts are routed another way now: from none chosen
+	// for a subscription not stored until this save
+	rerouted := p.Routing != ""
 	if i >= 0 {
 		was = &f.Providers[i]
 		hadCards = keyCardsSaved(*was)
+		rerouted = was.Routing != p.Routing
 	}
 	p.Models, p.Delisted = goneKeptAside(p, was)
 	p.PickedFrom = listedWith(p, was, picked)
@@ -2072,6 +2076,12 @@ func save(p Provider, picked bool, stamps stampMode) error {
 	f.stamps = stamps
 	if err := store(f); err != nil {
 		return err
+	}
+	if rerouted {
+		// a way the user just chose counts at a conversation's next turn,
+		// as an order of the accounts they chose does, instead of leaving
+		// it on the account the old way gave it (#6718)
+		NoteReordered(p.ID)
 	}
 	if was != nil && !slices.Equal(hadCards, keyCardsSaved(p)) {
 		// its keys' plan and balance cards are read again in full next
