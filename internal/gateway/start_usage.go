@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"strconv"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -41,9 +42,14 @@ import (
 // second magpie, plugins#2699) takes message_delta's prompt in place of
 // message_start's whenever it counts one, a 0 input too
 // (deltaCountsPrompt), so its own client is told, and its ledger books,
-// no estimate. What is left: a reply whose final input_tokens is 0 (the
-// whole prompt read from the cache) keeps the estimate as input in
-// Claude Code's sum, and an upstream that counts nothing at all leaves
+// no estimate. A message_delta that counts nothing leaves message_start's,
+// though, which is all an upstream's own could mean by it: Cursor's tool
+// steps count nothing until the turn's end, and a second magpie booked
+// each at the estimate, at the input's full price (Anotiaww on X). So a
+// magpie is told no estimate, only what the upstream counted, and makes
+// its own for its client. What is left: a reply whose final input_tokens
+// is 0 (the whole prompt read from the cache) keeps the estimate as input
+// in Claude Code's sum, and an upstream that counts nothing at all leaves
 // the estimate as the only number a client sees.
 //
 // An upstream's message_start that named a prompt, however small, is
@@ -51,11 +57,12 @@ import (
 // the prompt really is that size, only the upstream knows.
 
 // startUsage is the usage message_start tells: u, the upstream's count by
-// then, or, when it counted no prompt yet, req's estimate as its input.
+// then, or, when it counted no prompt yet, req's estimate as its input,
+// unless req came from another magpie.
 func startUsage(u Usage, req *Request) aUsage {
 	out := u.anthropic()
 	out.ServerToolUse, out.Deferred = nil, nil
-	if u.prompt() == 0 && req != nil {
+	if u.prompt() == 0 && req != nil && !req.toMagpie {
 		out.InputTokens, _ = estimateWithImages(req)
 	}
 	return out
@@ -73,10 +80,10 @@ type startFill struct {
 	buf      []byte
 }
 
-// startFillFor is the startFill for a reply to a Messages request,
-// body, relayed as it came; nil for any other.
-func startFillFor(proto provider.Protocol, sse bool, body []byte) *startFill {
-	if proto != provider.Anthropic || !sse {
+// startFillFor is the startFill for a reply to a Messages request, r with
+// body, relayed as it came; nil for any other, and for another magpie's.
+func startFillFor(r *http.Request, proto provider.Protocol, sse bool, body []byte) *startFill {
+	if proto != provider.Anthropic || !sse || magpieAsks(r) {
 		return nil
 	}
 	return &startFill{estimate: func() int {

@@ -8415,8 +8415,9 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// What a plugin estimated (Usage.Estimated, plugins#1615) went to the
 	// client with the reply; from here on the try's usage is what its
 	// vendor counted alone, for the ledger, prices, routing and every other
-	// reader of call.Usage
-	defer func() { call.Usage = call.Usage.real() }()
+	// reader of call.Usage. Only a plugin and another magpie are believed
+	// that a count is one (usage_marks.go)
+	defer func() { call.Usage = call.Usage.saidBy(p).real() }()
 	// Normalize for the actual destination, separately on each fallback.
 	// A call naming no function, and its answer, go to nobody
 	// (nameless_calls.go, #7565), relayed or translated.
@@ -11153,7 +11154,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	var heldBody []byte
 	// a message_start that counts no prompt tells the request's estimate
 	// (start_usage.go): Grok Build reads the prompt from it alone
-	fill := startFillFor(proto, sse && gather == nil, body)
+	fill := startFillFor(r, proto, sse && gather == nil, body)
 	write := func(b []byte) (int, error) {
 		if wholeHold {
 			if len(heldBody)+len(b) <= 8<<20 {
@@ -13732,6 +13733,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	u.add(res2.Usage)
 	u.add(Usage{Served: res2.Model})
 	res2.Usage.searches = max(res2.Usage.searches, u.searches)
+	request.toldTo(r, p)
 	out := renderUsage(from, res2, request, u)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
@@ -14305,9 +14307,9 @@ func makeEncoder(proto provider.Protocol, w *sseWriter, r *Request) streamEncode
 	model := r.Model
 	switch proto {
 	case provider.Chat:
-		return &chatEncoder{w: w, model: model, named: r.Namespaced}
+		return &chatEncoder{w: w, model: model, named: r.Namespaced, marked: r.marked}
 	case provider.Responses:
-		return &responsesEncoder{w: w, model: model, named: r.Namespaced}
+		return &responsesEncoder{w: w, model: model, named: r.Namespaced, marked: r.marked}
 	case provider.Gemini:
 		return &geminiEncoder{w: w, model: model, opened: time.Now()}
 	}
@@ -14329,6 +14331,7 @@ func render(proto provider.Protocol, res Result, r *Request) []byte {
 	}
 	res = freeResult(res, r.Free)
 	res = unfencedResult(res, r)
+	res.Usage.marked = r.marked
 	switch proto {
 	case provider.Chat:
 		return renderChat(res, model, r.Namespaced)

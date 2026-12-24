@@ -65,6 +65,7 @@ func TestEstimatedUsageKeepsTheRealRest(t *testing.T) {
 // Cursor's real counts either way; with the option on the client is told
 // the estimate on each tool step.
 func TestEstimatedUsageThreeStepTurnBooksTheSame(t *testing.T) {
+	believeMarks(t)
 	const (
 		zero  = `"prompt_tokens":0,"completion_tokens":0,"total_tokens":0,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":0}`
 		real3 = `"prompt_tokens":1400,"completion_tokens":70,"total_tokens":1470,"prompt_tokens_details":{"cached_tokens":1200,"cache_write_tokens":0}`

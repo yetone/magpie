@@ -291,6 +291,10 @@ type Request struct {
 	// buildResponses folds it into the instructions, as the Chat and
 	// Anthropic builds do (#4632).
 	instructionsKept bool
+	// toMagpie: the client is another magpie, which is told no estimate
+	// of its prompt (startUsage); marked: and is told which of the reply's
+	// counts are estimates, and that its vendor counts no cache (toldTo)
+	toMagpie, marked bool
 	// branch, for the Claude bridge, is the session of the run whose
 	// reply made the calls this request answers after another request
 	// did: its run branches off it there (subscriptionBridge.branch).
@@ -730,6 +734,9 @@ type Usage struct {
 	// cacheUnknown: the reply said its vendor counts no cache tokens
 	// (a plugin's magpie_cache_unknown), so a CacheRead of 0 is not a miss
 	cacheUnknown bool
+	// marked: it is told to another magpie, with Estimated and
+	// cacheUnknown said (Request.marked)
+	marked bool
 	// searches: the web searches the reply says its model ran with its
 	// provider's own tool (searchTally, Claude Code's WebSearch), for the
 	// request log's Web search rows and Anthropic's server_tool_use
@@ -779,7 +786,8 @@ type Usage struct {
 	// Estimated is how much of the counts above is a plugin's estimate
 	// rather than its vendor's count (cUsage's MagpieEstimated,
 	// plugins#1615; aUsage's Estimated, its cache too, plugins#1917):
-	// told to the client, never booked (real, billed)
+	// told to the client, never booked (real, billed). Which part it is
+	// is told only to another magpie (usage_marks.go)
 	Estimated *Usage `json:"estimated,omitempty"`
 	// Credits is what the reply said the request cost in its plan's own
 	// credits, nil when it said none: WorkBuddy's usage.credit, the

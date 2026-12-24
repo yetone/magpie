@@ -42,8 +42,10 @@ func agyDrainedStream(delta string) string {
 // window it tells as read
 const agyDrainedDelta = `{"input_tokens":0,"cache_read_input_tokens":198996,"cache_creation_input_tokens":0,"output_tokens":0,"magpie_estimated":{"input_tokens":0,"cache_read_input_tokens":198996,"cache_creation_input_tokens":0,"output_tokens":0}}`
 
-// relayedByMagpie is the stream as the second magpie relays it to the
-// first: message_start given its estimate when it counted no prompt.
+// relayedByMagpie is the stream as a second magpie relayed it to the first
+// until it stopped telling a magpie its estimate (usage_marks.go), as an
+// older one still does: message_start given the estimate when it counted no
+// prompt.
 func relayedByMagpie(t *testing.T, stream string, estimate int) string {
 	t.Helper()
 	f := &startFill{estimate: func() int { return estimate }}
@@ -81,6 +83,7 @@ func chatTold(t *testing.T, body string) (prompt, cached int) {
 }
 
 func TestChainedMagpieDeltaReplacesEstimate(t *testing.T) {
+	believeMarks(t)
 	relayed := relayedByMagpie(t, agyDrainedStream(agyDrainedDelta), chainEstimate)
 	const tools = `"tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}}]`
 	for _, c := range []struct{ name, path, request string }{

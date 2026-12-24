@@ -530,6 +530,7 @@ func (c *continuation) unecho(s string) string {
 func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p provider.Provider, from, to provider.Protocol, request *Request, model string, zen *zenReply, u *Usage) (int, string) {
 	sw := newSSEWriter(w)
 	sw.member = memberWriterOf(r)
+	request.toldTo(r, p)
 	enc := encoder(from, sw, request, u)
 	free := request.Free
 	cont := &continuation{mode: prefillHow(p, to, model)}

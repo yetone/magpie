@@ -1624,26 +1624,22 @@ type cUsage struct {
 	// billed with the step and told apart as magpie_deferred (billable,
 	// never context, #9584), never added to prompt_tokens, which a client
 	// reads as how full its context is
-	MagpieDeferred *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		CachedTokens     int `json:"cached_tokens"`
-		CacheWriteTokens int `json:"cache_write_tokens"`
-	} `json:"magpie_deferred,omitempty"`
+	MagpieDeferred *cCounts `json:"magpie_deferred,omitempty"`
 	// MagpieEstimated: how much of prompt_tokens and completion_tokens
 	// above a plugin estimated, because its vendor gave no count for the
 	// step yet (the Cursor plugin's tool steps with its "Estimate tool
 	// steps" option, plugins#1615): told to the client, which reads
 	// prompt_tokens as how full its context is, and never booked, as the
-	// vendor's real count comes later as a step's magpie_deferred
-	MagpieEstimated *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-	} `json:"magpie_estimated,omitempty"`
+	// vendor's real count comes later as a step's magpie_deferred.
+	// Another magpie names the cache in it too, for a plugin whose
+	// estimate has one (aUsage's Estimated). chat() leaves it out: only
+	// another magpie is told (usage_marks.go)
+	MagpieEstimated *cCounts `json:"magpie_estimated,omitempty"`
 	// MagpieCacheUnknown: a plugin's usage saying its vendor gave no cache
 	// counts, as aUsage's CacheUnknown, so the zero is not a miss: Trae's
 	// token_usage naming no cache field (yetone/magpie#3991, #3979).
-	// It is read, never told: chat() leaves it out.
+	// chat() leaves it out: only another magpie is told
+	// (usage_marks.go).
 	MagpieCacheUnknown bool `json:"magpie_cache_unknown"`
 	// MagpieSearches: how many web searches a plugin's vendor ran inside
 	// this reply (the Cursor plugin's web_search_tool_call completions,
@@ -1651,6 +1647,32 @@ type cUsage struct {
 	// Chat reply under the same name (chat(); a relayed one as it came,
 	// toldSearches): for billing only, never context, left out at zero.
 	MagpieSearches int `json:"magpie_searches"`
+}
+
+// cCounts is a private count of a reply's tokens in Chat's names (cUsage's
+// MagpieDeferred and MagpieEstimated): prompt_tokens takes in the cache.
+type cCounts struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	CachedTokens     int `json:"cached_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens"`
+}
+
+// usage is c as magpie counts, nil when it counts nothing.
+func (c *cCounts) usage() *Usage {
+	if c == nil || c.PromptTokens+c.CompletionTokens <= 0 {
+		return nil
+	}
+	return &Usage{Input: max(c.PromptTokens-c.CachedTokens-c.CacheWriteTokens, 0), Output: max(c.CompletionTokens, 0),
+		CacheRead: max(c.CachedTokens, 0), CacheWrite: max(c.CacheWriteTokens, 0)}
+}
+
+// chatCounts is u in Chat's names, nil when it counts nothing.
+func (u *Usage) chatCounts() *cCounts {
+	if u == nil || u.prompt()+u.Output <= 0 {
+		return nil
+	}
+	return &cCounts{PromptTokens: u.prompt(), CompletionTokens: u.Output, CachedTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite}
 }
 
 func (u cUsage) usage() Usage {
@@ -1692,13 +1714,7 @@ func (u cUsage) counted() (Usage, bool) {
 		out.Credits = c
 	}
 	out.Counted = quotaModel(u.Quota)
-	if d := u.MagpieDeferred; d != nil && d.PromptTokens+d.CompletionTokens > 0 {
-		out.Deferred = &Usage{Input: max(d.PromptTokens-d.CachedTokens-d.CacheWriteTokens, 0), Output: d.CompletionTokens,
-			CacheRead: d.CachedTokens, CacheWrite: d.CacheWriteTokens}
-	}
-	if e := u.MagpieEstimated; e != nil && e.PromptTokens+e.CompletionTokens > 0 {
-		out.Estimated = &Usage{Input: max(e.PromptTokens, 0), Output: max(e.CompletionTokens, 0)}
-	}
+	out.Deferred, out.Estimated = u.MagpieDeferred.usage(), u.MagpieEstimated.usage()
 	return out, whole
 }
 
@@ -1720,6 +1736,14 @@ func (u Usage) chat() map[string]any {
 	if d := u.Deferred; d != nil && d.prompt()+d.Output > 0 {
 		out["magpie_deferred"] = map[string]any{"prompt_tokens": d.prompt(), "completion_tokens": d.Output,
 			"cached_tokens": d.CacheRead, "cache_write_tokens": d.CacheWrite}
+	}
+	if u.marked {
+		if e := u.Estimated.chatCounts(); e != nil {
+			out["magpie_estimated"] = e
+		}
+		if u.cacheUnknown {
+			out["magpie_cache_unknown"] = true
+		}
 	}
 	// the web searches that ran in this reply (Usage.searches, page
 	// fetches not among them), which Chat has no field of its own for:
@@ -2329,6 +2353,7 @@ type chatEncoder struct {
 	// call's to one
 	named  map[string]nsTool
 	custom chatCustomArgs
+	marked bool // Request.marked
 	// out is the array each delta's chunk is written in, again for the
 	// next: what it is written to copies what it keeps, as a Writer does
 	out []byte
@@ -2479,6 +2504,7 @@ func (e *chatEncoder) finish() {
 	}
 	e.endCustom()
 	res := e.col.finish()
+	res.Usage.marked = e.marked
 	e.chunk(nil, stopToChat(res.Stop), nil)
 	e.chunk(nil, nil, res.Usage.chat())
 	e.w.event("", "[DONE]")

@@ -2394,7 +2394,8 @@ type aUsage struct {
 	// CacheUnknown: a plugin's usage saying its vendor gave no cache
 	// counts (magpie_cache_unknown), so the zero above is not a miss:
 	// Kiro caches but tells only credits, never tokens (zeewell on X).
-	// It is read, never told: anthropic() leaves it false.
+	// anthropic() leaves it false: only another magpie is told
+	// (usage_marks.go).
 	CacheUnknown bool `json:"magpie_cache_unknown,omitempty"`
 	// OutputTokensDetails says how many of the output tokens were
 	// thinking, as Copilot counts them on a message_delta: the reasoning
@@ -2422,8 +2423,8 @@ type aUsage struct {
 	// from a generation that already ran is told that generation's
 	// window as read, which Claude Code reads as how full its context
 	// is, while no model call ran for it (plugins#1917, #8773). Told,
-	// never booked (Usage.real). It is read, never told: anthropic()
-	// leaves it out.
+	// never booked (Usage.real). anthropic() leaves it out: only another
+	// magpie is told (usage_marks.go).
 	Estimated *aCounts `json:"magpie_estimated,omitempty"`
 	// Deferred: what a plugin or multi-call turn counted of earlier
 	// upstream calls the counts above leave out, as cUsage's
@@ -2557,6 +2558,9 @@ func (u Usage) anthropic() aUsage {
 		out.ServerToolUse = &aServerToolUse{WebSearchRequests: u.searches}
 	}
 	out.Deferred = u.Deferred.aCounts()
+	if u.marked {
+		out.Estimated, out.CacheUnknown = u.Estimated.aCounts(), u.cacheUnknown
+	}
 	return out
 }
 
@@ -2973,6 +2977,7 @@ func (e *anthropicEncoder) finish() {
 	e.cite.flush(e.sayCited)
 	e.close()
 	res := e.col.finish()
+	res.Usage.marked = e.req != nil && e.req.marked
 	stop, sequence := res.anthropicStop()
 	delta := map[string]any{"stop_reason": stop, "stop_sequence": sequence}
 	if len(res.SafeguardResults) > 0 {

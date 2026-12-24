@@ -82,6 +82,7 @@ func (s *Server) toolLoopGuard(w http.ResponseWriter, r *http.Request, from prov
 		// model was told first
 	}
 	why := loop.why()
+	req.toMagpie = magpieAsks(r)
 	s.answeredHere(r, from, body, toolLoopWho, why, func() {
 		writeLocalText(w, from, req, loop.notice(conversationLang(from, body)))
 	})

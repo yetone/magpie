@@ -1522,6 +1522,7 @@ func (s *Server) searchReplyWith(w http.ResponseWriter, r *http.Request, from pr
 		defer close(events)
 		s.searchRounds(ctx, &q, tool.Name, fetchT.Name, fetchFn, oneCallARound(p), first, ask, events)
 	}()
+	req.toldTo(r, p)
 	return relay(w, r, from, p.Name, req, events, usage, cancel, nil, func(string, string, bool) {})
 }
 

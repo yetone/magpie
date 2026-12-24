@@ -33,6 +33,7 @@ const (
 // TestCacheUnknownReachesTheRoute: the flag reaches the route and the
 // ledger's record.
 func TestCacheUnknownReachesTheRoute(t *testing.T) {
+	believeMarks(t)
 	messages := `{"model":"fake/m1","max_tokens":20,"messages":[{"role":"user","content":"Say just OK."}]}`
 	streamed := `{"model":"fake/m1","max_tokens":20,"stream":true,"messages":[{"role":"user","content":"Say just OK."}]}`
 	chat := `{"model":"fake/m1","messages":[{"role":"user","content":"Say just OK."}]}`
@@ -108,6 +109,7 @@ const (
 // TestChatCacheUnknownReachesTheRoute: a Chat vendor's (a plugin's)
 // magpie_cache_unknown reaches the route and the ledger, as Kiro's does.
 func TestChatCacheUnknownReachesTheRoute(t *testing.T) {
+	believeMarks(t)
 	chat := `{"model":"fake/m1","messages":[{"role":"user","content":"Say just OK."}]}`
 	streamed := strings.Replace(chat, `"messages"`, `"stream":true,"messages"`, 1)
 	messages := `{"model":"fake/m1","max_tokens":20,"messages":[{"role":"user","content":"Say just OK."}]}`
