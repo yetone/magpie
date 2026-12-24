@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // mdPasswords are read whole, whatever is in them: what ends one is its
@@ -187,5 +191,58 @@ func BenchmarkMdValues(b *testing.B) {
 				cellSpans(s)
 			}
 		})
+	}
+}
+
+// labelPhrases are the words of a pattern's source, and each two of them
+// together, as names have them.
+func labelPhrases(src string) []string {
+	word := regexp.MustCompile(`[a-z]{2,}|[^\x00-\x7f]+`)
+	var words, out []string
+	for _, w := range word.FindAllString(regexp.MustCompile(`\\.`).ReplaceAllString(src, " "), -1) {
+		if !slices.Contains(words, w) {
+			words = append(words, w)
+		}
+	}
+	for _, w := range words {
+		out = append(out, w, w+"s")
+		for _, first := range words {
+			for _, joint := range []string{"", " ", "_", "-"} {
+				out = append(out, first+joint+w, first+joint+w+"s")
+			}
+		}
+	}
+	return out
+}
+
+// endsInLabel is asked before the patterns that read a label, to spare a
+// text's code and cells them, so it may never turn away what they'd find: a
+// word added to one of them needs its end in labelEnds or cjkLabels.
+func TestEndsInLabelMissesNone(t *testing.T) {
+	n := 0
+	for _, re := range []*lazyre.RE{passLabelRe, keyLabelRe, tokenLabelRe, bareLabelRe, copulaRe} {
+		for _, name := range labelPhrases(re.String()) {
+			for _, name := range []string{name, strings.ToUpper(name), "the " + name + " is", name + " set to"} {
+				if labelKindOf(name) == noLabel && !copulaRe.MatchString(name) {
+					continue
+				}
+				if n++; !endsInLabel(name) {
+					t.Errorf("%q is a label, and endsInLabel says it ends in none", name)
+				}
+			}
+		}
+	}
+	for _, name := range cjkLabels {
+		if n++; !endsInLabel(name) || !endsInLabel("数据库"+name) {
+			t.Errorf("%q is a label, and endsInLabel says it ends in none", name)
+		}
+	}
+	if n < 1000 {
+		t.Errorf("only %d labels looked at", n)
+	}
+	for _, s := range []string{"", "make", "root", "用户名", "git status", "keyboard", "passed"} {
+		if endsInLabel(s) {
+			t.Errorf("endsInLabel(%q)", s)
+		}
 	}
 }

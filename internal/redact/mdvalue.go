@@ -128,6 +128,49 @@ func labelKindOf(name string) labelKind {
 	return noLabel
 }
 
+// labelEnds are the ends of an English label and of what stands between it and
+// its value (copulaRe), and labelLast the last letters of the others.
+var (
+	labelEnds = []string{"key", "token", "password", "secret", "pass", "passwd", "pwd", "passphrase", "passcode", "credential",
+		" is", " to", " was", " as", " of"}
+	labelLast = func() string {
+		var last []rune
+		for _, name := range cjkLabels {
+			if r, _ := utf8.DecodeLastRuneInString(name); !slices.Contains(last, r) {
+				last = append(last, r)
+			}
+		}
+		return string(last)
+	}()
+)
+
+// endsInLabel says s can end in a label: labelKindOf and copulaRe find none
+// at the end of any other. It is asked first, of every piece of code and every
+// cell in a text, and most follow or are no label.
+func endsInLabel(s string) bool {
+	if s != "" && s[len(s)-1]|0x20 == 's' && endsInOne(s[:len(s)-1]) {
+		return true
+	}
+	return endsInOne(s)
+}
+
+func endsInOne(s string) bool {
+	if s == "" {
+		return false
+	}
+	c := s[len(s)-1]
+	if c >= 0x80 {
+		r, _ := utf8.DecodeLastRuneInString(s)
+		return strings.ContainsRune(labelLast, r)
+	}
+	for _, w := range labelEnds {
+		if c|0x20 == w[len(w)-1] && len(s) >= len(w) && strings.EqualFold(s[len(s)-len(w):], w) {
+			return true
+		}
+	}
+	return false
+}
+
 // docWords are what documentation has where a value would be: its type,
 // whether it is needed, the field's own name.
 var docWords = map[string]bool{
@@ -364,6 +407,9 @@ func labelBefore(s string, a int) (kind labelKind, name, sep string) {
 		from++
 	}
 	head := s[from:a]
+	if !endsInLabel(strings.TrimRight(head, labelJoints+"`")) {
+		return noLabel, "", ""
+	}
 	head = head[strings.LastIndexAny(head, "\r\n")+1:]
 	name = strings.TrimRight(head, labelJoints+"`")
 	joint := head[len(name):]
@@ -458,7 +504,7 @@ func tableRow(s string, a, b int, out []cell) (_ []cell, barred bool) {
 // tableRule says line is what stands between a table's header and its rows:
 // |---|:-:|, ---|---, and a terminal's +-----+-----+.
 func tableRule(line string) bool {
-	return strings.IndexByte(line, '-') >= 0 && strings.ContainsAny(line, "|+") && strings.Trim(line, " \t|:+->") == ""
+	return strings.TrimLeft(line, " \t|:+->") == "" && strings.IndexByte(line, '-') >= 0 && strings.ContainsAny(line, "|+")
 }
 
 // tableInJSON says a line has a table with its line ends written out, as one
@@ -615,10 +661,13 @@ func cellSecret(kind labelKind, v string) bool {
 // hyphens is one in a row's first cell only: gmail-app-password is an
 // article's in a list of them.
 func cellLabel(v string, first bool) (kind labelKind, name string, both bool) {
-	if len(v) < 3 || len(v) > 80 || !containsAny(lowerASCII(v), labelWords) {
+	const marks = "*_`~ \t:："
+	if len(v) < 3 || len(v) > 80 {
 		return noLabel, "", false
 	}
-	const marks = "*_`~ \t:："
+	if t := strings.TrimRight(v, marks); !endsInLabel(t) && !strings.HasSuffix(t, ")") && !strings.HasSuffix(t, "）") || !containsAny(lowerASCII(v), labelWords) {
+		return noLabel, "", false
+	}
 	v = strings.Trim(v, marks)
 	if i := strings.LastIndexAny(v, "(（"); i > 0 && (strings.HasSuffix(v, ")") || strings.HasSuffix(v, "）")) {
 		v = strings.TrimRight(v[:i], marks) // 密码（默认）
