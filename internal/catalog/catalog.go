@@ -717,6 +717,10 @@ type loadedCatalog struct {
 	// images are the models, by bare id, most of the providers serving
 	// them say take images (a few mislabel a text model)
 	images map[string]bool
+	// mute are the models, by bare id, most of the providers serving them
+	// say take no text or give none, as a speech, transcription or image
+	// model does (Chats)
+	mute map[string]bool
 	// inputs are what the models take, by bare id, as most of the
 	// providers serving them list it: Gemini's audio, video and pdf beside
 	// text and images, with the audio and video its maker's lab file lists

@@ -223,6 +223,38 @@ func TestDisabledEmbeddingsModelRefused(t *testing.T) {
 	}
 }
 
+// A group of a chat model and an embedding model, its chat model disabled,
+// still answers /v1/embeddings: the route took the group's chat models for
+// all it has and refused it 403. With the embedding model disabled as well
+// it is refused, and its provider isn't asked.
+func TestGroupEmbedsWithItsChatModelDisabled(t *testing.T) {
+	s, l := shelved(t)
+	p, err := provider.Find("lib")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Models = []string{"talker"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "both", Name: "both", Members: []string{"lib/talker", "lib/embed-1"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.DisableModels("lib/talker"); err != nil {
+		t.Fatal(err)
+	}
+	const ask = `{"model":"group/both","input":"hi"}`
+	if code, raw := postRetrieval(t, s, "/v1/embeddings", ask); code != 200 || len(l.got("/v1/embeddings")) != 1 {
+		t.Fatalf("%d %s, asked %v", code, raw, l.got("/v1/embeddings"))
+	}
+	if err := provider.DisableModels("lib/embed-1"); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := postRetrieval(t, s, "/v1/embeddings", ask); code != 403 || !strings.Contains(raw, "disabled") || len(l.got("/v1/embeddings")) != 1 {
+		t.Fatalf("both disabled: %d %s, asked %v", code, raw, l.got("/v1/embeddings"))
+	}
+}
+
 // Codex's own models, disabled: gone from the list Codex reads, refused at
 // the ChatGPT backend's route before it is asked, and a subagent put on
 // one stays on its lead's model.

@@ -3214,6 +3214,12 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Anthropic, 400, decisionGroupRefused(g))
 		return
 	}
+	if !ok {
+		if why, no := noChatGroupRefused(id); no && nameTold(r, id) {
+			writeError(w, provider.Anthropic, 400, why)
+			return
+		}
+	}
 	// Count the same masked prompt that generation sends to the vendor,
 	// and the one as written where generation sends that, masked only
 	// then (#3973)
@@ -4122,6 +4128,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// a group of decision models answers System One, not this
 			call.Status, call.Error = 400, "a decision group"
 			writeError(w, from, 400, decisionGroupRefused(g))
+			turnedAway()
+			return
+		} else if why, ok := noChatGroupRefused(asked); ok && told {
+			// one of image, embedding or audio models alone: 400, as Claude
+			// Code words a 404 itself and leaves out the reason
+			call.Status, call.Error = 400, "a group with no chat model"
+			writeError(w, from, 400, why)
 			turnedAway()
 			return
 		} else if g, ok := emptyGroup(asked); ok && told {

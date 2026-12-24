@@ -29,6 +29,7 @@ func lookups() map[string]func() any {
 	return map[string]func() any{
 		"APIOf":            func() any { return APIOf(own, id) },
 		"AtEndpoint":       func() any { return AtEndpoint("https://api.example.com/v1/") },
+		"Chats":            func() any { return Chats(id) },
 		"ContextOf":        func() any { return ContextOf(id) },
 		"ContextOf lab":    func() any { return ContextOf("claude-mythos-5-1") },
 		"ContextOf relay":  func() any { return ContextOf("[A] anthropic/" + id + "-thinking") },

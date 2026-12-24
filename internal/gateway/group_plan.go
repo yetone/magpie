@@ -66,6 +66,11 @@ func PlanGroup(g provider.Group) GroupPlan {
 		out.Depends = "plugin"
 	}
 	ms := provider.MembersOf(g)
+	if len(ms) == 0 {
+		// no chat goes to it: where its embedding, speech, transcription
+		// or rerank requests would go
+		ms = provider.ServingMembersOf(g)
+	}
 	live, paused := provider.PausedOut(g, ms, "", "", time.Now(), amountUsed)
 	// the member a row is of: the one reached through the row's own
 	// groups first, as two groups in the group may each have the model

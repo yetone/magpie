@@ -171,7 +171,8 @@ func TestUnservedGroupsSayWhy(t *testing.T) {
 // routes: no agent's conversation goes to it (MakesOnly), so its lists
 // leave it out without a why, as a decision group's do, while a group
 // that chats too is offered and its chats reach only its chat model (Sun
-// QAQ on Discord).
+// QAQ on Discord). So is one of embedding, rerank and audio models
+// (ServesOnly).
 func TestMediaGroupOfferedToNoConversation(t *testing.T) {
 	unservedHome(t, "deepseek-agents/deepseek-v4-pro")
 	if err := Save(Provider{ID: "tokenhub", Name: "TokenHub", Key: "k", Chat: "http://th.invalid/v1"}); err != nil {
@@ -179,17 +180,20 @@ func TestMediaGroupOfferedToNoConversation(t *testing.T) {
 	}
 	for _, g := range []Group{
 		{ID: "media", Name: "Media", Members: []string{"tokenhub/Hy-Image-3.5-preview", "tokenhub/seedance-2-5"}},
-		{ID: "group-3", Name: "group-3", Members: []string{"tokenhub/Hy4-Flash", "tokenhub/Hy-Image-3.5-preview", "tokenhub/seedance-2-5"}},
+		{ID: "voices", Name: "Voices", Members: []string{"tokenhub/tts-1", "tokenhub/whisper-1", "tokenhub/bge-m3", "tokenhub/bge-reranker-v2-m3"}},
+		{ID: "group-3", Name: "group-3", Members: []string{"tokenhub/Hy4-Flash", "tokenhub/Hy-Image-3.5-preview", "tokenhub/seedance-2-5", "tokenhub/tts-1", "tokenhub/bge-m3"}},
 	} {
 		if err := SaveGroup(g); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := shownGroups("codex"); slices.Contains(got, "media") || !slices.Contains(got, "group-3") {
-		t.Errorf("groups shown %v, want group-3 and not media", got)
+	if got := shownGroups("codex"); slices.Contains(got, "media") || slices.Contains(got, "voices") || !slices.Contains(got, "group-3") {
+		t.Errorf("groups shown %v, want group-3 and neither media nor voices", got)
 	}
-	if u, ok := whyOf("codex", "media"); ok {
-		t.Errorf("UnservedGroups lists the media group: %+v", u)
+	for _, id := range []string{"media", "voices"} {
+		if u, ok := whyOf("codex", id); ok {
+			t.Errorf("UnservedGroups lists %s: %+v", id, u)
+		}
 	}
 	if _, ms, ok := FindGroup("group/group-3"); !ok || len(ms) != 1 || ms[0].Model != "Hy4-Flash" {
 		var got []string

@@ -101,7 +101,7 @@ type votes struct {
 }
 
 type modelCounts struct {
-	spelt, thinks, images int
+	spelt, thinks, images, talks int
 }
 
 func newVotes() *votes {
@@ -195,6 +195,11 @@ func (v *votes) vote(who int32, own string, by int32, x *mdModel) {
 		c.images++
 	} else {
 		c.images--
+	}
+	if talks(x) {
+		c.talks++
+	} else {
+		c.talks--
 	}
 	if x.Modalities.Input != nil {
 		v.kinds.add(who, joined(v.joinedKinds, x.Modalities.Input, inOrder), by)
@@ -297,7 +302,7 @@ func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 	c.windows, c.wholes, c.outputs = map[string]int{}, map[string]map[int]int{}, map[string]int{}
 	c.inputs, c.efforts = map[string][]string{}, map[string][]string{}
 	c.names, c.dates = map[string]string{}, map[string]string{}
-	c.thinks, c.images = map[string]bool{}, map[string]bool{}
+	c.thinks, c.images, c.mute = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	lists := map[string][]string{}
 	split := func(l string) []string {
 		out, ok := lists[l]
@@ -337,6 +342,9 @@ func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 		}
 		if v.counts[i].images > 0 {
 			c.images[id] = true
+		}
+		if v.counts[i].talks < 0 {
+			c.mute[id] = true
 		}
 	}
 	labMedia(c.inputs, labFile)

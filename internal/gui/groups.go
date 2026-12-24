@@ -752,8 +752,11 @@ func groupsState() groupsJSON {
 					if s := gateway.MediaKind(p, model); s != provider.KindVideo {
 						m.Serves = s
 					}
-				} else if s := p.ServesOf(model); s == catalog.ServesEmbedding || s == catalog.ServesRerank {
-					m.Serves = s // listed among p's chats all the same
+				}
+				if m.Serves == "" && m.Makes == "" {
+					// what the gateway keeps the group's chats from it for,
+					// one listed among p's chats all the same included
+					m.Serves = provider.ServesOnly(p, model, outputs != nil)
 				}
 				m.Decides = effort == "" && p.DecidesModel(model) && (gj.Decides || !p.ChatsToo(model))
 				gj.Ready = gj.Ready || !g.IsOff(id)

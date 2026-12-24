@@ -201,6 +201,9 @@ func (s *Server) skydiveWorker(w http.ResponseWriter, r *http.Request, asked str
 		if off, isOff := provider.SwitchedOff(id); isOff && nameTold(r, id) {
 			return no(http.StatusNotFound, switchedOff(off, asked))
 		}
+		if why, is := noChatGroupRefused(id); is && nameTold(r, id) {
+			return no(http.StatusBadRequest, why)
+		}
 		return no(http.StatusNotFound, unknownModel(r, asked, ""))
 	}
 	if p.OnlyDecides(model) {

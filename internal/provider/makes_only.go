@@ -32,7 +32,8 @@ func MakesOnly(p Provider, model string, outputs []string) string {
 		return k
 	case KindSpeech, KindTranscription:
 		// said to serve an audio API: what it makes is the user's word,
-		// not its list's or name's, and a group's chats go to it as before
+		// not its list's or name's (ServesOnly says whether a group's
+		// chats go to it)
 		return ""
 	}
 	if !slices.Contains(outputs, "text") {
@@ -90,4 +91,119 @@ func makesOnlyIn(entries []Entry, find entryOf, p Provider, model string) string
 		}
 	}
 	return MakesOnly(p, model, outputs)
+}
+
+// ServesOnly is the API that is no chat p's model is made for
+// (catalog.Serves*: embeddings, rerank, speech, transcriptions), "" for
+// one that chats. listed is whether p lists it among its chat models.
+//
+// A routing group's chats never go to such a member either, for the
+// reason MakesOnly gives: a group of a chat model, an embedding model and
+// a text-to-speech one asked the last two to chat once the first failed,
+// and a group of those alone was offered to agents as a model to talk
+// with. Those APIs' own routes still ask them (FindGroupAlso).
+//
+// What says so: the user, who marked it a Speech or Transcription model,
+// unless it is known to chat as well (chatsToo): gpt-audio and the Omni
+// models do both, and are marked for the audio routes' sake; the API its
+// row in p's fetched list is of, or p's preset or plugin names it for;
+// and its id (catalog.ServesOf). A model listed among p's chats is taken
+// for no chat only where its id says embeddings or rerank, which no chat
+// model's does: a "-tts" or "transcribe" one may answer in chat too. Another
+// magpie says its models' kinds itself, and an id of its may be a group's
+// name (#10826): only its row is read. The Routing page says it of the
+// member from this same answer (gui's memberJSON.Serves).
+func ServesOnly(p Provider, model string, listed bool) string {
+	switch k := p.ModelKind(model); k {
+	case KindSpeech, KindTranscription:
+		if p.chatsToo(model) {
+			return ""
+		}
+		return k
+	case KindImage, KindVideo:
+		return "" // MakesOnly's
+	}
+	named := ""
+	if !p.IsRemoteMagpie() {
+		named = p.servesOfKind("", model)
+	}
+	if listed {
+		if named == catalog.ServesEmbedding || named == catalog.ServesRerank {
+			return named
+		}
+		return ""
+	}
+	all, _ := catalog.LiveAll(p.ID) // shared: only read
+	for i := range all {
+		if all[i].ID == model && all[i].Serves != "" {
+			return all[i].Serves
+		}
+	}
+	for _, kind := range []string{catalog.ServesEmbedding, catalog.ServesRerank, catalog.ServesSpeech, catalog.ServesTranscription} {
+		if slices.ContainsFunc(p.PlanRetrieval(kind), func(m catalog.Model) bool { return m.ID == model }) {
+			return kind
+		}
+	}
+	return named
+}
+
+// chatsToo is whether p's model, which the user marked a Speech or
+// Transcription model, is known as one to talk with too: by models.dev
+// (catalog.Chats), under the id p knows it by, or by p's own list, which
+// says it takes text and answers in text beside the audio it hears or
+// speaks. A list that gives every model text alone says nothing of it.
+func (p Provider) chatsToo(model string) bool {
+	own := p.OwnModelID(model)
+	if catalog.Chats(own) {
+		return true
+	}
+	all, _ := catalog.LiveAll(p.ID) // shared: only read
+	for i := range all {
+		if m := &all[i]; m.ID == own {
+			in, out := m.InputModalities, m.OutputModalities
+			return m.Serves == "" && slices.Contains(in, "text") && slices.Contains(out, "text") &&
+				(slices.Contains(in, "audio") || slices.Contains(out, "audio"))
+		}
+	}
+	return false
+}
+
+// noChatIn is what p's model is for when no chat of a routing group's goes
+// to it: what it makes (MakesOnly), or the API it serves (ServesOnly);
+// "" for a model that chats.
+func noChatIn(entries []Entry, find entryOf, p Provider, model string) string {
+	if k := makesOnlyIn(entries, find, p, model); k != "" {
+		return k
+	}
+	return ServesOnly(p, model, find(p.ID, model) >= 0)
+}
+
+// NoChatGroup is the group id names when it is there and has a model, yet
+// none a chat goes to: kinds is what its members are for (noChatIn), each
+// once, in its order. rest is whether another of its members isn't served
+// now (unticked, gone from its provider's list), and pick whether the one
+// picked decides it (Manual). A chat sent there is told so by the
+// gateway, as an agent may be set to such a group still, which none is
+// offered.
+func NoChatGroup(id string) (g Group, kinds []string, rest, pick, ok bool) {
+	g, ms, ok := FindGroup(id)
+	if !ok || len(ms) > 0 {
+		return Group{}, nil, false, false, false
+	}
+	_, ms, _ = FindGroupAlso(id, func(Provider, string) bool { return true })
+	entries := providerEntries()
+	find := heldFrom("entries by", entries, entriesBy)
+	found := map[string]bool{}
+	for _, m := range ms {
+		found[m.ID], found[m.Provider.ID+"/"+m.Model] = true, true
+		if k := noChatIn(entries, find, m.Provider, m.Model); k == "" {
+			rest = true
+		} else if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	for _, m := range g.routes() {
+		rest = rest || !found[m]
+	}
+	return g, kinds, rest, g.Routing == Manual, len(kinds) > 0
 }

@@ -65,6 +65,42 @@ var retrievalWords = map[string]string{
 	catalog.ServesTranscription: "transcription",
 }
 
+// noChatWords name what a routing group's member that holds no
+// conversation is (provider.NoChatGroup).
+func noChatWords(kind string) string {
+	if w := retrievalWords[kind]; w != "" {
+		return w
+	}
+	return kind // "image", "video"
+}
+
+// noChatGroupRefused is what a conversation or a token count asked of a
+// routing group with no model that chats is told: which models it has
+// instead, and what to do. No agent is offered such a group, but one may
+// be set to it since before a member left it, and it isn't unknown.
+func noChatGroupRefused(id string) (string, bool) {
+	g, kinds, rest, pick, ok := provider.NoChatGroup(id)
+	if !ok {
+		return "", false
+	}
+	words := make([]string, len(kinds))
+	for i, k := range kinds {
+		words[i] = noChatWords(k)
+	}
+	what := words[len(words)-1]
+	if n := len(words); n > 1 {
+		what = strings.Join(words[:n-1], ", ") + " and " + what
+	}
+	if pick {
+		return fmt.Sprintf("the routing group %s holds no conversation now: the model picked in it is for the %s API; pick a chat model in it on Magpie's Routing page, or another model in the agent", g.Name, what), true
+	}
+	also := ""
+	if rest {
+		also = ", and the others in it aren't served now"
+	}
+	return fmt.Sprintf("the routing group %s holds no conversation now: its %s models answer their own APIs, not a chat%s; add a chat model to it on Magpie's Routing page, or pick another model in the agent", g.Name, what, also), true
+}
+
 // unknownRetrieval is unknownModel for a model asked of kind's API on its
 // route (/v1/embeddings, /v1/rerank, the audio routes): the nearest and
 // every one of that API r may be told of (retrievalListed, as
