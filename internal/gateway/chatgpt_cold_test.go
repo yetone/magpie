@@ -16,6 +16,7 @@ import (
 // reasoning the first had sealed. An API key's conversation is cold at
 // five minutes as before, and a ChatGPT one past chatGPTCold.
 func TestChatGPTConversationStaysPastFiveMinutes(t *testing.T) {
+	provider.ForgetReorders() // an earlier test's, which clocks put back below are before
 	chatgpt := func(user string) candidate {
 		return candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: user}}, model: "gpt-6-sol", rest: "codex"}
 	}

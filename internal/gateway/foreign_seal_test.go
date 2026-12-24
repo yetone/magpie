@@ -877,6 +877,9 @@ func TestForeignSealedItemsAfterAColdSwitch(t *testing.T) {
 				if on.model == "group/g" {
 					refusalGroup(t, "codex/gpt-5.5")
 				}
+				// the conversation's clock goes back two hours below: the
+				// routing was chosen before it began, not since
+				provider.ForgetReorders()
 				s := New()
 
 				// acct-1's safety filter refuses the first turn, so acct-2

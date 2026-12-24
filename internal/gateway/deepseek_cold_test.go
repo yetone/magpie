@@ -16,6 +16,7 @@ import (
 // conversation to the other key, which read none of it from cache.
 // Another vendor's key is cold at five minutes as before.
 func TestDeepSeekConversationStaysPastFiveMinutes(t *testing.T) {
+	provider.ForgetReorders() // an earlier test's, which clocks put back below are before
 	deepseek := func(key string) candidate {
 		return candidate{p: provider.Provider{ID: "deepseek", Key: key, Chat: "https://api.deepseek.com/v1", Anthropic: "https://api.deepseek.com/anthropic"}, model: "deepseek-v4-pro", rest: "deepseek"}
 	}

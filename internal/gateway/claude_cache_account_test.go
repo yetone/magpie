@@ -69,6 +69,9 @@ func TestClaudeConversationKeepsItsAccountsCache(t *testing.T) {
 	if err := provider.Save(*p); err != nil {
 		t.Fatal(err)
 	}
+	// the conversation's clock goes back below: the routing was chosen
+	// before it began, not since
+	provider.ForgetReorders()
 	s := New()
 	t.Cleanup(s.subscription.abortAll)
 	h := s.Handler()
