@@ -84,7 +84,6 @@ func TestZhipuImageRefusalWords(t *testing.T) {
 		escaped:            true,
 		`{"error":{"message":"messages: field required"}}`:                 false,
 		`{"error":{"message":"messages[1210].content: must have a role"}}`: false,
-		`{"error":{"message":"Invalid API key"}}`:                          false,
 		// Z.ai's other 1210, its word for a model that always thinks
 		// (TestAnthropicPassthroughModelThatAlwaysThinks): the bare code,
 		// without the double brackets or the picture's words, is none of
@@ -102,6 +101,15 @@ func TestZhipuImageRefusalWords(t *testing.T) {
 		if got := retryable(400, []byte(b)); got != again {
 			t.Errorf("retryable(400, %s) = %v, want %v", b, got, again)
 		}
+	}
+	// a refused key is not about the picture, though it goes on to the next
+	// one too (keyRefused)
+	key := []byte(`{"error":{"message":"Invalid API key"}}`)
+	if zhipuImageRefusal.Match(wordsOf(key)) || shapeRefused(400, key) {
+		t.Errorf("%s is read as a refused picture", key)
+	}
+	if !retryable(400, key) {
+		t.Errorf("retryable(400, %s) = false, want true: the next key is asked", key)
 	}
 }
 
