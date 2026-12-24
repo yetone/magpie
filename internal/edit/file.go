@@ -161,14 +161,15 @@ func Filtered(f func(path string, data []byte) []byte, fn func() error) error {
 // written, temp files earlier writes of path left behind go, see
 // steady.RemoveStaleTemps.
 func WriteAtomic(path string, data []byte) error {
-	_, err := writeReap(path, data)
+	_, err := writeReap(path, data, false)
 	return err
 }
 
 // writeReap is WriteAtomic, returning what the file is to hold: data as
-// keepBOM and Filtered leave it.
-func writeReap(path string, data []byte) ([]byte, error) {
-	path, held, wrote, err := writeAtomic(path, data)
+// keepBOM and Filtered leave it. With private, a file and a folder this
+// makes are their user's alone (Private).
+func writeReap(path string, data []byte, private bool) ([]byte, error) {
+	path, held, wrote, err := writeAtomic(path, data, private)
 	if wrote {
 		steady.RemoveStaleTemps(path)
 	}
@@ -184,7 +185,7 @@ type Batch struct{ written []string }
 
 // WriteAtomic writes path as WriteAtomic does, leaving the reaping to Reap.
 func (b *Batch) WriteAtomic(path string, data []byte) error {
-	path, _, wrote, err := writeAtomic(path, data)
+	path, _, wrote, err := writeAtomic(path, data, false)
 	if wrote {
 		b.written = append(b.written, path)
 	}
@@ -203,7 +204,7 @@ func (b *Batch) Reap() {
 // rename puts the written temp file in place; a test stands in for it.
 var rename = steady.Rename
 
-func writeAtomic(path string, data []byte) (string, []byte, bool, error) {
+func writeAtomic(path string, data []byte, private bool) (string, []byte, bool, error) {
 	if d := draftOf(path); d != nil {
 		d.write(data)
 		return path, data, false, nil
@@ -244,7 +245,10 @@ func writeAtomic(path string, data []byte) (string, []byte, bool, error) {
 			return path, data, false, err
 		}
 	}
-	mode := fs.FileMode(0o644)
+	mode, dirMode := fs.FileMode(0o644), fs.FileMode(0o755)
+	if private {
+		mode, dirMode = 0o600, 0o700
+	}
 	st, statErr := os.Stat(path)
 	if statErr == nil {
 		mode = st.Mode().Perm()
@@ -257,7 +261,7 @@ func writeAtomic(path string, data []byte) (string, []byte, bool, error) {
 			return path, data, false, err
 		}
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return path, data, false, err
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")

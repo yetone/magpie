@@ -141,7 +141,10 @@ func changeOf(path string, d *draft) (*change, error) {
 func (c *change) make(path string, d *draft) (err error) {
 	switch {
 	case d.there:
-		c.wrote, err = writeReap(path, d.data)
+		if d.private && !c.was {
+			Private(path) // a change made within another
+		}
+		c.wrote, err = writeReap(path, d.data, d.private)
 	case d.name:
 		err = RemoveName(path)
 	default:
@@ -263,6 +266,15 @@ func Gone(path string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
+// Private keeps file, one of Once's, to its user when the change makes it:
+// it and a folder made for it are the user's alone to read, as an app keeps
+// the file it puts a key in. One that is there keeps its mode.
+func Private(file string) {
+	if d := draftOf(file); d != nil {
+		d.private = true
+	}
+}
+
 // draftMark begins the folder of every file Once edits in memory, and no
 // folder's on a disk: no system takes a NUL in a path.
 const draftMark = "\x00once-"
@@ -279,9 +291,11 @@ type draft struct {
 	data   []byte // and as the edits leave it, read only too
 	there  bool   // the file is one, with or without text
 	edited bool
-	last   bool           // removed, and after the others are written (RemoveLast)
-	name   bool           // removed by its name (RemoveName)
-	parsed map[string]any // what readKept made of data, by kind
+
+	last    bool           // removed, and after the others are written (RemoveLast)
+	name    bool           // removed by its name (RemoveName)
+	private bool           // its user's alone when it is made (Private)
+	parsed  map[string]any // what readKept made of data, by kind
 }
 
 // draftOf is the draft path names, nil for a file on the disk.

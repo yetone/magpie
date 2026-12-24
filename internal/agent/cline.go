@@ -40,7 +40,6 @@ package agent
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -58,6 +57,10 @@ func cline(home string) *Agent { return clineIn(here(home)) }
 // wsl.go), where CLINE_DIR and CLINE_DATA_DIR aren't read and its provider
 // names the gateway as the distro reaches it, with the key it takes from
 // there.
+//
+// Each change is one write of each file: the models, the extension's state
+// and its key before providers.json, whose lastUsedProvider goes by them,
+// and Disconnect the other way round.
 func clineIn(at place) *Agent {
 	dir := at.getenv("CLINE_DIR")
 	if dir == "" {
@@ -70,7 +73,17 @@ func clineIn(at place) *Agent {
 	path := filepath.Join(data, "settings", "providers.json")
 	models := filepath.Join(data, "settings", "models.json")
 	state, secrets := filepath.Join(data, "globalState.json"), filepath.Join(data, "secrets.json")
-	key := "cline:" + path + ":"
+	return inTurn(at, func(at place, files []string) *Agent {
+		return clineOn(at, dir, data, files[3], files[0], files[1], files[2])
+	}, models, state, secrets, path)
+}
+
+// clineOn is Cline on its providers.json at path, the models.json beside
+// it, and the extension's state and secrets: the files, or their text in
+// memory while a change to them is made (oneWrite).
+func clineOn(at place, dir, data, path, models, state, secrets string) *Agent {
+	stash, unstash := at.stash, at.unstash
+	key := "cline:" + at.real(path) + ":"
 	slot := "providers." + clineSlot
 	get := func(k string) string { v, _ := edit.GetJSON(path, k); return v }
 	inUse := func() string { return get("lastUsedProvider") }
@@ -86,7 +99,7 @@ func clineIn(at place) *Agent {
 	// wireState points the extension's state, when there is one, at model
 	// on magpie's openai-compatible
 	wireState := func(model string) error {
-		if _, err := os.Stat(state); err != nil {
+		if edit.Gone(state) {
 			return nil
 		}
 		if !stateOnMagpie() {
@@ -114,12 +127,12 @@ func clineIn(at place) *Agent {
 		if stated == "" && !stateOnMagpie() {
 			return nil
 		}
-		if _, err := os.Stat(state); err == nil {
+		if !edit.Gone(state) {
 			if err := clineRestore(state, saved); err != nil {
 				return err
 			}
 		}
-		if _, err := os.Stat(secrets); err != nil {
+		if edit.Gone(secrets) {
 			return nil
 		}
 		if secret != "" {
@@ -339,7 +352,7 @@ var clineStateKeys = []string{"actModeApiProvider", "planModeApiProvider", "actM
 // clineSnapshot is what path has of clineStateKeys, as a JSON object.
 func clineSnapshot(path string) string {
 	var all map[string]json.RawMessage
-	b, _ := os.ReadFile(path)
+	b, _ := edit.Read(path)
 	json.Unmarshal(b, &all)
 	m := map[string]json.RawMessage{}
 	for _, k := range clineStateKeys {
@@ -443,13 +456,11 @@ const providersEmpty = `{"version":1,"modes":{},"providers":{}}`
 // clineWrite sets kvs in a file of Cline's settings, which it keeps
 // private, made from empty when there is none.
 func clineWrite(path, empty string, kvs ...edit.KV) error {
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if edit.Gone(path) {
+		if err := edit.WriteAtomic(path, []byte(empty+"\n")); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, []byte(empty+"\n"), 0o600); err != nil {
-			return err
-		}
+		edit.Private(path)
 	}
 	return edit.SetJSON(path, kvs...)
 }

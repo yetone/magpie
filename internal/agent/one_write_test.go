@@ -24,7 +24,6 @@ var severalWrites = []string{
 	"antigravity",
 	"bub",
 	"claude-desktop",
-	"cline",
 	"deveco",
 	"ds-bot",
 	"dsh",

@@ -530,6 +530,49 @@ func TestOnceReadsWhatIsKept(t *testing.T) {
 	}
 }
 
+// A file marked Private is made for its user alone, with the folder it
+// needs, and one that is there keeps its mode.
+func TestOncePrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no such modes there")
+	}
+	home := t.TempDir()
+	mode := func(p string) os.FileMode {
+		t.Helper()
+		st, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Mode().Perm()
+	}
+	set := func(file string) error {
+		defer Private(file)
+		return SetJSON(file, KV{Path: "key", Value: "k"})
+	}
+	alone, inner, open := filepath.Join(home, "a", "s.json"), filepath.Join(home, "b", "s.json"), filepath.Join(home, "c.json")
+	if err := os.WriteFile(open, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range []error{
+		Once(alone, set),
+		Once(inner, func(file string) error { return Once(file, set) }),
+		Once(open, set),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, want := range map[string]os.FileMode{
+		alone: 0o600, filepath.Dir(alone): 0o700,
+		inner: 0o600, filepath.Dir(inner): 0o700,
+		open: 0o644,
+	} {
+		if got := mode(p); got != want {
+			t.Errorf("%s is %o, want %o", p, got, want)
+		}
+	}
+}
+
 // A change whose last file can't be written is taken back out of the ones
 // written before it, each only while it says exactly what it was given: one
 // another app wrote meanwhile stays as that app left it, told as such, and
