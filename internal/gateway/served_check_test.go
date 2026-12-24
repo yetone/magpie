@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -270,7 +271,7 @@ func TestCheckServedAsksEachAccount(t *testing.T) {
 	provider.CodexBase = up.URL + "/backend-api/codex"
 	t.Cleanup(func() { provider.CodexBase = was })
 
-	res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+	res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 	if len(res.Accounts) != 3 {
 		t.Fatalf("%+v", res)
 	}
@@ -295,5 +296,82 @@ func TestCheckServedAsksEachAccount(t *testing.T) {
 		if ms[0] != "gpt-5.5" {
 			t.Fatalf("asked %v", asked)
 		}
+	}
+}
+
+// Only the accounts picked are asked, each at the level picked, which is
+// what tells a level that answers as another model from one that doesn't
+// (噜噜噜~ on Discord: "low-high都会路由到5.6luna，xhigh正常"). One picked out of
+// several is told as one alone is: by the backend's word, said or not. An
+// account that is off isn't asked, picked or not.
+func TestCheckServedPickedAccountsAndLevel(t *testing.T) {
+	codexSignedIn(t, "spare@example.com", "third@example.com", "off@example.com")
+	if err := provider.SetLoginOn("codex", "off@example.com", false); err != nil {
+		t.Fatal(err)
+	}
+	type call struct{ acct, effort string }
+	var mu sync.Mutex
+	var asked []call
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		c := call{r.Header.Get("chatgpt-account-id"), gjson.GetBytes(b, "reasoning.effort").String()}
+		mu.Lock()
+		asked = append(asked, c)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("openai-model", "gpt-5.5")
+		if c.effort == "low" {
+			w.Header().Set("openai-model", "gpt-5.2")
+		}
+		io.WriteString(w, sse(
+			`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
+			`data: {"type":"response.output_text.delta","delta":"`+countTo40()+`"}`,
+			`data: {"type":"response.completed","response":{"id":"r1","model":"gpt-5.5","usage":{"input_tokens":20,"output_tokens":120}}}`))
+	}))
+	t.Cleanup(up.Close)
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	t.Cleanup(func() { provider.CodexBase = was })
+
+	for _, c := range []struct {
+		name, effort string
+		pick         []string
+		asked        []call
+		lone, moved  bool
+	}{
+		{name: "two at low", effort: "low", pick: []string{"Spare@example.com", "third@example.com", "off@example.com"},
+			asked: []call{{"acct-2", "low"}, {"acct-3", "low"}}, moved: true},
+		{name: "two at xhigh", effort: "xhigh", pick: []string{"spare@example.com", "third@example.com"},
+			asked: []call{{"acct-2", "xhigh"}, {"acct-3", "xhigh"}}},
+		{name: "one of three", effort: "low", pick: []string{"third@example.com"},
+			asked: []call{{"acct-3", "low"}}, lone: true, moved: true},
+		{name: "one of three, as asked", effort: "high", pick: []string{"third@example.com"},
+			asked: []call{{"acct-3", "high"}}, lone: true},
+		{name: "only one that is off", pick: []string{"off@example.com"}},
+		{name: "none", pick: []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			mu.Lock()
+			asked = nil
+			mu.Unlock()
+			res := New().CheckServed(context.Background(), "codex", "gpt-5.5", c.effort, c.pick)
+			mu.Lock()
+			defer mu.Unlock()
+			slices.SortFunc(asked, func(a, b call) int { return strings.Compare(a.acct, b.acct) })
+			if !slices.Equal(asked, c.asked) {
+				t.Fatalf("asked %v, want %v", asked, c.asked)
+			}
+			if len(res.Accounts) != len(c.asked) || res.Lone != c.lone || res.Effort != c.effort {
+				t.Fatalf("%+v", res)
+			}
+			for _, a := range res.Accounts {
+				if !a.OK || a.Moved != c.moved {
+					t.Errorf("%+v", a)
+				}
+				if named := a.Named != ""; named != c.lone {
+					t.Errorf("named %q, lone %v", a.Named, c.lone)
+				}
+			}
+		})
 	}
 }

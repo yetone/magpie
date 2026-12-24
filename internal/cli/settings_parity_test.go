@@ -448,7 +448,7 @@ var notYet = map[string]string{
 	"POST /api/settings/update-skip":             S2, // api.go
 	"POST /api/settings/workbuddy-checkin":       S2, // api.go
 	"POST /api/served/stats":                     P,  // servedcheck.go: which model answered each account, the marks on its row
-	"POST /api/served/check":                     P,  // servedcheck.go: a small count check on every account that is on, from a model's menu
+	"POST /api/served/check":                     P,  // servedcheck.go: a small count check on the accounts picked of those that are on, at a level picked, from a model's menu
 	"POST /api/usage/arrange":                    W,  // api.go
 	"POST /api/warm-all":                         A,  // api.go: All accounts warms every account in use (5bd41301b)
 	"POST /api/warm-now":                         A,  // api.go

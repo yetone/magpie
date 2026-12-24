@@ -4282,6 +4282,11 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 .acct-tests .pm-note .tdot.bad { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
 .acct-tests .pm-note .tdot.wait { animation: tdot 1s ease-in-out infinite alternate; }
 .acct-tests .pm-note .tdot.warn { background: var(--amber); }
+/* the level a check asks at, over the accounts it asks (servedcheck.js) */
+.served-pick .sp-level { display: flex; align-items: center; gap: 8px; padding: 2px 8px 6px; }
+.served-pick .sp-word { flex: none; font-size: 11px; color: var(--muted); }
+.served-pick .segs { flex-wrap: wrap; min-width: 0; }
+.served-pick .segs .opt { height: 20px; padding: 0 8px; font-size: 11px; }
 .acct-tests .pm-why { display: block; padding-left: 11px; font-size: 11px; line-height: 15px; color: var(--muted); }
 /* an account the backend said another model answered, or far off the
    others' speed (servedcheck.js): a dot and a word, the reason in its title */

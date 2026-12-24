@@ -209,20 +209,24 @@ var relayCheckTools = json.RawMessage(`[{"type":"function","function":{"name":"g
 // gateway and reads its reply: the text, or the tool calls as
 // name(arguments), and the last answered try's usage record.
 func (s *Server) relayCall(ctx context.Context, ref, prompt string, tools bool) RelayPart {
-	p, _ := s.relayCallRec(ctx, ref, prompt, tools, "", nil)
+	p, _ := s.relayCallRec(ctx, ref, prompt, "", tools, "", nil)
 	return p
 }
 
 // relayCallRec is relayCall pinned to the account pin names
 // (AccountHeader), none for "", with the answered try's record, nil for
-// none. hear, nil for none, hears the top_p its reply names.
-func (s *Server) relayCallRec(ctx context.Context, ref, prompt string, tools bool, pin string, hear *topPHearing) (RelayPart, *usage.Record) {
+// none. effort is the level it asks for, "" for the model's own default.
+// hear, nil for none, hears the top_p its reply names.
+func (s *Server) relayCallRec(ctx context.Context, ref, prompt, effort string, tools bool, pin string, hear *topPHearing) (RelayPart, *usage.Record) {
 	var p RelayPart
 	body := map[string]any{
 		"model":      ref,
 		"stream":     true,
-		"max_tokens": 400,
+		"max_tokens": replyRoom(400, effort),
 		"messages":   []map[string]string{{"role": "user", "content": prompt}},
+	}
+	if effort != "" {
+		body["reasoning_effort"] = effort
 	}
 	if tools {
 		body["tools"] = relayCheckTools

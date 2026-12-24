@@ -27,9 +27,13 @@ func handleServedStats(rw http.ResponseWriter, r *http.Request) {
 }
 
 // handleServedCheck asks one model once on each of a provider's
-// accounts (gateway.CheckServed), only when the user picks it.
+// accounts, or on those picked, at the level picked
+// (gateway.CheckServed), only when the user asks for it.
 func handleServedCheck(rw http.ResponseWriter, r *http.Request) {
-	var in struct{ Provider, Model string }
+	var in struct {
+		Provider, Model, Effort string
+		Accounts                []string // left out for every one on
+	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		fail(rw, err)
 		return
@@ -43,7 +47,7 @@ func handleServedCheck(rw http.ResponseWriter, r *http.Request) {
 		fail(rw, errors.New("Another magpie serves the gateway: check there"))
 		return
 	}
-	writeJSON(rw, gw.CheckServed(r.Context(), in.Provider, in.Model))
+	writeJSON(rw, gw.CheckServed(r.Context(), in.Provider, in.Model, in.Effort, in.Accounts))
 }
 
 // servedCheckable is how many of p's accounts a check asks, those on

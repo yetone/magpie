@@ -69,7 +69,7 @@ func TestCheckServedOneAccount(t *testing.T) {
 			provider.CodexBase = up.URL + "/backend-api/codex"
 			t.Cleanup(func() { provider.CodexBase = was })
 
-			res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+			res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 			if len(res.Accounts) != 1 {
 				t.Fatalf("%+v", res)
 			}
@@ -132,7 +132,7 @@ func TestCheckServedTwoAccountsByTheRecord(t *testing.T) {
 			was := provider.CodexBase
 			provider.CodexBase = up.URL + "/backend-api/codex"
 			t.Cleanup(func() { provider.CodexBase = was })
-			res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+			res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 			if len(res.Accounts) != 2 {
 				t.Fatalf("%+v", res)
 			}
@@ -168,7 +168,7 @@ func TestCheckServedOneAccountOverTheSocket(t *testing.T) {
 	was := provider.CodexBase
 	provider.CodexBase = up.URL + "/backend-api/codex"
 	t.Cleanup(func() { provider.CodexBase = was })
-	res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+	res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 	if posts, sockets := f.counts(); posts != 0 || sockets != 1 {
 		t.Fatalf("%d posts, %d sockets", posts, sockets)
 	}

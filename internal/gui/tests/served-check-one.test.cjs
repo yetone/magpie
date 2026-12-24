@@ -53,7 +53,7 @@ function serve(lang, seen, now) {
     if (url.pathname === "/api/served/check") {
       seen.push(route.request().postDataJSON());
       await new Promise((r) => { now.go = r; });
-      return json({ provider: "codex", model: MODEL, accounts: [{ account: USER, id: "x0", ms: 2400, tps: 58, output: 120, top_p: 0.98, ...answers[now.answer] }] });
+      return json({ provider: "codex", model: MODEL, lone: true, accounts: [{ account: USER, id: "x0", ms: 2400, tps: 58, output: 120, top_p: 0.98, ...answers[now.answer] }] });
     }
     if (url.pathname === "/api/provider/test") { seen.push("test"); return json({ results: [] }); }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -110,8 +110,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await menu.getByRole("menuitem", { name: await tr("Check which model answers"), exact: true }).click();
           await list.waitFor();
           assert.equal(await list.locator(".pm-head").textContent(), MODEL);
-          assert.deepEqual(await list.locator(".pm-name").allTextContents(), [USER]);
-          assert.equal(await list.locator(".pm-note").textContent(), await tr("Testing…"));
+          assert.deepEqual(await list.locator(".pm-name").allTextContents(), [USER, await tr("Check again")]);
+          assert.equal(await list.locator(".pm-note").first().textContent(), await tr("Testing…"));
           for (const end = Date.now() + 8000; !now.go && Date.now() < end;) await page.waitForTimeout(20);
         };
         await chip.waitFor();
@@ -130,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await ask(answer);
           now.go();
           await list.locator(".pm-note .tdot:not(.wait)").waitFor();
-          assert.equal(await list.locator(".pm-note").textContent(), says, answer);
+          assert.equal(await list.locator(".pm-note").first().textContent(), says, answer);
           assert.equal((await list.locator(".pm-note .tdot").getAttribute("class")).trim(), dot, answer + "'s dot");
           assert.deepEqual(await list.locator(".pm-why").allTextContents(), why, answer);
           // no all-clear, no speed, no time, no top_p

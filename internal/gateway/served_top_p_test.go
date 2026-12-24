@@ -107,7 +107,7 @@ func TestCheckServedSaysAnotherTopP(t *testing.T) {
 			spares := []string{"spare@example.com", "third@example.com"}
 			codexSignedIn(t, spares[:len(c.says)-1]...)
 			asked := topPBackend(t, c.says)
-			res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+			res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 			if len(res.Accounts) != len(c.says) || len(asked()) != len(c.says) {
 				t.Fatalf("%d accounts, %d requests, want %d", len(res.Accounts), len(asked()), len(c.says))
 			}
@@ -138,7 +138,7 @@ func TestCheckServedTopPOverTheSocket(t *testing.T) {
 	was := provider.CodexBase
 	provider.CodexBase = up.URL + "/backend-api/codex"
 	t.Cleanup(func() { provider.CodexBase = was })
-	res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+	res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 	if posts, sockets := f.counts(); posts != 0 || sockets != 3 {
 		t.Fatalf("%d posts, %d sockets", posts, sockets)
 	}
@@ -157,7 +157,7 @@ func TestCheckServedNotWhereTheRequestNamesTopP(t *testing.T) {
 	}
 	provider.ForgetAccounts()
 	asked := topPBackend(t, map[string]string{"acct-1": "1.0", "acct-2": "0.98", "acct-3": "1.0"})
-	res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+	res := New().CheckServed(context.Background(), "codex", "gpt-5.5", "", nil)
 	for _, b := range asked() {
 		if gjson.Get(b, "top_p").Num != 0.98 {
 			t.Fatalf("sent without the user's top_p: %s", b)
@@ -252,7 +252,7 @@ func TestTopPHeard(t *testing.T) {
 func TestTopPOnlyTheChatGPTBackends(t *testing.T) {
 	setup(t, provider.Responses, &fake{t: t, reply: topPStream("m1", "pong", "0.98"), ctype: "text/event-stream"})
 	hear := &topPHearing{}
-	part, rec := New().relayCallRec(context.Background(), "fake/m1", "ping", false, "", hear)
+	part, rec := New().relayCallRec(context.Background(), "fake/m1", "ping", "", false, "", hear)
 	if !part.OK || rec == nil || rec.Provider != "fake" {
 		t.Fatalf("%+v %+v", part, rec)
 	}

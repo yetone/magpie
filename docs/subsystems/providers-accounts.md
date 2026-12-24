@@ -1539,6 +1539,13 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
     a translated call has no word of. Its time and speed are given, with
     `unlike` when it is 1.5x off the others' median. A slow right answer
     is told as slow, never as another model.
+    Which accounts are asked and at what thinking level is picked in the
+    menu first (`accounts`, `effort`; 噜噜噜~ on Discord): all that are on,
+    at the model's default, until then. One that is off is never asked.
+    `max_tokens` grows with the level (`replyRoom`), so its thinking
+    doesn't use up the answer's room. One ChatGPT account picked of
+    several has no other answer to be set beside, so it is told as a
+    lone one is, below (`lone`).
   - The check also compares the `top_p` its replies name (zyh6036 on X,
     #9435, after ninehills/codex-probe;
     [`served_top_p.go`](../../internal/gateway/served_top_p.go)). The
@@ -1589,7 +1596,8 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
     `TestServedHeaderOnlyTheChatGPTBackends`,
     `TestKeptSocketModelNotSaidOfAnotherModel`, `TestServedStatsVerdicts`,
     `TestServedCheckUnlikeOthers`, `TestCheckServedAsksEachAccount`,
-    `TestServedCheckOffered`, `TestCheckServedOneAccount`,
+    `TestServedCheckOffered`, `TestCheckServedPickedAccountsAndLevel`,
+    `TestCheckServedOneAccount`,
     `TestCheckServedTwoAccountsByTheRecord`,
     `TestCheckServedOneAccountOverTheSocket`,
     `TestServedStatsOneAccount`,
