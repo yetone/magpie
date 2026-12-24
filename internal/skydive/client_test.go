@@ -260,9 +260,9 @@ func TestClientUsagePause(t *testing.T) {
 // words are sent.
 func TestClientPausedWhileConnecting(t *testing.T) {
 	d := newDuo(t)
-	d.used(70)
 	d.order(Order{Do: "start", Config: &Config{}})
 	d.order(Order{Do: "text", Text: "tidy the desktop"})
+	d.used(70) // now: words said once the pause shows are to go on
 	d.state(Paused, "usage")
 	d.until("the answer", d.wire.answered)
 	d.wire.on.Message([]byte(`{"type":"session.created","session":{"id":"s"}}`))
@@ -273,6 +273,37 @@ func TestClientPausedWhileConnecting(t *testing.T) {
 	d.order(Order{Do: "resume"})
 	d.state(Working, "")
 	d.until("the words", func() bool { return d.wire.texts() == "tidy the desktop" })
+}
+
+// What the user does as the pause is on its way, and they can't have seen it,
+// doesn't call it off.
+func TestClientPauseOnItsWay(t *testing.T) {
+	for name, o := range map[string]Order{
+		"words":     {Do: "text", Text: "tidy the desktop"},
+		"the voice": {Do: "voice", On: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDuo(t)
+			d.up()
+			d.Client.mu.Lock()
+			d.take(70)
+			err := d.do(o)
+			d.Client.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.state(Paused, "usage")
+			time.Sleep(20 * time.Millisecond)
+			if s, v := d.wire.texts(), d.View(); s != "" || v.State != Paused || v.Reason != "usage" {
+				t.Fatalf("sent %q, %+v", s, v)
+			}
+			d.order(Order{Do: "resume"}) // that is seen
+			d.until("on again", func() bool { return d.View().State != Paused })
+			if o.Text != "" {
+				d.until("the words", func() bool { return d.wire.texts() == o.Text })
+			}
+		})
+	}
 }
 
 // shuts has the model's side end the session as ChatGPT does one it has seen
@@ -370,9 +401,9 @@ func TestClientPausedTooLong(t *testing.T) {
 // What was typed and never told, as the pause came first, is told as it is.
 func TestClientPausedUntold(t *testing.T) {
 	d := newDuo(t)
-	d.used(70)
 	d.order(Order{Do: "start", Config: &Config{Speed: Fast}})
 	d.order(Order{Do: "text", Text: "tidy the desktop"})
+	d.used(70) // now: words said once the pause shows are to go on
 	d.state(Paused, "usage")
 	d.again(1)
 	d.order(Order{Do: "speed", Speed: Deliberate})

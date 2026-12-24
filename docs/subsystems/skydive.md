@@ -428,7 +428,9 @@ other is asked, and the window says to choose another.
 - The session ends when the Mac is locked, sleeps or goes to another user
   (`Away`).
 - At half of the account's fuller window it is paused until the user says to
-  go on (`usagePause`).
+  go on (`usagePause`). What they do before the pause shows doesn't call it
+  off: words wait, and the voice is paused again (`Client.pausing`,
+  `TestClientPauseOnItsWay`).
 - One that waits is ended: 1 minute with the window hidden, 5 with it shown,
   10 while it listens or is paused (`skydiveIdle`). The engine's process stays
   1 minute with no session.
