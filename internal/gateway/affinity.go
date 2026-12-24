@@ -155,8 +155,13 @@ type Affinity struct {
 	// answered the last turn, and routing puts another first now),
 	// "share" (routed by weight, the one that answered it has run more
 	// than weightSlack requests further over its share than the round's
-	// pick, at a new turn: weightedAhead).
+	// pick, at a new turn: weightedAhead), "compacted" (it goes on from a
+	// plain summary, and stays on the ChatGPT account it is on where
+	// routing would have put another first: stayCompacted).
 	Why string `json:"why"`
+	// compacted: it goes on from a plain summary on the ChatGPT account
+	// put first, whatever Why it is there for (stayCompacted)
+	compacted bool
 	// pin is the account the gone one named by X-Magpie-Account, for the
 	// refusal of a strict group set to refuse it (goneError)
 	pin string
@@ -175,7 +180,8 @@ type Affinity struct {
 	LeadModel string `json:"leadModel,omitempty"`
 	// Forked is, for Why "strict", that the conversation is a fork of
 	// another nobody had answered under its own id yet, kept on the
-	// account the one it branched from is on (forkOf)
+	// account the one it branched from is on (forkOf); for "compacted",
+	// that it is the summary of another, on that one's account
 	Forked bool `json:"forked,omitempty"`
 }
 
@@ -2287,9 +2293,10 @@ func keptAgain(aff *Affinity, c candidate, hw *holdWriter, asked bool) (time.Dur
 
 // staysWithin keeps a tool-result request on the account holding its turn
 // while its lane is full (#9058). QueueWait still bounds that wait; a new
-// turn or a candidate reached after a failure gives way as before.
+// turn or a candidate reached after a failure gives way as before, but for
+// a conversation that goes on from a plain summary (stayCompacted).
 func staysWithin(aff *Affinity, c candidate) bool {
-	return aff != nil && aff.Kept && aff.Within && c.rest == aff.Last
+	return aff != nil && aff.Kept && (aff.Within || aff.compacted) && c.rest == aff.Last
 }
 
 // cacheHolds says whether what the conversation has cached would keep it

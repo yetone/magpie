@@ -1,0 +1,79 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+// A conversation that goes on from a plain-text summary stays on its
+// ChatGPT account where routing would have moved it (stayCompacted, why
+// "compacted"), and the Routing page says so; one that carries another
+// conversation's summary (forked) is said to go where that one is.
+const words = {
+  en: [["compacted into a plain-text summary", "another ChatGPT account"], ["the conversation this one came from", "the same ChatGPT account"]],
+  zh: [["已压缩成纯文字摘要", "另一个 ChatGPT 账号"], ["它所来自的会话", "同一个 ChatGPT 账号"]],
+  "zh-TW": [["已壓縮成純文字摘要", "另一個 ChatGPT 帳號"], ["它所來自的會話", "同一個 ChatGPT 帳號"]],
+  ja: [["プレーンテキストの要約", "別の ChatGPT アカウント"], ["元の会話", "同じ ChatGPT アカウント"]],
+  de: [["Klartext-Zusammenfassung", "anderes ChatGPT-Konto"], ["aus der diese stammt", "demselben ChatGPT-Konto"]],
+  ko: [["일반 텍스트 요약", "다른 ChatGPT 계정"], ["원래 대화", "같은 ChatGPT 계정"]],
+};
+
+function routes(now, forked) {
+  const time = new Date(now.getTime() - 5000).toISOString();
+  const at = new Date(now.getTime() - 65000).toISOString();
+  const a = { id: "codex@a", provider: "codex", name: "Codex", kind: "account", who: "a@example.com", model: "gpt-5.5" };
+  const b = { id: "codex@b", provider: "codex", name: "Codex", kind: "account", who: "b@example.com", model: "gpt-5.5" };
+  return [{ id: 1, seq: 1, time, agent: "codex", model: "codex/gpt-5.5", provider: "codex", order: [b, a], done: true, status: 200, ms: 20,
+    affinity: { mode: "", turn: 3, last: "codex@b", lastTurn: 2, at, cacheRead: 0, cacheWrite: 70, kept: true, why: "compacted", ...(forked ? { forked: true } : {}) },
+    tries: [{ id: b.id, model: "gpt-5.5", start: time, done: true, status: 200, ms: 20 }] }];
+}
+
+function serve(lang, getRoutes, now) {
+  const assets = path.resolve(__dirname, "../assets");
+  return async (route) => {
+    const url = new URL(route.request().url());
+    const json = (data) => route.fulfill({ json: data });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs={lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window={};" });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
+    if (url.pathname === "/api/gateway/trace") {
+      if (url.searchParams.has("wait")) return;
+      return json({ mine: true, now: now.toISOString(), seq: 1, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: getRoutes() });
+    }
+    if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
+    if (url.pathname === "/api/groups") return json({ groups: [] });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
+    if (url.pathname.startsWith("/api/")) return json({});
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" }[path.extname(file)];
+    await route.fulfill({ body: await fs.readFile(file).catch(() => ""), contentType });
+  };
+}
+
+for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"]) {
+  for (const width of [1100, 420]) {
+    for (const lang of Object.keys(words)) {
+      test(`${engine} ${width} ${lang}: affinity says a compacted conversation stays on its account`, async (t) => {
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        t.after(() => browser.close());
+        for (const forked of [false, true]) {
+          const page = await browser.newPage({ viewport: { width, height: 900 } });
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          const now = new Date();
+          await page.route("**/*", serve(lang, () => routes(now, forked), now));
+          await page.goto("http://magpie.test/?view=routing");
+          await page.waitForFunction(() => /\d/.test(document.body.innerText) && document.querySelector(".rt-cap")?.textContent);
+          const text = await page.evaluate(() => document.body.innerText + "\n" + document.querySelector(".rt-cap").textContent);
+          for (const w of words[lang][+forked]) assert.ok(text.includes(w), `${w} not in\n${text}`);
+          assert.ok(text.includes("b@example.com"), text);
+          assert.doesNotMatch(text, /\{who\}/);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+          assert.deepEqual(errors, []);
+          await page.close();
+        }
+      });
+    }
+  }
+}
