@@ -233,6 +233,8 @@ func TestDeepSeekFetchParallelServerBlockOrder(t *testing.T) {
 		},
 	}
 
+	// the page is public: asked of the test, not of the network's DNS
+	answers(t, map[string][]string{"www.python.org": {"151.101.0.223"}})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
