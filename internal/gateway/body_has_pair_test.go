@@ -150,38 +150,50 @@ func TestHeldIndexOnce(t *testing.T) {
 	at := func() (int, bool) {
 		heldBodies.Lock()
 		defer heldBodies.Unlock()
-		v, ok := heldBodies.at[&body[0]][`"tools"`]
+		s := heldBodies.seen[&body[0]]
+		if s == nil {
+			return 0, false
+		}
+		v, ok := s.at[`"tools"`]
 		return v, ok
 	}
-	if got := heldIndex(body, `"tools"`); got != want {
+	if got := bodyIndex(body, `"tools"`); got != want {
 		t.Fatalf("not held: %d, want %d", got, want)
 	}
 	if _, ok := at(); ok {
 		t.Fatal("kept for a body that isn't held")
 	}
 	release := holdBodyScoped(body, nil)
-	if got := heldIndex(body, `"tools"`); got != want {
+	if got := bodyIndex(body, `"tools"`); got != want {
 		t.Fatalf("held: %d, want %d", got, want)
 	}
 	if v, ok := at(); !ok || v != want {
 		t.Fatalf("kept %d %v, want %d", v, ok, want)
 	}
+	// a part asked first keeps nothing for the whole
+	part, role := body[len(body)/2:], `"role"`
+	if len(part) < validMemoMin || bodyIndex(part, role) != bytes.Index(part, []byte(role)) {
+		t.Fatal("the part's own place is wrong")
+	}
+	if got, want := bodyIndex(body, role), bytes.Index(body, []byte(role)); got != want {
+		t.Fatalf("after a part was asked: %d, want %d", got, want)
+	}
 	// a part of it is another body
-	if got := heldIndex(body[:want], `"tools"`); got != -1 {
+	if got := bodyIndex(body[:want], `"tools"`); got != -1 {
 		t.Errorf("found %d in the part before it", got)
 	}
 	// what is kept is what answers
 	heldBodies.Lock()
-	heldBodies.at[&body[0]][`"tools"`] = 7
+	heldBodies.seen[&body[0]].at[`"tools"`] = 7
 	heldBodies.Unlock()
-	if got := heldIndex(body, `"tools"`); got != 7 {
+	if got := bodyIndex(body, `"tools"`); got != 7 {
 		t.Errorf("looked for again: %d", got)
 	}
 	release()
 	if _, ok := at(); ok {
 		t.Error("still kept after the body was let go")
 	}
-	if got := heldIndex(body, `"tools"`); got != want {
+	if got := bodyIndex(body, `"tools"`); got != want {
 		t.Errorf("after: %d, want %d", got, want)
 	}
 }

@@ -14504,7 +14504,11 @@ func rewriteModelAndThinkingOffHeldCut(body []byte, model string, cuts modelCuts
 						vs := ke + 1
 						ve := len(out) - 1 - lead
 						shifted = append(shifted, memberSpan{k0: ks, k1: ke, v0: vs, v1: ve})
-						return out, holdBodyScoped(out, &heldLong{n: len(out), valid: true, members: shifted})
+						end := len(b) - 1
+						seen := seenAfter(body, out,
+							bodyEdit{at: idx, old: len(val), now: len(name)},
+							bodyEdit{at: end, old: len(body) - end, now: len(out) - end - len(name) + len(val)})
+						return out, holdBodyScoped(out, &heldLong{n: len(out), valid: true, members: shifted, seen: seen})
 					}
 				}
 			}
@@ -14574,7 +14578,8 @@ func rewriteModelWithLong(body []byte, model string, keepLong bool, cuts modelCu
 					out = append(out, body[idx+len(val):]...)
 					if keepLong {
 						shifted := shiftMembers(oldMembers, m.v0, len(val), len(name))
-						return out, &heldLong{n: len(out), valid: true, members: shifted}
+						seen := seenAfter(body, out, bodyEdit{at: idx, old: len(val), now: len(name)})
+						return out, &heldLong{n: len(out), valid: true, members: shifted, seen: seen}
 					}
 					return out, nil
 				}

@@ -760,7 +760,7 @@ var sealedWalk = inputItems
 // mayBeAgentMessage says raw, an input item, holds agent_message as it is
 // or a \u escape that could write one of its characters (mayEscapeASCII).
 func mayBeAgentMessage(raw []byte) bool {
-	return bytes.Contains(raw, agentMessageBytes) || mayEscapeASCII(raw)
+	return bodyHasBytes(raw, agentMessageBytes) || mayEscapeASCII(raw)
 }
 
 var agentMessageBytes = []byte("agent_message")

@@ -91,6 +91,9 @@ func maskJSONHits(ctx context.Context, m gwmw.Masker, body []byte) ([]byte, mask
 	began := time.Now()
 	defer noteRedacting(ctx)()
 	ctx, unread := masking.WithUnread(ctx)
+	if !bodyHas(body, "image/") && !bodyHas(body, `image\/`) {
+		ctx = masking.WithNoImages(ctx)
+	}
 	o, err := gwmw.Safely(func() out {
 		if t, ok := m.(gwmw.ContextTeller); ok {
 			b, hits := t.JSONHitsContext(ctx, body)

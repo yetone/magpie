@@ -26,7 +26,7 @@ import (
 // tools. A request with no message tools, or one that doesn't parse, is
 // as it came.
 func liftMessageTools(body []byte) []byte {
-	first := heldIndex(body, `"tools"`)
+	first := bodyIndex(body, `"tools"`)
 	if first < 0 {
 		return body
 	}

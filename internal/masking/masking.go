@@ -60,6 +60,15 @@ func WithRoute(ctx context.Context, route string) context.Context {
 	return context.WithValue(ctx, routeKey{}, route)
 }
 
+// WithNoImages is ctx for a body that says "image/" nowhere, as it is or
+// as image\/: the caller has looked, and it isn't looked through again for
+// the images it carries (redact.Images looks for the same).
+func WithNoImages(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noImagesKey{}, true)
+}
+
+type noImagesKey struct{}
+
 type forcedKey struct{}
 
 // WithForced is ctx for masking a request a gateway key holds to masking
@@ -496,7 +505,9 @@ func (Masker) JSONHitsContext(ctx context.Context, body []byte) ([]byte, []gwmw.
 		return body, nil
 	}
 	var hits []gwmw.Hit
-	body = images(body, o, settings.Shared(), &hits)
+	if ctx.Value(noImagesKey{}) == nil {
+		body = images(body, o, settings.Shared(), &hits)
+	}
 	o.Seen = told(&hits)
 	out, _ := redact.MaskJSON(body, o)
 	return out, hits

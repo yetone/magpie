@@ -61,17 +61,23 @@ func clientToolUseIDs(body []byte) *heldIDs {
 		return nil
 	}
 	var seen *heldIDs
+	// an id's block spells its kind as it is, unless the body escapes some
+	// letter; where the next one spelled so is says which messages, and
+	// which of their blocks, need reading
+	escaped := mayEscapeASCII(body)
+	kinds := cursorIn(msgs, bytesStr(toolUseType))
 	for mi := skipJSONSpace(msgs, 1); mi < len(msgs) && msgs[mi] != ']'; {
 		ms := mi
 		mi = skipJSONValue(msgs, mi)
 		el := msgs[ms:mi]
-		if len(el) > 0 && el[0] == '{' && (bytes.Contains(el, toolUseType) || mayEscapeASCII(el)) {
-			if content, ok := memberOf(el, "content"); ok && len(content) > 0 && content[0] == '[' && (bytes.Contains(content, toolUseType) || mayEscapeASCII(content)) {
+		if len(el) > 0 && el[0] == '{' && (escaped || kinds.in(ms, mi)) {
+			if content, ok := memberOf(el, "content"); ok && len(content) > 0 && content[0] == '[' {
+				at := startIn(msgs, content)
 				for bi := skipJSONSpace(content, 1); bi < len(content) && content[bi] != ']'; {
 					bs := bi
 					bi = skipJSONValue(content, bi)
 					b := content[bs:bi]
-					if len(b) > 0 && b[0] == '{' && (bytes.Contains(b, toolUseType) || mayEscapeASCII(b)) {
+					if len(b) > 0 && b[0] == '{' && (escaped || kinds.in(at+bs, at+bi)) {
 						var typ, id []byte
 						for ki := skipJSONSpace(b, 1); ki < len(b) && b[ki] != '}'; {
 							ks := ki

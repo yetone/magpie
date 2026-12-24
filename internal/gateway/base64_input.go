@@ -63,26 +63,34 @@ func stdBase64(s string) (string, bool) {
 // only there, and prose stops the look a word back. Its byte-by-byte walk
 // took ~2 ms of each 2 MB request (BenchmarkLargeRequest).
 func mayHoldOddBase64(body []byte) bool {
-	const least = 64
+	if s, whole := seenOf(body); whole {
+		return s.words.oddBase64
+	}
 	for i := 0; ; i++ {
 		q := bytes.IndexByte(body[i:], '"')
 		if q < 0 {
 			return false
 		}
 		i += q
-		start, odd := i, false
-		for start > 0 {
-			k := base64Class[body[start-1]]
-			if k == 0 {
-				break
-			}
-			odd = odd || k == 2
-			start--
-		}
-		if i-start >= least && (odd || (i-start)%4 != 0) {
+		if endsOddBase64(body[:i]) {
 			return true
 		}
 	}
+}
+
+// endsOddBase64 is whether s ends in such a run.
+func endsOddBase64(s []byte) bool {
+	start, odd := len(s), false
+	for start > 0 {
+		k := base64Class[s[start-1]]
+		if k == 0 {
+			break
+		}
+		odd = odd || k == 2
+		start--
+	}
+	n := len(s) - start
+	return n >= 64 && (odd || n%4 != 0)
 }
 
 // base64Class is 1 for a byte of standard base64 (with '='), 2 for one

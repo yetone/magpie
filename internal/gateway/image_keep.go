@@ -337,10 +337,26 @@ func hasSuffixASCIIFold(b []byte, lower string) bool {
 	return hasPrefixASCIIFold(b[len(b)-len(lower):], lower)
 }
 
+// picturedLead is whether s begins as imagePayload's do.
+func picturedLead(s []byte) bool {
+	if bytes.HasPrefix(s, []byte("data:")) {
+		return true
+	}
+	for _, m := range imageMagicBytes {
+		if bytes.HasPrefix(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
 // imagePayload is where a JSON string's picture base64 starts: after a
 // data:image/…;base64, head, or at 0 for bare base64 that starts as a
 // picture does. False for anything else.
 func imagePayload(s []byte) (int, bool) {
+	if !picturedLead(s) {
+		return 0, false
+	}
 	at := 0
 	if bytes.HasPrefix(s, []byte("data:")) {
 		comma := bytes.IndexByte(s, ',')
@@ -352,17 +368,6 @@ func imagePayload(s []byte) (int, bool) {
 			return 0, false
 		}
 		at = comma + 1
-	} else {
-		magic := false
-		for _, m := range imageMagicBytes {
-			if bytes.HasPrefix(s, m) {
-				magic = true
-				break
-			}
-		}
-		if !magic {
-			return 0, false
-		}
 	}
 	if len(s)-at < leanMin {
 		return 0, false
@@ -382,6 +387,9 @@ func imagePayload(s []byte) (int, bool) {
 // the body's shape is never changed. kept is the ids the lean body holds,
 // one a ref, for whoever keeps it to let go of (letGoImages).
 func leanImages(body []byte, keep bool) (lean []byte, kept []int64) {
+	if s, whole := seenOf(body); whole && !s.words.picture {
+		return body, nil
+	}
 	// the pieces kept and the refs between them, joined once their size
 	// is known: the lean body is kept a while (keepBody), so it holds
 	// no room past its own bytes

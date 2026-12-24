@@ -789,7 +789,9 @@ func thinkingOffWithLong(body []byte, keepLong bool) ([]byte, *heldLong) {
 		members := make([]memberSpan, len(oldMembers)+1)
 		copy(members, oldMembers)
 		members[len(oldMembers)] = memberSpan{k0: ks, k1: ke, v0: vs, v1: ve}
-		return out, &heldLong{n: len(out), valid: true, members: members}
+		end := len(b) - 1
+		seen := seenAfter(body, out, bodyEdit{at: end, old: len(body) - end, now: len(out) - end})
+		return out, &heldLong{n: len(out), valid: true, members: members, seen: seen}
 	}
 	return out, nil
 }

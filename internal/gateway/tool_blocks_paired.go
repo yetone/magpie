@@ -68,6 +68,14 @@ func messagesPairedFast(msgs []byte) bool {
 	answered := answeredStack[:0]
 	answeredCount := 0
 	ok := true
+	// where msgs next spells either kind of block; a letter of it may be
+	// escaped
+	escaped := mayEscapeASCII(msgs)
+	uses, results := cursorIn(msgs, bytesStr(toolUseType)), cursorIn(msgs, bytesStr(toolResultType))
+	spells := func(kinds *wordCursor, content []byte) bool {
+		at := startIn(msgs, content)
+		return escaped || kinds.in(at, at+len(content))
+	}
 	eachElement(msgs, func(el []byte) bool {
 		if len(el) == 0 || el[0] != '{' {
 			// matches pairedMessages' valid=false -> (nil, false)
@@ -100,7 +108,7 @@ func messagesPairedFast(msgs []byte) bool {
 			pending = pending[:0]
 			answered = answered[:0]
 			answeredCount = 0
-			if len(content) > 0 && content[0] == '[' && (bytes.Contains(content, toolUseType) || bytes.Contains(content, unicodeEsc)) {
+			if len(content) > 0 && content[0] == '[' && spells(&uses, content) {
 				called := false
 				eachElement(content, func(b []byte) bool {
 					typ, id, _ := blockIDBytes(b)
@@ -135,7 +143,7 @@ func messagesPairedFast(msgs []byte) bool {
 		}
 		// user or other turn
 		if len(content) > 0 && content[0] == '[' {
-			if len(pending) == 0 && !bytes.Contains(content, toolResultType) && !bytes.Contains(content, unicodeEsc) {
+			if len(pending) == 0 && !spells(&results, content) {
 				return true
 			}
 			sawRest := false
@@ -180,14 +188,7 @@ func messagesPairedFast(msgs []byte) bool {
 	return ok && answeredCount == len(pending)
 }
 
-var (
-	toolResultType = []byte(`"tool_result"`)
-	// Any \u sends a turn the long way here, not just mayEscapeASCII's:
-	// a turn is a few blocks, and walking them costs less than scanning
-	// its text for an escape (measured on a 424 KB conversation in
-	// escaped Chinese: 354 µs walking, 386 µs scanning).
-	unicodeEsc = []byte(`\u`)
-)
+var toolResultType = []byte(`"tool_result"`)
 
 func blockIDBytes(b []byte) (typ, id, useID []byte) {
 	if len(b) == 0 || b[0] != '{' {
