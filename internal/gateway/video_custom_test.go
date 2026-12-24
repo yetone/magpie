@@ -80,6 +80,12 @@ func (u *openAIVideos) log() []string {
 	return slices.Clone(u.asked)
 }
 
+// videos is the log less the reads of the model list: one a key, at once,
+// so in no order.
+func (u *openAIVideos) videos() []string {
+	return slices.DeleteFunc(u.log(), func(a string) bool { return strings.HasPrefix(a, "GET /v1/models ") })
+}
+
 // saveFetched saves p and fetches its model list, as adding it does.
 func saveFetched(t *testing.T, p provider.Provider) provider.Provider {
 	t.Helper()
@@ -252,7 +258,7 @@ func TestCustomProviderVideoKeys(t *testing.T) {
 	if code, _, raw = asKey(t, h, secrets[0], "GET", "/v1/videos/"+id+"/content", ""); code != 200 || !strings.HasSuffix(string(raw), "fake-mp4") {
 		t.Fatalf("content on kB: %d %s", code, raw)
 	}
-	for _, a := range up.log()[1:] {
+	for _, a := range up.videos() {
 		if !strings.HasSuffix(a, " kB") {
 			t.Fatalf("asked on another key than kB: %v", up.log())
 		}

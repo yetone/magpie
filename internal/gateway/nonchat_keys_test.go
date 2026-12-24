@@ -134,7 +134,7 @@ func TestCustomVideoGoesToTheKeyThatServesIt(t *testing.T) {
 	if code, _, raw = asKey(t, h, "", "GET", "/v1/videos/"+id, ""); code != 200 {
 		t.Fatalf("poll: %d %s", code, raw)
 	}
-	for _, a := range up.log()[1:] { // [0] is the model list's fetch
+	for _, a := range up.videos() {
 		if !strings.HasSuffix(a, " kB") {
 			t.Fatalf("asked on another key than kB: %v", up.log())
 		}
@@ -168,8 +168,7 @@ func TestCustomVideoGoesPastAKeyThatLacksTheModel(t *testing.T) {
 	if code, _, raw = asKey(t, h, "", "GET", "/v1/videos/"+id, ""); code != 200 {
 		t.Fatalf("poll: %d %s", code, raw)
 	}
-	// the model list's fetches, one a key, aside
-	got := slices.DeleteFunc(up.log(), func(a string) bool { return strings.HasPrefix(a, "GET /v1/models ") })
+	got := up.videos()
 	if len(got) != 3 || got[0] != "POST /v1/videos kA" || !strings.HasSuffix(got[1], " kB") || !strings.HasSuffix(got[2], " kB") {
 		t.Fatalf("asked %v, want kA, then kB to start and poll", up.log())
 	}
