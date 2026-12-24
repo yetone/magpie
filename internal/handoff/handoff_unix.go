@@ -230,30 +230,16 @@ func Take(dir, exe string, hello Hello, timeout time.Duration) (*Taken, error) {
 	if _, err := uc.Write(append(b, '\n')); err != nil {
 		return fail(err)
 	}
-	buf := make([]byte, 4096)
-	oob := make([]byte, unix.CmsgSpace(4))
-	n, oobn, _, _, err := uc.ReadMsgUnix(buf, oob)
+	fd, said, err := receive(uc)
 	if err != nil {
 		return fail(err)
 	}
-	msgs, err := unix.ParseSocketControlMessage(oob[:oobn])
-	if err != nil || len(msgs) == 0 {
-		return fail(errors.New("no socket came with the handover"))
-	}
-	fds, err := unix.ParseUnixRights(&msgs[0])
-	if err != nil || len(fds) == 0 {
-		return fail(errors.New("no socket came with the handover"))
-	}
-	for _, fd := range fds[1:] {
-		unix.Close(fd)
-	}
-	unix.CloseOnExec(fds[0])
 	var m Meta
-	if json.Unmarshal([]byte(strings.TrimSpace(string(buf[:n]))), &m) != nil {
-		unix.Close(fds[0])
+	if json.Unmarshal([]byte(strings.TrimSpace(string(said))), &m) != nil {
+		unix.Close(fd)
 		return fail(errors.New("the handover's details didn't parse"))
 	}
-	f := os.NewFile(uintptr(fds[0]), "gateway")
+	f := os.NewFile(uintptr(fd), "gateway")
 	ln, err := net.FileListener(f) // a copy of its own; f is let go
 	f.Close()
 	if err != nil {
@@ -261,6 +247,94 @@ func Take(dir, exe string, hello Hello, timeout time.Duration) (*Taken, error) {
 	}
 	uc.SetDeadline(time.Time{})
 	return &Taken{Listener: ln, Meta: m, c: uc}, nil
+}
+
+// receive reads the socket handed over c and what was said with it. The
+// offer is found through a file in magpie's folder, which any program of the
+// user's can write, so only a gateway's socket is kept: a TCP one that isn't
+// a connection. Another is closed as it came, never marked close-on-exec:
+// that mark is how Skydive's engine is to tell a socket magpie opened from
+// one put in its hands (#11191). net's ReadMsgUnix marks each socket as it
+// arrives, so the message is read without it.
+func receive(c *net.UnixConn) (fd int, said []byte, err error) {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return -1, nil, err
+	}
+	fd = -1
+	var got error
+	err = rc.Read(func(s uintptr) bool {
+		buf, oob := make([]byte, 4096), make([]byte, unix.CmsgSpace(4))
+		// nothing magpie starts meanwhile gets a socket with no mark
+		syscall.ForkLock.RLock()
+		defer syscall.ForkLock.RUnlock()
+		n, oobn, _, _, err := unix.Recvmsg(int(s), buf, oob, 0)
+		for errors.Is(err, unix.EINTR) {
+			n, oobn, _, _, err = unix.Recvmsg(int(s), buf, oob, 0)
+		}
+		if errors.Is(err, unix.EAGAIN) {
+			return false
+		}
+		if err != nil {
+			got = os.NewSyscallError("recvmsg", err)
+			return true
+		}
+		said, got = buf[:n], errors.New("no socket came with the handover")
+		msgs, err := unix.ParseSocketControlMessage(oob[:oobn])
+		if err != nil {
+			return true
+		}
+		for _, m := range msgs {
+			fds, err := unix.ParseUnixRights(&m)
+			if err != nil {
+				continue
+			}
+			for _, one := range fds {
+				switch {
+				case fd >= 0:
+					unix.Close(one)
+				case !gatewaySocket(one):
+					unix.Close(one)
+					got = errors.New("what came with the handover isn't a gateway's socket")
+				default:
+					unix.CloseOnExec(one)
+					fd, got = one, nil
+				}
+			}
+		}
+		return true
+	})
+	if err == nil {
+		err = got
+	}
+	if err != nil && fd >= 0 {
+		unix.Close(fd)
+		fd = -1
+	}
+	return fd, said, err
+}
+
+// gatewaySocket is listensOnTCP; a test sees what it is asked about.
+var gatewaySocket = listensOnTCP
+
+// listensOnTCP reports whether fd is a TCP socket that isn't a connection.
+func listensOnTCP(fd int) bool {
+	at, err := unix.Getsockname(fd)
+	if err != nil {
+		return false
+	}
+	switch at.(type) {
+	case *unix.SockaddrInet4, *unix.SockaddrInet6:
+	default:
+		return false
+	}
+	kind, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
+	if err != nil || kind != unix.SOCK_STREAM {
+		return false
+	}
+	// a Mac doesn't answer SO_ACCEPTCONN
+	_, err = unix.Getpeername(fd)
+	return errors.Is(err, unix.ENOTCONN)
 }
 
 // Ack tells the magpie before that this one serves on the socket.
