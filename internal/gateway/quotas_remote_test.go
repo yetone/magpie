@@ -162,9 +162,7 @@ func TestRemoteMagpieShowsBackgroundReadings(t *testing.T) {
 			"secondary_window":{"used_percent":12,"limit_window_seconds":604800,"reset_after_seconds":86400}}}`))
 	}))
 	defer chatgpt.Close()
-	was := provider.CodexBase
-	provider.CodexBase = chatgpt.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, chatgpt.URL+"/backend-api/codex")
 
 	gw := httptest.NewServer(lanGuard(New().Handler()))
 	defer gw.Close()

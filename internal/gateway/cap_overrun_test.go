@@ -114,9 +114,7 @@ func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte)
 		}
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, up.URL+"/backend-api/codex")
 	return b
 }
 

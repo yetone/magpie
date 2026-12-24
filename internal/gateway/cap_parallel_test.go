@@ -74,9 +74,7 @@ func newSpendingBackend(t *testing.T, used, cost float64, hold time.Duration) *s
 		}
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, up.URL+"/backend-api/codex")
 	return b
 }
 

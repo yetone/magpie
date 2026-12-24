@@ -55,9 +55,7 @@ func TestCodexReplyHoldsTheCap(t *testing.T) {
 		}
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, up.URL+"/backend-api/codex")
 	if err := provider.SetRouting("codex", provider.Ordered); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // ox0pine on X: a gateway key held to one provider sometimes hung in
@@ -62,9 +61,7 @@ func TestKeySlotAndNearCapTurnNeverWaitOnEachOther(t *testing.T) {
 		}
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, up.URL+"/backend-api/codex")
 	nearCapAccounts(t, 90, 89)
 	pause := retryPause
 	retryPause = 300 * time.Millisecond

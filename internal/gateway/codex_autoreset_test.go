@@ -109,9 +109,7 @@ func newResetBackend(t *testing.T, accounts ...string) *resetBackend {
 		}
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, up.URL+"/backend-api/codex")
 	return b
 }
 

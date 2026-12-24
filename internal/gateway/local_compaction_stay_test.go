@@ -73,9 +73,7 @@ func newLocalPool(t *testing.T) *localPool {
 			`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":70,"output_tokens":1}}}`))
 	}))
 	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, up.URL+"/backend-api/codex")
 	return b
 }
 

@@ -36,6 +36,21 @@ func (k *keyed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		`"usage":{"prompt_tokens":3000,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":2500}}}`)
 }
 
+// codexBaseIs has provider.CodexBase be base till the test ends. It is put
+// back only once no usage read the test began is out: one just begun reads
+// it, and fresh waits for those after this.
+func codexBaseIs(t *testing.T, base string) {
+	t.Helper()
+	was := provider.CodexBase
+	provider.CodexBase = base
+	t.Cleanup(func() {
+		if n := provider.ReadsOutEnded(time.Minute); n > 0 {
+			t.Errorf("%d usage reads this test began still ran a minute after it ended", n)
+		}
+		provider.CodexBase = was
+	})
+}
+
 func fresh(t *testing.T) {
 	t.Helper()
 	// an allowance or usage read an earlier test left running (a key's

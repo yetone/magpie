@@ -117,9 +117,7 @@ func TestAccountProxy(t *testing.T) {
 	defaultTransport := http.DefaultClient.Transport
 	http.DefaultClient.Transport = netproxy.Dispatch(transport())
 	t.Cleanup(func() { http.DefaultClient.Transport = defaultTransport })
-	was := provider.CodexBase
-	provider.CodexBase = "http://chatgpt.test/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
+	codexBaseIs(t, "http://chatgpt.test/backend-api/codex")
 
 	st := settings.Load()
 	st.Proxy = globalProxy.URL
