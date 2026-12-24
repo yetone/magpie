@@ -110,19 +110,21 @@
     // the left column: what was saved, large, and how much less
     const COL = 488;
     font(22, 500);
-    text(t("Saved by routing"), L, 186, c.fg2);
+    text(t("Smart routing"), L, 186, c.fg2);
     let size = 112;
-    const sum = money(savedOf(s));
+    const sum = t("Saved {sum}", { sum: money(savedOf(s)) });
     font(size, 600);
-    while (size > 48 && ctx.measureText(sum).width > COL) font((size -= 4), 600);
+    while (size > 28 && ctx.measureText(sum).width > COL) font((size -= 4), 600);
     if ("letterSpacing" in ctx) ctx.letterSpacing = `${-0.03 * size}px`;
-    text(sum, L - 4, 206 + size * 0.86, c.fg);
+    // as far under the label, and the percent as far under it, at any size
+    const sumY = Math.round(186 + 30 + ctx.measureText(sum).actualBoundingBoxAscent), pctY = sumY + 68;
+    text(sum, L - 4 * (size / 112), sumY, c.fg);
     if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
     font(30, 600);
-    text(t("{pct}% less", { pct: pctOf(s) }), L, 372, c.green);
+    text(t("{pct}% less", { pct: pctOf(s) }), L, pctY, c.green);
     font(21);
     const lines = wrap(ctx, t("than each group's priciest model alone: {cost} spent instead of {alone}", { cost: money(s.cost), alone: money(s.alone) }), COL);
-    lines.slice(0, 4).forEach((line, i) => text(i === 3 && lines.length > 4 ? fit(ctx, line + "…", COL) : line, L, 410 + i * 31, c.muted));
+    lines.slice(0, 4).forEach((line, i) => text(i === 3 && lines.length > 4 ? fit(ctx, line + "…", COL) : line, L, pctY + 38 + i * 31, c.muted));
 
     // the right column: the days, spent against the priciest members
     const CX = 640, CW = R - CX, CY = 214, CH = 150;

@@ -46,20 +46,20 @@ const none = { period: "30d", cost: 0, alone: 0, calls: 0, groups: [], days: day
 const level = (p) => ({ period: p, cost: 59.67, alone: 58.1, calls: 412, groups: [{ id: "mix", name: "Mix", cost: 59.67, alone: 58.1, member: "claude/claude-opus-5-5", calls: 412 }], days: days(p === "7d" ? 7 : 30, 59.67, 58.1) });
 const unknown = { ...none, unpriced: 3 };
 const nothing = {
-  en: { k: "Saved by routing", month: "Past 30 days", none: "Nothing saved in this period" },
-  zh: { k: "智能路由已省", month: "近 30 天", none: "这段时间没有省下" },
-  "zh-TW": { k: "智慧路由已省", month: "近 30 天", none: "這段時間沒有省下" },
-  ja: { k: "ルーティングで節約", month: "過去 30 日", none: "この期間の節約はありません" },
-  de: { k: "Durch Routing gespart", month: "Letzte 30 Tage", none: "In diesem Zeitraum nichts gespart" },
-  ko: { k: "라우팅 절감액", month: "최근 30일", none: "이 기간에는 절감액이 없어요" },
+  en: { k: "Smart routing", s: "Saved $", aria: "Saved by routing", month: "Past 30 days", none: "Nothing saved in this period" },
+  zh: { k: "智能路由", s: "已省 $", aria: "智能路由已省", month: "近 30 天", none: "这段时间没有省下" },
+  "zh-TW": { k: "智慧路由", s: "已省 $", aria: "智慧路由已省", month: "近 30 天", none: "這段時間沒有省下" },
+  ja: { k: "スマートルーティング", s: "節約額 $", aria: "ルーティングで節約", month: "過去 30 日", none: "この期間の節約はありません" },
+  de: { k: "Smartes Routing", s: "Gespart: $", aria: "Durch Routing gespart", month: "Letzte 30 Tage", none: "In diesem Zeitraum nichts gespart" },
+  ko: { k: "스마트 라우팅", s: "절감액 $", aria: "라우팅 절감액", month: "최근 30일", none: "이 기간에는 절감액이 없어요" },
 };
 
 const words = {
-  en: { k: "Saved by routing", sub: "80% less · Past 30 days", week: "Past 7 days" },
-  zh: { k: "智能路由已省", sub: "少花 80% · 近 30 天", week: "近 7 天" },
-  "zh-TW": { k: "智慧路由已省", sub: "少花 80% · 近 30 天", week: "近 7 天" },
-  ja: { k: "ルーティングで節約", sub: "80% 削減 · 過去 30 日", week: "過去 7 日" },
-  de: { k: "Durch Routing gespart", sub: "80 % weniger · Letzte 30 Tage", week: "Letzte 7 Tage" },
+  en: { k: "Smart routing", s: "Saved $", sub: "80% less · Past 30 days", week: "Past 7 days" },
+  zh: { k: "智能路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
+  "zh-TW": { k: "智慧路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
+  ja: { k: "スマートルーティング", s: "節約額 $", sub: "80% 削減 · 過去 30 日", week: "過去 7 日" },
+  de: { k: "Smartes Routing", s: "Gespart: $", sub: "80 % weniger · Letzte 30 Tage", week: "Letzte 7 Tage" },
 };
 
 function serve(lang, web, answer, seen) {
@@ -79,7 +79,7 @@ function serve(lang, web, answer, seen) {
     if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], found: true, groups, templates: [] });
     if (url.pathname === "/api/groups/saved") {
       seen.periods.push(url.searchParams.get("period"));
-      return json(answer(url.searchParams.get("period")));
+      return json(await answer(url.searchParams.get("period")));
     }
     if (url.pathname === "/api/copy") {
       seen.copied.push(r.request().postDataJSON().text);
@@ -137,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const side = page.locator("#side .side-foot .sv-side");
       await side.waitFor({ timeout: boot });
       assert.equal(await side.locator(".sv-k").textContent(), w.k);
-      assert.equal(await side.locator(".sv-v").textContent(), "$51.30");
+      assert.equal(await side.locator(".sv-v").textContent(), w.s + "51.30");
       assert.equal(await side.locator(".sv-sub").textContent(), w.sub);
       assert.equal(await side.locator(".sv-spark polyline").count(), 1, "the days drawn under it");
       const tip = await side.getAttribute("title");
@@ -149,7 +149,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       const hero = page.locator("#view-groups .sv-hero");
       await hero.waitFor({ timeout: boot });
-      assert.equal(await hero.locator(".sv-big").textContent(), "$51.30");
+      assert.equal(await hero.locator(".sv-big").textContent(), w.s + "51.30");
+      // the word is said as the amount is: small and grey over a large bare
+      // amount, it read as money spent (_yuchanns_ on X, 12-24)
+      const type = await hero.locator(".sv-big").evaluate((n) => [n, n.querySelector(".sv-n")].map((e) => { const c = getComputedStyle(e); return [c.fontSize, c.fontWeight, c.color].join(" "); }));
+      assert.equal(type[0], type[1], "the word in the amount's type and colour");
+      assert.equal(await hero.locator(".sv-k").textContent(), w.k);
       const sub = await hero.locator(".sv-sub").textContent();
       assert(sub.includes("$12.50") && sub.includes("$63.80"), sub);
       noPlaceholder(sub + (await hero.textContent()));
@@ -163,8 +168,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // another period: asked for, and said in both places
       await hero.locator(".sv-pers .opt", { hasText: w.week }).click();
-      await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$6.30");
-      await page.waitForFunction(() => document.querySelector("#side .sv-side .sv-v")?.textContent === "$6.30");
+      await page.waitForFunction(() => document.querySelector("#view-groups .sv-big .sv-n")?.textContent === "$6.30");
+      await page.waitForFunction(() => document.querySelector("#side .sv-side .sv-v .sv-n")?.textContent === "$6.30");
       assert(seen.periods.includes("7d"), JSON.stringify(seen.periods));
       assert.equal(await page.evaluate(() => localStorage.getItem("magpie.savedPeriod")), "7d", "kept for the next start");
       assert.deepEqual(errors, []);
@@ -230,10 +235,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await even.getAttribute("aria-pressed"), "true");
     // kept over another period
     await hero.locator(".sv-pers .opt", { hasText: "Past 7 days" }).click();
-    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$6.30");
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big .sv-n")?.textContent === "$6.30");
     assert.equal(await hero.locator(".sv-read").textContent(), "Even · Past 7 days");
     await hero.locator(".sv-pers .opt", { hasText: "Past 30 days" }).click();
-    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$51.30");
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big .sv-n")?.textContent === "$51.30");
     // again, by its key: every group's, and the key's place kept
     await even.focus();
     await page.keyboard.press("Enter");
@@ -250,12 +255,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.evaluate(() => {
       window.said = { side: [], big: [] };
       new MutationObserver(() => {
-        const s = document.querySelector("#side .sv-side .sv-v")?.textContent, b = document.querySelector("#view-groups .sv-big")?.textContent;
+        const s = document.querySelector("#side .sv-side .sv-v .sv-n")?.textContent, b = document.querySelector("#view-groups .sv-big .sv-n")?.textContent;
         if (s && s !== window.said.side.at(-1)) window.said.side.push(s);
         if (b && b !== window.said.big.at(-1)) window.said.big.push(b);
       }).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
-    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$51.30" && document.querySelector("#side .sv-side .sv-v")?.textContent === "$51.30", null, { timeout: boot });
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big .sv-n")?.textContent === "$51.30" && document.querySelector("#side .sv-side .sv-v .sv-n")?.textContent === "$51.30", null, { timeout: boot });
     const said = await page.evaluate(() => window.said);
     const n = (v) => Number(v.slice(1).replace(/,/g, ""));
     for (const k of ["side", "big"]) {
@@ -281,7 +286,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // a new period: the big figure rolls from the old one, down this time
     await page.evaluate(() => { window.said.big = []; });
     await page.locator('#view-groups .sv-pers .opt[data-period="7d"]').click();
-    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$6.30");
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big .sv-n")?.textContent === "$6.30");
     const down = (await page.evaluate(() => window.said.big)).map(n);
     assert(down.length >= 3 && down.every((x, i) => !i || x <= down[i - 1]), `rolled down: ${down.join(" ")}`);
     assert.deepEqual(errors, []);
@@ -340,19 +345,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const side = page.locator("#side .side-foot .sv-side");
       await side.waitFor({ timeout: boot });
       assert.equal(await side.locator(".sv-k").textContent(), w.k);
-      assert.equal(await side.locator(".sv-v").textContent(), "$0.00", "never below zero");
+      assert.equal(await side.locator(".sv-v").textContent(), w.s + "0.00", "never below zero");
       assert.equal(await side.locator(".sv-sub").textContent(), w.month, "no percent of nothing");
       assert.equal(await side.locator(".sv-spark").count(), 0, "no line of nothing");
       // Japanese and Korean name the one it is held against first
       const title = await side.getAttribute("title");
       for (const v of ["$59.67", "$58.10"]) assert.ok(title.includes(v), `what was spent, against what: ${title}`);
-      assert.equal(await side.locator(".sv-go").getAttribute("aria-label"), `${w.k} $0.00 · ${w.month}`);
+      assert.equal(await side.locator(".sv-go").getAttribute("aria-label"), `${w.aria} $0.00 · ${w.month}`);
       const cut = await side.evaluate((e) => [...e.querySelectorAll(".sv-k, .sv-v, .sv-sub")].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent));
       assert.deepEqual(cut, [], "nothing in it cut off");
       // it folds to its row and opens again, as any other
       await side.locator(".sv-go").click();
       await page.waitForFunction(() => document.querySelector("#side .sv-side").classList.contains("folded") && !document.querySelector("#side .sv-side .sv-k"));
-      assert.equal(await side.locator(".sv-v").textContent(), "$0.00");
+      assert.equal(await side.locator(".sv-v").textContent(), w.s + "0.00");
       assert.equal(await side.locator(".sv-pct").count(), 0);
       await side.locator(".sv-go").click();
       await side.locator(".sv-k").waitFor();
@@ -370,7 +375,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { page, errors, seen } = await open(t, engine, { lang, width: 380, web: true, at: "/?mode=panel", answer: (p) => level(p || "30d"), name: "-level-panel" });
       const strip = page.locator("#view-agents > .sv-stripbox > .sv-strip");
       await strip.waitFor({ timeout: boot });
-      assert.equal(await strip.textContent(), w.k + "$0.00");
+      assert.equal(await strip.textContent(), w.k + w.s + "0.00");
       assert.equal((await strip.getAttribute("title")).split("\n")[0], w.month);
       const cut = await strip.evaluate((e) => [e, e.querySelector(".sv-k")].filter((n) => n.scrollWidth > n.clientWidth).length);
       assert.equal(cut, 0, "nothing in it cut off");
@@ -380,6 +385,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+
+  // the word never stands without its figure while a period is read
+  test(`${engine}: a period not read yet says no "Saved" of nothing`, async (t) => {
+    let go;
+    const held = new Promise((r) => { go = r; });
+    const { page, errors, seen } = await open(t, engine, { answer: async (p) => { if (p === "7d") await held; return saved[p || "30d"]; }, name: "-unread" });
+    const hero = page.locator("#view-groups .sv-hero");
+    await hero.locator(".sv-big").waitFor({ timeout: boot });
+    await hero.locator('.sv-pers .opt[data-period="7d"]').click();
+    for (let i = 0; i < 50 && !seen.periods.includes("7d"); i++) await page.waitForTimeout(100);
+    assert.equal(await hero.locator(".sv-none").textContent(), "");
+    assert.equal(await page.locator(".sv-big:visible, .sv-v:visible, .sv-side:visible").count(), 0, "no sum, nor its word");
+    go();
+    await hero.locator(".sv-big").waitFor();
+    assert.equal(await hero.locator(".sv-big").textContent(), "Saved $6.30");
+    assert.equal(await page.locator("#side .sv-side .sv-v").textContent(), "Saved $6.30");
+    assert.deepEqual(errors, []);
+  });
 
   for (const [what, answer] of [["no call", none], ["no call of a known price", unknown]]) {
     test(`${engine}: ${what}, nothing said`, async (t) => {

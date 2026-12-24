@@ -42,11 +42,12 @@ const period = (p, cost, alone, n) => {
 const saved = { "7d": period("7d", 1.95, 8.25, 7), "30d": period("30d", 12.5, 63.8, 30), all: period("all", 40, 240, 9) };
 
 const words = {
-  en: { k: "Saved by routing", pct: "80% less", fold: "Fold", unfold: "Unfold" },
-  zh: { k: "智能路由已省", pct: "少花 80%", fold: "收起", unfold: "展开" },
-  "zh-TW": { k: "智慧路由已省", pct: "少花 80%", fold: "收起", unfold: "展開" },
-  ja: { k: "ルーティングで節約", pct: "80% 削減", fold: "折りたたむ", unfold: "展開" },
-  de: { k: "Durch Routing gespart", pct: "80 % weniger", fold: "Einklappen", unfold: "Aufklappen" },
+  en: { k: "Smart routing", s: "Saved $", pct: "80% less", fold: "Fold", unfold: "Unfold" },
+  zh: { k: "智能路由", s: "已省 $", pct: "少花 80%", fold: "收起", unfold: "展开" },
+  "zh-TW": { k: "智慧路由", s: "已省 $", pct: "少花 80%", fold: "收起", unfold: "展開" },
+  ja: { k: "スマートルーティング", s: "節約額 $", pct: "80% 削減", fold: "折りたたむ", unfold: "展開" },
+  de: { k: "Smartes Routing", s: "Gespart: $", pct: "80 % weniger", fold: "Einklappen", unfold: "Aufklappen" },
+  ko: { k: "스마트 라우팅", s: "절감액 $", pct: "80% 절감", fold: "접기", unfold: "펼치기" },
 };
 
 function serve(lang, web) {
@@ -121,7 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // one row: the label, the sum and the percent; nothing else of it
         for (const q of [".sv-big", ".sv-chart", ".sv-groups", ".sv-group", ".sv-pers", ".sv-share", ".sv-read", ".sv-axis"]) assert.equal(await shown(hero, q), 0, `${q} folded away`);
         assert.equal(await hero.locator(".sv-top .sv-k").textContent(), w.k);
-        assert.equal(await hero.locator(".sv-top .sv-v").textContent(), "$51.30");
+        assert.equal(await hero.locator(".sv-top .sv-v").textContent(), w.s + "51.30");
         assert.equal(await hero.locator(".sv-top .sv-pct").textContent(), w.pct);
         const box = await hero.boundingBox();
         assert(box.height <= 52, `folded ${box.height}px high (open ${open0}px)`);
@@ -151,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.keyboard.press("Enter");
         await hero.locator(".sv-big").waitFor();
         await settled(page);
-        assert.equal(await hero.locator(".sv-big").textContent(), "$51.30");
+        assert.equal(await hero.locator(".sv-big").textContent(), w.s + "51.30");
         assert.equal(await shown(hero, ".sv-group"), 2);
         assert.equal(await shown(hero, ".sv-chart"), 1);
         assert.equal(await fold.getAttribute("aria-expanded"), "true");
@@ -254,8 +255,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await calm();
       assert.equal(await shown(side, ".sv-spark"), 0, "the days folded away");
       assert.equal(await shown(side, ".sv-sub"), 0);
-      assert.equal(await side.locator(".sv-head .sv-v").textContent(), "$51.30");
-      assert.equal(await side.locator(".sv-head .sv-pct").textContent(), w.pct);
+      assert.equal(await side.locator(".sv-head .sv-v").textContent(), w.s + "51.30");
+      // the word takes the room of the percent's own words where both don't
+      // fit: its figure stays
+      const said = await side.locator(".sv-head .sv-pct").textContent();
+      assert([w.pct, w.pct.match(/\d+\s*%/)[0]].includes(said), `the percent: ${said}`);
+      // the words it leaves out are in the card's tooltip, and its own name
+      assert.equal((await side.getAttribute("title")).split("\n")[0], w.pct);
+      const name = await side.locator(".sv-head .sv-pct").evaluate((n) => [n.title, n.getAttribute("role"), n.getAttribute("aria-label")]);
+      assert.deepEqual(name, said === w.pct ? ["", null, null] : [w.pct, "img", w.pct]);
       const box = await side.boundingBox();
       assert(box.height <= 34, `folded ${box.height}px high (open ${open0}px)`);
       const [v, pct, chev] = await Promise.all([".sv-v", ".sv-pct", ".sv-fold"].map((q) => side.locator(".sv-head " + q).boundingBox()));
@@ -294,12 +302,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator("#view-groups .sv-hero .sv-big").waitFor({ timeout: boot });
     await page.locator("#side .sv-side .sv-spark").waitFor({ timeout: boot });
     await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === "running" && !(a instanceof CSSTransition)), null, { timeout: 3000 });
+    // the figures done rolling too: one still short of its last digits is
+    // narrower than the one the row says
+    await page.waitForFunction(() => ["#view-groups .sv-hero .sv-big", "#side .sv-side > .sv-v"].every((q) => document.querySelector(q)?.textContent === "Saved $51.30"), null, { timeout: boot });
     for (const card of ["#view-groups .sv-hero", "#side .sv-side"]) {
       for (const way of ["fold", "open"]) {
         const r = await page.evaluate((q) => {
           const c = document.querySelector(q);
           const live = (m) => [...c.querySelectorAll(`[data-m="${m}"]`)].find((n) => !n.closest(".sv-out, .sv-ghost"));
-          const text = (n) => { const g = document.createRange(); g.selectNodeContents(n); const b = g.getBoundingClientRect(); return { x: b.left, y: b.top + b.height / 2, w: b.width }; };
+          const text = (n) => { const g = document.createRange(); g.selectNodeContents(n); const b = g.getBoundingClientRect(); return { x: b.left, y: b.top + b.height / 2, w: b.width, h: b.height, said: n.textContent }; };
           const was = { sum: text(live("sum")), pct: text(live("pct")) };
           (c.querySelector(":scope > .sv-go") || c.querySelector(".sv-fold")).click();
           const all = c.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
@@ -312,7 +323,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }, card);
         ["sum", "pct"].forEach((m, i) => {
           const [a, b] = [r.was[m], r.now[m]];
-          assert(Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.w - b.w) < 2, `${card} ${way}: the ${m} starts where it was said: ${JSON.stringify(r)}`);
+          // the percent's words are left out in a narrow row: as tall then
+          const size = m === "pct" && a.said !== b.said ? Math.abs(a.h - b.h) : Math.abs(a.w - b.w);
+          assert(Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && size < 2, `${card} ${way}: the ${m} starts where it was said: ${JSON.stringify(r)}`);
           assert.equal(r.moving[i].length, 1, `${card} ${way}: the ${m} moves: ${JSON.stringify(r.moving)}`);
           const [ms, easing] = r.moving[i][0];
           assert(ms < 300 && easing === "cubic-bezier(0.23,1,0.32,1)", JSON.stringify(r.moving));

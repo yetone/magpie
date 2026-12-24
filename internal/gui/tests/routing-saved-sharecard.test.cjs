@@ -36,11 +36,12 @@ const saved = {
 
 // what the card says in each language, beside the sum, the groups and usemagpie.ai
 const words = {
-  en: { k: "Saved by routing", pct: "80% less", when: "Past 30 days", spent: "Spent with routing" },
-  zh: { k: "智能路由已省", pct: "少花 80%", when: "近 30 天", spent: "用路由实际花费" },
-  "zh-TW": { k: "智慧路由已省", pct: "少花 80%", when: "近 30 天", spent: "用路由實際花費" },
-  ja: { k: "ルーティングで節約", pct: "80% 削減", when: "過去 30 日", spent: "ルーティングでの支出" },
-  de: { k: "Durch Routing gespart", pct: "80 % weniger", when: "Letzte 30 Tage", spent: "Mit Routing ausgegeben" },
+  en: { k: "Smart routing", s: "Saved $51.30", pct: "80% less", when: "Past 30 days", spent: "Spent with routing" },
+  zh: { k: "智能路由", s: "已省 $51.30", pct: "少花 80%", when: "近 30 天", spent: "用路由实际花费" },
+  "zh-TW": { k: "智慧路由", s: "已省 $51.30", pct: "少花 80%", when: "近 30 天", spent: "用路由實際花費" },
+  ja: { k: "スマートルーティング", s: "節約額 $51.30", pct: "80% 削減", when: "過去 30 日", spent: "ルーティングでの支出" },
+  de: { k: "Smartes Routing", s: "Gespart: $51.30", pct: "80 % weniger", when: "Letzte 30 Tage", spent: "Mit Routing ausgegeben" },
+  ko: { k: "스마트 라우팅", s: "절감액 $51.30", pct: "80% 절감", when: "최근 30일", spent: "라우팅을 쓴 비용" },
 };
 
 function serve(lang, theme, seen) {
@@ -125,13 +126,24 @@ async function look(page, png) {
     const far = (p, q, n) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > n;
     let drawn = 0;
     for (let y = 0; y < c.height; y += 3) for (let x = 0; x < c.width; x += 3) if (far(at(x, y), card, 24) && far(at(x, y), bg, 24)) drawn++;
+    // the rows with ink in the left column, from the label down: each line
+    // of type a band, and the room between one and the next
+    const rows = [];
+    for (let y = 2 * 160; y < 2 * 420; y++) {
+      let on = false;
+      for (let x = 2 * 72; x < 2 * 560 && !on; x++) on = far(at(x, y), card, 60);
+      const last = rows.at(-1);
+      if (on && last && y - last[1] <= 8) last[1] = y;
+      else if (on) rows.push([y, y]);
+    }
+    const gaps = rows.slice(1, 3).map((b, i) => (b[0] - rows[i][1]) / 2);
     let ink = 0;
     for (let y = 2 * 214; y < 2 * 306; y += 2) for (let x = 2 * 72; x < 2 * 360; x += 2) if (far(at(x, y), card, 200)) ink++;
     // the card's right margin, past the column's end (1128) to its edge
     // (1176): a word or a line run past the column shows here
     let margin = 0;
     for (let y = 2 * 40; y < 2 * 590; y += 2) for (let x = 2 * 1134; x < 2 * 1170; x += 2) if (far(at(x, y), card, 24)) margin++;
-    return { w: c.width, h: c.height, drawn, ink, margin, bg, card };
+    return { w: c.width, h: c.height, drawn, ink, gaps, margin, bg, card };
   }, png.toString("base64"));
 }
 
@@ -146,12 +158,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual([px.w, px.h], [2400, 1260]);
       assert(px.drawn > 4000, `a card drawn, not a blank one: ${px.drawn}`);
       assert(px.ink > 800, `the sum in large type in its place: ${px.ink}`);
+      // the sum's type shrinks to its words; the room round it doesn't grow
+      assert(px.gaps.length === 2 && px.gaps.every((g) => g >= 18 && g <= 46), `the label, the sum and the percent close together: ${px.gaps}`);
+      assert(Math.abs(px.gaps[0] - px.gaps[1]) <= 16, `and evenly: ${px.gaps}`);
       assert.deepEqual(px.card, [255, 255, 255], "the light card");
       assert.equal(px.margin, 0, "nothing drawn past the column, into the card's margin");
-      for (const want of ["$51.30", w.k, w.pct, w.when, w.spent, "Mix", "$39.66", "Even", "$11.64", "usemagpie.ai", "magpie"]) assert(said.includes(want), `${want} on the card: ${JSON.stringify(said)}`);
+      for (const want of [w.s, w.k, w.pct, w.when, w.spent, "Mix", "$39.66", "Even", "$11.64", "usemagpie.ai", "magpie"]) assert(said.includes(want), `${want} on the card: ${JSON.stringify(said)}`);
       for (const s of said) {
         assert(!/\{[a-z]+\}/.test(s), `a placeholder left in ${JSON.stringify(s)}`);
-        if (lang !== "en") assert(!/^(Saved by routing|Spent with routing|Today)$/.test(s), `English on a ${lang} card: ${s}`);
+        if (lang !== "en") assert(!/^(Smart routing|Saved .*|Spent with routing|Today)$/.test(s), `English on a ${lang} card: ${s}`);
       }
       const sheet = page.locator("#modal .sv-sheet");
       if (lang !== "en") assert.notEqual(await sheet.locator(".sv-save").textContent(), "Save image");

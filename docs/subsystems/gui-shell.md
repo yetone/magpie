@@ -1327,6 +1327,16 @@ on, each figure rolls from what that place last said to the new one
 (`roll`, under 0.9s, a strong ease-out), a new period's or group's
 chart sweeps in from the left, and the group rows come in once, 28ms
 apart; with motion reduced (the system's or Settings') each only fades.
+The sum is always said with its word, in the same type and colour
+(`Saved {sum}`, one string, the amount alone rolling in its `.sv-n`),
+under the card's name, Smart routing: with the bare amount in large type
+and "Saved by routing" in small grey letters over it, a glance read it as
+money spent (_yuchanns_ on X, 12-24). So do both folded rows, the tray
+panel's line and Share's picture. A sum too long for its card is made
+smaller, its word with it (`fitSum`; `routing-saved-big.test.cjs`). In
+one row (`fitRow`) the card's name is cut first, then "80% less" says
+"80%", then the sum goes down to 12px, then the percent goes, and only
+then does the sum shrink further.
 The page's card and the sidebar's each fold to one row (the owner,
 12-04), each kept on its own (`magpie.savedFolded`,
 `magpie.savedSideFolded`). The page's card folds from a chevron at the

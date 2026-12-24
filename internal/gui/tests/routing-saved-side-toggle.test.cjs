@@ -117,7 +117,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const at = JSON.stringify(m);
           assert(!overlap(xb, fb), `${state}: the × clear of the chevron: ${at}`);
           assert(inside(fb, cb), `${state}: the chevron inside the card: ${at}`);
-          for (const b of [vb, pb]) {
+          // in German at the narrow sidebar the folded row has room for
+          // "Gespart: $10.03" alone: the percent is in the card's tooltip
+          const alone = state === "folded" && lang === "de" && width === 820;
+          assert.equal(pb.width > 0, !alone, `${state}: the percent shown: ${at}`);
+          if (alone) assert.match(await card.getAttribute("title"), /^14 % weniger\n/);
+          for (const b of alone ? [vb] : [vb, pb]) {
             assert(inside(b, cb), `${state}: the figures inside the card: ${at}`);
             assert(!overlap(xb, b), `${state}: the × clear of the figures: ${at}`);
           }

@@ -51,7 +51,9 @@ const period = (p, n) => {
 const saved = { "7d": period("7d", 7), "30d": period("30d", 30), all: period("all", 9) };
 const RATE = 7.2;
 const CURRENCIES = { $: { settings: {}, rate: 1 }, "¥": { settings: { currency: "cny" }, rate: RATE } };
-const say = (sign, v) => sign + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// the amount with the word beside it, as each language orders the two
+const WORD = { en: "Saved ", zh: "已省 ", "zh-TW": "已省 ", ja: "節約額 ", de: "Gespart: ", ko: "절감액 " };
+const say = (sign, v, lang = "en") => WORD[lang] + sign + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function serve(lang, settings) {
   return async (r) => {
@@ -180,7 +182,7 @@ async function settled(page, want) {
 const per = (page, id) => page.locator(`#view-groups .sv-pers .opt[data-period="${id}"]`).click();
 
 const ENGINES = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
-const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
+const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de", "ko"];
 // down to 390: narrower, the page's toolbar runs past it whatever the sum (#10282)
 const WIDTHS = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : [1580, 1280, 1000, 760, 420, 390];
 
@@ -188,7 +190,7 @@ for (const engine of ENGINES) {
   for (const lang of LANGS) {
     for (const [sign, { settings, rate }] of Object.entries(CURRENCIES)) {
       test(`${engine} ${lang} ${sign}: a large saving stays inside its cards, entered from another page, on each period and size`, async (t) => {
-        const want = (p) => say(sign, SAVED[p] * rate);
+        const want = (p) => say(sign, SAVED[p] * rate, lang);
         const { page, errors } = await open(t, engine, { lang, width: WIDTHS[0], settings, name: sign === "$" ? "" : "-cny" });
         for (const w of WIDTHS) {
           await page.evaluate(() => window.show("agents"));
@@ -242,12 +244,12 @@ const inRow = (row) => row.evaluate((r) => {
   const t = g.getBoundingClientRect(), b = r.getBoundingClientRect();
   return { says: v.textContent, over: Math.max(0, Math.round(Math.max(t.right - b.right, b.left - t.left, v.scrollWidth - v.clientWidth))) };
 });
-for (const engine of ENGINES) {
+for (const engine of ENGINES) for (const lang of LANGS) {
   for (const width of [1580, 390]) {
-    test(`${engine} ${width}: the folded cards' rows keep the largest sum inside them`, async (t) => {
-      const { page, errors } = await open(t, engine, { lang: "en", width, settings: { currency: "cny" }, name: "-folded", store: { "magpie.savedFolded": "1", "magpie.savedSideFolded": "1", "magpie.savedPeriod": "all" } });
+    test(`${engine} ${lang} ${width}: the folded cards' rows keep the largest sum inside them`, async (t) => {
+      const { page, errors } = await open(t, engine, { lang, width, settings: { currency: "cny" }, name: "-folded", store: { "magpie.savedFolded": "1", "magpie.savedSideFolded": "1", "magpie.savedPeriod": "all" } });
       await page.evaluate(() => window.show("groups"));
-      const want = say("¥", SAVED.all * RATE);
+      const want = say("¥", SAVED.all * RATE, lang);
       const top = page.locator("#view-groups .sv-hero .sv-top");
       await page.waitForFunction((want) => document.querySelector("#view-groups .sv-hero .sv-top .sv-v")?.textContent === want, want, { timeout: boot });
       assert.deepEqual(await inRow(top), { says: want, over: 0 }, "the folded card");
@@ -255,9 +257,9 @@ for (const engine of ENGINES) {
       assert.deepEqual(errors, []);
     });
   }
-  test(`${engine}: the tray panel's line keeps the largest sum inside it`, async (t) => {
-    const { page, errors } = await open(t, engine, { lang: "en", width: 380, settings: { currency: "cny" }, name: "-panel", at: "/?mode=panel", store: { "magpie.savedPeriod": "all" } });
-    const want = say("¥", SAVED.all * RATE);
+  test(`${engine} ${lang}: the tray panel's line keeps the largest sum inside it`, async (t) => {
+    const { page, errors } = await open(t, engine, { lang, width: 380, settings: { currency: "cny" }, name: "-panel", at: "/?mode=panel", store: { "magpie.savedPeriod": "all" } });
+    const want = say("¥", SAVED.all * RATE, lang);
     const strip = page.locator("#view-agents > .sv-stripbox > .sv-strip");
     await page.waitForFunction((want) => document.querySelector("#view-agents .sv-strip .sv-v")?.textContent === want, want, { timeout: boot });
     assert.deepEqual(await inRow(strip), { says: want, over: 0 });
