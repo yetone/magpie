@@ -76,7 +76,7 @@ const W = {
   },
   zh: {
     on: "随它运行的 Codex 一起开关",
-    off: "随它运行的 Codex和Claude Code 一起开关",
+    off: "随它运行的 Codex 和 Claude Code 一起开关",
     codexAsk: "Orca 用 Codex 自己的设置运行 Codex，所以 Orca 也会一起断开 magpie",
     orcaAsk: "Orca 用 Codex 自己的设置运行 Codex，所以 Codex 也会一起断开 magpie",
     said: "Orca 用 Codex 自己的设置运行 Codex，所以 Orca 也断开了 magpie。",
@@ -132,7 +132,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         let page = await open(browser, lang, width, false, posts, errors);
         let line = page.locator(`${row("orca")} .ag-st .ag-st-t`);
         await line.scrollIntoViewIfNeeded();
-        const list = await page.evaluate(() => new Intl.ListFormat(intlLang(), { type: "conjunction" }).format(["Codex", "Claude Code"]));
+        const list = await page.evaluate(() => listNames(["Codex", "Claude Code"]));
         assert.ok(list.includes("Codex") && list.includes("Claude Code"), list);
         assert.equal((await line.textContent()).trim(), await want(page, lang, "off", "Switches on and off with {agents}, which it runs", { agents: list }));
         await fits(page, `${row("orca")} .ag-st`, width);

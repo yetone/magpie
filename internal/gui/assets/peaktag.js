@@ -44,7 +44,7 @@ window.peakHoursText = function (m) {
     groups.get(shift).push(fmt.format(from) + "–" + fmt.format(to));
   }
   const days = { "-1": "{hours}, Sunday to Thursday", 0: "{hours}, Monday to Friday", 1: "{hours}, Tuesday to Saturday" };
-  const list = new Intl.ListFormat(intlLang()), text = [...groups].map(([s, w]) => t(days[s], { hours: list.format(w) })).join("; ");
+  const text = [...groups].map(([s, w]) => t(days[s], { hours: listNames(w) })).join("; ");
   return m.list?.peak === "deepseek" ? t("{hours}, except on Chinese public holidays", { hours: text }) : text;
 };
 

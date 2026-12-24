@@ -337,7 +337,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await until(async () => (await glyph()) !== (await page.evaluate(() => CHECK)));
         assert.equal(await asks.first().locator("svg").count(), 1, `${where}: one glyph after`);
         // the names joined as the language joins a list
-        const both = await page.evaluate(() => new Intl.ListFormat(intlLang(), { type: "conjunction" }).format(["Claude Code", "Codex"]));
+        const both = await page.evaluate(() => listNames(["Claude Code", "Codex"]));
         assert.ok(lang === "en" ? both === "Claude Code and Codex" : !both.includes(" and "), `${where}: ${both}`);
         assert.equal(await empty.locator(".art-who").textContent(), w.can + both + " · " + w.manage, where);
         const box = await empty.boundingBox();

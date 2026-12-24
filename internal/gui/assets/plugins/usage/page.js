@@ -3416,7 +3416,7 @@ const LED_WHY = {
 function ledContentBox(c) {
   const box = el("div", "cx");
   if (!c.found) {
-    const agents = new Intl.ListFormat(intlLang(), { type: "conjunction" }).format(c.readers || []);
+    const agents = listNames(c.readers || []);
     box.append(el("p", "cx-none", t(LED_WHY[c.why] || LED_WHY.read, { agents })));
     // its whole conversations are read, on the Sessions page
     if (c.why === "agent" && c.sessions) box.append(el("p", "cx-none", t("This agent's conversations are on the Sessions page")));

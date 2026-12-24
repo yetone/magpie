@@ -711,6 +711,13 @@ tag and not the browser's. Chromium and WebKit, at 1100px and 390px.
 `TestDatesFollowGUILanguage` (Go, run in CI) fails on any formatting call in
 the assets given no locale, `[]` or `undefined`.
 
+`list-names.test.cjs` checks `listNames` (i18n.js), which joins every list of
+names in a sentence: Chinese's 和 takes a space beside Latin letters, digits
+and their signs and none beside Chinese, and the other languages' lists are
+as `Intl.ListFormat` makes them. Chromium and WebKit.
+`TestNamesJoinedInOnePlace` (Go, run in CI) fails on an `Intl.ListFormat`
+anywhere else in the assets.
+
 `codex-scope.test.cjs` checks Codex's "applies to" on the window's opened,
 connected Codex row (wendy94ji1 on X): the row, its picker and the status
 line say All of Codex and codex -p magpie only in the page's language, the

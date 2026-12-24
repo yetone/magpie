@@ -678,8 +678,6 @@ function artifactsPage() {
   // can make one, or where to give them the server (the owner, 11-24: the
   // empty page told no one what it was for).
   const ASKS = ["Make a one-page report of this week's git commits, with a chart", "Draw this project's architecture as a diagram", "Make a small Pomodoro timer I can use"];
-  // names joined as the GUI's language joins a list ("A、B和C")
-  const listed = (names) => { try { return new Intl.ListFormat(intlLang(), { type: "conjunction" }).format(names); } catch { return names.join(", "); } };
   function empty(compact) {
     const e = el("div", "empty-state art-empty" + (compact ? " art-guide" : ""));
     if (!compact) e.append(el("b", "", t("No artifacts yet")));
@@ -710,9 +708,9 @@ function artifactsPage() {
       // three lines, owner 11-24)
       if (makers.length > 3) {
         const n = el("span", "", t("{n} agents can make one", { n: makers.length }));
-        n.title = listed(makers);
+        n.title = listNames(makers);
         who.append(n, " · ");
-      } else if (makers.length) who.append(t("Agents that can make one: {names}", { names: listed(makers) }), " · ");
+      } else if (makers.length) who.append(t("Agents that can make one: {names}", { names: listNames(makers) }), " · ");
       else who.append(t("No agent can make one yet."), " ");
       who.append(go);
       e.append(who);

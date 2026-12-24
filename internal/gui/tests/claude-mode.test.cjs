@@ -224,7 +224,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // how far the editor can be scrolled sideways
         const wide = await row.evaluate((n) => { let most = 0; for (; n; n = n.parentElement) most = Math.max(most, n.scrollWidth - n.clientWidth); return most; });
         if (process.env.SHOTS && got.length) await page.locator("#modal").screenshot({ path: path.join(process.env.SHOTS, `${engine}-${width}-${lang}-${got.length}-${(run.newer || []).length}.png`) });
-        const names = await page.evaluate((names) => new Intl.ListFormat(intlLang()).format(names), ["Claude Fable 6", "Claude Opus 5.5"]);
+        const names = await page.evaluate((names) => listNames(names), ["Claude Fable 6", "Claude Opus 5.5"]);
         await page.context().close();
         for (const n of got) assert(n.shown && n.inside && n.below, `cut off or misplaced at ${width}: ${JSON.stringify(n)}`);
         if (lang !== "en") for (const n of got) assert(!/arrive all at once|Auto mode requests|The plan counts/.test(n.text), `English left: ${n.text}`);

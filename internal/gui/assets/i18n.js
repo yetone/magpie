@@ -35637,6 +35637,18 @@ function intlLang() {
   return hc ? base.replace(/-u-.*/, "") + "-u-hc-" + hc : base;
 }
 
+// listNames joins names as the GUI's language joins a list ("A, B, and C",
+// "A、B 和 C"). Intl.ListFormat puts Chinese's 和 right against the names, so
+// it takes a space beside Latin letters, digits and their signs, as in the
+// rest of the page's Chinese, and none beside Chinese. Every list of names
+// in a sentence is made here.
+function listNames(names) {
+  const parts = new Intl.ListFormat(intlLang()).formatToParts(names);
+  const gap = (p) => /[!-~\p{sc=Latin}]/u.test(p || "") ? " " : "";
+  return parts.map(({ type, value }, i) => type === "literal" && /^\p{sc=Han}+$/u.test(value)
+    ? gap(parts[i - 1]?.value.slice(-1)) + value + gap(parts[i + 1]?.value[0]) : value).join("");
+}
+
 // hourClock: the GUI's 24-hour times, 12 when the system is (boot.js).
 function hourClock() {
   return { hour12: window.bootPrefs?.hourCycle === "h12" };

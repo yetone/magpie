@@ -119,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(title.includes(w.holiday), title);
       assert.doesNotMatch(title, /UTC|01:00|06:00/, "never UTC");
       if (lang === "en") assert.equal(title, "Peak hours now: billed at 2× its list price till 12:00\nPeak hours, in your time: 09:00–12:00 and 14:00–18:00, Monday to Friday, except on Chinese public holidays");
-      if (lang === "zh") assert.equal(title, "现为高峰时段：按官方价格的 2 倍计费，至 12:00\n高峰时段（你的时间）：周一至周五 09:00–12:00和14:00–18:00（中国法定节假日除外）");
+      if (lang === "zh") assert.equal(title, "现为高峰时段：按官方价格的 2 倍计费，至 12:00\n高峰时段（你的时间）：周一至周五 09:00–12:00 和 14:00–18:00（中国法定节假日除外）");
 
       // grey and small as the context badge, not uppercased, no stripe, and
       // within the chip at a narrow width
@@ -178,7 +178,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(!wbPeakTitle.includes(w.holiday), wbPeakTitle);
       assert.match(await wbPro.getAttribute("title"), /0\.51×/);
       if (lang === "en") assert.equal(wbPeakTitle, "Peak hours now: full credits (0.11×) till 12:00\nPeak hours, in your time: 09:00–12:00 and 14:00–18:00, Monday to Friday");
-      if (lang === "zh") assert.equal(wbPeakTitle, "现为高峰时段：按原价积分（0.11×）计费，至 12:00\n高峰时段（你的时间）：周一至周五 09:00–12:00和14:00–18:00");
+      if (lang === "zh") assert.equal(wbPeakTitle, "现为高峰时段：按原价积分（0.11×）计费，至 12:00\n高峰时段（你的时间）：周一至周五 09:00–12:00 和 14:00–18:00");
 
       await page.clock.setSystemTime(utc("2026-10-29T04:00") + 30e3);
       await page.clock.runFor(30e3);

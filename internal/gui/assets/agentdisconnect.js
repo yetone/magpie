@@ -22,7 +22,7 @@ function followsAsk(a) {
   const one = a.runs.length === 1;
   ed.append(head, el("p", "lib-confirm", one
     ? t("{app} runs {agent} on {agent}'s own settings, so it is on magpie exactly while {agent} is. To take {app} off magpie, disconnect {agent}. Nothing was changed", { app: a.name, agent: a.runs[0] })
-    : t("{app} runs {agents} on their own settings, so it is on magpie only while each of them is. To take {app} off magpie, disconnect one of them. Nothing was changed", { app: a.name, agents: new Intl.ListFormat(intlLang()).format(a.runs) })));
+    : t("{app} runs {agents} on their own settings, so it is on magpie only while each of them is. To take {app} off magpie, disconnect one of them. Nothing was changed", { app: a.name, agents: listNames(a.runs) })));
   const bar = el("div", "bar");
   const ok = el("button", "text primary", t("OK"));
   ok.onclick = cancelAsk;

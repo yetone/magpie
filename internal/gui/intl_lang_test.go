@@ -32,3 +32,33 @@ func TestDatesFollowGUILanguage(t *testing.T) {
 		}
 	}
 }
+
+// TestNamesJoinedInOnePlace: a list of names in a sentence is made by
+// i18n.js's listNames. Intl.ListFormat called for itself leaves Chinese's
+// 和 without its spaces ("Claude Fable 6和Claude Opus 5.5"). The browser
+// test list-names.test.cjs checks what listNames makes.
+func TestNamesJoinedInOnePlace(t *testing.T) {
+	seen := false
+	err := filepath.WalkDir("assets", func(f string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(f) != ".js" {
+			return err
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		n := strings.Count(string(b), "new Intl.ListFormat(")
+		if f == filepath.Join("assets", "i18n.js") {
+			seen = n == 1
+		} else if n > 0 {
+			t.Errorf("%s joins names by itself: use listNames (i18n.js)", f)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !seen {
+		t.Error("i18n.js's listNames isn't the one place that makes an Intl.ListFormat")
+	}
+}

@@ -5,6 +5,9 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 
 const script = fs.readFileSync(path.join(__dirname, "../assets/peaktag.js"), "utf8");
+// i18n.js's own listNames, in English
+const words = vm.createContext({ window: {}, navigator: { language: "" } });
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../assets/i18n.js"), "utf8") + '; locale = "en"', words);
 const summer = "21:00–00:00, Sunday to Thursday; 02:00–06:00, Monday to Friday";
 const winter = "20:00–23:00, Sunday to Thursday; 01:00–05:00, Monday to Friday";
 for (const [zone, day, expected] of [
@@ -30,7 +33,7 @@ for (const [zone, day, expected] of [
       },
       dateFmt: (options) => new Intl.DateTimeFormat("en-US", options),
       hourClock: () => ({ hourCycle: "h23" }),
-      intlLang: () => "en-US",
+      listNames: words.listNames,
       t: (key, { hours }) => key.replace("{hours}", hours),
     });
     const m = { list: { peak: "deepseek" }, peakHours: { hours: [[1, 4], [6, 10]] } };

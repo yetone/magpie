@@ -104,8 +104,8 @@ async function open(browser, lang, width, part, st) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", serve(lang, st));
   await page.goto("http://magpie.test/?view=library");
-  // the page's own list of names, as Intl.ListFormat makes it in this language
-  const list = (names) => page.evaluate(([l, n]) => new Intl.ListFormat(l).format(n), [lang, names]);
+  // the page's own list of names, as its language joins it
+  const list = (names) => page.evaluate((n) => listNames(n), names);
   return { ctx, page, errors, list };
 }
 

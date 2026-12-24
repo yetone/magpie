@@ -63,7 +63,7 @@ function ccNotes(m, models) {
     const version = newer.map((n) => n.needs).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))[0];
     notes.push(names.length === 1
       ? t("Replies from {model} arrive all at once: Anthropic serves it only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.", { model: names[0], version })
-      : t("Replies from {models} arrive all at once: Anthropic serves them only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.", { models: new Intl.ListFormat(intlLang()).format(names), version }));
+      : t("Replies from {models} arrive all at once: Anthropic serves them only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.", { models: listNames(names), version }));
   }
   if (m.guard) notes.push(t("Auto mode requests run as claude -p, so your agent gets Anthropic's check.") + (/^(zh|ja)/.test(locale) ? "" : " ") + t("The plan counts a -p request at about twice the interactive mode's."));
   return notes.map((said) => el("div", "hint cc-note", said));

@@ -104,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.match(ollama, zh ? /周一至周五 20:00–02:00/ : /20:00–02:00, Monday to Friday/);
       assert.doesNotMatch(ollama, /09:00|UTC/);
       assert.doesNotMatch(ollama, holiday);
-      assert.match(await row("model-6").locator(".mprice").getAttribute("title"), zh ? /周一至周五 09:00–12:00和14:00–18:00/ : /09:00–12:00 and 14:00–18:00, Monday to Friday/);
+      assert.match(await row("model-6").locator(".mprice").getAttribute("title"), zh ? /周一至周五 09:00–12:00 和 14:00–18:00/ : /09:00–12:00 and 14:00–18:00, Monday to Friday/);
       assert.doesNotMatch(await row("model-6").locator(".mprice").getAttribute("title"), /20:00|UTC/);
 
       // a part typed, the others the list's; Restore default drops a price
