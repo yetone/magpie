@@ -74,6 +74,65 @@ func TestSetImportGivesTheSameFingerprint(t *testing.T) {
 	}
 }
 
+// Masking's one switch goes with the set (#11144, gaudimla): a set that
+// masks, imported where masking is turned off as a whole, masks there, and
+// one copied where it is turned off leaves nothing masked, every choice
+// under the switch kept. Either way the two have one fingerprint.
+func TestSetCarriesTheSwitch(t *testing.T) {
+	masks := settings.Defaults()
+	masks.Redact, masks.RedactWords, masks.RedactModelOff = true, []string{"Northwind"}, true
+	off := masks
+	off.MaskingOff = true
+	other := settings.Defaults()
+	other.Redact, other.RedactWords, other.RedactModelOff = true, []string{"globex"}, true
+	otherOff := other
+	otherOff.MaskingOff = true
+	for _, c := range []struct {
+		name     string
+		from, to settings.Settings
+		text     func(string) string
+		masks    bool
+	}{
+		{"on, where it is off", masks, otherOff, nil, true},
+		{"off, where it is on", off, other, nil, false},
+		{"on, where it is on", masks, other, nil, true},
+		{"off, where it is off", off, otherOff, nil, false},
+		// a copy made with the switch off before a set told of it
+		{"off untold, where it is off", off, otherOff, func(s string) string {
+			return strings.Replace(s, `"off": true,`, "", 1)
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := settings.Save(c.to); err != nil {
+				t.Fatal(err)
+			}
+			text, want := ExportText(c.from), Fingerprint(c.from)
+			if c.text != nil {
+				whole := text
+				if text, want = c.text(text), Fingerprint(masks); text == whole {
+					t.Fatal("the case is the whole text")
+				}
+			}
+			if (want != "") != c.masks {
+				t.Fatalf("the exporter's fingerprint is %q", want)
+			}
+			if err := Import([]byte(text)); err != nil {
+				t.Fatal(err)
+			}
+			after := settings.Load()
+			if got := Fingerprint(after); got != want {
+				t.Errorf("fingerprint %q after the import, want %q", got, want)
+			}
+			if Wanted(after) != c.masks {
+				t.Errorf("masks: %v, want %v", Wanted(after), c.masks)
+			}
+			if !after.Redact || !reflect.DeepEqual(after.RedactWords, []string{"Northwind"}) {
+				t.Errorf("the choices under the switch: redact %v, words %v", after.Redact, after.RedactWords)
+			}
+		})
+	}
+}
+
 // Text that isn't a whole set, or a set with a value magpie refuses,
 // imports nothing: the settings are as they were.
 func TestSetImportAllOrNothing(t *testing.T) {
@@ -92,6 +151,7 @@ func TestSetImportAllOrNothing(t *testing.T) {
 		"words alone":   "globex\ninitech",
 		"a key missing": strings.Replace(text, `"allow": [],`, "", 1),
 		"a key unknown": strings.Replace(text, `"kind":`, `"extra": 1, "kind":`, 1),
+		"bad switch":    strings.Replace(text, `"redact": true`, `"off": "no", "redact": true`, 1),
 		"another kind":  strings.Replace(text, SetKind, "magpie-backup", 1),
 		"bad type":      strings.Replace(text, `"redact": true`, `"redact": "yes"`, 1),
 		"model cut":     strings.Replace(text, `"scores": {}`, "", 1),
