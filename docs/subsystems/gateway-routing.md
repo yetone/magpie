@@ -6623,7 +6623,11 @@ and none of it can be left out:
 - **with masking on, the text in the pictures is masked**, as in any request's
   images, when images are masked and there is something to read them with, and
   what is typed is (`TestSkydiveByModelMasked`). It takes a reading of the
-  picture at each step.
+  picture at each step. The model is told what a covered text is and that it
+  can type it by the name drawn over it (`TestSkydiveByModelCopiesCovered`):
+  not told, it left the field empty, or typed one again that it had filled in.
+  What is typed then is the text as it was read from the picture, so a letter
+  misread there is typed wrong.
 
 What a client sends is bounded, since no vendor is there to end the session: 16
 channels at once, as in a session with ChatGPT (`TestHostChannelsAtOnce`,
