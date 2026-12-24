@@ -28,7 +28,7 @@ var keySlotFree = []string{
 	"POST " + provider.RemoteCodexResetPath, "POST " + StatuslinePath, "POST " + KeysPath,
 	"DELETE " + KeysPath + "/{id}", "POST " + OIDCKeysPath, "POST " + provider.RemoteProvePath,
 	"POST " + RestartPath, "POST " + provider.RemoteUpdatePath, "POST " + update.PushPath, "POST /v1/messages/count_tokens",
-	"POST " + claudeMCPPath + "{token}", "/mcp/{name}", "/mcp/run/{name}", SearchMCPPath, "POST " + FirecrawlSearchPath, FirecrawlPath + "/", VisionMCPPath,
+	"POST " + claudeMCPPath + "{token}", "POST " + visitorRunPath + "{run}/v1/messages", visitorRunPath + "{run}/mcp", "/mcp/{name}", "/mcp/run/{name}", SearchMCPPath, "POST " + FirecrawlSearchPath, FirecrawlPath + "/", VisionMCPPath,
 	ImageMCPPath, BrowserMCPPath, MemoryMCPPath, SessionsMCPPath, SettingsMCPPath, MailboxMCPPath, ArtifactsMCPPath, ImageMCPFiles + "{name}",
 	// an artifact page's API: only a browser on this computer, at a loopback
 	// Host, reaches it, never with a gateway key (artifactAPIOpen)

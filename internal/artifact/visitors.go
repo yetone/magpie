@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -50,6 +51,9 @@ type visitorsFile struct {
 	// shown when it can't be
 	At      time.Time `json:"at,omitzero"`
 	Threads []Thread  `json:"threads"`
+	// Runs are what an agent did with a thread, by its id: apart from the
+	// threads, which each read of the link replaces
+	Runs map[string]*visitorRun `json:"runs,omitempty"`
 }
 
 func visitorsPath(id string) string { return filepath.Join(folder(id), visitorsName) }
@@ -92,6 +96,7 @@ func changeVisitors(id string, fn func(*visitorsFile) bool) error {
 	if f.Threads == nil {
 		f.Threads = []Thread{}
 	}
+	maps.DeleteFunc(f.Runs, func(tid string, _ *visitorRun) bool { return threadAt(f.Threads, tid) < 0 })
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
@@ -515,12 +520,15 @@ type LinkState struct {
 	At *time.Time `json:"at,omitempty"`
 	// Failed: the last ask failed, so what is listed is as of At
 	Failed bool `json:"failed,omitempty"`
+	// Held is the newest version while the link waits for the viewer to
+	// give it that (held)
+	Held int `json:"held,omitempty"`
 }
 
 // ListAll is what the viewer lists on version n of a: its own threads, and
-// the link's. link is nil for an artifact with no link that takes comments
-// or has some. The link's own that can't be read never take the viewer's
-// from the list.
+// the link's. link is nil for an artifact with no link that takes comments,
+// has some or waits for a version. The link's own that can't be read never
+// take the viewer's from the list.
 func ListAll(a *Artifact, n int) (list []ListedThread, link *LinkState, err error) {
 	ts, err := Threads(a.ID)
 	if err != nil {
@@ -531,23 +539,26 @@ func ListAll(a *Artifact, n int) (list []ListedThread, link *LinkState, err erro
 	if err != nil || serr != nil {
 		return ListThreads(a, ts, n), &LinkState{Failed: true}, nil
 	}
-	on := map[string]bool{}
+	on, drafts := map[string]bool{}, map[string]*Draft{}
 	for _, v := range f.Threads {
 		if threadAt(ts, v.ID) >= 0 {
 			continue // never over one of the viewer's own
 		}
-		on[v.ID] = s != nil && s.ID == v.Link
+		on[v.ID], drafts[v.ID] = s != nil && s.ID == v.Link, f.listed(a.ID, &v)
 		ts = append(ts, v)
 	}
 	slices.SortStableFunc(ts, func(a, b Thread) int { return a.Created.Compare(b.Created) })
 	list = ListThreads(a, ts, n)
 	for i, t := range list {
-		list[i].OnLink = on[t.ID]
+		list[i].OnLink, list[i].Draft = on[t.ID], drafts[t.ID]
 	}
 	if s == nil {
 		return list, nil, nil
 	}
 	link = &LinkState{On: s.Comments != nil && *s.Comments}
+	if held(a, s.Version) {
+		link.Held = a.Latest().N
+	}
 	at := f.At
 	if f.Share != s.ID {
 		at = time.Time{}
@@ -560,7 +571,7 @@ func ListAll(a *Artifact, n int) (list []ListedThread, link *LinkState, err erro
 		}
 	}
 	r.Unlock()
-	if !link.On && !(link.Failed && s.Comments == nil) && !slices.ContainsFunc(f.Threads, func(t Thread) bool { return t.Link == s.ID }) {
+	if !link.On && link.Held == 0 && !(link.Failed && s.Comments == nil) && !slices.ContainsFunc(f.Threads, func(t Thread) bool { return t.Link == s.ID }) {
 		return list, nil, nil
 	}
 	if !at.IsZero() {

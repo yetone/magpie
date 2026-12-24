@@ -74,6 +74,9 @@ func init() {
 		}
 		return s.Env, args
 	}
+	// a visitor's comment goes to Claude Code on the model it is set to
+	// here, and only while it asks with magpie's key
+	gateway.ClaudeWired = claudeWired
 	// a Copilot CLI signed in inside a running distro (#723)
 	provider.CopilotWSLDirs = copilotWSLDirs
 	// the Codex app's app-server is restarted when magpie becomes Codex's

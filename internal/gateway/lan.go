@@ -798,7 +798,7 @@ func lanGuard(next http.Handler) http.Handler {
 		if refuseWithoutClientCert(w, r) {
 			return
 		}
-		if ownCallback(r) {
+		if ownCallback(r) || visitorRunOf(r) != nil {
 			next.ServeHTTP(w, r)
 			return
 		}

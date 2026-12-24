@@ -309,13 +309,15 @@ func (s *Server) artifactShellAction(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"cleared": c.What, "stats": st})
 
-	case "invite", "invite-on", "invite-off", "unshare":
+	case "invite", "invite-on", "invite-off", "link-update", "unshare":
 		var lerr error
 		switch c.Op {
 		case "invite-on":
 			_, lerr = artifact.InviteComments(r.Context(), id)
 		case "invite-off":
 			_, lerr = artifact.StopComments(r.Context(), id)
+		case "link-update":
+			_, lerr = artifact.UpdateLink(r.Context(), id, c.Version)
 		case "unshare":
 			lerr = artifact.Unshare(r.Context(), id)
 		}

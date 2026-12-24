@@ -294,11 +294,26 @@ func changeShare(id, sid string, fn func(*Share) bool) error {
 
 // ShareLatest shares the artifact's newest version, as the user asks: at a
 // new link, or, shared already, at its link in place of the version it
-// showed.
+// showed. A link with a version a visitor asked for to come (held) takes
+// none here: ErrHeld.
 func ShareLatest(ctx context.Context, id string) (*Share, error) {
 	shareMu.Lock()
 	defer shareMu.Unlock()
-	return shareNewest(ctx, id, false)
+	return shareNewest(ctx, id, false, 0)
+}
+
+// UpdateLink gives the artifact's link version n, the newest, as its viewer
+// asks in the page's viewer: the one way there for a version a visitor asked
+// for. A newer one than they saw is not shared (ErrConflict).
+func UpdateLink(ctx context.Context, id string, n int) (*Share, error) {
+	shareMu.Lock()
+	defer shareMu.Unlock()
+	if s, err := Shared(id); err != nil {
+		return nil, err
+	} else if s == nil {
+		return nil, errors.New("it isn't shared")
+	}
+	return shareNewest(ctx, id, false, n)
 }
 
 // InviteComments has the artifact's link take comments, sharing its newest
@@ -313,7 +328,7 @@ func InviteComments(ctx context.Context, id string) (*Share, error) {
 	}
 	shareMu.Lock()
 	defer shareMu.Unlock()
-	return shareNewest(ctx, id, true)
+	return shareNewest(ctx, id, true, 0)
 }
 
 // StopComments has the link take no more comments. What was written is
@@ -350,8 +365,9 @@ func StopComments(ctx context.Context, id string) (*Share, error) {
 	return Shared(id)
 }
 
-// shareNewest is ShareLatest under shareMu; invite asks for comments too.
-func shareNewest(ctx context.Context, id string, invite bool) (*Share, error) {
+// shareNewest is ShareLatest under shareMu; invite asks for comments too,
+// and seen is the version the user puts on a held link, 0 when they don't.
+func shareNewest(ctx context.Context, id string, invite bool, seen int) (*Share, error) {
 	a, err := readMeta(id)
 	if err != nil {
 		return nil, err
@@ -370,6 +386,12 @@ func shareNewest(ctx context.Context, id string, invite bool) (*Share, error) {
 		return nil, errors.New("sharing is off here")
 	}
 	v := a.Latest()
+	switch {
+	case seen > 0 && seen != v.N:
+		return nil, fmt.Errorf("%w: version %d is the newest", ErrConflict, v.N)
+	case seen == 0 && old != nil && held(a, old.Version):
+		return nil, ErrHeld
+	}
 	var body []byte
 	var ctype string
 	if old == nil || old.Version != v.N || invite {

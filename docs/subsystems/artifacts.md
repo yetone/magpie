@@ -1588,10 +1588,10 @@ What the owner's magpie does with them
   `comments.json` is what agents read: the threads of `artifact_comments`
   and `read_artifact`, what a run is given, what `watch` waits on. A
   visitor is a stranger, so none of their words go there, and nothing but
-  visitors.go reads that file. A visitor's thread has no Send, and magpie
-  refuses one (`unavailable`). `ListAll` puts both together for the viewer
-  alone; the page hears of a visitor's thread its id, element path and
-  point.
+  visitors.go and drafts.go reads that file. A visitor's thread has no
+  Send; the one agent it can be given to is below. `ListAll` puts both
+  together for the viewer alone; the page hears of a visitor's thread its
+  id, element path and point.
 - They are asked for while the page is open and no longer
   (`FollowVisitors`, for as long as the shell's stream is), once a minute;
   a site that fails, 429 and 5xx included, is asked half as often each
@@ -1621,6 +1621,51 @@ What the owner's magpie does with them
   (`TestArtifactVisitorsWordsReachNoAgent`,
   `TestArtifactOwnCommentsStayOffTheLink`), and in both engines
   `internal/gui/tests/artifact-link-comments.test.cjs`.
+
+A visitor's thread given to an agent
+([artifacts_visitors.go](../../internal/gateway/artifacts_visitors.go),
+[drafts.go](../../internal/artifact/drafts.go)). The words are a
+stranger's, so the run is not `Send`'s:
+
+- Only the viewer starts one, on this computer, from the thread's card,
+  with the comments it was showing (`sendVisitor`). No agent, tool or
+  site does.
+- It is offered (`visitorOffer`) for Claude Code alone, 2.1.356 or later,
+  which magpie set up and which asks with magpie's key, on a model no
+  Claude subscription may serve (`onClaudePlan`: a group, a fallback or a
+  remote magpie that may count as one). Where it isn't, the card says why
+  in a line; answering, resolving and deleting are as they were. Not on
+  Windows. The run is held to the last of these once more as it is routed
+  (`heldFromVisitors`), so a change of settings in the middle of it ends
+  it.
+- The agent has an empty home and folder, none of the user's settings,
+  and an environment made for it. Its tools are `read_file` and
+  `edit_file`, on the page's text files as this run holds them in memory;
+  what an endpoint runs isn't among them (`DraftFiles`). Anything else it
+  reaches for ends the run (`errVisitorTool`).
+- It reaches its model and its tools at `/v1/magpie/page-run/<secret>/`,
+  which is there while the run is. The request that goes on to the model
+  is made here (`visitorRun.ask`): the run's own prompt, the model's own
+  words and calls, and the tools' answers as this run gave them. What
+  else Claude Code wrote into it stays here. The run is in no session
+  record; Usage has its calls.
+- What it makes is a draft: edits kept with the thread in
+  `visitors.json`, in no version, which neither runs nor is read by an
+  agent. The viewer is shown what changes in each file's source (shell op
+  `changes`; what doesn't show in a text or in a file's name is written
+  out, and what is left out is the same in both) and uses it or discards
+  it. `UseDraft` takes the sum of what was shown, so a draft that the page
+  has moved on from is refused (`changed`), and there is no sum when a file
+  changed too much to be shown.
+- Used, it is a version with `Asked` set, and the link stays at the one it
+  shows until the viewer puts it there (`Update link`, shell op
+  `link-update` with the version shown). Until then nothing else moves the
+  link on: `ShareLatest` answers `ErrHeld`, to the CLI and to agents too.
+- What the agent said at the end is for the viewer, on the card. It isn't
+  posted; an answer is the viewer's to write.
+- Tests: `internal/gateway/artifacts_visitors_test.go`,
+  `internal/artifact/drafts_test.go`, `TestClaudeWired` and the same GUI
+  file.
 
 ### Live sharing
 

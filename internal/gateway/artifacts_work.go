@@ -68,6 +68,7 @@ func stopArtifactWork(why error) {
 		cancel(why)
 	}
 	sends.Unlock()
+	stopVisitorRuns(why, func(*visitorRun) bool { return true })
 	sessionRunsMu.Lock()
 	for _, run := range sessionRuns {
 		run.cancel()

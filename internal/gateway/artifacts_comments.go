@@ -45,6 +45,10 @@ type artifactCommentCall struct {
 	Page bool `json:"page"`
 	// Version is the version the comment was made on
 	Version int `json:"version"`
+	// Comments are the ids of a visitor's thread the viewer sees as it
+	// sends it to an agent, and Sum the change they see as they use it
+	Comments []string `json:"comments"`
+	Sum      string   `json:"sum"`
 }
 
 // commentPageOps are what a page's own token may do, with the full
@@ -136,7 +140,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 	case visitors != nil:
-		out, err = visitorComments(r.Context(), id, visitors, c)
+		out, err = s.visitorComments(r.Context(), id, visitors, c)
 	default:
 		out, err = s.ownComments(r.Context(), a, who.ID, c)
 	}
@@ -171,8 +175,9 @@ func artifactLinkError(w http.ResponseWriter, err error) {
 
 // visitorComments does a comments call on t, a thread the artifact's
 // visitors started on its shared link: the viewer answers, resolves and
-// deletes it there. None of it goes to an agent.
-func visitorComments(ctx context.Context, id string, t *artifact.Thread, c artifactCommentCall) (any, error) {
+// deletes it there, or has an agent draft what it asks for
+// (artifacts_visitors.go) and looks at that before it is used.
+func (s *Server) visitorComments(ctx context.Context, id string, t *artifact.Thread, c artifactCommentCall) (any, error) {
 	switch {
 	case c.Op == "reply" && !c.Send && len(c.Images) == 0:
 		cm, err := artifact.ReplyVisitor(ctx, id, t, c.Text)
@@ -181,6 +186,23 @@ func visitorComments(ctx context.Context, id string, t *artifact.Thread, c artif
 		return map[string]any{}, artifact.ResolveVisitor(ctx, id, t, c.Resolved)
 	case c.Op == "delete":
 		return map[string]any{}, artifact.DeleteVisitor(ctx, id, t, c.Comment)
+	case c.Op == "send":
+		return map[string]any{}, s.sendVisitor(id, t, c.Comments)
+	case c.Op == "stop":
+		if !stopVisitorRuns(nil, func(v *visitorRun) bool { return v.id == id && v.thread == t.ID }) {
+			return nil, &artifact.CommentError{Code: "not_found", Message: "no agent is on it"}
+		}
+		return map[string]any{}, nil
+	case c.Op == "changes":
+		return draftChanges(id, t.ID)
+	case c.Op == "use":
+		a, err := artifact.UseDraft(id, t.ID, c.Sum)
+		if err != nil {
+			return nil, draftError(err)
+		}
+		return map[string]any{"version": a.Latest().N}, nil
+	case c.Op == "discard":
+		return map[string]any{}, artifact.SetVisitorRun(id, t.ID, nil)
 	}
 	return nil, &artifact.CommentError{Code: "unavailable", Message: "a visitor's comment is answered in words, resolved or deleted"}
 }
@@ -199,6 +221,9 @@ func (s *Server) ownComments(ctx context.Context, a *artifact.Artifact, me strin
 		var link *artifact.LinkState
 		if ts, link, err = artifact.ListAll(a, c.Version); err == nil {
 			out = map[string]any{"threads": ts, "link": link, "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": me, "customAnchors": pageAnchors(a, c.Version)}
+			if slices.ContainsFunc(ts, func(t artifact.ListedThread) bool { return t.Link != "" }) {
+				out.(map[string]any)["visitorAgent"] = s.visitorOffer()
+			}
 		}
 	case "can":
 		out = map[string]any{"can": s.commentAgent(a).Can}

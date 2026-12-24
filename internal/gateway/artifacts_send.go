@@ -227,6 +227,9 @@ var sends = struct {
 // a run this process has no more reads as failed (artifact's atwork.go)
 func init() {
 	artifact.RunHere = func(id, tid string) bool {
+		if visitorRunOn(id, tid) {
+			return true
+		}
 		sends.Lock()
 		defer sends.Unlock()
 		return sends.cancel[id+"\x00"+tid] != nil || slices.ContainsFunc(sends.queue[id], func(q sendJob) bool { return q.thread == tid })

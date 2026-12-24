@@ -4034,6 +4034,17 @@ func claudeKeyed(at place, path string) bool {
 	return kp != "" && strings.Contains(strings.TrimRight(u, "/")+"/", kp+"/")
 }
 
+// claudeWired is the model of the Claude Code on this computer, and whether
+// it is on magpie with magpie's key: not with a claude.ai sign-in it keeps
+// through magpie, nor on its own.
+func claudeWired() (model string, keyed bool) {
+	home, _ := homes()
+	at := here(home)
+	path := filepath.Join(at.claudeDir(), "settings.json")
+	tok, _ := edit.GetJSON(path, "env.ANTHROPIC_AUTH_TOKEN")
+	return claudeMain(path), tok != "" && claudeKeyed(at, path) && claudeRouted(at, path)
+}
+
 // claudeProxied says u, the base URL the Claude Code at a place (its
 // settings at path) has in place of the gateway's, is a proxy to it where
 // magpie has answered (#1985, surelyMagpie). It is asked only where it can

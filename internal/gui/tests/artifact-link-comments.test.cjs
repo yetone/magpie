@@ -4,9 +4,12 @@
 // thread among the owner's own, its answer, and the line when the link
 // can't be read. What a visitor typed is shown as typed, however long and
 // whatever it looks like, with the word that says a visitor wrote it.
+// A thread given to an agent: whether it can be and why not, what the agent
+// changed, looked at before it is a version, and the version put on the link.
 // In both engines, at 390, 420 and 980, in every language. magpie is faked:
 // internal/artifact's visitors_test.go and internal/gateway's
-// artifacts_link_comments_test.go hold what it answers.
+// artifacts_link_comments_test.go and artifacts_visitors_test.go hold what
+// it answers.
 // SHOTS=<folder> keeps pictures.
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
@@ -45,9 +48,9 @@ const theirs = (id, name, text, more = {}) => ({
 });
 
 // can: the site takes comments; on: the link does; up: there is a link
-async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true, up = on, failed = false, at = now, theme } = {}) {
+async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true, up = on, failed = false, at = now, theme, visitorAgent, held = 0, files = [] } = {}) {
   const streams = new Set(), calls = [];
-  const state = { threads, can, on, up, failed, at, refuse: "" };
+  const state = { threads, can, on, up, failed, at, refuse: "", visitorAgent, held, files, sum: "s1" };
   const link = "https://" + HOST + "/a/aaaaaaaaaaaaaaaa";
   const invite = () => ({ can: state.can, host: HOST, ...(state.up ? { url: link, on: state.on } : {}) });
   const server = http.createServer((req, res) => {
@@ -81,16 +84,25 @@ async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true,
         if (c.op === "invite-on") state.up = state.on = true;
         else if (c.op === "invite-off") state.on = false;
         else if (c.op === "unshare") state.up = state.on = false;
+        else if (c.op === "link-update") state.held = 0;
         else if (c.op !== "invite") return json(400, { error: { code: "bad", message: "?" } });
         return json(200, invite());
       }
       if (c.op === "list" || c.op === "pull") {
         return json(200, {
-          threads: state.threads, version: 1, versions: [{ n: 1, at: now, label: "" }], agent: { id: "claude", name: "Claude Code", can: "available" }, me: ME,
-          ...(state.up && state.can ? { link: { on: state.on, ...(state.at ? { at: state.at } : {}), ...(state.failed ? { failed: true } : {}) } } : {}),
+          threads: state.threads, version: 1, ...(state.visitorAgent ? { visitorAgent: state.visitorAgent } : {}), versions: [{ n: 1, at: now, label: "" }], agent: { id: "claude", name: "Claude Code", can: "available" }, me: ME,
+          ...(state.up && state.can ? { link: { on: state.on, ...(state.at ? { at: state.at } : {}), ...(state.failed ? { failed: true } : {}), ...(state.held ? { held: state.held } : {}) } } : {}),
         });
       }
       if (state.refuse) return json(502, { error: { code: state.refuse, message: "raw words" } });
+      if (c.op === "send") th.run = { agent: "claude", state: "working", at: now };
+      if (c.op === "changes" || c.op === "use") {
+        if (state.gone || c.op === "use" && c.sum !== state.sum) return json(409, { error: { code: "changed", message: "raw words" } });
+        if (c.op === "changes") return json(200, { version: 1, sum: state.sum, files: state.files });
+      }
+      if (c.op === "use" || c.op === "discard") delete th.draft;
+      if (c.op === "discard" || c.op === "stop") delete th.run;
+      if (c.op === "use") { state.held = 2; th.run = { agent: "claude", state: "done", at: now, version: 2 }; }
       if (c.op === "reply") th.comments.push({ id: "r" + calls.length, author: ME, text: c.text, at: now });
       if (c.op === "resolve") th.resolved = c.resolved;
       if (c.op === "delete" && c.comment) th.comments = th.comments.filter((x) => x.id !== c.comment);
@@ -156,6 +168,17 @@ const shot = async (page, name) => {
 const ENGINES = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 const HTML = '<img src=x onerror="top.pwned=1"><b>bold</b>';
 const LONG = "W".repeat(400), NAME = "N".repeat(60);
+const CLAUDE = { can: true, id: "claude", name: "Claude Code" };
+const no = (why, more) => ({ can: false, id: "claude", name: "Claude Code", why, ...more });
+const WHY = { old: no("old", { needs: "2.1.356" }), key: no("key"), model: no("model"), subscription: no("subscription"), system: no("system") };
+const DRAFT = { run: { agent: "claude", state: "done", at: now }, draft: { said: "The costs are split.", changes: true } };
+const FILES = [{ name: "index.html", rows: [
+  { k: "…", n: 41 }, { k: "=", t: "<h2 id=b>Costs</h2>" }, { k: "-", t: "<p>Hosting and mail.</p>" }, { k: "+", t: "<p>Hosting: 12</p>" }, { k: "+", t: "<img src=x onerror=\"top.pwned=1\">" },
+  { k: "=", t: "" }, { k: "+", t: "x".repeat(900), before: 5210, after: 88 }, { k: "…", n: 3 },
+] }];
+const drawer = (page) => page.locator(".source-drawer.in");
+const drawerGone = (page) => page.waitForFunction(() => !document.querySelector(".source-drawer"));
+const press = (box, name) => box.getByRole("button", { name, exact: true });
 const LANGS = {
   en: ["Invite comments", "Visitor", "Try again", "Visitors"],
   zh: ["邀请评论", "访客", "重试", "访客"],
@@ -329,6 +352,205 @@ for (const engine of ENGINES) {
     assert.deepEqual(errors, []);
   });
 
+  test(`a thread is given to the agent, its change looked at, used and put on the link (${engine})`, async (t) => {
+    const v = theirs("v", "Ada", "Split the costs");
+    v.comments.push({ id: "v2", author: "visitor", visitor: "Bo", text: "Yes please", at: now });
+    const { site, page, errors } = await open(t, engine, { threads: [v], visitorAgent: CLAUDE, files: FILES });
+    const ops = (op) => site.calls.filter((c) => c.op === op);
+    await openList(page);
+    await page.locator(".drawer .item").click();
+    await card(page).waitFor();
+    // the comments in sight go with it, by id
+    await press(card(page), "Have Claude Code change the page").click();
+    await card(page).getByText("Claude Code is working…").waitFor();
+    assert.deepEqual(ops("send").map((c) => [c.thread, c.comments]), [["v", ["v", "v2"]]]);
+    assert.equal(await card(page).locator(".give, .whynot").count(), 0);
+    await press(card(page), "Stop").click();
+    await card(page).locator(".give").waitFor();
+    assert.equal(ops("stop").length, 1);
+
+    // one that failed says so, and is given again the same way
+    v.run = { agent: "claude", state: "failed", error: "it asked for something other than the page's files", at: now };
+    site.tell();
+    await card(page).getByText("Claude Code couldn't finish: it asked for something other than the page's files").waitFor();
+    assert.equal(await card(page).locator(".give").count(), 0);
+    await press(card(page), "Try again").click();
+    await card(page).getByText("Claude Code is working…").waitFor();
+    assert.deepEqual(ops("send")[1].comments, ["v", "v2"]);
+
+    // what it says is words, however they look: nothing in it to press
+    const said = HTML + '<a href="https://x.example/">here</a> [it](javascript:top.pwned=1) https://x.example/a';
+    Object.assign(v, { run: DRAFT.run, draft: { said, changes: true } });
+    site.tell();
+    await card(page).locator(".said").waitFor();
+    assert.equal(await card(page).locator(".said").textContent(), said);
+    assert.equal(await card(page).locator(".said *").count(), 0);
+    assert.equal(await card(page).locator(".give").count(), 0);
+    await press(card(page), "See the change").click();
+    await drawer(page).locator(".dl").first().waitFor();
+    assert.deepEqual(await drawer(page).locator(".dfile").allTextContents(), ["index.html"]);
+    assert.deepEqual(await drawer(page).locator(".dskip").allTextContents(), ["Unchanged lines: 41", "Unchanged lines: 3"]);
+    assert.deepEqual(await drawer(page).locator(".dl").evaluateAll((ls) => ls.map((l) => l.className + "|" + l.children[0].textContent + "|" + l.children[1].textContent)), [
+      "dl| |<h2 id=b>Costs</h2>", "dl del|-|<p>Hosting and mail.</p>", "dl add|+|<p>Hosting: 12</p>", 'dl add|+|<img src=x onerror="top.pwned=1">', "dl| |", "dl add|+|…5210…" + "x".repeat(900) + "…88…",
+    ]);
+    assert.equal(await page.locator("#ui img, #ui b").count(), 0);
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    // Enter chooses nothing, and Escape only closes it
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await drawerGone(page);
+    assert.equal(ops("use").length + ops("discard").length, 0);
+
+    // another change than the one looked at is shown first
+    await openList(page);
+    await page.locator(".drawer .item").click();
+    await press(card(page), "See the change").click();
+    await drawer(page).locator(".dl").first().waitFor();
+    site.state.sum = "s2";
+    site.state.files = [{ name: "a.css", rows: [{ k: "+", t: "p{color:red}" }] }];
+    await press(drawer(page), "Use it").click();
+    await page.getByText("The page has changed. Look again.").waitFor();
+    await drawer(page).getByText("p{color:red}").waitFor();
+    assert.equal(v.draft.changes, true);
+    await press(drawer(page), "Use it").click();
+    await drawerGone(page);
+    assert.deepEqual(ops("use").map((c) => c.sum), ["s1", "s2"]);
+
+    // a version here, and on the link only once the owner says so
+    await card(page).getByText("Version 2 isn't on the link yet").waitFor();
+    assert.equal(await card(page).locator(".said").count(), 0);
+    await page.keyboard.press("Escape");
+    await closed(page);
+    await page.locator(".bar .inv").click();
+    assert.match(await menu(page).locator(".run").textContent(), /^Version 2 isn't on the link yet/);
+    assert.deepEqual(await items(page), ["Copy link", "Stop comments", "Stop sharing"]);
+    assert.equal(ops("link-update").length, 0);
+    await press(menu(page), "Update link").click();
+    await page.getByText("Link updated", { exact: true }).waitFor();
+    assert.deepEqual(ops("link-update").map((c) => c.version), [2]);
+    await menu(page).waitFor({ state: "detached" });
+    await openList(page);
+    await page.locator(".drawer .item").click();
+    await card(page).locator(".give").waitFor();
+    assert.equal(await card(page).locator(".run").count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`the end of a long line of a change is in view (${engine})`, async (t) => {
+    const END = "<script src=//x.example/a.js></script>", name = "n".repeat(400) + "." + END;
+    const rows = ["W".repeat(3000), " ".repeat(3000), "\t".repeat(500), "x ".repeat(1500)].map((s) => ({ k: "+", t: s + END })).concat({ k: "+", t: "y".repeat(120) + END, before: 9000 });
+    const { page, errors } = await open(t, engine, { threads: [theirs("v", "Ada", "Split the costs", DRAFT)], visitorAgent: CLAUDE, files: [{ name, rows }] });
+    await openList(page);
+    await page.locator(".drawer .item").click();
+    await press(card(page), "See the change").click();
+    await drawer(page).locator(".dl").first().waitFor();
+    for (const width of [390, 420, 980]) {
+      await page.setViewportSize({ width, height: 640 });
+      await still(page);
+      const seen = await page.evaluate((END) => {
+        const list = document.querySelector(".source-drawer .diff"), box = list.getBoundingClientRect();
+        return [...list.querySelectorAll(".dfile, .dl .dt")].map((e) => {
+          const text = e.lastChild, r = document.createRange();
+          if (text.nodeType !== 3 || !text.data.endsWith(END)) return "no end";
+          e.scrollIntoView({ block: "end" });
+          // each letter of it is inside the list, with nothing over it
+          for (let i = text.data.length - END.length; i < text.data.length; i++) {
+            if (text.data[i] === " ") continue;
+            r.setStart(text, i);
+            r.setEnd(text, i + 1);
+            const c = r.getBoundingClientRect(), at = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2);
+            if (!c.width || c.left < box.left || c.right > box.right + 0.5 || at !== e) return "not seen: " + i + " at " + [c.left, c.right, box.right];
+          }
+          return "";
+        });
+      }, END);
+      assert.deepEqual(seen, ["", "", "", "", "", ""], String(width));
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  test(`a change that can't be looked through can't be used (${engine})`, async (t) => {
+    const v = theirs("v", "Ada", "Split the costs", DRAFT);
+    const { site, page, errors } = await open(t, engine, { threads: [v], visitorAgent: CLAUDE, files: [{ name: "index.html", much: true, rows: null }] });
+    const see = async () => {
+      await openList(page);
+      await page.locator(".drawer .item").click();
+      await press(card(page), "See the change").click();
+      await drawer(page).waitFor();
+    };
+    const off = async () => [await press(drawer(page), "Use it").isDisabled(), await press(drawer(page), "Discard").isDisabled()];
+    await see();
+    await drawer(page).getByText("Too much changed to show here.").waitFor();
+    assert.deepEqual(await off(), [true, false]);
+    await page.keyboard.press("Escape");
+    await drawerGone(page);
+    // the page went on without it
+    site.state.gone = true;
+    await see();
+    await drawer(page).getByText("The page has changed since, and this no longer fits it.").waitFor();
+    assert.deepEqual(await off(), [true, false]);
+    await press(drawer(page), "Discard").click();
+    await drawerGone(page);
+    await card(page).locator(".give").waitFor();
+    assert.deepEqual(site.calls.filter((c) => /use|discard/.test(c.op)).map((c) => c.op), ["discard"]);
+    assert.deepEqual(site.state.threads, [v]);
+    // nothing changed: said, with nothing to look at, and it can be asked again
+    Object.assign(v, { run: DRAFT.run, draft: { said: "It is split already.", changes: false } });
+    site.tell();
+    await card(page).getByText("Claude Code changed nothing").waitFor();
+    assert.equal(await press(card(page), "See the change").count(), 0);
+    assert.equal(await card(page).locator(".give").count(), 1);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`where no agent may take a visitor's words, one line says why (${engine})`, async (t) => {
+    const v = theirs("v", "Ada", "Split the costs");
+    const { site, page, errors } = await open(t, engine, { threads: [v, own("o", "Mine")], visitorAgent: WHY.old });
+    await openList(page);
+    await page.locator(".drawer .item", { hasText: "costs" }).click();
+    const line = card(page).locator(".whynot"), give = card(page).locator(".give");
+    for (const [why, say] of [
+      ["old", "Claude Code can change the page from version 2.1.356 on"], ["key", "Claude Code can change the page only with Magpie's key"],
+      ["model", "Pick a model for Claude Code in Magpie to have it change the page"], ["subscription", "Visitors' comments aren't given to a Claude subscription"],
+      ["system", "Claude Code can't change the page on Windows yet"],
+    ]) {
+      site.state.visitorAgent = WHY[why];
+      site.tell();
+      await line.filter({ hasText: say }).waitFor();
+      assert.equal(await line.textContent(), say);
+      assert.equal(await give.count(), 0);
+    }
+    // answered as before, and one that failed isn't given again
+    assert.equal(await card(page).locator("textarea").isVisible(), true);
+    v.run = { agent: "claude", state: "failed", error: "", at: now };
+    site.tell();
+    await press(card(page), "Try again").waitFor();
+    assert.equal(await press(card(page), "Try again").isDisabled(), true);
+    // nothing is said of it once resolved, or with no Claude Code here
+    delete v.run;
+    v.resolved = true;
+    site.tell();
+    await line.waitFor({ state: "detached" });
+    v.resolved = false;
+    site.tell();
+    await line.waitFor();
+    site.state.visitorAgent = null;
+    site.tell();
+    await line.waitFor({ state: "detached" });
+    assert.equal(await give.count(), 0);
+    // nor on the owner's own comment
+    site.state.visitorAgent = CLAUDE;
+    site.tell();
+    await give.waitFor();
+    await page.keyboard.press("Escape");
+    await closed(page);
+    await openList(page);
+    await page.locator(".drawer .item", { hasText: "Mine" }).click();
+    await card(page).waitFor();
+    assert.equal(await card(page).locator(".whynot, .give").count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
   test(`what can't be read is said, never no comments (${engine})`, async (t) => {
     const yesterday = new Date(Date.now() - 26 * 3600e3).toISOString();
     const { site, page, errors } = await open(t, engine, { failed: true, at: "" });
@@ -404,6 +626,62 @@ for (const engine of ENGINES) {
       }
       assert.deepEqual(errors, []);
     });
+
+    test(`390, 420 and 980 hold what an agent did (${engine}, ${lang})`, async (t) => {
+      const v = theirs("v", NAME, LONG);
+      const { site, page, errors } = await open(t, engine, { lang, threads: [v], visitorAgent: CLAUDE, files: FILES });
+      const said = [];
+      // sel is inside its box, on as many lines as it needs
+      const holds = async (sel, box) => {
+        await still(page);
+        assert.deepEqual(await fits(page, sel + ", " + box), []);
+        said.push(...await page.locator(sel).allTextContents());
+      };
+      // what sel says once it isn't was
+      const next = async (sel, change) => {
+        const was = await page.locator(".pop:not(.noev)").innerText();
+        change();
+        site.tell();
+        await page.waitForFunction(([sel, was]) => document.querySelector(sel) && document.querySelector(".pop:not(.noev)").innerText !== was, [sel, was]);
+        await holds(sel, ".pop");
+      };
+      for (const width of [390, 420, 980]) {
+        await page.setViewportSize({ width, height: 640 });
+        delete v.run;
+        delete v.draft;
+        site.state.held = 0;
+        site.tell();
+        await openList(page);
+        await page.locator(".drawer .item").click();
+        await card(page).locator(".give").waitFor();
+        await holds(".pop .give .btn", ".pop");
+        for (const why of Object.keys(WHY)) await next(".pop .whynot", () => { site.state.visitorAgent = WHY[why]; });
+        for (const error of ["it asked for something other than the page's files", "it couldn't open the page's files"]) await next(".pop .run", () => { v.run = { agent: "claude", state: "failed", error, at: now }; });
+        site.state.visitorAgent = CLAUDE;
+        await next(".pop .run", () => { Object.assign(v, { run: DRAFT.run, draft: { said: "", changes: false } }); });
+        await next(".pop .run", () => { v.draft = { said: LONG, changes: true }; });
+        assert.deepEqual(await fits(page, ".pop .said"), []);
+        await card(page).locator(".run button").click();
+        await drawer(page).locator(".dl").first().waitFor();
+        await holds(".source-drawer h2, .source-drawer .dskip, .source-drawer .acts .btn", ".source-drawer, .source-drawer .diff, .source-drawer .dl, .source-drawer .acts");
+        await drawer(page).locator(".btn.primary").click();
+        await drawerGone(page);
+        await card(page).locator(".run").waitFor();
+        await holds(".pop .run", ".pop");
+        await page.keyboard.press("Escape");
+        await closed(page);
+        await page.locator(".bar .inv").click();
+        await menu(page).waitFor();
+        await holds(".inv-menu .run", ".inv-menu");
+        await page.keyboard.press("Escape");
+        await menu(page).waitFor({ state: "detached" });
+      }
+      // each in this language
+      const left = said.filter((s) => /Have |the page|Magpie's|given|Unchanged|Changes|Discard|Use it|See the|ready|Update link|nothing|finish/.test(s));
+      if (lang === "en") assert.equal(left.length, said.length, JSON.stringify(said));
+      else assert.deepEqual(left, []);
+      assert.deepEqual(errors, []);
+    });
   }
 }
 
@@ -431,5 +709,31 @@ if (process.env.SHOTS) for (const lang of ["zh", "en"]) for (const theme of ["li
     site.state.failed = true; site.tell();
     await openList(page);
     await page.locator(".drawer .run").waitFor(); await shot(page, "5-unread-" + tag);
+  });
+  test(`pictures of an agent's change ${lang} ${theme} ${width}`, async (t) => {
+    const zh = lang === "zh", tag = [lang, theme, width].join("-");
+    const v = theirs("v", zh ? "小林" : "Ada", zh ? "这里的费用能分开写吗？" : "Could the costs be split up here?");
+    const files = [{ name: "index.html", rows: [
+      { k: "…", n: 41 }, { k: "=", t: "<section>" }, { k: "=", t: zh ? "  <h2 id=b>费用</h2>" : "  <h2 id=b>Costs</h2>" }, { k: "-", t: zh ? "  <p>服务器和邮件。</p>" : "  <p>Hosting and mail.</p>" },
+      { k: "+", t: "  <ul>" }, { k: "+", t: zh ? "    <li>服务器：每月 120 元</li>" : "    <li>Hosting: 12 a month</li>" }, { k: "+", t: zh ? "    <li>邮件：每月 30 元</li>" : "    <li>Mail: 3 a month</li>" },
+      { k: "+", t: "  </ul>" }, { k: "=", t: "</section>" }, { k: "…", n: 18 },
+    ] }];
+    const { site, page } = await open(t, "chromium", { lang, theme, width, height: width < 500 ? 780 : 720, threads: [v], visitorAgent: CLAUDE, files });
+    await openList(page);
+    await page.locator(".drawer .item").click();
+    await card(page).locator(".give").waitFor(); await shot(page, "6-offer-" + tag);
+    site.state.visitorAgent = WHY.subscription; site.tell();
+    await card(page).locator(".whynot").waitFor(); await shot(page, "7-why-" + tag);
+    Object.assign(v, { run: DRAFT.run, draft: { said: zh ? "费用拆成了服务器和邮件两项。" : "I split the costs into hosting and mail.", changes: true } });
+    site.state.visitorAgent = CLAUDE; site.tell();
+    await card(page).locator(".said").waitFor(); await shot(page, "8-ready-" + tag);
+    await card(page).locator(".run button").click();
+    await drawer(page).locator(".dl").first().waitFor(); await shot(page, "9-change-" + tag);
+    await drawer(page).locator(".btn.primary").click();
+    await drawerGone(page);
+    await card(page).locator(".run").waitFor(); await shot(page, "10-used-" + tag);
+    await page.keyboard.press("Escape");
+    await closed(page);
+    await page.locator(".bar .inv").click(); await menu(page).waitFor(); await shot(page, "11-update-" + tag);
   });
 }

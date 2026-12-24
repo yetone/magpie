@@ -133,11 +133,19 @@ func TestArtifactVisitorsWordsReachNoAgent(t *testing.T) {
 		}
 	}
 
-	// no call hands it over either
-	for _, c := range []map[string]any{{"op": "send"}, {"op": "reply", "text": "go", "send": true}, {"op": "edit", "text": "go"}} {
-		c["t"], c["thread"] = shell, tid
-		if _, out := commentCall(h, id, c); errCode(out) != "unavailable" {
-			t.Errorf("%v of the visitor's: %v", c["op"], out)
+	// no call hands it over either: the one that can (artifacts_visitors.go)
+	// is refused for the agent here, which takes the owner's own
+	for _, c := range []struct {
+		body map[string]any
+		code string
+	}{
+		{map[string]any{"op": "send", "comments": []string{tid}}, "claude_unavailable"},
+		{map[string]any{"op": "reply", "text": "go", "send": true}, "unavailable"},
+		{map[string]any{"op": "edit", "text": "go"}, "unavailable"},
+	} {
+		c.body["t"], c.body["thread"] = shell, tid
+		if _, out := commentCall(h, id, c.body); errCode(out) != c.code {
+			t.Errorf("%v of the visitor's: %v", c.body["op"], out)
 		}
 	}
 	sendsIdle(t)

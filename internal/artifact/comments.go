@@ -99,6 +99,14 @@ func (r *Run) unended() bool {
 	return r != nil && (r.State == "waiting" || r.State == "working")
 }
 
+// now is r, thread tid's, with one whose magpie is gone ended.
+func (r *Run) now(id, tid string) *Run {
+	if !r.lost(id, tid) {
+		return r
+	}
+	return &Run{Agent: r.Agent, State: "failed", Error: QuitEarly, At: r.At}
+}
+
 // shown is r as a reader gets it: which process has it is the store's own.
 func (r *Run) shown() *Run {
 	if r == nil || r.By == "" {
@@ -142,6 +150,8 @@ type ListedThread struct {
 	Home int  `json:"home"`
 	// OnLink is whether the link a visitor's thread is on is still up
 	OnLink bool `json:"onLink,omitempty"`
+	// Draft is what an agent made of a visitor's thread, until it is used
+	Draft *Draft `json:"draft,omitempty"`
 }
 
 // ListThreads is ts as the viewer lists them on version n of a. A
@@ -342,9 +352,7 @@ func readThreads(id string) ([]Thread, error) {
 		return nil, fmt.Errorf("%s: %w", commentsPath(id), err)
 	}
 	for i, t := range f.Threads {
-		if r := t.Run; r.lost(id, t.ID) {
-			f.Threads[i].Run = &Run{Agent: r.Agent, State: "failed", Error: QuitEarly, At: r.At}
-		}
+		f.Threads[i].Run = t.Run.now(id, t.ID)
 	}
 	return f.Threads, nil
 }

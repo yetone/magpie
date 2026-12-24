@@ -113,6 +113,9 @@ type Version struct {
 	// caps.go), set at publish; a publish with no folder of its own (a
 	// page publishing itself) keeps the one before
 	FilesDir string `json:"filesDir,omitempty"`
+	// Asked: a visitor's comment asked for it, so a shared link stays at
+	// the version before until the user updates it (UpdateLink)
+	Asked bool `json:"asked,omitempty"`
 }
 
 // Latest is the newest version.
@@ -168,6 +171,8 @@ type Publish struct {
 	// Contract: runtime contract version (empty carries forward or defaults
 	// to RuntimeContract)
 	Contract string
+	// Asked is the version's own
+	Asked bool
 	// Optional artifact-level metadata updates (nil keeps existing value)
 	Icon           *string
 	SessionContext *string
@@ -720,7 +725,7 @@ func PublishPage(p Publish) (*Artifact, error) {
 		a.Pinned = *p.Pin
 	}
 	a.Updated = now
-	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, Contract: contract, FilesDir: filesDir})
+	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, Contract: contract, FilesDir: filesDir, Asked: p.Asked})
 	if err := writeMeta(a); err != nil {
 		os.RemoveAll(versionDir(a.ID, n))
 		return nil, err
@@ -905,6 +910,9 @@ func Duplicate(id string) (*Artifact, error) {
 	return dup, nil
 }
 
+// MaxEdits is the most edits ApplyEdits takes at once.
+const MaxEdits = 100
+
 // ApplyEdits applies search-and-replace edits against version n (0: newest)
 // of artifact id, returning the resulting page and/or supporting files to pass
 // into PublishPage, along with the base version number that was read.
@@ -912,8 +920,8 @@ func ApplyEdits(id string, version int, edits []FileEdit) (page []byte, files ma
 	if len(edits) == 0 {
 		return nil, nil, 0, refuse(ErrInvalid, errors.New("edits must not be empty"))
 	}
-	if len(edits) > 100 {
-		return nil, nil, 0, refuse(ErrInvalid, errors.New("at most 100 edits per call"))
+	if len(edits) > MaxEdits {
+		return nil, nil, 0, refuse(ErrInvalid, fmt.Errorf("at most %d edits per call", MaxEdits))
 	}
 	a, err := readMeta(id)
 	if err != nil {
