@@ -90,12 +90,16 @@ func TestAhead(t *testing.T) {
 	if n := m.count("offer"); n != 1 {
 		t.Errorf("%d offers", n)
 	}
+	// Between the two it is ready, where what the user asks comes later than
+	// the capture is up.
 	var states []string
+	m.mu.Lock()
 	for _, n := range m.notes {
-		if n.Note == "state" {
+		if n.Note == "state" && n.State != Ready {
 			states = append(states, n.State)
 		}
 	}
+	m.mu.Unlock()
 	if !slices.Equal(slices.Compact(states), []string{Connecting, Working}) {
 		t.Errorf("it was said to be %v", states)
 	}
