@@ -21,8 +21,9 @@ type eventHead struct {
 	// delta is a string on a Responses event, an object on a Messages one
 	delta headAt
 	index headAt // index, a Messages event's block
-	// more: it has a member that isn't one of a text delta's
-	more bool
+	// more: it has a member that isn't one of a text delta's. deep: one
+	// that isn't the delta holds an object or a list with something in it
+	more, deep bool
 }
 
 // headAt is one value's place in the data, 0 to 0 for one not there.
@@ -55,6 +56,9 @@ func (h *eventHead) read(data []byte) bool {
 		v := skipJSONSpace(data, i+1)
 		if i, ok = validJSONValue(data, v, 1); !ok {
 			return false
+		}
+		if (data[v] == '{' || data[v] == '[') && i-v > 2 && string(key) != "delta" {
+			h.deep = true
 		}
 		bit := 0
 		switch at := (headAt{v, i}); string(key) {

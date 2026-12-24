@@ -4148,8 +4148,20 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 	if h.status == 0 {
 		h.writeHeader(http.StatusOK)
 	}
+	// what goes by as it comes is mostly words, read once for all below
+	var word streamWord
+	if h.passing && len(h.retold) == 0 {
+		word = streamWordOf(b)
+	}
 	if h.loop != nil && !h.whole && h.status < 400 {
-		if t, ok := h.loop.feed(b); ok {
+		var t loopTrip
+		var ok bool
+		if word.b != nil {
+			t, ok = h.loop.feedWord(word)
+		} else {
+			t, ok = h.loop.feed(b)
+		}
+		if ok {
 			switch {
 			case h.reask != nil && h.reask(t):
 				h.reasked++
@@ -4161,8 +4173,13 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 			}
 		}
 	}
-	h.see(b)
-	h.first.see(b)
+	if word.b != nil {
+		h.seeWord(word)
+		h.first.seeWord(word)
+	} else {
+		h.see(b)
+		h.first.see(b)
+	}
 	h.heard = time.Now()
 	if h.wholeUnsure {
 		head := append(h.held.Bytes()[:h.held.Len():h.held.Len()], b...)
@@ -4187,12 +4204,21 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 		}
 		return len(b), nil
 	}
-	if h.first.first != 0 || h.passing {
+	if word.b != nil {
+		h.refusalAfterWord(word)
+	} else if h.first.first != 0 || h.passing {
 		h.refusalAfter(b)
 	}
 	if h.passing {
 		h.sent(b)
-		if n, err := h.w.Write(retell(h.retold, b)); err != nil {
+		var n int
+		var err error
+		if ww, ok := h.w.(wordWriter); ok && word.b != nil {
+			n, err = ww.writeWord(word)
+		} else {
+			n, err = h.w.Write(retell(h.retold, b))
+		}
+		if err != nil {
 			return n, err
 		}
 		return len(b), nil

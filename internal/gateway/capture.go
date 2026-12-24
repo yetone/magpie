@@ -187,6 +187,11 @@ func (w *captureResponseWriter) Write(p []byte) (int, error) {
 	w.live.observe(p)
 	w.body.add(p)
 	w.tools.add(p)
+	return w.pass(p)
+}
+
+// pass keeps p for whom the reply is kept, and writes it.
+func (w *captureResponseWriter) pass(p []byte) (int, error) {
 	if w.full != nil {
 		w.full.add(p)
 	}

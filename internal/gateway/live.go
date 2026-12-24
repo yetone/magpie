@@ -65,7 +65,11 @@ func liveOfInflight(f *inflight) *liveRow {
 }
 
 // observe counts one write to the agent and tells its route.
-func (l *liveRow) observe(p []byte) {
+func (l *liveRow) observe(p []byte) { l.observeWord(p, streamWord{}) }
+
+// observeWord is observe for a write that may be a word; w is the zero one
+// when it isn't.
+func (l *liveRow) observeWord(p []byte, w streamWord) {
 	if l == nil || len(p) == 0 {
 		return
 	}
@@ -77,7 +81,11 @@ func (l *liveRow) observe(p []byte) {
 		l.contentAt = now
 	}
 	was := l.counter.total
-	l.counter.add(p)
+	if w.b != nil {
+		l.counter.addWord(w)
+	} else {
+		l.counter.add(p)
+	}
 	if l.counter.total > was && now > 0 {
 		if l.firstAt == 0 {
 			l.firstAt = now
