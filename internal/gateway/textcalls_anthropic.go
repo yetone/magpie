@@ -153,6 +153,13 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 			t.native = true
 		}
 		pre := t.release()
+		if t.startHeld != nil {
+			// a text block of which nothing was said, still open as the
+			// next one starts: its stop is to come and goes on as it came,
+			// so its start goes first (#4874)
+			pre = append(pre, t.startHeld...)
+			t.startHeld = nil
+		}
 		t.top = max(t.top, index+1)
 		if cb.Type == "text" && cb.Text == "" {
 			t.idx, t.text, t.startHeld = index, true, append([]byte(nil), ev...)
