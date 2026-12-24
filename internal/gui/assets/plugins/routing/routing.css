@@ -1972,6 +1972,9 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
    which would push its name off the node's centre */
 .rt-gf .rt-src b::before { content: none; }
 .rt-gf-rows { position: relative; z-index: 1; min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+/* its dashes move 15 times a second, as the page's own do (slowTick): each
+   step is a frame of the whole window */
+.rt-gf .rt-wires path.live { animation-timing-function: steps(11); }
 .rt-gf-rows li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 6px; padding: 7px 8px 7px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; transition: border-color .2s ease, background-color .2s ease, opacity .3s ease; }
 .rt-gf:not(.sim) .rt-gf-rows li { cursor: pointer; }
 .rt-gf-rows .no { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-style: normal; font-size: 10.5px; font-weight: calc(560 + var(--ui-shift, 0)); color: var(--muted); font-variant-numeric: tabular-nums; transition: background-color .2s ease, color .2s ease, border-color .2s ease; }

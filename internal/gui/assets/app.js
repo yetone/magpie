@@ -23,6 +23,19 @@ window.magpieWindowVisibility = (v) => {
   document.dispatchEvent(new Event("visibilitychange"));
 };
 addEventListener("focus", () => magpieWindowVisibility(true)); // focused is on screen
+// onSight tells fn whether e can be seen, as that changes: on screen, on
+// the page that is open, in a window that isn't hidden. What draws by the
+// frame asks for frames only then: one asked for draws the whole window.
+function onSight(e, fn) {
+  let on;
+  const tell = () => fn(on && !document.hidden), io = new IntersectionObserver((es) => {
+    on = es.at(-1).isIntersecting;
+    document[on ? "addEventListener" : "removeEventListener"]("visibilitychange", tell);
+    tell();
+  });
+  io.observe(e);
+  return io;
+}
 // kept: magpie.<k> in localStorage as JSON; d when none, not d's kind or
 // unreadable. keep writes one, for this time only if it can't be kept
 function kept(k, d) { try { const v = JSON.parse(localStorage.getItem("magpie." + k)); return v && typeof v == typeof d && Array.isArray(v) == Array.isArray(d) ? v : d; } catch { return d; } }
@@ -8936,9 +8949,9 @@ const BIRD = `<svg viewBox="0 0 44 44"><use href="#bird" clip-path="url(#bird-bo
 const SKEL = ".skeleton, .pm-card.ghost .sk, .pm-rec.ghost .sk";
 // the skeletons a reader sees now: on screen, big enough to stand on, and
 // not under a dialog or out of their scroller
-function skelSeen() {
+function skelSeen(of = document.querySelectorAll(SKEL)) {
   const out = [];
-  for (const s of document.querySelectorAll(SKEL)) {
+  for (const s of of) {
     const r = s.getBoundingClientRect();
     if (r.width < 16 || r.height < 4 || r.top < 24 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 3));
@@ -8947,14 +8960,16 @@ function skelSeen() {
   }
   return out;
 }
-// It looks every 250ms only while a skeleton is in the page: an observer
-// starts the look when one is added, the look stops itself once none is
-// left, and with the bird turned off neither runs (a 1-core server:
+// It looks every 250ms only while a skeleton is in sight: one observer
+// hears of each skeleton added, another says which of them are on screen,
+// and the look stops itself once none is. One left in a page the reader
+// went away from while it loaded is in sight of nobody: it kept the whole
+// document searched 4 times a second until that page was opened again.
+// With the bird turned off none of them runs (a 1-core server:
 // Yayoi_no_yume on X). With motion reduced the bird never comes, so the
-// look stops and only the observer waits: it went on 4 times a second for
-// a skeleton left in the page while "Reduce motion" was on (氘氚 on
-// Discord).
+// look doesn't either (氘氚 on Discord).
 let skelSince = 0, skelFlying = false, skelTick = 0;
+const skelIn = new Set();
 // Once come, the bird lands three times (~1.6s) before a read goes in (the
 // owner, 10-30). At most 3s: a hidden window draws no frames.
 let skelGate = null, skelWaiting = 0;
@@ -8963,24 +8978,34 @@ async function skelHold() {
   skelWaiting++;
   try { await skelGate; } finally { skelWaiting--; }
 }
+const skelLook = new IntersectionObserver((es) => {
+  for (const { target: s, isIntersecting: on } of es) {
+    on ? skelIn.add(s) : skelIn.delete(s);
+    s.isConnected || skelLook.unobserve(s);
+  }
+  if (!skelIn.size || skelTick || calm()) return;
+  skelTick = setInterval(() => {
+    for (const s of skelIn) s.isConnected && s.matches(SKEL) || skelIn.delete(s);
+    if (calm() || !skelFlying && !skelIn.size) return (clearInterval(skelTick), skelTick = skelSince = 0);
+    if (skelFlying || document.hidden) return (skelSince = 0);
+    if (!skelSince) return (skelSince = Date.now());
+    if (Date.now() - skelSince >= 450 && skelSeen(skelIn).length) skelBird();
+  }, 250);
+});
+const skelFind = (n) => { for (const s of n.querySelectorAll(SKEL)) skelLook.observe(s); };
 const skelAdded = new MutationObserver((recs) => {
-  for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches(SKEL) || n.querySelector(SKEL))) return skelWatch();
+  for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1) n.matches(SKEL) && skelLook.observe(n), skelFind(n);
 });
 function skelWatch() {
   if (birdOff()) {
     clearInterval(skelTick);
     skelTick = skelSince = 0;
+    skelIn.clear();
+    skelLook.disconnect();
     return skelAdded.disconnect();
   }
-  if (skelTick) return;
-  if (calm() || !document.querySelector(SKEL)) return skelAdded.observe(document.body, { childList: true, subtree: true });
-  skelAdded.disconnect();
-  skelTick = setInterval(() => {
-    if (calm() || !skelFlying && !document.querySelector(SKEL)) return (skelSince = 0, clearInterval(skelTick), skelTick = 0, skelWatch());
-    if (skelFlying || document.hidden) return (skelSince = 0);
-    if (!skelSince) return (skelSince = Date.now());
-    if (Date.now() - skelSince >= 450 && skelSeen().length) skelBird();
-  }, 250);
+  skelAdded.observe(document.body, { childList: true, subtree: true });
+  skelFind(document);
 }
 skelWatch();
 // A form row whose control starts with a text field is set at its top,

@@ -67,7 +67,20 @@ function serve(lang) {
   };
 }
 
-async function open(t, engine, lang, name, opts) {
+// countFrames counts the frames the code in file asks for (asked), and how
+// many the screen has drawn since the last one (quiet)
+const countFrames = (file) => {
+  const raf = window.requestAnimationFrame;
+  window.asked = window.quiet = 0;
+  window.requestAnimationFrame = (fn) => {
+    if (new Error().stack.includes(file)) asked++, quiet = 0;
+    return raf.call(window, fn);
+  };
+  const drawn = () => { quiet++; raf.call(window, drawn); };
+  raf.call(window, drawn);
+};
+
+async function open(t, engine, lang, name, opts, init) {
   const errors = [];
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width: 1024, height: 691 }, ...opts })).newPage();
@@ -81,6 +94,8 @@ async function open(t, engine, lang, name, opts) {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.stack || e.message); });
+  await page.addInitScript(countFrames, "routing/client.js");
+  if (init) await page.addInitScript(init);
   await page.route("**/*", serve(lang));
   await page.goto("http://magpie.test/?view=gallery");
   const view = page.locator("#view-gallery");
@@ -89,6 +104,55 @@ async function open(t, engine, lang, name, opts) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  // a wait's end was worked out as what was left of it, added to the clock:
+  // now and then the sum rounded to just short, and the stage stood still
+  test(`${engine}: the stage plays on through every wait`, async (t) => {
+    const { page, view, errors } = await open(t, engine, "en", "on", {}, () => {
+      // its waits 20 times as fast, and frames so far apart that a sum falls
+      // short within the first few rows
+      const raf = window.requestAnimationFrame, timer = window.setTimeout;
+      const own = () => new Error().stack.includes("routing/client.js");
+      let at = 0;
+      window.requestAnimationFrame = (fn) => raf.call(window, own() ? () => fn(at += 49.9) : fn);
+      window.setTimeout = (fn, ms, ...a) => timer.call(window, fn, own() ? ms / 20 : ms, ...a);
+      window.lit = 0;
+      new MutationObserver((ms) => { lit += ms.filter((m) => m.target.matches(".rt-gf-rows > li.on") && !/\bon\b/.test(m.oldValue)).length; })
+        .observe(document, { subtree: true, attributeFilter: ["class"], attributeOldValue: true });
+    });
+    await view.locator(".rt-gal-card[data-id=g1]").click();
+    await page.waitForFunction(() => lit >= 8, null, { timeout: 60000 });
+    assert.deepEqual(errors, []);
+  });
+
+  // it asked for one each time the screen was drawn from the first group
+  // opened until magpie quit, whatever page was up
+  test(`${engine}: the stage asks for frames only while something flies, and none once another page is up`, async (t) => {
+    const { page, view, errors } = await open(t, engine, "en", "unseen", {});
+    await view.locator(".rt-gal-card[data-id=g1]").click();
+    await view.locator(".rt-gf-rows > li").nth(2).waitFor();
+    // between flights it waits with no frame
+    await page.waitForFunction(() => asked > 0 && quiet >= 20, null, { timeout: 15000 });
+    // the lit wire's dashes go by steps, not by the frame
+    const dash = await page.waitForFunction(() => {
+      const p = document.querySelector(".rt-gf .rt-wires path.live");
+      return p && getComputedStyle(p).animationTimingFunction;
+    }, null, { timeout: 15000 });
+    assert.match(await dash.jsonValue(), /^steps\(/);
+    // left with a magpie in the air: it stays where it was
+    await page.waitForFunction(() => {
+      if (quiet > 1 || !document.querySelector(".rt-gf .rt-flier")) return false;
+      document.querySelector("button[data-view=providers]").click();
+      return true;
+    }, null, { timeout: 15000 });
+    await page.waitForFunction(() => quiet >= 60, null, { timeout: 10000 });
+    assert.equal(await page.locator(".rt-gf .rt-flier").count(), 1, "the flight went on with nobody there");
+    // back: it flies on, to the next row lit
+    const n = await page.evaluate(() => { show("gallery"); return asked; });
+    await page.waitForFunction((n) => asked > n + 5, n);
+    await page.waitForFunction(() => document.querySelector(".rt-gf-rows > li.on"), null, { timeout: 15000 });
+    assert.deepEqual(errors, []);
+  });
+
   for (const lang of LANGS) {
     test(`${engine} ${lang}: a group's rules play on a stage, each with its model here`, async (t) => {
       const { page, view, errors, say } = await open(t, engine, lang, "rules", {});

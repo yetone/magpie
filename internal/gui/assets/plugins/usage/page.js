@@ -5855,14 +5855,14 @@ function sessIndexHero() {
     ctx.globalAlpha = 1;
     num.textContent = known ? String(Math.floor(shown * 100)) : "";
   }
-  // it runs until the page takes it away
-  const loop = (now) => {
-    if (!hero.isConnected) return;
-    paint(now);
-    requestAnimationFrame(loop);
-  };
-  if (!reduced) requestAnimationFrame(loop);
-  else requestAnimationFrame(() => paint(0));
+  // it runs while it is in sight
+  let raf = 0;
+  const loop = (now) => { paint(now); raf = requestAnimationFrame(loop); };
+  if (reduced) requestAnimationFrame(() => paint(0));
+  else onSight(hero, (on) => {
+    cancelAnimationFrame(raf);
+    if (on) raf = requestAnimationFrame(loop);
+  });
   return hero;
 }
 // hexA is a #rrggbb colour at an alpha

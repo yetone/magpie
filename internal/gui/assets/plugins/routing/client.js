@@ -12752,13 +12752,13 @@ function routingPage(part) {
     const stays = g.affinity !== "off";
 
     // the clock: it runs while the stage is in sight
-    let clock = 0, trips = [], seen = false, cue = -1, gone = false, was = false;
+    let clock = 0, trips = [], seen = false, cue = -1, gone = false, was = false, raf = 0, nap = 0, prev = 0;
     const wSrc = document.createElementNS(NS, "path");
     wires.append(wSrc);
     for (const r of rows) { r.wire = document.createElementNS(NS, "path"); wires.append(r.wire); }
     const again = (e, c) => { e.classList.remove(c); void e.offsetWidth; e.classList.add(c); };
-    const wait = (ms) => new Promise((res) => trips.push({ t0: clock, dur: ms, res }));
-    const fly = (c, p, rev, ms) => new Promise((res) => trips.push({ c, p, rev, t0: clock, dur: still() ? 0 : ms, res }));
+    const wait = (ms) => new Promise((res) => { trips.push({ t0: clock, dur: ms, res }); ask(); });
+    const fly = (c, p, rev, ms) => new Promise((res) => { trips.push({ c, p, rev, t0: clock, dur: still() ? 0 : ms, res }); ask(); });
     function layout() {
       const r = stage.getBoundingClientRect();
       const sw = stage.offsetWidth, sh = stage.offsetHeight;
@@ -12965,9 +12965,34 @@ function routingPage(part) {
         if (e >= 1) tr.res(); else trips.push(tr);
       }
     }
-    // let go: the page drew another group, or none
-    const io = new IntersectionObserver((es) => { seen = es.some((e) => e.isIntersecting); });
-    io.observe(stage);
+    // ask has the clock go on, only with the stage in sight: frame by frame
+    // while something flies, with one timer through a wait
+    function ask() {
+      if (!seen || raf || !trips.length) return;
+      clearTimeout(nap);
+      if (trips.some((tr) => tr.c)) return void (raf = requestAnimationFrame(frame));
+      // a whole ms past the end: the difference alone, added back, can fall
+      // short of it for ever
+      const ms = Math.floor(Math.min(...trips.map((tr) => tr.t0 + tr.dur - clock))) + 1;
+      nap = setTimeout(() => { clock += ms; prev = 0; step(); ask(); }, ms);
+    }
+    function frame(now) {
+      raf = 0;
+      clock += Math.min(now - (prev || now), 50);
+      prev = now;
+      step();
+      ask();
+    }
+    const io = onSight(stage, (on) => {
+      seen = on;
+      if (S.isConnected) was = true;
+      // let go: the page drew another group, or none
+      else if (was) { gone = true; S.dataset.gone = "1"; io.disconnect(); ro.disconnect(); }
+      if (seen) return ask();
+      cancelAnimationFrame(raf);
+      clearTimeout(nap);
+      raf = prev = 0;
+    });
     const ro = new ResizeObserver(() => {
       const w = S.clientWidth;
       if (!w) return;
@@ -12975,18 +13000,8 @@ function routingPage(part) {
       requestAnimationFrame(() => { S.classList.toggle("narrow", w <= 560); layout(); fit(); });
     });
     ro.observe(S);
-    let prev = 0;
-    function frame(now) {
-      if (S.isConnected) was = true;
-      else if (was) { gone = true; S.dataset.gone = "1"; io.disconnect(); ro.disconnect(); return; }
-      const dt = Math.min(now - (prev || now), 50);
-      prev = now;
-      if (seen && !document.hidden) { clock += dt; step(); }
-      requestAnimationFrame(frame);
-    }
     document.fonts?.ready.then(() => { fitW = -1; fit(); });
     (sim ? bySpread : byRules)();
-    requestAnimationFrame(frame);
     return S;
   }
   function galDetail(c) {

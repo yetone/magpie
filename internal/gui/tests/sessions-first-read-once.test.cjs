@@ -58,6 +58,19 @@ function fake(lang, seen, opts) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// countFrames counts the frames the code in file asks for (asked), and how
+// many the screen has drawn since the last one (quiet)
+const countFrames = (file) => {
+  const raf = window.requestAnimationFrame;
+  window.asked = window.quiet = 0;
+  window.requestAnimationFrame = (fn) => {
+    if (new Error().stack.includes(file)) asked++, quiet = 0;
+    return raf.call(window, fn);
+  };
+  const drawn = () => { quiet++; raf.call(window, drawn); };
+  raf.call(window, drawn);
+};
+
 async function open(t, engine, lang, width, seen, opts) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
@@ -66,6 +79,7 @@ async function open(t, engine, lang, width, seen, opts) {
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(countFrames, "usage/page.js");
   await page.route("**/*", fake(lang, seen, opts));
   await page.addInitScript(() => { localStorage.setItem("magpie.usageTab", "sessions"); localStorage.setItem("magpie.sessRange", "today"); });
   await page.goto("http://magpie.test/?view=usage");
@@ -73,6 +87,20 @@ async function open(t, engine, lang, width, seen, opts) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the first read's dots are drawn only while they are in sight`, async (t) => {
+    const seen = { sessions: 0, stats: 0, progress: 0 }, opts = { hold: true, held: [], failing: false };
+    const { page, errors } = await open(t, engine, "en", 1100, seen, opts);
+    await page.locator(".sess-indexing").waitFor();
+    await page.waitForFunction(() => asked > 5);
+    await page.evaluate(() => document.querySelector("button[data-view=providers]").click());
+    await page.waitForFunction(() => quiet >= 60, null, { timeout: 10000 });
+    assert.equal(await page.locator(".sess-indexing").count(), 1, "nothing was left to draw");
+    const n = await page.evaluate(() => { document.querySelector("button[data-view=usage]").click(); return asked; });
+    await page.waitForFunction((n) => asked > n + 5, n);
+    for (const answer of opts.held.splice(0)) answer();
+    assert.deepEqual(errors, []);
+  });
+
   for (const [lang, width] of [["en", 1100], ["zh", 1100], ["zh-TW", 900], ["ja", 900], ["de", 420]]) {
     test(`${engine} ${lang} ${width}px: a first read under way is asked for once, and watched once`, async (t) => {
       const seen = { sessions: 0, stats: 0, progress: 0 }, opts = { hold: true, held: [], failing: false };

@@ -7,7 +7,7 @@
 // 10-30), and a read of something else never sends it off early.
 // Settings' Loading bird (Yayoi_no_yume on X, a 1-core server) turns it
 // off: no bird comes and nothing looks for skeletons. With it on, the look
-// every 250ms runs only while a skeleton is in the page.
+// every 250ms runs only while a skeleton is in sight.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -193,6 +193,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction((n) => looks.made === n + 1 && looks.live.size === 1, made);
     await page.evaluate(() => document.getElementById("late-sk").remove());
     await page.waitForFunction(() => looks.live.size === 0);
+    assert.deepEqual(errors, []);
+  });
+
+  test(engine + ": skeletons left on a page that isn't up are not looked for, and are again once it is", async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const { page, errors } = await open(browser, false, () => new Promise(() => {}));
+    await page.locator("#view-plugins .pm-card.ghost").first().waitFor();
+    await page.waitForFunction(() => looks.live.size === 1);
+    const go = (v) => page.evaluate((v) => document.querySelector(`button[data-view=${v}]`).click(), v);
+    await go("masking");
+    await page.waitForFunction(() => !document.querySelector(".sk-bird") && looks.live.size === 0);
+    assert(await page.locator("#view-plugins .pm-card.ghost").count() > 0, "no skeleton was left");
+    const was = await page.evaluate(() => ({ birds: seen.birds, made: looks.made }));
+    await go("plugins");
+    await page.waitForFunction(({ birds, made }) => looks.made > made && seen.birds > birds, was);
     assert.deepEqual(errors, []);
   });
 

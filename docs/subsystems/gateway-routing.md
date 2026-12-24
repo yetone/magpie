@@ -3817,6 +3817,14 @@ its observer waits for a new skeleton. The looping fade kept the page
 busy with animations turned off (氘氚 on Discord); `routing-calm-still.test.cjs` counts every timer
 and frame of magpie's while a request answers and nothing new comes.
 
+The gallery's stage (`flowOf`) draws only while it is in sight
+(`onSight` in app.js): by the frame while something flies, with one timer
+through a wait, and not at all once another page is up. Its dashes take
+15 steps a second too. A page left is hidden, not taken away, so a loop
+that ends only with its element never ends: ask `onSight` instead.
+`skelWatch`'s look runs only while a skeleton is in sight, for the same
+reason. `gallery-flow.test.cjs` and `skeleton-bird.test.cjs` hold both.
+
 An account card changes height with a request only by the last
 request's line (`.pick`), and no card jumps for it (unscientific-9 on
 Discord: WorkBuddy's eight accounts and WorkBuddy AI's eight in one
