@@ -24,8 +24,8 @@ import (
 // (toldTo).
 //
 // Nor is it told magpie's own estimate, the prompt message_start counts
-// for a client that reads it there (start_usage.go): the magpie its client
-// talks to makes one of its own, and books none.
+// for a client that reads it there alone (start_usage.go): the magpie its
+// client talks to makes one of its own for such a client, and books none.
 //
 // The marks take counts out of the ledger, so not every provider's are
 // believed: a relay that marked its whole reply as estimated would cost
@@ -50,6 +50,6 @@ func (u Usage) saidBy(p provider.Provider) Usage {
 // toldTo notes on q who its reply is for: r's client, and whether that is
 // another magpie, which is told the marks when p's are believed.
 func (q *Request) toldTo(r *http.Request, p provider.Provider) {
-	q.toMagpie = magpieAsks(r)
-	q.marked = q.toMagpie && takesMarks(p)
+	q.startAlone = readsStartAlone(r)
+	q.marked = magpieAsks(r) && takesMarks(p)
 }

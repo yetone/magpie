@@ -291,10 +291,12 @@ type Request struct {
 	// buildResponses folds it into the instructions, as the Chat and
 	// Anthropic builds do (#4632).
 	instructionsKept bool
-	// toMagpie: the client is another magpie, which is told no estimate
-	// of its prompt (startUsage); marked: and is told which of the reply's
-	// counts are estimates, and that its vendor counts no cache (toldTo)
-	toMagpie, marked bool
+	// startAlone: the client reads its prompt's size from message_start
+	// alone, and is told an estimate there when the upstream counted none
+	// yet (startUsage); marked: the client is another magpie, and is told
+	// which of the reply's counts are estimates, and that its vendor counts
+	// no cache. Both are set by who asked (toldTo).
+	startAlone, marked bool
 	// branch, for the Claude bridge, is the session of the run whose
 	// reply made the calls this request answers after another request
 	// did: its run branches off it there (subscriptionBridge.branch).

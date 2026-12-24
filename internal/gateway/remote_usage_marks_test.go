@@ -71,7 +71,9 @@ type magpies struct {
 	step atomic.Value
 	hop  atomic.Pointer[string] // the last reply one magpie gave the other
 	// cut has the reply between them end before its usage
-	cut  atomic.Bool
+	cut atomic.Bool
+	// head is what ask's client says of itself
+	head map[string]string
 	seen int // ledger rows read
 }
 
@@ -156,6 +158,9 @@ func (m *magpies) ask(t *testing.T, path, body string, want int) (string, []usag
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
+	for k, v := range m.head {
+		r.Header.Set(k, v)
+	}
 	m.h.ServeHTTP(rec, r)
 	if rec.Code != 200 {
 		t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
@@ -211,22 +216,30 @@ func TestRemoteMagpieBooksWhatTheOtherBooks(t *testing.T) {
 }
 
 // Between two magpies message_start tells no estimate of the prompt, which
-// the first can't tell from a count; the first's own client is still told
-// one, by the first, and a reply cut off before its usage books nothing.
+// the first can't tell from a count; the first decides for its own client,
+// Grok Build told one and Claude Code none, as the second does for its own,
+// and a reply cut off before its usage books nothing.
 func TestNoEstimateBetweenMagpies(t *testing.T) {
 	m := chainMagpies(t)
 	m.step.Store(cursorStep{cursorTurns()[0].steps[0], false})
 	messages := marksAsks[2]
-	told, _ := m.ask(t, messages.path, fmt.Sprintf(messages.body, "office/group/pool", true), 2)
-	between, _ := startAndEnd(t, *m.hop.Load())
-	wantCounts(t, "message_start between them", between, 0, 0, 0, 0)
-	if start, _ := startAndEnd(t, told); start["input_tokens"].(float64) < 400 {
-		t.Errorf("the client's message_start %v, want an estimate of its prompt", start)
-	}
-	// asked by any other client, the second still tells its own
-	direct, _ := m.ask(t, messages.path, fmt.Sprintf(messages.body, "group/pool", true), 1)
-	if start, _ := startAndEnd(t, direct); start["input_tokens"].(float64) < 400 {
-		t.Errorf("a plain client's message_start %v, want an estimate of its prompt", start)
+	for _, c := range []struct {
+		name string
+		head map[string]string
+		told bool
+	}{{"Grok Build", asGrokBuild, true}, {"Claude Code", ccAsSentHeaders, false}} {
+		m.head = c.head
+		told, _ := m.ask(t, messages.path, fmt.Sprintf(messages.body, "office/group/pool", true), 2)
+		between, _ := startAndEnd(t, *m.hop.Load())
+		wantCounts(t, "message_start between them", between, 0, 0, 0, 0)
+		// asked with no other magpie between, the second decides the same
+		direct, _ := m.ask(t, messages.path, fmt.Sprintf(messages.body, "group/pool", true), 1)
+		for way, body := range map[string]string{"through both": told, "from the second": direct} {
+			start, _ := startAndEnd(t, body)
+			if n := start["input_tokens"].(float64); n >= 400 != c.told || n > 0 != c.told {
+				t.Errorf("%s %s: message_start %v, want an estimate of its prompt: %t", c.name, way, start, c.told)
+			}
+		}
 	}
 	m.cut.Store(true)
 	rec := httptest.NewRecorder()
@@ -238,14 +251,15 @@ func TestNoEstimateBetweenMagpies(t *testing.T) {
 	}
 }
 
-// The tool loop's notice is written here, no upstream asked: another
-// magpie is told no estimate with it either.
-func TestToolLoopNoticeTellsAMagpieNoEstimate(t *testing.T) {
+// The tool loop's notice is written here, no upstream asked: only a client
+// that reads message_start alone is told an estimate with it either.
+func TestToolLoopNoticeTellsNoEstimate(t *testing.T) {
+	knowsGrok(t)
 	gw := toolLoopOn(t, &countingVendor{})
 	for _, c := range []struct {
 		agent string
 		told  bool
-	}{{"claude-cli/2.1", true}, {"magpie/v0.1.1", false}} {
+	}{{"xai-grok-build/2.0.14", true}, {"claude-cli/2.1", false}, {"magpie/v0.1.1", false}} {
 		r, err := http.NewRequest("POST", gw+"/v1/messages", strings.NewReader(toolTurns(provider.Anthropic, toolLoopStops, codexRead, true)))
 		if err != nil {
 			t.Fatal(err)

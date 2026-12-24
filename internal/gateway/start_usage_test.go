@@ -167,10 +167,13 @@ func wantBooked(t *testing.T, in, read, write, out int) {
 	}
 }
 
-// An upstream that counts the prompt only at its reply's end: the
-// Messages client's message_start tells magpie's estimate of the request
-// as the prompt, message_delta the upstream's own count, and the ledger
-// books the upstream's count alone.
+// asGrokBuild is how Grok Build's shell asks on magpie's own model tables.
+var asGrokBuild = map[string]string{"User-Agent": "xai-grok-build/2.0.14", "Authorization": "Bearer " + TokenFor("grok")}
+
+// An upstream that counts the prompt only at its reply's end: Grok
+// Build's message_start tells magpie's estimate of the request as the
+// prompt, message_delta the upstream's own count, and the ledger books the
+// upstream's count alone.
 func TestMessageStartTellsEstimateWhenUncounted(t *testing.T) {
 	request, est := grokRequest(t)
 	for _, c := range []struct {
@@ -218,10 +221,7 @@ func TestMessageStartTellsEstimateWhenUncounted(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setup(t, c.proto, &fake{reply: c.reply})
-			code, body := post(t, "/v1/messages", request)
-			if code != 200 {
-				t.Fatalf("status %d: %s", code, body)
-			}
+			body := askedBy(t, New().Handler(), request, asGrokBuild)
 			start, end := startAndEnd(t, body)
 			wantCounts(t, "message_start", start, est, 0, 0, 0)
 			wantCounts(t, "message_delta", end, c.in, c.read, c.write, grokOut)
@@ -255,10 +255,7 @@ func TestMessageStartKeepsUpstreamCount(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setup(t, provider.Anthropic, &fake{reply: stream(c.start)})
-			code, body := post(t, "/v1/messages", request)
-			if code != 200 {
-				t.Fatalf("status %d: %s", code, body)
-			}
+			body := askedBy(t, New().Handler(), request, asGrokBuild)
 			start, end := startAndEnd(t, body)
 			if start["input_tokens"] != float64(c.in) || start["cache_read_input_tokens"] != nilOr(c.read) || start["cache_creation_input_tokens"] != nilOr(c.write) {
 				t.Errorf("message_start usage = %v, want the upstream's %d / %d / %d", start, c.in, c.read, c.write)
@@ -285,11 +282,7 @@ func TestMessageStartChatFirstChunkCountStands(t *testing.T) {
 	setup(t, provider.Chat, &fake{reply: `data: {"id":"c1","model":"m1","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":42037,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":40000,"cache_write_tokens":2000}}}` + "\n\n" +
 		`data: {"id":"c1","model":"m1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":42037,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":40000,"cache_write_tokens":2000}}}` + "\n\n" +
 		"data: [DONE]\n\n"})
-	code, body := post(t, "/v1/messages", request)
-	if code != 200 {
-		t.Fatalf("status %d: %s", code, body)
-	}
-	start, end := startAndEnd(t, body)
+	start, end := startAndEnd(t, askedBy(t, New().Handler(), request, asGrokBuild))
 	wantCounts(t, "message_start", start, grokIn, grokRead, grokWrite, 0)
 	wantCounts(t, "message_delta", end, grokIn, grokRead, grokWrite, grokOut)
 	wantBooked(t, grokIn, grokRead, grokWrite, grokOut)
@@ -321,8 +314,8 @@ func TestStartFillSplitAnywhere(t *testing.T) {
 }
 
 // A plugin that wants the agent's request as sent (relayAsSent) and
-// answers in Messages with a message_start that counts nothing: the
-// agent's message_start tells the estimate, message_delta and the ledger
+// answers in Messages with a message_start that counts nothing: Grok
+// Build's message_start tells the estimate, message_delta and the ledger
 // the plugin's count.
 func TestMessageStartTellsEstimateAsSent(t *testing.T) {
 	request, _ := grokRequest(t)
@@ -341,15 +334,16 @@ func TestMessageStartTellsEstimateAsSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	est, _ := estimateWithImages(req)
-	rec, s := askAsClaudeCodeOn(t, New(), body)
-	if rec.Code != 200 || len(seen()) != 1 {
-		t.Fatalf("%d, vendor asked %d times: %s", rec.Code, len(seen()), rec.Body)
+	s := New()
+	told := askedBy(t, s.Handler(), body, asGrokBuild)
+	if len(seen()) != 1 {
+		t.Fatalf("vendor asked %d times: %s", len(seen()), told)
 	}
-	start, end := startAndEnd(t, rec.Body.String())
+	start, end := startAndEnd(t, told)
 	wantCounts(t, "message_start", start, est, 0, 0, 0)
 	wantCounts(t, "message_delta", end, grokIn, grokRead, grokWrite, grokOut)
-	if !strings.Contains(rec.Body.String(), `"text_delta","text":"ok"`) {
-		t.Errorf("the reply's text is gone: %s", rec.Body)
+	if !strings.Contains(told, `"text_delta","text":"ok"`) {
+		t.Errorf("the reply's text is gone: %s", told)
 	}
 	calls := s.Recent()
 	if len(calls) == 0 {

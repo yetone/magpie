@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // A Messages client may read the prompt's size from message_start alone.
@@ -24,45 +25,90 @@ import (
 // chunk (every plugin that answers in Chat, Devin's among them), a
 // Responses stream's response.completed, a relay or plugin whose own
 // message_start is zero. Holding message_start until then would hold the
-// whole reply, so such a message_start tells magpie's estimate of the
-// request it answers instead (estimateWithImages: its text at four
-// characters a token, an image at imageTokens), all of it as
-// input_tokens, as no cache was counted yet: the prompt's size, which is
-// what a meter reads, near enough. message_delta still tells the
-// upstream's own count, the cache apart, and nothing is booked from the
-// estimate (the ledger reads the upstream's events and bytes, never what
-// the client is told).
+// whole reply, so such a message_start tells a client that reads it alone
+// (readsStartAlone) magpie's estimate of the request it answers instead
+// (estimateWithImages: its text at four characters a token, an image at
+// imageTokens), all of it as input_tokens, as no cache was counted yet:
+// the prompt's size, which is what a meter reads, near enough.
+// message_delta still tells the upstream's own count, the cache apart, and
+// nothing is booked from the estimate (the ledger reads the upstream's
+// events and bytes, never what the client is told).
 //
-// A client that reads both takes message_delta's: Claude Code keeps, of
-// each input field, message_delta's value when it is above zero and
-// message_start's otherwise; the SDKs' MessageStream and magpie's own
-// gatherMessages replace each field message_delta names. So the estimate
-// is never added to the count, only stands in until it comes. A magpie
-// that reads such a stream from another magpie (a group routed to a
-// second magpie, plugins#2699) takes message_delta's prompt in place of
-// message_start's whenever it counts one, a 0 input too
-// (deltaCountsPrompt), so its own client is told, and its ledger books,
-// no estimate. A message_delta that counts nothing leaves message_start's,
-// though, which is all an upstream's own could mean by it: Cursor's tool
-// steps count nothing until the turn's end, and a second magpie booked
-// each at the estimate, at the input's full price (Anotiaww on X). So a
-// magpie is told no estimate, only what the upstream counted, and makes
-// its own for its client. What is left: a reply whose final input_tokens
-// is 0 (the whole prompt read from the cache) keeps the estimate as input
-// in Claude Code's sum, and an upstream that counts nothing at all leaves
-// the estimate as the only number a client sees.
+// Any other client is told 0 there, as its upstream said, and the count on
+// message_delta. One that reads both puts them together field by field,
+// each in its own way, and an estimate all in input_tokens beside a count
+// whose input_tokens is 0 (the whole prompt read from the cache) comes out
+// right in some of them only. Claude Code keeps, of each input field,
+// message_delta's value when it is above zero and message_start's
+// otherwise, so it added the estimate to the cache: 108,722 and 136,095
+// for a prompt of 136,095, and it compacted a conversation at half its
+// window (#9429, AriesZhou on X). Cindy Desktop takes the larger of the
+// two, so any turn read mostly from the cache was counted near twice
+// (#9530). Pi, Goose, OpenCode, the AI SDK (from 2.0.58 and 3.0.10 on) and
+// the SDKs' MessageStream, Hermes on it, take each field message_delta
+// names, a 0 too: the estimate never reached their count. So a client
+// magpie can't name is told none. One that reads both counts right; one
+// that reads message_start alone (an older AI SDK) is told what its
+// upstream said, a meter that shows too little, where the estimate would
+// have the first lose half its window. Another found to read it alone goes
+// into readsStartAlone.
+//
+// What that costs: a reply whose upstream counts no prompt at its end
+// either tells them 0 throughout, as before the estimate was. Claude Code's
+// meter then says 0% for that reply (2.1.356), and it compacts by its own
+// estimate of the conversation (2.1.312 too; both tried against a
+// stand-in). An estimate on message_delta would mend the meter and be
+// booked for a count: Claude Code writes that usage into its session files.
+// A count of 1 there is worse: Claude Code drops its own estimate for it
+// and never compacts until the upstream refuses the prompt (#10550).
+//
+// Another magpie is told none either, only what the upstream counted, and
+// decides for its own client: a message_delta that counts nothing leaves
+// message_start's, which is all an upstream's own could mean by it
+// (Cursor's tool steps count nothing until the turn's end), and it booked
+// each such step at the estimate, at the input's full price (Anotiaww on
+// X). One on an older version still tells its estimate; message_delta's
+// prompt takes its place whenever it counts one, a 0 input too
+// (deltaCountsPrompt, plugins#2699).
 //
 // An upstream's message_start that named a prompt, however small, is
 // left as it said: whether its count leaves the cache out for later or
 // the prompt really is that size, only the upstream knows.
 
+// readsStartAlone is whether r's client reads the prompt's size from
+// message_start and never from message_delta: Grok Build, its fork Kigi and
+// Grok App, which runs it; and Cursor's local agent runtime, which is Cursor
+// Private Inference and the agent host of Grok Build 2.0 (#8838). Its
+// Anthropic provider sets the prompt and the cache's share on message_start
+// and takes output_tokens alone from message_delta (Cursor 3.12.6's
+// cursor-local-agent-runtime, read in its source, not tried). The program
+// is told by its User-Agent and Grok Build's session headers, whatever key
+// an app that runs it was given, then by the key magpie wrote it. Claude
+// Code is itself on any key.
+func readsStartAlone(r *http.Request) bool {
+	if r == nil || magpieAsks(r) || fromClaudeCode(r.Header) {
+		return false
+	}
+	ua := r.Header.Get("User-Agent")
+	if cursorUA(ua) || r.Header.Get(grokSessionHeader) != "" || r.Header.Get("X-Grok-Conv-Id") != "" {
+		return true
+	}
+	for _, a := range []string{usage.AgentOf(ua), agentOf(r)} {
+		switch a {
+		case "grok", "kigi", "grok-app", "cursor-local":
+			return true
+		}
+	}
+	return false
+}
+
 // startUsage is the usage message_start tells: u, the upstream's count by
-// then, or, when it counted no prompt yet, req's estimate as its input,
-// unless req came from another magpie.
+// then, or, when it counted no prompt yet and req's client reads it there
+// alone (toldTo), req's estimate as its input.
 func startUsage(u Usage, req *Request) aUsage {
 	out := u.anthropic()
 	out.ServerToolUse, out.Deferred = nil, nil
-	if u.prompt() == 0 && req != nil && !req.toMagpie {
+	if u.prompt() == 0 && req != nil && req.startAlone {
 		out.InputTokens, _ = estimateWithImages(req)
 	}
 	return out
@@ -81,9 +127,10 @@ type startFill struct {
 }
 
 // startFillFor is the startFill for a reply to a Messages request, r with
-// body, relayed as it came; nil for any other, and for another magpie's.
+// body, relayed as it came, when its client reads the prompt there alone;
+// nil for any other.
 func startFillFor(r *http.Request, proto provider.Protocol, sse bool, body []byte) *startFill {
-	if proto != provider.Anthropic || !sse || magpieAsks(r) {
+	if proto != provider.Anthropic || !sse || !readsStartAlone(r) {
 		return nil
 	}
 	return &startFill{estimate: func() int {
