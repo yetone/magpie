@@ -199,6 +199,9 @@ func TestWallGroundsFollowThePicture(t *testing.T) {
 		if strings.HasSuffix(f, "omarchy.css") {
 			continue // Omarchy draws no picture
 		}
+		if strings.HasSuffix(filepath.ToSlash(f), "plugins/skydive/window.css") {
+			continue // a window of its own with a .panel body, which wallCSS leaves out
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
