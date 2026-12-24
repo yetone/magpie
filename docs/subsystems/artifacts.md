@@ -1904,6 +1904,14 @@ usemagpie.ai, so its visitors use it together
     macOS AppKit/Carbon + Windows Win32 (`SetLayeredWindowAttributes`,
     `RegisterHotKey`/`WM_HOTKEY` loop, `TrackPopupMenuEx`, `FlashWindowEx`) +
     Linux D-Bus Unity badge/`xdotool`/`zenity` native host bridges, and tier-downgrade cleanup.
+    A page changes its own window only, by that window's handle (on Linux
+    through GTK: `artifact_desktop_gtk3.go`, `artifact_desktop_gtk4.go`),
+    never the window in use, which may be another app's or hold a question of
+    magpie's. On Windows its icon goes on the window in use only when that is
+    magpie's (`ownFrontWindow`), and a window on every workspace, topmost
+    there, comes down with the rest while the viewer is asked
+    (`wailsArtifactWindow.Hold`). No page's window is under 5% opaque
+    (`artifactOpacity`).
 - **Shared Viewer Shell Parity, Shared `sample` & GUI Access Manager
   (`site/shares.js`, `site/live.js`, `internal/artifact/share.go`,
   `internal/gui/artifacts.go`, `plugins/library/artifacts.js`)**:

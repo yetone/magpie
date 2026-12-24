@@ -100,8 +100,9 @@ var (
 	winDragCBOnce sync.Once
 	winDragCB     uintptr
 
-	winIconMu   sync.Mutex
-	winLastIcon uintptr
+	winIconMu  sync.Mutex
+	winIcon    uintptr // the icon a page gave
+	winIconWin uintptr // the window that has it
 )
 
 type winDragEntry struct {
@@ -191,44 +192,66 @@ func clearArtifactWindowDragRegions(hwnd unsafe.Pointer) {
 	}
 }
 
-func nativeSetDockIcon(pngBytes []byte) error {
+// ourWindow is whether hwnd is one of this process's windows.
+func ourWindow(hwnd uintptr) bool {
+	var pid uint32
+	_, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), &pid)
+	return err == nil && pid == windows.GetCurrentProcessId()
+}
+
+// ownFrontWindow is the window in use when it is one of magpie's, else 0: a
+// page's icon and badge go on no other app's.
+func ownFrontWindow() uintptr {
 	hwnd, _, _ := deskProcGetForegroundWindow.Call()
+	if hwnd == 0 || !ourWindow(hwnd) {
+		return 0
+	}
+	return hwnd
+}
+
+func nativeSetDockIcon(pngBytes []byte) error {
+	var hwnd, hicon uintptr
+	if len(pngBytes) > 0 {
+		_, w, h, err := buildICOFromPNG(pngBytes)
+		if err != nil {
+			return err
+		}
+		if hwnd = ownFrontWindow(); hwnd == 0 {
+			return nil
+		}
+		// CreateIconFromResourceEx directly accepts PNG bytes on Windows Vista+ (fIcon=1, dwVer=0x00030000).
+		hicon, _, _ = deskProcCreateIconFromResEx.Call(
+			uintptr(unsafe.Pointer(&pngBytes[0])),
+			uintptr(len(pngBytes)),
+			1,
+			0x00030000,
+			uintptr(w),
+			uintptr(h),
+			0,
+		)
+		if hicon == 0 {
+			return nil
+		}
+	}
 	winIconMu.Lock()
 	defer winIconMu.Unlock()
-	if winLastIcon != 0 {
-		_, _, _ = deskProcDestroyIcon.Call(winLastIcon)
-		winLastIcon = 0
+	if winIconWin != 0 && winIconWin != hwnd && ourWindow(winIconWin) {
+		setWindowIcon(winIconWin, 0)
 	}
-	if len(pngBytes) == 0 {
-		if hwnd != 0 {
-			_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconSmall, 0)
-			_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconBig, 0)
-		}
-		return nil
-	}
-	_, w, h, err := buildICOFromPNG(pngBytes)
-	if err != nil {
-		return err
-	}
-	// CreateIconFromResourceEx directly accepts PNG bytes on Windows Vista+ (fIcon=1, dwVer=0x00030000).
-	hicon, _, _ := deskProcCreateIconFromResEx.Call(
-		uintptr(unsafe.Pointer(&pngBytes[0])),
-		uintptr(len(pngBytes)),
-		1,
-		0x00030000,
-		uintptr(w),
-		uintptr(h),
-		0,
-	)
-	if hicon == 0 {
-		return nil
-	}
-	winLastIcon = hicon
 	if hwnd != 0 {
-		_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconSmall, hicon)
-		_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconBig, hicon)
+		setWindowIcon(hwnd, hicon)
 	}
+	// once no window shows it
+	if winIcon != 0 {
+		_, _, _ = deskProcDestroyIcon.Call(winIcon)
+	}
+	winIcon, winIconWin = hicon, hwnd
 	return nil
+}
+
+func setWindowIcon(hwnd, hicon uintptr) {
+	_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconSmall, hicon)
+	_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconBig, hicon)
 }
 
 func setArtifactWindowTransparent(hwnd unsafe.Pointer, on bool) {
@@ -248,12 +271,6 @@ func setArtifactWindowTransparent(hwnd unsafe.Pointer, on bool) {
 func setArtifactWindowOpacity(hwnd unsafe.Pointer, opacity float64) {
 	if hwnd == nil {
 		return
-	}
-	if opacity < 0 {
-		opacity = 0
-	}
-	if opacity > 1 {
-		opacity = 1
 	}
 	ex, _, _ := deskProcGetWindowLongPtrW.Call(uintptr(hwnd), winGWLExStyle)
 	if opacity < 1 {
@@ -285,7 +302,7 @@ func nativeSetDockBadge(badge string) error {
 	if strings.TrimSpace(badge) == "" {
 		return nil
 	}
-	hwnd, _, _ := deskProcGetForegroundWindow.Call()
+	hwnd := ownFrontWindow()
 	if hwnd == 0 {
 		return nil
 	}

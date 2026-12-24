@@ -377,16 +377,11 @@ func hitTestDragRegion(x, y int, regs []desktopDragRect) bool {
 	return inDrag
 }
 
-// x11OpacityCardinal converts opacity in [0.0, 1.0] to an X11
-// _NET_WM_WINDOW_OPACITY 32-bit cardinal (0 .. 0xffffffff).
-func x11OpacityCardinal(opacity float64) uint32 {
-	if opacity <= 0 {
-		return 0
-	}
-	if opacity >= 1 {
-		return 0xffffffff
-	}
-	return uint32(opacity*float64(0xffffffff) + 0.5)
+// artifactOpacity is how much of a page's window shows for the opacity it
+// asks for: always a little, or a window no one sees takes the clicks meant
+// for what is under it.
+func artifactOpacity(opacity float64) float64 {
+	return min(max(opacity, 0.05), 1)
 }
 
 // formatPortalAccelerator converts an Electron-style accelerator such as

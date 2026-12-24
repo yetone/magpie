@@ -327,12 +327,6 @@ func setArtifactWindowOpacity(win unsafe.Pointer, opacity float64) {
 	if win == nil {
 		return
 	}
-	if opacity < 0.05 {
-		opacity = 0.05
-	}
-	if opacity > 1 {
-		opacity = 1
-	}
 	C.mpDesktopSetOpacity(win, C.double(opacity))
 }
 

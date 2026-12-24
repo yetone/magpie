@@ -17,31 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 )
 
-func linuxActiveWindowID(ctx context.Context) string {
-	if bin, err := proc.LookPath("xdotool"); err == nil {
-		if out, err := proc.CommandContext(ctx, bin, "getactivewindow").Output(); err == nil {
-			if id := strings.TrimSpace(string(out)); id != "" {
-				return id
-			}
-		}
-	}
-	return ""
-}
-
-func setArtifactWindowAllWorkspaces(_ unsafe.Pointer, on bool) {
-	bin, err := proc.LookPath("wmctrl")
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	act := "remove,sticky"
-	if on {
-		act = "add,sticky"
-	}
-	_ = proc.CommandContext(ctx, bin, "-r", ":ACTIVE:", "-b", act).Run()
-}
-
+// GTK has no see-through page here: the whole window is a little.
 func setArtifactWindowTransparent(win unsafe.Pointer, on bool) {
 	if on {
 		setArtifactWindowOpacity(win, 0.96)
@@ -50,37 +26,8 @@ func setArtifactWindowTransparent(win unsafe.Pointer, on bool) {
 	}
 }
 
-func setArtifactWindowOpacity(_ unsafe.Pointer, opacity float64) {
-	bin, err := proc.LookPath("xprop")
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	wid := linuxActiveWindowID(ctx)
-	if wid == "" {
-		return
-	}
-	card := x11OpacityCardinal(opacity)
-	_ = proc.CommandContext(ctx, bin, "-id", wid, "-f", "_NET_WM_WINDOW_OPACITY", "32c", "-set", "_NET_WM_WINDOW_OPACITY", strconv.FormatUint(uint64(card), 10)).Run()
-}
-
 func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any) {}
 func clearArtifactWindowDragRegions(unsafe.Pointer)                 {}
-
-func artifactWindowToBack(_ unsafe.Pointer) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if bin, err := proc.LookPath("wmctrl"); err == nil {
-		_ = proc.CommandContext(ctx, bin, "-r", ":ACTIVE:", "-b", "add,below").Run()
-		return
-	}
-	if bin, err := proc.LookPath("xdotool"); err == nil {
-		if wid := linuxActiveWindowID(ctx); wid != "" {
-			_ = proc.CommandContext(ctx, bin, "windowlower", wid).Run()
-		}
-	}
-}
 
 func nativeSetDockIcon([]byte) error { return nil }
 

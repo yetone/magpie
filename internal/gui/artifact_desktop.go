@@ -5,6 +5,7 @@ package gui
 import (
 	"context"
 	"maps"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -21,16 +22,17 @@ import (
 // shortcut control backed by Wails v3 and native OS APIs.
 
 type wailsArtifactWindow struct {
-	mu      sync.Mutex
-	app     *application.App
-	artID   string
-	w       *application.WebviewWindow
-	tray    *application.SystemTray
-	options map[string]any
-	bounds  map[string]any
-	ignore  bool             // clicks go through it
-	regions []map[string]any // what drags it
-	held    bool             // plain, for a question of a shell's
+	mu         sync.Mutex
+	app        *application.App
+	artID      string
+	w          *application.WebviewWindow
+	tray       *application.SystemTray
+	options    map[string]any
+	bounds     map[string]any
+	ignore     bool             // clicks go through it
+	regions    []map[string]any // what drags it
+	everywhere bool             // on every workspace
+	held       bool             // plain, for a question of a shell's
 }
 
 // win is the window, nil once it is closed.
@@ -97,7 +99,7 @@ func applyArtifactOptions(w *application.WebviewWindow, opts map[string]any) {
 		}
 	}
 	if opacity, ok := opts["opacity"].(float64); ok {
-		setArtifactWindowOpacity(w.NativeWindow(), opacity)
+		setArtifactWindowOpacity(w.NativeWindow(), artifactOpacity(opacity))
 	}
 	minW, hasMinW := opts["minWidth"].(float64)
 	minH, hasMinH := opts["minHeight"].(float64)
@@ -126,7 +128,7 @@ func (a *wailsArtifactWindow) Hold(on bool) {
 	a.held = on
 	w := a.w
 	opts := maps.Clone(a.options)
-	regions, ignore := a.regions, a.ignore
+	regions, ignore, everywhere := a.regions, a.ignore, a.everywhere
 	a.mu.Unlock()
 	if w == nil {
 		return
@@ -137,6 +139,9 @@ func (a *wailsArtifactWindow) Hold(on bool) {
 				return
 			}
 			applyArtifactOptions(w, artifactPageLook(opts))
+			if everywhere {
+				a.applyEverywhere(w)
+			}
 			setArtifactWindowDragRegions(w.NativeWindow(), regions)
 			if ignore {
 				w.SetIgnoreMouseEvents(true)
@@ -148,10 +153,15 @@ func (a *wailsArtifactWindow) Hold(on bool) {
 		if a.win() == nil {
 			return
 		}
+		top, _ := opts["alwaysOnTop"].(bool)
+		if everywhere && everywhereOnTop {
+			top = true
+			a.applyEverywhere(w)
+		}
 		applyArtifactOptions(w, artifactPlainOptions(artifactPageLook(opts)))
 		clearArtifactWindowDragRegions(w.NativeWindow())
 		w.SetIgnoreMouseEvents(false)
-		if top, _ := opts["alwaysOnTop"].(bool); top && !w.IsFocused() {
+		if top && !w.IsFocused() {
 			artifactWindowToBack(w.NativeWindow())
 		}
 		if !w.IsVisible() || w.IsFullscreen() || w.IsMinimised() {
@@ -302,10 +312,41 @@ func (a *wailsArtifactWindow) SetIgnoreMouseEvents(ignore bool) {
 }
 
 func (a *wailsArtifactWindow) SetVisibleOnAllWorkspaces(on bool) {
-	if w := a.win(); w != nil {
-		application.InvokeAsync(func() {
-			setArtifactWindowAllWorkspaces(w.NativeWindow(), on)
-		})
+	a.mu.Lock()
+	a.everywhere = on
+	w := a.w
+	a.mu.Unlock()
+	if w != nil {
+		application.InvokeAsync(func() { a.applyEverywhere(w) })
+	}
+}
+
+// everywhereOnTop is whether a window on every workspace is over every other
+// window too, as on Windows, which has no other way to it.
+var everywhereOnTop = runtime.GOOS == "windows"
+
+// isEverywhere is whether the window is on every workspace now: as its page
+// asked, but over no question of a shell's.
+func (a *wailsArtifactWindow) isEverywhere() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.everywhere && !(a.held && everywhereOnTop)
+}
+
+// applyEverywhere has w be on every workspace or not, on the main thread.
+func (a *wailsArtifactWindow) applyEverywhere(w *application.WebviewWindow) {
+	on := a.isEverywhere()
+	setArtifactWindowAllWorkspaces(w.NativeWindow(), on)
+	if on || !everywhereOnTop {
+		return
+	}
+	// what its page keeps on top by itself stays there
+	a.mu.Lock()
+	top, _ := a.options["alwaysOnTop"].(bool)
+	top = top && !a.held
+	a.mu.Unlock()
+	if top {
+		w.SetAlwaysOnTop(true)
 	}
 }
 

@@ -25,17 +25,7 @@ func TestPhase21DragRegionHitTest(t *testing.T) {
 	}
 }
 
-func TestPhase21X11OpacityAndPortalAccelerator(t *testing.T) {
-	if got := x11OpacityCardinal(0); got != 0 {
-		t.Fatalf("opacity 0: got %#x", got)
-	}
-	if got := x11OpacityCardinal(1); got != 0xffffffff {
-		t.Fatalf("opacity 1: got %#x", got)
-	}
-	if got := x11OpacityCardinal(0.5); got < 0x7f000000 || got > 0x81000000 {
-		t.Fatalf("opacity 0.5 out of range: %#x", got)
-	}
-
+func TestPhase21PortalAccelerator(t *testing.T) {
 	if trig, ok := formatPortalAccelerator("CommandOrControl+Shift+K"); !ok || trig != "<Control><Shift>k" {
 		t.Fatalf("expected <Control><Shift>k, got %q ok=%v", trig, ok)
 	}
