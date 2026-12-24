@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/budget"
@@ -51,6 +52,10 @@ func TestMain(m *testing.M) {
 	// nor names a caller by the test's own processes, or the apps the
 	// machine running it has (client_process_test.go turns it on)
 	appOfConn = func(netip.AddrPort, netip.AddrPort) string { return "" }
+	// a test's gateway doesn't rest once its test is over: that forgets what
+	// every other one knows of its conversations (promptPast, bodyPasts),
+	// under a test that counts what is kept
+	idleRelease = time.Hour
 	code, err := isolatedTests(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
