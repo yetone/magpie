@@ -169,12 +169,13 @@ func TestMediaModelsByTheirListedID(t *testing.T) {
 			t.Errorf("a group of relay/%s: %d %s", id, code, got)
 			continue
 		}
+		own := id
 		if id == "say" {
-			continue // the audio API sends a model's listed id, not the vendor's own
+			own = "tts-1" // the vendor knows it by its own id only
 		}
 		sent, _ := sp.got()
 		var asked struct{ Model string }
-		if err := json.Unmarshal(sent[len(sent)-1], &asked); err != nil || asked.Model != id {
+		if err := json.Unmarshal(sent[len(sent)-1], &asked); err != nil || asked.Model != own {
 			t.Errorf("a group of relay/%s asked the vendor for %q", id, asked.Model)
 		}
 	}

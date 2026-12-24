@@ -128,7 +128,7 @@ func withMarkedVideos(p provider.Provider, out []catalog.Model) []catalog.Model 
 // (PlanVideos) or one the user said makes videos, made at the plan's own
 // video API (withMarkedVideos).
 func planVideomaker(p provider.Provider, model string) bool {
-	return slices.ContainsFunc(withMarkedVideos(p, p.PlanVideos()), func(m catalog.Model) bool { return m.ID == model })
+	return slices.ContainsFunc(withMarkedVideos(p, p.PlanVideos()), func(m catalog.Model) bool { return sameModel(p, m.ID, model) })
 }
 
 // OfferedVideomakers are Videomakers less those the user unticked in p's
@@ -174,7 +174,7 @@ func customVideomakersOf(p provider.Provider, avail func() []catalog.Model) []ca
 	}
 	out := catalog.LiveVideomakers(p.ID)
 	for i := range out {
-		out[i].Provider = p.ID
+		out[i].Provider, out[i].ID = p.ID, p.ListedModelID(out[i].ID)
 	}
 	if arkMedia(p) {
 		// a Volcengine Ark key's Seedance models (pay-as-you-go, or one
@@ -189,7 +189,7 @@ func customVideomakersOf(p provider.Provider, avail func() []catalog.Model) []ca
 			ms = append(ms, catalog.Model{ID: id, Name: id})
 		}
 		for _, m := range ms {
-			if arkVideoModel(m.ID) && !slices.ContainsFunc(out, func(o catalog.Model) bool { return o.ID == m.ID }) {
+			if arkVideoModel(p.OwnModelID(m.ID)) && !slices.ContainsFunc(out, func(o catalog.Model) bool { return o.ID == m.ID }) {
 				m.Provider, m.Films = p.ID, true
 				out = append(out, m)
 			}
@@ -222,7 +222,13 @@ func videoBase(p provider.Provider) string {
 // (customVideomakers): at its OpenAI-shaped videos API, or, at Volcengine
 // Ark, at Ark's tasks (arkFilms).
 func filmsCustom(p provider.Provider, model string) bool {
-	return slices.ContainsFunc(customVideomakers(p), func(m catalog.Model) bool { return m.ID == model })
+	return slices.ContainsFunc(customVideomakers(p), func(m catalog.Model) bool { return sameModel(p, m.ID, model) })
+}
+
+// sameModel is whether a and b are one model of p's, each the provider's
+// own id of it or the one the user lists it by (provider.SetModelID).
+func sameModel(p provider.Provider, a, b string) bool {
+	return a == b || p.OwnModelID(a) == p.OwnModelID(b)
 }
 
 // arkVideoModel is whether id, a model of a Volcengine Ark key's list, is
@@ -1418,6 +1424,9 @@ type videoStart struct {
 func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Provider, model string, f filming) (videoStart, int, error) {
 	// the headers the user gave the video model
 	ctx = provider.WithModel(ctx, p.ID, model)
+	// what the vendor is asked for, and its API is told by: its own id of
+	// a model the user lists by another (cheez_ai on X)
+	own := p.OwnModelID(model)
 	// the provider's other keys to start the video on, when the first
 	// says it doesn't serve the model
 	var cand candidate
@@ -1436,7 +1445,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 		// an Ark key's video is a task of that key's account: its id names
 		// the key, as a plan's does, and it is asked after there; an xAI
 		// key's request likewise
-		onKey = arkMedia(p) || filmsXAI(p, model)
+		onKey = arkMedia(p) || filmsXAI(p, own)
 	} else if makesMiniMaxVideo(p, model) || makesDashScopeVideo(p, model) {
 		// on the first key a chat for the model would go to that the
 		// calling key may use, the next while one's plan doesn't make H3
@@ -1487,7 +1496,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 	if msg := f.arkOnly(); msg != "" && !volcengine && !v.remote {
 		return v, 400, errors.New(msg)
 	}
-	xai := !v.remote && filmsXAI(p, model)
+	xai := !v.remote && filmsXAI(p, own)
 	v.custom = !v.remote && !volcengine && !xai && filmsCustom(p, model)
 	minimax := !v.remote && !v.custom && makesMiniMaxVideo(p, model)
 	dashscope := !v.remote && !v.custom && !minimax && makesDashScopeVideo(p, model)
@@ -1495,12 +1504,12 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 	workbuddy := false
 	if !v.remote && !v.custom && !minimax && !dashscope && filmsWorkBuddy(p) {
 		var err error
-		if wb, workbuddy, err = s.wbVideoModel(ctx, p, model); err != nil && !workbuddy {
+		if wb, workbuddy, err = s.wbVideoModel(ctx, p, own); err != nil && !workbuddy {
 			return v, 502, err
 		}
 	}
 	// any grok-imagine-video*, not only those listed: the vendor's newer ones work before magpie names them
-	if !v.remote && !v.custom && !volcengine && !minimax && !dashscope && !workbuddy && !xai && (!drawsGrok(p) || !strings.HasPrefix(model, grokVideoFamily)) {
+	if !v.remote && !v.custom && !volcengine && !minimax && !dashscope && !workbuddy && !xai && (!drawsGrok(p) || !strings.HasPrefix(own, grokVideoFamily)) {
 		v.unfit = true
 		return v, 400, fmt.Errorf(`%s/%s can't make videos: magpie makes videos with a Grok subscription's or an xAI API key's grok-imagine-video, Volcengine Agent Plan's or an Ark key's Seedance models, a MiniMax API key's MiniMax-H3 models, an Alibaba Token Plan's Wan 3.0, HappyHorse and HappyWan models, a WorkBuddy plan's video models its config lists (%s), another magpie's, and a provider's models its own model list marks "kind": "video" or that you mark a Video model (right-click the model in the provider's editor: Makes…)`, p.ID, model, wbVideoNames(wbVideomakers(p)))
 	}
@@ -1512,30 +1521,30 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 	case v.remote, v.custom:
 		// a provider's OpenAI-shaped videos API is asked as another
 		// magpie's is: OpenAI's body, its answer its own
-		at, field, body = videoBase(p)+"/videos", "id", remoteVideoBody(model, f)
+		at, field, body = videoBase(p)+"/videos", "id", remoteVideoBody(own, f)
 	case volcengine:
-		at, field, body = arkTasks(p), "id", volcengineVideoBody(model, f)
+		at, field, body = arkTasks(p), "id", volcengineVideoBody(own, f)
 	case minimax:
 		var err error
-		if body, err = minimaxVideoBody(model, f); err != nil {
+		if body, err = minimaxVideoBody(own, f); err != nil {
 			return v, 400, err
 		}
 		at, field = minimaxHost(p)+"/v2/video_generation", "task_id"
 	case dashscope:
 		var err error
-		if body, err = dashScopeVideoBody(model, f); err != nil {
+		if body, err = dashScopeVideoBody(own, f); err != nil {
 			return v, 400, err
 		}
 		at, field = dashScopeVideoURL(p), "task_id"
 	case workbuddy:
 		var err error
-		if body, err = s.wbVideoBody(ctx, model, wb, f); err != nil {
+		if body, err = s.wbVideoBody(ctx, own, wb, f); err != nil {
 			return v, 400, err
 		}
 		at, field = strings.TrimRight(p.Base(provider.Chat), "/")+"/videos/generations", "task_id"
 	default:
 		var err error
-		if body, err = grokVideoBody(model, f); err != nil {
+		if body, err = grokVideoBody(own, f); err != nil {
 			return v, 400, err
 		}
 	}

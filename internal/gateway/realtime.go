@@ -234,7 +234,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	for i, try := range tries {
 		last := i == len(tries)-1
 		call.Provider, call.Model = try.p.ID, asked
-		u, why := realtimeURL(try.p, try.model)
+		u, why := realtimeURL(try.p, try.p.OwnModelID(try.model))
 		if geminiLive(r.Context()) {
 			u, why = geminiLiveURL(try.p)
 		}
@@ -290,7 +290,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	sess.heldBack, _ = r.Context().Value(realtimeHeldBack{}).(*atomic.Bool)
 	sess.done = func(status int, u Usage) { recordRealtime(r, c, asked, status, u) }
 	if allowed := keyHeldAt(r, c.p); allowed != nil {
-		sess.hold = &realtimeHold{key: access.Caller(r.Context()).KeyName, to: c.p.ID, upstream: c.model, allowed: allowed}
+		sess.hold = &realtimeHold{key: access.Caller(r.Context()).KeyName, to: c.p.ID, upstream: c.p.OwnModelID(c.model), allowed: allowed}
 	}
 	status, why := s.relayRealtime(ctx, w, r, up, sess)
 	sess.liveCounted()
@@ -455,7 +455,7 @@ func dashScopeBase(base string) bool {
 }
 
 // realtimeURL is where the provider takes a realtime session for model,
-// or why it takes none.
+// by the provider's own id of it, or why it takes none.
 func realtimeURL(p provider.Provider, model string) (string, string) {
 	base := strings.TrimRight(p.OpenAIBase(), "/")
 	if base == "" {

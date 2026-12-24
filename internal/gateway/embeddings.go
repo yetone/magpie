@@ -301,6 +301,9 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	for i, c := range tries {
 		last := i == len(tries)-1
 		call.Provider, went = c.p.ID, c.model
+		// what the vendor is asked for, and its shape is told by: its own
+		// id of a model the user lists by another (cheez_ai on X)
+		own := c.p.OwnModelID(c.model)
 		base := strings.TrimRight(c.p.OpenAIBase(), "/")
 		if _, ok := req.(*decisionRequest); ok {
 			// the Decisions URL the user gave the key, else the same base (#5749)
@@ -312,7 +315,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		// (Gemini's speech, speech_gemini.go)
 		var nat *vendorAsk
 		if nr, ok := req.(nativeRetrieval); ok {
-			nat, msg = nr.nativeAt(c.p, c.model)
+			nat, msg = nr.nativeAt(c.p, own)
 		}
 		if msg == "" && nat == nil {
 			if base == "" {
@@ -349,8 +352,8 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			if a, ok := req.(*audioForm); ok {
 				a.held = keyHeldAt(r, c.p)
 			}
-			if out, ctype, err = req.forModel(c.model); err == nil && ctype == "application/json" {
-				out = heldBody(r, c.p, provider.Chat, c.model, out)
+			if out, ctype, err = req.forModel(own); err == nil && ctype == "application/json" {
+				out = heldBody(r, c.p, provider.Chat, own, out)
 			}
 		}
 		if err != nil {
@@ -364,8 +367,8 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		ctx, cancel := context.WithTimeout(r.Context(), retrieveTimeout)
 		// the headers the user gave the model
 		ctx = provider.WithModel(ctx, c.p.ID, c.model)
-		// asked by its id: a retrieval body never carries an upstream name
-		ctx = provider.WithSentName(ctx, c.p.ID, c.model)
+		// asked by its own id: a retrieval body never carries an upstream name
+		ctx = provider.WithSentName(ctx, c.p.ID, own)
 		// the headers of the vendor's reply passed on (#4145)
 		var heard heardHeaders
 		ctx = withReplySink(ctx, c.p.ID, heard.put)
@@ -410,7 +413,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			}
 		} else if r.Context().Err() == nil {
 			s.restSuspendedSide(c, code, err.Error())
-			if audio && retiredItself(code, b, c.model) {
+			if audio && retiredItself(code, b, own) {
 				retired = true
 				provider.Retire(c.p.ID, c.model)
 			}
