@@ -3,6 +3,8 @@ package gui
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -324,4 +326,138 @@ func windowInside(win, area desktopRect) desktopRect {
 // "--", where one like --gtk-module=… is a label and no option.
 func zenityMenuArgs(labels []string) []string {
 	return append([]string{"--list", "--hide-header", "--column=Action", "--"}, labels...)
+}
+
+// desktopDragRect is one CSS app-region: drag / no-drag rectangle in client px.
+type desktopDragRect struct {
+	X, Y, Width, Height int
+	Draggable           bool
+}
+
+func parseDragRects(regs []map[string]any) []desktopDragRect {
+	out := make([]desktopDragRect, 0, len(regs))
+	for _, r := range regs {
+		x, _ := anyToInt(r["x"])
+		y, _ := anyToInt(r["y"])
+		w, _ := anyToInt(r["width"])
+		h, _ := anyToInt(r["height"])
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		drag, _ := r["draggable"].(bool)
+		out = append(out, desktopDragRect{X: x, Y: y, Width: w, Height: h, Draggable: drag})
+	}
+	return out
+}
+
+func anyToInt(v any) (int, bool) {
+	switch x := v.(type) {
+	case int:
+		return x, true
+	case int64:
+		return int(x), true
+	case float64:
+		return int(x), true
+	}
+	return 0, false
+}
+
+// hitTestDragRegion reports whether client coordinate (x, y) lies inside an
+// active draggable region and is not excluded by a no-drag region.
+func hitTestDragRegion(x, y int, regs []desktopDragRect) bool {
+	inDrag := false
+	for _, r := range regs {
+		if x >= r.X && x < r.X+r.Width && y >= r.Y && y < r.Y+r.Height {
+			if !r.Draggable {
+				return false
+			}
+			inDrag = true
+		}
+	}
+	return inDrag
+}
+
+// x11OpacityCardinal converts opacity in [0.0, 1.0] to an X11
+// _NET_WM_WINDOW_OPACITY 32-bit cardinal (0 .. 0xffffffff).
+func x11OpacityCardinal(opacity float64) uint32 {
+	if opacity <= 0 {
+		return 0
+	}
+	if opacity >= 1 {
+		return 0xffffffff
+	}
+	return uint32(opacity*float64(0xffffffff) + 0.5)
+}
+
+// formatPortalAccelerator converts an Electron-style accelerator such as
+// "CommandOrControl+Shift+K" into an XDG Desktop Portal GlobalShortcuts
+// preferred_trigger string (e.g. "<Control><Shift>k").
+func formatPortalAccelerator(accel string) (string, bool) {
+	parts := strings.Split(accel, "+")
+	var mods []string
+	var keyPart string
+	hasPrimary := false
+	for _, raw := range parts {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		switch p {
+		case "commandorcontrol", "cmdorctrl", "ctrl", "control":
+			mods = append(mods, "<Control>")
+			hasPrimary = true
+		case "cmd", "command", "meta", "super":
+			mods = append(mods, "<Super>")
+			hasPrimary = true
+		case "alt", "option", "opt":
+			mods = append(mods, "<Alt>")
+			hasPrimary = true
+		case "shift":
+			mods = append(mods, "<Shift>")
+		default:
+			if keyPart != "" {
+				return "", false
+			}
+			keyPart = p
+		}
+	}
+	if keyPart == "" || (!hasPrimary && !functionKey(keyPart)) {
+		return "", false
+	}
+	return strings.Join(mods, "") + keyPart, true
+}
+
+// buildICOFromPNG wraps raw PNG bytes inside a minimal 1-entry Windows ICO
+// container (PNG-in-ICO, natively accepted by CreateIconFromResourceEx on
+// Windows Vista+). Returns the PNG frame payload (or error if invalid PNG).
+func buildICOFromPNG(pngBytes []byte) (ico []byte, w, h int, err error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(pngBytes))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("invalid png icon: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 512 || cfg.Height > 512 {
+		return nil, 0, 0, fmt.Errorf("icon dimensions out of range: %dx%d", cfg.Width, cfg.Height)
+	}
+	var bw, bh byte
+	if cfg.Width < 256 {
+		bw = byte(cfg.Width)
+	}
+	if cfg.Height < 256 {
+		bh = byte(cfg.Height)
+	}
+	var buf bytes.Buffer
+	// ICONDIR header (6 bytes) + 1 ICONDIRENTRY (16 bytes)
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(0)) // reserved
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1)) // type = ICO
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1)) // count = 1
+	buf.WriteByte(bw)
+	buf.WriteByte(bh)
+	buf.WriteByte(0) // color count
+	buf.WriteByte(0) // reserved
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(32))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(pngBytes)))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(22))
+	buf.Write(pngBytes)
+	return buf.Bytes(), cfg.Width, cfg.Height, nil
 }

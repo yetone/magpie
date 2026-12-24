@@ -6090,7 +6090,14 @@
       dialog: wrapMethods("dialog", "showOpenDialog showSaveDialog"),
       clipboard: wrapMethods("clipboard", "readText writeText clear readImage"),
       screen: wrapMethods("screen", "getCursorScreenPoint getAllDisplays"),
-      install: wrapMethods("install", "state request"),
+      install: (function () {
+        var o = {
+          state: function () { return rpc("install", "state"); },
+          request: function () { return rpc("install", "request"); },
+        };
+        Object.defineProperty(o, "uninstall", { value: function () { return rpc("install", "uninstall"); }, enumerable: false });
+        return freeze(o);
+      })(),
       permissions: freeze({
         state: function (tier) { return tier === undefined ? rpc("permissions", "state") : rpc("permissions", "state", tier); },
         request: function (tier) { return rpc("permissions", "request", tier || "app"); },

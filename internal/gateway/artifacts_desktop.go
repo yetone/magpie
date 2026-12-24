@@ -900,8 +900,17 @@ func handleDesktopInstall(st *desktopState, a *artifact.Artifact, cfg *artifact.
 	switch method {
 	case "state":
 		st.mu.Lock()
-		defer st.mu.Unlock()
-		if st.installed {
+		installed := st.installed
+		st.mu.Unlock()
+		if !installed {
+			if _, ok := readDesktopInstallRecord(a.ID); ok {
+				st.mu.Lock()
+				st.installed = true
+				st.mu.Unlock()
+				installed = true
+			}
+		}
+		if installed {
 			return desktopOK("installed")
 		}
 		return desktopOK("available")
@@ -923,13 +932,16 @@ func handleDesktopInstall(st *desktopState, a *artifact.Artifact, cfg *artifact.
 		// opener waits for the app's main thread
 		st.opening.Lock()
 		defer st.opening.Unlock()
+		launchURL := ArtifactLocalURL(a.ID, 0)
 		var ctrl DesktopWindowController
 		if opener := desktopWindowOpener.Load(); opener != nil && *opener != nil {
 			var err error
-			if ctrl, err = (*opener)(a.ID, title, ArtifactLocalURL(a.ID, 0), w, h); err != nil {
+			if ctrl, err = (*opener)(a.ID, title, launchURL, w, h); err != nil {
 				return desktopErr("EIO", err.Error())
 			}
 		}
+		// Persist installation state and create user-space OS app launcher entry.
+		_, _ = installDesktopOSShortcut(currentDesktopInstallOS(), a.ID, title, launchURL)
 		st.mu.Lock()
 		if ctrl != nil {
 			st.ctrl, st.plain = ctrl, false
@@ -938,6 +950,12 @@ func handleDesktopInstall(st *desktopState, a *artifact.Artifact, cfg *artifact.
 		st.mu.Unlock()
 		holdDesktopWindows() // opened under a question
 		return desktopOK("installed")
+	case "uninstall":
+		_ = uninstallDesktopOSShortcut(a.ID)
+		st.mu.Lock()
+		st.installed = false
+		st.mu.Unlock()
+		return desktopOK("available")
 	default:
 		return desktopErr("EINVAL", "unknown install method "+method)
 	}

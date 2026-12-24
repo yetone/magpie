@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -32,18 +33,34 @@ var (
 	deskProcGetForegroundWindow   = user32DesktopDLL.NewProc("GetForegroundWindow")
 	deskProcSetForegroundWindow   = user32DesktopDLL.NewProc("SetForegroundWindow")
 	deskProcFlashWindowEx         = user32DesktopDLL.NewProc("FlashWindowEx")
+	deskProcCallWindowProcW       = user32DesktopDLL.NewProc("CallWindowProcW")
+	deskProcScreenToClient        = user32DesktopDLL.NewProc("ScreenToClient")
+	deskProcCreateIconFromResEx   = user32DesktopDLL.NewProc("CreateIconFromResourceEx")
+	deskProcDestroyIcon           = user32DesktopDLL.NewProc("DestroyIcon")
+	deskProcSendMessageW          = user32DesktopDLL.NewProc("SendMessageW")
 	kernel32DesktopDLL            = windows.NewLazySystemDLL("kernel32.dll")
 	deskProcGetCurrentThreadID    = kernel32DesktopDLL.NewProc("GetCurrentThreadId")
 )
 
 const (
+	winGWLWndProc      = ^uintptr(3)  // -4 (GWLP_WNDPROC)
 	winGWLExStyle      = ^uintptr(19) // -20 (GWL_EXSTYLE)
 	winWSExLayered     = 0x00080000
+	winWSExTopMost     = 0x00000008
+	winWSExToolWindow  = 0x00000080
 	winLWAAlpha        = 0x00000002
+	winHWNDTopMost     = ^uintptr(0) // -1
+	winHWNDNoTopMost   = ^uintptr(1) // -2
 	winHWNDBottom      = 1
 	winSWPNoSize       = 0x0001
 	winSWPNoMove       = 0x0002
 	winSWPNoActivate   = 0x0010
+	winSWPFrameChanged = 0x0020
+	winWMNCHitTest     = 0x0084
+	winWMSetIcon       = 0x0080
+	winHTCaption       = 2
+	winIconSmall       = 0
+	winIconBig         = 1
 	winWMHotKey        = 0x0312
 	winWMApp           = 0x8000
 	winMFString        = 0x0000
@@ -77,10 +94,142 @@ type winFlashInfo struct {
 	DwTimeout uint32
 }
 
-func setArtifactWindowAllWorkspaces(unsafe.Pointer, bool)           {}
-func setArtifactWindowDragRegions(unsafe.Pointer, []map[string]any) {}
-func clearArtifactWindowDragRegions(unsafe.Pointer)                 {}
-func nativeSetDockIcon([]byte) error                                { return nil }
+var (
+	winDragMu     sync.RWMutex
+	winDragState  = map[uintptr]*winDragEntry{}
+	winDragCBOnce sync.Once
+	winDragCB     uintptr
+
+	winIconMu   sync.Mutex
+	winLastIcon uintptr
+)
+
+type winDragEntry struct {
+	origProc uintptr
+	regs     []desktopDragRect
+}
+
+func winDragWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	winDragMu.RLock()
+	ent := winDragState[hwnd]
+	var orig uintptr
+	var regs []desktopDragRect
+	if ent != nil {
+		orig = ent.origProc
+		regs = ent.regs
+	}
+	winDragMu.RUnlock()
+	if orig == 0 {
+		return 0
+	}
+	if msg == winWMNCHitTest && len(regs) > 0 {
+		pt := winPoint{
+			X: int32(int16(lParam & 0xffff)),
+			Y: int32(int16((lParam >> 16) & 0xffff)),
+		}
+		_, _, _ = deskProcScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+		if hitTestDragRegion(int(pt.X), int(pt.Y), regs) {
+			return winHTCaption
+		}
+	}
+	r, _, _ := deskProcCallWindowProcW.Call(orig, hwnd, msg, wParam, lParam)
+	return r
+}
+
+func setArtifactWindowAllWorkspaces(hwnd unsafe.Pointer, on bool) {
+	if hwnd == nil {
+		return
+	}
+	h := uintptr(hwnd)
+	ex, _, _ := deskProcGetWindowLongPtrW.Call(h, winGWLExStyle)
+	if on {
+		_, _, _ = deskProcSetWindowLongPtrW.Call(h, winGWLExStyle, ex|winWSExTopMost|winWSExToolWindow)
+		_, _, _ = deskProcSetWindowPos.Call(h, winHWNDTopMost, 0, 0, 0, 0, winSWPNoSize|winSWPNoMove|winSWPNoActivate|winSWPFrameChanged)
+	} else {
+		_, _, _ = deskProcSetWindowLongPtrW.Call(h, winGWLExStyle, ex&^(winWSExTopMost|winWSExToolWindow))
+		_, _, _ = deskProcSetWindowPos.Call(h, winHWNDNoTopMost, 0, 0, 0, 0, winSWPNoSize|winSWPNoMove|winSWPNoActivate|winSWPFrameChanged)
+	}
+}
+
+func setArtifactWindowDragRegions(hwnd unsafe.Pointer, regs []map[string]any) {
+	if hwnd == nil {
+		return
+	}
+	parsed := parseDragRects(regs)
+	if len(parsed) == 0 {
+		clearArtifactWindowDragRegions(hwnd)
+		return
+	}
+	winDragCBOnce.Do(func() {
+		winDragCB = syscall.NewCallback(winDragWndProc)
+	})
+	h := uintptr(hwnd)
+	winDragMu.Lock()
+	defer winDragMu.Unlock()
+	if ent, ok := winDragState[h]; ok {
+		ent.regs = parsed
+		return
+	}
+	orig, _, _ := deskProcSetWindowLongPtrW.Call(h, winGWLWndProc, winDragCB)
+	if orig == 0 {
+		return
+	}
+	winDragState[h] = &winDragEntry{origProc: orig, regs: parsed}
+}
+
+func clearArtifactWindowDragRegions(hwnd unsafe.Pointer) {
+	if hwnd == nil {
+		return
+	}
+	h := uintptr(hwnd)
+	winDragMu.Lock()
+	ent := winDragState[h]
+	delete(winDragState, h)
+	winDragMu.Unlock()
+	if ent != nil && ent.origProc != 0 {
+		_, _, _ = deskProcSetWindowLongPtrW.Call(h, winGWLWndProc, ent.origProc)
+	}
+}
+
+func nativeSetDockIcon(pngBytes []byte) error {
+	hwnd, _, _ := deskProcGetForegroundWindow.Call()
+	winIconMu.Lock()
+	defer winIconMu.Unlock()
+	if winLastIcon != 0 {
+		_, _, _ = deskProcDestroyIcon.Call(winLastIcon)
+		winLastIcon = 0
+	}
+	if len(pngBytes) == 0 {
+		if hwnd != 0 {
+			_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconSmall, 0)
+			_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconBig, 0)
+		}
+		return nil
+	}
+	_, w, h, err := buildICOFromPNG(pngBytes)
+	if err != nil {
+		return err
+	}
+	// CreateIconFromResourceEx directly accepts PNG bytes on Windows Vista+ (fIcon=1, dwVer=0x00030000).
+	hicon, _, _ := deskProcCreateIconFromResEx.Call(
+		uintptr(unsafe.Pointer(&pngBytes[0])),
+		uintptr(len(pngBytes)),
+		1,
+		0x00030000,
+		uintptr(w),
+		uintptr(h),
+		0,
+	)
+	if hicon == 0 {
+		return nil
+	}
+	winLastIcon = hicon
+	if hwnd != 0 {
+		_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconSmall, hicon)
+		_, _, _ = deskProcSendMessageW.Call(hwnd, winWMSetIcon, winIconBig, hicon)
+	}
+	return nil
+}
 
 func setArtifactWindowTransparent(hwnd unsafe.Pointer, on bool) {
 	if hwnd == nil {
