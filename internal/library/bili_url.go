@@ -43,10 +43,17 @@ const biliPrefix = biliOrigin + "/bili/"
 type biliURLLane struct {
 	on  func(a *agent.Agent) bool
 	set func(a *agent.Agent, prefix string) error
+	// live is an agent that takes the change while it runs: nothing to
+	// restart
+	live bool
 }
 
 // zedThrough is agent.ZedThrough; a var for tests, which save no key.
 var zedThrough = agent.ZedThrough
+
+// almaURL and almaThrough are agent.AlmaURL and agent.AlmaThrough; vars for
+// tests, which reach no Alma.
+var almaURL, almaThrough = agent.AlmaURL, agent.AlmaThrough
 
 // Hermes has a plugin of bili's (bili plugin install hermes), but it
 // routes Hermes's traffic by setting HTTPS_PROXY in Hermes's process
@@ -100,6 +107,14 @@ var biliURLLanes = map[string]biliURLLane{
 	"grok": {
 		on:  func(a *agent.Agent) bool { return strings.HasPrefix(agent.GrokURL(a), biliPrefix) },
 		set: agent.GrokThrough,
+	},
+	// Alma has no plugin of bili's; the baseURL of magpie's provider in it
+	// is one its Providers page edits, and its API, which magpie writes it
+	// through, applies at once (JohnWangggg on Discord).
+	"alma": {
+		on:   func(a *agent.Agent) bool { return strings.HasPrefix(almaURL(a), biliPrefix) },
+		set:  func(a *agent.Agent, prefix string) error { return almaThrough(a, prefix) },
+		live: true,
 	},
 }
 
@@ -334,7 +349,10 @@ func setBiliURL(a *agent.Agent, agents []*agent.Agent, bin string, on bool) (*Bi
 		}
 	}
 	v := readBili(agents)
-	v.Restart, v.Backup = []string{a.ID}, b.dir
+	if !l.live {
+		v.Restart = []string{a.ID}
+	}
+	v.Backup = b.dir
 	if b.dir != "" {
 		pruneBackups()
 	}

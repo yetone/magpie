@@ -65,6 +65,11 @@ func (b *backups) keep(agent, path string) error {
 		return nil
 	}
 	b.done[path] = true
+	if strings.Contains(path, "://") {
+		// Alma's settings are its API's, no file; Windows tells such a name
+		// as invalid, not as missing
+		return nil
+	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil

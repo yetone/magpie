@@ -57,7 +57,7 @@ async function openBili(page) {
 
 const view = (st) => st.installed
   ? { path: `${HOME}/.local/bin/bili`, version: st.version || "0.1.213", latest: st.latest, url: "https://github.com/ranxianglei/billion-context", panelUrl: st.panelUrl,
-    agents: [{ id: "claude", name: "Claude Code", icon: "", on: st.on.claude }, { id: "pi", name: "Pi", icon: "", on: st.on.pi }], restart: st.restart, saved: st.saved }
+    agents: [{ id: "claude", name: "Claude Code", icon: "", on: st.on.claude }, { id: "pi", name: "Pi", icon: "", on: st.on.pi }, ...(st.alma ? [{ id: "alma", name: "Alma", icon: "", on: !!st.on.alma }] : [])], restart: st.restart, saved: st.saved }
   : { url: "https://github.com/ranxianglei/billion-context", install: npm, agents: [{ id: "claude", name: "Claude Code", icon: "", on: false }, { id: "pi", name: "Pi", icon: "", on: false }] };
 
 function server(lang, st) {
@@ -74,7 +74,8 @@ function server(lang, st) {
       st.posts.push(body);
       await st.hold;
       st.on[body.agent] = body.on;
-      st.restart = [body.agent];
+      // Alma takes it while it runs: the answer names nothing to restart
+      st.restart = body.agent === "alma" ? undefined : [body.agent];
       return route.fulfill({ json: view(st) });
     }
     if (url.pathname === "/api/library/bili/update") {
@@ -312,6 +313,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ctx.close();
       });
     }
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": an agent that takes billion-context while it runs isn't told to restart", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const errors = [];
+    t.after(async () => {
+      if (errors.length) console.log(errors);
+      await browser.close();
+    });
+    const words = {
+      en: ["billion-context is on for Alma", "billion-context is off for Alma"],
+      zh: ["Alma 已打开 billion-context", "Alma 已关闭 billion-context"],
+      "zh-TW": ["Alma 已開啟 billion-context", "Alma 已關閉 billion-context"],
+      ja: ["Alma で billion-context をオンにしました", "Alma で billion-context をオフにしました"],
+      de: ["billion-context ist für Alma an", "billion-context ist für Alma aus"],
+    };
+    for (const lang of LANGS) await t.test(lang, async () => {
+      const st = { installed: true, installs: 0, alma: true, on: { claude: false, pi: false, alma: false }, posts: [] };
+      const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server(lang, st));
+      await page.goto("http://magpie.test/");
+      await page.locator('button[data-view="library"]').click();
+      await openBili(page);
+      const sw = page.locator("#view-library .lib-list .lib-switch");
+      const said = (text) => page.waitForFunction((text) => document.querySelector("#status").textContent === text, text);
+      await sw.nth(2).click();
+      await said(words[lang][0]);
+      await sw.nth(2).click();
+      await said(words[lang][1]);
+      assert.deepEqual(st.posts, [{ agent: "alma", on: true }, { agent: "alma", on: false }]);
+      // the others are still told to
+      await sw.nth(1).click();
+      await page.waitForFunction((alma) => { const s = document.querySelector("#status").textContent; return s.includes("Pi") && s.length > alma; }, words[lang][0].length);
+      await ctx.close();
+    });
     assert.deepEqual(errors, []);
   });
 }

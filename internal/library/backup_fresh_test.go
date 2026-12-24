@@ -2,6 +2,7 @@ package library
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -30,5 +31,24 @@ func TestBackupsInOneMillisecond(t *testing.T) {
 	}
 	if runs[0].dir == runs[1].dir || runs[1].dir == runs[2].dir || runs[0].dir == runs[2].dir {
 		t.Fatalf("changes share a folder: %s %s %s", runs[0].dir, runs[1].dir, runs[2].dir)
+	}
+}
+
+// An address is no file to copy: Alma's settings are its API's, and Windows
+// tells such a name as invalid, which stopped the change. A folder "http:"
+// stands in for that where the name is a good one.
+func TestBackupKeepsNoAddress(t *testing.T) {
+	sandbox(t)
+	t.Chdir(t.TempDir())
+	const at = "http://127.0.0.1:23001/api/providers"
+	if runtime.GOOS != "windows" {
+		write(t, filepath.Clean(at), "{}")
+	}
+	b := newBackups()
+	if err := b.keep("alma", at); err != nil {
+		t.Fatal(err)
+	}
+	if b.dir != "" {
+		t.Fatalf("an address backed up in %s", b.dir)
 	}
 }

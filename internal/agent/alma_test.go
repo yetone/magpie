@@ -104,6 +104,10 @@ func (f *fakeAlma) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if k, ok := body["apiKey"]; ok {
 			f.keys = append(f.keys, fmt.Sprint(k))
 		}
+		// as Alma: another baseURL empties its availableModels, not its models
+		if u, ok := body["baseURL"]; ok && u != p["baseURL"] {
+			p["availableModels"] = []any{}
+		}
 		for k, v := range body {
 			p[k] = v
 		}
