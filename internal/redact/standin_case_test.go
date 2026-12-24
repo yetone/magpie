@@ -35,7 +35,7 @@ func TestUserNameStandInPutBackInAnyCase(t *testing.T) {
 			t.Errorf("Restore(%q) = %q, want %q", c.s, got, c.want)
 		}
 	}
-	if !hasShapes([]byte(`{"text":"` + title + `"}`)) {
+	if !hasShapes(`{"text":"` + title + `"}`) {
 		t.Errorf("a reply with %q is not looked at", title)
 	}
 	if got := string(RestoreJSON([]byte(`{"text":"致 ` + title + `"}`))); got != `{"text":"致 yaobin"}` {

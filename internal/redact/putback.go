@@ -48,6 +48,7 @@ type putBack struct {
 type trail struct {
 	json  bool
 	whole bool
+	turn  int // the event it last had a piece in, by Writer.turn
 	tail  []byte
 	// JSON text: in a string, after a backslash (1) or in a \uXXXX's
 	// digits (2 to 5), the digits so far, and a high surrogate waiting

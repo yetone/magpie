@@ -279,8 +279,16 @@ func unquoteJSONString(raw []byte) (string, bool) {
 	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
 		return "", false
 	}
-	s := raw[1 : len(raw)-1]
-	buf := make([]byte, 0, len(s))
+	buf, ok := appendUnquoted(make([]byte, 0, len(raw)-2), raw[1:len(raw)-1])
+	if !ok || len(buf) == 0 {
+		return "", ok
+	}
+	return unsafe.String(unsafe.SliceData(buf), len(buf)), true
+}
+
+// appendUnquoted adds to buf what s, a string literal without its quotes,
+// says.
+func appendUnquoted(buf, s []byte) ([]byte, bool) {
 	for r := 0; r < len(s); {
 		start := r
 		r = plainTo(s, r)
@@ -294,7 +302,7 @@ func unquoteJSONString(raw []byte) (string, bool) {
 		case c == '\\':
 			r++
 			if r >= len(s) {
-				return "", false
+				return buf, false
 			}
 			switch s[r] {
 			case '"', '\\', '/':
@@ -318,7 +326,7 @@ func unquoteJSONString(raw []byte) (string, bool) {
 			case 'u':
 				rr := hex4(s[r-1:])
 				if rr < 0 {
-					return "", false
+					return buf, false
 				}
 				r += 5
 				if utf16.IsSurrogate(rr) {
@@ -331,10 +339,10 @@ func unquoteJSONString(raw []byte) (string, bool) {
 				}
 				buf = utf8.AppendRune(buf, rr)
 			default:
-				return "", false
+				return buf, false
 			}
 		case c == '"', c < ' ':
-			return "", false
+			return buf, false
 		default:
 			rr, size := utf8.DecodeRune(s[r:])
 			if rr == utf8.RuneError && size == 1 {
@@ -345,10 +353,7 @@ func unquoteJSONString(raw []byte) (string, bool) {
 			r += size
 		}
 	}
-	if len(buf) == 0 {
-		return "", true
-	}
-	return unsafe.String(unsafe.SliceData(buf), len(buf)), true
+	return buf, true
 }
 
 func validJSONStrBody(s []byte) bool {
@@ -2312,7 +2317,7 @@ func RestoreJSON(body []byte) []byte { return restoreJSON(nil, body, nil, nil) }
 func restoreJSON(g *given, body []byte, put map[string]int, unresolved *int) []byte {
 	// an answer with no "{{" has no placeholder to count, so it is never
 	// walked for the count alone
-	if !heldIn(g, body) && !hasShapes(body) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
+	if !heldIn(g, body) && !hasShapes(viewOf(body)) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
 		return body
 	}
 	typ := typeOf(body)

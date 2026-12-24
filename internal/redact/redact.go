@@ -2599,7 +2599,7 @@ func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresol
 	} else {
 		s = restoreShapes(s, put)
 	}
-	if !strings.Contains(s, "_") {
+	if !mayPlace(s) {
 		return s, shaped
 	}
 	var backs []putBack

@@ -64,7 +64,7 @@ func TestManyMadeKeysCostAsFewDo(t *testing.T) {
 				}
 			},
 			"at its end": func() { shapeTail(text + "public-ip-") },
-			"in a reply": func() { hasShapes([]byte(text)) },
+			"in a reply": func() { hasShapes(text) },
 			"outside":    func() { outsideShapes(text, []span{{start: 1, end: 4}}) },
 		} {
 			tried = 0
@@ -175,7 +175,7 @@ func TestMadeKeysFoundAsPlainly(t *testing.T) {
 			if got := shapeTail(s); got != tail {
 				t.Fatalf("%q: %d held at its end, not %d", s, got, tail)
 			}
-			if got := hasShapes([]byte(s)); got != (len(at) > 0) {
+			if got := hasShapes(s); got != (len(at) > 0) {
 				t.Fatalf("%q: has one %v, not %v", s, got, len(at) > 0)
 			}
 
@@ -240,7 +240,7 @@ func TestMadeKeysLetGo(t *testing.T) {
 	makeRoom()
 	mu.Unlock()
 	for i, f := range as {
-		if got := hasShapes([]byte("got " + f)); got != (i%2 == 1) {
+		if got := hasShapes("got " + f); got != (i%2 == 1) {
 			t.Errorf("%q, %d: found %v", f, i, got)
 		}
 		if got := restoreShapes("got "+f, nil); (got == "got "+f) != (i%2 == 0) {

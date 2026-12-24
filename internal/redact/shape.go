@@ -312,15 +312,14 @@ func shapesEnd(at []shapeAt) int {
 	return end
 }
 
-// hasShapes says some made-up key is in b. With none made, as while
-// Options.Shape is off, a whole reply isn't copied to find out.
-func hasShapes(b []byte) bool {
+// hasShapes says some made-up key is in s. With none made, as while
+// Options.Shape is off, nothing is read to find out.
+func hasShapes(s string) bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	if len(shapes) == 0 {
 		return false
 	}
-	s := string(b)
 	return len(exactShapes.in(s, true)) > 0 ||
 		foldShapes.all != nil && len(foldShapes.in(lowerASCII(s), true)) > 0
 }
