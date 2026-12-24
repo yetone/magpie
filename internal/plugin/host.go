@@ -1141,8 +1141,17 @@ func Running() bool {
 // too, so one started before the gateway moved (hostAddr) is started
 // again with the address the page's service needs.
 func Warm(ctx context.Context) error {
-	if !Running() && !HasBun() && !bunOutgrown() {
-		return nil
+	if !Running() {
+		if bunOutgrown() {
+			// all of the download, as long as ctx lets it, not the
+			// bunReadyWait a call gives it: nothing asks again once a
+			// page is open, and its service would stay down
+			if _, err := Bun(ctx); err != nil {
+				return err
+			}
+		} else if !HasBun() {
+			return nil
+		}
 	}
 	_, err := get(ctx)
 	return err

@@ -70,6 +70,41 @@ func TestWarmReplacesAnOutgrownBun(t *testing.T) {
 	}
 }
 
+// A page opened while the new Bun is still downloading, for longer than a
+// call for the host waits (bunReadyWait), gets its host once Bun is here:
+// nothing else starts it until the page is opened again.
+func TestWarmWaitsOutASlowBunDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the downloaded bun is a shell script")
+	}
+	real := testenv.Bun(t)
+	bunHome(t, BunVersion, time.Now())
+	gate := make(chan struct{})
+	asked := heldBunReleases(t, []byte("#!/bin/sh\nexec "+real+" \"$@\"\n"), gate, false)
+	readyWait(t, 50*time.Millisecond)
+	addFake(t)
+	oldBun(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	warmed := make(chan error, 1)
+	go func() { warmed <- Warm(ctx) }()
+	waitWithin(t, "Bun's download", 30*time.Second, func() bool { return asked.Load() == 1 })
+	select {
+	case err := <-warmed:
+		t.Errorf("Warm ended while Bun was downloading: %v", err)
+		warmed <- err
+	case <-time.After(500 * time.Millisecond): // ten times bunReadyWait
+	}
+	close(gate)
+	if err := <-warmed; err != nil {
+		t.Fatal(err)
+	}
+	if !Running() {
+		t.Fatal("no host is up after Bun's download ended")
+	}
+}
+
 // Where magpie never had a Bun, opening a page downloads none, as before.
 func TestWarmDownloadsNoFirstBun(t *testing.T) {
 	bunHome(t, BunVersion, time.Now())
