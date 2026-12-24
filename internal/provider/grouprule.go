@@ -487,7 +487,7 @@ type RuleGone struct {
 }
 
 func (e *RuleGone) Error() string {
-	return fmt.Sprintf("rule %d: %s is not in the group. Remove rule %d, or give it a model of the group, and the rules can be saved", e.N, e.Model, e.N)
+	return fmt.Sprintf("rule %d: %s is not in the group. Remove that rule, or give it a model of the group, and the rules can be saved", e.N, e.Model)
 }
 
 func cleanRules(rules []Rule, members []string) ([]Rule, error) {

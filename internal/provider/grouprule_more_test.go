@@ -22,7 +22,7 @@ func TestCleanRulesSeveralModels(t *testing.T) {
 		t.Fatalf("a model not in the group: %v", err)
 	}
 	// it says which rule, and what lets the list be saved
-	if _, err := cleanRules([]Rule{{Use: "a/m", Tokens: 9}, {Use: "d/gone", Tokens: 5}}, members); err == nil || !strings.Contains(err.Error(), "rule 2: d/gone is not in the group. Remove rule 2, ") {
+	if _, err := cleanRules([]Rule{{Use: "a/m", Tokens: 9}, {Use: "d/gone", Tokens: 5}}, members); err == nil || !strings.Contains(err.Error(), "rule 2: d/gone is not in the group. Remove that rule, ") {
 		t.Fatalf("which rule holds it up: %v", err)
 	}
 	if _, err := cleanRules([]Rule{{Use: "b/big", More: []string{"a/m"}, Pause: true, Agents: []string{"codex"}}}, members); err == nil || !strings.Contains(err.Error(), "a pause names one model") {

@@ -217,7 +217,7 @@ func TestGroupRuleGoneModel(t *testing.T) {
 	}
 	for _, cmd := range [][]string{{"rm", "opus", "1"}, {"mv", "opus", "3", "1"}, {"add", "opus", "use=b/gpt-5.5", "tokens=5", "at=1"}} {
 		err := ruleCmd(cmd)
-		if err == nil || !strings.Contains(err.Error(), "rule 3: b/gone is not in the group") || !strings.Contains(err.Error(), "Remove rule 3") {
+		if err == nil || !strings.Contains(err.Error(), "rule 3: b/gone is not in the group") || !strings.Contains(err.Error(), "Remove that rule,") {
 			t.Errorf("%v: %v", cmd, err)
 		}
 	}
