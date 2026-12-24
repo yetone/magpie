@@ -1643,6 +1643,7 @@ func ruleSpans(s string, o Options) []span {
 			found = append(found, boldSpans(s)...)          // boldlabel.go
 			found = append(found, anchoredSpans(s)...)      // yamlanchor.go
 			found = append(found, codeSpans(s)...)          // mdvalue.go
+			found = append(found, codeValueSpans(s)...)     // codevalue.go
 			found = append(found, cellSpans(s)...)          // mdvalue.go
 		}
 		found = append(found, boldPersonal(s, lower, o)...) // boldperson.go
