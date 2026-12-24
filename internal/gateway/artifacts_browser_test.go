@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -23,6 +24,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // fakeCDP is a headless browser as far as its DevTools socket goes: one page,
@@ -34,8 +36,10 @@ type fakeCDP struct {
 
 	mu        sync.Mutex
 	conn      *websocket.Conn
-	worlds    []string // each document's address, the newest last
-	ran       []string // what was evaluated, but for the asks for its address
+	pipe      io.Writer // spoken to over a pipe, in conn's place
+	refuses   string    // the method it answers with an error
+	worlds    []string  // each document's address, the newest last
+	ran       []string  // what was evaluated, but for the asks for its address
 	value     any
 	png       []byte
 	on        func() // run after the answer to an expression
@@ -78,6 +82,10 @@ func (c *fakeCDP) told(raw []byte) {
 		return
 	}
 	answer := func(result any) { c.send(map[string]any{"id": req.ID, "sessionId": "s1", "result": result}) }
+	if req.Method == c.refuses {
+		c.send(map[string]any{"id": req.ID, "error": map[string]any{"message": "not allowed"}})
+		return
+	}
 	switch req.Method {
 	case "Browser.setDownloadBehavior":
 		c.mu.Lock()
@@ -132,8 +140,12 @@ func (c *fakeCDP) told(raw []byte) {
 func (c *fakeCDP) send(v any) {
 	b, _ := json.Marshal(v)
 	c.mu.Lock()
-	conn := c.conn
+	conn, pipe := c.conn, c.pipe
 	c.mu.Unlock()
+	if pipe != nil {
+		pipe.Write(append(b, 0))
+		return
+	}
 	conn.Write(context.Background(), websocket.MessageText, b)
 }
 
@@ -678,6 +690,124 @@ func TestHeadlessBrowserThatSaysNothing(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "magpie-artifact-browser-*")); len(left) > 0 {
 		t.Errorf("left %q", left)
+	}
+}
+
+// A browser that ends as it starts closes its pipe before it says why, or
+// closes it and never ends: what it said is told all the same, and none is
+// left running.
+func TestHeadlessBrowserSaysItsLastWords(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script")
+	}
+	for name, then := range map[string]string{
+		"ends":     "sleep 0.3; echo 'no display' >&2; exit 1",
+		"stays on": "echo 'no display' >&2; exec sleep 60",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TMPDIR", dir)
+			bin, pidFile := filepath.Join(dir, "chrome"), filepath.Join(dir, "pid")
+			script := "#!/bin/sh\necho $$ > '" + pidFile + "'\nexec 3<&- 4>&-\n" + then + "\n"
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			began := time.Now()
+			_, err := startHeadlessBrowser(t.Context(), bin, previewedAt)
+			if err == nil || !strings.Contains(err.Error(), "no display") {
+				t.Errorf("it said %v", err)
+			}
+			if took := time.Since(began); took > 30*time.Second {
+				t.Errorf("its end took %s", took)
+			}
+			b, _ := os.ReadFile(pidFile)
+			pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+			if pid == 0 || alive(pid) {
+				t.Errorf("pid %d is still there", pid)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, "magpie-artifact-browser-*")); len(left) > 0 {
+				t.Errorf("left %q", left)
+			}
+		})
+	}
+}
+
+// Only a browser that let go of magpie is given time to end by itself. One
+// whose page opens, and one that answers with an error and runs on, are never
+// waited for: that wait is an hour here.
+func TestHeadlessBrowserStillThereIsNotWaitedFor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script")
+	}
+	grace := proc.OutputGrace
+	proc.OutputGrace = time.Hour
+	t.Cleanup(func() { proc.OutputGrace = grace })
+	for name, refuses := range map[string]string{"opens": "", "answers with an error": "Target.getTargets"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TMPDIR", dir)
+			at := func(name string) string { return filepath.Join(dir, name) }
+			// what it is told and what it says go by the test's own pipes
+			script := "#!/bin/sh\ncd '" + dir + "'\nmkfifo heard says\necho 'no display' >&2\necho $$ > pid\n" +
+				"cat <&3 >heard &\nexec cat <says >&4\n"
+			if err := os.WriteFile(at("chrome"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			type started struct {
+				b   *headlessBrowser
+				err error
+			}
+			start := make(chan started, 1)
+			go func() {
+				b, err := startHeadlessBrowser(t.Context(), at("chrome"), previewedAt)
+				start <- started{b, err}
+			}()
+			pid := 0
+			within(t, "the browser's start", func() bool {
+				b, _ := os.ReadFile(at("pid"))
+				pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+				return pid != 0 && strings.HasSuffix(string(b), "\n")
+			})
+			heard, err := os.Open(at("heard"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer heard.Close()
+			says, err := os.OpenFile(at("says"), os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer says.Close()
+			c := &fakeCDP{t: t, worlds: []string{"about:blank"}, pipe: says, refuses: refuses}
+			go func() {
+				for r := bufio.NewReader(heard); ; {
+					raw, err := r.ReadBytes(0)
+					if err != nil {
+						return
+					}
+					c.told(raw[:len(raw)-1])
+				}
+			}()
+			var got started
+			select {
+			case got = <-start:
+			case <-time.After(30 * time.Second):
+				t.Fatal("a browser that is still there was waited for")
+			}
+			if refuses != "" {
+				if got.err == nil || !strings.Contains(got.err.Error(), "not allowed: no display") {
+					t.Errorf("it said %v", got.err)
+				}
+			} else if got.err != nil {
+				t.Errorf("it didn't open: %v", got.err)
+			} else {
+				if !alive(pid) {
+					t.Error("it has ended with its page open")
+				}
+				got.b.Close()
+			}
+			within(t, "the browser's end", func() bool { return !alive(pid) })
+		})
 	}
 }
 

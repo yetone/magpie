@@ -148,6 +148,8 @@ type headlessBrowser struct {
 	said    stderrEnd
 	page    *cdpPage
 	once    sync.Once
+	waited  sync.Once
+	over    chan struct{} // ended's
 }
 
 // startHeadlessBrowser starts bin and takes hold of its page, which is for
@@ -168,7 +170,7 @@ func startHeadlessBrowser(ctx context.Context, bin, pageURL string) (_ *headless
 
 	cmd := proc.Command(bin, previewChromeArgs(profile)...)
 	cmd.Stderr = &b.said
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = proc.OutputGrace
 	var conn cdpConn
 	if cdpByPipe {
 		hears, told, err := os.Pipe()
@@ -206,8 +208,37 @@ func startHeadlessBrowser(ctx context.Context, bin, pageURL string) (_ *headless
 	return b, nil
 }
 
-// why is err with what the browser said of it.
+// ended is closed once the browser has ended and what it said is read to
+// its end, or for cmd's WaitDelay. It is asked only of one that is to end.
+func (b *headlessBrowser) ended() <-chan struct{} {
+	b.waited.Do(func() {
+		b.over = make(chan struct{})
+		go func() {
+			_ = b.tree.Wait()
+			close(b.over)
+		}()
+	})
+	return b.over
+}
+
+// letGo is the error of a browser that closed its connection to magpie.
+type letGo struct{ error }
+
+func (e letGo) Unwrap() error { return e.error }
+
+// why is err with what the browser said of it, once that is read to its
+// end: the pipe of one that ends is seen closed before its last words have
+// come. One that let go of magpie is ending by itself and has a moment to;
+// any that still runs is ended here.
 func (b *headlessBrowser) why(err error) error {
+	if gone := (letGo{}); errors.As(err, &gone) {
+		select {
+		case <-b.ended():
+		case <-time.After(proc.OutputGrace):
+		}
+	}
+	b.tree.Kill()
+	<-b.ended()
 	if said := b.said.String(); said != "" {
 		return fmt.Errorf("the headless browser didn't start: %w: %s", err, said)
 	}
@@ -223,7 +254,7 @@ func (b *headlessBrowser) Close() {
 		}
 		if b.tree != nil {
 			b.tree.Kill()
-			_ = b.tree.Wait()
+			<-b.ended()
 		}
 		// a helper that is still ending can write into it as it goes
 		for range 20 {
@@ -247,7 +278,7 @@ func dialCDPPort(ctx context.Context, profile string) (cdpConn, error) {
 				}
 				conn, _, err := websocket.Dial(ctx, ws, nil)
 				if err != nil {
-					return nil, err
+					return nil, letGo{err}
 				}
 				conn.SetReadLimit(cdpMaxMessage)
 				return cdpSocket{conn}, nil
@@ -269,7 +300,7 @@ func cdpBrowserWSURL(ctx context.Context, port string) (string, error) {
 	}
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
-		return "", err
+		return "", letGo{err}
 	}
 	defer resp.Body.Close()
 	var v struct {
@@ -449,6 +480,9 @@ func (p *cdpPage) call(ctx context.Context, method string, params any) (json.Raw
 		return nil, err
 	}
 	if err := p.conn.Send(ctx, b); err != nil {
+		if ctx.Err() == nil {
+			err = letGo{err}
+		}
 		return nil, err
 	}
 	select {
@@ -460,7 +494,7 @@ func (p *cdpPage) call(ctx context.Context, method string, params any) (json.Raw
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-p.ended:
-		return nil, errors.New("the browser has ended")
+		return nil, letGo{errors.New("the browser has ended")}
 	}
 }
 
@@ -495,7 +529,11 @@ func (p *cdpPage) attach(ctx context.Context) error {
 			}
 		}
 		if target == "" && !p.pause(ctx, 50*time.Millisecond) {
-			return errors.New("it has no page")
+			err := errors.New("it has no page")
+			if ctx.Err() == nil {
+				err = letGo{err}
+			}
+			return err
 		}
 	}
 	var held struct{ SessionID string }
