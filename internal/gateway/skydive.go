@@ -341,7 +341,7 @@ func skydiveTook(cs ...candidate) {
 		}
 	}
 	for i, c := range cs {
-		sticks.m[skydiveTurnKey(c)] = stick{rest: c.rest, who: c.who(), model: c.model, at: at.Add(time.Duration(i)), pin: pinOf(c.p)}
+		keepStick(skydiveTurnKey(c), stick{rest: c.rest, who: c.who(), model: c.model, at: at.Add(time.Duration(i)), pin: pinOf(c.p)}, at)
 	}
 }
 

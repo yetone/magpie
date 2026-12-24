@@ -232,8 +232,12 @@ func withoutRefusedCarry(ctx context.Context, p provider.Provider, req *Request)
 	}
 	refusedSeals.Lock()
 	r, ok := refusedSeals.m[sc.key+"|"+sc.who]
+	ok = ok && time.Since(r.at) <= stickKeep
+	if ok {
+		keepRefused(sc.key+"|"+sc.who, r, time.Now())
+	}
 	refusedSeals.Unlock()
-	if !ok || time.Since(r.at) > stickKeep {
+	if !ok {
 		return
 	}
 	for i, m := range req.Messages {

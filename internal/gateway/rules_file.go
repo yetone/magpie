@@ -172,7 +172,10 @@ func ruleOf(key string) (turnRule, bool) {
 		}
 		turnRules.m[k] = v.rule()
 	}
+	// read before the trim: the file's may be the oldest of them all, and
+	// it is what this request asked for
 	tr, ok := turnRules.m[key]
+	trimRules(now)
 	return tr, ok
 }
 
