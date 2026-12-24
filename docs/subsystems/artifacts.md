@@ -2061,6 +2061,37 @@ usemagpie.ai, so its visitors use it together
     persistent `artifact_comments` `unwatch`/`resume_replies`; real-visit error
     telemetry (`POST /a/{ref}/_api/telemetry`) surfaced in `artifact_check`;
     and `publish_artifact` `force`/`overwrite_unread`.
+  - Phases 18–22 full parity wave:
+    - Share offline packaging (`share.go`): transitively bundles referenced
+      `/a/_libs/*` assets (including `fonts.css` -> `*.woff2`) into `_libs/*`
+      with path-depth-aware relative URL rewriting, pre-compiles supporting
+      `.jsx`/`.tsx`/`.ts` files before upload, and forwards opt-in
+      `sample: {shared: true}` and public 16-char share IDs in `reads.sources`
+      (`SharedCaps` for `ImportShared` stays unchanged).
+    - Viewer Shell inspection tools (`artifacts_shell_api.go`, `shell.js`,
+      `runtime.js`): Trace Inspector (`trace-inspect` toggling
+      `data-inspecting` + floating provenance card), ShellToken-gated version
+      diff drawer (`op: "diff"` reusing `diffRows`), and graphical DB document
+      browser (`db_browse`/`db_put`/`db_delete`).
+    - DB transactions, batches & operators (`db.go`, `artifacts_api.go`,
+      `site/livedb.js`, `runtime.js`): `FieldValue` sentinels (`increment`,
+      `arrayUnion`, `arrayRemove`, `serverTimestamp`, `deleteField`), atomic
+      `batch`, optimistic `commit_tx` (`409 aborted` with auto-retry in
+      `db.runTransaction`), `count()`, and `startAfter` cursor pagination
+      (non-enumerable extensions preserving 0.2.110 `Object.keys(db)`).
+    - Cross-platform desktop bridge & persistent OS installer
+      (`artifact_desktop_windows.go`, `artifact_desktop_linux.go`,
+      `artifacts_desktop_install.go`): Win32 all-workspaces, `WM_NCHITTEST`
+      drag/no-drag regions, PNG->ICO `WM_SETICON`; Linux X11 `wmctrl`/`xprop`/
+      `xdotool` + XDG Desktop Portal `GlobalShortcuts`; persistent
+      `desktop_install.json` + user-space OS app launchers (`.app`/`.desktop`/
+      `.url`) with `desktop.install.uninstall()`.
+    - Offline frontend libs & advanced endpoints (`libs.go`, `jsx.go`,
+      `endpoints.go`, `endpoints_schedule.go`, `artifacts_endpoints_mcp.go`):
+      offline `recharts.js`, `papaparse.js`, `lodash.js`, `/a/_libs/importmap.json`,
+      and virtual `/a/_libs/esm-*.mjs` shims; endpoints binary (`isBase64`/
+      `bodyBase64`), SSE (`chunks` -> `ReadableStream`), `FormData` uploads,
+      and declarative `endpoints.schedules` (`list_schedules`/`run_schedule`).
 
 ## Verification
 

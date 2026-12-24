@@ -64,20 +64,36 @@ func readHandler(p string) (string, error) {
 	return string(b), nil
 }
 
+// EndpointFormFile is one uploaded file entry passed to an endpoint handler
+// via multipart/FormData encoding.
+type EndpointFormFile struct {
+	Name        string `json:"name"`
+	Filename    string `json:"filename,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	DataBase64  string `json:"dataBase64"`
+}
+
 // EndpointRequest is an incoming call to an artifact's endpoint handler.
 type EndpointRequest struct {
-	Method string            `json:"method"`
-	Path   string            `json:"path"`
-	Params map[string]string `json:"params,omitempty"`
-	Query  map[string]string `json:"query,omitempty"`
-	Body   any               `json:"body,omitempty"`
+	Method     string             `json:"method"`
+	Path       string             `json:"path"`
+	Params     map[string]string  `json:"params,omitempty"`
+	Query      map[string]string  `json:"query,omitempty"`
+	Headers    map[string]string  `json:"headers,omitempty"`
+	Body       any                `json:"body,omitempty"`
+	BodyBase64 string             `json:"bodyBase64,omitempty"`
+	FormFields map[string]string  `json:"formFields,omitempty"`
+	FormFiles  []EndpointFormFile `json:"formFiles,omitempty"`
 }
 
 // EndpointResponse is the normalized HTTP-style answer from an endpoint handler.
 type EndpointResponse struct {
-	Status  int               `json:"status"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Body    any               `json:"body"`
+	Status     int               `json:"status"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Body       any               `json:"body"`
+	BodyBase64 string            `json:"bodyBase64,omitempty"`
+	IsBase64   bool              `json:"isBase64,omitempty"`
+	Chunks     []string          `json:"chunks,omitempty"`
 }
 
 // ScriptRunResult is the outcome of running an ad-hoc script against an artifact.
@@ -520,11 +536,15 @@ func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointReq
 	}
 
 	reqObj := map[string]any{
-		"method": req.Method,
-		"path":   req.Path,
-		"params": req.Params,
-		"query":  req.Query,
-		"body":   req.Body,
+		"method":     req.Method,
+		"path":       req.Path,
+		"params":     req.Params,
+		"query":      req.Query,
+		"headers":    req.Headers,
+		"body":       req.Body,
+		"bodyBase64": req.BodyBase64,
+		"formFields": req.FormFields,
+		"formFiles":  req.FormFiles,
 		"viewer": map[string]any{
 			"id":      who.ID,
 			"level":   who.Level.String(),
@@ -547,9 +567,44 @@ const db = {
   delete: async (p) => __magpieDB.delete(p),
   query: async (c, o) => __magpieDB.query(c, o),
 };
+function __b64ToBytes(b64) {
+  const s = atob(String(b64 || ""));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+function __bytesToB64(bytes) {
+  const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let s = "";
+  for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+  return btoa(s);
+}
 %s;
 (async () => {
   const req = %s;
+  req.arrayBuffer = async () => {
+    if (req.bodyBase64) return __b64ToBytes(req.bodyBase64).buffer;
+    if (typeof req.body === "string") return new TextEncoder().encode(req.body).buffer;
+    return new TextEncoder().encode(JSON.stringify(req.body ?? null)).buffer;
+  };
+  req.bytes = async () => new Uint8Array(await req.arrayBuffer());
+  req.formData = async () => {
+    const fields = req.formFields && typeof req.formFields === "object" ? req.formFields : {};
+    const files = Array.isArray(req.formFiles) ? req.formFiles : [];
+    const list = [];
+    for (const k of Object.keys(fields)) list.push([k, String(fields[k])]);
+    for (const f of files) {
+      const data = __b64ToBytes(f.dataBase64 || "");
+      list.push([f.name, { name: f.filename || f.name, type: f.contentType || "application/octet-stream", size: data.length, bytes: async () => data, arrayBuffer: async () => data.buffer, text: async () => new TextDecoder().decode(data) }]);
+    }
+    return {
+      get: (k) => { const found = list.find((e) => e[0] === k); return found ? found[1] : null; },
+      getAll: (k) => list.filter((e) => e[0] === k).map((e) => e[1]),
+      has: (k) => list.some((e) => e[0] === k),
+      entries: () => list.slice(),
+      files: files.map((f) => ({ name: f.name, filename: f.filename || f.name, contentType: f.contentType || "application/octet-stream", bytes: __b64ToBytes(f.dataBase64 || "") })),
+    };
+  };
   const ctx = { db, artifact: %s, env: %s };
   const target = globalThis.__epExport || module.exports.default || module.exports;
   let res;
@@ -568,7 +623,48 @@ const db = {
   } else {
     throw new Error("endpoint module must export a handler function or { fetch }");
   }
+  if (res && typeof res === "object" && typeof res.arrayBuffer === "function" && typeof res.status === "number") {
+    const hdrs = {};
+    if (res.headers && typeof res.headers.forEach === "function") {
+      res.headers.forEach((v, k) => { hdrs[k] = String(v); });
+    }
+    const ct = String(hdrs["content-type"] || "").toLowerCase();
+    if (ct.includes("text/event-stream")) {
+      const chunks = [];
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let total = 0;
+        while (chunks.length < 256 && total < 1048576) {
+          const step = await reader.read();
+          if (step.done) break;
+          const piece = typeof step.value === "string" ? step.value : dec.decode(step.value, { stream: true });
+          total += piece.length;
+          chunks.push(piece);
+        }
+      } else {
+        const txt = await res.text();
+        if (txt) chunks.push(txt);
+      }
+      return { status: res.status, headers: hdrs, chunks };
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length > 1048576) throw new Error("endpoint binary response exceeds 1 MiB");
+    if (ct.includes("application/json")) {
+      const txt = new TextDecoder().decode(buf);
+      let parsed = txt;
+      try { parsed = JSON.parse(txt); } catch (_) {}
+      return { status: res.status, headers: hdrs, body: parsed };
+    }
+    if (ct.startsWith("text/") || ct === "") {
+      return { status: res.status, headers: hdrs, body: new TextDecoder().decode(buf) };
+    }
+    return { status: res.status, headers: hdrs, bodyBase64: __bytesToB64(buf), isBase64: true };
+  }
   if (res && typeof res === "object" && !Array.isArray(res) && typeof res.status === "number") {
+    if (res.body instanceof Uint8Array) {
+      return { status: res.status, headers: res.headers, bodyBase64: __bytesToB64(res.body), isBase64: true };
+    }
     return res;
   }
   return { status: 200, body: res === undefined ? null : res };
@@ -614,7 +710,34 @@ func normalizeEndpointResponse(raw any) (*EndpointResponse, error) {
 			hdrs[k] = vs
 		}
 	}
-	return &EndpointResponse{Status: status, Headers: hdrs, Body: m["body"]}, nil
+	out := &EndpointResponse{Status: status, Headers: hdrs, Body: m["body"]}
+	if isB64, _ := m["isBase64"].(bool); isB64 {
+		b64, _ := m["bodyBase64"].(string)
+		if len(b64) > (1<<20)*4/3+16 {
+			return nil, errors.New("tool_error: binary response exceeds 1 MiB")
+		}
+		out.BodyBase64 = b64
+		out.IsBase64 = true
+		out.Body = nil
+	}
+	if rawChunks, ok := m["chunks"].([]any); ok && len(rawChunks) > 0 {
+		chunks := make([]string, 0, min(len(rawChunks), 256))
+		total := 0
+		for _, item := range rawChunks {
+			if len(chunks) >= 256 {
+				break
+			}
+			s, _ := item.(string)
+			total += len(s)
+			if total > 1<<20 {
+				break
+			}
+			chunks = append(chunks, s)
+		}
+		out.Chunks = chunks
+		out.Body = nil
+	}
+	return out, nil
 }
 
 // RunEndpointScript executes an ad-hoc JS snippet against artifact id's db

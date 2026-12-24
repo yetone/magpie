@@ -13,11 +13,15 @@ import (
 // OpenAPI endpoint handler inside an isolated moejs sandbox with db access.
 
 type artifactEndpointCall struct {
-	Token  string            `json:"t"`
-	Method string            `json:"method"`
-	Path   string            `json:"path"`
-	Query  map[string]string `json:"query,omitempty"`
-	Body   any               `json:"body,omitempty"`
+	Token      string                      `json:"t"`
+	Method     string                      `json:"method"`
+	Path       string                      `json:"path"`
+	Query      map[string]string           `json:"query,omitempty"`
+	Headers    map[string]string           `json:"headers,omitempty"`
+	Body       any                         `json:"body,omitempty"`
+	BodyBase64 string                      `json:"bodyBase64,omitempty"`
+	FormFields map[string]string           `json:"formFields,omitempty"`
+	FormFiles  []artifact.EndpointFormFile `json:"formFiles,omitempty"`
 }
 
 func (s *Server) artifactEndpoints(w http.ResponseWriter, r *http.Request) {
@@ -48,10 +52,14 @@ func (s *Server) artifactEndpoints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := artifact.InvokeEndpoint(r.Context(), a.ID, n, artifact.EndpointRequest{
-		Method: c.Method,
-		Path:   c.Path,
-		Query:  c.Query,
-		Body:   c.Body,
+		Method:     c.Method,
+		Path:       c.Path,
+		Query:      c.Query,
+		Headers:    c.Headers,
+		Body:       c.Body,
+		BodyBase64: c.BodyBase64,
+		FormFields: c.FormFields,
+		FormFiles:  c.FormFiles,
 	}, who)
 	if err != nil {
 		code := "tool_error"

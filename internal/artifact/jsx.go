@@ -83,6 +83,9 @@ var offlineImportGlobals = map[string]string{
 	"react-dom/client": "ReactDOM",
 	"lucide-react":     "LucideReact",
 	"lucide":           "lucide",
+	"recharts":         "Recharts",
+	"papaparse":        "Papa",
+	"lodash":           "_",
 	"d3":               "d3",
 	"three":            "THREE",
 	"chart.js":         "Chart",
@@ -316,6 +319,15 @@ func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte
 	if strings.Contains(low, `"mermaid"`) || strings.Contains(low, `'mermaid'`) {
 		extraHead.WriteString(`  <script src="/a/_libs/mermaid.js"></script>` + "\n")
 	}
+	if strings.Contains(low, `"recharts"`) || strings.Contains(low, `'recharts'`) || strings.Contains(src, "Recharts.") {
+		extraHead.WriteString(`  <script src="/a/_libs/recharts.js"></script>` + "\n")
+	}
+	if strings.Contains(low, `"papaparse"`) || strings.Contains(low, `'papaparse'`) || strings.Contains(src, "Papa.") {
+		extraHead.WriteString(`  <script src="/a/_libs/papaparse.js"></script>` + "\n")
+	}
+	if strings.Contains(low, `"lodash"`) || strings.Contains(low, `'lodash'`) {
+		extraHead.WriteString(`  <script src="/a/_libs/lodash.js"></script>` + "\n")
+	}
 
 	page := fmt.Sprintf(`<!doctype html>
 <html lang="en">
@@ -323,6 +335,7 @@ func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>%s</title>
+  <script type="importmap">%s</script>
   <link rel="stylesheet" href="/a/_libs/fonts.css">
   <script src="/a/_libs/tailwind.js"></script>
   <script src="/a/_libs/react.js"></script>
@@ -367,7 +380,7 @@ func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte
   </script>
 </body>
 </html>
-`, html.EscapeString(title), extraHead.String(), safeJS)
+`, html.EscapeString(title), ImportMapJSON("/a/_libs/"), extraHead.String(), safeJS)
 
 	return []byte(page), nil
 }
