@@ -517,23 +517,42 @@ func hubMatches(ts []hubTool, query string) []hubTool {
 	return ms
 }
 
-// hubNear are ts whose names share a word with name, most first: the
-// tools a mistyped name (create_isue) may have meant.
+// hubNear are ts whose names share a word with name, closest first: the
+// tools a mistyped name (create_isue) may have meant. A word counts less
+// the more names have it: of get_issue, a server's twenty get_ tools share
+// get and issue_read shares issue.
 func hubNear(ts []hubTool, name string) []hubTool {
-	keys := hubKeyWords(name)
-	var out []hubMatch
-	for _, t := range ts {
-		m := hubMatchOf(t, name, keys)
-		if m.descs = 0; m.names > 0 {
-			out = append(out, m)
+	type near struct {
+		t     hubTool
+		score float64
+	}
+	all := make([]near, len(ts))
+	for i, t := range ts {
+		all[i].t = t
+		if hubMatchOf(t, name, nil).exact {
+			all[i].score = 100
 		}
 	}
-	slices.SortStableFunc(out, func(a, b hubMatch) int { return cmp.Compare(b.score(), a.score()) })
-	ms := make([]hubTool, len(out))
-	for i, m := range out {
-		ms[i] = m.t
+	for _, w := range hubKeyWords(name) {
+		ms, has := make([]hubMatch, len(ts)), 0
+		for i, t := range ts {
+			ms[i] = hubMatchOf(t, w, []string{w})
+			has += ms[i].names
+		}
+		for i, m := range ms {
+			if m.names > 0 {
+				all[i].score += float64(3*m.names+m.toolNames) / float64(has)
+			}
+		}
 	}
-	return ms
+	slices.SortStableFunc(all, func(a, b near) int { return cmp.Compare(b.score, a.score) })
+	var out []hubTool
+	for _, n := range all {
+		if n.score > 0 {
+			out = append(out, n.t)
+		}
+	}
+	return out
 }
 
 // hubServersSaid is the most tools hubServerCounts names of a server
@@ -754,5 +773,44 @@ func (s *Server) hubCallByName(r *http.Request, agent string, ts []hubTool, args
 		}
 		return toolResult(why, true)
 	}
-	return s.hubCall(r, agent, t, inner, meta)
+	return hubSayListed(s.hubCall(r, agent, t, inner, meta), ts, t)
+}
+
+// hubSayListed is res, what a call of t gave, with the tools t's server
+// lists that are close to it, or else those it lists, when t isn't one
+// of them and the call failed: the server's own "unknown tool" names
+// none, and the model guessed again (srafyhucl-cpu, #9654). It is a text
+// of its own after what the server said, which stands as it is: a server
+// still runs some tools it no longer lists, and says itself why one
+// failed. ts has none of a server's tools when its list failed, and then
+// nothing is known to say.
+func hubSayListed(res any, ts []hubTool, t hubTool) any {
+	if !t.unlisted || mcpFailure(res, nil) == "" {
+		return res
+	}
+	listed := hubOfServer(ts, t.Server)
+	if len(listed) == 0 {
+		return res
+	}
+	said := t.Server + " lists no tool called " + t.Tool + "."
+	if ms := hubNear(listed, t.Tool); len(ms) > 0 {
+		said += " Close to it:\n" + hubNameLines(ms[:min(len(ms), hubFindFull)])
+	} else {
+		all, _ := hubServerCounts(listed)
+		said += " What it lists: " + all + "."
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		return res
+	}
+	var m map[string]json.RawMessage
+	var content []json.RawMessage
+	if json.Unmarshal(b, &m) != nil || len(m["content"]) > 0 && json.Unmarshal(m["content"], &content) != nil {
+		return res
+	}
+	text, _ := json.Marshal(map[string]any{"type": "text", "text": said})
+	if m["content"], err = json.Marshal(append(content, text)); err != nil {
+		return res
+	}
+	return m
 }

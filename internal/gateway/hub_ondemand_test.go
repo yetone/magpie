@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -532,5 +534,77 @@ func TestHubMemorySearchAlwaysLoaded(t *testing.T) {
 		if m && n != want {
 			t.Errorf("%s is marked always loaded too", n)
 		}
+	}
+}
+
+// A name the server doesn't list is asked of it all the same, and when the
+// server refuses it, the answer says which of its tools are close: only
+// "unknown tool" left a model to guess again (srafyhucl-cpu, #9654). The
+// server's own words come first, as they were, and one that runs, or a
+// listed tool that failed, or a server whose list isn't known is answered
+// as before.
+func TestHubUnlistedToolSaysWhatIsClose(t *testing.T) {
+	fresh(t)
+	var ts []HubTool
+	for _, n := range []string{"get_me", "get_commit", "get_file_contents", "get_label", "get_latest_release", "get_tag", "get_teams", "issue_read", "issue_write"} {
+		ts = append(ts, HubTool{Server: "github", Tool: n, Spec: hubSpec(n)})
+	}
+	f := &fakeHub{on: true,
+		tools:   map[string][]HubTool{"opencode": ts},
+		servers: map[string][]HubServer{"opencode": {{Name: "github"}, {Name: "down"}}},
+	}
+	f.call = func(_ context.Context, server, tool string) (json.RawMessage, error) {
+		switch tool {
+		case "old_name":
+			return json.RawMessage(`{"content":[{"type":"text","text":"ran"}]}`), nil
+		case "says_itself":
+			return json.RawMessage(`{"content":[{"type":"text","text":"no such tool"}],"isError":true,"_meta":{"a":1}}`), nil
+		case "bare":
+			return json.RawMessage(`{"isError":true}`), nil
+		}
+		return nil, errors.New(`unknown tool "` + tool + `" (-32602)`)
+	}
+	withHub(t, f)
+	h := lanGuard(New().Handler())
+	const refused = `The MCP server github couldn't run get_issue: unknown tool "get_issue" (-32602)`
+	issues := "github lists no tool called get_issue. Close to it:\n"
+	for _, n := range []string{"issue_read", "issue_write", "get_me", "get_commit", "get_file_contents"} {
+		issues += "- github__" + n + ": Does " + n + "\n"
+	}
+	every := "github lists no tool called %s. What it lists: github (9 tools: get_me, get_commit, get_file_contents, get_label, get_latest_release, get_tag, get_teams, issue_read, issue_write)."
+	for _, c := range []struct {
+		name string
+		want []string
+	}{
+		{"github__get_issue", []string{refused, issues}},
+		{"github__frobnicate", []string{`The MCP server github couldn't run frobnicate: unknown tool "frobnicate" (-32602)`, fmt.Sprintf(every, "frobnicate")}},
+		{"github__says_itself", []string{"no such tool", fmt.Sprintf(every, "says_itself")}},
+		{"github__bare", []string{fmt.Sprintf(every, "bare")}},
+		{"github__old_name", []string{"ran"}},
+		{"github__get_me", []string{`The MCP server github couldn't run get_me: unknown tool "get_me" (-32602)`}},
+		{"down__get_issue", []string{`The MCP server down couldn't run get_issue: unknown tool "get_issue" (-32602)`}},
+	} {
+		for how, body := range map[string]string{
+			"tools/call": toolsCall(c.name, `{}`),
+			"call_tool":  toolsCall(hubCallTool, `{"name":"`+c.name+`"}`),
+		} {
+			m := readMCP(t, hubPost(h, "opencode", here, body))
+			var got []string
+			for _, p := range m.Result.Content {
+				got = append(got, p.Text)
+			}
+			if m.Error != nil || !slices.Equal(got, c.want) || m.Result.IsError != (c.name != "github__old_name") {
+				t.Errorf("%s %s: %q (error %v)\nwant %q", how, c.name, got, m.Result.IsError, c.want)
+			}
+		}
+	}
+	// a script is thrown both, so it can tell its model
+	code, _ := json.Marshal(map[string]string{"code": `try { await tools.github__get_issue({}) } catch (e) { return e.message }`})
+	if m := readMCP(t, hubPost(h, "opencode", here, toolsCall(hubCodeTool, string(code)))); m.Result.IsError || !strings.Contains(m.Result.Content[0].Text, refused+"\n"+strings.TrimSpace(issues)) {
+		t.Errorf("run_code: %+v", m)
+	}
+	// the request log keeps the server's reason
+	if rows := mcpRows(t); !slices.ContainsFunc(rows, func(r usage.Record) bool { return r.Requested == "github__get_issue" && r.Error == refused }) {
+		t.Errorf("rows %+v", rows)
 	}
 }

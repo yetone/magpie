@@ -699,6 +699,9 @@ func (s *Server) hubMCP(w http.ResponseWriter, r *http.Request) {
 type hubTool struct {
 	HubTool
 	name string
+	// unlisted is one its server didn't list, asked of it all the same
+	// (hubToolNamed)
+	unlisted bool
 }
 
 // hubSep is between a server's name and its tool's in the hub's names.
@@ -1191,7 +1194,7 @@ func (s *Server) hubMCPCall(r *http.Request, agent string, m mcpMessage) (any, m
 			return s.hubCallByName(r, agent, ts, p.Arguments, p.Meta), nil
 		}
 		if t, ok := hubToolNamed(r.Context(), ts, agent, p.Name); ok {
-			return s.hubCall(r, agent, t, p.Arguments, p.Meta), nil
+			return hubSayListed(s.hubCall(r, agent, t, p.Arguments, p.Meta), ts, t), nil
 		}
 		if why := hubHeldWhy(r.Context(), agent, p.Name); why != "" {
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": " + why}
@@ -1226,7 +1229,7 @@ func hubToolNamed(ctx context.Context, ts []hubTool, agent, name string) (hubToo
 		if !access.Caller(ctx).MCPAllows(sv.Name, tool) {
 			continue
 		}
-		t := hubTool{HubTool: HubTool{Server: sv.Name, Tool: tool, Client: sv.Client, Wait: sv.Wait}, name: name}
+		t := hubTool{HubTool: HubTool{Server: sv.Name, Tool: tool, Client: sv.Client, Wait: sv.Wait}, name: name, unlisted: true}
 		if HubVisitorOf(ctx).Twin(sv) {
 			if slices.Contains(sv.Off, tool) {
 				continue

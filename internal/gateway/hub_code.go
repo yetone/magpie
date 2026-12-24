@@ -217,7 +217,7 @@ func (s *Server) hubCodeRun(r *http.Request, agent string, ts []hubTool, args js
 		use := &mcpUse{}
 		start := time.Now()
 		cr := r.WithContext(context.WithValue(ctx, mcpUseKey{}, use))
-		res := s.hubCall(cr, agent, t, inner, meta)
+		res := hubSayListed(s.hubCall(cr, agent, t, inner, meta), ts, t)
 		ua, server, prov, model := use.get()
 		logMCPCall(r, ua, server, r.URL.Path, t.name, prov, model, start, time.Since(start), mcpFailure(res, nil))
 		return res, nil
