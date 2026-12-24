@@ -115,6 +115,7 @@ func claudeTalkOf(f io.Reader) (claudeTalk, error) {
 		msgOf   = map[string]string{} // an assistant row → its message's id
 		prompts = map[string]string{} // a row → the prompt it is of
 		callMsg = map[string]string{} // an action's id → its message's
+		asked   = map[string]bool{}   // the ids of the agent's own questions
 		ended   = map[string]string{} // an action's id → "" it ran, didRefused, didStopped
 		queued  []string
 		sums    = map[string]int{} // a compaction's summary → the items before it
@@ -155,11 +156,17 @@ func claudeTalkOf(f io.Reader) (claudeTalk, error) {
 					msg := ""
 					if len(row.ended) > 0 {
 						msg = callMsg[row.ended[0].id]
+						if w.Asked != "" && !asked[row.ended[0].id] {
+							// answers in another tool's result are the
+							// tool's, not the person's
+							continue
+						}
 					}
 					items = append(items, item{row: row.uuid, msg: msg, said: &w})
 				}
 				for _, d := range row.did {
 					callMsg[d.id] = row.msg
+					asked[d.id] = d.tool == "AskUserQuestion"
 					items = append(items, item{row: row.uuid, msg: row.msg, id: d.id, did: &claudeDid{Tool: d.tool, Input: d.input}})
 				}
 				for _, e := range row.ended {
@@ -405,7 +412,8 @@ func claudeRowOf(line []byte) claudeRow {
 			if denial == "user-rejected" && strings.TrimSpace(feedback) != "" {
 				row.said = append(row.said, claudeWords{Words: cutBytes(strings.TrimSpace(feedback), checkSaidOne)})
 			}
-			// their answers to the agent's own questions
+			// their answers to the agent's own questions, when it is one of
+			// those that ended (claudeTalkOf)
 			toolUse.Get("answers").ForEach(func(q, a gjson.Result) bool {
 				if q.Str != "" && a.String() != "" {
 					row.said = append(row.said, claudeWords{Asked: cutBytes(q.Str, checkSaidOne), Answer: cutBytes(a.String(), checkSaidOne)})
