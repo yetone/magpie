@@ -52,6 +52,13 @@ const (
 //	             stderr
 //	hang         never answers a request
 //	loadhang     never says the model is loaded
+//	loaddies     ends while it loads the model, and why on stderr
+//	gpulostload  on the GPU, ends while it loads the model, its device
+//	             lost; else ok
+//	gpulostloadleft  as gpulostload, and leaves a process running that
+//	             holds its stderr (startLeft); else ok
+//	longhello    says a line longer than a greeting may be, and runs on
+//	shuthello    closes its stdout before a greeting, and runs on
 //	slow         answers each request after 300ms
 //	noload       says it couldn't load the model
 //	badmodel     says it couldn't read the model's file, by the name
@@ -130,6 +137,25 @@ func fakeServe(mode string) {
 	if mode == "noload" || mode == "novulkan" && name == "pf-serve-vulkan" {
 		json.NewEncoder(os.Stdout).Encode(map[string]string{"error": "can't load " + mode})
 		os.Exit(1)
+	}
+	switch {
+	case mode == "loaddies":
+		fmt.Fprintln(os.Stderr, "ggml_backend_alloc_buffer: failed to allocate 2.31 GB")
+		os.Exit(4)
+	case strings.HasPrefix(mode, "gpulostload") && gpu:
+		// as pf-serve-vulkan on Windows (MinGW) ends with it
+		fmt.Fprintln(os.Stderr, "terminate called after throwing an instance of 'vk::DeviceLostError'")
+		fmt.Fprintln(os.Stderr, "  what():  vk::Device::waitForFences: ErrorDeviceLost")
+		if mode == "gpulostloadleft" {
+			logf("left %d", startLeft())
+		}
+		os.Exit(3)
+	case mode == "longhello":
+		fmt.Println(strings.Repeat("x", maxHelloLine+1))
+		time.Sleep(time.Hour)
+	case mode == "shuthello":
+		os.Stdout.Close()
+		time.Sleep(time.Hour)
 	}
 	if mode == "badhello" {
 		fmt.Fprintln(os.Stderr, "no kernel for this device")

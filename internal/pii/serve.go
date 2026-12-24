@@ -144,7 +144,8 @@ var loadTimeout = 3 * time.Minute
 // time (#3682), and 40s still keeps a hung GPU's wait short.
 var gpuLoadTimeout = 40 * time.Second
 
-// giveUp is when a load is given up on; a test ends one when its state
+// giveUp is when a load, or the rest of what a pf-serve that ended said, is
+// given up on; a test ends one when its state
 // says so rather than after a duration.
 var giveUp = time.After
 
@@ -405,6 +406,14 @@ func startHelper(cmd *exec.Cmd, wait time.Duration, onWhat string, stop <-chan s
 		h.kill()
 		return nil, errStopped
 	}
+	if errors.Is(readErr, io.EOF) && h.hasEnded() {
+		// it ended while it loaded the model: how, and what it said last,
+		// a GPU the driver reset among it, as for one that ends at a
+		// request
+		why := h.died()
+		h.kill()
+		return nil, fmt.Errorf("%s: %s", baseName(path), why)
+	}
 	if readErr != nil {
 		h.kill()
 		return nil, fmt.Errorf("%s: invalid greeting: %w", baseName(path), readErr)
@@ -489,15 +498,12 @@ func onWhat(cpu bool) string {
 // (#11129). So its stderr is read to the end first, for OutputGrace at
 // most: something it started can hold the other end open for good.
 func (h *helper) died() string {
-	exited := true
-	select {
-	case <-h.exited:
+	exited := h.hasEnded()
+	if exited {
 		select {
 		case <-h.copied:
-		case <-time.After(proc.OutputGrace):
+		case <-giveUp(proc.OutputGrace):
 		}
-	case <-time.After(2 * time.Second):
-		exited = false
 	}
 	var why []string
 	if s := h.slow.Load(); s != nil {
@@ -511,6 +517,17 @@ func (h *helper) died() string {
 		why = append(why, t)
 	}
 	return strings.Join(why, ": ")
+}
+
+// hasEnded is whether the process is gone, which is seen a moment after its
+// pipes close; one that isn't in 2s has only closed them.
+func (h *helper) hasEnded() bool {
+	select {
+	case <-h.exited:
+		return true
+	case <-time.After(2 * time.Second):
+		return false
+	}
 }
 
 // startup are the lines ggml writes as it starts, every time, on a GPU
