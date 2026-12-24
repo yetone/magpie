@@ -20,6 +20,7 @@ import (
 //	{"name": "DB_PASSWORD", "value": "…"}            a pair, and in YAML
 //	WithPassword("hunter2pass9")                     a call
 //	IDENTIFIED BY 'hunter2pass9'                     SQL
+//	DB_PASSWORD := hunter2pass9                      Make, with no quotes
 //
 // The value is judged as it is right after its name and an equals sign
 // (judged), and is no name documentation has there (docName). One that isn't
@@ -81,7 +82,9 @@ var (
 	// apartPairRe is what is between a name and its value where each has a
 	// field: "name": "DB_PASSWORD", "value": "x"; name: DB_PASSWORD, a line, value: x.
 	apartPairRe = lazyre.New(`^\\{0,7}["']?(?:[\s,]|\\{1,7}[nrt]){0,64}\\{0,7}["']?(?i:value|string_?value|secret_?value|default(?:_?value)?|val)\\{0,7}["']?[ \t]*[:=][ \t]*`)
-	apartNameRe = lazyre.New(`(?i:name|key|id|variable|field)\\{0,7}["']?[ \t]*[:=][ \t]*\\{0,7}["']?$`)
+	// apartAssignRe assigns, with neither a colon nor an equals sign alone.
+	apartAssignRe = lazyre.New(`^[ \t]*(?::{1,3}=|[?+]=|<-)[ \t]*`)
+	apartNameRe   = lazyre.New(`(?i:name|key|id|variable|field)\\{0,7}["']?[ \t]*[:=][ \t]*\\{0,7}["']?$`)
 	// apartAttrRe is the same in a page's tag: type="password" value="x".
 	apartAttrRe = lazyre.New(`^\\{0,7}["'](?:\s+[A-Za-z:-]{1,30}=\\{0,7}["'][^"'<>]{0,80}["']){0,4}\s+(?i:value)=`)
 	// apartItemRe is what is between two arguments that are each their own: "-p", "x" and
@@ -306,6 +309,12 @@ func apartFrom(s string, a, b int) (v mdValue, quoted, ok bool) {
 		}
 	}
 	low := lowerASCII(run)
+	if m := apartAssignRe.FindStringIndex(next[:min(len(next), 24)]); m != nil {
+		v.a, v.b, quoted, ok = apartText(s, b+m[1])
+		// not in quotes it is a variable's name, but where a name with a value is
+		// written so: Make's API_KEY := x, a template's $password := x
+		return v, quoted, ok && (quoted || envName(run) || a > 0 && s[a-1] == '$')
+	}
 	switch c := next[0]; {
 	case c == '(':
 		at := b + 1

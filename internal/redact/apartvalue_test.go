@@ -34,6 +34,8 @@ func TestApartValueMasked(t *testing.T) {
 		`{"name": "DB_PASSWORD", "value": "%s"}`, `[{"name":"DB_PASSWORD","value":"%s"},{"name":"A","value":"b"}]`, "{\n  \"key\": \"api_key\",\n  \"value\": \"%s\"\n}", "env:\n  - name: DB_PASSWORD\n    value: %s\n", "- name: DB_PASSWORD\n  value: \"%s\"",
 		// a call
 		`.WithPassword("%s")`, `db.password('%s').build()`, `setApiKey("%s")`, `c.SetAuthToken( "%s" )`,
+		// an assignment of another kind
+		"DB_PASSWORD := %s\nall:\n", "API_KEY ?= %s", "export API_KEY ::= %s", `{{ $password := %s }}`, `password += "%s"`, `password <- "%s"`, `password <- '%s'`,
 		// a user's name and it
 		`username/password: admin/%s`, `user/password: admin / %s`,
 	} {
@@ -65,7 +67,7 @@ func TestApartValueMasked(t *testing.T) {
 	}
 	// in quotes it is judged as it is after an equals sign; without, any word
 	// can be there
-	for in, want := range map[string]string{`tool --token "summer24"`: "summer24", `{"name": "TOKEN", "value": "summer24"}`: "summer24", `tool --token summer24`: ""} {
+	for in, want := range map[string]string{`tool --token "summer24"`: "summer24", "DB_PASSWORD := summer24": "summer24", `{"name": "TOKEN", "value": "summer24"}`: "summer24", `tool --token summer24`: ""} {
 		Forget()
 		if got := strings.Join(markedIn(in), "|"); got != want {
 			t.Errorf("%q: found %q, want %q", in, got, want)
@@ -91,6 +93,7 @@ func TestApartTextLeft(t *testing.T) {
 		`<label>Password</label><input id="a1b2c3d4">`, "<div>Password</div><div>Address</div>", "<password>Passwort</password>", "<password>{{ .Pass1234 }}</password>", `<input type="password" name="password" placeholder="Password1">`,
 		`{"name": "password", "type": "string"}`, `{"name": "password", "value": ""}`, `{"key": "token", "value": "color-primary"}`, `{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "db1secret2"}}}`, "- name: DB_PASSWORD\n  value: $(PASS1234)",
 		`getPassword("db1primary")`, `getSecret("prod/db1")`, `env("DB_PASSWORD")`, "validatePassword(input1234)", `f(password("x"), "first1name")`, `SetCredentials("user1234", "x")`, `identified by "test1sha256x"`,
+		"password := k9mPq2v17Zt4", "password := user1Password", "DB_PASSWORD := $(PASS1x2y3)", "API_KEY := key2", "PASS := test1", "$password += user1Password", "$token := $cfg2.token", "TOKEN ?= v1.2.3", "SECRET_KEY := build/key2.pem", `password += suffix1x2`, "if token <- ch1x2y3 {", "$token := fetch1x2(a)", `password += "word"`,
 		"username/password: required", "user/password authentication2 flow",
 	} {
 		Forget()
@@ -102,7 +105,7 @@ func TestApartTextLeft(t *testing.T) {
 
 // A long text takes no longer for what is in it.
 func TestApartValueLong(t *testing.T) {
-	for _, line := range []string{"mysql --password hunter2pass9\n", "--password ", `"--password","`, "the password is ", "password for a b c ", "<td>password</td> <td>", `<password a="`, `name="password" a="b" c="d" `, `"name":"password",   `, "curl -u a", "sshpass -p", `password("`, "password", `password\\\\\\`, "identified by ", "username/password: a "} {
+	for _, line := range []string{"mysql --password hunter2pass9\n", "--password ", `"--password","`, "the password is ", "password for a b c ", "<td>password</td> <td>", `<password a="`, `name="password" a="b" c="d" `, `"name":"password",   `, "curl -u a", "sshpass -p", `password("`, "password", `password\\\\\\`, "identified by ", "username/password: a ", "DB_PASSWORD := "} {
 		s := strings.Repeat(line, 1<<20/len(line))
 		start := time.Now()
 		apartSpans(s)
