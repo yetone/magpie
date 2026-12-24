@@ -30,6 +30,9 @@ func TestAdminAPILibraryInstallSignsInAsNobody(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	// the computer's own helper (macOS's git asks the keychain) stays out of
+	// it: with no one at the screen it waits until the probe gives up
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_SSL_NO_VERIFY", "1") // the test server's own certificate
 	var mu sync.Mutex
 	var sent []string
