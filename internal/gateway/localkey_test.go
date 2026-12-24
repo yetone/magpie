@@ -74,6 +74,8 @@ func TestKeyHereAskedOnEveryRoute(t *testing.T) {
 		{"POST", "/mcp/github"},
 		{"POST", CodexPath + "/responses"},
 		{"GET", GoroutinesPath},
+		{"POST", visitorRunPath + "tok/v1/messages"},
+		{"POST", visitorRunPath + "tok/mcp"},
 	}
 
 	// off, the default: no key is made, and any token is let in

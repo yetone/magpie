@@ -88,7 +88,8 @@ func TestIssuedKeyExpiresOnEveryRoute(t *testing.T) {
 	access.Now = func() time.Time { return old().Add(61 * time.Minute) }
 	for _, from := range []string{fromThere, fromHere} {
 		for _, rq := range [][2]string{{"POST", "/v1/chat/completions"}, {"POST", "/v1/messages"}, {"POST", "/v1/responses"}, {"GET", "/v1/models"},
-			{"GET", "/v1/magpie/usage"}, {"GET", "/v1/magpie/quotas"}, {"GET", "/v1/magpie/limit"}, {"GET", "/"}, {"POST", KeysPath}} {
+			{"GET", "/v1/magpie/usage"}, {"GET", "/v1/magpie/quotas"}, {"GET", "/v1/magpie/limit"}, {"GET", "/"}, {"POST", KeysPath},
+			{"POST", visitorRunPath + "tok/v1/messages"}, {"POST", visitorRunPath + "tok/mcp"}} {
 			body := ""
 			if rq[0] == "POST" {
 				body = chatReq

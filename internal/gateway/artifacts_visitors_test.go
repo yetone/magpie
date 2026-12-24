@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/artifact/linktest"
 	"github.com/yetone/magpie/internal/provider"
@@ -514,6 +515,67 @@ func TestArtifactVisitorsRunPathsCloseWithIt(t *testing.T) {
 	if w := last.ask(userTurn(plainText(last.stdin))); w.Code != 404 {
 		t.Errorf("its model once it is over: %d", w.Code)
 	}
+}
+
+// No gateway key opens a run's paths, and no caller goes without one: while
+// a run is on, and with its own secret once it is over, a read-only key, a
+// key held to some models, one with every model and a caller with no
+// key from another computer are each refused, and no model is asked.
+func TestArtifactVisitorsRunTakesNoKey(t *testing.T) {
+	p := newVisitorPage(t, "Bigger")
+	keys, secrets := newCaller(t, "Desk display", "Held", "Laptop")
+	if _, err := access.Update("access-key", access.Change{Key: keys[0].ID, ReadOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	// held to the very model the run uses
+	if _, err := access.Update("models-key", access.Change{Key: keys[1].ID, Models: []string{"fake/claude-sonnet-4-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	turn := `{"model":"fake/claude-sonnet-4-5","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`
+	refused := func(when, run string) {
+		t.Helper()
+		asked := len(p.model.bodies())
+		for _, c := range []struct {
+			who, from, key string
+			code           int
+			says           string
+		}{
+			{"a read-only key", fromThere, secrets[0], 403, ReadOnlyCode},
+			{"a read-only key", fromHere, secrets[0], 403, ReadOnlyCode},
+			{"a key held to a model", fromThere, secrets[1], 404, "no such run"},
+			{"a key held to a model", fromHere, secrets[1], 404, "no such run"},
+			{"a key with every model", fromThere, secrets[2], 404, "no such run"},
+			{"no key", fromThere, "", 401, "gateway key"},
+			{"a made-up key", fromThere, "magpie", 401, "gateway key"},
+			{"no key", fromHere, "", 404, "no such run"},
+		} {
+			for path, body := range map[string]string{"/v1/messages": turn, "/mcp": list} {
+				resetAuthThrottle()
+				w := keysCall(p.h, "POST", visitorRunPath+run+path, c.from, c.key, body, "Anthropic-Version", "2023-06-01")
+				if w.Code != c.code || !strings.Contains(w.Body.String(), c.says) {
+					t.Errorf("%s: %s from %s on %s: %d %.200s", when, c.who, c.from, path, w.Code, w.Body)
+				}
+			}
+		}
+		if n := len(p.model.bodies()); n != asked {
+			t.Errorf("%s: the model was asked %d times", when, n-asked)
+		}
+	}
+	var last *visitorHand
+	p.hand = func(_ context.Context, v *visitorHand) error {
+		last = v
+		v.begins()
+		if w := v.post("/mcp", list); w.Code != 200 {
+			t.Errorf("the run's own: %d %s", w.Code, w.Body)
+		}
+		refused("while a run is on", randomToken())
+		return v.ends("ok")
+	}
+	if th := p.send(); th.Run == nil || th.Run.State != "done" {
+		t.Fatalf("%+v", th.Run)
+	}
+	refused("once it is over", last.secret)
 }
 
 // The page's files, as the run's tools have them.
