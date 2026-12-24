@@ -803,7 +803,7 @@ func (p Provider) TestEveryKey(ctx context.Context, models []string) []KeyTest {
 }
 
 func (p Provider) testOne(ctx context.Context, model string) Result {
-	if pat, off := ModelDisabled(p.ID, model); off {
+	if pat, off := ModelDisabled(p, model); off {
 		// the user disabled it (#1867): not even a test reaches it
 		return Result{Model: model, Error: fmt.Sprintf("model %s/%s is disabled in magpie (it matches %q in Settings › Models › Disabled models)", p.ID, model, pat)}
 	}

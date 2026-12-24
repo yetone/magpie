@@ -2605,7 +2605,8 @@ is held where it is sent: Codex's own requests to OpenAI, their websocket and
 unary compaction among them (`codexWithinKeyLevels`, over the level's value
 alone), its search (`namedWithinKeyLevels`), `count_tokens`, a request a
 plugin takes as sent, a vendor's own API (`native.go`), Realtime and Codex's
-voice, and a relay's id with the level written in it (`sentIDFor`). A call
+voice, and a relay's id with the level written in it (`sentIDFor`), in whatever case
+it is asked and whatever id the user lists its family by. A call
 magpie makes for the request on a model of its own settings (a title, a
 search, an image read, the decision model) is held to the highest alone. An
 issued key is held to its issuer's range too, and the keys of a group share
@@ -2616,6 +2617,7 @@ sent, as wherever they differ. Without the setting a request isn't read for
 it, and goes byte for byte as before. Code: `key_levels.go`,
 `key_levels_routes.go`, `internal/codexcat/within.go`. Tests:
 `key_levels_test.go` and `key_levels_routes_test.go`, one for each way out;
+`TestKeyLevelsHoldEverySpellingOfALevelID`;
 `TestEffortRange*` in `internal/catalog`, `TestKeyEfforts*` in
 `internal/access`, `TestGatewayKeyLevelsCLI`, `TestAdminAPIKeyLevels`.
 
@@ -6092,6 +6094,15 @@ and `POST /api/settings/disabled-models` keep `settings.DisabledModels`
 ([`internal/provider/disabled.go`](../../internal/provider/disabled.go)).
 Nothing is disabled by default.
 
+- A model has one listed id and may have others a request can name it by: the
+  vendor's own where the user lists it by another (`SetModelID`), its id at a
+  thinking level (`LevelInID`: a relay's `gemini-4-argon-high`, listed once as
+  `gemini-4-argon`), the one a plugin listed it by before (`nowListedAs`).
+  `ModelDisabled` asks the patterns of the id as asked and of the one it is
+  listed by (`listedFor` in
+  [`internal/provider/localid.go`](../../internal/provider/localid.go)), so a
+  model turned off is off by all of them. An id the user listed apart from
+  its family's, or gave to another model, is that model's alone.
 - Lists: `buildEntries` (`entriesOff`) leaves a disabled model out of the
   catalog, so `/v1/models`, the agents' model files and pickers, Codex's
   list, Muse and every routing group go without it; `membersIn`
@@ -6123,7 +6134,8 @@ Nothing is disabled by default.
 - The Settings rows are drawn by `renderDisabledModels` in
   `internal/gui/assets/disabledmodels.js`, imported the first time Settings
   is drawn (`modDraw`), out of the core script.
-- Tests: `TestDisabled*` in `internal/gateway`, `internal/provider`,
+- Tests: `TestDisabled*` in `internal/gateway`, `internal/provider`, the
+  other ids of a model in `internal/gateway/local_id_off_test.go`,
   `TestModelDisableCmd`, `TestDisabledModelsSetting`, and
   `internal/gui/tests/disabled-models.test.cjs`.
 
@@ -6141,8 +6153,8 @@ a fifth that Claude Code asked for (JackyFill on X).
   [`group.go`](../../internal/provider/group.go)) is true when the provider
   has picks, by id or by pattern (`Match`, whose matches count as
   ticked), its list has the model (`Available`: the editor's boxes), and
-  the catalog doesn't serve it (`unpicked`, a plugin's former id
-  included). Not unticked: a routing group; a provider with no picks (the
+  the catalog doesn't serve it (`unpicked`), by whichever of its ids it is
+  asked (`listedFor`, under Disabled models). Not unticked: a routing group; a provider with no picks (the
   vendor's list, Best in family, Free only: filters, not boxes); a model
   the list doesn't have, which had no box (#2642); a decision model; a
   model of another kind (`ModelKind`, `MakesOnly`), picked apart.
@@ -6164,7 +6176,8 @@ a fifth that Claude Code asked for (JackyFill on X).
   `modelOff` and `codexNativeOff` for disabled models only (#9249).
 - Tests: `TestUntickedModelNotServed`, `TestUntickedLeavesTheRest`,
   `TestUntickedServedOnceTicked`, `TestUntickedResolves`,
-  `TestUntickedTierStandInServed`, and #3911's
+  `TestUntickedTierStandInServed`,
+  `TestUntickedRenamedModelNotServedByItsOwnID`, and #3911's
   `TestUncheckedModelNamedDirectlyStillServed` (a model with no box).
 
 ## Model ids without the provider

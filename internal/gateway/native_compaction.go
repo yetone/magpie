@@ -630,7 +630,7 @@ func checkpointGone(model, what string, cp checkpointWriter) (why, fix string) {
 	if served == "" {
 		served = model
 	}
-	if _, off := provider.ModelDisabled(p.ID, served); off {
+	if _, off := provider.ModelDisabled(*p, served); off {
 		return fmt.Sprintf("%s/%s is disabled", p.ID, served), fmt.Sprintf("enable %s/%s again", p.ID, served)
 	}
 	if _, kid, isKey := strings.Cut(cp.Who, "#"); isKey {

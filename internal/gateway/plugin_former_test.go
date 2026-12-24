@@ -90,4 +90,32 @@ func TestPluginFormerIDsServed(t *testing.T) {
 			}
 		})
 	}
+
+	// disabled, or unticked, it is so by the ids it was listed by before:
+	// the user sees and turns off the one it has now
+	refused := func(what string, ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			mu.Lock()
+			sent = nil
+			mu.Unlock()
+			code, body := askAt(t, "/v1/chat/completions", `{"model":"`+id+`","messages":[{"role":"user","content":"hi"}]}`)
+			mu.Lock()
+			if code < 400 || len(sent) != 0 {
+				t.Errorf("%s, asked as %s: %d %.200s, sent %v", what, id, code, body, sent)
+			}
+			mu.Unlock()
+		}
+	}
+	if err := provider.DisableModels(pid + "/fake-think"); err != nil {
+		t.Fatal(err)
+	}
+	refused("disabled", pid+"/fake-think", pid+"/fake-think-high", "fake-think-low", "group/thinkers")
+	if _, err := provider.EnableModels(pid + "/fake-think"); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModels(pid, []string{"fake-1"}); err != nil {
+		t.Fatal(err)
+	}
+	refused("unticked", pid+"/fake-think", pid+"/fake-think-high")
 }

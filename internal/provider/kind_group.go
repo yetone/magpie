@@ -46,11 +46,13 @@ func KindGroup(kind, ref string, serves func(p Provider, model string) bool) (Gr
 	if !ok {
 		return Group{}, nil, false
 	}
-	off := disabledNow()
 	g := Group{ID: KindGroupID(kind, model), Name: model, Auto: true}
 	var ms []Member
 	for _, p := range All() {
-		if !p.On() || p.DecideOnly() || p.ServesNone() || off(p.ID, model) || !serves(p, model) {
+		if !p.On() || p.DecideOnly() || p.ServesNone() || !serves(p, model) {
+			continue
+		}
+		if _, off := ModelDisabled(p, model); off {
 			continue
 		}
 		id := p.ID + "/" + model

@@ -17,14 +17,16 @@ import (
 // that is a model it does list at one of that model's levels. Both are ""
 // for any other id, gpt-5.1-codex-max among them.
 func (p Provider) LevelInID(id string) (base, level string) {
-	if x := p.relayFamilies(); x != nil && x.of[id] != "" && x.of[id] != id {
-		f := x.by[x.of[id]]
-		for _, l := range f.levels {
-			if f.byLevel[l] == id {
-				return f.id, l
+	if x := p.relayFamilies(); x != nil {
+		if own := x.member(id); own != "" && x.of[own] != own {
+			f := x.by[x.of[own]]
+			for _, l := range f.levels {
+				if f.byLevel[l] == own {
+					return f.id, l
+				}
 			}
+			return "", ""
 		}
-		return "", ""
 	}
 	switch p.ID {
 	case "antigravity":
@@ -44,20 +46,39 @@ func (p Provider) LevelInID(id string) (base, level string) {
 	if level == "" || base == id || !slices.Contains(Levels, level) {
 		return "", ""
 	}
-	if ids := p.availableIDs(); ids[id] || !ids[base] || !slices.Contains(p.Efforts(base), level) {
+	// base as p lists it: by the id the user gave it (SetModelID), and in
+	// the list's own case. The model listed by another id, its id at a
+	// level was taken for one that names none.
+	base = p.givenID(base)
+	listed := ""
+	for _, m := range p.Available() {
+		switch {
+		case strings.EqualFold(m.ID, id):
+			return "", "" // a model of its own
+		case m.ID == base, listed == "" && strings.EqualFold(m.ID, base):
+			listed = m.ID
+		}
+	}
+	if listed == "" || !slices.Contains(p.Efforts(listed), level) {
 		return "", ""
 	}
-	return base, level
+	return listed, level
 }
 
-// availableIDs are the ids of the models p offers.
-func (p Provider) availableIDs() map[string]bool {
-	ms := p.Available()
-	ids := make(map[string]bool, len(ms))
-	for i := range ms {
-		ids[ms[i].ID] = true
+// member is the id of x's families that id is, in whatever case it is
+// written: a relay that ignores the case answers for it all the same. ""
+// for one of none.
+func (x *relayFamilies) member(id string) string {
+	if x.of[id] != "" {
+		return id
 	}
-	return ids
+	own := ""
+	for m := range x.of {
+		if strings.EqualFold(m, id) && (own == "" || m < own) {
+			own = m
+		}
+	}
+	return own
 }
 
 // LevelMember is id at the level fit gives for the one it names, handed it
@@ -69,7 +90,7 @@ func (p Provider) LevelMember(id string, fit func(level string, levels []string)
 	if level == "" || p.ID == "antigravity" { // the effort picks its variant (AntigravitySentID)
 		return id
 	}
-	if x := p.relayFamilies(); x != nil && x.of[id] == base {
+	if x := p.relayFamilies(); x != nil && x.by[base] != nil && x.of[x.member(id)] == base {
 		f := x.by[base]
 		return cmp.Or(f.byLevel[fit(level, f.levels)], id)
 	}

@@ -1157,7 +1157,7 @@ func gatewayMedia(p provider.Provider, info providerJSON) []gwMediaJSON {
 			if slices.Contains(hidden, id) || kind == catalog.ServesEmbedding && !embeds(id) {
 				continue
 			}
-			if _, off := provider.ModelDisabled(p.ID, id); off {
+			if _, off := provider.ModelDisabled(p, id); off {
 				continue
 			}
 			out = append(out, gwMediaJSON{Kind: kind, ID: p.ID + "/" + id, Name: names[id], Provider: p.ID, Path: gateway.MediaPaths[kind]})

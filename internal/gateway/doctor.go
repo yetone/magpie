@@ -523,7 +523,7 @@ func memberGone(id string, known map[string]bool) bool {
 	if !p.On() || drawsModel(*p, model) || p.DecidesModel(model) {
 		return false
 	}
-	if _, off := provider.ModelDisabled(pid, model); off {
+	if _, off := provider.ModelDisabled(*p, model); off {
 		return false
 	}
 	_, _, _, ok = MediaMember(of)

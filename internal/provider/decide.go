@@ -1722,13 +1722,13 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 	if ModelProxy(p.ID, model) != "" {
 		ctx = p.Via(ctx)
 	}
-	if pat, off := ModelDisabled(p.ID, model); off { // never asked (#1867)
+	if pat, off := ModelDisabled(p, model); off { // never asked (#1867)
 		return fmt.Errorf("model %s/%s is disabled in magpie (it matches %q)", p.ID, model, pat)
 	}
 	// Bailian's preview id, saved before 12-15, goes as decision-model,
 	// and is held to the disabled list under that id too
 	if sent := p.DecideModelSent(model); sent != model {
-		if pat, off := ModelDisabled(p.ID, sent); off {
+		if pat, off := ModelDisabled(p, sent); off {
 			return fmt.Errorf("model %s/%s is disabled in magpie (it matches %q)", p.ID, sent, pat)
 		}
 		model = sent

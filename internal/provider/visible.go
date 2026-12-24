@@ -169,7 +169,10 @@ func answeredEntry(agent, id string) (Entry, bool) {
 		return e, true
 	}
 	p, model, ok := Resolve(id)
-	if !ok || disabledNow()(p.ID, model) {
+	if !ok {
+		return Entry{}, false
+	}
+	if _, off := ModelDisabled(p, model); off {
 		return Entry{}, false
 	}
 	if _, _, off := Unticked(id); off {

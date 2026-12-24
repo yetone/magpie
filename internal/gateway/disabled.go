@@ -40,7 +40,7 @@ func modelOff(p provider.Provider, model, id string) (string, bool) {
 	if provider.DisabledUnknown() {
 		return unknownDisabledError(id), true
 	}
-	if pat, off := provider.ModelDisabled(p.ID, model); off {
+	if pat, off := provider.ModelDisabled(p, model); off {
 		return disabledError(id, pat), true
 	}
 	return "", false
@@ -158,7 +158,14 @@ func codexNativeOff(model string) (string, bool) {
 	if pat, off := provider.IDDisabled(model); off {
 		return disabledError(model, pat), true
 	}
-	if pat, off := provider.ModelDisabled("codex", model); off {
+	if len(provider.DisabledModels()) == 0 {
+		return "", false
+	}
+	codex := provider.Provider{ID: "codex"}
+	if p, err := provider.Find(codex.ID); err == nil {
+		codex = *p
+	}
+	if pat, off := provider.ModelDisabled(codex, model); off {
 		return disabledError(model, pat), true
 	}
 	return "", false

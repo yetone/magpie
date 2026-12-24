@@ -140,7 +140,7 @@ func TestDisabledUnreadSettings(t *testing.T) {
 	if err := DisableModels("m1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, off := ModelDisabled("a", "m1"); !off {
+	if _, off := ModelDisabled(Provider{ID: "a"}, "m1"); !off {
 		t.Fatal("not disabled")
 	}
 	path := settings.Path()
@@ -151,7 +151,7 @@ func TestDisabledUnreadSettings(t *testing.T) {
 	if _, err := settings.LoadChecked(); err == nil {
 		t.Skip("settings recovered the file; nothing unread to test")
 	}
-	if _, off := ModelDisabled("a", "m1"); !off || DisabledUnknown() {
+	if _, off := ModelDisabled(Provider{ID: "a"}, "m1"); !off || DisabledUnknown() {
 		t.Fatal("the last list read was dropped")
 	}
 	if err := SetDisabledModels(nil); err == nil {
