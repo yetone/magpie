@@ -13,6 +13,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -51,7 +52,9 @@ type FoundHook struct {
 	// bringing it in ticks this agent for that hook
 	Joins string `json:"joins,omitempty"`
 	// Own: written by a tool magpie runs from another tab ("rtk", RTK's
-	// installer), which takes it out there; the page doesn't list it
+	// installer), or by magpie's own switch for it ("magpie", Claude
+	// Code's action check), which takes it out there; the page doesn't
+	// list it
 	Own string `json:"own,omitempty"`
 
 	entry json.RawMessage
@@ -231,6 +234,12 @@ func foundHook(l *Library, id string, sp *hookSpec, ev string, e json.RawMessage
 		}
 	}
 	f.Own = foundOwner(f.Commands)
+	if len(handlers) > 0 && !slices.ContainsFunc(handlers, func(h map[string]any) bool {
+		u, _ := h["url"].(string)
+		return !agent.IsClaudeCheck(u)
+	}) {
+		f.Own = "magpie"
+	}
 	switch {
 	case why != "":
 	case len(handlers) != 1:

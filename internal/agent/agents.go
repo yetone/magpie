@@ -39,6 +39,8 @@ func init() {
 		}
 		return out
 	}
+	// the model that checks a Claude Code's actions in Manual mode
+	gateway.ClaudeCheckFor = claudeCheckFor
 	// a search's agent is any of the names the agent goes by
 	sessions.AgentNames = func() map[string][]string {
 		names := map[string][]string{}

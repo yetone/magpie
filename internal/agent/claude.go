@@ -1766,6 +1766,9 @@ func claudeAt(at place, path string, stale *string) *Agent {
 		}
 		return edit.SetJSON(path, edit.KV{Path: "env." + claudeReviewEnv, Value: "0"})
 	}
+	// the check of Manual mode's questions by the auto mode field's model,
+	// while the user has it on (claude_check.go)
+	check := claudeCheck{at: at, path: path, local: localCheck, model: func() string { return claudeReadOwn(rawEnv(claudeAutoModeEnv)) }}
 	// tool search magpie turned on (claudeSearchEnv) while Claude Code is
 	// on magpie, kept apart from the user's own as the review is: a value
 	// there that isn't the one magpie wrote, an empty one too, is theirs
@@ -2352,6 +2355,10 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			return "", err
 		}
 		if err := dropPct(); err != nil {
+			return "", err
+		}
+		// the check runs on magpie's models alone
+		if err := check.turnOff(); err != nil {
 			return "", err
 		}
 		// the window and capabilities stay as Claude Desktop's Code tab
@@ -3072,9 +3079,9 @@ func claudeAt(at place, path string, stale *string) *Agent {
 	// auto mode: the model Claude Code's client-side auto mode classifier
 	// runs on (claudeAutoModeEnv). Unset, Claude Code's own pick; it
 	// follows no field, so it isn't Follows "model". The env is read as a
-	// session goes, so a pick needs no restart. Left out once no Claude Code
-	// here runs that classifier (claudeLocalCheckEnds): a pick there would do
-	// nothing.
+	// session goes, so a pick needs no restart. The action check runs on it
+	// too (claude_check.go), before claudeLocalCheckEnds and after. Left out
+	// where neither can: a pick there would do nothing.
 	autoMode := Field{
 		Key: "auto_mode", Label: "auto mode", Quiet: true,
 		Get: func() string {
@@ -3097,6 +3104,12 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			if contains(claudeNoClassifier, claudeName(v)) {
 				return fmt.Errorf("auto mode: Claude Code doesn't run its classifier on %s, and would take its own pick instead", v)
 			}
+			// the check goes with the last model that could do it
+			if v == "" || !gateway.ClaudeCheckable(v) {
+				if err := check.turnOff(); err != nil {
+					return err
+				}
+			}
 			if v == "" {
 				forget(autoKey)
 				return edit.DelJSON(path, "env."+claudeAutoModeEnv)
@@ -3114,8 +3127,11 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			})
 		},
 	}
-	if localCheck() {
+	if localCheck() || claudeCheckCan(at) {
 		fields = append(fields, autoMode)
+	}
+	if claudeCheckCan(at) {
+		fields = append(fields, check.field(func() { *stale = "check" }))
 	}
 	// advisor: the model Claude Code's advisor runs on (settings.json's
 	// advisorModel, as /advisor writes it), turned on for magpie's models
@@ -3164,8 +3180,9 @@ func claudeAt(at place, path string, stale *string) *Agent {
 	})
 	// permission mode: the mode a new session starts in, Claude Code's own
 	// permissions.defaultMode (EricChenChannel on X). The user's setting,
-	// not magpie's wiring (Own): written only when picked here, and
-	// nothing magpie does takes it out or puts it back.
+	// not magpie's wiring (Own): written only when picked here, but for the
+	// action check, which sets Manual while it is on and puts back what was
+	// there (claude_check.go).
 	fields = append(fields, claudePermissionField(path))
 	// its sign-in while it runs through magpie: magpie's key, or its own
 	// claude.ai sign-in kept (loginKey), where the gateway takes any key
@@ -3277,6 +3294,15 @@ func claudeAt(at place, path string, stale *string) *Agent {
 				if err := dropStray(); err != nil {
 					return err
 				}
+				// off magpie by the user's own hand, the check goes too. An
+				// address magpie wrote and the gateway has moved from is
+				// still magpie's: it is written anew (Rewire), and the check
+				// the user turned on stays with it
+				if u := env("ANTHROPIC_BASE_URL"); u == "" || !sameAddress(u, stashLoad()[wroteAt]) {
+					if err := check.turnOff(); err != nil {
+						return err
+					}
+				}
 				return desktopOnly()
 			}
 			// connected before magpie marked the first run done
@@ -3356,6 +3382,9 @@ func claudeAt(at place, path string, stale *string) *Agent {
 				return err
 			}
 			if err := writeReview(models...); err != nil {
+				return err
+			}
+			if err := check.follow(); err != nil {
 				return err
 			}
 			if err := writeSearch(); err != nil {
@@ -3468,6 +3497,9 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			}
 			if *stale == "ultracode" {
 				return noticeClaudeUltracode.String()
+			}
+			if *stale == "check" {
+				return noticeClaudeCheckMode.String()
 			}
 			return noticeClaudeEffort.String()
 		},
@@ -4177,6 +4209,7 @@ func claudeReadOwn(v string) string { return provider.ClaudeRead(provider.Claude
 // what an open Claude Code session keeps (notice.go)
 var (
 	noticeClaudeEffort    = newNotice("an open Claude Code session keeps the effort it started with — restart it to use this.")
+	noticeClaudeCheckMode = newNotice("an open Claude Code session stays in the mode it is in — switch it to Manual with Shift+Tab to use this.")
 	noticeClaudeUltracode = newNotice("an open Claude Code session keeps the ultracode it started with — restart it to use this.")
 )
 

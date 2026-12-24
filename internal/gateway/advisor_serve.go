@@ -73,7 +73,7 @@ func withAdviseFor(ctx context.Context, h http.Header) context.Context {
 // id. Any other request has none here: what it says is in its headers.
 func advisedFor(r *http.Request) (session, native string) {
 	switch r.UserAgent() {
-	case AdvisorAgent, SearchAgent, ReviewAgent:
+	case AdvisorAgent, SearchAgent, ReviewAgent, ActionCheckAgent:
 	default:
 		return "", ""
 	}

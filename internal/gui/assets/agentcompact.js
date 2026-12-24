@@ -267,7 +267,8 @@ function drawCodexImages(s) {
 // taken back when magpie lets go of the agent. The compaction percent
 // (compactPctRow) comes first in the same fold.
 function ownFieldsFold(list, a) {
-  const own = (a.own || []).filter((f) => !f.setting || f.setting.advanced);
+  // the action check's switch is in the auto mode model's picker (actioncheck.js)
+  const own = (a.own || []).filter((f) => f.key !== "action_check" && (!f.setting || f.setting.advanced));
   const pct = compactPctRow(a);
   // magpie's own rows of the agent's that are seldom changed (Codex's
   // image generation), first in it

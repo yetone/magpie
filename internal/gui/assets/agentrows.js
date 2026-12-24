@@ -4,6 +4,7 @@
 // before, and one it left out drew its row after: Context window's and omp's
 // Advisor's came once the sheet had slid to its height, which then jumped
 // (#5360, #6373). A script that draws such a row goes here too.
+import "./actioncheck.js";
 import "./agentabout.js";
 import "./agentcompact.js";
 import "./agentmask.js";

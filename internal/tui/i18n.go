@@ -542,6 +542,7 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"account name":                     "账号名称",
 		"display name":                     "显示名称",
 		"auto mode":                        "自动模式",
+		"action check":                     "操作检查",
 		"permission mode":                  "权限模式",
 		"flash model":                      "Flash 模型",
 		"flash-lite model":                 "Flash-Lite 模型",

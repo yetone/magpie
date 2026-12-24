@@ -301,6 +301,15 @@ magpie claude codex/gpt-5.5</pre></div>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-cc-dontask">复制</button><pre id="ex-cc-dontask">claude -p "跑一遍测试" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"</pre></div>
     <p>只允许那些你不看也放心执行的命令。你自己写的拒绝和询问规则，仍然排在允许规则前面。完整的规则写法见 <a href="https://code.claude.com/docs/en/permissions">Claude Code 的权限文档</a>。</p>
 
+    <h3 id="auto-mode-check"><a class="anchor" href="#auto-mode-check">手动模式下让你选的模型来检查</a></h3>
+    <p>不想什么都写规则，可以让「<span class="ui">自动模式</span>」里选的模型替你回答一部分询问。在 Claude Code 那一行点开这一格，选某个供应商的模型（不能是路由组或 Claude 模型），再打开「<span class="ui">手动模式下检查操作</span>」。你不打开，它就一直是关的；只对这台电脑上 2.1.337 及以上版本的 Claude Code 有效。</p>
+    <ul>
+      <li><b>它认为明确安全的操作直接执行。</b>其余的照常问你，<code>claude -p</code> 里则不执行。出错、25 秒内没有回答、回答不明确，都不算安全。</li>
+      <li><b>你写的拒绝和询问规则照样优先。</b>检查不会越过它们。</li>
+      <li><b>每检查一次，就用你在那个供应商的账号请求一次这个模型。</b>发过去的是你输入的话、agent 之前做过的操作和这次的操作，不包括命令的输出。Claude Code 原本要问你的每次文件修改，也都会检查。</li>
+    </ul>
+    <p>这个检查不如 Anthropic 自己的检查可靠。模型可能看错一条命令会做什么，也看不到脚本里写了什么；agent 读过恶意网页后写出的命令，如果说得像那么回事，也可能骗过它。绝不能执行的操作，请写成拒绝规则；放错一次就会有大损失的地方，不要打开它。</p>
+
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>需要自己设置 <code>ANTHROPIC_BASE_URL</code> 吗？</h3>
     <p>不需要，magpie 会写进 Claude Code 的 <code>settings.json</code>。如果你的 shell 环境变量里设了 <code>CLAUDE_CODE_USE_BEDROCK</code>、<code>CLAUDE_CODE_USE_VERTEX</code> 等云厂商开关，Claude Code 会把请求发到那个云而不是 magpie；magpie 会提示你，把它从 shell 配置里删掉即可。</p>

@@ -168,37 +168,24 @@ func TestClaudeReviewUserValueKeptPastTheDate(t *testing.T) {
 	}
 }
 
-// The auto mode model is offered as long as a Claude Code here runs a check
-// on it, and not after: today every version does. One picked before the
-// date is no drift once its field is gone, and Disconnect takes it out.
-func TestClaudeAutoModeFieldGoesWithTheLocalCheck(t *testing.T) {
+// The auto mode model stays on this computer's Claude Code when its local
+// check ends: it is the one that checks in Manual mode (claude_check.go).
+// Where nothing can use it any more, a distro's Claude Code, it goes
+// (TestClaudeReviewOffInWSLByItsOwnVersion).
+func TestClaudeAutoModeFieldStaysForTheCheck(t *testing.T) {
 	home, path := localCheckHome(t, `{}`)
-	now, version := claudeAtDate(t, claudeLocalCheckEnds.Add(-time.Second), "2.1.357")
+	now, _ := claudeAtDate(t, claudeLocalCheckEnds.Add(-time.Second), "2.1.357")
 	a := claude(home)
 	if err := a.Apply("model", "v/gpt-x"); err != nil {
 		t.Fatal(err)
 	}
-	if f := a.Field("auto_mode"); f == nil || len(f.Options(nil)) == 0 {
-		t.Fatal("before the date the auto mode model is gone, or has nothing to pick")
-	}
 	if err := a.Apply("auto_mode", "v/gpt-y"); err != nil {
 		t.Fatal(err)
 	}
-	fields := len(a.Fields)
 	*now = claudeLocalCheckEnds
-	for _, v := range []string{"2.1.344", ""} {
-		*version = v
-		if f := claude(home).Field("auto_mode"); f == nil || f.Get() != "v/gpt-y" {
-			t.Fatalf("Claude Code %q still checks for itself, and its model is gone", v)
-		}
-	}
-	*version = "2.1.345"
 	a = claude(home)
-	if a.Field("auto_mode") != nil {
-		t.Fatal("2.1.345 has no check of its own from the date on, and its model is still offered")
-	}
-	if len(a.Fields) != fields-1 {
-		t.Fatalf("%d fields, want all but one of %d", len(a.Fields), fields)
+	if f := a.Field("auto_mode"); f == nil || f.Get() != "v/gpt-y" || len(f.Options(nil)) == 0 {
+		t.Fatal("from the date on the auto mode model is gone, or has nothing to pick")
 	}
 	if d := a.Drift(); d != nil {
 		t.Fatalf("the pick from before the date reads as drift: %+v", d)

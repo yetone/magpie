@@ -2767,6 +2767,9 @@ func callKind(h http.Header) string {
 	if v == "" && h.Get("User-Agent") == ReviewAgent {
 		v = usage.KindGroupReview
 	}
+	if v == "" && h.Get("User-Agent") == ActionCheckAgent {
+		v = usage.KindAutoMode // a Claude Code action checked by the user's model (claudeCheck)
+	}
 	if v == "" && h.Get("User-Agent") == TranslateAgent {
 		v = usage.KindTranslate // the listings' translation (internal/gui)
 	}

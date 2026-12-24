@@ -13,7 +13,7 @@ const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets")
 const languages = ["en", "zh", "zh-TW", "ja", "de"];
 const row = (id) => `.row.agent[data-id="${id}"]`;
 // the scripts that draw a row of an agent's Details (agentrows.js)
-const ROWS = ["agentabout", "agentcompact", "agentmask", "agentspeed", "agentsuffix", "agentwindow", "hermesrows", "kimisub", "menucap", "ompadvisor"];
+const ROWS = ["actioncheck", "agentabout", "agentcompact", "agentmask", "agentspeed", "agentsuffix", "agentwindow", "hermesrows", "kimisub", "menucap", "ompadvisor"];
 const models = [{ value: "magpie/relay/m1", label: "m1", ref: "relay/m1" }, { value: "magpie/relay/m2", label: "m2", ref: "relay/m2" }];
 const own = (key, value = "", ...values) => ({ key, label: key.replace(/_/g, " "), value, options: values.length ? values.map((v) => ({ value: v })) : models });
 // agents with rows of their own: omp's Advisor and what its model menu

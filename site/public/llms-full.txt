@@ -459,6 +459,16 @@ claude -p "run the test suite" --permission-mode dontAsk --allowedTools "Bash(np
 
 Allow only commands you’d run without looking. A deny or ask rule of yours still comes before an allow rule. [Claude Code’s permissions page](https://code.claude.com/docs/en/permissions) has the rules in full.
 
+### Have a model of yours check in Manual mode
+
+Rather than write rules for everything, you can have the model at Auto mode answer some of Claude Code’s questions. Open that square on the Claude Code row, pick one provider’s model (not a routing group or a Claude model) and turn on Check actions in Manual mode. It is off until you do, and works with the Claude Code on this computer, 2.1.337 or later.
+
+- **What it finds clearly safe runs..** You are asked about the rest as usual, and `claude -p` doesn’t run the rest. An error, no answer within 25 seconds or an unclear one never counts as safe.
+- **Your deny and ask rules still win..** The check never overrules them.
+- **Each check is a request to that model’s provider, on your account there..** It sends what you typed, what the agent did before and the action, not what commands printed. Every edit Claude Code would ask you about is checked too.
+
+This is weaker than Anthropic’s own check. The model can be wrong about what a command does, it doesn’t see what is inside a script, and a persuasive command, written by an agent that has read a hostile page, can fool it. Keep deny rules for what must never run, and leave it off where a wrong yes would cost you.
+
 ## FAQ
 
 ### Do I set `ANTHROPIC_BASE_URL` myself?

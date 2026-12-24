@@ -73,7 +73,7 @@ func reviews(from provider.Protocol) bool {
 // advisor's, a classifier's.
 func ownReview(r *http.Request) bool {
 	switch r.UserAgent() {
-	case ReviewAgent, AdvisorAgent:
+	case ReviewAgent, AdvisorAgent, ActionCheckAgent:
 		return true
 	}
 	return ownAsked(r)

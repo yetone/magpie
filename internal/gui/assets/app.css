@@ -3240,6 +3240,15 @@ body .foot .status.lift { white-space: normal; overflow-wrap: anywhere; text-ove
 .effort-control input[type="range"]:active::-webkit-slider-thumb { transform: scale(.94); }
 .effort-control input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 3px rgba(0, 0, 0, .22), 0 0 0 3px var(--accent-soft); }
 .effort-ends { display: flex; justify-content: space-between; margin-top: 5px; font-size: 10.5px; color: var(--muted); }
+/* the auto mode model's picker: whether it checks in Manual mode too */
+.check-foot { flex: none; display: flex; align-items: flex-start; gap: 14px; padding: 10px 12px 11px; border-top: 1px solid var(--line-2); }
+.check-foot .who { flex: 1 1 0; min-width: 0; }
+.check-foot .name { font-size: 12.5px; line-height: 16px; }
+.check-foot .sub { margin-top: 3px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.check-foot .lib-switch { flex: none; width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
+.check-foot .lib-switch i { width: 12px; height: 12px; }
+.check-foot .lib-switch.on i { transform: translateX(12px); }
+.check-foot .lib-switch:disabled { opacity: .6; cursor: default; }
 .pop li.sel { background: var(--sel); }
 .pop li .check { color: var(--accent); display: none; margin-left: auto; flex: none; }
 .pop li.cur .check { display: inline-flex; }

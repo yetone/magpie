@@ -301,6 +301,15 @@ magpie claude codex/gpt-5.5</pre></div>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="ex-cc-dontask">Copy</button><pre id="ex-cc-dontask">claude -p "run the test suite" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"</pre></div>
     <p>Allow only commands you’d run without looking. A deny or ask rule of yours still comes before an allow rule. <a href="https://code.claude.com/docs/en/permissions">Claude Code’s permissions page</a> has the rules in full.</p>
 
+    <h3 id="auto-mode-check"><a class="anchor" href="#auto-mode-check">Have a model of yours check in Manual mode</a></h3>
+    <p>Rather than write rules for everything, you can have the model at <span class="ui">Auto mode</span> answer some of Claude Code’s questions. Open that square on the Claude Code row, pick one provider’s model (not a routing group or a Claude model) and turn on <span class="ui">Check actions in Manual mode</span>. It is off until you do, and works with the Claude Code on this computer, 2.1.337 or later.</p>
+    <ul>
+      <li><b>What it finds clearly safe runs.</b> You are asked about the rest as usual, and <code>claude -p</code> doesn’t run the rest. An error, no answer within 25 seconds or an unclear one never counts as safe.</li>
+      <li><b>Your deny and ask rules still win.</b> The check never overrules them.</li>
+      <li><b>Each check is a request to that model’s provider, on your account there.</b> It sends what you typed, what the agent did before and the action, not what commands printed. Every edit Claude Code would ask you about is checked too.</li>
+    </ul>
+    <p>This is weaker than Anthropic’s own check. The model can be wrong about what a command does, it doesn’t see what is inside a script, and a persuasive command, written by an agent that has read a hostile page, can fool it. Keep deny rules for what must never run, and leave it off where a wrong yes would cost you.</p>
+
     <h2 id="faq"><a class="anchor" href="#faq">FAQ</a></h2>
     <h3>Do I set <code>ANTHROPIC_BASE_URL</code> myself?</h3>
     <p>No. magpie writes it into Claude Code’s <code>settings.json</code>. If <code>CLAUDE_CODE_USE_BEDROCK</code>, <code>CLAUDE_CODE_USE_VERTEX</code> or another cloud switch is set in your shell’s environment, Claude Code sends its requests to that cloud and not to magpie; magpie tells you so, and you take it out of your shell profile.</p>

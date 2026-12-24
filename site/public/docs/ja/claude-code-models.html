@@ -301,6 +301,15 @@ magpie claude codex/gpt-5.5</pre></div>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="ex-cc-dontask">コピー</button><pre id="ex-cc-dontask">claude -p "テストを実行して" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"</pre></div>
     <p>許可するのは、見ずに実行してもかまわないコマンドだけにしてください。自分で書いた拒否ルールと確認ルールは、引き続き許可ルールより優先されます。ルールの書き方は <a href="https://code.claude.com/docs/en/permissions">Claude Code の権限のページ</a>にあります。</p>
 
+    <h3 id="auto-mode-check"><a class="anchor" href="#auto-mode-check">手動モードで、選んだモデルに確認させる</a></h3>
+    <p>すべてをルールに書く代わりに、<span class="ui">自動モード</span>で選んだモデルに、Claude Code の質問の一部へ答えさせることができます。Claude Code の行でそのマスを開き、プロバイダーのモデルを 1 つ選んで（ルーティンググループと Claude モデルは選べません）、<span class="ui">手動モードで操作をチェック</span>をオンにします。自分でオンにするまではオフのままです。このコンピューターの Claude Code 2.1.337 以降で使えます。</p>
+    <ul>
+      <li><b>明らかに安全と判断した操作はそのまま実行されます。</b>それ以外はこれまでどおりたずねられ、<code>claude -p</code> では実行されません。エラー、25 秒以内に答えがない場合、はっきりしない答えは、安全とはみなしません。</li>
+      <li><b>自分で書いた拒否ルールと確認ルールが優先されます。</b>このチェックがそれを上書きすることはありません。</li>
+      <li><b>チェックのたびに、そのプロバイダーのあなたのアカウントでリクエストを 1 件使います。</b>送るのは、入力した言葉、エージェントがそれまでに行った操作、今回の操作で、コマンドの出力は送りません。Claude Code がたずねるはずのファイル編集も、毎回チェックします。</li>
+    </ul>
+    <p>このチェックは Anthropic 自身の確認より弱いものです。モデルはコマンドの働きを読み違えることがあり、スクリプトの中身は見えません。悪意のあるページを読んだエージェントが書いた、もっともらしいコマンドにだまされることもあります。絶対に実行されてはならないものは拒否ルールに書き、一度の誤りが大きな損失になる場所ではオフのままにしてください。</p>
+
     <h2 id="faq"><a class="anchor" href="#faq">よくある質問</a></h2>
     <h3><code>ANTHROPIC_BASE_URL</code> は自分で設定しますか？</h3>
     <p>いいえ。magpie が Claude Code の <code>settings.json</code> に書き込みます。シェルの環境変数に <code>CLAUDE_CODE_USE_BEDROCK</code>、<code>CLAUDE_CODE_USE_VERTEX</code> などのクラウドの切り替えが設定されていると、Claude Code は magpie ではなくそのクラウドにリクエストを送ります。その場合は magpie が知らせるので、シェルのプロファイルから取り除いてください。</p>

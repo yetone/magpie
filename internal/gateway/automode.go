@@ -271,7 +271,12 @@ func autoModeClassifierAsk(body []byte) bool {
 // a title's. Only with no gateway key: a request on a key shared with
 // others is held as before, whatever its body says.
 func capsPass(r *http.Request, agent string, from provider.Protocol, body []byte) bool {
-	return agent == "claude" && from == provider.Anthropic && access.Caller(r.Context()).KeyID == "" && autoModeClassifierAsk(body)
+	if agent != "claude" || access.Caller(r.Context()).KeyID != "" {
+		return false
+	}
+	// and magpie's own check of an action in Manual mode (claudeCheck)
+	_, check := r.Context().Value(onlyAtKey{}).(onlyAt)
+	return check || from == provider.Anthropic && autoModeClassifierAsk(body)
 }
 
 // capsPassing is ms with each member's provider set to pass the caps.

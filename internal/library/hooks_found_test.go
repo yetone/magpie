@@ -2,6 +2,7 @@ package library
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,6 +103,26 @@ func TestFoundHooksListed(t *testing.T) {
 			t.Errorf("key %q twice or empty", f.Key)
 		}
 		keys[f.Key] = true
+	}
+}
+
+// Claude Code's action check is magpie's own switch in Agents: its hook isn't
+// one to bring in or remove here. A hook the user points at their own address
+// is theirs, and so is a group with the check and a command of theirs.
+func TestFoundHooksLeaveTheActionCheck(t *testing.T) {
+	h := sandbox(t)
+	check := `{"type": "http", "url": "http://127.0.0.1:3425/v1/magpie/claude/permission", "timeout": 40}`
+	write(t, filepath.Join(h, ".claude/settings.json"), `{"hooks": {"PermissionRequest": [
+  {"hooks": [`+check+`]},
+  {"matcher": "Bash", "hooks": [{"type": "http", "url": "http://127.0.0.1:9000/mine"}]},
+  {"matcher": "Edit", "hooks": [`+check+`, {"type": "command", "command": "note"}]}
+]}}`)
+	own := map[string]string{}
+	for _, f := range foundHooks(t) {
+		own[f.Matcher] = f.Own
+	}
+	if want := map[string]string{"": "magpie", "Bash": "", "Edit": ""}; !maps.Equal(own, want) {
+		t.Errorf("whose each is: %q, want %q", own, want)
 	}
 }
 

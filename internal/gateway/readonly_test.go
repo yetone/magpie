@@ -27,6 +27,8 @@ var readOnlyRefused = []string{
 	"GET " + update.UpstreamPath + "{sum}",
 	// the models this computer's agents are on: a client's picks to follow
 	"GET /v1/magpie/agent-models",
+	// an action of Claude Code's checked by a model: spends it
+	"POST " + ClaudeCheckPath,
 	// an agent's files for another computer: a client's setup, not a display's
 	"POST " + AgentConfigPath,
 	// another computer's agents, reported: a client's write, not a display's
