@@ -961,10 +961,11 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			return
 		}
 		// .claude.json is another file, written once settings.json is
-		at.then(func() {
+		at.then(func() error {
 			if claudeOnboard(claudeGlobal(at, filepath.Dir(at.real(path)))) {
 				stash(map[string]string{onboardKey: "1"})
 			}
+			return nil
 		})
 	}
 	unonboard := func() {

@@ -25,11 +25,11 @@ func oneWrite(at place, path string, ask func(), on func(at place, file string) 
 	a := on(at, path)
 	change := func(do func(in *Agent) error) error {
 		ask()
-		return at.once(path, func(at place, file string) error {
-			in := on(at, file)
+		return at.once(func(at place, files []string) error {
+			in := on(at, files[0])
 			in.ID = a.ID // the row's: a config folder's, a distro's
 			return do(in)
-		})
+		}, path)
 	}
 	for i := range a.Fields {
 		key := a.Fields[i].Key
@@ -50,35 +50,41 @@ const changeTries = 3
 // errWrittenMeanwhile ends a change once makes again.
 var errWrittenMeanwhile = errors.New("the file was written meanwhile")
 
-// once is edit.Once for a change that keeps originals in the stash as well:
-// fn makes it on file, with a place whose stash functions hold what it
-// does to the stash. What it puts in is saved before the file is written,
-// so the user's own value is never gone from both, and what it takes out
-// goes after, so a write that fails leaves the stash as it was (#4258).
+// once is edit.OnceEach for a change that keeps originals in the stash as
+// well: fn makes it on files, the text of each of paths, with a place whose
+// stash functions hold what it does to the stash. What it puts in is saved
+// before the first file is written, so the user's own value is never gone
+// from both, and what it takes out goes after the last, so a write that
+// fails leaves the stash as it was (#4258).
 //
 // A file another wrote while fn ran, the agent itself or another change of
 // magpie's, is not written over: fn, which has written nothing yet, runs
 // again on what it says now.
-func (p place) once(path string, fn func(at place, file string) error) error {
+func (p place) once(fn func(at place, files []string) error, paths ...string) error {
 	for try := 1; ; try++ {
 		c := &heldStash{}
 		p.held = c
-		err := edit.Once(path, func(file string) error {
-			was, _ := edit.Read(file)
-			p.drafts = map[string]string{file: path}
-			if err := fn(p, file); err != nil {
+		err := edit.OnceEach(paths, func(files []string) error {
+			was := make([][]byte, len(files))
+			p.drafts = map[string]string{}
+			for i, file := range files {
+				was[i], _ = edit.Read(file)
+				p.drafts[file] = paths[i]
+			}
+			if err := fn(p, files); err != nil {
 				return err
 			}
 			c.save()
-			now, err := edit.Read(path)
-			if try < changeTries && err == nil && !(bytes.Equal(was, now) && (was == nil) == (now == nil)) {
-				return errWrittenMeanwhile
+			for i, path := range paths {
+				now, err := edit.Read(path)
+				if try < changeTries && err == nil && !(bytes.Equal(was[i], now) && (was[i] == nil) == (now == nil)) {
+					return errWrittenMeanwhile
+				}
 			}
 			return nil
 		})
 		if err == nil {
-			c.done()
-			return nil
+			return c.done()
 		}
 		c.undo()
 		if err != errWrittenMeanwhile {
@@ -91,7 +97,7 @@ func (p place) once(path string, fn func(at place, file string) error) error {
 type heldStash struct {
 	set       map[string]string // put in; "" for one taken out
 	only      map[string]string // taken out while it still says this (forgetValues)
-	after     []func()          // run once the file is written (then)
+	after     []func() error    // run once the files are written (then)
 	kept, was map[string]string // what save put in, and what was there
 	over      bool              // written, or given up: nothing is held any more
 }
@@ -105,13 +111,14 @@ func (p place) real(path string) string {
 	return path
 }
 
-// then runs f once the change going on is written, at once with none.
-func (p place) then(f func()) {
+// then runs f once the change going on is written, whose error once
+// answers then; at once with none.
+func (p place) then(f func() error) error {
 	if !p.holds() {
-		f()
-		return
+		return f()
 	}
 	p.held.after = append(p.held.after, f)
+	return nil
 }
 
 func (p place) holds() bool { return p.held != nil && !p.held.over }
@@ -155,6 +162,13 @@ func (p place) forgetValues(peeked map[string]string) {
 			h.set[k] = ""
 		}
 	}
+}
+
+// unstash is what key kept, taken out.
+func (p place) unstash(key string) string {
+	v := p.peek(key)[key]
+	p.forget(key)
+	return v
 }
 
 func (p place) peek(keys ...string) map[string]string {
@@ -256,9 +270,9 @@ func (h *heldStash) undo() {
 	stashWrite(m)
 }
 
-// done takes out what the change takes out, its file written, and runs what
-// waited for that.
-func (h *heldStash) done() {
+// done takes out what the change takes out, its files written, and runs
+// what waited for that.
+func (h *heldStash) done() error {
 	h.over = true
 	var gone []string
 	for k, v := range h.set {
@@ -268,7 +282,9 @@ func (h *heldStash) done() {
 	}
 	forget(gone...)
 	forgetValues(h.only)
+	var errs []error
 	for _, f := range h.after {
-		f()
+		errs = append(errs, f())
 	}
+	return errors.Join(errs...)
 }

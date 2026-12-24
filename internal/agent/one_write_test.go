@@ -30,23 +30,18 @@ var severalWrites = []string{
 	"ds-bot",
 	"dsh",
 	"dsh-desktop",
-	"feynman", // emptied, then removed
 	"gemini",
 	"hermes",
 	"mimocode",
 	"morph",
 	"mothx",
-	"mu", // emptied, then removed
 	"oi",
-	"omo", // emptied, then removed
 	"omp",
 	"openchamber",
 	"opencode",
 	"openmausbot",
 	"orca",
 	"paimon",
-	"pi",          // emptied, then removed
-	"prime-agent", // emptied, then removed
 	"qoder",
 	"qoder-cn",
 	"qwen",
@@ -429,7 +424,8 @@ func TestStashFollowsTheChange(t *testing.T) {
 	at := here(home)
 	fail := errors.New("no")
 	change := func(end error) error {
-		return at.once(path, func(at place, file string) error {
+		return at.once(func(at place, files []string) error {
+			file := files[0]
 			at.stash(map[string]string{"new": "2", "was": "2"})
 			at.forget("out")
 			at.forgetValues(map[string]string{"peeked": "1", "moved": "0"})
@@ -446,7 +442,7 @@ func TestStashFollowsTheChange(t *testing.T) {
 				return end
 			}
 			return edit.SetJSON(file, edit.KV{Path: "a", Value: "b"})
-		})
+		}, path)
 	}
 	if err := change(fail); err != fail {
 		t.Fatal(err)

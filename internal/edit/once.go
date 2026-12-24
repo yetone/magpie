@@ -28,26 +28,61 @@ import (
 // file names nothing on the disk, so os.Stat and the like don't find it,
 // and what is kept by path (the stash) is kept by path, not file.
 func Once(path string, fn func(file string) error) error {
-	raw, err := Read(path)
-	if err != nil {
-		return err
+	return OnceEach([]string{path}, func(files []string) error { return fn(files[0]) })
+}
+
+// OnceEach is Once for a change to several files: fn makes its edits on
+// files, the text of each of paths in the same order, and each file it
+// edited is written once, in that order. When one can't be written, those
+// written before it are put back.
+func OnceEach(paths []string, fn func(files []string) error) error {
+	ds, files := make([]*draft, len(paths)), make([]string, len(paths))
+	for i, path := range paths {
+		raw, err := Read(path)
+		if err != nil {
+			return err
+		}
+		ds[i] = &draft{data: raw, there: raw != nil, was: raw != nil}
+		files[i] = filepath.Join(filepath.Dir(path), draftMark+strconv.FormatUint(draftN.Add(1), 10), filepath.Base(path))
+		drafts.Store(files[i], ds[i])
+		defer drafts.Delete(files[i])
 	}
-	d := &draft{data: raw, there: raw != nil}
-	file := filepath.Join(filepath.Dir(path), draftMark+strconv.FormatUint(draftN.Add(1), 10), filepath.Base(path))
-	drafts.Store(file, d)
-	defer drafts.Delete(file)
-	if err := fn(file); err != nil {
-		if strings.Contains(err.Error(), file) {
-			return &draftError{err, file, path}
+	if err := fn(files); err != nil {
+		for i, file := range files {
+			if strings.Contains(err.Error(), file) {
+				err = &draftError{err, file, paths[i]}
+			}
 		}
 		return err
 	}
+	var edited []string
+	for i, d := range ds {
+		if d.edited {
+			edited = append(edited, paths[i])
+		}
+	}
+	save := func() error {
+		for i, d := range ds {
+			if err := d.save(paths[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(edited) < 2 {
+		return save()
+	}
+	return Atomically(save, edited...)
+}
+
+// save writes what fn made of the file at path.
+func (d *draft) save(path string) error {
 	switch {
 	case !d.edited:
 		return nil
 	case d.there:
 		return WriteAtomic(path, d.data)
-	case raw != nil:
+	case d.was:
 		return Remove(path)
 	}
 	return nil // made and taken away again
@@ -66,6 +101,7 @@ var (
 type draft struct {
 	data   []byte
 	there  bool // the file is one, with or without text
+	was    bool // and was one before
 	edited bool
 	parsed map[string]any // what readKept made of data, by kind
 }

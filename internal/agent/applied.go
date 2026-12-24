@@ -1033,9 +1033,9 @@ func connectWas(v string, opts []Option) string {
 }
 
 // takeOff takes magpie out of the agent's config, the part of Disconnect
-// that writes it: Unwire, the fields magpie set back to their defaults, and
-// what those left empty to what it was before Connect. rec is what magpie
-// remembers setting. It answers what the fields were on.
+// that writes it: Unwire, the fields magpie set back to their defaults,
+// what those left empty to what it was before Connect, and Restore. rec is
+// what magpie remembers setting. It answers what the fields were on.
 func (a *Agent) takeOff(rec applied) (map[string]string, error) {
 	before := a.Values()
 	if a.Unwire != nil {
@@ -1095,6 +1095,11 @@ func (a *Agent) takeOff(rec applied) (map[string]string, error) {
 			}
 		}
 	}
+	if a.Restore != nil {
+		if err := a.Restore(); err != nil {
+			return before, err
+		}
+	}
 	return before, nil
 }
 
@@ -1139,6 +1144,7 @@ func (a *Agent) Disconnect() (err error) {
 	// the user's say, kept till they connect it again: nothing magpie does
 	// by itself (a start's Sync, Codex's account failover) puts magpie back
 	// in, this Disconnect's own writes included (paynezhuang on Discord)
+	said := a.Disconnected()
 	stash(map[string]string{a.ID + disconnectedKey: "1"})
 	// the user's own say over a harness Kiro Crew's connect put on
 	kiroCrewUserLeft(a.ID)
@@ -1156,14 +1162,21 @@ func (a *Agent) Disconnect() (err error) {
 		err = off(a)
 	}
 	if err != nil {
+		// not done, and one made whole left the agent on magpie as it was:
+		// it is still connected, for the user to try again. Pi's row said
+		// it wasn't, and its next Disconnect took nothing out (setUp). A
+		// config that can't be read either doesn't say it is off.
+		if a.whole != nil && !said {
+			a.offSeen = true
+			on := a.Wired()
+			a.offSeen = false
+			if on || unreadable(a.Name, a.Path) != "" {
+				a.forgetDisconnected()
+			}
+		}
 		return err
 	}
 	forget(a.ID + ".connect.was")
-	if a.Restore != nil {
-		if err := a.Restore(); err != nil {
-			return err
-		}
-	}
 	// what it was on through magpie, for switching it on again
 	left := reconnection{Magpie: map[string]string{}, Left: a.Values()}
 	for _, f := range a.Fields {

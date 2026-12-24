@@ -1873,57 +1873,67 @@ func homeDir(home, d string) string {
 // they differ (the user changed something while connected), what
 // Disconnect left stands. A file that wasn't there (named in the stash
 // under absent) goes again when nothing but empty objects is left in it.
+//
+// In a change being made (place.once) files are the texts it edits, and the
+// copies beside the files themselves go once it is written.
 type beforeMagpie struct {
+	at     place
 	absent string
 	files  []string
 }
+
+// copied is where the copy of f is.
+func (b beforeMagpie) copied(f string) string { return b.at.real(f) + ".before-magpie" }
 
 // take copies each file aside, or notes it absent; a file that can't be
 // read is neither, and isn't put back.
 func (b beforeMagpie) take() {
 	var gone []string
 	for _, f := range b.files {
-		raw, err := os.ReadFile(f)
+		raw, err := os.ReadFile(b.at.real(f))
 		switch {
 		case err == nil:
-			if edit.WriteAtomic(f+".before-magpie", raw) != nil {
-				os.Remove(f + ".before-magpie")
+			if edit.WriteAtomic(b.copied(f), raw) != nil {
+				os.Remove(b.copied(f))
 			}
 		case errors.Is(err, fs.ErrNotExist):
-			os.Remove(f + ".before-magpie")
+			os.Remove(b.copied(f))
 			gone = append(gone, filepath.Base(f))
 		default:
-			os.Remove(f + ".before-magpie")
+			os.Remove(b.copied(f))
 		}
 	}
-	stash(map[string]string{b.absent: strings.Join(gone, "\n")})
+	b.at.stash(map[string]string{b.absent: strings.Join(gone, "\n")})
 }
 
 // restore puts back what take kept, where Disconnect left the same.
 func (b beforeMagpie) restore() error {
-	gone := strings.Split(unstash(b.absent), "\n")
+	gone := strings.Split(b.at.unstash(b.absent), "\n")
 	for _, f := range b.files {
-		cur, err := os.ReadFile(f)
-		if err != nil {
-			os.Remove(f + ".before-magpie")
+		drop := func() error { os.Remove(b.copied(f)); return nil }
+		cur, err := edit.Read(f) // without a BOM, the user's own (#1534)
+		if err != nil || cur == nil {
+			b.at.then(drop)
 			continue
 		}
 		var now any
-		if json.Unmarshal(edit.TrimBOM(cur), &now) != nil { // a BOM is the user's own (#1534)
+		if json.Unmarshal(cur, &now) != nil {
 			continue
 		}
-		if was, err := os.ReadFile(f + ".before-magpie"); err == nil {
+		if was, err := os.ReadFile(b.copied(f)); err == nil {
 			var then any
-			if json.Unmarshal(edit.TrimBOM(was), &then) == nil && reflect.DeepEqual(now, then) && !bytes.Equal(cur, was) {
+			if json.Unmarshal(edit.TrimBOM(was), &then) == nil && reflect.DeepEqual(now, then) && !bytes.Equal(cur, edit.TrimBOM(was)) {
 				if err := edit.WriteAtomic(f, was); err != nil {
 					return err
 				}
 			}
-			os.Remove(f + ".before-magpie")
+			b.at.then(drop)
 			continue
 		}
-		if slices.Contains(gone, filepath.Base(f)) && emptyJSON(now) {
-			if err := os.Remove(f); err != nil {
+		// a link the user made to where the file wasn't yet is theirs, and
+		// stays, on a file that says nothing
+		if slices.Contains(gone, filepath.Base(f)) && emptyJSON(now) && !edit.IsLink(b.at.real(f)) && !edit.IsHardLink(b.at.real(f)) {
+			if err := edit.Remove(f); err != nil {
 				return err
 			}
 		}
@@ -1955,9 +1965,27 @@ func piLike(at place, id, name, dir string) *Agent {
 // piLikeKeyed is piLike whose provider "magpie" carries key's key: one
 // that names the agent (agentKeyAt) for an agent whose requests carry
 // nothing else of it (Prime Agent, primeagent.go).
+//
+// A field sets each of the two files in one write, magpie's provider before
+// a model on it. Disconnect goes through whole, one write of each as well:
+// the default off magpie, then the provider it names.
 func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
-	path := filepath.Join(dir, "settings.json")
-	modelsPath := filepath.Join(dir, "models.json")
+	path, modelsPath := filepath.Join(dir, "settings.json"), filepath.Join(dir, "models.json")
+	a := piLikeOn(at, id, name, dir, path, modelsPath, key)
+	a.whole = func(do func(in *Agent) error) error {
+		return at.once(func(at place, files []string) error {
+			in := piLikeOn(at, id, name, dir, files[0], files[1], key)
+			in.ID = a.ID // a distro's
+			return do(in)
+		}, path, modelsPath)
+	}
+	return a
+}
+
+// piLikeOn is piLikeKeyed's agent with its settings.json at path and its
+// models.json at modelsPath: the files, or their text in memory while a
+// change to them is made (place.once).
+func piLikeOn(at place, id, name, dir, path, modelsPath string, key func() string) *Agent {
 	auth := filepath.Join(dir, "auth.json")
 	get := func(k string) (string, bool) { return edit.GetJSON(path, k) }
 	set := func(kvs ...edit.KV) error { return edit.SetJSON(path, kvs...) }
@@ -1986,7 +2014,10 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 	// (pi_extension.go); a fork's extensions may not be Pi's
 	extension := func() error { return nil }
 	if id == "pi" {
-		extension = func() error { return piExtensionSynced(dir, modelsPath, at.v1(), key()) }
+		// a file of its own, that goes by what models.json says once written
+		extension = func() error {
+			return at.then(func() error { return piExtensionSynced(dir, at.real(modelsPath), at.v1(), key()) })
+		}
 	}
 	// the pi-magpie extension serves provider "magpie" live, so Pi's
 	// models.json block is not written and magpie's own stale one goes
@@ -2009,7 +2040,7 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 	}
 	// the user's two files as they were before magpie's first write, put
 	// back byte for byte by Disconnect where it leaves them saying the same
-	before := beforeMagpie{at.key(id + ".before.absent"), []string{path, modelsPath}}
+	before := beforeMagpie{at, at.key(id + ".before.absent"), []string{path, modelsPath}}
 	// the entries of enabledModels a sync took out (scope_gone.go)
 	gone := at.key(id + ".scope.gone")
 	var telemetry *Telemetry
@@ -2039,7 +2070,7 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 			}
 			main := pairGet(get, "defaultProvider", "defaultModel")()
 			sub, _ := get(piSubagentKey)
-			log.Printf("%s: taking providers.%s out of %s (model %s, subagents %s)", name, magpieID, modelsPath, orDefault(main), orDefault(sub))
+			log.Printf("%s: taking providers.%s out of %s (model %s, subagents %s)", name, magpieID, at.real(modelsPath), orDefault(main), orDefault(sub))
 			if err := edit.DelJSON(modelsPath, "providers."+magpieID); err != nil {
 				return err
 			}
@@ -2098,7 +2129,7 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 						if err := extension(); err != nil {
 							return err
 						}
-						forget(gone)
+						at.forget(gone)
 						return piScopeWithout(path)
 					}
 					if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {

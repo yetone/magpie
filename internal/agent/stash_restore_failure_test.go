@@ -82,6 +82,9 @@ func TestDisconnectFailureKeepsStashedOriginals(t *testing.T) {
 			t.Fatal("the restore write failed but Disconnect said it went through")
 		}
 		stashHolds(t, "https://original.example", "original-token", "native-original")
+		if got := readFile(path); got != string(wired) || a.Disconnected() {
+			t.Errorf("not connected as it was (disconnected: %v):\n%s", a.Disconnected(), got)
+		}
 
 		// the write that failed is tried again on a wired config
 		if err := os.WriteFile(path, wired, 0o644); err != nil {

@@ -90,7 +90,7 @@ func piProtocolField(at place, modelsPath string, write func() error, off func()
 // and omp's (omp_protocol.go).
 func protocolField(at place, key, modelsPath string, fileAPI func() (string, bool), write func() error, off func() bool) Field {
 	picked := func() string {
-		if v := stashShared()[key]; slices.Contains(piProtocols, v) {
+		if v := at.stashShared()[key]; slices.Contains(piProtocols, v) {
 			return v
 		}
 		return ""
@@ -112,7 +112,7 @@ func protocolField(at place, key, modelsPath string, fileAPI func() (string, boo
 				want = "openai-completions"
 			}
 			// one the user typed there is what the agent asks on
-			if file != want && !slices.Contains(piAPIsWanted(modelsPath), file) {
+			if file != want && !slices.Contains(piAPIsWanted(at.real(modelsPath)), file) {
 				return file
 			}
 			return picked
@@ -125,9 +125,9 @@ func protocolField(at place, key, modelsPath string, fileAPI func() (string, boo
 			// to the pick
 			file, has := fileAPI()
 			if file != "" {
-				piAPIWanted(modelsPath, file)
+				piAPIWanted(at.real(modelsPath), file)
 			}
-			stash(map[string]string{key: v})
+			at.stash(map[string]string{key: v})
 			if !has || off() {
 				return nil
 			}

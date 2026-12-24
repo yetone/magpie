@@ -274,3 +274,68 @@ func TestOnceInOnce(t *testing.T) {
 		t.Errorf("writes: %v", n)
 	}
 }
+
+// A change to several files writes each once, in the order they are named,
+// with nothing written while it is being made. One that can't be written
+// puts back those written before it, one made for the change taken away
+// again, and those after it aren't written.
+func TestOnceEach(t *testing.T) {
+	dir := t.TempDir()
+	path := func(n string) string { return filepath.Join(dir, n) }
+	paths := []string{path("b.json"), path("a.json"), path("same.json"), path("new.json")}
+	had := map[string]string{"a.json": `{"a":1}`, "b.json": `{"b":1}`, "same.json": `{"s":1}`}
+	for n, text := range had {
+		if err := os.WriteFile(path(n), []byte(text), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unchanged := func(when string) {
+		t.Helper()
+		for n, text := range had {
+			if b, _ := os.ReadFile(path(n)); string(b) != text {
+				t.Errorf("%s: %s is %s", when, n, b)
+			}
+		}
+		if _, err := os.Stat(path("new.json")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: new.json: %v", when, err)
+		}
+	}
+	change := func(files []string) error {
+		err := errors.Join(SetJSON(files[1], KV{"x", 1}), SetJSON(files[0], KV{"x", 1}), SetJSON(files[3], KV{"x", 1}), SetJSON(files[1], KV{"y", 2}))
+		if _, ok := GetJSON(files[2], "s"); !ok {
+			t.Error("the change can't read the file it leaves alone")
+		}
+		unchanged("while it is made")
+		return err
+	}
+	fail := errors.New("no")
+	if err := OnceEach(paths, func(files []string) error { return errors.Join(change(files), fail) }); !errors.Is(err, fail) {
+		t.Fatal(err)
+	}
+	unchanged("given up")
+
+	// the last can't be written: something is in the way of its folder
+	blocked := append(slices.Clone(paths), filepath.Join(dir, "sub", "z.json"))
+	if err := OnceEach(blocked, func(files []string) error {
+		if err := os.WriteFile(path("sub"), nil, 0o644); err != nil {
+			return err
+		}
+		return errors.Join(change(files[:4]), SetJSON(files[4], KV{"x", 1}))
+	}); err == nil {
+		t.Fatal("the last file was written, so this shows nothing")
+	}
+	unchanged("the last not written")
+
+	var order []string
+	if err := Filtered(func(p string, b []byte) []byte { order = append(order, filepath.Base(p)); return b }, func() error {
+		return OnceEach(paths, change)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(order, []string{"b.json", "a.json", "new.json"}) {
+		t.Errorf("wrote %v", order)
+	}
+	if b, _ := os.ReadFile(path("a.json")); !strings.Contains(string(b), `"x"`) || !strings.Contains(string(b), `"y"`) {
+		t.Errorf("a.json is %s", b)
+	}
+}
