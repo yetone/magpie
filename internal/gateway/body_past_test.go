@@ -361,14 +361,23 @@ func TestKnownPartGoesOn(t *testing.T) {
 	if at, ok := p2.was["missing in all"]; p2 == p1 || !ok || at != -1 || p2.wasN != p1.n {
 		t.Fatalf("what the shorter part was asked about didn't come along (%d, %v)", at, ok)
 	}
+	p1.first("asked later", 0, func(int) int { return -1 })
+	if _, ok := p2.was["asked later"]; ok {
+		t.Error("what the shorter part is asked now got into what the longer one took from it")
+	}
 	p3 := ask(60, "missing as well")
 	if _, ok := p3.was["missing in all"]; p3 == p2 || ok || len(p3.was) != 1 {
 		t.Errorf("%d answers came along of what was asked once, two parts ago", len(p3.was))
 	}
-	ask(60, `"a word of nobody's"`)
-	if _, ok := p3.at[`"a word of nobody's"`]; ok {
-		t.Error("a word that isn't in the table was searched for")
+	last := g.els[59]
+	g.els[59] = `,{"only in the last":1}`
+	if ask(60, `"only in the last"`) != p3 {
+		t.Error("a changed last message made another part")
 	}
+	if _, ok := p3.at[`"only in the last"`]; ok {
+		t.Error("a word that isn't in the part's table was searched for in it")
+	}
+	g.els[59] = last
 	b, _ := g.body(60)
 	off := holdBodyScoped(b, nil)
 	defer off()
@@ -470,15 +479,22 @@ func TestKnownPartIsBounded(t *testing.T) {
 // in what is known, in what was taken into it later, or around it.
 func TestKnownPartEscapes(t *testing.T) {
 	t.Cleanup(bodyPasts.forget)
-	for at := range 60 {
+	for at := range 61 { // the last one before the messages
 		bodyPasts.forget()
 		g := newGrownTalk(5, 60)
 		for i, el := range g.els {
 			g.els[i] = strings.ReplaceAll(el, `\u00`, `\u4e`)
 		}
-		g.els[at] = strings.Replace(g.els[at], "{", `{"\u0074ype":"text",`, 1)
+		const escaped = `{"\u0074ype":"text",`
+		if at < 60 {
+			g.els[at] = strings.Replace(g.els[at], "{", escaped, 1)
+		}
 		for _, n := range []int{40, 50, 60} {
 			b, list := g.body(n)
+			if at == 60 {
+				b = bytes.Replace(b, []byte("{"), []byte(escaped), 1)
+				list += len(escaped) - 1
+			}
 			off := holdBodyScoped(b, nil)
 			e, _ := heldLongOf(b)
 			if e.past == nil {
