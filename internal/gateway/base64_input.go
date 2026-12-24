@@ -142,11 +142,7 @@ func geminiStdBase64(body []byte) []byte {
 	if !gjson.ValidBytes(body) {
 		return body
 	}
-	type edit struct {
-		at, end   int
-		raw, with string
-	}
-	var edits []edit
+	var edits []rawEdit
 	var parts func(gjson.Result)
 	parts = func(list gjson.Result) {
 		list.ForEach(func(_, part gjson.Result) bool {
@@ -157,7 +153,7 @@ func geminiStdBase64(body []byte) []byte {
 				}
 				if std, ok := stdBase64(d.Str); ok {
 					q, _ := json.Marshal(std)
-					edits = append(edits, edit{d.Index, d.Index + len(d.Raw), d.Raw, string(q)})
+					edits = append(edits, rawEdit{d.Index, d.Index + len(d.Raw), d.Raw, string(q)})
 				}
 			}
 			for _, k := range []string{"functionResponse", "function_response"} {
@@ -176,10 +172,23 @@ func geminiStdBase64(body []byte) []byte {
 	for _, k := range []string{"systemInstruction", "system_instruction"} {
 		parts(root.Get(k + ".parts"))
 	}
+	return editedBody(body, edits)
+}
+
+// rawEdit is a value of a body, raw from at to end, and what is written in
+// its place.
+type rawEdit struct {
+	at, end   int
+	raw, with string
+}
+
+// editedBody is body with the edits written in it, the rest of it byte for
+// byte as it was; body itself when there is none, or they don't fit it.
+func editedBody(body []byte, edits []rawEdit) []byte {
 	if len(edits) == 0 {
 		return body
 	}
-	// the system instruction may come before the turns or after them;
+	// a Gemini system instruction may come before the turns or after them;
 	// each edit is checked to be where gjson placed it
 	sort.Slice(edits, func(i, j int) bool { return edits[i].at < edits[j].at })
 	out := make([]byte, 0, len(body))
