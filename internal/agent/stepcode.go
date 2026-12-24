@@ -61,11 +61,8 @@ type stepcodeTOML struct {
 
 func readStepcodeTOML(path string) (stepcodeTOML, error) {
 	var out stepcodeTOML
-	b, err := os.ReadFile(path)
+	b, err := edit.Read(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return out, nil
-		}
 		return out, err
 	}
 	if len(bytes.TrimSpace(b)) == 0 {
@@ -104,11 +101,8 @@ func stepcodeScopeRaw(pats []string) (edit.Raw, error) {
 }
 
 func stepcodeValidateModels(path string) error {
-	b, err := os.ReadFile(path)
+	b, err := edit.Read(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		return err
 	}
 	if len(bytes.TrimSpace(b)) == 0 {
@@ -150,11 +144,6 @@ func stepcodeJSONEmpty(b []byte) bool {
 	return len(res.Map()) == 0
 }
 
-func stepcodeFileExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}
-
 type stepcodeState struct {
 	OrigProvider        *string  `json:"orig_provider,omitempty"`
 	OrigModel           *string  `json:"orig_model,omitempty"`
@@ -169,30 +158,31 @@ type stepcodeState struct {
 	ProvidersMapExisted bool     `json:"providers_map_existed"`
 }
 
-func stepcodeReadStash() (map[string]string, error) {
+// stepcodeStashReadable is why nothing may be changed: a stash.json that
+// can't be read may hold the wiring's record.
+func stepcodeStashReadable() error {
 	b, err := os.ReadFile(stashPath())
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]string{}, nil
+		return nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("stepcode stash: %w", err)
+		return fmt.Errorf("stepcode stash: %w", err)
 	}
 	var m map[string]string
 	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, fmt.Errorf("stepcode stash: %w", err)
+		return fmt.Errorf("stepcode stash: %w", err)
 	}
 	if m == nil {
-		return nil, fmt.Errorf("stepcode stash: expected an object")
+		return fmt.Errorf("stepcode stash: expected an object")
 	}
-	return m, nil
+	return nil
 }
 
 func loadStepcodeState(at place) (*stepcodeState, error) {
-	m, err := stepcodeReadStash()
-	if err != nil {
+	if err := stepcodeStashReadable(); err != nil {
 		return nil, err
 	}
-	raw, ok := m[at.key("stepcode.wiring")]
+	raw, ok := at.stashShared()[at.key("stepcode.wiring")]
 	if !ok {
 		return nil, nil
 	}
@@ -207,23 +197,19 @@ func loadStepcodeState(at place) (*stepcodeState, error) {
 }
 
 func stepcodeStoreState(at place, state *stepcodeState) error {
-	stashMu.Lock()
-	defer stashMu.Unlock()
-	m, err := stepcodeReadStash()
-	if err != nil {
+	if err := stepcodeStashReadable(); err != nil {
 		return err
 	}
 	key := at.key("stepcode.wiring")
 	if state == nil {
-		delete(m, key)
-	} else {
-		b, err := json.Marshal(state)
-		if err != nil {
-			return err
-		}
-		m[key] = string(b)
+		at.forget(key)
+		return nil
 	}
-	return stashWrite(m)
+	b, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return at.stashSave(key, string(b), func(err error) error { return err })
 }
 
 func stepcodeStartup(cfg stepcodeTOML) string {
@@ -306,10 +292,20 @@ func stepcodeRenameRefs(at place, path, from, to string) (bool, error) {
 	return true, nil
 }
 
+// stepcodeIn is StepCode at a place. Each change is one write of each file:
+// its models before config.toml, whose default goes by them, and Disconnect
+// the other way round.
 func stepcodeIn(at place) *Agent {
 	dir := stepcodeDir(at)
-	path := filepath.Join(dir, "config.toml")
-	modelsPath := filepath.Join(dir, "models.json")
+	return inTurn(at, func(at place, files []string) *Agent {
+		return stepcodeOn(at, dir, files[1], files[0])
+	}, filepath.Join(dir, "models.json"), filepath.Join(dir, "config.toml"))
+}
+
+// stepcodeOn is StepCode on its config.toml at path and its models.json:
+// the files, or their text in memory while a change to them is made
+// (inTurn).
+func stepcodeOn(at place, dir, path, modelsPath string) *Agent {
 	authPath := filepath.Join(dir, "auth.json")
 
 	// an api the user set for the provider or a model is theirs (#8316),
@@ -318,7 +314,7 @@ func stepcodeIn(at place) *Agent {
 	// change)
 	block := theirsKept(modelsPath, "providers."+magpieID, func() any {
 		v := stepcodeProvider(at)
-		piAPIsKept(modelsPath, v)
+		piAPIsKept(at, modelsPath, v)
 		return v
 	}, "models")
 	// the entries of enabledModels a sync took out (scope_gone.go)
@@ -414,29 +410,25 @@ func stepcodeIn(at place) *Agent {
 		}
 
 		if !state.ModelsFileExisted {
-			if b, err := os.ReadFile(modelsPath); err == nil {
-				if stepcodeJSONEmpty(b) {
-					if err := edit.Remove(modelsPath); err != nil {
-						return err
-					}
+			if b, err := edit.Read(modelsPath); err == nil && !edit.Gone(modelsPath) && stepcodeJSONEmpty(b) {
+				if err := edit.Remove(modelsPath); err != nil {
+					return err
 				}
 			}
 		}
 		if !state.ConfigFileExisted {
-			if b, err := os.ReadFile(path); err == nil {
-				if len(bytes.TrimSpace(b)) == 0 {
-					if err := edit.Remove(path); err != nil {
-						return err
-					}
+			if b, err := edit.Read(path); err == nil && !edit.Gone(path) && len(bytes.TrimSpace(b)) == 0 {
+				if err := edit.Remove(path); err != nil {
+					return err
 				}
 			}
 		}
 
-		forget(gone)
+		at.forget(gone)
 		return stepcodeStoreState(at, nil)
 	}
 
-	a := &Agent{
+	return &Agent{
 		ID:      "stepcode",
 		Name:    "StepCode",
 		Icon:    "stepfun",
@@ -546,8 +538,8 @@ func stepcodeIn(at place) *Agent {
 					}
 					if state == nil {
 						state = &stepcodeState{}
-						state.ConfigFileExisted = stepcodeFileExists(path)
-						state.ModelsFileExisted = stepcodeFileExists(modelsPath)
+						state.ConfigFileExisted = !edit.Gone(path)
+						state.ModelsFileExisted = !edit.Gone(modelsPath)
 						if rawP, ok := edit.GetJSON(modelsPath, "providers"); ok && rawP != "" {
 							state.ProvidersMapExisted = true
 						}
@@ -638,7 +630,6 @@ func stepcodeIn(at place) *Agent {
 				},
 			},
 		},
+		files: []string{modelsPath},
 	}
-
-	return atomic(a, path, modelsPath, stashPath())
 }

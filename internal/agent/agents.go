@@ -973,12 +973,13 @@ func magpieProviderJSONOn(shape, catalog, gw, api string) any {
 // path, where a sendSessionAffinityHeaders the file already has, the
 // user's own or pi-cache-optimizer's (#1103), stays as it is, as does a
 // model's maxTokens the user typed there (piOutputsKept), and an api they
-// set for the provider or a model (piAPIsKept).
+// set for the provider or a model (piAPIsKept). path is the file's own,
+// never its text in memory (place.once): the two keep records by it.
 func piBlockKept(path string, value func() any) func() any {
 	return theirsKept(path, "providers."+magpieID, func() any {
 		v := value()
 		piOutputsKept(path, v)
-		piAPIsKept(path, v)
+		piAPIsKept(place{}, path, v)
 		if !edit.HasJSON(path, "providers."+magpieID+".compat.sendSessionAffinityHeaders") {
 			return v
 		}

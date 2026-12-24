@@ -36,8 +36,9 @@ const piProviderAPI = "*"
 
 // piAPIsKept keeps in v, the block magpie writes for its provider in the
 // Pi models.json at path, an api the user set there for the provider or a
-// model, and records what v wants as wanted.
-func piAPIsKept(path string, v any) {
+// model, and records what v wants as wanted. at is the place, for a path
+// that is the file's text in memory while a change to it is made.
+func piAPIsKept(at place, path string, v any) {
 	block, _ := v.(map[string]any)
 	if block == nil {
 		return
@@ -59,8 +60,8 @@ func piAPIsKept(path string, v any) {
 		}
 	}
 
-	rec := map[string][]string{}
-	if s := stashShared()[apisWantedKey(path)]; s != "" && json.Unmarshal([]byte(s), &rec) != nil {
+	rec, key := map[string][]string{}, apisWantedKey(at.real(path))
+	if s := at.stashShared()[key]; s != "" && json.Unmarshal([]byte(s), &rec) != nil {
 		rec = map[string][]string{}
 	}
 	next := map[string][]string{}
@@ -127,7 +128,7 @@ func piAPIsKept(path string, v any) {
 		}
 	}
 
-	if b, _ := json.Marshal(next); string(b) != stashShared()[apisWantedKey(path)] {
-		stash(map[string]string{apisWantedKey(path): string(b)})
+	if b, _ := json.Marshal(next); string(b) != at.stashShared()[key] {
+		at.stash(map[string]string{key: string(b)})
 	}
 }

@@ -43,7 +43,7 @@ func pencil(home string) *Agent {
 	// maxTokens and session-affinity rules are another change)
 	block := theirsKept(path, key, func() any {
 		v := pencilProviderJSON(gateway.URL())
-		piAPIsKept(path, v)
+		piAPIsKept(place{}, path, v)
 		return v
 	}, "models")
 	return &Agent{
