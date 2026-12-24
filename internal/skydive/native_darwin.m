@@ -1043,6 +1043,16 @@ int sdOverWindow(double x, double y, const uint32_t *ids, int n) {
 	return over;
 }
 
+// The window a click at x, y goes to, any app's, or 0. One that lets the
+// mouse through is passed over, and so is what is transparent of one.
+uint32_t sdWindowAt(double x, double y) {
+	@autoreleasepool {
+		CGFloat h = CGDisplayBounds(CGMainDisplayID()).size.height;
+		NSInteger n = [NSWindow windowNumberAtPoint:NSMakePoint(x, h - y) belowWindowWithWindowNumber:0];
+		return n > 0 ? (uint32_t)n : 0;
+	}
+}
+
 #pragma mark pointer and keyboard
 
 static CGEventSourceRef source(void) {

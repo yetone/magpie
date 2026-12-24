@@ -1,6 +1,7 @@
 package skydive
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -84,6 +85,9 @@ type Executor struct {
 	Thumb func(seen time.Time, x, y float64) (id uint32, in bool)
 	// Turn shows the model that display
 	Turn func(id uint32) error
+	// Reach sees to it that what is done with the pointer at a point gets to
+	// the app there, and says why it can't
+	Reach func(ctx context.Context, x, y float64) error
 	// Inspect shows the model the screen closer; nil when it can't be
 	Inspect func(ctx context.Context, seen time.Time) error
 	// Hangup ends the session, as the model asked
@@ -440,7 +444,20 @@ func (e *Executor) glideFor(ctx context.Context, x, y float64, speed *float64, l
 			return err
 		}
 	}
-	return e.move(ctx, x, y)
+	err := e.reach(ctx, x, y)
+	if err == errInterrupted {
+		return err
+	}
+	// there even when it isn't to do anything there: what comes next is
+	// refused too, where from another place it would press what is at that
+	return cmp.Or(e.move(ctx, x, y), err)
+}
+
+func (e *Executor) reach(ctx context.Context, x, y float64) error {
+	if e.Reach == nil {
+		return nil
+	}
+	return e.Reach(ctx, x, y)
 }
 
 // move puts the pointer there, with what is held. Like every key and button
@@ -460,6 +477,9 @@ func (e *Executor) move(ctx context.Context, x, y float64) error {
 // at the same place counts up, for a double click.
 func (e *Executor) press(ctx context.Context, button string) error {
 	x, y := e.Desk.Cursor()
+	if err := e.reach(ctx, x, y); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -739,6 +759,10 @@ func (e *Executor) scroll(ctx context.Context, c Command) error {
 		if err := e.glide(ctx, x, y, c.Speed); err != nil {
 			return err
 		}
+	}
+	x, y := e.Desk.Cursor()
+	if err := e.reach(ctx, x, y); err != nil {
+		return err
 	}
 	sx, sy := e.Frame(e.seen).Scale()
 	var dx, dy float64

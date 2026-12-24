@@ -114,6 +114,7 @@ func (d *skydiveDesk) session() *skydive.Client {
 	if d.client == nil {
 		d.client = d.make()
 		d.client.Forgets = func() bool { return !gateway.SkydiveRemembers() }
+		d.client.Through = skydiveThrough
 		if !d.closed {
 			ctx, stop := context.WithCancel(context.Background())
 			d.stop = stop
@@ -441,6 +442,10 @@ func (d *skydiveDesk) choose(host skydiver, p settings.SkydivePrefs) error {
 	c.Touch()
 	return nil
 }
+
+// skydiveThrough has the Skydive window let the pointer through to what is
+// under it, or take it again; the Mac app sets it.
+var skydiveThrough = func(on bool) {}
 
 // skydiveKeyHeld says the system itself uses the shortcut; the Mac app sets
 // it.

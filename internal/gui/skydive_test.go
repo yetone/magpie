@@ -359,6 +359,28 @@ func TestSkydiveSpoken(t *testing.T) {
 
 // The usual shortcut steps aside for the system's own; one another app has is
 // refused with the one before still bound, and never saved.
+// The window lets the pointer through as the engine asks.
+func TestSkydiveThrough(t *testing.T) {
+	told, was := make(chan bool, 2), skydiveThrough
+	t.Cleanup(func() { skydiveThrough = was })
+	skydiveThrough = func(on bool) { told <- on }
+	s := newSky(t)
+	if err := s.desk.session().Do(skydive.Order{Do: "start", Config: &skydive.Config{}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{true, false} {
+		s.eng.note(skydive.Note{Note: "through", On: on})
+		select {
+		case got := <-told:
+			if got != on {
+				t.Errorf("told %v, not %v", got, on)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the window wasn't told")
+		}
+	}
+}
+
 func TestSkydiveShortcut(t *testing.T) {
 	s := newSky(t)
 	held := skydiveKeyHeld

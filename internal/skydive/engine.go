@@ -99,7 +99,10 @@ type Host interface {
 	StopMic()
 	StartTap() error
 	StopTap()
+	// Over says one of windows is at x, y, and Under that it is the one a
+	// click there goes to.
 	Over(x, y float64, windows []uint32) bool
+	Under(x, y float64, windows []uint32) bool
 	// LetGo lets go of every key and mouse button that is down, whoever
 	// holds it.
 	LetGo()
@@ -181,6 +184,7 @@ type Note struct {
 	Displays []Display `json:"displays,omitempty"`
 	Grants   []Grant   `json:"grants,omitempty"`
 	Shows    bool      `json:"shows,omitempty"`
+	On       bool      `json:"on,omitempty"`
 	Event    string    `json:"event,omitempty"`
 }
 
@@ -229,6 +233,7 @@ type Engine struct {
 	muted     bool
 	drawn     bool // drawings are on the screen
 	typing    bool // the composer has the keyboard
+	through   bool // and lets the pointer through
 	hold      string
 	dark      bool               // no picture is sent until the next whole one
 	closer    *closeUp           // sent for the model to look at closer, until the video goes on
@@ -384,6 +389,9 @@ func (e *Engine) tellState() {
 }
 
 func (e *Engine) to(state, reason string) {
+	if state != Working {
+		e.solid()
+	}
 	if e.state == state && e.reason == reason {
 		return
 	}
@@ -599,7 +607,7 @@ func (e *Engine) openSession(cfg Config, ahead *unasked) {
 	answer := e.answer
 	e.exec = &Executor{Desk: e.Host, now: e.now,
 		Frame: e.frameAt,
-		Thumb: e.thumbAt, Turn: e.turnTo,
+		Thumb: e.thumbAt, Turn: e.turnTo, Reach: e.reach,
 		Speed:   func() Speed { e.mu.Lock(); defer e.mu.Unlock(); return e.cfg.Speed },
 		Allowed: e.allowed, Review: e.ask,
 		Hangup: func() { go e.end("hangup", nil) },
@@ -818,6 +826,7 @@ func (e *Engine) close(ctx context.Context, reason string, err error) {
 	}
 	e.gone, e.link, e.work, e.answer, e.turning, e.ahead = nil, nil, nil, nil, false, nil
 	e.drawn, e.label = false, ""
+	e.solid()
 	e.texts = nil
 	for _, t := range []*time.Timer{e.idle, e.settle} {
 		if t != nil {
@@ -1540,8 +1549,9 @@ func (e *Engine) Input(u UserInput) {
 	// asked again only once the last input's quiet is half over: the
 	// pointer sends hundreds a second
 	fresh := e.quiet.Sub(now) < u.Kind.quiet()/2
+	through := e.through // the model's pointer is there, and theirs with it
 	e.mu.Unlock()
-	if u.Kind != UserTyped && fresh && len(windows) > 0 && e.Host.Over(u.X, u.Y, windows) {
+	if u.Kind != UserTyped && fresh && !through && len(windows) > 0 && e.Host.Over(u.X, u.Y, windows) {
 		return // the composer's own buttons
 	}
 	e.mu.Lock()
@@ -2036,6 +2046,64 @@ func (e *Engine) composer(ids []uint32, typing bool) {
 	e.mu.Unlock()
 	if !same && ids != nil && on {
 		e.Host.Hide(hide)
+	}
+}
+
+// reachMost is how long the composer is given to let the pointer through. It
+// takes it a few milliseconds.
+var reachMost = time.Second
+
+// reach has what the model does with the pointer at x, y get to the app
+// there. The composer is over the other apps and left out of the model's
+// picture, so the model would press its buttons unawares, and the one that
+// says yes to what it asks leave for is among them. It lets the pointer
+// through for as long as the model is at work there.
+func (e *Engine) reach(ctx context.Context, x, y float64) error {
+	e.mu.Lock()
+	windows, sees, through := e.cfg.Composer, e.cfg.SeeComposer, e.through
+	e.mu.Unlock()
+	if len(windows) == 0 {
+		return nil
+	}
+	if !e.Host.Under(x, y, windows) {
+		if through && !e.Host.Over(x, y, windows) {
+			e.mu.Lock()
+			e.solid()
+			e.mu.Unlock()
+		}
+		return nil
+	}
+	if sees {
+		return fails("execution_failed", "that window is for the user alone")
+	}
+	e.mu.Lock()
+	if err := ctx.Err(); err != nil || e.state != Working {
+		e.mu.Unlock()
+		return cmp.Or(err, error(errInterrupted))
+	}
+	e.through = true
+	e.Tell(Note{Note: "through", On: true})
+	e.mu.Unlock()
+	most, again := time.NewTimer(reachMost), time.NewTicker(2*time.Millisecond)
+	defer most.Stop()
+	defer again.Stop()
+	for e.Host.Under(x, y, windows) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-most.C:
+			return fails("execution_failed", "another window is over that point")
+		case <-again.C:
+		}
+	}
+	return nil
+}
+
+// solid has the composer take the pointer again, with mu held.
+func (e *Engine) solid() {
+	if e.through {
+		e.through = false
+		e.Tell(Note{Note: "through"})
 	}
 }
 

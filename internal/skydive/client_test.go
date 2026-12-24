@@ -685,3 +685,55 @@ func TestClientEngineHangs(t *testing.T) {
 		}
 	})
 }
+
+// However an engine that has magpie's window let the pointer through ends,
+// the window takes it again.
+func TestClientThrough(t *testing.T) {
+	for name, c := range map[string]struct {
+		ends func(c *Client, nw *io.PipeWriter)
+	}{
+		"told":    {func(_ *Client, nw *io.PipeWriter) { _, _ = io.WriteString(nw, `{"note":"through"}`+"\n") }},
+		"crashed": {func(_ *Client, nw *io.PipeWriter) { nw.Close() }},
+		"closed":  {func(c *Client, _ *io.PipeWriter) { c.Close() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			told := make(chan bool, 9)
+			nr, nw := io.Pipe()
+			t.Cleanup(func() { nw.Close() })
+			first := true
+			cl := &Client{closeIn: time.Millisecond, Through: func(on bool) { told <- on }, Spawn: func() (Process, error) {
+				or, ow := io.Pipe()
+				go io.Copy(io.Discard, or)
+				if !first {
+					return Process{In: ow, Out: strings.NewReader("")}, nil
+				}
+				first = false
+				return Process{In: ow, Out: nr, Kill: func() { nw.Close() }}, nil
+			}}
+			if err := cl.Do(Order{Do: "start", Config: &Config{}}); err != nil {
+				t.Fatal(err)
+			}
+			next := func() bool {
+				t.Helper()
+				select {
+				case on := <-told:
+					return on
+				case <-time.After(20 * time.Second):
+					t.Fatal("the window wasn't told")
+					return false
+				}
+			}
+			// it may be another window by the second time
+			for range 2 {
+				_, _ = io.WriteString(nw, `{"note":"through","on":true}`+"\n")
+				if !next() {
+					t.Fatal("told to take the pointer")
+				}
+			}
+			c.ends(cl, nw)
+			if next() {
+				t.Error("told to let the pointer through")
+			}
+		})
+	}
+}

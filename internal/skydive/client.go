@@ -104,6 +104,9 @@ type Client struct {
 	Trace func(event, body string)
 	// Forgets says the next session won't know what was said in this one.
 	Forgets func() bool
+	// Through has magpie's own window let the pointer through, or take it
+	// again. It mustn't wait.
+	Through func(on bool)
 
 	// Record is what happened, for a report of a problem.
 	Record record.Log
@@ -124,6 +127,7 @@ type Client struct {
 	words   string             // and the last it was asked for in words
 	begun   bool               // which it has worked on
 	window  Order              // the last there was to say of magpie's own window
+	through bool               // that lets the pointer through
 	rested  time.Time          // since when it has had nothing to do
 	lost    bool               // it is paused, and ChatGPT has ended it: going on begins another
 	stated  string             // the last status the record has
@@ -327,6 +331,7 @@ func (c *Client) answered() {
 // if it is still there after the time given.
 func (c *Client) part(within time.Duration) {
 	p, spawn := c.proc, c.Spawn
+	c.lets(false)
 	close(c.send)
 	c.proc, c.send, c.early = nil, nil, nil
 	c.done()
@@ -343,6 +348,15 @@ func (c *Client) part(within time.Duration) {
 			}
 		}
 	}()
+}
+
+// lets has magpie's window let the pointer through or take it again, with mu
+// held. Asked to once more it is told once more: it may be another window.
+func (c *Client) lets(through bool) {
+	if (through || c.through) && c.Through != nil {
+		c.Through(through)
+	}
+	c.through = through
 }
 
 // letGo has a new process let go of the keys and buttons that one which
@@ -440,6 +454,7 @@ func (c *Client) read(p *Process) {
 	if c.proc != p {
 		return // closed, or another has taken its place
 	}
+	c.lets(false)
 	close(c.send)
 	c.proc, c.send = nil, nil
 	c.done()
@@ -506,6 +521,10 @@ func (c *Client) note(p *Process, n Note) {
 	}
 	if n.Note == "fact" { // one goes out by the clock, so it is no sign that orders are heard
 		c.Record.Add("%s", n.Body)
+		return
+	}
+	if n.Note == "through" { // nor is this
+		c.lets(n.On)
 		return
 	}
 	c.heard++

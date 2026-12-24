@@ -24,6 +24,10 @@ type box struct {
 	micErr       error
 	tap          bool
 	over         bool                          // the pointer is over the composer
+	composer     Rect                          // or where that is
+	through      bool                          // it lets the pointer through
+	deaf         bool                          // it never does
+	pressed      int                           // how often the model's pointer got to the composer
 	picture      func([]byte, bool, time.Time) // takes a whole picture when asked for one
 	noScreen     []error                       // what the next captures fail with
 	letGo        int
@@ -123,11 +127,38 @@ func (b *box) StartMic() error {
 	b.mic = b.micErr == nil
 	return b.micErr
 }
-func (b *box) StopMic()                             { defer b.lock()(); b.mic = false }
-func (b *box) StartTap() error                      { defer b.lock()(); b.tap = true; return nil }
-func (b *box) StopTap()                             { defer b.lock()(); b.tap = false }
-func (b *box) LetGo()                               { defer b.lock()(); b.letGo++ }
-func (b *box) Over(float64, float64, []uint32) bool { defer b.lock()(); return b.over }
+func (b *box) StopMic()        { defer b.lock()(); b.mic = false }
+func (b *box) StartTap() error { defer b.lock()(); b.tap = true; return nil }
+func (b *box) StopTap()        { defer b.lock()(); b.tap = false }
+func (b *box) LetGo()          { defer b.lock()(); b.letGo++ }
+func (b *box) Over(x, y float64, _ []uint32) bool {
+	defer b.lock()()
+	return b.over || b.composer.Contains(x, y)
+}
+func (b *box) Under(x, y float64, ids []uint32) bool {
+	over := b.Over(x, y, ids)
+	defer b.lock()()
+	return over && !b.through
+}
+
+// passes has the composer do as the engine says.
+func (b *box) passes(on bool) { defer b.lock()(); b.through = on && !b.deaf }
+func (b *box) gets(x, y float64) {
+	if b.composer.W > 0 && b.Under(x, y, nil) {
+		defer b.lock()()
+		b.pressed++
+	}
+}
+func (b *box) Button(s string, down bool, x, y float64, n int, m Mod) error {
+	if down {
+		b.gets(x, y)
+	}
+	return b.desk.Button(s, down, x, y, n, m)
+}
+func (b *box) Scroll(dx, dy float64, m Mod) error {
+	b.gets(b.Cursor())
+	return b.desk.Scroll(dx, dy, m)
+}
 
 func (b *box) arrange(ds ...Display)                 { defer b.lock()(); b.arranged = append([]Display{}, ds...) }
 func (b *box) fails(with ...error)                   { defer b.lock()(); b.noScreen = with }
@@ -273,6 +304,9 @@ func newPlay(t *testing.T) *play {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			p.notes = append(p.notes, n)
+			if n.Note == "through" {
+				p.box.passes(n.On)
+			}
 		}}
 	p.box.picture = p.Picture
 	t.Cleanup(func() { p.end("", nil) })
@@ -483,6 +517,133 @@ func TestComposerIsNoTakeover(t *testing.T) {
 	if got := p.result(p.model(`{"type":"text","text":"x"}`)[0]); got != "user_input" {
 		t.Errorf("the model's text while a follow-up is typed: %s", got)
 	}
+}
+
+// The composer is over the other apps and not in the model's picture: what the
+// model does there gets to the app under it, and never to its buttons.
+func TestReachesUnderTheComposer(t *testing.T) {
+	const at = `"x":576,"y":328` // 960, 540 of the desktop
+	under := func(t *testing.T, c Config) *play {
+		c.Speed, c.Composer = Fast, []uint32{9}
+		p := started(t, c)
+		p.box.composer = Rect{900, 500, 300, 100}
+		return p
+	}
+	through := func(p *play) bool { defer p.box.lock()(); return p.box.through }
+	never := func(p *play) {
+		p.Helper()
+		defer p.box.lock()()
+		if p.box.pressed != 0 {
+			p.Errorf("the composer was pressed %d times", p.box.pressed)
+		}
+	}
+	for name, c := range map[string]struct{ do, did string }{
+		"a click":          {`{"type":"click",` + at + `}`, "left+1@960,540 left-1@960,540"},
+		"a press held":     {`{"type":"hold","button":"left",` + at + `}`, "left+1@960,540"},
+		"the wheel":        {`{"type":"scroll","dy":10,` + at + `}`, "scroll0,16"},
+		"a drag that ends": {`{"type":"drag",` + at + `}`, "left+1@0,0 left-1@960,540"},
+		"the pointer":      {`{"type":"move",` + at + `}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := under(t, Config{})
+			if got := p.result(p.model(c.do)[0]); got != "succeeded" {
+				t.Fatal(got)
+			}
+			if got := p.box.take(); got != c.did {
+				t.Errorf("did %q", got)
+			}
+			if !through(p) {
+				t.Error("the composer took the pointer again with the model's there")
+			}
+			never(p)
+		})
+	}
+	t.Run("where the pointer is already", func(t *testing.T) {
+		p := under(t, Config{})
+		p.box.x, p.box.y = 960, 540
+		for _, c := range []string{`{"type":"click"}`, `{"type":"scroll","dy":10}`} {
+			p.Do(Order{Do: "composer"}) // nothing new
+			p.box.passes(false)         // as another window in its place is
+			if got := p.result(p.model(c)[0]); got != "succeeded" {
+				t.Errorf("%s: %s", c, got)
+			}
+		}
+		never(p)
+	})
+	t.Run("elsewhere", func(t *testing.T) {
+		p := under(t, Config{})
+		p.result(p.model(`{"type":"click","x":10,"y":10}`)[0])
+		if n := p.last("through"); n.Note != "" {
+			t.Errorf("asked to let the pointer through: %+v", n)
+		}
+		p.result(p.model(`{"type":"click",` + at + `}`)[0])
+		p.result(p.model(`{"type":"click","x":10,"y":10}`)[0])
+		if through(p) {
+			t.Error("it still lets the pointer through")
+		}
+		never(p)
+	})
+	t.Run("it doesn't", func(t *testing.T) {
+		p := under(t, Config{})
+		p.box.deaf = true
+		ids := p.model(`{"type":"move",`+at+`}`, `{"type":"click"}`)
+		if a, b := p.result(ids[0]), p.result(ids[1]); a != "execution_failed" || b != "execution_failed" {
+			t.Errorf("%s, %s", a, b)
+		}
+		if got := p.box.take(); got != "" {
+			t.Errorf("did %q", got)
+		}
+	})
+	t.Run("in the picture", func(t *testing.T) {
+		p := under(t, Config{SeeComposer: true})
+		if got := p.result(p.model(`{"type":"click",` + at + `}`)[0]); got != "execution_failed" || p.box.take() != "" {
+			t.Error(got)
+		}
+		if n := p.last("through"); n.Note != "" {
+			t.Errorf("asked to let the pointer through: %+v", n)
+		}
+	})
+	// the user has their buttons back at once
+	for name, c := range map[string]struct {
+		then func(*play)
+		to   string
+	}{
+		"the user's hand": {func(p *play) { p.Input(UserInput{Kind: UserMoved, X: 961, Y: 540}) }, Yielding},
+		"their click":     {func(p *play) { p.Input(UserInput{Kind: UserClicked, X: 960, Y: 540}) }, Yielding},
+		"a stop":          {func(p *play) { p.Do(Order{Do: "stop"}) }, Paused},
+		"a review":        {func(p *play) { p.model(`{"type":"confirm",` + at + `,"ms":20000}`) }, Reviewing},
+		"the end":         {func(p *play) { p.Do(Order{Do: "end"}) }, Ended},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := under(t, Config{})
+			p.result(p.model(`{"type":"click",` + at + `}`)[0])
+			if !through(p) {
+				t.Fatal("it doesn't let the pointer through")
+			}
+			c.then(p)
+			p.state(c.to)
+			if through(p) {
+				t.Error("it still lets the pointer through")
+			}
+			never(p)
+		})
+	}
+	t.Run("given up as it is waited for", func(t *testing.T) {
+		was := reachMost
+		t.Cleanup(func() { reachMost = was })
+		reachMost = time.Hour
+		p := under(t, Config{})
+		p.box.deaf = true
+		id := p.model(`{"type":"click",` + at + `}`)[0]
+		p.until("asked", func() bool { return p.last("through").On })
+		p.Input(UserInput{Kind: UserMoved, X: 10, Y: 10})
+		if got := p.result(id); got != "user_input" || p.box.take() != "" {
+			t.Error(got)
+		}
+		if p.last("through").On {
+			t.Error("it was left to let the pointer through")
+		}
+	})
 }
 
 func TestStop(t *testing.T) {

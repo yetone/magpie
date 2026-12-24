@@ -60,6 +60,7 @@ int sdKeyFor(uint32_t ch, int *shift);
 int sdCmdQ(uint16_t code);
 void sdPlainKeyboard(int on);
 int sdOverWindow(double x, double y, const uint32_t *ids, int n);
+uint32_t sdWindowAt(double x, double y);
 
 void sdTextSize(const char *text, const char *font, double size, int bold, double wrap, double *w, double *h);
 void sdDraw(const char *json, double x, double y, double w, double h);

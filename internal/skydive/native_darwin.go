@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -384,6 +385,12 @@ func (m *mac) LetGo()          { C.sdLetGo() }
 func (m *mac) Over(x, y float64, ids []uint32) bool {
 	p, n := windowIDs(ids)
 	return C.sdOverWindow(C.double(x), C.double(y), p, n) != 0
+}
+func (m *mac) Under(x, y float64, ids []uint32) bool {
+	if at := uint32(C.sdWindowAt(C.double(x), C.double(y))); at != 0 {
+		return slices.Contains(ids, at)
+	}
+	return m.Over(x, y, ids) // it isn't known
 }
 
 // runApp runs the main thread's loop, which the overlay and the keyboard's

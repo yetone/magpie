@@ -293,6 +293,20 @@ other is asked, and the window says to choose another.
   commands decided on before that are given up (`Input`, `allowed`;
   `TestTakeover`). Input in the Skydive window doesn't count
   (`TestComposerIsNoTakeover`).
+- The Skydive window is over the other apps and left out of the model's
+  picture, so the model would press its buttons unawares, the one that says yes
+  to a review among them. Before the pointer gets to a point, presses or scrolls
+  there, `Engine.reach` asks macOS which window a click there goes to
+  (`Host.Under`, `windowNumberAtPoint`). When it is that window, note `through`
+  has the app let the pointer through it (`ignoresMouseEvents`), and nothing is
+  done until macOS answers with another window; after a second of that the
+  command fails. The window takes the pointer again as soon as the session isn't
+  at work: at the user's own input (which counts as such over the window too
+  while it lets the pointer through), a stop, a review, the end, or when the
+  model's pointer goes elsewhere. The app does so by itself when the engine is
+  gone. A window the user chose to have in the model's picture is refused
+  instead (`TestReachesUnderTheComposer`, `TestClientThrough`,
+  `TestSkydiveThrough`).
 - The model is told why a command wasn't done, as it goes on differently after
   each: `interrupted` for one that was there when the user stepped in
   (`user_input`, `review_cancelled`), `skipped` for one that came after it but
