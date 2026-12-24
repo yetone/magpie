@@ -2171,6 +2171,25 @@ func claudeAt(at place, path string, stale *string) *Agent {
 		}
 		return edit.DelJSON(path, keys...)
 	}
+	// Taking magpie's last variable out leaves an env with nothing in it.
+	// The user had none, unless noted here as magpie first writes one, so
+	// it goes too.
+	emptyEnvKey := at.key("claude.env_empty")
+	noteEnv := func() {
+		raw, ok := edit.GetJSONRaw(path, "env")
+		var m map[string]json.RawMessage
+		if !ok {
+			forget(emptyEnvKey)
+		} else if json.Unmarshal([]byte(raw), &m) == nil && m != nil && len(m) == 0 {
+			stash(map[string]string{emptyEnvKey: "1"})
+		}
+	}
+	tidyEnv := func() error {
+		if raw, _ := edit.GetJSONRaw(path, "env"); raw != "{}" || stashShared()[emptyEnvKey] != "" {
+			return nil
+		}
+		return edit.DelJSON(path, "env")
+	}
 	// desktopOnly is what is written while Claude Code itself isn't on
 	// magpie: Claude Desktop's Code tab still runs Claude Code on this
 	// settings.json while Desktop is, so the window and capabilities of
@@ -2178,6 +2197,10 @@ func claudeAt(at place, path string, stale *string) *Agent {
 	// Claude Code's being wired in wrote them before, so a user who wired
 	// in Desktop alone had 200K for every Desktop model (#1458).
 	desktopOnly := func() error {
+		had, _ := edit.GetJSONRaw(path, "env")
+		if desktopOn() {
+			noteEnv()
+		}
 		if err := writeExplore(); err != nil {
 			return err
 		}
@@ -2193,7 +2216,10 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			if err := dropWindow(); err != nil {
 				return err
 			}
-			return dropCaps()
+			if err := dropCaps(); err != nil || had == "{}" {
+				return err
+			}
+			return tidyEnv()
 		}
 		if err := writeWindow("", nil); err != nil {
 			return err
@@ -2462,7 +2488,7 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			for _, k := range claudeOwnEnv {
 				forget(at.key("claude.env." + k))
 			}
-			return nil
+			return tidyEnv()
 		}
 		if isMagpie(v) {
 			if !routed() {
@@ -2496,6 +2522,7 @@ func claudeAt(at place, path string, stale *string) *Agent {
 						kept[at.key("claude.env."+claudeAutoModeEnv)] = ""
 					}
 					stash(kept)
+					noteEnv()
 					if theirs {
 						if err := edit.DelJSON(path, "env."+claudeAutoModeEnv); err != nil {
 							return err
@@ -3237,6 +3264,11 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			// model past a Disconnect that went through
 			forget(at.key("claude.model"))
 			return nil
+		},
+		// last, once every field of magpie's is out of the env
+		Restore: func() error {
+			defer forget(emptyEnvKey)
+			return tidyEnv()
 		},
 		// the catalog's models, with their levels, as Claude Code is told
 		// them, while magpie's are the ones it has
