@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 // duo is a Client with a whole engine behind it, on a box and a wire of
@@ -321,16 +323,17 @@ func TestClientPausedTooLong(t *testing.T) {
 			d.order(Order{Do: "text", Text: "tidy the desktop"})
 			d.state(Working, "")
 			d.until("the words", func() bool { return d.wire.texts() == "tidy the desktop" })
-			why := "stopped"
+			why, had := "stopped", "tidy the desktop"
 			if c.usage {
 				why = "usage"
 				d.used(55)
 				d.until("a reading", func() bool { return d.View().Used == 55 })
 			} else {
 				d.order(Order{Do: "stop"})
+				had += "|" + turn.StopText
 			}
 			d.state(Paused, why)
-			had := d.wire.texts()
+			d.until("the model told", func() bool { return d.wire.texts() == had }) // after the user is
 			seq := d.View().Seq
 			d.shuts()
 			d.until("the end", func() bool { return d.gone() && d.View().Seq > seq })
