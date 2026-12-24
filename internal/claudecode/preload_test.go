@@ -28,7 +28,8 @@ func loadingBuild(v string) string {
 func ignoringBuild(v string) string { return "#!/bin/sh\necho " + v + " '(Claude Code)'\n" }
 
 // builds serves releases as downloads.claude.ai does: latest, and each
-// version's manifest and build; it counts each build's downloads.
+// version's manifest and build; it counts each build's downloads, and as
+// "latest" how often the newest was asked for.
 func builds(t *testing.T, latestV string, bodies map[string]string) func(v string) int {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -39,6 +40,9 @@ func builds(t *testing.T, latestV string, bodies map[string]string) func(v strin
 	got := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/latest" {
+			mu.Lock()
+			got["latest"]++
+			mu.Unlock()
 			fmt.Fprint(w, latestV)
 			return
 		}

@@ -1840,6 +1840,25 @@ func TestTranslatorAPIError(t *testing.T) {
 	}
 }
 
+// A refusal Anthropic gave a code of its own is told with it, as -p's result
+// has it, and one without says none.
+func TestTranslatorAPIErrorCode(t *testing.T) {
+	for code, row := range map[any]string{
+		"claude_code_version_too_old": `{"type":"assistant","isApiErrorMessage":true,"apiErrorStatus":400,"apiErrorCode":"claude_code_version_too_old","error":"invalid_request","message":{"id":"x","model":"<synthetic>","content":[{"type":"text","text":"API Error: 400 no"}]}}`,
+		nil:                           `{"type":"assistant","isApiErrorMessage":true,"apiErrorStatus":400,"error":"invalid_request","message":{"id":"x","model":"<synthetic>","content":[{"type":"text","text":"API Error: 400 no"}]}}`,
+	} {
+		l := &lines{}
+		tr := newTranslator(l)
+		for _, r := range []string{`{"type":"user","message":{"role":"user","content":"hi"}}`, row, `{"type":"system","subtype":"turn_duration"}`} {
+			tr.row([]byte(r))
+		}
+		last := l.out[len(l.out)-1]
+		if last["type"] != "result" || last["api_error_status"] != float64(400) || last["api_error_code"] != code {
+			t.Errorf("result %v, want the code %v", last, code)
+		}
+	}
+}
+
 // An assistant row is told with its uuid, its place in the session, as
 // -p tells it: the bridge cuts a branch of the session there (bbfatx on
 // X). Told without it, no branch could be made of an interactive run's

@@ -9979,7 +9979,7 @@ function drawEditor(p, presetID) {
   if (p?.account) {
     const a = p.account, sub = subOf(a.agent);
     if (sub) {
-      if (a.agent === "claude" && !p.switchOnly) ed.append(claudeModeRow());
+      if (a.agent === "claude" && !p.switchOnly) ed.append(claudeModeRow(p.models));
       // switched connected or not (Greatrobbort on X)
       const via = a.wsl ? t("Runs through WSL · {distro}: Claude Code there signs in and answers; Windows has none of its own.", { distro: a.wsl }) + " " : "", alone = /^c(laude|odex)$/.test(a.agent) ? " " + t("Just want accounts switched? {agent} needn't be connected to magpie.", { agent: a.agentName }) : "";
       // a subscription whose agent keeps a sign-in of its own says so,
@@ -13835,9 +13835,9 @@ function renderAccounts(a, p) {
 // claudeModeRow: TUI or claude -p, and why; /api/claude/mode kept 30s, the
 // row drawn by claudemode.js, loaded with its first read
 let claudeMode = null, claudeModeAt = 0, claudeModeRead = null;
-function claudeModeRow() {
+function claudeModeRow(models) {
   const box = el("div", "claude-mode");
-  const draw = () => window.claudeModeDraw(box, claudeMode);
+  const draw = () => window.claudeModeDraw(box, claudeMode, models);
   if (claudeMode && Date.now() - claudeModeAt < 30000) draw();
   else {
     claudeModeRead ||= Promise.all([api("claude/mode"), import("./claudemode.js")]).then(([m]) => { claudeMode = m; claudeModeAt = Date.now(); })

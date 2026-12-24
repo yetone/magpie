@@ -205,19 +205,41 @@ func latest(ctx context.Context, goos, goarch string, musl bool) (Release, error
 	if err != nil {
 		return Release{}, err
 	}
-	b, err := get(ctx, Base+"/latest", 256)
+	v, err := latestVersion(ctx)
 	if err != nil {
 		return Release{}, err
-	}
-	v := strings.TrimSpace(string(b))
-	if !versionRe.MatchString(v) {
-		// an HTML page in its place: a region downloads.claude.ai doesn't serve
-		return Release{}, fmt.Errorf("%s/latest didn't name a version (got %q): downloads.claude.ai may not be reachable from here", Base, short(v))
 	}
 	if no := refused(); slices.Contains(no, v) && !slices.Contains(no, lastLoading) && newer(v, lastLoading) {
 		v = lastLoading
 	}
 	return releaseOf(ctx, v, platform, goos)
+}
+
+// newest is latest, whether or not the release loads the helper's tap.
+func newest(ctx context.Context, goos, goarch string, musl bool) (Release, error) {
+	platform, err := Platform(goos, goarch, musl)
+	if err != nil {
+		return Release{}, err
+	}
+	v, err := latestVersion(ctx)
+	if err != nil {
+		return Release{}, err
+	}
+	return releaseOf(ctx, v, platform, goos)
+}
+
+// latestVersion is the newest release's version.
+func latestVersion(ctx context.Context) (string, error) {
+	b, err := get(ctx, Base+"/latest", 256)
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(string(b))
+	if !versionRe.MatchString(v) {
+		// an HTML page in its place: a region downloads.claude.ai doesn't serve
+		return "", fmt.Errorf("%s/latest didn't name a version (got %q): downloads.claude.ai may not be reachable from here", Base, short(v))
+	}
+	return v, nil
 }
 
 // releaseOf is release v's build for platform, as its manifest names it.
@@ -347,7 +369,13 @@ var installing sync.Mutex
 // another install put in place while this one waited is taken as it is:
 // only a build that passed the manifest's checks is renamed there.
 func install(ctx context.Context, r Release, progress func(done int64)) (string, error) {
-	dir := filepath.Join(Root(), r.Version)
+	return installIn(ctx, Root(), r, progress)
+}
+
+// installIn is install into root, Root or the second download's folder
+// (newer.go).
+func installIn(ctx context.Context, root string, r Release, progress func(done int64)) (string, error) {
+	dir := filepath.Join(root, r.Version)
 	if !versionRe.MatchString(r.Version) {
 		return "", fmt.Errorf("not a version: %q", r.Version)
 	}
@@ -393,13 +421,15 @@ const partSuffix = ".part-"
 // Removing the binary of a Claude Code still running is fine on Linux and
 // macOS (the run keeps its file); on Windows that one stays, for the next
 // prune.
-func prune(kept string) {
-	ents, _ := os.ReadDir(Root())
+func prune(kept string) { pruneIn(Root(), kept) }
+
+func pruneIn(root, kept string) {
+	ents, _ := os.ReadDir(root)
 	for _, e := range ents {
 		if !e.IsDir() || e.Name() == kept || !versionRe.MatchString(e.Name()) {
 			continue
 		}
-		dir := filepath.Join(Root(), e.Name())
+		dir := filepath.Join(root, e.Name())
 		if downloading(dir) {
 			continue
 		}

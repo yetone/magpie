@@ -12,6 +12,10 @@
 //   mode again and draws TUI pressed; pressing claude -p turns it back;
 // - on where it can't run (Claude Code in WSL whose home wasn't found):
 //   TUI pressed, and Claude requests are said to fail, and why;
+// - a model a newer Claude Code than the others' serves is said to have its
+//   replies come whole, and why, by the name its list has; several are named
+//   in that one line; auto mode's requests are said to run as -p; each only
+//   while the gateway says so, in full at any width;
 // - another subscription (Codex), and Only switch, which serves nothing,
 //   have no such row, and /api/claude/mode isn't read for them.
 // The mode is read from /api/claude/mode as the editor opens, and again
@@ -26,7 +30,7 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const ago = (min) => new Date(Date.now() - min * 60e3).toISOString();
 const USER = "me@example.invalid";
-const claude = (switchOnly) => ({ id: "claude", name: "Claude Code", icon: "claude", models: [{ id: "claude-opus-5-5", on: true }], agents: [], key: {}, switchOnly,
+const claude = (switchOnly) => ({ id: "claude", name: "Claude Code", icon: "claude", models: [{ id: "claude-opus-5-5", name: "Claude Opus 5.5", on: true }, { id: "claude-fable-6[1m]", name: "Claude Fable 6", on: true }], agents: [], key: {}, switchOnly,
   account: { agent: "claude", agentName: "Claude Code", agentIcon: "claude", user: USER, logins: [{ user: USER, plan: "max", active: true, on: true }] } });
 const codex = { id: "codex", name: "Codex", icon: "codex", models: [{ id: "gpt-6", on: true }], agents: [], key: {},
   account: { agent: "codex", agentName: "Codex", agentIcon: "codex", user: USER, logins: [{ user: USER, plan: "plus", active: true, on: true }] } };
@@ -35,6 +39,14 @@ const RUNS = {
   tui: { tui: true, last: { tui: true, at: ago(3) } },
   off: { tui: false, why: "off", last: { tui: false, why: "off", at: ago(3) } },
   os: { tui: false, why: "os" },
+};
+const NEWER = [{ model: "claude-fable-6", needs: "2.1.1000" }, { model: "claude-opus-5-5", needs: "2.1.990" }];
+// each language's two lines, as the owner's page says them
+const NOTES = {
+  en: ["Replies from {models} arrive all at once: Anthropic serves {it} only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.",
+    "Auto mode requests run as claude -p, so your agent gets Anthropic's check. The plan counts a -p request at about twice the interactive mode's."],
+  zh: ["{models} 的回复会等写完才一次显示：Anthropic 要求用 Claude Code {version} 或更新的版本，而 magpie 还不能边写边读这些版本的回复。",
+    "自动模式的请求以 claude -p 运行，这样你的 agent 才能收到 Anthropic 的检查结果。套餐对 -p 请求的计量约为交互模式的两倍。"],
 };
 
 // each language's words, as the i18n table has them
@@ -65,7 +77,7 @@ function serve(lang, run, switchOnly, reads) {
     // the mode as the setting has it now: turned on, the machine's own
     if (url.pathname === "/api/claude/mode") {
       reads.n++;
-      if (settings.claudePrintMode) return json(RUNS.off);
+      if (settings.claudePrintMode) return json(run.why === "off" ? run : RUNS.off);
       return json(run.why === "off" ? { tui: true } : run);
     }
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
@@ -189,6 +201,51 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(said, await tr("Claude requests fail: {why}", { why: await tr("this system can't run the interactive mode") }));
       if (lang !== "en") assert(!/Claude requests fail|can't run/.test(said), said);
       assert.deepEqual(errors, []);
+    });
+  }
+
+  for (const width of [900, 420]) for (const lang of [...Object.keys(W), "ko"]) {
+    test(`${engine} ${width} ${lang}: what the interactive mode does otherwise is said while it does`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const notes = async (run) => {
+        const { page, errors } = await openEditor(browser, lang, run, { width });
+        const row = runRow(page);
+        await row.waitFor();
+        const got = await row.locator(".cc-note").evaluateAll((ns) => ns.map((n) => {
+          const b = n.getBoundingClientRect(), pick = n.closest(".claude-mode").querySelector(".cc-run").getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const words = range.getBoundingClientRect();
+          return { text: n.textContent, shown: getComputedStyle(n).display !== "none" && b.height > 0 && n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1,
+            inside: words.left >= 0 && words.right <= innerWidth + 1, below: b.top >= pick.bottom - 1 };
+        }));
+        assert.deepEqual(errors, []);
+        // how far the editor can be scrolled sideways
+        const wide = await row.evaluate((n) => { let most = 0; for (; n; n = n.parentElement) most = Math.max(most, n.scrollWidth - n.clientWidth); return most; });
+        if (process.env.SHOTS && got.length) await page.locator("#modal").screenshot({ path: path.join(process.env.SHOTS, `${engine}-${width}-${lang}-${got.length}-${(run.newer || []).length}.png`) });
+        const names = await page.evaluate((names) => new Intl.ListFormat(intlLang()).format(names), ["Claude Fable 6", "Claude Opus 5.5"]);
+        await page.context().close();
+        for (const n of got) assert(n.shown && n.inside && n.below, `cut off or misplaced at ${width}: ${JSON.stringify(n)}`);
+        if (lang !== "en") for (const n of got) assert(!/arrive all at once|Auto mode requests|The plan counts/.test(n.text), `English left: ${n.text}`);
+        return { said: got.map((n) => n.text), names, wide };
+      };
+      const says = (text, models, version, it) => { for (const w of [models, version]) assert(text.includes(w), `${w} isn't in ${text}`); if (NOTES[lang]) assert.equal(text, NOTES[lang][0].replace("{models}", models).replace("{version}", version).replace("{it}", it)); };
+      const none = await notes(RUNS.tui);
+      assert.deepEqual(none.said, [], "nothing of a model nobody has used");
+      const one = await notes({ ...RUNS.tui, newer: [NEWER[1]] });
+      assert.equal(one.said.length, 1);
+      says(one.said[0], "Claude Opus 5.5", "2.1.990", "it");
+      // both in one line, at the version true of both
+      const both = await notes({ ...RUNS.tui, newer: NEWER, guard: true });
+      assert.equal(both.said.length, 2);
+      says(both.said[0], both.names, "2.1.990", "them");
+      assert(both.wide <= none.wide, `the lines widen the editor: ${both.wide}px past its side, ${none.wide}px without them`);
+      if (NOTES[lang]) assert.equal(both.said[1], NOTES[lang][1]);
+      const auto = await notes({ ...RUNS.tui, guard: true });
+      assert.deepEqual(auto.said, [both.said[1]]);
+      // turned off, neither is so
+      assert.deepEqual((await notes({ ...RUNS.off, newer: NEWER, guard: true })).said, []);
     });
   }
 

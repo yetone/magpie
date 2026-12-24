@@ -2061,6 +2061,7 @@ function routingPage(part) {
     "third-party": "the interactive mode was turned away over this agent's system prompt",
     unpasted: "the interactive mode here didn't take the message, or an image pasted into it; the plan counts claude -p at about twice the interactive mode's, and it starts without the interactive run's cache",
     "cache-marks": "the client's cache marks keep history that a fresh interactive run would write again",
+    "auto-mode": "the agent gets Anthropic's auto mode check only this way",
   };
   // entryNote: what a try's entry point chip says (Try.Entry)
   function entryNote(tr) {

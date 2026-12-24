@@ -51,9 +51,27 @@ function ccTipOff() {
   ccTipEl = null;
 }
 
+// ccNotes: what the interactive mode does otherwise for some requests, each
+// said once it has and for as long as it does: the models a newer Claude
+// Code than the others' serves, whose replies come whole, named as the
+// model list names them, in one line; and auto mode's requests run as -p.
+function ccNotes(m, models) {
+  const notes = [], newer = m.newer || [];
+  if (newer.length) {
+    const names = newer.map(({ model }) => models?.find((x) => x.id.replace(/\[1m\]$/, "") === model)?.name || model);
+    // the lowest is true of all of them
+    const version = newer.map((n) => n.needs).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))[0];
+    notes.push(names.length === 1
+      ? t("Replies from {model} arrive all at once: Anthropic serves it only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.", { model: names[0], version })
+      : t("Replies from {models} arrive all at once: Anthropic serves them only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.", { models: new Intl.ListFormat(intlLang()).format(names), version }));
+  }
+  if (m.guard) notes.push(t("Auto mode requests run as claude -p, so your agent gets Anthropic's check.") + (/^(zh|ja)/.test(locale) ? "" : " ") + t("The plan counts a -p request at about twice the interactive mode's."));
+  return notes.map((said) => el("div", "hint cc-note", said));
+}
+
 // claudeModeDraw fills box, the row app.js put in the editor, from m, a
-// read of /api/claude/mode
-window.claudeModeDraw = function (box, m) {
+// read of /api/claude/mode; models are the subscription's
+window.claudeModeDraw = function (box, m, models) {
   if (!m) return;
   const v = el("div", "cc-run");
   // on unless turned off, whether or not this machine can run it: on where
@@ -68,7 +86,7 @@ window.claudeModeDraw = function (box, m) {
     await savePrefs({ ...prefsKeep(prefs), claudePrintMode: id === "p" });
     claudeMode = await api("claude/mode").catch(() => null);
     claudeModeAt = Date.now();
-    if (box.isConnected) window.claudeModeDraw(box, claudeMode);
+    if (box.isConnected) window.claudeModeDraw(box, claudeMode, models);
   });
   pick.classList.add("cc-pick");
   pick.dataset.ownTip = ""; // ccTip: no browser tooltip, or editor card, beside it
@@ -94,7 +112,9 @@ window.claudeModeDraw = function (box, m) {
     b.onclick = () => (window.claudeScreenToggle ? claudeScreenToggle(v, b) : import("./claudescreen.js").then(() => claudeScreenToggle(v, b), () => {}));
     v.append(b);
   }
-  box.replaceChildren(...field(t("Claude Code runs as"), v, ""));
+  const row = field(t("Claude Code runs as"), v, "");
+  if (on && m.tui) row[1].append(...ccNotes(m, models));
+  box.replaceChildren(...row);
 };
 // the editor going away takes its tip with it
 addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".cc-pick")) ccTipOff(); }, true);

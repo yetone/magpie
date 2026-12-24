@@ -35,7 +35,9 @@ var keep = struct {
 // a version, or when the user turned magpie's download off (DownloadOff).
 // A machine whose own Claude Code doesn't load the tap (2.1.339 and
 // later) has one downloaded, which the subscription's runs start
-// (ForRuns), even when magpie downloaded none before.
+// (ForRuns), even when magpie downloaded none before. The second download,
+// for the models Anthropic serves to newer versions only (newer.go), is
+// removed once nothing needs it.
 func KeepCurrent(ctx context.Context) {
 	t := time.NewTimer(keepFirst)
 	defer t.Stop()
@@ -61,11 +63,16 @@ func KeepCurrent(ctx context.Context) {
 // is listed and replaced by the newest that does, and a newer release that
 // doesn't is listed, removed and never downloaded again.
 func keepOnce(ctx context.Context) (string, error) {
-	if os.Getenv("DISABLE_AUTOUPDATER") != "" || DownloadOff() {
+	if DownloadOff() {
 		return "", nil
 	}
 	path, v := Downloaded()
-	if mine := keep.own(); mine != "" {
+	mine := keep.own()
+	tidyNewer(mine, v)
+	if os.Getenv("DISABLE_AUTOUPDATER") != "" {
+		return "", nil
+	}
+	if mine != "" {
 		if !ignoresTap(mine) {
 			return "", nil
 		}

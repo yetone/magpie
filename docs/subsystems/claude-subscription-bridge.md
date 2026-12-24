@@ -143,6 +143,54 @@ sign-in whose Claude Code says "unknown option" or "unknown command" says
 it is too old, with its version and path, and how to update it
 (`claudeTooOld`).
 
+### A model served to newer Claude Codes only (`claude_newer.go`)
+
+Anthropic can refuse a request as made by too old a Claude Code: a 400
+with the code `claude_code_version_too_old`, for a model ("Claude Code
+2.1.219 does not support this model; version 2.1.255 or newer is
+required") or for an account's organization. The runs are held at
+`lastLoading` for its tap, so a new model can bring it any day. The
+wording is Claude Code's errors page's; no real refusal was seen, and the
+tests imitate it. How the two modes hand one on was tried with 2.1.337
+and 2.1.357 against a stand-in API: `-p`'s result carries
+`api_error_code`, the transcript `apiErrorCode`, which the helper passes
+on (`claudetui.Translator`).
+
+`claudeTooOldIn` reads it by the code, else by those words of a 400; any
+other 400 goes back as it is. What it asks for is kept till magpie
+restarts (`claudeNeeds`, `claudecode.Need`): by the model alone when the
+refusal is the model's, else by the account and the model. When nothing
+of the reply has reached the client (`relay` hands it back as
+`redoAsNewer`), the turn is asked again once on a Claude Code that is
+new enough (`serveSubscriptionAs`, redo `newer`), and the model's next
+turns start there (`onNewerClaude`, `Request.newerClaude`). Another
+model's stay where they were, and with no refusal kept a request is what
+it was. The same goes for the provider editor's test of a model
+(`askClaude`).
+
+The newer one is the user's own when that is new enough, else a second
+download in `<cache>/claude-code/newer/<version>/` beside the held one
+(`claudecode.ForNeed`, `FetchNewer`): Anthropic's newest release, tap or
+no tap, only with Download Claude Code automatically on, one download at
+a time, and none asked for within ten minutes of one that didn't help.
+`KeepCurrent` removes it once the user's own or the held one is as new
+(`tidyNewer`). A turn waits `newerWait` for it, then is a 503 worded as
+the first download's is, so no account rests. With the download off, for
+a Claude Code in WSL, or when Anthropic's newest release is still too
+old, the refusal goes back with the version needed and what to do. A turn
+whose reply had begun, or that was asked again already, is answered with
+the refusal too, a 400 that rests nobody.
+
+The user's mode is kept. The newest releases load no tap, so in the
+interactive mode their replies come whole from the transcript, and auto
+mode's check doesn't come back: a request with `safeguards` runs there as
+`-p` (`Request.guardPrint`, `claudePrint` code `auto-mode`), whose stream
+carries it. The provider editor says both while they hold
+(`ClaudeMode.Newer`, `Guard`): the models served so, not one an
+organization's policy asks it for, and whether the last request for the
+check ran as `-p`. `claude_newer_test.go` holds each case,
+`internal/claudecode/newer_test.go` the download.
+
 A run is started with `--dangerously-skip-permissions` (`claudeCLIArgs`):
 its only tools are magpie's MCP ones, answered by the client, and
 Anthropic's web search. When a client offers web search, Claude Code runs
@@ -1509,7 +1557,11 @@ opens, kept 30 seconds and dropped when the setting changes, not in
 `missing` (no Claude Code found), `os` and `no-shim`. Beside
 the switch: turned off, that every request runs as claude -p; on where
 the interactive mode can't run, that Claude requests fail, and why;
-otherwise the last request, when it was the interactive mode's. A
+otherwise the last request, when it was the interactive mode's. Under
+it, while the interactive mode is on, `ccNotes` says which models'
+replies come whole and that auto mode's requests run as claude -p, when
+they do ([A model served to newer Claude Codes
+only](#a-model-served-to-newer-claude-codes-only-claude_newergo)). A
 subscription with Only switch serves nothing through magpie and shows no
 row.
 
@@ -3473,6 +3525,7 @@ go test -tags nogui ./internal/gateway/ -run '^TestClaudeTUIChosen$' -count=1
 go test ./internal/claudetui/ ./internal/tuidrive/ -count=1
 go test -tags nogui ./internal/claudecode/ -count=1
 go test -tags nogui ./internal/claudecode/ -run TestKeepCurrent -count=1
+go test -tags nogui ./internal/gateway/ -run 'TooOld|ClaudeNeedOf|ClaudeNewer|ClaudeModeNewer' -count=1
 go test -tags nogui ./internal/gateway/ -run '^TestClaudeCodeGivenTheBridgeForASOCKSProxy$' -count=1
 go test -tags nogui ./internal/provider/ -run '^TestClaudeSignInBridgesASOCKSProxy$' -count=1
 go test -tags nogui ./internal/netproxy/ -run '^TestEnvForBunWith' -count=1
@@ -3500,7 +3553,7 @@ last mode and so says nothing of one request. The note rides the request's
 context (`withEntry`, `claude_entry.go`) and `serve` copies it onto the try
 (`Try.Entry` "tui" or "print", `Try.EntryWhy` the `claudePrint` code that
 chose -p: off, os, missing, no-shim, image, third-party, unpasted,
-cache-marks). The
+auto-mode, cache-marks). The
 Routing page's request row shows a TUI or -p chip with the reason in its
 title (`entryNote` in the routing plugin's client.js), so the plan cost of
 a request can be told from how it ran (Anotiaww on X,

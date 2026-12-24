@@ -46,6 +46,7 @@ func (t *translator) row(b []byte) {
 		Error         json.RawMessage `json:"error"`
 		IsAPIError    bool            `json:"isApiErrorMessage"`
 		APIStatus     int             `json:"apiErrorStatus"`
+		APICode       string          `json:"apiErrorCode"`
 		ToolUseResult json.RawMessage `json:"toolUseResult"`
 		Operation     string          `json:"operation"`
 		Content       string          `json:"content"`
@@ -119,8 +120,12 @@ func (t *translator) row(b []byte) {
 			t.out.emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": r.APIParams.RateLimitInfo})
 		}
 		t.out.turnOver()
-		t.out.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true,
-			"result": text, "api_error_status": r.APIStatus})
+		result := map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true,
+			"result": text, "api_error_status": r.APIStatus}
+		if r.APICode != "" {
+			result["api_error_code"] = r.APICode // as -p's result has it
+		}
+		t.out.emit(result)
 	case "system":
 		if r.Subtype == "turn_duration" {
 			t.tap.settle()

@@ -48,11 +48,52 @@ func warmClaude(ctx context.Context, configDir string) error {
 // askClaude has Claude Code answer one "hi" at model, as warmClaude does;
 // it is how a Claude account's model test runs (provider.ProbeClaudeVia),
 // so the test asks Anthropic as Claude Code does, through Claude Code.
+// A model Anthropic serves to newer Claude Codes only is asked on one, as a
+// turn is (claude_newer.go).
 func askClaude(ctx context.Context, configDir, model string) error {
-	binary, err := claudeToRun()
-	if err != nil {
-		return err
+	for redo := ""; ; redo = newerCode {
+		binary, err := claudeCLI{path: newerClaudeFor(configDir, model)}, error(nil)
+		if binary.path == "" {
+			binary, err = claudeToRun()
+		}
+		if err != nil {
+			return err
+		}
+		err = askClaudeOn(ctx, binary, configDir, model)
+		var refused *askedTooOld
+		if !errors.As(err, &refused) {
+			return err
+		}
+		version := ""
+		if binary.wsl == nil {
+			version = claudeCodeVersion(binary.path)
+		}
+		again, _, said := refused.old.answer(ctx, configDir, model, binary, version, refused.said, redo, false)
+		if !again {
+			return errors.New("Claude Code: " + said)
+		}
 	}
+}
+
+// askedTooOld is askClaudeOn's error for a refusal as made by too old a
+// Claude Code.
+type askedTooOld struct {
+	old  *claudeTooOld
+	said string
+}
+
+func (e *askedTooOld) Error() string { return "Claude Code: " + e.said }
+
+// failed is the error of a run whose result is one.
+func (r *claudeRun) failed() error {
+	if old := claudeTooOldIn(r.APIErrorStatus, r.APIErrorCode, r.Result); old != nil {
+		return &askedTooOld{old, clip(r.Result)}
+	}
+	return errors.New("Claude Code: " + clip(r.Result))
+}
+
+// askClaudeOn is askClaude's one try, on the Claude Code binary.
+func askClaudeOn(ctx context.Context, binary claudeCLI, configDir, model string) error {
 	if claudeTUIOn() {
 		return askClaudeTUI(ctx, binary, configDir, model)
 	}
@@ -73,7 +114,7 @@ func askClaude(ctx context.Context, configDir, model string) error {
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	runErr := runClaudeTree(ctx, cmd, "a Claude Code test on "+model)
 	if res, ok := claudeResult(out.Bytes()); ok && res.IsError {
-		return errors.New("Claude Code: " + clip(res.Result))
+		return res.failed()
 	}
 	if runErr != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -130,7 +171,7 @@ func askClaudeTUI(ctx context.Context, binary claudeCLI, configDir, model string
 	dropOneOff(binary, configDir, work, out.sid)
 	if out.res != nil {
 		if out.res.IsError {
-			return errors.New("Claude Code: " + clip(out.res.Result))
+			return out.res.failed()
 		}
 		if out.limits != nil {
 			// a warm-up's run: what it said of the account's windows
@@ -610,6 +651,9 @@ type claudeRun struct {
 	Type    string `json:"type"`
 	IsError bool   `json:"is_error"`
 	Result  string `json:"result"`
+	// a refusal's status, and Anthropic's own code for it when it has one
+	APIErrorStatus int    `json:"api_error_status"`
+	APIErrorCode   string `json:"api_error_code"`
 	// SessionID is the session the run said it is (stream-json's lines)
 	SessionID string `json:"session_id"`
 	// RateLimitInfo is a rate_limit_event line's allowance
