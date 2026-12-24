@@ -123,13 +123,13 @@ func TestSpeedEndsWithTheReply(t *testing.T) {
 	}
 	s := New()
 	sticksSaving.Lock()
+	began := time.Now() // before the hold: a pause after it isn't time not waited
 	let := time.AfterFunc(held, sticksSaving.Unlock)
 	t.Cleanup(func() {
 		if let.Stop() {
 			sticksSaving.Unlock()
 		}
 	})
-	began := time.Now()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"fake/m1","stream":true,"messages":[{"role":"user","content":"hi"}]}`)))
 	if took := time.Since(began); took < held {
 		t.Fatalf("the request took %v, before the sticks were let go: nothing waited on saving them", took)
