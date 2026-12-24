@@ -25,10 +25,23 @@ func gemini(home string) *Agent { return geminiIn(here(home)) }
 // geminiIn is Gemini CLI at a place: this machine's home, or a WSL
 // distro's (see wsl.go), whose .env names the gateway as the distro
 // reaches it, with the key it takes from there.
+//
+// Each change is one write of each file: .env, the address and the key it
+// takes, before the settings that go by them, and Disconnect the other way
+// round.
 func geminiIn(at place) *Agent {
 	dir := at.join(".gemini")
-	path := filepath.Join(dir, "settings.json")
-	envPath := filepath.Join(dir, ".env")
+	path, envPath := filepath.Join(dir, "settings.json"), filepath.Join(dir, ".env")
+	return inTurn(at, func(at place, files []string) *Agent {
+		return geminiOn(at, dir, files[1], files[0])
+	}, envPath, path)
+}
+
+// geminiOn is Gemini CLI on its settings.json at path and its .env at
+// envPath: the files, or their text in memory while a change to them is
+// made (oneWrite).
+func geminiOn(at place, dir, path, envPath string) *Agent {
+	stash, unstash, forget := at.stash, at.unstash, at.forget
 	auth := jsonGet(path, "security.auth.selectedType")
 	model := jsonGet(path, "model.name")
 	base := func() string { v, _ := edit.GetEnvFile(envPath, "GOOGLE_GEMINI_BASE_URL"); return v }
@@ -155,7 +168,7 @@ func geminiIn(at place) *Agent {
 			}
 		case "custom":
 			if current() != "custom" {
-				return fmt.Errorf("custom means whatever GOOGLE_GEMINI_BASE_URL is already in %s; set it there", envPath)
+				return fmt.Errorf("custom means whatever GOOGLE_GEMINI_BASE_URL is already in %s; set it there", at.real(envPath))
 			}
 			return nil
 		case "google":

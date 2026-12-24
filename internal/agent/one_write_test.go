@@ -29,7 +29,6 @@ var severalWrites = []string{
 	"ds-bot",
 	"dsh",
 	"dsh-desktop",
-	"gemini",
 	"hermes",
 	"mimocode",
 	"morph",
@@ -295,6 +294,20 @@ func changes(t *testing.T, a *Agent, do func(name string, change func() error) e
 	pick(func(o Option) bool { return o.Ref == "" })
 	made("connect again", a.Connect)
 	made("disconnect", a.Disconnect)
+}
+
+// writeOrder is the files among names fn wrote, in turn.
+func writeOrder(t *testing.T, fn func() error, names ...string) (order []string) {
+	t.Helper()
+	if err := edit.Filtered(func(p string, data []byte) []byte {
+		if n := filepath.Base(p); slices.Contains(names, n) {
+			order = append(order, n)
+		}
+		return data
+	}, fn); err != nil {
+		t.Fatal(err)
+	}
+	return order
 }
 
 // Claude Code keeps settings.json itself (/model, /config). What it writes

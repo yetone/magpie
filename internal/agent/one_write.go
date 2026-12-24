@@ -3,6 +3,8 @@ package agent
 import (
 	"errors"
 	"maps"
+	"slices"
+	"strings"
 
 	"github.com/yetone/magpie/internal/edit"
 )
@@ -37,8 +39,12 @@ func oneWrite(at place, ask func(), on func(at place, files []string) *Agent, pa
 			return change(func(in *Agent) error { return in.Field(key).Set(v) })
 		}
 	}
-	a.Unwire = func() error { return change(func(in *Agent) error { return in.Unwire() }) }
-	a.Sync = func() error { return change(func(in *Agent) error { return in.Sync() }) }
+	if a.Unwire != nil {
+		a.Unwire = func() error { return change(func(in *Agent) error { return in.Unwire() }) }
+	}
+	if a.Sync != nil {
+		a.Sync = func() error { return change(func(in *Agent) error { return in.Sync() }) }
+	}
 	if a.Join != nil {
 		a.Join = func() (joined bool, err error) {
 			err = change(func(in *Agent) error { joined, err = in.Join(); return err })
@@ -58,6 +64,40 @@ func oneWrite(at place, ask func(), on func(at place, files []string) *Agent, pa
 		a.move = func(from, to string) error { return change(func(in *Agent) error { return in.move(from, to) }) }
 	}
 	a.whole = change
+	return a
+}
+
+// inTurn is oneWrite for a config of several files, which on takes in the
+// order of paths: the one another names first, as a connect writes them.
+// What takes magpie out writes them the other way round, Disconnect and a
+// field set to a value that isn't one of magpie's: never a default left on
+// a provider the file before it has just lost.
+func inTurn(at place, on func(at place, files []string) *Agent, paths ...string) *Agent {
+	a := oneWrite(at, func() {}, on, paths...)
+	back := slices.Clone(paths)
+	slices.Reverse(back)
+	out := func(do func(in *Agent) error) error {
+		return at.once(func(at place, files []string) error {
+			files = slices.Clone(files)
+			slices.Reverse(files)
+			in := on(at, files)
+			in.ID = a.ID // as oneWrite's
+			return do(in)
+		}, back...)
+	}
+	a.whole = out
+	if a.Unwire != nil {
+		a.Unwire = func() error { return out(func(in *Agent) error { return in.Unwire() }) }
+	}
+	for i := range a.Fields {
+		key, set := a.Fields[i].Key, a.Fields[i].Set
+		a.Fields[i].Set = func(v string) error {
+			if ref, _ := strings.CutPrefix(v, magpieID+"/"); v == magpieID || isMagpie(ref) {
+				return set(v)
+			}
+			return out(func(in *Agent) error { return in.Field(key).Set(v) })
+		}
+	}
 	return a
 }
 
