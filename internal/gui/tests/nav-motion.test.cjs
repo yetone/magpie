@@ -222,7 +222,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const bot = await page.$eval('#nav > button[data-view="agents"] > .nav-ic', (s) => [s.querySelectorAll(".a-eye").length, !!s.querySelector(".a-head rect"), !!s.querySelector("circle.a-ball"), s.innerHTML.includes("M4 6l4 4-4 4")]);
             assert.deepEqual(bot, [2, true, true, false], "Agents is a bot, not a prompt");
           }
-          const rows = await page.$$eval(`.nav-sub[data-view="${view}"]:not(.leaving) > .nav-s, #nav > button[data-view], #prefs`, (all) => all.filter((b) => b.querySelector(":scope > :is(svg, .nav-s-ic)") && b.getClientRects().length).map((b, i) => (b.dataset.motionTest = `${i}`)));
+          // each row by its place. The list is drawn anew whenever a count or
+          // an icon comes in late, new rows for the old, so a new one is
+          // marked as it lands; drawn anew here once, as a busy machine does
+          const rows = await page.evaluate((all) => {
+            const mark = () => [...document.querySelectorAll(all)].filter((b) => b.querySelector(":scope > :is(svg, .nav-s-ic)") && b.getClientRects().length).map((b, i) => (b.dataset.motionTest = `${i}`));
+            window.motionMarks = new MutationObserver(mark);
+            window.motionMarks.observe(document.querySelector("header"), { childList: true, subtree: true });
+            const at = mark();
+            navSubsAt = "";
+            navSubs();
+            return at;
+          }, `.nav-sub[data-view="${view}"]:not(.leaving) > .nav-s, #nav > button[data-view], #prefs`);
           // a part's animation starting is its icon's play: noted as it
           // starts, since a play can be over before a poll comes round
           await page.evaluate(() => {
@@ -247,7 +258,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const off = await page.$eval(ic, atRest);
             assert.deepEqual(off, [], `${view} row ${n} (${await page.$eval(`[data-motion-test="${n}"]`, (b) => b.dataset.seg || b.dataset.set || b.dataset.view || b.id)}) at rest`);
           }
-          await page.$$eval("[data-motion-test]", (all) => all.forEach((b) => delete b.dataset.motionTest));
+          await page.evaluate(() => { window.motionMarks.disconnect(); for (const b of document.querySelectorAll("[data-motion-test]")) delete b.dataset.motionTest; });
         }
         assert.ok(played >= 30, `${played} icons played`);
 
