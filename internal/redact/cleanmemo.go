@@ -86,16 +86,63 @@ type cleanPart struct {
 }
 
 // cleanList is a member's parts, body's parts[from:to]; one is the whole
-// value of a member that isn't a list.
+// value of a member that isn't a list. The value is body[start:end].
 type cleanList struct {
-	name     string
-	flags    uint8
-	from, to int
-	one      bool
+	name       string
+	flags      uint8
+	from, to   int
+	one        bool
+	start, end int
 }
 
-// partSpan is where a part a walk passes over is.
-type partSpan struct{ start, end int }
+// partRun is n parts side by side in a list, first to last body[start:end].
+type partRun struct{ start, end, n int }
+
+// partsPast is what a walk needn't find again: the parts it passes over, a
+// run of them at once, and where each member they are of ends. An agent sends
+// its whole conversation with every request, 1,800 messages and more, all
+// of them known but the last few, and each walk looked for the end of every
+// one of them, up to three times.
+type partsPast struct {
+	runs  []partRun // in order, those ahead of the walk
+	lists []cleanList
+}
+
+// over is where the parts passed over at i end, and how many they are; none
+// where i isn't the first of a run. The runs before i are taken off.
+func (p *partsPast) over(i int) (end, n int) {
+	l := p.runs
+	if len(l) == 0 || i < l[0].start {
+		return i, 0
+	}
+	for len(l) > 0 && l[0].start < i {
+		l = l[1:]
+	}
+	if p.runs = l; len(l) > 0 && l[0].start == i {
+		return l[0].end, l[0].n
+	}
+	return i, 0
+}
+
+// valueEnd is where the value at i ends, when it is one the parts are of.
+func (p *partsPast) valueEnd(i int) (int, bool) {
+	for _, l := range p.lists {
+		if l.start == i {
+			return l.end, true
+		}
+	}
+	return i, false
+}
+
+// add takes in the part el, the next of its list when more.
+func (p *partsPast) add(el *cleanPart, more bool) {
+	if n := len(p.runs); more && n > 0 {
+		p.runs[n-1].end = el.end
+		p.runs[n-1].n++
+		return
+	}
+	p.runs = append(p.runs, partRun{el.start, el.end, 1})
+}
 
 // cleanPass is what is known of a request's messages, and what a walk of
 // it finds.
@@ -103,7 +150,7 @@ type cleanPass struct {
 	parts []cleanPart
 	lists []cleanList
 	// past are the known parts; plain those with nothing signed in them
-	past, plain []partSpan
+	past, plain partsPast
 	// found is set where something is found in the text a walk is at
 	found bool
 }
@@ -123,7 +170,11 @@ func cleanOf(body []byte, o *Options) *cleanPass {
 	}
 	of := appendCleanHeader(make([]byte, 0, 512), o)
 	for _, l := range p.lists {
-		in := maphash.Bytes(cleanSeeds[2], append(of, l.name...))
+		name := append(of, l.name...)
+		if l.one {
+			name = append(name, 0) // one level higher than in a list
+		}
+		in := maphash.Bytes(cleanSeeds[2], name)
 		for i := l.from; i < l.to; i++ {
 			el := &p.parts[i]
 			b := body[el.start:el.end]
@@ -144,13 +195,18 @@ func cleanOf(body []byte, o *Options) *cleanPass {
 		}
 	}
 	cleanMemo.Unlock()
-	for _, el := range p.parts {
-		if !el.known {
-			continue
-		}
-		p.past = append(p.past, partSpan{el.start, el.end})
-		if !el.signed {
-			p.plain = append(p.plain, partSpan{el.start, el.end})
+	p.past.lists, p.plain.lists = p.lists, p.lists
+	for _, l := range p.lists {
+		var past, plain bool // the part before was one
+		for i := l.from; i < l.to; i++ {
+			el := &p.parts[i]
+			if el.known {
+				p.past.add(el, past)
+			}
+			if past = el.known; past && !el.signed {
+				p.plain.add(el, plain)
+			}
+			plain = past && !el.signed
 		}
 	}
 	return p
@@ -209,10 +265,10 @@ func (p *cleanPass) split(body []byte) bool {
 		} else if slices.ContainsFunc(p.lists, func(l cleanList) bool { return l.name == string(k) }) {
 			return false
 		} else {
-			l := cleanList{name: string(k), flags: flags, from: len(p.parts)}
+			l := cleanList{name: string(k), flags: flags, from: len(p.parts), start: i}
 			l.one = i < len(body) && body[i] != '['
 			i, ok = p.list(&s, i, l.one)
-			l.to = len(p.parts)
+			l.to, l.end = len(p.parts), i
 			p.lists = append(p.lists, l)
 		}
 		if !ok {

@@ -185,13 +185,13 @@ func hasScanMark(body []byte) bool {
 }
 
 func scan(body []byte) (signed, args, defs []string) {
-	signed, args, defs, _ = scanPast(body, nil)
+	signed, args, defs, _ = scanPast(body, partsPast{})
 	return signed, args, defs
 }
 
 // scanPast is scan, passing over the list elements at past, and whether it
 // read all of body: where it didn't, it has nothing of any of it.
-func scanPast(body []byte, past []partSpan) (signed, args, defs []string, ok bool) {
+func scanPast(body []byte, past partsPast) (signed, args, defs []string, ok bool) {
 	if !hasScanMark(body) {
 		return nil, nil, nil, true
 	}
@@ -203,27 +203,13 @@ func scanPast(body []byte, past []partSpan) (signed, args, defs []string, ok boo
 	return sc.signed, sc.args, sc.defs, true
 }
 
-// passOver takes the parts before i off past, and is where the one at i
-// ends.
-func passOver(past *[]partSpan, i int) (int, bool) {
-	l := *past
-	for len(l) > 0 && l[0].start < i {
-		l = l[1:]
-	}
-	*past = l
-	if len(l) > 0 && l[0].start == i {
-		return l[0].end, true
-	}
-	return i, false
-}
-
 type byteScanner struct {
 	in     []byte
 	path   []byte
 	signed []string
 	args   []string
 	defs   []string
-	past   []partSpan // the list elements passed over, those ahead
+	past   partsPast // the list elements passed over, those ahead
 }
 
 type memberSpan struct {
@@ -656,7 +642,14 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 				case "role":
 					role = ""
 				}
-				v1, ok = s.skipValueFast(v0, depth+1)
+				ok = false
+				if depth == 0 {
+					// what is in it is walked below
+					v1, ok = s.past.valueEnd(v0)
+				}
+				if !ok {
+					v1, ok = s.skipValueFast(v0, depth+1)
+				}
 				if !ok {
 					return v0, false
 				}
@@ -759,8 +752,9 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 		}
 		for n := 0; ; n++ {
 			var ok bool
-			if i, ok = passOver(&s.past, i); ok {
-				// known, with nothing of the scan's in it
+			if end, known := s.past.over(i); known > 0 {
+				// known, with nothing of the scan's in them
+				i, n, ok = end, n+known-1, true
 			} else if i < len(s.in) && (s.in[i] == '{' || s.in[i] == '[') {
 				prev := s.pushIndex(n)
 				i, ok = s.scanValue(i, parentKey, depth+1)
@@ -791,16 +785,21 @@ func (s *byteScanner) scanDefItems(arrStart int) {
 	if i < len(s.in) && s.in[i] == ']' {
 		return
 	}
+	past := s.past // the scan passes over them again
 	for n := 0; i < len(s.in); n++ {
-		if s.in[i] == '{' {
-			if typ := s.directType(i); defItems[typ] {
-				s.defs = append(s.defs, "input."+strconv.Itoa(n)+".tools")
+		if end, known := past.over(i); known > 0 {
+			i, n = end, n+known-1
+		} else {
+			if s.in[i] == '{' {
+				if typ := s.directType(i); defItems[typ] {
+					s.defs = append(s.defs, "input."+strconv.Itoa(n)+".tools")
+				}
 			}
-		}
-		var ok bool
-		i, ok = s.skipValue(i)
-		if !ok {
-			return
+			var ok bool
+			i, ok = s.skipValue(i)
+			if !ok {
+				return
+			}
 		}
 		i = s.ws(i)
 		if i < len(s.in) && s.in[i] == ',' {
@@ -1530,7 +1529,7 @@ type walkLog struct {
 	texts []string
 	// past: the messages nothing was found in before, passed over; pass is
 	// told of what is found in the others
-	past []partSpan
+	past partsPast
 	pass *cleanPass
 }
 
@@ -1565,6 +1564,9 @@ func (w *flagWalker) ws(i int) int {
 }
 
 func (w *flagWalker) skip(i int) (int, bool) {
+	if end, ok := w.past.valueEnd(i); ok {
+		return end, true
+	}
 	sc := byteScanner{in: w.in}
 	return sc.skipValue(i)
 }
@@ -1573,10 +1575,8 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 	if i >= len(w.in) {
 		return i, false
 	}
-	if len(w.past) > 0 && i >= w.past[0].start {
-		if end, ok := passOver(&w.past, i); ok {
-			return end, true
-		}
+	if end, known := w.past.over(i); known > 0 {
+		return end, true // the whole of a member: a list's are passed there
 	}
 	if w.ri.exact != nil && len(w.path) > 0 {
 		flags |= w.ri.exact[string(w.path)]
@@ -1634,18 +1634,22 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 			return i + 1, true
 		}
 		for n := 0; ; n++ {
-			prev := len(w.path)
-			if w.ri.exact != nil {
-				if prev > 0 {
-					w.path = append(w.path, '.')
+			if end, known := w.past.over(i); known > 0 {
+				i, n = end, n+known-1
+			} else {
+				prev := len(w.path)
+				if w.ri.exact != nil {
+					if prev > 0 {
+						w.path = append(w.path, '.')
+					}
+					w.path = strconv.AppendInt(w.path, int64(n), 10)
 				}
-				w.path = strconv.AppendInt(w.path, int64(n), 10)
-			}
-			var ok bool
-			i, ok = w.value(i, key, flags)
-			w.path = w.path[:prev]
-			if !ok {
-				return i, false
+				var ok bool
+				i, ok = w.value(i, key, flags)
+				w.path = w.path[:prev]
+				if !ok {
+					return i, false
+				}
 			}
 			i = w.ws(i)
 			if i < len(w.in) && w.in[i] == ',' {
@@ -1937,7 +1941,7 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 // with nothing masked yet, where what it passes over may be masked by what
 // is in the rest; pass may be nil, and then it always masks.
 func maskJSON(body []byte, o Options, pass *cleanPass) ([]byte, int, bool) {
-	var past, plain []partSpan
+	var past, plain partsPast
 	if pass != nil {
 		past, plain = pass.past, pass.plain
 	}
@@ -1976,7 +1980,7 @@ func maskJSON(body []byte, o Options, pass *cleanPass) ([]byte, int, bool) {
 		}); ok {
 			if pass != nil && o.Personal && o.NamesByModel && len(declaredChineseNames(texts)) > 0 {
 				// a name one of them declares is masked in all of them
-				if len(past) > 0 {
+				if len(past.runs) > 0 {
 					return nil, 0, false
 				}
 				pass = nil
