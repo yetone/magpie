@@ -219,19 +219,22 @@ func TestClaudeRunToldSlashFirst(t *testing.T) {
 	in("the resumed run", session(), " /a one", " /b two", "no /c", " /d four")
 }
 
-// A run in the folder its caller named: a name of that folder's is text for
-// a caller on this computer, for one that only looks like it and for one on
-// another, and a name it hasn't is as the caller wrote it.
+// A run in the folder its caller named: a name of that folder's is text,
+// and a name it hasn't is as the caller wrote it. A caller on another
+// computer is told its own folder, and its words are as it wrote them.
 func TestClaudeRunTextInTheCallersFolder(t *testing.T) {
-	for _, from := range []string{"", "127.0.0.1:9"} {
+	for from, want := range map[string]string{
+		"127.0.0.1:9": "see @ .git, @types/node, @Component and @ /gone, not a@b.example",
+		"192.0.2.7:9": "see @.git, @types/node, @Component and @ /gone, not a@b.example",
+	} {
 		dirs, own, _, _, told := claudeWorkDirsBody(t, from, nil, func(home string) string {
 			rules, _ := json.Marshal("Working directory: " + home)
 			return `{"model":"claude-sonnet-5","max_tokens":100,"system":` + string(rules) + `,"messages":[{"role":"user","content":"see @.git, @types/node, @Component and @/gone, not a@b.example"}]}`
 		})
-		if len(dirs) == 0 || dirs[0] == own {
-			t.Fatalf("%q: ran in %v, not the caller's folder", from, dirs)
+		if here := from == "127.0.0.1:9"; len(dirs) == 0 || (dirs[0] != own) != here {
+			t.Fatalf("%q: ran in %v, magpie's folder %s, want the caller's: %v", from, dirs, own, here)
 		}
-		if want := "see @ .git, @types/node, @Component and @ /gone, not a@b.example"; !strings.Contains(told, want) {
+		if !strings.Contains(told, want) {
 			t.Errorf("%q: told %s\nwant in it %q", from, told, want)
 		}
 	}

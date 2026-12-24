@@ -276,6 +276,11 @@ type Request struct {
 	envInTurns bool
 	// envDir: that working directory, as the caller names it.
 	envDir string
+	// envGitUnsaid, envSystemUnsaid: the agent is on another computer
+	// (elsewhere), and the instructions that name that working directory
+	// don't say whether it is in a git repository, or don't say the system
+	// (envUnsaidNote).
+	envGitUnsaid, envSystemUnsaid bool
 	// envUnknown: the caller is on another computer (remoteCaller) and its
 	// instructions name no working directory, so the run's own prompt
 	// describes a machine no tool runs on, and nothing says which does
@@ -283,6 +288,9 @@ type Request struct {
 	envUnknown bool
 	// remoteCaller: the request came from another computer (not local).
 	remoteCaller bool
+	// elsewhere: the agent is on another computer (agentElsewhere), and so
+	// is the folder it names (clientWorkDir).
+	elsewhere bool
 	// instructionsKept is set on a request whose read kept the client's
 	// instruction roles in its messages (readResponsesFor, #2532): a
 	// Responses client's own system and developer items, which a relay

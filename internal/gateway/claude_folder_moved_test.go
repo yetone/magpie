@@ -38,11 +38,16 @@ func TestClaudeTUIConversationKeepsItsFolderWhenTheCallerMoves(t *testing.T) {
 	user := func(s string) string { return `{"role":"user","content":[{"type":"text","text":"` + s + `"}]}` }
 	system := func(s string) string { return `{"role":"system","content":[{"type":"text","text":"` + s + `"}]}` }
 	for _, c := range []struct {
-		name string
-		here bool // the caller's folders are on this computer
-	}{{"a caller elsewhere", false}, {"a caller on this computer", true}} {
+		name, from string
+		here       bool // the caller's folders are made
+	}{
+		{"a caller elsewhere", "192.0.2.7:51000", false},
+		{"a caller elsewhere, another path", "192.0.2.7:51000", true},
+		{"a caller on this computer", "127.0.0.1:51000", true},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			h, appended := appendHarness(t, true)
+			h.from = c.from
 			root := "/Users/eric/work/app"
 			if c.here {
 				root = filepath.Join(t.TempDir(), "app")

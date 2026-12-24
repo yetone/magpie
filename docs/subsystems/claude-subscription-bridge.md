@@ -2752,9 +2752,20 @@ conversation, as the caller said it. Not measured: whether a model told
 the first folder in `envTurnsNote` after a move misreads the update.
 
 The folder is taken only when it is an absolute path to a folder on this
-computer. Otherwise, as for a caller elsewhere, a Windows path on a Mac,
-or no folder named, the run starts in the shared folder as before. A
-Claude Code in WSL always takes the shared folder.
+computer. Otherwise, as for a Windows path on a Mac, or no folder named,
+the run starts in the shared folder as before. A Claude Code in WSL
+always takes the shared folder.
+
+A request from another computer (`Request.elsewhere`) is always told its
+own folder and system: its run is in the shared folder, with the notes of
+`envElsewhere` below (jian_man58203 on X). `agentElsewhere` decides it
+once a request (`caller.elsewhere`). An agent is here when its request is
+this computer's own (`ownComputer`): over loopback, from one of this
+computer's own addresses, or from a WSL distro of it. A request a proxy
+or a tunnel passed on is not, with `MAGPIE_TRUST_PROXY=1` either. One a
+magpie passed on is here only when that magpie's id is this one's, so an
+agent on another computer whose magpie comes in through a forwarded port
+(`ssh -L`) is elsewhere too.
 
 A run in the shared folder for a caller that names a folder
 (`Request.envElsewhere`) has Claude Code's prompt give this computer's
@@ -2766,6 +2777,15 @@ a Mac client of a Linux gateway). Since every tool is the caller's,
 runs, and goes before one given earlier. It names no app or vendor, since
 it goes upstream. Not measured: how many tool calls it saves on a real
 run.
+
+An agent on another computer whose instructions name its folder but not
+its system (`Request.envSystemUnsaid`), or not whether the folder is in a
+git repository (`Request.envGitUnsaid`), as pi's name neither, had only
+the run's own environment's word for them, said of this computer and the
+shared folder. Its note goes on with `envUnsaidNote`: what its
+instructions leave out is not known. One that says both is told the note
+alone, and so is an agent on this computer, whose prompt stays what it
+was.
 
 A caller on another computer (`Request.remoteCaller`, not `local`) that
 names no folder (`Request.envUnknown`) has only Claude Code's environment

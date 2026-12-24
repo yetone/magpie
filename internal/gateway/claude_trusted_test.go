@@ -78,6 +78,7 @@ func untrustedKeepsSession(t *testing.T, profile string, starts int) {
 	caller := t.TempDir()
 	cwds := filepath.Join(t.TempDir(), "cwds")
 	h, started := tuiHelperHarness(t, askingClaude(cwds))
+	h.from = "127.0.0.1:51000"
 	if err := os.MkdirAll(h.config, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +139,7 @@ func TestClaudeTUIFolderTrustedLaterRunInAtOnce(t *testing.T) {
 	caller := t.TempDir()
 	cwds := filepath.Join(t.TempDir(), "cwds")
 	h, started := tuiHelperHarness(t, askingClaude(cwds))
+	h.from = "127.0.0.1:51000"
 	h.ask("Primary working directory: "+caller, "hi")
 	trustInProfile(t, h, caller)
 	starts := helperStarts(started)

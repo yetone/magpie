@@ -99,6 +99,7 @@ func TestClaudeTUIUntrustedFolderAnswered(t *testing.T) {
   exit 1
 fi
 pwd >> '`+cwds+`'`)
+	h.from = "127.0.0.1:51000"
 	trustInProfile(t, h, caller)
 	h.ask("Primary working directory: "+caller, "hi") // fails the test on anything but 200
 	b, _ := os.ReadFile(cwds)

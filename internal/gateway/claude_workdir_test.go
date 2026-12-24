@@ -32,10 +32,11 @@ func claudeWorkDirs(t *testing.T, prepare func(work string)) (dirs []string, wor
 
 // claudeWorkDirsTold is claudeWorkDirs with the caller's instructions
 // system gives, from the test's home; it gives the gateway too, and the
-// environment the runs had.
+// environment the runs had. The caller is on this computer, as the folder
+// it names is.
 func claudeWorkDirsTold(t *testing.T, prepare func(work string), system func(home string) string) (dirs []string, work string, s *Server, env, told string) {
 	t.Helper()
-	return claudeWorkDirsFrom(t, "", prepare, system)
+	return claudeWorkDirsFrom(t, "127.0.0.1:51000", prepare, system)
 }
 
 // claudeWorkDirsFrom is claudeWorkDirsTold with the requests from the
@@ -49,10 +50,10 @@ func claudeWorkDirsFrom(t *testing.T, from string, prepare func(work string), sy
 }
 
 // claudeWorkDirsBody is claudeWorkDirsFrom with the whole request body
-// given: it is sent twice, and it gives the folders the two runs worked
-// in, the gateway, and the environment and instructions the runs were
-// told.
-func claudeWorkDirsBody(t *testing.T, from string, prepare func(work string), body func(home string) string) (dirs []string, work string, s *Server, env, told string) {
+// given: it is sent twice, with the header names and values header lists,
+// and it gives the folders the two runs worked in, the gateway, and the
+// environment and instructions the runs were told.
+func claudeWorkDirsBody(t *testing.T, from string, prepare func(work string), body func(home string) string, header ...string) (dirs []string, work string, s *Server, env, told string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("a shell script stands in for Claude Code")
@@ -94,6 +95,10 @@ done
 		if from != "" {
 			r.RemoteAddr = from
 		}
+		for i := 0; i+1 < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
+		}
+		r = r.WithContext(context.WithValue(r.Context(), callerCtx{}, callerFrom(r))) // as withCaller
 		if code, msg := s.serveClaudeSubscription(rec, r, provider.Anthropic, p, "claude-sonnet-5", []byte(b), &u); code != 200 {
 			t.Fatalf("%d %s", code, msg)
 		}
@@ -256,7 +261,7 @@ func TestClaudeCallersWorkDirElsewhereIsNotUsed(t *testing.T) {
 		{"<cwd>C:\\Users\\someone\\proj</cwd>", true},
 		{"no folder named", false},
 	} {
-		dirs, work, _, _, told := claudeWorkDirsTold(t, nil, func(string) string { return c.said })
+		dirs, work, _, _, told := claudeWorkDirsFrom(t, "", nil, func(string) string { return c.said })
 		if len(dirs) != 2 || dirs[0] != work || dirs[1] != work {
 			t.Fatalf("%q: working directories %q, want %s", c.said, dirs, work)
 		}
@@ -367,7 +372,7 @@ func TestClaudeRunsWhereTheCallerRunsNotWhereATurnQuotes(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var proj, other string
-			dirs, work, _, _, told := claudeWorkDirsBody(t, "", nil, func(home string) string {
+			dirs, work, _, _, told := claudeWorkDirsBody(t, "127.0.0.1:51000", nil, func(home string) string {
 				proj = filepath.Join(home, "proj")
 				other = filepath.Join(home, "other")
 				if err := os.MkdirAll(proj, 0o755); err != nil {
@@ -408,7 +413,7 @@ func TestClaudeNeverRunsInAMaskedFolderUnmasked(t *testing.T) {
 	}
 	t.Cleanup(func() { settings.Save(settings.Settings{}) })
 	t.Cleanup(gwmw.Mask(masking.Masker{}))
-	dirs, work, _, _, told := claudeWorkDirsBody(t, "", nil, func(string) string {
+	dirs, work, _, _, told := claudeWorkDirsBody(t, "127.0.0.1:51000", nil, func(string) string {
 		// the bridge reads the request as the gateway's masking left it:
 		// the caller sent the folder as it is, and the masker stood in for
 		// the word before the request reached the bridge

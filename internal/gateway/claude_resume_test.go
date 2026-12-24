@@ -124,6 +124,9 @@ func (h *resumeHarness) ask(system string, said ...string) {
 	rec := httptest.NewRecorder()
 	var u Usage
 	r := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+	if h.from != "" {
+		r.RemoteAddr = h.from
+	}
 	if h.ua != "" {
 		r.Header.Set("User-Agent", h.ua)
 	}

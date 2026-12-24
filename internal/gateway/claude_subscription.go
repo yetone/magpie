@@ -668,10 +668,15 @@ func claudeWorkDir() (string, error) {
 // it names (clientNamedWorkPlace), as Claude Code ("Primary working directory:", or just "CWD:"
 // on a --bare run), Codex (<cwd>), OpenCode ("Working directory:") and pi
 // ("Current working directory:") write it; "" when they name none, or one
-// that isn't an absolute path to a folder on this computer (a caller
-// elsewhere). The model's own words are not read: what it says is no
-// caller's.
+// that isn't an absolute path to a folder on this computer. The model's
+// own words are not read: what it says is no caller's.
+//
+// An agent on another computer (req.elsewhere) names a folder there: its
+// run is told that one and its system (envElsewhere).
 func clientWorkDir(req *Request) string {
+	if req.elsewhere {
+		return ""
+	}
 	dir := clientNamedWorkDir(req)
 	if dir == "" || !filepath.IsAbs(dir) {
 		return ""
@@ -811,6 +816,11 @@ func claudeEnvReminder(text string) (string, bool) {
 // magpie's temp folder and its model was told both (fysly on X). The
 // path's &, < and > come as entities (workDirIn reads them the same way).
 var clientSaidWorkDir = lazyre.New(`(?m)^\s*(?:-\s*)?(?:Primary working directory|Working directory|Current working directory|CWD): *([^\r\n]+)$|<cwd>\s*([^<\r\n]+?)\s*</cwd>`)
+
+// clientSaidSystem is a line of the caller's instructions that states the
+// system it is on: " - Platform: darwin" and " - OS Version: …" (Claude
+// Code), "  Platform: linux" (OpenCode), "Operating System: macOS", "OS: …".
+var clientSaidSystem = lazyre.New(`(?mi)^\s*(?:[-*]\s*)?(?:Platform|OS|OS Version|Operating System): *\S`)
 
 // clientTurnWorkDir is where a caller says its working directory is in a
 // turn of the conversation, on a line of its own: Codex's
@@ -1289,6 +1299,10 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 		req.envElsewhere = named != ""
 		req.envInTurns = inTurns
 		req.envDir = named
+		if req.elsewhere && named != "" && !inTurns {
+			req.envGitUnsaid = provider.GitSaid(req.System) == ""
+			req.envSystemUnsaid = !clientSaidSystem.MatchString(req.System)
+		}
 		// a caller on another computer that names no folder: Claude Code's
 		// environment is this computer's, and the tools run on the
 		// caller's (packinggoods on Discord: a Mac client of a Windows
@@ -6817,6 +6831,29 @@ const envElsewhereNote = "\n\nThe environment these instructions describe (worki
 // after them, in the run's first message, not before.
 const envElsewhereLeanNote = "\n\nThe environment these instructions describe (working directory, platform, OS, shell, git status) is the one every tool runs in. Where an environment given elsewhere in this conversation differs, go by these instructions; nothing has changed and there is no need to check."
 
+// envUnsaidNote ends envElsewhereNote and envElsewhereLeanNote for an agent
+// on another computer whose instructions name its folder and leave out its
+// system, or whether the folder is in a git repository (envSystemUnsaid,
+// envGitUnsaid), as pi's leave out both: the only word of them the model had
+// was then the run's own environment's, said of the computer and the folder
+// the run is on. "" when nothing is left out. where is where that
+// environment comes, as the note before says it. It names no app and no
+// vendor.
+func envUnsaidNote(req *Request, where string) string {
+	var what string
+	switch {
+	case req.envSystemUnsaid && req.envGitUnsaid:
+		what = "the platform, OS version, shell or whether that folder is in a git repository"
+	case req.envSystemUnsaid:
+		what = "the platform, OS version or shell"
+	case req.envGitUnsaid:
+		what = "whether that folder is in a git repository"
+	default:
+		return ""
+	}
+	return " If these instructions don't say " + what + ", that is not known: don't take it from an environment given " + where + "."
+}
+
 // envUnknownNote follows the caller's instructions when the caller is on
 // another computer and names no folder: Claude Code's environment (its
 // platform, OS, shell and folder) is the gateway's, which no tool runs
@@ -6851,9 +6888,9 @@ func envNote(req *Request) string {
 	case req.envElsewhere && req.envInTurns:
 		return envTurnsNote(req.envDir)
 	case req.envElsewhere && (req.leanPrompt || req.appendPrompt):
-		return envElsewhereLeanNote
+		return envElsewhereLeanNote + envUnsaidNote(req, "elsewhere in this conversation")
 	case req.envElsewhere:
-		return envElsewhereNote
+		return envElsewhereNote + envUnsaidNote(req, "before them")
 	case req.envUnknown:
 		return envUnknownNote
 	}
@@ -9290,8 +9327,10 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	req.leanPrompt = name == "Claude Code" && req.clientCache == nil &&
 		(settings.Shared().ClaudeLeanPrompt || sendsClaudeCodePrompt(r, req.System))
 	// the tools of a caller on another computer run there, not where
-	// Claude Code runs (envUnknownNote)
+	// Claude Code runs (envUnknownNote), and the folder it names is there
+	// too (clientWorkDir)
 	req.remoteCaller = !local(r)
+	req.elsewhere = callerOf(r).elsewhere
 	// how long the user of the computer the request's Claude Code runs on
 	// keeps its cache, which its marks don't say (runTTLFor)
 	req.pickedTTL = claudeTTLOf(callerOf(r))

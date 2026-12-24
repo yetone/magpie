@@ -183,7 +183,7 @@ func TestClaudeLeanPromptSaysWhereToolsRun(t *testing.T) {
 	if one := told(t, runs(), "turn-one"); one.system != "Rules."+envUnknownNote {
 		t.Fatalf("a caller elsewhere naming no folder: %q", one.system)
 	}
-	if two := told(t, runs(), "turn-two"); !strings.HasSuffix(two.system, envElsewhereLeanNote) {
+	if two := told(t, runs(), "turn-two"); !strings.HasSuffix(two.system, envElsewhereLeanNote+unsaidOf(true, true, true)) {
 		t.Fatalf("a caller naming a folder elsewhere: %q", two.system)
 	}
 	if three := told(t, runs(), "turn-three"); three.system != "Rules." {
@@ -223,7 +223,7 @@ func TestClaudeCallerEnvironmentInAMessageIsNamedByItsFolder(t *testing.T) {
 			if !strings.HasSuffix(one.system, envTurnsNote("/Users/someone/proj")) || !strings.Contains(one.system, last) || strings.Contains(one.system, "the last one given") {
 				t.Fatalf("lean, environment in a message: system %q", one.system)
 			}
-			if !strings.HasSuffix(two.system, envElsewhereLeanNote) {
+			if !strings.HasSuffix(two.system, envElsewhereLeanNote+unsaidOf(true, true, true)) {
 				t.Fatalf("lean, environment in the instructions: system %q", two.system)
 			}
 			continue
