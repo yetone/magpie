@@ -16574,77 +16574,10 @@ function quotaRecordedCycles(l) {
   }
   return cycles;
 }
-// The longest recorded window owns the cycle picker (usually a week).
-// Shorter windows still draw, with their own reset breaks, in that range.
-function quotaPastCycles(lines, now) {
-  const longest = lines.reduce((a, b) => {
-    const span = (l) => Math.max(...l.points.map((p) => p.reset != null && p.start != null ? p.reset - p.start : 0));
-    return span(b) > span(a) ? b : a;
-  });
-  return { line: longest, cycles: quotaRecordedCycles(longest).filter((c, i, all) => i < all.length - 1 || c.end <= now).reverse() };
-}
 const quotaCyclePicks = new Map(); // account -> recorded cycle's first reading
 const quotaCycleHolds = new Map(); // account and completed cycle -> its own estimates
-function quotaCycleHoldsOf(sub, picked) {
-  if (!sub.user || sub.from) return { windows: [], pending: false };
-  const key = usageAcctKey(sub) + "\0" + picked.id + "\0" + picked.end;
-  if (!quotaCycleHolds.has(key)) {
-    const entry = { windows: [], pending: true };
-    quotaCycleHolds.set(key, entry);
-    const args = new URLSearchParams({ provider: sub.provider, user: sub.user || "", from: new Date(picked.start).toISOString(), to: new Date(picked.end).toISOString() });
-    api("usage/quotas/history/holds?" + args).then((cards) => {
-      if (quotaCycleHolds.get(key) !== entry || !Array.isArray(cards)) return;
-      entry.windows = cards.flatMap((q) => q.windows || []);
-    }).catch(() => {}).finally(() => {
-      if (quotaCycleHolds.get(key) !== entry) return;
-      entry.pending = false;
-      if (quotaCyclePicks.get(usageAcctKey(sub)) === picked.id && quotaRange === "cycle") renderQuotas();
-    });
-  }
-  return quotaCycleHolds.get(key);
-}
-
-// One selection drives both the meters and the curve. A snapshot contains
-// only the fields history actually kept, never today's counts or holds.
-function quotaHistoryView(sub, lines = quotaLines(sub), now = Date.now()) {
-  if (quotaRange !== "cycle" || sub.error || !lines.length) return null;
-  const past = quotaPastCycles(lines, now);
-  const picked = past.cycles.find((c) => c.id === quotaCyclePicks.get(usageAcctKey(sub)));
-  if (!picked) return null;
-  const shown = lines.map((l) => {
-    const points = l === past.line ? picked.points : l.points.filter((p) => p.at >= picked.start && p.at < picked.end);
-    const last = points.at(-1);
-    return { ...l, points, cycle: l === past.line ? { start: picked.start, reset: picked.end } : last ? { start: last.start ?? points[0].at, reset: last.reset } : {} };
-  });
-  return { picked, shown };
-}
-function quotaHistoryCard(sub, { picked, shown }) {
-  const estimates = quotaCycleHoldsOf(sub, picked);
-  const windows = familyWindows(sub.windows).map((w) => {
-    // a pool's row is named "Gemini · 5 hours" already (poolWindows), its
-    // own name kept as window: history keeps it under pool and own name,
-    // so the row looked for "Gemini · Gemini · 5 hours" and said no
-    // reading in a cycle the curve drew (tmr11235 on X)
-    const name = w.pool ? w.pool + " · " + (w.window ?? w.name) : w.name;
-    const last = shown.find((l) => l.name === name)?.points.at(-1);
-    const base = { name: w.name, pool: w.pool, historyMissing: !last };
-    if (!last) return base;
-    // the server reckons a past whole for an account's own windows only
-    const est = w.pool || w.family ? null : estimates.windows.find((x) => x.name === w.name);
-    return { ...base, used: 100 - last.left, recordedAt: last.at,
-      holds: est?.holds, holdsWhy: est?.holdsWhy, holdsPending: estimates.pending,
-      resetsAt: new Date(Math.min(last.reset ?? picked.end, picked.end)).toISOString() };
-  });
-  const at = Math.max(...windows.filter((w) => !w.historyMissing).map((w) => w.recordedAt));
-  return { ...sub, windows, history: true, asOf: null, readAt: Number.isFinite(at) ? new Date(at).toISOString() : null };
-}
-function quotaCycleLength(c) {
-  let minutes = Math.max(1, Math.round((c.end - c.start) / 60e3));
-  const days = Math.floor(minutes / 1440); minutes %= 1440;
-  const hours = Math.floor(minutes / 60); minutes %= 60;
-  return [[days, "day"], [hours, "hour"], [minutes, "minute"]].filter(([n]) => n).map(([n, unit]) =>
-    new Intl.NumberFormat(intlLang(), { style: "unit", unit, unitDisplay: "short" }).format(n)).join(" ");
-}
+// quotaPastCycles, quotaHistoryView and quotaHistoryCard, a past cycle
+// picked, are in plugins/usage/page.js
 // the current cycle of a line: its start and its reset, the window's as
 // the card has it, else its last reading's
 function quotaCycle(l, now) {

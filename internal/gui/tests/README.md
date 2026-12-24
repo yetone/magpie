@@ -3897,6 +3897,14 @@ cover missing windows, historical end and sampling dates, Used/Left,
 restoring live values on 2 days/current cycle, and hiding live account
 controls while inspecting history.
 
+A past cycle lists the windows recorded in it, whatever the plan has today
+(Norethcy on X): a 5-hour window gone with Plus is back, first, in the cycles
+it was read in, also for a remote card and a pool's window; one the account
+has only since isn't in the cycles before; a window named anew is one row
+with the readings of both names; a window without a limit since keeps its
+one row; what the user hid stays away; and a window gone has no estimate.
+The current cycle, 2 days, 7 days and the tray stay with today's windows.
+
 
 `quota-curve.test.cjs` also checks that a completed cycle loads its own
 5-hour and weekly whole-window estimates from

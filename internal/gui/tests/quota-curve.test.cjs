@@ -73,7 +73,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const point = (day, left, reset) => ({ at: iso(now + day * D), left, start: iso(now + (reset - 7) * D), resetsAt: iso(now + reset * D) });
       // An early manual reset, an official refill with the SAME deadline,
       // then an ordinary week. None is found by subtracting seven days
-      // from today's deadline. Only the manual cycle has old 5-hour data.
+      // from today's deadline. Only the manual cycle has old 5-hour data;
+      // a 5-hour reading before them all says the window existed by then,
+      // so the other two say it has none.
       data.quotas[0].windows[1].resetsAt = iso(now + D);
       data.history[0].lines[1].points = [
         point(-16, 90, -10), point(-14, 20, -10),
@@ -82,7 +84,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         point(-5, 95, 1), point(-3, 80, 1), point(-1 / 24, 65, 1),
       ];
       const shortReset = now - 12 * D + H;
-      data.history[0].lines[0].points.unshift({ at: iso(now - 12 * D), left: 12, start: iso(shortReset - 5 * H), resetsAt: iso(shortReset) });
+      data.history[0].lines[0].points.unshift(
+        { at: iso(now - 18 * D), left: 50, start: iso(now - 18 * D - H), resetsAt: iso(now - 18 * D + 4 * H) },
+        { at: iso(now - 12 * D), left: 12, start: iso(shortReset - 5 * H), resetsAt: iso(shortReset) });
       const historicalHolds = (tokens, used) => ({ tokens, priced: false, used, since: iso(now - 13 * D), routed: { calls: 2, tokens: tokens * used / 100 } });
       data.historyHolds = (url) => {
         const end = Date.parse(url.searchParams.get("to"));
@@ -225,6 +229,137 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
+// Norethcy on X: ChatGPT gone from Plus to Pro, every cycle before listed
+// the week alone, though the 5-hour readings of those cycles were kept. A
+// past cycle lists the windows read in it, not today's plan's; the current
+// cycle, the other ranges and the tray keep to today's.
+const thenWords = {
+  en: { five: "5 hours", week: "7 days", opus: "7 days · Opus", loading: "Loading…" },
+  zh: { five: "5 小时", week: "7 天", opus: "7 天 · Opus", loading: "加载中…" },
+};
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, n] of Object.entries(thenWords)) {
+    test(`${engine} ${lang}: a past cycle lists the windows recorded in it, whatever the plan has today`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const w = cycleWords[lang], errors = [];
+      const now = Date.now(), D = 24 * H, at = (day) => iso(now + day * D);
+      const wk = (day, left, start) => ({ at: at(day), left, start: at(start), resetsAt: at(start + 7) });
+      const five = (day, left) => ({ at: at(day), left, start: iso(now + day * D - 2 * H), resetsAt: iso(now + day * D + 3 * H) });
+      // three weeks that are over, from 24, 17 and 10 days ago, and this one
+      const weeks = [wk(-23, 90, -24), wk(-18, 40, -24), wk(-16, 95, -17), wk(-11, 55, -17), wk(-9, 85, -10), wk(-4, 25, -10), wk(-2, 90, -3), wk(-0.05, 60, -3)];
+      const week = { name: "7 days", used: 40, resetsAt: at(4) }, hours = { name: "5 hours", used: 50, resetsAt: iso(now + 3 * H) };
+      const quotas = [], history = [];
+      const account = (provider, windows, lines, over) => {
+        quotas.push({ provider, name: provider, icon: "openai", user: "a@x.com", readAt: iso(now), windows, ...over });
+        history.push({ provider, user: "a@x.com", lines: Object.entries(lines).map(([name, points]) => ({ name, points })) });
+      };
+      const plus = { "7 days": weeks, "5 hours": [five(-15.9, 80), five(-15.8, 60), five(-11, 35)] };
+      account("codex", [week], plus);
+      account("mini/codex", [week], plus, { from: "mini" });
+      // the other way: 5 hours only since the plan of today
+      account("kimi", [hours, week], { "5 hours": [five(-2, 70), five(-0.05, 50)], "7 days": weeks });
+      // both windows named anew in the last week, a model's week gone in it
+      account("renamed", [hours, week], {
+        "5-hour": [five(-9.5, 70), five(-7, 30)], "5 hours": [five(-6, 80), five(-4, 45), five(-0.05, 50)],
+        Weekly: [wk(-9, 85, -10), wk(-7, 60, -10)], "7 days": [wk(-6, 50, -10), wk(-4, 25, -10), ...weeks.slice(-2)],
+        "7 days · Opus": [wk(-9, 90, -10), wk(-7.5, 66, -10)],
+      });
+      account("pool", [{ ...week, pool: "Gemini" }], { "Gemini · 7 days": weeks, "Gemini · 5 hours": [five(-9, 70), five(-5, 45)] });
+      // no limit on its 5 hours any more
+      account("unlimited", [{ name: "5 hours", unlimited: true }, week], { "7 days": weeks, "5 hours": [five(-9, 70), five(-5, 44)] });
+      // two rows the user hid, one of them a window gone since, and one that
+      // counts only models switched off
+      account("hidden", [hours, week, { ...week, name: "7 days · Opus", modelsOff: true }],
+        { "7 days": weeks, "5 hours": [five(-9, 70), five(-5, 45)], "Video · 5 hours": [five(-9, 70), five(-5, 45)], "7 days · Opus": weeks });
+      const holds = { tokens: 7000, priced: false, used: 50, since: at(-17), routed: { calls: 2, tokens: 3500 } };
+      const held = [];
+      const data = { quotas, history, settings: { usageWindowsHidden: ["hidden|5 hours", "hidden|Video"] },
+        historyHolds: (url) => url.searchParams.get("provider") !== "codex" ? [] : new Promise((resolve) => {
+          held.push(() => resolve([{ provider: "codex", user: "a@x.com", windows: [{ name: "5 hours", holds }, { name: "7 days", holds }] }]));
+        }) };
+      const open = async (query, viewport) => {
+        const page = await (await browser.newContext({ viewport, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve(lang, "light", query.includes("mode=panel"), data));
+        await page.goto("http://magpie.test/?" + query);
+        return page;
+      };
+      // tall enough that no card has to be scrolled to
+      const page = await open("view=usage", { width: 440, height: 2400 });
+      const cardOf = (provider) => page.locator(`.subscription-card[data-key="${provider}"]`);
+      await cardOf("hidden").locator(".quota-curve").waitFor();
+      // the card's rows, its curve's key and the lines drawn
+      const seen = (provider) => cardOf(provider).evaluate((c) => ({
+        rows: [...c.querySelectorAll(".quota-windows .quota-name")].map((x) => x.textContent + " " + (x.parentElement.querySelector(".quota-n").textContent.match(/\d+%/)?.[0] || x.parentElement.querySelector(".quota-n").textContent)),
+        keys: [...c.querySelectorAll(".qc-key")].map((k) => k.querySelector("span").textContent + " " + k.querySelector("b").textContent),
+        lines: [...c.querySelectorAll("path.qc-line")].map((p) => p.dataset.name),
+      }));
+      const pick = async (provider, i) => {
+        await cardOf(provider).getByRole("button", { name: w.choose }).click();
+        await page.locator(".sess-menu .pm-item").nth(i).click();
+        assert.equal(await cardOf(provider).locator(".qc-range").textContent(), i ? w.past : { en: "Cycle", zh: "本周期" }[lang]);
+      };
+      // rows as [name, history's name, left], short window first
+      const is = async (provider, i, want, say) => {
+        await pick(provider, i);
+        assert.deepEqual(await seen(provider), {
+          rows: want.map(([name, , left]) => `${name} ${100 - left}%`), keys: want.map(([name, , left]) => `${name} ${left}%`), lines: want.map(([, line]) => line),
+        }, provider + ": " + say);
+      };
+      const today = { codex: await seen("codex"), kimi: await seen("kimi") };
+      assert.deepEqual(today.codex, { rows: [n.week + " 40%"], keys: [n.week + " 60%"], lines: ["7 days"] }, "this cycle is today's plan's");
+
+      for (const provider of ["codex", "mini/codex"]) {
+        await is(provider, 1, [[n.week, "7 days", 25]], "a cycle after the window went doesn't list it");
+        await is(provider, 2, [[n.five, "5 hours", 35], [n.week, "7 days", 55]], "a cycle it was read in does");
+        await is(provider, 3, [[n.week, "7 days", 40]], "nor does one before it was first read");
+      }
+      for (const i of [1, 2, 3]) await is("kimi", i, [[n.week, "7 days", [0, 25, 55, 40][i]]], "a window the account has only since isn't listed");
+      await is("renamed", 1, [[n.five, "5 hours", 45], [n.week, "7 days", 25], [n.opus, "7 days · Opus", 66]], "a window named anew is one row");
+      const from = await cardOf("renamed").locator('path.qc-line[data-name="7 days"]').evaluate((p) => parseFloat(p.getAttribute("d").slice(1)));
+      assert.ok(from < 60, "with the readings under its old name, from " + from);
+      await is("pool", 1, [["Gemini · " + n.five, "Gemini · 5 hours", 45], ["Gemini · " + n.week, "Gemini · 7 days", 25]], "a pool's window");
+      await is("unlimited", 1, [[n.five, "5 hours", 44], [n.week, "7 days", 25]], "a window without a limit since, in its own row");
+      await is("hidden", 1, [[n.week, "7 days", 25]], "what the user hid or switched off stays away");
+
+      // no whole is told for the window gone, nor one said to come
+      await pick("codex", 2);
+      const codex = cardOf("codex").locator(".quota-windows");
+      assert.deepEqual(await codex.locator(".quota-holds-why").allTextContents(), [n.loading]);
+      for (const answer of held) answer();
+      await codex.locator(".quota-holds").first().waitFor();
+      assert.equal(await codex.locator(".quota-holds").count(), 1, "only today's window has an estimate");
+
+      // the other ranges and this cycle never bring it back
+      const range = async (i) => {
+        await page.locator("#quotaTrend").click();
+        await page.locator(".sess-menu .pm-item").nth(i).click();
+      };
+      for (const [i, days] of [[1, 2], [3, 7]]) {
+        await range(i);
+        assert.match(await page.locator("#quotaTrend").textContent(), new RegExp("\\b" + days + "\\b"));
+        assert.deepEqual(await seen("codex"), today.codex, days + " days");
+      }
+      await range(2);
+      await pick("codex", 0);
+      await pick("kimi", 0);
+      assert.deepEqual({ codex: await seen("codex"), kimi: await seen("kimi") }, today, "back in this cycle");
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".subscription-card")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.dataset.key)), []);
+
+      quotas.length = 1;
+      const tray = await open("mode=panel", { width: 360, height: 640 });
+      await tray.locator('#ptabs [data-ptab="usage"]').click();
+      await tray.locator(".pq-card .pq-spark").first().waitFor();
+      assert.deepEqual(await tray.locator(".pq-spark path.qc-line").evaluateAll((ps) => ps.map((p) => p.dataset.name)), ["7 days"], "nor does the tray");
+      assert.ok(!(await tray.locator(".pq-card").allInnerTexts()).join(" ").includes(n.five));
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
 test("quotaEta: said only from a falling run of this cycle, never for one that is over (#2079)", async () => {
   const source = await fs.readFile(path.join(assets, "app.js"), "utf8");
   const start = source.indexOf("const quotaEtaSpan");
@@ -331,7 +466,7 @@ test("quota curve distinguishes fixed refills, rolling recovery and clock roundi
 });
 
 function serve(lang, theme, panel, data) {
-  const settings = { theme, lang, tray: "panel", quotaLeft: false, currency: "usd" };
+  const settings = { theme, lang, tray: "panel", quotaLeft: false, currency: "usd", ...data.settings };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (body) => route.fulfill({ json: body });

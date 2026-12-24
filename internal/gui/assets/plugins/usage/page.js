@@ -7494,6 +7494,130 @@ function quotaGapBands(g, lines, x0, x1, W, H, now, live, h) {
   return gaps;
 }
 
+// A cycle that is over, picked in a card's curve (quotaCyclePicks): its
+// meters and its lines, all from what history kept. Only this page picks
+// one, so it lives here and not in app.js, which calls it as it draws.
+
+// lineLength: how long a recorded window runs, 0 when its readings don't say
+const lineLength = (l) => Math.max(...l.points.map((p) => p.reset != null && p.start != null ? p.reset - p.start : 0));
+// The longest recorded window owns the cycle picker (usually a week).
+// Shorter windows still draw, with their own reset breaks, in that range.
+function quotaPastCycles(lines, now) {
+  const longest = lines.reduce((a, b) => lineLength(b) > lineLength(a) ? b : a);
+  return { line: longest, cycles: quotaRecordedCycles(longest).filter((c, i, all) => i < all.length - 1 || c.end <= now).reverse() };
+}
+function quotaCycleHoldsOf(sub, picked) {
+  if (!sub.user || sub.from) return { windows: [], pending: false };
+  const key = usageAcctKey(sub) + "\0" + picked.id + "\0" + picked.end;
+  if (!quotaCycleHolds.has(key)) {
+    const entry = { windows: [], pending: true };
+    quotaCycleHolds.set(key, entry);
+    const args = new URLSearchParams({ provider: sub.provider, user: sub.user || "", from: new Date(picked.start).toISOString(), to: new Date(picked.end).toISOString() });
+    api("usage/quotas/history/holds?" + args).then((cards) => {
+      if (quotaCycleHolds.get(key) !== entry || !Array.isArray(cards)) return;
+      entry.windows = cards.flatMap((q) => q.windows || []);
+    }).catch(() => {}).finally(() => {
+      if (quotaCycleHolds.get(key) !== entry) return;
+      entry.pending = false;
+      if (quotaCyclePicks.get(usageAcctKey(sub)) === picked.id && quotaRange === "cycle") renderQuotas();
+    });
+  }
+  return quotaCycleHolds.get(key);
+}
+// lineName: the name history keeps a window's readings under, its pool's
+// with its own; a pool's row is named "Gemini · 5 hours" already
+// (poolWindows), its own name kept as window: looked for as "Gemini ·
+// Gemini · 5 hours", it said no reading in a cycle the curve drew
+// (tmr11235 on X)
+const lineName = (w) => w.pool ? w.pool + " · " + (w.window ?? w.name) : w.name;
+// spanless: a name without its words for a length: "Weekly" and "7 days" are
+// one window named two ways, "7 days · Opus" another
+const spanless = (name) => name.toLowerCase().replace(/\b\d+[ -]*(h|hr|hour|d|day|w|wk|week|month)s?\b|\b(hour|dai|week|month)ly\b|\b(hour|day|week|month|limit)\b/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// quotaWindowsThen: the windows of a picked cycle, as the card would have
+// listed them then. Today's plan doesn't decide it: ChatGPT gone from Plus
+// to Pro lost its 5 hours from every cycle before, though their readings
+// are kept (Norethcy on X). So a recorded window the account no longer has
+// is listed in the cycles it was read in, in its place by length, and one
+// it has only since is left out of those before its first reading. A row
+// the user hid stays hidden, and a window the vendor only named anew is one
+// row, under its new name.
+function quotaWindowsThen(sub, lines, picked) {
+  const card = quotas?.find((q) => q.windows && q.provider === sub.provider && q.user === sub.user && q.from === sub.from) || sub;
+  const hid = hiddenRows(), pools = card.windows.filter(isPool).map((w) => w.pool);
+  const all = lines.map((l) => ({ ...l }));
+  // on the account's card and not in sub: hidden, or its models are off
+  for (const l of quotaLines(card)) if (!all.some((x) => x.name === l.name)) all.push({ ...l, away: true });
+  for (const h of quotaHistOf(sub)?.lines || []) {
+    if (!h.points?.length || all.some((x) => x.name === h.name)) continue;
+    const group = /^(.+) · \d+ \w+$/.exec(h.name)?.[1];
+    const pool = pools.find((p) => h.name.startsWith(p + " · ")) || (pools.length && group) || "";
+    const w = { name: pool ? h.name.slice(pool.length + 3) : h.name, pool };
+    all.push({ name: h.name, label: pool ? pool + " · " + winName(w) : winName(w), window: w, points: quotaPoints(h), gone: true,
+      away: [h.name, pool || group].some((g) => hid.has(windowHideKey(sub, g))) || card.windows.some((x) => x.modelsOff && lineName(x) === h.name) });
+  }
+  // the old name's readings end before the new one's begin
+  const byStart = [...all].sort((a, b) => a.points[0].at - b.points[0].at);
+  for (const l of byStart) {
+    const len = lineLength(l);
+    const old = byStart.find((o) => o !== l && o.gone && !o.renamed && len && o.points.at(-1).at < l.points[0].at
+      && Math.abs(lineLength(o) - len) < len / 10 && spanless(o.name) === spanless(l.name));
+    if (old) { old.renamed = true; l.before = [...(old.before || []), ...old.points]; }
+  }
+  const was = all.filter((l) => !l.renamed && !l.away && (l.before || l.points)[0].at < picked.end && (!l.gone || l.points.at(-1).at >= picked.start));
+  const lineFor = (w) => was.find((l) => !w.family && l.name === lineName(w));
+  const windows = sub.windows.filter((w) => lineFor(w) || !lines.some((l) => !w.family && l.name === lineName(w)));
+  for (const l of was) {
+    if (!l.gone) continue;
+    // without a limit today, it has its row still
+    const now = windows.findIndex((w) => !w.family && lineName(w) === l.name);
+    if (now >= 0) { windows[now] = l.window; continue; }
+    const beside = (w) => !w.family && (w.pool || "") === l.window.pool;
+    let i = windows.findIndex((w) => beside(w) && lineFor(w) && lineLength(lineFor(w)) > lineLength(l));
+    if (i < 0) i = windows.findLastIndex(beside) + 1 || windows.length;
+    windows.splice(i, 0, l.window);
+  }
+  return { windows, lines: [...new Set(windows.map(lineFor))].filter(Boolean) };
+}
+// One selection drives both the meters and the curve. A snapshot contains
+// only the fields history actually kept, never today's counts or holds.
+function quotaHistoryView(sub, lines = quotaLines(sub), now = Date.now()) {
+  if (quotaRange !== "cycle" || sub.error || !lines.length) return null;
+  const past = quotaPastCycles(lines, now);
+  const picked = past.cycles.find((c) => c.id === quotaCyclePicks.get(usageAcctKey(sub)));
+  if (!picked) return null;
+  const then = quotaWindowsThen(sub, lines, picked);
+  const shown = then.lines.map((l) => {
+    const owner = l.name === past.line.name, inside = (p) => p.at >= picked.start && p.at < picked.end;
+    const points = [...(l.before || []).filter(inside), ...(owner ? picked.points : l.points.filter(inside))];
+    const last = points.at(-1);
+    return { ...l, points, cycle: owner ? { start: picked.start, reset: picked.end } : last ? { start: last.start ?? points[0].at, reset: last.reset } : {} };
+  });
+  return { picked, shown, windows: then.windows };
+}
+function quotaHistoryCard(sub, { picked, shown, windows: then }) {
+  const estimates = quotaCycleHoldsOf(sub, picked);
+  const windows = familyWindows(then).map((w) => {
+    const line = shown.find((l) => l.name === lineName(w)), last = line?.points.at(-1);
+    const base = { name: w.name, pool: w.pool, historyMissing: !last };
+    if (!last) return base;
+    // the server reckons a past whole for an account's own windows only,
+    // and none for a window it no longer has
+    const est = w.pool || w.family ? null : estimates.windows.find((x) => x.name === w.name);
+    return { ...base, used: 100 - last.left, recordedAt: last.at,
+      ...(line.gone ? {} : { holds: est?.holds, holdsWhy: est?.holdsWhy, holdsPending: estimates.pending }),
+      resetsAt: new Date(Math.min(last.reset ?? picked.end, picked.end)).toISOString() };
+  });
+  const at = Math.max(...windows.filter((w) => !w.historyMissing).map((w) => w.recordedAt));
+  return { ...sub, windows, history: true, asOf: null, readAt: Number.isFinite(at) ? new Date(at).toISOString() : null };
+}
+function quotaCycleLength(c) {
+  let minutes = Math.max(1, Math.round((c.end - c.start) / 60e3));
+  const days = Math.floor(minutes / 1440); minutes %= 1440;
+  const hours = Math.floor(minutes / 60); minutes %= 60;
+  return [[days, "day"], [hours, "hour"], [minutes, "minute"]].filter(([n]) => n).map(([n, unit]) =>
+    new Intl.NumberFormat(intlLang(), { style: "unit", unit, unitDisplay: "short" }).format(n)).join(" ");
+}
+
 // curveHover: a curve's readings nearest the pointer, each line's with its
 // figure and when it was read (shangyuan0818 on X), from what box.hover says
 // was drawn last; a mouse's alone, a touch is the click that zooms
