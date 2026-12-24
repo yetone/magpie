@@ -288,6 +288,9 @@ other is asked, and the window says to choose another.
 
 ## The user comes first
 
+- Text is typed a character an event (`keystrokes`, `TestTypedACharacterAnEvent`):
+  an app that reads its keys one by one, such as Calculator, takes the first
+  character of an event and drops the rest.
 - The user's own mouse or keyboard ends the command being done and holds the
   model off for 0.8s (moved, scrolled), 1.2s (clicked) or 1.5s (typed), and
   commands decided on before that are given up (`Input`, `allowed`;

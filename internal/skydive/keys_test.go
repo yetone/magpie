@@ -92,3 +92,22 @@ func TestHotkeys(t *testing.T) {
 		}
 	}
 }
+
+// An app that reads its keys one by one takes the first character of an
+// event and drops the rest: Calculator made 1 of "14.90+23.75=".
+func TestTypedACharacterAnEvent(t *testing.T) {
+	got := keystrokes("4.9+é😀\r\n\t=")
+	want := []keystroke{
+		{text: []uint16{'4'}}, {text: []uint16{'.'}}, {text: []uint16{'9'}}, {text: []uint16{'+'}}, {text: []uint16{'é'}},
+		{text: []uint16{0xD83D, 0xDE00}}, // one character, in two halves
+		{key: "return"}, {key: "tab"}, {text: []uint16{'='}},
+	}
+	if !slices.EqualFunc(got, want, func(a, b keystroke) bool { return a.key == b.key && slices.Equal(a.text, b.text) }) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	for _, k := range got {
+		if _, ok := namedKeys[k.key]; k.key != "" && !ok {
+			t.Errorf("no key %q", k.key)
+		}
+	}
+}

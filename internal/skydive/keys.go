@@ -3,6 +3,7 @@ package skydive
 import (
 	"sort"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -242,4 +243,31 @@ func hotkeyChord(name string, keys []string) (chord, bool) {
 		c.key = foldKey(p)
 	}
 	return c, c.key != ""
+}
+
+// keystroke is one key's press while text is typed: a key by its name, or a
+// character, in UTF-16.
+type keystroke struct {
+	key  string
+	text []uint16
+}
+
+// keystrokes are the presses that type text, one for each character: an event
+// can hold more, but an app that reads its keys one by one, as Calculator
+// does, takes the first of them and drops the rest. A new line and a tab
+// are their keys, which is what an app looks for.
+func keystrokes(text string) []keystroke {
+	var out []keystroke
+	for _, r := range text {
+		switch r {
+		case '\r':
+		case '\n':
+			out = append(out, keystroke{key: "return"})
+		case '\t':
+			out = append(out, keystroke{key: "tab"})
+		default:
+			out = append(out, keystroke{text: utf16.AppendRune(nil, r)})
+		}
+	}
+	return out
 }
