@@ -148,13 +148,15 @@ func TestAddPastALaggingMirror(t *testing.T) {
 	b, _ := os.ReadFile(log)
 	var from []string
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if strings.HasPrefix(l, "add ") {
-			_, r, _ := strings.Cut(l, " registry=")
-			from = append(from, r)
+		if what, r, ok := strings.Cut(l, " registry="); ok {
+			what, _, _ = strings.Cut(what, "add ")
+			from = append(from, what+r)
 		}
 	}
-	if !slices.Equal(from, []string{source.NPMMirror + "/", npmDefault + "/"}) {
-		t.Fatalf("added from %q, want the mirror and then npm's own", from)
+	// the add in plugins/ is of the registry it was had from, or Bun
+	// wouldn't find it in its cache
+	if want := []string{"fetch: " + source.NPMMirror + "/", "fetch: " + npmDefault + "/", npmDefault + "/"}; !slices.Equal(from, want) {
+		t.Fatalf("added from %q, want the mirror and then npm's own: %q", from, want)
 	}
 	// a registry of the user's own is never put aside
 	t.Setenv("NPM_CONFIG_REGISTRY", "https://npm.example/")

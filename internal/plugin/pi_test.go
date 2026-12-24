@@ -603,6 +603,9 @@ func TestEnsurePi(t *testing.T) {
 	var ran [][]string
 	orig := bunCommand
 	bunCommand = func(ctx context.Context, bun, dir string, args ...string) *exec.Cmd {
+		if strings.HasPrefix(filepath.Base(dir), fetchPrefix) {
+			return exec.CommandContext(ctx, self, "-test.run=^$") // fetched first (fetchFirst)
+		}
 		ran = append(ran, args)
 		if dir != Dir() {
 			t.Errorf("bun ran in %s, not the plugins folder", dir)

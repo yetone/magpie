@@ -20,8 +20,13 @@ func installCacheDir() string {
 // plugin an update ever fetched stayed, 131 of them and growing by one
 // with each release of a moved subscription's plugin (#1988). What is
 // installed is a copy, so a version taken out is only fetched again if it
-// is asked for again. installMu held.
+// is asked for again. While another install has a package there that isn't
+// in plugins/ yet, all of it stays (cacheUse). installMu held.
 func pruneInstallCache() {
+	if !cacheUse.TryLock() {
+		return
+	}
+	defer cacheUse.Unlock()
 	root := installCacheDir()
 	tops, err := os.ReadDir(root)
 	if err != nil {
@@ -80,7 +85,12 @@ func pruneCached(dir, scope string, ents []os.DirEntry) {
 // it isn't there. known is false when that can't be told (a read or parse
 // that failed): its versions stay then.
 func installedVersion(pkg string) (version string, known bool) {
-	b, err := os.ReadFile(filepath.Join(Dir(), "node_modules", filepath.FromSlash(pkg), "package.json"))
+	return versionAt(filepath.Join(Dir(), "node_modules", filepath.FromSlash(pkg)))
+}
+
+// versionAt is installedVersion of the package at the folder dir.
+func versionAt(dir string) (version string, known bool) {
+	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if os.IsNotExist(err) {
 		return "", true
 	}

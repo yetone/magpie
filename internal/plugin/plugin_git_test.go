@@ -3,6 +3,7 @@ package plugin
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha512"
@@ -68,8 +69,14 @@ func TestIsGit(t *testing.T) {
 // update and remove as bun does them — a git spec fetched from local
 // repositories ($MAGPIE_FAKE_GITHUB/owner/repo.git for GitHub's), and, like
 // bun, keeping the commit its lock has when a spec is added again; an npm
-// one put at node_modules/<its name>, at the version its spec names.
+// one put at node_modules/<its name>, at the version its spec names. A
+// fetch before the install (fetchFirst) is logged as "fetch: …", and
+// --offline has an npm spec only once it was had online ($MAGPIE_BUN's
+// version, that decides on the flag, is BunVersion for this binary).
 func init() {
+	if self, err := os.Executable(); err == nil {
+		envBunVersion[self] = BunVersion
+	}
 	if os.Getenv("MAGPIE_FAKE_BUN") == "1" {
 		if err := fakeBun(os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "fake bun:", err)
@@ -80,8 +87,23 @@ func init() {
 }
 
 func fakeBun(args []string) error {
+	cwd, _ := os.Getwd()
+	alone := strings.HasPrefix(filepath.Base(cwd), fetchPrefix)
+	offline := slices.Contains(args, "--offline")
+	raw := strings.Join(args, " ")
+	if alone {
+		raw = "fetch: " + raw
+	}
+	if f, err := os.OpenFile(os.Getenv("MAGPIE_FAKE_BUN_LOG")+".all", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintln(f, raw)
+		f.Close()
+	}
+	args = slices.DeleteFunc(args, func(a string) bool { return a == "--offline" })
 	if f, err := os.OpenFile(os.Getenv("MAGPIE_FAKE_BUN_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 		line := strings.Join(args, " ")
+		if alone {
+			line = "fetch: " + line
+		}
 		if os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS") != "" {
 			// where it was told to install from
 			line += " registry=" + os.Getenv("BUN_CONFIG_REGISTRY")
@@ -119,10 +141,21 @@ func fakeBun(args []string) error {
 				return nil // as bun: the lock's commit stays
 			}
 		}
+		// what was had online before, as Bun's cache holds it; Bun 1.5.0's
+		// words for what it hasn't
+		if npm := !IsPath(spec) && !IsGit(spec); npm && offline {
+			if v, ok := fakeCache()[spec]; !ok || os.Getenv("MAGPIE_FAKE_BUN_OFFLINE_FAILS") != "" {
+				fmt.Println("bun add v1.5.0 (fake)")
+				fmt.Printf("error: --offline: no cached manifest for %q (run once online, or use --prefer-offline)\n", Name(spec))
+				return errors.New("exit 1")
+			} else if v != "" {
+				os.Setenv("MAGPIE_FAKE_BUN_LATEST", cmp.Or(os.Getenv("MAGPIE_FAKE_BUN_OFFLINE_OLD"), v))
+			}
+		}
 		// a manifest download the registry closed the connection on, as
 		// Bun 1.4.2 says it: nothing written ($MAGPIE_FAKE_BUN_CUT: a file
 		// holding how many adds of an npm package it cuts; plugins#2263)
-		if f := os.Getenv("MAGPIE_FAKE_BUN_CUT"); f != "" && !IsPath(spec) && !IsGit(spec) {
+		if f := os.Getenv("MAGPIE_FAKE_BUN_CUT"); f != "" && !offline && !IsPath(spec) && !IsGit(spec) {
 			b, _ := os.ReadFile(f)
 			if n, _ := strconv.Atoi(strings.TrimSpace(string(b))); n > 0 {
 				if err := os.WriteFile(f, []byte(strconv.Itoa(n-1)), 0o644); err != nil {
@@ -137,7 +170,7 @@ func fakeBun(args []string) error {
 		}
 		// a version npmmirror hasn't copied yet, asked of it, as Bun 1.4.5
 		// says it: nothing written
-		if v := os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS"); v != "" && strings.HasSuffix(spec, "@"+v) &&
+		if v := os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS"); v != "" && !offline && strings.HasSuffix(spec, "@"+v) &&
 			strings.Contains(os.Getenv("BUN_CONFIG_REGISTRY"), "npmmirror") {
 			fmt.Println("bun add v1.4.5 (1e4d3b63)")
 			fmt.Println("Resolving dependencies")
@@ -157,6 +190,10 @@ func fakeBun(args []string) error {
 		// copied as Bun 1.4.4 copies it, from its install cache's entry
 		// for the tarball, which it trusts whole once it is there
 		if IsPath(spec) && strings.HasSuffix(spec, ".tgz") {
+			if alone { // no file of a copy is held open there, nor lost
+				os.Unsetenv("MAGPIE_FAKE_BUN_HELD")
+				os.Unsetenv("MAGPIE_FAKE_BUN_LOSE")
+			}
 			name, held, err := fakeDistAdd(spec)
 			if err != nil {
 				return err
@@ -193,6 +230,14 @@ func fakeBun(args []string) error {
 				return err
 			}
 			deps[name] = spec
+			if !offline {
+				c := fakeCache()
+				c[spec] = v
+				b, _ := json.Marshal(c)
+				if err := os.WriteFile(os.Getenv("BUN_INSTALL_CACHE_DIR")+"-had.json", b, 0o644); err != nil {
+					return err
+				}
+			}
 			break
 		}
 		name, commit, err := fakeFetch(spec)
@@ -253,6 +298,15 @@ func fakeBun(args []string) error {
 		return errors.New("exit 1")
 	}
 	return nil
+}
+
+// fakeCache is the version of each npm spec the fake bun had online.
+func fakeCache() map[string]string {
+	had := map[string]string{}
+	if b, err := os.ReadFile(os.Getenv("BUN_INSTALL_CACHE_DIR") + "-had.json"); err == nil {
+		_ = json.Unmarshal(b, &had)
+	}
+	return had
 }
 
 // fakeDistAdd puts the package in the tarball at path into node_modules

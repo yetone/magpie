@@ -179,13 +179,8 @@ func GitCommit(spec string) string {
 	if name == spec {
 		return ""
 	}
-	// what bun wrote beside the package it installed: owner-repo-<sha>
-	// for GitHub's, <sha> for one it cloned
-	if b, err := os.ReadFile(filepath.Join(Target(spec), ".bun-tag")); err == nil {
-		tag := strings.TrimSpace(string(b))
-		if c := tag[strings.LastIndex(tag, "-")+1:]; hexSHA.MatchString(c) {
-			return c
-		}
+	if c := tagCommit(Target(spec)); c != "" {
+		return c
 	}
 	// else bun.lock's: "<name>": ["<name>@<resolved>#<sha>", …]
 	if b, err := os.ReadFile(filepath.Join(Dir(), "bun.lock")); err == nil {
@@ -193,6 +188,21 @@ func GitCommit(spec string) string {
 		if m := re.FindSubmatch(b); m != nil {
 			return string(m[1])
 		}
+	}
+	return ""
+}
+
+// tagCommit is the commit bun wrote beside the git package it installed at
+// dir: owner-repo-<sha> for GitHub's, <sha> for one it cloned; "" when it
+// wrote none.
+func tagCommit(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, ".bun-tag"))
+	if err != nil {
+		return ""
+	}
+	tag := strings.TrimSpace(string(b))
+	if c := tag[strings.LastIndex(tag, "-")+1:]; hexSHA.MatchString(c) {
+		return c
 	}
 	return ""
 }

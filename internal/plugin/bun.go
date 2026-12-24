@@ -469,6 +469,7 @@ func getURLOnce(ctx context.Context, url string, limit int64, mirror bool, to io
 // where bun wouldn't find it itself (registryEnv): one set in magpie, the
 // login shell's, or npm's registry in China with the 「国内镜像」 switch on
 // (its packages are npm's own, checked against the integrity npm gave).
+// One that downloads gives up on a server that says nothing (silenceEnv).
 var bunCommand = func(ctx context.Context, bun, dir string, args ...string) *exec.Cmd {
 	cmd := command(ctx, bun, args...)
 	cmd.Dir = dir
@@ -478,6 +479,8 @@ var bunCommand = func(ctx context.Context, bun, dir string, args ...string) *exe
 	e := dlEnv()
 	if len(args) > 0 && args[0] == "run" {
 		e = env()
+	} else {
+		e = append(e, silenceEnv(e)...)
 	}
 	cmd.Env = append(netproxy.EnvForBun(e), "BUN_INSTALL_CACHE_DIR="+installCacheDir())
 	cmd.Env = append(cmd.Env, caEnv(cmd.Env, dir)...)

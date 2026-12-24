@@ -479,6 +479,7 @@ func InstallMissing(ctx context.Context) (int, error) {
 // Each look, and magpie's start, asks the malware advisories of every
 // npm plugin at its version installed first (CheckInstalled).
 func KeepUpdated(ctx context.Context) {
+	sweepFetches()
 	lookForMalware(ctx)
 	t := time.NewTimer(30 * time.Second)
 	defer t.Stop()
