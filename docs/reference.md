@@ -722,7 +722,8 @@ Magpie Image Recognition (*Library → MCP → Discover*, or
 such as GPT on a ChatGPT subscription in Codex, where a video dropped into
 the chat arrives as a path. The model calls it with that `path`, and
 optionally `start` and `end` in seconds and `fps`, and gets still frames with
-their times and the sound as WAV. One call returns at most 32 frames of up to
+their times and the sound as WAV. A picture that stays the same is given once,
+with until when. One call returns at most 32 frames of up to
 768 px, 60 seconds of sound and 8 MB, and says what it left out, so a model
 looks at the whole video first and then at a short part at a higher rate. The
 frames stay in the conversation and are sent again with each turn, so they

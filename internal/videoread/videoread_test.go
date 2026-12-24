@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"image"
 	"image/jpeg"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +23,10 @@ import (
 // frames a second, 8 seconds) and uneven.mp4 (frame k comes on at 0.02·k²
 // seconds) frame k has a white bar 4k pixels wide, so a picture says which
 // frame it is; even.mp4 is silent but for a tone from 2 to 3 seconds, and
-// late.mp4's sound track begins, with its tone, at 1.5.
+// late.mp4's sound track begins, with its tone, at 1.5. still.mp4 is a
+// screen on which little happens: its clock goes from 12:04 to 12:05, in
+// letters 6 pixels high as they are read, at 3 seconds, and a caret 2 pixels
+// wide comes on at 5.
 
 // eachDecoder runs f with every decoder this machine has, each by itself:
 // macOS's own, and ffmpeg where it is installed.
@@ -132,6 +137,90 @@ func TestUnevenFramesKeepTheirTimes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// On a screen that stands still each picture is given once and says until
+// when, though the video's compression makes no two of its frames alike; and
+// the smallest thing that changes on it is a new picture.
+func TestSmallChangeIsNeverLeftOut(t *testing.T) {
+	eachDecoder(t, func(t *testing.T, decode maker) {
+		c := mustRead(t, clip(t, "still.mp4"), Ask{FPS: num(4)}, decode)
+		// how often the noise is over what still allows is the decoder's: such
+		// a picture is given again, but never kept over a change
+		var got [][2]float64
+		begins := map[float64]bool{}
+		for _, f := range c.Frames {
+			got, begins[f.At] = append(got, [2]float64{f.At, f.Still}), true
+		}
+		over := slices.ContainsFunc(got, func(p [2]float64) bool { return p[0] < 3 && p[1] >= 3 || p[0] < 5 && p[1] >= 5 })
+		if !begins[3] || !begins[5] || over || c.Repeated < 16 || len(c.Frames)+c.Repeated != 32 {
+			t.Fatalf("pictures at and until %v, %d repeated; want new ones at 3 and 5, and most of the 32 left out", got, c.Repeated)
+		}
+		alike := 0
+		all := mustRead(t, clip(t, "still.mp4"), Ask{Start: num(1), End: num(1.1), FPS: num(10)}, decode)
+		for at := 1.5; at < 3; at += 0.5 {
+			if one := mustRead(t, clip(t, "still.mp4"), Ask{Start: num(at), End: num(at + 0.1), FPS: num(10)}, decode); bytes.Equal(one.Frames[0].JPEG, all.Frames[0].JPEG) {
+				alike++
+			}
+		}
+		if alike == 3 {
+			t.Error("the clip's frames are the same bytes: it has no noise to tell from a change")
+		}
+	})
+}
+
+// One block of one component is enough for another picture, wherever it is,
+// at an edge that isn't a whole block too; noise all over isn't.
+func TestStill(t *testing.T) {
+	pic := func(w, h int, noise int, set func(*image.YCbCr)) []plane {
+		m := image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420)
+		for i := range m.Y {
+			m.Y[i] = byte(120 + noise*(i%2*2-1))
+		}
+		for i := range m.Cb {
+			m.Cb[i], m.Cr[i] = 128, 128
+		}
+		if set != nil {
+			set(m)
+		}
+		return split(m)
+	}
+	block := func(plane func(*image.YCbCr) ([]byte, int), x, y, n int, by byte) func(*image.YCbCr) {
+		return func(m *image.YCbCr) {
+			pix, stride := plane(m)
+			for r := y; r < y+n; r++ {
+				for c := x; c < x+n; c++ {
+					pix[r*stride+c] += by
+				}
+			}
+		}
+	}
+	y := func(m *image.YCbCr) ([]byte, int) { return m.Y, m.YStride }
+	cr := func(m *image.YCbCr) ([]byte, int) { return m.Cr, m.CStride }
+	plain := pic(50, 30, 0, nil)
+	for name, c := range map[string]struct {
+		other []plane
+		same  bool
+	}{
+		"itself":               {plain, true},
+		"noise all over":       {pic(50, 30, 4, nil), true},
+		"a block":              {pic(50, 30, 0, block(y, 20, 12, 4, 6)), false},
+		"the last corner":      {pic(50, 30, 0, block(y, 47, 27, 3, 40)), false},
+		"a block's colour":     {pic(50, 30, 0, block(cr, 8, 4, 4, 5)), false},
+		"another size":         {pic(50, 32, 0, nil), false},
+		"one not decodable":    {planes([]byte("no JPEG")), false},
+		"smaller than a block": {pic(3, 2, 0, nil), false},
+	} {
+		if got := still(plain, c.other); got != c.same {
+			t.Errorf("%s: the same %v, want %v", name, got, c.same)
+		}
+	}
+	if small := pic(3, 2, 0, nil); !still(small, small) || still(small, pic(3, 2, 0, block(y, 0, 0, 1, 90))) {
+		t.Error("a picture smaller than a block")
+	}
+	if none := planes(nil); still(none, none) {
+		t.Error("two that can't be decoded are the same")
+	}
 }
 
 func TestPictureIsTurnedAndMadeSmaller(t *testing.T) {
@@ -712,5 +801,36 @@ func TestTracksOfAFile(t *testing.T) {
 		if sound != x.want {
 			t.Errorf("%s: sound %v", name, sound)
 		}
+	}
+}
+
+// A picture that changes a little at a time is compared with the one given,
+// not with the one before it, or no step of it would ever be a change. And
+// after one that couldn't be decoded the next is given, whatever it shows.
+func TestSlowChangeIsSeen(t *testing.T) {
+	grey := func(v byte) []byte {
+		m := image.NewGray(image.Rect(0, 0, 16, 16))
+		for i := range m.Pix {
+			m.Pix[i] = v
+		}
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, m, &jpeg.Options{Quality: 100}); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	var times []float64
+	var frames []Frame
+	for i, b := range [][]byte{grey(100), grey(102), grey(104), grey(106), grey(108), nil, grey(108)} {
+		times, frames = append(times, float64(i)), append(frames, Frame{At: float64(i), JPEG: b})
+	}
+	c := &Clip{Got: Range{To: 7, FPS: 1}}
+	c.fit(times, frames, nil)
+	var got [][2]float64
+	for _, f := range c.Frames {
+		got = append(got, [2]float64{f.At, f.Still})
+	}
+	if want := [][2]float64{{0, 2}, {3, 4}, {6, 0}}; !slices.Equal(got, want) || c.Repeated != 3 || c.Missing != 1 {
+		t.Errorf("pictures at and until %v, %d repeated, %d missing; want %v, 3 and 1", got, c.Repeated, c.Missing, want)
 	}
 }

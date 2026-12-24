@@ -5442,7 +5442,19 @@ a prompt, and Codex's own `video_read` is still relayed as it was sent.
   model that alone when it is there. The text says that the sound may not
   have arrived, since some apps and models drop audio, so a model doesn't
   tell of what it never heard.
-- **Limits of one call:** 32 frames, 768 px on the longer side, 60 s of sound
+- **A picture is given once.** A frame that shows what the last one given does
+  is left out, and that one's label says until when it held (`Frame 3:
+  12.000 s, still the same at 19.000 s`), so a recording of a screen on which
+  little happens costs a few pictures and not 32. Two frames show the same
+  when no block of 4 by 4 pixels differs by more than a little
+  ([`still.go`](../../internal/videoread/still.go) has how much, and what it
+  was measured on): one digit, a caret or the pointer makes a new picture, and
+  an average over the whole picture is never used, which would hide them.
+  Where the compression's noise is more than that the picture is given again,
+  about one in four of those that stand still. What the compression itself has
+  all but wiped out isn't seen. Covered by `TestSmallChangeIsNeverLeftOut`,
+  `TestStill` and `TestSlowChangeIsSeen`.
+- **Limits of one call:** 32 times looked at, 768 px on the longer side, 60 s of sound
   and 8 MB as base64 (the constants of
   [`internal/videoread`](../../internal/videoread/videoread.go)). A call cut
   short by one says the range and rate it did return and how to ask for the

@@ -355,14 +355,14 @@ func TestVideoSays(t *testing.T) {
 	}{
 		"all of it": {one(func(c *videoread.Clip) {}),
 			[]string{"90.000 s long, 1280x720", "10.000 s to 40.000 s at 4 frames a second, 1 frames", "sound from 10.000 s to 40.000 s", "may not have reached you"},
-			[]string{"not all that was asked for", "call again", "no sound track", "HDR", "decoded", "isn't repeated"}},
+			[]string{"until when", "not all that was asked for", "call again", "no sound track", "HDR", "decoded", "isn't repeated"}},
 		"too many frames": {one(func(c *videoread.Clip) { c.Got.To, c.SoundTo, c.Cut = 18, 18, videoread.CutFrames }),
-			[]string{"10.000 s to 18.000 s at 4 frames a second", "not all that was asked for (10.000 s to 40.000 s)", "at most 32 frames", "start=18 end=40 fps=4", "sound from 10.000 s to 18.000 s"}, nil},
+			[]string{"10.000 s to 18.000 s at 4 frames a second", "not all that was asked for (10.000 s to 40.000 s)", "no more than 32 times", "start=18 end=40 fps=4", "sound from 10.000 s to 18.000 s"}, nil},
 		"too many bytes": {one(func(c *videoread.Clip) { c.Asked.To, c.Got.To, c.Cut = 90, 12.25, videoread.CutBytes }),
 			[]string{"at most 8 MB", "start=12.25 fps=4"}, []string{"end="}},
 		"too much sound": {one(func(c *videoread.Clip) { c.SoundCut = true }), []string{"at most 60 seconds of it"}, nil},
 		"some missing": {one(func(c *videoread.Clip) { c.Missing, c.Repeated, c.Washed = 2, 3, true }),
-			[]string{"3 of the times read show the same picture", "2 of the pictures couldn't be decoded", "HDR"}, []string{"ffmpeg"}},
+			[]string{"3 of the times read show the same as the frame before", "2 of the pictures couldn't be decoded", "HDR"}, []string{"ffmpeg"}},
 		"no sound track":      {one(func(c *videoread.Clip) { c.HasSound, c.WAV = false, nil }), []string{"with no sound track"}, []string{"may not have reached you", "in this range"}},
 		"none in this range":  {one(func(c *videoread.Clip) { c.WAV = nil }), []string{"no sound in this range"}, []string{"may not have reached you"}},
 		"sound not decodable": {one(func(c *videoread.Clip) { c.WAV, c.SoundLost = nil, "no such codec" }), []string{"couldn't be decoded (no such codec)", "don't describe it"}, []string{"may not have reached you", "ffmpeg"}},
@@ -385,5 +385,19 @@ func TestVideoSays(t *testing.T) {
 		if audio := strings.Contains(string(mustJSON(videoContent(c.clip))), "audio/wav"); audio != (len(c.clip.WAV) > 0) {
 			t.Errorf("%s: an audio block %v", name, audio)
 		}
+	}
+}
+
+// A frame that stood for a while says so in its label, beside its picture.
+func TestVideoLabelsSayUntilWhen(t *testing.T) {
+	out := videoContent(&videoread.Clip{Frames: []videoread.Frame{{At: 0, Still: 11}, {At: 12}}})
+	var got []string
+	for _, c := range out[1:] {
+		if s, ok := c.(map[string]any)["text"].(string); ok {
+			got = append(got, s)
+		}
+	}
+	if want := []string{"Frame 1: 0.000 s, still the same at 11.000 s", "Frame 2: 12.000 s"}; !slices.Equal(got, want) {
+		t.Errorf("labels %q, want %q", got, want)
 	}
 }

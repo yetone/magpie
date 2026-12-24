@@ -59,8 +59,9 @@ type Ask struct{ Start, End, FPS *float64 }
 
 // Frame is one picture: a JPEG, and when in the video it comes on screen.
 type Frame struct {
-	At   float64
-	JPEG []byte
+	At    float64
+	JPEG  []byte
+	Still float64 // the last time read after it that shows the same; 0 with none
 }
 
 // Clip is what was read.
@@ -73,7 +74,7 @@ type Clip struct {
 	Got       Range // what Frames cover
 	Frames    []Frame
 	Missing   int     // times whose picture couldn't be decoded
-	Repeated  int     // times that show the frame before them again
+	Repeated  int     // times that show what the frame before them does, and are left out
 	Cut       Cut     // why Got is less than Asked
 	WAV       []byte  // the sound from Got.From on, 16 kHz mono; nil without
 	SoundTo   float64 // where WAV ends
@@ -298,35 +299,43 @@ func plan(ask Ask, duration float64) (Range, []float64, Cut) {
 }
 
 // fit keeps the frames from the first on, and the sound beside them, that
-// are within MaxBytes, and says where that ended.
+// are within MaxBytes, and says where that ended. A frame that shows what
+// the last one kept does is not kept: that one is told it was still there.
+// It is compared with the one kept and not with the one before it, so what
+// changes slowly is seen once it has changed enough.
 func (c *Clip) fit(times []float64, frames []Frame, pcm []byte) {
 	sound := func(to float64) int { // bytes of pcm up to to
 		return min(len(pcm), int((to-c.Got.From)*soundRate)*2)
 	}
-	size, n, to := 0, 0, c.Got.To
+	size, last := 0, []plane(nil)
 	for i, f := range frames {
 		until := c.Got.To
 		if i+1 < len(times) {
 			until = times[i+1]
 		}
-		size += base64.StdEncoding.EncodedLen(len(f.JPEG))
+		n, same := len(c.Frames), false
+		var now []plane
+		if f.JPEG != nil {
+			now = planes(f.JPEG)
+			// after one that couldn't be decoded, nobody knows
+			same = n > 0 && (f.At == c.Frames[n-1].At || still(last, now))
+		}
+		if f.JPEG != nil && !same {
+			size += base64.StdEncoding.EncodedLen(len(f.JPEG))
+		}
 		if wav := base64.StdEncoding.EncodedLen(wavHeader + sound(until)); i > 0 && size+wav > MaxBytes {
+			c.Cut, c.Got.To = CutBytes, times[i]
 			break
 		}
-		n, to = i+1, until
-	}
-	if n < len(frames) {
-		c.Cut, c.Got.To = CutBytes, to
-	}
-	last := math.Inf(-1)
-	for _, f := range frames[:n] {
 		switch {
 		case f.JPEG == nil:
 			c.Missing++
-		case f.At == last:
+			last = nil
+		case same:
 			c.Repeated++
+			c.Frames[n-1].Still = times[i]
 		default:
-			c.Frames, last = append(c.Frames, f), f.At
+			c.Frames, last = append(c.Frames, f), now
 		}
 	}
 	if pcm = pcm[:sound(c.Got.To)]; len(pcm) > 0 {
