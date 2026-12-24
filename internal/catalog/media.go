@@ -110,6 +110,33 @@ func (p MediaPrice) Cost(use MediaUse) (float64, bool) {
 	return total, true
 }
 
+// chiefParts are the parts a media model is chiefly billed by, the first
+// one it has its own: an image or a video by what it makes, a
+// transcription by the audio it hears, speech by the text it reads, else by
+// the audio it makes. A price of the prompt beside it is small.
+var chiefParts = []string{
+	MediaPart("image", "output", UnitImage), MediaPart("image", "output", "megapixel"), MediaPart("image", "output", UnitToken),
+	MediaPart("video", "output", UnitSecond), MediaPart("video", "output", UnitToken),
+	MediaPart("audio", "input", UnitSecond), MediaPart("audio", "input", UnitToken),
+	MediaPart("text", "input", UnitCharacter),
+	MediaPart("audio", "output", UnitSecond), MediaPart("audio", "output", UnitToken),
+	MediaPart("text", "input", UnitToken),
+}
+
+// Chief is the part of p a call is chiefly billed by (chiefParts) and its
+// price: USD a unit, a million of them for tokens and characters, at no
+// resolution named. False when it is priced by none of those.
+func (p MediaPrice) Chief() (part string, price float64, ok bool) {
+	for _, k := range chiefParts {
+		for _, x := range p.parts {
+			if x.key == k {
+				return k, x.price, true
+			}
+		}
+	}
+	return "", 0, false
+}
+
 // mediaPriceOf is a v2 media model's price, false when it has none: no
 // cost at all, or a part without a price.
 func mediaPriceOf(m v2Model) (MediaPrice, bool) {

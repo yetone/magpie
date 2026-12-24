@@ -2840,20 +2840,29 @@ each of these groups ordered by the share used.
   one out at its hours, or only once it has used so many tokens in them
   (`after=100m`). The Routing page says why the first went first:
   "costs least on Ollama now — $0.150 in, $0.600 out a million tokens".
+  Images, videos, speech and transcriptions go by what their vendors bill
+  for: an image, a second, a minute, a million characters; embeddings and
+  rerank by the token. Free ones go first and one with no known price
+  last; when those between are billed by different units, they keep the
+  list order. The group's preview shows each one's price.
 - **Free quota by expiry** (routing groups only): the accounts on a free
   plan, or whose model costs nothing there, go first, the one whose free
   quota is lost soonest first: at its next reset, or when its credits
   expire if sooner. For an account that also has weekly or monthly quota,
   its 5-hour reset doesn't count. A paid one takes requests only when no
-  free one has quota left, the paid as Quota first orders them.
+  free one has quota left, the paid as Quota first orders them. An image,
+  video, speech, transcription, embedding or rerank model counts as free
+  only where its provider or you say so: a public list's price of 0 is as
+  often one it lacks.
 - **Free, then cheapest** (routing groups only): the accounts on a free
   plan, or whose model costs nothing there, go first, the one whose free
   quota is lost soonest first, as Free quota by expiry tells it. Once no
   free one has quota left, the member whose model costs least now goes
   first, priced as Cheapest first prices it; of those that cost the same,
   the one whose allowance is lost soonest. One with no known price goes
-  after every priced one, and a used-up one last. The Routing page says
-  why the first went first:
+  after every priced one, and a used-up one last. Of images, videos and
+  the like billed by different units, the one whose allowance is lost
+  soonest goes first. The Routing page says why the first went first:
   "its free quota is lost soonest, in 1d 2h", or "costs least on relay now
   — $0.500 in, $1.000 out a million tokens".
 - **Small context first** (routing groups only): each request goes to the
@@ -2894,7 +2903,7 @@ counts depends on the routing:
 | Least used first | Only between accounts with the same share used and the same tokens sent lately. |
 | Use before expiry | Only between accounts in the same pace band that magpie sent the same tokens lately, in practice none since magpie started. |
 | Speed first | Only between those within a tenth of each other's speed, and among those not measured lately. |
-| Cheapest first | Only between those that cost the same now, and among those with no known price. |
+| Cheapest first | Only between those that cost the same now, or are billed by different units (an image, a megapixel), and among those with no known price. |
 | Free, then cheapest | Only between those whose quota is lost in the same hour, and among those that tell no such time or have no known price. |
 | Small context first | Only between those whose context windows are the same size, after Quota first's order, and among those whose window isn't known. |
 

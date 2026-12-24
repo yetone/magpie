@@ -360,6 +360,13 @@ type SeatPrice struct {
 	Output    float64 `json:"output"`
 	CacheRead float64 `json:"cacheRead,omitempty"`
 	Peak      bool    `json:"peak,omitempty"`
+	// a media request's: Each is a Unit's price ("image", "megapixel",
+	// "second", "minute", or a million "character"s or "token"s) when it
+	// isn't priced by the token of text, Free when its model is said to
+	// cost nothing there
+	Unit string  `json:"unit,omitempty"`
+	Each float64 `json:"each,omitempty"`
+	Free bool    `json:"free,omitempty"`
 }
 
 // Weighed is one account or key as routing weighed it.
@@ -862,7 +869,7 @@ func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from 
 		w.LateTTFT, w.LateTPS = math.Round(sp[0]), math.Round(sp[1]*10)/10
 	}
 	if pr, ok := wg.price[c.restID()]; ok {
-		w.Price = &SeatPrice{Input: pr.in, Output: pr.out, CacheRead: pr.cache, Peak: pr.peak}
+		w.Price = pr.tell()
 	}
 	if n, ok := wg.window[c.restID()]; ok {
 		w.Context = n

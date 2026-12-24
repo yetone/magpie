@@ -86,11 +86,15 @@ const hintOf = (ed) => ed.locator(".rt-gplan").locator("xpath=preceding-sibling:
 const HINT = {
   usage: "Least used first: the account or key with the most of its allowance left goes first.",
   fast: "Speed first: the member that answered fastest lately goes first, by its time to the first token and how fast it writes, each of its accounts or keys weighed on its own; those within a tenth keep their listed order, and one not measured lately gets one request in five, so it is measured again.",
+  cheap: "Cheapest first: the member whose model costs least now goes first, by its price a million tokens in and out at this hour — so a model billed double in its vendor's peak hours, as DeepSeek's own API and Ollama Cloud's DeepSeek models are, goes behind a provider charging less then, and ahead of it off-peak. Those that cost the same keep their listed order; one with no known price goes last.",
+  "free-cheap": "Free, then cheapest: the accounts on a free plan, or whose model costs nothing there, go first, the one whose free quota is lost soonest first. Once no free one has quota left, the member whose model costs least now, by its price a million tokens in and out at this hour; of those that cost the same, the one whose quota renews or expires soonest. One with no known price goes after those that have one.",
 };
 const MEDIA_HINT = {
   usage: "Least used first: the one with the fewest requests lately goes first.",
   known: "Least used first: the account or key with the most of its allowance left goes first, then the one with the fewest requests lately.",
   fast: "Speed first: these models' speed isn't measured, so they keep the listed order.",
+  cheap: "Cheapest first: a free model goes first, then the lowest price per image, second or other unit; one with no known price goes last. Billed by different units, they keep the listed order.",
+  "free-cheap": "Free, then cheapest: the accounts on a free plan, or whose model costs nothing there, go first, the one whose free quota is lost soonest first. Then the lowest price per image, second or other unit; one with no known price goes last. Billed by different units, the one whose quota renews or expires soonest.",
 };
 const settled = (loc) => loc.evaluate((b) => Promise.all(b.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 
@@ -271,9 +275,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // (cheez_ai on X): Least used first by how many each answered lately, and
 // Speed first keeps the list's order, so no member is said to be measured
 // some day, as a chat's is.
+// Cheapest first shows what each is billed for, ranked or not
+const PRICED = [["image", 0.02], ["megapixel", 0.003], ["second", 0.05], ["minute", 0.006], ["character", 15], ["token", 40]];
+const EACH = { image: "{p} an image", megapixel: "{p} a megapixel", second: "{p} a second", minute: "{p} a minute", character: "{p} a million characters", token: "{p} a million tokens" };
+const LONG = { ...BIG, member: "siliconflow/FunAudioLLM/CosyVoice2-0.5B-Instruct-2512" };
 const VOICE = {
-  usage: { routing: "usage", media: true, rows: [{ ...SMALL, kind: "key", calls: 0 }, { ...SMALL, member: "c/small", id: "c", provider: "c", name: "Gamma", kind: "key", calls: 0.98 }, { ...BIG, member: "siliconflow/FunAudioLLM/CosyVoice2-0.5B-Instruct-2512", kind: "key", calls: 11.6 }] },
+  cheap: { routing: "cheap", media: true, rows: [...PRICED.map(([unit, each], i) => ({ ...(i % 2 ? SMALL : LONG), id: "k" + i, kind: "key", price: { input: 0, output: 0, unit, each } })), { ...LONG, id: "k6", kind: "key", price: { input: 0, output: 0, free: true } }, { ...SMALL, id: "k7", kind: "key" }] },
+  usage: { routing: "usage", media: true, rows: [{ ...SMALL, kind: "key", calls: 0 }, { ...SMALL, member: "c/small", id: "c", provider: "c", name: "Gamma", kind: "key", calls: 0.98 }, { ...LONG, kind: "key", calls: 11.6 }] },
   fast: { routing: "fast", media: true, rows: [BIG, SMALL] },
+  rotate: { routing: "rotate", media: true, rows: [SMALL, BIG] },
 };
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of LANGS) {
@@ -301,8 +311,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await settled(ed.locator(".rt-gplan"));
       };
       const facts = () => rows.locator("em").allTextContents();
-      // the saved plan is Beta first (Cheapest), so each pick is waited for
-      // by its own first row: Speed first's is Alpha
+      // a long name is cut, never the price or the count beside it
+      const cut = (sel) => rows.locator(sel).evaluateAll((l) => l.map((e) => e.scrollWidth > e.clientWidth + 1));
+      const prices = await facts();
+      assert.equal(prices.length, PRICED.length + 2);
+      for (const [i, [unit, each]] of PRICED.entries()) {
+        const p = await page.evaluate((each) => fmtCost({ cost: each }, "alpha"), each);
+        assert.ok(Number(p.replace(/[^0-9.]/g, "")) > 0, `${each} ${unit} reads ${p}`);
+        assert.equal(prices[i], await say(EACH[unit], { p }));
+        if (lang !== "en") assert.notEqual(prices[i], EACH[unit].replace("{p}", p));
+      }
+      assert.deepEqual(prices.slice(-2), [await say("free"), await say("no price known")]);
+      await inside(420, ...(await rows.all()), ...(await rows.locator("em").all()));
+      assert.deepEqual(await cut("em"), prices.map(() => false));
+      assert.equal((await cut(".mn"))[0], true);
+      assert.equal(await hintOf(ed).textContent(), await say(MEDIA_HINT.cheap));
+      if (lang !== "en") assert.notEqual(await say(MEDIA_HINT.cheap), MEDIA_HINT.cheap);
+      await inside(420, hintOf(ed));
+      // each pick is waited for by its own first row
+      await pick("rotate", "Beta \u00b7 small");
       await pick("fast", "Alpha \u00b7 big");
       assert.equal(posts.at(-1).routing, "fast");
       assert.deepEqual(await facts(), []);
@@ -315,8 +342,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await facts(), [await say("no requests lately"), await say("1 request lately"), await say("{n} requests lately", { n: 12 })]);
       if (lang !== "en") assert.notEqual(await say("{n} requests lately", { n: 12 }), "12 requests lately");
       await inside(420, ...(await rows.all()), ...(await rows.locator("em").all()));
-      // a long name is cut, never the count beside it
-      const cut = (sel) => rows.locator(sel).evaluateAll((l) => l.map((e) => e.scrollWidth > e.clientWidth + 1));
       assert.deepEqual(await cut("em"), [false, false, false]);
       assert.deepEqual(await cut(".mn"), [false, false, true]);
       assert.deepEqual(errors, []);
@@ -373,13 +398,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the card's menu tells each routing in the same words
       const titles = async (id) => {
         await page.locator(`.rt-group[data-id="${id}"] .rt-groute`).click();
-        const all = await page.evaluate((ks) => ks.map((k) => [...document.querySelectorAll("[title]")].some((e) => e.title === t(k))), [HINT.usage, HINT.fast, MEDIA_HINT.usage, MEDIA_HINT.known, MEDIA_HINT.fast]);
+        const all = await page.evaluate((ks) => ks.map((k) => [...document.querySelectorAll("[title]")].some((e) => e.title === t(k))), [HINT.usage, HINT.fast, HINT.cheap, HINT["free-cheap"], MEDIA_HINT.usage, MEDIA_HINT.known, MEDIA_HINT.fast, MEDIA_HINT.cheap, MEDIA_HINT["free-cheap"]]);
         await page.keyboard.press("Escape");
         return all;
       };
-      assert.deepEqual(await titles("voice"), [false, false, false, true, true]);
-      assert.deepEqual(await titles("both"), [true, true, false, false, false]);
-      assert.deepEqual(await titles("talk"), [true, true, false, false, false]);
+      assert.deepEqual(await titles("voice"), [false, false, false, false, false, true, true, true, true]);
+      assert.deepEqual(await titles("both"), [true, true, true, true, false, false, false, false, false]);
+      assert.deepEqual(await titles("talk"), [true, true, true, true, false, false, false, false, false]);
 
       // before the gateway's plan is in, the page's own look at the members
       let go;
@@ -395,6 +420,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       known = true;
       await pick(ed, "usage");
       await hint(ed, MEDIA_HINT.known);
+      for (const v of ["cheap", "free-cheap"]) {
+        await pick(ed, v);
+        await hint(ed, MEDIA_HINT[v]);
+      }
       // a routing with no words of its own for these keeps the usual ones
       await pick(ed, "order");
       await hint(ed, "In order: the first model until it can't answer, then the next — each over its own accounts or keys as its provider routes them.");
@@ -425,7 +454,7 @@ test("every word the preview says is in each language", async () => {
     "rate limited · back in {d}", "resting · back in {d}", "rate limited", "resting", "paused", "at its usage cap", "can't take it now", "usage not known",
     "{in} in, {out} out a million tokens", "no price known", "next turn", "{n} of requests", "free", "paid", "first token {s}s · {n} tokens/s", "first token {s}s",
     "not measured yet", "in use", "free quota lost in {d}", "{n} context", "{n} used", "{n} used · renews in {d}", "{n} tokens lately",
-    "{n} requests lately", "1 request lately", "no requests lately", ...Object.values(MEDIA_HINT)]) {
+    "{n} requests lately", "1 request lately", "no requests lately", ...Object.values(MEDIA_HINT), ...Object.values(EACH)]) {
     for (const lang of ["zh", "zh-TW", "ja", "de"]) assert.ok(strings[lang]?.[k], `${lang} lacks ${k}`);
   }
 });

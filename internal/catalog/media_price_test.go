@@ -112,6 +112,36 @@ func TestMediaPricedByTheirUnits(t *testing.T) {
 	}
 }
 
+// What a media model is chiefly billed by, which is what Cheapest first
+// compares: an image by the image or its tokens, a video by the second, a
+// transcription by the audio heard, speech by the characters read, not by
+// the text of a prompt priced beside them.
+func TestMediaChiefPart(t *testing.T) {
+	useMediaV2(t)
+	for _, c := range []struct {
+		provider, id, part string
+		price              float64
+	}{
+		{"openai", "whisper-1", "audio.input:second", 0.0001},
+		{"openai", "gpt-4o-transcribe", "audio.input", 2.5},
+		{"openai", "tts-1", "text.input:character", 15},
+		{"openai", "gpt-4o-mini-tts", "audio.output", 12},
+		{"openai", "gpt-image-2", "image.output", 30},
+		{"xai", "grok-imagine-image", "image.output:image", 0.02},
+		{"xai", "grok-imagine-video", "video.output:second", 0.05},
+		{"cloudflare-ai-gateway", "black-forest-labs/flux-2-flex", "image.output:megapixel", 0.05},
+	} {
+		p, ok := MediaPricedBy([]string{c.provider}, c.id)
+		if !ok {
+			t.Errorf("%s %s: no media price", c.provider, c.id)
+			continue
+		}
+		if part, price, ok := p.Chief(); !ok || part != c.part || math.Abs(price-c.price) > 1e-9 {
+			t.Errorf("%s %s is billed by %q at %v (%v), want %q at %v", c.provider, c.id, part, price, ok, c.part, c.price)
+		}
+	}
+}
+
 // Sync asks v2 for the media models too, and a v2 file kept before magpie
 // read them is fetched again at once, not a day later.
 func TestV2MediaKindsFetched(t *testing.T) {

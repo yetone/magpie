@@ -4191,9 +4191,34 @@ var priceClock = time.Now
 type seatPrice struct {
 	in, out, cache float64
 	peak           bool
+	// a media request's (provider.UnitPrice): by is what each is the price
+	// of when that isn't tokens of text, free when its model is said to
+	// cost nothing there
+	by   string
+	each float64
+	free bool
+}
+
+// tell is pr as the trace tells it.
+func (pr seatPrice) tell() *SeatPrice {
+	sp := &SeatPrice{Input: pr.in, Output: pr.out, CacheRead: pr.cache, Peak: pr.peak, Free: pr.free, Each: pr.each}
+	if pr.by != "" {
+		_, sp.Unit, _ = strings.Cut(pr.by, ":")
+		switch {
+		case sp.Unit == catalog.UnitToken:
+			sp.Unit = "token"
+		case sp.Unit == catalog.UnitSecond && strings.HasPrefix(pr.by, "audio."):
+			sp.Unit, sp.Each = "minute", pr.each*60 // as its vendors price it
+		}
+	}
+	return sp
 }
 
 func seatPriceOf(c candidate, set settings.Settings, at time.Time) (seatPrice, bool) {
+	if c.media {
+		u, ok := c.p.UnitPriceAt(set, c.model, at)
+		return seatPrice{in: u.In, out: u.Out, by: u.By, each: u.Price, free: u.Free}, ok
+	}
 	pr, ok := c.p.PriceAt(set, c.model, at)
 	if !ok {
 		return seatPrice{}, false
@@ -4201,6 +4226,28 @@ func seatPriceOf(c candidate, set settings.Settings, at time.Time) (seatPrice, b
 	peak := pr.Peak.At(at)
 	pr = pr.In(at)
 	return seatPrice{in: pr.Input, out: pr.Output, cache: pr.CacheRead, peak: peak}, true
+}
+
+// sameUnit is whether Cheapest can rank cs by their prices: always for a
+// chat, whose models are all priced by the token; for a media request only
+// when those that cost something are priced by the same thing
+// (seatPrice.by). One with no price known goes last either way.
+func sameUnit(cs []candidate, price map[string]seatPrice) bool {
+	by, some := "", false
+	for _, c := range cs {
+		if !c.media {
+			continue
+		}
+		pr, ok := price[c.restID()]
+		switch {
+		case !ok, pr.free:
+		case some && pr.by != by:
+			return false
+		default:
+			by, some = pr.by, true
+		}
+	}
+	return true
 }
 
 type allowanceKey struct {
@@ -4450,7 +4497,12 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		// reads each candidate's provider list (provider.FreeModel)
 		wg.free = map[string]bool{}
 		for i, c := range cs {
-			free := c.p.FreeModel(c.model)
+			free := false
+			if c.media {
+				free = c.p.FreeSaid(settings.Shared(), c.model)
+			} else {
+				free = c.p.FreeModel(c.model)
+			}
 			seats[i].Free, wg.free[c.rest] = free, free
 		}
 	}
@@ -4505,7 +4557,20 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 				continue
 			}
 			seats[i].Priced, seats[i].Cost, seats[i].CacheCost = true, pr.in+pr.out, pr.cache
+			if pr.by != "" {
+				seats[i].Cost = pr.each * 1e6 // a million, so a second's price isn't within Cheapest's hair of another's
+			}
 			wg.price[c.restID()] = pr
+		}
+		if !sameUnit(cs, wg.price) {
+			// an image's price and a million tokens' rank nothing: those
+			// that cost something count alike, after the free ones and
+			// before one with no price known
+			for i, c := range cs {
+				if seats[i].Priced && !wg.price[c.restID()].free {
+					seats[i].Cost, seats[i].CacheCost = 1, 0
+				}
+			}
 		}
 	}
 	if st.ByWindow {

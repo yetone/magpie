@@ -534,7 +534,20 @@ at the relay's own price × its group ratio × the top-up rate, as
 [providers-accounts](providers-accounts.md) has it, cheez_ai on X,
 `TestCheapestFirstOrdersARelayByItsReadPrice`) onto units that keep their own routing (`ownRouting` providers and
 nested groups) so their preview and trace rows carry their scaled price
-instead of reading unpriced. Rows that move slide to their new place.
+instead of reading unpriced. A media request (`candidate.media`,
+cheez_ai on X) is priced by `provider.UnitPriceAt`: what its model's vendor
+bills it for (`SeatPrice.Unit`: the chief part of models.dev's v2 price,
+`catalog.MediaPrice.Chief`, at the provider's rate) or its price a token,
+and free only when the provider or the user says so (`provider.FreeSaid`);
+a listed 0 is a price not known. One with no price known goes last, as a
+chat model does. `sameUnit` lets the price order the others only when those
+that aren't free are priced by one unit; else they count alike, so Cheapest
+keeps their list order and Free, then cheapest takes the one whose quota is
+lost soonest. The preview shows each price with its unit
+(`TestCheapestFirstRanksMediaByTheirUnit`,
+`TestFreeFirstTakesNoCatalogZeroForMedia`,
+`TestAMediaPriceNotKnownGoesLast`, `TestMediaPricesNotKnownAmongThemselves`,
+`TestMediaOfDifferentUnitsBeforeAPriceNotKnown`). Rows that move slide to their new place.
 `TestGroupPlan*`, `TestGroupPlanRoute`, `group-plan-preview.test.cjs`.
 
 ### A group's history

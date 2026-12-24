@@ -8960,12 +8960,14 @@ function routingPage(part) {
   };
   // a group no chat goes to is ordered by what is known of such requests
   // (GroupPlan.Media): their count, behind an account or key whose
-  // allowance is known, and no speed. known: such a one is first, or may
+  // allowance is known, no speed, and the price of what they make. known: such a one is first, or may
   // be. noChats is the page's own look at it, till the gateway's plan is in
   const MEDIA_HINT = {
     usage: "Least used first: the one with the fewest requests lately goes first.",
     known: "Least used first: the account or key with the most of its allowance left goes first, then the one with the fewest requests lately.",
     fast: "Speed first: these models' speed isn't measured, so they keep the listed order.",
+    cheap: "Cheapest first: a free model goes first, then the lowest price per image, second or other unit; one with no known price goes last. Billed by different units, they keep the listed order.",
+    "free-cheap": "Free, then cheapest: the accounts on a free plan, or whose model costs nothing there, go first, the one whose free quota is lost soonest first. Then the lowest price per image, second or other unit; one with no known price goes last. Billed by different units, the one whose quota renews or expires soonest.",
   };
   const noChats = (members, match, g) => !!members.length && !match?.length && members.every((x) => kindWord(x, g));
   const groupHint = (v, media, known) => {
@@ -11567,7 +11569,12 @@ function routingPage(part) {
       const d = inD(r.renews?.[0]);
       return d ? t("{n} used · renews in {d}", { n: pct(r.used), d }) : t("{n} used", { n: pct(r.used) });
     };
-    const price = () => r.price ? t("{in} in, {out} out a million tokens", { in: fmtCost({ cost: r.price.input }, r.provider), out: fmtCost({ cost: r.price.output }, r.provider) }) : t("no price known");
+    // a media request's by what its model is billed for (SeatPrice.Unit)
+    const EACH = { image: "{p} an image", megapixel: "{p} a megapixel", second: "{p} a second", minute: "{p} a minute", character: "{p} a million characters", token: "{p} a million tokens" };
+    const price = () => !r.price ? t("no price known") : r.price.free ? t("free")
+      : EACH[r.price.unit] ? t(EACH[r.price.unit], { p: fmtCost({ cost: r.price.each }, r.provider) })
+      : r.price.unit ? t("no price known")
+      : t("{in} in, {out} out a million tokens", { in: fmtCost({ cost: r.price.input }, r.provider), out: fmtCost({ cost: r.price.output }, r.provider) });
     switch (routing) {
       case "order": case "manual": return "";
       case "rotate": return i === 0 ? t("next turn") : "";
