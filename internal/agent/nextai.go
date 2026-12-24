@@ -112,13 +112,16 @@ func nextai(home, cfg string) *Agent {
 	// keyNew marks a config.json magpie made
 	keyNew := "nextai:" + path + ":new"
 	get := func(k string) (string, bool) { return edit.GetJSON(path, k) }
-	model := func() string {
-		m, _ := get("apiModel")
+	// modelIn is the model file has: the config, or a change being made to
+	// it (edit.Once)
+	modelIn := func(file string) string {
+		m, _ := edit.GetJSON(file, "apiModel")
 		if m == nextaiCustom {
-			m, _ = get("customModelName")
+			m, _ = edit.GetJSON(file, "customModelName")
 		}
 		return m
 	}
+	model := func() string { return modelIn(path) }
 	// on: magpie wrote the settings and NextAI is still on the OpenAI
 	// engine they are for. A model of the user's own that is spelled as
 	// one of magpie's (an OpenRouter "vendor/model") is theirs otherwise.
@@ -166,27 +169,31 @@ func nextai(home, cfg string) *Agent {
 				del = append(del, k)
 			}
 		}
-		if isFile(path) {
-			if len(set) > 0 {
-				if err := edit.SetJSON(path, set...); err != nil {
+		had := isFile(path)
+		if err := edit.Once(path, func(file string) error {
+			if had {
+				if len(set) > 0 {
+					if err := edit.SetJSON(file, set...); err != nil {
+						return err
+					}
+				}
+				if err := edit.DelJSON(file, del...); err != nil {
 					return err
 				}
 			}
-			if err := edit.DelJSON(path, del...); err != nil {
-				return err
-			}
-		}
-		if v != "" && v != model() {
-			if err := edit.SetJSON(path, edit.KV{Path: "apiModel", Value: v}); err != nil {
-				return err
-			}
-		}
-		if held[keyNew] != "" {
-			if raw, err := edit.Read(path); err == nil && len(gjson.ParseBytes(raw).Map()) == 0 {
-				if err := edit.Remove(path); err != nil {
+			if v != "" && v != modelIn(file) {
+				if err := edit.SetJSON(file, edit.KV{Path: "apiModel", Value: v}); err != nil {
 					return err
 				}
 			}
+			if held[keyNew] != "" {
+				if raw, err := edit.Read(file); err == nil && len(gjson.ParseBytes(raw).Map()) == 0 {
+					return edit.Remove(file)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 		forgetValues(held)
 		return nil

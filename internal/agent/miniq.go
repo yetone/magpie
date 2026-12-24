@@ -218,15 +218,17 @@ func miniqAt(at place) *Agent {
 		// none of theirs: miniQ goes back to its own default (settings.update
 		// can't take a provider out, so a running daemon keeps magpie's
 		// until it restarts, which Notice says)
-		if err := edit.DelJSON(path, "provider"); err != nil {
-			return err
-		}
-		if made {
-			if raw, err := edit.Read(path); err == nil && len(gjson.ParseBytes(raw).Map()) == 0 {
-				return edit.Remove(path)
+		return edit.Once(path, func(file string) error {
+			if err := edit.DelJSON(file, "provider"); err != nil {
+				return err
 			}
-		}
-		return nil
+			if made {
+				if raw, err := edit.Read(file); err == nil && len(gjson.ParseBytes(raw).Map()) == 0 {
+					return edit.Remove(file)
+				}
+			}
+			return nil
+		})
 	}
 	return atomic(&Agent{
 		ID: "miniq", Name: "miniQ", Icon: "miniq-color", Spelled: prefixed, NoNames: true,

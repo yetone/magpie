@@ -270,24 +270,6 @@ func penguinIn(at place) *Agent {
 			return wiringOff("PenguinHarness", path, func(k string) (string, bool) { v, ok := t[k]; return v, ok },
 				"base_url", at.v1(), "api_key", key())
 		},
-		// a file magpie made is taken away again once nothing is left in it
-		Restore: func() error {
-			if unstash(absentKey) != "1" {
-				return nil
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return nil
-			}
-			var now map[string]any
-			if edit.UnmarshalTOML(raw, &now) != nil || len(now) > 0 {
-				return nil
-			}
-			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			return nil
-		},
 		Fields: []Field{{
 			// default_model, as provider/model_id
 			Key: "model", Label: "model",
@@ -328,7 +310,8 @@ func penguinIn(at place) *Agent {
 						v = was
 					}
 				}
-				return edit.Once(path, func(file string) error {
+				made := unstashPeek(absentKey) == "1"
+				if err := edit.Once(path, func(file string) error {
 					if err := setRef(file, "default_model", v); err != nil {
 						return err
 					}
@@ -339,8 +322,21 @@ func penguinIn(at place) *Agent {
 							return err
 						}
 					}
-					return dropMagpie(file)
-				})
+					if err := dropMagpie(file); err != nil {
+						return err
+					}
+					// a file magpie made is taken away again once nothing
+					// is left in it
+					var left map[string]any
+					if raw, err := edit.Read(file); made && err == nil && edit.UnmarshalTOML(raw, &left) == nil && len(left) == 0 {
+						return edit.Remove(file)
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+				forget(absentKey)
+				return nil
 			},
 			Options: func(cur map[string]string) []Option {
 				return withVia(penguinOwnOptions(path, cur["model"]), "penguin", magpieID+"/")

@@ -290,16 +290,20 @@ func ccHaha(home string) *Agent {
 		if err != nil {
 			return err
 		}
-		if err := edit.WriteAtomic(path, out); err != nil {
+		// one write, or none where the file goes: emptied and then removed,
+		// it changes twice under a cc-haha that watches it
+		if err := edit.Once(path, func(file string) error {
+			if err := edit.WriteAtomic(file, out); err != nil {
+				return err
+			}
+			if madeFile && ccHahaEmpty(file) {
+				return edit.Remove(file)
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
-		if err := ccHahaSettingsOff(settings, curID); err != nil {
-			return err
-		}
-		if madeFile && ccHahaEmpty(path) {
-			return edit.Remove(path)
-		}
-		return nil
+		return ccHahaSettingsOff(settings, curID)
 	}
 	return atomic(&Agent{
 		ID: ccHahaID, Name: "cc-haha", Icon: "cc-haha",

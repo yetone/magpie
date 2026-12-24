@@ -163,19 +163,25 @@ func tuanjieCoworkAt(at place) *Agent {
 			return nil
 		}
 		ps, ms := rest(c, coworkProviders, "id"), rest(c, coworkModels, "providerId")
-		if err := edit.SetJSON(path, edit.KV{Path: coworkProviders, Value: ps}, edit.KV{Path: coworkModels, Value: ms}); err != nil {
-			return err
-		}
-		if !made || len(ps) > 0 || len(ms) > 0 {
+		return edit.Once(path, func(file string) error {
+			if err := edit.SetJSON(file, edit.KV{Path: coworkProviders, Value: ps}, edit.KV{Path: coworkModels, Value: ms}); err != nil {
+				return err
+			}
+			if !made || len(ps) > 0 || len(ms) > 0 {
+				return nil
+			}
+			raw, err := edit.Read(file)
+			if err != nil {
+				return err
+			}
+			left := gjson.ParseBytes(raw).Map()
+			delete(left, coworkProviders)
+			delete(left, coworkModels)
+			if len(left) == 0 {
+				return edit.Remove(file)
+			}
 			return nil
-		}
-		left := read().Map()
-		delete(left, coworkProviders)
-		delete(left, coworkModels)
-		if len(left) == 0 {
-			return edit.Remove(path)
-		}
-		return nil
+		})
 	}
 	return atomic(&Agent{
 		ID: id, Name: "Tuanjie Cowork", Icon: "tuanjie-cowork-color",

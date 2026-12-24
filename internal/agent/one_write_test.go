@@ -15,12 +15,12 @@ import (
 // severalWrites are the agents whose change is still several writes of one
 // file, to be made one with edit.Once (#11288). An agent comes off this
 // list with its fix, and none goes on it. Those marked so write the file
-// magpie made for them emptied, and then take it away.
+// magpie made for them emptied, which says what no file does, and then take
+// it away (beforeMagpie.restore, once Disconnect has set every field).
 var severalWrites = []string{
 	"ante",
 	"antigravity",
 	"bub",
-	"cc-haha", // emptied, then removed
 	"claude",
 	"claude-desktop",
 	"cline",
@@ -33,11 +33,9 @@ var severalWrites = []string{
 	"gemini",
 	"hermes",
 	"mimocode",
-	"miniq", // emptied, then removed
 	"morph",
 	"mothx",
-	"mu",                // emptied, then removed
-	"nextai-translator", // emptied, then removed
+	"mu", // emptied, then removed
 	"oi",
 	"omo", // emptied, then removed
 	"omp",
@@ -46,17 +44,14 @@ var severalWrites = []string{
 	"openmausbot",
 	"orca",
 	"paimon",
-	"penguin",     // emptied, then removed
 	"pi",          // emptied, then removed
 	"prime-agent", // emptied, then removed
 	"qoder",
 	"qoder-cn",
 	"qwen",
-	"raycast", // emptied, then removed
 	"reasonix",
 	"stepcode",
 	"t3code",
-	"tuanjie-cowork", // emptied, then removed
 	"zed",
 }
 

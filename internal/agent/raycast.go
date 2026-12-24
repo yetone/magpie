@@ -35,7 +35,6 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -255,26 +254,28 @@ func raycastUnwire(path string) error {
 	if !raycastWired(path) {
 		return nil
 	}
-	err := edit.EditYAMLNode(path, "providers", func(n *yaml.Node) (bool, bool) {
-		if n == nil || n.Kind != yaml.SequenceNode {
-			return false, false
+	return edit.Once(path, func(file string) error {
+		err := edit.EditYAMLNode(file, "providers", func(n *yaml.Node) (bool, bool) {
+			if n == nil || n.Kind != yaml.SequenceNode {
+				return false, false
+			}
+			i := raycastIndex(n)
+			if i < 0 {
+				return false, false
+			}
+			n.Content = slices.Delete(n.Content, i, i+1)
+			return true, len(n.Content) == 0
+		})
+		if err != nil {
+			return err
 		}
-		i := raycastIndex(n)
-		if i < 0 {
-			return false, false
+		// what deleting the list leaves of a file with nothing else: {}
+		var rest map[string]any
+		if b, err := edit.Read(file); err == nil && yaml.Unmarshal(b, &rest) == nil && len(rest) == 0 && !bytes.Contains(b, []byte("#")) {
+			return edit.Remove(file)
 		}
-		n.Content = slices.Delete(n.Content, i, i+1)
-		return true, len(n.Content) == 0
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	// what deleting the list leaves of a file with nothing else: {}
-	var rest map[string]any
-	if b, err := os.ReadFile(path); err == nil && yaml.Unmarshal(b, &rest) == nil && len(rest) == 0 && !bytes.Contains(b, []byte("#")) {
-		return os.Remove(path)
-	}
-	return nil
 }
 
 // mergeYAMLKept is want with each key of have that want lacks, mappings in
