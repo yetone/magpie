@@ -22,7 +22,7 @@ window.acctChipDot = (c, p, ref, id) => {
   const got = acctTests[p.id]?.[ref];
   if (!got || !(id in got)) return;
   c.append(el("span", dot(got[id])));
-  c.title = said(got[id]);
+  c.title = (c.title && id + "\n") + said(got[id]);
 };
 
 // testOnAccount asks id on ref alone, and says how it answered

@@ -89,8 +89,8 @@ window.addFormTest = async (draw, ids) => {
     r.results.forEach((x, i) => { got[ids[i]] = x; });
     if (ids.length === 1) {
       const x = r.results[0], api = x.protocol ? apiLabel(x.protocol) : "", took = ledTook(x.ms), model = ids[0], error = testSaid(x);
-      status(x.queued ? model + ": " + queuedSaid(x) : x.ok ? (api ? t("{model} answered via {api} in {took}", { model, api, took }) : t("{model} answered in {took}", { model, took }))
-        : api ? t("{model} didn't answer via {api}: {error}", { model, api, error }) : t("{model} didn't answer: {error}", { model, error }), x.queued ? "" : x.ok ? "ok" : "err");
+      status(x.queued ? model + ": " + queuedSaid(x) : x.ok ? t(api ? "{model} answered via {api} in {took}" : "{model} answered in {took}", { model, api, took })
+        : t(api ? "{model} didn't answer via {api}: {error}" : "{model} didn't answer: {error}", { model, api, error }), x.queued ? "" : x.ok ? "ok" : "err");
     } else testsSaid(ids, r.results);
   } catch (e) { for (const id of ids) delete got[id]; testErr(e); }
   if (draft === d) draw();
@@ -104,7 +104,7 @@ window.addTested = (c, id) => {
   const x = got[id];
   c.append(el("span", "tdot " + (!x ? "wait" : x.queued ? "queued" : x.ok ? "ok" : "bad")));
   const via = x?.protocol ? apiLabel(x.protocol) : "";
-  c.title = !x ? t("Testing…") : x.queued ? queuedSaid(x) : x.ok ? (via ? t("Answered via {api} in {took}", { api: via, took: ledTook(x.ms) }) : t("Answered in {took}", { took: ledTook(x.ms) })) : (via ? via + " · " : "") + testSaid(x);
+  c.title = (c.title && id + "\n") + (!x ? t("Testing…") : x.queued ? queuedSaid(x) : x.ok ? t(via ? "Answered via {api} in {took}" : "Answered in {took}", { api: via, took: ledTook(x.ms) }) : (via ? via + " · " : "") + testSaid(x));
 };
 
 // addChipMenu: a fetched model chip's right-click, as the editor's: test

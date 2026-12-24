@@ -17,7 +17,8 @@ window.retrievalField = function (p, inline) {
     if (!inline && self.mediaChips) return field(t(l), mediaChips("mchips apimodels", ids, "hiddenApiModels", { ...p, marksKinds: false }, names, kind), how);
     const d = el("div", "mchips still");
     d.append(...ids.map((id) => {
-      const c = el("span", "mchip", names?.[id] || id);
+      const c = el("span", "mchip");
+      c.append(el("span", "", names?.[id] || id));
       if (names?.[id]) c.title = id;
       return c;
     }));

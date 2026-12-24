@@ -87,16 +87,20 @@ const cutOf = (n, r) => {
 // title the app wrote itself is never touched (data-full-tip). Where the
 // app draws a tip of its own (data-own-tip: the context map's tiles say
 // their whole names in theirs) a title would show one over it, and a row
-// the card explains says the whole text in its card (cutOf). Here, not in
-// app.js, to keep the core's code in its budget.
+// the card explains says the whole text in its card (cutOf). Cut short in
+// a model's chip, whose title is its id, it says both, that title alone
+// where it has the text already; any other row's title stays out of it.
+// Here, not in app.js, to keep the core's code in its budget.
 document.addEventListener("mouseover", (e) => {
   let n = e.target instanceof Element && !e.target.closest("[data-own-tip]") ? e.target : null;
   for (let i = 0; n && i < 4 && getComputedStyle(n).textOverflow !== "ellipsis"; i++) n = n.parentElement;
   if (!n || getComputedStyle(n).textOverflow !== "ellipsis") return;
   const ours = n.hasAttribute("title") && n.getAttribute("title") === n.dataset.fullTip;
   if (n.hasAttribute("title") && !ours) return;
-  const full = n.textContent.replace(/\s+/g, " ").trim(), r = rowOf(n);
-  if (n.scrollWidth > n.clientWidth && full && !(r && hints(r).length)) {
+  const text = n.textContent.replace(/\s+/g, " ").trim(), r = rowOf(n);
+  const more = n.parentElement?.closest(".mchip")?.title || "";
+  const full = !more ? text : more.includes(text) ? "" : text + "\n" + more;
+  if (n.scrollWidth > n.clientWidth && full && (more || !(r && hints(r).length))) {
     n.title = full;
     n.dataset.fullTip = full;
   } else if (ours) {
