@@ -26,6 +26,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
@@ -1799,27 +1800,65 @@ func (h *host) recycle() {
 
 var recycles atomic.Int64
 
-// drainStderr logs the child's stderr a line at a time. A line over 4 MiB
-// stops the scanner; the rest is read and dropped, so the child is never left
-// blocked on a pipe nobody reads, and the log says from where.
+// logLineCap is how much of one line of a plugin's magpie logs. A line used
+// to be logged whole up to 4 MiB, most of app.log's 5 (applog.Limit), so two
+// of them left nothing else in it.
+const logLineCap = 16 << 10
+
+// drainStderr logs the child's stderr a line at a time, each up to
+// logLineCap, and reads it to its end, so the child is never left blocked on
+// a pipe nobody reads.
 func drainStderr(r io.Reader) {
 	drainStderrTo(r, nil)
 }
 
 func drainStderrTo(r io.Reader, onLine func(string)) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
-		line := sc.Text()
-		log.Printf("plugin: %s", line)
-		if onLine != nil {
-			onLine(line)
+	br := bufio.NewReaderSize(r, logLineCap)
+	for {
+		part, err := br.ReadSlice('\n')
+		got := len(part)
+		// the next read writes over part
+		line := string(bytes.TrimSuffix(bytes.TrimSuffix(part, []byte("\n")), []byte("\r")))
+		size := len(line)
+		for errors.Is(err, bufio.ErrBufferFull) {
+			part, err = br.ReadSlice('\n')
+			got += len(part)
+			size += len(bytes.TrimSuffix(part, []byte("\n")))
+		}
+		if got > 0 {
+			line = cutTo(line, logLineCap, size)
+			log.Printf("plugin: %s", line)
+			if onLine != nil {
+				onLine(line)
+			}
+		}
+		if err != nil {
+			return
 		}
 	}
-	if errors.Is(sc.Err(), bufio.ErrTooLong) {
-		log.Printf("plugin: a stderr line over 4 MiB; the plugin's stderr is dropped from here on")
+}
+
+// cutLog is s, a plugin's message for the log, up to logLineCap.
+func cutLog(s string) string { return cutTo(s, logLineCap, len(s)) }
+
+// cutTo is s, the start of a text of size bytes, up to max bytes and whole
+// characters, saying how much of the text is left out.
+func cutTo(s string, max, size int) string {
+	if len(s) > max {
+		s = s[:max]
 	}
-	io.Copy(io.Discard, r)
+	if size <= len(s) {
+		return s
+	}
+	for n := 1; n < utf8.UTFMax && n <= len(s); n++ {
+		if c := s[len(s)-n]; utf8.RuneStart(c) {
+			if !utf8.FullRuneInString(s[len(s)-n:]) {
+				s = s[:len(s)-n]
+			}
+			break
+		}
+	}
+	return fmt.Sprintf("%s… (%d more bytes)", s, size-len(s))
 }
 
 // readBuf is the size of the reader on the host's stdout. host.js sends a
@@ -2063,9 +2102,9 @@ func (h *host) hostEvent(m message) {
 	case "cliProgress":
 		toldCLIProgress(m.Provider, m.Done, m.Total)
 	case "toast":
-		log.Printf("plugin: %s %s", m.Title, m.Message)
+		log.Printf("plugin: %s", cutLog(m.Title+" "+m.Message))
 	case "log":
-		log.Printf("plugin [%s]: %s", m.Level, m.Message)
+		log.Printf("plugin [%s]: %s", cutTo(m.Level, 32, len(m.Level)), cutLog(m.Message))
 	case "heavy":
 		log.Printf("plugin: the host holds %d MiB after a collection; a new one takes the next calls", m.Count)
 		go h.recycle()

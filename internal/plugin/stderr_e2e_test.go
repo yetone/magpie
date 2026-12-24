@@ -13,8 +13,8 @@ import (
 
 // TestHostStartsPastAnOverlongStderrLine runs the real host with the real Bun
 // testenv finds (the one on PATH, at least BunVersion's MinBun), and a plugin
-// whose load writes one 5 MiB line to stderr. The line stops the drain at
-// 4 MiB; with the child's stderr left unread, on Windows its init answer never
+// whose load writes one 5 MiB line to stderr. The drain once stopped
+// at 4 MiB; with the child's stderr left unread, on Windows its init answer never
 // comes and startOn runs out of time. On Linux Bun keeps the unread bytes in
 // memory instead and starts either way, so there TestDrainStderrKeepsTheChildGoing
 // is what fails without the fix.
