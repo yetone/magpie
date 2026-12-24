@@ -49,6 +49,7 @@ export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf
     const who = el("div", "pm-who");
     const nm = el("div", "pm-name");
     nm.append(el("b", "", l.name));
+    window.pluginRisk?.(nm, l);
     who.append(nm, byline(l));
     const lg = logo(l.icon || l.npm?.icon, true, kindOf(l));
     lg.classList.add("hero");
@@ -79,7 +80,10 @@ export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf
       const row = el("div", "pm-rrow");
       opens(row, l);
       const who = el("div", "pm-rwho");
-      who.append(el("b", "", l.name), el("span", "", line(l)));
+      const ln = el("span");
+      window.pluginRisk?.(ln, l);
+      ln.append(ln.firstChild ? " " : "", line(l));
+      who.append(el("b", "", l.name), ln);
       showSource(who, l);
       row.append(el("span", "pm-rnum", String(i + 1)), logo(l.icon || l.npm?.icon, false, kindOf(l)), who, actionFor(l.package, l.name, l));
       box.append(row);

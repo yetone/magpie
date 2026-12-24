@@ -28,6 +28,8 @@ type manifestKind struct {
 		} `json:"page"`
 		PrivacyModels *PrivacyLauncher `json:"privacyModels"`
 		PrivacyRules  *PrivacyRulePack `json:"privacyRules"`
+		// Providers is read apart (banRisk): any shape
+		Providers json.RawMessage `json:"providers"`
 	} `json:"magpie"`
 }
 
@@ -70,14 +72,14 @@ func (m manifestKind) kind() string {
 }
 
 // A version npm has is never written over, so what its package.json says
-// it is holds for good: npmKindOf keeps it by registry, name and version,
-// and a search asks npm only of versions it hasn't read. A read that
+// it is, and the ban risk it declares, hold for good: npmKindOf keeps them
+// by registry, name and version, and a search asks npm only of versions it hasn't read. A read that
 // failed is kept nowhere and asked again by the next search. npmKindReading
 // is each read under way, closed once it ends, so searches typed one after
 // another don't read a version twice at once. kindMu guards both.
 var (
 	kindMu         sync.Mutex
-	npmKindOf      = map[string]string{}
+	npmKindOf      = map[string]npmKindSaid{}
 	npmKindReading = map[string]chan struct{}{}
 )
 
@@ -94,13 +96,19 @@ var (
 // answers.
 func forgetNPMKinds() {
 	kindMu.Lock()
-	npmKindOf = map[string]string{}
+	npmKindOf = map[string]npmKindSaid{}
 	kindMu.Unlock()
 }
 
+// npmKindSaid is what a version's package.json says that npm's search doesn't.
+type npmKindSaid struct {
+	kind string
+	risk BanRisk
+}
+
 // npmKinds puts on each hit the kind its version's own package.json gives
-// it, as npm's registry in use has that version: npm's search says nothing
-// of the magpie field. One whose package.json couldn't be read in
+// it and the ban risk it declares, as npm's registry in use has that
+// version: npm's search says nothing of the magpie field. One whose package.json couldn't be read in
 // npmKindWait is KindUnknown, never a provider.
 func npmKinds(ctx context.Context, hits []Hit) {
 	if len(hits) == 0 {
@@ -115,16 +123,16 @@ func npmKinds(ctx context.Context, hits []Hit) {
 		go func() {
 			defer wg.Done()
 			k, ok := npmKind(ctx, sem, hits[i].Package, hits[i].Version)
-			hits[i].Kind, hits[i].KindUnknown = k, !ok
+			hits[i].Kind, hits[i].BanRisk, hits[i].KindUnknown = k.kind, k.risk, !ok
 		}()
 	}
 	wg.Wait()
 }
 
-// npmKind is the kind of name at version, and whether it is known.
-func npmKind(ctx context.Context, sem chan struct{}, name, version string) (string, bool) {
+// npmKind is what name at version says, and whether it is known.
+func npmKind(ctx context.Context, sem chan struct{}, name, version string) (npmKindSaid, bool) {
 	if !pkgName.MatchString(name) || strings.TrimSpace(version) == "" {
-		return "", false
+		return npmKindSaid{}, false
 	}
 	base, _, _ := npmBase(name)
 	key := base + " " + name + "@" + version
@@ -147,14 +155,14 @@ func npmKind(ctx context.Context, sem chan struct{}, name, version string) (stri
 		select {
 		case <-wait:
 		case <-ctx.Done():
-			return "", false
+			return npmKindSaid{}, false
 		}
 	}
 	k, ok := readNPMKind(ctx, sem, name, version)
 	kindMu.Lock()
 	if ok {
 		if len(npmKindOf) >= npmKindMax {
-			npmKindOf = map[string]string{}
+			npmKindOf = map[string]npmKindSaid{}
 		}
 		npmKindOf[key] = k
 	}
@@ -164,17 +172,17 @@ func npmKind(ctx context.Context, sem chan struct{}, name, version string) (stri
 	return k, ok
 }
 
-// readNPMKind reads the kind of name at version from the registry in use.
-func readNPMKind(ctx context.Context, sem chan struct{}, name, version string) (string, bool) {
+// readNPMKind reads what name at version says from the registry in use.
+func readNPMKind(ctx context.Context, sem chan struct{}, name, version string) (npmKindSaid, bool) {
 	select {
 	case sem <- struct{}{}:
 	case <-ctx.Done():
-		return "", false
+		return npmKindSaid{}, false
 	}
 	defer func() { <-sem }()
 	b, err := fetchNPM(ctx, name, "/"+npmPath(name)+"/"+url.PathEscape(version), 2<<20)
 	if err != nil {
-		return "", false
+		return npmKindSaid{}, false
 	}
 	// an answer that isn't that version's package.json (a proxy's page of
 	// its own) says nothing of it
@@ -184,7 +192,7 @@ func readNPMKind(ctx context.Context, sem chan struct{}, name, version string) (
 		manifestKind
 	}
 	if json.Unmarshal(b, &m) != nil || m.Name != name || m.Version != version {
-		return "", false
+		return npmKindSaid{}, false
 	}
-	return m.kind(), true
+	return npmKindSaid{m.kind(), banRisk(m.Magpie.Providers)}, true
 }

@@ -81,6 +81,9 @@ type NPM struct {
 	// package.json's engines.magpie (needsOf): an update or install of it
 	// waits for a magpie that new (tooNew)
 	Needs string `json:"needs,omitempty"`
+	// the ban risk its package.json declares, for the mark on its card
+	// before it is installed
+	BanRisk
 }
 
 // ownIcon is a picture a package.json's magpie.icon gives, as host.js's
@@ -706,6 +709,8 @@ type npmLatest struct {
 		Icon    string          `json:"icon"`
 		Name    string          `json:"name"`
 		Summary json.RawMessage `json:"summary"`
+		// Providers is read apart (banRisk): any shape
+		Providers json.RawMessage `json:"providers"`
 	} `json:"magpie"`
 }
 
@@ -959,6 +964,7 @@ func npmOf(l npmLatest) NPM {
 	info.Publisher = person(l.Author)
 	info.Icon = ownIcon(l.Magpie.Icon)
 	info.Needs = needsOf(engineMagpie(l.Engines))
+	info.BanRisk = banRisk(l.Magpie.Providers)
 	if info.Publisher == "" {
 		info.Publisher = l.NPMUser.Name
 	}

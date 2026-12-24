@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A plugin's provider whose package.json declares that its vendor may ban
 // an account used through magpie (magpie.providers.<id>.risk, #9171:
-// TeleAgent, Floatboat) is marked and warned of as magpie's own
+// Floatboat; "Seatly" is invented, as magpie has words of its own for
+// TeleAgent, teleagent-risk.test.cjs) is marked and warned of as magpie's own
 // subscriptions are: "Ban risk" on its Add sheet tile and its Providers
 // row, its note in the mark's popover, and its first sign-in stops at the
 // risk step before the plugin is asked anything. A string is the plugin's
@@ -24,7 +25,7 @@ const spec = "@floatboat/magpie-plugin@1.0.0";
 const pl = (id, name, extra) => ({ id, pid: id, name, icon: "", spec, models: 2, methods: [{ type: "oauth", label: "Sign in" }], ...extra });
 const plugins = [
   pl("fb", "Floatboat", { risk: true, riskNote: FB_NOTE, signedIn: true }),
-  pl("teleagent", "TeleAgent", { risk: true }),
+  pl("seatly", "Seatly", { risk: true }),
   pl("markup", "Markup Cloud", { risk: true, riskNote: MARKUP }),
   pl("plain", "Plain Cloud"),
   pl("plainseat", "Plain Seat", { signedIn: true }),
@@ -47,8 +48,8 @@ function serve(lang, asked) {
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/gateway/trace") return json({ routes: [] });
     if (url.pathname === "/api/plugin-signin/prompt") { asked.push(route.request().postDataJSON().provider); return json({}); }
-    if (url.pathname === "/api/plugin-signin") return json({ id: "s1", agent: "teleagent", state: "waiting", url: "https://signin.example.test/" });
-    if (url.pathname.startsWith("/api/signin/")) return json({ id: "s1", agent: "teleagent", state: "waiting" });
+    if (url.pathname === "/api/plugin-signin") return json({ id: "s1", agent: "seatly", state: "waiting", url: "https://signin.example.test/" });
+    if (url.pathname.startsWith("/api/signin/")) return json({ id: "s1", agent: "seatly", state: "waiting" });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
@@ -94,7 +95,7 @@ async function addSheet(page) {
   await page.waitForFunction(() => typeof providers === "object" && providers);
   if (await page.locator("#addSheet").isHidden()) await page.locator("#addProvider").click();
   const sheet = page.locator("#addSheet");
-  await sheet.locator('.tile[data-pick="TeleAgent"]').waitFor();
+  await sheet.locator('.tile[data-pick="Seatly"]').waitFor();
   return sheet;
 }
 
@@ -152,8 +153,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // note, magpie's words for a plain true; the plain one isn't
         const sheet = await addSheet(page);
         const tileMark = (name) => sheet.locator(`.tile[data-pick="${name}"] .badge.risk`);
-        assert.equal(await tileMark("TeleAgent").textContent(), w.mark);
-        assert.equal(await note(page, tileMark("TeleAgent"), touch), w.generic);
+        assert.equal(await tileMark("Seatly").textContent(), w.mark);
+        assert.equal(await note(page, tileMark("Seatly"), touch), w.generic);
         assert.equal(await note(page, tileMark("Markup Cloud"), touch), MARKUP);
         assert.equal(await tileMark("Plain Cloud").count(), 0, "Plain Cloud's tile marked");
         const agy = (await page.evaluate(() => riskNoteOf("agy-tui")));
@@ -162,17 +163,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the first sign-in says it before the plugin is asked, from the
         // tile and from the Plugins page
-        const tele = await firstSignIn(page, sheet, "TeleAgent", "teleagent", asked, false);
-        assert.ok(tele?.includes(w.generic), `TeleAgent's sign-in skips the risk: ${tele}`);
+        const seat = await firstSignIn(page, sheet, "Seatly", "seatly", asked, false);
+        assert.ok(seat?.includes(w.generic), `Seatly's sign-in skips the risk: ${seat}`);
         const markup = await firstSignIn(page, sheet, "Markup Cloud", "markup", asked, true);
         assert.ok(markup?.includes(MARKUP), `Markup Cloud's note isn't said as text: ${markup}`);
         assert.equal(await page.evaluate(() => window.__ran), undefined, "the note's markup ran");
 
         // Sign in anyway goes on to the plugin's sign-in
-        await page.evaluate(() => pluginSignIn("teleagent"));
+        await page.evaluate(() => pluginSignIn("seatly"));
         await page.locator("#addSheet .signing button", { hasText: await tr(page, "Sign in anyway") }).click();
         for (let i = 0; i < 300 && !asked.length; i++) await page.waitForTimeout(50);
-        assert.deepEqual(asked, ["teleagent"]);
+        assert.deepEqual(asked, ["seatly"]);
         await page.evaluate(() => cancelSignIn());
 
         // a provider that declares nothing is asked at once

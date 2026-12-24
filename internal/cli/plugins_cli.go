@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,14 @@ const pluginUsage = `usage: magpie plugin [list] [--json]
        magpie plugin registry [<url> | default]   show the npm registry plugins are installed from and npm is asked of, and where it comes from; or set one (an http:// or https:// address) before your .npmrc's, .bunfig.toml's and the 国内镜像 switch's, default to drop it
        magpie plugin dump [--json]                 what plugins.yml comes to: each built-in plugin, its config, and the layer each value is from`
 
+// addedRisk is what `magpie plugin add` says the vendor of the plugin just
+// added may do to an account, before one is signed in (qtwaiter on X), ""
+// for nothing: of a subscription magpie warns about itself, magpie's words.
+func addedRisk(spec string) string {
+	id, note := provider.PluginAddRisk(spec)
+	return cmp.Or(signInRisks[id], note)
+}
+
 // pluginCmd: `magpie plugin …` — OpenCode's provider plugins and pi's
 // packages, which sign in to a subscription and carry its requests
 // (internal/plugin), and gateway middleware (internal/middleware).
@@ -68,6 +77,9 @@ func pluginCmd(args []string) error {
 		// a community plugin's name (workbuddy, WorkBuddy) stood for it
 		if typed := strings.TrimSpace(rest[0]); !plugin.IsPath(typed) && !plugin.IsGit(typed) && !strings.HasPrefix(typed, "npm:") && plugin.Name(typed) != plugin.Name(e.Spec) {
 			fmt.Println(faint.Render("  " + strconv.Quote(plugin.Name(typed)) + " is magpie's community plugin " + plugin.Name(e.Spec)))
+		}
+		if risk := addedRisk(e.Spec); risk != "" {
+			fmt.Println(bold.Render("!"), risk)
 		}
 		// a deprecated built-in it serves, not signed in to, is its now
 		provider.HandOver(ctx, false)

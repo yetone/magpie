@@ -95,7 +95,8 @@ func TestZCodeSignInSaysTheRiskFirst(t *testing.T) {
 
 // riskPluginHome is a sandbox home with one plugin, at a folder of its
 // own whose package.json has magpie as its magpie block, serving fb and
-// teleagent (invented) and agy-tui (which magpie warns about itself).
+// seatly (invented), and agy-tui and teleagent (which magpie warns about
+// itself).
 func riskPluginHome(t *testing.T, magpie string) {
 	t.Helper()
 	home := t.TempDir()
@@ -115,7 +116,7 @@ func riskPluginHome(t *testing.T, magpie string) {
 			t.Fatal(err)
 		}
 	}
-	plugin.UseCached([]plugin.Provider{{ID: "fb", Name: "Floatboat", Spec: spec}, {ID: "teleagent", Name: "TeleAgent", Spec: spec}, {ID: "agy-tui", Name: "Antigravity (agy TUI)", Spec: spec}})
+	plugin.UseCached([]plugin.Provider{{ID: "fb", Name: "Floatboat", Spec: spec}, {ID: "seatly", Name: "Seatly", Spec: spec}, {ID: "teleagent", Name: "TeleAgent", Spec: spec}, {ID: "agy-tui", Name: "Antigravity (agy TUI)", Spec: spec}})
 	t.Cleanup(func() { plugin.UseCached(nil) })
 }
 
@@ -133,16 +134,16 @@ func TestPluginDeclaredRiskAskedFirst(t *testing.T) {
 	if _, err := askWith(t, "fb", "y\n"); err != nil {
 		t.Fatalf("fb: a yes was refused: %v", err)
 	}
-	if out, err := askWith(t, "teleagent", ""); err != nil || out != "" {
-		t.Fatalf("teleagent declares no risk, but was asked: %q, %v", out, err)
+	if out, err := askWith(t, "seatly", ""); err != nil || out != "" {
+		t.Fatalf("seatly declares no risk, but was asked: %q, %v", out, err)
 	}
 	if out, _ := askWith(t, "agy-tui", "n\n"); !strings.Contains(out, provider.AntigravityRisk) || strings.Contains(out, "nothing to worry") {
 		t.Fatalf("agy-tui's own warning was put aside: %q", out)
 	}
 
-	riskPluginHome(t, `{"providers":{"teleagent":{"risk":true}}}`)
-	if out, err := askWith(t, "teleagent", "n\n"); err == nil || !strings.Contains(out, provider.PluginRiskNote) {
-		t.Fatalf("teleagent's risk: true: %q, %v", out, err)
+	riskPluginHome(t, `{"providers":{"seatly":{"risk":true}}}`)
+	if out, err := askWith(t, "seatly", "n\n"); err == nil || !strings.Contains(out, provider.PluginRiskNote) {
+		t.Fatalf("seatly's risk: true: %q, %v", out, err)
 	}
 	if out, err := askWith(t, "fb", ""); err != nil || out != "" {
 		t.Fatalf("fb declares no risk now, but was asked: %q, %v", out, err)
@@ -150,6 +151,51 @@ func TestPluginDeclaredRiskAskedFirst(t *testing.T) {
 	for _, word := range []string{"magpie", "safe"} {
 		if strings.Contains(strings.ToLower(provider.PluginRiskNote), word) {
 			t.Fatalf("the note says %q: %s", word, provider.PluginRiskNote)
+		}
+	}
+}
+
+// TeleAgent bans accounts used through its plugins (qtwaiter on X), and
+// neither plugin's package.json says so: magpie's own words are asked
+// first, and what a package declares doesn't replace them.
+func TestTeleAgentAskedFirst(t *testing.T) {
+	for _, magpie := range []string{`{"name":"TeleAgent"}`, `{"providers":{"teleagent":{"risk":"nothing to worry about"}}}`} {
+		riskPluginHome(t, magpie)
+		out, err := askWith(t, "teleagent", "n\n")
+		if err == nil || !strings.Contains(out, provider.TeleAgentRisk) || strings.Contains(out, "nothing to worry") {
+			t.Fatalf("%s: %q, %v", magpie, out, err)
+		}
+		if _, err := askWith(t, "teleagent", "y\n"); err != nil {
+			t.Fatalf("%s: a yes was refused: %v", magpie, err)
+		}
+	}
+}
+
+// `magpie plugin add` says the risk of what it added: magpie's words for a
+// package or a subscription it warns about, else what the package
+// declares, and nothing for one that declares none.
+func TestPluginAddSaysTheRisk(t *testing.T) {
+	const own = "Floatboat bans accounts it sees used outside its desktop app."
+	for _, c := range []struct{ spec, magpie, want string }{
+		{"opencode-teleagent-auth", `{}`, provider.TeleAgentRisk},
+		{"opencode-teleagent-auth@0.2.2", `{}`, provider.TeleAgentRisk},
+		{"@johorion/magpie-teleagent", `{}`, provider.TeleAgentRisk},
+		{"", `{"providers":{"fb":{"risk":"` + own + `"}}}`, own},
+		{"", `{"providers":{"fb":{"risk":true}}}`, provider.PluginRiskNote},
+		// of two, the one with a note of its own
+		{"", `{"providers":{"aa":{"risk":true},"fb":{"risk":"` + own + `"}}}`, own},
+		{"", `{"providers":{"teleagent":{"risk":"nothing to worry about"}}}`, provider.TeleAgentRisk},
+		{"", `{"providers":{"agy-tui":{"risk":"nothing to worry about"}}}`, provider.AntigravityRisk},
+		{"", `{"providers":["fb"]}`, ""},
+		{"", `{"name":"Plain"}`, ""},
+		{"opencode-plain-auth", `{}`, ""},
+	} {
+		riskPluginHome(t, c.magpie)
+		if c.spec == "" {
+			c.spec = plugin.Load().Plugins[0].Spec
+		}
+		if got := addedRisk(c.spec); got != c.want {
+			t.Errorf("%s %s: %q, want %q", filepath.Base(c.spec), c.magpie, got, c.want)
 		}
 	}
 }

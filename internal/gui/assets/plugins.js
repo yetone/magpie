@@ -699,6 +699,7 @@
       o.title = t("Its name and summary are what the package says of itself in its package.json: nobody reviewed them");
       meta.append(o);
     }
+    window.pluginRisk?.(meta, l);
     if (l.github) meta.append(stars(l.github.stars));
     window.pmCounts?.chips(meta, l.package);
     if (l.npm?.weekly) {
@@ -1948,6 +1949,7 @@
     const who = el("div", "pm-who");
     const nm = el("div", "pm-name");
     nm.append(el("b", "", l.name));
+    window.pluginRisk?.(nm, l);
     const by = el("div", "pm-by"); // the words in a span of their own, or a flex row cuts them without the ellipsis
     by.append(el("span", "", l.community ? t("magpie community") + " · " + l.package : [l.npm?.publisher, l.package].filter(Boolean).join(" · ")));
     who.append(nm, by);

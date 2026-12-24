@@ -196,6 +196,10 @@ body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--
 }
 .pm-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 .pm-dl { display: inline-flex; align-items: center; gap: 3px; }
+/* a ban risk's mark (riskmark.js) is never cut or wrapped; with no room
+   beside a name on its own (a plugin's page, the week's pick) it goes under */
+:is(.pm-name, .pm-meta) > .badge.risk { flex: none; white-space: nowrap; }
+:is(.pm-dhead, .pm-htop) .pm-name { flex-wrap: wrap; row-gap: 3px; }
 .pm-ver { font: var(--code-style, normal) var(--code-weight, 400) 10.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
 .pm-chip { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0)); background: var(--pill); color: var(--fg-2); }
 .pm-chip.up { background: var(--accent-soft); color: var(--accent); }

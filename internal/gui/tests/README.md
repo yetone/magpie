@@ -4395,3 +4395,14 @@ and 420px; `BROWSER` narrows a run:
 ```sh
 node --test internal/gui/tests/provider-replay-thinking.test.cjs
 ```
+
+# A plugin's ban risk before it is added
+
+`teleagent-risk.test.cjs` checks that a plugin whose vendor bans accounts
+says so before it is installed (qtwaiter on X: his TeleAgent account was
+banned, and nothing had said it could be). Discover's card, the week's
+ranks and the plugin's page carry the "Ban risk" mark, with magpie's words
+for the two TeleAgent plugins and the package's own for one that declares
+a risk; one that declares none has no mark. The Add sheet's tile and the
+first sign-in say the same words. Every language, 980 and 420 wide, both
+engines; `MAGPIE_ASSETS`, `BROWSER`, `LANGS` and `ARTIFACT_DIR` as above.

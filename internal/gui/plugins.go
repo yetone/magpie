@@ -60,8 +60,9 @@ type pluginSubJSON struct {
 	// each with where it stands now
 	Options []pluginOptionJSON `json:"options,omitempty"`
 	// Risk is its package.json declaring that its vendor may ban an
-	// account used through magpie (magpie.providers.<id>.risk, #9171),
-	// and RiskNote the plugin's own words on it, plain text ("" for
+	// account used through magpie (magpie.providers.<id>.risk, #9171), or
+	// magpie knowing it (provider.PluginProviderRisk: TeleAgent), and
+	// RiskNote the plugin's own words on it, plain text ("" for
 	// magpie's): the Ban risk mark and the first sign-in's warning
 	// (riskmark.js), beside those magpie gives its own subscriptions
 	Risk     bool   `json:"risk,omitempty"`
@@ -110,7 +111,7 @@ func pluginSubs() []pluginSubJSON {
 		for _, o := range pp.Options {
 			opts = append(opts, pluginOptionJSON{o, plugin.OptionOn(chosen, pp.ID, o)})
 		}
-		risk, note := plugin.ProviderRisk(pp.Spec, pp.ID)
+		risk, note := provider.PluginProviderRisk(pp.Spec, pp.ID)
 		out = append(out, pluginSubJSON{
 			ID: provider.PluginID(pp.ID), PID: pp.ID, Name: pp.Name, Icon: pluginIcon(pp), Spec: pp.Spec,
 			Methods: pp.Methods, SignedIn: pp.SignedIn, Single: pp.Single, Keys: pp.TakesAPIKey() && len(pp.Accounts) > 0 && !slices.ContainsFunc(pp.Accounts, func(a plugin.Account) bool { return a.Type != "api" }), Models: len(pp.Models), Options: opts,

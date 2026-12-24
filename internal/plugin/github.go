@@ -67,6 +67,9 @@ type Tagged struct {
 	// the repository's magpie-plugin.json names one (PluginFile); "" for
 	// one at the root
 	Dir string `json:"dir,omitempty"`
+	// the ban risk its package.json declares, npm's copy's when the card
+	// installs that one and it declares any
+	BanRisk
 }
 
 // PluginFile, at a tagged repository's root, names the folder its plugin is
@@ -624,6 +627,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	t.Name, t.Summary = ownName(pj.Magpie.Name), ownSummary(pj.Magpie.Summary)
 	runs := mk.runs()
 	t.Kind = mk.kind()
+	t.BanRisk = banRisk(mk.Magpie.Providers)
 	// published to npm from this repository: npm's copy is the one
 	// built to be installed (a repository often leaves its dist out,
 	// built only to publish), so it is installed from npm
@@ -647,6 +651,9 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 			}
 			if s := ownSummary(l.Magpie.Summary); s != nil {
 				t.Summary = s
+			}
+			if r := banRisk(l.Magpie.Providers); r.Risk {
+				t.BanRisk = r
 			}
 			npmNames = hasHostEntry(l.Main, l.Exports)
 		}

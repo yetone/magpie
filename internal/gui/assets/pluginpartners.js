@@ -6,7 +6,10 @@
 // opened; an install of its plugin, from anywhere, magpie counts itself
 // (provider.AddPlugin). plugins.js imports this when its page is first
 // drawn, so it weighs nothing on the core; it hands over the page's picks
-// and the helpers its rows are drawn with.
+// and the helpers its rows are drawn with. The page's risk marks
+// (pluginRisk) come with it.
+import "./riskmark.js";
+
 let seen = new Set();
 window.pmPartners = function ({ f, all, kindPick, srcPick, onlyNew, entryOf, kindOf, opens, npm, logo, actionFor, glyph, OUTL }) {
   const card = (pa) => all.find((x) => x.package === pa.plugin);

@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -27,6 +29,17 @@ const RiskNoteMax = 300
 // them, says nothing: it can only add a warning, never take away the one
 // magpie gives a subscription of its own.
 func ProviderRisk(spec, id string) (risk bool, note string) {
+	note, risk = installedRisks(spec)[id]
+	return risk, note
+}
+
+// PackageRisk is the risk the installed plugin spec declares, as a card
+// not installed says it (BanRisk).
+func PackageRisk(spec string) BanRisk { return firstRisk(installedRisks(spec)) }
+
+// installedRisks is what the installed plugin spec's package.json declares
+// (parseRisks), kept until the file changes; none when it can't be read.
+func installedRisks(spec string) map[string]string {
 	root := Target(spec)
 	target := root
 	if st, err := statAt(root, target); err == nil && !st.IsDir() {
@@ -36,10 +49,35 @@ func ProviderRisk(spec, id string) (risk bool, note string) {
 		return filememo.Read("plugin-provider-risk", filepath.Join(target, "package.json"), parseRisks)
 	})
 	if err != nil {
-		return false, ""
+		return nil
 	}
-	note, risk = risks[id]
-	return risk, note
+	return risks
+}
+
+// BanRisk is the risk a package.json declares for a provider of its own
+// (ProviderRisk), of a package that needn't be installed: npm's copy of it
+// (NPM, npmKinds) or a tagged repository's (Tagged). RiskOf is the
+// provider's id: for one magpie warns about itself, magpie's words are
+// said, whatever RiskNote says (pluginRisk in riskmark.js).
+type BanRisk struct {
+	Risk     bool   `json:"risk,omitempty"`
+	RiskNote string `json:"riskNote,omitempty"`
+	RiskOf   string `json:"riskOf,omitempty"`
+}
+
+// banRisk is the risk a package's magpie.providers declares.
+func banRisk(providers json.RawMessage) BanRisk { return firstRisk(risksOf(providers)) }
+
+// firstRisk is the one said of a package with several: the first by
+// provider id with a note of its own, else the first.
+func firstRisk(risks map[string]string) BanRisk {
+	var out BanRisk
+	for _, id := range slices.Sorted(maps.Keys(risks)) {
+		if !out.Risk || out.RiskNote == "" && risks[id] != "" {
+			out = BanRisk{Risk: true, RiskNote: risks[id], RiskOf: id}
+		}
+	}
+	return out
 }
 
 // parseRisks is each provider package.json's magpie.providers declares a
@@ -54,11 +92,19 @@ func parseRisks(b []byte) (map[string]string, error) {
 	// a magpie block of another shape declares nothing, never a failed
 	// read of the package
 	var own struct {
-		Providers map[string]json.RawMessage `json:"providers"`
+		Providers json.RawMessage `json:"providers"`
 	}
 	_ = json.Unmarshal(pkg.Magpie, &own)
+	return risksOf(own.Providers), nil
+}
+
+// risksOf is parseRisks of a magpie.providers read already; one that
+// isn't an object declares nothing.
+func risksOf(providers json.RawMessage) map[string]string {
+	var ps map[string]json.RawMessage
+	_ = json.Unmarshal(providers, &ps)
 	out := map[string]string{}
-	for id, raw := range own.Providers {
+	for id, raw := range ps {
 		var p struct {
 			Risk json.RawMessage `json:"risk"`
 		}
@@ -69,7 +115,7 @@ func parseRisks(b []byte) (map[string]string, error) {
 			out[id] = note
 		}
 	}
-	return out, nil
+	return out
 }
 
 // riskSaid is a risk field as ProviderRisk takes it.

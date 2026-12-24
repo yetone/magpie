@@ -6,7 +6,8 @@
 // link and button on a plugin's detail sheet. It only opens the sheet: what
 // the plugin is, who published it and its README, and Install for the
 // reader to press. plugins.js imports this lazily, so it weighs nothing on
-// the core.
+// the core. The sheet's risk mark (pluginRisk) comes with it.
+import "./riskmark.js";
 
 // a package's name as npm takes a new one, as plugin.NPMName: no
 // version, path, git repository or URL
