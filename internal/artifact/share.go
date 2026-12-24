@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Sharing (docs/subsystems/artifacts.md, "Sharing"): the user shares an
@@ -395,7 +397,7 @@ func shareNewest(ctx context.Context, id string, invite bool, seen int) (*Share,
 	var body []byte
 	var ctype string
 	if old == nil || old.Version != v.N || invite {
-		if body, ctype, err = shareBody(a, v, invite); err != nil {
+		if body, ctype, err = shareBody(ctx, a, v, invite); err != nil {
 			return nil, err
 		}
 	}
@@ -618,21 +620,133 @@ func validShareID(id string) bool {
 	return true
 }
 
+var sharedLibRefRe = lazyre.New(`/a/_libs/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})`)
+
+func isLibScannableText(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	switch ext {
+	case ".html", ".htm", ".js", ".mjs", ".jsx", ".tsx", ".ts", ".css":
+		return true
+	}
+	return false
+}
+
+func relativeLibsPrefix(filePath string) string {
+	dir := path.Dir(filePath)
+	if dir == "." || dir == "" {
+		return "./_libs/"
+	}
+	if dir == "_libs" {
+		return "./"
+	}
+	depth := strings.Count(dir, "/") + 1
+	return strings.Repeat("../", depth) + "_libs/"
+}
+
 // shareBody is version v of a as site/shares.js reads it: a meta part,
 // then part i holding files[i], the page first. invite asks for comments on
 // the link; without it the site leaves them as they are.
-func shareBody(a *Artifact, v *Version, invite bool) ([]byte, string, error) {
+// Supporting .jsx/.tsx/.ts files are pre-transpiled to JS, and any bundled
+// /a/_libs/<name> offline libraries referenced by the page (plus transitive
+// font/CSS references) are packaged under _libs/<name> with rewritten relative
+// URLs so shared pages run identically on usemagpie.ai with zero 404s.
+func shareBody(ctx context.Context, a *Artifact, v *Version, invite bool) ([]byte, string, error) {
 	if v.Size > MaxShared {
 		return nil, "", fmt.Errorf("%s is %.1f MB with its files; a shared page holds %d MB at most", a.Title, float64(v.Size)/(1<<20), MaxShared>>20)
 	}
-	names := append([]string{Page}, v.Files...)
+	rt := SharedRuntime(v)
+	origNames := append([]string{Page}, v.Files...)
+	names := make([]string, 0, len(origNames))
+	bodies := make([][]byte, 0, len(origNames))
+	seenFiles := make(map[string]bool, len(origNames))
+	var queueLibs []string
+	queuedLib := map[string]bool{}
+	enqueueLibs := func(raw []byte) {
+		for _, m := range sharedLibRefRe.FindAllSubmatch(raw, -1) {
+			libName := string(m[1])
+			if !queuedLib[libName] {
+				queuedLib[libName] = true
+				queueLibs = append(queueLibs, libName)
+			}
+		}
+	}
+
+	var totalBytes int64
+	for _, name := range origNames {
+		b, err := os.ReadFile(filepath.Join(versionDir(a.ID, v.N), filepath.FromSlash(name)))
+		if err != nil {
+			return nil, "", err
+		}
+		if IsTranspilableScript(name) {
+			compiled, err := TransformJSX(ctx, name, string(b))
+			if err != nil {
+				return nil, "", fmt.Errorf("compile %s for sharing: %w", name, err)
+			}
+			b = []byte(compiled)
+		}
+		if isLibScannableText(name) {
+			enqueueLibs(b)
+		}
+		names = append(names, name)
+		bodies = append(bodies, b)
+		seenFiles[name] = true
+		totalBytes += int64(len(b))
+	}
+
+	// Resolve referenced bundled offline libraries transitively (e.g. fonts.css -> *.woff2).
+	bundledLibs := map[string]bool{}
+	for idx := 0; idx < len(queueLibs); idx++ {
+		libName := queueLibs[idx]
+		data, _, _, err := ReadLib(libName, "/a/_libs/", false)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		bundledLibs[libName] = true
+		targetPath := "_libs/" + libName
+		if seenFiles[targetPath] {
+			continue
+		}
+		if isLibScannableText(targetPath) {
+			enqueueLibs(data)
+		}
+		names = append(names, targetPath)
+		bodies = append(bodies, data)
+		seenFiles[targetPath] = true
+		totalBytes += int64(len(data))
+	}
+
+	// Rewrite /a/_libs/<name> to relative _libs paths for every bundled lib,
+	// and inject the shared runtime into HTML documents.
+	for i, name := range names {
+		b := bodies[i]
+		if len(bundledLibs) > 0 && isLibScannableText(name) {
+			prefix := relativeLibsPrefix(name)
+			b = sharedLibRefRe.ReplaceAllFunc(b, func(match []byte) []byte {
+				sub := sharedLibRefRe.FindSubmatch(match)
+				if len(sub) == 2 && bundledLibs[string(sub[1])] {
+					return []byte(prefix + string(sub[1]))
+				}
+				return match
+			})
+		}
+		// its pages run window.claude there too, with only shared caps served
+		if name == Page {
+			b = WithRuntime(Served(b), rt)
+		} else if htmlName(name) {
+			b = WithRuntime(b, rt)
+		}
+		bodies[i] = b
+	}
+	if totalBytes > MaxShared {
+		return nil, "", fmt.Errorf("%s is %.1f MB with bundled libraries; a shared page holds %d MB at most", a.Title, float64(totalBytes)/(1<<20), MaxShared>>20)
+	}
+
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	m := map[string]any{"title": a.Title, "description": a.Description, "files": names, "artifactVersion": v.N}
 	if invite {
 		m["comments"] = true
 	}
-	rt := SharedRuntime(v)
 	if len(rt.Caps) > 0 {
 		// what usemagpie.ai serves the page (site/live.js), and who on it
 		// is the owner: their data/users/<id>/ stay theirs there
@@ -658,22 +772,12 @@ func shareBody(a *Artifact, v *Version, invite bool) ([]byte, string, error) {
 			return nil, "", err
 		}
 	}
-	for i, name := range names {
-		b, err := os.ReadFile(filepath.Join(versionDir(a.ID, v.N), filepath.FromSlash(name)))
-		if err != nil {
-			return nil, "", err
-		}
-		// its pages run window.claude there too, with nothing served
-		if name == Page {
-			b = WithRuntime(Served(b), rt)
-		} else if htmlName(name) {
-			b = WithRuntime(b, rt)
-		}
+	for i := range names {
 		part, err := w.CreateFormFile(fmt.Sprint(i), "file")
 		if err != nil {
 			return nil, "", err
 		}
-		part.Write(b)
+		part.Write(bodies[i])
 	}
 	if err := w.Close(); err != nil {
 		return nil, "", err

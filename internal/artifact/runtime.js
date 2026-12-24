@@ -74,7 +74,7 @@
   // made. It says hello even when it needs no session, since the link's page
   // may take comments on it.
   var linked = !!C.shared && window.parent !== window;
-  var waitsSession = linked && !!(C.caps.db || C.caps.room || C.caps.user || C.caps.endpoints || C.caps.server || C.caps.sample);
+  var waitsSession = linked && !!(C.caps.db || C.caps.room || C.caps.user || C.caps.endpoints || C.caps.server || C.caps.sample || C.caps.reads);
   function adopt(s) {
     if (!s || typeof s.api !== "string" || typeof s.token !== "string" || !s.viewer || typeof s.viewer !== "object") return;
     C.api = s.api;
@@ -83,8 +83,8 @@
     session = s;
     if (!first) return;
     var caps = s.caps && typeof s.caps === "object" ? s.caps : {};
-    C.caps = Object.assign({}, C.caps, { db: caps.db, room: caps.room, user: caps.user, endpoints: caps.endpoints, server: caps.server, sample: caps.sample });
-    ["db", "room", "user", "endpoints", "server", "sample"].forEach(function (k) { if (!C.caps[k]) delete C.caps[k]; });
+    C.caps = Object.assign({}, C.caps, { db: caps.db, room: caps.room, user: caps.user, endpoints: caps.endpoints, server: caps.server, sample: caps.sample, reads: caps.reads });
+    ["db", "room", "user", "endpoints", "server", "sample", "reads"].forEach(function (k) { if (!C.caps[k]) delete C.caps[k]; });
     C.viewer = { id: typeof s.viewer.id === "string" ? s.viewer.id : "", name: typeof s.viewer.name === "string" ? s.viewer.name : "", owner: !!s.viewer.owner, guest: !!s.viewer.guest };
     level = LEVELS[s.viewer.level] != null ? LEVELS[s.viewer.level] : LEVELS.view;
     served.db = !!C.caps.db;
@@ -94,6 +94,8 @@
     served.endpoints = !!C.caps.endpoints;
     served.server = !!C.caps.server;
     served.sample = !!C.caps.sample && !!s.sampleEnabled;
+    served.reads = !!C.caps.reads;
+    syncReadsAliases();
     whoAmI();
     sessionWait.splice(0).forEach(function (f) { f(); });
   }
@@ -4328,7 +4330,9 @@
 
   // -- reads --------------------------------------------------------------
   var readsAliases = new Set();
-  (function () {
+  function syncReadsAliases() {
+    if (!readsAliases) readsAliases = new Set();
+    readsAliases.clear();
     var rc = C.caps.reads;
     if (!rc || typeof rc !== "object") return;
     if (Array.isArray(rc.aliases)) rc.aliases.forEach(function (a) { if (typeof a === "string" && a) readsAliases.add(a); });
@@ -4336,10 +4340,18 @@
       if (Array.isArray(rc.sources)) rc.sources.forEach(function (it) { if (it && typeof it.alias === "string" && it.alias) readsAliases.add(it.alias); });
       else Object.keys(rc.sources).forEach(function (k) { if (k) readsAliases.add(k); });
     }
-  })();
+  }
+  syncReadsAliases();
   var readsStreams = new Map(); // alias -> { es, poll, listeners: Set }
   function readsCall(alias, op, body) {
-    return post("reads", Object.assign({ t: C.token, alias: alias, op: op }, body), dbError, "unavailable");
+    var t = C.token;
+    return post("reads", Object.assign({ t: t, alias: alias, op: op }, body), dbError, "unavailable").catch(function (e) {
+      if (e.code !== "expired" || !C.shared) throw e;
+      return renew().then(function () {
+        if (C.token === t) throw dbError("unavailable", "the page's session ended");
+        return post("reads", Object.assign({ t: C.token, alias: alias, op: op }, body), dbError, "unavailable");
+      });
+    });
   }
   function readsListen(alias, l, error) {
     var entry = readsStreams.get(alias);
@@ -6089,7 +6101,7 @@
     name = String(name);
     if (!Object.prototype.hasOwnProperty.call(impls, name)) return later(function () { return null; });
     if (memo[name]) return memo[name];
-    var wait = C.shared && (name === "db" || name === "user" || name === "room" || name === "endpoints" || name === "server" || name === "sample") ? whenSession(10000) : Promise.resolve();
+    var wait = C.shared && (name === "db" || name === "user" || name === "room" || name === "endpoints" || name === "server" || name === "sample" || name === "reads") ? whenSession(10000) : Promise.resolve();
     return (memo[name] = wait.then(function () {
       return later(function () {
         if (!served[name]) return null;

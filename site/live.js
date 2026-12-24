@@ -359,7 +359,7 @@ const SAMPLE_ALL_RATE = 2000;
 // live answers whether a share with these capabilities has anything here
 // (user too: a page that asks who is viewing needs the session the link
 // page signs in)
-export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user || caps.endpoints || caps.server || caps.sample));
+export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user || caps.endpoints || caps.server || caps.sample || caps.reads));
 
 // commented answers whether a share's link takes comments. Its owner says
 // so (the comments a version or PATCH /access carries), and a link made

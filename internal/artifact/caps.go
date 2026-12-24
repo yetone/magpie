@@ -314,10 +314,12 @@ func CommentsCustomAnchors(c Capabilities) bool {
 
 // SampleConfig is the sample capability's declaration: {images: true}
 // lets the page send images with its calls; {webSearch: true} or
-// {webSearch: {maxSearches: N}} lets the page ask the model to search the web.
+// {webSearch: {maxSearches: N}} lets the page ask the model to search the web;
+// {shared: true} opts into cloud AI sampling when shared on usemagpie.ai.
 type SampleConfig struct {
 	Images      bool            `json:"images,omitempty"`
 	WebSearch   json.RawMessage `json:"webSearch,omitempty"`
+	Shared      bool            `json:"shared,omitempty"`
 	maxSearches int             // parsed from WebSearch (0 when disabled)
 }
 
