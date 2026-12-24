@@ -129,7 +129,7 @@ async function open(browser, { lang, width, theme, tab, motion }) {
   page.setDefaultTimeout(15000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
-  page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+  page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", server(lang, theme, st));
   await page.goto("http://magpie.test/");
   await page.locator('button[data-view="library"]').click();

@@ -101,7 +101,7 @@ async function open(browser, lang, url) {
   p.setDefaultTimeout(5000);
   p.setDefaultNavigationTimeout(60000);
   const errors = [];
-  p.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); });
+  p.on("pageerror", (e) => errors.push(e.message));
   await p.route("**/*", server(lang));
   await p.goto(url);
   return { p, ctx, errors };

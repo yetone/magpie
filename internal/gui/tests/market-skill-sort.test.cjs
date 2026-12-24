@@ -94,7 +94,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [], asked = [];
         // a reload in WebKit can cut off a fetch still out, the description's
         // translation here, and WebKit calls that an error (#1350)
-        page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); });
+        page.on("pageerror", (e) => errors.push(e.message));
         page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/library/market/skills") asked.push(r.url()); });
         const st = { about: [], probed: [], installs: [] };
         await page.route("**/*", serve(lang, st));

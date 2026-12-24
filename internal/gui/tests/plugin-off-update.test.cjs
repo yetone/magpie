@@ -99,7 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(10000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [];
-        page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); // a reload in WebKit can cut off a fetch (#1350)
+        page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, st));
         const view = page.locator("#view-plugins"), bar = view.locator(".pm-updates");
         const row = (spec) => view.locator(`.pm-row[data-spec="${spec}"]`);

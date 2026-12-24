@@ -122,7 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const page = await ctx.newPage();
         page.setDefaultTimeout(15000);
         page.setDefaultNavigationTimeout(60000);
-        page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+        page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, theme, st));
         const v = page.locator("#view-library");
         const load = async () => {

@@ -106,7 +106,7 @@ async function open(t, engine, lang, width, calls, off) {
   page.setDefaultTimeout(15000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
-  page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); // a reload in WebKit can cut off a fetch (#1350)
+  page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", serve(lang, calls, off));
   await page.addInitScript(() => {
     localStorage.setItem("magpie.libTab", "skills");

@@ -83,10 +83,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const p = await ctx.newPage();
           p.setDefaultTimeout(8000);
           p.setDefaultNavigationTimeout(60000);
-          // WebKit reports a fixture's /api read that the next tab's goto cut
-          // off as an access-control page error (#1350): let those off, in
-          // WebKit only
-          p.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(`${e.message}\n${e.stack || ""}`)) return; errors.push(e.message); });
+          p.on("pageerror", (e) => errors.push(e.message));
           await p.route("**/*", serve(lang, web));
           const bad = [];
           for (const tab of TABS) {

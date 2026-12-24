@@ -50,9 +50,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(15000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          // WebKit reports a fixture's /api read that the next goto cut off as
-          // an access-control page error (#1350): let those off, in WebKit only
-          page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(`${e.message}\n${e.stack || ""}`)) return; errors.push(e.message); });
+          page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang));
           const bad = [], folded = {};
           const check = async (where) => {
