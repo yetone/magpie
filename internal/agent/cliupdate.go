@@ -1138,10 +1138,14 @@ func claudeInDesktop() (here bool, version string) {
 // for an agent without a CLI magpie knows or one that didn't say. Asked once
 // per binary, like CLI's; nothing is fetched. An
 // agent in a WSL distro's is what the distro's own CLI said at its probe,
-// for the kinds that ask (wslKind.version), never this machine's.
+// for the kinds that ask (wslKind.version), never this machine's. omp's is
+// that of the one in use where there are several (ompInUse).
 func (a *Agent) InstalledVersion() string {
 	if a.WSL != "" {
 		return a.wslVersion
+	}
+	if a.ID == "omp" {
+		return ompInUse().version
 	}
 	bin, _ := a.cliBin()
 	if bin == "" && a.ID == "claude" {

@@ -198,7 +198,7 @@ modelRoles:
 enabledModels:
   - …
   - magpie/**</pre></div>
-    <p>隣の models.yml では、magpie のプロバイダーはこのコンピューターではキー不要（<code>auth: none</code>）で、models には各モデルのコンテキストウィンドウ、一回の応答の上限、画像を読めるか、使える思考レベル、100 万トークンあたりの価格が付きます。価格があると omp は呼び出しごとの費用を数えられます。ないと magpie のモデルは omp 同梱のモデルに当たらず、費用はすべて 0 になります。models.yml の自分のプロバイダーや modelOverrides などはそのままです。</p>
+    <p>隣の models.yml では、magpie のプロバイダーはこのコンピューターではキー不要（<code>auth: none</code>）で、models には各モデルのコンテキストウィンドウ、一回の応答の上限、画像を読めるか、使える思考レベル、100 万トークンあたりの価格が付きます。価格があると omp は呼び出しごとの費用を数えられます。ないと magpie のモデルは omp 同梱のモデルに当たらず、費用はすべて 0 になります。Max は omp 16.4.0 以降が必要です。それより古い omp は Max があるとファイル全体を拒むので、同じコンピューターで古い omp をまだ使っているか、それが PATH の先頭にある間は、どの omp も xhigh までになります。models.yml の自分のプロバイダーや modelOverrides などはそのままです。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="omp-models">コピー</button><pre id="omp-models"># ~/.omp/agent/models.yml
 providers:
   magpie:

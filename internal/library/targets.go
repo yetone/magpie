@@ -1823,7 +1823,7 @@ var agyVersion = func(a *agent.Agent) string {
 	return a.InstalledVersion()
 }
 
-// ompVersion is the version of the omp on PATH, "" when not known.
+// ompVersion is the version of the omp in use, "" when not known.
 var ompVersion = func(a *agent.Agent) string { return a.InstalledVersion() }
 
 func ompVersionFor(a *agent.Agent) string {

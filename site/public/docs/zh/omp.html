@@ -198,7 +198,7 @@ modelRoles:
 enabledModels:
   - …
   - magpie/**</pre></div>
-    <p>旁边的 models.yml 里，magpie 的供应商在本机不要 Key（<code>auth: none</code>），models 里是 magpie 的模型，带上上下文窗口、单次回复上限、能不能读图片、各模型能用的思考强度和每百万 token 的价格。写上价格后，omp 才能算出每次调用花了多少；不写的话，magpie 的模型匹配不到 omp 自带的模型，花费都记成 0。models.yml 里你自己的供应商和 modelOverrides 等内容，magpie 不动。</p>
+    <p>旁边的 models.yml 里，magpie 的供应商在本机不要 Key（<code>auth: none</code>），models 里是 magpie 的模型，带上上下文窗口、单次回复上限、能不能读图片、各模型能用的思考强度和每百万 token 的价格。写上价格后，omp 才能算出每次调用花了多少；不写的话，magpie 的模型匹配不到 omp 自带的模型，花费都记成 0。Max 档需要 omp 16.4.0 或更新的版本：更早的 omp 读到它会拒绝整个文件，所以同一台电脑上只要还在用旧的 omp，或者它排在 PATH 最前面，所有 omp 最高都只到 xhigh。models.yml 里你自己的供应商和 modelOverrides 等内容，magpie 不动。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="omp-models">复制</button><pre id="omp-models"># ~/.omp/agent/models.yml
 providers:
   magpie:

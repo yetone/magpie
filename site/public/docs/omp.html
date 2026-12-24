@@ -198,7 +198,7 @@ modelRoles:
 enabledModels:
   - …
   - magpie/**</pre></div>
-    <p>In models.yml beside it, magpie's provider takes no key on this computer (<code>auth: none</code>), and its models carry their context window, cap on a reply, whether they read images, the thinking levels each takes and the price per million tokens. With the price, omp counts what each call cost; without it a magpie model matches none of omp's bundled ones and every call costs 0. Your own providers and what else you keep in models.yml, such as modelOverrides, are left alone.</p>
+    <p>In models.yml beside it, magpie's provider takes no key on this computer (<code>auth: none</code>), and its models carry their context window, cap on a reply, whether they read images, the thinking levels each takes and the price per million tokens. With the price, omp counts what each call cost; without it a magpie model matches none of omp's bundled ones and every call costs 0. The Max level needs omp 16.4.0 or later: an older omp refuses the whole file over it, so while one on the same computer is still in use or comes first on your PATH, every omp there goes up to xhigh. Your own providers and what else you keep in models.yml, such as modelOverrides, are left alone.</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="omp-models">Copy</button><pre id="omp-models"># ~/.omp/agent/models.yml
 providers:
   magpie:

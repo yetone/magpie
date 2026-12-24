@@ -1427,8 +1427,8 @@ func wslAgentsOf(ds []distro) []*Agent {
 			k := wslKindOf("omp")
 			k.id, k.name = "omp#"+name, "omp · "+name
 			k.in = func(at place) *Agent {
-				return ompAt(at, at.join(".omp", "profiles", name, "agent"),
-					func() ompProviderEntry { return ompProviderAt(at.gw(), at.version) })
+				dir := at.join(".omp", "profiles", name, "agent")
+				return ompAt(at, dir, func() ompProviderEntry { return ompProviderAt(at.gw(), at.ompVersion(dir)) })
 			}
 			out = append(out, wslAgent(k, d))
 		}
@@ -2205,7 +2205,8 @@ const wslProbeVersion = 2
 // both (as proc.UserPath did on a Mac or Linux, 9f407cafa).
 //
 // The folders are those of proc.UserBinDirs: fnm's default and then its
-// versions, mise's installs, ~/.npmrc's prefix and Homebrew's among them
+// versions, mise's installs, ~/.npmrc's prefix, Homebrew's and the omp
+// Tern installs (TomXPRIME on #11351) among them
 // (千里不再 on Discord: a WSL Pi from fnm, not run yet so with no ~/.pi,
 // wasn't found). The shell isn't asked interactively for the PATH ~/.bashrc
 // builds: under timeout(1) an interactive bash stops itself on the
@@ -2227,7 +2228,7 @@ var wslProbeScript = sync.OnceValue(func() string {
 		`for v in $nd $(ls "$nv/versions/node" 2>/dev/null | sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do d="$nv/versions/node/$v/bin"; [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; ` +
 		`if [ -n "$fr" ]; then for d in "$fr/aliases/default/bin" $(vs "$fr/node-versions" | sed "s|.*|$fr/node-versions/&/installation/bin|"); do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; fi; ` +
 		`for d in $(vs "$HOME/.local/share/mise/installs/node" | sed "s|.*|$HOME/.local/share/mise/installs/node/&/bin|"); do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; ` +
-		`for d in "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" "$HOME/.npm/bin" ${np:+"$np/bin"} "$HOME/.cargo/bin" "$HOME/.deno/bin" /home/linuxbrew/.linuxbrew/bin "$HOME/.linuxbrew/bin"; do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; return 1; }; ` +
+		`for d in "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" "$HOME/.npm/bin" ${np:+"$np/bin"} "$HOME/.cargo/bin" "$HOME/.deno/bin" /home/linuxbrew/.linuxbrew/bin "$HOME/.linuxbrew/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/tern/omp/bin"; do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; return 1; }; ` +
 		`wslcmd() { p=$(command -v "$1" 2>/dev/null) && case "$p" in /*) wslwin "$p" || { echo "$p"; return 0; };; esac; inpath "$1" "$PATH" || wslbin "$1"; }; `
 	s += `echo "home:$HOME"; `
 	for _, k := range wslKinds {

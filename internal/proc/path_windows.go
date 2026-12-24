@@ -26,7 +26,7 @@ func UserPath() {
 // UserBinDirs are the folders a user's command-line tools are installed in
 // that exist here — npm's global one, bun's, volta's, pnpm's, mise's
 // shims, the standalone installers', each Node version of fnm's, its
-// default first — for finding one PATH doesn't reach.
+// default first, Tern's own omp — for finding one PATH doesn't reach.
 func UserBinDirs() []string {
 	home, _ := os.UserHomeDir()
 	// mise's data folder: MISE_DATA_DIR, else XDG_DATA_HOME's mise (which
@@ -55,6 +55,7 @@ func UserBinDirs() []string {
 	for _, r := range fnmWinRoots(home, appdir.Getenv("APPDATA"), os.Getenv("FNM_DIR")) {
 		known = append(known, fnmWinBins(r)...)
 	}
+	known = append(known, ternBin(home))
 	var have []string
 	for _, d := range known {
 		if !filepath.IsAbs(d) || slices.Contains(have, d) {

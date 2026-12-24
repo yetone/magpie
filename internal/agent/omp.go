@@ -256,10 +256,11 @@ func ompProfiles(home string) []*Agent {
 // distro's variables that move it aren't read. The omp there isn't the one
 // on Windows' PATH: its version is the one the distro's probe asked it
 // (whqtian on Discord: a WSL omp's max became xhigh while its version wasn't
-// known), and without one its models offer xhigh rather than a max an older
-// omp would refuse.
+// known), else the one ompMarkerFile names there, and without either its
+// models offer xhigh rather than a max an older omp would refuse.
 func ompIn(at place) *Agent {
-	return ompAt(at, at.join(".omp", "agent"), func() ompProviderEntry { return ompProviderAt(at.gw(), at.version) })
+	dir := at.join(".omp", "agent")
+	return ompAt(at, dir, func() ompProviderEntry { return ompProviderAt(at.gw(), at.ompVersion(dir)) })
 }
 
 // ompAt is omp with its agent folder at dir, magpie's entry in its
@@ -770,8 +771,8 @@ func ompOwnUserAgent(v string) bool {
 
 var ompVersionRe = lazyre.New(`^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]*)?$`)
 
-// ompVersion is the version of the omp on PATH, "" when not known; a var so
-// tests can fake it.
+// ompVersion is the version of the omp magpie writes for (ompInUse), ""
+// when not known; a var so tests can fake it.
 var ompVersion = func() string { return (&Agent{ID: "omp", Bin: "omp"}).InstalledVersion() }
 
 // ompTakesMax says whether omp at version v takes max in models.yml. One

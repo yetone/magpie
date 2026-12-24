@@ -180,9 +180,9 @@ func LoginEnvSaid(k string) string {
 // UserBinDirs are the folders a user's command-line tools are installed in
 // that exist here — npm's prefixes, each Node version of nvm, fnm and mise,
 // bun, volta, pnpm, asdf, the standalone installers' ~/.local/bin,
-// Homebrew — for finding one PATH doesn't reach. A manager's Node versions
-// come in the order a terminal would reach them: its default first, then
-// the highest version (v22 before v9).
+// Homebrew, Tern's own omp — for finding one PATH doesn't reach. A
+// manager's Node versions come in the order a terminal would reach them:
+// its default first, then the highest version (v22 before v9).
 func UserBinDirs() []string { return userDirs(true, false) }
 
 // userDirs are those folders; with unmade the home's own ones too while
@@ -226,6 +226,10 @@ func userDirs(everyNode, unmade bool) []string {
 		}
 	}
 	known = append(known, SystemDirs("/opt/homebrew/bin", "/usr/local/bin")...)
+	if everyNode {
+		// last: an omp the user installed is the one a terminal runs
+		known = append(known, ternBin(home))
+	}
 	var have []string
 	for _, d := range known {
 		if d == "" || slices.Contains(have, d) {

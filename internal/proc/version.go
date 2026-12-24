@@ -20,6 +20,7 @@ import (
 // a "contains malware" alert on each start, and a CLI asked its version
 // every few minutes put one up every time magpie's window opened. An npm
 // CLI isn't run at all: its package says the version its --version would.
+// Nor is an omp Tern installed, whose folder says it (ternVersion).
 func Version(bin string) string {
 	real, err := RealPath(bin)
 	if err != nil {
@@ -33,6 +34,9 @@ func Version(bin string) string {
 		return v
 	}
 	if v := shimVersion(real); v != "" {
+		return v
+	}
+	if v := ternVersion(real); v != "" {
 		return v
 	}
 	stamp := fmt.Sprint(real, st.Size(), st.ModTime().UnixNano())

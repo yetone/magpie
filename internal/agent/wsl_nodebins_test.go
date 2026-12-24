@@ -59,6 +59,10 @@ func TestWSLProbeFindsNodeManagersBins(t *testing.T) {
 			os.WriteFile(filepath.Join(home, ".npmrc"), []byte("registry=https://registry.npmmirror.com\nprefix = \"~/.npm-packages\"\r\n"), 0o644)
 			return filepath.Join(home, ".npm-packages", "bin")
 		}},
+		// no Node's, but looked in the same way (#11351)
+		{"Tern's", func(home string) string {
+			return filepath.Join(home, ".local", "share", "tern", "omp", "bin")
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()
