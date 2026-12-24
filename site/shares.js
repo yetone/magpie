@@ -1112,7 +1112,10 @@ export function shell(cfg) {
         const lr = await send("/api/shares/" + ID + "/links", { owner: ok, role: st.defaultRole || "interact", maxUses: 1 }, "POST");
         if (lr && lr.ok) {
           const lj = await lr.json();
-          try { if (navigator.clipboard) await navigator.clipboard.writeText(lj.url); } catch {}
+          // as it is sent to someone: the page's title in front of the
+          // address, on one line
+          const name = document.title.replace(/\s+/g, " ").trim();
+          try { if (navigator.clipboard) await navigator.clipboard.writeText(name && name !== "Untitled" ? name + " " + lj.url : lj.url); } catch {}
         }
         loadAccess();
       }));

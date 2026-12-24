@@ -1229,7 +1229,8 @@ is copied) or copies the shared link and stops sharing it, and deletes it
 after asking. `POST /api/artifacts/share {id}` answers `{url, version}`
 and `POST /api/artifacts/unshare {id}` takes the link down; the list
 carries `shared` and `sharedVersion`. A shared link is copied as it is
-sent to someone, here and from the viewer's invite menu: the page's title,
+sent to someone, here, from the viewer's invite menu and as a 1-time
+link the owner makes on the shared page (site/shares.js): the page's title,
 a space and the address on one line (`titled`), the address alone for a
 page without a title. This computer's own address is copied bare, and
 `magpie artifacts share` prints the bare address. A find field shows once there are 8 or more. With
