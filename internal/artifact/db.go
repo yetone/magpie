@@ -142,6 +142,15 @@ type Query struct {
 	Desc       bool     `json:"desc,omitempty"`
 	Limit      int      `json:"limit,omitempty"`
 	Cursor     string   `json:"cursor,omitempty"`
+	StartAfter string   `json:"startAfter,omitempty"`
+}
+
+// ReadCheck asserts the version/existence of a document read during an
+// optimistic transaction (CommitTx).
+type ReadCheck struct {
+	Path    string `json:"path"`
+	Exists  bool   `json:"exists"`
+	Version int64  `json:"version"`
 }
 
 // DB is one artifact's store, as one viewer reaches it.
@@ -464,7 +473,7 @@ func (db *DB) Run(q Query) ([]*Doc, error) {
 	// scans present values via SQLite (forward for ASC, backward for DESC),
 	// stops once Limit matches are collected past any tie bucket, and only
 	// reads missing-field rows if fewer than Limit matched.
-	if q.OrderBy != "" && q.Limit > 0 {
+	if q.OrderBy != "" && q.Limit > 0 && q.StartAfter == "" {
 		if jp, ok := jsonFieldLiteral(q.OrderBy); ok {
 			maybeIndexField(db.id, h, q.OrderBy, true)
 			out, ok, err := db.runOrderedLimit(h, segs, q, jp, whereSQL, whereArgs)
@@ -501,7 +510,7 @@ func (db *DB) Run(q Query) ([]*Doc, error) {
 		}
 		if matches(d.Data, q.Where) {
 			out = append(out, d)
-			if q.OrderBy == "" && q.Limit > 0 && len(out) >= q.Limit {
+			if q.OrderBy == "" && q.StartAfter == "" && q.Limit > 0 && len(out) >= q.Limit {
 				break
 			}
 		}
@@ -512,10 +521,33 @@ func (db *DB) Run(q Query) ([]*Doc, error) {
 	if q.OrderBy != "" {
 		sortDocs(out, q.OrderBy, q.Desc)
 	}
+	if q.StartAfter != "" {
+		cut := -1
+		for i, d := range out {
+			if d.ID == q.StartAfter {
+				cut = i
+				break
+			}
+		}
+		if cut < 0 {
+			return []*Doc{}, nil
+		}
+		out = out[cut+1:]
+	}
 	if q.Limit > 0 && len(out) > q.Limit {
 		out = out[:q.Limit]
 	}
 	return out, nil
+}
+
+// Count returns the number of documents in q.Collection matching q.Where that
+// this viewer is permitted to read.
+func (db *DB) Count(q Query) (int, error) {
+	docs, err := db.Run(Query{Collection: q.Collection, Where: q.Where})
+	if err != nil {
+		return 0, err
+	}
+	return len(docs), nil
 }
 
 func sortDocs(out []*Doc, field string, desc bool) {
@@ -1181,33 +1213,145 @@ func merge(base, patch map[string]any) map[string]any {
 	return out
 }
 
-// mergeDelete merges patch into base, deleting any key whose patch value is
-// {"__delete__": true} at any object depth and rejecting the sentinel inside arrays.
-func mergeDelete(base, patch map[string]any) (map[string]any, error) {
+func jsonValueKey(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func isFieldOpSentinel(v any) (string, map[string]any, bool) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return "", nil, false
+	}
+	op, ok := m["__magpie_op__"].(string)
+	if !ok || op == "" {
+		return "", nil, false
+	}
+	return op, m, true
+}
+
+func toFloat64(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, !math.IsNaN(x) && !math.IsInf(x, 0)
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case json.Number:
+		f, err := x.Float64()
+		return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	}
+	return 0, false
+}
+
+// applyFieldOps resolves FieldValue sentinels (increment, arrayUnion,
+// arrayRemove, serverTimestamp, delete) and legacy {"__delete__": true}
+// against base, returning the resulting document map.
+func applyFieldOps(base, patch map[string]any, nowMs int64, isSet bool) (map[string]any, error) {
 	out := make(map[string]any, len(base)+len(patch))
-	for k, v := range base {
-		out[k] = v
+	if !isSet {
+		for k, v := range base {
+			out[k] = v
+		}
 	}
 	for k, v := range patch {
 		if isDeleteSentinel(v) {
+			if isSet {
+				return nil, invalid(`{"__delete__": true} is for update, not set`)
+			}
 			delete(out, k)
 			continue
 		}
-		if pm, pok := v.(map[string]any); pok {
-			if bm, bok := out[k].(map[string]any); bok {
-				merged, err := mergeDelete(bm, pm)
-				if err != nil {
-					return nil, err
+		if op, m, ok := isFieldOpSentinel(v); ok {
+			switch op {
+			case "delete":
+				delete(out, k)
+			case "serverTimestamp":
+				out[k] = time.UnixMilli(nowMs).UTC().Format(time.RFC3339Nano)
+			case "increment":
+				delta, ok := toFloat64(m["by"])
+				if !ok {
+					return nil, invalid("FieldValue.increment requires a finite number (field %q)", k)
 				}
-				out[k] = merged
-				continue
+				cur := 0.0
+				if !isSet {
+					if f, ok := toFloat64(out[k]); ok {
+						cur = f
+					}
+				}
+				sum := cur + delta
+				if math.IsNaN(sum) || math.IsInf(sum, 0) {
+					return nil, invalid("FieldValue.increment overflow on field %q", k)
+				}
+				out[k] = sum
+			case "arrayUnion":
+				elems, ok := m["elements"].([]any)
+				if !ok {
+					return nil, invalid("FieldValue.arrayUnion requires an elements array (field %q)", k)
+				}
+				var cur []any
+				if !isSet {
+					if existing, ok := out[k].([]any); ok {
+						cur = append(cur, existing...)
+					}
+				}
+				seen := make(map[string]bool, len(cur))
+				for _, item := range cur {
+					seen[jsonValueKey(item)] = true
+				}
+				for _, item := range elems {
+					jk := jsonValueKey(item)
+					if !seen[jk] {
+						seen[jk] = true
+						cur = append(cur, item)
+					}
+				}
+				if cur == nil {
+					cur = []any{}
+				}
+				out[k] = cur
+			case "arrayRemove":
+				elems, ok := m["elements"].([]any)
+				if !ok {
+					return nil, invalid("FieldValue.arrayRemove requires an elements array (field %q)", k)
+				}
+				drop := make(map[string]bool, len(elems))
+				for _, item := range elems {
+					drop[jsonValueKey(item)] = true
+				}
+				next := []any{}
+				if !isSet {
+					if existing, ok := out[k].([]any); ok {
+						for _, item := range existing {
+							if !drop[jsonValueKey(item)] {
+								next = append(next, item)
+							}
+						}
+					}
+				}
+				out[k] = next
+			default:
+				return nil, invalid("unknown field operator %q on field %q", op, k)
 			}
-			// even if key didn't exist in base, strip nested __delete__ sentinels & reject in arrays
-			cleaned, err := mergeDelete(map[string]any{}, pm)
+			continue
+		}
+		if pm, pok := v.(map[string]any); pok {
+			var bm map[string]any
+			if !isSet {
+				bm, _ = out[k].(map[string]any)
+			}
+			if bm == nil {
+				bm = map[string]any{}
+			}
+			merged, err := applyFieldOps(bm, pm, nowMs, isSet)
 			if err != nil {
 				return nil, err
 			}
-			out[k] = cleaned
+			out[k] = merged
 			continue
 		}
 		if arr, ok := v.([]any); ok && hasDeleteSentinel(arr) {
@@ -1216,6 +1360,12 @@ func mergeDelete(base, patch map[string]any) (map[string]any, error) {
 		out[k] = v
 	}
 	return out, nil
+}
+
+// mergeDelete merges patch into base, deleting any key whose patch value is
+// {"__delete__": true} at any object depth and rejecting the sentinel inside arrays.
+func mergeDelete(base, patch map[string]any) (map[string]any, error) {
+	return applyFieldOps(base, patch, time.Now().UnixMilli(), false)
 }
 
 // Change is a write the store made: the paths it touched.
@@ -1316,12 +1466,32 @@ func (db *DB) Delete(p string) error {
 
 // Batch makes the writes together, or none of them.
 func (db *DB) Batch(ops []Op) error {
-	if len(ops) == 0 {
+	return db.CommitTx(nil, ops)
+}
+
+// CommitTx atomically verifies every ReadCheck precondition and applies all
+// ops inside a single SQLite transaction. Any read-version mismatch returns
+// DBError{Code: "aborted"} with nothing written.
+func (db *DB) CommitTx(reads []ReadCheck, ops []Op) error {
+	if len(reads) > 500 {
+		return invalid("a transaction has at most 500 read preconditions")
+	}
+	for _, rc := range reads {
+		segs, err := CheckPath(rc.Path, true)
+		if err != nil {
+			return err
+		}
+		if !db.rules.can(db.who, segs, false) {
+			return invalid("this viewer can't read %s", rc.Path)
+		}
+	}
+	if len(ops) == 0 && len(reads) == 0 {
 		return nil
 	}
 	if len(ops) > 500 {
 		return invalid("a batch has at most 500 writes")
 	}
+	now := time.Now().UnixMilli()
 	type prepared struct {
 		op   Op
 		body []byte
@@ -1341,10 +1511,17 @@ func (db *DB) Batch(ops []Op) error {
 		p := prepared{op: o}
 		switch o.Op {
 		case "set":
+			if o.Data == nil {
+				return invalid("a document's body is a JSON object")
+			}
 			if hasDeleteSentinel(o.Data) {
 				return invalid(`{"__delete__": true} is for update, not set`)
 			}
-			if p.body, err = checkBody(o.Data); err != nil {
+			resolved, err := applyFieldOps(nil, o.Data, now, true)
+			if err != nil {
+				return err
+			}
+			if p.body, err = checkBody(resolved); err != nil {
 				return err
 			}
 		case "update":
@@ -1369,13 +1546,34 @@ func (db *DB) Batch(ops []Op) error {
 		return unavailable(err)
 	}
 	defer tx.Rollback()
+	// Check optimistic transaction read preconditions before any writes.
+	if len(reads) > 0 {
+		chkStmt, err := tx.Prepare(`SELECT version FROM docs WHERE path = ?`)
+		if err != nil {
+			return unavailable(err)
+		}
+		defer chkStmt.Close()
+		for _, rc := range reads {
+			var curVer int64
+			err := chkStmt.QueryRow(rc.Path).Scan(&curVer)
+			curExists := err == nil
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return unavailable(err)
+			}
+			if curExists != rc.Exists || (curExists && curVer != rc.Version) {
+				return &DBError{Code: "aborted", Message: fmt.Sprintf("transaction conflict on %s", rc.Path)}
+			}
+		}
+	}
+	if len(ready) == 0 {
+		return nil
+	}
 	// what the store holds, kept beside it so a write never reads every
 	// document to know
 	var docs, size int64
 	if err := tx.QueryRow(`SELECT docs, bytes FROM totals`).Scan(&docs, &size); err != nil {
 		return unavailable(err)
 	}
-	now := time.Now().UnixMilli()
 	var (
 		selMeta *sql.Stmt
 		selBody *sql.Stmt
@@ -1461,7 +1659,7 @@ func (db *DB) Batch(ops []Op) error {
 			if err := json.Unmarshal([]byte(oldBody), &base); err != nil {
 				base = map[string]any{}
 			}
-			merged, err := mergeDelete(base, o.Data)
+			merged, err := applyFieldOps(base, o.Data, now, false)
 			if err != nil {
 				return err
 			}

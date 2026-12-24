@@ -37,7 +37,9 @@ Paths: segments joined by "/"; an odd count is a collection ("votes"), an even o
   await ref.delete()
   const added = await db.collection("votes").add({choice: "a"})   // a ref with a new id
   const q = db.collection("votes").where("choice", "==", "a").orderBy("at", "desc").limit(50)
-  const qs = await q.get()                // qs.docs (each like snap), qs.size, qs.empty, qs.docChanges()
+  const qs = await q.get()                // qs.docs (each like snap), qs.size, qs.empty, qs.docChanges(); q.startAfter(lastSnap), await q.count()
+  const batch = db.writeBatch(); batch.set(ref, {n: db.FieldValue.increment(1), ts: db.FieldValue.serverTimestamp()}); await batch.commit()
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref); tx.update(ref, {tags: db.FieldValue.arrayUnion("ok")}); })
   const off = q.onSnapshot((qs) => render(qs.docs.map((d) => ({id: d.id, ...d.data()}))), (err) => show(err))
   off()                                   // stop listening
   ref.onSnapshot((snap) => ..., (err) => ...)   // one document, the same way

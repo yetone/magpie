@@ -527,8 +527,8 @@ function readDoc(path, body, version, updated) {
 
 class TransformError extends Error {}
 
-const CALL_FIELDS = ["op", "path", "data", "collection", "where", "orderby", "desc", "limit", "holder", "ttlms"];
-const CALL_NAMES = { orderby: "orderBy", ttlms: "ttlMs" };
+const CALL_FIELDS = ["op", "path", "data", "collection", "where", "orderby", "desc", "limit", "startafter", "ops", "reads", "holder", "ttlms"];
+const CALL_NAMES = { orderby: "orderBy", startafter: "startAfter", ttlms: "ttlMs" };
 
 // decodeCall is the call as Go's json.Unmarshal reads it into artifactCall,
 // or throws a TransformError for a value of the wrong type.
@@ -550,8 +550,8 @@ function decodeCall(c) {
     return v;
   };
   const out = {
-    op: str("op"), path: str("path"), collection: str("collection"), orderBy: str("orderby"), holder: str("holder"),
-    limit: int("limit", "int"), ttlMs: int("ttlms", "int64"), desc: false, data: null, where: [],
+    op: str("op"), path: str("path"), collection: str("collection"), orderBy: str("orderby"), startAfter: str("startafter"), holder: str("holder"),
+    limit: int("limit", "int"), ttlMs: int("ttlms", "int64"), desc: false, data: null, where: [], ops: [], reads: [],
   };
   if (f.desc != null) {
     if (typeof f.desc !== "boolean") throw bad("desc", f.desc, "bool");
@@ -572,6 +572,82 @@ function decodeCall(c) {
       }
       return { field: g.field == null ? "" : wellFormed(g.field), op: g.op == null ? "" : wellFormed(g.op), value: g.value === undefined ? null : clean(g.value) };
     });
+  }
+  if (f.ops != null) {
+    if (!Array.isArray(f.ops)) throw bad("ops", f.ops, "[]artifact.Op");
+    out.ops = f.ops.map((item) => {
+      if (!isObj(item)) return { op: "", path: "", data: null };
+      const g = fields(item, ["op", "path", "data", "if_version"]);
+      return {
+        op: typeof g.op === "string" ? wellFormed(g.op) : "",
+        path: typeof g.path === "string" ? wellFormed(g.path) : "",
+        data: isObj(g.data) ? clean(g.data) : null,
+        ifVersion: typeof g.if_version === "number" && Number.isInteger(g.if_version) ? g.if_version : null,
+      };
+    });
+  }
+  if (f.reads != null) {
+    if (!Array.isArray(f.reads)) throw bad("reads", f.reads, "[]artifact.ReadCheck");
+    out.reads = f.reads.map((rc) => {
+      if (!isObj(rc)) return { path: "", exists: false, version: 0 };
+      const g = fields(rc, ["path", "exists", "version"]);
+      return {
+        path: typeof g.path === "string" ? wellFormed(g.path) : "",
+        exists: !!g.exists,
+        version: typeof g.version === "number" && Number.isInteger(g.version) ? g.version : 0,
+      };
+    });
+  }
+  return out;
+}
+
+function applyFieldOps(base, patch, now, isSet) {
+  const out = Object.create(null);
+  if (!isSet && isObj(base)) {
+    for (const k of Object.keys(base)) out[k] = base[k];
+  }
+  for (const k of Object.keys(patch)) {
+    const v = patch[k];
+    if (isObj(v) && v.__delete__ === true && Object.keys(v).length === 1) {
+      if (isSet) throw invalid('{"__delete__": true} is for update, not set');
+      delete out[k];
+      continue;
+    }
+    if (isObj(v) && typeof v.__magpie_op__ === "string" && v.__magpie_op__) {
+      const op = v.__magpie_op__;
+      if (op === "delete") {
+        delete out[k];
+      } else if (op === "serverTimestamp") {
+        out[k] = goTime(now);
+      } else if (op === "increment") {
+        if (typeof v.by !== "number" || !Number.isFinite(v.by)) throw invalid(`FieldValue.increment requires a finite number (field ${goQuote(k)})`);
+        const cur = !isSet && typeof out[k] === "number" && Number.isFinite(out[k]) ? out[k] : 0;
+        const sum = cur + v.by;
+        if (!Number.isFinite(sum)) throw invalid(`FieldValue.increment overflow on field ${goQuote(k)}`);
+        out[k] = sum;
+      } else if (op === "arrayUnion") {
+        if (!Array.isArray(v.elements)) throw invalid(`FieldValue.arrayUnion requires an elements array (field ${goQuote(k)})`);
+        const cur = !isSet && Array.isArray(out[k]) ? out[k].slice() : [];
+        const seen = new Set(cur.map((x) => JSON.stringify(x)));
+        for (const el of v.elements) {
+          const jk = JSON.stringify(el);
+          if (!seen.has(jk)) { seen.add(jk); cur.push(el); }
+        }
+        out[k] = cur;
+      } else if (op === "arrayRemove") {
+        if (!Array.isArray(v.elements)) throw invalid(`FieldValue.arrayRemove requires an elements array (field ${goQuote(k)})`);
+        const drop = new Set(v.elements.map((x) => JSON.stringify(x)));
+        out[k] = !isSet && Array.isArray(out[k]) ? out[k].filter((x) => !drop.has(JSON.stringify(x))) : [];
+      } else {
+        throw invalid(`unknown field operator ${goQuote(op)} on field ${goQuote(k)}`);
+      }
+      continue;
+    }
+    if (isObj(v)) {
+      out[k] = applyFieldOps(!isSet && isObj(out[k]) ? out[k] : Object.create(null), v, now, isSet);
+      continue;
+    }
+    out[k] = v;
   }
   return out;
 }
@@ -663,10 +739,19 @@ export class Store {
         case "query":
           body = { docs: this.query(viewer, rules, c) };
           break;
+        case "count":
+          body = { count: this.query(viewer, rules, { collection: c.collection, where: c.where, orderBy: "", desc: false, limit: 0, startAfter: "" }).length };
+          break;
         case "set":
         case "update":
         case "delete":
           changed = this.write(viewer, rules, [{ op: c.op, path: c.path, data: c.data }], now, false);
+          break;
+        case "batch":
+          changed = this.write(viewer, rules, c.ops, now, false);
+          break;
+        case "commit_tx":
+          changed = this.write(viewer, rules, c.ops, now, false, c.reads);
           break;
         case "acquire": {
           const r = this.acquire(viewer, rules, c.path, c.holder, c.ttlMs, c.data, now);
@@ -680,7 +765,7 @@ export class Store {
       return { status: 200, body, changed };
     } catch (e) {
       if (e instanceof TransformError) return { status: 400, body: errorBody("transform_error", "the call isn't JSON: " + e.message), changed: [] };
-      if (e instanceof DBError) return { status: 400, body: errorBody(e.code, e.message), changed: [] };
+      if (e instanceof DBError) return { status: e.code === "aborted" || e.code === "conflict" ? 409 : 400, body: errorBody(e.code, e.message), changed: [] };
       return { status: 500, body: errorBody("unavailable", String((e && e.message) || e)), changed: [] };
     }
   }
@@ -723,7 +808,12 @@ export class Store {
       };
       out.sort((x, y) => (less(x, y) ? -1 : less(y, x) ? 1 : 0));
     }
-    return limit > 0 && out.length > limit ? out.slice(0, limit) : out;
+    let list = out;
+    if (q.startAfter) {
+      const idx = list.findIndex((d) => d.id === q.startAfter);
+      list = idx >= 0 ? list.slice(idx + 1) : [];
+    }
+    return limit > 0 && list.length > limit ? list.slice(0, limit) : list;
   }
 
   // batch makes the writes ({op: set|update|delete, path, data}) together,
@@ -733,7 +823,7 @@ export class Store {
       const changed = this.write(viewer, rules, (ops || []).map((o) => ({ op: o.op, path: o.path, data: o.data == null ? null : clean(o.data) })), now, false);
       return { status: 200, body: {}, changed };
     } catch (e) {
-      if (e instanceof DBError) return { status: 400, body: errorBody(e.code, e.message), changed: [] };
+      if (e instanceof DBError) return { status: e.code === "aborted" || e.code === "conflict" ? 409 : 400, body: errorBody(e.code, e.message), changed: [] };
       return { status: 500, body: errorBody("unavailable", String((e && e.message) || e)), changed: [] };
     }
   }
@@ -742,17 +832,24 @@ export class Store {
   // transaction, reading and changing an overlay first so a refusal part
   // way writes nothing even without one. seeding lifts the 500-write cap
   // and keeps each op's version and updated when it has them.
-  write(viewer, rules, ops, now, seeding) {
-    if (ops.length === 0) return [];
+  write(viewer, rules, ops, now, seeding, reads = null) {
+    const checkReads = Array.isArray(reads) ? reads : [];
+    if (checkReads.length > MAX_BATCH) throw invalid(`a transaction has at most ${MAX_BATCH} read preconditions`);
+    for (const rc of checkReads) {
+      const segs = checkPath(rc.path, true);
+      if (!can(rules, viewer, segs, false)) throw invalid(`this viewer can't read ${rc.path}`);
+    }
+    if (ops.length === 0 && checkReads.length === 0) return [];
     if (!seeding && ops.length > MAX_BATCH) throw invalid(`a batch has at most ${MAX_BATCH} writes`);
     const ready = [];
     for (const o of ops) {
       const segs = checkPath(o.path, true);
       if (!can(rules, viewer, segs, true)) throw invalid(`this viewer can't write ${o.path}`);
-      const p = { op: o.op, path: o.path, data: o.data, version: o.version, updated: o.updated };
+      const p = { op: o.op, path: o.path, data: o.data, version: o.version, updated: o.updated, ifVersion: o.ifVersion ?? null };
       switch (o.op) {
         case "set":
-          p.body = checkBody(o.data);
+          if (!isObj(o.data)) throw invalid("a document's body is a JSON object");
+          p.body = checkBody(applyFieldOps(Object.create(null), o.data, now, true));
           break;
         case "update":
           if (!isObj(o.data)) throw invalid("an update's body is a JSON object");
@@ -773,10 +870,21 @@ export class Store {
         const r = this.rows(`SELECT body, version FROM docs WHERE path = ?`, path)[0];
         return r ? { exists: true, body: r.body, bytes: utf8Len(r.body), version: Number(r.version) } : { exists: false, body: "", bytes: 0, version: 0 };
       };
+      for (const rc of checkReads) {
+        const cur = read(rc.path);
+        if (cur.exists !== !!rc.exists || (cur.exists && cur.version !== Number(rc.version))) {
+          throw new DBError("aborted", `transaction conflict on ${rc.path}`);
+        }
+      }
+      if (ready.length === 0) return [];
       const writes = [];
       const paths = [];
       for (const p of ready) {
         const old = read(p.path);
+        if (p.ifVersion != null) {
+          if (p.ifVersion === 0 && old.exists) throw new DBError("conflict", `${p.path} already exists at version ${old.version}`);
+          if (p.ifVersion > 0 && (!old.exists || old.version !== p.ifVersion)) throw new DBError("conflict", `${p.path} is at version ${old.exists ? old.version : 0}`);
+        }
         if (p.op === "delete") {
           if (!old.exists) continue;
           writes.push({ del: true, path: p.path });
@@ -795,7 +903,7 @@ export class Store {
           } catch {
             base = {};
           }
-          body = checkBody(merge(isObj(base) ? base : {}, p.data));
+          body = checkBody(applyFieldOps(isObj(base) ? base : {}, p.data, now, false));
         }
         if (!old.exists && docs >= this.maxDocs) throw quota(`the artifact's database holds ${this.maxDocs} documents, the most it may`);
         const grown = size - old.bytes + body.bytes;

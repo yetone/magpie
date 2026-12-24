@@ -594,8 +594,23 @@
       if (lim !== undefined && (typeof lim !== "number" || lim !== Math.floor(lim) || lim < 1 || lim > 1000)) {
         return Promise.reject(dbError("invalid_argument", "a limit is 1 to 1000"));
       }
-      return call("query", { collection: coll, where: q.where, orderBy: o.field || "", desc: !!o.desc, limit: lim || 0 }).then(function (j) { return j.docs; });
+      return call("query", { collection: coll, where: q.where, orderBy: o.field || "", desc: !!o.desc, limit: lim || 0, startAfter: q.startAfter || "" }).then(function (j) { return j.docs; });
     }
+    Object.defineProperties(self, {
+      startAfter: {
+        value: function (docOrId) {
+          var id = docOrId && typeof docOrId === "object" && typeof docOrId.id === "string" ? docOrId.id : String(docOrId || "");
+          return query(coll, Object.assign({}, q, { startAfter: id }));
+        },
+        enumerable: false,
+      },
+      count: {
+        value: function () {
+          return call("count", { collection: coll, where: q.where }).then(function (j) { return Number(j && j.count) || 0; });
+        },
+        enumerable: false,
+      },
+    });
     return self;
   }
   function querySnap(docs, changes) {
@@ -606,14 +621,102 @@
   function collRef(path) {
     checkPath(path, false);
     var q = query(path, { where: [], orderBy: [] });
-    return freeze(Object.assign({}, q, {
+    var obj = Object.assign({}, q, {
       path: path,
       doc: function (id) { return docRef(path + "/" + (id === undefined ? newId() : checkSegs(id))); },
       add: function (data) {
         var ref = docRef(path + "/" + newId());
         return ref.set(data).then(function () { return ref; });
       },
-    }));
+    });
+    Object.defineProperties(obj, {
+      startAfter: { value: q.startAfter, enumerable: false },
+      count: { value: q.count, enumerable: false },
+    });
+    return freeze(obj);
+  }
+  var FieldValue = freeze({
+    increment: function (n) {
+      if (typeof n !== "number" || !isFinite(n)) throw new TypeError("FieldValue.increment requires a finite number");
+      return freeze({ __magpie_op__: "increment", by: n });
+    },
+    arrayUnion: function () {
+      return freeze({ __magpie_op__: "arrayUnion", elements: Array.prototype.slice.call(arguments) });
+    },
+    arrayRemove: function () {
+      return freeze({ __magpie_op__: "arrayRemove", elements: Array.prototype.slice.call(arguments) });
+    },
+    serverTimestamp: function () { return freeze({ __magpie_op__: "serverTimestamp" }); },
+    deleteField: function () { return freeze({ __magpie_op__: "delete" }); },
+  });
+  function refPathOf(ref) {
+    if (!ref || typeof ref.path !== "string") throw new TypeError("expected a document reference");
+    return checkPath(ref.path, true);
+  }
+  function clonePlainDoc(data) {
+    if (data === null || typeof data !== "object" || Array.isArray(data)) {
+      throw dbError("invalid_argument", "a document's body is a JSON object");
+    }
+    try { return JSON.parse(JSON.stringify(data)); } catch (e) { throw dbError("transform_error", e.message); }
+  }
+  function writeBatch() {
+    var ops = [], committed = false;
+    function push(op, ref, data) {
+      if (committed) throw dbError("invalid_argument", "batch has already been committed");
+      var p = refPathOf(ref);
+      if (op !== "delete") ops.push({ op: op, path: p, data: clonePlainDoc(data) });
+      else ops.push({ op: "delete", path: p });
+      return batchObj;
+    }
+    var batchObj = freeze({
+      set: function (ref, data) { return push("set", ref, data); },
+      update: function (ref, data) { return push("update", ref, data); },
+      delete: function (ref) { return push("delete", ref); },
+      commit: function () {
+        if (committed) return Promise.reject(dbError("invalid_argument", "batch has already been committed"));
+        committed = true;
+        if (!ops.length) return Promise.resolve();
+        var paths = ops.map(function (o) { return o.path; });
+        return call("batch", { ops: ops }).then(function () { heard(paths); });
+      },
+    });
+    return batchObj;
+  }
+  function runTransaction(updateFn, opts) {
+    if (typeof updateFn !== "function") return Promise.reject(new TypeError("runTransaction takes a function"));
+    var maxAttempts = Math.min(10, Math.max(1, (opts && opts.maxAttempts) || 5));
+    function attempt(n) {
+      var reads = new Map(), ops = [];
+      var tx = freeze({
+        get: function (ref) {
+          var p = refPathOf(ref);
+          var id = p.slice(p.lastIndexOf("/") + 1);
+          return call("get", { path: p }).then(function (j) {
+            var d = j && j.doc;
+            if (!reads.has(p)) reads.set(p, { path: p, exists: !!d, version: d ? Number(d.version) || 0 : 0 });
+            return docSnap(id, d, false);
+          });
+        },
+        set: function (ref, data) { ops.push({ op: "set", path: refPathOf(ref), data: clonePlainDoc(data) }); return tx; },
+        update: function (ref, data) { ops.push({ op: "update", path: refPathOf(ref), data: clonePlainDoc(data) }); return tx; },
+        delete: function (ref) { ops.push({ op: "delete", path: refPathOf(ref) }); return tx; },
+      });
+      return Promise.resolve().then(function () { return updateFn(tx); }).then(function (result) {
+        var readList = Array.from(reads.values());
+        if (!readList.length && !ops.length) return result;
+        var paths = ops.map(function (o) { return o.path; });
+        return call("commit_tx", { reads: readList, ops: ops }).then(function () {
+          if (paths.length) heard(paths);
+          return result;
+        }, function (err) {
+          if ((err && (err.code === "aborted" || err.code === "conflict")) && n < maxAttempts) {
+            return new Promise(function (res) { setTimeout(res, 15 * n + Math.floor(Math.random() * 20)); }).then(function () { return attempt(n + 1); });
+          }
+          throw err;
+        });
+      });
+    }
+    return attempt(1);
   }
   var dbObj = {
     doc: function (p) { return docRef(checkPath(p, true)); },
@@ -622,6 +725,9 @@
   Object.defineProperties(dbObj, {
     pendingCount: { value: function () { return dbOfflineQueue.length; }, enumerable: false },
     flush: { value: flushOfflineDB, enumerable: false },
+    FieldValue: { value: FieldValue, enumerable: false },
+    writeBatch: { value: writeBatch, enumerable: false },
+    runTransaction: { value: runTransaction, enumerable: false },
   });
   var db = freeze(dbObj);
 
@@ -4350,7 +4456,7 @@
     var t = C.token;
     return post("reads", Object.assign({ t: t, alias: alias, op: op }, body), dbError, "unavailable").catch(function (e) {
       if (e.code !== "expired" || !C.shared) throw e;
-      return renew().then(function () {
+      return renewed(t).then(function () {
         if (C.token === t) throw dbError("unavailable", "the page's session ended");
         return post("reads", Object.assign({ t: C.token, alias: alias, op: op }, body), dbError, "unavailable");
       });
