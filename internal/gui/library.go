@@ -1565,7 +1565,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "skills/create":
 			res, err = library.CreateSkill(in.Name, in.Description, in.Agents)
 		case "skills/update":
-			res, err = library.UpdateSkillSeen(in.Name, in.Replace, in.Seen)
+			res, err = library.UpdateSkillSeenCtx(r.Context(), in.Name, in.Replace, in.Seen)
 			var gone *library.GoneError
 			var warned *library.WarnedError
 			if errors.As(err, &gone) {
@@ -1578,7 +1578,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "skills/remove-gone":
 			res, err = library.RemoveGoneSkillsHow(in.Names, !in.NoBackup)
 		case "skills/update-all":
-			res, err = library.UpdateSkills()
+			res, err = library.UpdateSkillsCtx(r.Context())
 		case "skills/update-some":
 			res, err = library.UpdateSomeSkillsAdding(in.Names, in.New)
 		case "skills/agents":
@@ -1642,7 +1642,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.SetSkillsWhere(in.How)
 		case "skills/auto-update":
 			// fetched again by themselves when changed there (skill_autoupdate.go)
-			res, err = library.SetAutoUpdateSkills(in.On)
+			res, err = library.SetAutoUpdateSkillsCtx(r.Context(), in.On)
 		case "skills/own-way":
 			// how an agent's own skill by a library skill's name is
 			// settled: keep, library or ask (#9872, skill_ownway.go)

@@ -388,7 +388,7 @@ func fetchGit(ctx context.Context, src Source, keep gitKeep) (string, error) {
 	// git tells nothing of how far it has come: the page's bar doesn't fill
 	dlStart(ctx, -1)
 	env := gitEnv(git)
-	if anonymous(ctx) {
+	if anonymous(ctx) || src.Anonymous {
 		env = anonGitEnv(git)
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -722,7 +722,11 @@ func gitRemoteHead(src Source) (string, error) {
 	} else {
 		args = append(args, "refs/heads/"+src.Ref, "refs/tags/"+src.Ref, "refs/tags/"+src.Ref+"^{}")
 	}
-	out, err := runGit(ctx, git, gitEnv(git), os.TempDir(), src, args...)
+	env := gitEnv(git)
+	if src.Anonymous {
+		env = anonGitEnv(git)
+	}
+	out, err := runGit(ctx, git, env, os.TempDir(), src, args...)
 	if err != nil {
 		return "", err
 	}

@@ -410,10 +410,13 @@ func CheckSkills() ([]SkillCheck, error) {
 	if err != nil {
 		return nil, err
 	}
+	// those fetched as anyone apart: what the user's sign-ins are told of a
+	// repository isn't asked for them
 	byRepo := map[string][]*Skill{}
 	for _, s := range l.Skills {
 		if s.Source.remote() {
-			byRepo[s.Source.Kind+"\x00"+s.Source.Repo] = append(byRepo[s.Source.Kind+"\x00"+s.Source.Repo], s)
+			k := fmt.Sprintf("%s\x00%s\x00%t", s.Source.Kind, s.Source.Repo, s.Source.Anonymous)
+			byRepo[k] = append(byRepo[k], s)
 		}
 	}
 	f := &fetcher{}
@@ -543,6 +546,10 @@ func CheckSkills() ([]SkillCheck, error) {
 func checkSkill(s *Skill, f *fetcher, asked map[string]*commit, limited *atomic.Pointer[errLimited]) (SkillCheck, string, string) {
 	src := *s.Source
 	c := SkillCheck{Name: s.Name, Status: "unknown"}
+	if err := f.public(src); err != nil {
+		c.Error = err.Error()
+		return c, "", ""
+	}
 	key := src.Ref + "\x00" + src.Path
 	last := asked[key]
 	if last == nil {

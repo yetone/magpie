@@ -90,10 +90,13 @@ func TestAnonymousGitFetchTakesNoCredentials(t *testing.T) {
 	old := gitPath
 	gitPath = func() string { return git }
 	t.Cleanup(func() { gitPath = old })
+	// the empty helper first drops those git brings along (Apple's names
+	// osxkeychain in a file of its own): only the test's is asked
 	cfg := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(cfg, []byte("[credential]\n\thelper = \"!f() { test \\\"$1\\\" = get && echo username=me && echo password=helper-canary; }; f\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte("[credential]\n\thelper =\n\thelper = \"!f() { test \\\"$1\\\" = get && echo username=me && echo password=helper-canary; }; f\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	var mu sync.Mutex
 	var sent []string

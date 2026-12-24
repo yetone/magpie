@@ -97,7 +97,8 @@ func (in adminInstructions) change() library.InstructionsChange {
 }
 
 // adminSkill is what the skills actions take, passed on to the page's
-// under the same names. Dir is refused.
+// under the same names. Dir is refused, and NoBackup does nothing: a skill
+// removed here always goes to the backups.
 type adminSkill struct {
 	Source   string   `json:"source,omitempty"` // install
 	Paths    []string `json:"paths"`
@@ -119,7 +120,7 @@ func (in adminSkill) of(action string) adminSkill {
 	case "update":
 		return adminSkill{Name: in.Name, Replace: in.Replace, Seen: in.Seen}
 	case "remove":
-		return adminSkill{Name: in.Name, Delete: in.Delete, NoBackup: in.NoBackup}
+		return adminSkill{Name: in.Name, Delete: in.Delete}
 	case "auto-update":
 		return adminSkill{On: in.On}
 	}
@@ -129,8 +130,9 @@ func (in adminSkill) of(action string) adminSkill {
 // adminLibraryRoutes adds the Library's routes to mux, served by app's.
 func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 	toApp := func(w http.ResponseWriter, r *http.Request, to string, body []byte) {
-		// what the key has installed is fetched as anyone could, never
-		// with the user's GitHub token or git sign-ins (library.Anonymous)
+		// what the key has installed or updated is fetched as anyone
+		// could, never with the user's GitHub token or git sign-ins
+		// (library.Anonymous)
 		r2 := r.Clone(library.Anonymous(r.Context()))
 		r2.URL.Path, r2.URL.RawPath = to, ""
 		r2.Body = io.NopCloser(bytes.NewReader(body))

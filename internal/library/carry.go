@@ -1057,8 +1057,15 @@ func Put(b *Bundle) (*Result, error) {
 	return res, err
 }
 
+// sameSource is whether two skills come from one place, whoever installed
+// them (Source.Anonymous).
 func sameSource(a, b *Source) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+	if a == nil || b == nil {
+		return a == b
+	}
+	x, y := *a, *b
+	x.Anonymous, y.Anonymous = false, false
+	return x == y
 }
 
 // sameFiles reports whether a folder here has what c carries.

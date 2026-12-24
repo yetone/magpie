@@ -1507,9 +1507,17 @@ and neither the API nor a managing key can set it, rotate or remove such
 a key. A skill is installed only from a repository over https (a GitHub
 `owner/repo`, or an `https://` git address): a folder on this computer, a
 `file://` or SSH address (which git reaches with this computer's own key)
-and a project's folder (`dir`) are 400. A set kept in a file of yours,
-linked there in the Library or by a link in the library's own folder, is
-managed in magpie (the page, the TUI, `magpie library`): these routes
+and a project's folder (`dir`) are 400. `update` and `update-all` fetch as
+`install` does, what anyone can download: a skill of yours that needs your
+GitHub token or git's sign-in is left as it is and said (`unupdated`), and
+updated from magpie as before. A skill installed here is fetched so by
+every later update, the automatic one too, until you install it in magpie
+yourself; one installed here by an older version has no record of it and
+counts as installed by you, until it is removed and installed here again.
+`auto-update` turns the switch, and magpie looks within the hour. A skill
+removed here always goes to the backups; `noBackup` does nothing. A set
+kept in a file of yours, linked there in the Library or by a link in the
+library's own folder, is managed in magpie (the page, the TUI, `magpie library`): these routes
 list it by name, whether it is on and its agents, with `"managed": true`,
 and a save that would change it, or switch it off for another, is 400
 with nothing written. What an agent gets besides (`extra`), kept so, is

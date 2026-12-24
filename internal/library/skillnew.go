@@ -51,6 +51,16 @@ type NewSkill struct {
 	Auto bool `json:"auto,omitempty"`
 	// Scan is the skill check of it as found, when it has warnings
 	Scan *skillscan.Report `json:"scan,omitempty"`
+	// anon is set when a skill beside it was installed through the
+	// management API: it is found, and taken in by an update, as anyone
+	// could (Source.Anonymous). The user's own Add makes it theirs.
+	anon bool
+}
+
+// anonPlace is whether a place is looked in as anyone could: a skill of
+// the library's from there was installed so.
+func anonPlace(skills []*Skill) bool {
+	return slices.ContainsFunc(skills, func(s *Skill) bool { return s.Source != nil && s.Source.Anonymous })
 }
 
 // The last check's finds, by repository and ref, stay for the page until
@@ -345,6 +355,8 @@ func treeUnder(repo, ref, path string) (*gitTree, error) {
 // list of the repository's files first, and only when that has one, the
 // repository itself, for their names and descriptions. ok is false when
 // it couldn't be told; what an earlier check found then stays.
+// One looked in as anyone could (anonPlace) that GitHub doesn't hand out
+// so can't be told.
 func findNew(l *Library, repo, ref string, f *fetcher, limited *atomic.Pointer[errLimited]) (found []NewSkill, ok bool) {
 	if limited.Load() != nil {
 		return nil, false
@@ -364,6 +376,13 @@ func findNew(l *Library, repo, ref string, f *fetcher, limited *atomic.Pointer[e
 			known[s.Source.Path] = true
 		}
 	}
+	anon := anonPlace(skills)
+	// only base's folder: candidates looks nowhere else, and a
+	// repository too big to download whole is then fetched only there
+	src := Source{Kind: "github", Repo: repo, Ref: ref, Path: base, Anonymous: anon}
+	if f.public(src) != nil {
+		return nil, false
+	}
 	tree, err := treeUnder(repo, ref, base)
 	if err != nil {
 		var e errLimited
@@ -375,9 +394,6 @@ func findNew(l *Library, repo, ref string, f *fetcher, limited *atomic.Pointer[e
 	if !tree.Truncated && !slices.ContainsFunc(skillDirsIn(tree, base), func(d string) bool { return !known[d] }) {
 		return []NewSkill{}, true
 	}
-	// only base's folder: candidates looks nowhere else, and a
-	// repository too big to download whole is then fetched only there
-	src := Source{Kind: "github", Repo: repo, Ref: ref, Path: base}
 	tmp, err := f.fetch(src)
 	if err != nil {
 		return nil, false
@@ -394,7 +410,7 @@ func findNew(l *Library, repo, ref string, f *fetcher, limited *atomic.Pointer[e
 		}
 		id := (&Source{Kind: "github", Repo: repo, Ref: ref, Path: c.Path}).String()
 		found = append(found, NewSkill{ID: id, Name: c.Name, DisplayName: c.DisplayName, Description: c.Description, FrontmatterError: c.FrontmatterError,
-			Kind: "github", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents),
+			Kind: "github", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents), anon: anon,
 			Scan: newWarned(filepath.Join(tmp, filepath.FromSlash(c.Path)))})
 	}
 	return found, true
@@ -419,7 +435,7 @@ func findNewGit(l *Library, repo, ref string, f *fetcher) (found []NewSkill, ok 
 			known[s.Source.Path] = true
 		}
 	}
-	src := Source{Kind: "git", Repo: repo, Ref: ref}
+	src := Source{Kind: "git", Repo: repo, Ref: ref, Anonymous: anonPlace(skills)}
 	tmp, err := f.fetch(src)
 	if err != nil {
 		return nil, false
@@ -443,7 +459,7 @@ func findNewGit(l *Library, repo, ref string, f *fetcher) (found []NewSkill, ok 
 		}
 		id := (&Source{Kind: "git", Repo: repo, Ref: ref, Path: c.Path}).String()
 		found = append(found, NewSkill{ID: id, Name: c.Name, DisplayName: c.DisplayName, Description: c.Description, FrontmatterError: c.FrontmatterError,
-			Kind: "git", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents),
+			Kind: "git", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents), anon: src.Anonymous,
 			Scan: newWarned(filepath.Join(tmp, filepath.FromSlash(c.Path)))})
 	}
 	return found, true
@@ -590,9 +606,14 @@ func AddNewSkills(ids []string) (*Result, error) {
 	if len(hit) == 0 {
 		return nil, fmt.Errorf("those skills aren't new any more; check for updates again")
 	}
-	adds, err := prepareNew(hit)
-	if err != nil {
-		return nil, err
+	for i := range hit {
+		hit[i].anon = false // the user adds it themselves
+	}
+	adds, bad := prepareNew(hit, false)
+	for _, n := range hit {
+		if err := bad[n.From]; err != nil {
+			return nil, err
+		}
 	}
 	held := adds.holdWarned(hit)
 	res, err := installChange(adds.install)
@@ -615,18 +636,29 @@ type newGroup struct {
 	agents []string
 }
 
-// prepareNew fetches, once for each place, where those new skills are.
-func prepareNew(hit []NewSkill) (*newAdds, error) {
-	a := &newAdds{groups: map[string]*newGroup{}}
+// prepareNew fetches, once for each place, where those new skills are, as
+// anyone could for anon and for a place looked in so (NewSkill.anon). bad
+// is what went wrong for a place left out, by its From.
+func prepareNew(hit []NewSkill, anon bool) (a *newAdds, bad map[string]error) {
+	a, bad = &newAdds{groups: map[string]*newGroup{}}, map[string]error{}
+	ctxs := map[string]context.Context{}
 	for _, n := range hit {
+		if bad[n.From] != nil {
+			continue
+		}
 		g := a.groups[n.From]
 		if g == nil {
-			p, err := cachedProbe(context.Background(), n.From)
-			if err != nil {
-				return nil, err
+			ctx := context.Background()
+			if anon || n.anon {
+				ctx = Anonymous(ctx)
 			}
-			g = &newGroup{p: p, agents: n.Agents}
-			a.groups[n.From] = g
+			p, err := cachedProbe(ctx, n.From)
+			if err != nil {
+				bad[n.From] = err
+				continue
+			}
+			g = &newGroup{p: p.as(n.anon), agents: n.Agents}
+			ctxs[n.From], a.groups[n.From] = ctx, g
 			a.order = append(a.order, n.From)
 		}
 		g.paths = append(g.paths, n.Path)
@@ -637,14 +669,17 @@ func prepareNew(hit []NewSkill) (*newAdds, error) {
 		if slices.ContainsFunc(g.paths, func(path string) bool {
 			return !slices.ContainsFunc(g.p.Candidates, func(c Candidate) bool { return c.Path == path })
 		}) {
-			p, err := probeSkills(context.Background(), from, "")
+			p, err := probeSkills(ctxs[from], from, "")
 			if err != nil {
-				return nil, err
+				bad[from] = err
+				delete(a.groups, from)
+				a.order = slices.DeleteFunc(a.order, func(o string) bool { return o == from })
+				continue
 			}
-			g.p = p
+			g.p = p.as(g.p.src.Anonymous)
 		}
 	}
-	return a, nil
+	return a, bad
 }
 
 // install adds them, in a change of the library.

@@ -266,9 +266,13 @@ func TestGitPluginSignInLeavesTheTypedTokenOut(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", empty)
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	t.Setenv("GIT_CONFIG_COUNT", "1")
+	// the empty helper first drops those git brings along (Apple's names
+	// osxkeychain in a file of its own): only the test's is asked
+	t.Setenv("GIT_CONFIG_COUNT", "2")
 	t.Setenv("GIT_CONFIG_KEY_0", "credential.helper")
-	t.Setenv("GIT_CONFIG_VALUE_0", "!f() { echo password=helper-pw; }; f")
+	t.Setenv("GIT_CONFIG_VALUE_0", "")
+	t.Setenv("GIT_CONFIG_KEY_1", "credential.helper")
+	t.Setenv("GIT_CONFIG_VALUE_1", "!f() { echo password=helper-pw; }; f")
 	host := strings.TrimPrefix(srv.URL, "http://")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

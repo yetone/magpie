@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,7 +89,7 @@ func fetchSkills(names []string, res *Result) {
 	if len(names) == 0 {
 		return
 	}
-	r, err := updateSkills(names, nil)
+	r, err := updateSkills(context.Background(), names, nil)
 	if err != nil {
 		for _, n := range names {
 			res.Problems = append(res.Problems, notFetched(n, err.Error()))

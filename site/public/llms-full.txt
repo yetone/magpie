@@ -10907,7 +10907,7 @@ curl -s -X POST $B/skills/install -H "Authorization: Bearer $KEY" -d '{"source":
 curl -s -X POST $B/skills/auto-update -H "Authorization: Bearer $KEY" -d '{"on":true}'
 ```
 
-Routes: `GET instructions`, `POST instructions/save`, `GET skills`, and `POST skills/{install,update,update-all,remove,auto-update}`. A skill is installed only from a repository over https (GitHub’s `owner/repo` or an `https://` git address), never from a folder on this computer or over SSH. An instruction set kept in a file of yours is managed in magpie: here it is listed by its name, with `"managed": true`, and isn’t changed, and a set is added with a text of its own, not linked to a file. The answers never carry the MCP servers or their keys.
+Routes: `GET instructions`, `POST instructions/save`, `GET skills`, and `POST skills/{install,update,update-all,remove,auto-update}`. A skill is installed only from a repository over https (GitHub’s `owner/repo` or an `https://` git address), never from a folder on this computer or over SSH. An update asked for here downloads the same way, without your sign-ins, and so does every later update of a skill installed here, until you install it in magpie yourself. A removed skill always goes to the backups. An instruction set kept in a file of yours is managed in magpie: here it is listed by its name, with `"managed": true`, and isn’t changed, and a set is added with a text of its own, not linked to a file. The answers never carry the MCP servers or their keys.
 
 ## Memory from other computers
 

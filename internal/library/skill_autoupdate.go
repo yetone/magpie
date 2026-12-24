@@ -31,12 +31,28 @@ import (
 // Switched on, it looks at once and updates what changed there: its
 // answer is that update's when one was made.
 func SetAutoUpdateSkills(on bool) (*Result, error) {
+	return SetAutoUpdateSkillsCtx(context.Background(), on)
+}
+
+// SetAutoUpdateSkillsCtx is SetAutoUpdateSkills that, for an Anonymous
+// ctx, only turns the switch: the look is magpie's own, within the hour
+// (autoUpdatePoll).
+func SetAutoUpdateSkillsCtx(ctx context.Context, on bool) (*Result, error) {
+	was := false
 	res, err := change(func(l *Library) error {
-		l.AutoUpdateSkills = on
+		was, l.AutoUpdateSkills = l.AutoUpdateSkills, on
 		return nil
 	})
 	if err != nil || !on {
 		return res, err
+	}
+	if anonymous(ctx) {
+		if !was { // due, whenever it last looked
+			autoUpdate.Lock()
+			autoUpdate.at = time.Time{}
+			autoUpdate.Unlock()
+		}
+		return res, nil
 	}
 	_, up, err := lookNow(time.Now())
 	if err != nil {
@@ -109,7 +125,7 @@ func checkUpdating(now time.Time) ([]SkillCheck, *Result, error) {
 		}
 		names = []string{}
 	}
-	up, err := updateSkills(names, lookInWhole)
+	up, err := updateSkills(context.Background(), names, lookInWhole)
 	return found, up, err
 }
 

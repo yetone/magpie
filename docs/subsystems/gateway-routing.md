@@ -3540,7 +3540,16 @@ key installs only what anyone can download, never the user's private
 repositories or an intranet host signed in with their credentials
 (`TestAnonymousInstallTakesNoGitHubToken`,
 `TestAnonymousGitFetchTakesNoCredentials`,
-`TestAdminAPILibraryInstallSignsInAsNobody`). `Key.Library` is set by
+`TestAdminAPILibraryInstallSignsInAsNobody`). `update` and `update-all`
+get the same ctx and fetch the same way (`UpdateSkillSeenCtx`,
+`UpdateSkillsCtx`): one the user's sign-ins are needed for is left and
+said in `Unupdated`. A skill installed here keeps `Source.Anonymous`, so
+the user's update, the check and the automatic one fetch it so too (see
+Skill updates in [library.md](library.md));
+`auto-update` only turns the switch (`SetAutoUpdateSkillsCtx`), the look
+being the hourly loop's. `remove` drops `noBackup`: the folder always goes
+to the backups (`TestAdminAPILibraryUpdateSignsInAsNobody`,
+`TestAdminAPILibraryRemoveKeepsABackup`). `Key.Library` is set by
 `magpie gateway-key library` and the app (`gatewayLibraryPick`,
 `gateway-key-library.test.cjs`), never the API (`library-key` is not in
 `adminKeyActions`), `libraryOf` drops it as `adminOf` does, and
