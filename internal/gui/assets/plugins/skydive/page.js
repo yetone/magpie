@@ -113,6 +113,20 @@ window.skydivePage = (() => {
     return list;
   }
 
+  // magpie itself still may see the screen or type, from when the engine was
+  // magpie; said once the engine has its own permissions
+  const stale = () => !!now?.old && (!now.on || !!now.view?.grants && !missing().some((i) => i < 2));
+  function gives() {
+    const list = el("div", "list prefs sky-old");
+    const b = ui.button(t("Take it back"), () => {
+      b.disabled = true;
+      ask("giveback").catch((e) => { b.disabled = false; statusTErr(e); });
+    });
+    b.dataset.at = "giveback";
+    list.append(ui.row(t("magpie still has the old permission"), t("Skydive has its own now. With the old one, agents that magpie starts can also see the screen and type."), b));
+    return list;
+  }
+
   const combo = (e) => {
     const f = /^F([1-9]|1\d|20)$/.test(e.code);
     const k = /^(?:Key|Digit)(.)$/.exec(e.code)?.[1] || (f || e.code === "Space" ? e.code : "");
@@ -286,7 +300,7 @@ window.skydivePage = (() => {
     return list;
   }
 
-  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.byName, now.readsPictures, now.kept, now.wordsOff, models.length, now.view?.displays, now.accounts, missing(), [...tried], rec]);
+  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.byName, now.readsPictures, now.kept, now.wordsOff, models.length, now.view?.displays, now.accounts, missing(), [...tried], rec, now.own, stale()]);
   function draw(again) {
     const box = $("#skyPage");
     if (!box || !now) return;
@@ -306,10 +320,13 @@ window.skydivePage = (() => {
     if (now.on) {
       if (missing().length) {
         parts.push(title(t("macOS has to allow this first")), lacks(),
-          el("p", "usage-note", t("macOS gives this to magpie, so what magpie starts, such as agents, can do it too.")));
+          el("p", "usage-note", now.own ? t("System Settings lists it as \"magpie Skydive\".")
+            : t("macOS gives this to magpie, so what magpie starts, such as agents, can do it too.")));
       }
+      if (stale()) parts.push(gives());
       parts.push(title(t("How it works for you")), choices(), seldom());
     }
+    if (!now.on && stale()) parts.push(gives());
     parts.push(el("p", "usage-note", !now.prefs?.by ? t("With masking on, what you type is masked. The screen and your voice aren't.")
       : now.readsPictures ? t("With masking on, private text is masked in what you type and in the pictures of the screen. Your voice isn't.")
         : t("With masking on, what you type is masked. The pictures of the screen and your voice aren't.")));

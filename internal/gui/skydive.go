@@ -87,6 +87,10 @@ type skydiveDesk struct {
 	most      func(skydive.View, bool) time.Duration // skydiveIdle
 	saves     func() string                          // downloads
 
+	own  func() bool  // live.Own
+	old  func() bool  // live.OldGrants
+	back func() error // live.GiveBack
+
 	mu     sync.Mutex
 	client *skydive.Client
 	closed bool
@@ -102,7 +106,8 @@ type skydiveDesk struct {
 }
 
 func newSkydiveDesk(available bool, make func() *skydive.Client) *skydiveDesk {
-	return &skydiveDesk{available: available, make: make, most: skydiveIdle, saves: downloads}
+	return &skydiveDesk{available: available, make: make, most: skydiveIdle, saves: downloads,
+		own: live.Own, old: live.OldGrants, back: live.GiveBack}
 }
 
 // theSkydive is the app's.
@@ -303,6 +308,8 @@ func (d *skydiveDesk) do(host skydiver, a skydiveAsk) error {
 			return errors.New("no such permission")
 		}
 		return host.OpenURL(skydivePanes[a.Which])
+	case "giveback": // what macOS allowed magpie itself, before the engine was its own app
+		return d.back()
 	case "status", "ask":
 		// the displays and the system's permissions, which the page shows
 		// before Skydive is turned on
@@ -519,6 +526,10 @@ type skydiveJSON struct {
 	// Look is how the user has magpie look, which the window follows while
 	// it is up.
 	Look *skydiveLook `json:"look,omitempty"`
+	// Own: macOS allows the engine by a name of its own, "magpie Skydive".
+	// Old: magpie itself still has the permissions from before that.
+	Own bool `json:"own,omitempty"`
+	Old bool `json:"old,omitempty"`
 }
 
 // skydiveLook is what the Skydive window takes of Settings › Appearance. Key
@@ -617,9 +628,10 @@ func (d *skydiveDesk) state(v skydive.View) skydiveJSON {
 	s, accounts := settings.Load(), skydiveAccounts()
 	name := d.named(s.SkydivePrefs.By)
 	reads := name != "" && !s.RedactImagesOff && readerNow() != ""
+	own, old := d.own(), d.old()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return skydiveJSON{Available: true, On: s.Skydive, Shown: d.shown, Shortcut: d.bound, Taken: d.taken, Prefs: &s.SkydivePrefs, ByName: name, ReadsPictures: reads, View: &v, Accounts: accounts, Kept: memory.Kept(), WordsOff: gateway.HidesRequestText(), Look: lookOf(s)}
+	return skydiveJSON{Available: true, On: s.Skydive, Shown: d.shown, Shortcut: d.bound, Taken: d.taken, Prefs: &s.SkydivePrefs, ByName: name, ReadsPictures: reads, View: &v, Accounts: accounts, Kept: memory.Kept(), WordsOff: gateway.HidesRequestText(), Look: lookOf(s), Own: own, Old: old}
 }
 
 // here is the app behind the page's windows, or nil where Skydive doesn't

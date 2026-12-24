@@ -13,7 +13,7 @@
 #skyPage .sky-say { width: 100%; box-sizing: border-box; min-height: 64px; max-height: 240px; padding: 6px 9px; resize: vertical; font: inherit; font-size: 12.5px; line-height: 1.45; color: var(--fg); background: var(--card); }
 #skyPage .sky-folder { flex: 0 1 auto; }
 #skyPage .sky-path { min-width: 0; max-width: 280px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); user-select: text; -webkit-user-select: text; }
-#skyPage .sky-more { margin-top: 12px; }
+#skyPage :is(.sky-more, .sky-old) { margin-top: 12px; }
 /* a narrow window puts a wide control under its words */
 @media (max-width: 560px) {
   #skyPage .row.pref:not(.sky-tall) { flex-wrap: wrap; }
