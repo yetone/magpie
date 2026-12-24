@@ -26,6 +26,8 @@ package gateway
 //     own, never a subscription's, an OAuth sign-in's or a plugin's, whose
 //     tokens aren't API keys and whose vendors don't take their own API
 //     asked with them;
+//   - a request that names a model the user turned off is refused, wherever
+//     it names it (native_off.go);
 //   - a path that stays on the provider's host (nativeTarget): no "." or
 //     ".." segment, encoded or not, no scheme, no second host;
 //   - the caller's own auth headers (and its gateway key in ?key=) never
@@ -48,6 +50,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -406,6 +410,19 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		refuse(http.StatusBadRequest, err.Error())
 		return
 	}
+	// a model the user turned off, wherever the request names it
+	// (native_off.go)
+	off := nativeOffOf(p)
+	if off != nil {
+		off.query(at.RawQuery)
+		if asksOfPath(r) {
+			off.path(raw)
+		}
+		if off.msg != "" {
+			refuse(http.StatusForbidden, off.msg)
+			return
+		}
+	}
 	var body []byte
 	masked := false
 	if r.Method != http.MethodGet {
@@ -417,19 +434,22 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	}
 	if len(body) > 0 {
 		trimmed := bytes.TrimSpace(body)
-		// the model, read where a JSON body names one, for a model the
-		// user turned off and the record
-		if len(trimmed) > 0 && trimmed[0] == '{' && len(trimmed) <= 32<<20 {
-			var m struct {
-				Model any `json:"model"`
-			}
-			if json.Unmarshal(trimmed, &m) == nil {
-				call.Model, _ = m.Model.(string)
+		// the model, read where a JSON body names one, for the record and
+		// the model's own proxy and headers
+		if len(trimmed) > 0 && trimmed[0] == '{' {
+			if v := topGet(body, "model"); v.Type == gjson.String {
+				call.Model = strings.Clone(v.String())
 			}
 		}
-		if msg, off := modelOff(p, call.Model, p.ID+"/"+call.Model); call.Model != "" && off {
-			refuse(http.StatusForbidden, msg)
-			return
+		if off != nil {
+			if err := off.body(r.Header.Values("Content-Type"), body); err != nil {
+				refuse(http.StatusBadRequest, err.Error())
+				return
+			}
+			if off.msg != "" {
+				refuse(http.StatusForbidden, off.msg)
+				return
+			}
 		}
 		// at a thinking level the calling key may use, where the body says
 		// one in words magpie reads (key_levels_routes.go)

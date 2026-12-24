@@ -6145,6 +6145,17 @@ Nothing is disabled by default.
   sub-agent pick onto a disabled model is kept on its lead's model
   (`codexSubagentPick`, "it is disabled in magpie"), and an Antigravity
   CLI one on the Gemini model agy asked for (`agySubagentPick`).
+- A provider's own API (`/v1/magpie/native/<provider>/…`) takes requests
+  magpie doesn't know, so `nativeOff`
+  ([`internal/gateway/native_off.go`](../../internal/gateway/native_off.go))
+  looks for a disabled model wherever such an API names one: the path (after
+  `models/`, `deployments/`, `engines/` or `run/`, and an id the provider
+  lists anywhere in it), `?model=`, a form's `model`, a JSON body's, and each
+  request of a batch. A lookup or a delete (GET, DELETE) isn't refused by
+  its path. While any model is disabled a form that can't be read is refused
+  with a 400, as magpie can't tell what it names. Not covered: a vendor's
+  field that names a model by another word, and what a job or a file made
+  before the model was turned off goes on to run.
 - A settings.json that can't be read is never "none disabled": the list read
   last stays in force, and with none read since start every request is
   refused until it is fixed (`DisabledUnknown`); `SetDisabledModels` writes
