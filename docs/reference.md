@@ -5319,8 +5319,9 @@ Keys in the terminal version:
 | `q`        | quit                                  |
 
 Agents read their config at startup, so a running session keeps its model
-until you start a new one. When the model is a routing group, what the group
-routes to can change under an open session: it follows at its next turn.
+until you start a new one. In Claude Code, `/model` switches an open session.
+When the model is a routing group, what the group routes to can change under an
+open session: it follows at its next turn.
 
 ### Moving to another machine
 

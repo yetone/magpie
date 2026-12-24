@@ -224,3 +224,36 @@ func TestClaudeEffortNotice(t *testing.T) {
 		t.Fatalf("nothing open: %q", a.Notice())
 	}
 }
+
+// A model picked for Claude Code reaches an open session only by its own
+// /model: it goes on asking for the model it has, and the gateway can't
+// tell that from a pick made in it, so it is said (missdeerme on X). A
+// model as it was, a tier or a value an open session reads says nothing.
+func TestClaudeModelNotice(t *testing.T) {
+	old := claudeRunning
+	running := true
+	claudeRunning = func() bool { return running }
+	t.Cleanup(func() { claudeRunning = old })
+	home, path := claudeSettings(t, `{"model": "claude-opus-5-5"}`)
+	set := func(key, v string) string {
+		t.Helper()
+		a := claude(home)
+		if err := a.Field(key).Set(v); err != nil {
+			t.Fatalf("%s %s: %v", key, v, err)
+		}
+		return a.Notice()
+	}
+	if n := set("model", "group/one"); !strings.Contains(n, "/model") {
+		t.Fatalf("another model: %q\n%s", n, readFile(path))
+	}
+	if n := set("model", "group/one"); n != "" {
+		t.Fatalf("the model it had: %q", n)
+	}
+	if n := set("model", "claude-sonnet-5"); !strings.Contains(n, "/model") {
+		t.Fatalf("back on one of its own: %q", n)
+	}
+	running = false
+	if n := set("model", "claude-opus-5-5"); n != "" {
+		t.Fatalf("nothing open: %q", n)
+	}
+}

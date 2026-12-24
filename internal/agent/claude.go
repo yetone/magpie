@@ -2767,7 +2767,21 @@ func claudeAt(at place, path string, stale *string) *Agent {
 	fields := []Field{{
 		Key: "model", Label: "model",
 		Get: get,
-		Set: set,
+		// a session asks for the model it began with, or its /model's, in
+		// a request that doesn't say which: the gateway can't give an open
+		// one the new model without undoing a pick made in it. So it's
+		// said instead, unless the word is an alias as before, whose tier
+		// is env, which an open one reads
+		Set: func(v string) error {
+			was := model()
+			if err := set(v); err != nil {
+				return err
+			}
+			if *stale = ""; model() != was {
+				*stale = "model"
+			}
+			return nil
+		},
 		Options: func(cur map[string]string) []Option {
 			name, direct := "Claude Code", "Anthropic"
 			if u := env("ANTHROPIC_BASE_URL"); u != "" && !routed() {
@@ -3495,7 +3509,10 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			if *stale == "" || !claudeRunning() {
 				return ""
 			}
-			if *stale == "ultracode" {
+			switch *stale {
+			case "model":
+				return noticeClaudeModel.String()
+			case "ultracode":
 				return noticeClaudeUltracode.String()
 			}
 			if *stale == "check" {
@@ -4208,6 +4225,7 @@ func claudeReadOwn(v string) string { return provider.ClaudeRead(provider.Claude
 
 // what an open Claude Code session keeps (notice.go)
 var (
+	noticeClaudeModel     = newNotice("open Claude Code sessions keep the model they have — switch one there with /model; new ones use this.")
 	noticeClaudeEffort    = newNotice("an open Claude Code session keeps the effort it started with — restart it to use this.")
 	noticeClaudeCheckMode = newNotice("an open Claude Code session stays in the mode it is in — switch it to Manual with Shift+Tab to use this.")
 	noticeClaudeUltracode = newNotice("an open Claude Code session keeps the ultracode it started with — restart it to use this.")
