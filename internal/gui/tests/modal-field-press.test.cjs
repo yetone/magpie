@@ -45,7 +45,7 @@ const serve = (lang, web) => async (route) => {
   try { await route.fulfill({ body: await fs.readFile(file), contentType }); } catch { await route.fulfill({ status: 404, body: "" }); }
 };
 const sizes = [[false, 655, 500], [true, 390, 500]];
-const langs = (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",");
+const langs = (process.env.LANGS || "en,zh,zh-TW,ja,de,ko").split(",");
 const SLOW_MS = 900;
 
 for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]) {

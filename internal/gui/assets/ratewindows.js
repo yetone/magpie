@@ -130,6 +130,6 @@ window.rateWindowsOfDraft = function () {
 };
 
 window.rateWindowsError = function (ed) {
-  shown(ed.querySelector(".rate-windows input"))?.focus({ preventScroll: true });
+  focusStill(ed.querySelector(".rate-windows input"));
   return editorError(t("Rate windows: every window is days, a time like 09:00, another time for it to end, and a rate from 0 to 1000 with at most three decimals"), "warn");
 };

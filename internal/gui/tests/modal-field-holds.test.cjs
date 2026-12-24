@@ -39,7 +39,7 @@ const serve = (lang, web) => async (route) => {
 };
 // his window (655x771 at 110%), and a phone's browser
 const sizes = [[false, 655, 771], [true, 390, 760]];
-const langs = (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",");
+const langs = (process.env.LANGS || "en,zh,zh-TW,ja,de,ko").split(",");
 const field = "#modal input.proxy-url";
 // the field's top, every frame from here until read
 const watch = (page) => page.evaluate((sel) => {

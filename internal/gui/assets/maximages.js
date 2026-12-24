@@ -46,7 +46,7 @@ window.maxImagesOf = function (ed) {
   for (const x of im.value.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean)) {
     const m = /^(?:(.+?)\s*=\s*)?(\d+)$/.exec(x);
     if (!m || +m[2] > 1000) {
-      shown(im)?.focus(NO_SCROLL);
+      focusStill(im);
       editorError(t("Images per request: {v} is not a whole number up to 1000", { v: x }), "warn");
       return false;
     }

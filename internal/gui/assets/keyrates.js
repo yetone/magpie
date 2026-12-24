@@ -54,7 +54,7 @@ function rateReadHoursOf(box) {
   const v = box.value.trim();
   if (!v) return null;
   if (/^\d+$/.test(v) && +v >= 1 && +v <= 168) return +v;
-  shown(box).focus(NO_SCROLL);
+  focusStill(box);
   editorError(t("Read rates every: a whole number of hours from 1 to 168"), "warn");
   return undefined;
 }
@@ -96,7 +96,7 @@ function topUpRateOf(box) {
   if (!v) return null;
   const n = decimalOf(v);
   if (n > 0 && n <= 1000 && Math.abs(n * 10000 - Math.round(n * 10000)) <= 1e-6) return n;
-  shown(box).focus(NO_SCROLL);
+  focusStill(box);
   editorError(t("Top-up rate: a number above 0 up to 1000, at most four decimals"), "warn");
   return undefined;
 }
@@ -190,7 +190,7 @@ function endpointPriceRatesOf(ed) {
     const n = decimalOf(s);
     if (!(n > 0 && n <= 1000) || Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) {
       const line = ed.querySelector(`.ep-rate[data-ep="${ep}"]`);
-      shown(line?.querySelector("input"))?.focus(NO_SCROLL);
+      focusStill(line?.querySelector("input"));
       editorError(t("Price rate of {user}: a number above 0 up to 1000, at most three decimals", { user: line?.querySelector(".who")?.textContent || ep }), "warn");
       return null;
     }
@@ -219,7 +219,7 @@ window.keyPriceRates = function (ed, body) {
     const n = decimalOf(s);
     if (!(n > 0 && n <= 1000) || Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) {
       const line = ed.querySelector(`.key-rate[data-key="${k}"]`);
-      shown(line?.querySelector("input.key-price-rate"))?.focus(NO_SCROLL);
+      focusStill(line?.querySelector("input.key-price-rate"));
       editorError(t("Price rate of {user}: a number above 0 up to 1000, at most three decimals", { user: line?.querySelector(".who")?.textContent || k }), "warn");
       return null;
     }
@@ -238,7 +238,7 @@ function keyRateFactorsOf(ed) {
     const n = decimalOf(s);
     if (!(n > 0 && n <= 1000) || Math.abs(n * 10000 - Math.round(n * 10000)) > 1e-6) {
       const box = ed.querySelector(`input.key-rate-factor[data-key="${k}"]`);
-      shown(box)?.focus(NO_SCROLL);
+      focusStill(box);
       editorError(t("Cost factor of {user}: a number above 0 up to 1000, at most four decimals", { user: box?.dataset.name || k }), "warn");
       return null;
     }

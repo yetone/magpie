@@ -22,6 +22,6 @@ window.queueError = function queueError(ed, bad) {
     firstToken: ["input.first-token", "Slow to start: a whole number of seconds from 0 to 600"],
     queueLimit: ["input.queue-limit", "Queue size: a whole number from 0 to 10000"],
   }[bad] || ["input.queue-wait", "Queue wait: a whole number of seconds from 0 to 3600"];
-  shown(ed.querySelector(sel))?.focus(NO_SCROLL);
+  focusStill(ed.querySelector(sel));
   return editorError(t(msg), "warn");
 };
