@@ -789,16 +789,10 @@ func (s *Server) Doctor(ctx context.Context, named bool) []Finding {
 	}()
 	out = append(out, reach(ctx, plans)...)
 	if !named {
-		// a vendor's words, a provider's name and a reason can hold a
-		// person's email or a key
-		clean := forReport
-		for i := range out {
-			f := &out[i]
-			f.Name, f.Why = clean(f.Name), clean(f.Why)
-			for j := range f.Accounts {
-				x := &f.Accounts[j]
-				x.Account, x.Why = clean(x.Account), clean(x.Why) // a plugin may have named one by its email
-			}
+		// a vendor's words, a name and an id can hold a person's email or a
+		// key; the setup's fingerprint doesn't look like one, and stays
+		for i, f := range out {
+			out[i] = ForReport(f)
 		}
 	}
 	return out

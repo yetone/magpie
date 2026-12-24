@@ -28,8 +28,9 @@ const routeUsage = `usage: magpie route <route id> [--json] [--accounts]
   The id is the route_id of magpie usage --csv, of GET /v1/magpie/usage/requests and of
   usage.jsonl. Requests are found as long as Routing's history keeps them.
   --accounts  name each account and key, and give a vendor's error as it came. Without it
-              an account is told by its id, and emails, keys, public IP addresses and your
-              name in a path are masked in an error, so what is printed can go in a report.
+              an account is told by its id, and emails, phone numbers, keys, public IP
+              addresses and your name in a path are masked. Your providers', groups' and
+              models' names are shown: look it over before you post it.
   --json      the same as one JSON object`
 
 // olderGateway is why the magpie that serves can't answer a command it

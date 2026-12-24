@@ -142,6 +142,22 @@ func TestDoctorCmdProblem(t *testing.T) {
 	}
 }
 
+// A server's magpie may be on its public address: that is told only when
+// asked for by --accounts, as in a provider's address.
+func TestDoctorCmdPublicAddress(t *testing.T) {
+	doctorHome(t)
+	const ip = "93.184.216.34" // nothing goes there: testenv.Offline refuses it
+	for _, args := range [][]string{{"doctor"}, {"doctor", "--json"}, {"doctor", "--accounts"}} {
+		out, err := runOut(t, append(args, "--addr", ip+":3425")...)
+		if exitOf(err) != 1 {
+			t.Errorf("%v: exit %d (%v), want 1", args, exitOf(err), err)
+		}
+		if told, named := strings.Contains(out, ip), args[len(args)-1] == "--accounts"; told != named {
+			t.Errorf("%v: the address told is %v, want %v\n%s", args, told, named, out)
+		}
+	}
+}
+
 // With no magpie running that is the problem, and what only a running one
 // knows is unknown, never read as no account resting. One too old to be
 // asked, or that doesn't answer in full, is no problem of the setup: it

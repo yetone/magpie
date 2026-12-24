@@ -1,14 +1,18 @@
 package gateway
 
 import (
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -258,22 +262,128 @@ func filesUnder(t *testing.T) []string {
 }
 
 // An account's name is told only when names are asked for, and a person's
-// email in a vendor's words or a provider's name not then either.
+// email or a key in a vendor's words, a provider's name or a model's id not
+// then either. An ordinary id and the setup's fingerprint are told as they
+// are.
 func TestDoctorNames(t *testing.T) {
 	fresh(t)
 	connects(t)
+	const secret = "sk-proj-Wn4rT7yQ2mLx9VbK3cZp"
 	doctorProvider(t, "p", func(p *provider.Provider) {
 		p.Name = "Plan of ann@kelvarn.io"
 		p.Keys = append(p.Keys, provider.KeyAccount{Key: "second", Name: "bob@kelvarn.io"})
 	})
 	restKeys(t, "p", 1)
-	plain, _ := json.Marshal(New().Doctor(context.Background(), false))
-	if strings.Contains(string(plain), "@kelvarn.io") {
-		t.Errorf("a name is told: %s", plain)
+	// a model nobody can serve is told by its id
+	for id, m := range map[string]string{"x": "m", "y": "carol@kelvarn.io/m", "z": secret} {
+		doctorProvider(t, id, func(p *provider.Provider) { p.Models = []string{m} })
+		restKeys(t, id, 0)
 	}
-	named, _ := json.Marshal(New().Doctor(context.Background(), true))
-	if !strings.Contains(string(named), "bob@kelvarn.io") {
-		t.Errorf("asked for, and not told: %s", named)
+	fs := New().Doctor(context.Background(), false)
+	plain, _ := json.Marshal(fs)
+	if strings.Contains(string(plain), "@kelvarn.io") || strings.Contains(string(plain), secret) {
+		t.Errorf("a name or a key is told: %s", plain)
+	}
+	if f := doctored(t, fs, "models", "x/m"); f.State != DoctorProblem {
+		t.Errorf("an ordinary id: %+v", f)
+	}
+	all := New().Doctor(context.Background(), true)
+	named, _ := json.Marshal(all)
+	for _, want := range []string{"bob@kelvarn.io", "y/carol@kelvarn.io/m", "z/" + secret} {
+		if !strings.Contains(string(named), want) {
+			t.Errorf("asked for, and %s not told: %s", want, named)
+		}
+	}
+	print := func(fs []Finding) string {
+		return fs[slices.IndexFunc(fs, func(f Finding) bool { return f.Check == "config" })].About
+	}
+	if a, b := print(fs), print(all); a != b || !strings.HasPrefix(a, "sha256:") || len(a) != len("sha256:")+64 {
+		t.Errorf("the fingerprint is told as %q, and with names as %q", a, b)
+	}
+}
+
+// Every text magpie doctor and magpie route tell is masked, one added later
+// too, and in a copy: the trace's own route is left as it is.
+func TestForReportReachesEveryText(t *testing.T) {
+	const who = "ann@kelvarn.io"
+	var fill func(v reflect.Value)
+	fill = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			v.SetString(who)
+		case reflect.Pointer:
+			v.Set(reflect.New(v.Type().Elem()))
+			fill(v.Elem())
+		case reflect.Slice:
+			v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+			fill(v.Index(0))
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if v.Field(i).CanSet() {
+					fill(v.Field(i))
+				}
+			}
+		case reflect.Map, reflect.Interface, reflect.Array:
+			t.Fatalf("maskTexts doesn't look in a %s", v.Type())
+		}
+	}
+	var f Finding
+	var r SessionRoute
+	fill(reflect.ValueOf(&f).Elem())
+	fill(reflect.ValueOf(&r).Elem())
+	for _, x := range []struct {
+		was  any
+		told func() any
+	}{{f, func() any { return ForReport(f) }}, {r, func() any { return r.redacted() }}} {
+		was, _ := json.Marshal(x.was)
+		if strings.Count(string(was), who) < 8 {
+			t.Fatalf("the %T is hardly filled: %s", x.was, was)
+		}
+		told, _ := json.Marshal(x.told())
+		if strings.Contains(string(told), "kelvarn") {
+			t.Errorf("told of a %T: %s", x.was, told)
+		}
+		if after, _ := json.Marshal(x.was); string(after) != string(was) {
+			t.Errorf("the %T it was made from was changed: %s", x.was, after)
+		}
+	}
+}
+
+// No model id in the catalog looks like something to mask, so doctor and
+// route tell a model by the id it is asked by. Nor does a fingerprint of the
+// setup, whatever its digits are.
+func TestForReportLeavesIDs(t *testing.T) {
+	f, err := os.Open("../catalog/bundled/api.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all map[string]struct {
+		Models map[string]json.RawMessage `json:"models"`
+	}
+	if err := json.NewDecoder(z).Decode(&all); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2000 {
+		if id := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte{byte(i), byte(i >> 8)})); forReport(id) != id {
+			t.Errorf("%s is told as %s", id, forReport(id))
+		}
+	}
+	n := 0
+	for p, of := range all {
+		for m := range of.Models {
+			n++
+			if id := p + "/" + m; forReport(id) != id {
+				t.Errorf("%s is told as %s", id, forReport(id))
+			}
+		}
+	}
+	if n < 1000 {
+		t.Errorf("only %d ids were read", n)
 	}
 }
 

@@ -3493,9 +3493,10 @@ quicker to find, and one no longer kept is a 404. `route` is as above, with:
   in it `queued_ms`, `retried_ms`, `own_ms` (magpie's own) and `masking_ms`.
 
 `&redact=1` leaves out who each account and key is and masks emails, phone
-numbers, keys, public IP addresses and the user's name in a path in an
-error, for a report others will read; `magpie route` does so unless it is
-given `--accounts`. A key held to a budget, models or accounts is told its
+numbers, keys, public IP addresses and the user's name in a path, in an
+error, a name or an id alike; `magpie route` does so unless it is given
+`--accounts`. The names of providers, groups and models stay: look it over
+before others read it. A key held to a budget, models or accounts is told its
 own requests' tries, and nothing of the accounts.
 
 To show the one in use without a session, `GET /v1/magpie/quotas` (and
@@ -3732,7 +3733,9 @@ wrong, 1 when something is, and 2 when the running magpie couldn't be asked.
 With no magpie running, that is the problem, and only the usage log is
 checked beside it. Accounts and keys are told by their id, and emails, phone
 numbers, keys, public IP addresses and your name in a path are masked, in
-`--json` as well; `--accounts` names them.
+`--json` as well; `--accounts` names them. Your providers' names and
+addresses are shown, a private relay's or an office host's too: look it over
+before you post it.
 
 A gateway key held to a budget, to some models or to some accounts is told
 none of this magpie's accounts (#1981): `/v1/magpie/quotas`,

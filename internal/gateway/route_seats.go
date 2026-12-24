@@ -10,6 +10,7 @@ package gateway
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -144,30 +145,60 @@ func forReport(s string) string {
 	return redact.Preview(s, redact.Options{Secrets: true, Personal: true, Kinds: every})
 }
 
-// redacted takes out of r what names a person or could let one in: who each
-// account or key is (its pin stays, which tells two apart), and what of it
-// a vendor's words may hold (forReport).
-func (r *SessionRoute) redacted() {
-	clean := func(s *string) { *s = forReport(*s) }
-	clean(&r.Error)
-	for i := range r.Tries {
-		t := &r.Tries[i]
-		t.Who = ""
-		clean(&t.Account) // a plugin may have named one by its email
-		clean(&t.Error)
-		if t.Rest != nil {
-			clean(&t.Rest.Error)
+// ForReport is v with every text in it so (forReport), in a copy: what v
+// points to, a rule in the live trace, stays as it is. Every one, as a name
+// or an id may be the user's own words or a plugin's too: a provider named
+// by its account's email, a model id with a key in it.
+func ForReport[T any](v T) T {
+	maskTexts(reflect.ValueOf(&v).Elem())
+	return v
+}
+
+func maskTexts(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString(forReport(v.String()))
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
 		}
+		c := reflect.New(v.Type().Elem())
+		c.Elem().Set(v.Elem())
+		v.Set(c)
+		maskTexts(c.Elem())
+	case reflect.Slice:
+		if v.IsNil() {
+			return
+		}
+		c := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		reflect.Copy(c, v)
+		v.Set(c)
+		for i := range c.Len() {
+			maskTexts(c.Index(i))
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Field(i); f.CanSet() { // none of a time.Time's
+				maskTexts(f)
+			}
+		}
+	}
+}
+
+// redacted is r without what names a person or could let one in: who each
+// account or key is (its pin stays, which tells two apart), and what of it
+// any text may hold (ForReport).
+func (r SessionRoute) redacted() SessionRoute {
+	r = ForReport(r)
+	for i := range r.Tries {
+		r.Tries[i].Who = ""
 	}
 	for _, l := range [][]RouteSeat{r.Order, r.Left} {
 		for i := range l {
 			l[i].Who = ""
-			clean(&l[i].Account)
-			if l[i].Rest != nil {
-				clean(&l[i].Rest.Error)
-			}
 		}
 	}
+	return r
 }
 
 // askedRedacted: the caller wants names and secrets out (?redact=1).

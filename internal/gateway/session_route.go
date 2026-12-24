@@ -196,7 +196,7 @@ func toldRoute(r Route, held, redact bool) SessionRoute {
 		}
 	}
 	if redact {
-		out.redacted()
+		out = out.redacted()
 	}
 	return out
 }
@@ -231,7 +231,7 @@ func (s *Server) routeByID(w http.ResponseWriter, r *http.Request, held string) 
 		out.Order, out.Left = routeSeats(route)
 	}
 	if askedRedacted(r) {
-		out.redacted()
+		out = out.redacted()
 	}
 	writeJSON(w, 200, map[string]any{"route": out})
 }

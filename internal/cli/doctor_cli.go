@@ -35,8 +35,8 @@ const doctorUsage = `usage: magpie doctor [--json] [--accounts] [--addr host:por
   no usage or list is read again.
   At the end is a fingerprint of the setup, the same until the setup changes.
   --accounts  name each account and key. Without it they are told by their id, and emails,
-              phone numbers, keys, public addresses and your name in a path are masked, so
-              what is printed can go in a report.
+              phone numbers, keys, public IP addresses and your name in a path are masked. Your
+              providers' names and addresses are shown: look it over before you post it.
   --json      the same as one JSON object
   exit code: 0 nothing is wrong, 1 something is, 2 it couldn't be checked. What can't be
   told is "unknown", and is no reason for 1.`
@@ -74,6 +74,9 @@ func doctorTo(out io.Writer, args []string, now time.Time) error {
 		return exitError{2, err}
 	}
 	gw, served := doctorGateway(base)
+	if !named {
+		gw = gateway.ForReport(gw) // a server's magpie may be on its public address
+	}
 	r := doctorReport{Version: served.Version, Findings: []gateway.Finding{gw}}
 	if r.Version == "" {
 		r.Version = gateway.Version

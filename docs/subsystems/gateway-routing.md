@@ -1939,9 +1939,10 @@ is in the trace. A route's `route_id` in the usage log is its id, and ids go
 up over time and across runs, so an old one is found with no `at`:
 `routeDays` reads the first line of each kept day, the newest first, down to
 the first that starts at or before the id, then that day and the ones beside
-it. `redact=1` (`SessionRoute.redacted`) drops every `who` and masks errors
-with `redact.Preview` at the masking's own defaults, whatever the user's
-settings are, and remembers nothing it masks. A held key gets no `order` or
+it. `redact=1` (`SessionRoute.redacted`) drops every `who` and masks every
+text in a copy of it (`ForReport`: errors, names, ids, a rule's words and
+folder) with `redact.Preview`, every kind on whatever the user's settings
+are, and remembers nothing it masks. A held key gets no `order` or
 `left`. `TestRouteLookupTellsWhy`, `TestRouteLookupSaysWhyEachWasLeftOut`,
 `TestRouteFoundByItsIDAlone`, `TestRouteCmd`.
 
@@ -1978,11 +1979,13 @@ request.
 [`doctor_config.go`](../../internal/gateway/doctor_config.go) has the usage
 log's check and the setup's fingerprint, a hash of ids and settings with no
 key, account name or email in it, and the version beside it, not in it.
-Without `accounts=1` no account is named, and names and reasons go through
-`forReport`, as a request's do for `magpie route`. `TestDoctorSeatsAndModels`, `TestDoctorAsksNoVendor`,
-`TestDoctorNames`, `TestDoctorFingerprint`, `TestDoctorToldHereOnly`, and
-`TestDoctorCmd`, which compares every file of a sandbox home before and
-after.
+Without `accounts=1` no account is named, and every text of a finding, its id
+too, goes through `ForReport`, as a request's does for `magpie route`, which
+leaves the fingerprint and an ordinary model id as they are.
+`TestDoctorSeatsAndModels`, `TestDoctorAsksNoVendor`, `TestDoctorNames`,
+`TestForReportReachesEveryText`, `TestForReportLeavesIDs`,
+`TestDoctorFingerprint`, `TestDoctorToldHereOnly`, and `TestDoctorCmd`, which
+compares every file of a sandbox home before and after.
 
 `GET /v1/magpie/plan?model=<group>` (`provider.RemotePlanPath`) tells a
 routing group as another magpie may see it, for the Routing stage to hang
