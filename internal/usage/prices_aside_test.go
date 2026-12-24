@@ -132,6 +132,18 @@ func (s *asideSteps) quit() {
 	requestCache.Unlock()
 }
 
+// quitHeld quits while the ask is held at a step, and only then lets it
+// go: let go first, it could be through before the quit.
+func (s *asideSteps) quitHeld(let func()) {
+	asks.Lock()
+	h := held
+	asks.Unlock()
+	PricesAside(false)
+	let()
+	<-h.over
+	s.quit()
+}
+
 // asideDays is how many days the ledger below has a call of each model.
 const asideDays = 40
 
@@ -246,8 +258,10 @@ func TestPricesAskedBehindThePage(t *testing.T) {
 		t.Error("asked again with nothing changed")
 	}
 	// the price gone again is a change too
+	ask = s.stopAt("ask")
 	write(2, 0)
 	asideShows(t, "while asked again", 5*asideDays, 0)
+	ask()
 	s.wait()
 	asideShows(t, "without a price again", 2*asideDays, asideDays)
 }
@@ -443,13 +457,7 @@ func TestQuitWhilePricesAreAsked(t *testing.T) {
 			write(2, 3)
 			asideShows(t, "before", 2*asideDays, asideDays)
 			s.reach(step)
-			asks.Lock()
-			h := held
-			asks.Unlock()
-			PricesAside(false)
-			let()
-			<-h.over
-			s.quit()
+			s.quitHeld(let)
 			if _, holding := asideState().Asks[heldAsk]; !holding {
 				t.Fatal("the asks don't say the rows are of other answers")
 			}
@@ -470,14 +478,16 @@ func TestCatalogChangedWhileDaysAreCounted(t *testing.T) {
 	write := asideLedger(t)
 	s := asideOn(t)
 	asideShows(t, "at first", 2*asideDays, asideDays)
-	let := s.stopAt("counted")
+	counted := s.stopAt("counted")
 	write(2, 3)
 	asideShows(t, "before", 2*asideDays, asideDays)
 	s.reach("counted")
 	write(2, 4)
-	let()
+	ask := s.stopAt("ask") // the next one: it would be counted and shown too
+	counted()
 	s.reach("ask")
 	asideShows(t, "overtaken", 2*asideDays, asideDays)
+	ask()
 	s.wait()
 	asideShows(t, "the last one's", 6*asideDays, 0)
 }
@@ -489,12 +499,11 @@ func TestTheMagpieBeforeCountsOnce(t *testing.T) {
 	write := asideLedger(t)
 	s := asideOn(t)
 	asideShows(t, "at first", 2*asideDays, asideDays)
-	s.stopAt("ask")
+	let := s.stopAt("ask")
 	write(2, 3)
 	asideShows(t, "before", 2*asideDays, asideDays)
 	s.reach("ask")
-	s.free()
-	s.quit()
+	s.quitHeld(let)
 
 	t.Cleanup(func() { catalog.KeyedBy(priceKey) })
 	catalog.KeyedBy(func(key string) string { return key })
