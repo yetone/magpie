@@ -474,6 +474,16 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 	return ruleIn(key, g, ms, req, agent, ask, pick, false)
 }
 
+// holdsImage is whether a part is an image to a rule for images, or holds
+// one: the user's own, one attached as a file (a Chat file part or an
+// input_file with an image's data), and one a tool gave back (a screenshot,
+// a picture an agent read from the disk): the model is asked to look at each
+// alike (#10133).
+func holdsImage(p Part) bool {
+	return p.Kind == Image || p.Kind == File && strings.HasPrefix(strings.ToLower(p.MediaType), "image/") ||
+		slices.ContainsFunc(p.Images, holdsImage)
+}
+
 // ruleIn is ruleFor for a group in a group. movedIn says the group above
 // saw the turn begin: a turn it moves into this group part way through
 // (a step up from auto-flash into pro, Pluviophile on Discord) is one this
@@ -498,12 +508,7 @@ func ruleIn(key string, g provider.Group, ms []provider.Member, req *Request, ag
 	if provider.RulesRead(g.Rules, "last") {
 		q.Last = lastUserTexts(req)
 	}
-	for _, m := range req.Messages {
-		if slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Kind == Image }) {
-			q.Images = true
-			break
-		}
-	}
+	q.Images = slices.ContainsFunc(req.Messages, func(m Message) bool { return slices.ContainsFunc(m.Parts, holdsImage) })
 	turnRules.Lock()
 	tr, had := ruleOf(key) // the file's, after a restart
 	if had && now.Sub(tr.at) > stickKeep {

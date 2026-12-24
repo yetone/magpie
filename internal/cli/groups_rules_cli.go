@@ -46,7 +46,7 @@ const ruleUsage = `usage:
   Every condition given must hold:
   tokens   the request is at least this long (200000, 200k, 1m): estimated from its size, or
            what the vendor counted the conversation's last request as, whichever is more
-  images   it carries an image, now or earlier in the conversation
+  images   it carries an image, attached or given back by a tool, now or earlier in the conversation
   effort   the agent asked for reasoning: on (any), or at least this level
   agents   it comes from one of these agents (claude, codex, opencode, … as magpie usage names them)
   intent   the user's message is of this kind, in your words ("writing or fixing tests", "a quick
