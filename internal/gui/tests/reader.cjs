@@ -483,4 +483,30 @@ async function expectStatus(page, want, { timeout, trim = false, posts } = {}) {
   }
 }
 
-module.exports = { press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus };
+// leftStill opens the box a chip on a group member's row is edited in, with
+// the page wheeled to its end, and leaves it with the list laid out while it
+// is emptied, as WebKit now and then does: how far that moved the page. A
+// press on Save leaves the box too, and missed Save when it moved.
+async function leftStill(page, chip) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width, height: 480 });
+  await reach(page, chip);
+  const id = await viewOf(page, chip);
+  while (await wheeled(page, id, 400));
+  const moved = await chip.evaluate((b) => {
+    const v = b.closest(".view"), list = b.closest(".fbrow").parentElement;
+    b.click();
+    const box = document.activeElement, end = v.scrollTop;
+    if (box.tagName !== "INPUT") return "no box";
+    if (end + v.clientHeight < v.scrollHeight - 2) return "not at the page's end";
+    let pulled = 0;
+    list.replaceChildren = function (...a) { Element.prototype.replaceChildren.apply(this, a); pulled = end - v.scrollTop; };
+    box.blur();
+    delete list.replaceChildren;
+    return pulled > 0 ? end - v.scrollTop : "emptying the list didn't pull the page";
+  });
+  await page.setViewportSize(size);
+  return moved;
+}
+
+module.exports = { press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus, leftStill };

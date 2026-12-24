@@ -120,6 +120,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const days1 = rows.first().locator("button.rt-cond", { hasText: lang === "en" ? "Mon–Fri" : "周一–周五" });
       assert.equal(await days1.getAttribute("class"), "rt-cond on");
       assert.equal(await rows.first().locator(".rt-rwarn").textContent(), w.night);
+      // a box is left as Save is pressed: words that stay the same aren't
+      // written again, as WebKit moved Save from under the pointer while
+      // they were gone, and the click was lost
+      assert.deepEqual(await tm1.locator("input").first().evaluate((box) => {
+        box.focus({ preventScroll: true });
+        const o = new MutationObserver(() => {});
+        o.observe(box.closest(".rt-gedit"), { subtree: true, childList: true });
+        box.blur();
+        const again = o.takeRecords().filter((m) => m.addedNodes.length).map((m) => m.target.textContent);
+        o.disconnect();
+        return again;
+      }), [], "leaving the box wrote words that hadn't changed");
 
       // a second rule: its hours typed, nothing moved by a click. The
       // reader wheels Add a rule into view first: the editor runs past the

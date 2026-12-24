@@ -15,7 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { reach, leftStill } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const models = [
@@ -123,6 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }, "editing a weight moved nothing");
       assert.equal(await weight("glm-5").textContent(), await tr("Weight {n} · {share}%", { n: 6, share: 60 }));
       assert.equal(await weight("gpt-6.1-sol").textContent(), await tr("Weight {n} · {share}%", { n: 3, share: 30 }));
+      assert.equal(await leftStill(page, weight("glm-5")), 0, "leaving the box moved the page");
       // Escape puts it back; out of 0.1 to 1000 is refused, with a warning
       await weight("o4-mini").click();
       await row("o4-mini").locator("input.rt-weight-in").fill("9");

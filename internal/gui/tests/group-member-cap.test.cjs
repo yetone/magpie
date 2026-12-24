@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { reach, leftStill } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const models = [
@@ -133,6 +133,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const cap = row(page, "glm-5").locator("button.rt-mcap");
         assert.equal((await cap.textContent()).trim(), await tr("{n} at once", { n: 2 }));
         assert.equal(await row(page, "kimi").locator("button.rt-mcap").count(), 0);
+
+        assert.equal(await leftStill(page, cap), 0, "leaving the box moved the page");
 
         // on the row, edited in place: out of 1 to 1000 is refused
         await reach(page, cap);

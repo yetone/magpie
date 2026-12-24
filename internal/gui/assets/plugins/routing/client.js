@@ -13886,8 +13886,8 @@ function routingPage(part) {
     const listedOf = () => (d.listedAs || "").trim();
     const refOf = () => listedOf() && listedOf() !== idOf() ? "group/" + listedOf() : g?.ref?.startsWith("auto/") && idOf() === g.id ? g.ref : "group/" + idOf();
     const showId = () => {
-      idHint.textContent = t("Agents pick it as {id}", { id: refOf() }) +
-        (g && idOf() !== g.id ? " · " + t("an agent set to {id} needs setting again", { id: g.ref || "group/" + g.id }) : "");
+      setText(idHint, t("Agents pick it as {id}", { id: refOf() }) +
+        (g && idOf() !== g.id ? " · " + t("an agent set to {id} needs setting again", { id: g.ref || "group/" + g.id }) : ""));
     };
     // what the agents' lists will call it (#868: an agent's narrow menu
     // cut it to "· rou…"); whether "· routing group" follows the name is
@@ -13919,8 +13919,8 @@ function routingPage(part) {
       // Not on names I set leaves a group magpie found as it is (Entry.Named)
       const twin = mode === "off" || mode === "own" && !g?.auto ? twinOf(gname) : "";
       const alone = !twin && (mode === "off" || mode === "own" && !g?.auto);
-      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : mode === "first" ? "Routing group · " + gname : gname + (alone ? "" : " · routing group") }) +
-        " · " + t(TWIN_SAY[twin] || "“· routing group” is set for every group, under the list");
+      setText(sfxSaid, t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : mode === "first" ? "Routing group · " + gname : gname + (alone ? "" : " · routing group") }) +
+        " · " + t(TWIN_SAY[twin] || "“· routing group” is set for every group, under the list"));
     };
     name.oninput = () => { d.name = name.value; showId(); sayLabel(); };
     const nw = el("div");
@@ -14029,7 +14029,8 @@ function routingPage(part) {
           const n = Math.round(Number(i.value) * 10) / 10;
           if (yes && n >= 0.1 && n <= 1000) { if (n !== 1) d.weights[id] = n; else delete d.weights[id]; }
           else if (yes && i.value.trim()) status(t("A weight is 0.1 to 1000"), "warn");
-          draw();
+          // left by a press on Save too, which stays under the pointer
+          steady(draw, gView());
         };
         i.onkeydown = boxKeys(keep);
         i.onblur = () => keep(true);
@@ -14059,7 +14060,7 @@ function routingPage(part) {
         const v = i.value.trim(), k = Math.round(Number(v));
         if (yes && (!v || k >= 0 && k <= 1000)) { if (v && k > 0) d.caps[id] = k; else delete d.caps[id]; }
         else if (yes) status(t("Requests at once is 1 to 1000, or empty for no limit"), "warn");
-        draw();
+        steady(draw, gView());
       };
       i.onkeydown = boxKeys(keep);
       i.onblur = () => keep(true);
@@ -15521,10 +15522,10 @@ function routingPage(part) {
             tm.classList.toggle("on", !!(from && to));
             // a time typed that isn't one, once its field is left
             tm.classList.toggle("bad", [[tFrom, w?.from], [tTo, w?.to]].some(([b, v]) => v && !clockOf(v) && document.activeElement !== b));
-            dayBtn.textContent = daysText(w?.days) || t("every day");
+            setText(dayBtn, daysText(w?.days) || t("every day"));
             dayBtn.classList.toggle("on", !!daysText(w?.days));
             // the zone the hours are in, when the server's clock is another
-            zoneTag.textContent = w && (w.from || w.to || w.days?.length) ? zoneNote(w) : "";
+            setText(zoneTag, w && (w.from || w.to || w.days?.length) ? zoneNote(w) : "");
             zoneTag.hidden = !zoneTag.textContent;
             zoneTag.title = zoneTag.textContent;
           };
@@ -15684,9 +15685,12 @@ function routingPage(part) {
         drawUse();
         const hint = el("span", "rt-rwarn");
         const need = el("div", "rt-rneed");
+        // run as a box is left too, so only words that changed are written:
+        // WebKit laid the page out with the others gone for a moment, and
+        // the Save the reader was pressing moved from under the pointer
         const warn = () => {
           need.hidden = !(refused.has(r) && bareRule(r));
-          need.textContent = need.hidden ? "" : t(r.pause ? "A pause needs hours, days, agents or folders. Add one with its +, or remove the rule from its ⋯ menu" : "This rule has no condition. Add one with its +, or remove the rule from its ⋯ menu");
+          setText(need, need.hidden ? "" : t(r.pause ? "A pause needs hours, days, agents or folders. Add one with its +, or remove the rule from its ⋯ menu" : "This rule has no condition. Add one with its +, or remove the rule from its ⋯ menu"));
           const bits = [], uses = rUses(r);
           if (r.pause) bits.push(t("left out of the group then: not tried, not a fallback"));
           // each model the rule names, by name when it names more than one
@@ -15699,7 +15703,7 @@ function routingPage(part) {
           }
           const from = clockOf(r.time?.from), to = clockOf(r.time?.to);
           if (from && to && to < from) bits.push(t("runs past midnight, into the next day"));
-          hint.textContent = bits.join(" · ");
+          setText(hint, bits.join(" · "));
         };
         warn();
         // what it does: send the turn there first, or keep the model out
