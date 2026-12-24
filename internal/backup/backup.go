@@ -32,8 +32,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
@@ -106,6 +108,11 @@ type Bundle struct {
 	// the providers they serve come with them. Their sign-ins don't, as a
 	// subscription's don't. Nil from a magpie before them.
 	Plugins *[]plugin.Entry `json:"plugins,omitempty"`
+	// PluginsLeft names the plugins added from a folder or a file on the
+	// computer an exported file was made on, which aren't in it
+	// (WithPluginsLeft). None in a sync's or an automatic backup's, and
+	// from a magpie before it, which says nothing of them.
+	PluginsLeft []string `json:"pluginsLeft,omitempty"`
 	// Proxies are the proxies kept by name, which providers, accounts and
 	// Settings name as "@id". They travel with the providers, passwords
 	// only when the providers' keys do; nil from a magpie before them.
@@ -144,6 +151,79 @@ type Usage struct {
 	Calls  int    `json:"calls"`            // how many lines Log has
 	Log    []byte `json:"log,omitempty"`    // gzipped usage.jsonl
 	Quotas []byte `json:"quotas,omitempty"` // gzipped quota-history.json
+}
+
+// WithPluginsLeft names in b the plugins a file leaves out: those added
+// from a folder or a file on this computer.
+func WithPluginsLeft(b *Bundle) { b.PluginsLeft = provider.LocalPluginNames() }
+
+// NewPlugins is the plugins a restore of b would install here, by spec:
+// a package's name, a git repository's address. An import and magpie
+// restore show them before anything is put in.
+func (b Bundle) NewPlugins() []string {
+	if b.Plugins == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range provider.PluginsNotHere(*b.Plugins) {
+		out = append(out, shownSpec(e.Spec))
+	}
+	return out
+}
+
+// shownSpec is a plugin's spec as a list shows it, on one line and
+// reading as what is installed: one with anything but plain letters,
+// digits and marks (a space, a quote, a letter of another script) is
+// quoted, with what isn't plain written out. No two specs are shown alike.
+func shownSpec(spec string) string {
+	if strings.ContainsFunc(spec, func(r rune) bool { return r <= ' ' || r > '~' || r == '"' || r == '\\' }) {
+		return strconv.QuoteToASCII(spec)
+	}
+	return spec
+}
+
+// ShownNames is names (a plugin's folder's or file's) as a list shows
+// them: one with a character that has no look of its own is quoted, with
+// that character written out.
+func ShownNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if strings.ContainsFunc(n, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			n = strconv.Quote(n)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// oneLine is s on one line, without the characters that have no look of
+// their own.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case !unicode.IsPrint(r):
+			return -1
+		}
+		return r
+	}, s)), " ")
+}
+
+// pluginsNotInFile is PluginsLeft without those added here from a folder
+// or a file too, as on the computer the file was made on.
+func (b Bundle) pluginsNotInFile() []string {
+	if len(b.PluginsLeft) == 0 {
+		return nil
+	}
+	here := provider.LocalPluginNames()
+	var out []string
+	for _, n := range b.PluginsLeft {
+		if !slices.Contains(here, n) {
+			out = append(out, n)
+		}
+	}
+	return ShownNames(out)
 }
 
 // WithUsage puts this computer's usage history in b. A log that can't be
@@ -557,6 +637,11 @@ func gcmOf(key []byte) (cipher.AEAD, error) {
 // Parts picks what a restore puts back.
 type Parts struct {
 	Providers, Settings, Profiles, Agents, Library bool
+	// Plugins are the plugins to install with the providers, each as
+	// NewPlugins names it: the list the user was shown. One that isn't in
+	// the backup, or is here by now, isn't installed; one in the backup and
+	// not here that this leaves out, Result names.
+	Plugins []string
 	// SignIns puts the backup's sign-ins in, when it has them
 	// (provider.RestoreSignIns: nothing renewed later here is written over).
 	SignIns bool
@@ -581,7 +666,7 @@ type Parts struct {
 	KeepKeysHere bool
 }
 
-// All is every part.
+// All is every part; a backup's plugins are asked for by name (Plugins).
 var All = Parts{Providers: true, Settings: true, Profiles: true, Agents: true, Library: true, SignIns: true, Memory: true, Usage: true, AgentFiles: true}
 
 // Result says what a restore did.
@@ -592,15 +677,22 @@ type Result struct {
 	// here: a backup carries no sign-in, so they are listed once one is
 	SignIn []string `json:",omitempty"`
 	// Plugins are the plugins installed for it, PluginErrors why the others
-	// couldn't be, by spec
+	// couldn't be, by spec as NewPlugins names it
 	Plugins      []string          `json:",omitempty"`
 	PluginErrors map[string]string `json:",omitempty"`
-	Settings     bool
-	Profiles     int
-	Agents       int      // agent fields changed
-	Skipped      []string // agent fields left alone: the agent is not on this machine, or the value failed
-	Library      bool     // the library was put in
-	Memory       bool     `json:",omitempty"` // memory changed: the backup's merged in
+	// PluginsSkipped are the backup's plugins that aren't here and weren't
+	// asked for (Parts.Plugins), as NewPlugins names them
+	PluginsSkipped []string `json:",omitempty"`
+	// PluginsLeft names the plugins the file says it leaves out, added
+	// from a folder or a file on the computer it was made on, that aren't
+	// here either
+	PluginsLeft []string `json:",omitempty"`
+	Settings    bool
+	Profiles    int
+	Agents      int      // agent fields changed
+	Skipped     []string // agent fields left alone: the agent is not on this machine, or the value failed
+	Library     bool     // the library was put in
+	Memory      bool     `json:",omitempty"` // memory changed: the backup's merged in
 	// Usage is how many of the backup's calls were added to the usage
 	// history here; nil when it had none, or they weren't asked for.
 	Usage           *int              `json:",omitempty"`
@@ -710,8 +802,17 @@ func Restore(b Bundle, parts Parts) (Result, error) {
 			}
 		}
 		if b.Plugins != nil {
-			r.Plugins, r.PluginErrors = AddPlugins(*b.Plugins)
+			var es []plugin.Entry
+			for _, e := range provider.PluginsNotHere(*b.Plugins) {
+				if s := shownSpec(e.Spec); slices.Contains(parts.Plugins, s) {
+					es = append(es, e)
+				} else {
+					r.PluginsSkipped = append(r.PluginsSkipped, s)
+				}
+			}
+			r.addPlugins(es)
 		}
+		r.PluginsLeft = b.pluginsNotInFile()
 		r.SignIn = provider.NotSignedIn(b.Providers)
 		stored, err := provider.Stored()
 		if err != nil {
@@ -921,7 +1022,29 @@ var addPlugins = provider.AddPlugins
 // here (provider.AddPlugins), giving each its time: a first one downloads
 // Bun. It says why each it couldn't add wasn't, by spec.
 func AddPlugins(es []plugin.Entry) ([]string, map[string]string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	return addPluginsIn(context.Background(), es)
+}
+
+// addPlugins is AddPlugins for a restore, which never puts one in the place
+// of one here (plugin.KeepHere): r says what came of it.
+func (r *Result) addPlugins(es []plugin.Entry) {
+	if len(es) == 0 {
+		return
+	}
+	added, errs := addPluginsIn(plugin.KeepHere(context.Background()), es)
+	for _, s := range added {
+		r.Plugins = append(r.Plugins, shownSpec(s))
+	}
+	for s, why := range errs {
+		if r.PluginErrors == nil {
+			r.PluginErrors = map[string]string{}
+		}
+		r.PluginErrors[shownSpec(s)] = oneLine(why)
+	}
+}
+
+func addPluginsIn(ctx context.Context, es []plugin.Entry) ([]string, map[string]string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	added, failed := addPlugins(ctx, es)
 	var errs map[string]string

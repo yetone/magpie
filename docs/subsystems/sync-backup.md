@@ -721,7 +721,34 @@ clock.
   (`ICloudGone`; `icloud_test.go`, `auto-backup-icloud.test.cjs`).
 - **Sign-ins:** off unless picked (`SignIns`, with `Passphrase`); see
   [Sign-ins, when picked](#sign-ins-when-picked).
-- **Plugins:** ride the providers part. `AddPlugins` only adds, so a removal is
+- **Plugins:** ride the providers part. A restore of a file the user picked
+  names the ones that aren't here before it installs them
+  (`Bundle.NewPlugins`, what `provider.AddPlugins` would install, a git one by
+  its address). Import asks `POST /api/backup/look`, which opens the file and
+  puts nothing in, shows them under a ticked tick and waits for a second
+  Import; another file or passphrase, or the file saved over since (it is
+  read again at each Import), is looked at afresh. `magpie restore` asks once
+  on a terminal; `--plugins` and `--no-plugins` answer without one.
+  `Parts.Plugins` is the answer: the list that was shown, by the names
+  `NewPlugins` gave, and what is installed is those of it that are in the file
+  and still not here. Not given, it is none, and `Result.PluginsSkipped` names
+  them: `POST /api/backup/import` without `plugins`, and `magpie restore` with
+  no terminal and no flag (its passphrase piped in), where no one has seen the
+  list. Restoring one of magpie's own automatic backups installs them and says
+  which were added or failed. A plugin here is told from the file's by its
+  package (`plugin.Name`): the same one from npm at another version, or the
+  same repository at another ref, stays as it is and isn't named. A
+  repository's package is known only once it is fetched, so one that is a
+  plugin here from another address is named, then refused before `plugins/` is
+  touched (`plugin.KeepHere`, `TestKeepHere`). A name is shown on one line, as
+  text: one with a character other than printable ASCII is quoted
+  (`shownSpec`, `ShownNames`).
+  A plugin added from a folder or a file isn't in a file (`Carried`):
+  `WithPluginsLeft` names those in one the user makes
+  (`Bundle.PluginsLeft`, names only, never a path; not in a sync's or an
+  automatic backup's), so making it and restoring it both say so
+  (`TestRestoreNamesPlugins`, `import-plugins.test.cjs`). In a sync,
+  `AddPlugins` only adds, so a removal is
   `syncOnce`'s: it keeps the names both sides had after the last sync
   (`state.Plugins`), and a name one side has since lost is removed on the other
   (`pluginPlan`, `removePlugin`), however the providers part came out. One that

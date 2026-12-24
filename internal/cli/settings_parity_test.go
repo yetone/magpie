@@ -251,6 +251,7 @@ var cliForRoute = map[string]string{
 	"GET /api/davsync":                     "magpie webdav",
 	"POST /api/backup/export":              "magpie backup",
 	"POST /api/backup/import":              "magpie restore",
+	"POST /api/backup/look":                "magpie restore",
 	"GET /api/datafolder":                  "magpie data",
 	"POST /api/datafolder/{action}":        "magpie data move",
 	"POST /api/davsync/{action}":           "magpie webdav",

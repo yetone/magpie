@@ -831,6 +831,9 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 	for _, x := range before.Plugins {
 		was[x.Spec] = Name(x.Spec)
 	}
+	if err := notHere(ctx, Name(spec)); err != nil {
+		return Entry{}, err
+	}
 	if IsPath(spec) {
 		t := Target(spec)
 		if _, err := statAt(t, t); err != nil {

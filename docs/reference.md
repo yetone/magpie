@@ -5351,6 +5351,7 @@ magpie restore --no-library b.magpie-backup # the library here left as it is
 magpie backup --no-usage ~/b.magpie-backup  # no usage history in it
 magpie backup --no-skills --no-mcp ~/b.magpie-backup # the library without its skills and MCP servers
 magpie restore --no-mcp b.magpie-backup     # the MCP servers here left as they are
+magpie restore --plugins b.magpie-backup    # its plugins installed without asking; --no-plugins: none
 ```
 
 `--no-skills` and `--no-mcp` leave the library's skills or MCP servers out
@@ -5383,10 +5384,19 @@ only for agents installed on that machine. Subscriptions are not in it: sign
 in to them on each machine. Their model picks and settings come along, and
 show once signed in; the restore, and a sync's status on the other machine,
 name the ones still to sign in to. The plugins added from npm or git come
-along too and are installed where it is put back (one added from a folder
-stays on its machine; without keys, an option whose name looks like a key
-is left out); a plugin's sign-in is not carried, a plugin already there is
-left as it is, and one removed on one machine stays on the others. The usage history comes
+along too (without keys, an option whose name looks like a key is left out);
+a plugin's sign-in is not carried, a plugin already there is left as it is,
+and one removed on one machine stays on the others. Restoring installs them,
+since v0.1.1225. It names the ones that aren't there yet first, a git one by
+its address, and asks: Import in the app shows them under a ticked
+*Install these, not on this computer yet*, and Import again installs the
+ones shown; `magpie restore` asks once. `--plugins` installs them without
+asking and `--no-plugins` none. With no terminal to ask on and neither flag,
+none is installed, and the restore names them: a script that restores a
+backup with its plugins needs `--plugins`. One whose package turns out to be
+a plugin already there, from another address, isn't added, and the restore
+says so. A plugin added from a folder or a file isn't in a backup: making
+one and restoring it both name the ones left out. The usage history comes
 along too (unless `--no-usage`): every call in `usage.jsonl`, gzipped, and
 the quota cards' history. Restoring merges it with the history there: a call
 already there is never added again, so restoring the same backup twice counts

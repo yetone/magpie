@@ -7261,6 +7261,8 @@ html:not(.omarchy) body.linux { --pop-bg: var(--card); }
 html:not(.omarchy) body.linux .lib-subbar { background: var(--card-2); }
 /* what syncs (#6428): the keys' tick under Providers; a preview's items */
 .editor.sync-form .sync-sub-tick { padding-left: 22px; }
+/* the plugins an import would install, one a line, under their tick */
+.sync-plugins { display: grid; gap: 3px; max-height: 168px; margin: 6px 0; padding-left: 22px; overflow-y: auto; font-size: 12.5px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .editor.sync-form .sync-except { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
 .editor.sync-form .sync-except[hidden] { display: none; }
 .sync-except .sync-except-pick { flex: 1 1 auto; max-width: 360px; }

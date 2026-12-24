@@ -76,6 +76,7 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 		if in.AgentFiles {
 			backup.WithAgentFiles(&b)
 		}
+		backup.WithPluginsLeft(&b)
 		var mv *provider.SignInsMove
 		if in.SignIns && in.MoveSignIns {
 			if mv, err = provider.MoveSignIns(b.SignIns); err != nil {
@@ -111,7 +112,27 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		_ = w.OpenFolder(dir) // saved either way; the path is in the answer
-		writeJSON(rw, map[string]any{"path": tilde(name), "providers": len(b.Providers), "profiles": len(b.Profiles), "agents": len(b.Agents), "library": b.Library != nil, "signIns": signInCount(b.SignIns), "signInsStay": signInsStay(b.SignIns), "signInsLocal": signInsLocal(b.SignIns), "signInsMoved": moved, "usage": usageCount(b.Usage), "agentFiles": agentFileCount(b.AgentFiles)})
+		writeJSON(rw, map[string]any{"path": tilde(name), "providers": len(b.Providers), "profiles": len(b.Profiles), "agents": len(b.Agents), "library": b.Library != nil, "signIns": signInCount(b.SignIns), "signInsStay": signInsStay(b.SignIns), "signInsLocal": signInsLocal(b.SignIns), "signInsMoved": moved, "usage": usageCount(b.Usage), "agentFiles": agentFileCount(b.AgentFiles), "pluginsLeft": backup.ShownNames(b.PluginsLeft)})
+	})
+	// the plugins an import of the file would install here: the page names
+	// them before it asks for one. Nothing is put in.
+	mux.HandleFunc("POST /api/backup/look", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Data, Pass string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		data, err := base64.StdEncoding.DecodeString(in.Data)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		b, err := backup.Open(data, in.Pass)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"plugins": b.NewPlugins()})
 	})
 	mux.HandleFunc("POST /api/backup/import", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -129,6 +150,11 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			// AgentFiles: nil is yes, the agents' own settings when the
 			// backup has them
 			AgentFiles *bool
+			// Plugins are the plugins to install, as POST /api/backup/look
+			// named them: the ones the user saw and kept ticked. None is
+			// installed for a caller that names none; the answer names them
+			// (PluginsSkipped).
+			Plugins []string
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -154,6 +180,7 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 		parts.SignIns = in.SignIns == nil || *in.SignIns
 		parts.Usage = in.Usage == nil || *in.Usage
 		parts.AgentFiles = in.AgentFiles == nil || *in.AgentFiles
+		parts.Plugins = in.Plugins
 		res, err := backup.Restore(b, parts)
 		if err != nil {
 			fail(rw, err)

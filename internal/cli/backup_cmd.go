@@ -76,6 +76,7 @@ func backupCmd(args []string) error {
 	if agentFiles {
 		backup.WithAgentFiles(&b)
 	}
+	backup.WithPluginsLeft(&b)
 	pass, err := passphrase("Passphrase for the backup: ", true)
 	if err != nil {
 		return err
@@ -162,19 +163,27 @@ func backupCmd(args []string) error {
 	} else {
 		fmt.Println(muted.Render("Subscriptions are not in it: sign in to them on the other machine (or back up with --sign-ins). Keep the passphrase: without it the file can't be opened."))
 	}
+	if len(b.PluginsLeft) > 0 {
+		fmt.Println(muted.Render("Plugins added from a folder or file aren't in the backup: " + strings.Join(backup.ShownNames(b.PluginsLeft), ", ") + ". To use them on another computer, copy them there and add them with magpie plugin add <path>."))
+	}
 	return nil
 }
 
-// restoreCmd puts a backup in: magpie restore [--no-agents] [--no-library]
-// [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins]
-// [--no-agent-settings] <file>.
+// restoreCmd puts a backup in: magpie restore [--plugins|--no-plugins]
+// [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage]
+// [--no-sign-ins] [--no-agent-settings] <file>.
 func restoreCmd(args []string) error {
 	parts, file := backup.All, ""
 	// a key made here may be what another computer sends this one
 	parts.KeepKeysHere = true
 	skills, mcp := true, true
+	installPlugins, askPlugins := false, true
 	for _, a := range args {
 		switch {
+		case a == "--plugins":
+			installPlugins, askPlugins = true, false
+		case a == "--no-plugins":
+			installPlugins, askPlugins = false, false
 		case a == "--no-agents":
 			parts.Agents = false
 		case a == "--no-library":
@@ -190,15 +199,15 @@ func restoreCmd(args []string) error {
 		case a == "--no-agent-settings":
 			parts.AgentFiles = false
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>)", a)
+			return fmt.Errorf("unknown flag %s (magpie restore [--plugins|--no-plugins] [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>)", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
+			return errors.New("usage: magpie restore [--plugins|--no-plugins] [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 		}
 	}
 	if file == "" {
-		return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
+		return errors.New("usage: magpie restore [--plugins|--no-plugins] [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -213,6 +222,9 @@ func restoreCmd(args []string) error {
 		return err
 	}
 	b.Library = b.Library.Leaving(backup.LibraryOff(&skills, &mcp)...)
+	if specs := b.NewPlugins(); installPlugins || askPlugins && restorePlugins(specs) {
+		parts.Plugins = specs
+	}
 	r, err := backup.Restore(b, parts)
 	if err != nil {
 		return err
@@ -264,6 +276,12 @@ func restoreCmd(args []string) error {
 	for _, spec := range slices.Sorted(maps.Keys(r.PluginErrors)) {
 		fmt.Println(muted.Render(fmt.Sprintf("Couldn't add the plugin %s: %s", spec, r.PluginErrors[spec])))
 	}
+	if len(r.PluginsSkipped) > 0 {
+		fmt.Println(muted.Render("Plugins not installed: " + strings.Join(r.PluginsSkipped, ", ") + ". To install them, run it again with --plugins, or add one with magpie plugin add <plugin>."))
+	}
+	if len(r.PluginsLeft) > 0 {
+		fmt.Println(muted.Render("Plugins added from a folder or file aren't in the backup: " + strings.Join(r.PluginsLeft, ", ") + ". To use them here, copy them from the other computer and add them with magpie plugin add <path>."))
+	}
 	for _, p := range r.LibraryProblems {
 		fmt.Println(muted.Render(fmt.Sprintf("Library: %s couldn't get %s: %s", p.Agent, p.What, p.Error)))
 	}
@@ -271,6 +289,23 @@ func restoreCmd(args []string) error {
 		fmt.Println(muted.Render("Left as they are (agent not here, or its model can't be reached yet): " + strings.Join(r.Skipped, ", ")))
 	}
 	return nil
+}
+
+// restorePlugins names the plugins of a backup that aren't here and asks
+// once whether to install them. With no terminal to ask on none is, and
+// the restore says how (--plugins).
+func restorePlugins(specs []string) bool {
+	if len(specs) == 0 || !promptTerminal(int(os.Stdin.Fd())) {
+		return false
+	}
+	fmt.Println("Plugins in the backup that aren't on this computer yet:")
+	for _, s := range specs {
+		fmt.Println("  · " + s)
+	}
+	fmt.Print("Install them? [Y/n] ")
+	line, err := stdin().ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(line))
+	return err == nil && (a == "" || a == "y" || a == "yes")
 }
 
 // passphrase reads one from the terminal without echo, asked twice when

@@ -47,6 +47,9 @@ type fetched struct {
 // wanted is what a bun run in plugins/ is to install from the cache.
 type wanted struct {
 	name string
+	// pkg is the package fetched, also when its version can't be told and
+	// name is ""
+	pkg string
 	// version is the one fetched, or commit for a git plugin; both ""
 	// when whatever the cache has will do
 	version, commit string
@@ -135,6 +138,17 @@ func fetchFirst(ctx context.Context, bun, spec string, vouched *distTarball, sta
 		own := npmOwn(ctx)
 		if got, err = fetchAlone(own, bun, spec, nil); err == nil {
 			f.ctx = own
+		}
+	}
+	if IsGit(spec) && KeepsHere(ctx) {
+		// which package it is has to be known before it is in plugins/, in
+		// place of the one there: one that couldn't be fetched isn't tried
+		// there again
+		if err == nil {
+			err = notHere(ctx, got.pkg)
+		}
+		if err != nil {
+			return f, err
 		}
 	}
 	if err == nil {
@@ -341,6 +355,7 @@ func fetchAlone(ctx context.Context, bun, what string, t *distTarball) (*wanted,
 	w := &wanted{}
 	for w.name = range pj.Dependencies {
 	}
+	w.pkg = w.name
 	at := filepath.Join(dir, "node_modules", filepath.FromSlash(w.name))
 	if IsGit(what) {
 		w.commit = tagCommit(at)
@@ -348,7 +363,7 @@ func fetchAlone(ctx context.Context, bun, what string, t *distTarball) (*wanted,
 		w.version, _ = versionAt(at)
 	}
 	if w.version == "" && w.commit == "" {
-		return &wanted{}, nil
+		return &wanted{pkg: w.pkg}, nil
 	}
 	return w, nil
 }

@@ -216,8 +216,9 @@ magpie webdav undo-sync                               # 撤销上次同步带来
 magpie backup --no-keys ~/b.magpie-backup   # no API keys in it
 magpie backup --no-usage                    # no usage history in it
 magpie restore magpie.magpie-backup         # on the other machine
-magpie restore --no-agents b.magpie-backup  # agents left as they are</pre></div>
-    <p>备份用 AES-256-GCM 在本机加密，密钥由口令经 PBKDF2-SHA256 派生，没有口令谁也读不了。恢复时同 id 的供应商被替换，其余的加上；Agent 的模型只设给那台电脑上装了的 Agent。备份文件里也带着用量记录（加 --no-usage 不带）；恢复时只补上那台电脑没有的调用，恢复两次也不会重复计数。</p>
+magpie restore --no-agents b.magpie-backup  # agents left as they are
+magpie restore --plugins b.magpie-backup    # its plugins without asking; --no-plugins: none</pre></div>
+    <p>备份用 AES-256-GCM 在本机加密，密钥由口令经 PBKDF2-SHA256 派生，没有口令谁也读不了。恢复时同 id 的供应商被替换，其余的加上；Agent 的模型只设给那台电脑上装了的 Agent。从 npm 或 git 加的插件，那台电脑还没有的会先列出来，保持勾选（或在终端里回答 yes）才会安装；脚本里没有终端可问，要加 --plugins 才会安装。从文件夹加的插件不在文件里，两台电脑上都会说明。备份文件里也带着用量记录（加 --no-usage 不带）；恢复时只补上那台电脑没有的调用，恢复两次也不会重复计数。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>magpie 能用坚果云同步配置吗？</h3>

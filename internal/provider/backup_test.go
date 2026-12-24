@@ -179,6 +179,51 @@ func TestPluginsCarried(t *testing.T) {
 	}
 }
 
+// What AddPlugins would install is told before it does, each package once,
+// and a plugin added from a folder or a file, which isn't carried, is
+// named: by its package.json, else its own folder or file name, never the
+// path it is at.
+func TestPluginsNotHere(t *testing.T) {
+	isolate(t)
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	mine, bare := filepath.Join(h, "private", "mine"), filepath.Join(h, "private", "bare")
+	file := filepath.Join(h, "private", "one-file.ts")
+	for _, d := range []string{mine, bare} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for f, body := range map[string]string{filepath.Join(mine, "package.json"): `{"name":"@me/tools"}`, file: "export default {}"} {
+		if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := filepath.Join(filepath.Dir(plugin.Dir()), "plugins.json")
+	if err := os.MkdirAll(filepath.Dir(list), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := json.Marshal(map[string]any{"plugins": []plugin.Entry{
+		{Spec: "here@1.0.0"}, {Spec: mine}, {Spec: bare, Off: true}, {Spec: file}}})
+	if err := os.WriteFile(list, l, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range PluginsNotHere([]plugin.Entry{{Spec: "here@2.0.0"}, {Spec: " here@3.0.0"}, {Spec: "new@1.0.0"}, {Spec: ""}, {Spec: " "},
+		{Spec: "new@2.0.0"}, {Spec: "/Users/me/theirs"}, {Spec: " /Users/me/theirs"}, {Spec: "github:acme/plugin"},
+		{Spec: "git+https://me@git.example/a/b.git"}}) {
+		got = append(got, e.Spec)
+	}
+	if want := []string{"new@1.0.0", "github:acme/plugin", "git+https://git.example/a/b.git"}; !slices.Equal(got, want) {
+		t.Fatalf("not here: %v, want %v", got, want)
+	}
+	if got, want := LocalPluginNames(), []string{"@me/tools", "bare", "one-file.ts"}; !slices.Equal(got, want) {
+		t.Fatalf("local plugins: %v, want %v", got, want)
+	}
+}
+
 // The subscriptions a backup or a sync brings the settings of, with no
 // account here, are named: they show once signed in, and nothing else says
 // so (yapechan on Discord).

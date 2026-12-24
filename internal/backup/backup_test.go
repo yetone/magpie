@@ -601,7 +601,9 @@ func TestRestorePluginsAndSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Restore(got, All)
+	parts := All
+	parts.Plugins = got.NewPlugins()
+	r, err := Restore(got, parts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +618,101 @@ func TestRestorePluginsAndSignIn(t *testing.T) {
 	// a backup from a magpie before plugins installs nothing
 	asked = nil
 	got.Plugins = nil
-	if _, err := Restore(got, All); err != nil || asked != nil {
+	if _, err := Restore(got, parts); err != nil || asked != nil {
 		t.Fatalf("an older backup asked to install %v (%v)", asked, err)
+	}
+}
+
+// A restore names the plugins it would install before it does, and the
+// ones a file leaves out; it installs those it is told to by those names
+// (Parts.Plugins) and in the file, in the place of none here, and says
+// which it didn't.
+func TestRestoreNamesPlugins(t *testing.T) {
+	list := func(entries ...plugin.Entry) {
+		t.Helper()
+		if err := os.MkdirAll(settings.Dir(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(map[string]any{"plugins": entries})
+		if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home(t)
+	mine := plugin.Entry{Spec: filepath.Join(t.TempDir(), "my-plugin")}
+	list(plugin.Entry{Spec: "here@1.0.0"}, plugin.Entry{Spec: "@acme/new@1.2.0"},
+		plugin.Entry{Spec: "github:acme/plugin"}, plugin.Entry{Spec: "odd\u202ename"},
+		plugin.Entry{Spec: "github:acme/a\nb\x1b[2K"}, plugin.Entry{Spec: "github:acme/\u05d0\u05d1"}, mine)
+	b, err := Collect(false, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// only a file the user makes says what it leaves out: a sync's and an
+	// automatic backup's stay as they were
+	if b.PluginsLeft != nil {
+		t.Fatalf("Collect names the local plugins %v", b.PluginsLeft)
+	}
+	WithPluginsLeft(&b)
+	data, err := Seal(b, "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err = Open(data, "correct horse"); err != nil {
+		t.Fatal(err)
+	}
+
+	home(t) // another machine
+	list(plugin.Entry{Spec: "here@2.0.0"})
+	old := addPlugins
+	t.Cleanup(func() { addPlugins = old })
+	var asked [][]string
+	addPlugins = func(ctx context.Context, es []plugin.Entry) ([]string, map[string]error) {
+		if !plugin.KeepsHere(ctx) {
+			t.Error("a restore may put a plugin in the place of one here")
+		}
+		var specs []string
+		for _, e := range es {
+			specs = append(specs, e.Spec)
+		}
+		asked = append(asked, specs)
+		n := len(specs) - 1
+		return specs[:n], map[string]error{specs[n]: errors.New("no\nsuch \x1b[31mrepo\u202e")}
+	}
+	want := []string{"@acme/new@1.2.0", "github:acme/plugin", `"odd\u202ename"`, `"github:acme/a\nb\x1b[2K"`, `"github:acme/\u05d0\u05d1"`}
+	if got := b.NewPlugins(); !slices.Equal(got, want) {
+		t.Fatalf("NewPlugins %q, want %q", got, want)
+	}
+	r, err := Restore(b, All)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked != nil || r.Plugins != nil || !slices.Equal(r.PluginsSkipped, want) || !slices.Equal(r.PluginsLeft, []string{"my-plugin"}) {
+		t.Fatalf("asked for %q, result %+v; want none installed, %q skipped, my-plugin left out", asked, r, want)
+	}
+	// those named that the file has, and no other: not one it doesn't
+	// have, not another version of one it has, not one that is here
+	parts := All
+	parts.Plugins = []string{"github:acme/plugin", "github:acme/other", "@acme/new@9.0.0", "here@1.0.0", `"odd\u202ename"`}
+	if r, err = Restore(b, parts); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || !slices.Equal(asked[0], []string{"github:acme/plugin", "odd\u202ename"}) {
+		t.Fatalf("installed %q; want the two named that the file has", asked)
+	}
+	if skipped := []string{want[0], want[3], want[4]}; !slices.Equal(r.PluginsSkipped, skipped) {
+		t.Fatalf("skipped %q, want %q", r.PluginsSkipped, skipped)
+	}
+	// each named as it was in the list, and why one couldn't be on one line
+	if !slices.Equal(r.Plugins, []string{"github:acme/plugin"}) || len(r.PluginErrors) != 1 || r.PluginErrors[want[2]] != "no such [31mrepo" {
+		t.Fatalf("added %q, errors %q", r.Plugins, r.PluginErrors)
+	}
+	parts.Plugins = b.NewPlugins()
+	if r, err = Restore(b, parts); err != nil || len(asked) != 2 || len(asked[1]) != len(want) || r.PluginsSkipped != nil {
+		t.Fatalf("installed %q, %+v, %v; want them all", asked, r, err)
+	}
+	// here too, as on the computer the file was made on: nothing to say
+	list(mine)
+	if r, err = Restore(b, parts); err != nil || r.PluginsLeft != nil {
+		t.Fatalf("left out %v, %v; want nothing said of one that is here", r.PluginsLeft, err)
 	}
 }

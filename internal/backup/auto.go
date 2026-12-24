@@ -669,7 +669,9 @@ func AutoRestore(name, app string) (Result, AutoBackup, error) {
 		return Result{}, AutoBackup{}, fmt.Errorf("couldn't back up the setup here first, so nothing was put back: %w", err)
 	}
 	pruneAuto(dir, ReasonRestore, c.keep(), now)
-	r, err := Restore(b, All)
+	parts := All
+	parts.Plugins = b.NewPlugins()
+	r, err := Restore(b, parts)
 	r.SignInsLocked = locked
 	return r, before, err
 }
