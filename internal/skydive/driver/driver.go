@@ -469,7 +469,7 @@ func (d *Driver) think(s *turn.Still) (Reply, error) {
 	same := d.shown != nil && bytes.Equal(d.shown, s.Data)
 	d.shown = s.Data
 	r, err := d.o.Model(ctx, d.ask(s, same))
-	r.Text = strings.TrimSpace(r.Text)
+	r.Text, r.Calls = strings.TrimSpace(r.Text), unfold(r.Calls)
 	return r, err
 }
 

@@ -69,7 +69,7 @@ func (e *skydiveEye) all() []string {
 }
 
 const (
-	skydiveClicks = `{"name":"click","arguments":{"x":400,"y":300}}`
+	skydiveClicks = `{"name":"act","arguments":{"actions":[{"do":"click","x":400,"y":300}]}}`
 	skydiveDone   = `{"name":"done","arguments":{"say":"It is open."}}`
 )
 
@@ -485,7 +485,7 @@ func TestSkydiveByModelMasked(t *testing.T) {
 		}
 		_, after, _ := strings.Cut(body, "type my key ")
 		word, _, _ := strings.Cut(after, " please")
-		b, _ := json.Marshal(map[string]any{"name": "type", "arguments": map[string]any{"text": word}})
+		b, _ := json.Marshal(map[string]any{"name": "act", "arguments": map[string]any{"actions": []any{map[string]any{"do": "type", "text": word}}}})
 		return []string{string(b)}, 0, ""
 	})
 	if err := settings.Save(settings.Settings{Redact: true, Skydive: true}); err != nil {
@@ -531,7 +531,7 @@ func TestSkydiveByModelCopiesCovered(t *testing.T) {
 		if n > 1 {
 			return []string{skydiveDone}, 0, ""
 		}
-		b, _ := json.Marshal(map[string]any{"name": "type", "arguments": map[string]any{"text": name}})
+		b, _ := json.Marshal(map[string]any{"name": "act", "arguments": map[string]any{"actions": []any{map[string]any{"do": "type", "text": name}}}})
 		return []string{string(b)}, 0, ""
 	})
 	if err := settings.Save(settings.Settings{Redact: true, Skydive: true}); err != nil {

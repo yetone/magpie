@@ -95,6 +95,19 @@ func call(name, args string) driver.Call {
 	return driver.Call{Name: name, Args: json.RawMessage(args)}
 }
 
+// act is one call for all of c, as the model is asked to make it.
+func act(c ...driver.Call) driver.Call {
+	var all []string
+	for _, c := range c {
+		one := `{"do":"` + c.Name + `"`
+		if in := strings.Trim(string(c.Args), "{} "); in != "" {
+			one += "," + in
+		}
+		all = append(all, one+"}")
+	}
+	return call("act", `{"actions":[`+strings.Join(all, ",")+`]}`)
+}
+
 func calls(c ...driver.Call) driver.Reply { return driver.Reply{Calls: c} }
 
 func done(say string) driver.Reply {
@@ -236,7 +249,7 @@ func has(t *testing.T, s string, want ...string) {
 // ask says what was.
 func TestTask(t *testing.T) {
 	m := newMac(t, driver.Options{Platform: "macOS", Context: "Date: today"},
-		driver.Reply{Text: "Filling it in", Calls: []driver.Call{call("click", `{"x":640,"y":"360"}`), call("type", `{"text":"mei.lin+test@example.com"}`)}},
+		driver.Reply{Text: "Filling it in", Calls: []driver.Call{act(call("click", `{"x":640,"y":"360"}`), call("type", `{"text":"mei.lin+test@example.com"}`))}},
 		done("Done: the address is in."))
 	m.types("Type the address shown into the field")
 	m.ends("Done: the address is in.")
@@ -286,11 +299,11 @@ func TestTools(t *testing.T) {
 		{"key", `{"keys":"return","count":2}`, []string{"key 36 mods 0", "key 36 mods 0"}},
 		{"type", `{"text":"a\nb"}`, []string{"type a", "key 36 mods 0", "type b"}},
 		{"wait", `{"seconds":0}`, []string{}},
-		{"drag", `{"from_x":10,"from_y":10,"to_x":20,"to_y":10}`, nil},
+		{"drag", `{"x":10,"y":10,"to_x":20,"to_y":10}`, nil},
 		{"scroll", `{"x":10,"y":20,"direction":"down","pages":0.1}`, nil},
 		{"scroll", `{"x":10,"y":20,"direction":"up"}`, nil},
 	} {
-		m := newMac(t, driver.Options{}, calls(call(c.name, c.args)), done("ok"))
+		m := newMac(t, driver.Options{}, calls(act(call(c.name, c.args))), done("ok"))
 		m.types("go")
 		m.ends("ok")
 		m.mu.Lock()
@@ -345,7 +358,7 @@ func TestNotDone(t *testing.T) {
 		{call("click", `{"x":"left"}`), "is not a number)", ""},
 		{call("click", ``), "its arguments can't be read", ""},
 		{call("key", `{"keys":"nosuchkey"}`), "(not done: there is no such key)", ""},
-		{call("fly", `{}`), "(not done: there is no such tool)", ""},
+		{call("fly", `{}`), "(not done: there is no such action)", ""},
 		{call("type", `{"text":"`+strings.Repeat("a", 9000)+`"}`), "type it in parts)", ""},
 	} {
 		m := newMac(t, driver.Options{}, calls(c.first, call("type", `{"text":"secret"}`)), done("ok"))
@@ -357,6 +370,36 @@ func TestNotDone(t *testing.T) {
 		m.did()
 		m.asked()
 		has(t, m.asked().Before, c.why)
+	}
+}
+
+// A form is filled in one answer: its actions are done in order, each told
+// of by itself, and none after one that wasn't done. A call that isn't
+// quite as asked for is still read.
+func TestManyInOne(t *testing.T) {
+	click, typed := []string{"move 20,20 ", "down left 20,20 x1 mods 0", "up left"}, "type <a&b>"
+	for _, c := range []struct {
+		name, args string
+		want       []string
+		told       string
+	}{
+		{"act", `{"actions":[{"do":"click","x":10,"y":10},{"do":"type","text":"<a&b>"}]}`, append(slices.Clone(click), typed),
+			"You: click{\"x\":10,\"y\":10}\nYou: type{\"text\":\"<a&b>\"}\n"},
+		{"act", `{"actions":"[{\"do\":\"type\",\"text\":\"<a&b>\"}]"}`, []string{typed}, "You: type{\"text\":\"<a&b>\"}\n"},
+		{"act", `{"actions":{"do":"type","text":"<a&b>"}}`, []string{typed}, "You: type{\"text\":\"<a&b>\"}\n"},
+		{"type", `{"text":"<a&b>"}`, []string{typed}, "You: type{\"text\":\"<a&b>\"}\n"},
+		{"act", `{"actions":[{"do":"click","x":10,"y":10},{"do":"click","x":9999,"y":1},{"do":"type","text":"b"}]}`, click,
+			"You: click{\"x\":9999,\"y\":1} (not done: the point is outside the picture)\n"},
+		{"act", `{"actions":[{"text":"b"}]}`, nil, "(not done: it needs actions, each with what to do)\n"},
+		{"act", `{"text":"b"}`, nil, "(not done: it needs actions, each with what to do)\n"},
+		{"act", `{"actions":[]}`, nil, "(not done: it needs actions, each with what to do)\n"},
+	} {
+		m := newMac(t, driver.Options{}, calls(call(c.name, c.args)), done("ok"))
+		m.types("go")
+		m.ends("ok")
+		m.did(c.want...)
+		m.asked()
+		has(t, m.asked().Before, c.told)
 	}
 }
 

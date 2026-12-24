@@ -192,9 +192,12 @@ computer.command.results → computer.still.request → …`, till the model cal
   and the newest picture alone (`driver.ask`). So a long task costs no more a
   step than a short one, and no vendor's rule about an earlier turn is broken by
   leaving old pictures out. At most 60 lines are kept (`trim`, `TestLongTask`).
-- **Several actions in one answer** are done in order without a picture between
-  them. One that fails ends the rest, and the model is told which was
-  (`TestNotDone`).
+- **One answer has many actions**: the one tool that acts, `act`, takes a list
+  of them (`unfold`, `TestManyInOne`). They are done in order without a picture
+  between them. One that fails ends the rest, and the model is told which was
+  (`TestNotDone`). There was a tool for each action before, and the model was
+  told it could call several in an answer. gpt-6.2-sol never did, though asked
+  twice as plainly: a click and the text for it were two answers, 3 s each.
 - **Where a model points** is in the picture's pixels, or in thousandths of its
   sides for those that learned that (`GridOf`: Gemini, Qwen 3 and later, GLM-V),
   each by its maker's own documents (`TestGrid`). A model that is in neither

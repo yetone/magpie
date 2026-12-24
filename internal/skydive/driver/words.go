@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
@@ -21,7 +23,7 @@ const system = `You operate the user's computer for them. You are shown a pictur
 
 - Look at the picture before each step and act on what it shows, not on what you expect. If a step changed nothing, do something else rather than the same again.
 - Give positions by the picture, at the middle of what you mean.
-- Several calls in one answer are done in order, without a new picture between them. Do that when the later ones don't depend on what the earlier ones show: a click into a field and the text for it, for example.
+- The user waits for each of your answers, so put into one all the actions you can already see how to do: a form whose fields are in view is filled in one answer, a click and the text for each field. They are done in order, without a new picture between them. Leave for the next answer what depends on what these will show.
 - Typing goes to where the keyboard's focus is, so click the field first.
 - Copy text from the screen exactly, letter by letter.
 - Private text may be covered by a box, and so may what you typed yourself: it is there all the same, so don't type it again. A name in double braces on the box, {{…}}, stands for what is under it: to type that text, type the name exactly as it is written, braces included.
@@ -31,16 +33,58 @@ const system = `You operate the user's computer for them. You are shown a pictur
 
 func schema(s string) json.RawMessage { return json.RawMessage(s) }
 
+// actTool is the call that acts on the computer. One call takes many actions:
+// asked for several calls in an answer, many a model still makes one, and
+// then a click and the text for it are two answers the user waits for.
+const actTool = "act"
+
 // tools are what the model may do.
 var tools = []Tool{
-	{"click", "Click at a point.", schema(`{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"button":{"type":"string","enum":["left","right","middle"],"description":"left when left out"},"count":{"type":"integer","description":"2 for a double click, 3 for a triple; 1 when left out"},"modifiers":{"type":"array","items":{"type":"string","enum":["cmd","shift","option","ctrl"]},"description":"keys held during the click"}},"required":["x","y"]}`)},
-	{"move", "Move the pointer to a point without clicking.", schema(`{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y"]}`)},
-	{"drag", "Press the left button at one point, move to another and let go: to move something, or to select.", schema(`{"type":"object","properties":{"from_x":{"type":"number"},"from_y":{"type":"number"},"to_x":{"type":"number"},"to_y":{"type":"number"}},"required":["from_x","from_y","to_x","to_y"]}`)},
-	{"scroll", "Scroll what is at a point.", schema(`{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"direction":{"type":"string","enum":["up","down","left","right"],"description":"down shows what is further down"},"pages":{"type":"number","description":"how far, in heights of the picture; 0.5 when left out"}},"required":["x","y","direction"]}`)},
-	{"type", "Type text where the keyboard's focus is. A line break presses return.", schema(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`)},
-	{"key", "Press a key or a shortcut, such as return, tab, escape, backspace, down, cmd+a or cmd+shift+4.", schema(`{"type":"object","properties":{"keys":{"type":"string"},"count":{"type":"integer","description":"how many times; 1 when left out"}},"required":["keys"]}`)},
-	{"wait", "Wait for something that is still loading.", schema(`{"type":"object","properties":{"seconds":{"type":"number","description":"at most 10"}},"required":["seconds"]}`)},
+	{actTool, "Act on the computer: one action or many, done in order, without a new picture between them.", schema(`{"type":"object","properties":{"actions":{"type":"array","items":{"type":"object","properties":{` +
+		`"do":{"type":"string","enum":["click","move","drag","scroll","type","key","wait"],"description":"click at x, y. move the pointer to x, y without clicking. drag: press the left button at x, y, move to to_x, to_y and let go, to move something or to select. scroll what is at x, y. type text where the keyboard's focus is. key: press a key or a shortcut. wait for something that is still loading."},` +
+		`"x":{"type":"number"},"y":{"type":"number"},"to_x":{"type":"number"},"to_y":{"type":"number"},` +
+		`"button":{"type":"string","enum":["left","right","middle"],"description":"click: left when left out"},` +
+		`"count":{"type":"integer","description":"click: 2 for a double click, 3 for a triple. key: how many times. 1 when left out"},` +
+		`"modifiers":{"type":"array","items":{"type":"string","enum":["cmd","shift","option","ctrl"]},"description":"click: keys held during it"},` +
+		`"direction":{"type":"string","enum":["up","down","left","right"],"description":"scroll: down shows what is further down"},` +
+		`"pages":{"type":"number","description":"scroll: how far, in heights of the picture; 0.5 when left out"},` +
+		`"text":{"type":"string","description":"type: the text. A line break presses return"},` +
+		`"keys":{"type":"string","description":"key: such as return, tab, escape, backspace, down, cmd+a or cmd+shift+4"},` +
+		`"seconds":{"type":"number","description":"wait: at most 10"}},"required":["do"]}}},"required":["actions"]}`)},
 	{doneTool, "End the task, or ask the user something: nothing more is done until they answer.", schema(`{"type":"object","properties":{"say":{"type":"string","description":"what the user is told"}},"required":["say"]}`)},
+}
+
+// unfold is calls with each act as the actions in it, a call each. One that
+// can't be read stays as it is, and is told of as not done.
+func unfold(calls []Call) []Call {
+	var out []Call
+	for _, c := range calls {
+		all := gjson.GetBytes(c.Args, "actions")
+		if all.Type == gjson.String { // the list written as a text, as some do
+			all = gjson.Parse(all.Str)
+		}
+		list := all.Array() // one that isn't in a list is a list of one
+		if c.Name != actTool || len(list) == 0 {
+			out = append(out, c)
+			continue
+		}
+		for _, a := range list {
+			do := a.Get("do").Str
+			if do == "" {
+				out = append(out, Call{Name: actTool, Args: json.RawMessage(a.Raw)})
+				continue
+			}
+			var rest []string
+			a.ForEach(func(k, v gjson.Result) bool {
+				if k.Str != "do" {
+					rest = append(rest, k.Raw+":"+v.Raw)
+				}
+				return true
+			})
+			out = append(out, Call{Name: do, Args: json.RawMessage("{" + strings.Join(rest, ",") + "}")})
+		}
+	}
+	return out
 }
 
 // GridOf is the grid a model places points on when it is told a picture's
@@ -185,8 +229,6 @@ type args struct {
 	Button    string
 	Count     *num
 	Modifiers []string
-	FromX     *num `json:"from_x"`
-	FromY     *num `json:"from_y"`
 	ToX       *num `json:"to_x"`
 	ToY       *num `json:"to_y"`
 	Direction string
@@ -263,7 +305,7 @@ func commands(c Call, w, h, grid int) ([]map[string]any, error) {
 		}
 		return []map[string]any{cmd("move", p)}, nil
 	case "drag":
-		from, err := at(a.FromX, a.FromY)
+		from, err := at(a.X, a.Y)
 		if err != nil {
 			return nil, err
 		}
@@ -327,6 +369,8 @@ func commands(c Call, w, h, grid int) ([]map[string]any, error) {
 			s = min(max(float64(*a.Seconds), 0.1), 10)
 		}
 		return []map[string]any{cmd("sleep", map[string]any{"ms": math.Round(s * 1000)})}, nil
+	case actTool:
+		return nil, errors.New("it needs actions, each with what to do")
 	}
-	return nil, errors.New("there is no such tool")
+	return nil, errors.New("there is no such action")
 }
