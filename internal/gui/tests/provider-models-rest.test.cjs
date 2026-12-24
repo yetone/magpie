@@ -3,8 +3,10 @@
 // a picked model is never left out of it, and the foot of the list is a
 // button that draws the rest (#685: Sun1090 picked 10 of OpenCode Zen's 84
 // models and saw 7, then "… 4 more, filter to find them" with no names to
-// filter by). Opening the rest doesn't move the editor. In English and
-// Chinese, Chromium and WebKit.
+// filter by). Under Picked only the picks alone are drawn (yyddbds), the
+// others behind the same button: it is clicked to come to the 80. Opening
+// the rest doesn't move the editor. In English and Chinese, Chromium and
+// WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -40,7 +42,7 @@ function serve(lang) {
   };
 }
 
-const rest = { en: "Show the other 1", zh: "显示其余 1 个" };
+const rest = (lang, n) => lang === "zh" ? `显示其余 ${n} 个` : `Show the other ${n}`;
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
@@ -66,10 +68,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const chips = editor.locator(".mchips").first();
       const names = (sel) => chips.locator(sel).evaluateAll((cs) => cs.map((c) => c.firstChild.textContent));
 
+      // the picks alone at first, the other 74 a click away
+      assert.deepEqual(await names(".mchip"), chosen);
+      await chips.getByRole("button", { name: rest(lang, 74), exact: true }).click();
+
       // all ten picked are drawn, the three past 80 too; one unpicked is left out
       assert.deepEqual(await names(".mchip.on"), chosen);
       assert.equal(await chips.locator(".mchip").count(), 83);
-      const more = chips.getByRole("button", { name: rest[lang], exact: true });
+      const more = chips.getByRole("button", { name: rest(lang, 1), exact: true });
       await more.waitFor();
       assert.equal(await chips.getByText(/filter to find them|用筛选查找/).count(), 0);
 
@@ -81,7 +87,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(300);
       assert.equal(await chips.locator(".mchip").count(), 84);
       assert.deepEqual(await names(".mchip:not(.on)"), ids.filter((id) => !chosen.includes(id)));
-      assert.equal(await chips.getByRole("button", { name: rest[lang], exact: true }).count(), 0);
+      assert.equal(await chips.getByRole("button", { name: rest(lang, 1), exact: true }).count(), 0);
       assert.deepEqual(await names(".mchip.on"), chosen, "opening the rest picks nothing");
       assert.equal(await last.evaluate((e) => e.getBoundingClientRect().top), before, "the click moved the list");
 
