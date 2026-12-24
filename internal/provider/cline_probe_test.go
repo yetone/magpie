@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -140,8 +141,21 @@ func TestModelTest(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.p.ID, got, c.want)
 		}
 	}
-	r := Provider{ID: "jev", Decide: "https://decide.test/v1", Chat: "https://decide.test/v1"}.TestModels(context.Background(), []string{"jev-latest"})[0]
-	if r.OK || r.Error == "" {
-		t.Errorf("a classifier's model was tested: %+v", r)
+	// a classifier beside a chat URL is asked a question of its own, never
+	// a chat
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		w.Write([]byte(`{"answers":{"ok":{"answer":true}},"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	r := Provider{ID: "jev", Decide: srv.URL + "/v1", Chat: srv.URL + "/v1"}.TestModels(context.Background(), []string{"jev-latest"})[0]
+	mu.Lock()
+	defer mu.Unlock()
+	if !r.OK || r.Protocol != "decide" || !slices.Equal(asked, []string{"/v1/systemone"}) {
+		t.Errorf("a classifier's model was asked at %v: %+v", asked, r)
 	}
 }

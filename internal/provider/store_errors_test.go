@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -104,18 +107,32 @@ func TestProviderWritesKeepInvalidFile(t *testing.T) {
 // and the saved file alone when its read fails.
 func TestFixV1KeepsInvalidFile(t *testing.T) {
 	providerFileHome(t)
+	// an API whose routes are all under /v1: only a base that serves no
+	// chat gets as far as the file
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chat/completions" {
+			asked.Add(1)
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	base := srv.URL
 	path := Path()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	before := []byte(strings.Replace(originalProviderFile, `[{"id":"original-group","members":["original/model"]}]`, `"not a list"`, 1))
+	before := []byte(strings.NewReplacer(`[{"id":"original-group","members":["original/model"]}]`, `"not a list"`,
+		"https://original.example.invalid", base).Replace(originalProviderFile))
 	if err := os.WriteFile(path, before, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := "https://original.example.invalid"
 	p := Provider{ID: "original", Chat: base}
 	if got := p.fixV1(context.Background(), base, base+"/v1/models"); got != base {
 		t.Errorf("failed correction returned %q, want %q", got, base)
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("the base was asked for chat %d times, want 1", n)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
