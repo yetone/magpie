@@ -92,11 +92,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const list = page.locator("#syncList");
         const row = list.locator(".row.pref.data-folder");
         await row.waitFor({ state: "visible" });
-        // the app opened again on the server's view now
+        // the app opened again on the server's view now: it comes back to
+        // Settings on the tab it was on, with nothing pressed. Settings
+        // pressed again would fold its tabs away in the sidebar
         const reopen = async () => {
           await page.reload();
-          await page.locator("#prefs").click();
-          await openPart(page, "sync");
           await row.waitFor({ state: "visible" });
         };
         assert.equal(await row.locator(".name").textContent(), w("Data folder"));
