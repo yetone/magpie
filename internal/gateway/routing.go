@@ -2465,6 +2465,13 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// for this request, not the remote (remote_loop.go)
 		return Rest{Why: why, Status: status, By: "off", Until: now}
 	}
+	if provider.LocalFolderRefused(status, body) {
+		// it works in a folder on the computer magpie runs on, and the
+		// agent asking isn't connected there (local_folder.go), a Remote
+		// magpie's word for one of its own included: it answers the next
+		// agent that is
+		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
 	if lanUnreached(c, status, body) {
 		// a Remote magpie on a network this computer isn't on now: it
 		// is passed over while it can't be reached, and asked again the

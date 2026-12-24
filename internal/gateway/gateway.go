@@ -3298,6 +3298,9 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		if who, held := accountHolds(r); held {
 			counts = slices.DeleteFunc(counts, func(c candidate) bool { return !accountAllowed(who, c) })
 		}
+		// nor on one that works in a folder on this computer, for an agent
+		// that isn't connected here (local_folder.go)
+		counts, _, _ = notElsewhere(r.Context(), counts, planned{})
 		// a count doesn't wait for room in a MaxRPM's minute: one with
 		// none now is left out, and where none has room the estimate
 		// below says the count (rpm.go)
@@ -4621,6 +4624,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			return
 		}
 	}
+	// one that works in a folder on this computer is passed over for an
+	// agent that isn't connected to magpie directly here, a group's other
+	// members or its own fallbacks asked in its place (local_folder.go)
+	cands, pl, staysHere := notElsewhere(r.Context(), cands, pl)
+	if len(staysHere) > 0 && len(cands) == 0 && len(pl.held) == 0 && len(pl.capped) == 0 {
+		msg := provider.LocalFolderError(staysHere[0].p, call.Model)
+		call.Status, call.Error = http.StatusForbidden, msg
+		writeError(w, from, http.StatusForbidden, msg)
+		turnedAway()
+		return
+	}
 	agentPick := provider.AgentEffort(agent)
 	if sealedTask {
 		cands, pl = s.sealedReaders(cands, pl, sealers)
@@ -5093,7 +5107,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// unmasked: masked by PromptText when it went whole (#3973)
 	promptRead := s.inspectPrompt(tr, from, body, body, sentWhole)
 	var lastTried provider.Provider // the last try's, for its model's context window and the usage's endpoint
-	var skipped []string
+	skipped := passedOver(staysHere)
 	sent := ""       // the reasoning the last try's model was asked for
 	wentAt := ""     // and the level that went, once translated (wireEffort, #1636)
 	wentTier := ""   // the service tier the last try went out at (noteWireTier, #1784)

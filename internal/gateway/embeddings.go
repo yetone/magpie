@@ -245,8 +245,19 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			return
 		}
 	}
+	// nor those that work in a folder on this computer, for an agent that
+	// isn't connected here (local_folder.go)
+	tries, _, staysHere := notElsewhere(r.Context(), tries, planned{})
+	if len(tries) == 0 && len(staysHere) > 0 {
+		msg := provider.LocalFolderError(staysHere[0].p, asked)
+		call.Status, call.Error = http.StatusForbidden, msg
+		writeError(w, provider.Chat, http.StatusForbidden, msg)
+		call.refused = true
+		s.record(call)
+		return
+	}
 	tries = probeOne(tries) // of those resting, only the one back soonest (#1799)
-	var skipped []string
+	skipped := passedOver(staysHere)
 	_, audio := audioWords[kind]
 	retired := false // a try's vendor said it no longer serves the model
 	went := asked    // the model the last try asked for

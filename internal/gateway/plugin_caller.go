@@ -17,13 +17,19 @@ import (
 // computers a request another magpie passed on came through (@febsincos on
 // X: a plugin on the receiving magpie couldn't tell which agent asked).
 // The same for a request from an agent here and one passed on: the agent,
-// never the magpie that passed it on. Headers the caller sent of these
-// names are dropped first. The plugin host takes them off whatever the
-// plugin sends on (host.js), so no vendor is told.
+// never the magpie that passed it on. An agent that doesn't connect to
+// magpie directly on this computer (agentElsewhere) is said to be
+// elsewhere, whether or not the gateway knows which agent it is. Headers
+// the caller sent of these names are dropped first. The plugin host takes
+// them off whatever the plugin sends on (host.js), so no vendor is told.
 func tellCaller(ctx context.Context, h http.Header) {
 	h.Del(provider.CallerAgentHeader)
 	h.Del(provider.CallerNameHeader)
 	h.Del(provider.CallerViaHeader)
+	h.Del(provider.CallerElsewhereHeader)
+	if askerElsewhere(ctx) {
+		h.Set(provider.CallerElsewhereHeader, "1")
+	}
 	c := pluginCaller(ctx)
 	if c == nil {
 		return
@@ -37,6 +43,16 @@ func tellCaller(ctx context.Context, h http.Header) {
 		}
 		h.Set(provider.CallerViaHeader, strings.Join(via, ","))
 	}
+}
+
+func init() { provider.AskerElsewhere = askerElsewhere }
+
+// askerElsewhere is whether the agent whose request ctx carries doesn't
+// connect to magpie directly on this computer (agentElsewhere, as
+// withCaller read it). False for magpie's own work, which carries none.
+func askerElsewhere(ctx context.Context) bool {
+	c, _ := ctx.Value(callerCtx{}).(caller)
+	return c.elsewhere
 }
 
 // pluginCaller is the agent a request came from as a plugin is told it: the

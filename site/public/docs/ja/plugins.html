@@ -331,6 +331,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>magpie.name</code></td><td>「インストール済み」の行に表示されるプラグインの名前。ページがタイトルを持たないときはサイドバーのタブ名にもなります。コミュニティのリストに載っていないプラグインだけに効きます（リストの名前が優先）。npm のパッケージ名は ASCII に限られるので、「华为云 HUAWEI」のような名前はここに書きます。1 行、最大 80 バイト。それ以外は無視されます。パッケージ自身の言葉として扱われ、レビュー済みとは表示されず、名前でプラグインを探すのにも使われません。<code>magpie-plugin</code> タグの付いたリポジトリでは、「発見 → 非公式 · GitHub」のカードでもリポジトリ名の代わりに表示されます。</td></tr>
       <tr><td><code>magpie.summary</code></td><td>「発見 → 非公式 · GitHub」のカードの説明文。言語ごとに <code>{ "en": "…", "zh": "…" }</code> と書きます。ウィンドウの言語で表示され（繁体字中国語は <code>zh</code>）、なければ英語、それもなければ GitHub の説明です。1 言語 1 行、最大 300 バイト。それ以外は無視されます。名前や説明がパッケージ自身のものであるカードには「パッケージ自身の言葉」と表示されます。誰も審査していません。</td></tr>
       <tr><td><code>magpie.maxConcurrency</code></td><td>各アカウントが同時に受けるリクエスト数。1 から 1000 の整数。ユーザーがプロバイダに設定した上限が優先されます。</td></tr>
+      <tr id="local-folder"><td><code>magpie.providers.&lt;id&gt;.localFolder</code></td><td>magpie が動いているコンピューター上のフォルダーで作業するプロバイダ（そこでベンダーの CLI を実行するものなど）は <code>true</code> にします。そのプロバイダは、そのコンピューター上で magpie に直接接続しているエージェントにだけ答えます。別のコンピューターから来た、またはプロキシを経由したリクエストはルーティンググループの他のメンバーに回ります。他のメンバーがなければ、理由を伝えるエラーを返します。リクエストの内容だけで動くプロバイダでは書きません。</td></tr>
       <tr id="privacy-models"><td><code>magpie.privacyModels</code></td><td>ローカルのマスクモデル。設定 › プライバシーと安全で AstrLink Guard や Privacy Filter と並んで選べます：<code>{ "command": "bin/detect", "args": ["--quiet"] }</code>。<code>command</code> は PATH 上のプログラム、絶対パス、またはパッケージ内のファイル（スラッシュを含むパス）。stdin と stdout で pf-serve のプロトコルを話し、プラグインのフォルダーから <code>args</code> と選んだモデルのパスを付けて起動されます。モデルはユーザーがプラグインのオプションに並べます：<code>{ "models": [{ "id": "v1", "name": "My detector", "path": "/abs/model", "revision": "r2", "minScore": 0.8 }] }</code>（id は a–z、0–9、<code>-</code>、<code>_</code>。パスは絶対パス。<code>revision</code> と <code>minScore</code> は省略可で、<code>minScore</code> は 0.5 以上 1 未満）。名前や minScore の変更はすぐ反映されます。パス、revision、起動するプログラムやバージョンを変えたり、モデルのファイルが変わったりすると、プログラムを止めて起動し直し、前のモデルが見つけたものは引き継ぎません。これだけのプラグインはプラグインホストを起動しません。</td></tr>
     </table></div>
     <p>同じフィールドは <code>auth</code> フックにも設定でき（<code>auth.icon</code>、<code>auth.maxConcurrency</code>）、そちらが <code>package.json</code> より優先されます。複数のプロバイダにサインインするプラグインは、プロバイダごとに <code>auth.icon</code> を設定し、<code>magpie.icon</code> をプラグイン自身のものにできます。</p>
@@ -593,7 +594,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <span class="lang">input.caller</span>
       <pre>{ agent: <span class="s">"claude"</span>, name: <span class="s">"Claude Code"</span>, via: [<span class="s">"MacBook-Pro"</span>] }</pre>
     </div>
-    <p><code>fetch</code> は同じ内容を <code>init.headers</code> の <code>x-magpie-caller-agent</code>、<code>x-magpie-caller-name</code>、<code>x-magpie-caller-via</code>（カンマ区切り）で受け取ります。どの値もパーセントエンコードされています（<code>decodeURIComponent</code> で戻せます）。magpie はプラグインが送るリクエストからこれらのヘッダーを外すので、ベンダーには届かず、誰がリクエストしてもベンダーが受け取るリクエストは同じです。</p>
+    <p><code>fetch</code> は同じ内容を <code>init.headers</code> の <code>x-magpie-caller-agent</code>、<code>x-magpie-caller-name</code>、<code>x-magpie-caller-via</code>（カンマ区切り）で受け取ります。どの値もパーセントエンコードされています（<code>decodeURIComponent</code> で戻せます）。エージェントがこのコンピューター上で magpie に直接接続していないときは <code>x-magpie-caller-elsewhere: 1</code> も付きます。その場合、プラグインがここで読むフォルダーやシステムはエージェントのものではありません。magpie はプラグインが送るリクエストからこれらのヘッダーを外すので、ベンダーには届かず、誰がリクエストしてもベンダーが受け取るリクエストは同じです。</p>
 
     <h3 id="pin"><a class="anchor" href="#pin">id で一つのアカウントを指定する</a></h3>
     <p>アカウントや API キーが使えるか試すには、まず一覧を取り、そのうち一つに固定したリクエストを送ります。<code>GET /v1/magpie/accounts</code> は、ベンダーが枠を返すかどうかに関係なく、すべてのプロバイダのすべてのアカウントと API キーを返します。プロバイダ、<code>id</code>（キーの id はフィンガープリントで、キーそのものではありません）、<code>kind</code>（<code>account</code> または <code>key</code>）、<code>label</code>、<code>on</code>、<code>pin</code> です。キーやトークンは含まれません。<code>?provider=&lt;id&gt;</code> で一つのプロバイダに絞れます。<code>pin</code> を <code>X-Magpie-Account</code> に入れて送ると、そのアカウントだけが試されます。ルーティングもフェイルオーバーもせず、失敗はベンダーの返したとおりに返ります。オフにしたアカウントやキー（<code>on: false</code>）も指定でき、オンにする前に試せます。送られるのはそのリクエストだけで、ルーティングは引き続き使わず、失敗しても休ませません。モデル、アカウント、上限が決められたゲートウェイキーでオフのものを指定すると 403 になります。</p>
@@ -1203,7 +1204,7 @@ document.getElementById(<span class="s">"calls"</span>).textContent = `${s.calls
     <h3>npm の依存を使えますか？</h3>
     <p>はい。プラグインと一緒にインストールされますが、インストールスクリプトは実行されません。Bun の <code>fetch</code>、<code>crypto</code>、<code>fs</code>、<code>$</code> でたいていは足ります。</p>
     <h3>プラグインからベンダーの CLI を実行できますか？</h3>
-    <p>はい。Bun の <code>$</code> か <code>child_process</code> を使います。いくつかのコミュニティプラグインはベンダー自身の CLI でサインインします。CLI が入っていないマシンもあると想定し、エラーでインストール方法を伝えてください。</p>
+    <p>はい。Bun の <code>$</code> か <code>child_process</code> を使います。いくつかのコミュニティプラグインはベンダー自身の CLI でサインインします。CLI が入っていないマシンもあると想定し、エラーでインストール方法を伝えてください。プロバイダの回答が、このコンピューター上のフォルダーで作業する CLI から来る場合は、<a href="#local-folder">package.json に書いてください</a>。</p>
     <h3>プラグインにはユーザーの作業のどこまでが見えますか？</h3>
     <p>プラグインが送るリクエストに含まれるものすべて、つまり会話、ツールとその結果です。ユーザーが指定した送り先にだけ送り、ログには残さないでください。</p>
     <h3>編集内容を magpie に反映させるには？</h3>

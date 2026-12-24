@@ -155,6 +155,48 @@ func TestPluginToldTheCaller(t *testing.T) {
 	}
 }
 
+// A plugin's fetch is told when the agent isn't connected to magpie
+// directly on this computer (agentElsewhere), whether or not the gateway
+// knows which agent it is: a folder or a system the plugin reads here is
+// then not the agent's. An agent that says it itself isn't believed, and
+// the vendor is told nothing.
+func TestPluginToldTheCallerIsElsewhere(t *testing.T) {
+	ownAndWSL(t)
+	heads := make(chan http.Header, 4)
+	pid := besideFake(t, "fakeco", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		heads <- r.Header.Clone()
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, sse(`data: {"id":"c","object":"chat.completion.chunk","model":"fake-1","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`, "data: [DONE]"))
+	}))
+	for _, c := range []struct {
+		name, from, key, value, want string
+	}{
+		{"directly, here", "127.0.0.1:1", "User-Agent", "pi/0.9", ""},
+		{"directly, here, says otherwise", "127.0.0.1:1", provider.CallerElsewhereHeader, "1", ""},
+		{"WSL here", "172.28.85.4:1", "User-Agent", "pi/0.9", ""},
+		{"another computer", "192.168.50.8:1", "User-Agent", "pi/0.9", "1"},
+		{"another computer, an agent not known", "192.168.50.8:1", "User-Agent", "", "1"},
+		{"another computer, says otherwise", "192.168.50.8:1", provider.CallerElsewhereHeader, "0", "1"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"`+pid+`/fake-1","messages":[{"role":"user","content":"hi"}]}`))
+		req.RemoteAddr = c.from
+		req.Header.Set(c.key, c.value)
+		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", c.name, rec.Code, rec.Body)
+		}
+		h := <-heads
+		if got := h.Get("X-Saw-Caller-Elsewhere"); got != c.want {
+			t.Errorf("%s: the plugin's fetch was told elsewhere %q, want %q", c.name, got, c.want)
+		}
+		if v := h.Values(provider.CallerElsewhereHeader); len(v) > 0 {
+			t.Errorf("%s: the vendor got %s %q", c.name, provider.CallerElsewhereHeader, v)
+		}
+	}
+}
+
 // A magpie passing on a request it was passed adds itself to the chain
 // (passOnCaller), so the magpie after it names every computer on the way.
 func TestPassOnCallerAddsThisComputer(t *testing.T) {

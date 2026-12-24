@@ -24,6 +24,13 @@ import (
 // key, its requests going to up; it gives the provider's id.
 func besideFake(t *testing.T, id string, up http.Handler) string {
 	t.Helper()
+	abs, _ := filepath.Abs("../plugin/testdata/fake/index.js")
+	return besideFakeAt(t, id, abs, up)
+}
+
+// besideFakeAt is besideFake with the fake plugin at file.
+func besideFakeAt(t *testing.T, id, file string, up http.Handler) string {
+	t.Helper()
 	bun := testenv.Bun(t)
 	fresh(t)
 	t.Setenv("MAGPIE_BUN", bun)
@@ -33,8 +40,7 @@ func besideFake(t *testing.T, id string, up http.Handler) string {
 	testenv.FakeVendor(t, up)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	abs, _ := filepath.Abs("../plugin/testdata/fake/index.js")
-	if _, err := plugin.Add(ctx, abs); err != nil {
+	if _, err := plugin.Add(ctx, file); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := plugin.Providers(ctx); err != nil {

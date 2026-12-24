@@ -793,6 +793,11 @@ func (s *Server) onKeys(r *http.Request, p provider.Provider, model, asked strin
 // candidates and what was left out on its left, a refusal's as well: an
 // account the request pins (pinTo) is looked for in both.
 func (s *Server) onKeysPlanned(r *http.Request, p provider.Provider, model, asked string) ([]candidate, planned, int, string) {
+	if provider.StaysHere(r.Context(), p) {
+		// it works in a folder on this computer, and the agent asking
+		// isn't connected here (local_folder.go)
+		return nil, planned{}, http.StatusForbidden, provider.LocalFolderError(p, asked)
+	}
 	if p.Account == nil && p.Key == "" && len(p.BudgetsOn()) == 0 {
 		if who := access.Caller(r.Context()); who.Bars(p.ID) {
 			return nil, planned{}, http.StatusForbidden, keyAccountsError(who, asked)

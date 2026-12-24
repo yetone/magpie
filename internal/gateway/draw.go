@@ -1509,6 +1509,11 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 // it is back for a cap (else zero), and what the caller is told (asked is
 // the model as the caller named it).
 func (s *Server) drawingAccounts(r *http.Request, p provider.Provider, model, asked string) ([]candidate, int, time.Time, string) {
+	if provider.StaysHere(r.Context(), p) {
+		// it works in a folder on this computer, and the agent asking
+		// isn't connected here (local_folder.go)
+		return nil, http.StatusForbidden, time.Time{}, provider.LocalFolderError(p, asked)
+	}
 	q := p.Alone()
 	cs := s.candidates(q, model, provider.Chat)
 	// an account whose list lacks the image model is put aside for text

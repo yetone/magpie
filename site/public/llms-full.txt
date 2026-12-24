@@ -11640,6 +11640,7 @@ OpenCode ignores the `magpie` object, so these are safe to add to an OpenCode pl
 | `magpie.name` | The plugin’s name on its row in Installed, and on its sidebar tab when its page gives no title, for a plugin the community’s list doesn’t name (the list’s name wins). The package’s npm name has to be ASCII, so a name like 华为云 HUAWEI goes here. One line, at most 80 bytes; anything else is ignored. It is never shown as reviewed, and never used to find a plugin by name. A repository tagged `magpie-plugin` shows it on its card under Discover → Unofficial, on GitHub too, in place of the repository’s name. |
 | `magpie.summary` | Its card’s line under Discover → Unofficial, on GitHub, by language: `{ "en": "…", "zh": "…" }`, in the window’s language (zh-TW reads `zh`), else English, else GitHub’s description. One line of at most 300 bytes a language; anything else is ignored. A card showing a name or summary of the package’s own says “Its own words”: nobody reviewed them. |
 | `magpie.maxConcurrency` | How many requests each account takes at once, a whole number from 1 to 1000. A limit the user sets on the provider wins over it. |
+| `magpie.providers.<id>.localFolder` | `true` for a provider that works in a folder on the computer magpie runs on, as one that runs the vendor’s CLI there does. It then only answers agents that connect to magpie directly on that computer. A request that came from another computer or through a proxy goes to the group’s other members; with no other member it gets an error that says why. Leave it out when the provider works with what the request says alone. |
 | `magpie.privacyModels` | A local masking model, picked in Settings › Privacy & Security beside AstrLink Guard and Privacy Filter: `{ "command": "bin/detect", "args": ["--quiet"] }`. `command` is a program on the PATH, an absolute path, or a file in the package (a path with a slash). It speaks pf-serve’s protocol on stdin and stdout, and is started with `args` and then the picked model’s path, from the plugin’s folder. The user lists the models in the plugin’s options: `{ "models": [{ "id": "v1", "name": "My detector", "path": "/abs/model", "revision": "r2", "minScore": 0.8 }] }` (an id of a–z, 0–9, `-` and `_`; an absolute path; `revision` and `minScore` optional, `minScore` from 0.5 to under 1). A new name or minScore applies at once; a new path, revision, launcher or version, or the model’s files changing, stops the program and starts again with nothing remembered of what the old one found. A plugin that is only this starts no host. |
 
 The same fields can be set on the `auth` hook (`auth.icon`, `auth.maxConcurrency`), where they win over `package.json`. A plugin that signs in to several providers can give each its own `auth.icon` and keep `magpie.icon` for the plugin itself.
@@ -11915,7 +11916,7 @@ OpenCode’s `chat.headers` hook runs for every request. Its `input.sessionID` i
 { agent: "claude", name: "Claude Code", via: ["MacBook-Pro"] }
 ```
 
-Your `fetch` gets the same as `x-magpie-caller-agent`, `x-magpie-caller-name` and `x-magpie-caller-via` (comma-separated) in `init.headers`, each percent-encoded (`decodeURIComponent`). magpie takes these headers off what your plugin sends, so the vendor never sees them, and the request it gets is the same whoever asked.
+Your `fetch` gets the same as `x-magpie-caller-agent`, `x-magpie-caller-name` and `x-magpie-caller-via` (comma-separated) in `init.headers`, each percent-encoded (`decodeURIComponent`). It also gets `x-magpie-caller-elsewhere: 1` when the agent isn’t connected to magpie directly on this computer: a folder or a system your plugin reads here is then not the agent’s. magpie takes these headers off what your plugin sends, so the vendor never sees them, and the request it gets is the same whoever asked.
 
 ### One account, by its id
 
@@ -12569,7 +12570,7 @@ Yes. They are installed with the plugin, but their install scripts aren’t run.
 
 ### Can my plugin run the vendor’s CLI?
 
-Yes, with Bun’s `$` or `child_process`. Several community plugins sign in through the vendor’s own CLI. Expect it to be missing on some machines, and say how to install it in the error.
+Yes, with Bun’s `$` or `child_process`. Several community plugins sign in through the vendor’s own CLI. Expect it to be missing on some machines, and say how to install it in the error. If the provider’s answers come from a CLI working in a folder on this computer, say so in package.json.
 
 ### What does a plugin see of the user’s work?
 

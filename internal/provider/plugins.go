@@ -107,6 +107,14 @@ const (
 	CallerViaHeader   = "X-Magpie-Caller-Via"
 )
 
+// CallerElsewhereHeader, "1", tells a plugin's fetch that the agent the
+// request came from doesn't connect to magpie directly on this computer:
+// it is on another one, or came through a proxy. A folder or a system the
+// plugin reads here is then not the agent's. Left off for an agent here.
+// The plugin host takes it off whatever the plugin sends on, as it does
+// the ones above.
+const CallerElsewhereHeader = "X-Magpie-Caller-Elsewhere"
+
 // warmPlugin starts p's plugin host and runs its account's loader, which
 // may renew the sign-in, under ctx and through the account's proxy: what
 // a plugin's first fetch waits for besides its vendor. A failure is left
@@ -1373,6 +1381,12 @@ var SendsThroughPlugin func(id string, req *http.Request) func(*http.Response, e
 
 func (p Provider) do(client *http.Client, req *http.Request) (*http.Response, error) {
 	if p.Account != nil && p.Account.transport != nil {
+		if StaysHere(req.Context(), p) {
+			if req.Body != nil {
+				req.Body.Close()
+			}
+			return localFolderReply(p, req), nil
+		}
 		if SendsThroughPlugin == nil {
 			return p.Account.transport(req)
 		}
