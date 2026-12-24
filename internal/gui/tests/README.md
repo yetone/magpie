@@ -3535,7 +3535,12 @@ with none loads nothing. Each is a picture of well-formed SVG with its
 labels as SVG text (edge labels, a `<br/>` as two lines), in the window's
 colours, light and dark; HTML and a `click` in a label neither run nor
 load, and a block Mermaid can't read keeps its source. A wide diagram
-scrolls inside its own box at 420px and never the page. All five
+scrolls inside its own box at 420px and never the page. Words on a box the
+author coloured without a text colour can be read (4.5:1 against the fill
+the block names) in both themes, one block for each way a fill is set, and
+a text colour the author gave is kept; a pie's slices, a chart's bars and
+lines and a radar's curves are `--c1` to `--c7`, and a diagram's own theme
+or colours stay. All five
 languages at 980px (light) and 420px (dark), Chromium and WebKit; the API
 is faked, `MAGPIE_ASSETS` selects older assets to see it fail, and
 `ARTIFACT_DIR` keeps screenshots:

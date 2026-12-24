@@ -504,7 +504,14 @@ the network; THIRD_PARTY_NOTICES). It draws each in the window's own
 colours (Mermaid's base theme from `--card`, `--fg` and the rest) with
 `securityLevel: "strict"` and SVG text for labels, and shows the SVG as an
 `<img>`: a picture can't run a script, follow a link or load anything,
-whatever the README writes. A wide one fits the README down to 60% of its
+whatever the README writes. Authors colour a box for a white page and
+often give no text colour, so words in the window's own colour are given
+dark or light letters where what is drawn under them (a box, a group, a
+half-clear fill over either, a pie's slice) leaves them under 4.5:1; a text
+colour the author gave stays as it is. A pie's slices, an xychart's bars and
+lines and a radar's curves are `--c1` to `--c7`, the colours magpie's own
+charts use, unless the diagram names a theme or colours of its own. Nothing
+about a diagram's size, layout or fonts depends on either. A wide one fits the README down to 60% of its
 size and scrolls inside its own box past that. A block Mermaid can't read
 keeps its source; a literal text keeps every block as written. Mermaid 13
 colours edge labels with relative color syntax, which no engine magpie

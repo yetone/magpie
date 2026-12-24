@@ -10,7 +10,9 @@
 // and powercontext's sequence diagram, as their READMEs have them, a block
 // with HTML and a click in it (words, and no link), and one Mermaid can't read, which keeps its
 // source. A diagram wider than the window fits it down to 60% and scrolls
-// inside its own box past that, never the page. In all five languages at
+// inside its own box past that, never the page. Words on a box its author
+// coloured can be read, and charts seen, in both themes (the last tests
+// here). In all five languages at
 // 980px (light) and 420px (dark) on Chromium and WebKit; MAGPIE_ASSETS
 // selects older assets to see it fail, BROWSER, LANGS and WIDTHS narrow a
 // run, ARTIFACT_DIR keeps screenshots.
@@ -275,4 +277,127 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.ok(errors.every((m) => /syntax|unexpected|expected/i.test(m)), errors.join("\n"));
     assert.equal(asked.filter((u) => u === "magpie.test/vendor/mermaid/mermaid.min.js").length, 1);
   });
+}
+
+// A README's author colours a box for a white page and says no text colour:
+// in the dark theme its words came in the window's light grey, on pale blue
+// or yellow (contrast 1.04). They are dark or light now by what is under
+// them, however the fill was set, in both themes; a text colour the author
+// gave stays, readable or not. Each word here is given what it lies on, worked
+// out from the fill in the block, not measured: a colour, or a fill thinned
+// over the window's card ([fill, how much of it]).
+const half = (fill) => [fill, 0.5];
+const boxes = {
+  "style": ["flowchart LR\n  a[Styled] --> b[Plain]\n  style a fill:#e1f5fe,stroke:#01579b", { Styled: "#e1f5fe" }],
+  "style, dark fill": ["flowchart LR\n  a[Night] --> b[Teal]\n  style a fill:#181717\n  style b fill:#107e7a", { Night: "#181717", Teal: "#107e7a" }],
+  "classDef and class, short": ["flowchart LR\n  a{Classed}\n  classDef soft fill:#fdd,stroke:#c00\n  class a soft", { Classed: "#ffdddd" }],
+  ":::, a named colour": ["flowchart LR\n  a([Colons]):::mark\n  classDef mark fill:lightyellow", { Colons: "#ffffe0" }],
+  "classDef default": ["flowchart TD\n  a((Default)) --> b[(Second)]\n  classDef default fill:#e8f5e9", { Default: "#e8f5e9", Second: "#e8f5e9" }],
+  "a group, an edge label on it": ["flowchart LR\n  subgraph g[Grouped]\n    a[Inside] -->|Between| b[Beside]\n  end\n  style g fill:#fff3e0", { Grouped: "#fff3e0", Between: half("#fff3e0") }],
+  "a half-clear fill": ["flowchart LR\n  a[Clear]\n  style a fill:#ffffff80", { Clear: half("#ffffff") }],
+  "a half-clear box on a group": ["flowchart LR\n  subgraph g[Under]\n    a[Upper]\n  end\n  style g fill:#fff\n  style a fill:#00000080", { Under: "#ffffff", Upper: "#7f7f7f" }],
+  "a state": ["stateDiagram-v2\n  Failed --> Done\n  classDef bad fill:#fee2e2\n  class Failed bad", { Failed: "#fee2e2" }],
+  "a class": ["classDiagram\n  class Animal {\n    legs\n  }\n  style Animal fill:#fef9c3", { Animal: "#fef9c3", legs: "#fef9c3" }],
+  "a sequence's rect": ["sequenceDiagram\n  Ann->>Bob: Before\n  rect rgb(255, 245, 200)\n  Bob->>Ann: Within\n  end", { Within: "#fff5c8" }],
+};
+// a text colour the author gave, in the block and as it must be drawn
+const authors = {
+  "style": ["flowchart LR\n  a[Faint] --> b[Loud]\n  style a fill:#ffffff,color:#dddddd\n  style b fill:#000000,color:#ff0", { Faint: "#dddddd", Loud: "#ffff00" }],
+  "classDef": ["flowchart LR\n  a[Pale]:::own\n  classDef own fill:#eeeeee,color:#cfcfcf", { Pale: "#cfcfcf" }],
+  "a theme's": ["%%{init: {\"theme\": \"base\", \"themeVariables\": {\"primaryColor\": \"#fff8c5\", \"primaryTextColor\": \"#d0c080\"}}}%%\nflowchart LR\n  a[Themed]", { Themed: "#d0c080" }],
+};
+// Charts: a pie's slices were the box colours (white or pale grey, black in
+// the dark theme), a chart's bars and lines Mermaid's pale yellows. They are
+// the colours magpie's own charts tell things apart by, --c1 to --c7, one a
+// series; a diagram's own theme or colours stay.
+const slices = Array.from({ length: 12 }, (_, i) => `  "Part${i + 1}" : ${40 - i}`).join("\n");
+const charts = {
+  pie: "pie title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85\n  \"Rats\" : 65",
+  many: "pie\n" + slices,
+  bars: "xychart-beta\n  title \"Income\"\n  x-axis [jan, feb]\n  y-axis \"Euro\" 0 --> 9\n  bar [5, 8]\n  line [2, 6]",
+  radar: "radar-beta\n  axis Speed, Price, Range\n  curve a[\"One\"]{1, 2, 3}\n  curve b[\"Two\"]{3, 1, 2}",
+  ownPie: "%%{init: {\"themeVariables\": {\"pie1\": \"#ff0000\"}}}%%\npie\n  \"Red\" : 3\n  \"Other\" : 2",
+  ownBars: "---\nconfig:\n  themeVariables:\n    xyChart:\n      plotColorPalette: \"#00aa00\"\n---\nxychart-beta\n  x-axis [jan, feb]\n  bar [5, 8]",
+  forest: "%%{init: {\"theme\": \"forest\"}}%%\npie\n  \"Oak\" : 3\n  \"Elm\" : 2",
+};
+const coloured = [...Object.values(boxes), ...Object.values(authors)].map(([src]) => src).concat(Object.values(charts))
+  .map((src) => "```mermaid\n" + src + "\n```\n").join("\n");
+const channels = (c) => c.startsWith("#") ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.match(/[\d.]+/g).slice(0, 3).map(Number);
+const luminance = (c) => channels(c).map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const plain = (c) => `rgb(${channels(c).join(", ")})`;
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const theme of ["light", "dark"]) {
+    test(`${engine}, ${theme}: words on a coloured box can be read, and charts seen`, { timeout: 180000 }, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const ctx = await browser.newContext({ viewport: { width: 980, height: 820 }, reducedMotion: "reduce" });
+      t.after(() => ctx.close());
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(15000);
+      const asked = [], errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server("en", theme, asked, coloured));
+      await page.goto("http://magpie.test/?view=plugins");
+      await open(page, "magpie-advanced-provider");
+      const total = [boxes, authors, charts].reduce((sum, set) => sum + Object.keys(set).length, 0);
+      await page.waitForFunction((n) => document.querySelectorAll("#modal .pm-readme .pm-diagram img").length === n, total, { timeout: 90000 });
+      const { drawn, vars } = await page.locator("#modal .pm-readme .pm-md").evaluate((root) => {
+        const host = document.body.appendChild(document.createElement("div")), out = [];
+        const look = (e) => { const c = getComputedStyle(e); return { fill: c.fill, stroke: c.stroke, opacity: c.opacity }; };
+        for (const img of root.querySelectorAll(".pm-diagram img")) {
+          const src = img.getAttribute("src");
+          host.replaceChildren(document.importNode(new DOMParser().parseFromString(decodeURIComponent(src.slice(src.indexOf(",") + 1)), "image/svg+xml").documentElement, true));
+          out.push({
+            words: [...host.querySelectorAll("text")].map((e) => [e.textContent.trim(), look([...e.querySelectorAll("tspan")].at(-1) || e).fill]),
+            slices: [...host.querySelectorAll("path.pieCircle")].map(look),
+            bars: [...host.querySelectorAll(".plot rect")].map(look), lines: [...host.querySelectorAll(".plot path")].map(look),
+            curves: [...host.querySelectorAll("[class^='radarCurve']")].map(look),
+          });
+        }
+        host.remove();
+        const probe = root.appendChild(document.createElement("i")), vars = {};
+        for (const name of ["--card", "--fg", ...[1, 2, 3, 4, 5, 6, 7].map((i) => "--c" + i)]) { probe.style.color = `var(${name})`; vars[name] = getComputedStyle(probe).color; }
+        probe.remove();
+        return { drawn: out, vars };
+      });
+      const word = (d, name) => d.words.find(([w]) => w === name)?.[1];
+      const card = channels(vars["--card"]), wrong = [];
+      let at = 0;
+      for (const [how, [, words]] of Object.entries(boxes)) {
+        const d = drawn[at++];
+        for (const [name, on] of Object.entries(words)) {
+          const under = Array.isArray(on) ? `rgb(${channels(on[0]).map((x, i) => x * on[1] + card[i] * (1 - on[1])).join(", ")})` : on;
+          const fill = word(d, name), got = fill && contrast(fill, under);
+          if (!(got >= 4.5)) wrong.push(`${how}: ${name} is ${fill} on ${under}, ${got?.toFixed(2)}`);
+        }
+      }
+      assert.deepEqual(wrong, [], "words that can't be read");
+      // a box no one coloured keeps the window's own words
+      assert.equal(word(drawn[0], "Plain"), vars["--fg"]);
+      assert.equal(word(drawn[5], "Inside"), vars["--fg"]);
+      for (const [how, [, words]] of Object.entries(authors)) {
+        const d = drawn[at++];
+        for (const [name, want] of Object.entries(words)) assert.equal(word(d, name), plain(want), `${how}: the author's colour of ${name}`);
+      }
+      const chart = Object.fromEntries(Object.keys(charts).map((name) => [name, drawn[at++]]));
+      const c = (i) => vars["--c" + i];
+      assert.deepEqual(chart.pie.slices.map((s) => s.fill), [c(1), c(2), c(3)]);
+      assert.deepEqual(chart.pie.slices.map((s) => s.opacity), ["1", "1", "1"]);
+      for (const [i, share] of ["72%", "16%", "12%"].entries()) assert.ok(contrast(word(chart.pie, share), c(i + 1)) >= 4.5, `${share}: ${word(chart.pie, share)} on ${c(i + 1)}`);
+      assert.equal(word(chart.pie, "Dogs"), vars["--fg"], "the legend is on the card");
+      assert.equal(new Set(chart.many.slices.map((s) => s.fill)).size, 12, "no two slices alike");
+      assert.deepEqual(chart.bars.bars.map((b) => b.fill), [c(1), c(1)], "one series, one colour");
+      assert.deepEqual(chart.bars.lines.map((l) => l.stroke), [c(2)]);
+      for (const name of ["Income", "Euro", "jan"]) assert.equal(word(chart.bars, name), vars["--fg"], name);
+      assert.deepEqual(chart.radar.curves.map((r) => r.stroke), [c(1), c(2)]);
+      assert.equal(chart.ownPie.slices[0].fill, "rgb(255, 0, 0)");
+      assert.deepEqual(chart.ownBars.bars.map((b) => b.fill), ["rgb(0, 170, 0)", "rgb(0, 170, 0)"]);
+      assert.equal(chart.forest.slices.length, 2);
+      assert.ok(!chart.forest.slices.some((s) => Object.values(vars).slice(2).includes(s.fill)), "a theme the author names keeps its own");
+      assert.deepEqual(asked.filter((u) => !u.startsWith("magpie.test/")), []);
+      assert.deepEqual(errors, []);
+    });
+  }
 }
