@@ -92,7 +92,9 @@ const sentCountWidth = 5
 // tests each gateway sets its own HOME's path, so a timer an earlier test
 // armed fired inside a later one and wrote redact-sent into a folder its
 // cleanup was removing (#9474, #9506). A write already under way is
-// waited for (sentSaving), so none goes to the old path after this.
+// waited for (sentSaving), so none goes to the old path after this, and a
+// timer that has fired and waits for its turn finds its path gone and
+// writes nothing (flushSentAt).
 func SetSentPath(path string) {
 	sentSaving.Lock()
 	defer sentSaving.Unlock()
@@ -184,7 +186,8 @@ func sentChanged(k sentKey) {
 		}
 	}
 	if sentFile.timer == nil {
-		sentFile.timer = time.AfterFunc(sentSaveAfter, func() { FlushSent() })
+		path := sentFile.path
+		sentFile.timer = time.AfterFunc(sentSaveAfter, func() { flushSentAt(path) })
 	}
 }
 
@@ -194,6 +197,26 @@ func sentChanged(k sentKey) {
 func FlushSent() {
 	sentSaving.Lock()
 	defer sentSaving.Unlock()
+	flushSentLocked()
+}
+
+// flushSentAt is the save sentChanged set for the file at path: one set
+// for another writes nothing. Stopping its timer isn't enough: one that
+// fired as the path changed waited for sentSaving, then wrote to the new
+// path at once, 5s before a save of that path's was due.
+func flushSentAt(path string) {
+	sentSaving.Lock()
+	defer sentSaving.Unlock()
+	sentFile.Lock()
+	still := sentFile.path == path // and stays so: SetSentPath takes sentSaving
+	sentFile.Unlock()
+	if still {
+		flushSentLocked()
+	}
+}
+
+// flushSentLocked is FlushSent, with sentSaving held.
+func flushSentLocked() {
 	sentFile.Lock()
 	if sentFile.timer != nil {
 		sentFile.timer.Stop()

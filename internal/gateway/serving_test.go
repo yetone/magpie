@@ -3,9 +3,12 @@ package gateway
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +17,8 @@ import (
 
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // A Kubernetes rolling update runs the new pod beside the old one on one
@@ -355,6 +360,35 @@ func TestServingWorkEndsWithAServerThatFails(t *testing.T) {
 	if !servingLockFree() {
 		t.Fatal("the gateway that failed holds the lock still")
 	}
-	stop()
-	<-s.sessionsSaved // what waited for its ctx ends too
+}
+
+// A server that fails has saved what waits to be written by the time it
+// returns, as one whose ctx ended has. Its drain, and the saves in it,
+// waited for the caller's ctx instead: `magpie serve` exited without them,
+// so the next start masked the last turns afresh and missed their prompt
+// cache, and in a test they landed in the folder it was removing (#11315:
+// magpie/redact-sent, 1.5ms before).
+func TestServerThatFailsSavesBeforeItReturns(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:0")
+	s := New()
+	stop, done := listening(t, s)
+	defer stop()
+	// a text of this run's own: one already remembered is no change to keep
+	redact.MaskJSON(fmt.Appendf(nil, `{"messages":[{"role":"user","content":"run %d: DB_PASSWORD=Wm6failedCc29qy"}]}`, time.Now().UnixNano()), redact.Options{Secrets: true, Route: "r"})
+
+	s.lnMu.Lock()
+	s.ln.Close() // not Relisten's: Serve fails
+	s.lnMu.Unlock()
+	if err := ends(t, "the gateway", done); err == nil {
+		t.Fatal("a closed listener ended the gateway without an error")
+	}
+	select {
+	case <-s.sessionsSaved:
+	default:
+		t.Error("the gateway that failed returned before its drain was over")
+	}
+	if b, err := os.ReadFile(filepath.Join(settings.Dir(), "redact-sent")); err != nil || len(b) == 0 {
+		t.Errorf("what was sent isn't kept once the gateway that failed has returned: %d bytes, %v", len(b), err)
+	}
 }

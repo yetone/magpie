@@ -3,8 +3,11 @@ package redact
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // restartRedact is magpie started again on the files under dir: nothing
@@ -189,5 +192,71 @@ func TestSentPathChangeStopsTheOldSave(t *testing.T) {
 	FlushSent()
 	if _, err := os.Stat(filepath.Join(b, "redact-sent")); err != nil {
 		t.Errorf("what was waiting never reached the new path: %v", err)
+	}
+}
+
+// A save whose timer has fired, and which waits for a write under way as
+// the path changes, writes nothing to the new path: stopping its timer
+// doesn't reach it any more. The new path here is a later test's folder,
+// or the config folder of a gateway that has saved nothing yet.
+func TestSentPathChangeDropsASaveThatFired(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	mu.Lock()
+	oldKey, oldPath := keyOf, keyPath
+	mu.Unlock()
+	t.Cleanup(func() {
+		FlushSent()
+		SetSentPath("")
+		Forget()
+		mu.Lock()
+		keyOf, keyPath = oldKey, oldPath
+		mu.Unlock()
+	})
+	restartRedact(t, a)
+	MaskJSON([]byte(`{"messages":[{"role":"user","content":"DB_PASSWORD=Wm6cacheCc29qy"}]}`), Options{Secrets: true, Personal: true, Route: "a"})
+
+	// a write under way: the change of path waits for it first, then the
+	// timer that fires, and a mutex lets its waiters in in that order
+	sentSaving.Lock()
+	moved := make(chan struct{})
+	go func() { SetSentPath(filepath.Join(b, "redact-sent")); close(moved) }()
+	untilStacks(t, "the change of path to wait", func(s string) bool {
+		return strings.Contains(s, "redact.SetSentPath(") && strings.Contains(s, "[sync.Mutex.Lock")
+	}, true)
+	sentFile.Lock()
+	if sentFile.timer == nil {
+		sentFile.Unlock()
+		sentSaving.Unlock()
+		t.Fatal("masking armed no save")
+	}
+	sentFile.timer.Reset(0)
+	sentFile.Unlock()
+	saving := func(s string) bool { return strings.Contains(s, "redact.sentChanged.func") }
+	untilStacks(t, "the save to wait", func(s string) bool { return saving(s) && strings.Contains(s, "[sync.Mutex.Lock") }, true)
+	sentSaving.Unlock()
+	<-moved
+	untilStacks(t, "the save to end", saving, false)
+	if _, err := os.Stat(filepath.Join(b, "redact-sent")); err == nil {
+		t.Error("the old path's save wrote to the new path")
+	}
+	FlushSent()
+	if _, err := os.Stat(filepath.Join(b, "redact-sent")); err != nil {
+		t.Errorf("what was waiting never reached the new path: %v", err)
+	}
+}
+
+// untilStacks waits until a goroutine whose stack is one is there, or,
+// with there false, until none is.
+func untilStacks(t *testing.T, what string, one func(string) bool, there bool) {
+	t.Helper()
+	buf := make([]byte, 1<<20)
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		all := strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n")
+		if slices.ContainsFunc(all, one) == there {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("waited 20s for %s", what)
+		}
 	}
 }

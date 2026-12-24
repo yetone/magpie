@@ -1252,6 +1252,13 @@ See `TestSentTellsMagpieFromResend`.
   loop that doesn't end within `loopsEndFor` (10s) is named in the log and
   left running, and none starts once the end has begun
   (`TestGatewayEndWaitsForItsLoops`, `TestGatewayEndBoundsItsWaitForLoops`).
+- A server that fails while the caller's ctx goes on ends as one whose ctx
+  ended: its requests in flight get the drain (`shortDrain`), what waits to
+  be written is (`redact-sent`, who answered which conversation, the quota
+  history), its loops are waited for, and then `ListenAndServe` returns the
+  error. It returned at once before, with the drain left to run whenever the
+  caller's ctx ended and no one waiting for it (#11315,
+  `TestServerThatFailsSavesBeforeItReturns`).
 - The work only the magpie serving a config folder does (`holdServing`,
   [`serving.go`](../../internal/gateway/serving.go)) is counted in `loops`
   of its own, on a ctx of its own. `letGo` ends it, waits for it
