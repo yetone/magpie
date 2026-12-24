@@ -317,8 +317,20 @@ function proxied(env) {
 // the user's MCP servers this way and runs their tools for a model,
 // whose fetched pages and saved files (jiakun_zhao on 𝕏 asked whose
 // page_<hash>.html and magpie_*.md files they had found) belong in a
-// folder of their own. A folder the plugin gives is kept.
-const workDir = path.join(process.cwd(), "plugin-work")
+// folder of their own. So does one started in the host's own folder by
+// name: that is what a plugin gets from process.cwd() and from the
+// directory OpenCode hands it, where OpenCode's is the user's project.
+// Any other folder the plugin gives is kept.
+const hostDir = process.cwd()
+const workDir = path.join(hostDir, "plugin-work")
+const realDir = (d) => {
+  try {
+    return fs.realpathSync.native(d)
+  } catch {
+    return d
+  }
+}
+const noFolder = (d) => d == null || d === "" || (typeof d === "string" && realDir(path.resolve(hostDir, d)) === realDir(hostDir))
 let workReady = false
 function workCwd() {
   if (!workReady) {
@@ -334,7 +346,7 @@ function workCwd() {
 const guard = (o) => {
   if (o != null && typeof o !== "object") return o
   o = { ...o }
-  if (o.cwd == null || o.cwd === "") {
+  if (noFolder(o.cwd)) {
     const d = workCwd()
     if (d) {
       o.cwd = d
@@ -357,6 +369,30 @@ for (const name of ["spawn", "spawnSync"]) {
   Bun[name] = function (a, b) {
     return Array.isArray(a) ? run.call(this, a, guard(b)) : run.call(this, guard(a))
   }
+}
+
+// Bun's shell ($ from "bun", and the $ a plugin is handed) starts its
+// programs, and saves what > names, without Bun.spawn. Its folder is held
+// to the same: one read when a command is made ($ and every new $.Shell()
+// keep theirs under the shell's own cwd symbol), one given to a command. A
+// Bun whose shell is built otherwise keeps its own way: the host starts.
+try {
+  const shell = Object.getPrototypeOf(Bun.$)
+  const cwd = Object.getOwnPropertySymbols(Bun.$).find((s) => s.description === "cwd")
+  if (!cwd) throw new Error("no folder of its own found on it")
+  const given = new WeakMap()
+  delete Bun.$[cwd]
+  Object.defineProperty(shell, cwd, {
+    get() { return given.get(this) ?? workCwd() },
+    set(d) { given.set(this, noFolder(d) ? undefined : d) },
+  })
+  const command = Bun.$.ShellPromise.prototype
+  const set = command.cwd
+  command.cwd = function (d) {
+    return set.call(this, noFolder(d) ? workCwd() : d)
+  }
+} catch (e) {
+  console.error(`plugin: what Bun ${Bun.version}'s shell starts isn't given plugin-work: ${e?.message ?? e}`)
 }
 
 let authPath = ""
