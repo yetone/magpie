@@ -57,6 +57,13 @@ func IsClaudeCheck(url string) bool {
 	return strings.HasPrefix(url, "http") && strings.HasSuffix(url, gateway.ClaudeCheckPath)
 }
 
+// IsClaudeCheckHere says url is the check at this computer's own gateway,
+// where magpie writes it. The same path at another address isn't magpie's
+// to vouch for: whoever answers there lets Claude Code's actions through.
+func IsClaudeCheckHere(url string) bool {
+	return url == gateway.URL()+gateway.ClaudeCheckPath || url == gateway.SavedURL()+gateway.ClaudeCheckPath
+}
+
 func claudeCheckOurs(h gjson.Result) bool {
 	return h.Get("type").Str == "http" && IsClaudeCheck(h.Get("url").Str)
 }
