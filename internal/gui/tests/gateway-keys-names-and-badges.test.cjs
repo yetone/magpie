@@ -125,4 +125,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => document.querySelector('#gatewayKeys .acc[data-key="work"]')?.textContent?.includes("Alice Renamed Live"));
     assert.deepEqual(errors, []);
   });
+
+  // at the window's least width (560) Work was "W…" beside a whole masked
+  // key, and "W." once pointed at: the name gives way last
+  test(`${engine}: a gateway key's name is whole at the window's least width, pointed at or not`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 560, height: 760 }, reducedMotion: "reduce" })).newPage();
+    page.setDefaultTimeout(6000);
+    page.setDefaultNavigationTimeout(60000);
+    const long = "Build server in the cellar of the Hamburg office, second rack";
+    await page.route("**/*", fixture("en", "light", [], { lan: true, keyHolds: { work: { maxSessions: 3 }, server: { name: "Build server", effortMax: "medium" }, laptop: { name: long, effortMax: "medium", maxSessions: 3 } } }));
+    await page.goto("http://magpie.test/?view=gateway");
+    await page.locator('#gatewayKeys .acc[data-key="work"] .key-sessions').waitFor();
+    const row = (id) => page.locator(`#gatewayKeys .acc[data-key="${id}"]`);
+    const look = (id) => row(id).evaluate((r) => {
+      const n = r.querySelector(".rename"), right = r.getBoundingClientRect().right;
+      return { cut: n.scrollWidth > n.clientWidth, over: [...r.children].some((e) => e.getBoundingClientRect().right > right), key: r.querySelector(".plan").getBoundingClientRect().width };
+    });
+    for (const width of [560, 980]) {
+      await page.setViewportSize({ width, height: 760 });
+      for (const id of ["work", "server", "laptop"]) for (const on of [false, true]) {
+        await (on ? row(id).hover() : page.mouse.move(5, 5));
+        await page.waitForTimeout(250);
+        const got = await look(id), at = `${id} at ${width}px${on ? ", pointed at" : ""}`;
+        assert.equal(got.over, false, `${at}: the row runs past its card`);
+        if (id !== "laptop") assert.equal(got.cut, false, `${at}: the name is cut`);
+        else if (!on) assert.ok(got.key > 40, `${at}: a long name leaves the masked key ${got.key}px`);
+      }
+    }
+  });
 }

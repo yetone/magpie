@@ -4216,6 +4216,9 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
    gave it up and its copy button slid under the pointer that came to
    drag the row, so the drag never started (#6268) */
 @media (min-width: 521px) { #gatewayKeys .acc:not(:hover) > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set, .open, :focus) { max-width: 0; padding: 0; margin-left: -9px; box-shadow: none; } }
+/* the key's name gives way last: "Work" was "W…" beside a whole masked key.
+   The phone page has the name on a line of its own */
+body:not(.web) #gatewayKeys .acc .rename { flex-shrink: .0001; max-width: max(30%, 100% - 480px); }
 /* the MCP servers a key held to some may use: cut, and gives way first */
 #gatewayKeys .amodels.key-mcp { display: inline-block; flex: 0 1 auto; min-width: 24px; max-width: 180px; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 /* long limit, excluded-account, and session badges shrink and truncate on narrow cards (#10224) */
