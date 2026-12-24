@@ -232,6 +232,9 @@ func (a *Agent) wslCLIInfo() (c CLI, ok bool) {
 		return c, false
 	}
 	c.Version, c.Path = w.version(), w.bin
+	if kind == "omp" && c.Version != "" {
+		c.OmpOld = a.ompOld(ompFound{path: c.Path, version: c.Version})
+	}
 	u := wslHowInstalled(d, spec, w.bin, w.real)
 	if u == nil {
 		return c, true

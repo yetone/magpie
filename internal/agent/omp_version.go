@@ -6,8 +6,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -63,8 +65,8 @@ func ompDecides(all []ompFound, ran string, first func() (ompFound, bool)) ompFo
 	}
 	if len(known) == 0 {
 		o := ompFound{version: ran}
-		if ran == "" && len(all) > 0 {
-			o = all[0]
+		if len(all) > 0 {
+			o.path = all[0].path
 		}
 		return o
 	}
@@ -176,4 +178,87 @@ func (p place) ompVersion(dir string) string {
 		return p.version
 	}
 	return ompMarker(dir)
+}
+
+// OmpOld is an omp too old for what magpie would write in omp's models.yml,
+// for a row and magpie doctor to name: Version is "" when it says none, and
+// Path when it isn't told. Max and Compaction are what is left out for it.
+type OmpOld struct {
+	Path    string `json:"path,omitempty"`
+	Version string `json:"version,omitempty"`
+	// the level max of a model that has it
+	Max bool `json:"max,omitempty"`
+	// remoteCompaction of a model whose provider compacts natively
+	Compaction bool `json:"compaction,omitempty"`
+}
+
+// ompOld is o when ompProviderAt leaves max or native compaction out for it,
+// nil when neither is: every omp here then goes without, a newer one beside
+// it too, and nothing in omp says why (TomXPRIME on #11351 and #11363).
+// With no omp found there is none to update.
+func (a *Agent) ompOld(o ompFound) *OmpOld {
+	if o.path == "" && (a.WSL == "" || o.version == "") || ompTakesMax(o.version) || !a.Wired() {
+		return nil
+	}
+	on := ""
+	if f := a.Field("protocol"); f != nil {
+		on = f.Get()
+	}
+	old := OmpOld{Path: o.path, Version: o.version}
+	takesCompaction := o.version != "" && !Newer(ompRemoteCompactionSince, o.version)
+	// what an omp that takes both gets
+	e := ompOn(ompProviderAt(gateway.URL(), ompMaxSince), on)
+	for _, m := range e.Models {
+		old.Max = old.Max || m.Thinking != nil && slices.Contains(m.Thinking.Efforts, "max")
+		responses := m.API == "openai-responses" || m.API == "" && e.API == "openai-responses"
+		old.Compaction = old.Compaction || !takesCompaction && responses && m.RemoteCompaction != nil
+	}
+	if !old.Max && !old.Compaction {
+		return nil
+	}
+	return &old
+}
+
+// words is what magpie doctor says of it.
+func (o *OmpOld) words() string {
+	at := ""
+	if o.Path != "" {
+		at = " at " + atHome(o.Path)
+	}
+	what, back := "the level max", "it comes back"
+	switch {
+	case o.Max && o.Compaction:
+		what, back = "the level max and native compaction", "both come back"
+	case o.Compaction:
+		what = "native compaction"
+	}
+	why := "omp " + o.Version + at + " is too old for " + what
+	if o.Version == "" {
+		why = "the version of the omp" + at + " can't be read, and an old one doesn't take " + what
+	}
+	return why + "; every omp here reads the same models.yml, so magpie leaves that out for all of them: update or remove that omp and " + back
+}
+
+// ompLast is the version ompSeen was last told.
+var ompLast struct {
+	sync.Mutex
+	told    bool
+	version string
+}
+
+// ompResync writes the agents' lists again; a var so a test can count it.
+var ompResync = SyncCatalogSoon
+
+// ompSeen has models.yml written again when the omp it is written for
+// (ompInUse) isn't the version it was when the Agents page last asked: an
+// old one updated or removed gives max back, and one installed since gets
+// a file it takes, neither waiting for magpie's next start.
+func ompSeen(version string) {
+	ompLast.Lock()
+	changed := ompLast.told && ompLast.version != version
+	ompLast.told, ompLast.version = true, version
+	ompLast.Unlock()
+	if changed {
+		ompResync()
+	}
 }

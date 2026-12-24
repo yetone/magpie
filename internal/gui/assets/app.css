@@ -1062,6 +1062,11 @@ body.window .row.agent .who .ag-cli { flex: 0 1 auto; overflow: hidden; }
 }
 .ag-offpath { flex: 0 1 auto; min-width: 0; }
 @container (max-width: 250px) { body.window .row.agent .ag-offpath { display: none; } }
+/* what an older omp keeps out (#11351) shows at every width: a phone has no
+   tip to say it, so where the line has no room it takes the next one, whole */
+body.window .row.agent .who:has(> .ag-cli > .ag-ompold) { flex-wrap: wrap; }
+body.window .row.agent .ag-cli:has(> .ag-ompold) { display: contents; }
+.ag-missing.ag-ompold { max-width: 100%; white-space: normal; }
 .ag-here { flex: 0 1 auto; min-width: 0; }
 @container (max-width: 250px) { body.window .row.agent .ag-here { display: none; } }
 .ag-cli { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; }

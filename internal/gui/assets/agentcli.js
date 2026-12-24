@@ -1,6 +1,7 @@
 // An agent's CLI, updated or uninstalled, each the way it was installed
-// (agent/cliupdate.go, agent/uninstall.go). app.js imports this when either
-// is asked (updateCLI, askUninstall), so it weighs nothing on the core.
+// (agent/cliupdate.go, agent/uninstall.go), and the note of an old omp's row
+// (agent/omp_version.go). app.js imports this when one of them is asked
+// (updateCLI, askUninstall, ompOldNote), so it weighs nothing on the core.
 
 // versionChange: "Pi 1.0.9 → 1.1.0", or the name and the version now
 // when the one before isn't known or is the same
@@ -158,4 +159,29 @@ window.askUninstallNow = function (a) {
   openModal(ed);
   $("#modal").classList.add("lib");
   cancel.focus(NO_SCROLL);
+};
+
+// ompOldNote says in o, beside omp's version on its row, that an older omp
+// here keeps max or native compaction out of models.yml for every omp, the
+// one whose version the row shows too (TomXPRIME on #11351 and #11363). It
+// says "another omp" when it isn't that one: "omp 16.2.12 is too old" beside
+// "omp 19.8.14" read as a contradiction. Its tip has which omp, and how they
+// come back; the version's has it too.
+window.ompOldNote = function (o, { version: shown, path: at, ompOld: { version: v, path = "", max, compaction } }) {
+  const other = shown ? shown !== v : at !== path;
+  o.textContent = v && other
+    ? t(!compaction ? "No Max: another omp here, {v}, is too old" : max ? "No Max or native compaction: another omp here, {v}, is too old" : "No native compaction: another omp here, {v}, is too old", { v })
+    : v ? t(!compaction ? "No Max: omp {v} is too old" : max ? "No Max or native compaction: omp {v} is too old" : "No native compaction: omp {v} is too old", { v })
+    : other ? t(!compaction ? "No Max: another omp's version can't be read" : max ? "No Max or native compaction: another omp's version can't be read" : "No native compaction: another omp's version can't be read")
+    : t(!compaction ? "No Max: omp's version can't be read" : max ? "No Max or native compaction: omp's version can't be read" : "No native compaction: omp's version can't be read");
+  o.title = [
+    v ? t("Every omp here reads the same models.yml, and omp {v} at {path} is too old.", { v, path })
+      : t("Every omp here reads the same models.yml, and magpie can't read the version of the one at {path}, so it counts as an old one.", { path }),
+    max && t("Max needs omp 16.4.0: an older one refuses the whole file over it, so magpie's models go up to xhigh."),
+    compaction && t("Native compaction needs omp 16.2.13: without it omp writes the summary with its own model."),
+    t("It comes back once that omp is updated or removed."),
+  ].filter(Boolean).join("\n");
+  const ver = o.parentNode?.querySelector(".ag-ver");
+  if (ver) ver.title += "\n" + o.title;
+  o.hidden = false;
 };

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,7 +36,7 @@ func TestOmpDecides(t *testing.T) {
 		{"none found, one run", nil, "19.8.14", nil, ompFound{"", "19.8.14"}},
 		{"one, whatever was run", []ompFound{old}, "19.8.14", &old, old},
 		{"one that says nothing", []ompFound{mute}, "", &mute, mute},
-		{"one that says nothing, one run", []ompFound{mute}, "18.0.0", &mute, ompFound{"", "18.0.0"}},
+		{"one that says nothing, one run", []ompFound{mute}, "18.0.0", &mute, ompFound{"mute", "18.0.0"}},
 
 		// the marker's, and the one a terminal runs: the older
 		{"Tern's run and on PATH", []ompFound{old, tern}, "19.8.14", &tern, tern},
@@ -134,6 +135,10 @@ func writeAll(t *testing.T, files map[string]string) {
 func linkTo(t *testing.T, to, at string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// installed over an older one, as npm does
+	if err := os.Remove(at); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(to, at); err != nil {

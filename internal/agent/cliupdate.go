@@ -87,6 +87,9 @@ type CLI struct {
 	// (claudecode.HeldBack)
 	Managed  bool   `json:"managed,omitempty"`
 	HeldBack string `json:"heldBack,omitempty"`
+	// OmpOld is the omp too old for something magpie would write for omp,
+	// nil with none (ompOld)
+	OmpOld *OmpOld `json:"ompOld,omitempty"`
 	// Uninstall is the command that takes the CLI away, as a person would
 	// type it: the package manager that installed it (uninstaller); ""
 	// when magpie can't be sure how it was installed
@@ -1081,6 +1084,9 @@ func (a *Agent) CLI() (c CLI, ok bool) {
 		return a.wslCLIInfo()
 	}
 	c.App = a.AppVersion()
+	if a.ID == "omp" {
+		c.OmpOld = a.ompOld(ompInUse())
+	}
 	bin, spec := a.cliBin()
 	if bin == "" {
 		if a.ID == "claude" && a.WSL == "" {
@@ -1190,6 +1196,9 @@ func CLIs(wait time.Duration) (out map[string]CLI, pending bool) {
 				return
 			}
 			lastCLI.Store(a.ID, c)
+			if a.ID == "omp" {
+				ompSeen(ompVersion())
+			}
 			mu.Lock()
 			out[a.ID] = c
 			mu.Unlock()

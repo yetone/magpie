@@ -762,6 +762,16 @@ node --test internal/gui/tests/model-unserved.test.cjs
 rows. At 601, the default 660 and 960 pixels, controls remain aligned beside
 the names. English and Chinese, Chromium and WebKit.
 
+`agent-omp-old.test.cjs` checks omp's row when an older omp on the same
+computer keeps Max or native compaction off magpie's models (TomXPRIME on
+#11351 and #11363): the row names what is off and that omp's version, as
+"another omp" when it isn't the one whose version the row shows, its tip
+which omp it is and how it comes back, and it says nothing when nothing is
+off. In every language at 980px, and whole from 700px down to 360px, clear of
+the row's other controls, as a phone has no tip. Chromium and WebKit;
+`BROWSER` narrows a run, and `ARTIFACT_DIR` keeps screenshots in English,
+Chinese and German, light and dark.
+
 `signin-callback.test.cjs` checks a sign-in's pasted callback (the field a
 sign-in with pasteCallback shows) in a narrow Chinese
 dark window: invalid input remains editable, retry reaches the callback route,

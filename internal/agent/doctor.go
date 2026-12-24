@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/gateway"
@@ -29,12 +30,49 @@ func Doctor() []gateway.Finding {
 		} else if n > 1 {
 			f.Why = fmt.Sprintf("%d copies of it still run on the models they started with, until they are reopened", n)
 		}
+		if o := a.doctorOmpOld(); o != nil {
+			f.Why = strings.Join(slices.DeleteFunc([]string{f.Why, o.words()}, func(s string) bool { return s == "" }), "; ")
+		}
 		out = append(out, f)
 	}
 	if len(out) == 0 {
 		out = append(out, gateway.Finding{Check: "agents", State: gateway.DoctorOK, Why: "no agent here is set to magpie"})
 	}
 	return out
+}
+
+// doctorOmpOld is what the row's CLI says (CLI.OmpOld) for a row of
+// omp's, its profiles' too, without asking a registry or a distro again:
+// one in a distro is where and what the last probe found, ~ for the
+// distro's home folder.
+func (a *Agent) doctorOmpOld() *OmpOld {
+	id, _, _ := strings.Cut(a.ID, "@")
+	id, _, _ = strings.Cut(id, "#")
+	switch {
+	case id != "omp":
+		return nil
+	case a.WSL == "":
+		return a.ompOld(ompInUse())
+	}
+	o := a.ompOld(ompFound{version: a.wslVersion})
+	if o != nil {
+		o.Path = WSLBin(a)
+		if home := wslHome(a.WSL); home != "" && strings.HasPrefix(o.Path, home+"/") {
+			o.Path = "~" + o.Path[len(home):]
+		}
+	}
+	return o
+}
+
+// wslHome is the home folder of distro as its last probe said it, "" with
+// none.
+func wslHome(distro string) string {
+	wsl.Lock()
+	defer wsl.Unlock()
+	if d := wsl.seen[distro]; d != nil {
+		return strings.TrimSuffix(d.Home, "/")
+	}
+	return ""
 }
 
 // atHome is s with this user's home folder, whose name is often theirs,
