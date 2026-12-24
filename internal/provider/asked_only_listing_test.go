@@ -148,3 +148,50 @@ func TestRefreshListsTellsPluginsToRefresh(t *testing.T) {
 		t.Fatalf("RefreshLists = %+v, the hook told refresh %d times", ls, told.Load()-t0)
 	}
 }
+
+// #2803: fetching one provider's models waited on every plugin. Sync gives
+// each provider eight seconds, less than a stuck models hook can take.
+func TestRefreshListsKeepsFastPlugin(t *testing.T) {
+	bun := testenv.Bun(t)
+	claudeHome(t)
+	t.Setenv("MAGPIE_BUN", bun)
+	defer plugin.ListInBackground(plugin.ListInBackground(false)) // as in magpie sync
+	t.Cleanup(plugin.Settle)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for _, name := range []string{"stuck", "fake"} {
+		abs, err := filepath.Abs("../plugin/testdata/" + name + "/index.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plugin.Add(ctx, abs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := PluginAPIKey(ctx, "fakeco", 0, nil, "k-123456"); err != nil {
+		t.Fatal(err)
+	}
+	if ps, err := plugin.Providers(ctx); err != nil || len(ps) != 2 {
+		t.Fatalf("initial listing = %+v, %v", ps, err)
+	}
+
+	// Only fakeco is signed in. It has a new model, while the other
+	// plugin's hook would never answer.
+	t.Setenv("STUCK_MODELS", "1")
+	t.Setenv("FAKE_SEARCHER", "1")
+	plugin.Restart()
+	if err := plugin.Warm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := RefreshLists(ctx)
+	if !slices.ContainsFunc(got, func(l Listed) bool { return l.ID == "fakeco" && l.Models > 0 }) {
+		t.Fatalf("RefreshLists = %+v; missing healthy fakeco beside stuckco", got)
+	}
+	p, ok := PluginOf("fakeco")
+	if !ok || !slices.ContainsFunc(p.Models, func(m plugin.Model) bool { return m.ID == "fake-search" }) {
+		t.Fatalf("fakeco's new model was not kept: %+v", p.Models)
+	}
+	if plugin.Answered() {
+		t.Fatal("fetching fakeco marked the restart's whole listing answered")
+	}
+}
