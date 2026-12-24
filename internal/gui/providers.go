@@ -510,11 +510,12 @@ type providerJSON struct {
 	// offers a test on one of them, an account off tested before it is
 	// turned on
 	TestPicks []provider.TestPick `json:"testPicks,omitempty"`
-	// ServedCheck is set when its accounts can be set beside each other
-	// for the model that answered them, two or more signed-in accounts
-	// that are on (servedCheckable; gateway.ServedStats, gateway.CheckServed): the account rows
-	// say which the backend moved, and a chip's right-click checks each
-	ServedCheck bool `json:"servedCheck,omitempty"`
+	// ServedCheck is how many of its signed-in accounts are on and can be
+	// asked which model answers them, one only for ChatGPT's
+	// (servedCheckable; gateway.ServedStats, gateway.CheckServed): the
+	// account rows say which the backend moved, and a chip's right-click
+	// checks each
+	ServedCheck int `json:"servedCheck,omitempty"`
 	// DecideTest is set when its decision models can each be sent a
 	// System One question (provider.AsksDecideModels): a mixed
 	// provider's Jev too, beside its conversation models
@@ -1563,7 +1564,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		out.Match = p.Match
 		out.Matched = p.MatchedOf(avail, out.Chosen)
 	}
-	out.ServedCheck = servedCheckable(p.Account != nil, out.TestPicks)
+	out.ServedCheck = servedCheckable(p, out.TestPicks)
 	if p.Account != nil && p.Account.Agent == p.ID {
 		out.SignInMoves = provider.SignInMovesOf(p.ID)
 	}

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"net/http"
 	"sync"
@@ -36,14 +37,16 @@ const topPReplyMost = 1 << 20
 // topPHearing hears the replies the ChatGPT backend gives one check call.
 type topPHearing struct {
 	mu   sync.Mutex
-	last *topPReply // the last answer's, nil when it isn't the backend's or the request named a top_p
+	last *topPReply // the last answer's, nil when it isn't the backend's
 }
 
 // topPReply is a reply's body, what is read of it kept.
 type topPReply struct {
 	io.ReadCloser
-	h   *topPHearing
-	got []byte
+	h    *topPHearing
+	head string // the model its header named (servedHeader)
+	own  bool   // the request named a top_p itself, or can't be read
+	got  []byte
 }
 
 func (r *topPReply) Read(p []byte) (int, error) {
@@ -56,17 +59,19 @@ func (r *topPReply) Read(p []byte) (int, error) {
 
 // answered is told of each answer to the call (headerLog.hear). One whose
 // request named a top_p itself says that back, and one whose request can't
-// be read may: neither is heard.
+// be read may: neither's top_p is read.
 func (h *topPHearing) answered(req *http.Request, res *http.Response) {
 	if req.Method != http.MethodPost || res.Body == nil {
 		return
 	}
 	var r *topPReply
-	if atChatGPT(req.URL) && req.GetBody != nil {
-		if body, ok := codexSocketMessage(req); ok && !topValue(body, "top_p").Exists() {
-			r = &topPReply{ReadCloser: res.Body, h: h}
-			res.Body = r
+	if atChatGPT(req.URL) {
+		r = &topPReply{ReadCloser: res.Body, h: h, head: servedHeader(res.Header), own: true}
+		if req.GetBody != nil {
+			body, ok := codexSocketMessage(req)
+			r.own = !ok || topValue(body, "top_p").Exists()
 		}
+		res.Body = r
 	}
 	h.mu.Lock()
 	h.last = r
@@ -78,7 +83,7 @@ func (h *topPHearing) answered(req *http.Request, res *http.Response) {
 func (h *topPHearing) topP() float64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.last == nil {
+	if h.last == nil || h.last.own {
 		return 0
 	}
 	var p float64
@@ -92,6 +97,29 @@ func (h *topPHearing) topP() float64 {
 		}
 	}
 	return p
+}
+
+// named is the model the backend said it ran the call on, in its header or
+// a stream event's headers (servedInEvent), "" when it said none. The
+// reply's own model field is not that: it repeats the model asked for.
+func (h *topPHearing) named() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.last == nil {
+		return ""
+	}
+	m := h.last.head
+	for line := range bytes.Lines(h.last.got) {
+		data, ok := bytes.CutPrefix(line, []byte("data:"))
+		if !ok || !bytes.Contains(data, []byte(`"headers"`)) || !gjson.ValidBytes(data) {
+			continue
+		}
+		// the events a call's record reads it in (sniff.go)
+		if k := gjson.GetBytes(data, "type").String(); k == "response.metadata" || k == "response.created" {
+			m = cmp.Or(servedInEvent(data), m)
+		}
+	}
+	return m
 }
 
 // tellTopP sets OthersTopP on each probe whose reply named another top_p

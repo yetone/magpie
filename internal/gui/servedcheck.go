@@ -46,12 +46,14 @@ func handleServedCheck(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, gw.CheckServed(r.Context(), in.Provider, in.Model))
 }
 
-// servedCheckable: an account provider with two or more accounts on. Keys
-// carry no account the backend can be asked about, and one account on
-// has no others to be set beside (CheckServed asks only those on).
-func servedCheckable(account bool, picks []provider.TestPick) bool {
-	if !account {
-		return false
+// servedCheckable is how many of p's accounts a check asks, those on
+// (CheckServed), 0 for no check. Keys carry no account the backend can be
+// asked about. One account on has no others to be set beside, which leaves
+// the backend's own word on the model that answered, and only the ChatGPT
+// backend gives one: elsewhere the reply just repeats the model asked for.
+func servedCheckable(p provider.Provider, picks []provider.TestPick) int {
+	if p.Account == nil {
+		return 0
 	}
 	on := 0
 	for _, k := range picks {
@@ -59,5 +61,11 @@ func servedCheckable(account bool, picks []provider.TestPick) bool {
 			on++
 		}
 	}
-	return on > 1
+	if picks == nil && p.Account.User != "" {
+		on = 1 // the only one, and on: TestPicks lists none
+	}
+	if on == 1 && p.Account.Agent != "codex" {
+		return 0
+	}
+	return on
 }

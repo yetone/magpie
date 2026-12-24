@@ -1559,6 +1559,20 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
     named a `top_p` itself (the provider's `extraBody`), when the backend
     moved it to another model, and when its value is missing or no number
     in (0, 1].
+  - One ChatGPT account on is checked too (zyh6036 on X, #9435): the
+    chip's *Check which model answers*, one request a click. There is no
+    other account to set it beside, so the result is what the backend
+    said (`named`) and no more: the model it named, *Another model* when
+    that isn't the one asked, or that it named none, which is told as not
+    known, never as all right. No speed, time or `top_p` is shown, and the
+    account's row is marked for `moved` alone. A wrong count is said on a
+    line of its own in no warning's colour: the right model gets one wrong
+    too, and no other account is there to hold it against. The backend's
+    word is its `openai-model` header, the socket's handshake, or the
+    headers a `response.metadata` or `response.created` event carries. The
+    `model` of the reply's body is not it: the backend writes the name
+    asked for there whatever answered. Of other vendors' lone accounts
+    there is no such word to tell, so they have no check.
   - Not detectable: a backend that serves a cheaper model under the
     requested name, and says the requested name in its header and body.
     No reply field is known to tell it then, and only the speed,
@@ -1566,16 +1580,21 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
     is, and no question has an answer magpie would need to keep up to
     date.
   - `ServedStats` and `CheckServed` cover every account provider with two
-    or more accounts on (`servedCheckable`); the header signal is the
+    or more accounts on, and ChatGPT with one (`servedCheckable`, the
+    number on, `servedCheck` in `/api/providers`); the header signal is the
     ChatGPT backend's alone. `TestChatGPTMovedTurnRecordedAsServed`,
     `TestServedHeaderOnlyTheChatGPTBackends`,
     `TestKeptSocketModelNotSaidOfAnotherModel`, `TestServedStatsVerdicts`,
     `TestServedCheckUnlikeOthers`, `TestCheckServedAsksEachAccount`,
-    `TestServedCheckOfferedForTwoAccountsOn`,
+    `TestServedCheckOffered`, `TestCheckServedOneAccount`,
+    `TestCheckServedTwoAccountsByTheRecord`,
+    `TestCheckServedOneAccountOverTheSocket`,
+    `TestServedStatsOneAccount`,
     `TestCheckServedSaysAnotherTopP`, `TestCheckServedTopPOverTheSocket`,
     `TestCheckServedNotWhereTheRequestNamesTopP`, `TestTopPHeard`,
     `TestTopPOnlyTheChatGPTBackends`, `TestTopPNotHeardOnOrdinaryCalls`,
-    `TestTellTopP` and `served-check.test.cjs`.
+    `TestTellTopP`, `served-check.test.cjs` and
+    `served-check-one.test.cjs`.
 
 ### Plan model catalogs
 

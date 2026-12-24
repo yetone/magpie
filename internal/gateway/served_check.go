@@ -392,6 +392,9 @@ func servedStatsOf(providerID string, recs []usage.Record) ServedStatsResult {
 // and beside the others' speed, never as another model, which only the
 // backend's word says (Moved). TopP is the top_p a ChatGPT account's reply
 // named, and OthersTopP the others' when that is another (tellTopP).
+// Named is given for a lone ChatGPT account only: the model the backend
+// said it ran the call on, the one asked for or another, "" when it said
+// none, and Moved rests on it alone.
 type ServedProbe struct {
 	Account   string  `json:"account"`
 	ID        string  `json:"id"`
@@ -400,6 +403,7 @@ type ServedProbe struct {
 	Wrong     bool    `json:"wrong,omitempty"`
 	Served    string  `json:"served,omitempty"`
 	Moved     bool    `json:"moved,omitempty"`
+	Named     string  `json:"named,omitempty"`
 	Reasoning int     `json:"reasoning,omitempty"`
 	Output    int     `json:"output,omitempty"`
 	TPS       float64 `json:"tps,omitempty"`
@@ -454,6 +458,9 @@ func (s *Server) CheckServed(ctx context.Context, providerID, model string) Serv
 			out.Accounts = append(out.Accounts, ServedProbe{Account: a.User, ID: a.ID})
 		}
 	}
+	// a lone ChatGPT account has no other to be set beside: it is told by
+	// the backend's word alone
+	lone := p.Account != nil && p.Account.Agent == "codex" && len(out.Accounts) == 1
 	ref := providerID + "/" + model
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 3)
@@ -478,8 +485,13 @@ func (s *Server) CheckServed(ctx context.Context, providerID, model string) Serv
 				pr.OK, pr.Error = false, "another account answered"
 				return
 			}
-			if rec.Served != "" && relayAnother(providerID, model, rec.Served) {
-				pr.Served, pr.Moved = rec.Served, true
+			served := rec.Served
+			if lone {
+				pr.Named = hear.named()
+				served = pr.Named
+			}
+			if served != "" && relayAnother(providerID, model, served) {
+				pr.Served, pr.Moved = served, true
 			} else {
 				pr.TopP, pr.tier, pr.effort = hear.topP(), cmp.Or(rec.TierServed, rec.TierSent), rec.Effort
 			}
