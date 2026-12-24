@@ -168,8 +168,10 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		writeJSON(rw, sessions.WorkOf(q.Get("agent"), q.Get("id"), max(via, 0)))
 	})
 	// manage is the agents with sessions, and the sessions of ?agent= (the
-	// one with the most when none is named), newest first, ?limit= of them
-	// from ?offset= (every one without a limit), and the trash.
+	// one with the most when none is named; every agent's for
+	// sessions.EveryAgent, when two or more have any), newest first,
+	// ?limit= of them from ?offset= (every one without a limit), and the
+	// trash.
 	mux.HandleFunc("GET /api/sessions/manage", func(rw http.ResponseWriter, r *http.Request) {
 		// the Codex app's list forgets the threads deleted before it
 		// was told of each delete, once a run
@@ -270,7 +272,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 				}
 				return out.Agents[i].Agent < out.Agents[j].Agent
 			})
-			if _, ok := counts[want]; ok {
+			if _, ok := counts[want]; ok || want == sessions.EveryAgent && len(counts) > 1 {
 				out.Agent = want
 			} else if len(out.Agents) > 0 {
 				out.Agent = out.Agents[0].Agent
@@ -287,11 +289,12 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		var shown []*usage.GatewaySession // the page's rows; nil for one of the agent's own, in view.Sessions' order
 		page := func(rows sessions.ManagedRows) []int {
 			for i := range rows.Len() {
-				keeps(out.Agent, rows.ID(i))
+				keeps(rows.Agent(i), rows.ID(i))
 			}
+			every := out.Agent == sessions.EveryAgent
 			var more []*usage.GatewaySession
 			for i, own := range beside {
-				if g := gateway.At(i); own && g.Agent == out.Agent {
+				if g := gateway.At(i); own && (every || g.Agent == out.Agent) {
 					more = append(more, g)
 				}
 			}
@@ -302,7 +305,9 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			before := func(last time.Time, id string, g *usage.GatewaySession) int {
 				return cmp.Or(g.Last.Compare(last), cmp.Compare(id, g.ID))
 			}
-			slices.SortFunc(more, func(a, b *usage.GatewaySession) int { return before(a.Last, a.ID, b) })
+			slices.SortFunc(more, func(a, b *usage.GatewaySession) int {
+				return cmp.Or(before(a.Last, a.ID, b), cmp.Compare(a.Agent, b.Agent))
+			})
 			// the agent's tab counts the conversations it lists, every one,
 			// not only the page's: a Codex subagent thread whose parent is
 			// gone is no row (orphanSubagents), and one drawn under its
@@ -347,7 +352,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		view := sessions.Manage(sessions.ManageAsk{Native: of, Keeps: keeps, Pick: pick, Page: page})
 		if out.Agent != "" {
 			var modelEffort map[string][]sessions.ModelEffort
-			if out.Agent == "codex" {
+			if out.Agent == "codex" || out.Agent == sessions.EveryAgent {
 				modelEffort = codexEffortNow(usage.All)
 			}
 			since := time.Now()
@@ -394,10 +399,20 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 	// first, each with the words round its first match (YOU on Discord). A
 	// new query from the page cancels the request, and with it the search.
 	// With only=typed, only what the user typed in each turn is searched
-	// (choco9527 on Discord).
+	// (choco9527 on Discord). agent=* searches every agent's.
 	mux.HandleFunc("GET /api/sessions/search", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		writeJSON(rw, searchSessions(r.Context(), q.Get("agent"), q.Get("q"), q.Get("only") == "typed", searchBudget))
+		agent, typed := q.Get("agent"), q.Get("only") == "typed"
+		if agent != sessions.EveryAgent {
+			writeJSON(rw, searchSessions(r.Context(), agent, q.Get("q"), typed, searchBudget))
+			return
+		}
+		found, err := searchEvery(r.Context(), q.Get("q"), typed, searchBudget)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, found)
 	})
 	// said is the sessions of every agent (or ?agent='s, or every agent
 	// but ?not='s) whose conversation says ?q=, from the index of what was
@@ -544,7 +559,8 @@ const searchHitMax = 200
 var searchBudget = 8 * time.Second
 
 type searchHitJSON struct {
-	ID string `json:"id"`
+	Agent string `json:"agent"`
+	ID    string `json:"id"`
 	sessions.Hit
 }
 
@@ -559,22 +575,30 @@ type searchJSON struct {
 	// Unread: the agent's own sessions can't be read here (a database),
 	// only those magpie recorded through the gateway are searched
 	Unread bool `json:"unread,omitempty"`
+	// Indexed of Listed sessions are in the index a search of every agent's
+	// asks, fewer while it is first made; Listing: they are still being
+	// found
+	Indexed int  `json:"indexed,omitempty"`
+	Listed  int  `json:"listed,omitempty"`
+	Listing bool `json:"listing,omitempty"`
 }
 
-// searchSessions reads an agent's sessions, newest first, a few at once, and
-// keeps those that say what was asked, or whose user typed it when typed;
-// every one is read only to its first match.
+// searchJob is a session a search reads.
+type searchJob struct {
+	s    sessions.Session
+	last time.Time
+}
+
+// searchSessions reads an agent's sessions and keeps those that say what was
+// asked, or whose user typed it when typed; every one is read only to its
+// first match.
 func searchSessions(ctx context.Context, agentID, query string, typed bool, budget time.Duration) searchJSON {
 	out := searchJSON{Hits: []searchHitJSON{}}
 	needle := sessions.NeedleOf(query)
 	if agentID == "" || utf8.RuneCountInString(needle) < 2 {
 		return out
 	}
-	type job struct {
-		s    sessions.Session
-		last time.Time
-	}
-	var jobs []job
+	var jobs []searchJob
 	native := map[string]bool{}
 	if sessions.HasTranscript(agentID) {
 		for _, m := range sessions.ListAgent(agentID) {
@@ -585,21 +609,70 @@ func searchSessions(ctx context.Context, agentID, query string, typed bool, budg
 					native[id] = true
 				}
 			}
-			jobs = append(jobs, job{m.Session, m.Last})
+			jobs = append(jobs, searchJob{m.Session, m.Last})
 		}
 	} else {
 		// what magpie recorded of them through the gateway is still read
 		out.Unread = true
 		for _, m := range sessions.ListAgent(agentID) {
 			native[m.ID] = true
-			jobs = append(jobs, job{sessions.Session{Gateway: true, Agent: m.Agent, ID: m.ID}, m.Last})
+			jobs = append(jobs, searchJob{sessions.Session{Gateway: true, Agent: m.Agent, ID: m.ID}, m.Last})
 		}
 	}
 	for _, g := range listedGateway(usage.GatewaySessions(time.Time{}, nil)) {
 		if g.Agent == agentID && !native[g.ID] {
-			jobs = append(jobs, job{sessions.Session{Gateway: true, Agent: g.Agent, ID: g.ID}, g.Last})
+			jobs = append(jobs, searchJob{sessions.Session{Gateway: true, Agent: g.Agent, ID: g.ID}, g.Last})
 		}
 	}
+	out.read(ctx, jobs, needle, typed, budget)
+	return out
+}
+
+// searchEvery is searchSessions over every agent's sessions, for the page's
+// list of all of them. Their own are looked up in the index of what was
+// said (sessions.SearchSaid), which reads only those that say it; what
+// magpie recorded of the ones seen only through its gateway isn't in it,
+// and is read as for one agent.
+func searchEvery(ctx context.Context, query string, typed bool, budget time.Duration) (searchJSON, error) {
+	out := searchJSON{Hits: []searchHitJSON{}}
+	needle := sessions.NeedleOf(query)
+	if utf8.RuneCountInString(needle) < 2 {
+		return out, nil
+	}
+	search := sessions.SearchSaid
+	if typed {
+		search = sessions.SearchSaidTyped
+	}
+	said, err := search(ctx, needle, "", "", searchHitMax)
+	if err != nil && !errors.Is(err, sessions.ErrNoWords) {
+		return out, err
+	}
+	listed := listedGateway(usage.GatewaySessions(time.Time{}, nil))
+	of := map[string]bool{}
+	for _, g := range listed {
+		of[g.Agent] = true
+	}
+	native := sessions.NativeIDs(of)
+	var jobs []searchJob
+	for _, g := range listed {
+		if !native[g.Agent][g.ID] {
+			jobs = append(jobs, searchJob{sessions.Session{Gateway: true, Agent: g.Agent, ID: g.ID}, g.Last})
+		}
+	}
+	out.read(ctx, jobs, needle, typed, budget)
+	for _, h := range said.Hits {
+		out.Hits = append(out.Hits, searchHitJSON{Agent: h.Session.Agent, ID: h.Session.ID, Hit: h.Hit})
+	}
+	out.Searched += said.Searched
+	out.Total += said.Total
+	out.Cut = out.Cut || said.Cut
+	out.Indexed, out.Listed, out.Listing = said.Indexed, said.Total, said.Listing
+	return out, nil
+}
+
+// read reads the sessions of jobs, newest first, a few at once, for
+// needle, until budget is up, and adds what it found to out.
+func (out *searchJSON) read(ctx context.Context, jobs []searchJob, needle string, typed bool, budget time.Duration) {
 	sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].last.After(jobs[j].last) })
 	out.Total = len(jobs)
 	ctx, cancel := context.WithTimeout(ctx, budget)
@@ -671,9 +744,9 @@ func searchSessions(ctx context.Context, agentID, query string, typed bool, budg
 	}
 	sort.Slice(hits, func(i, j int) bool { return hits[i].i < hits[j].i })
 	for _, f := range hits {
-		out.Hits = append(out.Hits, searchHitJSON{ID: jobs[f.i].s.ID, Hit: f.hit})
+		s := jobs[f.i].s
+		out.Hits = append(out.Hits, searchHitJSON{Agent: s.Agent, ID: s.ID, Hit: f.hit})
 	}
-	return out
 }
 
 // saidJSON is what the page shows of a search over every agent

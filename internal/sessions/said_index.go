@@ -67,6 +67,9 @@ type SaidFound struct {
 	// read all that may say it (Cut too); a higher limit finds no more
 	Slow    bool `json:"slow,omitempty"`
 	Listing bool `json:"listing,omitempty"`
+	// Searched is how many of them were searched: when it was Cut, only
+	// those last used since the last one read
+	Searched int `json:"-"`
 	// LeftOut are the sessions that ran the search (SearchSaidSince's
 	// not) and say it too, as agent:id
 	LeftOut []string `json:"left_out,omitempty"`
@@ -709,6 +712,7 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 	out.Indexed, out.Total, out.Listing = x.indexed, x.total, !x.listed
 	x.mu.Unlock()
 	var found, self []*saidSession
+	out.Searched = out.Indexed
 	for i := range list {
 		ss := &list[i]
 		if _, ok := in[ss.key]; !ok || !pick.has(ss) || !Reads(ss.agent) {
@@ -733,9 +737,11 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 	var whole []Session // those of found read next
 	up, done := saidReading(ctx)
 	defer done()
+	stop := len(found) // the one not read to its end
 	for i := range found {
 		if len(out.Hits) == limit {
 			out.Cut = true
+			stop = i
 			break
 		}
 		if ctx.Err() != nil {
@@ -743,6 +749,7 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		}
 		if up.Err() != nil {
 			out.Cut, out.Slow = true, true
+			stop = i
 			break
 		}
 		if len(whole) == 0 {
@@ -761,7 +768,17 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		}
 		if late {
 			out.Cut, out.Slow = true, true
+			stop = i
 			break
+		}
+	}
+	if stop < len(found) {
+		// newest first: what is newer than the one it stopped at was searched
+		out.Searched = 0
+		for i := range list {
+			if list[i].last.After(found[stop].last) {
+				out.Searched++
+			}
 		}
 	}
 	return out, nil

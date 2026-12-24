@@ -107,8 +107,16 @@ func (l *agentRows) at(i int) *agentRow { return &l.rows[l.order[i]] }
 // rowsOf places agent's sessions. all is every session file and groups
 // all's; quick reads what changed as quickRead does.
 func rowsOf(agent string, all []file, groups fileGroups, quick bool) *agentRows {
-	l := &agentRows{agent: agent, all: all, groups: groups}
-	l.pending, l.done = readFor(all, func(f *file) bool { return f.agent == agent }, quick)
+	pending, done := readFor(all, func(f *file) bool { return f.agent == agent }, quick)
+	l := placeRows(agent, all, groups, lastOf)
+	l.pending, l.done = pending, done
+	return l
+}
+
+// placeRows places agent's sessions by the parses kept, last being when a
+// session's files were last active.
+func placeRows(agent string, all []file, groups fileGroups, last func([]file) time.Time) *agentRows {
+	l := &agentRows{agent: agent, all: all, groups: groups, done: func() {}}
 	if agent == "antigravity" {
 		var mine []file
 		for i := range all {
@@ -135,7 +143,7 @@ func rowsOf(agent string, all []file, groups fileGroups, quick bool) *agentRows 
 		if fs[0].agent != agent || l.copies[fs[0].key] != "" {
 			continue
 		}
-		r := agentRow{files: fs, id: sessionID(fs), last: lastOf(fs)}
+		r := agentRow{files: fs, id: sessionID(fs), last: last(fs)}
 		if i, ok := l.identities[r.id]; ok && i.Role == codexRoleSubagent {
 			r.parent = i.ParentSession
 		}

@@ -17,7 +17,7 @@ const agents = [
   ["zcode", "ZCode", "zcode", 10], ["grokbuild", "Grok Build", "xai", 3],
 ].map(([agent, name, icon, count]) => ({ agent, name, icon, count, deletable: true }));
 
-function serve(lang, theme) {
+function serve(lang, theme, list = agents) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -29,13 +29,13 @@ function serve(lang, theme) {
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/sessions/manage") {
       const agent = url.searchParams.get("agent") || agents[0].agent;
-      const count = agents.find((a) => a.agent === agent).count;
+      const count = agent === "*" ? 40 : list.find((a) => a.agent === agent).count;
       const sessions = Array.from({ length: count }, (_, i) => ({
-        agent, id: `${agent}-${i}`, cwd: "/work/app", title: i ? `Session ${i + 1}` : "Fix the session toolbar",
+        agent: agent === "*" ? list[i % list.length].agent : agent, id: `${agent}-${i}`, cwd: "/work/app", title: i ? `Session ${i + 1}` : "Fix the session toolbar",
         start: new Date(Date.now() - (i + 2) * 60e3).toISOString(), last: new Date(Date.now() - (i + 1) * 60e3).toISOString(),
         models: [], messages: 6, files: 1, size: 4096, deletable: true, resume: `${agent} --resume ${agent}-${i}`,
       }));
-      return json({ agents, agent, sessions, trash: [] });
+      return json({ agents: list, agent, sessions, trash: [] });
     }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -83,6 +83,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert(await tabs.isVisible(), "a wide window keeps the one-click agent tabs");
             assert(await picker.isHidden(), "the menu button is hidden when the tabs fit");
             assert(await tabs.evaluate((e) => e.scrollWidth <= e.clientWidth), "visible tabs have no horizontal scrollbar");
+            // the eight fit without the tab of them all: with it the counts go
+            assert.deepEqual((await tabs.locator(".opt").allInnerTexts()).map((x) => x.trim()), [lang === "zh" ? "全部" : "All", ...agents.map((a) => a.name)]);
             await tabs.locator(".on").focus();
             await page.evaluate(() => { document.documentElement.style.zoom = "1.5"; });
             await settle();
@@ -116,9 +118,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const menu = page.locator(".sm-agent-menu");
         await menu.waitFor();
         await menu.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished.catch(() => {}))));
-        assert.equal(await menu.getByRole("menuitemradio").count(), agents.length);
+        assert.equal(await menu.getByRole("menuitemradio").count(), agents.length + 1, "every agent, and all of them");
         // each agent in the menu shows its icon, as the picker does, level with its name
-        const marks = await menu.locator(".pm-item").evaluateAll((items) => items.map((b) => {
+        const marks = await menu.locator(".pm-item").evaluateAll((items) => items.slice(1).map((b) => {
           const ic = b.querySelector(":scope > .ic"), n = b.querySelector(".pm-name");
           const i = ic?.getBoundingClientRect(), r = n.getBoundingClientRect();
           return { icon: ic?.dataset.icon, w: i?.width, mid: i ? Math.abs(i.top + i.height / 2 - (r.top + r.height / 2)) : 99, before: i ? i.right <= r.left : false };
@@ -137,7 +139,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await settle();
         await picker.press("Enter");
         await menu.waitFor();
-        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("ArrowUp"); // to the first, all of them
+        await page.keyboard.press("ArrowUp"); // round to the last
         assert((await page.locator(":focus").textContent()).includes("Grok Build"), "the last agent is reachable with the keyboard");
         await page.keyboard.press("Enter");
         await menu.waitFor({ state: "detached" });
@@ -149,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.setViewportSize({ width: 1800, height: 560 });
         await settle();
         assert((await tabs.locator(".on").textContent()).includes("Grok Build"), "widening keeps the current agent selected");
-        await tabs.locator(".opt").first().click();
+        await tabs.locator(".opt").nth(1).click();
         await page.waitForFunction(() => document.querySelector("#view-sessions .sm-agents .on")?.textContent.includes("Qoder CN") && !document.querySelector("#view-sessions .skeleton"));
         await page.setViewportSize({ width: 660, height: 560 });
         await settle();
@@ -170,6 +173,52 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert((await picker.textContent()).includes("OpenCode"), "leaving Trash preserves the current agent");
         assert.deepEqual(errors, []);
         await context.close();
+      }
+    });
+
+    // An agent's tab has Select in the head and the tab of them all doesn't:
+    // decided by each tab's own room, the counts went and the tabs moved as
+    // one was clicked.
+    test(`${engine} ${lang}: going to another tab never moves the tabs`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--hide-scrollbars"] }));
+      t.after(() => browser.close());
+      const page = await browser.newPage({ viewport: { width: 1700, height: 560 }, reducedMotion: "reduce" });
+      page.setDefaultNavigationTimeout(60000);
+      await page.route("**/*", serve(lang, "light", agents.slice(0, 6)));
+      await page.goto("http://magpie.test/");
+      await page.locator('#nav button[data-view="sessions"]').click();
+      const view = page.locator("#view-sessions"), tabs = view.locator(".sm-agents .opt"), picker = view.locator(".sm-agent-pick");
+      await picker.waitFor({ state: "attached" });
+      const idle = (name) => page.waitForFunction((n) => document.querySelector("#view-sessions .sm-agents .on")?.textContent.includes(n) && !document.querySelector("#view-sessions .skeleton"), name);
+      const at = async (width) => {
+        await page.setViewportSize({ width, height: 560 });
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      };
+      const strip = () => tabs.evaluateAll((all) => all.map((b) => ({ text: b.innerText.trim(), left: b.getBoundingClientRect().left, width: b.offsetWidth })));
+      const name = lang === "zh" ? "全部" : "All";
+      await idle("Qoder CN");
+      await tabs.first().click();
+      await idle(name);
+      // the narrowest windows that show the counts, and the tabs
+      let counts = 0, plain = 0;
+      for (let width = 1700; width >= 900; width -= 20) {
+        await at(width);
+        if (await picker.isVisible()) break;
+        plain = width;
+        if (/\d/.test((await strip())[0].text)) counts = width;
+      }
+      assert(counts > plain && plain > 900, `the windows tried cross both edges: ${counts}, ${plain}`);
+      for (const width of [counts, plain]) {
+        await at(width);
+        const before = await strip();
+        for (const [i, on] of [[4, "Claude Code"], [0, name]]) {
+          await tabs.nth(i).click();
+          await idle(on);
+          assert.deepEqual(await strip(), before, `${width}px: the tabs stay as they were on ${on}`);
+          await view.locator(".sm-trash-btn").click();
+          assert.deepEqual(await strip(), before, `${width}px: and with the trash open`);
+          await view.locator(".sm-trash-btn").click();
+        }
       }
     });
   }

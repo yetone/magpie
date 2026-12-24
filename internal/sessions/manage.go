@@ -210,13 +210,12 @@ func forgottenOffCounts(counts []AgentCount, all []file, groups fileGroups, list
 	if !slices.ContainsFunc(counts, func(c AgentCount) bool { return some[c.Agent] && !Deletable(c.Agent) }) {
 		return counts
 	}
-	hidden := hiddenIn(list)
 	out := make([]AgentCount, 0, len(counts))
 	for _, c := range counts {
 		if some[c.Agent] && !Deletable(c.Agent) {
 			// as the manage page lists and counts the agent shown
 			l := rowsOf(c.Agent, all, groups, true)
-			l.drop(func(r *agentRow) bool { return hidden(c.Agent, r.id, r.last) })
+			l.dropForgotten(list)
 			c.Count = l.conversations()
 			l.done()
 			if c.Count == 0 {
@@ -278,30 +277,67 @@ type ManageAsk struct {
 	// a request can name one by (as NativeIDs), before Pick is asked.
 	Native map[string]bool
 	Keeps  func(agent, id string)
-	// Pick, given the counts, names the agent to list ("" for none).
+	// Pick, given the counts, names the agent to list ("" for none,
+	// EveryAgent for all of them).
 	Pick func([]AgentCount) string
 	// Page, given that agent's rows, names the ones the page shows; nil
-	// shows every one.
+	// shows every one. With EveryAgent it is asked again when reading the
+	// rows it named moved them.
 	Page func(ManagedRows) []int
 }
 
-// ManagedRows are the sessions of the agent the management page shows,
-// newest first (those of one moment by id, then path), before they are
-// made whole. They are only good until ManageAsk.Page returns.
-type ManagedRows struct{ l *agentRows }
+// ManagedRows are the sessions of the agent the management page shows, or
+// of every agent, newest first (those of one moment by id, then agent and
+// path), before they are made whole. They are only good until
+// ManageAsk.Page returns.
+type ManagedRows struct {
+	lists []*agentRows
+	order []rowAt // the rows of lists, newest first; nil for the only list's
+}
+
+func (r ManagedRows) row(i int) (*agentRows, int) {
+	if r.order == nil {
+		return r.lists[0], i
+	}
+	return r.lists[r.order[i].list], int(r.order[i].row)
+}
 
 // Len is how many there are.
-func (r ManagedRows) Len() int { return len(r.l.order) }
+func (r ManagedRows) Len() int {
+	n := 0
+	for _, l := range r.lists {
+		n += len(l.order)
+	}
+	return n
+}
+
+// Agent is the agent row i's session is of.
+func (r ManagedRows) Agent(i int) string {
+	l, _ := r.row(i)
+	return l.agent
+}
 
 // ID is row i's session's id.
-func (r ManagedRows) ID(i int) string { return r.l.at(i).id }
+func (r ManagedRows) ID(i int) string {
+	l, i := r.row(i)
+	return l.at(i).id
+}
 
 // Last is when row i's session was last active.
-func (r ManagedRows) Last(i int) time.Time { return r.l.at(i).last }
+func (r ManagedRows) Last(i int) time.Time {
+	l, i := r.row(i)
+	return l.at(i).last
+}
 
 // Conversations is how many conversations the rows are
 // (CountConversations).
-func (r ManagedRows) Conversations() int { return r.l.conversations() }
+func (r ManagedRows) Conversations() int {
+	n := 0
+	for _, l := range r.lists {
+		n += l.conversations()
+	}
+	return n
+}
 
 // ManageView is the session management page, read in one pass over every
 // agent's files: the agents with sessions, and the agent shown with the
@@ -313,9 +349,10 @@ type ManageView struct {
 }
 
 // Manage reads the management page. Only ask.Native's agents and the one
-// picked are read: a change to another agent's sessions waits for a page
-// that shows it (#2776). The sessions taken off an agent's list
-// (Forget), until used again, are no rows.
+// picked are read, and with EveryAgent only the rows shown: a change to
+// another agent's sessions waits for a page that shows it (#2776). The
+// sessions taken off an agent's list (Forget), until used again, are no
+// rows.
 func Manage(ask ManageAsk) ManageView {
 	alias := provider.UsageAlias()
 	hiddenMu.Lock()
@@ -336,16 +373,17 @@ func Manage(ask ManageAsk) ManageView {
 	if v.Agent = ask.Pick(v.Agents); v.Agent == "" {
 		return v
 	}
+	if v.Agent == EveryAgent {
+		v.Sessions = manageEvery(ask, v.Agents, all, groups, list, alias)
+		return v
+	}
 	l := rowsOf(v.Agent, all, groups, true)
 	defer l.done()
-	if !Deletable(v.Agent) && len(list) > 0 {
-		hidden := hiddenIn(list)
-		l.drop(func(r *agentRow) bool { return hidden(v.Agent, r.id, r.last) })
-	}
+	l.dropForgotten(list)
 	if ask.Page == nil {
 		v.Sessions = l.everyRow(alias)
 	} else {
-		v.Sessions = l.whole(ask.Page(ManagedRows{l}), alias)
+		v.Sessions = l.whole(ask.Page(ManagedRows{lists: []*agentRows{l}}), alias)
 	}
 	return v
 }

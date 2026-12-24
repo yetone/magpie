@@ -8,6 +8,8 @@
 .sm-agents .opt.on { background: var(--mark-fill, var(--seg-thumb)); box-shadow: var(--seg-edge); }
 .sm-agents .opt.on em { color: var(--muted); }
 .sm-agents .opt .ic { width: 13px; height: 13px; }
+/* the counts go, rather than tabs that fit but for the one of every agent */
+.sm-agents.bare em { display: none; }
 .sm-agent-pick { min-width: 0; max-width: 220px; gap: 6px; color: var(--fg); }
 .sm-agent-pick .ic { width: 13px; height: 13px; flex: none; }
 .sm-agent-pick em, .sm-agents em, .sm-trash-btn em { font-style: normal; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
@@ -100,6 +102,14 @@ body.window .sm-group > .row.sm-folder { padding-left: calc(14px + var(--fd-in))
 @media (hover: none) { .sm-folder-more { opacity: 1; } }
 .sm-group .row.sm-sess { padding-left: calc(29px + var(--fd-in)); }
 body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
+/* every agent's in one list: no folder over the rows, so a row starts with
+   its agent's icon at the list's edge; --fd-in brings what goes by the
+   titles (the lines between rows, details, subagents) under them */
+.sm-every { --fd-in: 10px; }
+.sm-every > .sm-item > .row.sm-sess { padding-left: 11px; }
+body.window .sm-every > .sm-item > .row.sm-sess { padding-left: 14px; }
+.sm-whose { flex: none; display: inline-flex; width: 16px; height: 16px; }
+.row .sm-whose .ic, body.window .row .sm-whose .ic { width: 16px; height: 16px; }
 .sm-others { margin-top: 4px; }
 .row.sm-sess { min-height: 44px; }
 .sm-item .sess-detail { padding-left: calc(34px + var(--fd-in, 0px)); }
@@ -140,6 +150,7 @@ body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
   /* five gaps of 12px left a 420px window's title 90px once the list
      scrolled and its scrollbar took 10px */
   .row.sess.sm-sess { gap: 8px; }
+  .sm-every { --fd-in: 6px; }
 }
 /* the list's own width, not the window's: beside the sidebar a 780px
    window left a row's title "7" of its name, its tokens, cost, Resume and
@@ -148,6 +159,7 @@ body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
   .row.sm-sess .num { display: none; }
   .row.sm-sess .cost { min-width: 0; }
   .row.sess.sm-sess { gap: 8px; }
+  .sm-every { --fd-in: 6px; }
 }
 /* narrower still, the title has the first line to itself and what is done
    with the session goes under it, on the right */
@@ -156,6 +168,7 @@ body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
   .row.sess.sm-sess { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; padding-top: 7px; padding-bottom: 7px; }
   .row.sm-sess > .who { flex-basis: 100%; }
   .row.sm-sess:has(> .sm-check) > .who { flex-basis: calc(100% - 22px); }
+  .sm-every > .sm-item > .row.sm-sess > .who { flex-basis: calc(100% - 24px); }
   /* the title has its own line: the cost keeps its width again, so each
      row's second line wraps at the same place and lines up (ysm119) */
   .row.sm-sess .cost { min-width: 58px; }

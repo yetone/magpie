@@ -223,8 +223,26 @@ gateway, so they are added. Droid's and Grok Build's files hold a total and
 some agents' have no reader of calls: requests are 0 then, and the page
 leaves the line out. See [`internal/sessions/work.go`](../../internal/sessions/work.go),
 `TestWorkOf`, `TestWorkOfByWhatFilesSay` and `sessions-work.test.cjs`.
-It answers before a first read of a long history (hey_boyce on X: the page
-stood on its placeholder rows on its first open). A file it would read whole
+With `agent=*` (`sessions.EveryAgent`) the page's rows are every agent's, in
+one order (eachg0 on X: the latest session is looked for before one knows
+whose it is). The page has it as a tab before the agents', "All",
+only while two of them have sessions, and answers an agent's own list
+otherwise; it opens on it only for a reader who picked it. Where the
+agents' tabs fit the head but not with this one too, the tabs go without
+their counts, so that nobody's became the menu for it
+(`sessions-toolbar.test.cjs`). An agent's own
+list reads what changed in all its files before it is placed; here the rows
+are placed by the parses kept, a changed file by its own time (which is never
+before its last activity), and only the files of the page's rows are read,
+then placed again (`manageEvery`): at most a page an agent, whatever the
+history. See
+[`internal/sessions/manage_every.go`](../../internal/sessions/manage_every.go),
+`TestEveryAgentReadsThePageOnly` (it counts the reads),
+`TestEveryAgentInOneList`, `TestEveryAgentWhenAnOldSessionGoesOn`,
+`TestEveryAgentWhenFilesWereTouched`,
+`TestSessionsManageEveryAgent` and `sessions-every-agent.test.cjs`.
+The management page answers before a first read of a long history (hey_boyce
+on X: the page stood on its placeholder rows on its first open). A file it would read whole
 (no parse kept, an older index, a file written over, or a Claude Code or
 Codex parse that can't be read on after a restart because its window
 wasn't kept on disk) is read behind the
@@ -1502,6 +1520,15 @@ Verification: `TestSearchSession*` (`TestSearchSessionReadsOnlyLinesWithTheWords
 for the line filter), `TestContainsFold`, `TestMayHoldSkipsAFileWithoutTheWords`,
 `TestGatewayTitleAndSearch`, `TestSessionsSearch*`; browser
 `sessions-search.test.cjs`.
+
+`agent=*` searches every agent's sessions, for the page's list of them all
+(`searchEvery`). Reading each agent's files from the start for every query
+would take minutes, so their own are looked up in the index of what was said
+(`SearchSaid`, below), with `indexed` of `listed` in it and `listing` while
+they are still being found; the page says so and asks again every 3 s, as it
+does for Other agents, which that list has no need of. Sessions seen only
+through the gateway aren't in the index and are read as above. Each hit names
+its `agent`: two agents can hold one session id. `TestSessionsSearchEveryAgent`.
 
 With `only=typed` (on `/api/sessions/search` and `/api/sessions/said`) only
 what the user typed in each turn is searched (choco9527 on Discord: a team's

@@ -222,10 +222,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
       }
       await page.setViewportSize({ width: 1400, height: 800 });
-      await page.locator("#view-sessions .sm-agents .opt").nth(1).click();
+      await page.locator("#view-sessions .sm-agents .opt", { hasText: "Claude Code" }).click();
       await page.waitForFunction(() => document.querySelector('#view-sessions .row.sm-sess[data-id="native-2"]'));
       assert.equal(await page.locator(".sm-record").count(), 0, "no card on an agent without gateway sessions");
-      await page.locator("#view-sessions .sm-agents .opt").nth(0).click();
+      await page.locator("#view-sessions .sm-agents .opt", { hasText: "Codex" }).click();
       await page.locator(".sm-record").waitFor();
       await page.locator("#view-sessions .sm-trash-btn").click();
       assert.equal(await page.locator(".sm-record").count(), 0, "no card in the Trash");

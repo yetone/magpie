@@ -301,6 +301,10 @@ func TestSaidStopsInASessionWhenTimeIsUp(t *testing.T) {
 		if err != nil || !slices.Equal(saidAgents(f), c.hits) || f.Cut != c.cut || f.Slow != c.cut {
 			t.Errorf("%s: %v, cut %v, slow %v (%v)", c.name, saidAgents(f), f.Cut, f.Slow, err)
 		}
+		// the one it stopped in wasn't searched
+		if f.Searched != 1 {
+			t.Errorf("%s: %d of %d searched, want 1", c.name, f.Searched, f.Total)
+		}
 		if got := scans(); !slices.Equal(got, c.from) {
 			t.Errorf("%s: read from %v, want %v", c.name, got, c.from)
 		}

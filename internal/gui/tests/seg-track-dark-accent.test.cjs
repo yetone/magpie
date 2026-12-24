@@ -119,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await view.locator(".sm-agent-pick").waitFor({ state: "attached" });
         await page.waitForLoadState("networkidle");
         await tabs.waitFor();
-        assert.equal(await tabs.locator(".opt").count(), agents.length);
+        assert.equal(await tabs.locator(".opt").count(), agents.length + 1, "every agent, and all of them");
         assert((await tabs.locator(".on").textContent()).includes("omp"));
         assert((await tabs.textContent()).includes("RikkaHub-Android"));
         if (process.env.ARTIFACT_DIR) {
