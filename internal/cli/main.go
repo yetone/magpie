@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/yetone/magpie/internal/coderun"
+	"log"
 	"os"
 	"runtime"
 	"slices"
@@ -282,6 +283,7 @@ var (
 // Main runs magpie with os.Args, at the version the build was stamped with.
 func Main(v string) {
 	version, catalog.Build = v, v
+	log.SetOutput(applog.Stderr())
 	// before anything looks a name up: on Android, Go's resolver finds no
 	// resolv.conf and asks this machine's port 53, where nothing answers
 	// (#2872)

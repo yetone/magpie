@@ -74,6 +74,27 @@ func TestLogLastLines(t *testing.T) {
 	}
 }
 
+// A log can hold a vendor's escape sequences: one written before applog
+// dropped them, or a crash's trace. They don't reach the terminal, and a
+// character split between two reads comes out whole.
+func TestLogPrintsNoControlCharacter(t *testing.T) {
+	writeLog(t, "relay: \x1b]52;c;cm0=\x07 \u009b2Jé界\r\n\tnext\n")
+	want := "relay: ]52;c;cm0= 2Jé界\n\tnext\n"
+	if out, err := logOut(t, "-n", "5"); err != nil || out != want {
+		t.Errorf("magpie log -n 5: %v, %q, want %q", err, out, want)
+	}
+	var b strings.Builder
+	w := &toTerminal{w: &b}
+	for _, c := range []byte("é\x1b[2J界\u009b🙂\n") {
+		if n, err := w.Write([]byte{c}); n != 1 || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+	if b.String() != "é[2J界🙂\n" {
+		t.Errorf("a byte at a time: %q", b.String())
+	}
+}
+
 // A flag or value it doesn't know is refused, never taken for something.
 func TestLogRefusesWhatItDoesntKnow(t *testing.T) {
 	for _, args := range [][]string{{"--bogus"}, {"-n"}, {"-n", "many"}, {"-n", "-3"}, {"--path", "-f"}, {"app.log"}} {

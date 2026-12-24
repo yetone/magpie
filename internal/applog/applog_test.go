@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/testenv"
@@ -177,5 +178,55 @@ func TestScrub(t *testing.T) {
 		if got := string(scrub([]byte(in))); got != want {
 			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// What a vendor or a plugin said is quoted in the log, and the log is read
+// in a terminal: `magpie serve`'s stderr, or app.log through tail. Its
+// escape sequences reached both as they came, so it could set the clipboard
+// (OSC 52) or the title, or write over other lines.
+func TestNoControlCharacterReachesTheLog(t *testing.T) {
+	said := "relay said \x1b]52;c;cm0gLXJm\x07ok\r\u009b2Jover\x7f, sk-ant-\x1bapi03-abcdefghijklmnopqrstuv\n\tnext"
+	want := "relay said ]52;c;cm0gLXJmok2Jover, sk-ant-…\n\tnext"
+	was := os.Stderr
+	t.Cleanup(func() { os.Stderr = was; Stop() })
+	p := filepath.Join(t.TempDir(), "stderr")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	os.Stderr = f
+
+	path, err := Start("0.1.test", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Print(said)
+	Stop() // to stderr alone, as `magpie serve` logs
+	log.Print("alone: " + said)
+	os.Stderr = was
+	file, stderr := read(t, path), read(t, p)
+	if !strings.Contains(file, want) {
+		t.Errorf("the file has %q, want %q in it", file, want)
+	}
+	if !strings.Contains(stderr, want) || !strings.Contains(stderr, "alone: "+want) {
+		t.Errorf("stderr got %q, want %q in it twice", stderr, want)
+	}
+	for name, got := range map[string]string{"the file": file, "stderr": stderr} {
+		if i := strings.IndexAny(got, "\x1b\x07\r\u009b\x7f"); i >= 0 {
+			t.Errorf("%s has the control character %q", name, got[i])
+		}
+	}
+}
+
+// One entry, whatever it quotes, leaves room for the rest of the log.
+func TestOneEntryNeverFillsTheLog(t *testing.T) {
+	got := string(scrub([]byte("gateway: " + strings.Repeat("界", 1<<20) + "\n")))
+	if len(got) > maxEntry+64 || !utf8.ValidString(got) || !strings.HasSuffix(got, " more bytes)\n") {
+		t.Errorf("%d bytes of a 3 MiB entry kept, ending %q", len(got), got[len(got)-30:])
+	}
+	if in := strings.Repeat("a", maxEntry-1) + "\n"; string(scrub([]byte(in))) != in {
+		t.Error("an entry within the limit was cut")
 	}
 }

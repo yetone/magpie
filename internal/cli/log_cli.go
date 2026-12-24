@@ -17,9 +17,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/applog"
 	"github.com/yetone/magpie/internal/daemon"
+	"github.com/yetone/magpie/internal/termsafe"
 	"github.com/yetone/magpie/internal/tui"
 )
 
@@ -66,7 +68,7 @@ func logCmd(args []string) error {
 		if lines < 0 {
 			lines = 100
 		}
-		return tailLog(os.Stdout, path, lines, follow, nil)
+		return tailLog(&toTerminal{w: os.Stdout}, path, lines, follow, nil)
 	}
 	fmt.Print(logsHere(path))
 	return nil
@@ -97,6 +99,33 @@ func logsHere(path string) string {
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// toTerminal writes a log to w without its control characters
+// (termsafe.Text): applog drops them from what magpie logs, but a log from
+// before it did, and a crash's trace, which the runtime writes, can quote a
+// vendor's. A character split between two writes goes with the second.
+type toTerminal struct {
+	w    io.Writer
+	rest []byte
+}
+
+func (t *toTerminal) Write(p []byte) (int, error) {
+	b := append(t.rest, p...)
+	end := len(b)
+	for n := 1; n < utf8.UTFMax && n <= len(b); n++ {
+		if utf8.RuneStart(b[len(b)-n]) {
+			if !utf8.FullRune(b[len(b)-n:]) {
+				end -= n
+			}
+			break
+		}
+	}
+	t.rest = bytes.Clone(b[end:])
+	if _, err := io.WriteString(t.w, termsafe.Text(string(b[:end]))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // tailLog writes the last n lines of the log at path to w, then, with
