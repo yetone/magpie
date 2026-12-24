@@ -708,7 +708,11 @@ func refuseMalware(ctx context.Context, spec string) (vouched *distTarball, err 
 		return nil, nil
 	}
 	if !checkedVersion(want) {
-		v, err := NPMLatest(ctx, name)
+		// its own time: an npm that takes the ask and never answers would
+		// have all of the install's, and Bun none
+		lctx, cancel := context.WithTimeout(ctx, checkEach)
+		v, err := NPMLatest(lctx, name)
+		cancel()
 		if err != nil || !checkedVersion(v) {
 			// what Bun installs is checked after it
 			return nil, nil

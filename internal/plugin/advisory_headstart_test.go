@@ -203,3 +203,30 @@ func TestFailedConnectionIsTriedOnceMore(t *testing.T) {
 		})
 	}
 }
+
+// npm's newest, which an install at a tag asks before the malware check,
+// has its own time: with an npm that never answers the install goes on to
+// Bun, and what Bun picks is checked after it.
+func TestSilentNPMsNewestIsNotWaitedForWithTheInstall(t *testing.T) {
+	depsSandbox(t, nil, `{"plugins":[]}`)
+	serveAdvisories(t)
+	over := make(chan struct{})
+	fakeNPM(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-over:
+		}
+	})
+	t.Cleanup(func() { close(over) })
+	each := checkEach
+	checkEach = 50 * time.Millisecond
+	t.Cleanup(func() { checkEach = each })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := refuseMalware(ctx, "magpie-x@latest"); err != nil {
+		t.Errorf("refused: %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Error("npm had the whole of the install's time")
+	}
+}
