@@ -81,6 +81,7 @@ func goFreeServer(t *testing.T, models, serves []string, zenStatus int, zenRefus
 func goClaudeAsk(s *Server, model string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
 		`{"model":"`+model+`","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}],`+claudeTools+`}`))
+	req.RemoteAddr = "127.0.0.1:51000" // an agent on this computer
 	req.Header.Set("anthropic-version", "2023-06-01")
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)

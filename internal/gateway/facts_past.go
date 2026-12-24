@@ -362,7 +362,7 @@ func (f *factsRead) read(msgs []Message, answered bool) {
 		turn.add(n, m)
 	}
 	f.turn, f.within = turn.turn, turn.within
-	place := placeSaid{f.dir, f.git}
+	place := placeSaid{dir: f.dir, git: f.git}
 	place.read(msgs)
 	f.dir, f.git = place.dir, place.git
 }
@@ -413,7 +413,7 @@ func (t *factsTalk) last(past *factsRead, el []byte) (bodyFacts, bool) {
 		return bodyFacts{}, false // whose last message is among those known
 	}
 	var place placeSaid
-	place.look(req.System, callerForms)
+	place.look(req.System, true)
 	now := *past
 	if now.dir == "" {
 		now.dir, now.git = place.dir, place.git

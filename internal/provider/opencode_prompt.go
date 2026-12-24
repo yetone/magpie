@@ -40,6 +40,10 @@ func OpenCodeHasPrompt(system string) bool {
 // opencode-go's when p asks it at Go (OpenCodeProviderID), by its id when
 // neither lists it; the date is as JavaScript's toDateString writes it.
 func (p Provider) OpenCodePrompt(model, dir string, now time.Time) string {
+	return p.openCodePrompt(model, OpenCodeEnvironment(dir), now)
+}
+
+func (p Provider) openCodePrompt(model, env string, now time.Time) string {
 	pid := p.OpenCodeProviderID(model)
 	name := model
 	if m, ok := openCodeModel(pid, model); ok && m.Name != "" {
@@ -50,7 +54,7 @@ func (p Provider) OpenCodePrompt(model, dir string, now time.Time) string {
 		"{{PROVIDER_ID}}", pid,
 		"{{MODEL_ID}}", model,
 		"{{DATE}}", now.Format("Mon Jan 02 2006"),
-		"{{ENV}}", OpenCodeEnvironment(dir),
+		"{{ENV}}", env,
 	).Replace(strings.TrimRight(openCodePromptTemplate, "\n"))
 }
 

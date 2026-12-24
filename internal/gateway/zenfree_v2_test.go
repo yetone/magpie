@@ -105,6 +105,7 @@ func TestZenFreeAsOpenCode244(t *testing.T) {
 	} {
 		got = nil
 		req := httptest.NewRequest("POST", c.path, strings.NewReader(c.body))
+		req.RemoteAddr = "127.0.0.1:51000" // an agent here
 		req.Header.Set("Content-Type", "application/json")
 		if c.as != nil {
 			c.as(req)

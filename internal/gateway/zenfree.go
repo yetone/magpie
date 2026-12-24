@@ -53,7 +53,8 @@ import (
 //     prompt (zenPrompt): its harness prompt, the model it runs, its Code
 //     Mode catalog, skills, the date and its environment block, for the
 //     folder the agent says it works in (the home folder when it says
-//     none), unless the prompt is OpenCode's already;
+//     none; an agent on another computer's own folder and system,
+//     provider.OpenCodePlace), unless the prompt is OpenCode's already;
 //   - on Chat, the body goes with max_completion_tokens, OpenCode's
 //     output limit when the client named none, and its members in
 //     OpenCode's order (openCodeChatBody).
@@ -204,9 +205,10 @@ func zenSpaced(s string) string {
 // (provider.OpenCodePrompt) in front of r's system prompt, for the folder
 // the agent says it works in (the home folder when it says none), as
 // OpenCode opens every request with it, and a user's instructions after
-// it. A request whose system prompt is OpenCode's already (OpenCode's own,
-// through magpie) is left as it came.
-func zenPrompt(r *Request, p provider.Provider, model string) {
+// it. A request from another computer (elsewhere) is always told its own
+// folder and system (provider.OpenCodePlace). A request whose system prompt
+// is OpenCode's already (OpenCode's own, through magpie) is left as it came.
+func zenPrompt(r *Request, p provider.Provider, model string, elsewhere bool) {
 	if provider.OpenCodeHasPrompt(r.System) {
 		return
 	}
@@ -220,7 +222,12 @@ func zenPrompt(r *Request, p provider.Provider, model string) {
 			}
 		}
 	}
-	prompt := p.OpenCodePrompt(model, openCodeDir(workDir(r)), time.Now())
+	var prompt string
+	if elsewhere {
+		prompt = p.OpenCodePromptAt(model, workPlaceElsewhere(r), time.Now())
+	} else {
+		prompt = p.OpenCodePrompt(model, openCodeDir(workDir(r)), time.Now())
+	}
 	if r.System == "" {
 		r.System = prompt
 	} else {

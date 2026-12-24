@@ -162,6 +162,10 @@ const OpenCodeAnonymousKey = "public"
 // requests for the gateway's cache: OpenCode's child shares its parent's
 // (packages/core/src/session/affinity.ts).
 func OpenCodeClient(h http.Header, session, parent, dir string) {
+	openCodeClient(h, session, parent, OpenCodeProject(dir))
+}
+
+func openCodeClient(h http.Header, session, parent, project string) {
 	pid := ""
 	if parent != "" && parent != session {
 		pid = openCodeSession(parent) // first, as the parent was made first
@@ -181,7 +185,7 @@ func OpenCodeClient(h http.Header, session, parent, dir string) {
 	h.Set("b3", b3)
 	h.Set("traceparent", traceparent)
 	h.Set("x-opencode-client", "cli")
-	h.Set("x-opencode-project", OpenCodeProject(dir))
+	h.Set("x-opencode-project", project)
 	h.Set("x-opencode-session-id", id)
 	for _, k := range []string{"x-opencode-session", "x-session-affinity", "x-session-id"} {
 		h.Set(k, affinity)
@@ -436,6 +440,10 @@ func OpenCodeEnvironment(dir string) string {
 	if real, err := filepath.EvalSymlinks(tmp); err == nil {
 		tmp = real
 	}
+	return openCodeEnvironment(dir, workspace, git, platform, filepath.Join(tmp, "opencode"))
+}
+
+func openCodeEnvironment(dir, workspace, git, platform, tmp string) string {
 	return strings.Join([]string{
 		"Here is some useful information about the environment you are running in:",
 		"<env>",
@@ -443,7 +451,7 @@ func OpenCodeEnvironment(dir string) string {
 		"  Workspace root folder: " + workspace,
 		"  Is directory a git repo: " + git,
 		"  Platform: " + platform,
-		"  Prefer " + filepath.Join(tmp, "opencode") + " over generic system temporary directories such as /tmp; it is pre-created and approved for external access.",
+		"  Prefer " + tmp + " over generic system temporary directories such as /tmp; it is pre-created and approved for external access.",
 		"</env>",
 	}, "\n")
 }
