@@ -45,6 +45,14 @@ function artifactsPage() {
     catch { return Math.round(val) + " " + unit; }
   };
 
+  // a's shared link as it goes to someone: the page's title, then the
+  // address, on one line (GeorgeGogoC on X); the address alone for a page
+  // without one, which is "Untitled" (store.go). shell.js has the same.
+  const titled = (a, url) => {
+    const name = String(a.title || "").replace(/\s+/g, " ").trim();
+    return name && name !== "Untitled" ? name + " " + url : url;
+  };
+
   // who made a version: its agent, or the page itself (artifact.publish)
   const by = (v) => (v.agent === "page" ? t("Saved from the page") : v.agentName || v.agent);
 
@@ -258,7 +266,7 @@ function artifactsPage() {
         { name: "Move to folder…", icon: FOLDER, run: () => moveFolder(a) },
         { name: "Duplicate", icon: COPY_ICON, run: () => duplicate(a) },
       );
-      if (a.shared) acts.push({ name: "Open shared page", icon: LINK, sep: true, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(a.shared, t("Shared link")) }, { name: "Manage access…", icon: EDIT, run: () => openAccessDialog(a) }, { name: "Stop sharing", icon: UNLINK, run: () => unshare(a) });
+      if (a.shared) acts.push({ name: "Open shared page", icon: LINK, sep: true, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(titled(a, a.shared), t("Shared link")) }, { name: "Manage access…", icon: EDIT, run: () => openAccessDialog(a) }, { name: "Stop sharing", icon: UNLINK, run: () => unshare(a) });
       else acts.push({ name: "Share…", icon: LINK, sep: true, run: () => share(a) });
       acts.push(
         { name: "Storage & data…", icon: DB, sep: true, run: () => openStorageDialog(a) },
@@ -294,7 +302,7 @@ function artifactsPage() {
       const r = await api("artifacts/share", { id: a.id });
       a.shared = r.url;
       draw();
-      await copy(r.url, t("Shared link"));
+      await copy(titled(a, r.url), t("Shared link"));
     } catch (e) { statusErr(e); }
   }
 
@@ -418,7 +426,7 @@ function artifactsPage() {
       mkLink.onclick = async () => {
         try {
           const lk = await api("artifacts/share-access", { id: a.id, action: "invite_link", inviteRole, maxUses: 1 });
-          if (lk?.url) await copy(lk.url, t("Invite link copied"));
+          if (lk?.url) await copy(titled(a, lk.url), t("Invite link copied"));
           await loadAccess();
         } catch (e) { statusErr(e); }
       };

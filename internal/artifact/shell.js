@@ -3856,9 +3856,16 @@
     }
     return w.then(function () { return true; }, function () { return false; });
   }
+  // titled is the shared link as it goes to someone: the page's title, then
+  // the address, on one line (GeorgeGogoC on X). A page without a title is
+  // "Untitled" (store.go), and its address goes alone.
+  function titled(url) {
+    var name = String(C.title || "").replace(/\s+/g, " ").trim();
+    return name && name !== "Untitled" ? name + " " + url : url;
+  }
   function inviteCopy(yes) {
     yes.disabled = true;
-    var on = shellAPI("invite-on").then(function (r) { setInvite(r); return r.url; }), copied = copyText(on);
+    var on = shellAPI("invite-on").then(function (r) { setInvite(r); return titled(r.url); }), copied = copyText(on);
     on.then(function () {
       fetchList("pull");
       return copied;
@@ -3918,7 +3925,7 @@
       if (!invite.on || held) m.appendChild(el("div", "msep"));
       m.appendChild(menuItem("link", t("Copy link"), function () {
         var u = invite.url;
-        copyText(u).then(function (ok) { flash(ok ? t("Link copied") : u); });
+        copyText(titled(u)).then(function (ok) { flash(ok ? t("Link copied") : u); });
       }));
       if (invite.on) m.appendChild(menuItem("commentOff", t("Stop comments"), function () {
         shellAPI("invite-off").then(function (r) { setInvite(r); load(); }, function (e) { flash(e.message); });

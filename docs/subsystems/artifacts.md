@@ -1228,7 +1228,11 @@ menu to open one, installs it as an app ([Install as app](#install-as-app)), sha
 is copied) or copies the shared link and stops sharing it, and deletes it
 after asking. `POST /api/artifacts/share {id}` answers `{url, version}`
 and `POST /api/artifacts/unshare {id}` takes the link down; the list
-carries `shared` and `sharedVersion`. A find field shows once there are 8 or more. With
+carries `shared` and `sharedVersion`. A shared link is copied as it is
+sent to someone, here and from the viewer's invite menu: the page's title,
+a space and the address on one line (`titled`), the address alone for a
+page without a title. This computer's own address is copied bare, and
+`magpie artifacts share` prints the bare address. A find field shows once there are 8 or more. With
 none yet, the page says what one is, offers three things to ask an agent
 for in plain words (a click copies one; only its glyph turns to a
 check), and names

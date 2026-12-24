@@ -46,6 +46,9 @@ const words = {
     share: "Teilen …", shareGo: "Teilen", shared: "Geteilt", copyShared: "Geteilten Link kopieren", openShared: "Geteilte Seite öffnen", manageAccess: "Zugriff verwalten…", stop: "Nicht mehr teilen", ask: "Mach aus den Git-Commits dieser Woche einen einseitigen Bericht mit Diagramm", can: "Agents, die eines erstellen können: ", turnOn: "In der Bibliothek einschalten", manage: "Verwalten", many: "25 Agents können eines erstellen" },
 };
 const LINK = "https://magpieusercontent.com/a/abcdefghijklmnop";
+// what a title is in front of the link it is sent with; none is no words
+const long = "长".repeat(199) + "…"; // as long as the store keeps one
+const TITLES = [[" Quarterly\n report,\r\n\tsecond\u2028draft ", "Quarterly report, second draft "], [long, long + " "], ["", ""], [" \n ", ""], ["Untitled", ""]];
 
 function serve(lang, web, got, list, off, artifactWebBase) {
   return async (route) => {
@@ -125,6 +128,32 @@ async function openPage(browser, { lang, web, width, items, off = [], agents, ho
 
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a shared link is copied with the title in front, this computer's own without`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const [title, front] of TITLES) {
+      const said = JSON.stringify(title.slice(0, 30));
+      const { context, page, errors, got } = await openPage(browser, { lang: "en", web: false, width: 1000, items: [{ ...artifacts[0], title }] });
+      const pick = async (name) => {
+        await page.locator("#view-artifacts .art-more").click();
+        await page.locator(".row-menu .rm-item", { hasText: name }).click();
+      };
+      const copied = async (n) => { await until(() => got.copied.length >= n); return got.copied; };
+      await pick(words.en.copy);
+      assert.deepEqual(await copied(1), [at(A)], `${said}: Copy link`);
+      await pick(words.en.share);
+      await page.locator("dialog.action-confirm button.primary", { hasText: words.en.shareGo }).click();
+      assert.deepEqual((await copied(2)).slice(1), [front + LINK], `${said}: Share…`);
+      await pick(words.en.copyShared);
+      assert.deepEqual((await copied(3)).slice(2), [front + LINK], `${said}: Copy shared link`);
+      await pick(words.en.manageAccess);
+      await page.locator("dialog.art-access-dlg .art-qbtn", { hasText: "Create invite link" }).click();
+      assert.deepEqual((await copied(4)).slice(3), [front + LINK + "#invite=tok1"], `${said}: Create invite link`);
+      assert.deepEqual(errors, [], said);
+      await context.close();
+    }
+  });
+
   for (const lang of Object.keys(words)) {
     const w = words[lang];
     test(`${engine} ${lang}: Artifacts lists, opens, copies, opens a version and deletes`, async (t) => {
@@ -239,13 +268,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await dialog.locator("button.primary", { hasText: w.shareGo }).click();
         await until(() => got.copied.length);
         assert.deepEqual(got.shared, [A], where);
-        assert.deepEqual(got.copied, [LINK], `${where}: the shared link is copied`);
+        assert.deepEqual(got.copied, ["Quarterly report " + LINK], `${where}: the shared link is copied, the title in front`);
         assert.ok((await row.locator(".sub").textContent()).includes(w.shared), `${where}: the row says it is shared`);
         await row.locator(".art-more").click();
         assert.equal(await item(w.share).count(), 0, `${where}: Share… on a shared one`);
         await item(w.copyShared).click();
         await until(() => got.copied.length >= 2);
-        assert.deepEqual(got.copied, [LINK, LINK], where);
+        assert.deepEqual(got.copied, ["Quarterly report " + LINK, "Quarterly report " + LINK], where);
         // the owner opens the shared page with a one-time code
         await row.locator(".art-more").click();
         await item(w.openShared).click();

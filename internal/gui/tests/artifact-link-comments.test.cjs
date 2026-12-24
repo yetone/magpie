@@ -48,7 +48,7 @@ const theirs = (id, name, text, more = {}) => ({
 });
 
 // can: the site takes comments; on: the link does; up: there is a link
-async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true, up = on, failed = false, at = now, theme, visitorAgent, held = 0, files = [] } = {}) {
+async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true, up = on, failed = false, at = now, theme, visitorAgent, held = 0, files = [], title = "Autumn plan" } = {}) {
   const streams = new Set(), calls = [];
   const state = { threads, can, on, up, failed, at, refuse: "", visitorAgent, held, files, sum: "s1" };
   const link = "https://" + HOST + "/a/aaaaaaaaaaaaaaaa";
@@ -58,7 +58,7 @@ async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true,
     const json = (status, v) => { res.writeHead(status, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }); res.end(JSON.stringify(v)); };
     if (p === "/a/x/") {
       if (req.headers["sec-fetch-dest"] === "document") {
-        const { html, nonce } = shellPage({ api, token: "stok", id: "x", title: "Autumn plan", src: "/a/x/", version: 1, pinned: false, origin: "http://" + req.headers.host, lang, base: "/a/" });
+        const { html, nonce } = shellPage({ api, token: "stok", id: "x", title, src: "/a/x/", version: 1, pinned: false, origin: "http://" + req.headers.host, lang, base: "/a/" });
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": shellCSP(nonce), "Cache-Control": "no-store" });
         return res.end(theme ? html.replace("<html>", `<html data-theme="${theme}">`) : html);
       }
@@ -128,6 +128,16 @@ async function open(t, engine, opts = {}) {
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
+  // __copied: what went to the clipboard, which is this computer's own and
+  // isn't touched
+  if (opts.copies) await page.addInitScript(() => {
+    if (window !== top) return;
+    window.__copied = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (s) => { window.__copied.push(s); },
+      write: async ([item]) => { window.__copied.push(await (await item.getType("text/plain")).text()); },
+    } });
+  });
   await page.goto(site.origin + "/a/x/");
   await page.waitForSelector(".bar");
   await site.connected();
@@ -188,7 +198,35 @@ const LANGS = {
   ko: ["댓글 초대", "방문자", "다시 시도", "방문자"],
 };
 
+// what a title is in front of the link it is sent with; none is no words
+const long = "长".repeat(199) + "…"; // as long as the store keeps one
+const TITLES = [["Autumn plan", "Autumn plan "], [" Autumn\n plan,\r\n\tsecond\u2028draft ", "Autumn plan, second draft "], [long, long + " "], ["", ""], [" \n ", ""], ["Untitled", ""]];
+
 for (const engine of ENGINES) {
+  test(`the shared link is copied with the page's title in front (${engine})`, async (t) => {
+    for (const [title, front] of TITLES) {
+      const { site, page, errors } = await open(t, engine, { on: false, copies: true, title, threads: [own("mine", "Shorter")] });
+      const said = JSON.stringify(title.slice(0, 30));
+      const line = front + "https://" + HOST + "/a/aaaaaaaaaaaaaaaa";
+      const copied = async (n) => { await page.waitForFunction((n) => window.__copied.length >= n, n); return page.evaluate(() => window.__copied); };
+      await page.locator(".bar .inv").click();
+      await page.locator(".inv-ask .btn").click();
+      assert.deepEqual(await copied(1), [line], said + ": Invite and copy link");
+      await page.waitForSelector(".bar .inv.live");
+      await page.waitForFunction(() => !document.querySelector(".inv-menu"));
+      await page.locator(".bar .inv").click();
+      await page.locator(".inv-menu .mi", { hasText: "Copy link" }).click();
+      assert.deepEqual(await copied(2), [line, line], said + ": Copy link");
+      // a comment's link is this computer's own, and goes as it is
+      await openList(page);
+      await page.locator(".drawer .item", { hasText: "Shorter" }).click();
+      await card(page).getByRole("button", { name: "Copy comment link" }).click();
+      assert.equal((await copied(3))[2], site.origin + "/a/x/#comment=mine", said + ": Copy comment link");
+      assert.deepEqual(errors, []);
+      await page.context().browser().close();
+    }
+  });
+
   test(`the owner invites, stops comments and stops sharing (${engine})`, async (t) => {
     const { site, page, errors } = await open(t, engine, { on: false });
     const b = page.locator(".bar .inv");
