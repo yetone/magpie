@@ -59,6 +59,7 @@ const words = {
   de: { isNot: "≠", agentNot: "Agent ist nicht", contains: "enthält", sub: "von einem Subagent", matches: "passt auf", startsWith: "beginnt mit" },
 };
 const EDIT = { en: "Edit", zh: "编辑", "zh-TW": "編輯", ja: "編集", de: "Bearbeiten" };
+const FILTER = { en: "Filter…", zh: "筛选…", "zh-TW": "篩選…", ja: "絞り込み…", de: "Filtern…" };
 
 function serve(lang, posts, rules) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }, { id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -151,6 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // tokens: ≥ as before, < picked from the app's menu
       await press(page, r1.locator(".rt-cond.tk .rt-op"), true);
       assert.equal(await page.locator("select").count(), 0, "the app menu, not a native select");
+      assert.equal(await page.locator("#q").getAttribute("placeholder"), FILTER[lang], "its filter, with no name of ours in it");
       assert.equal(await page.locator("#list li").count(), 4);
       await pick(page, w.lt);
       assert.equal(await r1.locator(".rt-cond.tk .rt-op").textContent(), "<");

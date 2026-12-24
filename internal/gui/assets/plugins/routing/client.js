@@ -13949,7 +13949,8 @@ function routingPage(part) {
     // members, in order: the first is what an agent is told the model can do.
     // More are picked with the model picker the agents use.
     const infoOf = (id) => g?.memberInfo?.find((x) => x.id === id);
-    const pickFrom = (label, anchor, ev, options, onPick, value = "") => openPicker({ id: "", name: "", fields: [] }, { key: "rule", label, value, menu: true, options, onPick }, anchor, ev);
+    // label is what is picked, said in the filter; "" says only that it filters
+    const pickFrom = (label, anchor, ev, options, onPick, value = "") => openPicker({ id: "", name: "", fields: [] }, { key: "rule", label, placeholder: label ? "" : t("Filter…"), value, menu: true, options, onPick }, anchor, ev);
     // the agents magpie heard from in the last 30 days that it doesn't
     // know, by the names the gateway gave them (usage.AgentOf), asked for
     // once while the editor is open; none when usage can't be read
@@ -14619,7 +14620,7 @@ function routingPage(part) {
       b.type = "button";
       b.append(el("span", "", t(REDACT[d.redact] || REDACT[""])));
       b.setAttribute("aria-label", `${t("Masking")}: ${b.textContent}`);
-      b.onclick = (ev) => pickFrom("masking", b, ev, Object.entries(REDACT).map(([value, label]) => ({ value, label: t(label), note: d.redact === value ? "✓" : "" })), (v) => {
+      b.onclick = (ev) => pickFrom("", b, ev, Object.entries(REDACT).map(([value, label]) => ({ value, label: t(label), note: d.redact === value ? "✓" : "" })), (v) => {
         d.redact = v === "on" || v === "off" ? v : "";
         gEdit.masked = true;
         drawRedact();
@@ -15021,7 +15022,7 @@ function routingPage(part) {
       if (on) b.append(memberIcon(on));
       b.append(el("span", "", on ? memberName(on) : t("Off")));
       b.setAttribute("aria-label", `${t("Review")}: ${b.textContent}`);
-      b.onclick = (ev) => pickFrom("review", b, ev, [{ value: "", label: t("Off"), note: on ? "" : "✓" }, ...d.members.map((id) => ({ value: id, label: memberName(id), note: on === id ? "✓" : "" }))], (v) => {
+      b.onclick = (ev) => pickFrom("", b, ev, [{ value: "", label: t("Off"), note: on ? "" : "✓" }, ...d.members.map((id) => ({ value: id, label: memberName(id), note: on === id ? "✓" : "" }))], (v) => {
         d.review = d.members.includes(v) ? v : "";
         drawReview();
       }, on);
@@ -15215,7 +15216,7 @@ function routingPage(part) {
           const b = el("button", "rt-op", text);
           b.type = "button";
           b.setAttribute("aria-haspopup", "menu");
-          b.onclick = (ev) => { ev.stopPropagation(); pickFrom("rule-op", b, ev, options, onPick, value()); };
+          b.onclick = (ev) => { ev.stopPropagation(); pickFrom("", b, ev, options, onPick, value()); };
           return b;
         };
         // a set condition in its pill, and the × that takes it off
@@ -15404,7 +15405,7 @@ function routingPage(part) {
           const ao = el("button", "rt-cond on rt-aop", t(notOf() === "not" ? "agent is none of" : "agent is one of"));
           ao.type = "button";
           ao.setAttribute("aria-haspopup", "menu");
-          ao.onclick = (ev) => { ev.stopPropagation(); pickFrom("rule-op", ao, ev, [
+          ao.onclick = (ev) => { ev.stopPropagation(); pickFrom("", ao, ev, [
             { value: "is", label: t("agent is one of") }, { value: "not", label: t("agent is none of") },
           ], (op) => {
             const xs = [...listed()];
@@ -15450,7 +15451,7 @@ function routingPage(part) {
           const sb = el("button", "rt-cond on rt-sub", name());
           sb.type = "button";
           sb.title = t("Claude Code and Codex say when a subagent sends a turn; any other agent's turns count as not a subagent's");
-          sb.onclick = (ev) => pickFrom("rule-op", sb, ev, [
+          sb.onclick = (ev) => pickFrom("", sb, ev, [
             { value: "is", label: t("sent by a subagent") }, { value: "not", label: t("not sent by a subagent"), note: t("the lead, or an agent that doesn't say") },
           ], (v) => { sc.op = v; sb.textContent = name(); warn(); }, sc.op);
           wrap("subagent", sb);
@@ -15465,7 +15466,7 @@ function routingPage(part) {
           const rb = el("button", "rt-cond on rt-sub", name());
           rb.type = "button";
           rb.title = t("A member turned this conversation away for its content (a safety filter) in the last 6 hours");
-          rb.onclick = (ev) => pickFrom("rule-op", rb, ev, [
+          rb.onclick = (ev) => pickFrom("", rb, ev, [
             { value: "is", label: t("refused earlier in this conversation") }, { value: "not", label: t("not refused earlier in this conversation") },
           ], (v) => { rc.op = v; rb.textContent = name(); warn(); }, rc.op);
           wrap("refused", rb);
@@ -15720,7 +15721,7 @@ function routingPage(part) {
         };
         if (r.pause) {
           const act = el("button", "rt-cond rt-act on", t("pause"));
-          act.onclick = (ev) => pickFrom("action", act, ev, [
+          act.onclick = (ev) => pickFrom("", act, ev, [
             { value: "send", label: t("send to"), note: t("goes first; the others stay behind it") },
             { value: "pause", label: t("pause"), note: t("left out of the group: not tried, not a fallback") },
           ], setAct, "pause");
