@@ -4686,10 +4686,12 @@ the client reads the values. A result with a value of a kind set to block is
 replaced by a note (`lateHeldBack`); a description with one ends the request
 as the user's own words would, and a group goes on to a member that sees the
 picture itself. A request another magpie masked (`maskedBefore`) goes on as
-it came, with what is added here masked, and put back, here. What is masked
-in advice, findings and pages isn't in the Masking record, and a placeholder
-from them that the model writes back nearly right stays as it wrote it: only
-the request's own are given to the writer (`toldGiven`).
+it came, with what is added here masked, and put back, here. Only what is
+masked in a single model's image descriptions is in the Masking record: that
+of a group's, of a request asked again after its model refused the image, and
+of advice, findings and pages isn't. A placeholder added late that the model
+writes back nearly right stays as it wrote it: only the request's own are
+given to the writer (`toldGiven`).
 (`TestAdviceStaysMasked`, `TestSearchFindings…`, `TestFetchedPageStaysMasked`,
 `TestDescribedImage…`, `TestClaudeRunToolAnswersStayMasked`,
 `TestClaudeRunSearchAndAdviceStayMasked`.)
