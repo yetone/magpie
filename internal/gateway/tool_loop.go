@@ -201,6 +201,28 @@ func tailOfIn(from provider.Protocol, body []byte, keep int, bare bool) (_ []byt
 	if !list.IsArray() || list.Index <= 0 {
 		return body, true
 	}
+	head, rest := body[:list.Index], body[list.Index+len(list.Raw):]
+	if bare {
+		head, rest = append(append([]byte(`{"`), conversationKey[from]...), `":`...), []byte("}")
+	}
+	talk := body[list.Index : list.Index+len(list.Raw)]
+	if ends, ok := talkEndsOf(talk); ok {
+		n := ends.len()
+		if n <= keep {
+			return body, true
+		}
+		out := make([]byte, 0, len(head)+len(talk)-ends.at(n-keep-1)+2+len(rest))
+		out = append(append(out, head...), '[')
+		ends.each(talk, n-keep, func(el []byte) bool {
+			if out[len(out)-1] != '[' {
+				out = append(out, ',')
+			}
+			out = append(out, el...)
+			return true
+		})
+		out = append(out, ']')
+		return append(out, rest...), false
+	}
 	// the newest tailItems items, in a ring: a list of every item was
 	// some 90 KB a 1,000-item Codex input, made on every agent turn
 	type item struct {
@@ -219,10 +241,6 @@ func tailOfIn(from provider.Protocol, body []byte, keep int, bare bool) (_ []byt
 	}
 	first, last := ring[n%keep], ring[(n-1)%keep]
 	items := last.index + len(last.raw) - first.index + 2
-	head, rest := body[:list.Index], body[list.Index+len(list.Raw):]
-	if bare {
-		head, rest = append(append([]byte(`{"`), conversationKey[from]...), `":`...), []byte("}")
-	}
 	// a slice made to its size, not a bytes.Buffer: under -race the
 	// Buffer's Grow allocates its slice twice
 	out := make([]byte, 0, len(head)+items+len(rest))

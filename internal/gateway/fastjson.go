@@ -168,10 +168,7 @@ type heldLong struct {
 	valid   bool
 	members []memberSpan
 	seen    *bodySeen // for holdBodyScoped's pre: what is known of it already
-	// past is what is known of the first part of its conversation, which
-	// starts at list in the body; nil when nothing is
-	past *bodyPast
-	list int
+	talkRead
 }
 
 // heldBodiesMost bounds heldBodies: a body past it is decoded with copies, as
@@ -224,7 +221,7 @@ func holdBodyScoped(body []byte, pre *heldLong) func() {
 		if heldBodies.long == nil {
 			heldBodies.long = map[*byte]heldLong{}
 		}
-		heldBodies.long[key] = heldLong{n: pre.n, valid: pre.valid, members: pre.members}
+		heldBodies.long[key] = heldLong{n: pre.n, valid: pre.valid, members: pre.members, talkRead: pre.talkRead}
 		if pre.seen != nil {
 			seen = pre.seen
 		}
@@ -812,6 +809,10 @@ func eachElement(arr []byte, f func(el []byte) bool) {
 	if len(arr) == 0 || arr[0] != '[' {
 		return
 	}
+	if ends, ok := talkEndsOf(arr); ok {
+		ends.each(arr, 0, f)
+		return
+	}
 	i := skipJSONSpace(arr, 1)
 	if arr[i] == ']' {
 		return
@@ -1319,7 +1320,7 @@ func heldLongOf(data []byte) (heldLong, bool) {
 	if f := validScanned.Load(); f != nil {
 		(*f)(data)
 	}
-	if e.valid, e.members, e.list, e.past = checkTop(data); e.members != nil {
+	if e.valid, e.members, e.talkRead = checkTop(data); e.members != nil {
 		if f := topSplit.Load(); f != nil {
 			(*f)(data)
 		}

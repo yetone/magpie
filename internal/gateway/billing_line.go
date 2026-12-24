@@ -208,8 +208,7 @@ func modelWithCuts(body []byte, lead int, members []memberSpan, model memberSpan
 	for i, e := range edits {
 		done[i] = bodyEdit{at: lead + e.at, old: e.n, now: len(e.to)}
 	}
-	seen := seenAfter(body, out, done[:len(edits)]...)
-	return out, &heldLong{n: len(out), valid: true, members: shifted, seen: seen}, true
+	return out, longAfter(body, out, shifted, done[:len(edits)]...), true
 }
 
 // billingCut is the first system member of raw, a long body's object, and

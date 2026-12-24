@@ -66,10 +66,9 @@ func clientToolUseIDs(body []byte) *heldIDs {
 	// which of their blocks, need reading
 	escaped := mayEscapeASCII(body)
 	kinds := cursorIn(msgs, bytesStr(toolUseType))
-	for mi := skipJSONSpace(msgs, 1); mi < len(msgs) && msgs[mi] != ']'; {
-		ms := mi
-		mi = skipJSONValue(msgs, mi)
-		el := msgs[ms:mi]
+	eachElement(msgs, func(el []byte) bool {
+		ms := startIn(msgs, el)
+		mi := ms + len(el)
 		if len(el) > 0 && el[0] == '{' && (escaped || kinds.in(ms, mi)) {
 			if content, ok := memberOf(el, "content"); ok && len(content) > 0 && content[0] == '[' {
 				at := startIn(msgs, content)
@@ -119,12 +118,8 @@ func clientToolUseIDs(body []byte) *heldIDs {
 				}
 			}
 		}
-		mi = skipJSONSpace(msgs, mi)
-		if mi >= len(msgs) || msgs[mi] != ',' {
-			break
-		}
-		mi = skipJSONSpace(msgs, mi+1)
-	}
+		return true
+	})
 	return seen
 }
 

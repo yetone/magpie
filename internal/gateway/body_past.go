@@ -3,6 +3,8 @@ package gateway
 import (
 	"bytes"
 	"maps"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -22,6 +24,7 @@ type bodyPast struct {
 	n       int     // how many bytes that is
 	words   wordSet // of the words that lie in them
 	escapes bool    // escapesASCII of them
+	ends    []int32 // where its elements end (talkEnds), nil for too many
 
 	mu sync.Mutex
 	// at is where in them a needle or a member (bodyHasValue) is first, or
@@ -54,38 +57,37 @@ func talkKey(name []byte) bool {
 // checkTop is jsonCheck of data and, of an object, where its members are
 // (memberSpan), in one pass. Its conversation starts at data[list] when
 // past, what is known of it, isn't nil; that much of it isn't read again.
-func checkTop(data []byte) (valid bool, members []memberSpan, list int, past *bodyPast) {
+func checkTop(data []byte) (valid bool, members []memberSpan, talk talkRead) {
 	at := skipJSONSpace(data, 0)
 	if at == len(data) || data[at] != '{' {
-		return jsonCheck(data), nil, 0, nil
+		return jsonCheck(data), nil, talk
 	}
 	members = []memberSpan{}
 	i := skipJSONSpace(data, at+1)
 	for more := i == len(data) || data[i] != '}'; more; {
 		if i == len(data) || data[i] != '"' {
-			return false, nil, 0, nil
+			return false, nil, talkRead{}
 		}
 		k, ok := i, false
 		if i, ok = validJSONString(data, i); !ok {
-			return false, nil, 0, nil
+			return false, nil, talkRead{}
 		}
 		k1 := i
 		if i = skipJSONSpace(data, i); i == len(data) || data[i] != ':' {
-			return false, nil, 0, nil
+			return false, nil, talkRead{}
 		}
 		v := skipJSONSpace(data, i+1)
 		if len(data)-v >= prefixMin && data[v] == '[' && talkKey(data[k:k1]) {
-			list = v
-			i, past, ok = checkTalk(data, v)
+			i, talk, ok = checkTalk(data, v)
 		} else {
 			i, ok = validJSONValue(data, v, 1)
 		}
 		if !ok {
-			return false, nil, 0, nil
+			return false, nil, talkRead{}
 		}
 		members = append(members, memberSpan{k - at, k1 - at, v - at, i - at})
 		if i = skipJSONSpace(data, i); i == len(data) {
-			return false, nil, 0, nil
+			return false, nil, talkRead{}
 		}
 		switch data[i] {
 		case ',':
@@ -93,26 +95,28 @@ func checkTop(data []byte) (valid bool, members []memberSpan, list int, past *bo
 		case '}':
 			more = false
 		default:
-			return false, nil, 0, nil
+			return false, nil, talkRead{}
 		}
 	}
 	if skipJSONSpace(data, i+1) != len(data) {
-		return false, nil, 0, nil
+		return false, nil, talkRead{}
 	}
-	return true, members, list, past
+	return true, members, talk
 }
 
 // checkTalk is validJSONValue of a body's conversation, the list at
 // data[v], and what is known of its first part, which is added to when
 // enough has come since.
-func checkTalk(data []byte, v int) (end int, past *bodyPast, ok bool) {
+func checkTalk(data []byte, v int) (end int, talk talkRead, ok bool) {
 	list := data[v:]
 	was, past := bodyPasts.find(0, list)
+	talk = talkRead{list: v, past: past, indexed: len(list) <= math.MaxInt32 && (past == nil || past.ends != nil)}
 	i := was.n // the end of an element, but for 0
 	value := i == 0
 	if value {
 		if i = skipJSONSpace(list, 1); i < len(list) && list[i] == ']' {
-			return v + i + 1, nil, true
+			talk.end = v + i + 1
+			return talk.end, talk, true
 		}
 	}
 	// where the last elements read here end, and how many were read
@@ -121,13 +125,16 @@ func checkTalk(data []byte, v int) (end int, past *bodyPast, ok bool) {
 	for {
 		if value {
 			if i, ok = validJSONValue(list, i, 2); !ok {
-				return 0, nil, false
+				return 0, talkRead{}, false
+			}
+			if talk.indexed = talk.indexed && n < endsMost; talk.indexed {
+				talk.ends = append(talk.ends, int32(i))
 			}
 			ends[n%len(ends)] = i
 			n++
 		}
 		if i = skipJSONSpace(list, i); i == len(list) || list[i] != ',' && list[i] != ']' {
-			return 0, nil, false
+			return 0, talkRead{}, false
 		}
 		if list[i] == ']' {
 			break
@@ -136,21 +143,36 @@ func checkTalk(data []byte, v int) (end int, past *bodyPast, ok bool) {
 	}
 	if count := n - prefixRest; count > 0 && prefixWorth(list, was.n, count, ends[n%len(ends)]) {
 		first := list[:ends[n%len(ends)]]
-		past = past.with(first)
-		bodyPasts.keep(prefixKeyOf(0, first), was, past)
+		var known []int32
+		if talk.indexed {
+			known, talk.ends = talk.ends[:count], talk.ends[count:]
+		}
+		talk.past = past.with(first, known)
+		talk.indexed = talk.past.ends != nil
+		bodyPasts.keep(prefixKeyOf(0, first), was, talk.past)
 	}
-	return v + i + 1, past, true
+	talk.end = v + i + 1
+	return talk.end, talk, true
 }
 
 // with is what is known of first, which goes on from the part p is of, or
 // is all new when p is nil.
-func (p *bodyPast) with(first []byte) *bodyPast {
+func (p *bodyPast) with(first []byte, ends []int32) *bodyPast {
 	next := &bodyPast{n: len(first)}
 	if p != nil {
 		next.words, next.escapes, next.wasN = p.words, p.escapes, p.n
 		p.mu.Lock()
 		next.was = maps.Clone(p.at)
 		p.mu.Unlock()
+	}
+	if len(ends) > 0 && (p == nil || p.ends != nil) {
+		var were []int32
+		if p != nil {
+			were = p.ends
+		}
+		if len(were)+len(ends) <= endsMost {
+			next.ends = slices.Concat(were, ends)
+		}
 	}
 	next.words.add(first, quoteBefore(first, next.wasN), len(first))
 	next.escapes = next.escapes || escapesASCII(first[next.wasN:])
