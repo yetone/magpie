@@ -256,6 +256,8 @@ type promptBuilder struct {
 	turn  int
 	held  bool
 	calls map[string]toolCall // call id → what was called, for its result
+	// past: the calls of the messages gone on from (goOn), never written
+	past map[string]toolCall
 	// keep: each item's text is kept too, in pieces, by part and item
 	// (itemKey), for PromptText; off when only the sizes are read
 	keep   bool
@@ -633,11 +635,17 @@ func (b *promptBuilder) splitMemory(text string) string {
 		pi          bool
 	}
 	var ss []section
-	for _, m := range contentsOf.FindAllStringSubmatchIndex(text, -1) {
-		ss = append(ss, section{at: m[0], body: m[1], path: text[m[2]:m[3]], desc: text[m[4]:m[5]]})
+	// a pattern that opens at a line's start is tried at every byte: most
+	// texts don't have its words at all, which is told at once
+	if strings.Contains(text, "Contents of ") {
+		for _, m := range contentsOf.FindAllStringSubmatchIndex(text, -1) {
+			ss = append(ss, section{at: m[0], body: m[1], path: text[m[2]:m[3]], desc: text[m[4]:m[5]]})
+		}
 	}
-	for _, m := range instructionsFrom.FindAllStringSubmatchIndex(text, -1) {
-		ss = append(ss, section{at: m[0], body: m[1], path: text[m[2]:m[3]], openCodeish: true})
+	if strings.Contains(text, "Instructions from: ") {
+		for _, m := range instructionsFrom.FindAllStringSubmatchIndex(text, -1) {
+			ss = append(ss, section{at: m[0], body: m[1], path: text[m[2]:m[3]], openCodeish: true})
+		}
 	}
 	if strings.Contains(text, piContext) {
 		for _, m := range piFile.FindAllStringSubmatchIndex(text, -1) {
@@ -720,6 +728,9 @@ func (b *promptBuilder) splitSkills(text, role string) string {
 // splitSkillsBlock takes an <available_skills> block, and the paragraph
 // leading it, out of a text.
 func (b *promptBuilder) splitSkillsBlock(text, role string) string {
+	if !strings.Contains(text, "<available_skills>") {
+		return text
+	}
 	m := skillsBlock.FindStringIndex(text)
 	if m == nil {
 		return text
@@ -954,7 +965,7 @@ func callOf(name string, input []byte) toolCall {
 
 // result adds what a tool answered: the files it read, or its output.
 func (b *promptBuilder) result(callID string, tokens int, pc PromptPiece) {
-	c, ok := b.calls[callID]
+	c, ok := b.called(callID)
 	if !ok {
 		c.name = "tool"
 	}
@@ -1135,27 +1146,34 @@ func blocksOfIn(c json.RawMessage, view bool) []rawBlock {
 
 func (b *promptBuilder) anthropic(body []byte) bool {
 	var req struct {
-		System   json.RawMessage `json:"system"`
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-		Tools []json.RawMessage `json:"tools"`
-		Model string            `json:"model"`
+		System   json.RawMessage   `json:"system"`
+		Messages json.RawMessage   `json:"messages"`
+		Tools    []json.RawMessage `json:"tools"`
+		Model    string            `json:"model"`
 	}
 	if decodeJSONView(body, &req) != nil {
 		return false
 	}
+	list, ok := promptList(req.Messages)
+	if !ok {
+		return false
+	}
 	b.from, b.model = provider.Anthropic, req.Model
+	return b.inOrder(func() { b.anthropicHead(req.System, req.Tools) },
+		list, b.anthropicMessages)
+}
+
+// anthropicHead reads what goes before the messages.
+func (b *promptBuilder) anthropicHead(system json.RawMessage, tools []json.RawMessage) {
 	view := !b.keep
-	for _, s := range blocksOfIn(req.System, view) {
+	for _, s := range blocksOfIn(system, view) {
 		if strings.HasPrefix(s.Text, "x-anthropic-billing-header") {
 			b.add(PartSystem, "billing", "", tokensOf(s.Text), txt("system", s.Text))
 			continue
 		}
 		b.systemText(s.Text, "prompt")
 	}
-	for _, t := range req.Tools {
+	for _, t := range tools {
 		var name string
 		if len(t) > 0 && t[0] == '{' {
 			if nv, ok := memberOf(t, "name"); ok && len(nv) > 2 && nv[0] == '"' {
@@ -1168,33 +1186,46 @@ func (b *promptBuilder) anthropic(body []byte) bool {
 		}
 		b.tool(name, rawTokens(t), t)
 	}
-	for _, m := range req.Messages {
-		if view && m.Role == "assistant" && b.anthropicAssistantFast(m.Role, m.Content) {
-			continue
-		}
-		if view && m.Role == "user" && b.anthropicUserResultsFast(m.Content) {
-			continue
-		}
-		bs := blocksOfIn(m.Content, view)
-		switch m.Role {
-		case "system", "developer":
-			for _, x := range bs {
-				b.systemText(x.Text, "harness")
-			}
-			continue
-		case "user":
-			// a message that answers tool calls goes on with the turn;
-			// one where the user says something begins one
-			results := slices.ContainsFunc(bs, func(x rawBlock) bool { return x.Type == "tool_result" })
-			if !results && slices.ContainsFunc(bs, func(x rawBlock) bool { return x.Type == "text" && userSays(x.Text) }) {
-				b.newTurn()
-			}
-		}
+}
+
+// anthropicMessages reads messages, one after another.
+func (b *promptBuilder) anthropicMessages(els [][]byte) bool {
+	type message struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	return eachDecoded(els, shareRaw, func(m *message) { *m = message{} }, func(m *message) bool {
+		b.anthropicMessage(m.Role, m.Content)
+		return true
+	}) == nil
+}
+
+func (b *promptBuilder) anthropicMessage(role string, content json.RawMessage) {
+	view := !b.keep
+	if view && role == "assistant" && b.anthropicAssistantFast(role, content) {
+		return
+	}
+	if view && role == "user" && b.anthropicUserResultsFast(content) {
+		return
+	}
+	bs := blocksOfIn(content, view)
+	switch role {
+	case "system", "developer":
 		for _, x := range bs {
-			b.anthropicBlock(m.Role, x)
+			b.systemText(x.Text, "harness")
+		}
+		return
+	case "user":
+		// a message that answers tool calls goes on with the turn;
+		// one where the user says something begins one
+		results := slices.ContainsFunc(bs, func(x rawBlock) bool { return x.Type == "tool_result" })
+		if !results && slices.ContainsFunc(bs, func(x rawBlock) bool { return x.Type == "text" && userSays(x.Text) }) {
+			b.newTurn()
 		}
 	}
-	return true
+	for _, x := range bs {
+		b.anthropicBlock(role, x)
+	}
 }
 
 func (b *promptBuilder) anthropicToolResultCounts(content json.RawMessage) (tokens, textBytes, textCount int, ok bool) {
@@ -1691,24 +1722,29 @@ func (b *promptBuilder) responses(body []byte) bool {
 	}
 	b.from, b.model = provider.Responses, req.Model
 	b.held = req.Previous != ""
-	var ins string
-	if decodePart(req.Instructions, &ins, shareRaw) == nil && ins != "" {
-		b.systemText(ins, "prompt")
-	}
-	for _, t := range req.Tools {
-		b.responsesTool(t)
+	head := func() {
+		var ins string
+		if decodePart(req.Instructions, &ins, shareRaw) == nil && ins != "" {
+			b.systemText(ins, "prompt")
+		}
+		for _, t := range req.Tools {
+			b.responsesTool(t)
+		}
 	}
 	var s string
 	if decodePart(req.Input, &s, shareRaw) == nil {
+		head()
 		b.newTurn()
 		b.userText(s)
 		return true
 	}
-	items, _ := inputList(req.Input)
-	for _, it := range items {
-		b.responsesItem(it)
-	}
-	return true
+	list, _ := promptList(req.Input)
+	return b.inOrder(head, list, func(els [][]byte) bool {
+		for _, it := range els {
+			b.responsesItem(it)
+		}
+		return true
+	})
 }
 
 func (b *promptBuilder) responsesTool(t json.RawMessage) {
@@ -1994,22 +2030,23 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 		return false
 	}
 	b.from, b.model = provider.Chat, req.Model
-	for _, t := range req.Tools {
-		b.responsesTool(t)
-	}
-	raw := trimJSON(req.Messages)
-	if len(raw) == 0 || string(raw) == "null" {
-		return true
-	}
-	if raw[0] != '[' {
+	list, ok := promptList(req.Messages)
+	if !ok {
 		return false
 	}
-	// one message after another where the last was (eachDecoded): the list
-	// of them was made and dropped for this one look at each
-	list := listElements(raw)
-	defer list.done()
+	return b.inOrder(func() {
+		for _, t := range req.Tools {
+			b.responsesTool(t)
+		}
+	}, list, b.chatMessages)
+}
+
+// chatMessages reads messages, one after another where the last was
+// (eachDecoded): the list of them was made and dropped for this one look at
+// each.
+func (b *promptBuilder) chatMessages(els [][]byte) bool {
 	ok := true
-	err := eachDecoded(list.els, shareRaw, func(m *chatPromptMessage) {
+	err := eachDecoded(els, shareRaw, func(m *chatPromptMessage) {
 		*m = chatPromptMessage{ToolCalls: emptied(m.ToolCalls)}
 	}, func(m *chatPromptMessage) bool {
 		ok = b.chatMessage(m)
@@ -2244,52 +2281,67 @@ func partsCounted(c json.RawMessage, images bool, parts []partCount) (_ []partCo
 // --- Gemini ---
 
 func (b *promptBuilder) gemini(body []byte) bool {
-	type gPart struct {
-		Text         string          `json:"text"`
-		Thought      bool            `json:"thought"`
-		InlineData   json.RawMessage `json:"inlineData"`
-		FileData     json.RawMessage `json:"fileData"`
-		FunctionCall *struct {
-			ID   string          `json:"id"`
-			Name string          `json:"name"`
-			Args json.RawMessage `json:"args"`
-		} `json:"functionCall"`
-		FunctionResponse *struct {
-			ID       string          `json:"id"`
-			Name     string          `json:"name"`
-			Response json.RawMessage `json:"response"`
-		} `json:"functionResponse"`
-	}
+	type gPart = geminiPromptPart
 	var req struct {
 		System *struct {
 			Parts []gPart `json:"parts"`
 		} `json:"systemInstruction"`
-		Contents []struct {
-			Role  string  `json:"role"`
-			Parts []gPart `json:"parts"`
-		} `json:"contents"`
-		Tools []struct {
+		Contents json.RawMessage `json:"contents"`
+		Tools    []struct {
 			Decls []json.RawMessage `json:"functionDeclarations"`
 		} `json:"tools"`
 	}
 	if decodeJSONView(body, &req) != nil {
 		return false
 	}
-	if req.System != nil {
-		for _, p := range req.System.Parts {
-			b.systemText(p.Text, "prompt")
-		}
+	list, ok := promptList(req.Contents)
+	if !ok {
+		return false
 	}
-	for _, t := range req.Tools {
-		for _, d := range t.Decls {
-			var n struct {
-				Name string `json:"name"`
+	return b.inOrder(func() {
+		if req.System != nil {
+			for _, p := range req.System.Parts {
+				b.systemText(p.Text, "prompt")
 			}
-			_ = decodeJSONView(d, &n)
-			b.tool(n.Name, rawTokens(d), d)
 		}
+		for _, t := range req.Tools {
+			for _, d := range t.Decls {
+				var n struct {
+					Name string `json:"name"`
+				}
+				_ = decodeJSONView(d, &n)
+				b.tool(n.Name, rawTokens(d), d)
+			}
+		}
+	}, list, b.geminiSaid)
+}
+
+// geminiPromptPart is a part of a turn.
+type geminiPromptPart struct {
+	Text         string          `json:"text"`
+	Thought      bool            `json:"thought"`
+	InlineData   json.RawMessage `json:"inlineData"`
+	FileData     json.RawMessage `json:"fileData"`
+	FunctionCall *struct {
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	} `json:"functionCall"`
+	FunctionResponse *struct {
+		ID       string          `json:"id"`
+		Name     string          `json:"name"`
+		Response json.RawMessage `json:"response"`
+	} `json:"functionResponse"`
+}
+
+// geminiSaid reads turns of the conversation, one after another.
+func (b *promptBuilder) geminiSaid(els [][]byte) bool {
+	type gPart = geminiPromptPart
+	type content struct {
+		Role  string  `json:"role"`
+		Parts []gPart `json:"parts"`
 	}
-	for _, c := range req.Contents {
+	return eachDecoded(els, shareRaw, func(c *content) { *c = content{} }, func(c *content) bool {
 		if c.Role != "model" && slices.ContainsFunc(c.Parts, func(p gPart) bool { return userSays(p.Text) && p.FunctionResponse == nil }) {
 			b.newTurn()
 		}
@@ -2308,7 +2360,7 @@ func (b *promptBuilder) gemini(body []byte) bool {
 				if id == "" {
 					id = "name:" + p.FunctionResponse.Name
 				}
-				if _, ok := b.calls[id]; !ok {
+				if _, ok := b.called(id); !ok {
 					b.calls[id] = toolCall{name: p.FunctionResponse.Name}
 				}
 				b.result(id, rawTokens(p.FunctionResponse.Response), rawPiece("result", "", p.FunctionResponse.Response))
@@ -2324,8 +2376,8 @@ func (b *promptBuilder) gemini(body []byte) bool {
 				b.userText(p.Text)
 			}
 		}
-	}
-	return true
+		return true
+	}) == nil
 }
 
 // calibrated is the prompt scaled to what the vendor counted, as a copy:

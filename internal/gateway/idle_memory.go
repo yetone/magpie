@@ -81,6 +81,7 @@ func (s *Server) releaseIfResting() {
 		s.armRelease(wait)
 		return
 	}
+	promptPast.forget()
 	if s.idle.release != nil {
 		s.idle.release()
 		return

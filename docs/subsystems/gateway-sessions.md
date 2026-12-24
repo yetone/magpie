@@ -2023,8 +2023,15 @@ is a long context, not a leak. The prompt reader (`promptOf`, already run off
 the request path by `inspectPrompt`) adds each piece's length as it reads it
 into `Prompt.sent`: the system prompt (with skills and memory), the tools'
 definitions, images, and everything read (`all`). A tool result shared by the
-files it read counts once (`again`). `upParts` scales those to the bytes
-that went on the wire into the row's `UpParts`. A row gets none when its
+files it read counts once (`again`). A conversation of 32 KB or more is read
+on from where the request before it left off: what its first messages came to
+is kept by a hash of their bytes (`promptPast`,
+[`prompt_past.go`](../../internal/gateway/prompt_past.go)): the sizes and the
+names of the tools and files, not the text. 32 readings are kept at most, and
+none in a gateway at rest. The last six messages, the system prompt and the
+tools are read every time (`TestPromptReadOnIsTheWholePrompt`). `upParts`
+scales those to the bytes that went on the wire into the row's `UpParts`. A
+row gets none when its
 bytes up aren't its body's: a Responses WebSocket delta, a body whose images
 went as files, or a body not read. The request page keeps the parts in
 255ths of `UpBytes` in the packed row (`upMix`, flag `rowUpParts`, still 152
