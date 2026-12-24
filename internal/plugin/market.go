@@ -1281,6 +1281,13 @@ type Page struct {
 // carries.
 func Readme(ctx context.Context, name string) (Page, error) { return ReadmeIn(ctx, name, "") }
 
+// readmeWait is how long a package's README is waited for, readmeDistWait
+// how much longer when npm had none of it and the dist branch is asked.
+var (
+	readmeWait     = 12 * time.Second
+	readmeDistWait = 3 * time.Second
+)
+
 // ReadmeIn is Readme in the reader's language (the UI's, "zh-CN", "ja"):
 // the README a package carries named for it (README.zh-CN.md, README_zh.md
 // and the like) in place of its README.md, from its folder where it is
@@ -1324,7 +1331,8 @@ func ReadmeIn(ctx context.Context, name, lang string) (page Page, err error) {
 	if !pkgName.MatchString(name) {
 		return Page{}, fmt.Errorf("%q isn't an npm package name", name)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	reader := ctx
+	ctx, cancel := context.WithTimeout(ctx, readmeWait)
 	defer cancel()
 	if p, ok := folderLangReadme(Target(name), lang); ok {
 		return p, nil // installed: its own file, as it was installed
@@ -1337,8 +1345,11 @@ func ReadmeIn(ctx context.Context, name, lang string) (page Page, err error) {
 	b, err := fetchNPM(ctx, name, "/"+npmPath(name), 32<<20)
 	if err != nil {
 		// one npm doesn't have (yet): the README the community repo's
-		// dist branch packed with it
-		d, derr := distPkg(ctx, name)
+		// dist branch packed with it. The branch has a little time of its
+		// own: an npm that never answered has used all of the page's.
+		dctx, dcancel := context.WithTimeout(reader, readmeDistWait)
+		d, derr := distPkg(dctx, name)
+		dcancel()
 		if d != nil && d.Readme != "" {
 			return Page{Readme: d.Readme}, nil
 		}

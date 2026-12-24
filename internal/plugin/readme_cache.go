@@ -23,9 +23,13 @@ var readmeBases = []string{
 	"https://raw.githubusercontent.com/magpie-community/plugins/dist/readmes/%s.md",
 }
 
-// readmeCacheWait is how long each address may take: the copy is a small
-// file, and a slow one is as good as none beside npm's own 12 seconds.
+// readmeCacheWait is how long the addresses may take in all: the copy is a
+// small file, and a slow one is as good as none beside npm's own 12
+// seconds, which npm still needs most of when the copy says nothing.
 var readmeCacheWait = 5 * time.Second
+
+// readmeNextAfter is how long an address is asked alone.
+var readmeNextAfter = 1500 * time.Millisecond
 
 // readmeKey is what a package is filed under in the copy: its npm name
 // ("@scope/name" is the folder @scope's name.md) or "github/owner/repo" for
@@ -42,27 +46,48 @@ func readmeKey(spec string) string {
 
 // cachedReadme is the README the workflow kept for spec, false when it has
 // none (or isn't asked: MAGPIE_PLUGIN_CATALOG=off keeps to the vendors).
+// The next address is asked once the one before it has none or has said
+// nothing for readmeNextAfter, and the first one with the README is heard:
+// one after the other, two that hang took 10 of the page's 12 seconds and
+// left npm 2.
 func cachedReadme(ctx context.Context, spec string) (string, bool) {
 	key := readmeKey(spec)
 	if key == "" || os.Getenv("MAGPIE_PLUGIN_CATALOG") == "off" {
 		return "", false
 	}
-	for _, base := range readmeBases {
+	ctx, cancel := context.WithTimeout(ctx, readmeCacheWait)
+	defer cancel()
+	got := make(chan string, len(readmeBases)) // "": it has none
+	ask := func(base string) {
 		arg := key
 		if strings.Contains(base, "?") {
 			arg = url.QueryEscape(key)
 		}
-		c, cancel := context.WithTimeout(ctx, readmeCacheWait)
-		b, err := fetchJSON(c, strings.Replace(base, "%s", arg, 1), 256<<10)
-		cancel()
-		if ctx.Err() != nil {
+		b, err := fetchJSON(ctx, strings.Replace(base, "%s", arg, 1), 256<<10)
+		if s := strings.TrimSpace(string(b)); err != nil || s == "" || looksLikeHTML(s) {
+			b = nil
+		}
+		got <- string(b)
+	}
+	next := time.NewTimer(0)
+	defer next.Stop()
+	for asked, none := 0, 0; none < len(readmeBases); {
+		select {
+		case <-next.C:
+			if asked < len(readmeBases) {
+				go ask(readmeBases[asked])
+				asked++
+				next.Reset(readmeNextAfter)
+			}
+		case s := <-got:
+			if s != "" {
+				return s, true
+			}
+			none++
+			next.Reset(0)
+		case <-ctx.Done():
 			return "", false
 		}
-		s := strings.TrimSpace(string(b))
-		if err != nil || s == "" || looksLikeHTML(s) {
-			continue
-		}
-		return string(b), true
 	}
 	return "", false
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,6 +86,53 @@ func TestKeptCopyThatHangsDoesNotHoldThePage(t *testing.T) {
 	p, err := Readme(context.Background(), "slow-copy")
 	if err != nil || p.Readme != "# from npm" {
 		t.Fatalf("%q, %v", p.Readme, err)
+	}
+}
+
+// The kept copy's addresses share one wait: a first one that never answers
+// doesn't keep the second, which has the README, from being asked, and
+// many that never answer leave npm the page's time.
+func TestDeadCopiesLeaveTheOthersTheirTime(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/dead/"):
+			<-r.Context().Done()
+		case strings.HasPrefix(r.URL.Path, "/copy/"):
+			_, _ = w.Write([]byte("# kept copy"))
+		default:
+			_, _ = w.Write([]byte(`{"readme":"# from npm"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	a, b, c, d := npmRegistry, readmeBases, readmeCacheWait, readmeNextAfter
+	t.Cleanup(func() { npmRegistry, readmeBases, readmeCacheWait, readmeNextAfter = a, b, c, d })
+	npmRegistry, readmeNextAfter = srv.URL+"/npm", time.Millisecond
+
+	readmeBases, readmeCacheWait = []string{srv.URL + "/dead/%s", srv.URL + "/copy/%s"}, time.Hour
+	if p, err := Readme(context.Background(), "first-dead"); err != nil || p.Readme != "# kept copy" {
+		t.Errorf("the second address has it: %q, %v", p.Readme, err)
+	}
+	// 40 half seconds, one after another, are more than the page has
+	readmeBases, readmeCacheWait = slices.Repeat([]string{srv.URL + "/dead/%s"}, 40), 500*time.Millisecond
+	if p, err := Readme(context.Background(), "all-dead"); err != nil || p.Readme != "# from npm" {
+		t.Errorf("npm has it: %q, %v", p.Readme, err)
+	}
+}
+
+// An npm that never answers uses up the page's time, not the dist
+// branch's: the README packed there is shown.
+func TestSilentNPMLeavesTheDistReadmeItsTime(t *testing.T) {
+	depsSandbox(t, nil, `{"plugins":[]}`)
+	fakeDist(t, map[string][]string{distOnly: {"0.1.0"}}, false)
+	fakeNPM(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	b, w, d := readmeBases, readmeWait, readmeDistWait
+	t.Cleanup(func() { readmeBases, readmeWait, readmeDistWait = b, w, d })
+	readmeBases, readmeWait, readmeDistWait = nil, 50*time.Millisecond, 20*time.Second
+	p, err := Readme(context.Background(), distOnly)
+	if err != nil || !strings.Contains(p.Readme, "from dist") {
+		t.Fatalf("%q, %v; want the dist branch's README", p.Readme, err)
 	}
 }
 
