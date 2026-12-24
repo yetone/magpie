@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="FennoAI">
+  <title>FennoAI</title>
+  <defs>
+    <linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="78" y1="178" x2="187.87" y2="218.76">
+      <stop stop-color="#4067f2"/>
+      <stop offset=".168" stop-color="#595ff5"/>
+      <stop offset=".376" stop-color="#6262f0"/>
+      <stop offset=".592" stop-color="#768df3"/>
+      <stop offset=".848" stop-color="#8cd4f7"/>
+      <stop offset="1" stop-color="#b2fff0"/>
+    </linearGradient>
+    <radialGradient id="tailLight" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(142.19 0 -63.95 98.79 209.03 124.39)">
+      <stop stop-color="#dfffff"/>
+      <stop offset=".45" stop-color="#dfffff" stop-opacity=".775"/>
+      <stop offset=".82" stop-color="#dfffff" stop-opacity=".195"/>
+      <stop offset="1" stop-color="#dfffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="farEar" gradientUnits="userSpaceOnUse" x1="153.9" y1="73" x2="184.4" y2="80.15">
+      <stop stop-color="#86afec"/>
+      <stop offset=".56" stop-color="#a2c9fa"/>
+      <stop offset="1" stop-color="#8cbbf7"/>
+    </linearGradient>
+    <radialGradient id="back" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(55 0 -8.9 123.6 140.53 72.36)">
+      <stop stop-color="#6d98ea"/>
+      <stop offset=".364" stop-color="#5c8cf0"/>
+      <stop offset=".545" stop-color="#4c77f2"/>
+      <stop offset=".691" stop-color="#3b67e6"/>
+      <stop offset=".855" stop-color="#2046c2"/>
+      <stop offset="1" stop-color="#132f95"/>
+    </radialGradient>
+    <linearGradient id="forehead" gradientUnits="userSpaceOnUse" x1="112" y1="110" x2="182.55" y2="94.4">
+      <stop stop-color="#4d83f6"/>
+      <stop offset=".176" stop-color="#74a0f7"/>
+      <stop offset=".514" stop-color="#a9ccf9"/>
+      <stop offset=".797" stop-color="#c3e5fe"/>
+      <stop offset="1" stop-color="#9cc8fb"/>
+    </linearGradient>
+    <radialGradient id="cheek" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(94 0 -51.74 73.49 90.55 150.62)">
+      <stop stop-color="#102b8a"/>
+      <stop offset=".17" stop-color="#12329b"/>
+      <stop offset=".298" stop-color="#1c43b6"/>
+      <stop offset=".436" stop-color="#3158d6"/>
+      <stop offset=".638" stop-color="#4e75f4"/>
+      <stop offset=".83" stop-color="#69a5f4"/>
+      <stop offset="1" stop-color="#78b6ef"/>
+    </radialGradient>
+    <radialGradient id="reflection" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(18 0 -2 22 115 115)">
+      <stop stop-color="#5180f8"/>
+      <stop offset=".29" stop-color="#4c7af8" stop-opacity=".79"/>
+      <stop offset=".62" stop-color="#4c7af8" stop-opacity=".30"/>
+      <stop offset=".85" stop-color="#4c7af8" stop-opacity=".055"/>
+      <stop offset="1" stop-color="#4c7af8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="symbol" transform="translate(128, 128) scale(1.15) translate(-137.035, -132.98)">
+    <path id="rear-ear" fill="url(#farEar)" d="M150.6 77.1C163.1 70.21 179.2 62.36 184.77 62.69C185.97 69.45 179.42 79.69 171.79 94.87Z"/>
+    <path id="sweep" fill="url(#tail)" d="M104.31 87.65C85.64 108.97 70.12 128.77 70.12 157.59C70.12 193.77 100.47 223.05 136.7 223.05C174 223.05 203.95 194.49 203.95 157.59C203.95 154.38 203.71 151.22 203.23 148.14C191.4 164.04 175.1 162.08 158.34 168.69C137.88 176.64 131.94 179.12 115.55 170.55L111.04 129.1Z"/>
+    <path fill="url(#tailLight)" d="M104.31 87.65C85.64 108.97 70.12 128.77 70.12 157.59C70.12 193.77 100.47 223.05 136.7 223.05C174 223.05 203.95 194.49 203.95 157.59C203.95 154.38 203.71 151.22 203.23 148.14C191.4 164.04 175.1 162.08 158.34 168.69C137.88 176.64 131.94 179.12 115.55 170.55L111.04 129.1Z"/>
+    <path id="neck" fill="url(#back)" d="M152.23 42.91C141.3 47.72 121.49 68.2 104.31 87.65C98.74 96.41 94.8 110.33 94.8 126.89C94.8 145.74 101.72 161.71 115.55 170.55C113.35 151.84 122.32 134.94 137.66 119.42L150.44 114.52Z"/>
+    <path id="front-ear" fill="url(#forehead)" d="M152.23 42.91C154.48 46.42 153.89 64.41 152.67 75.62C165.58 81.02 172.6 90.06 176.77 106.35C178.77 114.62 185.4 120.9 193.2 125.94C184.5 129.63 175.3 127.19 166.25 119.36C154.41 109.12 130.3 109.4 118.45 116.99L113.56 115.64C113.21 99.26 118.54 87.61 126.99 79.44C136.57 61.71 145.71 48.93 152.23 42.91Z"/>
+    <path id="muzzle" fill="url(#cheek)" d="M115.55 170.55C111.75 146.35 138.13 123.67 165.63 129.66C177.05 132 185.91 132.88 193.2 125.94C185.32 127.55 178.12 123.39 171.17 117.09C154.78 102.11 137.09 99.47 113.56 115.64C122.52 116.59 124.19 123.84 120.19 131.34C114.07 142.67 113.68 154.43 115.55 170.55Z"/>
+    <ellipse cx="115" cy="115" rx="18.2" ry="22" fill="url(#reflection)"/>
+  </g>
+</svg>

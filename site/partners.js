@@ -188,4 +188,32 @@ export const PARTNERS = [
     from: "2026-12-18T00:00:00+08:00",
     until: "2027-01-19T00:00:00+08:00",
   },
+  {
+    id: "qiniu",
+    name: "七牛云",
+    plugin: "@qiniu/magpie-plugin",
+    website: "https://www.qiniu.com/?utm_source=magpie&utm_medium=oss&utm_campaign=maas_202612_02&utm_content=in-app",
+    iconUrl: "https://usemagpie.ai/img/partner-qiniu.svg",
+    notes: {
+      en: "One API for 170+ flagship AI models worldwide, with up to 88% off select Chinese flagship models during off-peak hours",
+      zh: "一个 API 接入 170+ 款全球旗舰模型，国产旗舰模型闲时仅 1.2 折",
+      "zh-TW": "一個 API 接入 170+ 款全球旗艦模型，國產旗艦模型閒時僅 1.2 折",
+    },
+    from: "2026-12-24T00:00:00+08:00",
+    until: "2027-01-25T00:00:00+08:00",
+  },
+  {
+    id: "fennoapi",
+    name: "FennoAPI",
+    plugin: "fennoapi-magpie",
+    website: "https://api.fenno.ai/register?utm_source=magpie&utm_medium=oss&utm_campaign=fenno_202612_02&utm_content=in-app",
+    iconUrl: "https://usemagpie.ai/img/partner-fennoapi.svg",
+    notes: {
+      en: "One API key for the world's leading coding models, with up to 93% off full-power GPT",
+      zh: "一个 Key 接入全球顶尖编程模型，满血 GPT 低至 0.7 折",
+      "zh-TW": "一個 Key 接入全球頂尖程式設計模型，滿血 GPT 低至 0.7 折",
+    },
+    from: "2026-12-24T00:00:00+08:00",
+    until: "2027-01-25T00:00:00+08:00",
+  },
 ];
