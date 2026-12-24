@@ -1380,7 +1380,7 @@ var bunDownloadCut = lazyre.New(`(?m)^\s*error: [A-Za-z][A-Za-z0-9_]* downloadin
 // subscription's, a preset's, a plugin installed again for being missing,
 // pi for a pi plugin.
 func installOnce(ctx context.Context, spec string) error {
-	vouched, err := refuseMalware(ctx, spec)
+	spec, vouched, err := refuseMalware(ctx, spec)
 	if err != nil {
 		return err
 	}

@@ -686,7 +686,9 @@ func askGitHubEach(ctx context.Context, want map[string]string) (map[string]Malw
 // runs: an exact version is asked of the advisories; a tag or a range is
 // asked at the version npm says is its newest, so the check after the
 // add (afterInstall) mostly finds its answer had. Nothing for a path or
-// a git spec: the advisories are of npm's versions.
+// a git spec: the advisories are of npm's versions. as is the spec to
+// install: spec itself, but for a community package whose newest npm
+// doesn't say (distNewest).
 //
 // A version that couldn't be checked is refused, unless it is the
 // community repo's own: the advisories are of what npm serves, and the
@@ -698,39 +700,99 @@ func askGitHubEach(ctx context.Context, want map[string]string) (map[string]Malw
 // added, not even to be replaced (a plugin host starting in between would
 // load it), and a branch that can't be read is waited for here, before
 // installMu, not with every other install behind it.
-func refuseMalware(ctx context.Context, spec string) (vouched *distTarball, err error) {
+func refuseMalware(ctx context.Context, spec string) (as string, vouched *distTarball, err error) {
 	if IsPath(spec) || IsGit(spec) {
-		return nil, nil
+		return spec, nil, nil
 	}
 	name := Name(spec)
 	want := strings.TrimPrefix(strings.TrimPrefix(spec, name), "@")
 	if testing.Testing() && !advisoryInTests {
-		return nil, nil
+		return spec, nil, nil
 	}
+	as = spec
+	_, _, ours := distWanted(spec)
+	var silent error // why npm didn't say what its newest version is
 	if !checkedVersion(want) {
 		// its own time: an npm that takes the ask and never answers would
 		// have all of the install's, and Bun none
+		start := time.Now()
 		lctx, cancel := context.WithTimeout(ctx, checkEach)
-		v, err := NPMLatest(lctx, name)
+		v, lerr := NPMLatest(lctx, name)
 		cancel()
-		if err != nil || !checkedVersion(v) {
+		switch {
+		case lerr == nil && checkedVersion(v):
+			want = v
+		case ours && lerr != nil && !errors.Is(lerr, errNotFound):
+			base, _, _ := npmBase(name)
+			silent = unsaidBy(ctx, base, start, lerr)
+			if want, err = distNewest(ctx, name, silent); err != nil {
+				return "", nil, err
+			}
+			as = name + "@" + want
+		default:
 			// what Bun installs is checked after it
-			return nil, nil
+			return spec, nil, nil
 		}
-		want = v
 	}
 	err = CheckVersion(ctx, name, want)
 	var unsure *AdvisoryUnknownError
-	if _, _, ok := distWanted(spec); !ok || !errors.As(err, &unsure) {
-		return nil, err
+	unchecked := errors.As(err, &unsure)
+	if !ours || err != nil && !unchecked || err == nil && silent == nil {
+		return as, nil, err
 	}
 	t, derr := vouchedDist(ctx, name, want)
-	if derr != nil {
-		return nil, unsureOf(unsure, derr)
+	switch {
+	case derr == nil && unchecked:
+		log.Printf("plugins: %s goes in unchecked, from the community repo's own tarball: %v", as, err)
+		return as, &t, nil
+	case derr == nil:
+		log.Printf("plugins: %s goes in from the community repo's own tarball: %v", as, silent)
+		return as, &t, nil
+	case unchecked:
+		return as, nil, unsureOf(unsure, derr)
 	}
-	log.Printf("plugins: %s: %v; installing the community repo's own tarball", spec, err)
-	return &t, nil
+	// clean, and only npm has it: Bun is given that very version
+	log.Printf("plugins: %s is asked of npm: %v; the community repo's dist branch: %v", as, silent, derr)
+	return as, nil, nil
 }
+
+// distNewest is the version the dist branch names as the newest of a
+// @magpie-community package, for an install at "latest" while npm doesn't
+// say (silent is why). Bun, handed the tag, would ask the same npm and
+// wait for it without end, and what it picked would be in before anyone
+// had asked the advisories of it. A version older than the one installed
+// is none to go to: npm's silence is no reason to go back.
+func distNewest(ctx context.Context, name string, silent error) (string, error) {
+	d, ok, err := distInfo(ctx, name)
+	switch {
+	case err != nil:
+	case !ok || !checkedVersion(d.Version):
+		err = errors.New("the community repo's dist branch names no newest version")
+	default:
+		err = distBehind(name, d.Version)
+	}
+	if err != nil {
+		return "", &NewestUnknownError{Package: name, Err: fmt.Errorf("%w; %w", silent, err)}
+	}
+	if needs := newerThanThis(d.Needs); needs != "" {
+		return "", &NeedsMagpieError{Package: name, Version: d.Version, Needs: needs, Have: MagpieVersion}
+	}
+	return d.Version, nil
+}
+
+// NewestUnknownError is a plugin not installed because its newest version
+// isn't known: npm didn't say, and the community repo's dist branch, asked
+// in its place, couldn't either or has only an older one.
+type NewestUnknownError struct {
+	Package string
+	Err     error
+}
+
+func (e *NewestUnknownError) Error() string {
+	return fmt.Sprintf("magpie couldn't tell the newest version of %s, so it wasn't installed: %v", e.Package, e.Err)
+}
+
+func (e *NewestUnknownError) Unwrap() error { return e.Err }
 
 // vouchedDist is fetchDist for a version whose npm copy can't be checked.
 // A minimumReleaseAge in the user's bunfig holds back a version by the day
@@ -886,9 +948,10 @@ func CheckInstalled(ctx context.Context) error {
 // is bounded by each source's time (askAdvisories) otherwise.
 //
 // One that can't be checked stays when it is the community repo's own
-// tarball (refuseMalware says why). npm's copy gets here unchecked only
-// when npm's newest wasn't known before the add: the branch's is put in
-// its place, or none.
+// tarball (refuseMalware says why). npm's copy of a community package gets
+// here unchecked only when Bun picked another version than the one asked
+// about before the add (its minimumReleaseAge) or the package was new to
+// npm just then: the branch's is put in its place, or none.
 func afterInstall(ctx context.Context, bun, spec string, before depsState) error {
 	if IsPath(spec) || IsGit(spec) || testing.Testing() && !advisoryInTests {
 		return nil

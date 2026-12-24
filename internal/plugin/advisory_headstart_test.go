@@ -223,7 +223,7 @@ func TestSilentNPMsNewestIsNotWaitedForWithTheInstall(t *testing.T) {
 	t.Cleanup(func() { checkEach = each })
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := refuseMalware(ctx, "magpie-x@latest"); err != nil {
+	if _, _, err := refuseMalware(ctx, "magpie-x@latest"); err != nil {
 		t.Errorf("refused: %v", err)
 	}
 	if ctx.Err() != nil {

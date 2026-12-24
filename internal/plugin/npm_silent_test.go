@@ -1,9 +1,14 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,4 +130,118 @@ func TestNewestOfNPMAndTheDistBranch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A plugin of the community repo at "latest" while npm says nothing of its
+// newest version: the dist branch says which one it is, that one is asked
+// of the advisories, and the branch's own tarball is what goes in. Bun is
+// never handed the tag, which it would ask the same npm about without end
+// and install before anyone had checked what it picked.
+func TestLatestWhileNPMIsSilent(t *testing.T) {
+	const latest = "0.1.286"
+	type want struct {
+		have string // the version there after it, "" is none
+		dist bool   // from the dist branch's tarball
+		says string // in the log
+		err  func(error) bool
+	}
+	malware := func(err error) bool { var e *MalwareError; return errors.As(err, &e) }
+	unchecked := func(err error) bool { var e *AdvisoryUnknownError; return errors.As(err, &e) && e.Version == latest }
+	unknown := func(err error) bool { var e *NewestUnknownError; return errors.As(err, &e) && e.Package == distOnly }
+	for _, c := range []struct {
+		name    string
+		have    string // the version installed
+		flagged bool
+		down    bool // neither npm nor GitHub can say
+		gone    bool // the dist branch can't be read
+		tamper  bool // its tarball isn't the one its index names
+		want    want
+	}{
+		{name: "clean", want: want{have: latest, dist: true, says: "from the community repo's own tarball"}},
+		{name: "clean, over an older one", have: "0.1.285", want: want{have: latest, dist: true}},
+		{name: "bad", flagged: true, want: want{err: malware}},
+		{name: "no answer, the branch has it", down: true, want: want{have: latest, dist: true, says: "goes in unchecked"}},
+		{name: "no answer, the branch can't be read", down: true, gone: true, want: want{err: unknown}},
+		{name: "no answer, not the index's tarball", down: true, tamper: true, want: want{err: unchecked}},
+		{name: "a newer one installed", have: "0.1.287", want: want{have: "0.1.287", err: unknown}},
+		// npm's copy of the very version that was checked, not of the tag
+		{name: "clean, not the index's tarball", tamper: true, want: want{have: latest}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			deps := map[string]string{}
+			if c.have != "" {
+				deps[distOnly] = c.have
+			}
+			depsSandbox(t, deps, `{"plugins":[]}`)
+			dir := os.Getenv("HOME")
+			silentNPM(t)
+			checkEachFor(t, time.Second) // the advisories have as long
+			fakeDist(t, map[string][]string{distOnly: {"0.1.285", latest}}, c.tamper)
+			if c.gone {
+				srv := httptest.NewServer(http.NotFoundHandler())
+				srv.Close()
+				distBase = srv.URL // put back by fakeDist
+			}
+			var flagged []string
+			if c.flagged {
+				flagged = []string{distOnly + "@" + latest}
+			}
+			f, _ := serveAdvisories(t, flagged...)
+			f.down(c.down, c.down)
+			var said bytes.Buffer
+			was := log.Writer()
+			log.SetOutput(&said)
+			err := install(ctxMinute(t), distOnly+"@latest")
+			log.SetOutput(was)
+			if c.want.err == nil && err != nil || c.want.err != nil && !c.want.err(err) {
+				t.Fatalf("install: %v", err)
+			}
+			if v := Installed(distOnly); v != c.want.have || c.want.dist != fromDist(distOnly) {
+				t.Errorf("%q is installed from %v, want %q", v, depsOf(t), c.want.have)
+			}
+			if !strings.Contains(said.String(), c.want.says) {
+				t.Errorf("the log hasn't %q:\n%s", c.want.says, said.String())
+			}
+			for _, a := range bunAdds(t, dir) {
+				if c.want.err != nil || c.want.dist && !strings.HasPrefix(a, "./dist/") || strings.HasSuffix(a, "@latest") {
+					t.Errorf("bun was asked to add %q", a)
+				}
+			}
+		})
+	}
+}
+
+// Everything else is as before while npm is silent: another's package is
+// Bun's to pick, and so is a community package npm says it hasn't got.
+func TestLatestIsBunsToPickOtherwise(t *testing.T) {
+	for _, c := range []struct {
+		name, pkg string
+		npm       func(t *testing.T)
+	}{
+		{"another's package, npm silent", "magpie-x", silentNPM},
+		{"a community package npm hasn't got", distOnly, npmHasNothing},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			depsSandbox(t, nil, `{"plugins":[]}`)
+			dir := os.Getenv("HOME")
+			c.npm(t)
+			checkEachFor(t, time.Second)
+			t.Setenv("MAGPIE_FAKE_BUN_LATEST", "0.1.286")
+			fakeDist(t, map[string][]string{distOnly: {"0.1.286"}}, false)
+			serveAdvisories(t)
+			if err := install(ctxMinute(t), c.pkg+"@latest"); err != nil {
+				t.Fatal(err)
+			}
+			if adds := bunAdds(t, dir); !slices.Equal(adds, []string{c.pkg + "@latest"}) {
+				t.Errorf("bun was asked to add %q", adds)
+			}
+		})
+	}
+}
+
+func checkEachFor(t *testing.T, d time.Duration) {
+	t.Helper()
+	was := checkEach
+	checkEach = d
+	t.Cleanup(func() { checkEach = was })
 }

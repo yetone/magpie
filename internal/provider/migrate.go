@@ -151,7 +151,8 @@ var unreachable = lazyre.New(`(?i)ConnectionRefused|ConnectionClosed|FailedToOpe
 
 // installFailed says why the plugin couldn't be installed.
 func installFailed(pkg string, err error) error {
-	if unreachable.MatchString(err.Error()) {
+	var newest *plugin.NewestUnknownError
+	if errors.As(err, &newest) || unreachable.MatchString(err.Error()) {
 		return &moveError{MoveWhy{Code: "offline"}, "magpie couldn't reach npm to install the plugin. Check the network or proxy, then try again.", err}
 	}
 	line := strings.TrimSpace(err.Error())

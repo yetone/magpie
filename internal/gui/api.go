@@ -5208,6 +5208,14 @@ func fail(rw http.ResponseWriter, err error) {
 			out["reasons"] = string(b)
 		}
 	}
+	// npm didn't say what the plugin's newest version is, nor the community
+	// repo in its place
+	var newest *plugin.NewestUnknownError
+	if errors.As(err, &newest) {
+		out["code"], out["said"], out["name"] = "npm_unreached", npmUnreachedSaid, newest.Package
+		out["detail"] = redactProxyErr(newest.Err.Error())
+		out["error"] = redactProxyErr(out["error"])
+	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {
 		out["code"] = "runtime_unavailable"
@@ -5538,6 +5546,11 @@ const (
 	malwareSaid         = "{name} v{v} is flagged as malware, so magpie won't install it or switch it on. Treat a computer that installed or ran it as compromised: change its keys and passwords from another computer"
 	advisoryUnknownSaid = "Couldn't check {name} v{v} against the malware advisories, so it wasn't installed. Try again when npm or GitHub can be reached ({detail})"
 )
+
+// npmUnreachedSaid is what the page says for a plugin not installed
+// because npm didn't answer: an i18n.js key, a failed move's too
+// (provider.installFailed)
+const npmUnreachedSaid = "magpie couldn't reach npm to install the plugin. Check the network or proxy, then try again."
 
 // sizeName is n bytes as a limit is said: 64 KiB, 1 MiB.
 func sizeName(n int64) string {
