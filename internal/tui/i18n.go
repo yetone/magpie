@@ -267,6 +267,7 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"no price":      "无价格",
 		"no calls in this time · route an agent through magpie and its usage shows up here": "这段时间没有调用 · 让 Agent 通过 magpie 路由，用量就会显示在这里",
 		"no calls through magpie in this time":                                              "这段时间没有经过 magpie 的调用",
+		"couldn't read %s, so calls may be missing here":                                    "读不到 %s，这里可能缺少部分调用",
 		"not through magpie · the agents' own requests, read from their session files":      "不经过 magpie · Agent 自己的请求，读自它们的会话文件",
 		"%s tokens":              "%s token",
 		"%d call%s":              "%d 次调用%s",

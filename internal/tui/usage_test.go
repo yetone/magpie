@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -395,5 +396,51 @@ func TestUsagePageShowsTokensASecond(t *testing.T) {
 		if w := lipgloss.Width(l); w > 90 && strings.Contains(l, "tok/s") {
 			t.Errorf("a line %d wide at 90: %q", w, l)
 		}
+	}
+}
+
+// While the usage log can't be read (another program holds it, #11204) the
+// Usage page names the file, and says neither that there were no calls nor
+// that none went through magpie. Read again, it is as ever.
+func TestUsagePageSaysLogUnread(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's mode keeps neither its owner on Windows nor root out")
+	}
+	home(t)
+	usage.Append(usage.Record{Time: time.Now(), Agent: "claude", Provider: "relay", Model: "m", Input: 5, Status: 200})
+	log := usage.Path()
+	if err := os.Chmod(log, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(log, 0o600) })
+	var own []sessions.Call
+	old := usage.LogCalls
+	usage.LogCalls = func(time.Time) []sessions.Call { return own }
+	t.Cleanup(func() { usage.LogCalls = old })
+
+	page := func(l string) string {
+		t.Helper()
+		was := lang
+		lang = l
+		defer func() { lang = was }()
+		m := model{w: 160, h: 60, page: pageUsage, period: usage.All}
+		m.reloadUsage()
+		return m.viewUsage()
+	}
+	if v := page("en"); !strings.Contains(v, "usage.jsonl, so calls may be missing here") || strings.Contains(v, "no calls") {
+		t.Errorf("nothing read:\n%s", v)
+	}
+	if v := page("zh"); !strings.Contains(v, "usage.jsonl，这里可能缺少部分调用") {
+		t.Errorf("nothing read, in Chinese:\n%s", v)
+	}
+	own = []sessions.Call{{Time: time.Now(), Agent: "codex", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1200, Output: 300}}}
+	if v := page("en"); !strings.Contains(v, "gpt-6-luna") || !strings.Contains(v, "calls may be missing") || strings.Contains(v, "no calls") {
+		t.Errorf("the agents' own calls alone:\n%s", v)
+	}
+	if err := os.Chmod(log, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v := page("en"); !strings.Contains(v, "relay/m") || strings.Contains(v, "calls may be missing") {
+		t.Errorf("put right:\n%s", v)
 	}
 }

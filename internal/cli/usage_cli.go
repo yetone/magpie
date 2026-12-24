@@ -265,10 +265,13 @@ func usageTo(out io.Writer, args []string) error {
 	}
 	if asCSV {
 		rows, _, _ := stats.Ledger(period, f)
+		if err := stats.NotCounted(len(rows)); err != nil {
+			return err // the header alone says there were none
+		}
 		if err := stats.WriteCSV(out, rows); err != nil {
 			return err
 		}
-		return usageUnread()
+		return stats.Missing()
 	}
 	loadCostCurrency()
 	// s is the calls through magpie, d the calls the agents made on their
@@ -276,7 +279,7 @@ func usageTo(out io.Writer, args []string) error {
 	// them too (Kumo31 on Discord). Asked together, both are of one day when
 	// midnight falls while they are read.
 	s, d := stats.SummariesWhere(period, f)
-	unread := usageUnread()
+	unread := stats.Missing()
 	if s.Calls == 0 && d.Calls == 0 && unread != nil {
 		return unread // not "no calls"
 	}
@@ -297,10 +300,10 @@ func usageTo(out io.Writer, args []string) error {
 	for _, a := range agent.All() {
 		names[a.ID] = a.Name
 	}
-	if s.Calls == 0 {
-		fmt.Fprintln(out, muted.Render("no calls through magpie "+title))
-	} else {
+	if s.Calls > 0 {
 		printUsage(out, s, title, names)
+	} else if unread == nil {
+		fmt.Fprintln(out, muted.Render("no calls through magpie "+title))
 	}
 	if d.Calls > 0 {
 		fmt.Fprintln(out)
@@ -309,15 +312,6 @@ func usageTo(out io.Writer, args []string) error {
 	}
 	fmt.Fprintln(out, faint.Render("  "+stats.Path()))
 	return unread
-}
-
-// usageUnread is why the usage log couldn't be read to its end just now,
-// nil when it could: said after what could be read of it (#11204).
-func usageUnread() error {
-	if f := stats.LogUnread(); f != nil {
-		return fmt.Errorf("%w; calls may be missing", f)
-	}
-	return nil
 }
 
 // humanWindow says a rolling window's length the way a title reads it:

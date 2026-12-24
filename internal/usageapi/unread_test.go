@@ -54,6 +54,11 @@ func TestPagesNameALogThatCantBeRead(t *testing.T) {
 		if l.Total != calls || l.Unread != file {
 			t.Errorf("%s: Requests has %d calls and names %q, want %d and %q", what, l.Total, l.Unread, calls, file)
 		}
+		// the year in review has no line to say it on: with nothing read it
+		// is refused, not a year of no calls
+		if rc, err := RecapOf(t.Context(), 0, time.UTC); rc.Calls != calls || (err != nil) != (calls == 0) {
+			t.Errorf("%s: the year has %d calls (%v), want %d", what, rc.Calls, err, calls)
+		}
 	}
 	want("can't be opened", 0, Tilde(log))
 	if err := os.Chmod(log, 0o600); err != nil {

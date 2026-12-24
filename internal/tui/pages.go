@@ -1667,8 +1667,14 @@ func (m model) updateUsage(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
-	m.sum, m.direct = usage.Summaries(m.period)
+	m.reloadUsage()
 	return m, nil
+}
+
+// reloadUsage reads the period's calls again.
+func (m *model) reloadUsage() {
+	m.sum, m.direct = usage.Summaries(m.period)
+	m.unread = usage.LogUnread()
 }
 
 func fmtTokens(n int) string {
@@ -1823,6 +1829,13 @@ func (m model) viewUsage() string {
 		b.WriteString("\n")
 	}
 	d := m.direct
+	if m.unread != nil {
+		// calls may be missing, not none made (#11204)
+		b.WriteString(pad + "  " + sBad.Render("! "+trf("couldn't read %s, so calls may be missing here", m.unread.Where())) + "\n\n")
+	}
+	if s.Calls == 0 && d.Calls == 0 && m.unread != nil {
+		return strings.TrimRight(b.String(), "\n")
+	}
 	if s.Calls == 0 && d.Calls == 0 {
 		b.WriteString(pad + "  " + sMuted.Render(tr("no calls in this time · route an agent through magpie and its usage shows up here")))
 		return b.String()
@@ -1835,10 +1848,10 @@ func (m model) viewUsage() string {
 	if s.Calls > 0 && d.Calls > 0 {
 		room = max(2, room/2)
 	}
-	if s.Calls == 0 {
-		b.WriteString(pad + "  " + sMuted.Render(tr("no calls through magpie in this time")) + "\n\n")
-	} else {
+	if s.Calls > 0 {
 		m.usageBlock(&b, s, room, names)
+	} else if m.unread == nil {
+		b.WriteString(pad + "  " + sMuted.Render(tr("no calls through magpie in this time")) + "\n\n")
 	}
 	// the calls the agents made on their own, as the app's Requests tab
 	// counts them beside the gateway's (Kumo31 on Discord)

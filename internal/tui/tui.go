@@ -136,6 +136,7 @@ type model struct {
 	period    usage.Period
 	sum       usage.Summary
 	direct    usage.Summary                // the agents' own calls, read from their session files
+	unread    *usage.LogFault              // why the usage log couldn't be read for the two, nil when it could
 	quotas    []provider.SubscriptionQuota // nil while the vendors are asked
 	qasked    bool                         // quotas were asked for
 	qaskedAt  time.Time                    // when they were last asked for (an asked read)
@@ -265,7 +266,7 @@ func (m *model) reload() {
 			m.gsel = clamp(m.gsel, len(g.Members)+len(g.Rules))
 		}
 	case pageUsage:
-		m.sum, m.direct = usage.Summaries(m.period)
+		m.reloadUsage()
 	case pageSessions:
 		m.reloadSessions()
 	case pageLibrary:

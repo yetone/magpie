@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/base64"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -75,6 +76,10 @@ func dataURL(name string, b []byte) string {
 	return "data:" + ctype + ";base64," + base64.StdEncoding.EncodeToString(b)
 }
 
+// errPageUnread is a usage read with no figure to give, the log not read: a
+// page draws its zeros as no use. A plugin isn't told where the file is.
+var errPageUnread = errors.New(usage.LogUnreadable)
+
 // pageDay is the usage:day read: params {date: "YYYY-MM-DD", from:
 // "YYYY-MM-DD" or "all", tz: an IANA zone}, all optional (today, the day
 // alone, this computer's zone): with a from it is the days from there to
@@ -86,6 +91,9 @@ func pageDay(params map[string]any) (any, error) {
 	d, err := usageapi.SpanOf(from, date, usage.Zone(tz))
 	if err != nil {
 		return nil, err
+	}
+	if usage.NotCounted(d.Calls) != nil {
+		return nil, errPageUnread
 	}
 	icons := map[string]pageIcon{}
 	want := func(name string) {

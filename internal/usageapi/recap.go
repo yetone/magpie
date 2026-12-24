@@ -74,6 +74,9 @@ func RecapOf(ctx context.Context, year int, zone *time.Location) (Recap, error) 
 	if err != nil {
 		return Recap{}, err
 	}
+	if err := usage.NotCounted(l.Calls); err != nil {
+		return Recap{}, err // not a year with no calls
+	}
 	out.Totals = l.Totals
 	top := func(s []Share) []Share { return append([]Share{}, s[:min(len(s), RecapTop)]...) }
 	out.Models, out.Agents, out.Providers = top(l.By["model"]), top(l.By["agent"]), top(l.By["provider"])

@@ -17367,13 +17367,16 @@ function renderPanelUse() {
   const tools = el("span", "pu-tools");
   tools.append(...(copts.length ? [comp] : []), pick, el("span", "grow"), open);
   bar.append(per, tools);
-  const out = [bar, el("p", "usage-note", t("Calls through magpie or not; local rejections excluded from totals."))];
+  const none = l && !l.total && !l.day;
+  // why calls may be missing, in plugins/usage/page.js's words once it has run
+  const unread = l?.unread && (self.logUnread?.(l.unread) || "—");
+  const out = [bar, el("p", "usage-note", (unread && !none ? unread + " " : "") + t("Calls through magpie or not; local rejections excluded from totals."))];
   if (!l) {
     out.push(el("span", "skeleton pu-sk"), el("span", "skeleton pu-sk"));
-  } else if (!l.total && !l.day) {
-    const none = el("div", "pu-none");
-    none.append(el("b", "", t(panelUseProvider || panelUsePeriod !== "today" ? "No requests here" : "No requests today")), t("Every request an agent sends to magpie, and every call the agents' own session files record, is counted here."));
-    out.push(none);
+  } else if (none) {
+    const why = el("div", "pu-none", unread || "");
+    if (!unread) why.append(el("b", "", t(panelUseProvider || panelUsePeriod !== "today" ? "No requests here" : "No requests today")), t("Every request an agent sends to magpie, and every call the agents' own session files record, is counted here."));
+    out.push(why);
   } else {
     const hitRate = cacheHitOf(l);
     const tot = el("div", "pu-tot");

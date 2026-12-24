@@ -2,6 +2,7 @@ package usage
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"slices"
@@ -144,6 +145,24 @@ func VisitWhole(since time.Time, fn func(Record)) *LogFault {
 		visitBlocks(s.blocks, since, fn)
 	}
 	return f
+}
+
+// Missing is LogUnread as a command says it, nil when the log could be read.
+func Missing() error {
+	if f := LogUnread(); f != nil {
+		return fmt.Errorf("%w; calls may be missing", f)
+	}
+	return nil
+}
+
+// NotCounted is why a sum of calls isn't a figure to show, nil when it is:
+// there are none in it and the log couldn't be read (Missing), which isn't
+// no use. A sum with calls is what could be read, and is shown.
+func NotCounted(calls int) error {
+	if calls > 0 {
+		return nil
+	}
+	return Missing()
 }
 
 // visitWhole is VisitFrom of a log whose calls from since on can all be

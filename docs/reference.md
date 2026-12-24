@@ -496,7 +496,9 @@ be given more than once, for any of them. The token line ends with the
 calls' `cache hit` rate, worked out as the API's `cache_hit_rate` is
 (below). While magpie can't read its usage log, or an archived part of it,
 the command prints what it could read, then says which file it is and that
-calls may be missing, and exits with an error (#11204).
+calls may be missing, and exits with an error (#11204). With nothing read
+it prints that error alone, `--csv` too: no header, which would be a file
+of no calls.
 
 `magpie usage` also lists **upstream provider keys** to help check upstream bills.
 Each request records the fingerprint and saved name of the key that actually

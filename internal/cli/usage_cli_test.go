@@ -66,7 +66,29 @@ func TestUsageSaysLogUnread(t *testing.T) {
 		if strings.Contains(out.String(), "no calls") {
 			t.Errorf("%v said there were none: %q", args, out.String())
 		}
+		if out.Len() > 0 {
+			// the CSV's header alone is a file of no calls
+			t.Errorf("%v printed %q with nothing read", args, out.String())
+		}
 	}
+
+	// the agents' own calls, read from their session files, are shown, and
+	// not that there were none through magpie
+	old := stats.LogCalls
+	stats.LogCalls = func(time.Time) []sessions.Call {
+		return []sessions.Call{{Time: time.Now(), Agent: "codex", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1200, Output: 300}}}
+	}
+	t.Cleanup(func() { stats.LogCalls = old })
+	var own strings.Builder
+	if err := usageTo(&own, []string{"usage", "all"}); err == nil || !strings.Contains(own.String(), "gpt-6-luna") || strings.Contains(own.String(), "no calls through magpie") {
+		t.Errorf("with calls of the agents' own: %v %q", err, own.String())
+	}
+	own.Reset()
+	if err := usageTo(&own, []string{"usage", "--csv", "all"}); err == nil || !strings.Contains(own.String(), "gpt-6-luna") {
+		t.Errorf("the CSV with calls of the agents' own: %v %q", err, own.String())
+	}
+	stats.LogCalls = old
+
 	if err := os.Chmod(log, 0o600); err != nil {
 		t.Fatal(err)
 	}

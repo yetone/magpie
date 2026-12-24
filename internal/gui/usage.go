@@ -362,6 +362,10 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
 		rows := usage.LedgerOfAt(p, f, now).Rows
+		if err := usage.NotCounted(len(rows)); err != nil {
+			fail(rw, err) // an empty file says there were none
+			return
+		}
 		rw.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		rw.Header().Set("Content-Disposition", `attachment; filename="`+csvStamp(p, q.Get("day"), now)+`.csv"`)
 		usage.WriteCSV(rw, rows)
@@ -373,6 +377,10 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
 		rows := usage.LedgerOfAt(p, f, now).Rows
+		if err := usage.NotCounted(len(rows)); err != nil {
+			fail(rw, err)
+			return
+		}
 		var b bytes.Buffer
 		if err := usage.WriteCSV(&b, rows); err != nil {
 			fail(rw, err)

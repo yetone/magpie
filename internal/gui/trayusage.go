@@ -558,7 +558,7 @@ func trayUsagePicked(lang string, ids []string, all []provider.SubscriptionQuota
 		}
 		sum := trayTotalSum(p)
 		card := trayTotalCard(lang, id, trayMoney(sum, noCost), currency, rate)
-		if sum.Calls == 0 && usage.LogUnread() != nil {
+		if usage.NotCounted(sum.Calls) != nil {
 			// nothing read of the log yet is not a day with no calls (#11204)
 			card.Balance = "Σ—"
 			card.Name, _, _ = strings.Cut(card.Name, "\n")
@@ -713,7 +713,7 @@ func (m *trayTotalMemo) sum(p usage.Period, now time.Time) usage.Totals {
 		return g.sum
 	}
 	sum := trayQuerySum(p)
-	if sum.Calls == 0 && usage.LogUnread() != nil {
+	if usage.NotCounted(sum.Calls) != nil {
 		return sum // not shown, and asked again: the log may be read by then
 	}
 	m.Lock()
