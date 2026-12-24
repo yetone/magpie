@@ -308,13 +308,17 @@ func TestClaudeAsideLeavesTheConversationsRun(t *testing.T) {
 	}
 }
 
+// cutWaits makes cutWait d for the test.
+func cutWaits(t *testing.T, d time.Duration) {
+	was := cutWait.Swap(int64(d))
+	t.Cleanup(func() { cutWait.Store(was) })
+}
+
 // A branch's session is the run's lines as far as the one it is cut
 // after, each its own session's; a line still being written is not there
 // yet, and one never written is an error, not a branch of the whole.
 func TestClaudeCutSessionCopiesAsFarAsTheLine(t *testing.T) {
-	was := cutWait
-	cutWait = 50 * time.Millisecond
-	t.Cleanup(func() { cutWait = was })
+	cutWaits(t, 50*time.Millisecond)
 	dirs := []string{t.TempDir(), t.TempDir()}
 	lines := `{"type":"user","uuid":"a","sessionId":"S"}` + "\n" +
 		`{"type":"assistant","parentUuid":"b","uuid":"b","sessionId":"S","message":{"content":"\"uuid\":\"c\""}}` + "\n" +
@@ -576,9 +580,7 @@ func TestClaudeShelvedSideQuestionAfterAFirstReplyOfWordsKeepsTheReply(t *testin
 // reply's lines, as it would for the line, before it cuts after the
 // earlier line, which would leave the last turn out.
 func TestClaudeCutReplyWaitsForTheReplysLines(t *testing.T) {
-	was := cutWait
-	cutWait = 5 * time.Second
-	t.Cleanup(func() { cutWait = was })
+	cutWaits(t, 5*time.Second)
 	dir := t.TempDir()
 	f := filepath.Join(dir, "S.jsonl")
 	early := `{"type":"user","uuid":"u1","sessionId":"S","message":{"role":"user","content":"hi"}}` + "\n" +
@@ -613,9 +615,7 @@ func TestClaudeCutReplyWaitsForTheReplysLines(t *testing.T) {
 // prompt suggestion and its answer out; a sub-agent's line of the same
 // id (isSidechain) is no line of the reply.
 func TestClaudeCutReplyKeepsTheWholeReply(t *testing.T) {
-	was := cutWait
-	cutWait = 50 * time.Millisecond
-	t.Cleanup(func() { cutWait = was })
+	cutWaits(t, 50*time.Millisecond)
 	dir := t.TempDir()
 	// the shape of a Claude Code 2.1.318 session, trimmed
 	rows := []string{

@@ -4014,7 +4014,7 @@ func (r *subscriptionRun) replyWritten() bool {
 	if sid == "" || msg == "" || strings.ContainsAny(sid, `/\`) || strings.Contains(sid, "..") {
 		return false
 	}
-	for deadline := time.Now().Add(cutWait); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Duration(cutWait.Load())); ; time.Sleep(20 * time.Millisecond) {
 		last := time.Now().After(deadline)
 		select {
 		case <-exited:
@@ -4057,8 +4057,13 @@ func (r *subscriptionRun) branchAt(at, msg, owner string, since []Message) *save
 
 // cutWait is how long cutSession waits for the line it cuts after to be
 // in the session's file: Claude Code tells a reply on its output as it
-// writes it to the file.
-var cutWait = 2 * time.Second
+// writes it to the file. A test shortens it, while a one-off's run let go
+// by a test before it may still be waiting (replyWritten), so it is atomic.
+var cutWait = func() *atomic.Int64 {
+	d := new(atomic.Int64) // a time.Duration
+	d.Store(int64(2 * time.Second))
+	return d
+}()
 
 // cutSession copies session sid, from whichever of dirs has it, as far as
 // its line uuid, to a session of a new id beside it, and says the id:
@@ -4194,7 +4199,7 @@ func cutSessionWhere(dirs []string, sid, what string, at func(b []byte, last boo
 	if sid == "" || strings.ContainsAny(sid, `/\`) || strings.Contains(sid, "..") {
 		return "", errors.New("no session to cut")
 	}
-	for deadline := time.Now().Add(cutWait); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Duration(cutWait.Load())); ; time.Sleep(20 * time.Millisecond) {
 		last := time.Now().After(deadline)
 		for _, dir := range dirs {
 			b, err := os.ReadFile(filepath.Join(dir, sid+".jsonl"))

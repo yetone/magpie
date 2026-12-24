@@ -78,9 +78,7 @@ func TestClaudeBranchForSummaryWithoutThePendingCall(t *testing.T) {
 // the call answered, and the branch is cut before the call by its id,
 // whether the line is on disk by then or not.
 func TestClaudeBranchForSummaryBeforeTheCallLineIsRead(t *testing.T) {
-	was := cutWait
-	cutWait = 300 * time.Millisecond
-	t.Cleanup(func() { cutWait = was })
+	cutWaits(t, 300*time.Millisecond)
 	dir := t.TempDir()
 	const sid = "lead-session"
 	path := filepath.Join(dir, sid+".jsonl")
