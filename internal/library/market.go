@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/iconproxy"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // The market is where the page finds MCP servers and skills to add in one
@@ -1115,37 +1117,68 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 	})
 }
 
-// serverIcon is a server's own icon, where the market knows it: the
-// featured server it is, the one it was added from, the featured one it
-// is named after, or the registry server it is part of (publisherIcon).
-// None is made up for the rest.
-func serverIcon(l *Library, s *Server) string {
+// serverIcon is a server's own icon: the user's, the market's where it
+// knows the server (marketIcon), and for one reached by URL its website's
+// before its publisher's GitHub avatar (normalcoder_ on X), once it was
+// asked for (View.AskIcons). None is made up for the rest.
+func serverIcon(l *Library, s *Server) string { return (&View{}).iconOf(l, s) }
+
+// iconOf is serverIcon, keeping the website it is, or would be, asked of.
+func (v *View) iconOf(l *Library, s *Server) string {
+	icon, host := marketIcon(l, s)
+	if host != "" {
+		v.iconHosts = append(v.iconHosts, host)
+	}
+	return cmp.Or(provider.SiteIcon(host), icon)
+}
+
+// marketIcon is serverIcon without the website's, and the host whose
+// website's comes before it, "" when none does (siteHost).
+func marketIcon(l *Library, s *Server) (icon, host string) {
 	if own := ownIcon(s); own != "" {
-		return own
+		return own, ""
 	}
 	k := serverKey(s)
 	for _, m := range featuredServers() {
 		if serverKey(&m.server) == k {
-			return m.Icon
+			return m.Icon, ""
 		}
 	}
-	if u := l.Icons[k]; u != "" {
-		if _, avatar := strings.CutPrefix(u, "https://github.com/"); avatar {
-			for _, m := range popularServers() { // added before its logo was known
-				if m.Icon != u && serverKey(&m.server) == k && !strings.HasPrefix(m.Icon, "https://github.com/") {
-					return m.Icon
-				}
+	icon = l.Icons[k]
+	if avatar(icon) {
+		for _, m := range popularServers() { // added before its logo was known
+			if m.Icon != icon && serverKey(&m.server) == k && !strings.HasPrefix(m.Icon, "https://github.com/") {
+				return m.Icon, ""
 			}
 		}
-		return u
 	}
-	for _, m := range featuredServers() {
-		if strings.EqualFold(m.ID, s.Name) {
-			return m.Icon
+	if icon == "" {
+		for _, m := range featuredServers() {
+			if strings.EqualFold(m.ID, s.Name) {
+				return m.Icon, ""
+			}
 		}
+		icon = publisherIcon(s)
 	}
-	return publisherIcon(s)
+	if icon != "" && !avatar(icon) {
+		return icon, ""
+	}
+	return icon, siteHost(s)
 }
+
+// siteHost is the host whose website a server is (provider.SiteHost), ""
+// for one with none to ask: one run by a command, a plugin's, and a Remote
+// magpie's router, which is the user's own.
+func siteHost(s *Server) string {
+	if !s.Remote() || s.Plugin != "" || s.Bridge != "" {
+		return ""
+	}
+	return provider.SiteHost(s.URL)
+}
+
+// AskIcons asks the websites of the page's servers for the icons they lack,
+// behind the call, and sets IconsDue while any is being asked.
+func (v *View) AskIcons() { v.IconsDue = provider.AskSiteIcons(v.iconHosts) }
 
 // registryOwner is a registry server's addresses (its remotes among
 // them), the domain its name proves its publisher holds, and its icon as

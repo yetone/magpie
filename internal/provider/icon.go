@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -349,10 +350,11 @@ func iconExt(b []byte) string {
 // pruneIcons removes pictures no provider points at any more, nor a plugin
 // gave its provider (PluginIcon), nor a partner listed now shows, nor a
 // client the user named shows (settings.ClientLooks), nor an app found
-// holding a caller's connection shows (clientapp.Found). One picked in the
-// editor is stored before its provider is saved, so a fresh one stays.
-// Settings or found apps that can't be read are unknown, not without
-// clients' icons: nothing is removed then.
+// holding a caller's connection shows (clientapp.Found), nor a site's kept
+// for an MCP server (site_icon.go). One picked in the editor is stored
+// before its provider is saved, so a fresh one stays. Settings, found apps
+// or sites' icons that can't be read are unknown, not without icons:
+// nothing is removed then.
 func pruneIcons(f file) {
 	s, err := settings.LoadChecked()
 	if err != nil {
@@ -378,10 +380,11 @@ func pruneIcons(f file) {
 			used[name] = true
 		}
 	}
-	for _, name := range keptPluginIcons() {
-		used[name] = true
+	sites, err := keptSiteIcons()
+	if err != nil {
+		return
 	}
-	for _, name := range keptPartnerIcons() {
+	for _, name := range slices.Concat(sites, keptPluginIcons(), keptPartnerIcons()) {
 		used[name] = true
 	}
 	ents, _ := os.ReadDir(IconDir())

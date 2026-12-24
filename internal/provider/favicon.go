@@ -118,9 +118,25 @@ func faviconSites(base string) ([]string, error) {
 	return sites, nil
 }
 
-// favicon tries each site in turn; check vets a picture's URL before it is
-// fetched (iconURL; tests pass one that lets a local server through).
+// favicon is siteFavicon with name's letters, or the panel's own name's,
+// for a panel with no logo of its own.
 func favicon(ctx context.Context, c *http.Client, sites []string, name string, check func(string) (string, error)) (string, error) {
+	icon, err := siteFavicon(ctx, c, sites, check)
+	if panel := (*plainPanel)(nil); errors.As(err, &panel) {
+		return letterIcon(cmp.Or(strings.TrimSpace(name), panel.name))
+	}
+	return icon, err
+}
+
+// plainPanel is siteFavicon's answer for a new-api or one-api panel with no
+// logo of its own: name is what it, or its domain, is called.
+type plainPanel struct{ name string }
+
+func (p *plainPanel) Error() string { return "the site has no icon of its own" }
+
+// siteFavicon tries each site in turn; check vets a picture's URL before it
+// is fetched (iconURL; tests pass one that lets a local server through).
+func siteFavicon(ctx context.Context, c *http.Client, sites []string, check func(string) (string, error)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var last error
@@ -163,7 +179,7 @@ func favicon(ctx context.Context, c *http.Client, sites []string, name string, c
 		}
 		if panel {
 			// the panel's own icon would look like every other relay's
-			return letterIcon(cmp.Or(strings.TrimSpace(name), panelName(sysName), siteLabel(site)))
+			return "", &plainPanel{cmp.Or(panelName(sysName), siteLabel(site))}
 		}
 		if ctx.Err() != nil {
 			break

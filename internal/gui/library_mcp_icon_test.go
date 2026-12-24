@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // A server's own icon goes in through the page's POST and comes back
@@ -117,5 +118,70 @@ func TestLibraryMCPIconRoutes(t *testing.T) {
 	}
 	if g := get(strings.TrimPrefix(icon, "own:")); g.Code != http.StatusNotFound {
 		t.Fatalf("the removed icon is still served: %d", g.Code)
+	}
+}
+
+// A website's icon is drawn as a picture: an SVG with a script in it is
+// served as an image that runs nothing, opened by itself too.
+func TestSiteIconServedAsPicture(t *testing.T) {
+	pluginsSandbox(t)
+	icon, err := provider.StoreIcon([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	providerRoutes(mux, nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/icons/"+strings.TrimPrefix(icon, "file:"), nil))
+	csp := w.Header().Get("Content-Security-Policy")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/svg+xml" ||
+		!strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "script-src") {
+		t.Errorf("GET: %d %v", w.Code, w.Header())
+	}
+}
+
+// The whole page and a change to the servers have the servers' websites
+// asked for their icons (normalcoder_ on X), and say while one is; the
+// glance before the whole page doesn't.
+func TestLibraryAsksServerIcons(t *testing.T) {
+	cfg := pluginsSandbox(t)
+	if err := os.MkdirAll(cfg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "library.json"), []byte(`{"mcp":[{"name":"mine","transport":"http","url":"https://mcp.example.com/mcp"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	was := askServerIcons
+	askServerIcons = func(v *library.View) { asked++; v.IconsDue = true }
+	t.Cleanup(func() { askServerIcons = was })
+	mux := http.NewServeMux()
+	libraryRoutes(mux, nil)
+	for _, c := range []struct {
+		method, path, body string
+		want               bool
+	}{
+		{http.MethodGet, "/api/library?glance=1", "", false},
+		{http.MethodGet, "/api/library", "", true},
+		{http.MethodPost, "/api/library/mcp-icon", `{"name":"mine","data":""}`, true},
+	} {
+		asked = 0
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(c.method, c.path, strings.NewReader(c.body)))
+		var v struct {
+			IconsDue bool
+			MCP      struct{ IconsDue bool }
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %v %s", c.path, w.Code, err, w.Body)
+		}
+		if got := v.IconsDue || v.MCP.IconsDue; got != c.want || (asked == 1) != c.want {
+			t.Errorf("%s: asked %d times, due %v, want %v", c.path, asked, got, c.want)
+		}
+	}
+	// the MCP part alone, the answer of a change that touched nothing else
+	asked = 0
+	if v, err := mcpView(&library.Result{}); err != nil || v.MCP == nil || !v.MCP.IconsDue || asked != 1 {
+		t.Errorf("the MCP part: asked %d times, %+v, %v", asked, v.MCP, err)
 	}
 }
