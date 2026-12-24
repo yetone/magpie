@@ -673,7 +673,8 @@ const (
 	failLoop = "loop"
 	// failRestricted: the vendor restricted the account itself (WorkBuddy's
 	// 403 11140, "账号存在异常行为，已被限制使用", #1849) — the next is
-	// asked, and it rests restrictedRest, until the vendor lifts it
+	// asked, and it rests restrictedRest, until the vendor lifts it. A
+	// 403 that says the account is not active is read so (accountInactive)
 	failRestricted = "restricted"
 	// failCut: a plugin ended the turn on purpose — its upstream's stream
 	// died mid-call, and the tool call it was reading, written as text,
@@ -1056,6 +1057,11 @@ func failureWords(status int, raw, body []byte) string {
 		return failQuota
 	case status == 429:
 		return failRate
+	case accountInactive(status, raw):
+		// the account's, not the request's, so a mate saying it too takes
+		// back no rest (forbiddenAlike). Read last: a body that also says
+		// its credit, quota or rate is that, as before
+		return failRestricted
 	}
 	return failOther
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +44,7 @@ type grokFake struct {
 	pid   string
 	names map[string]string             // each account's key → k1, k2, … in the order they are asked
 	ids   map[string]string             // k1, k2, … → the account's name
-	said  func(key, body string) string // an error body, a stream's events ("event: …"), or "" to answer
+	said  func(key, body string) string // an error body (a 403's, or after its status: "402 {…}"), a stream's events ("event: …"), or "" to answer
 	asked []string
 	other *scripted
 }
@@ -63,8 +64,18 @@ func (f *grokFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, out)
 	case out != "":
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
+		status := http.StatusForbidden
+		if n, rest, ok := strings.Cut(out, " "); ok && len(n) == 3 {
+			if code, err := strconv.Atoi(n); err == nil {
+				status, out = code, rest
+			}
+		}
+		kind := "application/json"
+		if strings.HasPrefix(out, "<") {
+			kind = "text/html; charset=utf-8"
+		}
+		w.Header().Set("Content-Type", kind)
+		w.WriteHeader(status)
 		io.WriteString(w, out)
 	default:
 		w.Header().Set("Content-Type", "text/event-stream")

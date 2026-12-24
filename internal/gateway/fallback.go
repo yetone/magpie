@@ -2966,14 +2966,15 @@ func elsewhere(left []candidate, c candidate) []candidate {
 // (siwcNotEligible): the account's, not the request's. Nor a vendor's
 // own word that it suspended the account (provider.SuspendedBy), or xAI's
 // denying it its chat endpoint (provider.XAIDenied), which name the
-// account alone.
+// account alone. Nor one that says the account is not active
+// (accountInactive, #10532): the others may be.
 func riskRefused(c candidate, status int, header http.Header, body []byte) bool {
 	if failureOf(c, status, body) != failRestricted || remoteModelRest(c, failRestricted, header) {
 		return false
 	}
 	status = carriedStatus(status, body)
 	return !googleSuspended(c.p, status, body) && !claudeAccountOff(c.p, status, body) && !bodyHas(wordsOf(body), provider.CopilotToSHint) && !siwcNotEligible(c.p, status, body) &&
-		!c.p.TurnedAway(status, body)
+		!c.p.TurnedAway(status, body) && !accountInactive(status, body)
 }
 
 // elsewhereWeighed is elsewhere on a list of candidates beside their

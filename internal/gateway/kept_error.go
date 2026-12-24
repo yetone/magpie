@@ -57,6 +57,11 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 		res = &r
 	}
 	if h := holdOf(w); h != nil {
+		// the agent's shape may drop the code that alone says the account
+		// isn't active: the held words keep it, as the agent is told it
+		if accountInactive(res.StatusCode, body) && !accountInactive(res.StatusCode, []byte(msg)) {
+			msg += inactiveNamed
+		}
 		h.retellAs(msg, told)
 		h.noRetry = strings.EqualFold(strings.TrimSpace(res.Header.Get("X-Should-Retry")), "false")
 		if h.noRetry && remoteSessionCap(p, res.StatusCode, body) {
