@@ -227,9 +227,10 @@ func namesInto(buf *[3]string, pid, model string) []string {
 
 // ModelDisabled reports whether the user disabled p's model, as a request
 // names it, and the pattern that did: by that id, or by the one p lists the
-// model by (listedFor), which is the only one the user sees and disables. A
-// list nobody knows (DisabledUnknown) disables none here: the gateway asks
-// DisabledUnknown itself.
+// model by (listedFor), which is the only one the user sees and disables,
+// or by another spelling the vendor takes for it (otherSpellings), unless p
+// lists model itself. A list nobody knows (DisabledUnknown) disables none
+// here: the gateway asks DisabledUnknown itself.
 func ModelDisabled(p Provider, model string) (string, bool) {
 	list, _ := disabledList()
 	if len(list) == 0 {
@@ -240,11 +241,23 @@ func ModelDisabled(p Provider, model string) (string, bool) {
 	if pat, off := matchDisabled(list, namesInto(&buf, p.ID, model)...); off {
 		return pat, true
 	}
-	as := p.listedFor(model)
-	if as == model {
-		return "", false
+	if as := p.listedFor(model); as != model {
+		return matchDisabled(list, namesInto(&buf, p.ID, as)...)
 	}
-	return matchDisabled(list, namesInto(&buf, p.ID, as)...)
+	for _, id := range p.otherSpellings(model) {
+		pat, off := matchDisabled(list, namesInto(&buf, p.ID, id)...)
+		if !off {
+			if as := p.listedFor(id); as != id {
+				pat, off = matchDisabled(list, namesInto(&buf, p.ID, as)...)
+			}
+		}
+		// p's list last, once there is something to ask it for: this runs
+		// for each candidate of a request, and a list isn't free
+		if off && !p.listsItself(model) {
+			return pat, true
+		}
+	}
+	return "", false
 }
 
 // disabledNow is ModelDisabled with the list read once, for a loop over
@@ -261,13 +274,11 @@ func disabledNow() func(pid, model string) bool {
 	}
 }
 
-// offAsListed is off, a disabledNow, for a model of p's that no entry has by
-// the id m a group names it by: whether it is off by the one p lists it by.
-func offAsListed(off func(pid, model string) bool, p Provider, m string) bool {
-	if list, _ := disabledList(); len(list) == 0 {
-		return false
-	}
-	return off(p.ID, p.listedFor(m))
+// offAsListed is whether a model of p's that no entry has by the id m a
+// group names it by is off by the one p lists it by (ModelDisabled).
+func offAsListed(p Provider, m string) bool {
+	_, off := ModelDisabled(p, m)
+	return off
 }
 
 // DisabledPattern is ModelDisabled's pattern with the list read once, for

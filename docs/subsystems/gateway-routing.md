@@ -6114,6 +6114,15 @@ Nothing is disabled by default.
   [`internal/provider/localid.go`](../../internal/provider/localid.go)), so a
   model turned off is off by all of them. An id the user listed apart from
   its family's, or gave to another model, is that model's alone.
+- A vendor may read several spellings as one model: Google's `models/x` and
+  `x`, Ollama's `x` and `x:latest`, `google/x` and `x` at Vertex AI, and
+  `goog//x`, whose extra slash a server cleans away. `otherSpellings`
+  ([`internal/provider/spellings.go`](../../internal/provider/spellings.go))
+  gives them, and a model off, unticked, or held to a key's thinking levels
+  (`LevelInID`) by one is so by all. A spelling the provider lists itself is
+  a model of its own (`listsItself`): `x` and `x:latest` both listed are two.
+  Not covered: a prefix one relay alone drops (`openai/gpt-x`), and a suffix
+  that names another offer of the model (OpenRouter's `:free`).
 - Lists: `buildEntries` (`entriesOff`) leaves a disabled model out of the
   catalog, so `/v1/models`, the agents' model files and pickers, Codex's
   list, Muse and every routing group go without it; `membersIn`
@@ -6165,7 +6174,7 @@ a fifth that Claude Code asked for (JackyFill on X).
   has picks, by id or by pattern (`Match`, whose matches count as
   ticked), its list has the model (`Available`: the editor's boxes), and
   the catalog doesn't serve it (`unpicked`), by whichever of its ids it is
-  asked (`listedFor`, under Disabled models). Not unticked: a routing group; a provider with no picks (the
+  asked (`listedFor` and `spelledFor`, under Disabled models). Not unticked: a routing group; a provider with no picks (the
   vendor's list, Best in family, Free only: filters, not boxes); a model
   the list doesn't have, which had no box (#2642); a decision model; a
   model of another kind (`ModelKind`, `MakesOnly`), picked apart.

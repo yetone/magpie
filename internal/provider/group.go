@@ -2175,7 +2175,7 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 				out[i].Also = append(out[i].Also, mem)
 				continue
 			}
-			if off(p.ID, m) || find(p.ID, m) < 0 && offAsListed(off, p, m) {
+			if off(p.ID, m) || find(p.ID, m) < 0 && offAsListed(p, m) {
 				continue // the user turned it off (#1867): a group never reaches it
 			}
 			seen[key] = len(out)
@@ -2397,7 +2397,7 @@ func Unticked(id string) (Provider, string, bool) {
 	if unpicked(find, p, m) {
 		// by the id its box has: the vendor's own id of a model listed by
 		// one of the user's had no box, so it was served with that unticked
-		m = listedSpelling(entries, p.ID, p.listedFor(m))
+		m = listedSpelling(entries, p.ID, p.spelledFor(p.listedFor(m)))
 	}
 	if !unpicked(find, p, m) {
 		return Provider{}, "", false

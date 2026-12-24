@@ -168,7 +168,7 @@ func whyUnserved(entries []Entry, find entryOf, off func(pid, model string) bool
 		// a model turned off is in no provider's entries, so it reads as
 		// unticked too: asked first
 		switch {
-		case off(p.ID, m) || find(p.ID, m) < 0 && offAsListed(off, p, m):
+		case off(p.ID, m) || find(p.ID, m) < 0 && offAsListed(p, m):
 			turnedOff = true
 		case unpicked(find, p, listedSpelling(entries, p.ID, m)):
 			unticked = true

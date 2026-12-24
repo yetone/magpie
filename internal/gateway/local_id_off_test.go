@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -320,7 +321,8 @@ func TestKeyLevelsHoldEverySpellingOfALevelID(t *testing.T) {
 	keys, secrets := newCaller(t, "Held")
 	holdLevels(t, keys[0].ID, "", "low")
 	h := New().Handler()
-	for _, model := range []string{"rl/gemini-4-argon-high", "rl/Gemini-4-Argon-HIGH", "rl/quick-high", "rl/glm-5-high", "rl/GLM-5-high"} {
+	for _, model := range []string{"rl/gemini-4-argon-high", "rl/Gemini-4-Argon-HIGH", "rl/quick-high", "rl/glm-5-high", "rl/GLM-5-high",
+		"rl/models/gemini-4-argon-high", "rl/gemini-4-argon-high:latest", "rl//gemini-4-argon-high", "rl/models/glm-5-high", "rl/quick-high:latest"} {
 		if w := keyDo(h, secrets[0], "POST", "/v1/chat/completions", levelBody(levelClients[0].bare, model, "")); w.Code != 200 {
 			t.Fatalf("%s: %d %s", model, w.Code, w.Body)
 		}
@@ -329,4 +331,104 @@ func TestKeyLevelsHoldEverySpellingOfALevelID(t *testing.T) {
 			t.Errorf("%s with a key held to low went as %s", model, ask.body)
 		}
 	}
+}
+
+// otherwise are the ways to write a relay's model id that name the same
+// model to one vendor or another: Google's models/, Ollama's :latest, and a
+// slash more, which a server cleans away.
+func otherwise(id string) []string {
+	return []string{"models/" + id, "MODELS/" + id, "/" + id, id + "/", id + ":latest", id + ":LATEST", "models/models/" + id, "models//" + id + ":latest"}
+}
+
+// A model turned off is off however a request writes its id, where the
+// vendor reads the other spelling as the same model.
+func TestDisabledModelRefusedByEverySpellingAVendorTakes(t *testing.T) {
+	for _, how := range []string{"disabled", "unticked"} {
+		t.Run(how, func(t *testing.T) {
+			var v *keyed
+			if how == "disabled" {
+				v = thinkers(t)
+				if err := provider.DisableModels("relay/gemini-4-argon", "relay/quick", "relay/small-1"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				v = thinkers(t, "gemini-4-argon")
+				if err := provider.SetModels("relay", []string{"other"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var ids []string
+			for _, id := range []string{"small-1", "quick", "glm-5", "glm-5-high", "gemini-4-argon", "gemini-4-argon-high"} {
+				ids = append(ids, otherwise(id)...)
+			}
+			s := New()
+			for _, id := range ids {
+				for _, c := range everyTalk("relay/" + id) {
+					code, body := askOf(s, c.path, c.body)
+					// 307: the mux sends a Gemini path with // to its clean one
+					if code < 400 && code != http.StatusTemporaryRedirect || len(v.tried) != 0 {
+						t.Errorf("%s as relay/%s: %d %.200s, tried %v", c.name, id, code, body, v.tried)
+					}
+					v.tried = nil
+				}
+			}
+		})
+	}
+}
+
+// A provider that lists its models as models/x (Google's), or as x:latest
+// (Ollama's), has one off by the bare id too.
+func TestDisabledModelRefusedByItsBareID(t *testing.T) {
+	fresh(t)
+	v := &keyed{}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	var ms []catalog.Model
+	for _, id := range []string{"models/gem-1", "models/gem-2", "llama9:latest", "llama8", "llama8:latest"} {
+		ms = append(ms, catalog.Model{ID: id, Context: 128000})
+	}
+	if err := catalog.SaveLive("goog", up.URL+"/v1", ms); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{ID: "goog", Name: "Goog", Key: "k", Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.DisableModels("goog/models/gem-1", "goog/llama9:latest", "goog/llama8:latest"); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	for _, model := range []string{"goog/models/gem-1", "goog/gem-1", "goog/GEM-1", "goog//gem-1", "gem-1", "models/gem-1",
+		"goog/llama9:latest", "goog/llama9", "goog/models/llama9", "goog/llama8:latest"} {
+		for _, c := range everyTalk(model) {
+			code, body := askOf(s, c.path, c.body)
+			if code < 400 && code != http.StatusTemporaryRedirect || len(v.tried) != 0 {
+				t.Errorf("%s as %s: %d %.200s, tried %v", c.name, model, code, body, v.tried)
+			}
+			v.tried = nil
+		}
+	}
+	// what it lists beside them is a model of its own
+	for _, model := range []string{"goog/models/gem-2", "goog/gem-2", "goog/llama8"} {
+		if code, body := askOf(s, "/v1/chat/completions", everyTalk(model)[0].body); code != 200 {
+			t.Errorf("%s: %d %s", model, code, body)
+		}
+	}
+}
+
+// A ticked model stays served by the spelling its vendor takes for it.
+func TestTickedModelServedByEverySpelling(t *testing.T) {
+	thinkers(t, "small-1", "gemini-4-argon")
+	s := New()
+	for _, model := range []string{"relay/small-1", "relay/models/small-1", "relay/small-1:latest", "relay/models/gemini-4-argon-high"} {
+		if code, body := askOf(s, "/v1/chat/completions", everyTalk(model)[0].body); code != 200 {
+			t.Errorf("%s: %d %s", model, code, body)
+		}
+	}
+}
+
+// askOf is askAt of one gateway.
+func askOf(s *Server, path, body string) (int, string) {
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+	return rec.Code, rec.Body.String()
 }
