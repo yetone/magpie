@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/gateway"
 )
 
 // The hub turned on for OpenCode and off again (chenxiang0010 on Discord,
@@ -56,5 +57,33 @@ func TestHubToggleKeepsOpenCodeJSONCValid(t *testing.T) {
 				check("hub off", `"fs"`, "// mine")
 			}
 		})
+	}
+}
+
+// codemode false on the router's entry is the user's: a sync that writes
+// the entry again keeps it, and with it magpie knows that this OpenCode 2
+// sends every tool whole (agent.HubFindsFrom, #6200).
+func TestHubEntryKeepsOpenCodesCodeMode(t *testing.T) {
+	hubSandbox(t)
+	p := targetByID("opencode").MCP.Path
+	fs := Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"opencode"}}
+	ok(t)(SaveServer("", fs))
+	ok(t)(SetMCPHub(true))
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), `"magpie": {`, `"magpie": {"codemode": false,`, 1)
+	// an address magpie would write again
+	s = strings.Replace(s, gateway.HubMCPPath+"opencode", gateway.HubMCPPath+"opencode-old", 1)
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs.Args = []string{"-y", "fs", "/tmp"}
+	ok(t)(SaveServer("fs", fs))
+	ok(t)(SetMCPHub(true))
+	b, _ = os.ReadFile(p)
+	if v, _ := edit.GetJSON(p, "mcp.magpie.codemode"); v != "false" {
+		t.Fatalf("codemode %q after a sync:\n%s", v, b)
 	}
 }

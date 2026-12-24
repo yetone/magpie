@@ -22,12 +22,12 @@ import (
 // which defers every MCP tool to its ToolSearch, and omp, which mounts
 // them as xd:// devices named in a catalog, fx, and Antigravity and agy, which
 // list an MCP tool by name only and read its schema file when it is called
-// for. Any other agent sends every
-// tool it is given, with its whole inputSchema, on every request, and so
-// does one of those whose search the user turned off (HubSearchOff), so past
-// hubOnDemandOver tools it is given two in their place: find_tools, which
-// gives the tools that match what the model looks for with their
-// parameters, and call_tool, which runs one by name. find_tools' own
+// for; and OpenCode from 2 on, whose code mode searches them (hubByVersion).
+// Any other agent sends every tool it is given, with its whole inputSchema,
+// on every request, and so does one of those whose search the user turned
+// off (HubSearchOff), so past hubOnDemandOver tools it is given two in their
+// place: find_tools, which gives the tools that match what the model looks
+// for with their parameters, and call_tool, which runs one by name. find_tools' own
 // description names every server and its tools (hubFindSay), since a model
 // picks a tool by what tools/list says and not every agent shows the
 // instructions (Droid shows none); the instructions name them too
@@ -86,9 +86,17 @@ var hubSearchesItself = func() map[string]bool {
 // HubFindsItself is the agents given every tool whole because they search
 // their MCP tools themselves (hubSearchesItself), by id, in the order the
 // Library names them: one whose search the user turned off
-// (HubSearchOff) is given its tools on demand and isn't named.
+// (HubSearchOff) is given its tools on demand and isn't named. After them
+// come those that do from some version on (hubByVersion), when the one
+// installed here does.
 func HubFindsItself() []string {
-	return slices.DeleteFunc(slices.Clone(hubSearchers), hubSearchOff)
+	out := slices.DeleteFunc(slices.Clone(hubSearchers), hubSearchOff)
+	for _, id := range hubByVersion {
+		if HubFindsFrom != nil && HubFindsFrom(id, "") {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // HubOnDemandOver is hubOnDemandOver, for the Library to say.
@@ -147,6 +155,86 @@ func hubOnDemand(agent string, n int, asked bool) bool {
 var HubSearchOff func(agent string) bool
 
 func hubSearchOff(agent string) bool { return HubSearchOff != nil && HubSearchOff(agent) }
+
+// hubByVersion are the agents that search their MCP tools themselves from
+// some version on, by their id, which is the name they give themselves in
+// initialize's clientInfo too. OpenCode 2's code mode gives its model one
+// tool in place of every MCP server's: execute, whose code calls them and
+// finds them, with their signatures, by search. Given find_tools in their
+// place, that search found only the tools always listed, and any other
+// called by its own name was answered "Unknown tool … Did you mean
+// tools.magpie.find_tools?" (samwei12, #6200; OpenCode 2.5.1 and 2.6.7
+// run). OpenCode 1 sends every tool whole.
+var hubByVersion = []string{"opencode"}
+
+// HubFindsFrom says whether an agent of hubByVersion, by its id, searches
+// its MCP tools itself at the version its client gave ("" for the one
+// installed): the version does, and the user's settings leave its search
+// on. agent.HubFindsFrom, set by the cli; nil, none does.
+var HubFindsFrom func(agent, version string) bool
+
+// hubOnDemandTo is hubOnDemand for the client of r, which may search its
+// tools itself by its version (hubByVersion). One that didn't say its
+// version, or runs on another computer, where its settings can't be read,
+// is given them on demand, and so is one whose address asks for that.
+func hubOnDemandTo(r *http.Request, agent string, n int) bool {
+	if !hubOnDemand(agent, n, hubAsksOnDemand(r)) {
+		return false
+	}
+	if hubAsksOnDemand(r) || HubFindsFrom == nil || !slices.Contains(hubByVersion, hubKindOf(agent)) || !(local(r) || fromWSL(r)) {
+		return true
+	}
+	v := hubClientVersion(r)
+	return v == "" || !HubFindsFrom(HubAgentOf(agent), v)
+}
+
+// hubMarkVersion ends the session id initialize gives r's client with the
+// version the client says it is (magpie-….2.6.7), for an agent of
+// hubByVersion under its own name. The client sends the id with every
+// request after, so its tools/list is answered as its initialize was, by a
+// magpie started again since too: magpie keeps no sessions, and OpenCode
+// lists the tools again under the same id when it comes back.
+func hubMarkVersion(r *http.Request, agent string, params json.RawMessage) {
+	kind := hubKindOf(agent)
+	if !slices.Contains(hubByVersion, kind) {
+		return
+	}
+	var p struct {
+		ClientInfo struct{ Name, Version string } `json:"clientInfo"`
+	}
+	json.Unmarshal(params, &p)
+	x, _ := r.Context().Value(mcpExchangeKey{}).(*mcpExchange)
+	if x == nil || p.ClientInfo.Name != kind || !hubVersionPlain(p.ClientInfo.Version) {
+		return
+	}
+	if sid := x.w.Header().Get("Mcp-Session-Id"); sid != "" {
+		x.w.Header().Set("Mcp-Session-Id", sid+"."+p.ClientInfo.Version)
+	}
+}
+
+// hubClientVersion is the version the client of r gave at initialize
+// (hubMarkVersion), "" when it gave none.
+func hubClientVersion(r *http.Request) string {
+	sid := r.Header.Get("Mcp-Session-Id")
+	if sid == "" {
+		if x, _ := r.Context().Value(mcpExchangeKey{}).(*mcpExchange); x != nil {
+			sid = x.w.Header().Get("Mcp-Session-Id")
+		}
+	}
+	_, v, _ := strings.Cut(sid, ".")
+	if !strings.HasPrefix(sid, mcpSessionPrefix) || !hubVersionPlain(v) {
+		return ""
+	}
+	return v
+}
+
+// hubVersionPlain is whether v can stand in a session id: short, and only
+// letters, digits and a version's marks.
+func hubVersionPlain(v string) bool {
+	return v != "" && len(v) <= 40 && !strings.ContainsFunc(v, func(c rune) bool {
+		return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || strings.ContainsRune(".-+_", c))
+	})
+}
 
 // hubKindOf is the agent a hub address's agent is one of: its id without
 // a project's key, a WSL distro or a profile. A profile is the same

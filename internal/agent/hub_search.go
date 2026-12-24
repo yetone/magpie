@@ -5,7 +5,8 @@ package agent
 // Code with ENABLE_TOOL_SEARCH=false sends every tool it is given whole on
 // every request, so magpie's MCP router gives it find_tools and call_tool
 // in their place, as for any agent that doesn't search (jjaychen1e on X,
-// #7349: 89 tools, ~38K tokens, on each request).
+// #7349: 89 tools, ~38K tokens, on each request). OpenCode 2 with its code
+// mode off is another (opencode_codemode.go).
 
 import (
 	"encoding/json"
@@ -105,13 +106,17 @@ func desktopSearchOff(home string) bool {
 
 // hubSearchOffNow is HubSearchOff read now, by the agent's id: claude,
 // claude#<name> (a config folder, claudeDirsIn), claude@wsl:<distro> and
-// claude-desktop. Any other agent's search is its own.
+// claude-desktop, and opencode and opencode@wsl:<distro>, whose code mode
+// is off when it isn't known. Any other agent's search is its own.
 func hubSearchOffNow(id string) bool {
+	name, distro, inWSL := strings.Cut(id, "@wsl:")
+	if name == "opencode" {
+		return openCodeCodeModeOff(openCodeConfigsOf(distro, inWSL))
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false
 	}
-	name, distro, inWSL := strings.Cut(id, "@wsl:")
 	kind, prof, _ := strings.Cut(name, "#")
 	switch {
 	case kind == "claude" && inWSL:

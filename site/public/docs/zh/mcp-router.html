@@ -171,7 +171,7 @@ magpie library mcp router off</pre>
       <li><b><code>find_tools</code></b>：按任务需要的关键词查找匹配的工具，最匹配的 5 个附带描述和参数，其后最多再列 15 个工具名。它自己的描述里列出了每个服务器和它的工具，模型知道有哪些可找。</li>
       <li><b><code>call_tool</code></b>：按名字运行一个工具，并传入参数。</li>
     </ul>
-    <p>自己会搜索 MCP 工具的 Agent 仍会拿到全部工具，由它自己的工具搜索把工具挡在每次请求之外：Claude Code、Claude Desktop、Codex、Pi、Droid 和 omp。工具不超过 10 个的 Agent，以及连接 <a href="#apps">其他应用</a> 地址的应用（magpie 无法知道是哪个应用），也拿到全部工具。连接这个地址的应用如果不会自己搜索工具，可以要求按需加载：在地址后面加上 <code>?tools=on-demand</code>，例如 <code>http://127.0.0.1:3425/mcp/magpie/hub?tools=on-demand</code>。</p>
+    <p>自己会搜索 MCP 工具的 Agent 仍会拿到全部工具，由它自己的工具搜索把工具挡在每次请求之外：Claude Code、Claude Desktop、Codex、Pi、Droid、omp 和 OpenCode 2。工具不超过 10 个的 Agent，以及连接 <a href="#apps">其他应用</a> 地址的应用（magpie 无法知道是哪个应用），也拿到全部工具。连接这个地址的应用如果不会自己搜索工具，可以要求按需加载：在地址后面加上 <code>?tools=on-demand</code>，例如 <code>http://127.0.0.1:3425/mcp/magpie/hub?tools=on-demand</code>。</p>
     <p>想让所有 Agent 都拿到全部工具，在 <span class="ui">资源库</span> → <span class="ui">MCP</span> 的 <span class="ui">MCP 路由</span> 下关闭 <span class="ui">按需加载工具</span>，然后重启 Agent。</p>
 
     <h2 id="apps"><a class="anchor" href="#apps">其他应用</a></h2>

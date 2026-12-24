@@ -1071,6 +1071,8 @@ func (s *Server) hubMCPCall(r *http.Request, agent string, m mcpMessage) (any, m
 	}
 	switch m.Method {
 	case "initialize":
+		// the session id first, as what is kept of a client is kept by it
+		hubMarkVersion(r, agent, m.Params)
 		// what of a server's questions it answers (hub_ask.go)
 		hubMet(r, agent, m.Params)
 		say := "The tools of the MCP servers in magpie's Library that are switched on for this agent, each named <server>__<tool>. Add servers, or switch them on for an agent, in magpie's Library → MCP."
@@ -1086,7 +1088,7 @@ func (s *Server) hubMCPCall(r *http.Request, agent string, m mcpMessage) (any, m
 		if MCPHub != nil {
 			ss = hubServersFor(r.Context(), agent)
 		}
-		if hubOnDemand(agent, hubToolCount(ss), hubAsksOnDemand(r)) {
+		if hubOnDemandTo(r, agent, hubToolCount(ss)) {
 			say += hubOnDemandSay
 		}
 		if hubCodeOn(hubToolCount(ss)) {
@@ -1125,7 +1127,7 @@ func (s *Server) hubMCPCall(r *http.Request, agent string, m mcpMessage) (any, m
 	case "tools/list":
 		ts := hubTools(r.Context(), agent)
 		where := hubWhere(r)
-		onDemand := hubOnDemand(agent, len(ts), hubAsksOnDemand(r))
+		onDemand := hubOnDemandTo(r, agent, len(ts))
 		var list []any
 		if onDemand {
 			// hubTools ran, so each server's tools are as just listed
@@ -1390,9 +1392,12 @@ func hubSession(r *http.Request, agent string, meta hubCallMeta) string {
 	return ""
 }
 
+// mcpSessionPrefix starts every session id magpie gives out.
+const mcpSessionPrefix = "magpie-"
+
 // newMCPSession is a session id for a client of one of magpie's MCP
 // servers.
-func newMCPSession() string { return "magpie-" + rand.Text() }
+func newMCPSession() string { return mcpSessionPrefix + rand.Text() }
 
 // hubWhere is what the router says of itself to the agent of r, for an
 // agent given the same tools by two routers (one in China, one in Los
