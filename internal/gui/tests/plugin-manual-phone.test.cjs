@@ -60,10 +60,14 @@ const shot = async (page, name) => {
 function parts() {
   const box = document.querySelector("#view-plugins .pm-manual");
   const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, h: b.height, w: b.width, cy: b.top + b.height / 2 }; };
+  const go = r(box.querySelector("button[type=submit]"));
   return {
     box: r(box), label: r(box.querySelector(".pm-mlabel")), input: r(box.querySelector(".pm-minput")),
-    go: r(box.querySelector("button[type=submit]")), browse: r(box.querySelector(".pm-browse")),
+    go, browse: r(box.querySelector(".pm-browse")),
     side: document.documentElement.scrollWidth - innerWidth,
+    // read in one look with where Install is: the list above the box may come
+    // in between two looks, and move it (#11430)
+    tap: !!document.elementFromPoint(go.l + go.w / 2, go.cy)?.closest(".pm-manual button[type=submit]"),
   };
 }
 
@@ -116,8 +120,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const rows = beside ? p.input.h : p.label.h + p.input.h;
             assert.ok(p.box.h <= rows + 40, `the box is no taller than its rows (${rows}): ${at}`);
             // a tap on Install's middle reaches Install
-            const hit = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".pm-manual button[type=submit]"), [p.go.l + p.go.w / 2, p.go.cy]);
-            assert.ok(hit, `Install takes a tap: ${at}`);
+            assert.ok(p.tap, `Install takes a tap: ${at}`);
             await shot(page, `plugin-manual-phone-${engine}-${lang}-${c.name.replace(/ /g, "-")}`);
             assert.deepEqual(errors, []);
           } finally {
