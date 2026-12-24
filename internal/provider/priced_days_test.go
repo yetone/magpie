@@ -93,6 +93,9 @@ func TestPricedDaysMagpie(t *testing.T) {
 	if os.Getenv("MAGPIE_PRICED_DAYS_RULES") == "before" {
 		provider.PriceSnapshotsAsBefore()
 	}
+	if os.Getenv("MAGPIE_PRICED_DAYS_RULES") == "before Kimi" {
+		provider.PriceKimiFlashAsBefore()
+	}
 	usage.Clock = func() time.Time { return ledgerNow }
 	plugin.UseCached([]plugin.Provider{{
 		ID: "opendesign", Spec: "@magpie-community/opencode-opendesign-auth", Name: "Open Design",
