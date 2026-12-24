@@ -601,7 +601,10 @@ func cellSpans(s string) []span {
 		}
 		rows(row)
 		for _, l := range under {
-			if l.col < len(row) && !strings.EqualFold(l.name, "key") && !strings.EqualFold(l.name, "keys") {
+			if l.col >= len(row) {
+				break // nor has the row the columns after: a header of 100,000 isn't gone through for each row of one
+			}
+			if !strings.EqualFold(l.name, "key") && !strings.EqualFold(l.name, "keys") {
 				take(l.kind, l.name, l.both, row[l.col])
 			}
 		}

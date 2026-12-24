@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -284,5 +285,22 @@ func TestNamedBeforeMissesNone(t *testing.T) {
 	// a name longer than what is read before a mark, with no other mark near
 	if got := markedIn("spring.datasource.reporting.password：k9mPq2v17x"); len(got) != 1 || got[0] != "k9mPq2v17x" {
 		t.Errorf("after a long name: found %q", got)
+	}
+}
+
+// A table's header can have as many labels as somebody writes into a page or
+// a tool's answer, and each row under it was measured against all of them:
+// 1 MB of it took 44 s, and four times as much sixteen times that.
+func TestTableUnderAHeaderOfManyLabels(t *testing.T) {
+	const kb = 1 << 10
+	s := strings.Repeat("|密码", 512*kb/7) + "\n|-|\n" + strings.Repeat("|\n", 512*kb/2) + "|x|hunter2pass9|\n"
+	at := time.Now()
+	found := cellSpans(s)
+	if took := time.Since(at); took > 10*time.Second {
+		t.Errorf("1 MB took %v", took)
+	}
+	// what is under a label is still found, in the last row too
+	if len(found) != 1 || s[found[0].start:found[0].end] != "hunter2pass9" {
+		t.Errorf("found %v", found)
 	}
 }
