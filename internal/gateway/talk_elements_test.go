@@ -30,6 +30,9 @@ func walkedElements(t *testing.T, b []byte, at int) (els []string, list []byte) 
 // elementsRead is what the readers of a list make of list.
 func elementsRead(list []byte) (els []string) {
 	eachElement(list, func(el []byte) bool {
+		if cap(el) != len(el) {
+			panic("what is appended to an element is written over the next")
+		}
 		els = append(els, string(el))
 		return true
 	})
@@ -210,6 +213,12 @@ func TestTalkElementsOfAListAsLong(t *testing.T) {
 	if _, ok := talkEndsOf(b[at : at+len(list)-1]); ok {
 		t.Error("a part of the messages is taken for them")
 	}
+	if e := longAfter(b, bytes.Clone(b), nil); !e.indexed {
+		t.Error("the messages aren't known after an edit")
+	}
+	if e := longAfter(b[:len(b)-1], bytes.Clone(b), nil); e.indexed || e.end != 0 {
+		t.Error("what is known of a body is taken for a part of it")
+	}
 }
 
 // The readers go by the places found with the check, not by a walk of their
@@ -304,6 +313,9 @@ func TestTalkElementsAreBounded(t *testing.T) {
 	}
 	if e := ask(body(endsMost + 4*prefixMore)); e.indexed || e.past == nil || e.past.ends != nil {
 		t.Error("a part of more than the most is kept")
+	}
+	if e := ask(body(endsMost + 4*prefixMore + 1)); e.indexed || e.past == nil || e.past.ends != nil {
+		t.Error("an element more after a part known without its places has one")
 	}
 	if e := ask(body(endsMost + 8*prefixMore)); e.indexed || e.past == nil || e.past.ends != nil {
 		t.Error("the places of a part known without them are kept")
