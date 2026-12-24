@@ -42,6 +42,8 @@ type standNPM struct {
 	quiet func(path string) bool
 	slow  time.Duration // a tarball takes this long, a few bytes at a time
 	asked chan string
+	// left is each unanswered path whose asker has closed the connection
+	left chan string
 }
 
 type standPkg struct {
@@ -51,7 +53,7 @@ type standPkg struct {
 
 func newStandNPM(t *testing.T) *standNPM {
 	t.Helper()
-	n := &standNPM{pkgs: map[string]map[string]standPkg{}, order: map[string][]string{}, asked: make(chan string, 100)}
+	n := &standNPM{pkgs: map[string]map[string]standPkg{}, order: map[string][]string{}, asked: make(chan string, 100), left: make(chan string, 100)}
 	over := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := url.PathUnescape(strings.TrimPrefix(r.URL.EscapedPath(), "/"))
@@ -67,6 +69,10 @@ func newStandNPM(t *testing.T) *standNPM {
 		if quiet {
 			select {
 			case <-r.Context().Done():
+				select {
+				case n.left <- p:
+				default:
+				}
 			case <-over:
 			}
 			return
@@ -658,6 +664,51 @@ func TestSilentGitServerHoldsNoLock(t *testing.T) {
 	}
 	stop()
 	<-done
+}
+
+// An install stopped while git waits for a server ends git too, which takes
+// the clone it began away: Bun's cache has none of the repository, and the
+// next install clones it.
+func TestStoppedInstallTakesItsGitWithIt(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on PATH")
+	}
+	n := newStandNPM(t)
+	n.silent()
+	standSandbox(t, n, "50")
+	ctx := ctxOf(t, 45*time.Second)
+	ictx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- install(ictx, "git+"+n.URL+"/o/r.git") }()
+	n.waitAsked(t, ctx, "o/r.git/info/refs")
+	// Bun has git clone into <id>.tmp, and names it <id>.git once it is whole
+	clones := func() (names []string) {
+		es, _ := os.ReadDir(installCacheDir())
+		for _, e := range es {
+			if x := filepath.Ext(e.Name()); x == ".git" || x == ".tmp" {
+				names = append(names, e.Name())
+			}
+		}
+		return names
+	}
+	if len(clones()) == 0 {
+		t.Error("no clone was begun in Bun's cache")
+	}
+	stop()
+	select {
+	case <-n.left:
+	case <-time.After(20 * time.Second):
+		t.Error("git still waits for the server")
+	}
+	if err := <-done; err == nil {
+		t.Error("the install stopped is done")
+	}
+	for until := time.Now().Add(10 * time.Second); len(clones()) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatalf("left of the clone: %v", clones())
+		}
+	}
 }
 
 // The runs of the fake bun that change plugins/, --offline and all.

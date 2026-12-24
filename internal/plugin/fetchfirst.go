@@ -220,11 +220,14 @@ func goneFrom(spec string) bool {
 // unanswered is whether a fetch failed with no answer to go by: a
 // connection cut or left silent (downloadCut), or git's failure to reach
 // a repository.
-func unanswered(err error) bool { return downloadCut(err) || bunSays(err, bunGitFailed) }
+func unanswered(err error) bool {
+	return downloadCut(err) || bunSays(err, bunGitFailed) || errors.As(err, new(*hostQuiet))
+}
 
 // wentSilent is whether Bun, or the git it runs, gave up on a server that
-// sent nothing for silentFor, at each try it made.
-func wentSilent(err error) bool { return bunSays(err, bunSilent) }
+// sent nothing for silentFor, at each try it made, or the server had sent
+// nothing for other plugins just before (hostQuiet).
+func wentSilent(err error) bool { return bunSays(err, bunSilent) || errors.As(err, new(*hostQuiet)) }
 
 var (
 	bunGitFailed = lazyre.New(`(?m)^\s*error: (?:"git [a-z]+" for ".*" failed|git failed with exit code|[A-Za-z]+ (?:cloning|fetching) repository for )`)
@@ -233,17 +236,17 @@ var (
 
 // bunSays is whether re is in err or in what any bun run in it said.
 func bunSays(err error, re *lazyre.RE) bool {
+	return slices.ContainsFunc(bunWords(err), re.MatchString)
+}
+
+// bunWords is err's own words and all that each bun run in it said.
+func bunWords(err error) []string {
 	if err == nil {
-		return false
+		return nil
 	}
-	if re.MatchString(ansi.ReplaceAllString(err.Error(), "")) {
-		return true
-	}
-	said := false
-	walkBunRuns(err, func(r *bunRunError) {
-		said = said || re.MatchString(ansi.ReplaceAllString(r.out, ""))
-	})
-	return said
+	out := []string{ansi.ReplaceAllString(err.Error(), "")}
+	walkBunRuns(err, func(r *bunRunError) { out = append(out, ansi.ReplaceAllString(r.out, "")) })
+	return out
 }
 
 // silentFor is how long, in seconds, a server may send nothing before Bun
@@ -312,7 +315,11 @@ func fetchAlone(ctx context.Context, bun, what string, t *distTarball) (*wanted,
 		return &wanted{}, nil
 	}
 	defer dropFetchDir(dir)
-	if err := bunAddIn(ctx, bun, dir, what); err != nil {
+	from := what
+	if t != nil {
+		from = t.name // what it depends on is the registry's
+	}
+	if err := askHost(ctx, from, Name(from), func() error { return bunAddIn(ctx, bun, dir, what) }); err != nil {
 		return nil, err
 	}
 	var pj struct {

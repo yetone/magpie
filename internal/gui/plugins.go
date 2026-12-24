@@ -742,6 +742,17 @@ var (
 	pluginsNow     = time.Now
 )
 
+// pluginOpLasts is how long an op on plugins may take. One that downloads
+// has longer: a slow registry is waited for as long as it sends anything
+// (#11353), and the download holds no other plugin up.
+func pluginOpLasts(op string) time.Duration {
+	switch op {
+	case "add", "update", "upgrade":
+		return 30 * time.Minute
+	}
+	return 5 * time.Minute
+}
+
 // pluginIdleOf reports whether a provider-only plugin has gone at least 30 days
 // without sign-in or gateway calls. Non-provider plugins (middleware, gateway,
 // agent, page, panel, action, privacy, MCP tools) and freshly installed or
@@ -1105,10 +1116,11 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		// though the page's connection goes: a proxy or tunnel in front of
 		// magpie web gives up first (Cloudflare after 100 seconds, #2032),
 		// and bun stopped halfway leaves plugins/ half-written
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
+		op := r.PathValue("op")
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pluginOpLasts(op))
 		defer cancel()
 		var err error
-		switch r.PathValue("op") {
+		switch op {
 		case "add":
 			var held *skillscan.Report
 			_, err = addPlugin(pluginHold(ctx, in.Seen, &held), in.Spec)

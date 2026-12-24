@@ -168,12 +168,16 @@ func refreshGitCache(ctx context.Context, spec string) error {
 		if WithoutUser(u) != u || !slices.ContainsFunc(urls, func(want string) bool { return sameRepo(want, u) }) {
 			continue
 		}
-		fctx, cancel := context.WithTimeout(ctx, fetchEach)
-		cmd := gitCommand(fctx, "-C", dir, "fetch", "--quiet", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
-		out, err := cmd.CombinedOutput()
-		cancel()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("fetching %s into Bun's cache: %v: %s", u, err, lastLines(string(out), 4)))
+		if err := askHost(ctx, spec, Name(spec), func() error {
+			fctx, cancel := context.WithTimeout(ctx, fetchEach)
+			defer cancel()
+			cmd := gitCommand(fctx, "-C", dir, "fetch", "--quiet", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("fetching %s into Bun's cache: %w: %s", u, cutBy(fctx, err), lastLines(string(out), 4))
+			}
+			return nil
+		}); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -267,7 +271,7 @@ var errNoHead = errors.New("its version range is bun's to resolve")
 
 // remoteHead is the commit the git spec's branch or tag is at now; a spec
 // pinned to a commit is that commit, asked of nobody. Tests stub it.
-var remoteHead = func(ctx context.Context, spec string) (string, error) {
+var remoteHead = func(ctx context.Context, spec string) (head string, err error) {
 	gh, remote, ref := gitSource(spec)
 	if hexSHA.MatchString(strings.ToLower(ref)) {
 		return strings.ToLower(ref), nil
@@ -275,15 +279,33 @@ var remoteHead = func(ctx context.Context, spec string) (string, error) {
 	if strings.HasPrefix(ref, "semver:") {
 		return "", errNoHead
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	if gh != "" {
-		return githubHead(ctx, gh, ref)
-	}
-	if remote == "" {
+	if gh == "" && remote == "" {
 		return "", fmt.Errorf("no repository in %s", spec)
 	}
-	return lsRemote(ctx, remote, ref)
+	err = askHost(ctx, spec, Name(spec), func() (err error) {
+		ctx, cancel := context.WithTimeout(ctx, headEach)
+		defer cancel()
+		if gh != "" {
+			head, err = githubHead(ctx, gh, ref)
+		} else {
+			head, err = lsRemote(ctx, remote, ref)
+		}
+		return err
+	})
+	return head, err
+}
+
+// headEach is how long a repository is waited for to name its commit (a
+// var for tests).
+var headEach = 20 * time.Second
+
+// cutBy is err, why a command under ctx failed, as ctx's own when that
+// ended it: the command only says it was killed.
+func cutBy(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // githubHead asks GitHub for the commit ref (the default branch when "")
@@ -320,7 +342,7 @@ func lsRemote(ctx context.Context, remote, ref string) (string, error) {
 	}
 	out, err := gitCommand(ctx, args...).Output()
 	if err != nil {
-		return "", fmt.Errorf("git ls-remote %s: %w", remote, err)
+		return "", fmt.Errorf("git ls-remote %s: %w", remote, cutBy(ctx, err))
 	}
 	refs := map[string]string{}
 	for _, l := range strings.Split(string(out), "\n") {

@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/libc"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/source"
 	"github.com/yetone/magpie/internal/stall"
 	"github.com/yetone/magpie/internal/update"
@@ -481,6 +482,9 @@ var bunCommand = func(ctx context.Context, bun, dir string, args ...string) *exe
 		e = env()
 	} else {
 		e = append(e, silenceEnv(e)...)
+		// one stopped takes the git clone it runs with it, and what that
+		// had of the repository
+		proc.EndWithChildren(cmd)
 	}
 	cmd.Env = append(netproxy.EnvForBun(e), "BUN_INSTALL_CACHE_DIR="+installCacheDir())
 	cmd.Env = append(cmd.Env, caEnv(cmd.Env, dir)...)

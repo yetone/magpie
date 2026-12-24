@@ -10,10 +10,10 @@ import (
 	"github.com/yetone/magpie/internal/testenv"
 )
 
-// Both of a git plugin's asks of its repository, given up on, end what git
-// started: the git-remote-http that asked the host, and the user's
-// credential helper it waited on, were left running for good when git
-// alone was killed.
+// Both of a git plugin's asks of its repository, and Bun's clone of it
+// (#11404), given up on, end what git started: the git-remote-http that
+// asked the host, and the user's credential helper it waited on, were left
+// running for good when git, or Bun, alone was killed.
 func TestGitGivenUpOnLeavesNothingRunning(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git isn't installed")
@@ -36,6 +36,14 @@ func TestGitGivenUpOnLeavesNothingRunning(t *testing.T) {
 		}
 		if err := refreshGitCache(h.GivenUpOn(t), "git+"+h.URL); err == nil {
 			t.Fatal("a fetch from a host whose sign-in never comes passed")
+		}
+		h.Ended(t)
+	})
+	t.Run("bun's install", func(t *testing.T) {
+		standSandbox(t, newStandNPM(t), "")
+		h := testenv.NewHungGit(t)
+		if err := install(h.GivenUpOn(t), "git+"+h.URL); err == nil {
+			t.Fatal("an install from a host whose sign-in never comes passed")
 		}
 		h.Ended(t)
 	})

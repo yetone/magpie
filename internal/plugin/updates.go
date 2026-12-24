@@ -135,6 +135,10 @@ const (
 	updateEvery = time.Hour
 	// bunEvery is how often magpie looks for a newer Bun
 	bunEvery = 6 * time.Hour
+	// roundLasts is how long one look and the updates it makes may take:
+	// they are made one at a time, and a slow download holds nothing else
+	// up any more
+	roundLasts = 30 * time.Minute
 	// keepUpdated is how many updates magpie remembers making
 	keepUpdated = 20
 )
@@ -299,6 +303,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 			names = append(names, Name(e.Spec))
 		}
 	}
+	es, gits = silentLast(es), silentLast(gits)
 	start := time.Now()
 	latest := map[string]NPM{}
 	if len(names) > 0 {
@@ -339,6 +344,9 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 		looked[e.Spec] = err
 		if err != nil {
 			unknown[e.Spec] = true
+		}
+		if errors.As(err, new(*hostQuiet)) {
+			log.Printf("the plugin %s isn't looked at this round: %s", e.Spec, err)
 		}
 		if err != nil || !GitBehind(e.Spec, head) {
 			continue
@@ -451,7 +459,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 func InstallMissing(ctx context.Context) (int, error) {
 	var errs []error
 	var made []string
-	for _, e := range Load().Plugins {
+	for _, e := range silentLast(Load().Plugins) {
 		if IsPath(e.Spec) || Installed(e.Spec) != "" {
 			continue
 		}
@@ -490,7 +498,7 @@ func KeepUpdated(ctx context.Context) {
 		case <-t.C:
 		}
 		if len(Load().Plugins) > 0 {
-			cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			cctx, cancel := context.WithTimeout(OneRound(ctx), roundLasts)
 			if n, err := InstallMissing(cctx); n > 0 || err != nil {
 				log.Printf("installed %d missing plugins again: %v", n, err)
 			}
@@ -757,7 +765,7 @@ func whyNot(err error) string {
 	switch {
 	case errors.As(err, &le):
 		return le.c.Why
-	case errors.Is(err, errUnanswered):
+	case errors.Is(err, errUnanswered), errors.As(err, new(*hostQuiet)):
 		return "offline"
 	case errors.Is(err, errNotFound):
 		return "missing"

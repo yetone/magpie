@@ -1047,49 +1047,86 @@ func commandAlone(target string, pkg []byte, main string) bool {
 // pinned one already at npm's newest stays as its spec says. One turned
 // off is left at its version and not counted in the progress, as the
 // hourly update leaves it (swang20201 on X); Upgrade still updates it.
+//
+// updatesAtOnce are updated at a time, so one whose registry says nothing
+// has the others go on beside it. When that many hear nothing from a host,
+// it isn't asked for the rest.
 func Update(ctx context.Context) error {
-	var errs []error
 	es := slices.DeleteFunc(Load().Plugins, func(e Entry) bool { return e.Off })
 	defer setUpdating(0, 0)
+	setUpdating(0, len(es))
+	ctx = withQuietHosts(ctx, updatesAtOnce)
+	errs := make([]error, len(es))
+	var wg sync.WaitGroup
+	turns := make(chan struct{}, updatesAtOnce)
+	var ssh sync.Mutex
 	for i, e := range es {
-		setUpdating(i, len(es))
-		if !IsPath(e.Spec) {
-			v := ""
-			if !IsGit(e.Spec) {
-				v = newestOf(ctx, Name(e.Spec))
+		turns <- struct{}{}
+		wg.Go(func() {
+			defer func() {
+				<-turns
+				oneUpdated()
+			}()
+			if IsPath(e.Spec) {
+				return
 			}
-			var err error
-			switch {
-			case v != "" && tooNew(Name(e.Spec), v) != "":
-				// npm's newest needs a newer magpie: the one installed
-				// stays, as the hourly update leaves it
-				log.Printf("the plugin %s stays at %s: %v", Name(e.Spec), Installed(e.Spec), refuseTooNew(Name(e.Spec), v))
-			case v != "" && Pinned(e.Spec):
-				if update.Newer(v, Installed(e.Spec)) {
-					_, err = add(ctx, Name(e.Spec), v)
-				} else {
-					err = reinstall(ctx, e.Spec)
-				}
-			case v != "":
-				err = installAt(ctx, Name(e.Spec), v)
-			default:
-				// a git one, or npm not answering: as its spec says
-				err = reinstall(ctx, e.Spec)
+			if overSSH(e.Spec) {
+				// ssh may ask for a key's passphrase in the terminal, one
+				// question at a time
+				ssh.Lock()
+				defer ssh.Unlock()
 			}
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", e.Spec, err))
-				continue
-			}
+			errs[i] = updateOne(ctx, e.Spec)
+		})
+	}
+	wg.Wait()
+	// pi, which is one for all of them, after the plugins, and once when it
+	// can't be had
+	var noPi error
+	for i, e := range es {
+		if errs[i] == nil && noPi == nil {
+			noPi = ensurePi(ctx, Target(e.Spec))
+			errs[i] = noPi
 		}
-		if err := ensurePi(ctx, Target(e.Spec)); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", e.Spec, err))
+		if errs[i] != nil {
+			errs[i] = fmt.Errorf("%s: %w", e.Spec, errs[i])
 		}
 	}
-	setUpdating(len(es), len(es))
 	settleWaiting()
 	Restart()
 	return errors.Join(errs...)
 }
+
+// updatesAtOnce is how many plugins Update has bun fetch at a time.
+const updatesAtOnce = 4
+
+// updateOne is Update for one plugin, its spec not a path. Tests stub it.
+var updateOne = func(ctx context.Context, spec string) error {
+	name, v := Name(spec), ""
+	if !IsGit(spec) {
+		v = newestOf(ctx, name)
+	}
+	switch {
+	case v != "" && tooNew(name, v) != "":
+		// npm's newest needs a newer magpie: the one installed stays, as
+		// the hourly update leaves it
+		log.Printf("the plugin %s stays at %s: %v", name, Installed(spec), refuseTooNew(name, v))
+		return nil
+	case v != "" && Pinned(spec):
+		if !update.Newer(v, Installed(spec)) {
+			return reinstall(ctx, spec)
+		}
+		_, err := add(ctx, name, v)
+		return err
+	case v != "":
+		return installAt(ctx, name, v)
+	}
+	// a git one, or npm not answering: as its spec says
+	return reinstall(ctx, spec)
+}
+
+// overSSH is whether a git spec's repository is reached with ssh.
+func overSSH(spec string) bool { return strings.HasPrefix(spec, "git+ssh://") }
 
 // updating is how far the Update running now has gone, in plugins: done
 // of total, 0 of 0 while none runs. The page's Update all fills its
@@ -1103,6 +1140,13 @@ var updating struct {
 func setUpdating(done, total int) {
 	updating.Lock()
 	updating.done, updating.total = done, total
+	updating.Unlock()
+}
+
+// oneUpdated counts one plugin more as done.
+func oneUpdated() {
+	updating.Lock()
+	updating.done++
 	updating.Unlock()
 }
 

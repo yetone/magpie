@@ -1221,8 +1221,12 @@ func pluginReady(mv *mover) bool {
 // its subscription needs, it is said once, until what is said changes.
 // An update while the plugins answer requests waits, as the hourly
 // look's do (plugin.UpdateWaits): it would restart every plugin.
+//
+// They are one round (plugin.OneRound): a registry that sends nothing for
+// one isn't waited for again for each of the others.
 func keepMovedCurrent(ctx context.Context) {
-	for _, id := range OnPlugins() {
+	ctx = plugin.OneRound(ctx)
+	for _, id := range plugin.SilentLast(OnPlugins(), func(id string) string { return movers[id].pkg }) {
 		mv := movers[id]
 		if mv.min == "" {
 			continue

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -21,12 +23,15 @@ func TestUpdateLeavesPluginsTurnedOff(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	const gitSpec, offNPM = "github:owner/repo", "gemini-mcp-bridge"
+	var mu sync.Mutex
 	var seen []string
 	old := newestOf
 	t.Cleanup(func() { newestOf = old })
 	newestOf = func(_ context.Context, name string) string {
-		done, total := UpdateProgress()
-		seen = append(seen, fmt.Sprintf("%s %d/%d", name, done, total))
+		_, total := UpdateProgress()
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, fmt.Sprintf("%s of %d", name, total))
 		return "1.3.8"
 	}
 	// one off before, between and after the ones on
@@ -56,7 +61,8 @@ func TestUpdateLeavesPluginsTurnedOff(t *testing.T) {
 	if err := Update(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"opencode-a-auth 0/2", "opencode-b-auth 1/2"}; !reflect.DeepEqual(seen, want) {
+	slices.Sort(seen) // updated side by side
+	if want := []string{"opencode-a-auth of 2", "opencode-b-auth of 2"}; !reflect.DeepEqual(seen, want) {
 		t.Errorf("went through %q, want %q", seen, want)
 	}
 	want := map[string]string{
