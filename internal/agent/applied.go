@@ -1032,6 +1032,72 @@ func connectWas(v string, opts []Option) string {
 	return strings.TrimSpace(v)
 }
 
+// takeOff takes magpie out of the agent's config, the part of Disconnect
+// that writes it: Unwire, the fields magpie set back to their defaults, and
+// what those left empty to what it was before Connect. rec is what magpie
+// remembers setting. It answers what the fields were on.
+func (a *Agent) takeOff(rec applied) (map[string]string, error) {
+	before := a.Values()
+	if a.Unwire != nil {
+		if err := a.Unwire(); err != nil {
+			return before, err
+		}
+	}
+	// what each field was on before Connect
+	var was map[string]string
+	json.Unmarshal([]byte(unstashPeek(a.ID+".connect.was")), &was)
+	// connected while on a provider named magpie it had by hand: what it
+	// was on then is magpie's route, its thinking level read off it too
+	// (dsh's), not the agent's own to put back
+	for _, f := range a.Fields {
+		if w := was[f.Key]; w == magpieID || magpieValue(a, f, w, was) {
+			was = nil
+			break
+		}
+	}
+	back := map[string]bool{} // put back below, in one write (Field.Back)
+	for _, f := range a.Fields {
+		vals := a.Values()
+		v := vals[f.Key]
+		if f.owns(v) {
+			continue
+		}
+		// set by magpie: as it set it, or its group by the model's name
+		set := v != "" && (rec.Fields[f.Key] == v || sameGroup(rec.Fields[f.Key], v)) && before[f.Key] == v
+		if v == "" || !set && v != magpieID && !magpieValue(a, f, v, vals) {
+			continue
+		}
+		if f.Back != nil && was[f.Key] != "" {
+			back[f.Key] = true
+			continue
+		}
+		if err := f.Set(""); err != nil {
+			return before, fmt.Errorf("%s: %w", f.Label, err)
+		}
+	}
+	// a field its own Set left empty goes back to what it was on before
+	// Connect (Goose's own provider and model)
+	after := a.Values()
+	for _, f := range a.Fields {
+		// the user's own setting is as they left it, not as it was at connect
+		if f.Own {
+			continue
+		}
+		put := f.Set
+		if back[f.Key] {
+			put = f.Back
+		} else if after[f.Key] != "" {
+			continue
+		}
+		if w := was[f.Key]; w != "" && w != magpieID && !magpieValue(a, f, w, was) {
+			if err := put(w); err != nil {
+				return before, fmt.Errorf("%s: %w", f.Label, err)
+			}
+		}
+	}
+	return before, nil
+}
+
 // Disconnect takes magpie out of the agent's config and puts back what the
 // user had, the Agents page's "Disconnect from magpie" (Fate on Discord:
 // picking the agent's default did it, but nothing said so). Unwire first,
@@ -1078,63 +1144,19 @@ func (a *Agent) Disconnect() (err error) {
 	kiroCrewUserLeft(a.ID)
 	// and over one Orca runs on
 	orcaUserLeft(a.ID)
-	before, rec := a.Values(), appliedOf(a.ID)
-	if a.Unwire != nil {
-		if err := a.Unwire(); err != nil {
-			return err
-		}
+	rec := appliedOf(a.ID)
+	var before map[string]string // what it is on through magpie
+	off := func(a *Agent) (err error) {
+		before, err = a.takeOff(rec)
+		return err
 	}
-	// what each field was on before Connect
-	var was map[string]string
-	json.Unmarshal([]byte(unstashPeek(a.ID+".connect.was")), &was)
-	// connected while on a provider named magpie it had by hand: what it
-	// was on then is magpie's route, its thinking level read off it too
-	// (dsh's), not the agent's own to put back
-	for _, f := range a.Fields {
-		if w := was[f.Key]; w == magpieID || magpieValue(a, f, w, was) {
-			was = nil
-			break
-		}
+	if a.whole != nil {
+		err = a.whole(off)
+	} else {
+		err = off(a)
 	}
-	back := map[string]bool{} // put back below, in one write (Field.Back)
-	for _, f := range a.Fields {
-		vals := a.Values()
-		v := vals[f.Key]
-		if f.owns(v) {
-			continue
-		}
-		// set by magpie: as it set it, or its group by the model's name
-		set := v != "" && (rec.Fields[f.Key] == v || sameGroup(rec.Fields[f.Key], v)) && before[f.Key] == v
-		if v == "" || !set && v != magpieID && !magpieValue(a, f, v, vals) {
-			continue
-		}
-		if f.Back != nil && was[f.Key] != "" {
-			back[f.Key] = true
-			continue
-		}
-		if err := f.Set(""); err != nil {
-			return fmt.Errorf("%s: %w", f.Label, err)
-		}
-	}
-	// a field its own Set left empty goes back to what it was on before
-	// Connect (Goose's own provider and model)
-	after := a.Values()
-	for _, f := range a.Fields {
-		// the user's own setting is as they left it, not as it was at connect
-		if f.Own {
-			continue
-		}
-		put := f.Set
-		if back[f.Key] {
-			put = f.Back
-		} else if after[f.Key] != "" {
-			continue
-		}
-		if w := was[f.Key]; w != "" && w != magpieID && !magpieValue(a, f, w, was) {
-			if err := put(w); err != nil {
-				return fmt.Errorf("%s: %w", f.Label, err)
-			}
-		}
+	if err != nil {
+		return err
 	}
 	forget(a.ID + ".connect.was")
 	if a.Restore != nil {

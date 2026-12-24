@@ -81,6 +81,12 @@ type place struct {
 	// gen: a place made for a headless generation (gen.go), whose files
 	// go to another computer
 	gen bool
+	// held is what the change going on there does to the stash, kept until
+	// its file is written (once); nil with none
+	held *heldStash
+	// drafts are the files that change is made in, their text in memory
+	// (edit.Once) to their path
+	drafts map[string]string
 }
 
 func here(home string) place { return place{home: home} }
@@ -1240,6 +1246,11 @@ func wslAgent(k wslKind, d distro) *Agent {
 		f := &a.Fields[i]
 		f.Set, f.Back = kept(f.Set), kept(f.Back)
 	}
+	if whole := a.whole; whole != nil {
+		a.whole = func(do func(in *Agent) error) error {
+			return kept(func(string) error { return whole(do) })("")
+		}
+	}
 	return a
 }
 
@@ -1260,6 +1271,9 @@ func unreached(a *Agent, err error) *Agent {
 	}
 	if a.Sync != nil {
 		a.Sync = func() error { return err }
+	}
+	if a.whole != nil {
+		a.whole = func(func(in *Agent) error) error { return err }
 	}
 	return a
 }

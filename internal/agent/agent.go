@@ -291,6 +291,9 @@ type Agent struct {
 	// kept: the endpoint, provider and model the user had. Disconnect runs
 	// it before the fields' defaults.
 	Unwire func() error
+	// whole, for an agent whose every change is one write (oneWrite), runs
+	// do, a change of several fields, as one: on the agent do is given.
+	whole func(do func(in *Agent) error) error
 	// Restore, for an agent whose files magpie copied aside before its
 	// first write (beforeMagpie), puts them back as they were where what
 	// Disconnect left says the same. Disconnect runs it last.

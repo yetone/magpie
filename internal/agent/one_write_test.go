@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +23,6 @@ var severalWrites = []string{
 	"ante",
 	"antigravity",
 	"bub",
-	"claude",
 	"claude-desktop",
 	"cline",
 	"codex",
@@ -64,6 +65,18 @@ var ownConfigs = map[string]string{
   "theme": "dark",
   "endpoint_transport": {"base_url": "https://llm.example/v1", "auth": "bearer"},
   "model": "muse-spark-1.1"
+}
+`,
+	"claude": `{
+  "model": "opus[1m]",
+  "effortLevel": "high",
+  "autoCompactWindow": 400000,
+  "permissions": {"allow": ["Bash(ls:*)"]},
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://llm.example/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "sk-mine",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5"
+  }
 }
 `,
 	"empryo": `{
@@ -290,4 +303,182 @@ func changes(t *testing.T, a *Agent, do func(name string, change func() error) e
 	pick(func(o Option) bool { return o.Ref == "" })
 	made("connect again", a.Connect)
 	made("disconnect", a.Disconnect)
+}
+
+// Claude Code keeps settings.json itself (/model, /config). What it writes
+// while magpie makes a change is kept, and the change made on it: the
+// change is written as a whole, so an edit of its own no longer finds that
+// write by reading the file again.
+func TestClaudeWriteDuringAChangeIsKept(t *testing.T) {
+	home := syncHome(t)
+	path := filepath.Join(home, ".claude", "settings.json")
+	writeFile(t, path, "{\n  \"model\": \"opus\"\n}\n")
+	exe, times := claudeStatusExe, 0
+	t.Cleanup(func() { claudeStatusExe = exe })
+	claudeStatusExe = func() string {
+		if times++; times == 1 {
+			writeFile(t, path, "{\n  \"model\": \"sonnet\",\n  \"theme\": \"dark\"\n}\n")
+		}
+		return "magpie"
+	}
+	if err := claude(home).Field("statusline").Set("on"); err != nil {
+		t.Fatal(err)
+	}
+	if times != 2 {
+		t.Errorf("the change was made %d times, want twice", times)
+	}
+	for _, k := range [][2]string{{"model", "sonnet"}, {"theme", "dark"}, {"statusLine.command", "magpie statusline"}} {
+		if v, _ := edit.GetJSON(path, k[0]); v != k[1] {
+			t.Errorf("%s = %q, want %q", k[0], v, k[1])
+		}
+	}
+}
+
+// Each change to a WSL distro's settings.json is one write too, whose agent
+// is wrapped once more, Disconnect with it, which gives back what the user
+// had there.
+func TestWSLClaudeEachChangeIsOneWrite(t *testing.T) {
+	root, home := claudeDistroHome(t, ownConfigs["claude"])
+	saveDeepseek(t)
+	d := distro{Name: "Debian", Root: root, Home: "/home/me", Has: map[string]bool{"dir:.claude": true}, Gateway: "172.20.0.1", Running: true}
+	path := filepath.Join(home, ".claude", "settings.json")
+	made := map[string]bool{}
+	changes(t, wslAgent(wslKindOf("claude"), d), func(name string, change func() error) error {
+		n := 0
+		err := edit.Filtered(func(p string, data []byte) []byte {
+			if cur, _ := os.ReadFile(p); filepath.Base(p) == "settings.json" && !bytes.Equal(cur, data) && !magpieFile(p) {
+				n++
+			}
+			return data
+		}, change)
+		if n > 1 {
+			t.Errorf("%s: settings.json was written %d times, want once", name, n)
+		}
+		made[name] = n == 1
+		return err
+	})
+	if !made["connect"] || !made["disconnect"] {
+		t.Errorf("connect and disconnect wrote settings.json: %v, %v", made["connect"], made["disconnect"])
+	}
+	for _, k := range [][2]string{{"env.ANTHROPIC_BASE_URL", "https://llm.example/anthropic"},
+		{"env.ANTHROPIC_AUTH_TOKEN", "sk-mine"}, {"env.ANTHROPIC_DEFAULT_HAIKU_MODEL", "claude-haiku-4-5"}} {
+		if v, _ := edit.GetJSON(path, k[0]); v != k[1] {
+			t.Errorf("%s = %q, want %q", k[0], v, k[1])
+		}
+	}
+}
+
+// A connect whose write fails leaves everything as it was: settings.json,
+// no original in the stash as if magpie had taken its place, and
+// .claude.json not marked as past its first run, which is written only
+// once settings.json is.
+func TestClaudeConnectFailsWhole(t *testing.T) {
+	home := syncHome(t)
+	path, global := filepath.Join(home, ".claude", "settings.json"), filepath.Join(home, ".claude", ".claude.json")
+	own := "{\n  \"model\": \"opus\",\n  \"env\": {\"ANTHROPIC_BASE_URL\": \"https://own.example\"}\n}\n"
+	writeFile(t, path, own)
+	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	stash(map[string]string{"another.agent": "kept"})
+	a := claude(home)
+	injected, err := failRestoreOnce(t, path, "ANTHROPIC_AUTH_TOKEN", a.Connect)
+	if !injected || err == nil {
+		t.Fatalf("the write failed: %v; Connect said %v", injected, err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != own {
+		t.Errorf("settings.json is\n%s", b)
+	}
+	// but for what the row was on, which every agent's Connect notes first
+	st := maps.Clone(stashShared())
+	delete(st, "claude.connect.was")
+	if !maps.Equal(st, map[string]string{"another.agent": "kept"}) {
+		t.Errorf("the stash holds %v", st)
+	}
+	if b, err := os.ReadFile(global); err == nil {
+		t.Errorf(".claude.json was written: %s", b)
+	}
+
+	var order []string
+	if err := edit.Filtered(func(p string, data []byte) []byte {
+		if n := filepath.Base(p); n == "settings.json" || n == ".claude.json" {
+			order = append(order, n)
+		}
+		return data
+	}, a.Connect); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(order, []string{"settings.json", ".claude.json"}) {
+		t.Errorf("connect wrote %v, want settings.json once and then .claude.json", order)
+	}
+	if st := stashShared(); st["claude.base_url"] != "https://own.example" {
+		t.Errorf("the stash holds %v", st)
+	}
+}
+
+// What a change does to the stash is seen by the change alone until its
+// file is written: what it puts in is saved just before, what it takes out
+// goes after, and a change that fails leaves it as it was, but for what
+// another wrote there meanwhile.
+func TestStashFollowsTheChange(t *testing.T) {
+	home := syncHome(t)
+	path := filepath.Join(home, "config.json")
+	writeFile(t, path, "{}\n")
+	before := map[string]string{"was": "1", "out": "1", "peeked": "1", "moved": "1"}
+	stash(before)
+	at := here(home)
+	fail := errors.New("no")
+	change := func(end error) error {
+		return at.once(path, func(at place, file string) error {
+			at.stash(map[string]string{"new": "2", "was": "2"})
+			at.forget("out")
+			at.forgetValues(map[string]string{"peeked": "1", "moved": "0"})
+			if got := at.peek("new", "was", "out", "peeked", "moved"); !maps.Equal(got, map[string]string{"new": "2", "was": "2", "moved": "1"}) {
+				t.Errorf("the change reads %v", got)
+			}
+			if got := at.stashShared(); got["new"] != "2" || got["out"] != "" {
+				t.Errorf("the change reads %v", got)
+			}
+			if got := stashShared(); !maps.Equal(got, before) {
+				t.Errorf("the stash holds %v before the file is written", got)
+			}
+			if end != nil {
+				return end
+			}
+			return edit.SetJSON(file, edit.KV{Path: "a", Value: "b"})
+		})
+	}
+	if err := change(fail); err != fail {
+		t.Fatal(err)
+	}
+	if got := stashShared(); !maps.Equal(got, before) {
+		t.Errorf("a failed change left %v", got)
+	}
+	// the write fails, the originals saved by then; another writes one of
+	// them meanwhile
+	injected, err := failRestoreOnce(t, path, `"b"`, func() error {
+		return edit.Filtered(func(p string, data []byte) []byte {
+			if filepath.Base(p) != "config.json" {
+				return data
+			}
+			if got := stashShared(); got["new"] != "2" || got["was"] != "2" || got["out"] != "1" || got["peeked"] != "1" {
+				t.Errorf("the stash holds %v as the file is written", got)
+			}
+			stash(map[string]string{"new": "3"})
+			return data
+		}, func() error { return change(nil) })
+	})
+	if !injected || err == nil {
+		t.Fatal("the write didn't fail:", err)
+	}
+	before["new"] = "3"
+	if got := stashShared(); !maps.Equal(got, before) {
+		t.Errorf("a failed write left %v", got)
+	}
+	if err := change(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := stashShared(); !maps.Equal(got, map[string]string{"new": "2", "was": "2", "moved": "1"}) {
+		t.Errorf("the change left %v", got)
+	}
 }

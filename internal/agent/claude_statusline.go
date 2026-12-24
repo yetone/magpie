@@ -158,7 +158,7 @@ func claudeStatusField(at place, path string, settled func()) Field {
 					return nil
 				}
 				if has {
-					return fmt.Errorf("%s has a status line of its own; magpie leaves it as it is (take it out there first, or add `magpie statusline` to the command it runs)", at.native(path))
+					return fmt.Errorf("%s has a status line of its own; magpie leaves it as it is (take it out there first, or add `magpie statusline` to the command it runs)", at.native(at.real(path)))
 				}
 				if !here {
 					return fmt.Errorf("magpie's status line is for Claude Code on this computer, not in WSL")

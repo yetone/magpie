@@ -203,8 +203,9 @@ func unstash(key string) string {
 // peek reads stashed values without taking them out, for a change that
 // writes the config first and only then takes the originals out of the
 // stash (#4258): a write that fails leaves them stashed for the next try.
-func peek(keys ...string) map[string]string {
-	m := stashLoad()
+func peek(keys ...string) map[string]string { return peekIn(stashLoad(), keys) }
+
+func peekIn(m map[string]string, keys []string) map[string]string {
 	out := make(map[string]string, len(keys))
 	for _, k := range keys {
 		if v := m[k]; v != "" {
