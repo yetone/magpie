@@ -152,3 +152,21 @@ func TestHears(t *testing.T) {
 		}
 	}
 }
+
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]string{
+		"Done.":                      "Done.",
+		"The largest tile is **4**.": "The largest tile is 4.",
+		"最大的数字是**4**，共 **2** 个。":         "最大的数字是4，共 2 个。",
+		"## Done\nSaved as `a_b.txt`.\n": "Done\nSaved as a_b.txt.",
+		"2**8 is 256, 3**2 is 9":         "2**8 is 256, 3**2 is 9",
+		"f(**kwargs)":                    "f(**kwargs)",
+		"a ** b ** c":                    "a ** b ** c",
+		"- one\n- two":                   "- one\n- two",
+		"Number #3 is `":                 "Number #3 is `",
+	} {
+		if got := Plain(in); got != want {
+			t.Errorf("%q is shown %q, not %q", in, got, want)
+		}
+	}
+}

@@ -3,8 +3,10 @@ package skydive
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 // What another model says once it is done is read to a user who talks to it:
@@ -228,13 +230,17 @@ func (a *aloud) sound(s heardSound) []heardSound {
 
 var (
 	linkWords = lazyre.New(`!?\[([^\]\n]*)\]\([^)\s]*\)`)
-	markSigns = lazyre.New("[*]{2,}|`+|(?m:^[ \\t]*(?:#{1,6}|[-+*>])[ \\t]+)")
+	listMarks = lazyre.New(`(?m:^[ \t]*[-+*>][ \t]+)`)
 )
 
 // readable is what is read of a model's words: not the marks that lay them
-// out.
+// out, nor marks alone.
 func readable(s string) string {
-	return strings.TrimSpace(markSigns.ReplaceAllString(linkWords.ReplaceAllString(s, "$1"), ""))
+	s = turn.Plain(linkWords.ReplaceAllString(s, "$1"))
+	if s = strings.TrimSpace(listMarks.ReplaceAllString(s, "")); !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
+		return ""
+	}
+	return s
 }
 
 // readAloud has say read to a user who talks to the model, with mu held.

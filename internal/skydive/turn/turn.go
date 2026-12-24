@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 const (
@@ -68,6 +70,22 @@ const (
 // any but ChatGPT's own desktop models (sd-…), "" being the usual one of
 // those.
 func ByStills(model string) bool { return model != "" && !strings.HasPrefix(model, "sd-") }
+
+var (
+	// Bold is a pair of marks: the ** of 2**8 and of **kwargs is what is
+	// written.
+	bold  = lazyre.New(`(^|[^0-9A-Za-z*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*`)
+	ticks = lazyre.New("`+([^`\n]+)`+")
+	heads = lazyre.New(`(?m:^[ \t]*#{1,6}[ \t]+)`)
+)
+
+// Plain is a model's words as a window shows them that knows no Markdown:
+// many a model marks what matters in its answer.
+func Plain(s string) string {
+	s = bold.ReplaceAllString(s, "$1$2")
+	s = ticks.ReplaceAllString(s, "$1")
+	return strings.TrimSpace(heads.ReplaceAllString(s, ""))
+}
 
 // Request asks for one picture. The client takes it once the screen has
 // been the same for Quiet since the request, or after Most whatever moves:

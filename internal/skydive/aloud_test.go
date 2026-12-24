@@ -282,9 +282,10 @@ func TestReadable(t *testing.T) {
 	for in, want := range map[string]string{
 		"Done.": "Done.",
 		"## Done\n\n- **Two** `files` in [the folder](https://x.example/a_b)\n* 3 * 4 = 12": "Done\n\nTwo files in the folder\n3 * 4 = 12",
-		"# 完成\n已保存": "完成\n已保存",
-		"***":       "",
-		"a - b":     "a - b",
+		"# 完成\n已保存":        "完成\n已保存",
+		"***":              "",
+		"2**8 is **256**.": "2**8 is 256.",
+		"a - b":            "a - b",
 	} {
 		if got := readable(in); got != want {
 			t.Errorf("%q is read %q, not %q", in, got, want)

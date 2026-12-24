@@ -471,7 +471,7 @@ func (d *Driver) think(s *turn.Still) (Reply, error) {
 	same := d.shown != nil && bytes.Equal(d.shown, s.Data)
 	d.shown = s.Data
 	r, err := d.o.Model(ctx, d.ask(s, same))
-	r.Text, r.Calls = strings.TrimSpace(r.Text), unfold(r.Calls)
+	r.Text, r.Calls = turn.Plain(r.Text), unfold(r.Calls)
 	return r, err
 }
 
@@ -502,7 +502,7 @@ func (d *Driver) act(s *turn.Still, r Reply, step *Step) (say string, done bool)
 				Say string `json:"say"`
 			}
 			_ = json.Unmarshal(c.Args, &a)
-			if a.Say = strings.TrimSpace(a.Say); a.Say == "" {
+			if a.Say = turn.Plain(a.Say); a.Say == "" {
 				a.Say = r.Text
 			}
 			return a.Say, true

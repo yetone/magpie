@@ -180,7 +180,9 @@ says what to do, and is shown the next (`driver.task`):
 
 `computer.still.request → computer.still → the model → computer.commands →
 computer.command.results → computer.still.request → …`, till the model calls
-`done`, which is `computer.turn.finished`.
+`done`, which is `computer.turn.finished`. What the model says is told
+without Markdown's marks, which the window would show as they are
+(`TestSaysPlain`).
 
 - **No video is sent.** The offer has `session.computer.stills`, which says the
   client gives pictures when asked, and the engine opens no encoder (`TestTurns`;
