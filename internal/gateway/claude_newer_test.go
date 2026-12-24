@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -24,6 +25,7 @@ import (
 const (
 	tooOldModelSaid = "API Error: 400 Claude Code 2.1.337 does not support this model; version 2.1.990 or newer is required. Run 'claude update', or update the Claude desktop app, then try again."
 	tooOldOrgSaid   = "API Error: 400 Claude Code 2.1.990 or later is required for your organization. You're on 2.1.337. Run 'claude update', or update the Claude desktop app, to continue."
+	tooOldGuardSaid = "API Error: 400 Auto mode needs a newer version of Claude Code. Run 'claude update', then try again."
 	tooOldPolicy    = "API Error: 400 Claude Code 2.1.337 is older than the minimum version required by your organization's policy. Run 'claude update'."
 
 	// the model the stand-in's old Claude Code is refused, and another
@@ -42,10 +44,12 @@ func tooOldResult(text, code string) string {
 // tooOldHarness is a resumeHarness with two Claude Codes: the ordinary one,
 // 2.1.337, which answers every turn of newModel with result, and newer,
 // 2.1.995, which answers "ok". The second is on this computer once here is
-// set. tui: the interactive mode is on.
+// set. tui: the interactive mode is on. The ordinary one answers every turn
+// that asks for auto mode's check with guardResult, once refuseGuard set it.
 type tooOldHarness struct {
 	*resumeHarness
 	ordinary, newer string
+	guardResult     string
 	here            atomic.Bool
 	taps            atomic.Bool  // the newer one loads the tap
 	fetched         atomic.Int32 // how often one was asked for
@@ -54,9 +58,14 @@ type tooOldHarness struct {
 
 func newTooOldHarness(t *testing.T, result string, tui bool) *tooOldHarness {
 	t.Helper()
-	h := &tooOldHarness{}
+	h := &tooOldHarness{guardResult: filepath.Join(t.TempDir(), "guard-result")}
 	h.resumeHarness = newScriptHarness(t, "ok", `echo "ran ${MG_NEWER:-old} ${MG_TEST_TUI:-print}" >> $log
-if [ -z "$MG_NEWER" ]; then case " $* " in *`+newModel+`*)
+if [ -z "$MG_NEWER" ]; then
+  refusal=
+  case " $* " in *`+newModel+`*) refusal='`+strings.ReplaceAll(result, "'", `'"'"'`)+`' ;; esac
+  # a run is given ANTHROPIC_BETAS with the check and only then
+  if [ -n "${ANTHROPIC_BETAS+set}" ] && [ -f '`+h.guardResult+`' ]; then refusal=$(cat '`+h.guardResult+`'); fi
+  if [ -n "$refusal" ]; then
   # a test of a model (askClaude) reads one object, and gives its message with no line end
   case " $* " in *" json "*) ;; *) echo '{"type":"system","subtype":"init","session_id":"'$sid'"}' ;; esac
   while read -r line || [ -n "$line" ]; do
@@ -65,10 +74,11 @@ if [ -z "$MG_NEWER" ]; then case " $* " in *`+newModel+`*)
       echo '{"type":"control_response","response":{"subtype":"success","request_id":"'$id'"}}'
       continue ;;
     esac
-    printf '%s\n' '`+strings.ReplaceAll(result, "'", `'"'"'`)+`'
+    printf '%s\n' "$refusal"
   done
-  exit 0 ;;
-esac; fi`)
+  exit 0
+  fi
+fi`)
 	h.ordinary = claudeFind()
 	h.newer = filepath.Join(t.TempDir(), "claude")
 	testenv.Program(t, h.newer, "#!/bin/sh\nMG_NEWER=newer; export MG_NEWER\nexec '"+h.ordinary+"' \"$@\"\n")
@@ -128,6 +138,15 @@ exec "$claude" "$@"
 	}
 	claudeLoadsTap = func(p string) bool { return p != h.newer || h.taps.Load() }
 	return h
+}
+
+// refuseGuard has the ordinary Claude Code refused every turn that asks for
+// auto mode's check.
+func (h *tooOldHarness) refuseGuard() {
+	h.t.Helper()
+	if err := os.WriteFile(h.guardResult, []byte(tooOldResult(tooOldGuardSaid, "")+"\n"), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 // say asks h's Claude subscription model a turn; extra is fields of the
@@ -193,7 +212,9 @@ func TestClaudeTooOldIn(t *testing.T) {
 		{0, "", tooOldModelSaid, nil},
 		{429, "", tooOldModelSaid, nil},
 		{400, "", "API Error: 400 messages: \"Claude Code 2.1.337 does not support this model; version 2.1.990 or newer is required\"", nil},
-		{400, "", "API Error: 400 Auto mode needs a newer version of Claude Code", nil},
+		{400, "", tooOldGuardSaid, &claudeTooOld{need: claudecode.Need{Min: guardMin}, guard: true}},
+		{429, "", tooOldGuardSaid, nil},
+		{400, "", "API Error: 400 messages.0: Auto mode needs a newer version of Claude Code", nil},
 		{400, "auto_mode_gateway_check_retired", "API Error: 400 no", nil},
 		{400, "", "API Error: 400 This model is not supported", nil},
 	} {
@@ -322,7 +343,7 @@ func TestClaudeTooOldNoNewer(t *testing.T) {
 func TestClaudeTooOldInWSL(t *testing.T) {
 	h := newTooOldHarness(t, "", true)
 	ran := claudeCLI{path: "/home/me/.local/bin/claude", wsl: &wslrun.Tool{Distro: "Ubuntu", Home: "/home/me"}}
-	again, code, msg := claudeTooOldIn(400, claudeTooOldCode, tooOldModelSaid).answer(t.Context(), "acct", newModel, ran, "", tooOldModelSaid, "", false)
+	again, code, msg := claudeTooOldIn(400, claudeTooOldCode, tooOldModelSaid).answer(t.Context(), newerAsk{account: "acct", model: newModel}, ran, "", tooOldModelSaid, "", false)
 	if again || code != 400 || !strings.Contains(msg, tooOldModelSaid) || !strings.Contains(msg, "2.1.990 or later") || !strings.Contains(msg, "`claude update` in WSL") {
 		t.Fatalf("again %v: %d %s", again, code, msg)
 	}
@@ -355,7 +376,7 @@ func TestClaudeTooOldReplyBegun(t *testing.T) {
 			if calls++; begun != begunWant {
 				t.Errorf("begun %v", begun)
 			}
-			return o.answer(t.Context(), "acct", newModel, claudeCLI{path: h.ordinary}, "2.1.337", msg, "", begun)
+			return o.answer(t.Context(), newerAsk{account: "acct", model: newModel}, claudeCLI{path: h.ordinary}, "2.1.337", msg, "", begun)
 		}
 	}
 	for _, stream := range []bool{true, false} {
@@ -389,23 +410,34 @@ func TestClaudeTooOldReplyBegun(t *testing.T) {
 	if calls != 2 || !h.here.Load() {
 		t.Fatalf("%d calls, the newer one here %v", calls, h.here.Load())
 	}
-	if p := newerClaudeFor("other", newModel); p != h.newer {
+	if p := newerClaudeFor(newerAsk{account: "other", model: newModel}); p != h.newer {
 		t.Fatalf("the next turn runs on %q", p)
 	}
 }
 
 // What was refused is kept by the model when it is the model's, by the
-// account and the model when it is the account's organization's.
+// account and the model when it is the account's organization's, and for
+// every request that asks for auto mode's check when it is that.
 func TestClaudeNeedOf(t *testing.T) {
 	newTooOldHarness(t, "", false)
-	noteClaudeNeed("a", "Claude-Opus-5-5[1m]", claudeTooOldIn(400, "", tooOldModelSaid))
-	noteClaudeNeed("a", oldModel, claudeTooOldIn(400, "", tooOldOrgSaid))
+	noteClaudeNeed(newerAsk{account: "a", model: "Claude-Opus-5-5[1m]"}, claudeTooOldIn(400, "", tooOldModelSaid))
+	noteClaudeNeed(newerAsk{account: "a", model: oldModel}, claudeTooOldIn(400, "", tooOldOrgSaid))
+	noteClaudeNeed(newerAsk{account: "a", model: oldModel, guard: true}, claudeTooOldIn(400, "", tooOldGuardSaid))
 	for _, c := range []struct {
-		account, model string
-		set            bool
-	}{{"a", newModel, true}, {"b", newModel, true}, {"a", oldModel, true}, {"b", oldModel, false}, {"a", "claude-haiku-4-5", false}} {
-		if got := claudeNeedOf(c.account, c.model); got.Set() != c.set {
-			t.Errorf("%s %s: %+v", c.account, c.model, got)
+		ask newerAsk
+		min string
+	}{
+		{newerAsk{"a", newModel, false}, "2.1.990"},
+		{newerAsk{"b", newModel, false}, "2.1.990"},
+		{newerAsk{"a", oldModel, false}, "2.1.990"},
+		{newerAsk{"b", oldModel, false}, ""},
+		{newerAsk{"a", "claude-haiku-4-5", false}, ""},
+		{newerAsk{"b", oldModel, true}, guardMin},
+		{newerAsk{"b", "claude-haiku-4-5", true}, guardMin},
+		{newerAsk{"b", newModel, true}, "2.1.990"},
+	} {
+		if got := claudeNeedOf(c.ask); got.Min != c.min || got.Set() != (c.min != "") {
+			t.Errorf("%+v: %+v, want %q", c.ask, got, c.min)
 		}
 	}
 }
@@ -462,7 +494,7 @@ func TestClaudeModeNewer(t *testing.T) {
 	if code, msg, _ := h.say(oldModel, "", "first"); code != 200 {
 		t.Fatalf("%d %.300s", code, msg)
 	}
-	noteClaudeNeed("", "claude-fable-6", claudeTooOldIn(400, "", tooOldModelSaid)) // refused, never served
+	noteClaudeNeed(newerAsk{model: "claude-fable-6"}, claudeTooOldIn(400, "", tooOldModelSaid)) // refused, never served
 	if m := ClaudeModeNow(); len(m.Newer) != 0 {
 		t.Fatalf("%+v", m)
 	}
@@ -526,4 +558,142 @@ func TestAskClaudeTooOld(t *testing.T) {
 			h.want(map[string]int{"old " + mode: 2, "newer " + mode: 2})
 		})
 	}
+}
+
+// Auto mode's check refused as asked for by too old a Claude Code: the turn
+// is asked again once on a newer one, as claude -p, which gives the check
+// back there. The next requests that ask for the check go there from the
+// start, whatever their model; one that doesn't ask for it runs as it did.
+func TestClaudeAutoModeTooOldAskedOnNewer(t *testing.T) {
+	for _, tui := range []bool{true, false} {
+		for _, stream := range []bool{true, false} {
+			mode, extra := map[bool]string{true: "tui", false: "print"}[tui], map[bool]string{true: `"stream":true,`}[stream]
+			t.Run(mode+map[bool]string{true: "/stream"}[stream], func(t *testing.T) {
+				h := newTooOldHarness(t, "", tui)
+				h.refuseGuard()
+				say := func(model, extra string, said ...string) {
+					t.Helper()
+					if code, msg, body := h.say(model, extra, said...); code != 200 || !strings.Contains(body, "ok") || strings.Contains(body, "API Error") {
+						t.Fatalf("%d %.300s %.400s", code, msg, body)
+					}
+				}
+				say(oldModel, extra, "before")
+				h.want(map[string]int{"old " + mode: 1})
+				say(oldModel, extra+guarded, "first")
+				h.want(map[string]int{"old " + mode: 2, "newer print": 1})
+				if m := ClaudeModeNow(); m.Guard != tui || len(m.Newer) != 0 {
+					t.Fatalf("the provider page is told %+v", m)
+				}
+				// its next turn, another model's, and one of a
+				// conversation begun without the check
+				say(oldModel, extra+guarded, "first", "second")
+				say("claude-haiku-4-5", extra+guarded, "another")
+				say(oldModel, extra+guarded, "before", "with it")
+				if got := h.ran(); got["old "+mode] != 2 || got["newer print"] < 3 || len(got) != 2 {
+					t.Fatalf("runs %v", got)
+				}
+				was := h.ran()["newer print"]
+				say(oldModel, extra, "without it")
+				h.want(map[string]int{"old " + mode: 3, "newer print": was})
+				if n := h.fetched.Load(); n != 1 {
+					t.Fatalf("a newer Claude Code was asked for %d times, want once", n)
+				}
+			})
+		}
+	}
+}
+
+// The same words for a request that asked for no check go back as they
+// came, with no second try, and nothing is looked for or kept.
+func TestClaudeAutoModeRefusalWithoutTheCheck(t *testing.T) {
+	for _, tui := range []bool{true, false} {
+		h := newTooOldHarness(t, tooOldResult(tooOldGuardSaid, ""), tui)
+		code, msg, _ := h.say(newModel, "", "first")
+		if code != 400 || !strings.Contains(msg, "Auto mode needs a newer version") || strings.Contains(msg, "magpie") {
+			t.Fatalf("%d %.300s", code, msg)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if err := askClaude(ctx, h.config, newModel); err == nil || !strings.Contains(err.Error(), "Auto mode needs a newer version") || strings.Contains(err.Error(), "magpie") {
+			t.Fatal(err)
+		}
+		if n := h.fetched.Load(); n != 0 || h.ran()["newer print"]+h.ran()["newer tui"] != 0 {
+			t.Fatalf("asked for a newer one %d times, %v", n, h.ran())
+		}
+		if n := claudeNeedOf(newerAsk{model: newModel, guard: true}); n.Set() {
+			t.Fatalf("kept %+v", n)
+		}
+	}
+}
+
+// With no newer Claude Code to be had, a request that asks for the check is
+// answered with the version needed and what to do.
+func TestClaudeAutoModeNoNewer(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		fetch error
+		code  int
+		says  []string
+	}{
+		{"downloading", claudecode.ErrNewerDownloading, 503, []string{claudeMissingSaid, "auto mode's check needs " + guardMin + " or later", "magpie is downloading"}},
+		{"download off", claudecode.ErrDownloadOff, 400, []string{tooOldGuardSaid, "auto mode's check needs a newer Claude Code, " + guardMin + " or later", "`claude update`", "Download Claude Code automatically"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTooOldHarness(t, "", true)
+			h.refuseGuard()
+			h.fetch = func() error { return c.fetch }
+			code, msg, _ := h.say(oldModel, guarded, "first")
+			if code != c.code {
+				t.Fatalf("%d %.500s", code, msg)
+			}
+			for _, s := range c.says {
+				if !strings.Contains(msg, s) {
+					t.Errorf("%q isn't in %s", s, msg)
+				}
+			}
+			h.want(map[string]int{"old tui": 1})
+			// one that doesn't ask for it is answered all the same
+			if code, msg, _ := h.say(oldModel, "", "other"); code != 200 {
+				t.Fatalf("%d %.300s", code, msg)
+			}
+			h.want(map[string]int{"old tui": 2})
+		})
+	}
+}
+
+// A turn that asks for the check is asked again once: refused on the newer
+// Claude Code too, it is answered with that.
+func TestClaudeAutoModeNewerRefusedToo(t *testing.T) {
+	h := newTooOldHarness(t, "", true)
+	h.refuseGuard()
+	testenv.Program(t, h.newer, "#!/bin/sh\nexec '"+h.ordinary+"' \"$@\"\n") // refused as the ordinary one is
+	code, msg, _ := h.say(oldModel, guarded, "first")
+	if code != 400 || !strings.Contains(msg, tooOldGuardSaid) || !strings.Contains(msg, "refused there too") {
+		t.Fatalf("%d %.500s", code, msg)
+	}
+	h.want(map[string]int{"old tui": 1, "old print": 1})
+}
+
+// A newer Claude Code that loads the tap gives the check back in the
+// interactive mode, and the ordinary one is run again once it is new enough.
+func TestClaudeAutoModeStaysInteractiveWhereItCan(t *testing.T) {
+	h := newTooOldHarness(t, "", true)
+	h.refuseGuard()
+	h.taps.Store(true)
+	if code, msg, _ := h.say(oldModel, guarded, "first"); code != 200 {
+		t.Fatalf("%d %.300s", code, msg)
+	}
+	h.want(map[string]int{"old tui": 1, "newer tui": 1})
+	if m := ClaudeModeNow(); m.Guard {
+		t.Fatalf("%+v", m)
+	}
+	// the ordinary one was updated past what the check needs
+	claudeCodeVersion = func(string) string { return "2.1.996" }
+	if err := os.Remove(h.guardResult); err != nil {
+		t.Fatal(err)
+	}
+	if code, msg, _ := h.say(oldModel, guarded, "another"); code != 200 {
+		t.Fatalf("%d %.300s", code, msg)
+	}
+	h.want(map[string]int{"old tui": 2, "newer tui": 1})
 }

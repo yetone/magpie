@@ -1846,7 +1846,7 @@ func claudePrint(req *Request, binary claudeCLI) (code, why string) {
 		is        bool
 		code, why string
 	}{
-		{req.guardPrint, guardPrintCode, "the request asks for auto mode's check, which the Claude Code this model needs gives back only as claude -p; the plan counts that at about twice the interactive mode's"},
+		{req.guardPrint, guardPrintCode, "the request asks for auto mode's check, which the newer Claude Code it needs gives back only as claude -p; the plan counts that at about twice the interactive mode's"},
 		{urlImages(req.Messages) > 0, "image", "an image known by its URL"},
 		{req.tuiRefused, thirdPartyCode, "Anthropic refused this agent's system prompt in the interactive mode as a third-party app's"},
 		{req.unpasted, unpastedCode, "Claude Code's interactive mode here didn't take this message, or an image pasted into it; the plan counts a -p run at about twice the interactive mode's, and it starts without the interactive run's cache"},
@@ -9726,7 +9726,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	run.mu.Unlock()
 	if name == "Claude Code" {
 		req.tooOld = func(t *claudeTooOld, msg string, begun bool) (bool, int, string) {
-			return t.answer(r.Context(), owner, claudeModelOf(r, model), run.claude, run.version, msg, redo, begun)
+			return t.answer(r.Context(), newerAsk{owner, claudeModelOf(r, model), len(req.Safeguards) > 0}, run.claude, run.version, msg, redo, begun)
 		}
 	}
 	if req.Stream {
@@ -10203,7 +10203,7 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 				if redoable(r, name, req, code, msg) {
 					return redoAsPrint, msg
 				}
-				if t := head[n-1].tooOld; t != nil && req.tooOld != nil {
+				if t := head[n-1].tooOld; req.asksNewer(t) {
 					var again bool
 					if again, code, msg = req.tooOld(t, msg, false); again {
 						return redoAsNewer, msg
@@ -10230,7 +10230,7 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 				}
 				return
 			case KError:
-				if ev.tooOld != nil && req.tooOld != nil {
+				if req.asksNewer(ev.tooOld) {
 					_, _, ev.Text = req.tooOld(ev.tooOld, ev.Text, true)
 					// the version's fault: no account rests for it
 					noteSaidStatus(w, http.StatusBadRequest)
@@ -10310,7 +10310,7 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 		if len(col.res.Parts) == 0 && redoable(r, name, req, code, msg) {
 			return redoAsPrint, msg
 		}
-		if t := col.errTooOld; t != nil && req.tooOld != nil {
+		if t := col.errTooOld; req.asksNewer(t) {
 			var again bool
 			if again, code, msg = req.tooOld(t, msg, len(col.res.Parts) > 0); again {
 				return redoAsNewer, msg

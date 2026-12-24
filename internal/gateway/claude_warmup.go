@@ -52,7 +52,7 @@ func warmClaude(ctx context.Context, configDir string) error {
 // turn is (claude_newer.go).
 func askClaude(ctx context.Context, configDir, model string) error {
 	for redo := ""; ; redo = newerCode {
-		binary, err := claudeCLI{path: newerClaudeFor(configDir, model)}, error(nil)
+		binary, err := claudeCLI{path: newerClaudeFor(newerAsk{account: configDir, model: model})}, error(nil)
 		if binary.path == "" {
 			binary, err = claudeToRun()
 		}
@@ -68,7 +68,7 @@ func askClaude(ctx context.Context, configDir, model string) error {
 		if binary.wsl == nil {
 			version = claudeCodeVersion(binary.path)
 		}
-		again, _, said := refused.old.answer(ctx, configDir, model, binary, version, refused.said, redo, false)
+		again, _, said := refused.old.answer(ctx, newerAsk{account: configDir, model: model}, binary, version, refused.said, redo, false)
 		if !again {
 			return errors.New("Claude Code: " + said)
 		}
@@ -86,7 +86,7 @@ func (e *askedTooOld) Error() string { return "Claude Code: " + e.said }
 
 // failed is the error of a run whose result is one.
 func (r *claudeRun) failed() error {
-	if old := claudeTooOldIn(r.APIErrorStatus, r.APIErrorCode, r.Result); old != nil {
+	if old := claudeTooOldIn(r.APIErrorStatus, r.APIErrorCode, r.Result); old != nil && !old.guard {
 		return &askedTooOld{old, clip(r.Result)}
 	}
 	return errors.New("Claude Code: " + clip(r.Result))

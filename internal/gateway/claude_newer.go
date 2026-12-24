@@ -26,6 +26,13 @@ import (
 // other model's stay where they were. The interactive mode's replies come
 // whole there, as they do on a user's own newer Claude Code.
 //
+// Auto mode's check has a minimum version of its own: a request that asks
+// for the check (Request.Safeguards) can be refused with "Auto mode needs a
+// newer version of Claude Code" whatever its model. It is asked again the
+// same way, and so are the next requests that ask for the check, as
+// claude -p where the newer Claude Code gives the check back only so
+// (onNewerClaude). A request that doesn't ask for it runs as it did.
+//
 // The refusals' wording is Claude Code's errors page's; no real one was
 // seen as this was written.
 
@@ -38,16 +45,25 @@ var (
 	claudeTooOldModel = lazyre.New(`^(?:API Error: 400 )?Claude Code (\d+\.\d+\.\d+)\S* does not support this model; version (\d+\.\d+\.\d+)\S* or newer is required`)
 	claudeTooOldOrg   = lazyre.New(`^(?:API Error: 400 )?Claude Code (?:(\d+\.\d+\.\d+)\S* or later is required for your organization|\S+ is older than the minimum version required by your organization's policy)`)
 	claudeTooOldOn    = lazyre.New(`You're on (\d+\.\d+\.\d+)`)
+	claudeTooOldGuard = lazyre.New(`^(?:API Error: 400 )?Auto mode needs a newer version of Claude Code`)
 )
+
+// guardMin is the version the errors page points to for the auto mode
+// refusal, which names none: the first whose auto mode is all the server's
+// check (the billing page's "When Claude Code's own classifier requests
+// end").
+const guardMin = "2.1.345"
 
 // claudeTooOld is such a refusal.
 type claudeTooOld struct {
 	// need is the version it asks for, as far as it says
 	need claudecode.Need
-	// model: it is the model that asks for it, of every account; else the
-	// account's organization, or what the refusal doesn't say
+	// model: it is the model that asks for it, of every account; guard:
+	// auto mode's check, of every model; else the account's organization,
+	// or what the refusal doesn't say
 	model bool
 	org   bool
+	guard bool
 }
 
 // claudeTooOldIn is the refusal a run's failure is, nil for any other: by
@@ -67,6 +83,9 @@ func claudeTooOldIn(status int, code, text string) *claudeTooOld {
 		}
 		return t
 	}
+	if claudeTooOldGuard.MatchString(text) {
+		return &claudeTooOld{need: claudecode.Need{Min: guardMin}, guard: true}
+	}
 	if coded {
 		return &claudeTooOld{}
 	}
@@ -75,10 +94,21 @@ func claudeTooOldIn(status int, code, text string) *claudeTooOld {
 
 // asks is who needs the newer Claude Code, in an error's words.
 func (t *claudeTooOld) asks() string {
-	if t.org {
+	switch {
+	case t.org:
 		return "this account's organization needs"
+	case t.guard:
+		return "auto mode's check needs"
 	}
 	return "this model needs"
+}
+
+// newerAsk is what a request asks of Claude, as far as the Claude Code it
+// needs goes: the model's own id on account, and whether it asks for auto
+// mode's check.
+type newerAsk struct {
+	account, model string
+	guard          bool
 }
 
 // Claude Code's lookups for a newer version, vars so that tests neither
@@ -90,8 +120,9 @@ var (
 )
 
 // claudeNeeds is what was asked for since magpie started: by the model
-// alone when it is the model's (claudeTooOld.model), else by the account
-// and the model.
+// alone when it is the model's (claudeTooOld.model), for every request that
+// asks for auto mode's check when it is that (guardNeedKey), else by the
+// account and the model.
 var claudeNeeds = struct {
 	sync.Mutex
 	m map[string]claudecode.Need
@@ -105,34 +136,42 @@ func claudeNeedKey(account, model string) string {
 	return account + "\x00" + claudeNeedModel(model)
 }
 
-// noteClaudeNeed keeps that t was the answer to model on account.
-func noteClaudeNeed(account, model string, t *claudeTooOld) {
-	key := claudeNeedKey(account, model)
-	if t.model {
-		key = claudeNeedModel(model)
+const guardNeedKey = "\x00auto mode"
+
+// noteClaudeNeed keeps that t was the answer to a.
+func noteClaudeNeed(a newerAsk, t *claudeTooOld) {
+	key := claudeNeedKey(a.account, a.model)
+	switch {
+	case t.model:
+		key = claudeNeedModel(a.model)
+	case t.guard:
+		key = guardNeedKey
 	}
 	claudeNeeds.Lock()
 	claudeNeeds.m[key] = claudeNeeds.m[key].With(t.need)
 	claudeNeeds.Unlock()
 }
 
-// claudeNeedOf is what model on account was refused for, the zero Need when
-// it never was.
-func claudeNeedOf(account, model string) claudecode.Need {
+// claudeNeedOf is what the likes of a were refused for, the zero Need when
+// none was.
+func claudeNeedOf(a newerAsk) claudecode.Need {
 	claudeNeeds.Lock()
 	defer claudeNeeds.Unlock()
 	if len(claudeNeeds.m) == 0 {
 		return claudecode.Need{}
 	}
-	return claudeNeeds.m[claudeNeedModel(model)].With(claudeNeeds.m[claudeNeedKey(account, model)])
+	n := claudeNeeds.m[claudeNeedModel(a.model)].With(claudeNeeds.m[claudeNeedKey(a.account, a.model)])
+	if a.guard {
+		n = n.With(claudeNeeds.m[guardNeedKey])
+	}
+	return n
 }
 
-// newerClaudeFor is the Claude Code a run of model on account is started
-// with in place of the ordinary one, "" for that one: it does, or none
-// that would is here yet, when the turn is refused and looks for one
-// (answer).
-func newerClaudeFor(account, model string) string {
-	n := claudeNeedOf(account, model)
+// newerClaudeFor is the Claude Code a run for a is started with in place of
+// the ordinary one, "" for that one: it does, or none that would is here
+// yet, when the turn is refused and looks for one (answer).
+func newerClaudeFor(a newerAsk) string {
+	n := claudeNeedOf(a)
 	if !n.Set() {
 		return ""
 	}
@@ -147,16 +186,16 @@ func newerClaudeFor(account, model string) string {
 }
 
 // guardPrintCode is claudePrint's code for a run that is claude -p for auto
-// mode's check, on a newer Claude Code its model needs that loads no tap:
-// in the interactive mode nothing there gives the check's result back.
+// mode's check, on a newer Claude Code it needs that loads no tap: in the
+// interactive mode nothing there gives the check's result back.
 const guardPrintCode = "auto-mode"
 
 // onNewerClaude has req's run started with the newer Claude Code its model
-// on account needs, if it needs one: as the user's setting says, but -p
-// when the request asks for auto mode's check and that one gives it back
-// only so.
+// on account, or auto mode's check, needs, if it needs one: as the user's
+// setting says, but -p when the request asks for that check and that one
+// gives it back only so.
 func onNewerClaude(req *Request, account, model string) {
-	req.newerClaude = newerClaudeFor(account, model)
+	req.newerClaude = newerClaudeFor(newerAsk{account, model, len(req.Safeguards) > 0})
 	if req.newerClaude == "" || len(req.Safeguards) == 0 || !claudeTUIOn() || req.tuiRefused || req.unpasted || claudeLoadsTap(req.newerClaude) {
 		return
 	}
@@ -177,6 +216,13 @@ func claudeModelOf(r *http.Request, listed string) string {
 	return listed
 }
 
+// asksNewer is whether t, a refusal of req's or nil, is answered with a
+// newer Claude Code (Request.tooOld): the auto mode one only of a request
+// that asks for its check, and goes back as it came for any other.
+func (req *Request) asksNewer(t *claudeTooOld) bool {
+	return t != nil && req.tooOld != nil && (!t.guard || len(req.Safeguards) > 0)
+}
+
 // redoAsNewer is relayFailing's status for a turn refused as made by too
 // old a Claude Code, with nothing of its reply said, that a newer one here
 // can be asked: serveSubscriptionAs asks it again, once (newerCode).
@@ -189,40 +235,48 @@ const newerCode = "newer"
 // download, which goes on past it for the next one.
 var newerWait = 60 * time.Second
 
-// answer keeps t, which ran, of version, was answered for model on account,
-// and says what becomes of the turn: asked again on a newer Claude Code,
-// which is here by then, or the status and the words it is answered with,
-// msg and what magpie has to say of it. A turn asked again already (redo)
-// or whose client has some of a reply (begun) is not asked again.
-func (t *claudeTooOld) answer(ctx context.Context, account, model string, ran claudeCLI, version, msg, redo string, begun bool) (again bool, code int, said string) {
+// answer keeps t, which ran, of version, was answered for a, and says what
+// becomes of the turn: asked again on a newer Claude Code, which is here by
+// then, or the status and the words it is answered with, msg and what
+// magpie has to say of it. A turn asked again already (redo) or whose
+// client has some of a reply (begun) is not asked again.
+func (t *claudeTooOld) answer(ctx context.Context, a newerAsk, ran claudeCLI, version, msg, redo string, begun bool) (again bool, code int, said string) {
 	if t.need.Not == "" {
 		t.need.Not = version // it didn't say which it refused
 	}
-	noteClaudeNeed(account, model, t)
+	noteClaudeNeed(a, t)
 	once := redo == "" && !begun && ctx.Err() == nil
 	if redo == newerCode {
-		log.Printf("claude: Anthropic refused %s as made by too old a Claude Code again, on %s", model, version)
+		log.Printf("claude: Anthropic refused %s as made by too old a Claude Code again, on %s", a.what(t), version)
 		return false, http.StatusBadRequest, msg + " (magpie: this turn was asked again on a newer Claude Code already, and refused there too.)"
 	}
 	wait := newerWait
 	if !once {
 		wait = 0
 	}
-	code, why := t.fetch(ctx, claudeNeedOf(account, model), ran, wait)
+	code, why := t.fetch(ctx, claudeNeedOf(a), ran, wait)
 	switch {
 	case why == "" && once:
-		log.Printf("claude: Anthropic refused %s as made by too old a Claude Code, with nothing of the reply said: asked again on a newer one, as its next turns are", model)
+		log.Printf("claude: Anthropic refused %s as made by too old a Claude Code, with nothing of the reply said: asked again on a newer one, as its next turns are", a.what(t))
 		return true, code, msg
 	case why == "":
 		why = "a Claude Code new enough for it is here now, and the next turns run on it: ask again"
 	}
-	log.Printf("claude: Anthropic refused %s as made by too old a Claude Code: %s", model, why)
+	log.Printf("claude: Anthropic refused %s as made by too old a Claude Code: %s", a.what(t), why)
 	if code == http.StatusServiceUnavailable && !begun {
 		return false, code, why
 	}
 	// Anthropic's words, which name the status: a reply that breaks off
 	// with them rests no account
 	return false, http.StatusBadRequest, msg + " (magpie: " + why + ".)"
+}
+
+// what is what t refused of a, in a log line's words.
+func (a newerAsk) what(t *claudeTooOld) string {
+	if t.guard {
+		return "auto mode's check on " + a.model
+	}
+	return a.model
 }
 
 // fetch has a Claude Code that is what n asks for here, downloaded when
@@ -306,7 +360,7 @@ func claudeNewerNow() []ClaudeNewer {
 		if min == "" {
 			continue
 		}
-		if p := newerClaudeFor(by.account, by.model); p != "" && !claudeLoadsTap(p) {
+		if p := newerClaudeFor(newerAsk{account: by.account, model: by.model}); p != "" && !claudeLoadsTap(p) {
 			out = append(out, ClaudeNewer{Model: listed, Needs: min})
 		}
 	}

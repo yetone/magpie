@@ -191,6 +191,21 @@ organization's policy asks it for, and whether the last request for the
 check ran as `-p`. `claude_newer_test.go` holds each case,
 `internal/claudecode/newer_test.go` the download.
 
+Auto mode's check has a minimum version of its own. A request with
+`safeguards` can be refused with a 400 that starts "Auto mode needs a
+newer version of Claude Code", which names neither a version nor, as far
+as seen, a code (`claudeTooOld.guard`). It takes the same second path:
+asked again once, on 2.1.345 or later (`guardMin`, the version the errors
+page points to for it) and later than the one refused, as `-p` where that
+one loads no tap. It is kept under one key for every request that asks
+for the check (`guardNeedKey`), whatever its model or account, since the
+check is what asks for it; those go there from the start, and one that
+doesn't ask for the check runs as it did, its model's other turns too.
+The same words answering a request with no `safeguards`
+(`Request.asksNewer`), or the editor's test of a model, go back as they
+came and nothing is kept. The wording is imitated from the errors page
+too.
+
 A run is started with `--dangerously-skip-permissions` (`claudeCLIArgs`):
 its only tools are magpie's MCP ones, answered by the client, and
 Anthropic's web search. When a client offers web search, Claude Code runs
@@ -3545,7 +3560,7 @@ go test -tags nogui ./internal/gateway/ -run '^TestClaudeTUIChosen$' -count=1
 go test ./internal/claudetui/ ./internal/tuidrive/ -count=1
 go test -tags nogui ./internal/claudecode/ -count=1
 go test -tags nogui ./internal/claudecode/ -run TestKeepCurrent -count=1
-go test -tags nogui ./internal/gateway/ -run 'TooOld|ClaudeNeedOf|ClaudeNewer|ClaudeModeNewer' -count=1
+go test -tags nogui ./internal/gateway/ -run 'TooOld|ClaudeNeedOf|ClaudeNewer|ClaudeModeNewer|ClaudeAutoMode' -count=1
 go test -tags nogui ./internal/gateway/ -run '^TestClaudeCodeGivenTheBridgeForASOCKSProxy$' -count=1
 go test -tags nogui ./internal/provider/ -run '^TestClaudeSignInBridgesASOCKSProxy$' -count=1
 go test -tags nogui ./internal/netproxy/ -run '^TestEnvForBunWith' -count=1
