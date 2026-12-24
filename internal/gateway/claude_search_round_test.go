@@ -231,7 +231,11 @@ func TestAGYResponsesSearchHistoryIsNotALiveResult(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(prefix + tc.tail + `],"tools":[{"type":"web_search"},{"type":"function","name":"read","parameters":{"type":"object"}}]}`)
-			for _, p := range []provider.Provider{provider.PluginForTest("local-agy", "agy-cli"), provider.PluginForTest("agy-cli", "other-plugin")} {
+			for _, p := range []provider.Provider{
+				provider.PluginForTest("local-agy", "agy-cli"),
+				provider.PluginForTest("local-agy-tui", "agy-tui"),
+				provider.PluginForTest("agy-cli", "other-plugin"),
+			} {
 				req, err := parseTranslated(p, provider.Responses, provider.Anthropic, body, false)
 				if err != nil {
 					t.Fatal(err)
@@ -260,7 +264,7 @@ func TestAGYResponsesSearchHistoryIsNotALiveResult(t *testing.T) {
 					}
 				}
 				want := tc.live
-				if p.PluginProvider() != "agy-cli" {
+				if p.PluginProvider() != "agy-cli" && p.PluginProvider() != "agy-tui" {
 					want = append([]string{searchID}, want...)
 				}
 				if !slices.Equal(calls, want) || !slices.Equal(results, want) || !strings.Contains(string(wire), "EqA-before-search") {

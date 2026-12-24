@@ -12,11 +12,12 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// agy-cli hands its model's parallel searches on one a round, holding the
-// rest of the batch (#7264). Its rounds are searches: a research turn's
-// second batch is searched, not answered with the note, and a turn that
-// spends them all gets its answer from what they found, never a completed
-// turn with no text. Another provider keeps searchRounds and the note.
+// agy-cli and agy-tui hand their model's parallel searches on one a round,
+// holding the rest of the batch (#7264, #11256). Their rounds are searches:
+// a research turn's second batch is searched, not answered with the note,
+// and a turn that spends them all gets its answer from what they found,
+// never a completed turn with no text. Another provider keeps searchRounds
+// and the note.
 // Ported from mingyangtech666's TestAGYSearchBudgetCompletesPendingRound.
 func TestHeldSearchRoundsAnswerFromWhatWasFound(t *testing.T) {
 	const forever = 1 << 20
@@ -31,6 +32,11 @@ func TestHeldSearchRoundsAnswerFromWhatWasFound(t *testing.T) {
 		{name: "spent, client tool of the same name", plugin: "agy-cli", asks: heldSearchRounds, client: []Tool{{Name: "web_search"}}},
 		{name: "spent, asks once more", plugin: "agy-cli", asks: heldSearchRounds + 1},
 		{name: "spent, keeps asking", plugin: "agy-cli", asks: forever},
+		{name: "agy-tui, two batches of six", plugin: "agy-tui", asks: 12},
+		{name: "agy-tui, spent", plugin: "agy-tui", asks: heldSearchRounds},
+		{name: "agy-tui, spent, client tool of the same name", plugin: "agy-tui", asks: heldSearchRounds, client: []Tool{{Name: "web_search"}}},
+		{name: "agy-tui, spent, asks once more", plugin: "agy-tui", asks: heldSearchRounds + 1},
+		{name: "agy-tui, spent, keeps asking", plugin: "agy-tui", asks: forever},
 		{name: "another plugin, two batches of six", plugin: "other", asks: 12},
 		{name: "another plugin, spent", plugin: "other", asks: searchRounds},
 	} {
@@ -40,7 +46,7 @@ func TestHeldSearchRoundsAnswerFromWhatWasFound(t *testing.T) {
 			if err := provider.SetSearchAPI(api.api("tavily", "tvly-k")); err != nil {
 				t.Fatal(err)
 			}
-			held := tc.plugin == "agy-cli"
+			held := tc.plugin == "agy-cli" || tc.plugin == "agy-tui"
 			limit := searchRounds
 			if !held {
 				if oneCallARound(provider.PluginForTest("local-test", tc.plugin)) {

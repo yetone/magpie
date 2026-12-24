@@ -62,10 +62,11 @@ const searchSpentLine = "The web searches for this turn are spent. Answer the re
 
 // oneCallARound says p holds its model's turn live across the calls it
 // asks for and hands them on one a round, the rest of a batch held until
-// each is answered: agy-cli, whose agy runs a reply's parallel calls one
-// by one through its MCP server (#7264).
+// each is answered: agy-cli and agy-tui, whose agy runs a reply's parallel
+// calls one by one through its MCP server (#7264, #11256).
 func oneCallARound(p provider.Provider) bool {
-	return p.PluginProvider() == "agy-cli"
+	id := p.PluginProvider()
+	return id == "agy-cli" || id == "agy-tui"
 }
 
 // searchTimeout is how long a search's vendor has to answer; a model's

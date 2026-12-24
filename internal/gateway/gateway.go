@@ -14258,11 +14258,11 @@ var cacheControlField = []byte("cache_control")
 // parse of the same body.
 func parseTranslated(p provider.Provider, from, to provider.Protocol, body []byte, advised bool) (*Request, error) {
 	if from == provider.Responses && oneCallARound(p) {
-		// the searches magpie ran for agy-cli's model are left out: put
-		// back as a call and its result (searchRoundsBack), a result
-		// last in the history was read as the answer to a call agy-cli
+		// the searches magpie ran for agy-cli/agy-tui's model are left out:
+		// put back as a call and its result (searchRoundsBack), a result
+		// last in the history was read as the answer to a call the plugin
 		// holds live, and no call of its has a ws_… id, so the next turn
-		// was refused 409 (#7264)
+		// was refused 409 (#7264, #11256)
 		body = withoutSearchCalls(body)
 	}
 	keepServer := from == provider.Anthropic && isDeepSeekOwnAnthropic(p, to)

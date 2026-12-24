@@ -4577,13 +4577,14 @@ Discord; `TestClaudeThinkingAroundMagpieSearchGoesBackAsWritten`,
 `TestSearchWithoutClaudeThinkingStaysOut` in
 [`claude_search_round_test.go`](../../internal/gateway/claude_search_round_test.go)).
 
-For `agy-cli` (`oneCallARound`), `parseTranslated` leaves the items out
-first (`withoutSearchCalls`). The plugin reads a result that trails the
-history as the answer to an MCP call it holds live, and a rebuilt `ws_…`
+For `agy-cli` and `agy-tui` (`oneCallARound`), `parseTranslated` leaves the
+items out first (`withoutSearchCalls`). The plugin reads a result that trails
+the history as the answer to an MCP call it holds live, and a rebuilt `ws_…`
 result names a call it never made: while a turn was held, the next turn got
 409 "no active MCP call matches these tool results" until the third try took
-the held turn back (#7264, from mingyangtech666's branch). A client tool call
-and its result in the same history still go through (`TestAGYResponsesSearchHistoryIsNotALiveResult` in
+the held turn back (#7264, from mingyangtech666's branch; #11256 for
+`agy-tui`). A client tool call and its result in the same history still go
+through (`TestAGYResponsesSearchHistoryIsNotALiveResult` in
 [`claude_search_round_test.go`](../../internal/gateway/claude_search_round_test.go)).
 
 This lets a Responses client verify search execution and display source
@@ -4620,21 +4621,23 @@ search is said as before. Covered by `TestSearchCitedAsAnthropics`
 magpie searches for a model (`searchReply`) in at most `searchRounds` (6)
 rounds of calls. A search asked for after them is answered "No more
 searches: answer with what was found." (`searchLimitNote`), and a reply that
-still asks ends the stream. `agy-cli` (`oneCallARound`) holds its model's
-turn live and hands a reply's parallel calls on one a round, so a batch of
-six searches took all six rounds, where another model's six rounds hold six
-batches. A research turn that planned a second batch was answered the note
-on its seventh search and ended on its eighth, with the rest of the batch
-held and no text: a completed turn, HTTP 200, nothing in it (#7264). For it
-the rounds are `heldSearchRounds` (30, five searches a round). At the last,
-`searchRounds` takes magpie's search tool out of the request, puts the note
-on that round's result and adds `searchSpentLine` to the instructions. The
-plugin takes changed instructions for a new session (`drop_live`, reason
-`instructions`) with the history, every search beside its result, so the
-model answers from them. With the tool taken out alone, agy refused the held
-calls ("permission check failed for mcp ide-tools/web_search") and the turn
-went quiet. A model that asks once more is answered the note; a second ask
-ends the reply with an error, not with nothing. The client's own tools stay
+still asks ends the stream. `agy-cli` and `agy-tui` (`oneCallARound`) hold
+their model's turn live and hand a reply's parallel calls on one a round, so
+a batch of six searches took all six rounds, where another model's six rounds
+hold six batches. A research turn that planned a second batch was answered
+the note on its seventh search and ended on its eighth, with the rest of the
+batch held and no text: a completed turn, HTTP 200, nothing in it (#7264,
+#11256). For them the rounds are `heldSearchRounds` (30, five searches a
+round). At the last, `searchRounds` takes magpie's search tool out of the
+request, puts the note on that round's result and adds `searchSpentLine` to
+the instructions. `agy-cli` takes changed instructions for a new session
+(`drop_live`, reason `instructions`), and `agy-tui` closes the parked turn on
+the changed tool list (`fitOf`, `model_or_tools_changed`), each replaying the
+history with every search beside its result so the model answers from them.
+With the tool taken out alone on `agy-cli`, agy refused the held calls
+("permission check failed for mcp ide-tools/web_search") and the turn went
+quiet. A model that asks once more is answered the note; a second ask ends
+the reply with an error, not with nothing. The client's own tools stay
 offered, and every other provider keeps `searchRounds` and the note as
 before. `textCallRound` reads each round's tools, as the last offers fewer.
 From mingyangtech666's branch; covered by
