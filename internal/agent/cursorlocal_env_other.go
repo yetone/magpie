@@ -4,11 +4,13 @@ package agent
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -38,19 +40,29 @@ func setUserEnv(env map[string]string) error {
 		return nil
 	}
 	var b strings.Builder
-	var kv []string
 	for _, k := range cursorLocalVars {
 		b.WriteString(k + "=" + env[k] + "\n")
-		kv = append(kv, k+"="+env[k])
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(b.String()), 0o600); err != nil {
+	if err := edit.WritePrivate(p, []byte(b.String())); err != nil {
 		return err
 	}
 	if !testing.Testing() {
-		proc.Command("systemctl", append([]string{"--user", "set-environment"}, kv...)...).Run()
+		importUserEnv(env).Run()
 	}
 	return nil
+}
+
+// importUserEnv gives the user's systemd the variables from the command's
+// own environment, which only the user reads. set-environment takes them on
+// its command line, which every account reads with ps, the key among them.
+func importUserEnv(env map[string]string) *exec.Cmd {
+	cmd := proc.Command("systemctl", append([]string{"--user", "import-environment"}, cursorLocalVars...)...)
+	cmd.Env = cmd.Environ()
+	for _, k := range cursorLocalVars {
+		cmd.Env = append(cmd.Env, k+"="+env[k])
+	}
+	return cmd
 }
