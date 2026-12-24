@@ -156,6 +156,9 @@ func TestAgentConnectionsKnowThePreview(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	var bad, dialed []string
+	// a transport's own dial, held off the network in tests (netguard.Dial):
+	// it connects for its client, which is judged as any other
+	held := map[ast.Node]bool{}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -171,6 +174,15 @@ func TestAgentConnectionsKnowThePreview(t *testing.T) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CompositeLit:
+				if isSel(n.Type, "http", "Transport") {
+					for _, e := range n.Elts {
+						if kv, ok := e.(*ast.KeyValueExpr); ok && isIdent(kv.Key, "DialContext") {
+							if call, ok := kv.Value.(*ast.CallExpr); ok && isSel(call.Fun, "netguard", "Dial") {
+								held[call] = true
+							}
+						}
+					}
+				}
 				if !isSel(n.Type, "http", "Client") || gateway[name] {
 					return true
 				}
@@ -186,7 +198,7 @@ func TestAgentConnectionsKnowThePreview(t *testing.T) {
 					bad = append(bad, fset.Position(n.Pos()).String())
 				}
 			case *ast.CallExpr:
-				if s, ok := n.Fun.(*ast.SelectorExpr); ok && (strings.HasPrefix(s.Sel.Name, "Dial") || s.Sel.Name == "DialContext") && !dials[name] {
+				if s, ok := n.Fun.(*ast.SelectorExpr); ok && (strings.HasPrefix(s.Sel.Name, "Dial") || s.Sel.Name == "DialContext") && !dials[name] && !held[n] {
 					dialed = append(dialed, fset.Position(n.Pos()).String())
 				}
 			}

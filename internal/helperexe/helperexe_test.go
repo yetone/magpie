@@ -154,8 +154,9 @@ func TestReadyDropsStaleBuilds(t *testing.T) {
 // packages, whose inits each helper ran for nothing (2.2 MB of heap, 424
 // inits), are linked into it, nor proc, whose settings brought catalog,
 // redact and edit with them (1.5 MB of program, 21 inits): tuidrive runs
-// the agent and reads its memory through proc/bare. It links 8 of magpie's
-// packages, itself among them.
+// the agent and reads its memory through proc/bare. It links 9 of magpie's
+// packages, itself among them; netguard, which tuitools' callback asks in a
+// test (#11299), brings none and nothing the net package doesn't.
 func TestSmallProgramLinksNoApp(t *testing.T) {
 	if testing.Short() {
 		t.Skip("go list")
@@ -196,7 +197,7 @@ func TestSmallProgramLinksNoApp(t *testing.T) {
 			}
 		}
 	}
-	if ours > 8 {
+	if ours > 9 {
 		t.Errorf("the small program links %d of magpie's packages:\n%s", ours, out)
 	}
 }
