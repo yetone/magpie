@@ -38,8 +38,6 @@ var severalWrites = []string{
 	"opencode",
 	"openmausbot",
 	"paimon",
-	"qoder",
-	"qoder-cn",
 	"reasonix",
 	"stepcode",
 	"t3code",
@@ -55,6 +53,11 @@ var ownConfigs = map[string]string{
   "theme": "dark",
   "endpoint_transport": {"base_url": "https://llm.example/v1", "auth": "bearer"},
   "model": "muse-spark-1.1"
+}
+`,
+	"qoder": `{
+  "model": {"name": "own-1", "reasoningEffort": "high", "preferences": {"own-1": {"reasoning": {"effort": "high"}}}},
+  "providers": {"mine": {"baseUrl": "https://llm.example/v1"}}
 }
 `,
 	"claude": `{

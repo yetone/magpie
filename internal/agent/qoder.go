@@ -73,8 +73,15 @@ func qoderAt(at place, b qoderBuild) *Agent {
 	if dir == "" {
 		dir = at.join(b.dir)
 	}
-	path := filepath.Join(dir, "settings.json")
-	key := b.id + ":" + path + ":"
+	return oneWrite(at, func() {}, func(at place, files []string) *Agent {
+		return qoderOn(at, b, dir, files[0])
+	}, filepath.Join(dir, "settings.json"))
+}
+
+// qoderOn is qoderAt's agent on its settings.json at path: the file, or its
+// text in memory while a change to it is made (oneWrite).
+func qoderOn(at place, b qoderBuild, dir, path string) *Agent {
+	key := b.id + ":" + at.real(path) + ":"
 	slot := "providers." + magpieID
 	// magpie's provider, with what the user set on it in Qoder kept
 	qoderProvider := func(agent, model string) any {
@@ -165,7 +172,7 @@ func qoderAt(at place, b qoderBuild) *Agent {
 			Set: func(v string) error {
 				if ref, ok := cutMagpie(v); ok {
 					if !onMagpie() {
-						stash(map[string]string{key + "model": get("model.name")})
+						at.stash(map[string]string{key + "model": get("model.name")})
 					}
 					// the effort in use goes with it to a model with none of
 					// its own
@@ -187,7 +194,7 @@ func qoderAt(at place, b qoderBuild) *Agent {
 						return err
 					}
 					if v == "" {
-						v = unstash(key + "model")
+						v = at.unstash(key + "model")
 					}
 				}
 				if v == "" {
