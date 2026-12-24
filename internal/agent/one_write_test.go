@@ -37,10 +37,6 @@ var severalWrites = []string{
 	// magpie goes on after what it points at, and off before.
 	"antigravity",
 	"claude-desktop",
-	// Still to do: several profiles, in a lock and a memo of their own.
-	"ds-bot",
-	"dsh",
-	"dsh-desktop",
 }
 
 // ownConfigs are configs of the user's own, with a model of theirs, for
@@ -67,6 +63,9 @@ var ownConfigs = map[string]string{
   "language_models": {"openai_compatible": {"mine": {"api_url": "https://llm.example/v1", "available_models": []}}}
 }
 `,
+	"dsh":         dshOwnConfig,
+	"dsh-desktop": dshOwnConfig,
+	"ds-bot":      dshOwnConfig,
 	"oi": `{
   "model": "mine/m",
   "providers": {"mine": {"base_url": "https://llm.example/v1"}}
@@ -133,6 +132,20 @@ context_window = 512000
   "channels": {"telegram": {"enabled": true}}
 }
 `,
+}
+
+// dshOwnConfig is a profile's patch list of the user's own, and dshOwnFiles
+// what else is in that dsh's home: a second profile, a pick saved by dsh
+// 0.1.x, keys of the user's.
+const dshOwnConfig = "# mine\n" +
+	"- id: llm-pi-ai\n  name: \"@deepseek-ai/dsh-llm-pi-ai\"\n  config:\n    providers:\n      mine:\n        displayName: Mine\n        apiKeyEnv: MINE_API_KEY\n        api: openai-completions\n        baseURL: https://llm.example/v1\n        models:\n          - id: glm-4.6\n" +
+	"- id: agent-default-model\n  config:\n    provider: mine\n    model: glm-4.6\n    reasoningEffort: high\n"
+
+var dshOwnFiles = map[string]string{
+	"profiles/headless/cordis.patch.yml": "# mine too\n- id: llm-deepseek\n  config:\n    apiKeyEnv: DEEPSEEK_API_KEY\n",
+	"settings.yaml":                      "ui:\n  theme: dark\nagent-default-model:\n  provider: mine\n  model: glm-4.6\n",
+	".credentials.yaml":                  "version: 1\nrefs:\n  MINE_API_KEY: sk-mine\n",
+	".env":                               "MINE_API_KEY=sk-mine\n",
 }
 
 // Each change magpie makes for an agent is one write of each file it
@@ -243,6 +256,12 @@ func eachWired(t *testing.T, fn func(t *testing.T, home string, a *Agent)) {
 					}
 					if err := os.WriteFile(a.Path, []byte(own), 0o644); err != nil {
 						t.Fatal(err)
+					}
+					if own == dshOwnConfig {
+						dir := filepath.Dir(filepath.Dir(filepath.Dir(a.Path)))
+						for p, s := range dshOwnFiles {
+							writeFile(t, filepath.Join(dir, filepath.FromSlash(p)), s)
+						}
 					}
 				}
 				fn(t, home, a)

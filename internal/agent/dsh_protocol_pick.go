@@ -105,7 +105,7 @@ func dshProtocolField(at place, dir string, gw func() string, modern func() bool
 				return nil
 			}
 			stash(map[string]string{dshProtocolKey(dir): v})
-			if err := dshRoutesOnOwnAPI(dir, gw()); err != nil {
+			if err := dshRoutesOnOwnAPI(at, dir, gw()); err != nil {
 				return err
 			}
 			return sync()
@@ -131,31 +131,29 @@ func dshProtocolField(at place, dir string, gw func() string, modern func() bool
 // Responses off. Its address at the gateway, gw, is that API's, so a turn
 // before the sync that follows is answered. Everything else on the route
 // stays.
-func dshRoutesOnOwnAPI(dir, gw string) error {
+func dshRoutesOnOwnAPI(at place, dir, gw string) error {
 	dshWrites.Lock()
 	defer dshWrites.Unlock()
 	for _, f := range append(dshProfiles(dir), dshHomePatch(dir)) {
-		head, items, err := dshRead(f)
-		if err != nil {
+		if _, _, err := dshRead(f); err != nil {
 			continue
 		}
-		i := dshConfigIndex(items, dshPiRow)
-		if i < 0 {
-			continue
-		}
-		n, err := dshNode(items[i])
-		if err != nil {
-			continue
-		}
-		if !dshOwnAPIs(yamlKey(yamlKey(n, "config"), "providers"), gw) {
-			continue
-		}
-		lines, err := dshNodeLines(n)
-		if err != nil {
-			return err
-		}
-		items[i] = dshItem{id: items[i].id, magpie: items[i].magpie, lines: lines}
-		if err := dshWrite(f, head, items); err != nil {
+		if err := dshChange(at, f, func(_ place, items []dshItem) ([]dshItem, bool, error) {
+			i := dshConfigIndex(items, dshPiRow)
+			if i < 0 {
+				return nil, false, nil
+			}
+			n, err := dshNode(items[i])
+			if err != nil || !dshOwnAPIs(yamlKey(yamlKey(n, "config"), "providers"), gw) {
+				return nil, false, nil
+			}
+			lines, err := dshNodeLines(n)
+			if err != nil {
+				return nil, false, err
+			}
+			items[i] = dshItem{id: items[i].id, magpie: items[i].magpie, lines: lines}
+			return items, true, nil
+		}); err != nil {
 			return err
 		}
 	}

@@ -291,7 +291,7 @@ func TestDshProfilesEffortsCarriedIntoSettingsYAML(t *testing.T) {
 		dshSetModelEffortsYAML(t, p, dshRoute, "relay/desk", "low: low\nhigh: custom\n")
 	})
 
-	if err := dshSettingsRoute(dir, true, models, gw); err != nil {
+	if err := dshSettingsRoute(dshSettings(dir), dir, true, models, gw); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(dshSettings(dir))
@@ -309,7 +309,7 @@ func TestDshProfilesEffortsCarriedIntoSettingsYAML(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if err := dshSettingsRoute(dir, true, models, gw); err != nil {
+	if err := dshSettingsRoute(dshSettings(dir), dir, true, models, gw); err != nil {
 		t.Fatal(err)
 	}
 	raw, err = os.ReadFile(dshSettings(dir))

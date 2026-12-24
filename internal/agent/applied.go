@@ -1043,18 +1043,7 @@ func (a *Agent) takeOff(rec applied) (map[string]string, error) {
 			return before, err
 		}
 	}
-	// what each field was on before Connect
-	var was map[string]string
-	json.Unmarshal([]byte(unstashPeek(a.ID+".connect.was")), &was)
-	// connected while on a provider named magpie it had by hand: what it
-	// was on then is magpie's route, its thinking level read off it too
-	// (dsh's), not the agent's own to put back
-	for _, f := range a.Fields {
-		if w := was[f.Key]; w == magpieID || magpieValue(a, f, w, was) {
-			was = nil
-			break
-		}
-	}
+	was := a.wasOn()
 	back := map[string]bool{} // put back below, in one write (Field.Back)
 	for _, f := range a.Fields {
 		vals := a.Values()
@@ -1101,6 +1090,20 @@ func (a *Agent) takeOff(rec applied) (map[string]string, error) {
 		}
 	}
 	return before, nil
+}
+
+// wasOn is what each field was on before Connect, for Disconnect to put
+// back; nil when that isn't known. Connected while on a provider named
+// magpie it had by hand, what it was on then is magpie's route, its thinking
+// level read off it too (dsh's), not the agent's own to put back.
+func (a *Agent) wasOn() (was map[string]string) {
+	json.Unmarshal([]byte(unstashPeek(a.ID+".connect.was")), &was)
+	for _, f := range a.Fields {
+		if w := was[f.Key]; w == magpieID || magpieValue(a, f, w, was) {
+			return nil
+		}
+	}
+	return was
 }
 
 // Disconnect takes magpie out of the agent's config and puts back what the

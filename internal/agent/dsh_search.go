@@ -82,10 +82,10 @@ func dshProfileHome(path string) string {
 // user's stays as it is, and so does dsh's own search when it has a
 // DeepSeek key to search with. While magpie's entry is there, dsh is also
 // told to search with it (dshPinSearch).
-func dshPutSearch(items []dshItem, f, model, gw string) []dshItem {
+func dshPutSearch(at place, items []dshItem, f, model, gw string) []dshItem {
 	items = dshPutSearchRow(items, dshProfileHome(f), model, gw)
 	i := dshFindLast(items, dshSearchRow)
-	return dshPinSearch(items, f, i >= 0 && items[i].magpie)
+	return dshPinSearch(at, items, f, i >= 0 && items[i].magpie)
 }
 
 // dshPutSearchRow is dshPutSearch's web-search-deepseek entry, in the patch
@@ -115,10 +115,10 @@ func dshPutSearchRow(items []dshItem, dir, model, gw string) []dshItem {
 // searcher Settings names may have been picked or cleared. With none named,
 // the entry asks the magpie model dsh starts on, else keeps the model it
 // asks.
-func dshSearchAgain(items []dshItem, f, gw string) []dshItem {
+func dshSearchAgain(at place, items []dshItem, f, gw string) []dshItem {
 	i := dshFindLast(items, dshSearchRow)
 	if i < 0 || !items[i].magpie {
-		return dshPinSearch(items, f, false)
+		return dshPinSearch(at, items, f, false)
 	}
 	model := dshConfig(items[i])["model"]
 	if start, ok := strings.CutPrefix(dshStart(dshProfileHome(f), items), magpieID+"/"); ok {
@@ -127,7 +127,7 @@ func dshSearchAgain(items []dshItem, f, gw string) []dshItem {
 	if model == "" {
 		return items
 	}
-	return dshPutSearch(items, f, dshSearchModel(model), gw)
+	return dshPutSearch(at, items, f, dshSearchModel(model), gw)
 }
 
 // dsh-web (the web row) picks the provider each web search runs on. Up to
@@ -183,20 +183,20 @@ func dshWebPinKey(f string) string { return dshStashKey(f, "web-pinned") }
 // its DSH_WEB_SEARCH_PROVIDER, or where magpie's row was before and is gone:
 // "Automatic" on dsh's Web search page takes the row out (its config is the
 // base's then).
-func dshPinSearch(items []dshItem, f string, on bool) []dshItem {
+func dshPinSearch(at place, items []dshItem, f string, on bool) []dshItem {
 	i := dshFindLast(items, dshWebRow)
 	ours := i >= 0 && dshWebOurs(items[i])
 	if !on {
 		if ours {
 			items = append(items[:i:i], items[i+1:]...)
-			stash(map[string]string{dshWebPinKey(f): ""})
+			at.forget(dshWebPinKey(f))
 		}
 		return items
 	}
-	if i >= 0 || unstashPeek(dshWebPinKey(f)) != "" || dshSearchPicked(dshProfileHome(f)) {
+	if i >= 0 || at.stashShared()[dshWebPinKey(f)] != "" || dshSearchPicked(dshProfileHome(f)) {
 		return items
 	}
-	stash(map[string]string{dshWebPinKey(f): "1"})
+	at.stash(map[string]string{dshWebPinKey(f): "1"})
 	return append(items, dshItem{id: dshWebRow, magpie: true, lines: dshWebLines()})
 }
 
