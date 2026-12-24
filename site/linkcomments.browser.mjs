@@ -90,7 +90,9 @@ function world() {
       if (!["magpieusercontent.com", "a.magpieusercontent.com"].includes(url.host)) return errors.push("asked " + url), route.abort();
       const body = ["GET", "HEAD"].includes(r.method()) ? undefined : r.postDataBuffer();
       const res = await site(new Request(url, { method: r.method(), headers: { ...(await r.allHeaders()), "CF-Connecting-IP": ip }, body }));
-      if (/\/rt\/comments$/.test(url.pathname)) await it.held;
+      // held keeps back the answer to what was written, not the list the
+      // page may still be asking for
+      if (/\/rt\/comments$/.test(url.pathname) && JSON.parse(String(body)).op !== "list") await it.held;
       // Playwright's WebKit forgets the charset the answer names; a byte
       // order mark says it again
       const mark = /^text\/html; charset=utf-8/.test(res.headers.get("Content-Type")) ? [Buffer.from("\ufeff")] : [];
@@ -131,6 +133,8 @@ function world() {
         await it.box.waitFor();
       },
       say: async (text) => {
+        // counted once the list is read: older comments aren't this one
+        await p.locator(".cmt-item, div.empty").first().waitFor();
         const n = await it.items.count();
         await it.box.fill(text);
         await it.post.click();
@@ -568,6 +572,7 @@ const TESTS = {
     assert.equal(await me(a).textContent(), "王老师");
     if (!(await a.drawer.isVisible())) await a.btn.click();
     await a.say("再说一句");
+    await soon(b, async () => assert.equal((await names(b)).length, 3));
     assert.match((await names(b)).at(-1), /王老师/);
     assert.deepEqual([...a.errors, ...b.errors], []);
   },
