@@ -1326,7 +1326,9 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 	// bytes with the same sign-in, and then of the subscription's
 	// fallbacks (夜松云 on Discord). One its vendor said is overloaded
 	// past those retries rests the model on the account (restOver), and
-	// the turns after it are answered from that rest (#9333)
+	// the turns after it are answered from that rest (#9333). What a real
+	// Codex asks again for by itself is asked again here only on the way
+	// to a fallback (codexAgain)
 	overload := r.Method == http.MethodPost && rest == "/responses" && base == provider.CodexBase && on == nil
 	overRested := false
 	// restOver rests the model after an overload the turn ends on, once
@@ -1348,6 +1350,25 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 	}
 	busyRules := rulesOf(ruled)
 	busyMost := busyRules.most(lastRetries)
+	// codexAgain: a real Codex asks again by itself for a failure of status
+	// told as msg (codexAsksAgain), so it is told at once, and the account
+	// isn't asked again here first, unless the user's retry rules say so.
+	// A model overloaded again after its rest is told at once too
+	// (codexOverloadGoing): Codex asks again for the backend's 529 as a
+	// status, and is answered from the next rest. The first overload of a
+	// spell, often gone a second later, is still asked again here: told at
+	// once, Codex would sit out the whole rest it is given as Retry-After.
+	// One said on the stream ends Codex's turn, and is asked again as ever
+	codexAgain := func(status int, msg []byte, inStream bool) bool {
+		if busyRules.says(status) {
+			return false
+		}
+		if codexAsksAgain(r, status, msg) {
+			return true
+		}
+		return overload && !inStream && codexTurnHeaders(r.Header) && !kept.sent && status >= 500 &&
+			vendorOverloaded(status, msg) && codexOverloadGoing(holdKey, modelOf(body0), time.Now())
+	}
 	var tried []string // what each of those said, for the request log
 	// a turn goes in the Routing view's live trace as the others do, to
 	// the one it can go to: Codex's own sign-in, or its key
@@ -1654,7 +1675,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			}
 			if err != nil {
 				msg := "OpenAI: " + err.Error()
-				if overload && busyAgain < busyMost && !busyRules.leftOut(502) && droppedUnanswered(r.Context(), err) {
+				if overload && busyAgain < busyMost && !busyRules.leftOut(502) && droppedUnanswered(r.Context(), err) && !codexAgain(502, []byte(msg), false) {
 					// the connection closed with nothing of a reply (a
 					// proxy's or ChatGPT's front's "EOF" on a fresh
 					// connection, which Go doesn't send again by itself):
@@ -1725,7 +1746,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				head, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
 				res.Body.Close()
 				res.Body = io.NopCloser(bytes.NewReader(head))
-				if edgeSaidDrop(res.StatusCode, head) {
+				if edgeSaidDrop(res.StatusCode, head) && !codexAgain(res.StatusCode, head, false) {
 					wait := retryPause << resets
 					resets++
 					select {
@@ -1740,7 +1761,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				msg, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 				res.Body.Close()
 				res.Body = io.NopCloser(bytes.NewReader(msg))
-				if codexBusy(res.StatusCode, msg) {
+				if codexBusy(res.StatusCode, msg) && (!codexAgain(res.StatusCode, msg, false) || s.codexFallsBack(r, body)) {
 					if wait, ok := busyRules.asksAgain(res.StatusCode, res.Header, msg, busyAgain, func(n int) (time.Duration, bool) { return passing(res.StatusCode, res.Header, msg, n) }); ok {
 						if !askAgain(res.StatusCode, provider.APIError(msg, res.Status), wait) {
 							return
@@ -1971,7 +1992,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			// the backend too busy for the turn, said on its stream before
 			// any of the reply (#1418)
 			said := "OpenAI: " + string(hw.errRaw())
-			if wait, ok := busyRules.asksAgain(hw.failure, res.Header, hw.errBody(), busyAgain, func(n int) (time.Duration, bool) { return passing(hw.failure, res.Header, hw.errBody(), n) }); ok {
+			if wait, ok := busyRules.asksAgain(hw.failure, res.Header, hw.errBody(), busyAgain, func(n int) (time.Duration, bool) { return passing(hw.failure, res.Header, hw.errBody(), n) }); ok && (!codexAgain(hw.failure, hw.errBody(), res.StatusCode < 400) || s.codexFallsBack(r, body)) {
 				res.Body.Close()
 				if !askAgain(hw.failure, said, wait) {
 					return
