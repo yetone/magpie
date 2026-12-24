@@ -15,15 +15,29 @@ func TestAnchoredValueMasked(t *testing.T) {
 		"密码: &pw %s", "password: &pw %s # the default", "db: {password: &pw %s, user: root}", "\"password\": &pw %s", "user: &u root\npassword: &pw %s\nhost: &h db", "password: &a %s\r\nx: 1",
 		"password: &pw %s\nreplica:\n  password: *pw\n", "password: &dbpass2 %s\nreplica:\n  password: *dbpass2\n",
 		"db: {password: &pw %s, token: x}", "db: {user: &u root, password: &pw %s}",
+		"password: !!str %s", "password: !!str \"%s\"", "  api_key: !!str '%s'", "- token: !!str %s # text", "密码: !!str %s", "db: {password: !!str %s, user: root}", "password: !!str\t%s\nport: !!int 5432",
+		"password: &pw !!str %s", "password: !!str &pw %s", "password: !!str  &dbpass2  %s\nold: *dbpass2",
+		"password: &pw\n  %s", "password: &pw\n  %s\nuser: root", "db:\n  password: &pw\n    '%s'\n  user: root", "password: &pw \r\n  %s\r\nuser: root", "password: !!str\n  %s\n", "- password: &pw\n    %s\n- x",
 	} {
 		for _, pw := range []string{"hunter2pass9", "k9#mPq2v17", "$k9#mPq2v1", "*Lk2!pQ9x"} {
+			Forget() // a value masked once is masked after any label
 			in := strings.Replace(form, "%s", pw, 1)
 			if got := markedIn(in); len(got) != 1 || got[0] != pw {
 				t.Errorf("%q: found %q, want %q", in, got, pw)
 			}
+			Forget()
 			if raw, n := MaskJSON([]byte(`{"messages":[{"role":"user","content":`+quoteJSON(in)+`}]}`), Options{Secrets: true}); n != 1 || strings.Contains(string(raw), quoteJSON(pw)[1:len(quoteJSON(pw))-1]) {
 				t.Errorf("%q in JSON: %d masked in %s", in, n, raw)
 			}
+		}
+	}
+	// on the next line a value is judged as it is right after the label
+	for _, pw := range []string{"-k9#mPq2v17", "?k9#mPq2v17", ":k9#mPq2v17", "&k9#mPq2v17", "\"k9 #mPq2v17\""} {
+		Forget()
+		beside := strings.Join(markedIn("password: "+pw), "|")
+		Forget()
+		if below := strings.Join(markedIn("password: &pw\n  "+pw), "|"); below != beside {
+			t.Errorf("%q below its label: found %q, beside it %q", pw, below, beside)
 		}
 	}
 	// the anchor's name is masked too where nothing says it is one
@@ -47,8 +61,12 @@ func TestAnchorsLeft(t *testing.T) {
 	for _, in := range []string{
 		"a: &dbpass2 1\npassword: *dbpass2", "password: *dbpass2\na: &dbpass2 1", "x: [&dbpass2 1, 2]\ndb: {password: *dbpass2, user: root}", "a: &api-token-2 1\r\ntoken: *api-token-2\r\n",
 		"password: &dbpass2\n  - 1\nold:\n  password: *dbpass2", "a: &dbpass2 1\n密码: *dbpass2",
-		"password: &pw ${DB_PASS2}", "password: &pw required", "password: &pw\nuser: step2next", "user: &u step2next", "password: &nbsp; step2next", "echo password & step2next",
+		"password: &pw ${DB_PASS2}", "password: &pw required", "password: &pw\nuser: step2next", "password: &pw\nstep2next", "password: &pw\n\n  step2next", "password: &pw\n  - step2next", "password: &pw\n  user: step2next", "password: &pw\n  step2next:\n    x: 1",
+		"password: &pw\n  step2next\n  step3next", "password: &pw\n  see step2next", "password: &pw\n  step2next see", "password: &pw\n  #step2next", "password: &pw\n  [step2next]", "password: &pw\n  step2next:", "password: &pw\n  !step2next", "password: &pw\n  ? step2next", "password: &pw\n  *step2next", "password: &pw\n  !Ref step2next", "password: &pw\n  |\n  step2next", "  password: &pw\n  step2next", "password: &pw\n  required",
+		"password: !!str", "密码: !!str", "password: !!str\nuser: step2next", "password: !!str required", "password: !!str ${DB_PASS2}", "password: !!null", "password: !secret db_password2", "password: !Ref DbPassword2", "user: !!str step2next",
+		"user: &u step2next", "password: &nbsp; step2next", "echo password & step2next",
 	} {
+		Forget()
 		if got := markedIn(in); len(got) != 0 {
 			t.Errorf("%q: found %q", in, got)
 		}
