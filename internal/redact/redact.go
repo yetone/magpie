@@ -1064,6 +1064,7 @@ func makeRoom() {
 		}
 	}
 	reindexKnown()
+	reindexShapes()
 }
 
 // put is how o sends a value: as its placeholder, or as a made-up key of

@@ -232,10 +232,12 @@ func BenchmarkRestoreShapes(b *testing.B) {
 		values[u] = fmt.Sprintf("alice_%02d", i)
 	}
 	sb.WriteString("Hello Userfake07 and userfake42.\n")
+	reindexShapes()
 	mu.Unlock()
 	b.Cleanup(func() {
 		mu.Lock()
 		shapes, values = oldShapes, oldValues
+		reindexShapes()
 		mu.Unlock()
 	})
 	input := sb.String()

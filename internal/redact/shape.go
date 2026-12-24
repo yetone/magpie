@@ -34,7 +34,8 @@ const (
 
 var (
 	// shapes are the made-up keys in values, with their kinds; guarded by
-	// mu, as values is
+	// mu, as values is. addShape puts one in, and reindexShapes follows
+	// what takes one out (shapetree.go).
 	shapes = map[string]string{}
 )
 
@@ -204,7 +205,7 @@ func shapedWith(shape func(string, string) (string, bool), kind, v string) strin
 		k = strings.Clone(k)
 		values[f] = k
 		kinds[kind] = true
-		shapes[f] = kind
+		addShape(f, kind)
 		addKnown(f, k)
 	}
 	touch(f)
@@ -232,67 +233,34 @@ func shapedWith(shape func(string, string) (string, bool), kind, v string) strin
 // (canonical). A key's made-up form is put back only as written: a key's
 // case is part of it.
 func restoreShapes(s string, put map[string]int) string {
-	if len(shapes) == 0 || len(s) == 0 {
+	s = putShapes(s, exactShapes.in(s, false), put)
+	if foldShapes.all == nil {
 		return s
 	}
-	// Pass 1: apply non-foldable exact replacements before computing lowerASCII
-	// so case-sensitive keys never force repeated full-string lowercasing.
-	hasFold := false
-	var firstF string
-	var pairs []string
-	for f, kind := range shapes {
-		if foldStandIn(kind) {
-			hasFold = true
+	return putShapes(s, foldShapes.in(lowerASCII(s), false), put)
+}
+
+// putShapes is s with the made-up keys at put back, counted in put where
+// put isn't nil.
+func putShapes(s string, at []shapeAt, put map[string]int) string {
+	var b strings.Builder
+	last := 0
+	for _, p := range at {
+		if p.a < last || shapes[p.f] == "IP" && !wholeAddr(s, p.a, p.z) {
 			continue
 		}
+		b.WriteString(s[last:p.a])
+		b.WriteString(values[p.f])
+		last = p.z
 		if put != nil {
-			n := strings.Count(s, f)
-			if n == 0 {
-				continue
-			}
-			put[f] += n
-		} else if !strings.Contains(s, f) {
-			continue
-		}
-		if firstF == "" {
-			firstF = f
-		} else {
-			if pairs == nil {
-				pairs = []string{firstF, values[firstF]}
-			}
-			pairs = append(pairs, f, values[f])
+			put[p.f]++
 		}
 	}
-	if pairs != nil {
-		s = strings.NewReplacer(pairs...).Replace(s)
-	} else if firstF != "" {
-		s = strings.ReplaceAll(s, firstF, values[firstF])
-	}
-	if !hasFold {
+	if last == 0 {
 		return s
 	}
-	// Pass 2: case-folded stand-ins (USERNAME, IP), recomputing lowerASCII
-	// only when a foldable stand-in actually changed s.
-	lower, stale := "", true
-	for f, kind := range shapes {
-		if !foldStandIn(kind) {
-			continue
-		}
-		if stale {
-			lower, stale = lowerASCII(s), false
-		}
-		if !strings.Contains(lower, f) {
-			continue
-		}
-		whole := wholeAddr
-		if kind != "IP" {
-			whole = nil
-		}
-		if out := replaceStandIn(s, lower, f, values[f], put, whole); out != s {
-			s, stale = out, true
-		}
-	}
-	return s
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // foldStandIn says a made-up key of kind is a stand-in of lowercase
@@ -307,36 +275,6 @@ func foldStandIn(kind string) bool { return kind == "USERNAME" || kind == "IP" }
 func wholeAddr(s string, a, z int) bool {
 	return !(a > 0 && (nameByte(s[a-1]) || s[a-1] == '.') || z < len(s) && nameByte(s[z]) ||
 		z+1 < len(s) && s[z] == '.' && nameByte(s[z+1]))
-}
-
-// replaceStandIn is s with each stand-in f in it, in any case (found in
-// lower, lowerASCII(s)), put back as v where whole says it may be
-// (anywhere with whole nil), counted in put where put isn't nil.
-func replaceStandIn(s, lower, f, v string, put map[string]int, whole func(s string, a, z int) bool) string {
-	var b strings.Builder
-	last := 0
-	for i := 0; ; {
-		j := strings.Index(lower[i:], f)
-		if j < 0 {
-			break
-		}
-		a, z := i+j, i+j+len(f)
-		i = a + 1
-		if whole != nil && !whole(s, a, z) {
-			continue
-		}
-		b.WriteString(s[last:a])
-		b.WriteString(v)
-		last, i = z, z
-		if put != nil {
-			put[f]++
-		}
-	}
-	if last == 0 {
-		return s
-	}
-	b.WriteString(s[last:])
-	return b.String()
 }
 
 // nameByte says c may be part of a host's name beside a stand-in: a
@@ -355,37 +293,23 @@ func shapeTail(s string) int {
 	if len(shapes) == 0 || len(s) == 0 {
 		return 0
 	}
-	var lower string
-	hasLower := false
-	getLower := func() string {
-		if !hasLower {
-			lower, hasLower = lowerASCII(s), true
-		}
-		return lower
+	whole := shapesEnd(exactShapes.in(s, false))
+	lower := s
+	if foldShapes.all != nil {
+		lower = lowerASCII(s)
+		whole = max(whole, shapesEnd(foldShapes.in(lower, false)))
 	}
-	whole := 0
-	for f, kind := range shapes {
-		var i int
-		if foldStandIn(kind) {
-			i = strings.LastIndex(getLower(), f)
-		} else {
-			i = strings.LastIndex(s, f)
-		}
-		if i >= 0 {
-			whole = max(whole, i+len(f))
-		}
+	n := len(s) - whole
+	return max(exactShapes.tail(s, n), foldShapes.tail(lower, n))
+}
+
+// shapesEnd is where the last of the made-up keys at ends, 0 with none.
+func shapesEnd(at []shapeAt) int {
+	end := 0
+	for _, p := range at {
+		end = max(end, p.z)
 	}
-	best := 0
-	for f, kind := range shapes {
-		fold := foldStandIn(kind)
-		for k := min(len(f)-1, len(s)-whole); k > best; k-- {
-			if strings.HasSuffix(s, f[:k]) || fold && strings.HasSuffix(getLower(), f[:k]) {
-				best = k
-				break
-			}
-		}
-	}
-	return best
+	return end
 }
 
 // hasShapes says some made-up key is in b. With none made, as while
@@ -397,21 +321,8 @@ func hasShapes(b []byte) bool {
 		return false
 	}
 	s := string(b)
-	lower := ""
-	for f, kind := range shapes {
-		if strings.Contains(s, f) {
-			return true
-		}
-		if foldStandIn(kind) {
-			if lower == "" {
-				lower = lowerASCII(s)
-			}
-			if strings.Contains(lower, f) {
-				return true
-			}
-		}
-	}
-	return false
+	return len(exactShapes.in(s, true)) > 0 ||
+		foldShapes.all != nil && len(foldShapes.in(lowerASCII(s), true)) > 0
 }
 
 // outsideShapes is found without what lies in a made-up key already in s,
@@ -426,32 +337,26 @@ func outsideShapes(s string, found []span) []span {
 	if len(shapes) == 0 {
 		return found
 	}
-	var lower string
-	var lowered bool
-	for f, kind := range shapes {
-		in := s
-		if foldStandIn(kind) {
-			if !lowered {
-				lower = lowerASCII(s)
-				lowered = true
-			}
-			in = lower
-		}
-		for i := 0; ; {
-			a := strings.Index(in[i:], f)
-			if a < 0 {
-				break
-			}
-			a += i
-			z := a + len(f)
-			found = slices.DeleteFunc(found, func(x span) bool { return x.start < z && x.end > a })
-			if len(found) == 0 {
-				return found
-			}
-			i = z
-		}
+	found = outsideOf(exactShapes.in(s, false), found)
+	if foldShapes.all != nil && len(found) > 0 {
+		found = outsideOf(foldShapes.in(lowerASCII(s), false), found)
 	}
 	return found
+}
+
+// outsideOf is found without what touches one of the made-up keys at,
+// which are in order.
+func outsideOf(at []shapeAt, found []span) []span {
+	if len(at) == 0 {
+		return found
+	}
+	for i := 1; i < len(at); i++ { // each one's end no less than those before
+		at[i].z = max(at[i].z, at[i-1].z)
+	}
+	return slices.DeleteFunc(found, func(x span) bool {
+		i, _ := slices.BinarySearchFunc(at, x.end, func(p shapeAt, end int) int { return p.a - end })
+		return i > 0 && at[i-1].z > x.start
+	})
 }
 
 // A user name goes to the vendor as a made-up name, not a placeholder:
@@ -564,7 +469,7 @@ func ipStandIn(v string) (string, bool) {
 	v = strings.Clone(v)
 	values[free] = v
 	kinds["IP"] = true
-	shapes[free] = "IP"
+	addShape(free, "IP")
 	addKnown(free, v)
 	touch(free)
 	return free, true
@@ -598,7 +503,7 @@ func standIn(put func(kind, v string) string) func(kind, v string) string {
 			v = strings.Clone(v)
 			values[f] = v
 			kinds[kind] = true
-			shapes[f] = kind
+			addShape(f, kind)
 			addKnown(f, v)
 		}
 		touch(f)

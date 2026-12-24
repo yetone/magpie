@@ -17,10 +17,12 @@ func withStandIn(t *testing.T) {
 	prevValues, prevShapes := values, shapes
 	values = map[string]string{"dummy_standin": "real_secret"}
 	shapes = map[string]string{"dummy_standin": "SECRET"}
+	reindexShapes()
 	mu.Unlock()
 	t.Cleanup(func() {
 		mu.Lock()
 		values, shapes = prevValues, prevShapes
+		reindexShapes()
 		mu.Unlock()
 	})
 }

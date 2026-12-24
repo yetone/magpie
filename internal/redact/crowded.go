@@ -136,6 +136,33 @@ func (c *crowd) startOf(s string, out []knownValue) (_ []knownValue, tried int) 
 	return append(out, c.few...), tried
 }
 
+// goesOn says a value starts with s and is longer than it. tried is how
+// many forks and values were gone through.
+func (c *crowd) goesOn(s string) (_ bool, tried int) {
+	at := 0 // s starts with c's lead up to here
+	for c.kids != nil {
+		tried++
+		if len(s) <= len(c.lead) {
+			return strings.HasPrefix(c.lead[at:], s[at:]), tried
+		}
+		if !strings.HasPrefix(s[at:], c.lead[at:]) {
+			return false, tried
+		}
+		at = len(c.lead)
+		i := bytes.IndexByte(c.next, s[at])
+		if i < 0 {
+			return false, tried
+		}
+		c = c.kids[i]
+	}
+	for i, k := range c.few {
+		if len(k.v) > len(s) && strings.HasPrefix(k.v, s) {
+			return true, tried + i + 1
+		}
+	}
+	return false, tried + len(c.few)
+}
+
 // better makes k the one of the two whose placeholder comes first: one
 // value under two kinds goes as the same one whichever came first, so it
 // is the same after reindexKnown.

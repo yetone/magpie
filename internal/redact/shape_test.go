@@ -178,11 +178,13 @@ func TestShapeStream(t *testing.T) {
 	mu.Lock()
 	sk := "sk_Ab12Cd34Ef56Gh78s"
 	values[sk], shapes[sk] = "sk_Zy98Xw76Vu54Ts32r", "SECRET"
+	reindexShapes()
 	mu.Unlock()
 	t.Cleanup(func() {
 		mu.Lock()
 		delete(values, sk)
 		delete(shapes, sk)
+		reindexShapes()
 		mu.Unlock()
 	})
 	if n := shapeTail("got " + sk); n != 0 {
