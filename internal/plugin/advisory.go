@@ -18,10 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/ghtoken"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/source"
@@ -379,39 +381,110 @@ func connectedOnceMore[T any](ctx context.Context, ask func() (T, error)) (T, er
 	return ask()
 }
 
-// advisoryUnsaid is why one advisory source couldn't say, short enough
-// for the Plugins page: the host, what came of asking it, and the way it
-// was asked, which is what a reader can do something about.
-type advisoryUnsaid struct {
-	host, why string
-	err       error
+// AdvisoryReason is why one advisory source couldn't say, short enough for
+// the Plugins page: what came of asking it, and the way it was asked,
+// which is what a reader can do something about. As an error it is that in
+// English; its parts are for the page to say in the reader's language.
+type AdvisoryReason struct {
+	// Source is "npm", "GitHub" or the host of a registry of the user's;
+	// "" when Why names it
+	Source string `json:"source"`
+	// Why is an i18n.js key, or a status as it is ("HTTP 503")
+	Why string `json:"why"`
+	// Proxy is the proxy it was asked through, "direct" for none, and ""
+	// when it was reached or the way can't be told
+	Proxy string `json:"proxy"`
+
+	said string
+	err  error
 }
 
-func (e *advisoryUnsaid) Error() string { return e.host + ": " + e.why }
-func (e *advisoryUnsaid) Unwrap() error { return e.err }
+func (r *AdvisoryReason) Error() string {
+	if r.said == "" {
+		return r.Source + ": " + r.Why
+	}
+	return r.said
+}
 
-// unsaidBy is the advisoryUnsaid of asking u, which started at start and
+func (r *AdvisoryReason) Unwrap() error { return r.err }
+
+// Reasons are why each source asked couldn't say, in the order they were
+// asked; none when it was something else (a version that isn't exact).
+func (e *AdvisoryUnknownError) Reasons() []*AdvisoryReason {
+	var out []*AdvisoryReason
+	var walk func(error)
+	walk = func(err error) {
+		switch w := err.(type) {
+		case *AdvisoryReason:
+			out = append(out, w)
+		case interface{ Unwrap() error }:
+			walk(w.Unwrap())
+		case interface{ Unwrap() []error }:
+			for _, e := range w.Unwrap() {
+				walk(e)
+			}
+		}
+	}
+	walk(e.Err)
+	return out
+}
+
+// unsaidBy is the AdvisoryReason of asking u, which started at start and
 // came to err.
 func unsaidBy(ctx context.Context, u string, start time.Time, err error) error {
-	e := &advisoryUnsaid{host: hostOf(u), why: err.Error(), err: err}
+	host := hostOf(u)
+	r := &AdvisoryReason{Source: host, err: err}
+	switch u {
+	case advisoryBulk:
+		r.Source = "npm"
+	case advisoryGitHub:
+		r.Source = "GitHub"
+	}
 	var se *statusError
-	if errors.As(err, &se) {
-		// it was reached: the way to it isn't the matter
-		e.why = se.Status
-		return e
-	}
 	var ue *url.Error
-	reached := !errors.As(err, &ue)
-	if !reached {
-		e.why = ue.Err.Error()
+	switch {
+	// reached: the way to it isn't the matter
+	case errors.As(err, &se):
+		r.Why, r.said = "HTTP "+strconv.Itoa(se.Code), host+": "+se.Status
+		return r
+	case errors.As(err, new(ghtoken.Limited)):
+		r.Source, r.Why, r.said = "", "GitHub is turning requests away for now", host+": "+err.Error()
+		return r
+	case errors.Is(err, context.DeadlineExceeded):
+		r.said = fmt.Sprintf("%s: no answer in %s", host, time.Since(start).Round(time.Second))
+	case errors.As(err, &ue):
+		r.said = host + ": " + ue.Err.Error()
+	default:
+		r.Why, r.said = "bad reply", host+": "+err.Error()
+		return r
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		e.why, reached = fmt.Sprintf("no answer in %s", time.Since(start).Round(time.Second)), false
+	r.Why, r.Proxy = unreachedWhy(err), askedThrough(ctx, u)
+	switch r.Proxy {
+	case "":
+	case "direct":
+		r.said += " (with no proxy)"
+	default:
+		r.said += " (through the proxy " + r.Proxy + ")"
 	}
-	if !reached {
-		e.why += askedThrough(ctx, u)
+	return r
+}
+
+// unreachedWhy is the i18n.js key for a request that came to no answer.
+func unreachedWhy(err error) string {
+	var op, dial *net.OpError
+	var ne net.Error
+	switch {
+	// net/http's words for a proxy it couldn't connect to; "socks connect"
+	// is also a SOCKS proxy that answered it can't reach the host
+	case errors.As(err, &op) && (op.Op == "proxyconnect" || op.Op == "socks connect" && errors.As(op.Err, &dial)):
+		return "proxy not reachable"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return "no answer"
+	// 10061 is Windows' own (WSAECONNREFUSED), no errno anywhere else
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.Errno(10061)):
+		return "connection refused"
 	}
-	return e
+	return "can't reach"
 }
 
 func hostOf(u string) string {
@@ -421,8 +494,8 @@ func hostOf(u string) string {
 	return u
 }
 
-// askedThrough says which way a plugin download of u goes, "" when that
-// can't be told.
+// askedThrough is the proxy a plugin download of u goes through, without
+// its login, "direct" for none and "" when that can't be told.
 func askedThrough(ctx context.Context, u string) string {
 	req, err := http.NewRequestWithContext(netproxy.Downloads(ctx), "GET", u, nil)
 	if err != nil {
@@ -433,9 +506,9 @@ func askedThrough(ctx context.Context, u string) string {
 	case err != nil:
 		return ""
 	case p == nil:
-		return " (with no proxy)"
+		return "direct"
 	}
-	return " (through the proxy " + netproxy.Redact(p.String()) + ")"
+	return netproxy.Redact(p.String())
 }
 
 // bulkAdvisory is one of the bulk endpoint's answers.

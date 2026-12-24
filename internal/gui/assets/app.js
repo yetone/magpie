@@ -155,6 +155,15 @@ const readsSame = (path) => /^sessions(\?|$)|^sessions\/stats\?/.test(path);
 // are one object, so the Sessions tab needn't compare ~8 MB to know
 const readTags = new WeakMap();
 
+// reasonWords is why the malware advisories couldn't be read, a part each
+// source (plugin.AdvisoryReason): "npm: no answer · GitHub: connection
+// refused · Proxy: http://127.0.0.1:7890", the way they were asked said
+// once when it is the same for both.
+const reasonWords = (rs) => rs.flatMap((r, i) => [
+  r.source ? t("{label}: {value}", { label: r.source, value: t(r.why) }) : t(r.why),
+  r.proxy && r.proxy !== rs[i + 1]?.proxy && (r.proxy === "direct" ? t("Through no proxy") : t("Proxy: {proxy}", { proxy: r.proxy })),
+]).filter(Boolean).join(" · ");
+
 // heads, when given, is shown the answer's headers (loadQuotas' X-Magpie-Reading);
 // signal, when given, cancels the request (a read the reader moved on from)
 async function api(path, body, heads, signal) {
@@ -214,6 +223,7 @@ async function api(path, body, heads, signal) {
     if (data?.output) err.output = data.output, err.command = data.command; // what an agent's uninstall or update ran and printed
     if (data?.why) err.why = data.why; // a failed move's reason, said in the reader's language
     if (data?.changed) err.changed = data.changed; // an undo's parts changed since (davsync/undo-sync)
+    if (data?.reasons) data.detail = reasonWords(JSON.parse(data.reasons));
     if (data?.said) err.message = t(data.said, data); // an i18n.js key (api.go)
     // over a limit: a plugin's page is handed the code with the words (#5688)
     if (data?.code === "options_too_large" || data?.code === "too_large") err.code = data.code;

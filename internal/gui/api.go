@@ -5189,6 +5189,11 @@ func fail(rw http.ResponseWriter, err error) {
 		// GitHub can be reached" alone left a reader whose network works
 		// with nothing to go by (gstory on Discord)
 		out["detail"] = redactProxyErr(unchecked.Err.Error())
+		// the same in parts, for the page to say in the reader's language
+		if rs := unchecked.Reasons(); len(rs) > 0 {
+			b, _ := json.Marshal(rs)
+			out["reasons"] = string(b)
+		}
 	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {
