@@ -401,8 +401,8 @@ func writtenBefore(s string, at int, v string) bool {
 
 var (
 	// copulaRe is an English label with what stands between it and its value:
-	// the password is `x`, set the password to `x`, with password `x`.
-	copulaRe = lazyre.New(`(?i)(?:password|passwd|passphrase|passcode|pwd|api[ _-]?key|(?:access|secret|account)[ _-]?key|token)(?:[ ](?:is|was|to|as|of|set[ ]to|is[ ]set[ ]to))?$`)
+	// the password is `x`, set the **password** to `x`, with password `x`.
+	copulaRe = lazyre.New(`(?i)(?:password|passwd|passphrase|passcode|pwd|api[ _-]?key|(?:access|secret|account)[ _-]?key|token)(?:[*_]{0,3}[ ](?:is|was|to|as|of|set[ ]to|is[ ]set[ ]to))?$`)
 	// userPassRe is a label for the user and the password both.
 	userPassRe = lazyre.New(`(?i)(?:账号|帐号|账户|帐户|帳號|帳戶|用户名?|用戶名?|使用者|アカウント|ユーザー名?|ID|user(?:[ _-]?name)?|login|account)[ \t]*(?:/|&|\+|、|和|与|與|及|と|and)?[ \t]*(?:` +
 		`password|passwd|pwd|` + strings.Join(cjkPasswordNames, "|") + `)$`)
@@ -438,7 +438,7 @@ func labelBefore(s string, a int) (kind labelKind, name, sep string) {
 			i += 1 + n
 		}
 		if i >= 0 {
-			name = name[:len(name)-len(m)+i]
+			name = strings.TrimRight(name[:len(name)-len(m)+i], "*_")
 		}
 	}
 	if kind = labelKindOf(name); kind == noLabel {

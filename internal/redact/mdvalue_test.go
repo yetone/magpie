@@ -25,6 +25,7 @@ func TestCodeValueMasked(t *testing.T) {
 		"password: `%s`", "Password:`%s`", "**Password**: `%s`", "- **Password:** `%s`", "`password`: `%s`", "**`password`**: `%s`", "DB_PASSWORD = `%s`", "Password: ``%s``", "Password: **`%s`**",
 		"密码：`%s`", "**密码**：`%s`", "**密码：** `%s`", "密码 `%s`", "密码是 `%s`，请尽快修改", "初始密码为`%s`。", "口令：`%s`", "パスワードは `%s` です", "비밀번호는 `%s`",
 		"The password is `%s`.", "The password was `%s`", "Set the password to `%s` first", "Log in as `root` with password `%s`", "The password is set to `%s`",
+		"**Password** is `%s`", "Your **password** was `%s`.", "Set the __password__ to `%s`", "- *Password* is set to `%s`", "***Password*** is `%s`",
 		"用户名 `root`，密码 `%s`", "User: `root`, password: `%s`, port: `3306`", "账号密码：`admin` / `%s`", "用户名/密码：`admin`/`%s`", "Username and password: `admin` / `%s`", "密码：\"`%s`\"",
 		"run `make x` first.\n密码：`%s`\nthen `make y`", "a ` alone, 密码：x\n密码：`%s`", "密码：`\"%s\"`", "in `C:\\new` the password is `%s`", "```sh\nmake\n```\n密码：`%s`",
 	} {
@@ -37,7 +38,7 @@ func TestCodeValueMasked(t *testing.T) {
 	}
 	const key = "k5Xq9vB2mZ7rNf30"
 	for in, want := range map[string]string{
-		"API key: `" + key + "`": key, "**API Key**：`" + key + "`": key, "Your API key is `" + key + "`": key, "with the token `" + key + "`": key, "访问令牌：`" + key + "`": key, "密钥 `" + key + "`": key,
+		"API key: `" + key + "`": key, "**API Key**：`" + key + "`": key, "Your API key is `" + key + "`": key, "Your **API key** is `" + key + "`": key, "The **token** is `" + key + "`": key, "with the token `" + key + "`": key, "访问令牌：`" + key + "`": key, "密钥 `" + key + "`": key,
 		"Token: `a73c9572-f1b9-8983-983d-ba3ac3cc913d`": "a73c9572-f1b9-8983-983d-ba3ac3cc913d",
 		// a hash's hex digits are an id but after a credential's name
 		"API key: `9f8e7d6c5b4a39281706f5e4d3c2b1a0`": "9f8e7d6c5b4a39281706f5e4d3c2b1a0", "**Password**: `9f8e7d6c5b4a3928`": "9f8e7d6c5b4a3928", "Key: `9f8e7d6c5b4a39281706f5e4d3c2b1a0`": "",
@@ -116,7 +117,7 @@ func TestMdValueLeft(t *testing.T) {
 		"| 密码 | 说明 |", "| 字段 | 类型 | 说明 |\n|---|---|---|\n| password | string | 至少 8 位 |\n| token2 | string | v2 |", "| password | varchar(255) | NOT NULL | step2next |", "| Password | Hash |\n|---|---|\n| 见下 | step2next |",
 		"| Name | Token |\n|---|---|\n| gray | gray-dark-200 |\n| x | corretto@11 |", "| pin | GPIO14 |", "| Key | exposeDockerAPIOnTCP2375 |", "| key | step2next2 |", "| Max tokens | 128000 |", "| 密码长度 | hunter2pass9 |", "| Password policy | step2next |",
 		"| x | gmail-app-password | GixZThfitWP21x2gQFpD |", "| App | Credential |\n|---|---|\n| y | gmailOAuth2 |", "| Read the Service Access Keys | a73c9572-f1b9-8983-983d-ba3ac3cc913d |", "密码 | 说明2x", "password | step2next", "if (password || step2next) {}", "password | step2next | tee x",
-		"a 335k-token `claude-sonnet-5` request", "the token is `corretto@11`", "a subject token `access-token1`", "send the email and password to `/auth/v1/token`", "the `password` `step2next` field", "密码字段 `step2next`", "`password`, `step2next`", "密码长度：`8`",
+		"a 335k-token `claude-sonnet-5` request", "the token is `corretto@11`", "a subject token `access-token1`", "send the email and password to `/auth/v1/token`", "the `password` `step2next` field", "密码字段 `step2next`", "`password`, `step2next`", "**Password** is needed by `step2next`", "**Password reset** is `step2next`", "密码长度：`8`",
 		"password: `none`, step2next", "password: ``", "password: ` `", "password: `", "`password` `", "密码：```\nstep2next\n```", "password: `run step2next`", "| password |", "| * | _ |", "| ** | * | ` |", "| 密码 | ` |", "| 密码 | * |", "| 密码 | ** |", "|", "||", "| 密码 |\\", "|\n|---|\n|",
 	} {
 		if got := markedIn(in); len(got) != 0 {
