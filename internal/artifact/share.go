@@ -622,6 +622,46 @@ func validShareID(id string) bool {
 
 var sharedLibRefRe = lazyre.New(`/a/_libs/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})`)
 
+// An esm-*.mjs shim fetches its library's script from beside itself, by a
+// name sharedLibRefRe can't see. A page's import map names many shims, often
+// every one, and few of them are imported.
+var (
+	sharedShimRefRe   = lazyre.New(`/a/_libs/(esm-[A-Za-z0-9_-]+\.mjs)`)
+	sharedShimMapRe   = lazyre.New(`["']([^"'\s]+)["']\s*:\s*["']/a/_libs/(esm-[A-Za-z0-9_-]+\.mjs)["']`)
+	sharedImportingRe = lazyre.New("\\b(?:from|import)\\s*\\(?\\s*[\"'`]([^\"'`\\s]+)[\"'`]")
+)
+
+// sharedShimScripts is the scripts that the shims texts really import load:
+// one named by its path, or by a name an import map gives it.
+func sharedShimScripts(texts [][]byte) []string {
+	named := map[string][]string{} // a name imported -> the shims it may be
+	imported := map[string]bool{}
+	shims := map[string]bool{}
+	for _, b := range texts {
+		for _, m := range sharedShimMapRe.FindAllSubmatch(b, -1) {
+			named[string(m[1])] = append(named[string(m[1])], string(m[2]))
+		}
+		for _, m := range sharedShimRefRe.FindAllSubmatch(sharedShimMapRe.ReplaceAll(b, nil), -1) {
+			shims[string(m[1])] = true
+		}
+		for _, m := range sharedImportingRe.FindAllSubmatch(b, -1) {
+			imported[string(m[1])] = true
+		}
+	}
+	for name := range imported {
+		for _, shim := range named[name] {
+			shims[shim] = true
+		}
+	}
+	var out []string
+	for _, spec := range offlineESMLibs {
+		if shims[spec.esmFile] {
+			out = append(append(out, spec.deps...), spec.umdFile)
+		}
+	}
+	return out
+}
+
 func isLibScannableText(name string) bool {
 	ext := strings.ToLower(path.Ext(name))
 	switch ext {
@@ -661,17 +701,20 @@ func shareBody(ctx context.Context, a *Artifact, v *Version, invite bool) ([]byt
 	seenFiles := make(map[string]bool, len(origNames))
 	var queueLibs []string
 	queuedLib := map[string]bool{}
+	enqueueLib := func(libName string) {
+		if !queuedLib[libName] {
+			queuedLib[libName] = true
+			queueLibs = append(queueLibs, libName)
+		}
+	}
 	enqueueLibs := func(raw []byte) {
 		for _, m := range sharedLibRefRe.FindAllSubmatch(raw, -1) {
-			libName := string(m[1])
-			if !queuedLib[libName] {
-				queuedLib[libName] = true
-				queueLibs = append(queueLibs, libName)
-			}
+			enqueueLib(string(m[1]))
 		}
 	}
 
 	var totalBytes int64
+	var texts [][]byte
 	for _, name := range origNames {
 		b, err := os.ReadFile(filepath.Join(versionDir(a.ID, v.N), filepath.FromSlash(name)))
 		if err != nil {
@@ -686,11 +729,16 @@ func shareBody(ctx context.Context, a *Artifact, v *Version, invite bool) ([]byt
 		}
 		if isLibScannableText(name) {
 			enqueueLibs(b)
+			texts = append(texts, b)
 		}
 		names = append(names, name)
 		bodies = append(bodies, b)
 		seenFiles[name] = true
 		totalBytes += int64(len(b))
+	}
+
+	for _, libName := range sharedShimScripts(texts) {
+		enqueueLib(libName)
 	}
 
 	// Resolve referenced bundled offline libraries transitively (e.g. fonts.css -> *.woff2).

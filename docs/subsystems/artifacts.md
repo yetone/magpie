@@ -2126,7 +2126,8 @@ usemagpie.ai, so its visitors use it together
     and `publish_artifact` `force`/`overwrite_unread`.
   - Phases 18–22 full parity wave:
     - Share offline packaging (`share.go`): transitively bundles referenced
-      `/a/_libs/*` assets (including `fonts.css` -> `*.woff2`) into `_libs/*`
+      `/a/_libs/*` assets (including `fonts.css` -> `*.woff2`, and the script
+      each `esm-*.mjs` shim the page imports loads) into `_libs/*`
       with path-depth-aware relative URL rewriting, pre-compiles supporting
       `.jsx`/`.tsx`/`.ts` files before upload, and forwards opt-in
       `sample: {shared: true}` and public 16-char share IDs in `reads.sources`
