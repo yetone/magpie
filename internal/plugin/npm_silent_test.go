@@ -7,9 +7,12 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -244,4 +247,146 @@ func checkEachFor(t *testing.T, d time.Duration) {
 	was := checkEach
 	checkEach = d
 	t.Cleanup(func() { checkEach = was })
+}
+
+// A version of a community plugin the advisories call clean, while the
+// registry Bun installs from takes its ask and never answers: the branch's
+// own tarball goes in, held to its index's sha512. Whatever the registry
+// answers leaves the install to Bun, and so does a branch that can't help
+// (Wayne90760587 on X).
+func TestCleanVersionWhileNPMIsSilent(t *testing.T) {
+	const spec = distOnly + "@0.1.286"
+	const manifest = "/@magpie-community%2Fopencode-agy-cli-auth/0.1.286"
+	type say = func(http.ResponseWriter, *http.Request) bool
+	silent := func(http.ResponseWriter, *http.Request) bool { return false }
+	has := func(w http.ResponseWriter, r *http.Request) bool {
+		_, _ = w.Write([]byte(`{"version":"0.1.286"}`))
+		return true
+	}
+	missing := func(w http.ResponseWriter, r *http.Request) bool {
+		http.NotFound(w, r)
+		return true
+	}
+	late := func(w http.ResponseWriter, r *http.Request) bool {
+		time.Sleep(200 * time.Millisecond)
+		return has(w, r)
+	}
+	for _, c := range []struct {
+		name    string
+		npm     say
+		mirror  say // npmmirror with 「国内镜像」 on, nil is off
+		grace   time.Duration
+		spec    string // spec, when ""
+		have    string // the version installed
+		flagged bool
+		tamper  bool // the branch's tarball isn't the one its index names
+		stuck   bool // the branch's tarball never comes
+		dist    bool // want the branch's, not Bun's from npm
+	}{
+		{name: "npm is silent", npm: silent, dist: true},
+		{name: "npm is silent, an older one installed", npm: silent, have: "0.1.285", dist: true},
+		{name: "npm is silent, a bad version", npm: silent, flagged: true},
+		{name: "npm has it", npm: has, grace: time.Minute},
+		{name: "npm hasn't got it", npm: missing, grace: time.Minute},
+		{name: "npm answers before the tarball is here", npm: late, stuck: true},
+		{name: "npm is silent, the branch hasn't got it", npm: silent, spec: distOnly + "@0.1.280"},
+		{name: "npm is silent, not the index's tarball", npm: silent, tamper: true},
+		{name: "npmmirror is silent, npm has it", npm: has, mirror: silent, dist: true},
+		{name: "npmmirror has it, npm is silent", npm: silent, mirror: has, grace: time.Minute},
+		{name: "npm is silent, another's package", npm: silent, spec: "magpie-x@1.0.0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.spec == "" {
+				c.spec = spec
+			}
+			if c.grace == 0 {
+				c.grace = 10 * time.Millisecond
+			}
+			deps := map[string]string{}
+			if c.have != "" {
+				deps[distOnly] = c.have
+			}
+			depsSandbox(t, deps, `{"plugins":[]}`)
+			dir := os.Getenv("HOME")
+			if c.mirror != nil {
+				npmSays(t, c.mirror)
+				mirror := npmRegistry
+				was := npmMirrorOf
+				t.Cleanup(func() { npmMirrorOf = was })
+				npmMirrorOf = func(u string) string {
+					if rest, ok := strings.CutPrefix(u, npmRegistry); ok {
+						return mirror + rest
+					}
+					return ""
+				}
+			}
+			var asked atomic.Bool
+			npmSays(t, func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.EscapedPath() == manifest {
+					asked.Store(true)
+				}
+				return c.npm(w, r)
+			})
+			npmGraceFor(t, c.grace)
+			fakeDist(t, map[string][]string{distOnly: {"0.1.285", "0.1.286"}}, c.tamper)
+			if c.stuck {
+				stuckTarballs(t)
+			}
+			var flagged []string
+			if c.flagged {
+				flagged = []string{spec}
+			}
+			serveAdvisories(t, flagged...)
+			err := install(ctxMinute(t), c.spec)
+			adds := bunAdds(t, dir)
+			if c.flagged {
+				if !errors.As(err, new(*MalwareError)) || len(adds) != 0 {
+					t.Errorf("%v, and bun was asked to add %q", err, adds)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := Installed(Name(c.spec)); Name(c.spec)+"@"+v != c.spec || fromDist(distOnly) != c.dist {
+				t.Errorf("%q is installed from %v", v, depsOf(t))
+			}
+			if c.dist {
+				if len(adds) != 1 || !strings.HasPrefix(adds[0], "./dist/") {
+					t.Errorf("bun was asked to add %q", adds)
+				}
+			} else if !slices.Equal(adds, []string{c.spec}) {
+				t.Errorf("bun was asked to add %q, want %q as npm has it", adds, c.spec)
+			}
+			// the one Bun installs from is the one asked, and of the version
+			if want := c.spec == spec && c.mirror == nil; asked.Load() != want {
+				t.Errorf("npm was asked for the version: %v, want %v", asked.Load(), want)
+			}
+		})
+	}
+}
+
+// stuckTarballs is the dist branch as it is, but for its tarballs, which
+// never come.
+func stuckTarballs(t *testing.T) {
+	t.Helper()
+	to, err := url.Parse(distBase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := make(chan struct{})
+	pass := httputil.NewSingleHostReverseProxy(to)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/tgz/") {
+			pass.ServeHTTP(w, r)
+			return
+		}
+		select {
+		case <-r.Context().Done():
+		case <-over:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(over) })
+	distBase = srv.URL // put back by fakeDist
 }

@@ -699,7 +699,8 @@ func askGitHubEach(ctx context.Context, want map[string]string) (map[string]Malw
 // to vouch for it while the advisories are out of reach, so it is never
 // added, not even to be replaced (a plugin host starting in between would
 // load it), and a branch that can't be read is waited for here, before
-// installMu, not with every other install behind it.
+// installMu, not with every other install behind it. A clean version comes
+// from there too when npm doesn't say a word (npmAsked.orDist).
 func refuseMalware(ctx context.Context, spec string) (as string, vouched *distTarball, err error) {
 	if IsPath(spec) || IsGit(spec) {
 		return spec, nil, nil
@@ -712,7 +713,14 @@ func refuseMalware(ctx context.Context, spec string) (as string, vouched *distTa
 	as = spec
 	_, _, ours := distWanted(spec)
 	var silent error // why npm didn't say what its newest version is
-	if !checkedVersion(want) {
+	var npm *npmAsked
+	if checkedVersion(want) {
+		if ours {
+			actx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			npm = askNPMHas(actx, name, want)
+		}
+	} else {
 		// its own time: an npm that takes the ask and never answers would
 		// have all of the install's, and Bun none
 		start := time.Now()
@@ -737,8 +745,13 @@ func refuseMalware(ctx context.Context, spec string) (as string, vouched *distTa
 	err = CheckVersion(ctx, name, want)
 	var unsure *AdvisoryUnknownError
 	unchecked := errors.As(err, &unsure)
-	if !ours || err != nil && !unchecked || err == nil && silent == nil {
+	switch {
+	case !ours || err != nil && !unchecked:
 		return as, nil, err
+	case err == nil && npm != nil:
+		return as, npm.orDist(ctx, name, want), nil
+	case err == nil && silent == nil:
+		return as, nil, nil
 	}
 	t, derr := vouchedDist(ctx, name, want)
 	switch {
@@ -778,6 +791,81 @@ func distNewest(ctx context.Context, name string, silent error) (string, error) 
 		return "", &NeedsMagpieError{Package: name, Version: d.Version, Needs: needs, Have: MagpieVersion}
 	}
 	return d.Version, nil
+}
+
+// npmAsked is an ask of the registry Bun installs from, for one version of
+// a @magpie-community package, made beside the malware check.
+type npmAsked struct {
+	u     string
+	start time.Time
+	err   chan error // its end, whatever that was
+}
+
+// askNPMHas asks for the version's package.json where Bun would: at
+// npmmirror with the 「国内镜像」 switch on. ctx ends the ask.
+func askNPMHas(ctx context.Context, name, version string) *npmAsked {
+	base, token, official := npmBase(name)
+	u := base + "/" + npmPath(name) + "/" + version
+	if official {
+		if m := npmMirrorOf(u); m != "" {
+			u = m
+		}
+	}
+	a := &npmAsked{u: u, start: time.Now(), err: make(chan error, 1)}
+	go func() {
+		_, err := fetchRegistry(ctx, u, token, 1<<20)
+		a.err <- err
+	}()
+	return a
+}
+
+// orDist is the dist branch's own tarball of a version the advisories call
+// clean, for a registry that takes an ask and says nothing in npmGrace:
+// Bun has no end of its own for that, and waited for it as long as the
+// install had (still "Resolving dependencies" after six minutes), with
+// every other install behind it. nil is Bun's to install, as ever: the
+// registry answered, whatever it said, before the tarball was here, or
+// the branch hasn't got it.
+func (a *npmAsked) orDist(ctx context.Context, name, version string) *distTarball {
+	answered := func(err error) bool {
+		return !errors.Is(err, context.DeadlineExceeded) && !os.IsTimeout(err)
+	}
+	grace := time.NewTimer(time.Until(a.start.Add(npmGrace)))
+	defer grace.Stop()
+	select {
+	case err := <-a.err:
+		if answered(err) {
+			return nil
+		}
+	case <-grace.C:
+	}
+	ctx, cancel := context.WithTimeout(ctx, distReadFor)
+	defer cancel()
+	type read struct {
+		t   distTarball
+		err error
+	}
+	dist := make(chan read, 1)
+	go func() {
+		t, err := vouchedDist(ctx, name, version)
+		dist <- read{t, err}
+	}()
+	for {
+		select {
+		case err := <-a.err:
+			if answered(err) {
+				return nil
+			}
+		case d := <-dist:
+			why := fmt.Sprintf("%s: no answer in %s", hostOf(a.u), time.Since(a.start).Round(time.Second))
+			if d.err != nil {
+				log.Printf("plugins: %s@%s is asked of npm: %s; the community repo's dist branch: %v", name, version, why, d.err)
+				return nil
+			}
+			log.Printf("plugins: %s@%s goes in from the community repo's own tarball: %s", name, version, why)
+			return &d.t
+		}
+	}
 }
 
 // NewestUnknownError is a plugin not installed because its newest version
