@@ -15,6 +15,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -254,6 +256,14 @@ func (m model) updateGroups(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // one with its first model.
 type pickMsg struct{ group, newGroup string }
 
+// mediaKindWords say what a model of an API that is no chat is for, by its
+// gateway.MediaModel's Kind, in the Routing view's words.
+var mediaKindWords = map[string]string{
+	provider.KindImage: "image model", provider.KindVideo: "video model",
+	catalog.ServesEmbedding: "embedding model", catalog.ServesRerank: "rerank model",
+	catalog.ServesSpeech: "speech model", catalog.ServesTranscription: "transcription model",
+}
+
 // memberOptions is every model and group magpie has, but those in skip.
 func memberOptions(skip []string, self string) []agent.Option {
 	var out []agent.Option
@@ -263,6 +273,7 @@ func memberOptions(skip []string, self string) []agent.Option {
 	g, _ := findGroup(self)
 	decides := self != "" && g.Decides()
 	if !decides {
+		seen := map[string]bool{}
 		// every model a group can be made of: those kept out of the lists
 		// agents see too (a provider kept for routing groups, a group's
 		// with listed=no, #1783), as the Routing view's picker offers
@@ -275,6 +286,14 @@ func memberOptions(skip []string, self string) []agent.Option {
 				note = tr("group") + " · " + e.Name
 			}
 			out = append(out, agent.Option{Value: e.ID, Note: note})
+			seen[e.ID] = true
+		}
+		// then the models of the APIs that are no chat, each saying what
+		// it is for, as the Routing view's picker does (cheez_ai on X)
+		for _, x := range gateway.MediaModels() {
+			if x.Offered() && !seen[x.ID] && !slices.Contains(skip, x.ID) {
+				out = append(out, agent.Option{Value: x.ID, Note: x.Name + " · " + tr(mediaKindWords[x.Kind])})
+			}
 		}
 	}
 	if self == "" || decides {

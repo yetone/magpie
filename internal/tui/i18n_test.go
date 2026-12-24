@@ -87,6 +87,9 @@ func tuiWords(t *testing.T) (all []string, fmts map[string]bool) {
 	for _, n := range periodNames {
 		add(n)
 	}
+	for _, n := range mediaKindWords {
+		add(n)
+	}
 	for _, r := range sessRanges {
 		add(r.name)
 	}

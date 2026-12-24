@@ -41,6 +41,12 @@ type groupsJSON struct {
 	// among Models, which a group may hold to draw with at the images API
 	// (jzw690 on X); agents are never offered them for a conversation
 	Drawers []modelRef `json:"drawers"`
+	// Media: the providers' video, embedding, rerank, speech and
+	// transcription models (gateway.MediaModels) not among Models or
+	// Drawers, each with what it is for in Makes or Serves. A group may
+	// hold them, each asked at its own API; agents are never offered them
+	// (cheez_ai on X)
+	Media []modelRef `json:"media"`
 	// Found: magpie finds groups on its own (provider.AutoGroupsOn)
 	Found bool `json:"found"`
 	// OfOne: a model one provider alone serves is a found group too
@@ -373,6 +379,10 @@ type modelRef struct {
 	// Makes: "image" or "video" for a model that makes those and no chat
 	// (provider.MakesOnly), which a group's chats never reach
 	Makes string `json:"makes,omitempty"`
+	// Serves: the API that is no chat the model is made for, one of Media
+	// or one listed to chat with that the user marked so
+	// (provider.ServesOnly), as memberJSON.Serves says it of a member
+	Serves string `json:"serves,omitempty"`
 }
 
 // shownRefs names each of rs as magpie's own pickers name it
@@ -515,7 +525,7 @@ func groupAccount(p provider.Provider, a provider.AccountRef) keyModelJSON {
 
 func groupsState() groupsJSON {
 	_, offset := time.Now().Zone()
-	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Decisions: []modelRef{}, Drawers: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
+	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Decisions: []modelRef{}, Drawers: []modelRef{}, Media: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
 		Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
 	out.JSRoutings = middleware.Routings()
 	out.Names = provider.NamesListed("")
@@ -598,38 +608,55 @@ func groupsState() groupsJSON {
 			if outs == nil {
 				outs = []string{} // a chat entry: its fetched row isn't read again
 			}
-			ref.Makes = provider.MakesOnly(*e.Provider, e.Model, outs)
+			if ref.Makes = provider.MakesOnly(*e.Provider, e.Model, outs); ref.Makes == "" {
+				ref.Serves = provider.ServesOnly(*e.Provider, e.Model, true)
+			}
 			out.Models = append(out.Models, ref)
 		}
 	}
-	// the image models, as Settings › Models › Images lists them: each provider's
-	// Drawers less those disabled in Settings › Models, which no route
-	// serves, and those unticked in its editor, but one a group names
-	// already, so its card still reads it. draws: every one, an unticked
-	// one included, which draws all the same
-	// draws holds each provider by address: held by value, a provider was
-	// copied to the heap for each of its image models, 5 MB of what 16 GUI
-	// polls allocated in a sandbox
-	draws, disabled := map[string]*provider.Provider{}, provider.DisabledPattern()
+	// the models of the APIs that are no chat: those that draw, make
+	// videos, embed, rank, speak or transcribe, as those APIs read them
+	// (gateway.MediaModels), less those disabled in Settings › Models,
+	// which every route refuses, and those unticked in their provider's
+	// editor, but one a group names already, so its card still reads it.
+	// draws: every image model, an unticked one included, which draws all
+	// the same. It holds each provider by address: held by value, a
+	// provider was copied to the heap for each of its image models, 5 MB
+	// of what 16 GUI polls allocated in a sandbox
+	draws, byID := map[string]*provider.Provider{}, map[string]*provider.Provider{}
 	ps := provider.All()
 	for i := range ps {
-		p := ps[i]
-		if !p.On() || p.DecideOnly() {
+		byID[ps[i].ID] = &ps[i]
+	}
+	for _, m := range gateway.MediaModels() {
+		p := byID[m.Provider]
+		if p == nil {
+			continue // removed since the list was kept
+		}
+		if m.Kind == provider.KindImage {
+			draws[m.ID] = p
+		}
+		if chat[m.ID] || m.Disabled || m.Unticked && !named[m.ID] {
 			continue
 		}
-		for _, m := range gateway.Drawers(p) {
-			ref := p.ID + "/" + m.ID
-			draws[ref] = &ps[i]
-			if chat[ref] || disabled(p.ID, m.ID) != "" || p.DrawerHidden(m.ID) && !named[ref] {
-				continue
-			}
-			out.Drawers = append(out.Drawers, modelRef{ID: ref, Name: cmp.Or(m.Name, m.ID), Provider: p.ID, PName: p.Name, Icon: p.Icon, VendorPicks: gateway.VendorPicksDrawer(p), ModelTest: testWhy(p), Released: cmp.Or(m.Released, catalog.ReleasedOf(m.ID))})
+		ref := modelRef{ID: m.ID, Name: m.Name, Provider: p.ID, PName: p.Name, Icon: p.Icon, ModelTest: testWhy(*p), Released: m.Released}
+		switch m.Kind {
+		case provider.KindImage:
+			ref.VendorPicks = gateway.VendorPicksDrawer(*p)
+			out.Drawers = append(out.Drawers, ref)
+			continue
+		case provider.KindVideo:
+			ref.Makes = m.Kind
+		default:
+			ref.Serves = m.Kind
 		}
+		out.Media = append(out.Media, ref)
 	}
 	shownRefs(set, out.Models)
 	shownRefs(set, out.Deciders)
 	shownRefs(set, out.Decisions)
 	shownRefs(set, out.Drawers)
+	shownRefs(set, out.Media)
 	// every provider's models read once for the groups, not once a group
 	// (#1762)
 	find := provider.GroupFinder()

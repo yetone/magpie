@@ -262,6 +262,21 @@ member in none of its lists from there (`keptOf`)
 (`TestGroupMemberOfAnotherAPIIsReady`,
 `TestGroupsMemberOfAnotherAPIIsServed`, `group-api-member.test.cjs`).
 
+Every picker of a group's members offers these models too (cheez_ai on X):
+`gateway.MediaModels`, kept until a list or the config changes
+(`provider.Kept`), reads each provider's image, video, embedding, rerank,
+speech and transcription models with the functions their routes and a
+gateway key's lists read them with, and says which are disabled for every
+request and which are unticked in their provider's editor. The Routing
+page's Add a model gets the image ones in `drawers` and the others in
+`media`, `magpie group` takes their ids, and the TUI's group editor lists
+them. A disabled one is offered nowhere; an unticked one only where a group
+names it. Groups magpie finds, and the lists agents are given, are read
+from the chat models as before
+(`TestMediaModels`, `TestMediaModelsByTheirListedID`,
+`TestGroupEditorOffersMediaModels`, `TestGroupTakesMediaModels`,
+`TestMemberOptionsOfferMediaModels`, `group-pick-media.test.cjs`).
+
 ## Routing recipes
 
 A routing group's templates (`provider.Templates` in

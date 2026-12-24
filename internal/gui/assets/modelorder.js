@@ -336,9 +336,10 @@ function mediaActs(c, p, id, kind, tag) {
     acts.push(ed.noTest ? { name: "Test this model", icon: PLAY_ICON, off: true, why: ed.noTest, run() {} } : { name: "Test this model", icon: PLAY_ICON, run: () => ed.test(id) });
   }
   acts.push({ name: "Copy model ID", icon: COPY_ICON, tip: id, run: () => copy(id, id, null, t("Model ID {model} copied", { model: id })) });
-  // an image model joins a group as a chat model does: Routing's Add a
-  // model offers it beside them
-  if (kind === "image" && groupsOn()) acts.push(groupAct(c, p, id, () => ed?.draw?.()));
+  // it joins a group as a chat model does: Routing's Add a model offers
+  // it beside them (cheez_ai on X). A Decisions model's kind is asked by
+  // no group
+  if (kind !== "decision" && groupsOn()) acts.push(groupAct(c, p, id, () => ed?.draw?.()));
   if (tag) acts.push(kindAct(c, p, id, tag));
   return acts;
 }

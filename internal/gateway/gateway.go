@@ -2452,6 +2452,13 @@ func retrievalListed(r *http.Request, kind string) []listedModel {
 // their routes take them (RetrievalModels), an OpenAI key's Decisions
 // models as its editor's Decisions row has them ticked.
 func servedModels(p provider.Provider, kind string) []catalog.Model {
+	return servedModelsOf(p, kind, p.AudioModels)
+}
+
+// servedModelsOf is servedModels with p's audio models from audio, called
+// only when they are wanted: a list of every kind reads them once
+// (MediaModels). What audio gives is only read.
+func servedModelsOf(p provider.Provider, kind string, audio func() []catalog.Model) []catalog.Model {
 	var out []catalog.Model
 	switch kind {
 	case KindDecision:
@@ -2468,7 +2475,7 @@ func servedModels(p provider.Provider, kind string) []catalog.Model {
 	if p.ServesNone() {
 		return nil
 	}
-	for _, m := range p.AudioModels() {
+	for _, m := range audio() {
 		if m.Serves == kind {
 			out = append(out, m)
 		}

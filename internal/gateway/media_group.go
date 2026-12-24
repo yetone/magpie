@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"cmp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
@@ -68,7 +70,9 @@ func GroupMakesMedia(ref string) bool {
 			continue
 		}
 		serves := servesKind(kind)
-		if slices.ContainsFunc(ms, func(m provider.Member) bool { return serves(m.Provider, m.Model) }) {
+		if slices.ContainsFunc(ms, func(m provider.Member) bool {
+			return serves(m.Provider, m.Model) || audioKind(m.Provider, m.Model) == kind
+		}) {
 			return true
 		}
 	}
@@ -105,7 +109,110 @@ func MediaKind(p provider.Provider, model string) string {
 			return kind
 		}
 	}
-	return ""
+	return audioKind(p, model)
+}
+
+// audioKind is the audio API model is listed for among p's speech and
+// transcription models (AudioModels), "" when it is none of them.
+// servesKind goes by the ids p's own list has, so it doesn't know one the
+// user typed in or lists by an id of their own, which the route asks all
+// the same: a group's row said no provider serves it.
+func audioKind(p provider.Provider, model string) string {
+	return provider.Kept("audio kinds "+p.ID, func() map[string]string {
+		out := map[string]string{}
+		if p.ServesNone() {
+			return out
+		}
+		for _, m := range p.AudioModels() {
+			out[m.ID] = m.Serves
+		}
+		return out
+	})[model]
+}
+
+// MediaModel is a model an API that is no chat serves, as the lists a
+// routing group's members are picked from know it (MediaModels).
+type MediaModel struct {
+	ID           string // "provider/model"
+	Provider     string // its provider's id
+	ProviderName string
+	Name         string
+	Kind         string // provider.KindImage, or one of mediaGroupKinds
+	Released     string // as catalog.Model's, "" when nothing says
+	// Unticked: the user unticked it in its provider's editor. It is
+	// offered nowhere, and still serves when named.
+	Unticked bool
+	// Disabled: it is off in Settings › Models › Disabled models, so every
+	// route refuses it (modelOff).
+	Disabled bool
+}
+
+// Offered is whether a list to pick from has m: neither unticked nor
+// disabled.
+func (m MediaModel) Offered() bool { return !m.Unticked && !m.Disabled }
+
+// MediaModels are the models a routing group can have besides those of a
+// chat list: every image, video, embedding, rerank, speech and
+// transcription model the providers switched on serve, read as their own
+// APIs and /v1/models read them (Drawers, Videomakers, servedModels). A
+// model of two kinds is there once, as the first of them in the order a
+// member's kind is told by (MediaKind), and is unticked when it is in both.
+// An embedding model no key of its provider can be asked for is left out
+// (EmbeddingListed).
+//
+// The Routing page's Add a model had the image models of these alone, and
+// `magpie group` and the terminal's Routing none, so a group of speech or
+// embedding models could only be typed into groups.json (cheez_ai on X).
+//
+// Kept with the catalog, as the Routing page is asked for on every poll
+// (provider.Kept): shared, only for reading.
+func MediaModels() []MediaModel {
+	return provider.Kept("media models", readMediaModels)
+}
+
+func readMediaModels() []MediaModel {
+	var out []MediaModel
+	unknown, disabled := provider.DisabledUnknown(), provider.DisabledPattern()
+	for _, p := range provider.All() {
+		if !p.On() || p.DecideOnly() {
+			continue
+		}
+		avail := func() []catalog.Model { return provider.KeptListing(p).Available }
+		audio := sync.OnceValue(func() []catalog.Model {
+			if p.ListsOff() {
+				return p.AudioModelsWithAvailable(nil)
+			}
+			return p.AudioModelsWithAvailable(avail())
+		})
+		at := map[string]int{} // each model's place in out
+		add := func(kind string, ms []catalog.Model, unticked func(string) bool) {
+			for _, m := range ms {
+				if i, ok := at[m.ID]; ok {
+					out[i].Unticked = out[i].Unticked && unticked(m.ID)
+					continue
+				}
+				at[m.ID] = len(out)
+				out = append(out, MediaModel{
+					ID: p.ID + "/" + m.ID, Provider: p.ID, ProviderName: p.Name, Name: cmp.Or(m.Name, m.ID), Kind: kind,
+					Released: cmp.Or(m.Released, catalog.ReleasedOf(m.ID)),
+					Unticked: unticked(m.ID), Disabled: unknown || disabled(p.ID, m.ID) != "",
+				})
+			}
+		}
+		add(provider.KindImage, DrawersOf(p, avail), p.DrawerHidden)
+		for _, kind := range mediaGroupKinds {
+			switch kind {
+			case provider.KindVideo:
+				add(kind, VideomakersOf(p, avail), p.VideomakerHidden)
+			case catalog.ServesEmbedding:
+				can := EmbeddingListed(p)
+				add(kind, slices.DeleteFunc(servedModelsOf(p, kind, audio), func(m catalog.Model) bool { return !can(m.ID) }), p.APIModelHidden)
+			default:
+				add(kind, servedModelsOf(p, kind, audio), p.APIModelHidden)
+			}
+		}
+	}
+	return out
 }
 
 // keptByMediaGroup is FindGroupAlso's test for a model beside its provider's

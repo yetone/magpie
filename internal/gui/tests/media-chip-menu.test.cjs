@@ -91,8 +91,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await rclick(chip(id));
           await menu.waitFor();
           const names = await menu.getByRole("menuitem").allTextContents();
-          // an image model joins a routing group as a chat model does
-          assert.deepEqual(names, [...(tests_ ? [TEST] : []), COPY, ...(id === "gpt-image-1" ? [GROUP] : [])], `${id}: ${names}`);
+          // each joins a routing group as a chat model does
+          assert.deepEqual(names, [...(tests_ ? [TEST] : []), COPY, GROUP], `${id}: ${names}`);
           const n = copies.length;
           await menu.getByRole("menuitem", { name: COPY, exact: true }).click();
           await until(() => copies.length > n);
