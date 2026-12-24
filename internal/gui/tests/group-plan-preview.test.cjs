@@ -40,10 +40,12 @@ const PLANS = {
   order: { routing: "order", rows: [{ ...SMALL, member: "group/duo" }, SMALL, { ...BIG, member: "group/duo", rest: { why: "rate", until: later(9) } }] },
 };
 
-function serve(lang, posts, planOverride) {
+const SPEECH = [["a/say", "say", "a", "Alpha"], ["b/tts", "tts", "b", "Beta"]].map(([id, name, provider, providerName]) => ({ id, name, provider, providerName, icon: "generic", serves: "speech" }));
+const grouped = (id, ms, routing) => ({ id, name: id, members: ms.map((m) => m.id), routing, ready: true, memberInfo: ms.map((m) => ({ id: m.id, ready: true, serves: m.serves })) });
+function serve(lang, posts, planOverride, more = []) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
-  const groups = () => ({ models, pools: [], deciders: [], found: true, links: {}, from: {},
-    groups: [{ id: "duo", name: "Duo", members, routing: "cheap", ready: true, memberInfo: members.map((id) => ({ id, ready: true })) },
+  const groups = () => ({ models, media: SPEECH, pools: [], deciders: [], found: true, links: {}, from: {},
+    groups: [...more, { id: "duo", name: "Duo", members, routing: "cheap", ready: true, memberInfo: members.map((id) => ({ id, ready: true })) },
       { id: "outer", name: "Outer", members: ["group/duo", "b/small"], routing: "order", ready: true, memberInfo: [{ id: "group/duo", group: true, name: "Duo", ready: true }, { id: "b/small", ready: true }] }] });
   return async (r) => {
     const url = new URL(r.request().url());
@@ -62,7 +64,7 @@ function serve(lang, posts, planOverride) {
     if (url.pathname === "/api/groups/plan") {
       const b = JSON.parse(r.request().postData() || "{}");
       posts.push(b.group);
-      const next = planOverride?.(b.group);
+      const next = await planOverride?.(b.group);
       return json(next || PLANS[b.group.routing] || { routing: b.group.routing, rows: [] });
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
@@ -78,6 +80,17 @@ const inside = async (width, ...locs) => {
     const b = await l.boundingBox();
     assert(b && b.width > 0 && b.x >= 0 && b.x + b.width <= width + 0.5, `${await l.evaluate((e) => e.outerHTML.slice(0, 80))} is off the window: ${JSON.stringify(b)}`);
   }
+};
+// what the routing picked does, in the words over the preview
+const hintOf = (ed) => ed.locator(".rt-gplan").locator("xpath=preceding-sibling::*[contains(@class,'hint')]");
+const HINT = {
+  usage: "Least used first: the account or key with the most of its allowance left goes first.",
+  fast: "Speed first: the member that answered fastest lately goes first, by its time to the first token and how fast it writes, each of its accounts or keys weighed on its own; those within a tenth keep their listed order, and one not measured lately gets one request in five, so it is measured again.",
+};
+const MEDIA_HINT = {
+  usage: "Least used first: the one with the fewest requests lately goes first.",
+  known: "Least used first: the account or key with the most of its allowance left goes first, then the one with the fewest requests lately.",
+  fast: "Speed first: these models' speed isn't measured, so they keep the listed order.",
 };
 const settled = (loc) => loc.evaluate((b) => Promise.all(b.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 
@@ -253,6 +266,153 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 }
 
+// A group no chat goes to (images, videos, speech, transcriptions,
+// embeddings, rerank) is weighed by what the gateway knows of such requests
+// (cheez_ai on X): Least used first by how many each answered lately, and
+// Speed first keeps the list's order, so no member is said to be measured
+// some day, as a chat's is.
+const VOICE = {
+  usage: { routing: "usage", media: true, rows: [{ ...SMALL, kind: "key", calls: 0 }, { ...SMALL, member: "c/small", id: "c", provider: "c", name: "Gamma", kind: "key", calls: 0.98 }, { ...BIG, member: "siliconflow/FunAudioLLM/CosyVoice2-0.5B-Instruct-2512", kind: "key", calls: 11.6 }] },
+  fast: { routing: "fast", media: true, rows: [BIG, SMALL] },
+};
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of LANGS) {
+    test(`${engine} ${lang} 420px: a group no chat goes to previews its requests' count, and no speed`, async (t) => {
+      const errors = [], posts = [];
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const page = await (await browser.newContext({ viewport: { width: 420, height: 1400 } })).newPage();
+      t.after(() => browser.close());
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.stack || e.message); });
+      await page.route("**/*", serve(lang, posts, (g) => VOICE[g.routing]));
+      await page.goto("http://magpie.test/?view=groups");
+      await page.locator('.rt-group[data-id="duo"]').click();
+      const ed = page.locator('.rt-gedit[data-gslot="duo"]');
+      await settled(ed);
+      const say = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v || {}]);
+      const rows = ed.locator(".rt-gplan-list > li");
+      await rows.first().waitFor();
+      const pick = async (v, first) => {
+        const b = ed.locator(".segs", { has: page.locator('.opt[data-seg="fit"]') }).locator(`.opt[data-seg="${v}"]`);
+        await reach(page, b);
+        await b.click();
+        await page.waitForFunction(([v, first]) => document.querySelector(".rt-gplan-list > li .mn")?.textContent === first, [v, first]);
+        await settled(ed.locator(".rt-gplan"));
+      };
+      const facts = () => rows.locator("em").allTextContents();
+      // the saved plan is Beta first (Cheapest), so each pick is waited for
+      // by its own first row: Speed first's is Alpha
+      await pick("fast", "Alpha \u00b7 big");
+      assert.equal(posts.at(-1).routing, "fast");
+      assert.deepEqual(await facts(), []);
+      // the words over the rows are of what orders them
+      assert.equal(await hintOf(ed).textContent(), await say(MEDIA_HINT.fast));
+      await pick("usage", "Beta \u00b7 small");
+      assert.equal(await hintOf(ed).textContent(), await say(MEDIA_HINT.usage));
+      await inside(420, hintOf(ed));
+      assert.equal(posts.at(-1).routing, "usage");
+      assert.deepEqual(await facts(), [await say("no requests lately"), await say("1 request lately"), await say("{n} requests lately", { n: 12 })]);
+      if (lang !== "en") assert.notEqual(await say("{n} requests lately", { n: 12 }), "12 requests lately");
+      await inside(420, ...(await rows.all()), ...(await rows.locator("em").all()));
+      // a long name is cut, never the count beside it
+      const cut = (sel) => rows.locator(sel).evaluateAll((l) => l.map((e) => e.scrollWidth > e.clientWidth + 1));
+      assert.deepEqual(await cut("em"), [false, false, false]);
+      assert.deepEqual(await cut(".mn"), [false, false, true]);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+// The words over the preview, and those the card's routing menu tells each
+// routing by, are of what orders the group's requests: a group of speech
+// models alone goes by its requests' count, behind an account whose
+// allowance is known, and by no speed. One with a chat model in it, and
+// one of chat models, say what they always did.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh"]) {
+    test(`${engine} ${lang} 1024px: Least used and Speed first are told by what orders the group's requests`, async (t) => {
+      const errors = [], posts = [];
+      const [spk, tts] = SPEECH.map((m) => ({ member: m.id, id: m.provider, provider: m.provider, name: m.providerName, kind: "key", model: m.name }));
+      let known = false, hold = null;
+      const planFor = async (g) => {
+        await hold;
+        if (g.id === "talk") return { routing: g.routing, rows: [{ ...SMALL, kind: "key" }, { ...BIG, kind: "key" }] };
+        if (g.id === "both") return { routing: g.routing, rows: [{ ...BIG, kind: "key" }] };
+        return { routing: g.routing, media: true, rows: g.routing !== "usage" ? [spk, tts] : known ? [{ ...spk, kind: "account", who: "me", known: true, used: 12 }, { ...tts, calls: 0 }] : [{ ...tts, calls: 0 }, { ...spk, calls: 2 }] };
+      };
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const page = await (await browser.newContext({ viewport: { width: 1024, height: 1400 } })).newPage();
+      t.after(() => browser.close());
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.stack || e.message); });
+      await page.route("**/*", serve(lang, posts, planFor, [grouped("voice", SPEECH, "usage"), grouped("both", [models[0], SPEECH[1]], "usage"), grouped("talk", models, "usage")]));
+      await page.goto("http://magpie.test/?view=groups");
+      const say = (k) => page.evaluate((k) => t(k), k);
+      const open = async (id) => {
+        await page.locator(`.rt-group[data-id="${id}"]`).click({ position: { x: 40, y: 12 } });
+        const ed = page.locator(`.rt-gedit[data-gslot="${id}"]`);
+        await settled(ed);
+        return ed;
+      };
+      const hint = async (ed, want) => {
+        const words = await say(want);
+        await page.waitForFunction(([id, words]) => {
+          const box = document.querySelector(`.rt-gedit[data-gslot="${id}"] .rt-gplan`);
+          return [...(box?.parentElement.children || [])].find((e) => e.classList.contains("hint"))?.textContent === words;
+        }, [await ed.getAttribute("data-gslot"), words]).catch(async () => assert.equal(await hintOf(ed).textContent(), words));
+      };
+      const pick = async (ed, v) => {
+        const n = posts.length, b = ed.locator(".segs", { has: page.locator('.opt[data-seg="fit"]') }).locator(`.opt[data-seg="${v}"]`);
+        await reach(page, b);
+        await b.click();
+        for (let i = 0; i < 100 && posts.length === n; i++) await page.waitForTimeout(50);
+        assert.equal(posts.at(-1).routing, v);
+      };
+      // the card's menu tells each routing in the same words
+      const titles = async (id) => {
+        await page.locator(`.rt-group[data-id="${id}"] .rt-groute`).click();
+        const all = await page.evaluate((ks) => ks.map((k) => [...document.querySelectorAll("[title]")].some((e) => e.title === t(k))), [HINT.usage, HINT.fast, MEDIA_HINT.usage, MEDIA_HINT.known, MEDIA_HINT.fast]);
+        await page.keyboard.press("Escape");
+        return all;
+      };
+      assert.deepEqual(await titles("voice"), [false, false, false, true, true]);
+      assert.deepEqual(await titles("both"), [true, true, false, false, false]);
+      assert.deepEqual(await titles("talk"), [true, true, false, false, false]);
+
+      // before the gateway's plan is in, the page's own look at the members
+      let go;
+      hold = new Promise((r) => { go = r; });
+      let ed = await open("voice");
+      assert.equal(await hintOf(ed).textContent(), await say(MEDIA_HINT.usage));
+      go();
+      await ed.locator(".rt-gplan-list > li").nth(1).waitFor();
+      await hint(ed, MEDIA_HINT.usage);
+      await pick(ed, "fast");
+      await hint(ed, MEDIA_HINT.fast);
+      // an account whose allowance is known goes first by it
+      known = true;
+      await pick(ed, "usage");
+      await hint(ed, MEDIA_HINT.known);
+      // a routing with no words of its own for these keeps the usual ones
+      await pick(ed, "order");
+      await hint(ed, "In order: the first model until it can't answer, then the next — each over its own accounts or keys as its provider routes them.");
+      // clean again, so another group opens without a question
+      await pick(ed, "usage");
+      for (const id of ["both", "talk"]) {
+        ed = await open(id);
+        await ed.locator(".rt-gplan-list > li").first().waitFor();
+        await hint(ed, HINT.usage);
+        await pick(ed, "fast");
+        await hint(ed, HINT.fast);
+        await pick(ed, "usage");
+      }
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
 test("every word the preview says is in each language", async () => {
   const src = await fs.readFile(path.join(assets, "plugins/routing/i18n.js"), "utf8");
   const strings = {};
@@ -264,7 +424,8 @@ test("every word the preview says is in each language", async () => {
   for (const k of ["The request's length decides: the smallest window that holds it goes first.", "Every request goes to the member picked.", "The plugin orders each request as it comes.",
     "rate limited · back in {d}", "resting · back in {d}", "rate limited", "resting", "paused", "at its usage cap", "can't take it now", "usage not known",
     "{in} in, {out} out a million tokens", "no price known", "next turn", "{n} of requests", "free", "paid", "first token {s}s · {n} tokens/s", "first token {s}s",
-    "not measured yet", "in use", "free quota lost in {d}", "{n} context", "{n} used", "{n} used · renews in {d}", "{n} tokens lately"]) {
+    "not measured yet", "in use", "free quota lost in {d}", "{n} context", "{n} used", "{n} used · renews in {d}", "{n} tokens lately",
+    "{n} requests lately", "1 request lately", "no requests lately", ...Object.values(MEDIA_HINT)]) {
     for (const lang of ["zh", "zh-TW", "ja", "de"]) assert.ok(strings[lang]?.[k], `${lang} lacks ${k}`);
   }
 });

@@ -48,13 +48,14 @@ const usageHalfLife = time.Hour
 var routed = struct {
 	sync.Mutex
 	used     map[string]tokenUse // candidate restKey → tokens it served
+	calls    map[string]tokenUse // candidate restKey → media requests it answered (servedMedia)
 	failures map[string]int      // candidate restKey → failures since it last answered
 	slow     map[string]slowRun  // candidate restID → its slow starts since it last answered (restSlow)
 	// candidate restID → its overloads in a row since it last answered
 	// (restOverload)
 	overloads map[string]slowRun
 	answered  map[string]time.Time // provider ID → when one of its candidates last answered (answeringLately)
-}{used: map[string]tokenUse{}, failures: map[string]int{}, slow: map[string]slowRun{}, overloads: map[string]slowRun{}, answered: map[string]time.Time{}}
+}{used: map[string]tokenUse{}, calls: map[string]tokenUse{}, failures: map[string]int{}, slow: map[string]slowRun{}, overloads: map[string]slowRun{}, answered: map[string]time.Time{}}
 
 // slowRun is a model's slow starts in a row on one account or key, and
 // when the last of them was.
@@ -88,6 +89,21 @@ func served(rest, key string, tokens int) {
 	clearRest(key)
 	xaiServed(rest)
 	probeAnswered(key)
+}
+
+// servedMedia counts a media request (an image, a video, speech, a
+// transcription, an embedding, a rerank, a realtime call) c answered, for
+// Least used first to spread them by: they are charged by the picture,
+// the second or the character and tell no tokens, so a pool of them had
+// nothing to go by and its first took every request (cheez_ai on X). The
+// requests are kept apart from the tokens chats use (served): a key's
+// chats say nothing of how many pictures it drew. Only the order reads
+// it; limits, budgets and Usage read the usage log.
+func servedMedia(c candidate) {
+	now := time.Now()
+	routed.Lock()
+	routed.calls[c.restKey()] = tokenUse{routed.calls[c.restKey()].now(now) + 1, now}
+	routed.Unlock()
 }
 
 // servedCandidate records an answer and ends both the provider's rest and,
@@ -4136,6 +4152,7 @@ type weighing struct {
 	lefts map[allowanceKey]left // the allowance of each account and model
 
 	tokens map[string]float64 // least used: tokens each served lately
+	calls  map[string]float64 // least used, of a media request: those each answered lately (servedMedia)
 
 	// free is each seat's model costing nothing there, by rest key: filled
 	// only when the routing weighs by it (routes.Strategy.ByFree)
@@ -4397,7 +4414,14 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		return cs, wg
 	}
 	seats := make([]routes.Seat, len(cs))
+	// a media request is weighed by those each answered lately, not by
+	// the tokens its chats used (servedMedia)
+	byCalls := cs[0].media && p.Routing == provider.LeastUsed
 	routed.Lock()
+	used := routed.used
+	if byCalls {
+		used = routed.calls
+	}
 	for i, c := range cs {
 		l, known := wg.lefts[c.allowanceKey()]
 		pace := l.pace
@@ -4405,15 +4429,20 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 			pace = provider.FreshPace
 		}
 		seats[i] = routes.Seat{Key: c.rest, Account: c.p.Account != nil, Known: known, Learns: learns(c, wg.lefts),
-			Used: l.used, WeekLow: l.weekLow, Soon: l.soon, Lost: l.lost, Unreached: l.unreached, Lapse: l.lapse, Lapsing: l.lapsing, Pace: pace, Weight: keyWeight(c), Resting: resting(c), Tokens: routed.used[c.restKey()].now(now), Credits: l.credits, First: l.first,
+			Used: l.used, WeekLow: l.weekLow, Soon: l.soon, Lost: l.lost, Unreached: l.unreached, Lapse: l.lapse, Lapsing: l.lapsing, Pace: pace, Weight: keyWeight(c), Resting: resting(c), Tokens: used[c.restKey()].now(now), Credits: l.credits, First: l.first,
 			Trial: l.credits && c.p.Account != nil && strings.HasPrefix(c.p.Account.UsageAgent(), "plugin:"),
 			Left:  l.bal, LeftIn: l.balIn, Spent: spentRest(c), Lead: c.p.UseFirst}
 	}
 	routed.Unlock()
 	if st.ByUse {
-		wg.tokens = map[string]float64{}
+		by := map[string]float64{}
 		for i, c := range cs {
-			wg.tokens[c.rest] = seats[i].Tokens
+			by[c.rest] = seats[i].Tokens
+		}
+		if byCalls {
+			wg.calls = by
+		} else {
+			wg.tokens = by
 		}
 	}
 	if st.ByFree {
@@ -4452,6 +4481,15 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		// ended, never the usage history
 		wg.speed = map[string][2]float64{}
 		for i, c := range cs {
+			if c.media || c.decides {
+				// no answer of these is timed, so no turn is spent on
+				// finding out: a chat's speed says nothing of a picture's,
+				// and a decision goes by what chats told of the model
+				seats[i].Untimed = true
+				if c.media {
+					continue
+				}
+			}
 			seats[i].TTFT, seats[i].TPS = speedOf(c, now)
 			wg.speed[c.restID()] = [2]float64{seats[i].TTFT, seats[i].TPS}
 		}

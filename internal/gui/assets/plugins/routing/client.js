@@ -8958,6 +8958,20 @@ function routingPage(part) {
     fit: "Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; a member whose window the request is longer than is left out. Members of one size go as Quota first orders them, and one whose window isn't known goes last.",
     manual: "Manual: every request goes to the model you pick on the group's card, over its own accounts or keys; the others, and the rules, wait until you pick another — none takes over when it fails.",
   };
+  // a group no chat goes to is ordered by what is known of such requests
+  // (GroupPlan.Media): their count, behind an account or key whose
+  // allowance is known, and no speed. known: such a one is first, or may
+  // be. noChats is the page's own look at it, till the gateway's plan is in
+  const MEDIA_HINT = {
+    usage: "Least used first: the one with the fewest requests lately goes first.",
+    known: "Least used first: the account or key with the most of its allowance left goes first, then the one with the fewest requests lately.",
+    fast: "Speed first: these models' speed isn't measured, so they keep the listed order.",
+  };
+  const noChats = (members, match, g) => !!members.length && !match?.length && members.every((x) => kindWord(x, g));
+  const groupHint = (v, media, known) => {
+    const own = media && MEDIA_HINT[v === "usage" && known ? "known" : v];
+    return own ? t(own) : GROUP_HINT[v] ? t(GROUP_HINT[v]) : MODES[v] || !v ? t(GROUP_HINT[""]) : modeOf(v)[1];
+  };
   // a group in the group, and a provider set to route other than Smart, is
   // routed by its own routing, whatever this one's (planLevel, #576,
   // ownRouting); a group in it left on Smart takes this one's where this
@@ -11420,7 +11434,8 @@ function routingPage(part) {
   // jump, for a group saved: put the account of a row first in the group
   // (groups/first), or the group's own order again for the one first
   // (xiaoyumuxi on Discord); a row with no account of its own has none
-  function groupPlanBox(body, jump) {
+  // told gets each answer, null for none
+  function groupPlanBox(body, jump, told) {
     const box = el("div", "rt-gplan");
     box.hidden = true;
     let sent = "", timer = 0, seq = 0, askedAt = 0, held = "", busy = false;
@@ -11432,11 +11447,14 @@ function routingPage(part) {
       try { if (await jump(r)) refresh(); } finally { busy = false; }
     });
     const show = (g, res) => {
+      told?.(res);
       const rows = res?.rows || [];
       if (!rows.length && !res?.out?.length) { box.hidden = true; box.replaceChildren(); return; }
       const before = new Map([...box.querySelectorAll("li[data-k]")].map((li) => [li.dataset.k, li.getBoundingClientRect().top]));
-      const list = el("ol", "rt-gplan-list");
-      const routing = res.routing || "";
+      const list = el("ol", "rt-gplan-list" + (res.media ? " media" : ""));
+      // of images, speech and the like no speed is told: Speed first
+      // leaves them in the list's order
+      const routing = res.media && res.routing === "fast" ? "order" : res.routing || "";
       // a member's share said once, on its first key or account
       const said = new Set();
       rows.forEach((r, i) => { list.append(planRow(g, said.has(r.member) ? { ...r, share: 0 } : r, i, routing, false, onRow)); said.add(r.member); });
@@ -11543,6 +11561,8 @@ function routingPage(part) {
     if (signedOut(r)) return t("Sign-in required");
     if (out) return r.capPace ? t("ahead of its pace") : r.capped && !r.unread || r.pastCap ? t("at its usage cap") : r.unread ? t("usage not known") : t("can't take it now");
     const used = () => {
+      // none is said too: it is what puts it first
+      if (!r.known && r.calls != null) { const n = r.calls < .1 ? 0 : Math.max(1, Math.round(r.calls)); return t(!n ? "no requests lately" : n === 1 ? "1 request lately" : "{n} requests lately", { n }); }
       if (!r.known) return r.kind === "key" && r.tokens ? t("{n} tokens lately", { n: tokens(r.tokens) }) : r.kind === "account" && !seatCard(r) && seatFreeModel(r) ? t("free · costs nothing") : t("usage not known");
       const d = inD(r.renews?.[0]);
       return d ? t("{n} used · renews in {d}", { n: pct(r.used), d }) : t("{n} used", { n: pct(r.used) });
@@ -13654,8 +13674,8 @@ function routingPage(part) {
     b.onclick = (e) => {
       e.stopPropagation(); // the card opens the editor; this its routing
       if (b.classList.contains("open")) return closeProtoMenu();
-      const opts = withJS(GROUP_ROUTE_OPTS, cur);
-      openProtoMenu(b, opts.map(([id, n]) => ({ v: id, name: n, note: "", title: GROUP_HINT[id] ? t(GROUP_HINT[id]) : modeOf(id)[1] })), cur, async (v) => {
+      const opts = withJS(GROUP_ROUTE_OPTS, cur), media = noChats(g.members, g.match, g);
+      openProtoMenu(b, opts.map(([id, n]) => ({ v: id, name: n, note: "", title: groupHint(id, media, true) })), cur, async (v) => {
         closeProtoMenu();
         if (v === cur || (groupDirty() && !(await confirmDiscard()))) return b.focus({ preventScroll: true });
         const n = opts.find(([id]) => id === v)?.[1] || v;
@@ -14866,8 +14886,10 @@ function routingPage(part) {
     listW.append(listPick, listHint);
     advIn.append(el("label", "", t("Model lists")), listW);
 
-    const gHint = (v) => GROUP_HINT[v] ? t(GROUP_HINT[v]) : MODES[v] || !v ? t(GROUP_HINT[""]) : modeOf(v)[1];
-    const rHint = el("div", "hint", gHint(d.routing));
+    let planned = { media: noChats(d.members, d.match, g) }; // then the preview's last answer
+    const sayHint = () => { rHint.textContent = groupHint(d.routing, planned?.media, planned?.rows?.[0]?.known); };
+    const rHint = el("div", "hint");
+    sayHint();
     // In turn drawn under its words, as Stays has it (app.js drawRotFig)
     const rFig = el("div", "rot-wrap");
     const drawFig = () => drawRotFig(rFig, d.routing === "rotate", d.affinity || "");
@@ -14882,10 +14904,10 @@ function routingPage(part) {
     const firstNow = () => (g && !g.auto && groups?.groups.find((x) => x.id === g.id)?.first) || "";
     const pinnedSince = () => gEdit?.pinnedOver !== undefined && gEdit.pinnedOver === d.members[0];
     const jumpTo = g && !g.auto ? (r) => jumpInGroup(g.id, planAccount(r), (r.kind !== "provider" && r.who ? whoOnly(r) : "") || r.name || r.provider) : null;
-    const gPlan = groupPlanBox(() => ({ id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => d.members.includes(x)), fast: d.fast.filter((x) => d.members.includes(x)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => d.members.includes(x))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo);
+    const gPlan = groupPlanBox(() => ({ id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => d.members.includes(x)), fast: d.fast.filter((x) => d.members.includes(x)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => d.members.includes(x))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo, (res) => { planned = res; sayHint(); });
     planSoon = gPlan.soon;
     gPlanRefresh = gPlan.refresh;
-    rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => { d.routing = v; rHint.textContent = gHint(v); drawFig(); draw(); drawRules(); drawSink(); drawWaitFull(); }), rHint, rFig, gPlan.box);
+    rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => { d.routing = v; sayHint(); drawFig(); draw(); drawRules(); drawSink(); drawWaitFull(); }), rHint, rFig, gPlan.box);
     rw.append(el("div", "hint", t(GROUP_NEST)));
     advIn.append(el("label", "", t("Routing")), rw);
     // one rate limited with quota left: its place, or the back

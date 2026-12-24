@@ -39,6 +39,11 @@ import (
 // back (MoveRound). Counted, a long conversation spent the turns on its
 // own kept requests and a new one was seldom given one.
 //
+// A seat whose answers to such a request are never timed (Seat.Untimed: a
+// picture, a clip of speech, an embedding, a decision) is given no turn:
+// trying it measures nothing, and one request in ProbeEvery left the
+// listed order for no reason (cheez_ai on X).
+//
 // Speed only orders the awake: one resting after a failure goes behind
 // them, in its listed order, and one all but used up (UsedShare) behind
 // those, as the other routings that read an allowance keep it; the
@@ -89,7 +94,11 @@ func kinds(seats []Seat) (fast, unmeasured, resting, spent []int) {
 // probeTurns are the seats a probe's turn goes round: those not measured
 // lately, when one is; else all but the first not measured, which goes
 // first anyway. None: the request isn't counted toward a probe.
-func probeTurns(fast, unmeasured []int) []int {
+func probeTurns(seats []Seat, fast, unmeasured []int) []int {
+	// one whose answers are never timed would take its turn for nothing
+	if slices.ContainsFunc(unmeasured, func(i int) bool { return seats[i].Untimed }) {
+		unmeasured = slices.DeleteFunc(slices.Clone(unmeasured), func(i int) bool { return seats[i].Untimed })
+	}
 	if len(fast) > 0 {
 		return unmeasured
 	}
@@ -104,7 +113,7 @@ func probeTurns(fast, unmeasured []int) []int {
 // probe's: one of the probe's turns put first.
 func Probing(seats []Seat, order []int) (counted, probed bool) {
 	fast, unmeasured, _, _ := kinds(seats)
-	turns := probeTurns(fast, unmeasured)
+	turns := probeTurns(seats, fast, unmeasured)
 	if len(turns) == 0 {
 		return false, false
 	}
@@ -175,7 +184,7 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 		return fast[a] < fast[b]
 	})
 	awake := append(fast, unmeasured...)
-	if turns := probeTurns(fast, unmeasured); len(turns) > 0 {
+	if turns := probeTurns(seats, fast, unmeasured); len(turns) > 0 {
 		pool, peek := peeked(pool)
 		probes.Lock()
 		p := probes.m[pool]

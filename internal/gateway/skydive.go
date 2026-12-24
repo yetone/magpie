@@ -123,7 +123,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		turnAway(st, msg)
 		return
 	}
-	tries, pl, code, msg := s.onKeysPlanned(r, p, model, asked)
+	tries, pl, code, msg := s.onKeysPlanned(r, p, model, asked, planned{})
 	seats := skydiveSeats(tries, pl.order, p.Routing)
 	keyWho, accHeld := accountHolds(r)
 	if pin := strings.TrimSpace(r.Header.Get(AccountHeader)); pin != "" {

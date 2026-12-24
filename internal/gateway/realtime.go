@@ -252,6 +252,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil {
 			servedSideKey(try)
+			servedMedia(try)
 			c = try
 			break
 		}

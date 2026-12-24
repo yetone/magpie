@@ -1781,6 +1781,8 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gplan-list li .dot.pinned { border-color: transparent; background: none; }
 .rt-gplan-list .dot.pinned > svg { width: 12px; height: 12px; }
 .rt-gplan-list .bar + em { margin-left: 0; }
+/* images, speech and the like: a long name is cut before what its row says */
+.rt-gplan-list.media em { flex: none; max-width: 75%; }
 .rt-gplan > .hint { margin-top: 6px; }
 @media (max-width: 520px) {
   .rt-gplan-list .bar { display: none; }

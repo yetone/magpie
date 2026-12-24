@@ -785,14 +785,16 @@ func allowedKey(who access.Identity, p provider.Provider, model string) (provide
 // key may not use. A provider with no key and no account (a local ollama)
 // is itself, unless it is kept to other agents (Identity.Bars).
 func (s *Server) onKeys(r *http.Request, p provider.Provider, model, asked string) ([]candidate, int, string) {
-	cs, _, code, msg := s.onKeysPlanned(r, p, model, asked)
+	cs, _, code, msg := s.onKeysPlanned(r, p, model, asked, planned{media: true})
 	return cs, code, msg
 }
 
 // onKeysPlanned is onKeys with the plan too, its order in step with the
 // candidates and what was left out on its left, a refusal's as well: an
-// account the request pins (pinTo) is looked for in both.
-func (s *Server) onKeysPlanned(r *http.Request, p provider.Provider, model, asked string) ([]candidate, planned, int, string) {
+// account the request pins (pinTo) is looked for in both. of says what the
+// request is: a media one's, or a Skydive session's, which is weighed as
+// the chats its account answers (planFor).
+func (s *Server) onKeysPlanned(r *http.Request, p provider.Provider, model, asked string, of planned) ([]candidate, planned, int, string) {
 	if provider.StaysHere(r.Context(), p) {
 		// it works in a folder on this computer, and the agent asking
 		// isn't connected here (local_folder.go)
@@ -805,7 +807,7 @@ func (s *Server) onKeysPlanned(r *http.Request, p provider.Provider, model, aske
 		return []candidate{{p: p, model: model, rest: p.ID}}, planned{}, 0, ""
 	}
 	q := p.Alone()
-	cs, pl := s.plan(q, model, provider.Chat)
+	cs, pl := s.planFor(q, model, provider.Chat, nil, of)
 	if len(cs) == 0 && slices.ContainsFunc(pl.left, func(w Weighed) bool { return w.Capped > 0 }) {
 		// every key held at its spend cap, or the provider at its
 		// budget (#1410): refused as a chat or a drawing is

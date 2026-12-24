@@ -2765,7 +2765,10 @@ each of these groups ordered by the share used.
   routing; alone, or with every one used up, it is still asked.
 - **Least used first**: the lowest share used first; then the account
   magpie sent the fewest tokens lately (half of them stop counting after an
-  hour). An account not known counts as unused.
+  hour). An account not known counts as unused. For images, videos, speech,
+  transcriptions, embeddings and rerank, which are charged by the picture,
+  the second or the character, it is the fewest such requests lately
+  instead, counted apart from the tokens of chats.
 - **Use before expiry**: the account with the highest pace first. Pace is the
   share of the week left divided by the hours until the week renews (at
   least 1): 60% left with 20 hours to go is 3 per hour. With two weekly
@@ -2814,8 +2817,12 @@ each of these groups ordered by the share used.
   Session or Strict, aren't counted in the five. One
   resting after a failure goes behind the others, as in any routing.
   Replies that aren't streamed tell no speed, and a restart starts the
-  measuring over. The Routing page says why the first went first:
-  "answered fastest lately — first token in 0.8s, 62 tokens a second".
+  measuring over. Images, videos, speech, transcriptions, embeddings and
+  rerank tell none either: for them Speed first keeps the list order, and
+  no request is spent on measuring. A decision (System One) goes by the
+  speed the model's chats told, with none spent on measuring too. The
+  Routing page says why the first went first: "answered fastest lately —
+  first token in 0.8s, 62 tokens a second".
 - **Cheapest first** (routing groups only): the member whose model costs
   least now first, by its price a million tokens in and out at the hour of
   the request, as Usage would count a call made then: the price you set

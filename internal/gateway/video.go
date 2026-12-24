@@ -1558,6 +1558,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 	for {
 		if err == nil {
 			servedSideKey(cand)
+			servedMedia(cand)
 			break
 		}
 		suspended := false

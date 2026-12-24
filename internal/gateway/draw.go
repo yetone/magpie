@@ -1118,7 +1118,7 @@ func (s *Server) drawingTries(g provider.Group, ms []provider.Member, keeps map[
 		out = append(out, m)
 		return true
 	}
-	cs, _ := s.planGroup(g.Live(), ms, provider.Chat)
+	cs, _ := s.planMediaGroup(g.Live(), ms)
 	for _, c := range cs {
 		for _, m := range ms {
 			if m.Provider.ID == c.p.ID && m.Model == c.model && memberHeld(c, m, g) == "" && add(m) {
@@ -1463,10 +1463,14 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		if who := access.Caller(r.Context()); who.Bars(p.ID) {
 			return p, drawn{}, http.StatusForbidden, time.Time{}, errors.New(keptError(who, p.ID+"/"+model))
 		}
-		tried := sideOf(ctx).try(candidateOf(p, model))
+		c := candidateOf(p, model)
+		tried := sideOf(ctx).try(c)
 		heardReply(ctx, p, nil)
 		out, code, err := s.draw(ctx, p, model, d)
 		tried(code, err)
+		if err == nil {
+			servedMedia(c)
+		}
 		return p, out, code, time.Time{}, err
 	}
 	cs, refused, back, msg := s.drawingAccounts(r, p, model, d.Model)
@@ -1485,6 +1489,7 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		tried(code, err)
 		if err == nil {
 			servedSideKey(c)
+			servedMedia(c)
 		} else if ctx.Err() == nil && !mediaRefused(code, err) {
 			// a moderation refusal is the content's, not the account's:
 			// nothing rests for it, whatever its words read as
@@ -1515,7 +1520,7 @@ func (s *Server) drawingAccounts(r *http.Request, p provider.Provider, model, as
 		return nil, http.StatusForbidden, time.Time{}, provider.LocalFolderError(p, asked)
 	}
 	q := p.Alone()
-	cs := s.candidates(q, model, provider.Chat)
+	cs, _ := s.planMedia(q, model)
 	// an account whose list lacks the image model is put aside for text
 	// when another's list is unknown; for drawing it is asked last
 	_, _, left, barred := perKeyBarred(q, model, provider.Chat)
