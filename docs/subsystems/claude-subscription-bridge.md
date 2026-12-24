@@ -567,7 +567,14 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   show or a `[Pasted text #N` with N past the paste before (`shown`):
   images and pasted text are numbered together, and the prompt drawn
   again shows the earlier ones (`TestShimWaitsForWordsNamingImages`,
-  `TestShimPastesImages`). Both are looked for in what was drawn since
+  `TestShimPastesImages`). Words are looked for as they are seen
+  (`seenForm`): composed (NFC), without what shows as nothing, as Claude
+  Code draws a message and records it (`wholeIn`). Looked for as written,
+  one in Hindi or with accents typed in two waited out ten seconds and
+  could be asked a second time (`TestShimSendsWordsHoweverTheyAreTyped`,
+  `TestWholeInAsRead`). That is for comparing: Claude Code is given the
+  text as written, and two letters that only look alike stay two (never
+  NFKC). Both are looked for in what was drawn since
   the paste and at the end of the prompt as the screen shows it, the rows
   between its last two rules (`prompt`, `imageTaken`, `textTaken`): a
   prompt grown past a row is drawn again only where it changed, so the

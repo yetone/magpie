@@ -44,6 +44,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/tuidrive"
 	"github.com/yetone/magpie/internal/wslrun"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ReadyWait is how long Claude Code may take to show its prompt before
@@ -1938,7 +1939,10 @@ var textShown = lazyre.New(wrapped("[Pasted text #") + markDigits)
 // before. They are looked for in what was drawn since the paste, and at
 // the end of the prompt as the screen shows it (prompt). It returns the
 // number shown, or after where the words show as themselves. Text ""
-// waits for nothing.
+// waits for nothing, nor do words with nothing to see in them. Words the
+// prompt may draw otherwise than they were written (seenTail) are looked
+// for as they are seen too: a letter written as two characters is drawn as
+// one, and looked for as two it held each message for all of wait.
 func (s *shim) shown(text string, after int, wait time.Duration) (int, error) {
 	if text == "" {
 		return after, nil
@@ -1950,10 +1954,14 @@ func (s *shim) shown(text string, after int, wait time.Duration) (int, error) {
 	if r := []rune(tail); len(r) > 16 {
 		tail = string(r[len(r)-16:])
 	}
+	seen, asWritten := seenTail(text, tail)
 	shownBy := time.After(wait)
 	for {
 		if n, ok := s.textTaken(tail, after); ok {
 			return n, nil
+		}
+		if !asWritten && s.seenTaken(seen) {
+			return after, nil
 		}
 		select {
 		case <-s.Changed():
@@ -1990,6 +1998,55 @@ func (s *shim) textTaken(tail string, after int) (int, bool) {
 		return after, true
 	}
 	return 0, false
+}
+
+// seenTail is the last words of text as they are seen (seenForm), 16
+// letters at most. asWritten is whether tail, shown's, can only be drawn as
+// it is written: seen isn't worked out then.
+func seenTail(text, tail string) (seen string, asWritten bool) {
+	if !strings.ContainsFunc(tail, Unshown) && norm.NFC.IsNormalString(tail) && norm.NFC.PropertiesString(tail).BoundaryBefore() {
+		return "", true
+	}
+	// composed before its end is trimmed: an accent ending it is a letter's
+	if most := 4 << 10; len(text) > most {
+		text = strings.TrimRightFunc(text, unicode.IsSpace)
+		text = strings.ToValidUTF8(text[max(0, len(text)-most):], "")
+	}
+	text = strings.TrimRightFunc(composed(text), unread)
+	r := []rune(seenForm(text[strings.LastIndexByte(text, '\n')+1:]))
+	return string(r[max(0, len(r)-16):]), false
+}
+
+// seenForm is what is seen of text whichever way it was written, for
+// looking for it on a screen: its letters composed, without what shows as
+// nothing (Unshown) or white space, which a row's end can take the place of.
+// Only for comparing: what Claude Code is given is the text as written.
+func seenForm(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unread(r) || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, composed(text))
+}
+
+// composed is text without the characters that show as nothing, its letters
+// composed: é is one letter however it was typed (NFC). They are left out
+// first, as one between a letter and its accent keeps the two apart. Two
+// characters that only look alike stay two (NFKC would make them one).
+func composed(text string) string {
+	return norm.NFC.String(strings.Map(func(r rune) rune {
+		if r >= utf8.RuneSelf && unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			return -1
+		}
+		return r
+	}, text))
+}
+
+// seenTaken is whether the prompt shows words seen as seen (seenTail),
+// drawn since the paste or ending the prompt, as textTaken looks for them.
+func (s *shim) seenTaken(seen string) bool {
+	return strings.Contains(seenForm(s.Plain()), seen) || strings.HasSuffix(seenForm(s.prompt()), seen)
 }
 
 // transcript is the session's transcript, "" before Claude Code writes it.

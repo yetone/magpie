@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/text/unicode/norm"
 	"golang.org/x/text/width"
 
 	"github.com/yetone/magpie/internal/tuidrive"
@@ -173,6 +174,56 @@ func taken(s *shim, tail string, after int) bool {
 func takenAs(s *shim, tail string, after, want int) bool {
 	n, ok := s.textTaken(tail, after)
 	return ok && n == want
+}
+
+// Words the prompt draws otherwise than they were typed are seen taken:
+// its letters composed, without what shows as nothing, and with a mark or
+// two of a script whose marks take no room lost to the letters after them.
+// The prompts are what a real 2.1.357's showed. Words that differ in a
+// letter, or in an accent of one, are another message's.
+func TestPromptShowsWordsAsRead(t *testing.T) {
+	for _, c := range []struct {
+		msg, drawnAs string
+		seen         bool
+	}{
+		{norm.NFD.String("Tiếng Việt"), "Tiếng Việt", true},
+		{norm.NFD.String("le café est très bon"), "le café est très bon", true},
+		{norm.NFD.String("한국어 파일"), "한국어 파일", true},
+		{norm.NFD.String("がぎ です"), "がぎ です", true},
+		{"a\u200bb here", "ab here", true},
+		{"नमस्ते क्षत्रिय", "नमस्तक्षत्रिय", true},
+		{"नमस्ते क्षत्रिय", "नमस्तक्षत्र य", true},
+		{norm.NFD.String("한국어 " + strings.Repeat("파일", 90)), "한국어 " + strings.Repeat("파일", 90), true},
+		// the last 16 characters begin in the middle of a letter
+		{norm.NFD.String("각") + " and on and on", "각 and on and on", true},
+		{norm.NFD.String("le café"), "le cafe", false},
+		{norm.NFD.String("le café"), "le caf", false},
+		{norm.NFD.String("le café") + "\n \u200b\n", "le café", true},
+		{strings.Repeat("x\n", 9000) + norm.NFD.String("le café") + strings.Repeat("\n", 9000), "le café", true},
+		{norm.NFD.String("나는"), "너는", false},
+		{norm.NFD.String("é ＡＢ"), "é AB", false},
+		{"नमस्ते", "नमन", false},
+	} {
+		for _, since := range []bool{true, false} {
+			b := promptScreen(c.drawnAs, false)
+			s := drawn(b, 0)
+			if !since {
+				s = drawn(append(b, "\x1b[3;3H"...), len(b))
+			}
+			seen, asWritten := seenTail(c.msg, shownTail(c.msg))
+			if asWritten {
+				t.Errorf("%+q is looked for as written alone", c.msg)
+			}
+			if got := s.seenTaken(seen); got != c.seen {
+				t.Errorf("%+q seen taken %v on a prompt showing %q (drawn since %v)", c.msg, got, s.prompt(), since)
+			}
+		}
+	}
+	for _, msg := range []string{"hello there", "le café est très bon", "这是一条普通的消息，请继续。", "한국어 파일", "น้ำ", "मन"} {
+		if _, asWritten := seenTail(msg, shownTail(msg)); asWritten != !strings.ContainsFunc(msg, Unshown) {
+			t.Errorf("%q: looked for as written alone %v", msg, asWritten)
+		}
+	}
 }
 
 // A space only a row's end can hide: words whose space falls where a row

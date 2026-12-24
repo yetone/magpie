@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // TestWholeIn: the words Claude Code records of a pasted message are taken
@@ -57,6 +59,48 @@ func TestWholeIn(t *testing.T) {
 				t.Fatalf("wholeIn = %#v, want a messageCut", err)
 			}
 		})
+	}
+}
+
+// Words recorded with their letters composed, or without what shows as
+// nothing, are the message's, whole. Two characters that only look alike
+// are two, and a mark that is part of a letter is a word's own: a row
+// without it is this message's, cut.
+func TestWholeInAsRead(t *testing.T) {
+	for _, c := range []struct {
+		name, sent, row string
+		taken           []string
+		whole, its      bool
+	}{
+		{"composed", norm.NFD.String("Tiếng Việt, déjà vu"), "Tiếng Việt, déjà vu", nil, true, false},
+		{"a long one, composed", norm.NFD.String(strings.Repeat("한국어\n", 400)), "\n<pasted_content id=\"a1\">\n" + strings.Repeat("한국어\n", 400) + "</pasted_content id=\"a1\">\n", nil, true, false},
+		{"what shows as nothing left out", "auto\u00admatic", "automatic", nil, true, false},
+		{"both", "cafe\u2060\u0301", "café", nil, true, false},
+		{"a path taken", norm.NFD.String("/s/é.png\nvoilà"), "[Image #1]voilà", []string{"/s/é.png"}, true, false},
+		{"marks lost", "नमस्ते क्षत्रिय", "नमसत कषतरय", nil, false, true},
+		{"an accent lost", norm.NFD.String("déjà vu"), "deja vu", nil, false, false},
+		{"a word lost", norm.NFD.String("déjà vu ici"), "déjà vu", nil, false, false},
+		{"another's", norm.NFD.String("déjà vu"), "voilà", nil, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			images := len(c.taken)
+			err := wholeIn(c.sent, 0, []heardRow{{c.row, images}}, c.taken)
+			var cut *messageCut
+			if (err == nil) != c.whole || err != nil && (!errors.As(err, &cut) || cut.its != c.its) {
+				t.Fatalf("wholeIn = %#v, want whole %v, its own %v", err, c.whole, c.its)
+			}
+		})
+	}
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		s := string(r)
+		k := norm.NFKC.String(s)
+		if k == norm.NFC.String(s) || strings.TrimFunc(k, unread) == "" || unread(r) {
+			continue
+		}
+		var cut *messageCut
+		if err := wholeIn("see "+s+" here", 0, []heardRow{{"see " + k + " here", 0}}, nil); !errors.As(err, &cut) || cut.its {
+			t.Errorf("%q is taken for %q: %v", s, k, err)
+		}
 	}
 }
 

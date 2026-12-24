@@ -18,11 +18,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/tuidrive"
+	"golang.org/x/text/unicode/norm"
 )
 
 // The test binary is also the shim (MAGPIE_TUI_TEST=shim) and a fake
@@ -39,6 +41,13 @@ func TestMain(m *testing.M) {
 		// FAKE_SENT_WAIT: sentWait, Enter's spacing in send
 		if d, err := time.ParseDuration(os.Getenv("FAKE_SENT_WAIT")); err == nil {
 			sentWait = d
+		}
+		// FAKE_PASTE_WAIT, FAKE_WHOLE_WAIT: pasteWait, wholeWait
+		if d, err := time.ParseDuration(os.Getenv("FAKE_PASTE_WAIT")); err == nil {
+			pasteWait = d
+		}
+		if d, err := time.ParseDuration(os.Getenv("FAKE_WHOLE_WAIT")); err == nil {
+			wholeWait = d
 		}
 		// FAKE_TYPED: typedHead and typedTail, in bytes
 		if h, t, ok := strings.Cut(os.Getenv("FAKE_TYPED"), ","); ok {
@@ -462,6 +471,21 @@ func fakeClaude(args []string) {
 	pastes := 0    // the message's pastes so far
 	swallowed := 0 // Enters swallowed (FAKE_SWALLOW)
 	take := func(text, draw string) {
+		// FAKE_COMPOSE: a paste is taken with its letters composed, as
+		// 2.1.357 takes one, and drawn without what shows as nothing;
+		// "short": the transcript has it without its marks too
+		if compose := os.Getenv("FAKE_COMPOSE"); compose != "" {
+			text = norm.NFC.String(text)
+			draw = strings.Map(noFormat, norm.NFC.String(draw))
+			if compose == "short" {
+				text = strings.Map(func(r rune) rune {
+					if unicode.Is(unicode.M, r) {
+						return -1
+					}
+					return r
+				}, text)
+			}
+		}
 		typed.WriteString(text)
 		drawn.WriteString(draw)
 		taking = false
@@ -1010,6 +1034,35 @@ func TestShimUntakenMessageIsUnpastable(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A message is sent, and is whole, once the prompt shows it, however its
+// letters were typed: Claude Code composes them, and such a message waited
+// ten seconds to be seen as it was written, then two for a row that had it
+// so, and was asked again as claude -p. Neither wait is over in this test.
+func TestShimSendsWordsHoweverTheyAreTyped(t *testing.T) {
+	for name, msg := range map[string]string{
+		"plain":             "hello there",
+		"accents":           "le café est très bon",
+		"accents, in two":   norm.NFD.String("le café est très bon"),
+		"Korean, in parts":  norm.NFD.String("한국어 파일을 봐 주세요"),
+		"a long line":       norm.NFD.String(strings.Repeat("déjà vu ", 60) + "là"),
+		"a soft hyphen":     "auto­matic",
+		"nothing but marks": "­​",
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := runShim(t, []string{"FAKE_COMPOSE=1", "FAKE_PASTE_WAIT=1h", "FAKE_WHOLE_WAIT=1h"}, append([]string{fakePath(t)}, pArgs...), []string{msg}, 3)
+			if r := out[2]; r["type"] != "result" || r["is_error"] != false || !strings.Contains(fmt.Sprint(out[1]["message"]), "echo: "+norm.NFC.String(msg)) {
+				t.Fatalf("the turn ended %v, want answered", out)
+			}
+		})
+	}
+	// one whose marks were lost on the way is the message's own row, and
+	// no other is waited for
+	out := runShim(t, []string{"FAKE_COMPOSE=short", "FAKE_PASTE_WAIT=1h", "FAKE_WHOLE_WAIT=1h"}, append([]string{fakePath(t)}, pArgs...), []string{"नमस्ते क्षत्रिय"}, 2)
+	if r := out[1]; r["type"] != "result" || r["is_error"] != true || !strings.HasPrefix(fmt.Sprint(r["result"]), Unpastable) {
+		t.Fatalf("the turn ended %v, want an error beginning %q", out, Unpastable)
 	}
 }
 

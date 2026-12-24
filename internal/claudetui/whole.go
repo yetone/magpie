@@ -30,7 +30,7 @@ import (
 
 // wholeWait is how long a message whose words no row holds yet waits for
 // another row, in case the one read wasn't its.
-const wholeWait = 2 * time.Second
+var wholeWait = 2 * time.Second
 
 // words reads a message's words one space apart, as Claude Code keeps what
 // is pasted whatever it trims, wraps, numbers or takes out: a run of white
@@ -293,8 +293,13 @@ func letters(s string, wrappers []pasteSpan) int {
 
 // messageCut is a message Claude Code recorded otherwise than it was
 // pasted: got and sent count its characters, white space aside, and
-// gotImages and sentImages its images when its words were whole.
-type messageCut struct{ got, sent, gotImages, sentImages int }
+// gotImages and sentImages its images when its words were whole. its is
+// that the row is the message's own, short of marks alone: no other is
+// waited for.
+type messageCut struct {
+	got, sent, gotImages, sentImages int
+	its                              bool
+}
 
 func (e *messageCut) Error() string {
 	switch {
@@ -319,25 +324,30 @@ type heardRow struct {
 // recorded none it could read. Claude Code takes a pasted image file's
 // path as the image, by rules of its own, and says which it took (taken):
 // those are left out of the words, and their images out of the count.
+//
+// Claude Code records a message as it reads it: its letters composed, and
+// some of what shows as nothing left out. One that differs in that alone
+// (composed) is whole. It was taken for another's row, two seconds were
+// waited for its own, and the turn was then asked again as claude -p.
 func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 	if len(said) == 0 {
 		return nil
 	}
-	got, gotImages, whole, unexplained := 0, images, false, false
+	got, gotImages, whole, unexplained, its := 0, images, false, false, false
 	for _, h := range said {
-		if extra := h.images - images; extra > 0 && pathsIn(sent, taken) < extra {
+		if extra := h.images - images; extra > 0 && pathsIn(sent, taken) < extra && pathsIn(composed(sent), composedAll(taken)) < extra {
 			unexplained = true
 			continue
 		}
-		same, n := sameWordsBut(sent, h.words, taken, nil)
-		var wrappers []pasteSpan
-		if !same && strings.Contains(h.words, `<pasted_content id="`) {
-			if wrappers = pasteWrappers(h.words); len(wrappers) > 0 {
-				same, n = sameWordsBut(sent, h.words, taken, wrappers)
+		same, n, wrappers := sameRow(sent, h.words, taken)
+		if !same {
+			if a, b := composed(sent), composed(h.words); a != sent || b != h.words {
+				same, n, _ = sameRow(a, b, composedAll(taken))
 			}
 		}
 		if !same {
 			got = max(got, letters(h.words, wrappers))
+			its = its || seenForm(sent) == seenForm(h.words)
 			continue
 		}
 		if h.images < 0 || h.images-n >= images {
@@ -348,11 +358,32 @@ func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 	if unexplained {
 		return errUnexplained
 	}
-	cut := &messageCut{got: got, sent: letters(sent, nil), gotImages: gotImages, sentImages: images}
+	cut := &messageCut{got: got, sent: letters(sent, nil), gotImages: gotImages, sentImages: images, its: its}
 	if whole {
 		cut.got = cut.sent
 	}
 	return cut
+}
+
+// composedAll is each of paths, composed.
+func composedAll(paths []string) []string {
+	all := make([]string, len(paths))
+	for i, p := range paths {
+		all[i] = composed(p)
+	}
+	return all
+}
+
+// sameRow is sameWordsBut for a row's words, with the wrappers Claude Code
+// put round a paste in it, when it did, read as such.
+func sameRow(sent, row string, taken []string) (same bool, n int, wrappers []pasteSpan) {
+	same, n = sameWordsBut(sent, row, taken, nil)
+	if !same && strings.Contains(row, `<pasted_content id="`) {
+		if wrappers = pasteWrappers(row); len(wrappers) > 0 {
+			same, n = sameWordsBut(sent, row, taken, wrappers)
+		}
+	}
+	return same, n, wrappers
 }
 
 // errUnexplained is a row with more images than were pasted, for which
@@ -395,6 +426,9 @@ func (s *shim) checkWhole(sent string, images int) error {
 		err := wholeIn(sent, images, said, taken)
 		if err == nil {
 			return s.unhold(nil)
+		}
+		if cut := (*messageCut)(nil); errors.As(err, &cut) && cut.its {
+			return s.unhold(err)
 		}
 		select {
 		case <-s.rowsCh:
