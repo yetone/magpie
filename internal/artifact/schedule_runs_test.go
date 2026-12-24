@@ -158,3 +158,23 @@ func TestImportedPageRunsNothingOnItsOwn(t *testing.T) {
 		t.Errorf("its endpoint doesn't answer its page: %+v %v", res, err)
 	}
 }
+
+// A schedule runs in a loop of magpie's own: a panic under one ends neither
+// magpie nor the schedules after it, and its log says it failed.
+func TestSchedulePanicEndsNothing(t *testing.T) {
+	a, was := scheduled(t, minutelyAndDaily), invokeScheduled
+	t.Cleanup(func() { invokeScheduled = was })
+	invokeScheduled = func(ctx context.Context, id string, version int, req EndpointRequest, who Viewer) (*EndpointResponse, error) {
+		if req.Headers["x-magpie-schedule"] == "minutely" {
+			panic("the engine")
+		}
+		return was(ctx, id, version, req, who)
+	}
+	if ran := RunDueEndpointSchedules(context.Background(), time.Now()); ran != 2 {
+		t.Fatalf("%d ran, want both", ran)
+	}
+	logs, err := EndpointScheduleLogs(a.ID)
+	if err != nil || len(logs) != 2 || logs[0].Error == "" || logs[1].Error != "" || logs[1].Status != 200 {
+		t.Fatalf("the log: %+v %v", logs, err)
+	}
+}

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -175,9 +177,26 @@ func RunEndpointSchedule(ctx context.Context, id string, version int, scheduleNa
 	return runSchedule(ctx, a.ID, v.N, target, who)
 }
 
+// invokeScheduled is InvokeEndpoint; a var for tests.
+var invokeScheduled = InvokeEndpoint
+
+// invokeGuarded is invokeScheduled with a Go panic as its error. A page's
+// own request has net/http over it; a schedule runs in a loop of magpie's,
+// where a fault of the script engine would end the whole gateway, again at
+// each interval.
+func invokeGuarded(ctx context.Context, id string, version int, req EndpointRequest, who Viewer) (res *EndpointResponse, err error) {
+	defer func() {
+		if x := recover(); x != nil {
+			log.Printf("artifact: a schedule of %s panicked: %v\n%s", id, x, debug.Stack())
+			res, err = nil, errors.New("tool_error: the script engine failed")
+		}
+	}()
+	return invokeScheduled(ctx, id, version, req, who)
+}
+
 func runSchedule(ctx context.Context, id string, version int, target *EndpointSchedule, who Viewer) (*EndpointScheduleRun, *EndpointResponse, error) {
 	start := time.Now()
-	res, invErr := InvokeEndpoint(ctx, id, version, EndpointRequest{
+	res, invErr := invokeGuarded(ctx, id, version, EndpointRequest{
 		Method:  target.Method,
 		Path:    target.Path,
 		Headers: map[string]string{"x-magpie-schedule": target.Name},
