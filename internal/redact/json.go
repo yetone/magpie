@@ -1857,7 +1857,7 @@ func jsonEscape(s string) string {
 // is the vendor's to read, and masked by its name, it would no longer
 // work.
 func namedSecret(key, s string) bool {
-	return key != "" && len(s) >= 8 && notAVariable(s) && !timestampValue(s) && !mathValue(s) && !charClassValue(s) && SecretName(key)
+	return key != "" && len(s) >= 8 && !variableLike(s) && !timestampValue(s) && !mathValue(s) && !charClassValue(s) && SecretName(key) && !keyOfCode(key, s)
 }
 
 // MaskJSON masks the strings of a request body, and says how many values

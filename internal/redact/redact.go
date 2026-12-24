@@ -279,7 +279,7 @@ var rules = append([]rule{
 	// at the last @ before the host, as net/url and redis-cli read it:
 	// redis://:root@agent2026@123@11.22.33.44:6379 went with only root
 	// masked and agent2026@123 as written.
-	{kind: "PASSWORD", re: lazyre.New(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:@/?#"'<>]*:([^\s/?#"'<>]{3,})@`), markers: []string{"://"}, ok: notAVariable, at: hiddenInURL},
+	{kind: "PASSWORD", re: lazyre.New(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:@/?#"'<>]*:([^\s/?#"'<>]{3,})@`), markers: []string{"://"}, ok: notVariableLike, at: hiddenInURL},
 	// password = …, API_KEY: "…", as .env files and configs have them
 	{kind: "SECRET", re: lazyre.New(`(?i)[A-Za-z0-9_.-]*(?:` + secretNames.pattern() + `)[A-Za-z0-9_.-]*` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{8,})`),
 		markers: secretNames.markers(), may: hasAssign, ok: secretValue, at: fieldAt, field: true},
@@ -307,9 +307,9 @@ var rules = append([]rule{
 	// and a dict or JSON text of the reply's headers holds it. Its name
 	// and its attributes (Path, Expires, HttpOnly) go as written.
 	{kind: "SECRET", re: lazyre.New(`(?im)^[ \t]*(?:[<>][ \t]*)?set-cookie2?[ \t]*:[ \t]*[^=;\s]+[ \t]*=[ \t]*"?([^;\s"]{8,})`),
-		markers: setCookieMarkers, ok: notAVariable},
+		markers: setCookieMarkers, ok: notVariableLike},
 	{kind: "SECRET", re: lazyre.New(`(?i)\\?["']set-cookie2?\\?["'][ \t]*:[ \t]*(?:\[[ \t]*)?\\?["'][^=;\s"'\\]+=([^;\s"'\\]{8,})`),
-		markers: setCookieMarkers, ok: notAVariable},
+		markers: setCookieMarkers, ok: notVariableLike},
 	// a field called key and nothing more, as providers.json has one: "key":
 	// "oc_sk_…" (#195). Only a long value of letters and digits both, since
 	// code calls anything a key: a map's "key": "value", sort_key, keyboard.
@@ -695,7 +695,10 @@ func notASlug(v string) bool {
 // stands for a variable (${TOKEN}, <token>, ****) is left alone.
 func headerValue(v string) bool {
 	v = strings.TrimSpace(v)
-	if v == "" || !notAVariable(v) {
+	if v == "" {
+		return false
+	}
+	if headerVariable(v) {
 		return false
 	}
 	notLetter := func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') }
@@ -703,7 +706,7 @@ func headerValue(v string) bool {
 	if len(f) == 1 || len(f) == 2 && strings.IndexFunc(f[0], notLetter) < 0 {
 		// a word alone is prose's: a credential has a digit or a sign in it
 		cred := f[len(f)-1]
-		return len(cred) >= 8 && notAVariable(cred) && strings.IndexFunc(cred, notLetter) >= 0
+		return len(cred) >= 8 && !headerVariable(cred) && strings.IndexFunc(cred, notLetter) >= 0
 	}
 	for _, kv := range strings.Split(v, ";") {
 		if kv = strings.TrimSpace(kv); kv == "" {
@@ -1612,7 +1615,8 @@ func ruleSpans(s string, o Options) []span {
 			}
 		}
 		if o.Secrets {
-			found = append(found, harSpans(s)...) // har.go
+			found = append(found, harSpans(s)...)           // har.go
+			found = append(found, markedSpans(s, lower)...) // marked.go
 		}
 		for _, sp := range split {
 			found = slices.DeleteFunc(found, func(f span) bool {

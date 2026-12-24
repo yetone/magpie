@@ -141,7 +141,7 @@ func harArray(s string, a, b int, judge func(string) bool) []span {
 
 // harSecret says the entry called name holds a secret in v.
 func harSecret(v, name string, judge func(string) bool) bool {
-	if len(v) < 8 || !notAVariable(v) || placeholderRe.MatchString(v) {
+	if len(v) < 8 || variableLike(v) || placeholderRe.MatchString(v) {
 		return false
 	}
 	return judge == nil || judge(name)

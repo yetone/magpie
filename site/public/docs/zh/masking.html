@@ -237,6 +237,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
       <li><b>供应商可以跳过。</b>打开供应商的 <span class="ui">请求不脱敏</span>，它的请求就原样发出：本机或局域网的模型（Ollama、LM Studio），以及你选择的任何其他供应商，订阅和插件提供的供应商也可以。对不在本地的供应商打开时，编辑器会提示请求会不脱敏地发给它的服务商。可能回退到仍在脱敏的供应商的请求照样脱敏。命令行是 <code>magpie provider set ollama unmasked=yes</code>。</li>
       <li><b>也可以把会被脱敏的请求改发给它。</b>在 <span class="ui">设置 › 隐私与安全</span> 的 <span class="ui">命中脱敏时改用</span> 里选一个这样的模型。智能体的请求一旦命中脱敏规则，就原样发给它，它能按真实名称回答；没有要脱敏内容的请求照常发往原来的模型。这个模型失败时请求直接失败，绝不会脱敏后改发给云端厂商。默认关闭。</li>
       <li><b>模型只看到占位符。</b>它无法读懂或推理被遮掉的值，只能原样传递。需要模型读的值放进 <span class="ui">从不脱敏</span>，并告诉 Agent 占位符是什么（见<a href="#agent">上文</a>）。</li>
+      <li><b>看起来是变量的内容不遮。</b>密码字段后面的 <code>$HOME</code>、<code>${DB_PASS}</code>、<code>%s</code>、<code>{{ x }}</code>、<code>&lt;password&gt;</code> 原样发送。真密码如果是 <code>$</code> 后面只有字母、数字和下划线，例如 <code>$Passw0rd123</code>，也分不出来，会原样发送：请把它加进 <span class="ui">脱敏词</span>。带有其他符号的，例如 <code>$k9#mPq2v1</code>，会被遮掉。</li>
       <li><b>规则按格式匹配。</b>其他国家格式的电话号码、自由文本里的人名，需要 <span class="ui">用本地模型查找</span>，或者自己的 <span class="ui">脱敏词</span> 和 <span class="ui">自定义脱敏规则</span>。先用 <span class="ui">试一试</span> 测一下你自己的文本。</li>
     </ul>
     <p>magpie 自己会发出什么，见 <a href="/docs/zh/privacy">隐私</a>。代码在 <a href="https://github.com/yetone/magpie/tree/main/internal/redact">internal/redact</a> 和 <a href="https://github.com/yetone/magpie/blob/main/internal/masking/masking.go">internal/masking</a>。</p>

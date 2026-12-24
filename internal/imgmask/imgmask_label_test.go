@@ -123,6 +123,46 @@ func TestMaskDrawsAShortValuesPlaceholder(t *testing.T) {
 	}
 }
 
+// A password on the card that starts with $, % or * is covered with its
+// sign and comes back with it; a variable there is left. Before, the $ of
+// $k9#mPq2v1 was left beside the placeholder and the reply's password came
+// back without it.
+func TestMaskSignedPasswordOnACard(t *testing.T) {
+	f := &fake{}
+	t.Cleanup(SetEngine(f))
+	for _, pass := range []string{"$k9#mPq2v1", "%Tr0ub4dor", "*Lk2!pQ9", "{k9#mPq2v1"} {
+		purge()
+		data, lines := card(t, 14, append(sshCard[:3:3], "Password: "+pass)...)
+		f.lines = lines
+		r := Mask("image/png", data, both)
+		var ph string
+		for _, h := range r.Hits {
+			if h.Len == len(pass) {
+				ph = h.Placeholder
+			}
+		}
+		if ph == "" {
+			t.Errorf("%s: not masked whole: %+v", pass, r.Hits)
+			continue
+		}
+		m, was := decoded64(t, r.Data), decoded64(t, data)
+		if !paintedOver(m, lines[3][1].Box) || !same(m, was, lines[3][0].Box) {
+			t.Errorf("%s: want it covered and its label left", pass)
+		}
+		if got := redact.Restore("sshpass -p '"+ph+"' ssh root@h", false); got != "sshpass -p '"+pass+"' ssh root@h" {
+			t.Errorf("%s: a reply naming it comes back as %q", pass, got)
+		}
+	}
+	for _, v := range []string{"$DB_PASS2", "${DB_PASS2}", "%PASS2%", "<password2>", "********"} {
+		purge()
+		data, lines := card(t, 14, "Password: "+v)
+		f.lines = lines
+		if r := Mask("image/png", data, both); len(r.Hits) != 0 {
+			t.Errorf("%s: masked: %+v", v, r.Hits)
+		}
+	}
+}
+
 // lightSpan is the leftmost and rightmost x, in m's rows from y0 to y1,
 // of a pixel of pure white, which a placeholder's letters are drawn in
 // and the card's paper isn't: where the placeholder is.
