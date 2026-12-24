@@ -98,6 +98,9 @@ func TestAnonymousGitFetchTakesNoCredentials(t *testing.T) {
 	}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	// the computer's own helper (macOS's git asks the keychain) stays out of
+	// it: with no one at the screen it waits until git is given up on
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	var mu sync.Mutex
 	var sent []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
