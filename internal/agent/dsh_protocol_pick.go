@@ -91,8 +91,9 @@ func dshOnPick(models []catalog.Model, pick string) []catalog.Model {
 }
 
 // dshProtocolField is dsh's protocol row: offered for a dsh of profiles
-// (modern), the pick writing magpie's routes again (sync).
-func dshProtocolField(at place, dir string, modern func() bool, sync func() error) Field {
+// (modern), the pick writing magpie's routes, to the gateway at gw, again
+// (sync).
+func dshProtocolField(at place, dir string, gw func() string, modern func() bool, sync func() error) Field {
 	return Field{
 		Key: "protocol", Label: "protocol", Quiet: true,
 		Get: func() string { return dshProtocolPick(dir) },
@@ -104,7 +105,7 @@ func dshProtocolField(at place, dir string, modern func() bool, sync func() erro
 				return nil
 			}
 			stash(map[string]string{dshProtocolKey(dir): v})
-			if err := dshRoutesOnOwnAPI(dir); err != nil {
+			if err := dshRoutesOnOwnAPI(dir, gw()); err != nil {
 				return err
 			}
 			return sync()
@@ -127,8 +128,10 @@ func dshProtocolField(at place, dir string, modern func() bool, sync func() erro
 // on its own api (dshKinds), in the profiles' patch lists, the home patch
 // and settings.yaml: an api set in dsh's Models page is kept by every sync
 // (dshAPI), so a route set to Messages there would have held a pick of
-// Responses off. Everything else on the route stays.
-func dshRoutesOnOwnAPI(dir string) error {
+// Responses off. Its address at the gateway, gw, is that API's, so a turn
+// before the sync that follows is answered. Everything else on the route
+// stays.
+func dshRoutesOnOwnAPI(dir, gw string) error {
 	dshWrites.Lock()
 	defer dshWrites.Unlock()
 	for _, f := range append(dshProfiles(dir), dshHomePatch(dir)) {
@@ -144,7 +147,7 @@ func dshRoutesOnOwnAPI(dir string) error {
 		if err != nil {
 			continue
 		}
-		if !dshOwnAPIs(yamlKey(yamlKey(n, "config"), "providers")) {
+		if !dshOwnAPIs(yamlKey(yamlKey(n, "config"), "providers"), gw) {
 			continue
 		}
 		lines, err := dshNodeLines(n)
@@ -160,22 +163,27 @@ func dshRoutesOnOwnAPI(dir string) error {
 		if n == nil || n.Kind != yaml.MappingNode {
 			return false, false
 		}
-		return dshOwnAPIs(yamlKey(n, "providers")), false
+		return dshOwnAPIs(yamlKey(n, "providers"), gw), false
 	})
 }
 
 // dshOwnAPIs sets the api of each of magpie's routes in providers that has
-// another back to the route's own, and says whether one changed.
-func dshOwnAPIs(providers *yaml.Node) bool {
+// another back to the route's own, with its address at the gateway gw, and
+// says whether one changed.
+func dshOwnAPIs(providers *yaml.Node, gw string) bool {
 	changed := false
 	for _, k := range dshRouteKeys(providers) {
 		kind := dshKindOf(k)
 		if kind == nil {
 			continue
 		}
-		if v := yamlKey(yamlKey(providers, k), "api"); v != nil && v.Kind == yaml.ScalarNode && v.Value != kind.api {
+		route := yamlKey(providers, k)
+		if v := yamlKey(route, "api"); v != nil && v.Kind == yaml.ScalarNode && v.Value != kind.api {
 			v.Value = kind.api
 			v.Style = 0
+			if base := yamlKey(route, "baseURL"); base != nil && base.Kind == yaml.ScalarNode {
+				base.Value = dshBaseURL(kind.api, gw)
+			}
 			changed = true
 		}
 	}

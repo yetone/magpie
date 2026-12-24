@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"gopkg.in/yaml.v3"
 )
@@ -229,5 +230,58 @@ func TestDshProtocolPickMovesAGeminiOffGooglesRoute(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(web); !strings.Contains(string(b), "    provider: magpie-responses\n") || a.Check() != "" {
 		t.Fatalf("start: %q\n%s", a.Check(), b)
+	}
+}
+
+// An API picked for magpie takes a route off the one set in dsh's Models
+// page with its address in the same write: Messages asked at the address
+// for Responses isn't answered.
+func TestDshProtocolPickMovesTheAddressWithTheAPI(t *testing.T) {
+	home, dir, web := dshProtocolHome(t)
+	dshKeyFixture(dir)
+	writeFile(t, web, "# Your patch layer for this dsh profile.\n")
+	a := dsh(home)
+	if err := a.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(dir, "settings.yaml")
+	for _, p := range []string{web, settings} {
+		s := readFile(p)
+		if !strings.Contains(s, "api: anthropic-messages") {
+			t.Fatalf("%s has no Messages route:\n%s", p, s)
+		}
+		writeFile(t, p, strings.ReplaceAll(s, "api: anthropic-messages", "api: openai-responses"))
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if r := dshPiProviders(t, web)["magpie-anthropic"]; r.API != "openai-responses" || r.BaseURL != gatewayV1() {
+		t.Fatalf("the API set in dsh: %+v", r)
+	}
+	seen, at := 0, t.TempDir()
+	if err := edit.Filtered(func(p string, data []byte) []byte {
+		var r dshPiRoute
+		switch filepath.Base(p) {
+		case "cordis.patch.yml":
+			writeFile(t, filepath.Join(at, "list.yml"), string(data))
+			r = dshPiProviders(t, filepath.Join(at, "list.yml"))["magpie-anthropic"]
+		case "settings.yaml":
+			writeFile(t, filepath.Join(at, "settings.yaml"), string(data))
+			r = dshSettingsRoutes(t, at)["magpie-anthropic"]
+		default:
+			return data
+		}
+		if r.API == "anthropic-messages" {
+			seen++
+			if r.BaseURL != gateway.URL() {
+				t.Errorf("%s: Messages at %s", filepath.Base(p), r.BaseURL)
+			}
+		}
+		return data
+	}, func() error { return a.Field("protocol").Set("anthropic-messages") }); err != nil {
+		t.Fatal(err)
+	}
+	if seen < 2 {
+		t.Errorf("the pick took over in %d files, want the list and settings.yaml", seen)
 	}
 }

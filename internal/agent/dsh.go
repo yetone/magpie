@@ -319,7 +319,7 @@ func dshOn(at place, dir, list string, fresh, lead func() string) *Agent {
 		}},
 	}
 	// which API magpie's models are asked on (dshProtocolField)
-	a.Fields = append(a.Fields, dshProtocolField(at, dir, modern, a.Sync))
+	a.Fields = append(a.Fields, dshProtocolField(at, dir, gw, modern, a.Sync))
 	if genBase(list) == "dsh" {
 		a.Fields = append(a.Fields, dshCompactField(func() bool { return !at.cold && joined() }, list))
 	}
