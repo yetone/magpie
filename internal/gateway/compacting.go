@@ -81,6 +81,18 @@ func leads(text, p string) bool {
 	return i >= 0 && i <= compactLead
 }
 
+// asksSummary reports whether text, of a user message, is an agent's ask to
+// compact its conversation (compactAsks).
+func asksSummary(text string) bool {
+	for _, a := range compactAsks {
+		if a.opens == "" && leads(text, a.ask) ||
+			a.opens != "" && strings.HasPrefix(strings.TrimSpace(text), a.opens) && strings.Contains(text, a.ask) {
+			return true
+		}
+	}
+	return false
+}
+
 // compacting reports whether req is an agent compacting its conversation.
 func compacting(req *Request) bool {
 	if req == nil {
@@ -100,11 +112,8 @@ func compacting(req *Request) bool {
 			if p.Kind != Text {
 				continue
 			}
-			for _, a := range compactAsks {
-				if a.opens == "" && leads(p.Text, a.ask) ||
-					a.opens != "" && strings.HasPrefix(strings.TrimSpace(p.Text), a.opens) && strings.Contains(p.Text, a.ask) {
-					return true
-				}
+			if asksSummary(p.Text) {
+				return true
 			}
 		}
 		break

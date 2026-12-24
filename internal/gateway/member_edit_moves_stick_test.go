@@ -131,6 +131,27 @@ func TestEditedMembersTakeTheConversationAtItsNextTurn(t *testing.T) {
 		talk.want(t, "a a a a b b")
 	})
 
+	// a turn cut short is over: what the user says next, sent in one
+	// message with the tool's result, goes by the edit
+	for _, c := range []struct{ name, beside string }{
+		{"stopped with Esc", `{"type":"text","text":"[Request interrupted by user for tool use]"},{"type":"text","text":"go on"}`},
+		{"broken off by a restart", `{"type":"text","text":"continue"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			talk := talkOn(t)
+			g := provider.Group{ID: "ed", Name: "ED", Members: []string{pa, pb}, Routing: provider.Ordered}
+			saveG(t, g)
+			talk.turn(t, "group/ed")
+			talk.tool(t, "group/ed")
+			g.Members = []string{pb, pa}
+			saveG(t, g)
+			talk.restart(t)
+			talk.tool(t, "group/ed", c.beside)
+			talk.tool(t, "group/ed")
+			talk.want(t, "a a b b")
+		})
+	}
+
 	// the first member rests: the conversation is answered by the next one
 	// and goes to the first at the turn it is back
 	t.Run("in order, the new first one rests", func(t *testing.T) {
@@ -268,16 +289,17 @@ func talkOn(t *testing.T) *talk {
 }
 
 // turn is the user saying the next thing, tool the agent going on with
-// the turn it is in.
+// the turn it is in, beside what else is in the message of its result.
 func (k *talk) turn(t *testing.T, model string) {
 	t.Helper()
 	k.ask(t, model, `{"role":"user","content":"and more"}`, `{"role":"assistant","content":"done"}`)
 }
 
-func (k *talk) tool(t *testing.T, model string) {
+func (k *talk) tool(t *testing.T, model string, beside ...string) {
 	t.Helper()
 	id := fmt.Sprintf("toolu_%d", k.n)
-	k.ask(t, model, `{"role":"user","content":[{"type":"tool_result","tool_use_id":"`+id+`","content":"ok"}]}`,
+	parts := append([]string{`{"type":"tool_result","tool_use_id":"` + id + `","content":"ok"}`}, beside...)
+	k.ask(t, model, `{"role":"user","content":[`+strings.Join(parts, ",")+`]}`,
 		`{"role":"assistant","content":[{"type":"tool_use","id":"`+id+`","name":"Bash","input":{"command":"ls"}}]}`)
 }
 

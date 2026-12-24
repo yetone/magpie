@@ -742,11 +742,100 @@ func (f *turnFold) add(n int, m Message) {
 	from := 0
 	for i, p := range m.Parts {
 		if p.opens && i > from {
-			read(Message{Role: m.Role, Parts: m.Parts[from:i]}, turnAt{n, from})
+			readBoth(read, m, n, from, i)
 			from = i
 		}
 	}
-	read(Message{Role: m.Role, Parts: m.Parts[from:]}, turnAt{n, from})
+	readBoth(read, m, n, from, len(m.Parts))
+}
+
+// readBoth reads m's parts from from to end, one message as the agent had it:
+// as two when the user's next message is in it, after tool results
+// (nextSaid).
+func readBoth(read func(Message, turnAt), m Message, n, from, end int) {
+	if i := nextSaid(m.Parts[from:end]); i > 0 {
+		read(Message{Role: m.Role, Parts: m.Parts[from : from+i]}, turnAt{n, from})
+		from += i
+	}
+	read(Message{Role: m.Role, Parts: m.Parts[from:end]}, turnAt{n, from})
+}
+
+// interruptedNote heads what Claude Code tells its model of a turn the
+// user stopped: "[Request interrupted by user]", "[Request interrupted by
+// user for tool use]".
+const interruptedNote = "[Request interrupted by user"
+
+// nextSaid is where in parts, one user message, the user's next message
+// begins after tool results, 0 when they hold none. Claude Code sends the
+// two as one when the turn before was cut short: stopped with Esc while a
+// tool ran, or broken off by an error (magpie restarted, a lost
+// connection) once the tool had answered. Read as tool results alone, that
+// next turn was the old one going on: it stayed on the model the group had
+// before it was edited, its rules never asked (missdeerme on X).
+//
+// Words after the note of an interruption are the user's. Without one, only
+// a text that can't be the agent's is: Claude Code puts its own notices,
+// a skill's text and a message sent mid-turn beside results too
+// (besideResults), and a turn is not to begin in the middle of one.
+func nextSaid(parts []Part) int {
+	last := -1
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].Kind == ToolResult {
+			last = i
+			break
+		}
+	}
+	if last < 0 || last == len(parts)-1 {
+		return 0
+	}
+	at, stopped, said := 0, false, false
+	for i := last + 1; i < len(parts); i++ {
+		switch p := parts[i]; p.Kind {
+		case Image, File:
+			// a picture of the user's, if words of theirs come with it
+			at = cmp.Or(at, i)
+		case Text:
+			t := strings.TrimSpace(p.Text)
+			switch {
+			case strings.HasPrefix(t, interruptedNote):
+				at, stopped, said = 0, true, false
+			case t == "" || t[0] == '<' || agentNotice(t) || midTurnHead.MatchString(t):
+			case stopped || !besideResults(t):
+				at, said = cmp.Or(at, i), true
+			}
+		}
+	}
+	if !said {
+		return 0
+	}
+	return at
+}
+
+// notesBeside are how the texts Claude Code puts beside tool results
+// begin, besides the notices agentNotice knows: a sub-agent's or another
+// session's message, its asks to go on after a reply cut short, a skill
+// loaded before, what a fork is asked.
+var notesBeside = []string{
+	"The coordinator sent a message", "Another Claude session sent a message",
+	"The previous response ", "Your previous response ", "Your response above ",
+	"Your claude.ai usage limit ", "Skill /", "Tool loaded.", "Caveat: ",
+	"Describe your ", "Stop hook feedback:", "Continue from where you left off.",
+}
+
+// besideResults says text, beside tool results and with no note of an
+// interruption before it, may be the agent's: a note in brackets, a skill's
+// or an instruction's heading, one of notesBeside, or an ask for a summary
+// of the conversation. In doubt it is, and the turn goes on as it did.
+func besideResults(text string) bool {
+	if text[0] == '[' || text[0] == '#' {
+		return true
+	}
+	for _, lead := range notesBeside {
+		if strings.HasPrefix(text, lead) {
+			return true
+		}
+	}
+	return asksSummary(text)
 }
 
 // opened is the user message a turn began with, by where it did.
