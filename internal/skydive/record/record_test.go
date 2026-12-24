@@ -58,7 +58,7 @@ func TestPlain(t *testing.T) {
 		{"HTTP 429: at 12:30 again, 5/10 used", "HTTP 429: at 12:30 again, 5/10 used"},
 		{"session sess_9fK2mQ7xW1zR4tB8 not found, internationalization_error", "session (id) not found, internationalization_error"},
 		{"key sk-" + "proj-Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St90 is wrong", ""}, // made up, and in two for GitHub's push protection
-		{"DB_PASSWORD=Ab12Cd34ef is wrong", ""}, // too short to be an id
+		{"DB_PASSWORD=Ab12Cd34ef is wrong", ""},                                    // too short to be an id
 		{strings.Repeat("long ", 100), strings.Repeat("long ", 60) + "…"},
 		{"two\nlines\t here", "two lines here"},
 	} {
