@@ -793,9 +793,12 @@ func eachMemberAt(obj []byte, f func(k0, k1, v0, v1 int) bool) {
 	}
 }
 
-// eachElement calls f with each element of arr, a valid JSON array, until
-// f returns false.
+// eachElement calls f with each element of arr, valid JSON, until f
+// returns false; with nothing for a value that isn't an array.
 func eachElement(arr []byte, f func(el []byte) bool) {
+	if len(arr) == 0 || arr[0] != '[' {
+		return
+	}
 	i := skipJSONSpace(arr, 1)
 	if arr[i] == ']' {
 		return

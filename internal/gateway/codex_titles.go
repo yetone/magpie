@@ -343,7 +343,7 @@ func codexSideBody(body []byte, keep string) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	offered := false
@@ -351,7 +351,7 @@ func codexSideBody(body []byte, keep string) []byte {
 	have := map[string]bool{}
 	take := func(raw json.RawMessage) {
 		var all []json.RawMessage
-		if json.Unmarshal(raw, &all) != nil {
+		if decodePart(raw, &all, shareRaw) != nil {
 			return
 		}
 		for _, t := range all {
@@ -361,7 +361,7 @@ func codexSideBody(body []byte, keep string) []byte {
 				Name  string            `json:"name"`
 				Tools []json.RawMessage `json:"tools"`
 			}
-			if keep == "" || json.Unmarshal(t, &tool) != nil {
+			if keep == "" || decodePart(t, &tool, shareRaw) != nil {
 				continue
 			}
 			nested := []json.RawMessage{t}
@@ -376,7 +376,7 @@ func codexSideBody(body []byte, keep string) []byte {
 					Type string `json:"type"`
 					Name string `json:"name"`
 				}
-				if json.Unmarshal(n, &fn) == nil && fn.Type == "function" && fn.Name == keep && !have[fn.Name] {
+				if decodePart(n, &fn, shareRaw) == nil && fn.Type == "function" && fn.Name == keep && !have[fn.Name] {
 					have[fn.Name] = true
 					kept = append(kept, n)
 				}
@@ -388,14 +388,14 @@ func codexSideBody(body []byte, keep string) []byte {
 	}
 	if raw, ok := q["input"]; ok {
 		var items []json.RawMessage
-		if json.Unmarshal(raw, &items) == nil {
+		if decodePart(raw, &items, shareRaw) == nil {
 			out := make([]json.RawMessage, 0, len(items))
 			for _, it := range items {
 				var item struct {
 					Type  string          `json:"type"`
 					Tools json.RawMessage `json:"tools"`
 				}
-				if json.Unmarshal(it, &item) == nil && item.Type == additionalToolsItem {
+				if decodePart(it, &item, shareRaw) == nil && item.Type == additionalToolsItem {
 					offered = true
 					take(item.Tools)
 					continue
@@ -838,23 +838,31 @@ func predictionWantsObject(body []byte) bool {
 		} `json:"text"`
 		Input json.RawMessage `json:"input"`
 	}
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return true
 	}
 	if _, ok := q.Text.Format.Schema.Properties["suggestion"]; ok {
 		return true
 	}
-	var items []map[string]any
-	if json.Unmarshal(q.Input, &items) != nil {
+	var items []json.RawMessage
+	objects := decodePart(q.Input, &items, shareRaw) == nil
+	for _, it := range items {
+		objects = objects && (it[0] == '{' || it[0] == 'n')
+	}
+	if !objects {
 		var one string
 		if json.Unmarshal(q.Input, &one) == nil {
 			return strings.Contains(one, `"suggestion"`)
 		}
 		return true
 	}
-	for i := len(items) - 1; i >= 0; i-- {
-		typ, _ := items[i]["type"].(string)
-		role, text := itemText(items[i])
+	for _, raw := range slices.Backward(items) {
+		var it map[string]any
+		if json.Unmarshal(raw, &it) != nil {
+			return true
+		}
+		typ, _ := it["type"].(string)
+		role, text := itemText(it)
 		if (typ != "" && typ != "message") || (role != "user" && role != "developer" && role != "system") {
 			break
 		}
@@ -1206,7 +1214,7 @@ func titleShapeOf(body []byte) titleShape {
 			} `json:"format"`
 		} `json:"text"`
 	}
-	json.Unmarshal(body, &q)
+	decodeJSONView(body, &q)
 	return q.Text.Format.Schema
 }
 

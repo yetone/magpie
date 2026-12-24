@@ -22,6 +22,7 @@ type tidy struct {
 	html    bool
 	escaped bool   // text met a character that isn't written as it is
 	kept    []byte // members put aside while an object is put in order
+	bare    bool   // null members, empty lists, annotations and logprobs are left out, at any depth
 }
 
 // tidyMember is a member of an object as it was written: its key, quoted,
@@ -115,7 +116,7 @@ func (t *tidy) object(dst, src []byte, i, depth int, top *tidyTop) ([]byte, int,
 				return dst, i, false
 			}
 			i = skipJSONSpace(src, i+1)
-			if top != nil && top.takes(m.key(dst, escaped)) {
+			if (top != nil || t.bare) && t.leaves(top, m.key(dst, escaped)) {
 				to, ok := validJSONValue(src, i, depth+1)
 				if !ok {
 					return dst, i, false
@@ -131,6 +132,7 @@ func (t *tidy) object(dst, src []byte, i, depth int, top *tidyTop) ([]byte, int,
 				}
 				m.end = len(dst)
 				ms = append(ms, m)
+				ordered = ordered && !(t.bare && m.empty(dst))
 			}
 			if i = skipJSONSpace(src, i); i >= len(src) {
 				return dst, i, false
@@ -163,6 +165,19 @@ func (t *tidy) object(dst, src []byte, i, depth int, top *tidyTop) ([]byte, int,
 	return append(dst, '}'), i, true
 }
 
+// leaves is whether the member key of an object is left out of it, whatever
+// it holds: top puts it in itself or drops it, or it is one of those a bare
+// value has none of.
+func (t *tidy) leaves(top *tidyTop, key []byte) bool {
+	return top != nil && top.takes(key) || t.bare && (string(key) == "annotations" || string(key) == "logprobs")
+}
+
+// empty is whether m holds null or an empty list.
+func (m tidyMember) empty(dst []byte) bool {
+	v := dst[m.colon+1 : m.end]
+	return string(v) == "null" || string(v) == "[]"
+}
+
 // after is whether m's key comes after that of the last of ms.
 func (m tidyMember) after(dst []byte, ms []tidyMember, escaped bool) bool {
 	return len(ms) == 0 || bytes.Compare(ms[len(ms)-1].key(dst, escaped), m.key(dst, escaped)) < 0
@@ -178,10 +193,16 @@ func (t *tidy) order(dst []byte, from int, ms []tidyMember, escaped bool) []byte
 		if i+1 < len(ms) && bytes.Equal(m.key(dst, escaped), ms[i+1].key(dst, escaped)) {
 			continue
 		}
+		if t.bare && m.empty(dst) {
+			continue // only now: it takes an earlier one of its key with it
+		}
 		if ms[n] = m; m.end-m.at > ms[large].end-ms[large].at {
 			large = n
 		}
 		n++
+	}
+	if n == 0 {
+		return dst[:from]
 	}
 	ms = ms[:n]
 	big := ms[large]

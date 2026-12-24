@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -55,7 +54,7 @@ func compactKey(body []byte) string {
 		Model string `json:"model"`
 		Key   string `json:"prompt_cache_key"`
 	}
-	if json.Unmarshal(body, &q) != nil || q.Key == "" {
+	if decodeJSONView(body, &q) != nil || q.Key == "" {
 		return ""
 	}
 	return q.Model + "\x00" + q.Key

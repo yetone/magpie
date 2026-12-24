@@ -758,19 +758,19 @@ func geminiBodySignatures(body []byte, by string, keep bool) []byte {
 	}
 	var q map[string]json.RawMessage
 	var contents []map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil || json.Unmarshal(q["contents"], &contents) != nil {
+	if decodeJSONView(body, &q) != nil || decodePart(q["contents"], &contents, shareRaw) != nil {
 		return body
 	}
 	changed := false
 	for _, c := range contents {
 		var parts []map[string]json.RawMessage
-		if json.Unmarshal(c["parts"], &parts) != nil {
+		if decodePart(c["parts"], &parts, shareRaw) != nil {
 			continue
 		}
 		edited := false
 		for _, p := range parts {
 			var sig string
-			if json.Unmarshal(p["thoughtSignature"], &sig) != nil || sig == "" || sig == skipSignature {
+			if decodePart(p["thoughtSignature"], &sig, shareRaw) != nil || sig == "" || sig == skipSignature {
 				continue
 			}
 			if keep && !foreignSignature(sig, by) {

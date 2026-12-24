@@ -800,11 +800,11 @@ func sealedAgentItem(raw []byte) bool {
 // nothing to do. An item whose header says neither is taken as a task.
 func withoutSealedMessages(body []byte) ([]byte, bool) {
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body, false
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body, false
 	}
 	changed := false
@@ -2372,15 +2372,18 @@ var agentMessageRefused = lazyre.New(`(?i)unsupported input item\s*:?\s*["']?age
 // the model can read, is turned into a message.
 func withoutAgentMessages(body []byte) ([]byte, bool) {
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body, false
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body, false
 	}
 	changed := false
 	for i, raw := range items {
+		if !bodyHas(raw, "agent_message") && !mayEscapeASCII(raw) {
+			continue
+		}
 		var item map[string]any
 		if json.Unmarshal(raw, &item) != nil {
 			continue
@@ -2463,11 +2466,11 @@ func agentMessageAsUser(item map[string]any) (map[string]any, bool) {
 // the turn keeps what came before.
 func withoutItem(body []byte, id string) ([]byte, bool) {
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return nil, false
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return nil, false
 	}
 	kept, found := items[:0:0], false
@@ -2477,7 +2480,7 @@ func withoutItem(body []byte, id string) ([]byte, bool) {
 			Type      string `json:"type"`
 			Encrypted string `json:"encrypted_content"`
 		}
-		if json.Unmarshal(it, &t) == nil && t.ID == id {
+		if decodePart(it, &t, shareRaw) == nil && t.ID == id {
 			found = true
 			if t.Type == "compaction" {
 				if msg, ours := codexsummary.Message(t.Encrypted); ours && msg != nil {
@@ -3316,7 +3319,7 @@ func codexInputAs(body []byte, magpieModel, native bool) (_ []byte, compact bool
 		return body, false
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body, false
 	}
 	var items []map[string]any
@@ -3586,15 +3589,15 @@ func withoutBareReasoning(body []byte) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	var store bool
-	if json.Unmarshal(q["store"], &store) == nil && store {
+	if decodePart(q["store"], &store, shareRaw) == nil && store {
 		return body
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body
 	}
 	kept := items[:0:0]
@@ -3603,7 +3606,7 @@ func withoutBareReasoning(body []byte) []byte {
 			Type string `json:"type"`
 			Enc  string `json:"encrypted_content"`
 		}
-		if json.Unmarshal(it, &t) == nil && t.Type == "reasoning" && t.Enc == "" {
+		if decodePart(it, &t, shareRaw) == nil && t.Type == "reasoning" && t.Enc == "" {
 			continue
 		}
 		kept = append(kept, it)
@@ -3740,11 +3743,11 @@ func withoutReasoningText(body []byte) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body
 	}
 	kept := items[:0:0]
@@ -3753,7 +3756,7 @@ func withoutReasoningText(body []byte) []byte {
 			Type    string            `json:"type"`
 			Content []json.RawMessage `json:"content"`
 		}
-		if json.Unmarshal(it, &t) == nil && t.Type == "reasoning" && len(t.Content) > 0 {
+		if decodePart(it, &t, shareRaw) == nil && t.Type == "reasoning" && len(t.Content) > 0 {
 			continue
 		}
 		kept = append(kept, it)
@@ -3911,22 +3914,22 @@ func callItemIDs(body []byte) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body
 	}
 	changed := false
 	for i, raw := range items {
 		var it map[string]json.RawMessage
 		var typ, id string
-		if json.Unmarshal(raw, &it) != nil || json.Unmarshal(it["type"], &typ) != nil {
+		if decodePart(raw, &it, shareRaw) != nil || decodePart(it["type"], &typ, shareRaw) != nil {
 			continue
 		}
 		prefix := openaiItemPrefix[typ]
-		if prefix == "" || json.Unmarshal(it["id"], &id) != nil || id == "" || strings.HasPrefix(id, prefix) {
+		if prefix == "" || decodePart(it["id"], &id, shareRaw) != nil || id == "" || strings.HasPrefix(id, prefix) {
 			continue
 		}
 		if _, rest, ok := strings.Cut(id, "_"); ok && rest != "" {
@@ -4111,11 +4114,11 @@ func plainItemIDs(body []byte) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body
 	}
 	changed := false
@@ -4123,7 +4126,7 @@ func plainItemIDs(body []byte) []byte {
 	for _, raw := range items {
 		var it map[string]json.RawMessage
 		var typ, id string
-		if json.Unmarshal(raw, &it) != nil || json.Unmarshal(it["id"], &id) != nil || id == "" ||
+		if decodePart(raw, &it, shareRaw) != nil || decodePart(it["id"], &id, shareRaw) != nil || id == "" ||
 			len(id) <= itemIDCap && safeIDChars.MatchString(id) {
 			kept = append(kept, raw)
 			continue
@@ -4131,7 +4134,7 @@ func plainItemIDs(body []byte) []byte {
 		changed = true
 		// another vendor's reasoning goes; the vendor's own, only too
 		// long, stays with its seal
-		if json.Unmarshal(it["type"], &typ) == nil && typ == "reasoning" && !safeIDChars.MatchString(id) {
+		if decodePart(it["type"], &typ, shareRaw) == nil && typ == "reasoning" && !safeIDChars.MatchString(id) {
 			continue
 		}
 		switch {
@@ -4174,18 +4177,18 @@ func boundCallIDs(body []byte) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body
 	}
 	changed := false
 	for i, raw := range items {
 		var it map[string]json.RawMessage
 		var id string
-		if json.Unmarshal(raw, &it) != nil || json.Unmarshal(it["call_id"], &id) != nil {
+		if decodePart(raw, &it, shareRaw) != nil || decodePart(it["call_id"], &id, shareRaw) != nil {
 			continue
 		}
 		b := provider.BoundCallID(id)
@@ -4416,11 +4419,11 @@ func developerItemsAsSystem(body []byte) []byte {
 		return body
 	}
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return body
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(q["input"], &items) != nil {
+	if decodePart(q["input"], &items, shareRaw) != nil {
 		return body
 	}
 	changed := false
@@ -4922,7 +4925,7 @@ func compactFailure(body []byte, rec *recorder) (who, msg string) {
 // compactItems is a summary request and its input's items.
 func compactItems(body []byte) (map[string]json.RawMessage, []map[string]any) {
 	var q map[string]json.RawMessage
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return nil, nil
 	}
 	var items []map[string]any

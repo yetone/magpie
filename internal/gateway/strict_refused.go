@@ -17,6 +17,24 @@ import (
 // with strict left out of its tools, and so from then on; one that takes
 // it still gets it as sent.
 
+// toolsNumbered is a request's tools with the numbers in them as written,
+// nil when it has no list of them. The conversation beside them is left as
+// bytes.
+func toolsNumbered(body []byte) []any {
+	raw, found, ok := topMember(body, "tools")
+	if !ok || !found {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return nil
+	}
+	tools, _ := v.([]any)
+	return tools
+}
+
 // toolStrictRefusal is an upstream refusing the strict field of a request's
 // tools: the field's path (tools[0].function.strict, tools.0.strict, a
 // segment in between as a relay may mask it) said unsupported, unknown or
@@ -36,21 +54,11 @@ func withoutToolStrict(proto provider.Protocol, body []byte) ([]byte, bool) {
 	if (proto != provider.Chat && proto != provider.Responses) || !bodyHas(body, `"strict"`) {
 		return body, false
 	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var m map[string]any
-	if dec.Decode(&m) != nil || m == nil {
-		return body, false
-	}
-	tools, _ := m["tools"].([]any)
+	tools := toolsNumbered(body)
 	if !dropToolStrict(proto, tools) {
 		return body, false
 	}
-	out, err := marshalPlain(m)
-	if err != nil {
-		return body, false
-	}
-	return out, true
+	return withFieldsSet(body, map[string]any{"tools": tools})
 }
 
 // dropToolStrict deletes strict from the function tools among tools and

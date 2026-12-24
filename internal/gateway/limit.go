@@ -38,12 +38,12 @@ func tokenFloor(msg []byte) int {
 // much already, so the error was about something else.
 func withTokenFloor(body []byte, floor int) ([]byte, bool) {
 	var q map[string]json.RawMessage
-	if floor <= 0 || json.Unmarshal(body, &q) != nil {
+	if floor <= 0 || decodeJSONView(body, &q) != nil {
 		return nil, false
 	}
 	raise := func(m map[string]json.RawMessage, key string) bool {
 		var n int
-		if json.Unmarshal(m[key], &n) != nil || n >= floor {
+		if decodePart(m[key], &n, shareRaw) != nil || n >= floor {
 			return false
 		}
 		m[key], _ = json.Marshal(floor)
@@ -54,7 +54,7 @@ func withTokenFloor(body []byte, floor int) ([]byte, bool) {
 		raised = raise(q, k) || raised
 	}
 	var gc map[string]json.RawMessage // Gemini's
-	if json.Unmarshal(q["generationConfig"], &gc) == nil && raise(gc, "maxOutputTokens") {
+	if decodePart(q["generationConfig"], &gc, shareRaw) == nil && raise(gc, "maxOutputTokens") {
 		q["generationConfig"], _ = json.Marshal(gc)
 		raised = true
 	}

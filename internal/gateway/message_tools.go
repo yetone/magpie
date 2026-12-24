@@ -49,7 +49,7 @@ func liftMessageTools(body []byte) []byte {
 		Messages []json.RawMessage `json:"messages"`
 		Tools    []json.RawMessage `json:"tools"`
 	}
-	if json.Unmarshal(body, &v) != nil {
+	if decodeJSONView(body, &v) != nil {
 		return body
 	}
 	have := map[string]bool{}
@@ -79,7 +79,7 @@ func liftMessageTools(body []byte) []byte {
 			continue
 		}
 		var mm map[string]json.RawMessage
-		if json.Unmarshal(raw, &mm) != nil {
+		if decodePart(raw, &mm, shareRaw) != nil {
 			msgs = append(msgs, raw)
 			continue
 		}

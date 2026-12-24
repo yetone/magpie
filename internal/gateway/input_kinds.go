@@ -31,13 +31,13 @@ func hasOtherItem(body []byte) bool {
 	var q struct {
 		Input json.RawMessage `json:"input"`
 	}
-	if json.Unmarshal(body, &q) != nil {
+	if decodeJSONView(body, &q) != nil {
 		return false
 	}
 	var items []struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(q.Input, &items) != nil {
+	if decodePart(q.Input, &items, shareRaw) != nil {
 		return false
 	}
 	for _, it := range items {

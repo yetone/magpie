@@ -38,7 +38,7 @@ func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream st
 	}
 	var top map[string]json.RawMessage
 	var list []map[string]json.RawMessage
-	if json.Unmarshal(body, &top) != nil || json.Unmarshal([]byte(tools.Raw), &list) != nil {
+	if decodeJSONView(body, &top) != nil || decodePart([]byte(tools.Raw), &list, shareRaw) != nil {
 		return body
 	}
 	claude := anthropicModel.MatchString(upstream)
@@ -47,12 +47,12 @@ func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream st
 	kept := list[:0]
 	for _, t := range list {
 		var typ, model string
-		json.Unmarshal(t["type"], &typ)
+		decodePart(t["type"], &typ, shareRaw)
 		if !strings.HasPrefix(typ, "advisor_") {
 			kept = append(kept, t)
 			continue
 		}
-		json.Unmarshal(t["model"], &model)
+		decodePart(t["model"], &model, shareRaw)
 		id := advisorNamed(r, model)
 		name, ok := advisorModel(p, id, wires)
 		if ok && allowed != nil && !allowed(advisorKeyModel(id)) {
@@ -60,7 +60,7 @@ func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream st
 		}
 		if !claude || !ok {
 			var n string
-			json.Unmarshal(t["name"], &n)
+			decodePart(t["name"], &n, shareRaw)
 			gone[n] = true
 			changed = true
 			continue

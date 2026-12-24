@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"bytes"
-	"encoding/json"
 	"regexp"
 	"sync"
 	"sync/atomic"
@@ -165,17 +164,11 @@ func withHistoryTools(proto provider.Protocol, body []byte) ([]byte, []string, b
 	if proto != provider.Chat && proto != provider.Responses && proto != provider.Anthropic {
 		return body, nil, false
 	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var m map[string]any
-	if dec.Decode(&m) != nil || m == nil {
-		return body, nil, false
-	}
-	tools, _ := m["tools"].([]any)
+	tools := toolsNumbered(body)
 	declared := map[string]bool{}
 	declaredNames(proto, tools, declared)
 	var add []string
-	for _, n := range calledNames(proto, m) {
+	for _, n := range calledNames(proto, body) {
 		if !declared[n] && (proto != provider.Anthropic || anthropicToolName.MatchString(n)) {
 			declared[n] = true
 			add = append(add, n)
@@ -188,18 +181,16 @@ func withHistoryTools(proto provider.Protocol, body []byte) ([]byte, []string, b
 	for _, n := range add {
 		tools = append(tools, stubTool(proto, n))
 	}
-	m["tools"] = tools
-	if toolless {
-		if _, set := m["tool_choice"]; !set {
-			if proto == provider.Anthropic {
-				m["tool_choice"] = map[string]any{"type": "none"}
-			} else {
-				m["tool_choice"] = "none"
-			}
+	set := map[string]any{"tools": tools}
+	if toolless && !topGet(body, "tool_choice").Exists() {
+		if proto == provider.Anthropic {
+			set["tool_choice"] = map[string]any{"type": "none"}
+		} else {
+			set["tool_choice"] = "none"
 		}
 	}
-	out, err := marshalPlain(m)
-	if err != nil {
+	out, ok := withFieldsSet(body, set)
+	if !ok {
 		return body, nil, false
 	}
 	return out, add, toolless
@@ -234,57 +225,62 @@ func declaredNames(proto provider.Protocol, tools []any, into map[string]bool) {
 // calledNames is the names of the functions m's history calls, in order,
 // each once. A Responses call under a namespace is the namespace's, which
 // declares its own tools, and is left to it.
-func calledNames(proto provider.Protocol, m map[string]any) []string {
+func calledNames(proto provider.Protocol, body []byte) []string {
 	var names []string
 	seen := map[string]bool{}
-	add := func(n string) {
-		if n != "" && !seen[n] {
+	add := func(raw []byte) {
+		if name, ok := stringBytes(raw); ok && len(name) > 0 && !seen[string(name)] {
+			n := string(name)
 			seen[n] = true
 			names = append(names, n)
 		}
 	}
+	is := func(raw []byte, want string) bool {
+		s, ok := stringBytes(raw)
+		return ok && string(s) == want
+	}
 	switch proto {
 	case provider.Chat:
-		msgs, _ := m["messages"].([]any)
-		for _, x := range msgs {
-			msg, _ := x.(map[string]any)
-			calls, _ := msg["tool_calls"].([]any)
-			for _, c := range calls {
-				cm, _ := c.(map[string]any)
-				if fn, _ := cm["function"].(map[string]any); fn != nil {
-					n, _ := fn["name"].(string)
-					add(n)
+		msgs, _, _ := topMember(body, "messages")
+		eachObject(msgs, func(msg []byte) {
+			eachObject(memberOrNil(msg, "tool_calls"), func(c []byte) {
+				if fn := memberOrNil(c, "function"); len(fn) > 0 && fn[0] == '{' {
+					add(memberOrNil(fn, "name"))
 				}
-			}
-		}
+			})
+		})
 	case provider.Responses:
-		items, _ := m["input"].([]any)
-		for _, x := range items {
-			it, _ := x.(map[string]any)
-			if it == nil || it["type"] != "function_call" {
-				continue
+		items, _, _ := topMember(body, "input")
+		eachObject(items, func(it []byte) {
+			if !is(memberOrNil(it, "type"), "function_call") {
+				return
 			}
-			if ns, _ := it["namespace"].(string); ns != "" {
-				continue
+			if ns, ok := stringBytes(memberOrNil(it, "namespace")); ok && len(ns) > 0 {
+				return
 			}
-			n, _ := it["name"].(string)
-			add(n)
-		}
+			add(memberOrNil(it, "name"))
+		})
 	case provider.Anthropic:
-		msgs, _ := m["messages"].([]any)
-		for _, x := range msgs {
-			msg, _ := x.(map[string]any)
-			blocks, _ := msg["content"].([]any)
-			for _, c := range blocks {
-				cb, _ := c.(map[string]any)
-				if cb != nil && cb["type"] == "tool_use" {
-					n, _ := cb["name"].(string)
-					add(n)
+		msgs, _, _ := topMember(body, "messages")
+		eachObject(msgs, func(msg []byte) {
+			eachObject(memberOrNil(msg, "content"), func(b []byte) {
+				if is(memberOrNil(b, "type"), "tool_use") {
+					add(memberOrNil(b, "name"))
 				}
-			}
-		}
+			})
+		})
 	}
 	return names
+}
+
+// eachObject calls f with each object in arr, valid JSON.
+func eachObject(arr []byte, f func(obj []byte)) {
+	eachElement(arr, func(el []byte) bool {
+		if el[0] == '{' {
+			f(el)
+		}
+		return true
+	})
 }
 
 // stubTool is a function tool named n that takes any object, as proto

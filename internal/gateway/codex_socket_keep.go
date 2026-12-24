@@ -287,15 +287,17 @@ type codexTurnShape struct {
 // from: one whose input isn't a list of items, or that names a previous
 // response itself.
 func codexShape(body []byte) (*codexTurnShape, bool) {
+	// what is kept past the turn is copied (fields) or a digest (sums); the
+	// items are body's own bytes, as long as the turn
 	var top map[string]json.RawMessage
-	if json.Unmarshal(body, &top) != nil {
+	if decodeJSONView(body, &top) != nil {
 		return nil, false
 	}
 	if _, ok := top["previous_response_id"]; ok {
 		return nil, false
 	}
 	var input []json.RawMessage
-	if json.Unmarshal(top["input"], &input) != nil {
+	if decodePart(top["input"], &input, shareRaw) != nil {
 		return nil, false
 	}
 	s := &codexTurnShape{fields: map[string]string{}, input: input, sums: make([]itemSum, len(input))}
@@ -310,14 +312,11 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 		case "input", "client_metadata", "stream_options", "max_output_tokens":
 			continue
 		}
-		var b bytes.Buffer
-		if json.Compact(&b, v) != nil {
-			return nil, false
-		}
-		s.fields[k] = b.String()
+		s.fields[k] = string(appendCompactJSON(make([]byte, 0, len(v)), v, false))
 	}
+	d := itemDigest{t: tidy{html: true, bare: true}}
 	for i, it := range input {
-		sum, ok := codexSocketItem(it)
+		sum, ok := d.sum(it)
 		if !ok {
 			return nil, false
 		}
@@ -334,46 +333,36 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 // them). Only the comparison copy drops these; ordinary metadata, text,
 // arguments, call_id and encrypted_content stay strictly compared.
 func codexSocketItem(raw []byte) (itemSum, bool) {
-	var v any
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	if d.Decode(&v) != nil {
-		return itemSum{}, false
-	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return itemSum{}, false
-	}
-	delete(m, "id")
-	delete(m, "status")
-	delete(m, "internal_chat_message_metadata_passthrough")
-	b, err := json.Marshal(codexSocketItemBare(m))
-	if err != nil {
-		return itemSum{}, false
-	}
-	return sha256.Sum256(b), true
+	d := itemDigest{t: tidy{html: true, bare: true}}
+	return d.sum(raw)
 }
 
-func codexSocketItemBare(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		for k, e := range x {
-			if k == "annotations" || k == "logprobs" || e == nil {
-				delete(x, k)
-				continue
-			}
-			if l, ok := e.([]any); ok && len(l) == 0 {
-				delete(x, k)
-				continue
-			}
-			x[k] = codexSocketItemBare(e)
-		}
-	case []any:
-		for i, e := range x {
-			x[i] = codexSocketItemBare(e)
-		}
+// itemDigest writes one item after another in the same buffer, as decoding
+// it, taking out what codexSocketItem says and encoding it again would.
+// Built as maps to be encoded, a long conversation's items cost every
+// WebSocket turn 18 ms and 11 MB.
+type itemDigest struct {
+	t   tidy
+	buf []byte
+}
+
+var codexItemOwn = tidyTop{drop: []string{"id", "status", "internal_chat_message_metadata_passthrough"}}
+
+func (d *itemDigest) sum(raw []byte) (itemSum, bool) {
+	if !d.write(raw) {
+		return itemSum{}, false
 	}
-	return v
+	return sha256.Sum256(d.buf), true
+}
+
+// write puts raw in d.buf; false for one that isn't an object.
+func (d *itemDigest) write(raw []byte) (ok bool) {
+	i := skipJSONSpace(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return false
+	}
+	d.buf, _, ok = d.t.object(d.buf[:0], raw, i, 0, &codexItemOwn)
+	return ok
 }
 
 // delta is body as its new input after previous_response_id, when s
@@ -756,28 +745,17 @@ type codexItemShape struct {
 // object.
 func codexShapeOf(raw []byte) codexItemShape {
 	sh := codexItemShape{kind: codexItemKind(raw)}
-	var v any
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	if d.Decode(&v) != nil {
+	d := itemDigest{t: tidy{html: true, bare: true}}
+	if !d.write(raw) {
 		return sh
 	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return sh
-	}
-	delete(m, "id")
-	delete(m, "status")
-	delete(m, "internal_chat_message_metadata_passthrough")
-	codexSocketItemBare(m)
-	sh.members = make(map[string]itemSum, len(m))
-	for k, e := range m {
-		b, err := json.Marshal(e)
-		if err != nil {
-			continue
+	sh.members = map[string]itemSum{}
+	eachMember(d.buf, func(k, v []byte) bool {
+		if name, ok := keyName(k); ok {
+			sh.members[string(name)] = sha256.Sum256(v)
 		}
-		sh.members[k] = sha256.Sum256(b)
-	}
+		return true
+	})
 	return sh
 }
 

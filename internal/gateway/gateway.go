@@ -15471,15 +15471,22 @@ func withoutReasoningOff(body []byte) ([]byte, bool) {
 
 // withFields sets top-level fields, keeping every other field as it was.
 func withFields(body []byte, fields map[string]any) []byte {
+	out, _ := withFieldsSet(body, fields)
+	return out
+}
+
+// withFieldsSet is withFields, saying whether it wrote them: body as it was
+// and false when it isn't an object or a field can't be encoded.
+func withFieldsSet(body []byte, fields map[string]any) ([]byte, bool) {
 	top, ok := fieldsSet(fields)
 	if !ok {
-		return body
+		return body, false
 	}
 	out, ok := tidyBody(body, top, false) // <, > and & as the agent wrote them
 	if !ok {
-		return body
+		return body, false
 	}
-	return out
+	return out, true
 }
 
 // asCompletionTokens asks a chat request's reply length as
