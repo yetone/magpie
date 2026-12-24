@@ -139,7 +139,7 @@ func (s *usageSniffer) line(line []byte) {
 	if s.probe != nil && bytes.HasPrefix(line, []byte("event:")) {
 		s.probe.named = true
 	}
-	if rest, ok := bytes.CutPrefix(line, []byte("event:")); ok && lastEvent(string(bytes.TrimSpace(rest))) {
+	if rest, ok := bytes.CutPrefix(line, []byte("event:")); ok && lastEvent(bytesStr(bytes.TrimSpace(rest))) {
 		s.ended = true // the name says so even when the data is too big to read
 		switch string(bytes.TrimSpace(rest)) {
 		case "error", "response.failed":
@@ -156,27 +156,73 @@ func (s *usageSniffer) line(line []byte) {
 			return
 		}
 		first := len(s.data) == 0
+		if first {
+			// most events are one line whole: read where it lies, not
+			// from a copy
+			whole := bytes.TrimSpace(rest)
+			if s.plain(whole) {
+				return
+			}
+			if json.Valid(whole) {
+				s.parse(whole)
+				return
+			}
+		}
 		if !first {
 			s.data = append(s.data, '\n')
 		}
 		s.data = append(s.data, rest...)
 		// Relays also send one JSON event per data line without blank separators.
 		// Parse a complete value now, but keep incomplete multiline JSON.
-		if s.dataWhole(first) {
+		if !first && s.dataWhole() {
 			s.flushEvent()
 		}
 	}
 }
 
-// dataWhole says whether the event's data lines so far are one whole JSON
-// value. A first line is asked as it is. From the second on, json.Valid is
-// asked only once the lines may hold one (jsonEnd): asked on every line, it
-// read an event sent over many lines from its start each time, which on an
-// event of megabytes is quadratic (#5505).
-func (s *usageSniffer) dataWhole(first bool) bool {
-	if first {
-		return json.Valid(bytes.TrimSpace(s.data))
+// plain reads the event b, one of a reply's pieces: a delta of nothing but
+// its place and its text says nothing parse looks for but its number.
+// Hundreds of them are most of a reply. False is an event parse reads.
+func (s *usageSniffer) plain(b []byte) bool {
+	if s.probe != nil {
+		return false
 	}
+	switch s.proto {
+	case provider.Responses, provider.Anthropic:
+	default:
+		return false
+	}
+	var h eventHead
+	if !h.read(b) || h.more {
+		return false
+	}
+	if s.proto == provider.Anthropic {
+		if !h.is("content_block_delta") || len(s.found.pending) > 0 {
+			return false
+		}
+		_, _, ok := h.piece()
+		return ok
+	}
+	typ := h.typed()
+	if !strings.HasPrefix(typ, "response.") || !strings.HasSuffix(typ, ".delta") {
+		return false
+	}
+	if !h.seq.there() {
+		return true
+	}
+	n, ok := h.number(h.seq)
+	if ok && int64(n) >= s.resp.next {
+		s.resp.next = int64(n) + 1
+	}
+	return ok
+}
+
+// dataWhole says whether the event's data lines so far, two or more, are
+// one whole JSON value. json.Valid is asked only once the lines may hold
+// one (jsonEnd): asked on every line, it read an event sent over many
+// lines from its start each time, which on an event of megabytes is
+// quadratic (#5505).
+func (s *usageSniffer) dataWhole() bool {
 	s.end.feed(s.data[s.end.fed:])
 	s.end.fed = len(s.data)
 	if !s.end.may() {

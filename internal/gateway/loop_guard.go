@@ -663,23 +663,29 @@ func eventSays(ev []byte) (think, text, args string, rawArgs bool) {
 	}
 	_, data := eventPartsBytes(ev)
 	raw := trimJSON(data)
-	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
+	var h eventHead
+	read := h.read(raw) // whole and valid: not checked again
+	if !read && (len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw)) {
 		return
 	}
 	var typRaw, deltaRaw, choicesRaw, candRaw []byte
-	eachMember(raw, func(k, v []byte) bool {
-		switch {
-		case keyIs(k, "type"):
-			typRaw = v
-		case keyIs(k, "delta"):
-			deltaRaw = v
-		case keyIs(k, "choices"):
-			choicesRaw = v
-		case keyIs(k, "candidates"):
-			candRaw = v
-		}
-		return true
-	})
+	if read && !h.more {
+		typRaw, deltaRaw = h.raw(h.typ), h.raw(h.delta)
+	} else {
+		eachMember(raw, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
+				typRaw = v
+			case keyIs(k, "delta"):
+				deltaRaw = v
+			case keyIs(k, "choices"):
+				choicesRaw = v
+			case keyIs(k, "candidates"):
+				candRaw = v
+			}
+			return true
+		})
+	}
 	var typ string
 	if len(typRaw) > 0 && typRaw[0] == '"' {
 		typ = sseStr(typRaw)

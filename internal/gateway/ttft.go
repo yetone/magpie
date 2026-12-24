@@ -435,27 +435,33 @@ func timingParts(ev []byte) (content, text, reasoning, hidden bool, said int) {
 		return false, false, false, hidden, 0
 	}
 	raw := trimJSON(data)
-	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
+	var h eventHead
+	read := h.read(raw) // whole and valid: not checked again
+	if !read && (len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw)) {
 		return false, false, false, hidden, 0
 	}
 	var typRaw, deltaRaw, cbRaw, itemRaw, choicesRaw, candRaw []byte
-	eachMember(raw, func(k, v []byte) bool {
-		switch {
-		case keyIs(k, "type"):
-			typRaw = v
-		case keyIs(k, "delta"):
-			deltaRaw = v
-		case keyIs(k, "content_block"):
-			cbRaw = v
-		case keyIs(k, "item"):
-			itemRaw = v
-		case keyIs(k, "choices"):
-			choicesRaw = v
-		case keyIs(k, "candidates"):
-			candRaw = v
-		}
-		return true
-	})
+	if read && !h.more {
+		typRaw, deltaRaw = h.raw(h.typ), h.raw(h.delta)
+	} else {
+		eachMember(raw, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
+				typRaw = v
+			case keyIs(k, "delta"):
+				deltaRaw = v
+			case keyIs(k, "content_block"):
+				cbRaw = v
+			case keyIs(k, "item"):
+				itemRaw = v
+			case keyIs(k, "choices"):
+				choicesRaw = v
+			case keyIs(k, "candidates"):
+				candRaw = v
+			}
+			return true
+		})
+	}
 	var itemTypeRaw, itemEncRaw []byte
 	if len(itemRaw) >= 2 && itemRaw[0] == '{' {
 		eachMember(itemRaw, func(k, v []byte) bool {

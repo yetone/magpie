@@ -35,6 +35,16 @@ func (t *idTidy) flush() []byte {
 
 func (t *idTidy) event(ev []byte) []byte {
 	data := eventData(ev)
+	var h eventHead
+	if h.read(data) && !h.more {
+		// a delta, most of a reply's events, names its item in item_id
+		if typ := h.typed(); strings.HasSuffix(typ, ".delta") {
+			was, ok := t.ids[h.get(h.out).Int()]
+			if !ok || !h.out.there() || h.get(h.id).String() == was.id {
+				return ev
+			}
+		}
+	}
 	if len(data) == 0 || !gjson.ValidBytes(data) {
 		return ev
 	}

@@ -504,6 +504,11 @@ func eventData(ev []byte) []byte {
 func withData(ev, data []byte) []byte {
 	var out []byte
 	put := false
+	if bytes.IndexByte(data, '\n') >= 0 {
+		// data of an event that came over several data lines (eventData
+		// joined them): each stays a data line of its own
+		data = bytes.ReplaceAll(data, []byte("\n"), []byte("\ndata: "))
+	}
 	for _, line := range bytes.SplitAfter(ev, []byte("\n")) {
 		body := bytes.TrimRight(line, "\r\n")
 		if bytes.HasPrefix(body, []byte("data:")) {

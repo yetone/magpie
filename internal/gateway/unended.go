@@ -96,6 +96,15 @@ func (t *unendedTidy) event(ev []byte) []byte {
 	if len(data) == 0 {
 		return ev
 	}
+	var h eventHead
+	if h.read(data) && !h.more && h.is("response.output_text.delta") {
+		t.message = true
+		if it := t.at(h.get(h.out), h.get(h.id).Str); it != nil && it.typ == "message" {
+			p := it.partAt(h.get(h.part).Int(), "output_text")
+			it.keep(&p.text, inside(h.get(h.delta)))
+		}
+		return t.numbered(ev, data)
+	}
 	// read up to its type, which comes first: a response.completed holds the
 	// whole reply again
 	switch typ := gjson.Get(bytesStr(data), "type").Str; typ {
@@ -169,17 +178,25 @@ func (t *unendedTidy) of(data []byte) *openItem {
 		return nil
 	}
 	e := gjson.Parse(bytesStr(data))
-	if at := e.Get("output_index"); at.Type == gjson.Number {
+	at, id := e.Get("output_index"), ""
+	if at.Type != gjson.Number {
+		if id = e.Get("item_id").Str; id == "" {
+			id = e.Get("item.id").Str
+		}
+	}
+	return t.at(at, id)
+}
+
+// at is the open item in the place at, or of the id for a place that is
+// no number.
+func (t *unendedTidy) at(at gjson.Result, id string) *openItem {
+	if at.Type == gjson.Number {
 		for _, it := range t.open {
 			if it.at == at.Int() {
 				return it
 			}
 		}
 		return nil
-	}
-	id := e.Get("item_id").Str
-	if id == "" {
-		id = e.Get("item.id").Str
 	}
 	for _, it := range t.open {
 		if id != "" && it.id == id {
@@ -227,9 +244,9 @@ func partKey(typ string) string {
 	return "text"
 }
 
-func (it *openItem) partEvent(typ string, data []byte) {
-	e := gjson.Parse(bytesStr(data))
-	at := e.Get("content_index").Int()
+// partAt is the item's part in the place at, begun as one of typ when it
+// has none there.
+func (it *openItem) partAt(at int64, typ string) *openPart {
 	var p *openPart
 	for _, o := range it.parts {
 		if o.at == at {
@@ -237,12 +254,19 @@ func (it *openItem) partEvent(typ string, data []byte) {
 		}
 	}
 	if p == nil {
-		p = &openPart{at: at, typ: "output_text"}
-		if strings.HasPrefix(typ, "response.refusal") {
-			p.typ = "refusal"
-		}
+		p = &openPart{at: at, typ: typ}
 		it.parts = append(it.parts, p)
 	}
+	return p
+}
+
+func (it *openItem) partEvent(typ string, data []byte) {
+	e := gjson.Parse(bytesStr(data))
+	begun := "output_text"
+	if strings.HasPrefix(typ, "response.refusal") {
+		begun = "refusal"
+	}
+	p := it.partAt(e.Get("content_index").Int(), begun)
 	switch typ {
 	case "response.content_part.added":
 		p.added = true
