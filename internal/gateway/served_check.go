@@ -485,10 +485,14 @@ func (s *Server) CheckServed(ctx context.Context, providerID, model string) Serv
 				pr.OK, pr.Error = false, "another account answered"
 				return
 			}
-			served := rec.Served
-			if lone {
-				pr.Named = hear.named()
-				served = pr.Named
+			served, said := rec.Served, hear.named()
+			switch {
+			case lone:
+				pr.Named, served = said, said
+			case served == "" || !relayAnother(providerID, model, served):
+				// the call is translated, and its record has no word a
+				// stream event's headers carry
+				served = said
 			}
 			if served != "" && relayAnother(providerID, model, served) {
 				pr.Served, pr.Moved = served, true

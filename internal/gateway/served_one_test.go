@@ -90,35 +90,62 @@ func TestCheckServedOneAccount(t *testing.T) {
 	}
 }
 
-// Two accounts on are checked as they were: by the call's record, which
-// takes the body's word too, and with no Named.
+// Two accounts on are checked by the call's record, which takes the body's
+// word too, and by the headers a stream event carries, which the record of
+// a translated call doesn't have. Neither has a Named.
 func TestCheckServedTwoAccountsByTheRecord(t *testing.T) {
-	codexSignedIn(t, "spare@example.com")
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		model := "gpt-5.5"
-		if r.Header.Get("chatgpt-account-id") == "acct-2" {
-			model = "gpt-5.2"
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, sse(
-			`data: {"type":"response.created","response":{"id":"r1","model":"`+model+`"}}`,
-			`data: {"type":"response.output_text.delta","delta":"`+countTo40()+`"}`,
-			`data: {"type":"response.completed","response":{"id":"r1","model":"`+model+`","usage":{"input_tokens":20,"output_tokens":120}}}`))
-	}))
-	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
-	if len(res.Accounts) != 2 {
-		t.Fatalf("%+v", res)
-	}
-	for _, a := range res.Accounts {
-		moved := a.Account == "spare@example.com"
-		if !a.OK || a.Moved != moved || moved && a.Served != "gpt-5.2" || a.Named != "" {
-			t.Errorf("%+v", a)
-		}
+	for _, c := range []struct {
+		name, header, event, body string // what the second account's reply names
+		moved                     string
+	}{
+		{name: "none said", body: "gpt-5.5"},
+		{name: "another in the body", body: "gpt-5.2", moved: "gpt-5.2"},
+		{name: "another in the header", header: "gpt-5.2", body: "gpt-5.5", moved: "gpt-5.2"},
+		{name: "another in an event", event: "gpt-5.2", body: "gpt-5.5", moved: "gpt-5.2"},
+		{name: "another in an event, the asked one in the header", header: "gpt-5.5", event: "gpt-5.2", body: "gpt-5.5", moved: "gpt-5.2"},
+		{name: "the asked one in an event", event: "gpt-5.5", body: "gpt-5.5"},
+		{name: "the asked one in an event, another in the body", event: "gpt-5.5", body: "gpt-5.2", moved: "gpt-5.2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			codexSignedIn(t, "spare@example.com")
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.Copy(io.Discard, r.Body)
+				header, event, body := "", "", "gpt-5.5"
+				if r.Header.Get("chatgpt-account-id") == "acct-2" {
+					header, event, body = c.header, c.event, c.body
+				}
+				if header != "" {
+					w.Header().Set("openai-model", header)
+				}
+				events := []string{
+					`data: {"type":"response.created","response":{"id":"r1","model":"` + body + `"}}`,
+					`data: {"type":"response.output_text.delta","delta":"` + countTo40() + `"}`,
+					`data: {"type":"response.completed","response":{"id":"r1","model":"` + body + `","usage":{"input_tokens":20,"output_tokens":120}}}`,
+				}
+				if event != "" {
+					events = append([]string{`data: {"type":"response.metadata","headers":{"OpenAI-Model":"` + event + `"}}`}, events...)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, sse(events...))
+			}))
+			t.Cleanup(up.Close)
+			was := provider.CodexBase
+			provider.CodexBase = up.URL + "/backend-api/codex"
+			t.Cleanup(func() { provider.CodexBase = was })
+			res := New().CheckServed(context.Background(), "codex", "gpt-5.5")
+			if len(res.Accounts) != 2 {
+				t.Fatalf("%+v", res)
+			}
+			for _, a := range res.Accounts {
+				moved := ""
+				if a.Account == "spare@example.com" {
+					moved = c.moved
+				}
+				if !a.OK || a.Moved != (moved != "") || a.Served != moved || a.Named != "" {
+					t.Errorf("%+v", a)
+				}
+			}
+		})
 	}
 }
 

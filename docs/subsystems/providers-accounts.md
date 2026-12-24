@@ -1533,9 +1533,10 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
     pinned by `AccountHeader`, to each signed-in account that is on,
     three at a time. Each answer is `wrong` when its text is not the
     count, which fails the check. It is `moved` when the backend named
-    another model. Its time and speed are given, with `unlike` when it
-    is 1.5x off the others' median. A slow right answer is told as slow,
-    never as another model.
+    another model, in a stream event's headers too, which the record of
+    a translated call has no word of. Its time and speed are given, with
+    `unlike` when it is 1.5x off the others' median. A slow right answer
+    is told as slow, never as another model.
   - The check also compares the `top_p` its replies name (zyh6036 on X,
     #9435, after ninehills/codex-probe;
     [`served_top_p.go`](../../internal/gateway/served_top_p.go)). The
