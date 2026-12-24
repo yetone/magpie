@@ -206,6 +206,7 @@
     <a href="#settings">settings.json で変わること</a>
     <a href="#subscriptions">ChatGPT と Copilot のモデル</a>
     <a href="#routing">複数のキー</a>
+    <a href="#auto-mode">自動モード</a>
     <a href="#faq">よくある質問</a>
   </aside>
 
@@ -283,6 +284,22 @@ magpie claude codex/gpt-5.5</pre></div>
     <p>ルーティングモードは<a href="/docs/ja/start#routing">はじめに</a>で説明しています。</p>
 
     <p><b>プロバイダ別：</b><a href="/docs/ja/deepseek">DeepSeek</a> · <a href="/docs/ja/kimi">Kimi と Kimi Code</a> · <a href="/docs/ja/glm">GLM Coding Plan</a> · <a href="/docs/ja/volcengine">Volcengine Ark（火山方舟）</a> · <a href="/docs/ja/tencent-cloud">Tencent Cloud</a> · <a href="/docs/ja/baidu-qianfan">Baidu Qianfan</a> · <a href="/docs/ja/siliconflow">SiliconFlow</a> · <a href="/docs/ja/modelscope">ModelScope</a> · <a href="/docs/ja/huaweicloud">Huawei Cloud MaaS</a> · <a href="/docs/ja/xiaomi-mimo">Xiaomi MiMo</a> · <a href="/docs/ja/stepfun">StepFun</a> · <a href="/docs/ja/longcat">LongCat</a> · <a href="/docs/ja/qwen">Qwen</a> · <a href="/docs/ja/minimax">MiniMax</a> · <a href="/docs/ja/anthropic">Anthropic</a> · <a href="/docs/ja/openai">OpenAI</a> · <a href="/docs/ja/gemini">Gemini</a> · <a href="/docs/ja/grok">Grok</a> · <a href="/docs/ja/mistral">Mistral</a> · <a href="/docs/ja/openrouter">OpenRouter</a> · <a href="/docs/ja/copilot">GitHub Copilot</a> · <a href="/docs/ja/ollama">Ollama</a></p>
+
+    <h2 id="auto-mode"><a class="anchor" href="#auto-mode">他社のモデルと自動モード</a></h2>
+    <p>自動モードでは、Claude Code は操作を実行する前に、毎回モデルに確認させます。Claude サブスクリプションや Anthropic API キーの Claude モデルでは、Anthropic のサーバーが確認します。それ以外のモデルでは、Claude Code が magpie 経由で自分で確認します。使うのは、Claude Code の行の<span class="ui">自動モード</span>で選んだモデルです。</p>
+    <p>後者の確認は、Claude Code 2.1.345 以降では 2027 年 2 月 16 日 18:00（UTC、日本時間 17 日 3:00）で終わります。それ以降、他社のモデルで自動モードを使うと、ファイルの読み取りとプロジェクト内のほとんどの編集はそのまま動きますが、確認が必要だったほかの操作は、ターミナルでは毎回たずねられ、<code>claude -p</code> はエラーで終了します。代わりに次のように設定してください：</p>
+    <ul>
+      <li><b>ターミナルでは、手動モードと許可ルール。</b>ルールで許可した操作はそのまま実行され、それ以外は Claude Code がたずねます。ルールは <code>/permissions</code> か <code>~/.claude/settings.json</code> で追加します。</li>
+      <li><b>スクリプトでは、<code>dontAsk</code> と許可ルール。</b>ルールで許可した操作はそのまま実行され、それ以外は拒否されるので、誰かの返事を待って止まることはありません。</li>
+    </ul>
+    <div class="code"><span class="lang">~/.claude/settings.json</span><button class="copy" data-copy="ex-cc-manual">コピー</button><pre id="ex-cc-manual">{
+  "permissions": {
+    "defaultMode": "manual",
+    "allow": ["Bash(npm test)", "Bash(git diff *)"]
+  }
+}</pre></div>
+    <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="ex-cc-dontask">コピー</button><pre id="ex-cc-dontask">claude -p "テストを実行して" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"</pre></div>
+    <p>許可するのは、見ずに実行してもかまわないコマンドだけにしてください。自分で書いた拒否ルールと確認ルールは、引き続き許可ルールより優先されます。ルールの書き方は <a href="https://code.claude.com/docs/en/permissions">Claude Code の権限のページ</a>にあります。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">よくある質問</a></h2>
     <h3><code>ANTHROPIC_BASE_URL</code> は自分で設定しますか？</h3>

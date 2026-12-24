@@ -327,9 +327,11 @@ func t3InstanceAt(home, path, gw string) (map[string]any, t3Window) {
 		{"name": "ANTHROPIC_AUTH_TOKEN", "value": t3Key(gw), "sensitive": false},
 	}
 	// auto mode's review off unless every model it lists is one whose
-	// review comes back, as for Claude Code itself (claudeReviewEnv); a value in the
-	// user's ~/.claude settings comes after it
-	if !claudeReviewed([]string{"t3code"}) {
+	// review comes back, as for Claude Code itself (claudeReviewEnv), and
+	// while the Claude Code it runs heeds it (claudeLocalCheckEnds); a value
+	// in the user's ~/.claude settings comes after it
+	bin, _ := config["binaryPath"].(string)
+	if !claudeReviewed([]string{"t3code"}) && claudeChecksLocally(func() []string { return t3ClaudeVersions(bin) }) {
 		environment = append(environment, map[string]any{"name": claudeReviewEnv, "value": "0", "sensitive": false})
 	}
 	// tool search on, as for Claude Code itself (claudeSearchEnv): the

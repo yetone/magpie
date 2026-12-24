@@ -206,6 +206,7 @@
     <a href="#settings">settings.json 里改了什么</a>
     <a href="#subscriptions">ChatGPT、Copilot 订阅</a>
     <a href="#routing">多个 Key 轮换</a>
+    <a href="#auto-mode">自动模式</a>
     <a href="#faq">常见问题</a>
   </aside>
 
@@ -283,6 +284,22 @@ magpie claude codex/gpt-5.5</pre></div>
     <p>各种路由方式见 <a href="/docs/zh/start#routing">快速上手</a>。</p>
 
     <p><b>按供应商：</b><a href="/docs/zh/deepseek">DeepSeek</a> · <a href="/docs/zh/kimi">Kimi 与 Kimi Code</a> · <a href="/docs/zh/glm">GLM 编程套餐</a> · <a href="/docs/zh/volcengine">火山方舟</a> · <a href="/docs/zh/tencent-cloud">腾讯云</a> · <a href="/docs/zh/baidu-qianfan">百度千帆</a> · <a href="/docs/zh/siliconflow">硅基流动</a> · <a href="/docs/zh/modelscope">魔搭</a> · <a href="/docs/zh/huaweicloud">华为云 MaaS</a> · <a href="/docs/zh/xiaomi-mimo">小米 MiMo</a> · <a href="/docs/zh/stepfun">阶跃星辰</a> · <a href="/docs/zh/longcat">LongCat</a> · <a href="/docs/zh/qwen">通义千问</a> · <a href="/docs/zh/minimax">MiniMax</a> · <a href="/docs/zh/anthropic">Anthropic</a> · <a href="/docs/zh/openai">OpenAI</a> · <a href="/docs/zh/gemini">Gemini</a> · <a href="/docs/zh/grok">Grok</a> · <a href="/docs/zh/mistral">Mistral</a> · <a href="/docs/zh/openrouter">OpenRouter</a> · <a href="/docs/zh/copilot">GitHub Copilot</a> · <a href="/docs/zh/ollama">Ollama</a></p>
+
+    <h2 id="auto-mode"><a class="anchor" href="#auto-mode">其他厂商的模型和自动模式</a></h2>
+    <p>自动模式下，Claude Code 每做一个操作，都会先让模型检查一遍。用 Claude 订阅或 Anthropic API key 的 Claude 模型时，检查由 Anthropic 的服务器做。用其他模型时，Claude Code 通过 magpie 自己检查，用的是 Claude Code 那一行「<span class="ui">自动模式</span>」里选的模型。</p>
+    <p>后一种检查到 2027 年 2 月 16 日 18:00（UTC，北京时间 17 日凌晨 2:00）为止，Claude Code 2.1.345 及以上版本都会停掉。在那之后，用其他厂商的模型开自动模式，Claude Code 仍然能读文件，也能改项目里的大部分文件；其他原本要检查的操作，在终端里会逐个问你，<code>claude -p</code> 则会报错退出。可以改成这样用：</p>
+    <ul>
+      <li><b>在终端里：手动模式加允许规则。</b>规则允许的操作直接执行，其余的 Claude Code 会问你。用 <code>/permissions</code> 添加规则，或者写进 <code>~/.claude/settings.json</code>。</li>
+      <li><b>在脚本里：<code>dontAsk</code> 加允许规则。</b>规则允许的操作直接执行，其余的一律拒绝，不会停下来等人。</li>
+    </ul>
+    <div class="code"><span class="lang">~/.claude/settings.json</span><button class="copy" data-copy="ex-cc-manual">复制</button><pre id="ex-cc-manual">{
+  "permissions": {
+    "defaultMode": "manual",
+    "allow": ["Bash(npm test)", "Bash(git diff *)"]
+  }
+}</pre></div>
+    <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-cc-dontask">复制</button><pre id="ex-cc-dontask">claude -p "跑一遍测试" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"</pre></div>
+    <p>只允许那些你不看也放心执行的命令。你自己写的拒绝和询问规则，仍然排在允许规则前面。完整的规则写法见 <a href="https://code.claude.com/docs/en/permissions">Claude Code 的权限文档</a>。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>需要自己设置 <code>ANTHROPIC_BASE_URL</code> 吗？</h3>

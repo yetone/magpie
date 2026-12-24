@@ -206,6 +206,7 @@
     <a href="#settings">What changes in settings.json</a>
     <a href="#subscriptions">ChatGPT and Copilot models</a>
     <a href="#routing">Several keys</a>
+    <a href="#auto-mode">Auto mode</a>
     <a href="#faq">FAQ</a>
   </aside>
 
@@ -283,6 +284,22 @@ magpie claude codex/gpt-5.5</pre></div>
     <p>The routing modes are in <a href="/docs/start#routing">Get started</a>.</p>
 
     <p><b>By provider:</b> <a href="/docs/deepseek">DeepSeek</a> · <a href="/docs/kimi">Kimi and Kimi Code</a> · <a href="/docs/glm">GLM Coding Plan</a> · <a href="/docs/volcengine">Volcengine Ark</a> · <a href="/docs/tencent-cloud">Tencent Cloud</a> · <a href="/docs/baidu-qianfan">Baidu Qianfan</a> · <a href="/docs/siliconflow">SiliconFlow</a> · <a href="/docs/modelscope">ModelScope</a> · <a href="/docs/huaweicloud">Huawei Cloud MaaS</a> · <a href="/docs/xiaomi-mimo">Xiaomi MiMo</a> · <a href="/docs/stepfun">StepFun</a> · <a href="/docs/longcat">LongCat</a> · <a href="/docs/qwen">Qwen</a> · <a href="/docs/minimax">MiniMax</a> · <a href="/docs/anthropic">Anthropic</a> · <a href="/docs/openai">OpenAI</a> · <a href="/docs/gemini">Gemini</a> · <a href="/docs/grok">Grok</a> · <a href="/docs/mistral">Mistral</a> · <a href="/docs/openrouter">OpenRouter</a> · <a href="/docs/copilot">GitHub Copilot</a> · <a href="/docs/ollama">Ollama</a></p>
+
+    <h2 id="auto-mode"><a class="anchor" href="#auto-mode">Auto mode on another vendor’s model</a></h2>
+    <p>In auto mode Claude Code has a model check each action before it runs. On a Claude model from a Claude subscription or an Anthropic API key, Anthropic’s servers do that. On any other model Claude Code does it itself through magpie, with the model at <span class="ui">Auto mode</span> on the Claude Code row.</p>
+    <p>That second kind ends on February 16, 2027, at 18:00 UTC, in Claude Code 2.1.345 and later. From then on, in auto mode on another vendor’s model, Claude Code still reads files and makes most edits in your project; in a terminal it asks you about each other action it would have checked, and <code>claude -p</code> stops with an error. Set it up one of these ways instead:</p>
+    <ul>
+      <li><b>In a terminal: Manual mode with allow rules.</b> What a rule allows runs, and Claude Code asks you about the rest. Add rules with <code>/permissions</code>, or in <code>~/.claude/settings.json</code>.</li>
+      <li><b>In scripts: <code>dontAsk</code> with allow rules.</b> What a rule allows runs, and the rest is refused, so the run goes on without waiting for anyone.</li>
+    </ul>
+    <div class="code"><span class="lang">~/.claude/settings.json</span><button class="copy" data-copy="ex-cc-manual">Copy</button><pre id="ex-cc-manual">{
+  "permissions": {
+    "defaultMode": "manual",
+    "allow": ["Bash(npm test)", "Bash(git diff *)"]
+  }
+}</pre></div>
+    <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="ex-cc-dontask">Copy</button><pre id="ex-cc-dontask">claude -p "run the test suite" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"</pre></div>
+    <p>Allow only commands you’d run without looking. A deny or ask rule of yours still comes before an allow rule. <a href="https://code.claude.com/docs/en/permissions">Claude Code’s permissions page</a> has the rules in full.</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">FAQ</a></h2>
     <h3>Do I set <code>ANTHROPIC_BASE_URL</code> myself?</h3>

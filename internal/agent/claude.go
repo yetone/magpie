@@ -449,7 +449,9 @@ const claudeCapsEnv = "CLAUDE_CODE_MODEL_CAPABILITIES"
 // (gateway/automode.go). Anthropic's page on it says to set it to 0 for a
 // gateway that can't run the checks: magpie does unless every model Claude
 // Code can reach through it surely answers the review (claudeReviewed),
-// and leaves it unset while each does. One the user set is theirs.
+// and leaves it unset while each does. One the user set is theirs. From
+// claudeLocalCheckEnds on, a Claude Code that ignores the "0" has magpie's
+// taken out (claudeChecksLocally).
 const claudeReviewEnv = "CLAUDE_CODE_AUTO_MODE_SERVER"
 
 // claudeSearchEnv turns Claude Code's tool search on: MCP tools are named
@@ -1735,12 +1737,21 @@ func claudeAt(at place, path string, stale *string) *Agent {
 		}
 		return nil
 	}
+	// localCheck is whether a Claude Code on this settings.json still has
+	// an auto mode check of its own (claudeLocalCheckEnds)
+	localCheck := func() bool {
+		return claudeChecksLocally(func() []string { return claudeVersionsAt(at, desktopOn()) })
+	}
 	// writeReview turns the review off while a model Claude Code can reach
 	// through magpie doesn't answer it, and back on (unset) once each does
+	// or no Claude Code here has a check of its own to fall back on
 	writeReview := func(models ...string) error {
 		if rawEnv(claudeReviewEnv) != "" && !reviewOurs() {
 			forget(reviewKey)
 			return nil
+		}
+		if !localCheck() {
+			return dropReview()
 		}
 		catalogs := []string{"claude"}
 		if desktopOn() {
@@ -3034,8 +3045,10 @@ func claudeAt(at place, path string, stale *string) *Agent {
 	// auto mode: the model Claude Code's client-side auto mode classifier
 	// runs on (claudeAutoModeEnv). Unset, Claude Code's own pick; it
 	// follows no field, so it isn't Follows "model". The env is read as a
-	// session goes, so a pick needs no restart.
-	fields = append(fields, Field{
+	// session goes, so a pick needs no restart. Left out once no Claude Code
+	// here runs that classifier (claudeLocalCheckEnds): a pick there would do
+	// nothing.
+	autoMode := Field{
 		Key: "auto_mode", Label: "auto mode", Quiet: true,
 		Get: func() string {
 			if !routed() {
@@ -3073,7 +3086,10 @@ func claudeAt(at place, path string, stale *string) *Agent {
 				return contains(claudeNoClassifier, claudeName(o.Value))
 			})
 		},
-	})
+	}
+	if localCheck() {
+		fields = append(fields, autoMode)
+	}
 	// advisor: the model Claude Code's advisor runs on (settings.json's
 	// advisorModel, as /advisor writes it), turned on for magpie's models
 	// (claudeAdvisorEnv). Unset, no advisor. The gateway runs it for a

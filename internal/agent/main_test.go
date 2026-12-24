@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/testenv"
@@ -34,6 +35,9 @@ func TestMain(m *testing.M) {
 	// their own wait
 	codexThreadsAgain = func() {}
 	codexThreadsFor.Store(0)
+	// Claude Code's own auto mode check ends at a date: every test is before
+	// it, whatever today is; claude_localcheck_test.go stands on both sides
+	claudeNow = func() time.Time { return claudeLocalCheckEnds.AddDate(0, 0, -1) }
 	// Sandboxed config writes must never write into the real OS keychain.
 	zedCredential = func(string) error { return nil }
 	// Pi's and omp's model registries are read from their installs; never

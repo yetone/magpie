@@ -47,6 +47,8 @@ import (
 // /model can take a session from a reviewed model to one that isn't, so
 // either turns the review off; Claude Code's environment, the shell's
 // included, can't be read from here to tell whether it would fall back.
+// From 2027-02-16 Claude Code 2.1.345 and later heed no "0" and have no
+// classifier of their own (internal/agent's claude_localcheck.go).
 //
 // Locally, the classifier is a request of its own on the session's model:
 // the transcript in <transcript> blocks, a system prompt asking for

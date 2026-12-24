@@ -434,6 +434,30 @@ The routing modes are in [Get started](https://usemagpie.ai/docs/start#routing).
 
 **By provider:** [DeepSeek](https://usemagpie.ai/docs/deepseek) · [Kimi and Kimi Code](https://usemagpie.ai/docs/kimi) · [GLM Coding Plan](https://usemagpie.ai/docs/glm) · [Volcengine Ark](https://usemagpie.ai/docs/volcengine) · [Tencent Cloud](https://usemagpie.ai/docs/tencent-cloud) · [Baidu Qianfan](https://usemagpie.ai/docs/baidu-qianfan) · [SiliconFlow](https://usemagpie.ai/docs/siliconflow) · [ModelScope](https://usemagpie.ai/docs/modelscope) · [Huawei Cloud MaaS](https://usemagpie.ai/docs/huaweicloud) · [Xiaomi MiMo](https://usemagpie.ai/docs/xiaomi-mimo) · [StepFun](https://usemagpie.ai/docs/stepfun) · [LongCat](https://usemagpie.ai/docs/longcat) · [Qwen](https://usemagpie.ai/docs/qwen) · [MiniMax](https://usemagpie.ai/docs/minimax) · [Anthropic](https://usemagpie.ai/docs/anthropic) · [OpenAI](https://usemagpie.ai/docs/openai) · [Gemini](https://usemagpie.ai/docs/gemini) · [Grok](https://usemagpie.ai/docs/grok) · [Mistral](https://usemagpie.ai/docs/mistral) · [OpenRouter](https://usemagpie.ai/docs/openrouter) · [GitHub Copilot](https://usemagpie.ai/docs/copilot) · [Ollama](https://usemagpie.ai/docs/ollama)
 
+## Auto mode on another vendor’s model
+
+In auto mode Claude Code has a model check each action before it runs. On a Claude model from a Claude subscription or an Anthropic API key, Anthropic’s servers do that. On any other model Claude Code does it itself through magpie, with the model at Auto mode on the Claude Code row.
+
+That second kind ends on February 16, 2027, at 18:00 UTC, in Claude Code 2.1.345 and later. From then on, in auto mode on another vendor’s model, Claude Code still reads files and makes most edits in your project; in a terminal it asks you about each other action it would have checked, and `claude -p` stops with an error. Set it up one of these ways instead:
+
+- **In a terminal: Manual mode with allow rules..** What a rule allows runs, and Claude Code asks you about the rest. Add rules with `/permissions`, or in `~/.claude/settings.json`.
+- **In scripts: `dontAsk` with allow rules..** What a rule allows runs, and the rest is refused, so the run goes on without waiting for anyone.
+
+```
+{
+  "permissions": {
+    "defaultMode": "manual",
+    "allow": ["Bash(npm test)", "Bash(git diff *)"]
+  }
+}
+```
+
+```
+claude -p "run the test suite" --permission-mode dontAsk --allowedTools "Bash(npm test)" "Read"
+```
+
+Allow only commands you’d run without looking. A deny or ask rule of yours still comes before an allow rule. [Claude Code’s permissions page](https://code.claude.com/docs/en/permissions) has the rules in full.
+
 ## FAQ
 
 ### Do I set `ANTHROPIC_BASE_URL` myself?

@@ -610,8 +610,10 @@ var wslKinds = []wslKind{
 	{id: "stepcode", name: "StepCode", dir: ".stepcode", in: stepcodeIn,
 		asleep: wslOwnAsleep("stepcode", "model")},
 	// only its settings.json: its sign-in, sessions and prompt history,
-	// read on this machine for Claude Code here, aren't read in a distro
-	{id: "claude", name: "Claude Code", dir: ".claude", bin: "claude", in: claudeIn,
+	// read on this machine for Claude Code here, aren't read in a distro.
+	// Its version says whether it still has an auto mode check of its own
+	// (claudeLocalCheckEnds)
+	{id: "claude", name: "Claude Code", dir: ".claude", bin: "claude", in: claudeIn, version: true,
 		asleep: func(key string) func(map[string]string) []Option {
 			switch key {
 			case "model":
