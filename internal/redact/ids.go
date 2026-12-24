@@ -217,9 +217,14 @@ func digestShaped(v string) bool {
 // bare "key".
 func credentialField(s string, at int) bool {
 	words := fieldWords(s, at)
-	if len(words) == 1 && words[0] == "key" && keyPhrase(s, at) {
-		return true // api key: …, Secret Key = …
+	if len(words) == 0 {
+		return saidCredential(s, at)
 	}
+	return credentialWords(words) || len(words) == 1 && words[0] == "key" && keyPhrase(s, at) // api key: …, Secret Key = …
+}
+
+// credentialWords says a name of these words (nameWords) is a credential's.
+func credentialWords(words []string) bool {
 	if len(words) < 2 && (len(words) == 0 || words[0] == "key") || elementField(words) {
 		return false
 	}
@@ -239,6 +244,36 @@ func credentialField(s string, at int) bool {
 	}
 	return true
 }
+
+// saidCredential is credentialField for a value named as a Chinese, Japanese
+// or Korean text does it: 密钥：…, API Key：…, token 是 …, 密钥为：….
+func saidCredential(s string, at int) bool {
+	head := s[max(0, at-maxLabel):at]
+	name := strings.TrimRight(head, labelJoints)
+	if !strings.ContainsAny(head[len(name):], labelSeps) {
+		return false
+	}
+	low := lowerASCII(name)
+	for _, n := range foldKeyNames {
+		if of, ok := strings.CutSuffix(low, n); ok {
+			for _, w := range []string{"分页", "分頁", "翻页", "翻頁", "下一页", "下一頁", "缓存", "緩存", "快取", "幂等", "请求", "請求"} {
+				if strings.HasSuffix(of, w) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	i := len(name)
+	for i > 0 && strings.IndexByte(alnum+"_.-", name[i-1]) >= 0 {
+		i--
+	}
+	words := nameWords(name[i:])
+	return credentialWords(words) || len(words) == 1 && words[0] == "key" && keyPhrase(name, len(name))
+}
+
+// foldKeyNames are cjkKeyNames as lowerASCII has them.
+var foldKeyNames = lowerAll(cjkKeyNames)
 
 // cursorTokenWords says words (from nameWords) name a non-credential
 // pagination or continuation cursor token (continuationToken, nextPageToken,
@@ -296,7 +331,7 @@ func keyPhrase(s string, at int) bool {
 	}
 	before = strings.TrimRight(before[:i], " ")
 	for _, w := range []string{"api", "access", "secret", "private", "signing", "license", "licence"} {
-		if strings.HasSuffix(before, w) && (len(before) == len(w) || !wordByte(before[len(before)-len(w)-1])) {
+		if t, ok := strings.CutSuffix(before, w); ok && (t == "" || t[len(t)-1] == '_' || !wordByte(t[len(t)-1])) { // __API Key__
 			return true
 		}
 	}

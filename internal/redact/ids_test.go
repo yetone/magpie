@@ -93,6 +93,47 @@ func TestIDsGoAsWritten(t *testing.T) {
 	forgetIDs()
 }
 
+// A key made of an id's digits is one after its label in bold, in Chinese,
+// Japanese or Korean, or before a full-width colon too, not only as a field's
+// value: **API Key:** 9f8e…, 密钥：9f8e…, API Key：9f8e…. It was found and
+// dropped again as an id.
+func TestKeyOfIDsDigitsInAText(t *testing.T) {
+	forget := func() {
+		mu.Lock()
+		values = map[string]string{}
+		reindexKnown()
+		mu.Unlock()
+	}
+	bold := []string{"**L:** ID", "**L**: ID", "- **L:** ID", "| **L:** ID |", "__L__: ID", "*L*: ID", "**L**: **ID**", "L: **ID**", "- **L** = ID", "**L：** ID", "**L**：ID", "**L**: `ID`"}
+	said := []string{"L：ID", "L 是 ID", "L为：ID", "L 是：ID，别发出去", "看这个 L：“ID”"}
+	for _, id := range []string{"9f86d081884c7d659a2feaa0c55ad015", "7c9e6679-7425-40de-944b-e07fc1f90ae7"} {
+		for _, c := range []struct {
+			labels, forms []string
+			masked        bool
+		}{
+			{[]string{"API Key", "api_key", "client_secret", "Secret", "password", "DB_PASSWORD", "Token", "Access Token"}, append(bold, said...), true},
+			{[]string{"密钥", "API 密钥", "私钥", "访问令牌", "授权码", "密码", "數據庫密碼", "アクセストークン", "비밀키"}, append([]string{"L: ID", "L=ID", "L：`ID`"}, append(bold, said...)...), true},
+			{[]string{"Commit", "Key", "ID", "cacheKey", "cache_key", "Request ID", "request_token", "nextPageToken", "Token ID", "Token hash", "Session ID", "SHA-256", "ETag", "key_id",
+				"密钥 ID", "密钥指纹", "分页令牌", "缓存密钥", "主键", "公钥指纹", "用户标识", "提交"}, append([]string{"L: ID"}, append(bold, said...)...), false},
+		} {
+			for _, label := range c.labels {
+				for _, form := range c.forms {
+					forget()
+					in := strings.Replace(form, "ID", "\x00", 1)
+					in = strings.Replace(strings.Replace(in, "L", label, 1), "\x00", id, 1)
+					want := in
+					if c.masked {
+						want = strings.Replace(in, id, "X", 1)
+					}
+					if out, _ := Mask(in, Options{Secrets: true}); placeholderRe.ReplaceAllString(out, "X") != want {
+						t.Errorf("%q went as %q", in, out)
+					}
+				}
+			}
+		}
+	}
+}
+
 // cua-driver's element tokens go as written, in the window states it
 // hands the model and in the clicks the model asks for, as #3782's
 // request had them: JSON laid out and compact, in a shell command, in a

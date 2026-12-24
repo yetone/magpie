@@ -75,14 +75,14 @@ func asNamed(text string) []span {
 		if _, _, ok := idAround(text, f.start, f.end); !ok || !credentialField(text, f.start) {
 			continue
 		}
-		words := fieldWords(text, f.start)
-		switch labelKindOf(words[len(words)-1]) {
-		case password:
-			found[i].kind = "PASSWORD"
-		case anyToken:
-			found[i].kind = "TOKEN"
-		default:
-			found[i].kind = "API_KEY"
+		found[i].kind = "API_KEY"
+		if words := fieldWords(text, f.start); len(words) > 0 {
+			switch labelKindOf(words[len(words)-1]) {
+			case password:
+				found[i].kind = "PASSWORD"
+			case anyToken:
+				found[i].kind = "TOKEN"
+			}
 		}
 	}
 	return found
