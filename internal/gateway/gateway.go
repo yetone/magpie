@@ -14136,22 +14136,24 @@ func parseIn(proto provider.Protocol, body []byte, facts bool) (*Request, error)
 // parseRequest keeps native instruction messages for Responses-to-Responses
 // turns. Routing facts and subscription backends keep their existing mapping.
 func parseRequest(proto provider.Protocol, body []byte, facts, keepInstructions bool) (*Request, error) {
-	var req *Request
-	var err error
-	switch proto {
-	case provider.Chat:
-		req, err = readChat(body, facts)
-	case provider.Responses:
-		req, err = readResponsesFor(body, facts, keepInstructions)
-	case provider.Gemini:
-		req, err = parseGemini(body)
-	default:
-		req, err = readAnthropic(body, false, facts)
-	}
+	req, err := readRequest(proto, body, facts, keepInstructions)
 	if err != nil {
 		return nil, err
 	}
 	return afterParse(proto, body, req)
+}
+
+// readRequest is what proto's reader makes of body, before afterParse.
+func readRequest(proto provider.Protocol, body []byte, facts, keepInstructions bool) (*Request, error) {
+	switch proto {
+	case provider.Chat:
+		return readChat(body, facts)
+	case provider.Responses:
+		return readResponsesFor(body, facts, keepInstructions)
+	case provider.Gemini:
+		return parseGemini(body)
+	}
+	return readAnthropic(body, false, facts)
 }
 
 // afterParse is what every parse of a client's request does after reading

@@ -84,6 +84,7 @@ func (s *Server) releaseIfResting() {
 	}
 	promptPast.forget()
 	bodyPasts.forget()
+	factsPast.forget()
 	if s.idle.release != nil {
 		s.idle.release()
 		return

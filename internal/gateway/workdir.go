@@ -91,13 +91,24 @@ func workPlace(req *Request) (dir, git string) {
 	if req == nil {
 		return "", ""
 	}
-	look := func(text string, forms []dirForm) {
-		if d := workDirIn(text, "", forms); d != "" {
-			dir, git = d, provider.GitSaid(text)
-		}
+	var p placeSaid
+	p.look(req.System, callerForms)
+	p.read(req.Messages)
+	return p.dir, p.git
+}
+
+// placeSaid is the last workPlace said in what was looked at.
+type placeSaid struct{ dir, git string }
+
+func (s *placeSaid) look(text string, forms []dirForm) {
+	if d := workDirIn(text, "", forms); d != "" {
+		s.dir, s.git = d, provider.GitSaid(text)
 	}
-	look(req.System, callerForms)
-	for _, m := range req.Messages {
+}
+
+// read looks at msgs, said after what was looked at.
+func (s *placeSaid) read(msgs []Message) {
+	for _, m := range msgs {
 		if m.Role == "assistant" {
 			continue // the model's words, not the agent's
 		}
@@ -107,11 +118,10 @@ func workPlace(req *Request) (dir, git string) {
 		}
 		for _, p := range m.Parts {
 			if p.Kind == Text {
-				look(p.Text, forms)
+				s.look(p.Text, forms)
 			}
 		}
 	}
-	return dir, git
 }
 
 // tellWorkPlace puts on a request to a plugin's provider the folder its

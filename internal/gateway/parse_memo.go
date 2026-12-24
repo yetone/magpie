@@ -114,6 +114,14 @@ func readFacts(proto provider.Protocol, body []byte) bodyFacts {
 	if f := factsParsed.Load(); f != nil {
 		(*f)(body)
 	}
+	if f, ok := factsSoFar(proto, body); ok {
+		return f
+	}
+	return wholeFacts(proto, body)
+}
+
+// wholeFacts is readFacts of every message of body.
+func wholeFacts(proto provider.Protocol, body []byte) bodyFacts {
 	req, err := parseIn(proto, body, true)
 	if err != nil {
 		return bodyFacts{}

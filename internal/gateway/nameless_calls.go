@@ -43,20 +43,16 @@ import (
 // the same step with none (the assistant messages up to the next other
 // message): unsignCalls has put it on the call by then.
 func withoutNamelessCalls(r *Request) {
-	found := false
+	if !holdsNameless(r) {
+		return
+	}
 	gone := map[string]bool{}
 	for _, m := range r.Messages {
 		for _, p := range m.Parts {
-			if p.Kind == ToolCall && p.Name == "" {
-				found = true
-				if p.ID != "" {
-					gone[p.ID] = true
-				}
+			if p.Kind == ToolCall && p.Name == "" && p.ID != "" {
+				gone[p.ID] = true
 			}
 		}
-	}
-	if !found {
-		return
 	}
 	msgs := make([]Message, 0, len(r.Messages))
 	sig := "" // a left-out call's signature, for the next named call of its step
@@ -89,6 +85,18 @@ func withoutNamelessCalls(r *Request) {
 		msgs = append(msgs, m)
 	}
 	r.Messages = msgs
+}
+
+// holdsNameless says a call of r names no function.
+func holdsNameless(r *Request) bool {
+	for _, m := range r.Messages {
+		for i := range m.Parts {
+			if m.Parts[i].Kind == ToolCall && m.Parts[i].Name == "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // namelessEncoder hands its encoder a reply without the calls in it that

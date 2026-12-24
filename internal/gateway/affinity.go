@@ -630,7 +630,25 @@ type turnAt struct{ msg, part int }
 // turnBegun is turnIn, and where the turn the request is in began: the
 // zero turnAt when the user said nothing yet.
 func turnBegun(req *Request) (turn int, within bool, at turnAt) {
-	answered, results := false, false
+	var f turnFold
+	for n, m := range req.Messages {
+		f.add(n, m)
+	}
+	return f.turn, f.within, f.at
+}
+
+// turnFold is turnBegun of the messages added.
+type turnFold struct {
+	turn   int
+	within bool
+	at     turnAt
+	// answered: the model spoke last; results: a tool did, and the user
+	// hasn't since
+	answered, results bool
+}
+
+// add reads m, message n of the request.
+func (f *turnFold) add(n int, m Message) {
 	read := func(m Message, here turnAt) {
 		said, result := saysAnything(m), false
 		for _, p := range m.Parts {
@@ -643,46 +661,43 @@ func turnBegun(req *Request) (turn int, within bool, at turnAt) {
 		}
 		switch {
 		case result:
-			within = true
-			results = true
-		case results && toolsImages(m):
+			f.within = true
+			f.results = true
+		case f.results && toolsImages(m):
 			// a tool's images, with no words but pi's heading, as match
 			// reads them; the user's words, with images or without,
 			// begin a turn (saidWithResults)
-			within = true
+			f.within = true
 		case said:
-			turn++
-			within = false
-			at = here
-		case answered:
-			within = turn > 0
+			f.turn++
+			f.within = false
+			f.at = here
+		case f.answered:
+			f.within = f.turn > 0
 		}
-		answered = false
+		f.answered = false
 	}
-	for n, m := range req.Messages {
-		if m.Role == "assistant" {
-			answered = true
-			results = false
-			continue
-		}
-		if m.Role != "user" {
-			continue
-		}
-		// a message of its own the parse joined after the results (opens)
-		// is read as the message it was: Codex's next message after a turn
-		// that ended on its tool results, read as one with them, was the
-		// tool loop going on, and the user's new turn was kept where the
-		// old one was, its rules never asked (zyh6036 on X)
-		from := 0
-		for i, p := range m.Parts {
-			if p.opens && i > from {
-				read(Message{Role: m.Role, Parts: m.Parts[from:i]}, turnAt{n, from})
-				from = i
-			}
-		}
-		read(Message{Role: m.Role, Parts: m.Parts[from:]}, turnAt{n, from})
+	if m.Role == "assistant" {
+		f.answered = true
+		f.results = false
+		return
 	}
-	return turn, within, at
+	if m.Role != "user" {
+		return
+	}
+	// a message of its own the parse joined after the results (opens)
+	// is read as the message it was: Codex's next message after a turn
+	// that ended on its tool results, read as one with them, was the
+	// tool loop going on, and the user's new turn was kept where the
+	// old one was, its rules never asked (zyh6036 on X)
+	from := 0
+	for i, p := range m.Parts {
+		if p.opens && i > from {
+			read(Message{Role: m.Role, Parts: m.Parts[from:i]}, turnAt{n, from})
+			from = i
+		}
+	}
+	read(Message{Role: m.Role, Parts: m.Parts[from:]}, turnAt{n, from})
 }
 
 // strictKeep is, for a conversation that stays strictly where it is
