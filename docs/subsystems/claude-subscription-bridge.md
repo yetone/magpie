@@ -367,7 +367,8 @@ handed over whole, the client answered "No such tool available"
 `mcp__tools__mcp__linear__…` or `mcp__tools__mcp__magpie__…` is handed
 over as `mcp__linear__…` or `mcp__magpie__…`. A deferred tool the run's
 model calls by the bare client name (`WebFetch`, `mcp__linear__…`) is the
-run's Claude Code's to answer and is not handed over.
+run's Claude Code's to answer and is not handed over (see
+[A client's tool called by its bare name](#a-clients-tool-called-by-its-bare-name-10713)).
 
 Claude Code's `/advisor` (`advisor_20260301`, sent with
 `CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL`, which the Claude Code
@@ -3280,6 +3281,39 @@ Discord: Claude Desktop on Fable 5.1 got
   words reach the client as written. A run with no input to write to, or a
   reply that called the client's tools too (the text is left out), is
   not asked.
+
+## A client's tool called by its bare name (#10713)
+
+The client's prompt, skills and reminders say `Bash`; the run has
+`mcp__tools__Bash` and none of Claude Code's own tools (`--tools ""`). A
+model that calls `Bash` is answered by Claude Code itself, "No such tool
+available: Bash. Bash is disabled for this session, in subagents as well as
+here.", and asked again. It took that for a fact and ended its turn, and
+the client got a 200 with no `tool_use` (zalan159, StevenGuo42; #958). The
+bare call never reaches the MCP helper, so handing it to the client leaves
+its result with no run to go to (#3373). `claude_bare_calls.go`:
+
+- `toolStart` notes a call of a declared tool by its bare name
+  (`noteBare`). Claude Code's own `WebSearch`, where the run has it on
+  (`ownSearch`), and a name the client didn't declare aren't noted.
+- After a message that called tools so, and none properly, `readOutput`
+  holds back the reply's words (`bareCalls`). A proper call lets them go
+  before it. A reply that ends with end_turn instead isn't ended: once its
+  turn's `result` is in, the run is told the names it has the tools under
+  (`bareCallsAsk`), and the reply goes on in the next message, as after
+  `textCallsAsk`. Once per reply; a run with no input to write to and a
+  reply that stops for another reason (`max_tokens`) keep their words.
+- A run that called one tool properly and another by its bare name is
+  waiting on the client's result: the names go at the end of that result
+  (`withBareNote`).
+- What the client's `ToolSearch` loaded is said to the run by the run's own
+  name, "Tool mcp__tools__ExitWorktree is loaded and can be called now."
+  (`loadedAs`), in the live run and in one told the history.
+
+What the run is told goes to Anthropic, so it names neither magpie nor
+Claude Code (`TestClaudeBareCallsAskIsNeutral`). A test of this feeds
+`readOutput` the real order: the bare call's message, Claude Code's own
+error as a user line, then the model's next message.
 
 ## A refusal Claude Code goes on from (Chixi_Fang on X)
 
