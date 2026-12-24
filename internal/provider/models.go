@@ -896,15 +896,27 @@ func FetchingNew() bool { return newRunning.Load() > 0 || fetchingNew.Load() }
 // whether an account is left without its list (one that failed, or that
 // failed less than newFetchRetry ago), for a caller with no page to ask
 // again from (the terminal, magpie serve) to try once more later.
-func FetchNew(timeout time.Duration) (missing bool) { return fetchNew(timeout, false) }
+func FetchNew(timeout time.Duration) (missing bool) {
+	return fetchNew(timeout, false)
+}
+
+// FetchNewAtStart is FetchNew as magpie starts, when no page waits for it:
+// a vendor's other accounts are asked one after another (paced).
+func FetchNewAtStart(timeout time.Duration) (missing bool) {
+	return fetchNewWith(paced(context.Background()), timeout+usageSpread, false)
+}
 
 // fetchNew is FetchNew; patient for a page's background ask, which leaves
 // an account that keeps failing longer (newFetchWait).
 func fetchNew(timeout time.Duration, patient bool) (missing bool) {
+	return fetchNewWith(context.Background(), timeout, patient)
+}
+
+func fetchNewWith(ctx context.Context, timeout time.Duration, patient bool) (missing bool) {
 	newRunning.Add(1)
 	defer newRunning.Add(-1)
 	newFetches.Lock()
-	missing = fetchNewHeld(context.Background(), timeout, patient)
+	missing = fetchNewHeld(ctx, timeout, patient)
 	newFetches.Unlock()
 	// the plugins' listing, one every caller shares, is waited for
 	// outside the lock: a page's read after a sign-in isn't held behind

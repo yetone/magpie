@@ -1264,7 +1264,9 @@ var readQuotas = func(asked bool) ([]provider.SubscriptionQuota, bool) {
 		provider.AskClaudeUsage() // the page opened, or r pressed
 		ctx = provider.Asked(ctx)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	// the page is up, and asks again while a read is under way
+	provider.UsageSeen()
+	ctx, cancel := context.WithTimeout(provider.InParts(ctx), 12*time.Second)
 	defer cancel()
 	// a WorkBuddy (China) account's line says how its daily check-in went,
 	// as its card in the app does

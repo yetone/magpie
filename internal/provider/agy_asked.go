@@ -175,7 +175,7 @@ func agyOnAmong(ls []Login) (Login, string) {
 // agy is on read every agyAutoReadEvery where agy has `agy usage`
 // (agyAutoReading), each other saying it is read when the user refreshes
 // it.
-func agyCardFetches(ctx context.Context, via func(string) context.Context, hidden map[string]bool) []func() SubscriptionQuota {
+func agyCardFetches(ctx context.Context, via func(string) context.Context, hidden map[string]bool) []cardFetch {
 	pp, ok := agyCLIPlugin()
 	if !ok || hidden[PluginID(pp.ID)] || hidden[pp.ID] {
 		return nil
@@ -193,22 +193,22 @@ func agyCardFetches(ctx context.Context, via func(string) context.Context, hidde
 		if r.user != "" && !slices.ContainsFunc(ls, func(l Login) bool { return strings.EqualFold(l.User, r.user) }) {
 			return nil // no such account: no card, as agy-tui's
 		}
-		return []func() SubscriptionQuota{func() SubscriptionQuota {
+		return []cardFetch{{read: func() SubscriptionQuota {
 			q, user := agyAskedCard(via(PluginID(pp.ID)), pp, ls, r.user)
 			return named(q, user)
-		}}
+		}}}
 	}
 	on, _ := agyOnAmong(ls)
-	var out []func() SubscriptionQuota
+	var out []cardFetch
 	for user, q := range keptAgyUsage(pp, ls) {
 		if on.User != "" && strings.EqualFold(user, on.User) {
 			// where agy has `agy usage`, magpie reads it by itself
 			// (agy_auto_read.go)
 			ctx := via(PluginID(pp.ID))
-			out = append(out, func() SubscriptionQuota { return named(agyAutoReading(ctx, pp, on), user) })
+			out = append(out, cardFetch{read: func() SubscriptionQuota { return named(agyAutoReading(ctx, pp, on), user) }})
 			continue
 		}
-		out = append(out, func() SubscriptionQuota { return named(q, user) })
+		out = append(out, cardFetch{read: func() SubscriptionQuota { return named(q, user) }})
 	}
 	return out
 }
@@ -383,7 +383,7 @@ func cachedPluginProvider(id string) (plugin.Provider, bool) {
 // each account shows what was kept of it, or that it is read when the
 // user refreshes it. Only a refresh asks agy (swag15183972801 on X asked
 // where agy-tui's quota is).
-func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hidden map[string]bool) []func() SubscriptionQuota {
+func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hidden map[string]bool) []cardFetch {
 	pp, ok := cachedPluginProvider(agyTUIID)
 	if !ok || hidden[PluginID(pp.ID)] || hidden[pp.ID] {
 		return nil
@@ -395,15 +395,16 @@ func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hi
 		return q
 	}
 	r, refresh := agyRefreshed(ctx, pp)
-	var out []func() SubscriptionQuota
+	var out []cardFetch
 	for _, l := range ls {
 		switch {
 		case !refresh:
 			q := keptAgyTUIReading(l)
-			out = append(out, func() SubscriptionQuota { return named(q, l.User) })
+			out = append(out, cardFetch{read: func() SubscriptionQuota { return named(q, l.User) }})
 		case r.user == "" || strings.EqualFold(l.User, r.user):
-			out = append(out, func() SubscriptionQuota {
-				forgetLoginReading(l)
+			forgetLoginReading(l)
+			out = append(out, cardFetch{l, func() SubscriptionQuota {
+				awaitTurn(ctx, l)
 				rctx := context.WithValue(via(PluginID(pp.ID)), agyAskedKey{}, true)
 				// each its own agy, usageReadsAtOnce at a time, each from
 				// when it has its slot as long as any account's read
@@ -413,7 +414,7 @@ func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hi
 				context.AfterFunc(rctx, release)
 				q := readNow(namedFor(l, pluginLoginQuota(rctx, l)))
 				return named(agyKeep(rctx, pp, l.User, q), l.User)
-			})
+			}})
 		}
 	}
 	return out

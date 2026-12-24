@@ -272,7 +272,35 @@ function usageReading(p, box) {
 // the allowances' whole read (loadQuotas, app.js)
 function quotaReading(p) {
   const b = $("#subscriptionUsage");
-  if (b) usageReading(p, b);
+  if (b) usageReading(p.asked ? quotasIn(p) : p, b);
+}
+// The accounts are read one after another (X-Magpie-Reading, asked again by
+// loadQuotas): a read the reader asked for is over once they are all in.
+async function quotasIn(p) {
+  await p;
+  while (quotasReading) await (quotasLoading || new Promise((r) => setTimeout(r, 100)));
+}
+const quotasAll = () => quotasIn(loadQuotas("all"));
+
+// Each account's allowance in a provider's editor (app.js) loads on its own
+// and fills the rows in, those not in use after the others: drawn as they
+// come, and not held for the loading bird, which has the bars left.
+const loginUsage = {}; // agent → { at, data: { user: quota }, loading }
+function loginUsageOf(agent) {
+  const u = (loginUsage[agent] ||= {});
+  if (!u.loading && !(Date.now() - (u.at || 0) < 60000)) {
+    u.loading = (async () => {
+      // one dropped on the way (signed out, signed in anew) is asked no more
+      for (let n = 0, more = true; more && n < 20 && loginUsage[agent] === u; n++) {
+        more = false;
+        try { u.data = await api("login/usage?agent=" + agent, undefined, (h) => more = h.get("X-Magpie-Reading")) || {}; } catch { u.data ||= {}; }
+        if (more) { redrawAccounts(agent); await new Promise((r) => setTimeout(r, 1500)); }
+      }
+      u.at = Date.now(); u.loading = null;
+      redrawAccounts(agent);
+    })();
+  }
+  return u.data;
 }
 
 // the period picker, in the page's head, for the Overview and Requests;
@@ -6962,7 +6990,7 @@ function refreshUsage(now = false) {
         // the reader asking reads the allowances afresh, a Claude account's by
         // running Claude Code's own /usage (the backend runs it at most once in 30s)
         let q = null;
-        if (want) { quotasAsked = performance.now(); q = loadQuotas("all"); }
+        if (want) { quotasAsked = performance.now(); q = quotasAll(); }
         else if (usage && performance.now() - quotasAsked > 60e3) { quotasAsked = performance.now(); loadQuotas(); }
         if (usage) {
           const p = period, v = usageVia, k = usageKey(), read = ++usageRead;

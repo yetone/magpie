@@ -103,13 +103,33 @@ func RefreshUsage(ctx context.Context, provider, user string) {
 // gateway key told some cards has every one of them read again on a
 // Refresh of them all, and one after another, a saved Claude account's
 // /usage about 5 seconds each, a few of them outlasted the gateway's 30
-// seconds (#5443). Each read is bounded as RefreshUsage's is.
+// seconds (#5443). Each read is bounded as RefreshUsage's is. Those of
+// one subscription's accounts begin one after another (usage_pace.go).
 func RefreshEach(ctx context.Context, cards []SubscriptionQuota) {
+	turns := map[string]time.Time{}
+	if usageGap > 0 {
+		of := map[string][]string{}
+		for _, q := range cards {
+			if q.Kind == "" && q.User != "" && q.Provider != "claude" {
+				host := usageHost(Login{Agent: q.Provider})
+				of[host] = append(of[host], q.Provider+"/"+strings.ToLower(q.User))
+			}
+		}
+		now := time.Now()
+		for host, keys := range of {
+			for i, at := range takeTurns(host, keys, 1, now) {
+				turns[keys[i]] = at
+			}
+		}
+	}
 	var wg sync.WaitGroup
 	for _, q := range cards {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if at, ok := turns[q.Provider+"/"+strings.ToLower(q.User)]; ok {
+				new(usagePass).wait(ctx, at)
+			}
 			refreshCards(ctx, q.Provider, q.User)
 		}()
 	}

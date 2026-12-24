@@ -7,13 +7,17 @@
 // click; the follow-up asks stop once the read is done, and a run that never
 // lands stops asking after half a minute's worth. English and Chinese,
 // Chromium and WebKit; no backend, the API is faked here.
+//
+// Two accounts are read one after another, so a pressed Refresh is answered
+// in parts: till the last is in, each card keeps its number and shows it is
+// being read, and the button turns; the cards stay where they were.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 
 // the read behind: the first `stale` answers are the kept copy, said to be
 // read while a new one is on its way; then the new one, read
@@ -26,6 +30,13 @@ function serve(lang, read) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/usage/quotas") {
       read.asks++;
+      if (read.pair) {
+        const card = (user, used) => ({ provider: "codex", name: "Codex", user, plan: "plus",
+          windows: [{ name: "5 hours", used, resetsAt: new Date(Date.now() + 36e5).toISOString() }] });
+        if (url.searchParams.get("all")) read.pressed = true;
+        const waits = read.pressed && !read.allIn;
+        return json([card("a@example.com", read.pressed ? 61 : 40), card("b@example.com", read.allIn ? 72 : 50)], waits ? { "X-Magpie-Reading": "1" } : {});
+      }
       const stale = read.asks <= read.stale;
       const used = stale ? 40 : 100;
       return json([{ provider: "codex", name: "Codex", user: "a@example.com", plan: "plus",
@@ -65,6 +76,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const after = read.asks;
         await page.waitForTimeout(2500);
         assert.equal(read.asks, after, "once the new reading is in, nothing more is asked");
+        assert.deepEqual(errors, []);
+      });
+    }
+    for (const width of [980, 420]) {
+      test(`${engine} ${lang} ${width}: every account is being read till the last account is in`, async (t) => {
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        t.after(() => browser.close());
+        const page = await browser.newPage({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
+        page.setDefaultTimeout(15000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        const read = { asks: 0, stale: 0, pair: true };
+        await page.route("**/*", serve(lang, read));
+        await page.goto("http://magpie.test/?view=usage");
+        const cards = () => page.evaluate(() => ({
+          at: [...document.querySelectorAll(".subscription-acct")].map((c) => { const b = c.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); }),
+          used: [...document.querySelectorAll(".subscription-acct")].map((c) => +/(\d+)%/.exec(c.textContent)?.[1]),
+          reading: document.querySelector("#subscriptionUsage").classList.contains("reading"),
+          turning: document.querySelector("#usageReload").classList.contains("busy"),
+        }));
+        const shows = (a, b) => page.waitForFunction(([a, b]) => { const c = [...document.querySelectorAll(".subscription-acct")].map((c) => c.textContent); return c.length === 2 && c[0].includes(a) && c[1].includes(b); }, [a, b]);
+        await shows("40%", "50%");
+        await page.waitForFunction(() => !document.querySelector("#subscriptionUsage").classList.contains("reading"));
+        const before = await cards();
+        await page.locator("#usageReload").click();
+        await shows("61%", "50%"); // the first account is in, the second to come
+        const asked = read.asks;
+        await page.waitForFunction(() => document.querySelector("#subscriptionUsage").classList.contains("reading"));
+        const part = await cards();
+        assert.deepEqual([part.used, part.turning], [[61, 50], true]);
+        assert.deepEqual(part.at, before.at, "no account moves");
+        for (let i = 0; i < 100 && read.asks < asked + 2; i++) await page.waitForTimeout(100);
+        assert(read.asks >= asked + 2, "it asks on while an account is to come");
+        assert.deepEqual(await cards(), part, "both still being read, at the numbers they had");
+        read.allIn = true;
+        await shows("61%", "72%");
+        await page.waitForFunction(() => !document.querySelector("#subscriptionUsage").classList.contains("reading") && !document.querySelector("#usageReload").classList.contains("busy"));
+        assert.deepEqual((await cards()).at, before.at, "no account moves");
         assert.deepEqual(errors, []);
       });
     }

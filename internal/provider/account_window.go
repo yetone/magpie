@@ -49,6 +49,7 @@ func accountWindow(account, name string, now time.Time) (start, reset time.Time,
 	}
 	defer func() {
 		if !known {
+			wantUsage(pid, user)
 			readAccountWindows(now)
 		}
 	}()
@@ -117,6 +118,7 @@ func accountWindowUsed(account, name string, stop float64, now time.Time) (used 
 	defer func() {
 		age := now.Sub(readAt)
 		if !known || age >= 10*time.Minute || (age >= time.Minute && used >= stop-20) {
+			wantUsage(pid, user)
 			readAccountWindows(now)
 		}
 	}()

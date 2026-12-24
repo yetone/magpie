@@ -7,9 +7,12 @@ package provider
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/settings"
@@ -144,11 +147,24 @@ func loginUsageStandIn(ctx context.Context, agent string) (map[string]Subscripti
 
 // LoginUsage is the allowance used by each of an agent's accounts, by
 // user. What was read less than a minute ago, here or for the Usage page,
-// comes from the cache; the rest is asked for at once, as long as ctx
-// allows.
+// comes from the cache; the rest is asked for, one account after another
+// (usage_pace.go), as long as ctx allows.
 func LoginUsage(ctx context.Context, agent string) map[string]SubscriptionQuota {
+	if more, ok := ctx.Value(loginPartsKey{}).(*atomic.Bool); ok {
+		return loginUsageSoon(ctx, agent, more)
+	}
 	out, _, _ := loginUsageAt(ctx, agent)
 	return out
+}
+
+// LoginUsageByID is LoginUsage of agent's account id (LoginID) alone, read
+// at once; false when there is none.
+func LoginUsageByID(ctx context.Context, agent, id string) (SubscriptionQuota, bool) {
+	out, _, _ := loginUsageOf(ctx, agent, func(user string) bool { return LoginID(agent, user) == id })
+	for _, q := range out {
+		return q, true
+	}
+	return SubscriptionQuota{}, false
 }
 
 // errLeftAlone is what a card says of an account whose provider is switched
@@ -208,6 +224,89 @@ func keptLoginUsage(logins []Login) map[string]SubscriptionQuota {
 	return out
 }
 
+type loginPartsKey struct{}
+
+// LoginUsageParts is LoginUsageShown for a list that asks again while more
+// of it is still being read: the accounts in use as soon as they are in,
+// the others as last read until each one's turn is over (usage_pace.go).
+// An account never read before is left out till then.
+func LoginUsageParts(ctx context.Context, agent string) (out map[string]SubscriptionQuota, more bool) {
+	var left atomic.Bool
+	out = LoginUsageShown(context.WithValue(ctx, loginPartsKey{}, &left), agent)
+	return out, left.Load()
+}
+
+// loginParts are the reads LoginUsageParts has out, by agent: whoever asks
+// again meanwhile is answered from the one there is.
+var loginParts struct {
+	sync.Mutex
+	m map[string]*loginPart
+}
+
+type loginPart struct {
+	soon, done chan struct{} // the accounts in use are in; all of them are
+	out        map[string]SubscriptionQuota
+}
+
+func loginUsageSoon(ctx context.Context, agent string, more *atomic.Bool) map[string]SubscriptionQuota {
+	c := &loginParts
+	c.Lock()
+	r := c.m[agent]
+	if r == nil {
+		r = &loginPart{soon: make(chan struct{}), done: make(chan struct{})}
+		if c.m == nil {
+			c.m = map[string]*loginPart{}
+		}
+		c.m[agent] = r
+		bg := context.WithoutCancel(ctx)
+		goRead(func() {
+			said := false
+			r.out, _, _ = loginUsageParts(bg, agent, nil, &usagePass{}, func(map[string]SubscriptionQuota, map[string]readState) {
+				said = true
+				close(r.soon)
+			})
+			c.Lock()
+			delete(c.m, agent)
+			c.Unlock()
+			close(r.done)
+			if !said {
+				close(r.soon)
+			}
+		})
+	}
+	c.Unlock()
+	select {
+	case <-r.soon:
+	case <-ctx.Done():
+	}
+	select {
+	case <-r.done:
+		return maps.Clone(r.out)
+	default:
+	}
+	more.Store(true)
+	return readSoFar(agent)
+}
+
+// readSoFar is what is known of each of agent's accounts, asking no one:
+// one with no reading kept is left out.
+func readSoFar(agent string) map[string]SubscriptionQuota {
+	out := map[string]SubscriptionQuota{}
+	logins, _ := usageLogins(agent)
+	for _, l := range logins {
+		loginUsageCache.Lock()
+		e, ok := loginUsageCache.m[loginKey(l)]
+		loginUsageCache.Unlock()
+		if ok {
+			out[l.User] = shownReading(l, e).q // its failure too, if it failed
+		} else if q := keepLast(cutShort(l, errNotAsked), l.User); q.AsOf != nil {
+			q.ReadError = errStillReading
+			out[l.User] = turnToCome(q)
+		}
+	}
+	return out
+}
+
 // loginUsageAt is LoginUsage and when the oldest of its readings was made:
 // one taken from the cache is up to a minute old already, and Allowances
 // counts its own minute from then, not from when it asked (#1295). And
@@ -232,13 +331,25 @@ func someLoginUsage(ctx context.Context, agent string, users ...string) map[stri
 	if len(want) == 0 {
 		return map[string]SubscriptionQuota{}
 	}
-	out, _, _ := loginUsageOf(ctx, agent, want)
+	out, _, _ := loginUsageOf(ctx, agent, func(user string) bool { return want[strings.ToLower(user)] })
 	return out
 }
 
-// loginUsageOf is loginUsageAt over the accounts whose lower-cased user
-// is in only, or over every account when only is nil.
-func loginUsageOf(ctx context.Context, agent string, only map[string]bool) (map[string]SubscriptionQuota, time.Time, map[string]readState) {
+// loginUsageOf is loginUsageAt over the accounts whose user only takes, or
+// over every account when only is nil.
+func loginUsageOf(ctx context.Context, agent string, only func(user string) bool) (map[string]SubscriptionQuota, time.Time, map[string]readState) {
+	var pass *usagePass
+	if only == nil {
+		pass = &usagePass{}
+	}
+	return loginUsageParts(ctx, agent, only, pass, nil)
+}
+
+// loginUsageParts is loginUsageOf, its accounts read one after another
+// (usage_pace.go) with a pass. early, when set, is handed those in use as
+// soon as they are read, with the others still to come; it isn't called
+// when none is.
+func loginUsageParts(ctx context.Context, agent string, only func(user string) bool, pass *usagePass, early func(map[string]SubscriptionQuota, map[string]readState)) (map[string]SubscriptionQuota, time.Time, map[string]readState) {
 	// nor of a provider switched off or removed (leftAlone)
 	if settings.AccountDiscoveryOff() || leftAlone(agent) {
 		return nil, time.Time{}, nil
@@ -250,7 +361,7 @@ func loginUsageOf(ctx context.Context, agent string, only map[string]bool) (map[
 		if only != nil {
 			out = map[string]SubscriptionQuota{} // the stand-in's map is its own
 			for user, q := range all {
-				if only[strings.ToLower(user)] {
+				if only(user) {
 					out[user] = q
 				}
 			}
@@ -269,27 +380,56 @@ func loginUsageOf(ctx context.Context, agent string, only map[string]bool) (map[
 	if !ok {
 		return out, asked, states
 	}
+	if only != nil {
+		logins = slices.DeleteFunc(slices.Clone(logins), func(l Login) bool { return !only(l.User) })
+	}
+	if pass != nil {
+		pass.plan(ctx, logins)
+		ctx = inPass(ctx, pass)
+	}
 	var mu sync.Mutex
-	var wg sync.WaitGroup
-	oldest := asked
+	var soon, late sync.WaitGroup
+	oldest, some := asked, false
+	take := func(l Login, e loginUsageEntry) {
+		mu.Lock()
+		defer mu.Unlock()
+		out[l.User] = e.q
+		states[l.User] = e.state()
+		if e.q.Error == "" && e.at.Before(oldest) {
+			oldest = e.at
+		}
+	}
 	for _, l := range logins {
-		if only != nil && !only[strings.ToLower(l.User)] {
-			continue
+		wg := &soon
+		if pass.late(l) {
+			wg, some = &late, true
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			e := loginReading(ctx, l)
-			mu.Lock()
-			out[l.User] = e.q
-			states[l.User] = e.state()
-			if e.q.Error == "" && e.at.Before(oldest) {
-				oldest = e.at
-			}
-			mu.Unlock()
+			take(l, loginReading(ctx, l))
 		}()
 	}
-	wg.Wait()
+	soon.Wait()
+	if some && early != nil {
+		mu.Lock()
+		in, was := maps.Clone(out), maps.Clone(states)
+		mu.Unlock()
+		early(in, was)
+	}
+	late.Wait()
+	if some {
+		// what an account's replies told while the others were read is
+		// newer than its reading then (NoteCodexLimits)
+		for _, l := range logins {
+			loginUsageCache.Lock()
+			e, ok := loginUsageCache.m[loginKey(l)]
+			loginUsageCache.Unlock()
+			if ok && !e.at.IsZero() {
+				take(l, shownReading(l, e))
+			}
+		}
+	}
 	usageRead(agent, out) // a window not started: the warm-up looks now
 	// Switch automatically's reading is its own: no quota history shows it
 	if len(out) > 0 && !switching {
@@ -334,7 +474,12 @@ var noteHistoryWrite = noteQuotaHistory
 // allows, rather than asked for again — the vendors' endpoints are
 // rate limited, and two readings a moment apart told an account two ways.
 func loginReading(ctx context.Context, l Login) loginUsageEntry {
-	e := cachedLoginReading(ctx, l).asOf(time.Now())
+	return shownReading(l, cachedLoginReading(ctx, l))
+}
+
+// shownReading is e, l's reading as cached, as it stands now.
+func shownReading(l Login, e loginUsageEntry) loginUsageEntry {
+	e = e.asOf(time.Now())
 	if l.Agent == "codex" {
 		// what magpie spent of its resets, as of now: a reading kept from
 		// before one was spent still says it was
@@ -349,8 +494,22 @@ var loginNow = time.Now
 
 // cachedLoginReading is loginReading as read or kept.
 func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
-	key := l.Agent + "/" + strings.ToLower(l.User)
+	key := loginKey(l)
 	c := &loginUsageCache
+	stands, cut := time.Minute, false
+	if turn, ok := turnOf(ctx, l); ok {
+		// one of several read together (usage_pace.go)
+		if turn.kept {
+			c.Lock()
+			e, ok := c.m[key]
+			c.Unlock()
+			if ok && !e.at.IsZero() {
+				return e
+			}
+		}
+		awaitTurn(ctx, l)
+		stands, cut = usageFreshFor(), ctx.Err() != nil
+	}
 	// with allowances read only when asked, one nobody asked for is what
 	// was read last, however old, unless the vendor just turned the
 	// account away for its quota (StaleAllowance), which is read (#1518)
@@ -363,7 +522,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 	held := holding(ctx)
 	c.Lock()
 	e, ok := c.m[key]
-	if ok && (held || loginNow().Sub(e.at) < time.Minute) {
+	if ok && (held || loginNow().Sub(e.at) < stands) {
 		c.Unlock()
 		if held {
 			if e.readAt.IsZero() {
@@ -381,6 +540,11 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		return loginUsageEntry{at: loginNow(), q: q, read: read}
 	}
 	r := c.pending[key]
+	if r == nil && cut {
+		// given up on before its turn came: not asked for
+		c.Unlock()
+		return entry(keepReading(ctx, cutShort(l, ctx.Err()), l.User))
+	}
 	if r == nil && held {
 		// nothing read since magpie started: the reading kept on disk,
 		// as of when it was made
@@ -402,7 +566,10 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 			// one of usageReadsAtOnce for the vendor's host first, waited
 			// for as long as it takes: each read holds one for its 20s at
 			// most (zaizai on Discord: 400 ChatGPT accounts read at once)
-			sctx, release, _ := takeUsageSlot(context.WithoutCancel(ctx), l)
+			//
+			// Not in its pass any longer: an account it reads on the way
+			// (siwcQuota) is read then, not at a turn of its own.
+			sctx, release, _ := takeUsageSlot(inPass(context.WithoutCancel(ctx), nil), l)
 			close(r.begun)
 			// read for all who wait for it: no one's ctx cuts it short, but
 			// it is bounded as the Usage page's refresh is, from when it

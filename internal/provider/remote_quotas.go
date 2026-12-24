@@ -238,8 +238,9 @@ func passedOnCards() []SubscriptionQuota {
 // page's Refresh is (AskEveryClaudeUsage): each saved Claude account's
 // /usage is run too, under the same 30-second floor and holds (#5443,
 // prgrmrwy: it asked AskUsage alone, and a saved account kept its old
-// reading). The accounts are read side by side, each bounded by
-// subscriptionTimeout, so many of them answer within the gateway's wait.
+// reading). The accounts are asked one after another within usageSpread,
+// each bounded by subscriptionTimeout and holding back no other, so many
+// of them answer within the gateway's wait.
 func ReadAllCards(ctx context.Context) {
 	AskEveryClaudeUsage()
 	ForgetBalances()

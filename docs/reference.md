@@ -3107,7 +3107,13 @@ quota is read again at once; if a reading was already under way as it
 failed, the account is read again as soon as that reading is back. A
 reading the Usage page made counts as one, its age from when it was made.
 Codex and most other subscriptions read every
-account from the vendor this way. A Codex account is also known from each
+account from the vendor this way, one after another: the account in use
+first, the last within 8 seconds. With no requests, an account not in use
+is read about every 15 minutes, or 5 while its card is on screen or a
+usage alert is set, and the one in use as often as before. So after a quiet
+spell the number of an account not in use may be older for the first few
+seconds, until its reading is back, and no request waits for it. Refresh
+reads every account. A Codex account is also known from each
 reply ChatGPT sends magpie for it, which says what the account has used:
 an account near its usage cap is held from the next turn on (#1295). A
 usage cap is set on the account's row for each of its windows, and a

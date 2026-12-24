@@ -82,7 +82,7 @@ window.autoResetOwnPaint = function (s) {
   // each account's resets, read as the providers' editor reads them,
   // with Use beside them (husky_bobo on X looked for it here)
   const held = users.length ? loginUsageOf("codex") : null;
-  if (users.length && !held) loginUsage.codex?.loading?.then(() => { if (!head.hidden && loginUsage.codex?.data) autoResetOwnPaint(prefs || s); });
+  if (users.some((user) => !Object.keys(held || {}).some((u) => u.toLowerCase() === user.toLowerCase()))) loginUsage.codex?.loading?.then(() => { if (!head.hidden && loginUsage.codex?.data) autoResetOwnPaint(prefs || s); });
   let after = head;
   for (const user of users) {
     const r = el("div", "row pref ar-own");

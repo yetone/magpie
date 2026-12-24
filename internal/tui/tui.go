@@ -314,7 +314,7 @@ func (m model) Init() tea.Cmd {
 type modelsMsg struct{ missing bool }
 
 func fetchModelsCmd() tea.Msg {
-	return modelsMsg{missing: provider.FetchNew(20 * time.Second)}
+	return modelsMsg{missing: provider.FetchNewAtStart(20 * time.Second)}
 }
 
 // modelsRetry is how long the terminal waits to ask again for a list it

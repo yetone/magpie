@@ -78,7 +78,8 @@ func (h *host) watchTrayUsage() {
 				// and the background refresh (provider.ReadEvery)
 				ctx = provider.ReadEvery(ctx, trayUsageEvery())
 			}
-			trayReadCards(ctx, settings.Load().TrayUsages)
+			// the accounts shown are read first, and the rest wake it again
+			trayReadCards(provider.InParts(ctx), settings.Load().TrayUsages)
 			cancel()
 			// what is ticked now, a tick made during the read too (a card
 			// ticked then is read again on the wake the tick left)

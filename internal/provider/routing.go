@@ -396,6 +396,12 @@ var usedCache struct {
 	// agent; that reading was asked before an account said it was out,
 	// so what it tells is kept only until the next ask reads again
 	stale map[string]bool
+	// passes: the reading out now of each agent's accounts (loading)
+	passes map[string]*usagePass
+	// named: generation as each account was last read by itself
+	// (readNamed), by agent/user; a reading asked for before then doesn't
+	// replace it
+	named map[string]uint64
 	// read: when each account's allowance was last read well, and whether
 	// the last try failed, by agent/user (UsageRead)
 	read map[string]readState
@@ -1350,134 +1356,32 @@ func readAllowances(agent string) map[string]Allowance {
 		done = make(chan struct{})
 		c.loading[agent] = done
 		began := c.generation
+		// the first ask is waited for (below): every account at once then,
+		// one after another otherwise (usage_pace.go)
+		pass := &usagePass{}
+		if c.m[agent] == nil && unwaited.Load() == 0 {
+			pass.hurry()
+		}
+		if c.passes == nil {
+			c.passes = map[string]*usagePass{}
+		}
+		c.passes[agent] = pass
 		goRead(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second+usageSpread)
 			defer cancel()
 			share := renewalShare(agent) // read before the lock: it reads providers.json
-			all := map[string]Allowance{}
-			readings, readAt, states := loginUsageAt(ctx, agent)
-			// an Antigravity account's usage is read only when the user
-			// asks: what was kept of it is what routing knows of it
-			kept := keptForRouting(agent)
-			if kept != nil {
-				readings = kept
-			}
-			for user, q := range readings {
-				if q.Error != "" || len(q.Windows) == 0 {
-					continue
-				}
-				if a, ok := readAllowance(agent, user, q, time.Now()); ok {
-					all[user] = a
-				}
-			}
-			c.Lock()
-			now := time.Now()
-			// as old as its oldest reading: one the Usage page made 50s
-			// ago, taken here, is read again in 10s, not kept a minute
-			// more — near its cap an account was sent on a reading two
-			// minutes old (#1295)
-			at := readAt
-			if c.seen == nil {
-				c.seen = map[string]reading{}
-			}
-			if c.read == nil {
-				c.read = map[string]readState{}
-			}
-			for user, st := range states {
-				key := agent + "/" + strings.ToLower(user)
-				if was := c.read[key].at; st.failed && was.After(st.at) {
-					st.at = was // the last good one's time stands
-				}
-				c.read[key] = st
-			}
-			var renewed, restarts, credits []string
-			eased := map[string]func(string) bool{}
-			for user, a := range all {
-				key := agent + "/" + strings.ToLower(user)
-				if readings[user].AsOf != nil && kept == nil {
-					// a read that failed hands back the last good reading
-					// (keepLast, AsOf), which hasn't what replies told since
-					// (NoteCodexLimits): the allowance known stands. Taken
-					// instead, an account told at 84% by a reply went back
-					// to 80% and an eighth four-point turn took it to 92%
-					// of its 90% cap (#9237)
-					if was, ok := knownAllowance(c.m[agent], user); ok {
-						if q := readings[user]; q.ReadError != "" && !q.ReadDeferred {
-							was = was.unread() // held by its pace no longer than an hour
-						}
-						all[user] = was
-						continue
-					}
-				}
-				if c.renewed[key] > began {
-					// started again while this was read: not known till
-					// it is read again, at once
-					delete(all, user)
-					at = time.Time{}
-					continue
-				}
-				if was, ok := c.seen[key]; ok {
-					if a.renewedFrom(was.a, was.at, share, now) {
-						renewed = append(renewed, user)
-					} else if a.eased(was.a, now) {
-						eased[user] = a.roomFor(share, now)
-					}
-					if a.startedAgain(was.a, was.at, share, now) {
-						restarts = append(restarts, user)
-					}
-					if a.OnCredits() && !was.a.OnCredits() {
-						// credits it was not read to hold: bought once
-						// its allowance ran out (NoteCodexCredits)
-						credits = append(credits, user)
-					}
-				}
-				c.seen[key] = reading{a, now}
-			}
-			// an account no reading told is known from what its replies
-			// said, until one does: else Smart and Use before expiry kept
-			// it, as not known, behind every account known, its week
-			// running out unspent (peterpark8527 on Discord)
-			for key, h := range c.heard {
-				if !strings.HasPrefix(key, agent+"/") {
-					continue
-				}
-				if slices.ContainsFunc(slices.Collect(maps.Keys(all)), func(u string) bool { return strings.EqualFold(u, h.user) }) {
-					delete(c.heard, key)
-				} else {
-					all[h.user] = h.a
-				}
-			}
-			if c.stale[agent] {
-				// kept, as weigh counts an account not known unused, but
-				// read again at the next ask
-				delete(c.stale, agent)
-				at = time.Time{}
-			}
-			c.m[agent], c.at[agent] = all, at
-			delete(c.loading, agent)
-			c.Unlock()
-			// told once the lock is let go (a hook may ask for these
-			// again), and before those waiting for them are let go
-			for _, user := range renewed {
-				tellRenewed(agent, user)
-			}
-			for _, user := range restarts {
-				tellStarted(agent, user)
-			}
-			for user, room := range eased {
-				tellEased(agent, user, room)
-			}
-			for _, user := range credits {
-				if agent != "codex" || CodexCredits(user) {
-					tellCredits(agent, user)
-				}
-			}
+			readings, readAt, states := loginUsageParts(ctx, agent, nil, pass, func(q map[string]SubscriptionQuota, st map[string]readState) {
+				landAllowances(agent, q, st, landing{began: began, share: share})
+			})
+			landAllowances(agent, readings, states, landing{began: began, share: share, whole: true, at: readAt})
 			close(done)
 		})
 	}
 	_, known := c.m[agent]
+	pass := c.passes[agent]
 	c.Unlock()
 	if !known && done != nil && unwaited.Load() == 0 {
+		pass.hurry() // begun by one that didn't wait
 		select {
 		case <-done:
 		case <-time.After(firstWait):
@@ -1491,6 +1395,262 @@ func readAllowances(agent string) map[string]Allowance {
 		return lastAllowances(agent)
 	}
 	return m
+}
+
+// landing is how readings of an agent's accounts are taken into the
+// allowances known (landAllowances).
+type landing struct {
+	began uint64  // the generation when they were asked for
+	share float64 // renewalShare
+	// whole: they are all of the agent's accounts, and what is known of
+	// any other is dropped; otherwise the others stay as they are
+	whole bool
+	at    time.Time // whole: when the oldest was read
+	// alone: they were asked for by name (readNamed)
+	alone bool
+}
+
+// landAllowances takes readings of agent's accounts into the allowances
+// known, and tells the hooks what they found.
+func landAllowances(agent string, readings map[string]SubscriptionQuota, states map[string]readState, l landing) {
+	c := &usedCache
+	all := map[string]Allowance{}
+	// an Antigravity account's usage is read only when the user asks: what
+	// was kept of it is what routing knows of it
+	kept := keptForRouting(agent)
+	if kept != nil {
+		readings = kept
+	}
+	for user, q := range readings {
+		if q.Error != "" || len(q.Windows) == 0 {
+			continue
+		}
+		if a, ok := readAllowance(agent, user, q, time.Now()); ok {
+			all[user] = a
+		}
+	}
+	c.Lock()
+	first := !l.whole && c.m[agent] == nil
+	c.Unlock()
+	var told map[string]Allowance // of the others, in a first reading
+	if first {
+		told = lastAllowances(agent)
+	}
+	c.Lock()
+	now := time.Now()
+	// as old as its oldest reading: one the Usage page made 50s ago, taken
+	// here, is read again in 10s, not kept a minute more — near its cap an
+	// account was sent on a reading two minutes old (#1295)
+	at := l.at
+	if c.seen == nil {
+		c.seen = map[string]reading{}
+	}
+	if c.read == nil {
+		c.read = map[string]readState{}
+	}
+	// read by itself since these were asked for (readNamed): that reading
+	// stands
+	since := func(user string) bool { return c.named[agent+"/"+strings.ToLower(user)] > l.began }
+	for user, st := range states {
+		if since(user) {
+			continue
+		}
+		key := agent + "/" + strings.ToLower(user)
+		if was := c.read[key].at; st.failed && was.After(st.at) {
+			st.at = was // the last good one's time stands
+		}
+		c.read[key] = st
+	}
+	var renewed, restarts, credits []string
+	eased := map[string]func(string) bool{}
+	for user, a := range all {
+		key := agent + "/" + strings.ToLower(user)
+		if since(user) {
+			delete(all, user) // may have gone unknown since
+			if was, ok := knownAllowance(c.m[agent], user); ok {
+				all[user] = was
+			}
+			continue
+		}
+		if readings[user].AsOf != nil && kept == nil {
+			// a read that failed hands back the last good reading
+			// (keepLast, AsOf), which hasn't what replies told since
+			// (NoteCodexLimits): the allowance known stands. Taken
+			// instead, an account told at 84% by a reply went back
+			// to 80% and an eighth four-point turn took it to 92%
+			// of its 90% cap (#9237)
+			if was, ok := knownAllowance(c.m[agent], user); ok {
+				if q := readings[user]; q.ReadError != "" && !q.ReadDeferred {
+					was = was.unread() // held by its pace no longer than an hour
+				}
+				all[user] = was
+				continue
+			}
+		}
+		if c.renewed[key] > l.began {
+			// started again while this was read: not known till
+			// it is read again, at once
+			delete(all, user)
+			at = time.Time{}
+			continue
+		}
+		if was, ok := c.seen[key]; ok {
+			if a.renewedFrom(was.a, was.at, l.share, now) {
+				renewed = append(renewed, user)
+			} else if a.eased(was.a, now) {
+				eased[user] = a.roomFor(l.share, now)
+			}
+			if a.startedAgain(was.a, was.at, l.share, now) {
+				restarts = append(restarts, user)
+			}
+			if a.OnCredits() && !was.a.OnCredits() {
+				// credits it was not read to hold: bought once
+				// its allowance ran out (NoteCodexCredits)
+				credits = append(credits, user)
+			}
+		}
+		c.seen[key] = reading{a, now}
+	}
+	// an account no reading told is known from what its replies
+	// said, until one does: else Smart and Use before expiry kept
+	// it, as not known, behind every account known, its week
+	// running out unspent (peterpark8527 on Discord)
+	for key, h := range c.heard {
+		if !strings.HasPrefix(key, agent+"/") {
+			continue
+		}
+		if slices.ContainsFunc(slices.Collect(maps.Keys(all)), func(u string) bool { return strings.EqualFold(u, h.user) }) {
+			delete(c.heard, key)
+		} else {
+			all[h.user] = h.a
+		}
+	}
+	if l.whole {
+		if c.stale[agent] {
+			// kept, as weigh counts an account not known unused, but
+			// read again at the next ask
+			delete(c.stale, agent)
+			at = time.Time{}
+		}
+		c.m[agent], c.at[agent] = all, at
+		delete(c.loading, agent)
+		delete(c.passes, agent)
+	} else {
+		// those not read now stay as they are. A new map: the one handed
+		// out is read without the lock
+		read := map[string]bool{}
+		for u := range states {
+			read[strings.ToLower(u)] = !since(u)
+		}
+		was := c.m[agent]
+		if was == nil {
+			was = told
+		}
+		for u, a := range was {
+			if _, ok := knownAllowance(all, u); !ok && !read[strings.ToLower(u)] {
+				all[u] = a
+			}
+		}
+		c.m[agent] = all
+	}
+	if l.alone {
+		if c.named == nil {
+			c.named = map[string]uint64{}
+		}
+		c.generation++
+		for user := range states {
+			c.named[agent+"/"+strings.ToLower(user)] = c.generation
+		}
+	}
+	c.Unlock()
+	// told once the lock is let go (a hook may ask for these
+	// again), and before those waiting for them are let go
+	for _, user := range renewed {
+		tellRenewed(agent, user)
+	}
+	for _, user := range restarts {
+		tellStarted(agent, user)
+	}
+	for user, room := range eased {
+		tellEased(agent, user, room)
+	}
+	for _, user := range credits {
+		if agent != "codex" || CodexCredits(user) {
+			tellCredits(agent, user)
+		}
+	}
+}
+
+// readNamed reads agent's accounts users by themselves, at once and
+// whatever pass is out (usage_pace.go), into the allowances known. ok is
+// false when the agent's allowances have never been read: Allowances reads
+// them all then. done closes once they are in.
+func readNamed(agent string, users []string) (done chan struct{}, ok bool) {
+	c := &usedCache
+	c.Lock()
+	defer c.Unlock()
+	if c.m[agent] == nil {
+		return nil, false
+	}
+	began := c.generation
+	done = make(chan struct{})
+	goRead(func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		share := renewalShare(agent)
+		only := map[string]bool{}
+		for _, u := range users {
+			only[strings.ToLower(u)] = true
+		}
+		readings, _, states := loginUsageOf(ctx, agent, func(user string) bool { return only[strings.ToLower(user)] })
+		landAllowances(agent, readings, states, landing{began: began, share: share, alone: true})
+	})
+	return done, true
+}
+
+// toldAllowances is each of agent's accounts' allowance as last read, or
+// told by a reply since, without asking any vendor.
+func toldAllowances(agent string, now time.Time) func(user string) (Allowance, bool) {
+	if agent == "claude" {
+		m := Allowances(agent) // read on this computer
+		return func(user string) (Allowance, bool) { return knownAllowance(m, user) }
+	}
+	c := &usedCache
+	c.Lock()
+	routed, read := c.m[agent] // never changed once handed out
+	c.Unlock()
+	withheld := keptForRouting(agent) != nil
+	last := sync.OnceValue(func() map[string]Allowance { return lastAllowances(agent) })
+	same := sync.OnceValue(SamePlanAccounts)
+	return func(user string) (Allowance, bool) {
+		if withheld {
+			return knownAllowance(last(), user)
+		}
+		loginUsageCache.Lock()
+		e, ok := loginUsageCache.m[agent+"/"+strings.ToLower(user)]
+		loginUsageCache.Unlock()
+		if ok && e.q.Error == "" && len(e.q.Windows) > 0 {
+			if a, ok := routedAllowance(agent, user, e.asOf(now).q, now); ok {
+				return a, true
+			}
+		}
+		if a, ok := knownAllowance(routed, user); ok {
+			return a, true
+		}
+		if !read {
+			if a, ok := knownAllowance(last(), user); ok {
+				return a, true
+			}
+		}
+		if agent == ChatGPTAPIID {
+			// one plan with a Codex account: that one's (samePlanAllowances)
+			if to, ok := strings.CutPrefix(same()[ChatGPTAPIID+"\x00"+strings.ToLower(user)], "codex\x00"); ok {
+				return toldAllowances("codex", now)(to)
+			}
+		}
+		return nil, false
+	}
 }
 
 // UsageRead is when user's allowance under agent was last read well, and
@@ -1512,6 +1672,14 @@ func UsageRead(agent, user string) (at time.Time, failed, ok bool) {
 func ReadUsageNow(ctx context.Context, agent string, users ...string) bool {
 	for _, u := range users {
 		StaleAllowance(agent, u)
+	}
+	if done, ok := readNamed(agent, users); ok {
+		select {
+		case <-done:
+			return true
+		case <-ctx.Done():
+			return false
+		}
 	}
 	c := &usedCache
 	for range 3 {
@@ -1632,13 +1800,13 @@ func tellStarted(agent, user string) {
 	}
 }
 
-// AwaitAllowance has agent's accounts read again unless a reading is out,
-// and waits, till ctx ends, for one that knows user: after a reset is
-// spent, routing then counts the account's windows started again, rather
-// than not known and behind the rest till a later request reads them
-// (#1491). A reading out already, begun before the reset, doesn't count
-// it, so another is asked for; three at most. It says whether user is
-// known now.
+// AwaitAllowance has agent's account user read again, by itself, and
+// waits for that, till ctx ends: after a reset is spent, routing then
+// counts the account's windows started again, rather than not known and
+// behind the rest till a later request reads them (#1491). A reading out
+// already, begun before the reset, doesn't count it. With nothing of the
+// agent's read yet, all its accounts are, three times at most. It says
+// whether user is known now.
 func AwaitAllowance(ctx context.Context, agent, user string) bool {
 	c := &usedCache
 	knows := func() bool {
@@ -1650,6 +1818,13 @@ func AwaitAllowance(ctx context.Context, agent, user string) bool {
 			}
 		}
 		return false
+	}
+	if done, ok := readNamed(agent, []string{user}); ok {
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		return knows()
 	}
 	for range 3 {
 		readAllowances(agent)

@@ -89,7 +89,16 @@ func copilotFetchSaved(ctx context.Context, first string) {
 		copilotSavedAsked.m[strings.ToLower(d.c.User)] = now
 	}
 	copilotSavedAsked.Unlock()
-	for _, d := range ask {
+	for i, d := range ask {
+		if !spaceAsk(ctx, len(ask)) {
+			// out of time: those not asked are at the next fetch
+			copilotSavedAsked.Lock()
+			for _, d := range ask[i:] {
+				delete(copilotSavedAsked.m, strings.ToLower(d.c.User))
+			}
+			copilotSavedAsked.Unlock()
+			return
+		}
 		ms, err := copilotModels(ViaLogin(ctx, "copilot", d.c.User), d.c.app)
 		if err != nil {
 			continue

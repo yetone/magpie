@@ -4998,8 +4998,14 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		// and when each window began, for the time gone by on its meter
 		// (fysly on X)
 		agent := r.URL.Query().Get("agent")
+		// those not in use may be read yet: the editor asks again, as the
+		// Usage page does
+		read, more := provider.LoginUsageParts(ctx, agent)
+		if more {
+			rw.Header().Set("X-Magpie-Reading", "1")
+		}
 		// each named as the user named its account, as the Usage page does
-		writeJSON(rw, provider.NamedBy(provider.LoginCheckins(agent, provider.WithWindowStartsOf(provider.WithCapped(provider.LoginUsageShown(ctx, agent)), usage.Clock()))))
+		writeJSON(rw, provider.NamedBy(provider.LoginCheckins(agent, provider.WithWindowStartsOf(provider.WithCapped(read), usage.Clock()))))
 	})
 	// Switching the account an agent is signed in to, among those magpie
 	// remembers, and forgetting one.

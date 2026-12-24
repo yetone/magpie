@@ -47,7 +47,7 @@ func quotaActionCmd(args []string) error {
 	if p, err := provider.Find(id); err == nil {
 		id = p.ID
 	}
-	ctx, cancel := context.WithTimeout(provider.Asked(context.Background()), 30*time.Second)
+	ctx, cancel := context.WithTimeout(provider.Together(provider.Asked(context.Background())), 30*time.Second)
 	defer cancel()
 	var cards []provider.SubscriptionQuota
 	for _, q := range quotaActionCards(ctx) {

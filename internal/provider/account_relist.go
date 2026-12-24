@@ -75,7 +75,7 @@ func relistAccounts(ctx context.Context, now time.Time) []string {
 			return asked
 		}
 		asked = append(asked, p.ID)
-		fctx, cancel := context.WithTimeout(ctx, time.Minute)
+		fctx, cancel := context.WithTimeout(paced(ctx), time.Minute)
 		ms, err := p.Fetch(fctx)
 		cancel()
 		if err != nil {

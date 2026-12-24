@@ -8,9 +8,10 @@ window.skelFly = async function (release) {
   document.body.append(b);
   let x = 0, y = 0, f = 1, r = 0, sx = 1, sy = 1;
   const put = (o) => { ({ x = x, y = y, f = f, r = r, sx = sx, sy = sy } = o); b.style.transform = `translate(${x}px,${y}px) rotate(${r * f}deg) scale(${f * sx},${sy})`; };
-  const tween = (ms, fn, ease = (t) => t) => new Promise((ok) => {
+  // on: the bar it is about; with that gone, its content in, it ends early
+  const tween = (ms, fn, ease = (t) => t, on = document) => new Promise((ok) => {
     const t0 = performance.now();
-    const step = (now) => { const t = Math.min(1, (now - t0) / ms); fn(ease(t), t); t < 1 ? requestAnimationFrame(step) : ok(); };
+    const step = (now) => { const t = Math.min(1, (now - t0) / ms); fn(ease(t), t); t < 1 && on.isConnected ? requestAnimationFrame(step) : ok(); };
     requestAnimationFrame(step);
   });
   const easeIn = (t) => t * t * t, easeOut = (t) => 1 - (1 - t) ** 3;
@@ -29,20 +30,23 @@ window.skelFly = async function (release) {
     let at = spot(s);
     put({ x: at.x - 24, y: at.y - 40, f: 1 });
     b.animate([{ opacity: 0 }, { opacity: 1 }], 120);
-    await tween(300, (e, t) => put({ x: at.x - 24 + 24 * t, y: at.y - 40 + 40 * e, sx: 1 - .05 * t, sy: 1 + .08 * t }), easeIn);
-    // its bar gone mid-drop: it fades, never flying over the content
-    if (!s.isConnected) return void (quiet = true);
-    for (let hops = 0; hops < 400; hops++) {
-      // it lands: the bar dips under it and springs back
-      s.animate([{ transform: "none" }, { transform: "translateY(3px)", offset: .3 }, { transform: "translateY(-1.2px)", offset: .6 }, { transform: "translateY(.4px)", offset: .8 }, { transform: "none" }], { duration: 560, easing: "ease-out" });
-      await tween(130, (e) => put({ y: at.y + 3 * e, sx: 1 + .14 * e, sy: 1 - .18 * e }), easeOut);
-      await tween(90, (e) => put({ y: at.y + 3 * (1 - e), sx: 1.14 - .14 * e, sy: .82 + .18 * e }), easeIn);
-      // third landing: held reads go in; it stands while the page fills,
-      // and leaves only when no bar is left
-      if (hops === 2) {
-        const held = skelWaiting;
-        release();
-        if (held) await new Promise((ok) => setTimeout(ok, 160));
+    await tween(300, (e, t) => put({ x: at.x - 24 + 24 * t, y: at.y - 40 + 40 * e, sx: 1 - .05 * t, sy: 1 + .08 * t }), easeIn, s);
+    // the bars gone mid-drop: it fades, never flying over the content
+    if (!s.isConnected && !next(s)) return void (quiet = true);
+    for (let hops = 0, lands = 0; hops < 400; hops++) {
+      // it lands: the bar dips under it and springs back. One gone as it
+      // came has its content in: on to the next, no landing there
+      if (s.isConnected) {
+        s.animate([{ transform: "none" }, { transform: "translateY(3px)", offset: .3 }, { transform: "translateY(-1.2px)", offset: .6 }, { transform: "translateY(.4px)", offset: .8 }, { transform: "none" }], { duration: 560, easing: "ease-out" });
+        await tween(130, (e) => put({ y: at.y + 3 * e, sx: 1 + .14 * e, sy: 1 - .18 * e }), easeOut, s);
+        await tween(90, (e) => put({ y: at.y + 3 * (1 - e), sx: 1.14 - .14 * e, sy: .82 + .18 * e }), easeIn, s);
+        // third landing: held reads go in; it stands while the page fills,
+        // and leaves only when no bar is left
+        if (++lands === 3) {
+          const held = skelWaiting;
+          release();
+          if (held) await new Promise((ok) => setTimeout(ok, 160));
+        }
       }
       const to = birdOff() ? null : next(s);
       if (!to) break;
@@ -50,9 +54,8 @@ window.skelFly = async function (release) {
       put({ f: go.x >= from.x ? 1 : -1 });
       await tween(340, (e, t) => {
         put({ x: from.x + (go.x - from.x) * t, y: from.y + (go.y - from.y) * t - h * 4 * t * (1 - t), sx: 1 - .06 * Math.sin(Math.PI * t), sy: 1 + .12 * Math.sin(Math.PI * t), r: (t - .5) * 20 });
-      });
+      }, undefined, to);
       put({ r: 0, sx: 1, sy: 1 });
-      if (!to.isConnected) break;
       s = to; at = { x, y };
     }
   } finally {
@@ -66,4 +69,10 @@ window.skelFly = async function (release) {
     skelFlying = false;
     skelSince = 0;
   }
+};
+// skelKeep: accounts drawn anew as their numbers come (redrawAccounts) keep
+// the bars of those still to come: the bird may be on them, or on its way
+window.skelKeep = function (old, list) {
+  const bars = (l) => [...l.querySelectorAll(".aq:has(> .skeleton)")].map((q) => [q.closest(".acc").dataset.accountId, q]), were = new Map(bars(old));
+  for (const [user, q] of bars(list)) if (were.has(user)) q.replaceWith(were.get(user));
 };

@@ -257,7 +257,8 @@ their reset countdowns need, but keeps each card's logo node
 (`keepIcons` in `renderQuotas`): a logo made afresh blinks out while its
 picture loads. While such a read is on its way for longer than 200 ms,
 `#subscriptionUsage` is `.reading` and each card's refresh turns
-(`quotaReading` in `plugins/usage/page.js`). The Overview's skeleton
+(`quotaReading` in `plugins/usage/page.js`), after a refresh the user
+pressed till the last account is in (`quotasIn`). The Overview's skeleton
 (`renderUsageLoading`) is put up only for a first read or another period
 or zone (`usageFor`); its tab pressed again while it shows that read reads
 quietly (`refreshUsage`), so no card leaves and the scroll stays put, and

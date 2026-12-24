@@ -1627,17 +1627,19 @@ func nextWithRoom(ls []Login, spent string, room func(user string) (known, spent
 }
 
 // loginRoom weighs an account against the share the gateway counts it spent
-// at (loginSwitching, the same SpentShareOf its routing). It reads the
-// allowances the gateway routes by, so the account reported as in use and
-// the one the gateway sends to agree on which is out (#209), and the menu
-// bar's "account in use" card follows the gateway rather than the sign-in
-// that lags behind it.
+// at (loginSwitching, the same SpentShareOf its routing). It goes by what
+// each account was last read, or told by a reply, to have left, which is
+// what the gateway routes by, so the account reported as in use and the one
+// the gateway sends to agree on which is out (#209), and the menu bar's
+// "account in use" card follows the gateway rather than the sign-in that
+// lags behind it. It asks no vendor: asked for the menu bar's number, it
+// had every account read each time to show the one in use.
 func loginRoom(agent string) func(user string) (known, spent bool) {
-	al := Allowances(agent)
 	share, _ := loginSwitching(agent)
 	now := time.Now()
+	told := toldAllowances(agent, now)
 	return func(user string) (bool, bool) {
-		a, ok := al[user]
+		a, ok := told(user)
 		if !ok {
 			return false, false // not read yet: unknown, never taken for spent
 		}

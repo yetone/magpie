@@ -762,7 +762,16 @@ func codexFetchSaved(ctx context.Context) {
 		codexSavedAsked.m[strings.ToLower(d.user)] = now
 	}
 	codexSavedAsked.Unlock()
-	for _, d := range ask {
+	for i, d := range ask {
+		if !spaceAsk(ctx, len(ask)) {
+			// out of time: those not asked are at the next fetch
+			codexSavedAsked.Lock()
+			for _, d := range ask[i:] {
+				delete(codexSavedAsked.m, strings.ToLower(d.user))
+			}
+			codexSavedAsked.Unlock()
+			return
+		}
 		user := d.user
 		sign := codexSign(func(ctx context.Context) (string, string, error) { return savedLoginToken(ctx, "codex", user) })
 		// through the account's own proxy, if it has one

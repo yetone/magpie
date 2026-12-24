@@ -501,8 +501,8 @@ func bareID(id string) (string, bool) {
 // pluginUsageFetches are a card's fetch for each plugin account that
 // tells its allowance, but those placed already where their built-in's
 // cards were.
-func pluginUsageFetches(via func(string) context.Context, hidden, placed map[string]bool) []func() SubscriptionQuota {
-	var out []func() SubscriptionQuota
+func pluginUsageFetches(via func(string) context.Context, hidden, placed map[string]bool) []cardFetch {
+	var out []cardFetch
 	for _, pp := range plugin.Cached() {
 		id := PluginID(pp.ID)
 		if hidden[id] || placed[pp.ID] {
@@ -518,7 +518,7 @@ func pluginUsageFetches(via func(string) context.Context, hidden, placed map[str
 }
 
 // pluginUsageFetchesOf are the cards of the plugin provider id.
-func pluginUsageFetchesOf(via func(string) context.Context, id string) []func() SubscriptionQuota {
+func pluginUsageFetchesOf(via func(string) context.Context, id string) []cardFetch {
 	for _, pp := range plugin.Cached() {
 		if pp.ID == id {
 			return perLogin(via(id), pluginUsageLogins(pp), pluginCardFace(pp))

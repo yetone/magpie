@@ -99,12 +99,11 @@ func used(ctx context.Context, account string) (float64, bool) {
 	if id == "" {
 		return 0, false
 	}
-	for user, q := range provider.LoginUsage(ctx, agent) {
-		if provider.LoginID(agent, user) == id {
-			return fullest(q.Windows)
-		}
+	q, ok := provider.LoginUsageByID(ctx, agent, id)
+	if !ok {
+		return 0, false
 	}
-	return 0, false
+	return fullest(q.Windows)
 }
 
 // fullest is the highest reading of the windows every model shares.

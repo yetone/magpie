@@ -429,7 +429,10 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			}
 			ctx = provider.Asked(ctx)
 		}
-		ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		// its cards are looked at now, and it asks again while a read is
+		// under way (X-Magpie-Reading)
+		provider.UsageSeen()
+		ctx, cancel := context.WithTimeout(provider.InParts(ctx), 12*time.Second)
 		defer cancel()
 		// a WorkBuddy (China) account's card says how its daily check-in
 		// went (#694)

@@ -105,7 +105,7 @@ func startBackend() (gw *gateway.Server) {
 		go catalog.KeepFresh()
 		// A signed-in agent's list exists only at the vendor; fill it in the
 		// first time so the picker never shows a stale snapshot.
-		provider.FetchNew(20 * time.Second)
+		provider.FetchNewAtStart(20 * time.Second)
 		// lists an older magpie wrote into agents' files, without what
 		// it has learnt since (context windows, providers added)
 		agent.SyncCatalog()

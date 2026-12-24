@@ -35,7 +35,7 @@ func keepNewListed(ctx context.Context, every time.Duration) {
 		// on it would hold the gateway's stop behind it
 		if newFetches.TryLock() {
 			newRunning.Add(1)
-			fetchNewHeld(ctx, 20*time.Second, true)
+			fetchNewHeld(paced(ctx), 20*time.Second+usageSpread, true)
 			newRunning.Add(-1)
 			newFetches.Unlock()
 		}

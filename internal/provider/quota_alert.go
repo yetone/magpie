@@ -298,6 +298,11 @@ func checkAlerts(path string, qs []SubscriptionQuota, pct int, bal float64, lead
 // windows move slowly.
 const quotaAlertEvery = 5 * time.Minute
 
+// quotaAlertsOn is whether s has an alert set that goes by the allowances.
+func quotaAlertsOn(s settings.Settings) bool {
+	return s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || QuotaGroupAlerts()
+}
+
 // WatchQuotas reads every allowance and balance while an alert is set, and
 // hands send each one due, until ctx ends. wake, when it gets a value,
 // has it look at once (an alert just turned on).
@@ -311,7 +316,7 @@ func WatchQuotas(ctx context.Context, wake <-chan struct{}, send func(QuotaAlert
 		case <-t.C:
 		case <-wake:
 		}
-		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || QuotaGroupAlerts() {
+		if s := settings.Load(); quotaAlertsOn(s) {
 			cx, cancel := context.WithTimeout(ctx, time.Minute)
 			// what the menu bar or the background refresh read in this
 			// while stands (quota_clock.go)
