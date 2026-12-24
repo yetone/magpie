@@ -102,7 +102,7 @@ func TestCodexCompactCutSummaryFailsOver(t *testing.T) {
 				if spare.calls != 1 {
 					t.Errorf("spare asked %d times", spare.calls)
 				}
-				_, rested := restOf("ag")
+				_, rested := restingOf(candidate{p: provider.Provider{ID: "ag"}, model: "m1", rest: "ag"})
 				if want := name != "incomplete"; rested != want {
 					// a vendor that broke off rests; a model that reached
 					// its output limit is no fault of the account

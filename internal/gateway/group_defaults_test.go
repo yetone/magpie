@@ -81,8 +81,7 @@ func TestGroupSinkFollowsTheDefault(t *testing.T) {
 	}
 	rate := []byte(`{"error":{"message":"Too many requests"}}`)
 	cs, _ := s.planGroup(provider.Group{ID: "g", Routing: provider.Ordered}, ms, provider.Chat)
-	s.restAfter(cs[0], 429, http.Header{}, rate)
-	rested(cs[0].restKey())
+	rested(s.restAfter(cs[0], 429, http.Header{}, rate).Key) // limited, and its rest over
 	order := func(g provider.Group) []string {
 		out, _ := s.planGroup(g, ms, provider.Chat)
 		return ids(out)

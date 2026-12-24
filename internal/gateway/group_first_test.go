@@ -73,11 +73,11 @@ func TestJumpFirstLeadsTheGroup(t *testing.T) {
 	// again
 	g := provider.Group{ID: "g", Routing: provider.Ordered, First: c}
 	out, _ := s.planGroup(g, ms, provider.Chat)
-	s.restAfter(out[0], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
+	limited := s.restAfter(out[0], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
 	if out, _ := s.planGroup(g, ms, provider.Chat); !slices.Equal(ids(out), []string{"a", "b", "c"}) {
 		t.Fatalf("c put first and resting: %v", ids(out))
 	}
-	rested(out[0].restKey())
+	rested(limited.Key)
 	g.Sink = true
 	if out, _ := s.planGroup(g, ms, provider.Chat); !slices.Equal(ids(out), []string{"a", "b", "c"}) {
 		t.Fatalf("c put first and rate limited, Sink on: %v", ids(out))

@@ -72,20 +72,24 @@ func TestRelayAgyQuotaRestsTheModelOnTheKey(t *testing.T) {
 	}
 }
 
-// Scoped to that refusal: a key's own quota, or Antigravity's bare words
-// from a provider that isn't a Google sign-in, rest the key as before.
+// Scoped to that refusal: a key's own quota rests the key, and Antigravity's
+// bare words from a provider that isn't a Google sign-in don't say whose
+// quota it is: the model rests, and the key when another of its models is
+// refused so too (unsaidLimit).
 func TestRelayQuotaInOtherWordsRestsTheKey(t *testing.T) {
 	p := provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"claude-opus-4-6", "gemini-3-pro"}}
-	for _, said := range []string{
-		agyQuotaNotice,
-		"Quota exceeded for this API key. Resets in 1h.",
-		"agy bridge: request failed: upstream closed. Individual quota reached? no",
+	for said, first := range map[string]string{
+		agyQuotaNotice: "relay/claude-opus-4-6",
+		"Quota exceeded for this API key. Resets in 1h.":                            "relay",
+		"agy bridge: request failed: upstream closed. Individual quota reached? no": "relay/claude-opus-4-6",
 	} {
 		fresh(t)
-		c := candidate{p: p, model: "claude-opus-4-6", rest: "relay"}
-		r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+said+`","type":"rate_limit_error"}}`))
-		if r.Key != c.restKey() {
-			t.Fatalf("%q rested %+v, want the key", said, r)
+		for i, want := range []string{first, "relay"} {
+			c := candidate{p: p, model: p.Models[i], rest: "relay"}
+			r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+said+`","type":"rate_limit_error"}}`))
+			if r.Key != want {
+				t.Fatalf("%q for %s rested %+v, want %s", said, c.model, r, want)
+			}
 		}
 	}
 	// Code Assist's words name the model themselves, through any route

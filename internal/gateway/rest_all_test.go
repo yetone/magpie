@@ -149,7 +149,7 @@ func TestOwnQuotaRest(t *testing.T) {
 	if ra, _ := strconv.Atoi(rec.Header().Get("Retry-After")); ra < week-5 || ra > week {
 		t.Errorf("Retry-After %q, want a week", rec.Header().Get("Retry-After"))
 	}
-	for _, c := range []candidate{{p: provider.Provider{ID: "mockdead"}, rest: "mockdead#" + provider.KeyID("dead-a")}} {
+	for _, c := range []candidate{{p: provider.Provider{ID: "mockdead"}, model: "glm-5.3-flash", rest: "mockdead#" + provider.KeyID("dead-a")}} {
 		if r, ok := restingOf(c); !ok || time.Until(r.Until) < 7*24*time.Hour-time.Minute {
 			t.Errorf("rests %v until %v", ok, r.Until)
 		}

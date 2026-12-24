@@ -53,11 +53,13 @@ func keptRest(r Rest) bool { return ladderRest(r) || disabledKept(r) || suspende
 // savedRest is a ladder rest as rests.json has it.
 type savedRest struct {
 	Rest
-	First bool      `json:"first,omitempty"`
-	AskAt time.Time `json:"askAt,omitzero"`
-	Agent string    `json:"agent,omitempty"`
-	User  string    `json:"user,omitempty"`
-	Said  string    `json:"said,omitempty"`
+	First bool `json:"first,omitempty"`
+	// Unsaid: one model's, whose limit it is not said (Rest.unsaid)
+	Unsaid bool      `json:"unsaid,omitempty"`
+	AskAt  time.Time `json:"askAt,omitzero"`
+	Agent  string    `json:"agent,omitempty"`
+	User   string    `json:"user,omitempty"`
+	Said   string    `json:"said,omitempty"`
 }
 
 var restsSaving struct {
@@ -91,7 +93,7 @@ func saveRests() {
 			continue
 		}
 		r.Until = until
-		out[k] = savedRest{Rest: r, First: r.first, AskAt: r.askAt, Agent: r.agent, User: r.user, Said: r.said}
+		out[k] = savedRest{Rest: r, First: r.first, Unsaid: r.unsaid, AskAt: r.askAt, Agent: r.agent, User: r.user, Said: r.said}
 	}
 	restingUntil.Unlock()
 	b, err := json.Marshal(out)
@@ -204,7 +206,8 @@ func loadRests() {
 			r.Until = longest // a clock set back since is no longer rest
 		}
 		r.Key = k
-		r.first, r.askAt, r.agent, r.user, r.said = v.First, v.AskAt, v.Agent, v.User, v.Said
+		r.first, r.unsaid = v.First, v.Unsaid
+		r.askAt, r.agent, r.user, r.said = v.AskAt, v.Agent, v.User, v.Said
 		restingUntil.m[k] = r.Until
 		restingUntil.note[k] = r
 	}

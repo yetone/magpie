@@ -133,11 +133,12 @@ func TestEasedKeyReadingAsksItsRestAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := perKey(*saved, "glm-5.2", provider.Chat)[0]
-	t.Cleanup(func() { clearRest(c.restKey()) })
+	t.Cleanup(func() { clearRest(c.restKey()); clearRest(c.restID()) })
 	provider.KeyBalances(context.Background()) // read at 700 of 800
 	refusal := []byte(fmt.Sprintf(`{"error":{"message":"Usage limit reached. Your usage will reset at %s UTC+8, upgrade for more","type":"rate_limit_exceeded"}}`,
 		reset.In(zhipuZone).Format("2006-01-02 15:04:05")))
-	if r := (&Server{}).restAfter(c, 429, http.Header{}, refusal); r.Why != failQuota || r.By != "resets" {
+	r := (&Server{}).restAfter(c, 429, http.Header{}, refusal)
+	if r.Why != failQuota || r.By != "resets" {
 		t.Fatalf("refused till %s: rests by %s (%s)", reset.Format(time.TimeOnly), r.By, r.Why)
 	}
 	held := func() bool {
@@ -159,7 +160,7 @@ func TestEasedKeyReadingAsksItsRestAgain(t *testing.T) {
 	if held() {
 		t.Fatal("the key's window read clearly roomier, and it is still held till the vendor's time: the vendor is never asked")
 	}
-	if _, ok := restOf(c.restKey()); !ok {
+	if _, ok := restOf(r.Key); !ok {
 		t.Fatal("the reading lifted the rest itself; only the hold is let go (#2718)")
 	}
 }

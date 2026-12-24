@@ -18,15 +18,12 @@ func TestOwnRestCap(t *testing.T) {
 	ladder := func(name string, capMin, status int, body string, want ...time.Duration) {
 		t.Helper()
 		c := candidate{p: provider.Provider{ID: "capped-" + name, Key: "k", RestCap: capMin}, model: "m", rest: "capped-" + name + "#k"}
-		id := c.restKey()
 		for i, w := range want {
 			r := s.restAfter(c, status, http.Header{}, []byte(body))
 			if !near(time.Until(r.Until), w) {
 				t.Fatalf("%s #%d: rests %v by %s (%s), want %v", name, i+1, time.Until(r.Until), r.By, r.Why, w)
 			}
-			restingUntil.Lock()
-			restingUntil.m[id] = time.Now().Add(-time.Second)
-			restingUntil.Unlock()
+			rested(r.Key)
 		}
 	}
 	rate := `{"error":{"message":"Too many requests","type":"rate_limit_error"}}`

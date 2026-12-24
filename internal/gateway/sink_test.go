@@ -153,8 +153,7 @@ func TestGroupRateLimitedSinks(t *testing.T) {
 	}
 	rate := []byte(`{"error":{"message":"Too many requests"}}`)
 	cs, _ := s.planGroup(provider.Group{ID: "g", Routing: provider.Ordered}, ms, provider.Chat)
-	s.restAfter(cs[0], 429, http.Header{}, rate)
-	rested(cs[0].restKey())
+	rested(s.restAfter(cs[0], 429, http.Header{}, rate).Key) // limited, and its rest over
 	for _, routing := range []string{provider.Ordered, ""} {
 		g := provider.Group{ID: "g", Routing: routing, Sink: true}
 		out, pl := s.planGroup(g, ms, provider.Chat)
@@ -210,8 +209,8 @@ func TestNestedGroupSinksItsOwnOrder(t *testing.T) {
 		if cs[0].p.ID != "a" {
 			t.Fatalf("first: %v", ids(cs))
 		}
-		s.restAfter(cs[0], 429, http.Header{}, rate) // rate limited with quota left: it sank
-		rested(cs[0].restKey())                      // and its minute is up
+		r := s.restAfter(cs[0], 429, http.Header{}, rate) // rate limited with quota left: it sank
+		rested(r.Key)                                     // and its minute is up
 	}
 	for _, routing := range []string{provider.Ordered, "", provider.Weighted} {
 		t.Run("outer "+cmp.Or(routing, "smart"), func(t *testing.T) {

@@ -1589,6 +1589,10 @@ type Rest struct {
 	// model doesn't hammer the vendor on every retry (AlanOpsLab,
 	// plugins#2780: 29 404 INVALID_MODEL_ID calls in a minute).
 	unserved bool
+	// unsaid: one model of a key limited in words that don't say whose
+	// limit it is (unsaidLimit). While it rests, another model of the key
+	// refused so too rests the key.
+	unsaid bool
 	// there: another computer's magpie refused one of its models
 	// (remoteModelRest). It routes that model there and holds its own
 	// rests, and what it serves under a name can change at any moment (a
@@ -2578,6 +2582,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			rateOff = passingRate(header, body, now)
 		}
 	}
+	if spent.IsZero() {
+		// nothing says whose limit it is: the model's, till another of
+		// the key's is refused so too (unsaid_limit.go)
+		c.limits = unsaidLimit(c, why, status, header, body, now)
+	}
 	said := c.p.MaskError(provider.APIError(body, http.StatusText(status)))
 	r := Rest{Why: why, Status: status, By: "cooldown", Error: clipRunes(strings.TrimSpace(said), restErrorRunes)}
 	if hint := c.p.RefusalHint(status, body); hint != "" {
@@ -2675,7 +2684,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// half hour for good, and on each request when the rest of
 			// its group rested too (FarSignalX on X)
 			id := c.restKey()
-			if c.p.PaidBesideFree(c.model) || c.p.FreeBesidePaid(c.model) || modelLimited(c, why, body) {
+			if c.p.PaidBesideFree(c.model) || c.p.FreeBesidePaid(c.model) || modelLimited(c, why, body) || c.limits != scopeKey {
 				id = c.restID()
 			}
 			d, r.By, r.Failures, guessed = creditBackoff(id, header, body, now)
@@ -3005,6 +3014,9 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	if remoteModelRest(c, why, header) {
 		id, r.there = c.restID(), true
 	}
+	if c.limits != scopeKey && id == c.restKey() {
+		id, r.unsaid = c.restID(), c.limits == scopeUnsaid
+	}
 	r.Key = id
 	if id == c.restID() {
 		r.Model = c.model
@@ -3078,10 +3090,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// switch still takes it as a spare for Claude Code on Opus
 		provider.NoteClaudeModelOut(a.User, c.model, standing, r.said, r.By == "resets" || r.By == "window" || r.By == "retry-after")
 	}
-	if id == c.restKey() && (why == failQuota || why == failCredit) {
+	if (id == c.restKey() || r.unsaid) && (why == failQuota || why == failCredit) {
 		// a pool routed Until used up goes on from it, though it renews
 		// before the pool's next request (dzxx0496); one model of it
-		// refused leaves the account in use for the others
+		// refused leaves the account in use for the others, but where
+		// the refusal doesn't say whose quota it is (unsaidLimit)
 		routes.Drained(c.rest)
 	}
 	if kept {
@@ -3300,7 +3313,8 @@ func claudeModelRate(c candidate, why string, header http.Header, body []byte) b
 // WJaunita45604 on X). The limit is that model's, on that key or account:
 // its other models are still asked, where the whole key used to rest until
 // the one model came back. A refusal that names no model, or another, is the
-// key's as before, and so is one for want of credit, a balance every model
+// key's or account's, but for a provider whose limits magpie knows nothing
+// of (unsaidLimit); and so is one for want of credit, a balance every model
 // draws on.
 func modelNamed(c candidate, why string, body []byte) bool {
 	if c.model == "" || why != failRate && why != failQuota {
@@ -3575,7 +3589,7 @@ func vendorSaidWhen(header http.Header, body []byte) bool {
 // count where it is, so one request's own retries don't stretch it.
 func (s *Server) rateRest(c candidate, header http.Header, body []byte, sharedPool bool, now time.Time) (time.Duration, string, int) {
 	id := c.restKey()
-	if c.isOpenRouterFree() && sharedPool || remoteModelRest(c, failRate, header) || modelLimitedBy(c, failRate, header, body) || freeRateAlone(c, failRate) {
+	if c.isOpenRouterFree() && sharedPool || remoteModelRest(c, failRate, header) || modelLimitedBy(c, failRate, header, body) || freeRateAlone(c, failRate) || c.limits != scopeKey {
 		id = c.restID()
 	}
 	n := 1

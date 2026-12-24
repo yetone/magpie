@@ -63,7 +63,7 @@ func (c candidate) sinkRated(header http.Header, body []byte, sharedPool bool, n
 	// limit apart): the sink keeps the same scope, or one model's 429
 	// would send the remote's other models, never limited, behind the
 	// others too
-	if remoteModelRest(c, failRate, header) || modelLimitedBy(c, failRate, header, body) || freeRateAlone(c, failRate) {
+	if remoteModelRest(c, failRate, header) || modelLimitedBy(c, failRate, header, body) || freeRateAlone(c, failRate) || c.limits != scopeKey {
 		sink(c.restID(), now)
 	} else {
 		sink(c.restKey(), now)

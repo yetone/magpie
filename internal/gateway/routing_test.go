@@ -431,12 +431,15 @@ func TestModelCoolingDownRestsTheModelOnly(t *testing.T) {
 		}
 	}
 
-	// an account-level cool-down that names no model rests the key: the
-	// model-scoped branch is for wordings that name one
+	// an account-level cool-down that names no model rests the key, once a
+	// second model of it is refused so too (unsaidLimit)
 	forgetSinks(t)
-	whole := key("model-b")
-	if r := s.restAfter(whole, 429, header, []byte(`{"error":{"message":"All credentials are cooling down via provider upstream"}}`)); r.Key != whole.restKey() {
-		t.Fatalf("an account-level cool-down rested %+v, want the key", r)
+	whole := []byte(`{"error":{"message":"All credentials are cooling down via provider upstream"}}`)
+	if r := s.restAfter(key("model-b"), 429, header, whole); r.Key != key("model-b").restID() {
+		t.Fatalf("an account-level cool-down rested %+v, want the model first", r)
+	}
+	if r := s.restAfter(key("model-c"), 429, header, whole); r.Key != key("model-c").restKey() {
+		t.Fatalf("an account-level cool-down of two models rested %+v, want the key", r)
 	}
 }
 

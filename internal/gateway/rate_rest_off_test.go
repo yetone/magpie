@@ -226,12 +226,12 @@ func TestRateRestOffStillSinks(t *testing.T) {
 			}
 			return keys
 		}
-		s.restAfter(cs[0], 429, http.Header{}, []byte(bareRate))
+		r := s.restAfter(cs[0], 429, http.Header{}, []byte(bareRate))
 		if got := order(); !slices.Equal(got, x.now) {
 			t.Errorf("%s, sink %v: %v right after, want %v", x.rests, x.sink, got, x.now)
 		}
 		if resting(cs[0]) {
-			rested(cs[0].restKey())
+			rested(r.Key)
 		}
 		if got := order(); !slices.Equal(got, x.restOver) {
 			t.Errorf("%s, sink %v: %v later, want %v", x.rests, x.sink, got, x.restOver)
@@ -541,7 +541,7 @@ func TestRateRestOffOverARestart(t *testing.T) {
 	r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}`))
 	saveRests()
 	restartRests()
-	if got, ok := restOf(c.restKey()); !ok || !got.Until.Equal(r.Until) {
+	if got, ok := restOf(r.Key); !ok || !got.Until.Equal(r.Until) {
 		t.Fatalf("after a restart %+v, want %+v", got, r)
 	}
 }

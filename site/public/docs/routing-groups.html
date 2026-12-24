@@ -77,7 +77,7 @@
      "name": "What happens when an API key is rate limited (429)?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "It rests as long as the vendor asks and requests go to the provider's other keys; with Goes to the back it goes behind the others, so the load goes round."
+      "text": "It rests as long as the vendor asks and requests go to the provider's other keys; with Goes to the back it goes behind the others, so the load goes round. From a custom provider or a relay, a limit that does not say whose it is rests only the model that met it; the key rests once a second model is refused too."
      }
     },
     {
@@ -219,7 +219,7 @@ magpie group template steady</pre></div>
     <h3>Can I use several Claude accounts in turn?</h3>
     <p>Yes. Add them to the same Claude subscription; once Routing shows in its editor, pick In turn or Least used first. When one runs out, requests go to the next.</p>
     <h3>What happens when an API key is rate limited (429)?</h3>
-    <p>It rests as long as the vendor asks and requests go to the provider's other keys; with Goes to the back it goes behind the others, so the load goes round.</p>
+    <p>It rests as long as the vendor asks and requests go to the provider's other keys; with Goes to the back it goes behind the others, so the load goes round. From a custom provider or a relay, a limit that does not say whose it is rests only the model that met it; the key rests once a second model is refused too.</p>
     <h3>Can another model take over when DeepSeek is down?</h3>
     <p>Yes. Make a routing group with DeepSeek and a fallback in order, routing In order, and pick group/<id> in the agent. An upstream that fails before the reply starts gives way to the next.</p>
     <h3>Does switching accounts lose the prompt cache?</h3>

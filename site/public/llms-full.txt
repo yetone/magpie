@@ -9213,7 +9213,7 @@ Yes. Add them to the same Claude subscription; once Routing shows in its editor,
 
 ### What happens when an API key is rate limited (429)?
 
-It rests as long as the vendor asks and requests go to the provider's other keys; with Goes to the back it goes behind the others, so the load goes round.
+It rests as long as the vendor asks and requests go to the provider's other keys; with Goes to the back it goes behind the others, so the load goes round. From a custom provider or a relay, a limit that does not say whose it is rests only the model that met it; the key rests once a second model is refused too.
 
 ### Can another model take over when DeepSeek is down?
 
