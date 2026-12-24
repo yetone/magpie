@@ -9108,7 +9108,7 @@ $("#modal").addEventListener("keydown", (e) => {
 });
 // A dialog stays centred while it fills in, until the reader's first press
 // or key (the owner 10-24); then it holds what was last pressed in place.
-const modalHold = { off: 0, at: null, y: 0, h: 0, cap: null, capSet: "", touched: false, copy: null, box: "" };
+const modalHold = { off: 0, at: null, y: 0, scroll: 0, full: 0, h: 0, cap: null, capSet: "", touched: false, copy: null, box: "" };
 // openModal giving a redraw's focus back: not a new place to hold
 let modalRefocus = false;
 // how far down the dialog an element sits, its animation left out: one
@@ -9138,9 +9138,11 @@ function modalDepth(a, d) {
 function modalMark(a) {
   const d = $("#modal").firstElementChild, y = modalDepth(a, d);
   if (y == null) return;
-  // a new place to hold lets go of the last one's cap, at the next change
-  if (a !== modalHold.at) modalHold.cap = null;
-  modalHold.at = a; modalHold.y = y;
+  // a new place among the fields lets go of the last one's cap, at the next
+  // change; the bar's buttons would go down with the foot
+  const b = a.closest(".ebody");
+  if (a !== modalHold.at && b) modalHold.cap = null;
+  modalHold.at = a; modalHold.y = y; modalHold.scroll = b?.scrollTop;
   // its place, its parts' scroll left out
   modalHold.screen = modalHold.off + y + modalScrolled(a);
   // its way down from its id'd part and from the dialog, for a redraw
@@ -9186,6 +9188,7 @@ function holdModal(later) {
     const s = modalStandIn(d);
     if (s) { modalHold.at = s; y = modalDepth(s, d); stood = y != null; }
   }
+  const b = y != null && modalHold.at.closest(".ebody");
   if (y == null && d.contains(document.activeElement)) { modalHold.at = document.activeElement; y = modalDepth(modalHold.at, d); }
   const c = getComputedStyle(m), h = d.offsetHeight;
   const space = m.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom);
@@ -9204,9 +9207,22 @@ function holdModal(later) {
     modalHold.screen = modalHold.off + modalHold.y + modalScrolled(modalHold.at);
     return;
   }
+  // fields scrolled to their end and now fewer (Custom's login gone as
+  // Direct is picked) come down under what was pressed, and a dialog as tall
+  // as the window has no room to go up by it: it gives that up at its foot,
+  // as one that needn't scroll does, to no less than half its room. Not
+  // for a redraw, short only until its rows come in
+  const a = modalHold.at, y0 = modalHold.y, s0 = modalHold.scroll;
+  const fell = () => {
+    if (!b || stood || b.scrollTop + b.clientHeight < b.scrollHeight - 1) return 0;
+    const n = Math.min(s0 - b.scrollTop, (modalDepth(a, d) ?? y0) - y0, d.offsetHeight - space / 2);
+    return n < 1 ? 0 : n;
+  };
+  // grown again (a fold opened once more), they have their room back
+  if (b && b.scrollHeight > modalHold.full + 1) modalHold.cap = null;
   // The top recovered from a press's scale can be a fraction of a pixel
   // off. As for the scroll correction below, don't add that to each press.
-  const shift = y == null ? 0 : modalHold.y - y;
+  const shift = y == null ? 0 : y0 - y + fell();
   const want = modalHold.off + (Math.abs(shift) < 0.5 ? 0 : shift);
   // grown to the window's foot it stays, capped there, its fields scrolling;
   // it moves up only for a window grown too short to show half of it
@@ -9218,6 +9234,14 @@ function holdModal(later) {
   d.style.top = modalHold.off + "px";
   const cap = () => {
     if (m.classList.contains("held") && modalCap() !== modalHold.capSet) d.style.maxHeight = modalHold.capSet = modalCap();
+    const n = fell();
+    if (n) {
+      // (Chromium would scroll them back to where they were as they grow)
+      b.style.overflowAnchor = "none";
+      modalHold.cap = d.offsetHeight - n;
+      d.style.maxHeight = modalHold.capSet = modalCap();
+      b.scrollTop += n;
+    }
     // at the window's edge, a redrawn copy of the pressed element is held
     // by scrolling its part; the element itself pushed down (a fold's
     // button) stays. In content terms, so a scroll put back is no move
@@ -9244,6 +9268,8 @@ function holdModal(later) {
   else { cap(); modalPin?.keep(); }
   // measured once the cap is set, which can move it
   if (y != null) modalHold.y = modalDepth(modalHold.at, d) ?? y;
+  modalHold.scroll = b?.scrollTop;
+  modalHold.full = b?.scrollHeight;
   modalHold.h = d.offsetHeight;
 }
 // modalPin (modalpin.js): the field being typed in stays where the reader left
@@ -9338,7 +9364,7 @@ function openModal(content, quiet) {
   finally { modalRefocus = false; }
   // the field typed in, drawn again, is held where it was (modalPin)
   if (modalPin?.el && modalPin.el === active) modalPin.el = focus && said(focus) === me && focus === document.activeElement && modalPin.typed(focus) ? focus : null;
-  modalHold.copy = copy;
+  if (!(modalHold.copy = copy)) modalHold.cap = null;
   const body = content.querySelector(":scope > .ebody");
   if (body) { body.scrollTop = top; if (wasHolds && body.scrollHeight > body.clientHeight + 1) body.classList.add("holds"); } // a re-render keeps the place
   for (const [k, top] of kept) { const n = content.querySelector(`[data-keep="${CSS.escape(k)}"]`); if (n) n.scrollTop = top; }
