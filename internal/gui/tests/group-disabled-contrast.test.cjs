@@ -86,6 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [], posts = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, theme, posts));
+        await page.addInitScript(() => localStorage.setItem("magpie.routingOffOpen", "1")); // in sight
         await page.goto("http://magpie.test/?view=groups");
         const on = page.locator(".rt-group", { hasText: "Lit" });
         const off = page.locator(".rt-group.disabled", { hasText: "Quiet" });

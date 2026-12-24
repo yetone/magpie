@@ -79,20 +79,29 @@ holds keeps it on until taken out (`foundHeld`, as `SetAutoGroups` does;
 
 The Routing groups page lists the user's own groups first and the found
 ones after them, under a fold of their own ("Found by magpie", with how
-many; `foundFold` in `plugins/routing/client.js`), folded until opened and
+many; `gFoundFold` in `plugins/routing/client.js`), folded until opened and
 kept so in the browser (`magpie.routingFoundOpen`); a filter, a pick, or a
 found group's editor open shows it open (an X user: found and own groups
-were mixed, and none could be pinned). A group of the user's can be pinned
+were mixed, and none could be pinned). The user's own switched off, pinned
+ones too, are under a line of the same kind between the two ("Switched
+off", `gOffFold`, `magpie.routingOffOpen`; zoomq on X, #11386: a dozen of 40
+stood among the ones in use), however few they are; with none of the user's
+on they are the list, with no line. Both are made by `groupFold`. The finder
+or a request's group opens the one its group is under (`unfoldFor`), not
+kept. Off or on is as the group was when the page was come to (`listedOff`),
+so a switch moves no row under the pointer. A group of the user's can be pinned
 from its ⋯ (Pin to top, `POST /api/groups/pin {id, on}`,
 `provider.PinGroup`): `Group.Pinned` (`pinned` in providers.json, left out
 when false) holds it at the top of that list with a pin after its name,
 and first in the tray panel's group picks. A found group is pinned only
-once changed, so it is the user's. Within each band (pinned, own, found;
-each on before off) the rows keep `GroupOrder`, and a move or a drag stays
-in its band. Pinning is display only: `GroupOrder`, `Groups()`,
-`MemberGroups()` (the groups a request falls back through) and the model
-list never read it; `saveGroup` keeps it, a copy and a share drop it, and
-it is no new version (`TestPinGroup`, `group-pin-found.test.cjs`).
+once changed, so it is the user's. Within each band (`groupBand`: pinned and
+own on, pinned and own off, found) the rows keep `GroupOrder`, and a move or
+a drag stays in its band. Pinning and folding are display only:
+`GroupOrder`, `Groups()`, `MemberGroups()` (the groups a request falls back
+through) and the model list never read them, and a switch changes
+`disabled` alone; `saveGroup` keeps a pin, a copy and a share drop it, and
+it is no new version (`TestPinGroup`, `TestSwitchGroupKeepsTheOrder`,
+`group-pin-found.test.cjs`, `group-off-fold.test.cjs`).
 
 An account or a folded parent member group of a group of the user's can be
 put first in it (xiaoyumuxi on Discord: an In order group, one account to

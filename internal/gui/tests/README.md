@@ -119,6 +119,17 @@ on Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it
 fail (red at 3.0px beside the sidebar), `BROWSER`, `LANGS` and `WIDTHS`
 narrow a run.
 
+`group-off-fold.test.cjs` checks that the user's routing groups switched off
+fold under one line, "Switched off" with how many, after their ones on and
+before the found ones (zoomq on X, #11386: a dozen of 40 stood among the
+ones in use). Folded at first and then as left; a filter, Select and an open
+editor hold it open; the finder and a request's group open it (a found
+group's line too), not kept. A group switched keeps its place until the page
+is left, one alone folds, and with none on there is no line. Folding and
+switching post no order, and a move posts every group's saved one. In six
+languages on Chromium and WebKit, to 420px; `MAGPIE_ASSETS`, `BROWSER` and
+`LANGS` as below.
+
 `group-switch-stays.test.cjs` checks that a routing group's switch leaves
 the page where it was (Jiabubu on Discord: the group went to the ones off
 further down and the page followed it). Scrolled to a group among 26, its

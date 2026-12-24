@@ -108,6 +108,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("console", (m) => { if (m.type() === "error" && /said twice/.test(m.text())) errors.push(m.text()); });
       const server = serve(lang, posts); // one, for the page and the tray panel
       await page.route("**/*", server);
+      // the one switched off in sight, under its line (group-off-fold)
+      await page.addInitScript(() => localStorage.setItem("magpie.routingOffOpen", "1"));
       await page.goto("http://magpie.test/?view=groups");
       await page.locator(".rt-groups > .rt-group").nth(2).waitFor();
       const w = await page.evaluate(([lang, keys]) => Object.fromEntries(keys.map((k) => [k, lang === "en" ? k : I18N[lang]?.[k]])), [lang, keys]);
