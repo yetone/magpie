@@ -187,13 +187,20 @@ body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--
 /* on a card it takes the first of the summary's two lines, so a card with
    one is as tall as those beside it (chen on Discord) */
 .pm-card > .pm-source { height: 17.4px; line-height: 17.4px; margin-bottom: -8px; flex: none; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-.pm-card > .pm-source + .pm-sum { -webkit-line-clamp: 1; min-height: 1.45em; }
+.pm-card > .pm-source ~ .pm-sum { -webkit-line-clamp: 1; min-height: 1.45em; }
 .pm-verified { display: inline-flex; align-items: center; gap: 3px; color: var(--green); font-weight: calc(500 + var(--ui-shift, 0)); }
 .pm-verified svg, .pm-dl svg { flex: none; }
 .pm-sum {
   margin: 0; font-size: 12px; line-height: 1.45; color: var(--fg-2); min-height: 2.9em;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* whom its download waits for, in place of the line after it */
+.pm-hang + * { display: none; }
+.pm-by.pm-hang { display: block; }
+/* a plugin's page has the height for all of it, and a narrow one no room for
+   an empty half beside the name */
+.pm-dhead .pm-hang { white-space: normal; overflow-wrap: anywhere; }
+.pm-dhead > .grow { display: none; }
 .pm-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 .pm-dl { display: inline-flex; align-items: center; gap: 3px; }
 /* a ban risk's mark (riskmark.js) is never cut or wrapped; with no room
@@ -324,7 +331,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-manual::after { content: ""; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; border: 1px dashed var(--line); }
 /* a card reached with Tab stops above the box, not under it */
 #view-plugins { scroll-padding-bottom: 76px; }
-.pm-mlabel { font-size: 12px; color: var(--muted); }
+.pm-mlabel { min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 .pm-registry { display: flex; align-items: center; gap: 8px; padding: 4px 12px 0; flex-wrap: wrap; font-size: 12px; min-width: 0; }
 .pm-reg-url { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .pm-reg-from { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }

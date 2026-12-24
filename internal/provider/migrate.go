@@ -146,13 +146,14 @@ func WhyOf(err error) *MoveWhy {
 }
 
 // unreachable is an install that never got through to npm (or to Bun's
-// download): Bun's words for it, and Go's.
+// download): Bun's words for it, and Go's. One npm took and never answered
+// is a plugin.NoAnswerError.
 var unreachable = lazyre.New(`(?i)ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|Unable to connect|network|no such host|dial tcp|i/o timeout|TLS handshake`)
 
 // installFailed says why the plugin couldn't be installed.
 func installFailed(pkg string, err error) error {
 	var newest *plugin.NewestUnknownError
-	if errors.As(err, &newest) || unreachable.MatchString(err.Error()) {
+	if errors.As(err, &newest) || errors.As(err, new(*plugin.NoAnswerError)) || unreachable.MatchString(err.Error()) {
 		return &moveError{MoveWhy{Code: "offline"}, "magpie couldn't reach npm to install the plugin. Check the network or proxy, then try again.", err}
 	}
 	line := strings.TrimSpace(err.Error())

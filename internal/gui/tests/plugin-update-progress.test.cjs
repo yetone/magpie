@@ -1,6 +1,6 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Update all on Plugins › Installed goes through the plugins one after
-// another, and the banner's bottom edge fills by the plugins done while it
+// Update all on Plugins › Installed goes through the plugins a few at a
+// time, and the banner's bottom edge fills by the plugins done while it
 // runs (chen on Discord: nine plugins updating and only "Updating…" to go
 // on). A thin bar in the accent, no gradient, along the banner's flat
 // bottom edge, moved linearly and briefly, with no movement for a reader

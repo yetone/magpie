@@ -45,18 +45,18 @@ window.pmInstalled = function ({ es, st, everything, entryOf, kindOf, srcOf, nam
 // switching to Plugins never flashes the top bar (chen on Discord).
 let instBar = null, instBarKey = "", instFill = () => {};
 window.pmDrawInstalled = function (ctx) {
-  const { body, mine, failed, busy, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover } = ctx;
+  const { body, mine, failed, busy, held, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover } = ctx;
   const out = [];
   const sink = { append(...xs) { out.push(...xs); } };
   if (failed && !mine) {
     out.push(el("p", "pm-empty", t("Couldn't load the plugins: {error}", { error: failed })));
-    pmLeftovers(sink, mine, logo, act, busy);
+    pmLeftovers(sink, mine, logo, act, busy, held);
     replaceKeeping(body, out);
     return;
   }
   if (!mine) {
     out.push(skeleton(2));
-    pmLeftovers(sink, mine, logo, act, busy);
+    pmLeftovers(sink, mine, logo, act, busy, held);
     replaceKeeping(body, out);
     return;
   }
@@ -68,7 +68,7 @@ window.pmDrawInstalled = function (ctx) {
     b.onclick = toDiscover;
     none.append(b);
     out.push(none);
-    pmLeftovers(sink, mine, logo, act, busy);
+    pmLeftovers(sink, mine, logo, act, busy, held);
     replaceKeeping(body, out);
     return;
   }
@@ -76,7 +76,7 @@ window.pmDrawInstalled = function (ctx) {
   // banner doesn't name or count it (swang20201 on X). Its row still says
   // what is out, and what that changed
   const behind = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || gitBehind(e));
-  pmUpdates(sink, { outdated: behind.filter((e) => !e.off), shownName, busy, checking, act, upProg });
+  pmUpdates(sink, { outdated: behind.filter((e) => !e.off), shownName, busy, held, checking, act, upProg });
   const ns = behind.filter((e) => onNPM(e.spec)).map((e) => name(e.spec));
   if (ns.length) cload().then(() => window.pmChanges?.ask(ns)).then((f) => f && drawBody());
   pmIdle(sink, { es, shownName, busy, checking, idleAsk, setIdleAsk, act, SUBS });
@@ -125,7 +125,7 @@ window.pmDrawInstalled = function (ctx) {
     foot.append(c);
   }
   out.push(foot);
-  pmLeftovers(sink, mine, logo, act, busy);
+  pmLeftovers(sink, mine, logo, act, busy, held);
   replaceKeeping(body, out);
 };
 
@@ -173,7 +173,7 @@ function pmOffHead(offList) {
 // Bun installs each again with every plugin, and one it can't install
 // failed them all (agency-agents, CHENGJIAHEGOXIS on X). Each can be
 // removed here, below Installed's list, empty or not.
-window.pmLeftovers = function (body, mine, logo, act, busy) {
+window.pmLeftovers = function (body, mine, logo, act, busy, held) {
   const ls = mine?.leftovers || [];
   if (!ls.length) return;
   const box = el("section", "pm-sec pm-leftovers");
@@ -192,7 +192,7 @@ window.pmLeftovers = function (body, mine, logo, act, busy) {
     const key = "leftover:" + x.name;
     const rm = el("button", "text quiet", busy.get(key) === "leftover" ? t("Removing…") : t("Remove"));
     rm.title = x.spec;
-    rm.disabled = busy.size > 0;
+    rm.disabled = held(key);
     rm.onclick = () => act(key, "leftover", { spec: x.name });
     val.append(rm);
     r.append(logo("", false), who, val);
@@ -323,7 +323,7 @@ window.pmIdleChip = function (idle) {
   return c;
 };
 
-window.pmUpdates = function (body, { outdated, shownName, busy, checking, act, upProg }) {
+window.pmUpdates = function (body, { outdated, shownName, busy, held, checking, act, upProg }) {
   if (!outdated.length) return;
   const bar = el("div", "pm-updates");
   const names = outdated.map(shownName).join(t(", "));
@@ -334,7 +334,7 @@ window.pmUpdates = function (body, { outdated, shownName, busy, checking, act, u
   // button too, and said Updating beside Removing (cxzlw on Discord)
   const up = el("button", "pm-act pm-up", busy.get("*") === "update" ? t("Updating…") : t("Update all ({n})", { n: outdated.length }));
   up.type = "button";
-  up.disabled = busy.size > 0 || checking;
+  up.disabled = held("*") || checking;
   up.onclick = () => act("*", "update", {}, () => status(t("Plugins updated"), "ok"));
   bar.append(up);
   if (busy.get("*") === "update") {

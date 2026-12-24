@@ -298,10 +298,17 @@ func TestAdoptBeforeSigningIn(t *testing.T) {
 }
 
 // A move whose plugin wasn't installed because npm never said what its
-// newest version is failed for want of npm, not for something npm said.
+// newest version is, or never sent it (#11353), failed for want of npm, not
+// for something npm said.
 func TestInstallWithNPMSilentIsOffline(t *testing.T) {
-	err := installFailed("@magpie-community/opencode-factory-auth", &plugin.NewestUnknownError{Package: "@magpie-community/opencode-factory-auth", Err: errors.New("npm: no answer in 15s")})
-	if w := WhyOf(err); w == nil || w.Code != "offline" {
-		t.Errorf("%v, why %+v", err, w)
+	const pkg = "@magpie-community/opencode-factory-auth"
+	for _, silent := range []error{
+		&plugin.NewestUnknownError{Package: pkg, Err: errors.New("npm: no answer in 15s")},
+		&plugin.NoAnswerError{Host: "npm.test", Plugins: []string{pkg}, Err: errors.New("exit status 1")},
+	} {
+		err := installFailed(pkg, silent)
+		if w := WhyOf(err); w == nil || w.Code != "offline" {
+			t.Errorf("%v, why %+v", err, w)
+		}
 	}
 }

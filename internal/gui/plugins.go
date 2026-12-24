@@ -737,8 +737,10 @@ var (
 	upgradePlugin = plugin.Upgrade
 	dropLeftover  = plugin.RemoveLeftover
 	keepPlugins   = plugin.Keep
-	// how far Update all has gone, which GET /api/plugins/progress gives
+	// how far Update all has gone, and whom each download waits for, which
+	// GET /api/plugins/progress gives
 	updateProgress = plugin.UpdateProgress
+	pluginWaiting  = plugin.WaitingFor
 	pluginsNow     = time.Now
 )
 
@@ -843,12 +845,19 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/plugins/updates", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, plugin.PendingUpdates())
 	})
-	// how far Update all has gone, in plugins: the page asks while its
-	// POST /api/plugins/update runs and fills the banner's bottom edge
-	// with done of total (0 of 0 when none runs)
+	// how far Update all has gone, in plugins: the page asks while it
+	// installs or updates any, and fills the banner's bottom edge with done
+	// of total (0 of 0 when none runs). waiting has the host each plugin
+	// has waited for a while, which its own button says (#11353)
 	mux.HandleFunc("GET /api/plugins/progress", func(rw http.ResponseWriter, r *http.Request) {
-		done, total := updateProgress()
-		writeJSON(rw, map[string]int{"done": done, "total": total})
+		var out struct {
+			Done    int               `json:"done"`
+			Total   int               `json:"total"`
+			Waiting map[string]string `json:"waiting,omitempty"`
+		}
+		out.Done, out.Total = updateProgress()
+		out.Waiting = pluginWaiting()
+		writeJSON(rw, out)
 	})
 	// the market in parts, as the page draws it (#488): the plugins
 	// suggested, at once, then what npm says of the packages named

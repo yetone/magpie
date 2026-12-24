@@ -25,7 +25,7 @@ export async function open(b, page, ev, titled) {
   closeAgentMenu();
   openRowMenu(b, [
     { name: t("View in Plugins"), icon: GO, run: (c) => view(e.spec, c) },
-    { name: t("Remove {name}…", { name: n }), literal: true, icon: BIN, off: rm.busy.size > 0, run: () => rm.ask(e, n, why) },
+    { name: t("Remove {name}…", { name: n }), literal: true, icon: BIN, off: rm.held(e), run: () => rm.ask(e, n, why) },
   ], at);
 }
 

@@ -319,7 +319,15 @@ func fetchAlone(ctx context.Context, bun, what string, t *distTarball) (*wanted,
 	if t != nil {
 		from = t.name // what it depends on is the registry's
 	}
-	if err := askHost(ctx, from, Name(from), func() error { return bunAddIn(ctx, bun, dir, what) }); err != nil {
+	if err := askHost(ctx, from, Name(from), func() error {
+		host := downloadHost(ctx, from)
+		defer downloading(ctx, from, host)()
+		err := bunAddIn(ctx, bun, dir, what)
+		if wentSilent(err) {
+			return &silentAt{err, silentHost(ctx, host, err)}
+		}
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	var pj struct {

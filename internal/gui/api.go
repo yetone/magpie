@@ -5219,6 +5219,13 @@ func fail(rw http.ResponseWriter, err error) {
 		out["detail"] = redactProxyErr(newest.Err.Error())
 		out["error"] = redactProxyErr(out["error"])
 	}
+	// plugins whose registry or repository sent nothing: which ones, and
+	// what to try, in the reader's language (#11353)
+	if ls := noAnswerLines(err); ls != nil {
+		b, _ := json.Marshal(ls)
+		out["code"], out["lines"] = "no_answer", string(b)
+		out["error"] = redactProxyErr(out["error"])
+	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {
 		out["code"] = "runtime_unavailable"
@@ -5554,6 +5561,39 @@ const (
 // because npm didn't answer: an i18n.js key, a failed move's too
 // (provider.installFailed)
 const npmUnreachedSaid = "magpie couldn't reach npm to install the plugin. Check the network or proxy, then try again."
+
+// noAnswerSaid is what the page says for plugins not installed or updated
+// because the host they come from sent nothing, by whether that is a git
+// repository's (plugin.NoAnswerError; i18n.js keys).
+var noAnswerSaid = map[bool]string{
+	false: "{names} couldn't be downloaded: {host} didn't answer. Check the network or proxy, or change the npm registry under Discover, then try again.",
+	true:  "{names} couldn't be downloaded: {host} didn't answer. Check the network or proxy, then try again.",
+}
+
+// noAnswerLines is err as the lines the page says one under another: a
+// sentence of noAnswerSaid with its names and host, or an error's own
+// words. nil when no host was silent.
+func noAnswerLines(err error) []map[string]string {
+	errs := []error{err}
+	if many, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = many.Unwrap()
+	}
+	var out []map[string]string
+	silent := false
+	for _, e := range errs {
+		var na *plugin.NoAnswerError
+		if !errors.As(e, &na) {
+			out = append(out, map[string]string{"error": redactProxyErr(e.Error())})
+			continue
+		}
+		silent = true
+		out = append(out, map[string]string{"said": noAnswerSaid[na.Git], "names": strings.Join(na.Plugins, ", "), "host": na.Host})
+	}
+	if !silent {
+		return nil
+	}
+	return out
+}
 
 // sizeName is n bytes as a limit is said: 64 KiB, 1 MiB.
 func sizeName(n int64) string {

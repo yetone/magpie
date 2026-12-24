@@ -48,6 +48,32 @@ func addedRisk(spec string) string {
 	return cmp.Or(signInRisks[id], note)
 }
 
+// sayWaits prints each host a plugin's download has been waiting for a
+// while (waiting, plugin.WaitingFor), once, until the func it gives is called.
+func sayWaits(waiting func() map[string]string) (stop func()) {
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		said := map[string]bool{}
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-tick.C:
+			}
+			for _, host := range waiting() {
+				if !said[host] {
+					said[host] = true
+					fmt.Println(muted.Render("Waiting for " + host + "…"))
+				}
+			}
+		}
+	}()
+	return func() { close(quit); <-done }
+}
+
 // pluginCmd: `magpie plugin …` — OpenCode's provider plugins and pi's
 // packages, which sign in to a subscription and carry its requests
 // (internal/plugin), and gateway middleware (internal/middleware).
@@ -69,7 +95,9 @@ func pluginCmd(args []string) error {
 		if !plugin.IsPath(rest[0]) && !plugin.HasBun() {
 			fmt.Println(muted.Render("Downloading Bun " + plugin.BunInUse() + ", which plugins run on…"))
 		}
+		said := sayWaits(plugin.WaitingFor)
 		e, err := provider.AddPlugin(ctx, rest[0])
+		said()
 		if err != nil {
 			return err
 		}
@@ -101,7 +129,10 @@ func pluginCmd(args []string) error {
 		}
 		return nil
 	case "update", "upgrade":
-		if err := plugin.Update(ctx); err != nil {
+		said := sayWaits(plugin.WaitingFor)
+		err := plugin.Update(ctx)
+		said()
+		if err != nil {
 			return err
 		}
 		sayUpdated(plugin.Load().Plugins)

@@ -1602,13 +1602,13 @@ func Upgrade(ctx context.Context, name string) error {
 				settleWaiting()
 			}
 			RestartFor(e.Spec)
-			return err
+			return noAnswer(ctx, e.Spec, err)
 		}
 		if Name(e.Spec) == name && !IsPath(e.Spec) {
 			// the version npm has now, not bun's "latest" (installAt);
 			// npm not answering, bun's as before
 			_, err := add(ctx, name, newestOf(ctx, name))
-			return err
+			return noAnswer(ctx, name, err)
 		}
 	}
 	return fmt.Errorf("no plugin %q", name)

@@ -782,8 +782,8 @@ func Add(ctx context.Context, spec string) (Entry, error) {
 	if err := RefuseWithdrawn(ctx, spec); err != nil {
 		return Entry{}, err
 	}
-	e, err := add(ctx, spec, "")
-	return e, userLeftOut(typed, err)
+	e, err := add(withTyped(ctx, typed), spec, "")
+	return e, userLeftOut(typed, noAnswer(ctx, spec, err))
 }
 
 // AddExact is Add of a spec that is a package's own (another computer's
@@ -791,7 +791,7 @@ func Add(ctx context.Context, spec string) (Entry, error) {
 // part a magpie before #8194 kept is left out, a password with it.
 func AddExact(ctx context.Context, spec string) (Entry, error) {
 	e, err := add(ctx, WithoutUser(strings.TrimSpace(spec)), "")
-	return e, userLeftOut(spec, err)
+	return e, userLeftOut(spec, noAnswer(ctx, spec, err))
 }
 
 // add is Add, an npm package installed at the version given when there is
@@ -1076,7 +1076,7 @@ func Update(ctx context.Context) error {
 				ssh.Lock()
 				defer ssh.Unlock()
 			}
-			errs[i] = updateOne(ctx, e.Spec)
+			errs[i] = noAnswer(ctx, e.Spec, updateOne(ctx, e.Spec))
 		})
 	}
 	wg.Wait()
@@ -1088,13 +1088,10 @@ func Update(ctx context.Context) error {
 			noPi = ensurePi(ctx, Target(e.Spec))
 			errs[i] = noPi
 		}
-		if errs[i] != nil {
-			errs[i] = fmt.Errorf("%s: %w", e.Spec, errs[i])
-		}
 	}
 	settleWaiting()
 	Restart()
-	return errors.Join(errs...)
+	return joinUpdates(es, errs)
 }
 
 // updatesAtOnce is how many plugins Update has bun fetch at a time.
@@ -1130,8 +1127,8 @@ func overSSH(spec string) bool { return strings.HasPrefix(spec, "git+ssh://") }
 
 // updating is how far the Update running now has gone, in plugins: done
 // of total, 0 of 0 while none runs. The page's Update all fills its
-// banner's bottom edge with it (chen on Discord: nine plugins updating
-// one after another, and nothing but "Updating…" to go on).
+// banner's bottom edge with it (chen on Discord: nine plugins updating,
+// and nothing but "Updating…" to go on).
 var updating struct {
 	sync.Mutex
 	done, total int
