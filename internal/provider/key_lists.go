@@ -110,22 +110,45 @@ func (r keyRound) keep(id string, keys int) {
 
 type keyAnswer struct {
 	fetched
-	err error
+	err  error
+	late bool // the time was over by then: a part asked for beside the list may be missing
 }
 
-// askKeys asks each key for its list, keyReadsAtOnce at a time, in
-// keyOrder's order, and gives each one's answer where it stands in keys.
-// Once a host has answered one with 429, too many requests, no other key
-// of that host is asked beyond the ones asked with it. One not asked has
-// errKeyResting, errKeyLimited or, the time being over, errNoTurn.
-func (p Provider) askKeys(ctx context.Context, keys []KeyAccount, old []catalog.Model) []chan keyAnswer {
+// keyAsk is a key to ask for its list, and the provider it is of.
+type keyAsk struct {
+	p Provider
+	k KeyAccount
+}
+
+// askKeys asks each key for its list in one round (askRound), in keyOrder's
+// order, and gives each one's answer where it stands in keys: errKeyResting
+// for one held.
+func (p Provider) askKeys(ctx context.Context, keys []KeyAccount, old []catalog.Model, fresh map[string]bool) []chan keyAnswer {
+	order, held := p.keyOrder(keys, old, fresh)
+	asks := make([]keyAsk, len(order))
+	for n, i := range order {
+		asks[n] = keyAsk{p, keys[i]}
+	}
 	answers := make([]chan keyAnswer, len(keys))
+	for n, a := range askRound(ctx, asks) {
+		answers[order[n]] = a
+	}
+	for _, i := range held {
+		answers[i] = make(chan keyAnswer, 1)
+		answers[i] <- keyAnswer{err: errKeyResting}
+	}
+	return answers
+}
+
+// askRound asks keys, of one provider or several, for their lists,
+// keyReadsAtOnce at a time in all and in their order, and gives each one's
+// answer in its place. Once a host has answered one with 429, too many
+// requests, no other key of that host is asked beyond the ones asked with
+// it. One not asked has errKeyLimited or, the time being over, errNoTurn.
+func askRound(ctx context.Context, asks []keyAsk) []chan keyAnswer {
+	answers := make([]chan keyAnswer, len(asks))
 	for i := range answers {
 		answers[i] = make(chan keyAnswer, 1)
-	}
-	order, held := p.keyOrder(keys, old)
-	for _, i := range held {
-		answers[i] <- keyAnswer{err: errKeyResting}
 	}
 	var mu sync.Mutex
 	limited := map[string]bool{} // by listHostOf
@@ -135,11 +158,11 @@ func (p Provider) askKeys(ctx context.Context, keys []KeyAccount, old []catalog.
 		limited[listHostOf(url)] = true
 	})
 	var taken atomic.Int64
-	for range min(keyReadsAtOnce, len(order)) {
+	for range min(keyReadsAtOnce, len(asks)) {
 		go func() {
-			for n := int(taken.Add(1)); n <= len(order); n = int(taken.Add(1)) {
-				i := order[n-1]
-				l, err := p.askKey(ctx, keys[i], func(q Provider) bool {
+			for n := int(taken.Add(1)); n <= len(asks); n = int(taken.Add(1)) {
+				a := asks[n-1]
+				l, err := a.p.askKey(ctx, a.k, func(q Provider) bool {
 					if n <= keyReadsAtOnce {
 						return false // the first ones are asked together
 					}
@@ -149,7 +172,7 @@ func (p Provider) askKeys(ctx context.Context, keys []KeyAccount, old []catalog.
 					defer mu.Unlock()
 					return slices.ContainsFunc(hosts, func(h string) bool { return limited[h] })
 				})
-				answers[i] <- keyAnswer{l, err}
+				answers[n-1] <- keyAnswer{l, err, ctx.Err() != nil}
 			}
 		}()
 	}
@@ -178,13 +201,13 @@ func (p Provider) askKey(ctx context.Context, k KeyAccount, limited func(Provide
 
 // keyOrder is the order keys are asked for their lists in, as places in
 // keys, and those that aren't as they are held (KeyHeld), however long
-// their list is unread. The ones left by the fetch before, and those no
-// model of old is marked with, come first, the ones refused in it last,
-// and those that stand alike in no fixed order, so that when the time is
-// over before the last key's turn none is always the one left out. With
-// every key held, the ones read before are asked as a provider's only key
-// is.
-func (p Provider) keyOrder(keys []KeyAccount, old []catalog.Model) (order, held []int) {
+// their list is unread. The ones just added (fresh, by keyID) come first,
+// then the ones left by the fetch before and those no model of old is
+// marked with, the ones refused in it last, and those that stand alike in
+// no fixed order, so that when the time is over before the last key's turn
+// none is always the one left out. With every key held, the ones read
+// before are asked as a provider's only key is.
+func (p Provider) keyOrder(keys []KeyAccount, old []catalog.Model, fresh map[string]bool) (order, held []int) {
 	read := map[string]bool{} // by keyID
 	for _, m := range old {
 		for _, id := range m.Keys {
@@ -196,9 +219,13 @@ func (p Provider) keyOrder(keys []KeyAccount, old []catalog.Model) (order, held 
 	order = rand.Perm(len(keys))
 	for i, k := range keys {
 		switch id := keyID(k.Key); {
+		case fresh[id]:
+			rank[i] = 0
 		case last.refused[id]:
-			rank[i] = 2
+			rank[i] = 3
 		case read[id] && !last.left[id]:
+			rank[i] = 2
+		default:
 			rank[i] = 1
 		}
 	}

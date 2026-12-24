@@ -1873,7 +1873,9 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 	keptOld := map[int]bool{}  // the models of old kept for a key that failed
 	var base string
 	read, round := KeysRead{Keys: len(keys)}, keyRound{}
-	answers := p.askKeys(ctx, keys, old)
+	fresh := p.freshKeys(ctx, keys) // FetchNewKeys'
+	own := map[string][]string{}    // their own lists
+	answers := p.askKeys(ctx, keys, old, fresh)
 	for n, k := range keys {
 		id := keyID(k.Key)
 		l := <-answers[n]
@@ -1907,6 +1909,9 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 		}
 		for _, m := range l.models {
 			add(m, id)
+		}
+		if fresh[id] && p.WithKey(k).listsOwn() {
+			own[id] = l.own()
 		}
 		// the bases this key's fetch asked, listed or not
 		for b := range l.sides {
@@ -1973,7 +1978,11 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 			}
 		}
 	}
-	return catalog.Chat(out), catalog.SaveLiveSides(p.ID, base, out, sides)
+	err := catalog.SaveLiveSides(p.ID, base, out, sides)
+	if err == nil {
+		p.giveOwnLists(own)
+	}
+	return catalog.Chat(out), err
 }
 
 // basesOf are the saved parts that listed a model: where a model a failed

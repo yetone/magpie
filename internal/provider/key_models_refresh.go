@@ -3,7 +3,7 @@ package provider
 // Each key's own models, again on every fetch (young02036 on Discord): a
 // provider of several keys, each at a group of a relay's that serves some
 // of its models, had each key's list read only when it was added
-// (PrefillNewKeys). Fetch models merged every key's list into the
+// (FetchNewKeys). Fetch models merged every key's list into the
 // provider's, marking each model with the keys that list it, but a key's
 // own models stayed what its list had when it was added: a model its
 // group took on later was never sent to it, one its group gave up still
@@ -19,7 +19,7 @@ package provider
 // A key with no models of its own yet (All models: one added before its
 // own list was asked for, the provider's first key, one whose list wasn't
 // read in time when it was added) is given its own list, as a key added
-// now is (PrefillNewKeys), when that list leaves out a model the
+// now is (FetchNewKeys), when that list leaves out a model the
 // provider's other keys list (young02036 on Discord: Fetch models ticks
 // the models each key can serve). A key the user set back to every model
 // (AccountModelsAll) stays so, and one whose list has every model the

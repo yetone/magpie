@@ -17,9 +17,11 @@ package provider
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
-	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
 )
 
 // prefillWait is the longest an add waits for the keys' lists.
@@ -43,20 +45,38 @@ func KeysHeld(ids ...string) map[string]map[string]bool {
 	return out
 }
 
+// newKeys are those of keys, p's keys on, by keyID, that p didn't have
+// before (KeysHeld's set of it) and that have no models of their own yet;
+// none for a provider of one key, whose list is the provider's.
+func (p Provider) newKeys(keys []KeyAccount, before map[string]bool) map[string]bool {
+	if len(keys) < 2 {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, k := range keys {
+		if id := keyID(k.Key); !before[id] && p.AccountModels[accountKey(id)] == nil {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // PrefillNewKeys gives each key on that a provider of ids (every provider
 // when none is named) has and before didn't — a provider before has no
 // entry for is new, all its keys with it — the models its own list
 // answers, as AccountModels: only a key with no models of its own yet, of
 // a provider with more than one key on, whose list leaves out a model the
 // provider's others list. It answers how many keys were given a list.
+//
+// The keys are asked in one round (askRound): an import of a thousand keys
+// is not a thousand requests to one relay at once, nor one more to a relay
+// that has said too many. One that is held (KeyHeld) isn't asked. Where the
+// provider's list is fetched as well, FetchNewKeys does both.
 func PrefillNewKeys(ctx context.Context, before map[string]map[string]bool, ids ...string) int {
 	ctx, cancel := context.WithTimeout(ctx, prefillWait)
 	defer cancel()
-	type job struct {
-		p Provider
-		k KeyAccount
-	}
-	var jobs []job
+	now := time.Now()
+	var asks []keyAsk
 	for _, p := range All() {
 		if len(ids) > 0 && !slices.Contains(ids, p.ID) {
 			continue
@@ -66,145 +86,150 @@ func PrefillNewKeys(ctx context.Context, before map[string]map[string]bool, ids 
 			continue
 		}
 		keys := p.KeysOn()
-		if len(keys) < 2 {
-			continue // one key's list is the provider's
-		}
+		fresh := p.newKeys(keys, before[p.ID])
 		for _, k := range keys {
-			id := keyID(k.Key)
-			if before[p.ID][id] || p.AccountModels[accountKey(id)] != nil {
-				continue
-			}
-			jobs = append(jobs, job{p, k})
-		}
-	}
-	if len(jobs) == 0 {
-		return 0
-	}
-	// each new key's own list, a few at a time: an import of a thousand
-	// keys is not a thousand requests to one relay at once
-	lists := make([][]string, len(jobs))
-	slots := make(chan struct{}, keyReadsAtOnce)
-	var wg sync.WaitGroup
-	for i, j := range jobs {
-		wg.Go(func() {
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				return
-			}
-			defer func() { <-slots }()
-			q := j.p.WithKey(j.k)
-			lists[i] = ownList(q.Via(ctx), q) // through the key's own proxy
-		})
-	}
-	wg.Wait()
-	// what the provider's keys list between them: its saved list, and the
-	// new keys' own
-	all := map[string]map[string]bool{}
-	for i, j := range jobs {
-		set := all[j.p.ID]
-		if set == nil {
-			set = map[string]bool{}
-			if live, ok := j.p.liveAll(); ok {
-				for _, m := range live {
-					set[m.ID] = true
-				}
-			}
-			all[j.p.ID] = set
-		}
-		for _, m := range lists[i] {
-			set[m] = true
-		}
-	}
-	give := map[string]map[string][]string{} // provider id → key id → models
-	for i, j := range jobs {
-		ms := lists[i]
-		if len(ms) == 0 {
-			continue // unknown: every model, as before
-		}
-		has := make(map[string]bool, len(ms))
-		for _, m := range ms {
-			has[m] = true
-		}
-		short := false
-		for m := range all[j.p.ID] {
-			if !has[m] {
-				short = true
-				break
+			if fresh[keyID(k.Key)] && p.WithKey(k).listsOwn() && (KeyHeld == nil || !KeyHeld(p, k, now)) {
+				asks = append(asks, keyAsk{p, k})
 			}
 		}
-		if !short {
-			continue // it serves all the provider has; a list adds nothing
+	}
+	// in no fixed order: one provider's many don't take all the time there
+	// is from another's few
+	rand.Shuffle(len(asks), func(i, j int) { asks[i], asks[j] = asks[j], asks[i] })
+	type owned struct {
+		p     Provider
+		lists map[string][]string
+	}
+	own := map[string]owned{} // by provider id
+	for i, answer := range askRound(ctx, asks) {
+		p, k := asks[i].p, asks[i].k
+		if _, ok := own[p.ID]; !ok {
+			own[p.ID] = owned{p, map[string][]string{}}
 		}
-		if give[j.p.ID] == nil {
-			give[j.p.ID] = map[string][]string{}
-		}
-		give[j.p.ID][keyID(j.k.Key)] = ms
+		own[p.ID].lists[keyID(k.Key)] = (<-answer).own()
 	}
 	n := 0
-	for pid, keys := range give {
-		// read again: the user may have set a key's models, or removed
-		// it, while its list was asked for
-		p, err := Find(pid)
-		if err != nil {
-			continue
-		}
-		am := map[string][]string{}
-		for k, v := range p.AccountModels {
-			am[k] = v
-		}
-		changed := 0
-		for kid, ms := range keys {
-			if am[accountKey(kid)] != nil || !p.HasKeyID(kid) {
-				continue
-			}
-			am[accountKey(kid)] = ms
-			changed++
-		}
-		if changed == 0 {
-			continue
-		}
-		p.AccountModels = am
-		if Save(*p) == nil {
-			n += changed
-		}
+	for _, o := range own {
+		n += o.p.giveOwnLists(o.lists)
 	}
 	return n
 }
 
-// HasKeyID reports whether the key of fingerprint id is one of the
-// provider's, on or off.
-func (p Provider) HasKeyID(id string) bool {
-	return slices.ContainsFunc(p.KeyList(), func(k KeyInfo) bool { return k.ID == id })
+type keysBeforeKey struct{}
+
+// keysBefore are the keys, by KeyID, the provider id had before some were
+// added.
+type keysBefore struct {
+	id  string
+	had map[string]bool
 }
 
-// ownList is the ids of the models q, a provider seen with one of its
-// keys, is listed by the vendor now, with that key alone; nil when it
-// can't be told: a vendor with no list to ask, a list that failed or
-// answered nothing, or one of its bases that didn't answer, whose part
-// would be filled in from the provider's list saved before.
-func ownList(ctx context.Context, q Provider) []string {
-	if !q.ListAsks() {
+// FetchNewKeys is Fetch of a provider given keys since before (KeysHeld),
+// each of which is given its own list as PrefillNewKeys gives it. The two
+// are one round: a key is asked for its list once, the new ones first,
+// and a host that says too many requests is left alone by both. They ran
+// side by side, sixteen keys at once and each new key asked twice, and the
+// one went on after the other was told 429 (#9997). With before nil it is
+// Fetch.
+func (p Provider) FetchNewKeys(ctx context.Context, before map[string]map[string]bool) ([]catalog.Model, error) {
+	if before != nil {
+		ctx = context.WithValue(ctx, keysBeforeKey{}, keysBefore{p.ID, before[p.ID]})
+	}
+	return p.Fetch(ctx)
+}
+
+// freshKeys are the newKeys of a FetchNewKeys made with ctx; none in any
+// other fetch.
+func (p Provider) freshKeys(ctx context.Context, keys []KeyAccount) map[string]bool {
+	if b, ok := ctx.Value(keysBeforeKey{}).(keysBefore); ok && b.id == p.ID {
+		return p.newKeys(keys, b.had)
+	}
+	return nil
+}
+
+// giveOwnLists gives each key of own, by its keyID, the list it answered
+// as its models, where that leaves out a model of p's saved list or of
+// another's in own, and answers how many were given one. A key with none
+// (keyAnswer.own) is unknown and keeps every model, as before.
+func (p Provider) giveOwnLists(own map[string][]string) int {
+	// what the provider's keys list between them
+	every := map[string]bool{}
+	for _, ms := range own {
+		for _, m := range ms {
+			every[m] = true
+		}
+	}
+	if len(every) == 0 {
+		return 0
+	}
+	if live, ok := p.liveAll(); ok {
+		for _, m := range live {
+			every[m.ID] = true
+		}
+	}
+	// read again: the user may have set a key's models, or removed it,
+	// while its list was asked for
+	learnMu.Lock()
+	defer learnMu.Unlock()
+	q, err := Find(p.ID)
+	if err != nil {
+		return 0
+	}
+	has := map[string]bool{}
+	for _, k := range q.KeyList() {
+		has[k.ID] = true
+	}
+	am := map[string][]string{}
+	for k, v := range q.AccountModels {
+		am[k] = v
+	}
+	n := 0
+	for kid, ms := range own {
+		if len(ms) == 0 || len(ms) == len(every) {
+			continue // unknown, or it serves all the provider has: a list adds nothing
+		}
+		if k := accountKey(kid); has[kid] && am[k] == nil && !q.AccountModelsAll[k] {
+			am[k] = ms
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	q.AccountModels = am
+	if Save(*q) != nil {
+		return 0
+	}
+	return n
+}
+
+// listsOwn is whether the vendor can be asked what q, a provider seen with
+// one of its keys, serves with that key alone: not one with no list to ask,
+// nor one whose list is a feed of its own, not a key's /models.
+func (q Provider) listsOwn() bool {
+	if !q.ListAsks() || q.IsCline() || q.IsKilo() {
+		return false
+	}
+	_, plan := q.planOnly()
+	return !plan
+}
+
+// own is the ids of the models a says its key is listed by the vendor now;
+// nil when that can't be told: a list that failed or answered nothing, or
+// one of its bases that didn't answer, whose part is filled in from the
+// provider's list saved before.
+func (a keyAnswer) own() []string {
+	if a.err != nil || a.late {
 		return nil
 	}
-	if _, ok := q.planOnly(); ok {
-		return nil
-	}
-	if q.IsCline() || q.IsKilo() {
-		return nil // lists of their own feeds, not a key's /models
-	}
-	l, err := q.fetchOne(ctx)
-	if err != nil || ctx.Err() != nil {
-		return nil
-	}
-	for b := range l.sides {
-		if !l.answered[b] {
+	for b := range a.sides {
+		if !a.answered[b] {
 			return nil // a base kept from before, not this key's answer
 		}
 	}
 	var out []string
 	seen := map[string]bool{}
-	for _, m := range l.models {
+	for _, m := range a.models {
 		if m.ID != "" && !seen[m.ID] {
 			seen[m.ID] = true
 			out = append(out, m.ID)
