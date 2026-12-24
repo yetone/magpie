@@ -176,9 +176,14 @@ func bailianWorkspace(region string) string {
 // deepseek-v4.1-flash-1214 ("deepseek-v4.1-flash 已更新至1214版本"), in
 // both plans and every Agent Plan tier. The pages' notes still name
 // deepseek-v4.1-flash, so a user's own pick of it is still asked as
-// written. Until 12-10 the Agent Plan listed the same models; see
-// arkAgentPlanModels.
-var arkPlanModels = []string{"ark-code-latest", "doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite",
+// written. On 12-24 (XYenon, both pages updated 12-24 14:41 +08:00)
+// doubao-seed-2.2-turbo, coze-2.2-turbo and kimi-k3.2-flash came to both
+// plans and every Agent Plan tier. deepseek-v4-flash, glm-5.3 and
+// kimi-k2.8-preview are marked 即将下线 and still in the tables, so they
+// stay until they leave. Until 12-10 the Agent Plan listed the same
+// models; see arkAgentPlanModels.
+var arkPlanModels = []string{"ark-code-latest", "doubao-seed-2.2-turbo", "coze-2.2-turbo", "kimi-k3.2-flash",
+	"doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite",
 	"doubao-seed-2.0-mini", "glm-5.4", "glm-5.3-flash", "glm-5.3", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "deepseek-v4-flash", "deepseek-v4-pro",
 	"kimi-k3.1-pro", "kimi-k2.8-preview"}
 
@@ -191,23 +196,26 @@ var arkPlanModels = []string{"ark-code-latest", "doubao-seed-evolving", "doubao-
 // Large tier and up then); since 12-18 both 套餐概览 tables name it, in
 // every tier, in place of deepseek-v4.1-flash (see arkPlanModels).
 var arkAgentPlanModels = []string{"ark-code-latest", "doubao-seed-2.0-mini", "doubao-seed-2.1-lite", "deepseek-v4-flash", "glm-5.3-flash",
+	"doubao-seed-2.2-turbo", "coze-2.2-turbo", "kimi-k3.2-flash",
 	"doubao-seed-2.1-pro", "doubao-seed-evolving", "minimax-m4", "glm-5.4", "glm-5.3", "kimi-k2.8-preview", "deepseek-v4-pro",
 	"kimi-k3.1-pro", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy"}
 
 // arkPlanImages are which of the plans' models (arkPlanModels and
 // arkAgentPlanModels) take images, as Ark's plan docs say (Coding Plan
-// 套餐概览 docs/82379/1925114, Agent Plan 2366394, read 12-18), never the
+// 套餐概览 docs/82379/1925114, Agent Plan 2366394, read 12-24), never the
 // plans' /models: its input_modalities aren't the plans' models (#1216),
 // and 10c85e1fe took them from it and marked glm-5.3-flash and
 // deepseek-v4.1-flash(-economy) text-only, so their images went to another
 // model to be described (XYenon). Both tables give each model's 输入模态,
 // and where both name a model they agree: 图片 for the Doubao Seed models,
-// glm-5.4, glm-5.3-flash, deepseek-v4.1-flash-1214 and -economy,
-// kimi-k3.1-pro, kimi-k2.8-preview and the Agent Plan's minimax-m4
+// coze-2.2-turbo, glm-5.4, glm-5.3-flash, deepseek-v4.1-flash-1214 and
+// -economy, kimi-k3.2-flash, kimi-k3.1-pro, kimi-k2.8-preview and the
+// Agent Plan's minimax-m4
 // (文本、图片); 文本 alone for glm-5.3, deepseek-v4-flash and
 // deepseek-v4-pro. ark-code-latest's is "以实际调用模型为准", so it is
 // left to models.dev, as are the models the tables no longer name.
 var arkPlanImages = map[string]bool{
+	"doubao-seed-2.2-turbo": true, "coze-2.2-turbo": true, "kimi-k3.2-flash": true,
 	"doubao-seed-evolving": true, "doubao-seed-2.1-pro": true, "doubao-seed-2.1-lite": true, "doubao-seed-2.0-mini": true,
 	"glm-5.4": true, "glm-5.3-flash": true, "deepseek-v4.1-flash-1214": true, "deepseek-v4.1-flash-economy": true,
 	"kimi-k3.1-pro": true, "kimi-k2.8-preview": true, "minimax-m4": true,

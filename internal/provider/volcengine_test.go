@@ -171,12 +171,14 @@ func TestVolcengineModelLists(t *testing.T) {
 }
 
 // The plans' models are their docs' (套餐概览 1925114 and 2366394, read
-// 12-18), each in its table's order: kimi-k3.1-pro and
+// 12-24), each in its table's order: kimi-k3.1-pro and
 // deepseek-v4.1-flash-economy came and doubao-seed-2.1-turbo and
 // kimi-k2.7-code went (10-29), glm-5.4 came and minimax-m3 went (12-04,
 // XYenon), minimax-m4 came to the Agent Plan only (12-10, XYenon), and on
 // 12-18 (XYenon) kimi-k3 went and deepseek-v4.1-flash's row became
-// deepseek-v4.1-flash-1214 in both plans. The Agent Plan draws with
+// deepseek-v4.1-flash-1214 in both plans, and on 12-24 (XYenon)
+// doubao-seed-2.2-turbo, coze-2.2-turbo and kimi-k3.2-flash came to both.
+// The Agent Plan draws with
 // Seedream 5.0 Flash too. A user's own pick of a model the plan dropped
 // is still theirs.
 func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
@@ -186,11 +188,12 @@ func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 		r    Region
 		want []string
 	}{
-		{coding, []string{"ark-code-latest", "doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite", "doubao-seed-2.0-mini",
+		{coding, []string{"ark-code-latest", "doubao-seed-2.2-turbo", "coze-2.2-turbo", "kimi-k3.2-flash",
+			"doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite", "doubao-seed-2.0-mini",
 			"glm-5.4", "glm-5.3-flash", "glm-5.3", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "deepseek-v4-flash",
 			"deepseek-v4-pro", "kimi-k3.1-pro", "kimi-k2.8-preview"}},
 		{agent, []string{"ark-code-latest", "doubao-seed-2.0-mini", "doubao-seed-2.1-lite", "deepseek-v4-flash", "glm-5.3-flash",
-			"doubao-seed-2.1-pro", "doubao-seed-evolving", "minimax-m4", "glm-5.4", "glm-5.3", "kimi-k2.8-preview", "deepseek-v4-pro",
+			"doubao-seed-2.2-turbo", "coze-2.2-turbo", "kimi-k3.2-flash", "doubao-seed-2.1-pro", "doubao-seed-evolving", "minimax-m4", "glm-5.4", "glm-5.3", "kimi-k2.8-preview", "deepseek-v4-pro",
 			"kimi-k3.1-pro", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy"}},
 	} {
 		if !slices.Equal(c.r.Models, c.want) {
@@ -269,10 +272,12 @@ func arkPlanProvider(t *testing.T, region string) Provider {
 // XYenon: Ark's plan docs say glm-5.3-flash, deepseek-v4.1-flash-1214
 // (12-18; deepseek-v4.1-flash before), -economy, kimi-k3.1-pro and
 // kimi-k2.8-preview take images, and the Agent Plan's minimax-m4 (12-10)
-// too, so each is sent the image itself, not marked text-only from the
+// and both plans' doubao-seed-2.2-turbo, coze-2.2-turbo and
+// kimi-k3.2-flash (12-24) too, so each is sent the image itself, not marked text-only from the
 // plans' /models (#1216: not the plans' list).
 func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
-	sees := []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "kimi-k3.1-pro", "kimi-k2.8-preview"}
+	sees := []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "kimi-k3.1-pro", "kimi-k2.8-preview",
+		"doubao-seed-2.2-turbo", "coze-2.2-turbo", "kimi-k3.2-flash"}
 	for _, c := range []struct {
 		region string
 		sees   []string
