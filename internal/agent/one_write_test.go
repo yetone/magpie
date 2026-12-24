@@ -36,7 +36,6 @@ var severalWrites = []string{
 	"mothx",
 	"oi",
 	"omp",
-	"openchamber",
 	"opencode",
 	"openmausbot",
 	"paimon",

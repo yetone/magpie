@@ -1137,8 +1137,8 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			}
 		}
 		var kvs []edit.KV
-		for id, v := range entries {
-			if cur[id] != strconv.Itoa(v) {
+		for _, id := range sortedKeys(entries) {
+			if v := entries[id]; cur[id] != strconv.Itoa(v) {
 				kvs = append(kvs, edit.KV{Path: budgetPath(id), Value: v})
 			}
 		}

@@ -397,8 +397,9 @@ func openClawAt(at place) *Agent {
 		var set []edit.KV
 		var del []string
 		p := c.Get(openClawProvider)
-		for k, v := range openClawProviderAt(at.gw()) {
-			if p.Get(k).String() != v || p.Get(k).Type != gjson.String {
+		entry := openClawProviderAt(at.gw())
+		for _, k := range sortedKeys(entry) {
+			if v := entry[k]; p.Get(k).String() != v || p.Get(k).Type != gjson.String {
 				set = append(set, edit.KV{Path: openClawProvider + "." + k, Value: v})
 			}
 		}

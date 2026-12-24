@@ -80,40 +80,44 @@ func (s ocStore) get(key string) string {
 	return v
 }
 
-// set writes key = v, or takes key out for a nil v, in both files: the
-// copy in settings.json only where that file is, or the profile has
-// nowhere else to go.
+// set writes key = v, or takes key out for a nil v, in both files, each
+// in one write: the copy in settings.json only where that file is, or the
+// profile has nowhere else to go.
 func (s ocStore) set(kvs map[string]any) error {
 	has, err := s.hasPrefs()
 	if err != nil {
 		return err
 	}
-	_, statErr := os.Stat(s.settings())
-	for key, v := range kvs {
-		if has {
-			if v == nil {
-				err = edit.DelJSON(s.prefs(), "fields."+key)
-			} else {
-				err = edit.SetJSON(s.prefs(), edit.KV{Path: "fields." + key + ".value", Value: v},
-					edit.KV{Path: "fields." + key + ".updatedAt", Value: time.Now().UnixMilli()})
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if has && statErr != nil {
-			continue
-		}
-		if v == nil {
-			err = edit.DelJSON(s.settings(), key)
-		} else {
-			err = edit.SetJSON(s.settings(), edit.KV{Path: key, Value: v})
-		}
-		if err != nil {
-			return err
-		}
+	var paths []string
+	if has {
+		paths = append(paths, s.prefs())
 	}
-	return nil
+	if _, err := os.Stat(s.settings()); err == nil || !has {
+		paths = append(paths, s.settings())
+	}
+	now := time.Now().UnixMilli()
+	return edit.OnceEach(paths, func(files []string) error {
+		for i, file := range files {
+			for _, key := range sortedKeys(kvs) {
+				v, at := kvs[key], key
+				set := []edit.KV{{Path: key, Value: v}}
+				if paths[i] == s.prefs() {
+					at = "fields." + key
+					set = []edit.KV{{Path: at + ".value", Value: v}, {Path: at + ".updatedAt", Value: now}}
+				}
+				var err error
+				if v == nil {
+					err = edit.DelJSON(file, at)
+				} else {
+					err = edit.SetJSON(file, set...)
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}, nil)
 }
 
 // model and small are the models OpenChamber sends, "" when it leaves them
