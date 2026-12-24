@@ -12,8 +12,11 @@ import (
 // else the one its maker's way of naming gives it (guessName), else "".
 // Claude Code offers claude-mythos-5-2 before models.dev names it, and
 // Anthropic calls it Claude Mythos 5.2 (shangyuan0818 on X).
-func NameFor(id string) string {
-	if n := NameOf(id); n != "" {
+func NameFor(id string) string { return load().nameFor(id) }
+
+// nameFor is NameFor in this catalog.
+func (c *loadedCatalog) nameFor(id string) string {
+	if n := c.nameOf(id); n != "" {
 		return n
 	}
 	return guessName(id)
@@ -228,7 +231,7 @@ func carries(name string, st []string) bool {
 // 1214), else the id; but a snapshot's date alone (SameModel's, the same
 // model to magpie) gives way only to a name that says it. ok is false
 // when name stands.
-func unhidden(id, name string) (string, bool) {
+func unhidden(cat *loadedCatalog, id, name string) (string, bool) {
 	if name == "" || name == id {
 		return "", false
 	}
@@ -236,7 +239,7 @@ func unhidden(id, name string) (string, bool) {
 	if len(st) == 0 || carries(name, st) {
 		return "", false
 	}
-	n := NameFor(id)
+	n := cat.nameFor(id)
 	switch {
 	case n != "" && nameKey(n) == nameKey(name):
 		return "", false

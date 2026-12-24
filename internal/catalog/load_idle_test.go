@@ -23,10 +23,7 @@ func TestIdleCatalogLetGoAndReadAgain(t *testing.T) {
 	drops := loadDrops.Load()
 	loadKept.last.Store(time.Now().Add(-2 * loadIdle).UnixNano())
 	loadIdleCheck()
-	loadMu.Lock()
-	held := loaded || mdev != nil
-	loadMu.Unlock()
-	if held || loadDrops.Load() != drops+1 {
+	if held := loadedSnap.Load() != nil; held || loadDrops.Load() != drops+1 {
 		t.Fatalf("idle catalog kept: loaded %v, %d drops", held, loadDrops.Load()-drops)
 	}
 	// a provider's list, built before, is answered without the file
@@ -34,17 +31,8 @@ func TestIdleCatalogLetGoAndReadAgain(t *testing.T) {
 	if len(Provider("openai")) != listedBefore {
 		t.Fatal("a built list changed across the let-go")
 	}
-	loadMu.Lock()
-	held = loaded
-	loadMu.Unlock()
-	if held {
+	if loadedSnap.Load() != nil {
 		t.Fatal("a provider's list built before the let-go read the whole catalog again")
-	}
-	pricedMemo.Lock()
-	memo := pricedMemo.by
-	pricedMemo.Unlock()
-	if memo != nil {
-		t.Fatal("idle catalog's prices kept")
 	}
 	if pr, ok := PriceOf("openai", "gpt-6.1-sol"); !ok || pr.Output != 2 || len(Provider("openai")) != listedBefore {
 		t.Fatal("the catalog isn't read again after the let-go")

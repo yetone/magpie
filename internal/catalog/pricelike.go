@@ -21,12 +21,13 @@ import (
 // each against the price it will count, as the catalog can't say which
 // spelling a maker's price is looked up by.
 func MadeModels(prefer []string) []Model {
-	all, at := loadGen()
+	c := load()
+	all, made := c.mdev, &c.made
 	key := strings.Join(prefer, "\x00")
-	madeMemo.Lock()
-	defer madeMemo.Unlock()
-	if madeMemo.gen == at && madeMemo.key == key && madeMemo.out != nil {
-		return slices.Clone(madeMemo.out)
+	made.Lock()
+	defer made.Unlock()
+	if made.key == key && made.out != nil {
+		return slices.Clone(made.out)
 	}
 	seen := map[string]bool{}
 	var out []Model
@@ -58,16 +59,14 @@ func MadeModels(prefer []string) []Model {
 		}
 	}
 	slices.SortFunc(out, func(a, b Model) int { return strings.Compare(a.ID, b.ID) })
-	madeMemo.gen, madeMemo.key, madeMemo.out = at, key, out
+	made.key, made.out = key, out
 	return slices.Clone(out)
 }
 
-// madeMemo is the MadeModels last made, for the catalog loaded at gen and
-// the prefer list key: a menu opened again doesn't walk every provider's
-// list.
-var madeMemo struct {
+// madeMemo is the MadeModels last made of a catalog, for the prefer list
+// key: a menu opened again doesn't walk every provider's list.
+type madeMemo struct {
 	sync.Mutex
-	gen int
 	key string
 	out []Model
 }

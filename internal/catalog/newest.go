@@ -15,9 +15,14 @@ func NewestFirst(ms []Model) []Model {
 		m          Model
 		day, named string
 	}
+	c := load()
 	rows := make([]row, len(ms))
 	for i, m := range ms {
-		rows[i] = row{m, cmp.Or(m.Released, ReleasedOf(m.ID)), strings.ToLower(cmp.Or(m.Name, m.ID))}
+		day := m.Released
+		if day == "" {
+			day, _ = lookup(c, m.ID, c.dates)
+		}
+		rows[i] = row{m, day, strings.ToLower(cmp.Or(m.Name, m.ID))}
 	}
 	slices.SortStableFunc(rows, func(a, b row) int {
 		if c := strings.Compare(b.day, a.day); c != 0 || a.day == "" {

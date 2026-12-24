@@ -46,14 +46,12 @@ func TestPricedOnceALoad(t *testing.T) {
 // every model of every provider on each poll, and a price it has is
 // answered without a byte of garbage (its key was a new string each ask).
 func TestPricedOnceHitAllocatesNothing(t *testing.T) {
-	pricedMemo.Lock()
-	at := pricedMemo.gen
-	pricedMemo.Unlock()
+	var memo pricedMemo
 	providers := []string{"anthropic", "deepseek"}
 	find := func() (Price, bool) { return Price{Input: 1}, true }
-	pricedOnce(at, 'p', providers, "deepseek-v4.1-flash", find)
+	memo.once('p', providers, "deepseek-v4.1-flash", find)
 	runs := pricedRuns.Load()
-	if n := testing.AllocsPerRun(100, func() { pricedOnce(at, 'p', providers, "deepseek-v4.1-flash", find) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { memo.once('p', providers, "deepseek-v4.1-flash", find) }); n != 0 {
 		t.Errorf("a price the memo has made %v allocations, want 0", n)
 	}
 	if n := pricedRuns.Load() - runs; n != 0 {

@@ -144,21 +144,18 @@ func keptAll(recorded keptModels) keptModels {
 	return all
 }
 
-// keptBy are keptAll as they were first asked for the Reset count gen, and
-// their ids with dots as dashes.
-var keptBy struct {
-	sync.Mutex
-	gen    int
+// keptIndex is keptAll as it was first asked of a catalog, and its ids
+// with dots as dashes.
+type keptIndex struct {
+	once   sync.Once
 	by     keptModels
 	dashed map[string]string
 }
 
 // keptOf is who sold the bare id b as their own, and for what, with the id
 // it is kept by: a dot and a dash are the same.
-func keptOf(at int, b string) (string, map[string]keptPrice) {
-	keptBy.Lock()
-	defer keptBy.Unlock()
-	if keptBy.by == nil || keptBy.gen != at {
+func (c *loadedCatalog) keptOf(b string) (string, map[string]keptPrice) {
+	c.kept.once.Do(func() {
 		rec, _ := readKept()
 		by, dash := keptAll(rec), map[string]string{}
 		for _, id := range slices.Sorted(maps.Keys(by)) {
@@ -166,13 +163,13 @@ func keptOf(at int, b string) (string, map[string]keptPrice) {
 				dash[dashed(id)] = id
 			}
 		}
-		keptBy.gen, keptBy.by, keptBy.dashed = at, by, dash
-	}
-	if by := keptBy.by[b]; by != nil {
+		c.kept.by, c.kept.dashed = by, dash
+	})
+	if by := c.kept.by[b]; by != nil {
 		return b, by
 	}
-	id := keptBy.dashed[dashed(b)]
-	return id, keptBy.by[id]
+	id := c.kept.dashed[dashed(b)]
+	return id, c.kept.by[id]
 }
 
 // keptPriced is the price of the bare id b at the maker's API that sold it
@@ -180,16 +177,16 @@ func keptOf(at int, b string) (string, map[string]keptPrice) {
 // did, and now says which. prefer says which of several is asked first, as
 // in makerPriced. One that lists b at $0 now charges nothing magpie knows,
 // and answers neither.
-func keptPriced(all map[string]mdProvider, at int, prefer []string, b string) (pr Price, now, ok bool) {
+func (c *loadedCatalog) keptPriced(prefer []string, b string) (pr Price, now, ok bool) {
 	given := b // a Bedrock profile's price in its geography is its own
 	if r, ok := unprofiled(b); ok {
 		b = r
 	}
 	for _, want := range []string{given, b, cutAt(b, '('), cutAt(b, ':')} {
-		if want != given && want != b && listed[b] {
+		if want != given && want != b && c.listed[b] {
 			continue // a model of its own, as OpenRouter's …:free
 		}
-		id, by := keptOf(at, want)
+		id, by := c.keptOf(want)
 		if by == nil {
 			continue
 		}
@@ -197,7 +194,7 @@ func keptPriced(all map[string]mdProvider, at int, prefer []string, b string) (p
 		slices.SortStableFunc(pids, func(x, y string) int { return rank(prefer, x) - rank(prefer, y) })
 		var last *Price
 		for _, pid := range pids {
-			if pr, ok := sells(all, at, pid, id); ok {
+			if pr, ok := c.sells(pid, id); ok {
 				if !pr.Same(Price{}) {
 					return pr, true, true
 				}
@@ -228,29 +225,29 @@ func rank(prefer []string, pid string) int {
 // part of it, though PricedBy, finding no such entry, would answer with the
 // model without one: Thinking Machines' inkling-small:peft:… had a price of
 // its own.
-func sells(all map[string]mdProvider, at int, pid, id string) (Price, bool) {
-	x := priceIndexOf(all, at, pid)
+func (c *loadedCatalog) sells(pid, id string) (Price, bool) {
+	x := c.priceIndexOf(pid)
 	key, ok := x.bare[id]
 	if !ok {
 		key, ok = x.dashed[dashed(id)]
 	}
 	if ok {
-		return *all[pid].Models[key].Cost, true
+		return *c.mdev[pid].Models[key].Cost, true
 	}
-	return canonicallyPriced(all, at, []string{pid}, id)
+	return c.canonicallyPriced([]string{pid}, id)
 }
 
 // LastCharged is what the provider pid was last known to charge for id, a
 // model of its own it doesn't list any more, and the day (UTC, 2006-01-02)
 // it was last known to list it.
 func LastCharged(pid, id string) (pr Price, seen string, ok bool) {
-	all, at := loadGen()
+	c := load()
 	b := bareID(id)
 	if r, ok := unprofiled(b); ok {
 		b = r
 	}
-	if kept, by := keptOf(at, b); by[pid].Cost != nil {
-		if _, ok := sells(all, at, pid, kept); !ok {
+	if kept, by := c.keptOf(b); by[pid].Cost != nil {
+		if _, ok := c.sells(pid, kept); !ok {
 			return *by[pid].Cost, by[pid].Seen, true
 		}
 	}

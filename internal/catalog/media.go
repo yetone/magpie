@@ -168,13 +168,8 @@ type mediaIndex struct {
 	makers map[string]string // a bare id in lower case → maker/model
 }
 
-var (
-	mediaMu sync.Mutex
-	media   mediaIndex
-)
-
-// setMedia keeps v2's media models' prices: called as the catalog loads.
-func setMedia(v2 map[string]v2Provider) {
+// mediaOf is v2's media models' prices.
+func mediaOf(v2 map[string]v2Provider) mediaIndex {
 	idx := mediaIndex{prices: map[string]map[string]MediaPrice{}, makers: map[string]string{}}
 	for pid, p := range v2 {
 		for id, m := range p.Models {
@@ -196,9 +191,7 @@ func setMedia(v2 map[string]v2Provider) {
 			idx.prices[pid][id] = pr
 		}
 	}
-	mediaMu.Lock()
-	media = idx
-	mediaMu.Unlock()
+	return idx
 }
 
 func isMediaKind(t string) bool {
@@ -216,10 +209,7 @@ func isMediaKind(t string) bool {
 // maker's own price (the provider canonical_id names: Groq's
 // whisper-large-v3 is OpenAI's). False when none prices it.
 func MediaPricedBy(providers []string, id string) (MediaPrice, bool) {
-	loadGen()
-	mediaMu.Lock()
-	idx := media
-	mediaMu.Unlock()
+	idx := load().media
 	if pr, ok := idx.at(providers, id); ok {
 		return pr, true
 	}

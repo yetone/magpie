@@ -29,7 +29,7 @@ func PricedInYuan(id string) bool {
 	if yuanSellers[id] || strings.HasSuffix(id, "-cn") || strings.Contains(id, "-cn-") {
 		return true
 	}
-	p, ok := load()[id]
+	p, ok := load().mdev[id]
 	if !ok {
 		return false
 	}
@@ -39,7 +39,7 @@ func PricedInYuan(id string) bool {
 // APIHost is the host models.dev says a provider serves its models at
 // (api.deepseek.com), lower case; "" when it isn't in the catalog.
 func APIHost(id string) string {
-	p, ok := load()[strings.ToLower(strings.TrimSpace(id))]
+	p, ok := load().mdev[strings.ToLower(strings.TrimSpace(id))]
 	if !ok {
 		return ""
 	}

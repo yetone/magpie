@@ -400,10 +400,10 @@ func TestShippedMakerPricesAnswer(t *testing.T) {
 	freshCache(t)
 	shipped(t, true)
 	shippedPrices(t, true)
-	all, at := loadGen()
+	c := load()
 	table := parseKept(shippedKept)
 	sold := map[string]bool{}
-	for id := range ownPrices(all, table) {
+	for id := range ownPrices(c.mdev, table) {
 		sold[dashed(id)] = true
 	}
 	n := 0
@@ -412,7 +412,7 @@ func TestShippedMakerPricesAnswer(t *testing.T) {
 			continue
 		}
 		for pid, k := range by {
-			if _, ok := sells(all, at, pid, id); ok {
+			if _, ok := c.sells(pid, id); ok {
 				continue // at $0
 			}
 			n++

@@ -463,7 +463,7 @@ func TestProviderAllocsGrowWithModels(t *testing.T) {
 	if len(Provider("openai")) != n {
 		t.Fatalf("Provider(openai) has %d models, want %d", len(Provider("openai")), n)
 	}
-	if a := testing.AllocsPerRun(5, func() { provider(load(), "openai") }); a > 10*n {
+	if a := testing.AllocsPerRun(5, func() { provider(load().mdev, "openai") }); a > 10*n {
 		t.Errorf("building openai's %d models: %.0f allocations, want at most %d", n, a, 10*n)
 	}
 	if a := testing.AllocsPerRun(5, func() { Provider("openai") }); a > 2 {

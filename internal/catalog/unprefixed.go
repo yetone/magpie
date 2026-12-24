@@ -30,72 +30,72 @@ func Unprefixed(catalogs []string, id string) string {
 	if len(catalogs) == 0 || id == "" {
 		return ""
 	}
-	all, at := loadGen()
+	c := load()
 	k := SameModel(id)
-	for _, c := range catalogs {
-		if s, ok := unprefixedOf(all, at, c)[k]; ok {
+	for _, pid := range catalogs {
+		if s, ok := c.unprefixedOf(pid)[k]; ok {
 			return s
 		}
 	}
 	return ""
 }
 
-var unprefixedIndexes struct {
+// unprefixedIndexes are what unprefixedOf made so far, by provider.
+type unprefixedIndexes struct {
 	sync.Mutex
-	gen int
-	by  map[string]map[string]string
+	by map[string]map[string]string
 }
 
 // unprefixedOf is, for the models.dev provider pid, the spelling each of
 // its models listed without a maker's prefix is (Unprefixed), by the
 // model's SameModel id, built once a load.
-func unprefixedOf(all map[string]mdProvider, at int, pid string) map[string]string {
-	unprefixedIndexes.Lock()
-	defer unprefixedIndexes.Unlock()
-	if unprefixedIndexes.by == nil || unprefixedIndexes.gen != at {
-		unprefixedIndexes.gen, unprefixedIndexes.by = at, map[string]map[string]string{}
-	}
-	if x, ok := unprefixedIndexes.by[pid]; ok {
+func (c *loadedCatalog) unprefixedOf(pid string) map[string]string {
+	c.unprefixedIndexes.Lock()
+	defer c.unprefixedIndexes.Unlock()
+	if x, ok := c.unprefixedIndexes.by[pid]; ok {
 		return x
 	}
 	x := map[string]string{}
-	for key, m := range all[pid].Models {
+	for key, m := range c.mdev[pid].Models {
 		if _, _, ok := strings.Cut(m.Canonical, "/"); !ok {
 			continue
 		}
-		b, c := SameModel(key), SameModel(m.Canonical)
-		if b == "" || b == c {
+		b, canon := SameModel(key), SameModel(m.Canonical)
+		if b == "" || b == canon {
 			continue
 		}
-		if s := unprefixedAs(b, c); s != "" {
+		if s := c.unprefixedAs(b, canon); s != "" {
 			if was, ok := x[b]; !ok || s < was {
 				x[b] = s
 			}
 		}
 	}
-	unprefixedIndexes.by[pid] = x
+	if c.unprefixedIndexes.by == nil {
+		c.unprefixedIndexes.by = map[string]map[string]string{}
+	}
+	c.unprefixedIndexes.by[pid] = x
 	return x
 }
 
 // unprefixedAs is the spelling of the model b (an id as SameModel gives
-// it) is, given the canonical c it is listed under (also so given): c
-// itself when b is c with a maker's name taken off the front, that name
-// before b when b goes on past such a c and models.dev knows a model by
+// it) is, given the one it is listed under, canon (also so given): canon
+// itself when b is canon with a maker's name taken off the front, that name
+// before b when b goes on past such a canon and models.dev knows a model by
 // it, else "".
-func unprefixedAs(b, c string) string {
-	for i := 0; i < len(c); i++ {
-		if c[i] != '-' {
+func (c *loadedCatalog) unprefixedAs(b, canon string) string {
+	for i := 0; i < len(canon); i++ {
+		if canon[i] != '-' {
 			continue
 		}
-		maker, rest := c[:i], c[i+1:]
+		maker, rest := canon[:i], canon[i+1:]
 		if !lettersOnly(maker) {
 			return "" // a version or a size is no maker's name, nor after one
 		}
 		switch {
 		case b == rest:
-			return spellingOr(c)
+			return c.spellingOr(canon)
 		case strings.HasPrefix(b, rest+"-"):
-			if s := normal[maker+"-"+b]; s != "" {
+			if s := c.normal[maker+"-"+b]; s != "" {
 				return s
 			}
 		}
@@ -105,8 +105,8 @@ func unprefixedAs(b, c string) string {
 
 // spellingOr is models.dev's spelling of the model k (a SameModel id),
 // else k.
-func spellingOr(k string) string {
-	if s := normal[k]; s != "" {
+func (c *loadedCatalog) spellingOr(k string) string {
+	if s := c.normal[k]; s != "" {
 		return s
 	}
 	return k

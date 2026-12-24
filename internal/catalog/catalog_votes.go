@@ -231,21 +231,22 @@ func (v *votes) wholesOf(who int32) map[int]int {
 	return out
 }
 
-// countCatalog makes of the catalog m what is known of each model by its
-// bare id, whoever serves it: images, inputs, windows and the rest. loadMu
-// is held.
-func countCatalog(m map[string]mdProvider, labFile map[string]mdModel, held *shared) {
+// count makes of c's providers what is known of each model by its bare id,
+// whoever serves it: images, inputs, windows and the rest. Nothing else
+// reads c yet.
+func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
+	m := c.mdev
 	v := newVotes()
-	listed = map[string]bool{}
-	canonical = map[string]bool{}
+	c.listed = map[string]bool{}
+	c.canonical = map[string]bool{}
 	by := int32(0)
 	for _, p := range m {
 		by++
 		for id, x := range p.Models {
 			who := v.entry(id)
-			listed[v.ids[who]] = true
+			c.listed[v.ids[who]] = true
 			if strings.Contains(x.Canonical, "/") {
-				canonical[v.ids[v.entry(x.Canonical)]] = true
+				c.canonical[v.ids[v.entry(x.Canonical)]] = true
 			}
 			OneHourFor(id, x.Cost)
 			v.vote(who, id, by, &x)
@@ -262,7 +263,7 @@ func countCatalog(m map[string]mdProvider, labFile map[string]mdModel, held *sha
 			if !strings.Contains(x.Canonical, "/") {
 				continue
 			}
-			if who := v.entry(x.Canonical); !listed[v.ids[who]] {
+			if who := v.entry(x.Canonical); !c.listed[v.ids[who]] {
 				v.vote(who, id, by, &x)
 			}
 		}
@@ -273,30 +274,30 @@ func countCatalog(m map[string]mdProvider, labFile map[string]mdModel, held *sha
 	// account's still serves (iebb on Discord). Its lab file holds what is
 	// the model's on every host — name, window, reply limit, thinking,
 	// images — and no price. One a provider lists keeps its answers.
-	labs = map[string]mdModel{}
+	c.labs = map[string]mdModel{}
 	for id, x := range labFile {
 		who := v.entry(id)
 		b := v.ids[who]
-		if listed[b] || canonical[b] {
+		if c.listed[b] || c.canonical[b] {
 			continue
 		}
 		if x.ID == "" {
 			x.ID = id
 		}
-		if _, ok := labs[b]; !ok || id < labs[b].ID {
-			labs[b] = x
+		if _, ok := c.labs[b]; !ok || id < c.labs[b].ID {
+			c.labs[b] = x
 		}
 		by++
 		v.vote(who, b, by, &x)
 	}
-	for b := range labs {
-		listed[b] = true
+	for b := range c.labs {
+		c.listed[b] = true
 	}
 
-	windows, wholes, outputs = map[string]int{}, map[string]map[int]int{}, map[string]int{}
-	inputs, efforts = map[string][]string{}, map[string][]string{}
-	names, dates = map[string]string{}, map[string]string{}
-	thinks, images = map[string]bool{}, map[string]bool{}
+	c.windows, c.wholes, c.outputs = map[string]int{}, map[string]map[int]int{}, map[string]int{}
+	c.inputs, c.efforts = map[string][]string{}, map[string][]string{}
+	c.names, c.dates = map[string]string{}, map[string]string{}
+	c.thinks, c.images = map[string]bool{}, map[string]bool{}
 	lists := map[string][]string{}
 	split := func(l string) []string {
 		out, ok := lists[l]
@@ -309,36 +310,36 @@ func countCatalog(m map[string]mdProvider, labFile map[string]mdModel, held *sha
 	for i, id := range v.ids {
 		who := int32(i)
 		if w, ok := v.sizes.most(who, smaller); ok {
-			windows[id] = w
+			c.windows[id] = w
 		}
 		if in := v.wholesOf(who); in != nil {
-			wholes[id] = in
+			c.wholes[id] = in
 		}
 		if o, ok := v.outs.most(who, smaller); ok {
-			outputs[id] = o
+			c.outputs[id] = o
 		}
 		if l, _ := v.kinds.most(who, listedBefore); l != "" {
-			inputs[id] = split(l)
+			c.inputs[id] = split(l)
 		}
 		if l, ok := v.levels.most(who, listedBefore); ok {
-			efforts[id] = split(l)
+			c.efforts[id] = split(l)
 		}
 		if n, ok := v.named.most(who, namedBefore); ok {
-			names[id] = n
+			c.names[id] = n
 		} else if n, ok := v.stale.most(who, namedBefore); ok {
-			names[id] = n
+			c.names[id] = n
 		}
 		if d, ok := v.dated.most(who, earlier); ok {
-			dates[id] = d
+			c.dates[id] = d
 		}
 		if v.counts[i].thinks > 0 {
-			thinks[id] = true
+			c.thinks[id] = true
 		}
 		if v.counts[i].images > 0 {
-			images[id] = true
+			c.images[id] = true
 		}
 	}
-	labMedia(inputs, labFile)
+	labMedia(c.inputs, labFile)
 
 	// the lab's name is its maker's, over what the providers serving the
 	// model call it: OpenAI's "o3", not a host's "OpenAI o3"; Mistral's
@@ -349,27 +350,27 @@ func countCatalog(m map[string]mdProvider, labFile map[string]mdModel, held *sha
 	// listing it: Volcengine's deepseek-v4-1-flash-261017 is "DeepSeek V4.1
 	// Flash 1017", not the lab's undated model.
 	lab := labNames(labFile)
-	normal = map[string]string{}
+	c.normal = map[string]string{}
 	for i, id := range v.ids {
 		n := v.counts[i].spelt
 		if n == 0 {
 			continue // a router's, or named and never voted
 		}
 		k := SameModel(id)
-		if was, ok := normal[k]; !ok || n > v.counts[v.at[was]].spelt || n == v.counts[v.at[was]].spelt && id < was {
-			normal[k] = id
+		if was, ok := c.normal[k]; !ok || n > v.counts[v.at[was]].spelt || n == v.counts[v.at[was]].spelt && id < was {
+			c.normal[k] = id
 		}
 		if len(lab) == 0 || snapshotted(id) {
 			continue
 		}
 		if n, ok := lab[k]; ok && n != "" {
-			if c, ok := overdated(id, n); ok {
-				n = c
+			if cut, ok := overdated(id, n); ok {
+				n = cut
 			}
-			names[id] = n
+			c.names[id] = n
 		} else if ok {
-			delete(names, id)
+			delete(c.names, id)
 		}
 	}
-	labKinEfforts(m)
+	c.labKinEfforts()
 }

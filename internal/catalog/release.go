@@ -33,18 +33,17 @@ func Release(catalogs []string, id string) string {
 	if id == "" {
 		return ""
 	}
-	all, at := loadGen()
+	c := load()
 	k, date := sameModelDated(id)
-	x := releasesOf(all, at)
 	if date != "" {
 		r := k + "-" + date[len(date)-4:]
-		if x.on[r][isoDate(date)] {
-			return spellingOr(r)
+		if c.releasedOn()[r][isoDate(date)] {
+			return c.spellingOr(r)
 		}
 		return ""
 	}
-	for _, c := range catalogs {
-		if s, ok := x.of(all, c)[k]; ok {
+	for _, pid := range catalogs {
+		if s, ok := c.releasesOf(pid)[k]; ok {
 			return s
 		}
 	}
@@ -65,63 +64,56 @@ func isoDate(d string) string {
 // SameModel id), and, by models.dev provider, the release each of its ids
 // that leaves the number off is.
 type releases struct {
-	on map[string]map[string]bool
-	mu sync.Mutex
-	by map[string]map[string]string
+	once sync.Once
+	on   map[string]map[string]bool
+	mu   sync.Mutex
+	by   map[string]map[string]string
 }
 
-var releaseIndex struct {
-	sync.Mutex
-	gen int
-	x   *releases
-}
-
-// releasesOf is the release index of the load at.
-func releasesOf(all map[string]mdProvider, at int) *releases {
-	releaseIndex.Lock()
-	defer releaseIndex.Unlock()
-	if releaseIndex.x != nil && releaseIndex.gen == at {
-		return releaseIndex.x
-	}
-	x := &releases{on: map[string]map[string]bool{}, by: map[string]map[string]string{}}
-	for _, p := range all {
-		for _, m := range p.Models {
-			if _, _, ok := strings.Cut(m.Canonical, "/"); !ok || m.ReleaseDate == "" {
-				continue
+// releasedOn is the days each model came out on (releases.on).
+func (c *loadedCatalog) releasedOn() map[string]map[string]bool {
+	c.releases.once.Do(func() {
+		on := map[string]map[string]bool{}
+		for _, p := range c.mdev {
+			for _, m := range p.Models {
+				if _, _, ok := strings.Cut(m.Canonical, "/"); !ok || m.ReleaseDate == "" {
+					continue
+				}
+				k := SameModel(m.Canonical)
+				if on[k] == nil {
+					on[k] = map[string]bool{}
+				}
+				on[k][m.ReleaseDate] = true
 			}
-			c := SameModel(m.Canonical)
-			if x.on[c] == nil {
-				x.on[c] = map[string]bool{}
-			}
-			x.on[c][m.ReleaseDate] = true
 		}
-	}
-	releaseIndex.gen, releaseIndex.x = at, x
-	return x
+		c.releases.on = on
+	})
+	return c.releases.on
 }
 
-// of is, for the models.dev provider pid, the release each of its ids
+// releasesOf is, for the models.dev provider pid, the release each of its ids
 // that leaves the release's number off is, by the id's SameModel: where
 // the entry's canonical_model_id and its name both are that id with a
 // four-digit number after it. An id two entries say different releases
 // of says none.
-func (x *releases) of(all map[string]mdProvider, pid string) map[string]string {
+func (c *loadedCatalog) releasesOf(pid string) map[string]string {
+	x := &c.releases
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if v, ok := x.by[pid]; ok {
 		return v
 	}
 	v, torn := map[string]string{}, map[string]bool{}
-	for key, m := range all[pid].Models {
+	for key, m := range c.mdev[pid].Models {
 		if _, _, ok := strings.Cut(m.Canonical, "/"); !ok {
 			continue
 		}
 		b, date := sameModelDated(key)
-		c := SameModel(m.Canonical)
-		if date != "" || b == "" || !numbered(b, c) || SameModel(m.Name) != c {
+		canon := SameModel(m.Canonical)
+		if date != "" || b == "" || !numbered(b, canon) || SameModel(m.Name) != canon {
 			continue
 		}
-		s := spellingOr(c)
+		s := c.spellingOr(canon)
 		if was, ok := v[b]; ok && was != s {
 			torn[b] = true
 		}
@@ -129,6 +121,9 @@ func (x *releases) of(all map[string]mdProvider, pid string) map[string]string {
 	}
 	for b := range torn {
 		delete(v, b)
+	}
+	if x.by == nil {
+		x.by = map[string]map[string]string{}
 	}
 	x.by[pid] = v
 	return v

@@ -1924,7 +1924,7 @@ func Decorate(live []Model, known []Model) []Model {
 		}
 		out = append(out, m)
 	}
-	fillNames(out, fallback, false)
+	fillNames(nil, out, fallback, false)
 	return out
 }
 

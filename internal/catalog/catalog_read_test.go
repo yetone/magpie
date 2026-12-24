@@ -172,7 +172,7 @@ func TestCatalogLeftToJSONIsRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			whole := wholeRead.Load()
 			writeCatalog(t, body)
-			all, _ := loadGen()
+			all := load().mdev
 			if got := all["p"].Models["m"].Name; got != "M" {
 				t.Errorf("name = %q, want M", got)
 			}
@@ -182,7 +182,7 @@ func TestCatalogLeftToJSONIsRead(t *testing.T) {
 		})
 	}
 	writeCatalog(t, `{"p":{"models":{"m":{"id":"m","name":"M"}}}} x`)
-	if all, _ := loadGen(); len(all) != 0 {
+	if all := load().mdev; len(all) != 0 {
 		t.Errorf("a file that is no JSON was read as %v", all)
 	}
 }
@@ -209,7 +209,7 @@ func TestCatalogLoadAllocatesLittle(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	all, _ := loadGen()
+	all := load().mdev
 	runtime.ReadMemStats(&after)
 	n := 0
 	for _, p := range all {
@@ -233,7 +233,7 @@ func TestCatalogLoadAllocatesLittle(t *testing.T) {
 func TestSharedPriceKeepsClaudesApart(t *testing.T) {
 	cost := `"cost":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75}`
 	writeCatalog(t, `{"p":{"models":{"claude-x":{`+cost+`},"other":{`+cost+`},"another":{`+cost+`}}}}`)
-	all, _ := loadGen()
+	all := load().mdev
 	m := all["p"].Models
 	if got := m["claude-x"].Cost.CacheWrite1h; got != 6 {
 		t.Errorf("claude-x's 1-hour cache write is %v, want 6", got)

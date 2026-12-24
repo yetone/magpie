@@ -99,34 +99,34 @@ func labsMissing() bool {
 // labKinEfforts gives a lab-only model that thinks and lists no levels
 // (lab files have none) the levels of the newest thinking model of its
 // family released by then that any provider gives levels: Claude Mythos
-// 5.1 takes Mythos 5's. Called under loadMu, as the tables are built.
-func labKinEfforts(all map[string]mdProvider) {
+// 5.1 takes Mythos 5's. Called as c is counted.
+func (c *loadedCatalog) labKinEfforts() {
 	type kin struct{ id, date string }
 	byFamily := map[string][]kin{}
 	// most loads have a lab model or two to look for, of a family each
 	want := map[string]bool{}
-	for b, x := range labs {
-		if len(efforts[b]) == 0 && thinks[b] && x.Family != "" {
+	for b, x := range c.labs {
+		if len(c.efforts[b]) == 0 && c.thinks[b] && x.Family != "" {
 			want[x.Family] = true
 		}
 	}
 	if len(want) == 0 {
 		return
 	}
-	for _, p := range all {
+	for _, p := range c.mdev {
 		for id, x := range p.Models {
 			if want[x.Family] {
 				byFamily[x.Family] = append(byFamily[x.Family], kin{bareID(id), x.ReleaseDate})
 			}
 		}
 	}
-	for b, x := range labs {
-		if len(efforts[b]) > 0 || !thinks[b] || x.Family == "" {
+	for b, x := range c.labs {
+		if len(c.efforts[b]) > 0 || !c.thinks[b] || x.Family == "" {
 			continue
 		}
 		var best kin
 		for _, k := range byFamily[x.Family] {
-			if len(efforts[k.id]) == 0 || !thinks[k.id] || x.ReleaseDate != "" && k.date > x.ReleaseDate {
+			if len(c.efforts[k.id]) == 0 || !c.thinks[k.id] || x.ReleaseDate != "" && k.date > x.ReleaseDate {
 				continue
 			}
 			if best.id == "" || k.date > best.date || k.date == best.date && k.id > best.id {
@@ -134,7 +134,7 @@ func labKinEfforts(all map[string]mdProvider) {
 			}
 		}
 		if best.id != "" {
-			efforts[b] = slices.Clone(efforts[best.id])
+			c.efforts[b] = slices.Clone(c.efforts[best.id])
 		}
 	}
 }
@@ -146,19 +146,22 @@ func labKinEfforts(all map[string]mdProvider) {
 // list's own, kept when it gives one. It has no price: a lab gives none,
 // and another host's isn't this one's.
 func Describe(id, name string) Model {
-	load()
+	c := load()
 	m := Model{ID: id, Name: strings.TrimSpace(name)}
 	if m.Name == "" || m.Name == id {
 		m.Name = id
-		if n := NameFor(id); n != "" {
+		if n := c.nameFor(id); n != "" {
 			m.Name = n
 		}
 	}
-	m.Context, m.Output = ContextOf(id), OutputOf(id)
-	m.Efforts = EffortsOf(id)
-	m.Reasoning = Thinks(id) || len(m.Efforts) > 0
-	m.Images = SeesImages(id)
-	if x, ok := lookup(id, labs); ok {
+	m.Context = c.contextAs(id, true)
+	m.Output, _ = lookup(c, id, c.outputs)
+	efforts, _ := lookup(c, id, c.efforts)
+	m.Efforts = slices.Clone(efforts)
+	thinks, _ := lookup(c, id, c.thinks)
+	m.Reasoning = thinks || len(m.Efforts) > 0
+	m.Images, _ = lookup(c, id, c.images)
+	if x, ok := lookup(c, id, c.labs); ok {
 		m.ImageInput = imageInput(x.Modalities.Input)
 		m.Released, m.Temperature = x.ReleaseDate, x.Temperature
 		m.InputModalities, m.OutputModalities = Kinds(x.Modalities.Input), Kinds(x.Modalities.Output)
