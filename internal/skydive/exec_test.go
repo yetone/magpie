@@ -159,6 +159,55 @@ func TestExecutor(t *testing.T) {
 	}
 }
 
+// The model says where to go and what to do there in two commands, sent before
+// it has heard of either.
+func TestClickAfterTheMoveThatFailed(t *testing.T) {
+	for _, c := range []struct{ name, move, code string }{
+		{"off the picture", `{"type":"computer.move","x":5000,"y":1}`, "execution_failed"},
+		{"not readable", `{"type":"computer.move","x":[1],"y":1}`, "invalid_command"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := &desk{x: 100, y: 100}
+			e := executor(d)
+			at := e.clock()
+			run := func(raw string, seen time.Time) string {
+				u := command(t, raw)
+				u.Seen = seen
+				return code(e.Run(context.Background(), u))
+			}
+			before := at.Add(-time.Second)
+			if got := run(c.move, before); got != c.code {
+				t.Fatalf("the move: %q", got)
+			}
+			for _, raw := range []string{`{"type":"computer.click"}`, `{"type":"computer.scroll","dy":200}`, `{"type":"computer.hold","button":"left"}`,
+				`{"type":"computer.move","x":{"relative":5},"y":{"relative":0}}`} {
+				if got := run(raw, before); got != c.code {
+					t.Errorf("%s: %q", raw, got)
+				}
+			}
+			if got := d.take(); got != "" {
+				t.Errorf("did %q", got)
+			}
+			// a key is not for where the pointer is
+			if got := run(`{"type":"computer.press","key":"return"}`, before); got != "" || d.take() != "36+ 36-" {
+				t.Errorf("a key: %q", got)
+			}
+			// the model has seen since where the pointer is
+			if got := run(`{"type":"computer.click"}`, at.Add(time.Second)); got != "" || d.take() != "left+1@100,100 left-1@100,100" {
+				t.Errorf("a click it saw the place of: %q", got)
+			}
+			// and one move that works is enough
+			if got := run(`{"type":"computer.move","x":640,"y":360}`, before); got != "" {
+				t.Fatalf("a good move: %q", got)
+			}
+			d.take()
+			if got := run(`{"type":"computer.click"}`, before); got != "" || d.take() != "left+1@960,540 left-1@960,540" {
+				t.Errorf("a click after it: %q", got)
+			}
+		})
+	}
+}
+
 // The model zooms in by holding Cmd and pressing the character it wants.
 func TestShiftedCharacterWithAModifierHeld(t *testing.T) {
 	d := &desk{}

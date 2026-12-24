@@ -94,6 +94,10 @@ type Executor struct {
 
 	seen   time.Time // of the command being done
 	beside bool      // that one was done in the strip, not on the desktop
+	// when a command that was to take the pointer to a point last failed, and
+	// with what code: "" once the pointer was taken to one after it
+	missed   time.Time
+	missedBy string
 
 	mu     sync.Mutex
 	aim    uint32 // the display whose small picture the model's pointer is on
@@ -150,8 +154,26 @@ func (e *Executor) Holding() bool {
 	return e.mods != 0 || len(e.keys) > 0 || e.button != ""
 }
 
-// Run does one command and returns when it is done.
+// Run does one command and returns when it is done. One for where the pointer
+// is fails with the one that was to take it there: the model says both at
+// once, and a click would land wherever the pointer happens to be.
 func (e *Executor) Run(ctx context.Context, u Update) error {
+	c := u.Command
+	to := mouse(c) && (u.Err != nil || c.X != nil && c.Y != nil && !c.X.Relative && !c.Y.Relative)
+	if mouse(c) && !to && e.missedBy != "" && u.Seen.Before(e.missed) {
+		return fails(e.missedBy, "the pointer didn't get to where the command before it was to take it")
+	}
+	err := e.run(ctx, u)
+	if to {
+		e.missed, e.missedBy = e.clock(), ""
+		if err != nil {
+			e.missedBy = ResultOf("", 0, err).Code
+		}
+	}
+	return err
+}
+
+func (e *Executor) run(ctx context.Context, u Update) error {
 	if u.Err != nil {
 		return u.Err
 	}

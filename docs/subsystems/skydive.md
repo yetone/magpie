@@ -105,6 +105,10 @@ beside them, then `ended`.
   up to 16 (`atOnce`): the server confirms each event with a failure in it and
   refuses those past about 35 not yet confirmed, which were lost when a stop
   gave up 59 commands at once (`TestManyResults`).
+- The model sends a move and the click there as two commands, before it has
+  heard of either. When the move wasn't done, what was to be done where the
+  pointer is fails with the same code: it would land wherever the pointer
+  happens to be (`Executor.Run`; `TestClickAfterTheMoveThatFailed`).
 - Every picture of the video says when it was taken, in an SEI message inside
   its H.264 that the bridge passes on unread (`timed`, `stime.go`;
   `TestVideoSaysWhen`, `TestPictureTimeIsSent`). The model's commands name the
