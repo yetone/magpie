@@ -154,11 +154,18 @@ func Filtered(f func(path string, data []byte) []byte, fn func() error) error {
 // written, temp files earlier writes of path left behind go, see
 // steady.RemoveStaleTemps.
 func WriteAtomic(path string, data []byte) error {
-	path, wrote, err := writeAtomic(path, data)
+	_, err := writeReap(path, data)
+	return err
+}
+
+// writeReap is WriteAtomic, returning what the file is to hold: data as
+// keepBOM and Filtered leave it.
+func writeReap(path string, data []byte) ([]byte, error) {
+	path, held, wrote, err := writeAtomic(path, data)
 	if wrote {
 		steady.RemoveStaleTemps(path)
 	}
-	return err
+	return held, err
 }
 
 // Batch writes many files as WriteAtomic does and reaps the temp files
@@ -170,7 +177,7 @@ type Batch struct{ written []string }
 
 // WriteAtomic writes path as WriteAtomic does, leaving the reaping to Reap.
 func (b *Batch) WriteAtomic(path string, data []byte) error {
-	path, wrote, err := writeAtomic(path, data)
+	path, _, wrote, err := writeAtomic(path, data)
 	if wrote {
 		b.written = append(b.written, path)
 	}
@@ -185,18 +192,18 @@ func (b *Batch) Reap() {
 }
 
 // writeAtomic is WriteAtomic but the reaping: it returns the path it wrote
-// (a link's target) and whether it wrote it.
+// (a link's target), the bytes it is to hold, and whether it wrote it.
 // rename puts the written temp file in place; a test stands in for it.
 var rename = steady.Rename
 
-func writeAtomic(path string, data []byte) (string, bool, error) {
+func writeAtomic(path string, data []byte) (string, []byte, bool, error) {
 	if d := draftOf(path); d != nil {
 		d.write(data)
-		return path, false, nil
+		return path, data, false, nil
 	}
 	path, err := Target(path)
 	if err != nil {
-		return path, false, err
+		return path, data, false, err
 	}
 	if on := filters.Load(); on != nil {
 		for _, f := range *on {
@@ -208,7 +215,7 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 	// wakes every watcher of it, and a rename swaps the file under an
 	// agent reading it, for nothing (#3870).
 	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
-		return path, false, nil
+		return path, data, false, nil
 	}
 	// Only invalidate filememo once the target file is actually modified
 	// (either by writeInPlace or a successful rename). A failed write
@@ -218,16 +225,16 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
 		if err == nil {
 			if err := writeInPlace(f, data); err != nil {
-				return path, false, err
+				return path, data, false, err
 			}
-			return path, true, nil
+			return path, data, true, nil
 		}
 		// A file that can't be opened for writing (mode 0444, or read-only
 		// on Windows) is renamed over as before hard links were written in
 		// place, which splits this name from the others; opened first, so
 		// nothing is made beside it on the way.
 		if !errors.Is(err, fs.ErrPermission) {
-			return path, false, err
+			return path, data, false, err
 		}
 	}
 	mode := fs.FileMode(0o644)
@@ -240,27 +247,27 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 	// (appdir.Gone): the agent no longer reads it
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		if err := appdir.Gone(dir); err != nil {
-			return path, false, err
+			return path, data, false, err
 		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return path, false, err
+		return path, data, false, err
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
-		return path, false, err
+		return path, data, false, err
 	}
 	tmpName := tmp.Name()
 	cleanup := func() { _ = os.Remove(tmpName) }
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		cleanup()
-		return path, false, err
+		return path, data, false, err
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		cleanup()
-		return path, false, err
+		return path, data, false, err
 	}
 	if statErr == nil {
 		keepGroup(tmp, st)
@@ -270,11 +277,11 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 	if err := steady.Sync(tmp); err != nil {
 		tmp.Close()
 		cleanup()
-		return path, false, err
+		return path, data, false, err
 	}
 	if err := tmp.Close(); err != nil {
 		cleanup()
-		return path, false, err
+		return path, data, false, err
 	}
 	if err := rename(tmpName, path); err != nil {
 		cleanup()
@@ -283,17 +290,17 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 		if errors.Is(err, syscall.EBUSY) && statErr == nil && st.Mode().IsRegular() {
 			f, err := os.OpenFile(path, os.O_WRONLY, 0)
 			if err != nil {
-				return path, false, err
+				return path, data, false, err
 			}
 			if err := writeInPlace(f, data); err != nil {
-				return path, false, err
+				return path, data, false, err
 			}
-			return path, true, nil
+			return path, data, true, nil
 		}
-		return path, false, err
+		return path, data, false, err
 	}
 	filememo.Forget()
-	return path, true, nil
+	return path, data, true, nil
 }
 
 // writeInPlace writes data into f, opened for writing, and closes it: for

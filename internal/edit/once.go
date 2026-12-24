@@ -1,8 +1,13 @@
 package edit
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,14 +33,22 @@ import (
 // file names nothing on the disk, so os.Stat and the like don't find it,
 // and what is kept by path (the stash) is kept by path, not file.
 func Once(path string, fn func(file string) error) error {
-	return OnceEach([]string{path}, func(files []string) error { return fn(files[0]) })
+	return OnceEach([]string{path}, func(files []string) error { return fn(files[0]) }, nil)
 }
 
 // OnceEach is Once for a change to several files: fn makes its edits on
 // files, the text of each of paths in the same order, and each file it
-// edited is written once, in that order. When one can't be written, those
-// written before it are put back.
-func OnceEach(paths []string, fn func(files []string) error) error {
+// edited is written once, in that order; what RemoveLast takes away goes
+// after them, the last of paths first. So a file that names another comes
+// after it in paths: it never names one that isn't there. still, unless
+// nil, is asked right before the i-th of paths is written, and its error
+// ends the change there.
+//
+// When one can't be written, those written before it are put back, the last
+// first, each only while it holds what it was just given: one another app
+// has written since stays as that app left it (LeftError), and with it
+// those before it, which it may name.
+func OnceEach(paths []string, fn func(files []string) error, still func(i int) error) error {
 	ds, files := make([]*draft, len(paths)), make([]string, len(paths))
 	for i, path := range paths {
 		raw, err := Read(path)
@@ -55,37 +68,199 @@ func OnceEach(paths []string, fn func(files []string) error) error {
 		}
 		return err
 	}
-	var edited []string
+	var made []*change
 	for i, d := range ds {
-		if d.edited {
-			edited = append(edited, paths[i])
+		if !d.edited || d.last || !d.there && !d.was && !d.name { // was: made and taken away again
+			continue
 		}
-	}
-	save := func() error {
-		for i, d := range ds {
-			if err := d.save(paths[i]); err != nil {
-				return err
+		var err error
+		if still != nil {
+			err = still(i)
+		}
+		if err == nil {
+			var c *change
+			if c, err = changeOf(paths[i], d); err == nil {
+				made = append(made, c)
+				err = c.make(paths[i], d)
 			}
 		}
-		return nil
+		if err == nil {
+			continue
+		}
+		for _, c := range slices.Backward(made) {
+			if left := c.takeBack(); left != nil {
+				left.Path, left.Cause = c.name, err
+				return left
+			}
+		}
+		return err
 	}
-	if len(edited) < 2 {
-		return save()
+	for i, d := range slices.Backward(ds) {
+		if d.last {
+			_ = RemoveLast(paths[i])
+		}
 	}
-	return Atomically(save, edited...)
+	return nil
 }
 
-// save writes what fn made of the file at path.
-func (d *draft) save(path string) error {
-	switch {
-	case !d.edited:
-		return nil
-	case d.there:
-		return WriteAtomic(path, d.data)
-	case d.was:
-		return Remove(path)
+// change is a file OnceEach writes, to put back when a later one can't be.
+type change struct {
+	name   string // the file as OnceEach was given it
+	path   string // the file itself, a link's target
+	link   string // what a link RemoveName takes away points to
+	was    bool   // there was one
+	had    []byte
+	mode   fs.FileMode
+	gone   bool   // the change takes it away
+	wrote  []byte // or gives it this
+	failed bool   // and couldn't
+}
+
+// changeOf is the change d makes of the file at path, not made yet.
+func changeOf(path string, d *draft) (*change, error) {
+	c := &change{name: path, path: path, gone: !d.there}
+	if draftOf(path) != nil {
+		return c, nil // of a change going on, which writes nothing if this one fails
 	}
-	return nil // made and taken away again
+	if d.name {
+		c.link, _ = os.Readlink(path)
+	} else if to, err := Target(path); err == nil {
+		c.path = to
+	}
+	st, err := os.Stat(c.path)
+	if err == nil {
+		c.was, c.mode = true, st.Mode().Perm()
+		c.had, err = os.ReadFile(c.path)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *change) make(path string, d *draft) (err error) {
+	switch {
+	case d.there:
+		c.wrote, err = writeReap(path, d.data)
+	case d.name:
+		err = RemoveName(path)
+	default:
+		err = Remove(path)
+	}
+	c.failed = err != nil
+	return err
+}
+
+// takeBack gives the file what it had before the change, when what it
+// holds is what the change gave it. It answers nil when it is as it was.
+func (c *change) takeBack() *LeftError {
+	if draftOf(c.path) != nil || c.was && !c.gone && bytes.Equal(c.had, c.wrote) {
+		return nil
+	}
+	if c.link != "" {
+		if _, err := os.Lstat(c.path); err == nil {
+			return nil // not taken away, or made again since
+		}
+		return left(os.Symlink(c.link, c.path))
+	}
+	now, err := os.ReadFile(c.path)
+	is := err == nil
+	switch {
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		if c.failed {
+			return nil // can't be written nor read: as it was
+		}
+		return left(err)
+	case is == c.was && bytes.Equal(now, c.had):
+		return nil
+	case c.failed:
+		if !is || !bytes.Equal(now, c.wrote) && !partWritten(now, c.wrote, c.had) {
+			return nil // another's, with nothing of the change
+		}
+	case c.gone && len(now) > 0, !c.gone && (!is || !bytes.Equal(now, c.wrote)):
+		return &LeftError{}
+	}
+	if !c.was {
+		return left(RemoveName(c.path))
+	}
+	if err := WriteAtomic(c.path, c.had); err != nil {
+		return left(err)
+	}
+	return left(os.Chmod(c.path, c.mode))
+}
+
+// partWritten says now is what a write of data over had in place
+// (writeInPlace) leaves when it stops part way: data's head and the rest of
+// had.
+func partWritten(now, data, had []byte) bool {
+	n := 0
+	for n < len(now) && n < len(data) && now[n] == data[n] {
+		n++
+	}
+	return bytes.Equal(now[n:], had[min(n, len(had)):])
+}
+
+// LeftError says a change that failed part way isn't taken back out of the
+// file at Path: another app has written it since, and its text stands, or
+// it couldn't be (Err). Cause is what the change failed at.
+type LeftError struct {
+	Path       string
+	Cause, Err error
+}
+
+func (e *LeftError) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("the change didn't finish: %v; put %s back: %v", e.Cause, e.Path, e.Err)
+	}
+	return fmt.Sprintf("the change didn't finish: %v; another app saved %s meanwhile, so it is left as it is", e.Cause, e.Path)
+}
+
+func (e *LeftError) Unwrap() []error { return []error{e.Cause, e.Err} }
+
+// left is the error of a file that couldn't be put back, nil for one that was.
+func left(err error) *LeftError {
+	if err == nil {
+		return nil
+	}
+	return &LeftError{Err: err}
+}
+
+// RemoveLast deletes the file at path, one of magpie's own that another
+// file names: a link itself, not what it points to (Remove). Of a file
+// OnceEach edits it is gone from the disk only once the others are written:
+// gone before the config that names it, Codex loads no config at all. One
+// that can't be deleted then fails nothing, as nothing names it any more.
+func RemoveLast(path string) error {
+	if d := draftOf(path); d != nil {
+		d.remove()
+		d.last = true
+		return nil
+	}
+	return RemoveName(path)
+}
+
+// RemoveName deletes the file at path, when there is one: a link itself,
+// not what it points to (Remove).
+func RemoveName(path string) error {
+	if d := draftOf(path); d != nil {
+		d.remove()
+		d.name = true
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Gone says the file at path is known not to be there: one that can't be
+// looked at isn't.
+func Gone(path string) bool {
+	if d := draftOf(path); d != nil {
+		return !d.there
+	}
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // draftMark begins the folder of every file Once edits in memory, and no
@@ -103,6 +278,8 @@ type draft struct {
 	there  bool // the file is one, with or without text
 	was    bool // and was one before
 	edited bool
+	last   bool           // removed, and after the others are written (RemoveLast)
+	name   bool           // removed by its name (RemoveName)
 	parsed map[string]any // what readKept made of data, by kind
 }
 
@@ -125,17 +302,32 @@ func (d *draft) read() []byte {
 	return append([]byte{}, d.data...)
 }
 
-func (d *draft) write(data []byte) { d.data, d.there, d.edited, d.parsed = data, true, true, nil }
+func (d *draft) write(data []byte) {
+	d.data, d.there, d.edited, d.last, d.name, d.parsed = data, true, true, false, false, nil
+}
 
-func (d *draft) remove() { d.data, d.there, d.edited, d.parsed = nil, false, true, nil }
+func (d *draft) remove() {
+	d.data, d.there, d.edited, d.last, d.name, d.parsed = nil, false, true, false, false, nil
+}
 
-// readKept is filememo.Read, and the same of a draft: parse of its text,
-// made once each time that changes.
-func readKept[T any](kind, path string, parse func([]byte) (T, error)) (T, error) {
-	d := draftOf(path)
-	if d == nil {
-		return filememo.Read(kind, path, parse)
+// ReadNow is filememo.ReadNow, and the same of a file Once edits.
+func ReadNow[T any](kind, path string, parse func([]byte) (T, error)) (T, error) {
+	if d := draftOf(path); d != nil {
+		return readDraft(d, kind, path, parse)
 	}
+	return filememo.ReadNow(kind, path, parse)
+}
+
+// readKept is filememo.Read, and the same of a file Once edits.
+func readKept[T any](kind, path string, parse func([]byte) (T, error)) (T, error) {
+	if d := draftOf(path); d != nil {
+		return readDraft(d, kind, path, parse)
+	}
+	return filememo.Read(kind, path, parse)
+}
+
+// readDraft is parse of d's text, made once each time that changes.
+func readDraft[T any](d *draft, kind, path string, parse func([]byte) (T, error)) (T, error) {
 	var zero T
 	if !d.there {
 		return zero, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}

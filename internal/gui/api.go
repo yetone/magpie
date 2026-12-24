@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/desktopiso"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/fonts"
 	"github.com/yetone/magpie/internal/fx"
@@ -5127,6 +5128,10 @@ func joinPIDs(pids []int) string {
 // listed, in an i18n.js key.
 const agyUnlistedSaid = "magpie couldn't tell whether agy or the Antigravity app is running, so nothing was changed. Try again"
 
+// leftSaid is a change to an agent's files that didn't finish
+// (edit.LeftError), in an i18n.js key.
+const leftSaid = "The change didn't finish ({detail}): another app saved {file} meanwhile, so magpie left it as it is. Try again"
+
 // agyTurnSaid is a refused agy switch while a turn is under way, in an
 // i18n.js key.
 const agyTurnSaid = "agy or the Antigravity app is in the middle of a turn; switch once it has finished"
@@ -5243,6 +5248,14 @@ func fail(rw http.ResponseWriter, err error) {
 		if len(follows.Agents) > 0 {
 			out["agent"] = follows.Agents[0]
 		}
+	}
+	// a change to an agent's files that stopped part way, over one the
+	// agent saved meanwhile (#11288), said in the reader's language
+	var half *edit.LeftError
+	if errors.As(err, &half) && half.Err == nil && out["code"] == "" {
+		out["code"], out["said"], out["file"] = "left", leftSaid, tilde(half.Path)
+		home, _ := os.UserHomeDir()
+		out["detail"] = strings.ReplaceAll(half.Cause.Error(), home+string(filepath.Separator), "~"+string(filepath.Separator))
 	}
 	var noModels *agent.NoModelsError
 	if errors.As(err, &noModels) {

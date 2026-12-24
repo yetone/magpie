@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,13 @@ import (
 // the originals back cannot. It gives the config file back afterwards.
 func failRestoreOnce(t *testing.T, path, marker string, fn func() error) (injected bool, err error) {
 	t.Helper()
+	return failWriteWhile(t, path, marker, nil, fn)
+}
+
+// failWriteWhile is failRestoreOnce with meanwhile, what another app does
+// as that write is made.
+func failWriteWhile(t *testing.T, path, marker string, meanwhile func(), fn func() error) (injected bool, err error) {
+	t.Helper()
 	real, rerr := filepath.EvalSymlinks(path)
 	if rerr != nil {
 		t.Fatal(rerr)
@@ -24,6 +32,9 @@ func failRestoreOnce(t *testing.T, path, marker string, fn func() error) (inject
 	err = edit.Filtered(func(p string, data []byte) []byte {
 		if p == real && bytes.Contains(data, []byte(marker)) && !injected {
 			injected = true
+			if meanwhile != nil {
+				meanwhile()
+			}
 			if rerr := os.Rename(path, held); rerr != nil {
 				t.Logf("rename aside: %v", rerr)
 			} else if merr := os.Mkdir(path, 0o700); merr != nil {
@@ -149,4 +160,39 @@ func TestDisconnectFailureKeepsStashedOriginals(t *testing.T) {
 			t.Fatalf("the concurrent key went with the retry: %q", stashShared()["concurrent.probe"])
 		}
 	})
+}
+
+// What a change replaced in a file it couldn't take back is still in the
+// stash, for the Disconnect that takes magpie out of it: another app saved
+// the file meanwhile, so the change stays there. With nothing left of the
+// change, nothing of it is in the stash either.
+func TestStashKeptForAFileLeft(t *testing.T) {
+	for _, saved := range []bool{true, false} {
+		home := syncHome(t)
+		first, second := filepath.Join(home, "first.json"), filepath.Join(home, "second.json")
+		writeFile(t, first, `{"model":"mine"}`)
+		writeFile(t, second, `{}`)
+		p := here(home)
+		injected, err := failWriteWhile(t, second, "marker", func() {
+			if saved {
+				writeFile(t, first, readFile(first)+"\n")
+			}
+		}, func() error {
+			return p.once(func(at place, files []string) error {
+				at.stash(map[string]string{"first.model": "mine"})
+				return errors.Join(edit.SetJSON(files[0], edit.KV{Path: "model", Value: "magpie/m1"}),
+					edit.SetJSON(files[1], edit.KV{Path: "marker", Value: 1}))
+			}, first, second)
+		})
+		var left *edit.LeftError
+		if !injected || err == nil || errors.As(err, &left) != saved {
+			t.Fatalf("saved %v: the write failed: %v; the change said %v", saved, injected, err)
+		}
+		if got := stashShared()["first.model"]; (got == "mine") != saved {
+			t.Errorf("saved %v: the stash says %q", saved, got)
+		}
+		if got := readFile(first); strings.Contains(got, "magpie") != saved {
+			t.Errorf("saved %v: the file is %s", saved, got)
+		}
+	}
 }

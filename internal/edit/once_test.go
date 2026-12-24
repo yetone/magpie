@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -309,7 +310,7 @@ func TestOnceEach(t *testing.T) {
 		return err
 	}
 	fail := errors.New("no")
-	if err := OnceEach(paths, func(files []string) error { return errors.Join(change(files), fail) }); !errors.Is(err, fail) {
+	if err := OnceEach(paths, func(files []string) error { return errors.Join(change(files), fail) }, nil); !errors.Is(err, fail) {
 		t.Fatal(err)
 	}
 	unchanged("given up")
@@ -321,14 +322,14 @@ func TestOnceEach(t *testing.T) {
 			return err
 		}
 		return errors.Join(change(files[:4]), SetJSON(files[4], KV{"x", 1}))
-	}); err == nil {
+	}, nil); err == nil {
 		t.Fatal("the last file was written, so this shows nothing")
 	}
 	unchanged("the last not written")
 
 	var order []string
 	if err := Filtered(func(p string, b []byte) []byte { order = append(order, filepath.Base(p)); return b }, func() error {
-		return OnceEach(paths, change)
+		return OnceEach(paths, change, nil)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -337,5 +338,381 @@ func TestOnceEach(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path("a.json")); !strings.Contains(string(b), `"x"`) || !strings.Contains(string(b), `"y"`) {
 		t.Errorf("a.json is %s", b)
+	}
+}
+
+// What a change takes away with RemoveLast goes from the disk after the
+// files it writes, the last first: the config that named it is written
+// without the name before it is gone.
+func TestOnceEachRemovesLast(t *testing.T) {
+	dir := t.TempDir()
+	list, other, config := filepath.Join(dir, "list.json"), filepath.Join(dir, "other.json"), filepath.Join(dir, "config.toml")
+	put := func() {
+		t.Helper()
+		for p, text := range map[string]string{list: `{"l":1}`, other: `{"o":1}`, config: "list = \"list.json\"\n"} {
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	put()
+	there := func() string {
+		var out []string
+		for _, p := range []string{list, other} {
+			if _, err := os.Lstat(p); err == nil {
+				out = append(out, filepath.Base(p))
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	drop := func(files []string) error {
+		if err := errors.Join(RemoveLast(files[0]), RemoveLast(files[1])); err != nil {
+			return err
+		}
+		if !Gone(files[0]) || Gone(files[2]) || Gone(list) {
+			t.Errorf("gone, as the change has it: %v, config %v, on the disk %v", Gone(files[0]), Gone(files[2]), Gone(list))
+		}
+		return SetTOMLTop(files[2], KV{"list", nil})
+	}
+	var at string
+	if err := Filtered(func(p string, b []byte) []byte { at = there(); return b }, func() error {
+		return OnceEach([]string{list, other, config}, drop, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if at != "list.json other.json" || there() != "" {
+		t.Errorf("with the config written: %q; at the end: %q", at, there())
+	}
+
+	// a file taken away and made again in the same change is written
+	put()
+	if err := OnceEach([]string{list, config}, func(files []string) error {
+		return errors.Join(RemoveLast(files[0]), WriteAtomic(files[0], []byte(`{"l":2}`)))
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(list); string(b) != `{"l":2}` {
+		t.Errorf("made again: %q", b)
+	}
+
+	// a link goes itself, a dangling one too; what it names stays
+	aim, link := filepath.Join(dir, "aim.json"), filepath.Join(dir, "link.json")
+	if err := os.WriteFile(aim, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{aim, filepath.Join(dir, "none.json")} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Skip(err)
+		}
+		if err := OnceEach([]string{link, config}, func(files []string) error { return RemoveLast(files[0]) }, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(link); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the link to %s is left: %v", filepath.Base(to), err)
+		}
+	}
+	if _, err := os.Stat(aim); err != nil {
+		t.Errorf("what it named: %v", err)
+	}
+}
+
+// ReadNow of a file a change edits is what the change has written so far.
+func TestReadNowOfADraft(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.json")
+	parse := func(b []byte) (string, error) { return string(b), nil }
+	if err := Once(path, func(file string) error {
+		if _, err := ReadNow("test", file, parse); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a file not there: %v", err)
+		}
+		for _, want := range []string{"1", "2"} {
+			if err := WriteAtomic(file, []byte(want)); err != nil {
+				return err
+			}
+			for range 2 {
+				if got, err := ReadNow("test", file, parse); got != want || err != nil {
+					t.Errorf("read %q, %v; want %s", got, err, want)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadNow("test", path, parse); got != "2" || err != nil {
+		t.Errorf("read %q, %v", got, err)
+	}
+}
+
+// A change whose last file can't be written is taken back out of the ones
+// written before it, each only while it says exactly what it was given: one
+// another app wrote meanwhile stays as that app left it, told as such, and
+// with it those before it, which it may name.
+func TestOnceEachPutsBackItsOwn(t *testing.T) {
+	const a, b, c, z = `{"a":1}`, `{"b":1}`, `{"c":1}`, `{"z":1}`
+	for _, tc := range []struct {
+		name      string
+		meanwhile func(path func(string) string) error // with the last about to be written
+		want      map[string]string                    // "" for one not there; what isn't named is as it was
+		left      string
+	}{
+		{name: "nothing else wrote"},
+		{"the first written by its app", func(path func(string) string) error {
+			return os.WriteFile(path("a.json"), []byte(`{"a":1,"x":1,"app":1}`), 0o640)
+		}, map[string]string{"a.json": `{"a":1,"x":1,"app":1}`}, "a.json"},
+		{"the third written by its app", func(path func(string) string) error {
+			return os.WriteFile(path("c.json"), []byte(`{"app":1}`), 0o640)
+		}, map[string]string{"a.json": "changed", "new.json": "changed", "c.json": `{"app":1}`}, "c.json"},
+		{"the third deleted by its app", func(path func(string) string) error {
+			return os.Remove(path("c.json"))
+		}, map[string]string{"a.json": "changed", "new.json": "changed", "c.json": ""}, "c.json"},
+		{"the new one deleted already", func(path func(string) string) error {
+			return os.Remove(path("new.json"))
+		}, nil, ""},
+		{"the first as it was already", func(path func(string) string) error {
+			return os.WriteFile(path("a.json"), []byte(a), 0o640)
+		}, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := func(n string) string { return filepath.Join(dir, n) }
+			// a.json is a link into another folder, b.json has a second name
+			had := map[string]string{"dot/a.json": a, "b.json": b, "c.json": c, "z.json": z}
+			if err := os.Mkdir(path("dot"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for n, text := range had {
+				if err := os.WriteFile(path(n), []byte(text), 0o640); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := errors.Join(os.Symlink(path("dot/a.json"), path("a.json")), os.Link(path("b.json"), path("b2.json"))); err != nil {
+				t.Skip(err)
+			}
+			real, err := filepath.EvalSymlinks(path("z.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := []string{"a.json", "new.json", "b.json", "c.json", "z.json"}
+			var paths []string
+			for _, n := range names {
+				paths = append(paths, path(n))
+			}
+			changed := map[string]string{}
+			err = Filtered(func(p string, data []byte) []byte {
+				if p == real {
+					for _, n := range names[:4] {
+						text, _ := os.ReadFile(path(n))
+						changed[n] = string(text)
+					}
+					if tc.meanwhile != nil {
+						if err := tc.meanwhile(path); err != nil {
+							t.Error(err)
+						}
+					}
+					// a folder is in the way until it has been tried
+					if err := errors.Join(os.Rename(path("z.json"), path("held")), os.Mkdir(path("z.json"), 0o755)); err != nil {
+						t.Error(err)
+					}
+				}
+				if bytes.Contains(data, []byte(`"x"`)) {
+					data = append(data, '\n', '\n') // what is written isn't what the change made
+				}
+				return data
+			}, func() error {
+				return OnceEach(paths, func(files []string) error {
+					var errs []error
+					for _, f := range files {
+						errs = append(errs, SetJSON(f, KV{"x", 1}))
+					}
+					return errors.Join(errs...)
+				}, nil)
+			})
+			if err == nil || len(changed) != 4 || changed["new.json"] == "" || !strings.Contains(changed["a.json"], `"x"`) {
+				t.Fatalf("the last was written, or the others not before it: %v, %v", err, changed)
+			}
+			var is *LeftError
+			if tc.left == "" && errors.As(err, &is) || tc.left != "" && (!errors.As(err, &is) || filepath.Base(is.Path) != tc.left || is.Err != nil) {
+				t.Errorf("the error: %v; want one that leaves %q", err, tc.left)
+			}
+			if err := errors.Join(os.Remove(path("z.json")), os.Rename(path("held"), path("z.json"))); err != nil {
+				t.Fatal(err)
+			}
+			was := map[string]string{"a.json": a, "new.json": "", "b.json": b, "c.json": c, "z.json": z}
+			if tc.left == "c.json" { // those before it are left as well
+				tc.want["b.json"] = "changed"
+			}
+			for n, want := range was {
+				if w, ok := tc.want[n]; ok {
+					want = w
+				}
+				if want == "changed" {
+					want = changed[n]
+				}
+				got, err := os.ReadFile(path(n))
+				if string(got) != want || (err == nil) != (want != "") {
+					t.Errorf("%s is %q (%v), want %q", n, got, err, want)
+				}
+				if st, err := os.Stat(path(n)); err == nil && runtime.GOOS != "windows" && n != "new.json" && st.Mode().Perm() != 0o640 {
+					t.Errorf("%s is %v", n, st.Mode())
+				}
+			}
+			if !IsLink(path("a.json")) {
+				t.Error("a.json is no link any more")
+			}
+			if one, two := readText(t, path("b.json")), readText(t, path("b2.json")); one != two {
+				t.Errorf("b.json's two names say %q and %q", one, two)
+			}
+		})
+	}
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Error(err)
+	}
+	return string(b)
+}
+
+// What a write in place leaves when it stops part way is told from what
+// another app wrote.
+func TestPartWritten(t *testing.T) {
+	for _, tc := range []struct {
+		now, data, had string
+		want           bool
+	}{
+		{"new", "new", "old text", false}, // whole, but had's end not cut off: that isn't in place's order
+		{"new text", "new", "old text", true},
+		{"nld text", "new", "old text", true},
+		{"old text", "new", "old text", true},
+		{"newer", "newer still", "old", true},
+		{"mine", "new", "old text", false},
+		{"new text and mine", "new", "old text", false},
+		{"", "new", "old", false},
+	} {
+		if got := partWritten([]byte(tc.now), []byte(tc.data), []byte(tc.had)); got != tc.want {
+			t.Errorf("%q, writing %q over %q: %v", tc.now, tc.data, tc.had, got)
+		}
+	}
+}
+
+// A file whose own write failed gets its text back when it holds the
+// change or a part of it, and is left when it holds none: another app's.
+func TestTakeBackOfAFailedWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.json")
+	for now, want := range map[string]string{
+		"new text and more": "old text", // written whole
+		"new text":          "old text", // the head of it
+		"old text":          "old text", // nothing
+		"the app's own":     "the app's own",
+		"":                  "",
+	} {
+		if err := os.WriteFile(path, []byte(now), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c := &change{name: path, path: path, was: true, had: []byte("old text"), mode: 0o644, wrote: []byte("new text and more"), failed: true}
+		if err := c.takeBack(); err != nil {
+			t.Errorf("%q: %v", now, err)
+		}
+		if got := readText(t, path); got != want {
+			t.Errorf("%q was made %q, want %q", now, got, want)
+		}
+	}
+}
+
+// still is asked before each write, and its no ends the change there, the
+// ones written put back.
+func TestOnceEachStill(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "a.json"), filepath.Join(dir, "same.json"), filepath.Join(dir, "b.json"), filepath.Join(dir, "c.json")}
+	for _, p := range paths {
+		if err := os.WriteFile(p, []byte(`{"was":1}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	no := errors.New("no")
+	for stop, want := range [][]int{{0}, {0, 2}, {0, 2}, {0, 2, 3}, {0, 2, 3}} {
+		var asked []int
+		n := writesOf(t, func() error {
+			err := OnceEach(paths, func(files []string) error {
+				return errors.Join(SetJSON(files[0], KV{"x", 1}), SetJSON(files[2], KV{"x", 1}), SetJSON(files[3], KV{"x", 1}))
+			}, func(i int) error {
+				asked = append(asked, i)
+				if text := readText(t, paths[i]); text != `{"was":1}` {
+					t.Errorf("asked of %s with %s in it", filepath.Base(paths[i]), text)
+				}
+				if i >= stop && stop < 4 {
+					return no
+				}
+				return nil
+			})
+			if stop < 4 && !errors.Is(err, no) || stop == 4 && err != nil {
+				t.Errorf("stopped at %d: %v", stop, err)
+			}
+			return nil
+		})
+		if !slices.Equal(asked, want) {
+			t.Errorf("stopped at %d: asked of %v, want %v", stop, asked, want)
+		}
+		if stop < 4 {
+			for _, p := range paths {
+				if text := readText(t, p); text != `{"was":1}` {
+					t.Errorf("stopped at %d: %s is %s", stop, filepath.Base(p), text)
+				}
+			}
+			if n["c.json"] != 0 {
+				t.Errorf("stopped at %d: c.json written", stop)
+			}
+		}
+	}
+}
+
+// A file of magpie's own that can't be deleted after the config that named
+// it is written fails nothing: nothing names it any more. One taken away in
+// its turn (RemoveName) fails the change, and comes back, a link as a link,
+// when a later file can't be written.
+func TestOnceEachRemovals(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder nothing can be deleted from")
+	}
+	dir := t.TempDir()
+	shut, list, config := filepath.Join(dir, "shut"), filepath.Join(dir, "shut", "list.json"), filepath.Join(dir, "config.toml")
+	if err := errors.Join(os.Mkdir(shut, 0o755), os.WriteFile(list, []byte("{}"), 0o644), os.WriteFile(config, []byte("list = 1\n"), 0o644), os.Chmod(shut, 0o500)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(shut, 0o755) })
+	edits := func(remove func(string) error) func(files []string) error {
+		return func(files []string) error {
+			return errors.Join(DelTOMLTop(files[0], "list"), remove(files[1]))
+		}
+	}
+	if err := OnceEach([]string{config, list}, edits(RemoveName), nil); err == nil {
+		t.Error("the list can't be deleted, and nothing was said")
+	}
+	if got := readText(t, config); got != "list = 1\n" {
+		t.Errorf("config.toml is %q", got)
+	}
+	if err := OnceEach([]string{config, list}, edits(RemoveLast), nil); err != nil {
+		t.Error(err)
+	}
+	if got := readText(t, config); strings.Contains(got, "list") {
+		t.Errorf("config.toml is %q", got)
+	}
+
+	aim, link, bad := filepath.Join(dir, "aim.json"), filepath.Join(dir, "link.json"), filepath.Join(shut, "bad.json")
+	if err := errors.Join(os.WriteFile(aim, []byte(`{"aim":1}`), 0o644), os.Symlink("aim.json", link)); err != nil {
+		t.Fatal(err)
+	}
+	if err := OnceEach([]string{link, bad}, func(files []string) error {
+		return errors.Join(RemoveName(files[0]), SetJSON(files[1], KV{"x", 1}))
+	}, nil); err == nil {
+		t.Fatal("bad.json was written, so this shows nothing")
+	}
+	if to, err := os.Readlink(link); to != "aim.json" {
+		t.Errorf("the link names %q (%v)", to, err)
+	}
+	if got := readText(t, aim); got != `{"aim":1}` {
+		t.Errorf("what it names is %s", got)
 	}
 }

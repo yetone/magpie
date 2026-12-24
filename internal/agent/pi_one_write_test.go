@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,6 +100,84 @@ func TestPiDisconnectFailsWhole(t *testing.T) {
 				if got := readFile(path); got != own {
 					t.Errorf("%s is\n%s", filepath.Base(path), got)
 				}
+			}
+		})
+	}
+}
+
+// A settings.json Pi saves after magpie has written it, while models.json
+// can't be, isn't put back to what it was before: what Pi saved stays, the
+// row stays connected and says so, and the next Disconnect does the rest.
+func TestPiDisconnectLeavesWhatPiSaved(t *testing.T) {
+	for id, make := range piFamily {
+		t.Run(id, func(t *testing.T) {
+			a, settings, models := piConnected(t, make)
+			on := readFile(models)
+			saved := ""
+			injected, err := failWriteWhile(t, models, `"mine"`, func() {
+				saved = strings.Replace(readFile(settings), "{\n", "{\n  \"theme\": \"dark\",\n", 1)
+				writeFile(t, settings, saved)
+			}, a.Disconnect)
+			var left *edit.LeftError
+			if !injected || !errors.As(err, &left) || left.Err != nil || left.Path != settings {
+				t.Fatalf("the write failed: %v; Disconnect said %v", injected, err)
+			}
+			if got := readFile(settings); got != saved || !strings.Contains(got, "dark") {
+				t.Errorf("settings.json is\n%s\nPi saved\n%s", got, saved)
+			}
+			if got := readFile(models); got != on {
+				t.Errorf("models.json is\n%s\nwas\n%s", got, on)
+			}
+			if !a.Wired() {
+				t.Error("the row says it is disconnected")
+			}
+			if err := a.Disconnect(); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := readFile(settings), strings.Replace(piOwnSettings, "{\n", "{\n  \"theme\": \"dark\",\n", 1); got != want {
+				t.Errorf("after the next Disconnect settings.json is\n%s\nwant\n%s", got, want)
+			}
+			if got := readFile(models); got != piOwnModels {
+				t.Errorf("after the next Disconnect models.json is\n%s", got)
+			}
+		})
+	}
+}
+
+// A provider added to models.json while settings.json, the first of the
+// two, is written is still there after Disconnect.
+func TestPiDisconnectKeepsWhatIsSavedInTheSecondFile(t *testing.T) {
+	for id, make := range piFamily {
+		t.Run(id, func(t *testing.T) {
+			a, settings, models := piConnected(t, make)
+			real, err := filepath.EvalSymlinks(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const added = `{"baseUrl":"https://two.example/v1","api":"openai-completions","apiKey":"k2","models":[{"id":"m2"}]}`
+			saved := false
+			err = edit.Filtered(func(p string, data []byte) []byte {
+				if p == real && !saved {
+					saved = true
+					var doc map[string]map[string]json.RawMessage
+					if err := json.Unmarshal([]byte(readFile(models)), &doc); err != nil {
+						t.Error(err)
+					}
+					doc["providers"]["two"] = json.RawMessage(added)
+					b, _ := json.Marshal(doc)
+					writeFile(t, models, string(b))
+				}
+				return data
+			}, a.Disconnect)
+			if !saved || err != nil {
+				t.Fatalf("saved %v; Disconnect said %v", saved, err)
+			}
+			if got := readFile(settings); got != piOwnSettings {
+				t.Errorf("settings.json is\n%s", got)
+			}
+			want := strings.Replace(piOwnModels, "\n  }\n}", ",\n\"two\": "+added+"}}", 1)
+			if got := readFile(models); !sameJSONText(t, got, want) {
+				t.Errorf("models.json is\n%s\nwant\n%s", got, want)
 			}
 		})
 	}

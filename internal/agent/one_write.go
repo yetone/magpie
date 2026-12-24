@@ -58,14 +58,21 @@ var errWrittenMeanwhile = errors.New("the file was written meanwhile")
 // fails leaves the stash as it was (#4258).
 //
 // A file another wrote while fn ran, the agent itself or another change of
-// magpie's, is not written over: fn, which has written nothing yet, runs
-// again on what it says now.
+// magpie's, is not written over: fn runs again on what it says now, those
+// written before it put back.
 func (p place) once(fn func(at place, files []string) error, paths ...string) error {
 	for try := 1; ; try++ {
 		c := &heldStash{}
 		p.held = c
+		was := make([][]byte, len(paths))
+		still := func(i int) error {
+			now, err := edit.Read(paths[i])
+			if try < changeTries && err == nil && !(bytes.Equal(was[i], now) && (was[i] == nil) == (now == nil)) {
+				return errWrittenMeanwhile
+			}
+			return nil
+		}
 		err := edit.OnceEach(paths, func(files []string) error {
-			was := make([][]byte, len(files))
 			p.drafts = map[string]string{}
 			for i, file := range files {
 				was[i], _ = edit.Read(file)
@@ -75,19 +82,22 @@ func (p place) once(fn func(at place, files []string) error, paths ...string) er
 				return err
 			}
 			c.save()
-			for i, path := range paths {
-				now, err := edit.Read(path)
-				if try < changeTries && err == nil && !(bytes.Equal(was[i], now) && (was[i] == nil) == (now == nil)) {
-					return errWrittenMeanwhile
+			for i := range paths {
+				if err := still(i); err != nil {
+					return err
 				}
 			}
 			return nil
-		})
+		}, still)
 		if err == nil {
 			return c.done()
 		}
-		c.undo()
-		if err != errWrittenMeanwhile {
+		if left := (*edit.LeftError)(nil); errors.As(err, &left) {
+			c.over = true // part of the change stays, and so does what it replaced
+		} else {
+			c.undo()
+		}
+		if !errors.Is(err, errWrittenMeanwhile) {
 			return err
 		}
 	}

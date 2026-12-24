@@ -1165,12 +1165,15 @@ func (a *Agent) Disconnect() (err error) {
 		// not done, and one made whole left the agent on magpie as it was:
 		// it is still connected, for the user to try again. Pi's row said
 		// it wasn't, and its next Disconnect took nothing out (setUp). A
-		// config that can't be read either doesn't say it is off.
+		// config that can't be read either doesn't say it is off, and one
+		// with a file left as an app wrote it meanwhile has the rest of
+		// magpie still in it.
 		if a.whole != nil && !said {
 			a.offSeen = true
 			on := a.Wired()
 			a.offSeen = false
-			if on || unreadable(a.Name, a.Path) != "" {
+			var left *edit.LeftError
+			if on || errors.As(err, &left) || unreadable(a.Name, a.Path) != "" {
 				a.forgetDisconnected()
 			}
 		}
