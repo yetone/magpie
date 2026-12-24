@@ -3836,11 +3836,18 @@ first as the page's default) and sent as the `magpie_chat_model` cookie.
 Each row of that list says the provider that serves the model (`by`, from
 `provider.Entry.ProviderLabel`; `group` for a routing group; neither where
 the name shown says it already), since two providers may list one of the
-same name. The menu writes it beside every name; the button and a reply's
-byline add it only where another listed model has that name. A caller the
+same name. A Remote magpie's model says who serves it there, or `group`
+for one of its routing groups, with the Remote's name in `via`
+(`chatServedBy`), whether or not its upstream names are on: the Remote's
+own name tells none of its models apart. The menu writes both beside
+every name; the button and a reply's byline add it only where another
+listed model has that name, and then the Remote's name only where the
+provider's doesn't tell them apart. A caller the
 gateway is shared with (`listTrimmed`) gets the provider's id, which
-`/v1/models` gives it as `owned_by`, never the owner's name for it
-(`TestChatPageModelsSayTheirProvider`, `chat-page-provider.test.cjs`).
+`/v1/models` gives it as `owned_by`, never the owner's name for it, and
+for a Remote's model the start of its id there
+(`TestChatPageModelsSayTheirProvider`,
+`TestChatPageSaysTheRemotesProvider`, `chat-page-provider.test.cjs`).
 It also keeps a past conversation's "…" shown while its menu is open: the
 page shows it only on the row's hover and places the menu in `<body>`
 from it again, so with the "…" hidden the menu went to the top-left

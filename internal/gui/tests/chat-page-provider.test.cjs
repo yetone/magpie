@@ -92,6 +92,7 @@ function reply(model, text) {
 const files = pageFiles();
 const ORIGIN = "http://127.0.0.1:3999";
 const LONG = "Qwen3 Coder Next 480B A35B Instruct Preview With A Long Name";
+const REMOTE = "The magpie on my office computer";
 const MODELS = [
   { id: "deep/deepseek-flash", object: "model", display_name: "DeepSeek Flash", by: "DeepSeek" },
   { id: "relaya/gpt-6.3-astra", object: "model", display_name: "GPT-6.3 Astra", by: "Relay A" },
@@ -99,6 +100,12 @@ const MODELS = [
   { id: "own/glm", object: "model", display_name: "GLM of Relay B" },
   { id: "group/fast", object: "model", display_name: "Fast", group: true },
   { id: "long/coder", object: "model", display_name: LONG, by: "A Provider With Quite A Long Name Of Its Own" },
+  // a Remote magpie's: several of one name, told apart by who serves them
+  // there; one of them called what a provider here is
+  { id: "home/deepseek/deepseek-v4.1-flash", object: "model", display_name: "DeepSeek V4.1 Flash", by: "DeepSeek", via: REMOTE },
+  { id: "home/provider1/deepseek-v4.1-flash", object: "model", display_name: "DeepSeek V4.1 Flash", by: "provider1", via: REMOTE },
+  { id: "deep/deepseek-v4.1-flash", object: "model", display_name: "DeepSeek V4.1 Flash", by: "DeepSeek" },
+  { id: "home/group/sol", object: "model", display_name: "Sol", group: true, via: REMOTE },
 ];
 const GROUP = { "en-US": "Routing group", "zh-CN": "路由组", "zh-TW": "路由組", "ja-JP": "ルーティンググループ", "de-DE": "Weiterleitungsgruppe", "ko-KR": "라우팅 그룹" };
 
@@ -164,13 +171,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => getComputedStyle(document.querySelector("#magpie-model .mm-menu")).opacity === "1");
         await shot("menu");
         assert.deepEqual(rows.map((r) => r.says), [["DeepSeek Flash", "DeepSeek"], ["GPT-6.3 Astra", "Relay A"], ["GPT-6.3 astra", "Relay B"],
-          ["GLM of Relay B"], ["Fast", GROUP[locale]], [LONG, MODELS[5].by]], "each model's provider is beside its name");
+          ["GLM of Relay B"], ["Fast", GROUP[locale]], [LONG, MODELS[5].by],
+          ["DeepSeek V4.1 Flash", `${REMOTE} › DeepSeek`], ["DeepSeek V4.1 Flash", `${REMOTE} › provider1`], ["DeepSeek V4.1 Flash", "DeepSeek"],
+          ["Sol", `${REMOTE} › ${GROUP[locale]}`]], "each model's provider is beside its name");
         for (const r of rows) {
           assert(r.inside && r.line, `${r.id} fits the menu: ${JSON.stringify(r)}`);
           assert.equal(r.title, r.id);
         }
-        const long = rows.at(-1).wide;
+        const long = rows[5].wide;
         assert(long[0] >= 100 && long[1] >= 90, `a long name and a long provider both keep a readable part: ${long}`);
+        // a long Remote's name gives way, not the provider's there
+        const far = await page.locator("#magpie-model .mm-item .mm-far").evaluateAll((ns) => ns.map((n) => {
+          const [via, of] = n.children;
+          return { says: of.textContent, whole: of.scrollWidth <= of.clientWidth + 1, via: Math.round(via.getBoundingClientRect().width),
+            inside: of.getBoundingClientRect().right <= n.getBoundingClientRect().right + 0.5 };
+        }));
+        assert.equal(far.length, 3);
+        // (a group's word is long in some languages, on a narrow page)
+        for (const f of far) assert((f.whole || width < 640 && f.says.endsWith(GROUP[locale])) && f.inside && f.via >= 20, `the provider there is read whole: ${JSON.stringify(f)}`);
         await page.keyboard.press("Escape");
 
         // two of one name: the button and the reply say whose it is
@@ -185,6 +203,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await by.textContent(), "GPT-6.3 astra · Relay B", "so does the reply");
         assert.equal(await by.getAttribute("title"), "relayb/gpt-6.3-astra");
         await shot("reply");
+
+        // a Remote's: the provider there tells it apart, unless one of the
+        // same name is by a provider called the same
+        await pick("home/provider1/deepseek-v4.1-flash");
+        assert.deepEqual(await says(), ["DeepSeek V4.1 Flash", "provider1"]);
+        await pick("home/deepseek/deepseek-v4.1-flash");
+        assert.deepEqual(await says(), ["DeepSeek V4.1 Flash", `${REMOTE} › DeepSeek`]);
+        const whole = await btn.locator(".mm-far > i").last().evaluate((n) => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= n.parentElement.getBoundingClientRect().right + 0.5);
+        assert(whole, "the button reads the provider there whole");
+        await shot("remote");
+        await pick("deep/deepseek-v4.1-flash");
+        assert.deepEqual(await says(), ["DeepSeek V4.1 Flash", "DeepSeek"]);
 
         await pick("group/fast");
         assert.deepEqual(await says(), ["Fast"]);

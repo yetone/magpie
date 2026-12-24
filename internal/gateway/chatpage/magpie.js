@@ -173,15 +173,19 @@
   // read, else the id (a model no longer listed). One that shares its name
   // with another model says its provider too.
   var models = Object.create(null);
-  function byOf(m) { return m.group ? words().group : m.by || ""; }
+  // A Remote magpie's model is by a provider there, via the Remote: the
+  // menu says both. The button and the reply say the one there alone,
+  // unless another model of the name is by one called the same.
+  function ofIt(m) { return m.group ? words().group : m.by || ""; }
+  function byOf(m) { return m.via && !m.alone ? m.via + " \u203a " + ofIt(m) : ofIt(m); }
   function nameOf(id) {
     var m = models[id];
     if (!m) return id;
     var by = m.shared && byOf(m);
-    return m.name + (by ? " · " + by : "");
+    return m.name + (by ? " \u00b7 " + by : "");
   }
   var by = document.createElement("style");
-  by.textContent = ".magpie-by{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#8e8e93);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;cursor:default}";
+  by.textContent = ".magpie-by{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#8e8e93);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;cursor:default}";
   document.head.appendChild(by);
   function label(s) {
     var id = s.getAttribute("data-model") || "";
@@ -218,6 +222,10 @@
     "#magpie-model .mm-item{display:flex;align-items:center;gap:8px;width:100%;padding:5px 10px;border-radius:6px;color:#1c1c1e;color:light-dark(#1c1c1e,#f2f2f7)}",
     "#magpie-model .mm-item span{flex:1;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
     "#magpie-model .mm-item .mm-by{flex:none;max-width:45%}",
+    // a long Remote's name gives way before its provider's
+    "#magpie-model .mm-by.mm-far{display:inline-flex}",
+    "#magpie-model .mm-far i{all:unset;white-space:pre;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:calc(100% - 2em)}",
+    "#magpie-model .mm-far .mm-via{flex:0 1 auto;min-width:2em;max-width:none}",
     "#magpie-model .mm-by{font-size:12px;color:#8e8e93;color:light-dark(#6e6e73,#98989d)}",
     "#magpie-model .mm-item:hover,#magpie-model .mm-item:focus-visible{background:rgba(127,127,127,.14)}",
     "#magpie-model .mm-item .mm-on{visibility:hidden}",
@@ -237,15 +245,33 @@
     return e;
   }
 
+  // far writes who serves m in e, the Remote it is behind first when all
+  // of it is said.
+  function far(e, m, all) {
+    var via = all && m.via;
+    e.classList.toggle("mm-far", !!via);
+    e.textContent = via ? "" : ofIt(m);
+    if (!via) return;
+    var a = el("i", "mm-via"), b = el("i");
+    a.textContent = m.via;
+    b.textContent = " \u203a " + ofIt(m);
+    e.append(a, b);
+  }
+
   function mount(list) {
     if (!list.data || !list.data.length || document.getElementById("magpie-model")) return;
     var named = Object.create(null);
     list.data.forEach(function (m) {
       var name = m.display_name || m.id, key = name.toLowerCase();
-      models[m.id] = { name: name, by: m.by, group: m.group };
+      models[m.id] = { name: name, by: m.by, via: m.via, group: m.group };
       (named[key] = named[key] || []).push(models[m.id]);
     });
-    Object.keys(named).forEach(function (k) { named[k].forEach(function (m) { m.shared = named[k].length > 1; }); });
+    Object.keys(named).forEach(function (k) {
+      named[k].forEach(function (m) {
+        m.shared = named[k].length > 1;
+        m.alone = !named[k].some(function (o) { return o !== m && ofIt(o).toLowerCase() === ofIt(m).toLowerCase(); });
+      });
+    });
     labels(document.body);
     var current = list.data.some(function (m) { return m.id === picked; }) ? picked : list["default"];
     var style = el("style");
@@ -287,13 +313,13 @@
     function draw() {
       var m = models[current] || { name: current };
       name.textContent = m.name;
-      by.textContent = m.shared ? byOf(m) : "";
+      if (m.shared) far(by, m, !m.alone); else by.textContent = "";
       if (by.textContent) name.after(by); else by.remove();
       btn.title = current;
       menu.querySelectorAll(".mm-item").forEach(function (it) {
         it.setAttribute("aria-checked", String(it.dataset.id === current));
         var of = it.querySelector(".mm-by");
-        if (of) of.textContent = byOf(models[it.dataset.id]);
+        if (of) far(of, models[it.dataset.id], true);
       });
     }
     function toggle(open) {
