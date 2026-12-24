@@ -26,6 +26,7 @@ type hooks struct {
 	video  func(annexB []byte, key bool, at time.Time)
 	watch  func() bool // the video is wanted
 	audio  func(opus []byte, at time.Time)
+	loud   func(rms float64) // of what the microphone heard
 	user   func(u UserInput)
 	failed func(what int, why string)
 	clear  func()
@@ -66,6 +67,13 @@ func sdGoFrame(px unsafe.Pointer, stride, w, h C.int) {
 func sdGoAudio(data unsafe.Pointer, n C.int, at C.double) {
 	if h := native.Load(); h != nil && h.audio != nil {
 		h.audio(C.GoBytes(data, n), unixTime(float64(at)))
+	}
+}
+
+//export sdGoLoud
+func sdGoLoud(rms C.double) {
+	if h := native.Load(); h != nil && h.loud != nil {
+		h.loud(float64(rms))
 	}
 }
 

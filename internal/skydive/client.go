@@ -107,6 +107,8 @@ type Client struct {
 	// Through has magpie's own window let the pointer through, or take it
 	// again. It mustn't wait.
 	Through func(on bool)
+	// Loud shows how loud the user is heard, 0 to 1. It mustn't wait.
+	Loud func(level float64)
 
 	// Record is what happened, for a report of a problem.
 	Record record.Log
@@ -525,6 +527,12 @@ func (c *Client) note(p *Process, n Note) {
 	}
 	if n.Note == "through" { // nor is this
 		c.lets(n.On)
+		return
+	}
+	if n.Note == "loud" { // nor this
+		if c.Loud != nil {
+			c.Loud(n.Level)
+		}
 		return
 	}
 	c.heard++

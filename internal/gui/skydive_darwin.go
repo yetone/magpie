@@ -84,6 +84,7 @@ static unsigned int skydiveControl(void) { return controlKey; }
 import "C"
 
 import (
+	"fmt"
 	"log"
 	"sync"
 
@@ -128,6 +129,13 @@ func (h *host) startSkydive(before int) {
 		application.InvokeAsync(func() {
 			if w := h.sky.win; w != nil && w.NativeWindow() != nil {
 				C.skydiveThrough(w.NativeWindow(), C.int(boolInt(on)))
+			}
+		})
+	}
+	skydiveLoud = func(level float64) {
+		application.InvokeAsync(func() {
+			if w := h.sky.win; w != nil && windowOpen(w) {
+				w.ExecJS(fmt.Sprintf(`window.skydiveLoud && window.skydiveLoud(%g)`, level))
 			}
 		})
 	}

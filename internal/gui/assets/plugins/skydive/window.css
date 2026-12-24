@@ -57,6 +57,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #text::placeholder { color: var(--muted); opacity: 1; white-space: nowrap; }
 #mic .slash { display: none; }
 #mic.on { color: var(--accent); }
+/* behind it, how loud the user is heard (skydiveLoud) */
+#mic { position: relative; isolation: isolate; }
+#mic::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: var(--accent); opacity: 0; transition: transform .12s cubic-bezier(.23, 1, .32, 1), opacity .12s ease; pointer-events: none; }
+#mic.on::before { opacity: calc(min(1, var(--loud, 0) * 4) * .24); transform: scale(calc(.8 + var(--loud, 0) * .5)); }
 #mic.off .slash { display: inline; }
 .go { border-radius: 50%; width: 28px; height: 28px; margin: 2px; background: var(--accent); color: var(--accent-fg); }
 .go:disabled { background: var(--pill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--pill-line); }
@@ -97,5 +101,5 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .need > svg { flex: none; margin-right: 9px; color: var(--green); }
 @media (prefers-reduced-motion: reduce) {
   .dot.busy { animation: none; border-color: var(--accent); }
-  .ic:active:not(:disabled), .act:active { transform: none; }
+  .ic:active:not(:disabled), .act:active, #mic.on::before { transform: none; }
 }

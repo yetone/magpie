@@ -238,6 +238,7 @@ type Note struct {
 	Shows    bool      `json:"shows,omitempty"`
 	On       bool      `json:"on,omitempty"`
 	Event    string    `json:"event,omitempty"`
+	Level    float64   `json:"level,omitempty"` // how loud the user is heard, 0 to 1
 }
 
 const (
@@ -283,9 +284,12 @@ type Engine struct {
 	asking    bool // macOS asks the user for the microphone
 	voice     bool
 	muted     bool
-	drawn     bool // drawings are on the screen
-	typing    bool // the composer has the keyboard
-	through   bool // and lets the pointer through
+	loud      float64       // what the window was told of the microphone last,
+	loudAt    time.Duration // and when
+	peak      float64       // the loudest since
+	drawn     bool          // drawings are on the screen
+	typing    bool          // the composer has the keyboard
+	through   bool          // and lets the pointer through
 	hold      string
 	dark      bool               // no picture is sent until the next whole one
 	closer    *closeUp           // sent for the model to look at closer, until the video goes on
@@ -2076,6 +2080,7 @@ func (e *Engine) stillMic() {
 	e.mu.Lock()
 	was := e.mic
 	e.mic = false
+	e.silent()
 	e.mu.Unlock()
 	if was {
 		e.Host.StopMic()
@@ -2085,6 +2090,7 @@ func (e *Engine) stillMic() {
 func (e *Engine) micFailed(err error) {
 	e.mu.Lock()
 	e.voice, e.mic = false, false
+	e.silent()
 	e.tellState()
 	e.rest()
 	e.mu.Unlock()

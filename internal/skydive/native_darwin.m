@@ -17,6 +17,7 @@ extern void sdGoVideo(void *data, int len, int key, double at);
 extern int sdGoWatched(void);
 extern void sdGoFrame(void *px, int stride, int w, int h);
 extern void sdGoAudio(void *data, int len, double at);
+extern void sdGoLoud(double rms);
 extern void sdGoUser(int kind, double x, double y, int code, uint64_t flags);
 extern void sdGoFailed(int what, char *why);
 extern void sdGoClear(void);
@@ -852,6 +853,9 @@ void sdCaptureHide(const uint32_t *hide, int hidden) {
 		return r;
 	}];
 	if (e || !out.frameLength) return;
+	float rms = 0;
+	vDSP_rmsqv(out.floatChannelData[0], 1, &rms, out.frameLength);
+	sdGoLoud(rms);
 	double head = at - fifo.length / 4 / 48000.0; // when the oldest sample held was heard
 	[fifo appendBytes:out.floatChannelData[0] length:out.frameLength * 4];
 	const NSUInteger packet = 960 * 4;

@@ -326,6 +326,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.context().close();
     });
 
+    await t.test("the microphone moves with the user's voice", async () => {
+      const d = desk(), page = await open(browser, d);
+      const loud = (l) => page.evaluate((l) => window.skydiveLoud(l), l);
+      // the ground behind the microphone: how large and how strong
+      const ring = () => page.evaluate(() => { const s = getComputedStyle(document.getElementById("mic"), "::before"); return [s.transform === "none" ? 1 : new DOMMatrix(s.transform).a, +s.opacity]; });
+      const near = (size, strength) => until(async () => { const [a, b] = await ring(); return Math.abs(a - size) < .01 && Math.abs(b - strength) < .01; }, `${size}, ${strength}`);
+      await loud(1);
+      assert.equal((await ring())[1], 0, "nothing while it isn't listened to");
+      await loud(0);
+      d.set({ state: "ready", voice: true });
+      await said(page, "Listening to you…");
+      await near(.8, 0);
+      await loud(.2);
+      await near(.9, .192);
+      await loud(1);
+      await near(1.3, .24);
+      const tall = d.tall, [mic, row] = await page.evaluate(() => ["#mic", ".row"].map((q) => document.querySelector(q).getBoundingClientRect().toJSON()));
+      assert.ok(mic.top - mic.height * .15 >= row.top && mic.bottom + mic.height * .15 <= row.bottom, "inside its row at its largest");
+      await loud(0);
+      await near(.8, 0);
+      assert.equal(d.tall, tall, "and moves nothing else");
+      await loud(1);
+      d.set({ muted: true });
+      await said(page, "Your voice is muted");
+      await until(async () => (await ring())[1] === 0, "still when muted");
+      // put away as the user spoke, and shown again
+      d.set({ muted: false });
+      await said(page, "Listening to you…");
+      await near(1.3, .24);
+      await page.evaluate(() => window.skydiveShown());
+      await near(.8, 0);
+      // Settings' Reduce motion: it is seen, and doesn't move
+      d.look = { ...d.look, still: true };
+      d.set({});
+      await loud(1);
+      await near(1, .24);
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await t.test("voice, a review, the usage pause and drawings", async () => {
       const d = desk(), page = await open(browser, d);
       const mic = page.locator("#mic"), text = page.locator("#text");

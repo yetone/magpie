@@ -452,6 +452,12 @@ and a change in Settings ends the wait of that read (`skydiveDesk.looked`,
   by app.css's names, so `window.css` uses those and no others, with the values
   of the quick panel (`TestSkydiveWindowHasThePanelsColours`).
 
+The microphone's button moves with the user's voice while they are listened to:
+the engine measures what it sends (`loud.go`), at most every 80 ms and only
+when it changed, and the app hands that to the page (`skydiveLoud`). It isn't
+part of the view, whose readers it would wake, nor of the record
+(`TestLoud`, `TestClientLoud`).
+
 ## An engine that ends or hangs
 
 - stdin ending ends it: it lets go of what it holds and is gone within 3s

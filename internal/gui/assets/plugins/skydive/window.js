@@ -377,8 +377,11 @@
   $("end").onclick = () => ask("end");
   $("set").onclick = () => ask("page");
   $("away").onclick = () => ask("hide");
+  // how loud the user is heard, 0 to 1, told while the window shows
+  window.skydiveLoud = (level) => $("mic").style.setProperty("--loud", level);
   // the window says when it is shown
   window.skydiveShown = () => {
+    window.skydiveLoud(0); // as it was when the window was put away
     text.focus();
     if (!live() && (!now?.view?.grants || lacks().length)) ask("status", { stay: true });
   };
