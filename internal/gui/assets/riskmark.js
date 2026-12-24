@@ -37,11 +37,21 @@ const NOTES = {
   factory: "Factory serves these models to its own Droid CLI; magpie signs requests as Droid would, which Factory may treat as third-party use and act on. Use an account you can afford to lose.",
   "mimo-app": "Xiaomi serves these models to its own MiMo app; magpie signs requests as the app would, which Xiaomi may treat as third-party use and act on. Use an account you can afford to lose.",
 };
-// PLUGIN_OF: the plugins that sign in to a subscription of NOTES, known
-// before one is installed (provider.riskyPackages)
+// PLUGIN_OF: the plugins that sign in to a subscription magpie has a note
+// for, known before one is installed: TeleAgent's (provider.riskyPackages)
+// and magpie's own (TestOwnPluginsMarkedBeforeInstall)
 const PLUGIN_OF = {
   "opencode-teleagent-auth": "teleagent",
   "@johorion/magpie-teleagent": "teleagent",
+  "@magpie-community/opencode-agy-cli-auth": "agy-cli",
+  "@magpie-community/opencode-agy-tui-auth": "agy-tui",
+  "@magpie-community/opencode-commandcode-auth": "commandcode-plan",
+  "@magpie-community/opencode-factory-auth": "factory",
+  "@magpie-community/opencode-mimo-auth": "mimo-app",
+  "@magpie-community/opencode-qoder-auth": "qoder",
+  "@magpie-community/opencode-workbuddy-auth": "workbuddy",
+  "@magpie-community/opencode-zcode-auth": "zcode",
+  "@magpie-community/opencode-zed-auth": "zed",
 };
 // AGY_RISK: said before a first Antigravity account is used, the built-in's
 // or agy-cli's (WdBlink_ on X: an agy-cli account was suspended after use
