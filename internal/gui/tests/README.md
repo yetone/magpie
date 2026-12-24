@@ -2629,6 +2629,13 @@ GLM Coding Plan or another provider in the group) is on its own line in English 
 another 405 gets none, and picking the request leaves the page where it is.
 Chromium and WebKit, API faked.
 
+`routing-xai-refused.test.cjs` opens a request two Grok accounts refused
+(IAn2018cs on X). The account xAI refused three times in a row says how long
+it rests, the one xAI suspended says it is disabled, with magpie's hint on
+its own line in the page's language, and the account left out for refusing
+the conversation says so. Chromium and WebKit, six languages, at 1100 and
+420 px, API faked.
+
 `routing-shape.test.cjs` opens a group request whose first member answered
 422 because its API couldn't read the request (#350: SuperGrok and Codex's
 additional_tools item) and whose next member answered: the Routing page says

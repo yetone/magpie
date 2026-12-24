@@ -1997,7 +1997,7 @@ func briefLeftOf(left []candidate) []candidate {
 		if !ok && c.restID() != c.restKey() {
 			r, ok = restOf(c.restID())
 		}
-		if !ok || r.Why != failRate && r.Why != failOther && r.Why != failSlow || r.there || vendorTimed(r) || overloadRested(r) || unservedRested(r) || lacksModel(c, time.Now()) {
+		if !ok || r.Why != failRate && r.Why != failOther && r.Why != failSlow || r.there || r.By == byTurnedAway || vendorTimed(r) || overloadRested(r) || unservedRested(r) || lacksModel(c, time.Now()) {
 			// (nor one its vendor said is overloaded: asked through its
 			// rest, a ChatGPT account answering 529 was asked again on
 			// every request, 希莉綾 on Discord; restOverload; nor one that
@@ -2963,13 +2963,17 @@ func elsewhere(left []candidate, c candidate) []candidate {
 // (provider.CopilotToSHint): it refuses the account's GitHub token before
 // the request is sent, so nothing of the request was read. Nor OpenAI's
 // ruling that a ChatGPT API account isn't eligible to share its plan
-// (siwcNotEligible): the account's, not the request's.
+// (siwcNotEligible): the account's, not the request's. Nor a vendor's
+// own word that it suspended the account (provider.SuspendedBy), or xAI's
+// denying it its chat endpoint (provider.XAIDenied), which name the
+// account alone.
 func riskRefused(c candidate, status int, header http.Header, body []byte) bool {
 	if failureOf(c, status, body) != failRestricted || remoteModelRest(c, failRestricted, header) {
 		return false
 	}
 	status = carriedStatus(status, body)
-	return !googleSuspended(c.p, status, body) && !claudeAccountOff(c.p, status, body) && !bodyHas(wordsOf(body), provider.CopilotToSHint) && !siwcNotEligible(c.p, status, body)
+	return !googleSuspended(c.p, status, body) && !claudeAccountOff(c.p, status, body) && !bodyHas(wordsOf(body), provider.CopilotToSHint) && !siwcNotEligible(c.p, status, body) &&
+		!c.p.TurnedAway(status, body)
 }
 
 // elsewhereWeighed is elsewhere on a list of candidates beside their
@@ -3936,6 +3940,13 @@ type holdWriter struct {
 	// sessionRequired says the vendor's own 400 body, before magpie told it
 	// in the agent's shape, was session_id_required (#10934)
 	sessionRequired bool
+	// xai is xAI's refusal of what was asked (xaiRefusal), read from its own
+	// body before magpie told it in the agent's shape, which may keep no
+	// code (writeVendorErrorFrom)
+	xai xaiSaid
+	// given says the held error is magpie's own answer for a conversation
+	// xAI refused before (xaiHeldError), the agent's as it is
+	given bool
 	// echoFrom is the body errBody last read, echoCut it unechoed
 	echoFrom, echoCut []byte
 	// arrivalError keeps an upload timeout's original code and message for
@@ -5007,7 +5018,11 @@ func (h *holdWriter) errRaw() []byte {
 // settle reads a reply held, once the try is over, for a refusal with
 // nothing said: a reply held whole, or an error status that is one.
 func (h *holdWriter) settle() {
+	if h.given {
+		return // magpie's own answer for a conversation xAI refused before
+	}
 	defer h.settleLegal()
+	defer h.settleXAI()
 	if h.passing || h.failure != 0 {
 		return
 	}
@@ -5081,7 +5096,7 @@ func (h *holdWriter) settleLegal() {
 // and one at a status they listed to retry (RetryCodes) that is no
 // refusal of the request or the account (userMayRetry, #10287).
 func (h *holdWriter) failed() bool {
-	if h.passing {
+	if h.passing || h.given {
 		return false
 	}
 	if code := h.code(); code >= 400 && h.retryRules().passes(code) {
@@ -6325,6 +6340,13 @@ func policyRefusal(raw []byte) (string, bool) {
 		// group ended at it). Its member's words go on, without its line.
 		msg, _, _ = strings.Cut(msg, magpieSays)
 		return note(m[1])
+	}
+	if m := xaiConvLine.FindStringSubmatch(msg); m != nil {
+		// xAI refused the conversation at another magpie, for its content
+		// or for all it said for either: the same, whichever account of
+		// xAI's it has there
+		msg, _, _ = strings.Cut(msg, magpieSays)
+		return xaiSaid{content: m[1] != "", code: m[2], words: strings.TrimSpace(msg)}.note(), true
 	}
 	return "", false
 }

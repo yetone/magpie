@@ -98,6 +98,9 @@ func fresh(t *testing.T) {
 	refusedConvs.Lock()
 	refusedConvs.m = map[string]convRefusals{}
 	refusedConvs.Unlock()
+	xaiRefusals.Lock()
+	xaiRefusals.convs, xaiRefusals.rows = map[string]*xaiConv{}, map[string]*xaiRow{}
+	xaiRefusals.Unlock()
 	sealedWho.Lock()
 	sealedWho.m = map[[sha256.Size]byte]sealing{}
 	sealedWho.Unlock()

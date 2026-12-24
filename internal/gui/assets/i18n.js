@@ -5902,6 +5902,8 @@ const I18N = {
     "Ends the rest: the next request asks it again. Refused again, it rests again.": "结束暂停：下一个请求会再次使用它。再被拒绝时，会照常再次暂停。",
     "{key} is asked again from the next request": "{key} 从下一个请求起重新使用",
     "WorkBuddy restricted this account for unusual activity; it stays out until WorkBuddy lifts that, which an appeal (Submit feedback in WorkBuddy) asks for": "WorkBuddy 因异常行为限制了这个账号；在 WorkBuddy 解除之前它不会再被使用，可在 WorkBuddy 中提交反馈申诉",
+    "{vendor} has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile": "{vendor} 停用了这个账号：在 magpie 中对它点「重新检测」之前，不会再请求它，期间使用其他账号和供应商",
+    "xAI turns this account away from its chat API whatever is asked, so it rests, and other accounts and providers are used meanwhile": "无论请求什么，xAI 的对话接口都拒绝这个账号，所以它先休息，期间使用其他账号和供应商",
     "GitHub turned this account's Copilot requests away under its Terms of Service (its limits on automated and heavy use), not for its sign-in, so signing in again doesn't help; the account rests, and other accounts and providers are used. If it lasts, look for mail from GitHub about the account, or ask GitHub Support": "GitHub 依据其服务条款（对自动化和大量使用的限制）拒绝了这个账号的 Copilot 请求，并不是登录失效，重新登录也没有用；这个账号会暂停使用，改用其他账号或供应商。如果一直这样，请查看 GitHub 发来的关于该账号的邮件，或联系 GitHub Support",
     "fallback": "备用",
     "gateway": "网关",
@@ -12931,6 +12933,8 @@ const I18N = {
     "Ends the rest: the next request asks it again. Refused again, it rests again.": "結束暫停：下一個請求會再次使用它。再被拒絕時，會照常再次暫停。",
     "{key} is asked again from the next request": "{key} 從下一個請求起重新使用",
     "WorkBuddy restricted this account for unusual activity; it stays out until WorkBuddy lifts that, which an appeal (Submit feedback in WorkBuddy) asks for": "WorkBuddy 因異常行為限制了這個帳號；在 WorkBuddy 解除之前它不會再被使用，可在 WorkBuddy 中提交回饋申訴",
+    "{vendor} has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile": "{vendor} 停用了這個帳號：在 magpie 中對它點「重新檢測」之前，不會再請求它，期間使用其他帳號和供應商",
+    "xAI turns this account away from its chat API whatever is asked, so it rests, and other accounts and providers are used meanwhile": "無論請求什麼，xAI 的對話介面都拒絕這個帳號，所以它先休息，期間使用其他帳號和供應商",
     "GitHub turned this account's Copilot requests away under its Terms of Service (its limits on automated and heavy use), not for its sign-in, so signing in again doesn't help; the account rests, and other accounts and providers are used. If it lasts, look for mail from GitHub about the account, or ask GitHub Support": "GitHub 依據其服務條款（對自動化和大量使用的限制）拒絕了這個帳號的 Copilot 請求，並不是登入失效，重新登入也沒有用；這個帳號會暫停使用，改用其他帳號或供應商。如果一直這樣，請查看 GitHub 寄來的關於該帳號的郵件，或聯絡 GitHub Support",
     "fallback": "備用",
     "gateway": "閘道",
@@ -19968,6 +19972,8 @@ const I18N = {
     "Ends the rest: the next request asks it again. Refused again, it rests again.": "休止を終えます。次のリクエストで再び使われ、再度拒否されれば通常どおり休止します。",
     "{key} is asked again from the next request": "{key} は次のリクエストから再び使われます",
     "WorkBuddy restricted this account for unusual activity; it stays out until WorkBuddy lifts that, which an appeal (Submit feedback in WorkBuddy) asks for": "WorkBuddy が不審なアクティビティを理由にこのアカウントを制限しました。WorkBuddy が解除するまで使われません。解除は WorkBuddy のフィードバック送信から申し立てられます",
+    "{vendor} has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile": "{vendor} がこのアカウントを停止しました：magpie でこのアカウントを再確認するまで使わず、その間はほかのアカウントとプロバイダーを使います",
+    "xAI turns this account away from its chat API whatever is asked, so it rests, and other accounts and providers are used meanwhile": "xAI のチャット API は、内容にかかわらずこのアカウントを拒否します。アカウントは休止し、その間はほかのアカウントとプロバイダーを使います",
     "GitHub turned this account's Copilot requests away under its Terms of Service (its limits on automated and heavy use), not for its sign-in, so signing in again doesn't help; the account rests, and other accounts and providers are used. If it lasts, look for mail from GitHub about the account, or ask GitHub Support": "GitHub が利用規約（自動化された大量の利用への制限）に基づいて、このアカウントの Copilot リクエストを拒否しました。サインインの問題ではないので、サインインし直しても解決しません。このアカウントは休止し、他のアカウントやプロバイダが使われます。続く場合は、このアカウントについて GitHub からのメールを確認するか、GitHub Support に問い合わせてください",
     "fallback": "フォールバック",
     "gateway": "ゲートウェイ",
@@ -27029,6 +27035,8 @@ const I18N = {
     "Ends the rest: the next request asks it again. Refused again, it rests again.": "Beendet die Pause: Die nächste Anfrage geht wieder dorthin. Bei erneuter Ablehnung folgt wie gewohnt eine neue Pause.",
     "{key} is asked again from the next request": "{key} wird ab der nächsten Anfrage wieder gefragt",
     "WorkBuddy restricted this account for unusual activity; it stays out until WorkBuddy lifts that, which an appeal (Submit feedback in WorkBuddy) asks for": "WorkBuddy hat dieses Konto wegen ungewöhnlicher Aktivität gesperrt; es bleibt außen vor, bis WorkBuddy die Sperre aufhebt, was ein Einspruch (Feedback senden in WorkBuddy) beantragt",
+    "{vendor} has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile": "{vendor} hat dieses Konto gesperrt: Es wird erst wieder gefragt, wenn Sie es in magpie erneut prüfen; bis dahin werden andere Konten und Anbieter genutzt",
+    "xAI turns this account away from its chat API whatever is asked, so it rests, and other accounts and providers are used meanwhile": "xAI weist dieses Konto an seiner Chat-API ab, egal was gefragt wird; es pausiert, und bis dahin werden andere Konten und Anbieter genutzt",
     "GitHub turned this account's Copilot requests away under its Terms of Service (its limits on automated and heavy use), not for its sign-in, so signing in again doesn't help; the account rests, and other accounts and providers are used. If it lasts, look for mail from GitHub about the account, or ask GitHub Support": "GitHub hat die Copilot-Anfragen dieses Kontos nach seinen Nutzungsbedingungen (seinen Grenzen für automatisierte und intensive Nutzung) abgewiesen, nicht wegen der Anmeldung, daher hilft erneutes Anmelden nicht; das Konto pausiert, und andere Konten und Anbieter werden genutzt. Hält es an, suchen Sie nach einer E-Mail von GitHub zu dem Konto oder wenden Sie sich an den GitHub Support",
     "fallback": "Ausweich",
     "gateway": "Zugangspunkt",
@@ -34077,6 +34085,8 @@ const I18N = {
     "Ends the rest: the next request asks it again. Refused again, it rests again.": "쿨다운을 끝내요. 다음 request에서 다시 시도하고, 또 거부되면 다시 쿨다운해요.",
     "{key} is asked again from the next request": "다음 request부터 {key} 키를 다시 써요",
     "WorkBuddy restricted this account for unusual activity; it stays out until WorkBuddy lifts that, which an appeal (Submit feedback in WorkBuddy) asks for": "WorkBuddy가 비정상 활동을 이유로 이 계정을 제한했어요. WorkBuddy가 제한을 풀 때까지 제외되고, 이의 신청(WorkBuddy의 Submit feedback)으로 해제를 요구할 수 있어요",
+    "{vendor} has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile": "{vendor}에서 이 계정을 정지했어요. magpie에서 이 계정을 다시 확인할 때까지 요청하지 않고, 그동안 다른 계정과 공급자를 써요",
+    "xAI turns this account away from its chat API whatever is asked, so it rests, and other accounts and providers are used meanwhile": "xAI의 채팅 API가 무엇을 요청하든 이 계정을 거절해요. 이 계정은 쿨다운하고, 그동안 다른 계정과 공급자를 써요",
     "GitHub turned this account's Copilot requests away under its Terms of Service (its limits on automated and heavy use), not for its sign-in, so signing in again doesn't help; the account rests, and other accounts and providers are used. If it lasts, look for mail from GitHub about the account, or ask GitHub Support": "GitHub가 서비스 약관(자동화된 사용과 과도한 사용에 대한 제한)에 따라 이 계정의 Copilot request를 거부했어요. 로그인 문제가 아니라서 다시 로그인해도 소용없어요. 이 계정은 쿨다운에 들어가고 다른 계정과 provider를 써요. 계속되면 GitHub에서 온 이 계정 관련 메일을 확인하거나 GitHub Support에 문의해 주세요",
     "fallback": "대체",
     "gateway": "게이트웨이",
@@ -35548,13 +35558,15 @@ function tNotice(s) {
 }
 
 // HINTS are the hints magpie writes after " — " in an error with a name
-// in a {slot} (host.js closedSaid); tHinted says one in the reader's
+// in a {slot} (host.js closedSaid, provider.SuspendedHint); tHinted says one in the reader's
 // language, and any other as t() does. Each has its translation above.
 const HINTS = [
   "{host} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered",
   "{host} or something on the way there (a proxy, VPN or firewall) closed the connection partway through its reply",
   "the proxy {proxy} hung up when asked for {host}: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy",
   "the proxy {proxy} refused to connect to {host}: it may block that site or need a login. Test it, or sign in through another proxy",
+  // an account its vendor suspended (provider.SuspendedHint)
+  "{vendor} has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile",
 ];
 let hintRes;
 function tHinted(s) {

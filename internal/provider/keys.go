@@ -151,7 +151,8 @@ type KeyRest struct {
 	Probed bool `json:"probed,omitempty"`
 	// By: what set how long (gateway.Rest.By): "resets" or "retry-after"
 	// when the vendor named the time, "disabled" for an account its
-	// vendor disabled, out until the user acts
+	// vendor disabled, out until the user acts, "turned-away" for one xAI
+	// refuses request after request
 	By string `json:"by,omitempty"`
 	// Vendor: who disabled it, for a "disabled" rest (gateway.Rest.Vendor)
 	Vendor string `json:"vendor,omitempty"`

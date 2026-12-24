@@ -86,6 +86,7 @@ func served(rest, key string, tokens int) {
 	delete(routed.failures, rest)
 	routed.Unlock()
 	clearRest(key)
+	xaiServed(rest)
 	probeAnswered(key)
 }
 
@@ -1299,23 +1300,29 @@ func copilotBackoff(c candidate, now time.Time) (time.Duration, int) {
 // provider.WBRestrictedHint, ZCode's Start Plan 3012 as the ZCode
 // plugin puts it (provider.ZCodeRestrictedHint, plugins#348), and GitHub
 // turning a Copilot account away under its terms (provider.CopilotToSHint,
-// yidasanqian on X). magpie's own words, which no vendor says, so they
-// are read whoever answered.
+// yidasanqian on X), an account its vendor says it suspended
+// (provider.SuspendedHint), and xAI's denying one its chat endpoint
+// (provider.XAIDeniedHint). magpie's own words, which no vendor says, so
+// they are read whoever answered.
 func restrictedSaid(status int, body []byte) bool {
-	return status >= 400 && (bodyHas(body, provider.WBRestrictedHint) || bodyHas(body, provider.ZCodeRestrictedHint) || bodyHas(body, provider.CopilotToSHint))
+	return status >= 400 && (bodyHas(body, provider.WBRestrictedHint) || bodyHas(body, provider.ZCodeRestrictedHint) || bodyHas(body, provider.CopilotToSHint) ||
+		provider.SaysSuspended(body) || bodyHas(body, provider.XAIDeniedHint))
 }
 
 // restrictedRefused says p's vendor restricted the account: magpie's words
 // for it (restrictedSaid), or WorkBuddy's own answer as it came — its code
 // 11140 or its displayMsg's words — from a WorkBuddy account, the
 // built-in's or the plugin's. Another vendor's code 11140 is its own, and
-// isn't read so.
+// isn't read so. Nor is another vendor's "suspended", which is credit's
+// most often (creditWords): those whose own words for a suspended account
+// are known are read from their accounts alone (provider.SuspendedBy).
 func restrictedRefused(p provider.Provider, status int, body []byte) bool {
 	w := wordsOf(body)
 	if restrictedSaid(status, w) {
 		return true
 	}
-	return isWorkBuddy(p) && provider.WBRestricted(status, w) || googleSuspended(p, status, body) || claudeAccountOff(p, status, body) || siwcNotEligible(p, status, body)
+	return isWorkBuddy(p) && provider.WBRestricted(status, w) || googleSuspended(p, status, body) || claudeAccountOff(p, status, body) || siwcNotEligible(p, status, body) ||
+		p.TurnedAway(status, body)
 }
 
 // siwcNotEligible says OpenAI won't let p, a ChatGPT API account, share
@@ -1510,6 +1517,10 @@ type Rest struct {
 	// names it: until the user acts, disabledRest), "ineligible" (OpenAI
 	// won't let a ChatGPT API account share its plan, siwcNotEligible:
 	// until the user acts, disabledRest),
+	// "turned-away" (xAI refused the account three requests in a row, or
+	// denied it its chat endpoint: a quarter of an hour, twice as long each
+	// time again, not asked meanwhile; Failures how many in a row,
+	// restTurnedAway),
 	// "off" (no rest: its provider is set not to rest after an unknown
 	// failure, provider.RestCapOff), "once" (no rest: an account a
 	// provider keeps at once failed a 5xx the first time in a row, its
@@ -1877,6 +1888,7 @@ func (s *Server) Unrest(key string) bool {
 	liftedLocked(key, time.Now())
 	restingUntil.Unlock()
 	forgetLacks(key, true) // asked again, its models too (lacking)
+	liftXAI(key)           // and what xAI refused on it (xaiRefusals)
 	saveDropped()
 	if kept {
 		saveRests()
@@ -1905,6 +1917,7 @@ func (s *Server) UnrestAll(key string) int {
 	liftedLocked(key, now)
 	restingUntil.Unlock()
 	forgetLacks(key, true)
+	liftXAI(key)
 	// and the notices of its models whose rests ended already
 	for _, n := range LimitNoticesUnder(key + "/") {
 		if dropNotice(n.Key) {
@@ -1947,20 +1960,25 @@ func verifyHeld(c candidate) (string, bool) {
 // refused request each per restrictedRest). The refusal is the answer:
 // no wait mends it, and the vendor's risk control counts each request
 // against the account. Its rest ending, or lifted on the Routing page,
-// it is asked again.
-func restrictedHeld(c candidate) (int, string, bool) {
+// it is asked again. An account xAI turned away (By "turned-away") is held
+// the same, told when it is asked again. The rest comes back, its Status
+// and Error as they are given.
+func restrictedHeld(c candidate) (Rest, bool) {
 	r, ok := restOf(c.restKey())
 	if !ok && c.restID() != c.restKey() {
 		r, ok = restOf(c.restID())
 	}
-	if !ok || r.Why != failRestricted || r.said == "" {
-		return 0, "", false
+	if !ok || r.Why != failRestricted && r.By != byTurnedAway || r.said == "" {
+		return Rest{}, false
 	}
-	status := r.Status
-	if status < 400 {
-		status = http.StatusForbidden
+	if r.Status < 400 {
+		r.Status = http.StatusForbidden
 	}
-	return status, r.said, true
+	r.Error = r.said
+	if r.By == byTurnedAway {
+		r.Error = heldSaid(r, time.Now())
+	}
+	return r, true
 }
 
 // resetsIn is how long until a used-up ChatGPT account is back, as its
@@ -2505,7 +2523,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// 400, 403 (Factory's content_policy_rejected), 422 (NVIDIA NIM's
 		// content safety screening), 451, or a 502 wrapping Anthropic's
 		// safeguards refusal (#10216): read from the vendor's error object
-		if _, ok := policyRefusal(body); ok {
+		if _, ok := policyRefusal(body); ok || xaiRefusal(c.p, status, body).content {
 			// the safety filter refused the request's content (#3274:
 			// Codex's 400 cyber_policy), read from the vendor's error
 			// object, never from words a body may echo of the request:
@@ -2751,6 +2769,14 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// disabled for Google's terms: out until the user checks it
 			// again or removes it, its row saying so (disabledRest)
 			d, r.By, r.Vendor = disabledRest, "disabled", "Google"
+		}
+		if by := c.p.SuspendedBy(status, body); by != "" {
+			// suspended or banned, its vendor says, and nothing of when it
+			// won't be: out as one disabled is
+			d, r.By, r.Vendor = disabledRest, "disabled", by
+		} else if c.p.XAIDenied(status, body) {
+			d, r.Failures = restDenied(c, now)
+			r.By, r.Vendor = byTurnedAway, "xAI"
 		}
 		r.said = said
 		if siwcNotEligible(c.p, carriedStatus(status, body), body) {

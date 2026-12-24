@@ -161,7 +161,11 @@ func vendorRequestID(h http.Header, b []byte) string {
 // reason with what Anthropic's stop_details said (refusedDetail).
 func refusalTold(p provider.Provider, model string, status int, reqID, why string, plugin bool) string {
 	reason, words, said := strings.Cut(why, " — ")
-	reason = strings.TrimPrefix(reason, "safety filter: ")
+	kind := "safety filter: "
+	if strings.HasPrefix(reason, convRefused) {
+		kind = convRefused // or not its filter: it didn't say (xaiSaid)
+	}
+	reason = strings.TrimPrefix(reason, kind)
 	if !said {
 		// a stop reason, with nothing said beside it but what
 		// stop_details may give, in the reason's parentheses
@@ -182,7 +186,7 @@ func refusalTold(p provider.Provider, model string, status int, reqID, why strin
 	if named := upstreamNamed(status, code, reqID, words); named != "" {
 		line += " (" + named + ")"
 	}
-	return line + magpieSays + refusedError(p, model, "safety filter: "+code) + advice
+	return line + magpieSays + refusedError(p, model, kind+code) + advice
 }
 
 // pluginWords is the vendor's part of a plugin's error message: what comes

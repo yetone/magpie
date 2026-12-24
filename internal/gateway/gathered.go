@@ -311,6 +311,7 @@ func toldWhole(w http.ResponseWriter, p provider.Provider, data string) (int, st
 	if v := streamErrorCode(data, code); v != "" && !topGet(said, "error").Get("code").Exists() {
 		said, _ = json.Marshal(map[string]any{"error": map[string]string{"code": v}})
 	}
+	msg, _ = noteStreamRefusal(w, p, topGet(said, "error").Get("code").String(), msg)
 	return writeVendorError(w, provider.Responses, cmp.Or(status, streamStatus(msg)), nameOnce(p, msg), said), msg
 }
 

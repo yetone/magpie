@@ -459,6 +459,7 @@ func (h *holdWriter) failAs(proto provider.Protocol, status int, msg string) {
 	h.status, h.failure, h.failMsg = 0, 0, ""
 	h.stream, h.whole, h.wholeUnsure = false, false, false
 	h.noRetry, h.refused, h.modelState, h.sessionRequired, h.sharedPool = false, false, false, false, false
+	h.xai = xaiSaid{}
 	h.header = http.Header{}
 	h.mu.Unlock()
 	writeError(h, proto, status, msg)

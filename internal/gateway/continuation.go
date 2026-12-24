@@ -619,7 +619,9 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				h.mu.Unlock()
 			}
 		case KError:
-			if ev.Code == "" && cont.possible() && !inGroupTry(r.Context()) {
+			var final bool
+			ev.Text, final = noteStreamRefusal(w, p, cmp.Or(ev.Code, ev.VendorCode), ev.Text)
+			if ev.Code == "" && !final && cont.possible() && !inGroupTry(r.Context()) {
 				// held while the reply may yet go on; sent when it can't
 				failed, failedCode, failedStatus, cut = ev.Text, ev.Code, ev.Status, true
 				errNamed, failedVendor = ev.Status, ev.VendorCode
