@@ -262,6 +262,9 @@ func callerKeyRoutes(mux *http.ServeMux) {
 		// don't chat with them: /v1/images and /v1/videos hold a key to its
 		// models as chat does (keyHolds), so a key held to some models had
 		// no way to be let draw but All models (aipha2025 on X)
+		// One disabled in Settings › Models is left out, as a chat model is:
+		// every route refuses it.
+		disabled := provider.DisabledPattern()
 		for _, p := range provider.All() {
 			if !p.On() {
 				continue
@@ -276,18 +279,20 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				unticked[id] = hidden && (!seen || was)
 			}
 			for _, m := range gateway.Drawers(p) {
-				media = append(media, m)
-				untick(m.ID, p.DrawerHidden(m.ID))
+				if disabled(p.ID, m.ID) == "" {
+					media = append(media, m)
+					untick(m.ID, p.DrawerHidden(m.ID))
+				}
 			}
 			for _, m := range gateway.Videomakers(p) {
-				media = append(media, m)
-				untick(m.ID, p.VideomakerHidden(m.ID))
+				if disabled(p.ID, m.ID) == "" {
+					media = append(media, m)
+					untick(m.ID, p.VideomakerHidden(m.ID))
+				}
 			}
 			// and the audio, embedding and rerank models, which a held key
-			// is held to as well (#8073; modelAllowed): a model that is off
-			// is left out
+			// is held to as well (#8073; modelAllowed)
 			if !p.DecideOnly() && !p.ServesNone() {
-				disabled := provider.DisabledPattern()
 				ms := p.AudioModels()
 				ms = append(ms, gateway.RetrievalModels(p, catalog.ServesEmbedding)...)
 				ms = append(ms, gateway.RetrievalModels(p, catalog.ServesRerank)...)
@@ -305,7 +310,6 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			// Decisions row is left out, not folded: unlike the kinds
 			// above, no route serves it (provider.OpenAIDecides).
 			if !p.DecideOnly() {
-				disabled := provider.DisabledPattern()
 				for _, id := range p.OpenAIDecisionModels() {
 					if !p.APIModelHidden(id) && disabled(p.ID, id) == "" {
 						media = append(media, catalog.Model{ID: id})

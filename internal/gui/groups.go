@@ -603,13 +603,14 @@ func groupsState() groupsJSON {
 		}
 	}
 	// the image models, as Settings › Models › Images lists them: each provider's
-	// Drawers less those unticked in its editor, but one a group names
+	// Drawers less those disabled in Settings › Models, which no route
+	// serves, and those unticked in its editor, but one a group names
 	// already, so its card still reads it. draws: every one, an unticked
 	// one included, which draws all the same
 	// draws holds each provider by address: held by value, a provider was
 	// copied to the heap for each of its image models, 5 MB of what 16 GUI
 	// polls allocated in a sandbox
-	draws := map[string]*provider.Provider{}
+	draws, disabled := map[string]*provider.Provider{}, provider.DisabledPattern()
 	ps := provider.All()
 	for i := range ps {
 		p := ps[i]
@@ -619,7 +620,7 @@ func groupsState() groupsJSON {
 		for _, m := range gateway.Drawers(p) {
 			ref := p.ID + "/" + m.ID
 			draws[ref] = &ps[i]
-			if chat[ref] || p.DrawerHidden(m.ID) && !named[ref] {
+			if chat[ref] || disabled(p.ID, m.ID) != "" || p.DrawerHidden(m.ID) && !named[ref] {
 				continue
 			}
 			out.Drawers = append(out.Drawers, modelRef{ID: ref, Name: cmp.Or(m.Name, m.ID), Provider: p.ID, PName: p.Name, Icon: p.Icon, VendorPicks: gateway.VendorPicksDrawer(p), ModelTest: testWhy(p), Released: cmp.Or(m.Released, catalog.ReleasedOf(m.ID))})

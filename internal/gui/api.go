@@ -1286,13 +1286,14 @@ func settingsState() settingsJSON {
 	shownRefs(s.Settings, s.MaskRouteModels)
 	searchState(&s)
 	s.ImageGenAuto, s.ImageGenModels, s.ImageGenMissing = gateway.AutoDrawer(), []modelRef{}, gateway.DrawerMissing()
-	drawersByProvider := map[string]map[string]bool{}
+	drawersByProvider, disabled := map[string]map[string]bool{}, provider.DisabledPattern()
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
 		// those unticked in its editor left out, but the one picked here
-		// (321sssrt on X): a hidden pick still draws, and shows as picked
+		// (321sssrt on X): a hidden pick still draws, and shows as picked.
+		// One the user disabled isn't offered either
 		ds := gateway.Drawers(p)
 		if len(ds) > 0 {
 			set := make(map[string]bool, len(ds))
@@ -1302,7 +1303,7 @@ func settingsState() settingsJSON {
 			drawersByProvider[p.ID] = set
 		}
 		for _, m := range catalog.NewestFirst(ds) {
-			if p.DrawerHidden(m.ID) && gateway.ListedDrawer(s.ImageGen) != p.ID+"/"+m.ID {
+			if (p.DrawerHidden(m.ID) || disabled(p.ID, m.ID) != "") && gateway.ListedDrawer(s.ImageGen) != p.ID+"/"+m.ID {
 				continue
 			}
 			name := m.Name
@@ -1345,9 +1346,10 @@ func settingsState() settingsJSON {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
-		// one unticked in its editor is left out, but the one picked here
+		// one unticked in its editor or disabled is left out, but the one
+		// picked here
 		for _, m := range catalog.NewestFirst(gateway.Videomakers(p)) {
-			if p.VideomakerHidden(m.ID) && s.VideoGen != p.ID+"/"+m.ID {
+			if (p.VideomakerHidden(m.ID) || disabled(p.ID, m.ID) != "") && s.VideoGen != p.ID+"/"+m.ID {
 				continue
 			}
 			s.VideoGenModels = append(s.VideoGenModels, modelRef{ID: p.ID + "/" + m.ID, Name: cmp.Or(m.Name, m.ID), Provider: p.ID, PName: p.Name, Icon: p.Icon})
