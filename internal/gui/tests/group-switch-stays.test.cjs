@@ -96,8 +96,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.goto("http://magpie.test/?view=groups");
             const card = (id) => page.locator(`.rt-group[data-id="${id}"]`);
             await card("g08").waitFor();
+            // where one is, found and measured in one step: a card drawn anew
+            // between the two has no box (boundingBox is null)
+            const boxOf = (sel) => page.waitForFunction((q) => {
+              const r = document.querySelector(q)?.getBoundingClientRect();
+              return r?.height ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+            }, `.rt-group[data-id="g08"]${sel}`).then((h) => h.jsonValue());
             // the reader scrolls the list down to G08, with their own wheel
-            const box = await card("g08").boundingBox();
+            const box = await boxOf("");
             await page.mouse.move(width / 2, 350);
             await page.mouse.wheel(0, box.y - 300);
             await page.waitForFunction(() => {
@@ -110,14 +116,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.notEqual(before, "", "the list didn't scroll");
 
             for (const [i, on] of [[1, "false"], [2, "true"]]) {
-              const sw = card("g08").locator("button.rt-gon");
-              const sb = await sw.boundingBox();
+              const sb = await boxOf(" button.rt-gon");
               const x = sb.x + sb.width / 2, y = sb.y + sb.height / 2;
               await page.mouse.click(x, y);
               await page.waitForFunction(([v]) => document.querySelector('.rt-group[data-id="g08"] button.rt-gon')?.getAttribute("aria-checked") === v, [on]);
               await page.waitForTimeout(400); // past readerScrolls and any scroll it lets in
               assert.equal(await at(), before, `switch ${i} moved the page`);
-              const nb = await card("g08").locator("button.rt-gon").boundingBox();
+              const nb = await boxOf(" button.rt-gon");
               assert(Math.abs(nb.y - sb.y) < 1, `switch ${i}: the switch moved from ${sb.y} to ${nb.y}`);
               const under = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest(".rt-group")?.dataset.id, [x, y]);
               assert.equal(under, "g08", `switch ${i}: the row under the pointer is ${under}`);
