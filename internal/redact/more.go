@@ -84,10 +84,10 @@ var moreRules = []rule{
 	// US Social Security numbers: 123-45-6789 as it is written, or nine
 	// digits after SSN; in the ranges the SSA gives out
 	{kind: "SSN", cat: "ssn", re: lazyre.New(`\d{3}-\d{2}-\d{4}`), markers: []string{"-"}, bound: alnum + "-", ok: ssnOK},
-	{kind: "SSN", cat: "ssn", re: lazyre.New(`(?i:\bssn|\bsocial[ \t]+security(?:[ \t]+(?:number|no\.?|#))?)` + sep + `(?:(?i:is)[ \t]+)?["']?(\d{9}|\d{3} \d{2} \d{4})`),
+	{kind: "SSN", cat: "ssn", said: true, re: lazyre.New(`(?i:\bssn|\bsocial[ \t]+security(?:[ \t]+(?:number|no\.?|#))?)` + sep + `(?:(?i:is)[ \t]+)?["']?(\d{9}|\d{3} \d{2} \d{4})`),
 		fold: []string{"ssn", "social"}, back: 8, ahead: 80, bound: digits, ok: ssnOK},
 
-	{kind: "PASSPORT", cat: "passport", anyGroup: true, bound: alnum, ok: passportOK,
+	{kind: "PASSPORT", cat: "passport", said: true, anyGroup: true, bound: alnum, ok: passportOK,
 		re: lazyre.New(`(?i:\bpassport(?:[ \t]*(?:no\.?|number|num|#))?|\breisepass(?:nummer)?)` + sep + `(?:(?i:is|was)[ \t]+)?["']?([A-Z0-9]{6,9})` +
 			`|(?:护照(?:号码|号)?|護照(?:號碼|号码|番号)?|パスポート(?:番号)?)[ \t]*(?:[:：=][ \t]*)?(?:是[ \t]*|は[ \t]*)?["']?([A-Z0-9]{6,9})`),
 		fold: []string{"passport", "reisepass", "护照", "護照", "パスポート"}, back: 8, ahead: 80},
@@ -96,7 +96,7 @@ var moreRules = []rule{
 	{kind: "IBAN", cat: "iban", re: lazyre.New(`[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?)`), bound: alnum, may: ibanStart, fix: ibanAt},
 
 	// a date after the words that say it is a birthday; a date alone is not
-	{kind: "BIRTHDAY", cat: "birthday", bound: digits, ok: dateOK,
+	{kind: "BIRTHDAY", cat: "birthday", said: true, bound: digits, ok: dateOK,
 		re: lazyre.New(`(?:(?i:\bdate[ \t]+of[ \t]+birth|\bbirth[ \t_-]?date|\bbirthday|\bdob\b|\bd\.o\.b\.?|\bborn(?:[ \t]+on)?|\bgeburtsdatum|\bgeboren(?:[ \t]+am)?)|生日|出生日期|出生年月日|出生于|出生於|出生|誕生日|生年月日)` +
 			sep + `(?:(?i:is|was)[ \t]+|是[ \t]*|为[ \t]*|為[ \t]*|は[ \t]*)?["']?` +
 			`(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{4}[ \t]*年[ \t]*\d{1,2}[ \t]*月[ \t]*\d{1,2}[ \t]*日?|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}` +
@@ -109,7 +109,7 @@ var moreRules = []rule{
 
 	// a serial number after S/N, Serial or 序列号, and a separator; not
 	// "serial port" or Serial.println
-	{kind: "SERIAL", cat: "serial", anyGroup: true, bound: alnum + "-", ok: serialOK,
+	{kind: "SERIAL", cat: "serial", said: true, anyGroup: true, bound: alnum + "-", ok: serialOK,
 		re: lazyre.New(`(?i:\bserial[ \t_-]?(?:number|num|no\.?|#)?|\bs/n|\bsn)(?:[ \t]*\([^)\n]{1,20}\))?["']?[ \t]*[:#=：][ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})` +
 			`|(?:序列号|序列號|シリアル番号|(?i:seriennummer))[ \t]*[:：=]?[ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})`),
 		fold: []string{"serial", "s/n", "sn", "序列", "シリアル", "seriennummer"}, back: 8, ahead: 80},
@@ -137,13 +137,13 @@ var moreRules = []rule{
 		re: lazyre.New(`(?i:\b(?:ssh|scp|sftp|rsync|mosh|ssh-copy-id))\b[^\n@]{0,80}?[ \t"'](` + unixUser + `)@(` + hostRe + `)`)},
 	// hostname: x, HOSTNAME=x, a line with the value alone after it; or
 	// ssh config's HostName x, indented under its Host
-	{kind: "HOSTNAME", cat: "userhost", anyGroup: true, ok: lineHostOK,
+	{kind: "HOSTNAME", cat: "userhost", said: true, anyGroup: true, ok: lineHostOK,
 		re: lazyre.New(`(?m)^[ \t]*["']?(?:(?i:host[ \t_-]?name|computer[ \t_-]?name|machine[ \t_-]?name|device[ \t_-]?name)|主机名|主機名|計算機名|コンピュータ名|コンピューター名)["']?` +
 			`[ \t]*[:=：][ \t]*(?:["'](` + hostRe + `)["'][ \t]*[,;]?|(` + hostRe + `))[ \t]*$|^[ \t]+HostName[ \t]+(` + hostRe + `)[ \t]*$`),
 		fold: []string{"name", "主机", "主機", "計算機", "コンピュータ"}},
 	// User: x, USER=x, a line with the name alone after it; or ssh config's
 	// User x, indented under its Host
-	{kind: "USERNAME", cat: "userhost", anyGroup: true, ok: lineUserOK, at: notLineIdent,
+	{kind: "USERNAME", cat: "userhost", said: true, anyGroup: true, ok: lineUserOK, at: notLineIdent,
 		re: lazyre.New(`(?m)^[ \t]*["']?(?:(?i:user[ \t_-]?name|login[ \t_-]?name|user|login|logname)|用户名|用戶名|ユーザー名)["']?` +
 			`[ \t]*[:=：][ \t]*(?:["'](` + lineUser + `)["'][ \t]*[,;]?|(` + lineUser + `))[ \t]*$|^[ \t]+User[ \t]+(` + lineUser + `)[ \t]*$`),
 		fold: []string{"user", "login", "logname", "用户", "用戶", "ユーザー"}},
