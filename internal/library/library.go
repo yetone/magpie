@@ -500,8 +500,9 @@ func (l *Library) save() error {
 	return nil
 }
 
-// writeLibrary is edit.WriteAtomic; tests swap it to count saves.
-var writeLibrary = edit.WriteAtomic
+// writeLibrary is edit.WritePrivate, since a server's env, headers and
+// client secret are in it; tests swap it to count saves.
+var writeLibrary = edit.WritePrivate
 
 func (l *Library) applied(agent string) *Applied {
 	a := l.Applied[agent]

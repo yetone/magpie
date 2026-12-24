@@ -143,7 +143,8 @@ func store(ps map[string]Profile) error {
 	if err := lastgood.KeepEdited(Path(), validProfiles, 0o600); err != nil { // an edit by hand is theirs
 		return err
 	}
-	return edit.WriteAtomic(Path(), append(b, '\n'))
+	// a profile may hold the library's setup, its MCP servers' tokens in it
+	return edit.WritePrivate(Path(), append(b, '\n'))
 }
 
 // Fields captures the current value of every detected agent's fields,
