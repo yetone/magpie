@@ -530,7 +530,7 @@ func antigravityIn(at place) *Agent {
 		// agy keep theirs, so it says nothing of the app: the app is its
 		// bundle (2.15 or later, the first to take a gateway) or the file
 		// only its own backend writes
-		Dir: dir, Path: path, dirShared: true,
+		Dir: dir, Path: path, dirShared: true, keyed: paths,
 		sign: func() bool {
 			if v := (&Agent{ID: "antigravity"}).AppVersion(); v != "" && !Newer("2.15.0", v) {
 				return true

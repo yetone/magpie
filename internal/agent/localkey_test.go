@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -177,6 +178,29 @@ func TestKeyHereRekeysEveryAgent(t *testing.T) {
 		if v != k+"-"+id {
 			t.Errorf("on: %s sealed %q", id, v)
 		}
+	}
+	// no other account on this computer reads the key out of one, which the
+	// key is asked to keep out; nor out of one an older magpie wrote, or the
+	// agent has written again, as anyone's to read
+	if runtime.GOOS != "windows" {
+		// magpie's own local-key is in magpie's folder, which no other
+		// account can open (appdir.KeepPrivate)
+		keyed := slices.DeleteFunc(filesWith(home, k), func(p string) bool { return filepath.Base(p) == "local-key" })
+		open := func(when string) {
+			for _, p := range keyed {
+				if st, err := os.Stat(p); err != nil || st.Mode().Perm()&0o077 != 0 {
+					t.Errorf("%s: %s holds the local key and is %v (%v)", when, strings.TrimPrefix(p, home), st.Mode().Perm(), err)
+				}
+			}
+		}
+		open("on")
+		for _, p := range keyed {
+			if err := os.Chmod(p, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		SyncCatalog()
+		open("after a round")
 	}
 	for _, a := range wired {
 		if !a.Wired() {

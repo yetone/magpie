@@ -131,6 +131,7 @@ func changeOf(path string, d *draft) (*change, error) {
 	if err == nil {
 		c.was, c.mode = true, st.Mode().Perm()
 		c.had, err = os.ReadFile(c.path)
+		c.mode = ownModeOf(st, c.had) // one with a key in it goes back its user's alone
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -144,7 +145,11 @@ func (c *change) make(path string, d *draft) (err error) {
 		if d.private && !c.was {
 			Private(path) // a change made within another
 		}
-		c.wrote, err = writeReap(path, d.data, d.private)
+		who := asItIs
+		if d.private {
+			who = newMine
+		}
+		c.wrote, err = writeReap(path, d.data, who)
 	case d.name:
 		err = RemoveName(path)
 	default:
@@ -268,7 +273,8 @@ func Gone(path string) bool {
 
 // Private keeps file, one of Once's, to its user when the change makes it:
 // it and a folder made for it are the user's alone to read, as an app keeps
-// the file it puts a key in. One that is there keeps its mode.
+// the file it puts a key in. One that is there keeps its mode, unless a key
+// to magpie's gateway is written into it (keyed.go).
 func Private(file string) {
 	if d := draftOf(file); d != nil {
 		d.private = true

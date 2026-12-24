@@ -193,8 +193,13 @@ func claudeDesktop(home string) *Agent {
 	// Desktop magpie wires
 	p := desktopUsualSets(desktopdir.OS, home, os.Getenv)[0]
 	iso := ps[0].key == desktopIsolatedKey
+	var keyed []string
+	for _, p := range append(desktopUsualSets(desktopdir.OS, home, os.Getenv), ps...) {
+		keyed = append(keyed, p.prof)
+	}
 	return &Agent{
-		ID: "claude-desktop", Name: "Claude Desktop", Icon: "claude-color", Aliases: []string{"claude-app"},
+		keyed: keyed,
+		ID:    "claude-desktop", Name: "Claude Desktop", Icon: "claude-color", Aliases: []string{"claude-app"},
 		Dir: p.dir, Path: p.config,
 		detect: func() bool {
 			// Desktop's uninstall leaves its folders behind: on Windows

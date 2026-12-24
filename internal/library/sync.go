@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/settings"
@@ -471,6 +472,13 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	// a file of its that can't be read is nothing the library did
 	if len(a.MCP) == 0 && len(a.ToolRules) == 0 && (t.Gone || !slices.ContainsFunc(l.MCP, func(s *Server) bool { return slices.Contains(s.Agents, id) && t.MCP.takes(s) })) {
 		return
+	}
+	if gateway.KeyHere() {
+		// one an older magpie, or the agent, wrote with the key in it as
+		// anyone's to read
+		for _, p := range t.MCP.files() {
+			edit.KeepKeyed(p)
+		}
 	}
 	how := toolsOffOf(t)
 	toolsOff := map[string][]string{}  // what magpie's in each entry's list now

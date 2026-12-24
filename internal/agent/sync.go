@@ -112,6 +112,7 @@ func syncRound() {
 		})
 	}
 	syncStep("codex-catalogs", syncOtherCodexCatalogs)
+	syncStep("private-keys", func() { keepKeysPrivate(agents) })
 }
 
 // syncStep runs a round's step named name, unless it is still running from

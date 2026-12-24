@@ -236,6 +236,7 @@ func dshOn(at place, dir, list string, fresh, lead func() string) *Agent {
 	a := &Agent{
 		Spelled: prefixed,
 		Dir:     dir, Path: path,
+		keyed: []string{filepath.Join(dir, ".env"), filepath.Join(dir, ".credentials.yaml")},
 		Sync:  func() error { return dshSyncFresh(at, dir, gw(), fresh) },
 		Check: func() string { return dshCheck(dir, gw(), lead()) },
 		// a model of DeepSeek's own picked in dsh (saved in its settings)

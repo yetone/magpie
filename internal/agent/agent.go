@@ -235,6 +235,10 @@ type Agent struct {
 	// not: one that can't be read is why what magpie wrote isn't found
 	// (drift)
 	files []string
+	// keyed are files the agent's key to the gateway may be in, for one
+	// outside the folders of Path and files, which are looked in for it
+	// (keepKeysPrivate)
+	keyed []string
 	// Plugin is the spec of the plugin that adds this agent (plugged.go),
 	// "" for magpie's own
 	Plugin string
