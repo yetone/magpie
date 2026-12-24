@@ -3,6 +3,7 @@ package redact
 import (
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -133,15 +134,15 @@ func labelKindOf(name string) labelKind {
 var (
 	labelEnds = []string{"key", "token", "password", "secret", "pass", "passwd", "pwd", "passphrase", "passcode", "credential",
 		" is", " to", " was", " as", " of"}
-	labelLast = func() string {
+	labelLast = sync.OnceValue(func() string {
 		var last []rune
-		for _, name := range cjkLabels {
+		for _, name := range cjkLabels() {
 			if r, _ := utf8.DecodeLastRuneInString(name); !slices.Contains(last, r) {
 				last = append(last, r)
 			}
 		}
 		return string(last)
-	}()
+	})
 )
 
 // endsInLabel says s can end in a label: labelKindOf and copulaRe find none
@@ -161,7 +162,7 @@ func endsInOne(s string) bool {
 	c := s[len(s)-1]
 	if c >= 0x80 {
 		r, _ := utf8.DecodeLastRuneInString(s)
-		return strings.ContainsRune(labelLast, r)
+		return strings.ContainsRune(labelLast(), r)
 	}
 	for _, w := range labelEnds {
 		if c|0x20 == w[len(w)-1] && len(s) >= len(w) && strings.EqualFold(s[len(s)-len(w):], w) {
@@ -414,7 +415,7 @@ func labelBefore(s string, a int) (kind labelKind, name, sep string) {
 	name = strings.TrimRight(head, labelJoints+"`")
 	joint := head[len(name):]
 	name = name[strings.LastIndexByte(name, '`')+1:]
-	if !containsAny(lowerASCII(name), labelWords) {
+	if !containsAny(lowerASCII(name), labelWords()) {
 		return noLabel, "", ""
 	}
 	if m := copulaRe.FindString(name); m != "" {
@@ -441,7 +442,7 @@ func labelBefore(s string, a int) (kind labelKind, name, sep string) {
 		}
 		return -1
 	}, joint)
-	if sep == "" && endsWithAny(name, cjkLabels) {
+	if sep == "" && endsWithAny(name, cjkLabels()) {
 		sep = "："
 	}
 	if sep == "" && !copulaRe.MatchString(name) || !strings.ContainsAny(joint, labelSeps) && strings.IndexByte(joint, '`') >= 0 {
@@ -668,7 +669,7 @@ func cellLabel(v string, first bool) (kind labelKind, name string, both bool) {
 	if len(v) < 3 || len(v) > 80 {
 		return noLabel, "", false
 	}
-	if t := strings.TrimRight(v, marks); !endsInLabel(t) && !strings.HasSuffix(t, ")") && !strings.HasSuffix(t, "）") || !containsAny(lowerASCII(v), labelWords) {
+	if t := strings.TrimRight(v, marks); !endsInLabel(t) && !strings.HasSuffix(t, ")") && !strings.HasSuffix(t, "）") || !containsAny(lowerASCII(v), labelWords()) {
 		return noLabel, "", false
 	}
 	v = strings.Trim(v, marks)

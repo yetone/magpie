@@ -84,7 +84,7 @@ func anchoredSpans(s string) []span {
 		}
 		label := strings.TrimRight(s[from:a.start], " \t")
 		flow = flow || strings.IndexByte(label, '{') >= 0
-		if !strings.HasSuffix(label, ":") || !containsAny(lowerASCII(label), labelWords) {
+		if !strings.HasSuffix(label, ":") || !containsAny(lowerASCII(label), labelWords()) {
 			continue
 		}
 		rest := s[a.end:next]

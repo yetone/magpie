@@ -3,6 +3,7 @@ package redact
 import (
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
@@ -82,23 +83,29 @@ func mirror(mark string) string {
 	return string(b)
 }
 
+// The tables below are made when a text first asks for them: every launch of
+// magpie runs this package's init, and most mask nothing.
+
 // labelWords are what a label the rules know has in it, in lower case.
-var labelWords = slices.Concat([]string{"pass", "secret", "token", "key", "credential", "pwd", "pin"},
-	lowerAll(cjkPasswordNames), lowerAll(cjkKeyNames))
+var labelWords = sync.OnceValue(func() []string {
+	return slices.Concat([]string{"pass", "secret", "token", "key", "credential", "pwd", "pin"}, cjkLabels())
+})
 
 // cjkLabels are the labels a value can follow with no separator (密码
 // hunter2pass9).
-var cjkLabels = slices.Concat(lowerAll(cjkPasswordNames), lowerAll(cjkKeyNames))
+var cjkLabels = sync.OnceValue(func() []string {
+	return slices.Concat(lowerAll(cjkPasswordNames), foldKeyNames())
+})
 
 // labelRules are the rules that read a value after a label.
-var labelRules = func() (out []rule) {
+var labelRules = sync.OnceValue(func() (out []rule) {
 	for _, r := range rules {
 		if r.field {
 			out = append(out, r)
 		}
 	}
 	return out
-}()
+})
 
 // labelSeps stand between a label and its value, and labelJoints are all that may
 // be there: a separator, spaces, a quote, and marks round the value
@@ -127,7 +134,7 @@ func boldLabels(s string) []boldLabel {
 	var out []boldLabel
 	for _, e := range emphases(s) {
 		name := s[e.from:e.to]
-		if !containsAny(lowerASCII(name), labelWords) {
+		if !containsAny(lowerASCII(name), labelWords()) {
 			continue
 		}
 		at := e.end
@@ -142,7 +149,7 @@ func boldLabels(s string) []boldLabel {
 			continue // no value, or one no rule reads
 		}
 		last, _ := utf8.DecodeLastRuneInString(name)
-		if strings.ContainsRune(labelSeps, last) || strings.ContainsAny(s[e.end:at], labelSeps) || at > e.end && containsAny(name, cjkLabels) {
+		if strings.ContainsRune(labelSeps, last) || strings.ContainsAny(s[e.end:at], labelSeps) || at > e.end && containsAny(name, cjkLabels()) {
 			out = append(out, boldLabel{e, at})
 		}
 	}
@@ -227,7 +234,7 @@ func labelled(s string) []span {
 	labelledBytes.Add(uint64(len(s)))
 	lower := lowerASCII(s)
 	var found []span
-	for _, r := range labelRules {
+	for _, r := range labelRules() {
 		if len(r.markers) > 0 && !containsAny(s, r.markers) || len(r.fold) > 0 && !containsAny(lower, r.fold) || r.may != nil && !r.may(s) {
 			continue
 		}

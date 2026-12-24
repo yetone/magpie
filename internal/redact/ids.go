@@ -3,6 +3,7 @@ package redact
 import (
 	"slices"
 	"strings"
+	"sync"
 )
 
 // An id a backend made (a UUID, 32 hex digits or more: a row's, a
@@ -254,7 +255,7 @@ func saidCredential(s string, at int) bool {
 		return false
 	}
 	low := lowerASCII(name)
-	for _, n := range foldKeyNames {
+	for _, n := range foldKeyNames() {
 		if of, ok := strings.CutSuffix(low, n); ok {
 			for _, w := range []string{"分页", "分頁", "翻页", "翻頁", "下一页", "下一頁", "缓存", "緩存", "快取", "幂等", "请求", "請求"} {
 				if strings.HasSuffix(of, w) {
@@ -273,7 +274,7 @@ func saidCredential(s string, at int) bool {
 }
 
 // foldKeyNames are cjkKeyNames as lowerASCII has them.
-var foldKeyNames = lowerAll(cjkKeyNames)
+var foldKeyNames = sync.OnceValue(func() []string { return lowerAll(cjkKeyNames) })
 
 // cursorTokenWords says words (from nameWords) name a non-credential
 // pagination or continuation cursor token (continuationToken, nextPageToken,

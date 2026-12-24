@@ -233,7 +233,7 @@ func TestEndsInLabelMissesNone(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range cjkLabels {
+	for _, name := range cjkLabels() {
 		if n++; !endsInLabel(name) || !endsInLabel("数据库"+name) {
 			t.Errorf("%q is a label, and endsInLabel says it ends in none", name)
 		}
