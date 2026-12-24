@@ -270,7 +270,7 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-card.ghost { gap: 9px; pointer-events: none; border-color: color-mix(in srgb, var(--line) 70%, transparent); }
 .pm-card.ghost .sk {
   border-radius: 5px;
-  background: linear-gradient(100deg, var(--pill) 30%, color-mix(in srgb, var(--pill-hover) 70%, var(--card)) 50%, var(--pill) 70%);
+  background: linear-gradient(100deg, var(--skel, var(--pill)) 30%, var(--skel-hi, color-mix(in srgb, var(--pill-hover) 70%, var(--card))) 50%, var(--skel, var(--pill)) 70%);
   background-size: 300% 100%;
   animation: pm-sheen 1.8s cubic-bezier(.45, 0, .25, 1) infinite;
   animation-delay: calc(var(--i, 0) * 120ms);

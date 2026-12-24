@@ -73,7 +73,8 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         const look = (of) => page.evaluate((of) => of.map((q) => getComputedStyle(document.querySelector(q)).backgroundColor), of);
         for (const wall of ["", ", over a wallpaper"]) {
           if (wall) await page.addStyleTag({ content: WALL[32] });
-          for (const [i, v] of (await look([...menus, "#sb"])).entries()) assert.match(v, cls ? /^rgb\(/ : /(\/|,) 0?\.9[246]\)$/, `${cls || "elsewhere"}, ${colorScheme}${wall}: ${[...menus, "#sb"][i]}`);
+          // a wallpaper makes the menus glass (chen on Discord), only where it blurs
+          for (const [i, v] of (await look([...menus, "#sb"])).entries()) assert.match(v, cls ? /^rgb\(/ : wall && i < menus.length ? /\/ 0?\.64\)$/ : /(\/|,) 0?\.9[246]\)$/, `${cls || "elsewhere"}, ${colorScheme}${wall}: ${[...menus, "#sb"][i]}`);
         }
         // Omarchy's menus are its theme's background (internal/omarchy)
         await page.evaluate(() => { document.documentElement.className = "omarchy"; document.documentElement.style.setProperty("--pop-bg", "rgb(1, 2, 3)"); });

@@ -615,8 +615,20 @@ the first model and no row is lit (`renderConnect` in
 `plugins/gateway/client.js`). System One keeps a pick of its own, so
 changing the API draws the list again (chen, 12-23,
 `gateway-model-picked.test.cjs`).
+The menus (`.pop`, a row's right-click menu among them), a field's hint,
+the scroll capsule and the Library's save bar are glass as well: `wallCSS`
+gives them a clearer `--pop-bg` (`--wall-pop`) and light ink for the
+`--pill` drawn inside, where they were near black over the picture (chen,
+12-24, `wallpaper-glass-menus.test.cjs`). What stays at a menu's edge while
+its list scrolls by (`.sc-top`, `.pm-go`) and a dragged row are solid: a
+blur inside a blurred menu blurs nothing in either engine, so the rows
+would read through. A new sticky part of a menu goes in that rule. What a
+page draws while it loads takes its colours from `--skel` and `--skel-hi`,
+which only a wallpaper sets, so a skeleton of a page's own names them with
+its plain colours as the fallback.
 The Linux app blurs nothing, so there the card is laid over the picture
-itself (`--ground`), and under Increase contrast all of them stay whole.
+itself (`--ground`) and a menu keeps its solid ground, and under Increase
+contrast all of them stay whole.
 Each is still in `wallOpaque`, whose `--card` they mix from
 (`TestWallOverlaysStayOpaque`). Clicked while held, it folds the group as it does in place, unless something is
 unsaved, and `gFoldTo` makes the fold's scroll (`foldInSight`, or
