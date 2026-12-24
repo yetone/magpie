@@ -104,6 +104,8 @@ func TestHubMCPToolsOnDemand(t *testing.T) {
 		// the agent's own names for it: Alma's, Claude Code's
 		`{"name":"magpie__github_create_issue","arguments":{"title":"a"}}`,
 		`{"name":"mcp__magpie__github__create_issue","arguments":{"title":"a"}}`,
+		// as the instructions shorten a tool after its server's first
+		`{"name":"__create_issue","arguments":{"title":"a"}}`,
 	} {
 		ran := readMCP(t, hubPost(h, "opencode", here, toolsCall(hubCallTool, args)))
 		if ran.Result.IsError || ran.Result.Content[0].Text != "ran github create_issue" {
@@ -229,10 +231,18 @@ func TestHubFindToolsSaysWhatIsBehind(t *testing.T) {
 	if !strings.Contains(first, "magpie-image (Generate and edit images)") || !strings.Contains(first, "notes") {
 		t.Fatalf("find_tools' first line doesn't say what is behind it: %q", first)
 	}
-	for _, x := range []string{"generate_image (Generate an image from a text prompt)", "note_op12", "query"} {
+	for _, x := range []string{"magpie-image__generate_image (Generate an image from a text prompt)", "notes__note_op1", "__note_op12", "query"} {
 		if !strings.Contains(find, x) {
 			t.Fatalf("find_tools' description has no %q: %s", x, find)
 		}
+	}
+	// the same on every ask, or each would miss the prompt cache
+	if again := listedSpecs(t, hubPost(h, "opencode", here, toolsList).Body.String())[hubFindTool]; again != find {
+		t.Fatalf("asked again, find_tools says\n%s\nit said\n%s", again, find)
+	}
+	say := initInstructions(t, hubPost(h, "opencode", here, hubInit).Body.String())
+	if again := initInstructions(t, hubPost(h, "opencode", here, hubInit).Body.String()); again != say || !strings.Contains(say, "magpie-image__generate_image") {
+		t.Fatalf("asked again, the instructions are\n%s\nthey were\n%s", again, say)
 	}
 
 	// forty servers of twenty tools each: the description stays bounded

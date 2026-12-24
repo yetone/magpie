@@ -197,7 +197,9 @@ func script(ctx context.Context, sc Script, call Call, lim Limits) any {
 		}
 	}
 	// a name no tool listed is still asked for, as call_tool asks: a
-	// server's list can change after it was listed
+	// server's list can change after it was listed. A server's name alone
+	// holds its tools, tools["memory"].search as tools["memory__search"]: a
+	// model told a server and its tools writes that too (cheez_ai on X)
 	asked := moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, a []moejs.Value) (moejs.Value, error) {
 		return tool(shown(moejs.Arg(a, 0)))(r, this, a[min(1, len(a)):])
 	})
@@ -207,10 +209,15 @@ func script(ctx context.Context, sc Script, call Call, lim Limits) any {
 	if err := vm.SetGlobal("__magpieTools", tools); err != nil {
 		return start(err)
 	}
-	if err := run(vm, "tools.js", `globalThis.tools = new Proxy(__magpieTools, {get(o, k) {
-		if (typeof k !== "string" || k in o || k === "then" || k === "toJSON") return o[k];
-		return (args) => __magpieTool(k, args);
-	}}); delete globalThis.__magpieTools;`); err != nil {
+	if err := run(vm, "tools.js", `{
+		const its = (o, k) => typeof k !== "string" || k in o || k === "then" || k === "toJSON";
+		const listed = __magpieTools;
+		const named = (k) => k in listed ? listed[k] : new Proxy((args) => __magpieTool(k, args), {
+			get: (f, p) => its(f, p) ? f[p] : named(k + "__" + p),
+		});
+		globalThis.tools = new Proxy(listed, {get: (o, k) => its(o, k) ? o[k] : named(k)});
+	}
+	delete globalThis.__magpieTools;`); err != nil {
 		return start(err)
 	}
 	if err := setSkills(vm, sc.Skills); err != nil {

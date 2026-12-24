@@ -119,7 +119,7 @@ return {issues: found.map((i, k) => ({n: i.number, state: states[k].state})), pa
 // catch, or its own throw, a syntax error and a name no tool has are an
 // error result that says what happened, with what was logged before.
 func TestHubCodeErrors(t *testing.T) {
-	_, run := codeHub(t, func(ctx context.Context, server, tool string) (json.RawMessage, error) {
+	f, run := codeHub(t, func(ctx context.Context, server, tool string) (json.RawMessage, error) {
 		if tool == "get_issue" {
 			return json.RawMessage(`{"content":[{"type":"text","text":"Not Found"}],"isError":true}`), nil
 		}
@@ -149,6 +149,23 @@ func TestHubCodeErrors(t *testing.T) {
 	// the agent's own names for a tool (Alma's, Claude Code's) reach it
 	if got := run(`return [await tools["magpie__github_search_issues"]({}), await tools["mcp__magpie__github__search_issues"]({})].join()`); got.Result.IsError || codeText(got) != "ok,ok" {
 		t.Fatalf("the agent's names: %+v", got)
+	}
+	// a server's name holds its tools, as some agents' own code modes give
+	// them, and so does the router's name for them (cheez_ai on X)
+	if got := run(`return [await tools["github"].search_issues({q: 1}), await tools.magpie["github__search_issues"]({}), await tools.magpie.github.search_issues({}), await tools.__search_issues({})].join()`); got.Result.IsError || codeText(got) != "ok,ok,ok,ok" {
+		t.Fatalf("by the server's name: %+v", got)
+	}
+	if ran := f.ran(); !slices.Contains(ran, `opencode github search_issues {"q":1}`) {
+		t.Fatalf("by the server's name, ran %q", ran)
+	}
+	if got := run(`try { await tools.web_fetch.fetch({}) } catch (e) { return e.message }`); !strings.Contains(codeText(got), "server went away") {
+		t.Fatalf("web-fetch as web_fetch: %+v", got)
+	}
+	if got := run(`return await tools["git-hub"].search_issues({})`); !got.Result.IsError || !strings.Contains(codeText(got), "no tool is called git-hub__search_issues; close to it: github__search_issues") {
+		t.Fatalf("a server no one has: %+v", got)
+	}
+	if got := run(`return [typeof tools.github, typeof (await tools.github), typeof tools.github.then].join()`); codeText(got) != "function,function,undefined" {
+		t.Fatalf("a server's name awaited: %+v", got)
 	}
 	if got := run(`return await tools.github__get_issue({})`); !strings.Contains(codeText(got), "Not Found") {
 		t.Fatalf("the tool's own words: %s", codeText(got))

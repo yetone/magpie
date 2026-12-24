@@ -96,8 +96,8 @@ func TestHubInstructionsDescribeServers(t *testing.T) {
 
 	say, _ := routerSays(t, "claude")
 	for _, want := range []string{
-		"- la (Magpie MCP hub · Los Angeles): Tools of fetch (Fetch a web page and hand it over as Markdown), time. Tools: fetch__fetch (Fetches a URL from the internet and optionally extracts its contents as markdown), time__get_current_time (Get current time in a specific timezones).\n",
-		"- notes: Tools: add_note (Add a note to the notebook), search_notes (Search the notebook by text).\n",
+		"- la (Magpie MCP hub · Los Angeles): Tools of fetch (Fetch a web page and hand it over as Markdown), time. Tools: la__fetch__fetch (Fetches a URL from the internet and optionally extracts its contents as markdown), __time__get_current_time (Get current time in a specific timezones).\n",
+		"- notes: Tools: notes__add_note (Add a note to the notebook), __search_notes (Search the notebook by text).\n",
 	} {
 		if !strings.Contains(say, want) {
 			t.Errorf("the instructions don't say\n%s\nthey are:\n%s", want, say)
@@ -124,7 +124,7 @@ func TestHubDescriptionsOutliveARestart(t *testing.T) {
 	ok(t)(SaveServer("", Server{Name: "la", Transport: "http", URL: la.URL, Agents: []string{"claude"}}))
 	ok(t)(SetMCPHub(true))
 	say, _ := routerSays(t, "claude")
-	if !strings.Contains(say, "- notes: Tools: add_note") {
+	if !strings.Contains(say, "- notes: Tools: notes__add_note") {
 		t.Fatalf("notes isn't described:\n%s", say)
 	}
 	b, _ := os.ReadFile(pids)
@@ -149,7 +149,7 @@ func TestHubDescriptionsOutliveARestart(t *testing.T) {
 	if s := hubServerOf(hubServers("claude")[1]); s.Name != "notes" || s.Known {
 		t.Fatalf("edited, notes is still known: %+v", s)
 	}
-	if again, _ := routerSays(t, "claude"); !strings.Contains(again, "- notes: Tools: add_note") {
+	if again, _ := routerSays(t, "claude"); !strings.Contains(again, "- notes: Tools: notes__add_note") {
 		t.Errorf("edited, notes isn't described:\n%s", again)
 	}
 }

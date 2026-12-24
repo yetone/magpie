@@ -46,7 +46,7 @@ func TestHubServerLine(t *testing.T) {
 		{Name: "fetch__fetch", About: "[Los Angeles] Fetches a URL, and more."},
 		{Name: "x", About: ""},
 	}}
-	if got, want := hubServerLine(s, 1000), "- la (Magpie MCP hub · Los Angeles): Tools: fetch__fetch (Fetches a URL), x."; got != want {
+	if got, want := hubServerLine(s, 1000), "- la (Magpie MCP hub · Los Angeles): Tools: la__fetch__fetch (Fetches a URL), __x."; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if got := hubServerLine(HubServer{Name: "bare"}, 1000); got != "" {
@@ -54,6 +54,53 @@ func TestHubServerLine(t *testing.T) {
 	}
 	if got := hubServerLine(s, 30); runeLen(got) > 30 {
 		t.Errorf("%q is over 30", got)
+	}
+}
+
+// A server's line names its first tool whole, as it is called, and the
+// others by their part of that name, which with the server's part before
+// it is theirs: told "magpie-memory … Tools: memory_search", a model in an
+// agent's code mode called tools["magpie-memory"].memory_search, which no
+// one gives (cheez_ai on X). However short the line is cut, each name in it
+// leads to a tool that is listed, and call_tool and run_code take it as it
+// is written. A title that only spells the name another way isn't said.
+func TestHubServerLineNamesToolsAsCalled(t *testing.T) {
+	mem := HubServer{Name: "magpie-memory", Title: "Magpie Memory", About: "Memory shared by every agent.", Tools: []HubToolNote{
+		{Name: "memory_search"}, {Name: "memory_save", About: "Saves a memory. Ask first."}, {Name: "memory_forget"}, {Name: "memory_context"}}}
+	if got, want := hubServerLine(mem, 1000), "- magpie-memory: Memory shared by every agent. Tools: magpie-memory__memory_search, __memory_save (Saves a memory), __memory_forget, __memory_context."; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+
+	withHub(t, &fakeHub{on: true})
+	long := strings.Repeat("a-long-server-name-", 4)
+	for _, s := range []HubServer{mem, {Name: "my server.v2", Tools: []HubToolNote{{Name: "a.b"}, {Name: "c d"}, {Name: "e"}}},
+		{Name: "exa", Tools: []HubToolNote{{Name: strings.Repeat("x", 80)}, {Name: strings.Repeat("y", 80)}}},
+		{Name: long, Tools: []HubToolNote{{Name: "one"}}}} {
+		var raw []HubTool
+		for _, n := range s.Tools {
+			raw = append(raw, HubTool{Server: s.Name, Tool: n.Name})
+		}
+		ts := hubNamed(raw)
+		for room := 40; room < 400; room += 20 {
+			line := hubServerLine(s, room)
+			_, said, ok := strings.Cut(strings.TrimSuffix(line, "."), "Tools: ")
+			if !ok {
+				continue
+			}
+			said, _, _ = strings.Cut(said, ", and ")
+			for i, n := range strings.Split(said, ", ") {
+				n, _, _ = strings.Cut(n, " (")
+				if i == 0 && n != ts[0].name {
+					t.Errorf("room %d: the first tool isn't named whole in %q, want %q", room, line, ts[0].name)
+				}
+				if whole := unsafeToolChars.ReplaceAllString(s.Name, "-") + n; i > 0 && whole != ts[i].name {
+					t.Errorf("room %d: %q in %q isn't the end of %q", room, n, line, ts[i].name)
+				}
+				if got, ok := hubCallNamed(t.Context(), ts, "", n); !ok || got.name != ts[i].name {
+					t.Errorf("room %d: %q calls %q (%v), want %q", room, n, got.name, ok, ts[i].name)
+				}
+			}
+		}
 	}
 }
 

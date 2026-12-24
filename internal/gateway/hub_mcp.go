@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
@@ -817,11 +818,14 @@ func hubDetails(ss []HubServer, max int) string {
 }
 
 // hubServerLine is s's line in at most room characters: "- name (title):
-// what it is for. Tools: a (what a does), b.", "" when magpie knows
-// nothing of it or not even its name fits.
+// what it is for. Tools: name__a (what a does), __b.", "" when magpie
+// knows nothing of it or not even its name fits. Its tools are named as
+// hubToolsSaid says them: told a server and its tools' own names, a model
+// put the two together its own way, tools["memory"].search (cheez_ai on X).
+// The title is left out when it only spells the name another way.
 func hubServerLine(s HubServer, room int) string {
 	head := "- " + s.Name
-	if t := oneLine(s.Title); t != "" && !strings.EqualFold(t, s.Name) {
+	if t := oneLine(s.Title); t != "" && hubLetters(t) != hubLetters(s.Name) {
 		head += " (" + t + ")"
 	}
 	about := strings.TrimSuffix(oneLine(s.About), ".")
@@ -846,11 +850,9 @@ func hubServerLine(s HubServer, room int) string {
 		}
 		return head + ": " + strings.Join(parts, ". ") + "."
 	}
-	names := make([]string, len(s.Tools))
-	described := make([]string, len(s.Tools))
+	names := hubToolsSaid(s)
+	described := slices.Clone(names)
 	for i, t := range s.Tools {
-		names[i] = t.Name
-		described[i] = t.Name
 		if a := hubToolClause(t.About); a != "" {
 			described[i] += " (" + a + ")"
 		}
@@ -878,6 +880,46 @@ func hubServerLine(s HubServer, room int) string {
 		return hubCut(say(about, nil, 0), room)
 	}
 	return ""
+}
+
+// hubToolsSaid are s's tools as the texts of the router name them: the
+// first by the whole name it is called by, <server>__<tool>, the others by
+// their part of it, __<tool>, which with the server's part before it is
+// theirs (call_tool and run_code take it alone too, hubCallNamed). Every
+// request carries these texts, and each name whole would say the server's
+// again for each tool.
+func hubToolsSaid(s HubServer) []string {
+	said := make([]string, len(s.Tools))
+	for i, t := range s.Tools {
+		said[i] = HubToolName(s.Name, t.Name)
+		if i > 0 {
+			said[i] = hubToolPart(s.Name, said[i])
+		}
+	}
+	return said
+}
+
+// hubToolPart is the tool's part of name, one of server's tools as the hub
+// names it, with hubSep before it: __memory_save of
+// magpie-memory__memory_save. It is name itself when cutName left no part
+// of the tool's.
+func hubToolPart(server, name string) string {
+	part, ok := strings.CutPrefix(name, unsafeToolChars.ReplaceAllString(server, "-"))
+	if !ok || !strings.HasPrefix(part, hubSep) {
+		return name
+	}
+	return part
+}
+
+// hubLetters is s's letters and digits, in lower case: "Magpie Memory" is
+// magpie-memory.
+func hubLetters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
 }
 
 // hubToolClause is what a tool's description says first, in a few words:

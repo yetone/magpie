@@ -691,14 +691,16 @@ func hubCallArgs(args json.RawMessage) (name string, inner json.RawMessage, err 
 
 // hubCallNamed is the tool call_tool and run_code name: as tools/call
 // finds it (hubToolNamed), else the one tool of that name on its server,
-// in any case, else the one tool the agent's own name for it ends with.
+// in any case, with hubSep before it or not (__memory_save, as the
+// instructions shorten it, hubToolsSaid), else the one tool the agent's
+// own name for it ends with.
 func hubCallNamed(ctx context.Context, ts []hubTool, agent, name string) (hubTool, bool) {
 	if t, ok := hubToolNamed(ctx, ts, agent, name); ok {
 		return t, true
 	}
 	var found []hubTool
 	for _, t := range ts {
-		if strings.EqualFold(t.name, name) || strings.EqualFold(t.Tool, name) {
+		if strings.EqualFold(t.name, name) || strings.EqualFold(t.Tool, name) || strings.EqualFold(hubToolPart(t.Server, t.name), name) {
 			found = append(found, t)
 		}
 	}
