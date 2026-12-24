@@ -70,6 +70,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const page = await (await browser.newContext({ viewport: { width: 1100, height: 700 }, reducedMotion: "reduce" })).newPage();
     page.setDefaultTimeout(8000);
     page.setDefaultNavigationTimeout(60000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message.replace(/^Error: /, ""))); // WebKit's says "Error: " first
     await page.route("**/*", server);
     await page.goto("http://magpie.test/");
     await page.locator("#nav button[data-plugin-page]").nth(pages.length - 1).waitFor({ state: "attached" });
@@ -93,5 +95,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const broke = await page.locator(`#view-plugin-${key} .slot-error`).count();
       assert.equal(broke, v.broken ? 1 : 0, `${name}: ${v.broken ? "its own bug breaks the page" : "the page is not broken"}`);
     }
+    assert.deepEqual([...new Set(errors)], ["the page's own bug"]); // the bridge keeps the rest from the console too
   });
 }

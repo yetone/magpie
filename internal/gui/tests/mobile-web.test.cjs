@@ -303,7 +303,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.waitForTimeout(100);
           assert.equal(await view.evaluate(v => v.scrollTop), 0, "idle code cannot move a phone page");
           await view.evaluate(async v => {
-            for (const name of ["touchstart", "touchmove", "touchend"]) v.dispatchEvent(new Event(name, { bubbles: true }));
+            for (const [name, touches] of [["touchstart", [{ clientY: 400 }]], ["touchmove", [{ clientY: 380 }]], ["touchend", []]]) v.dispatchEvent(Object.assign(new Event(name, { bubbles: true }), { touches }));
             // OS momentum outlasts the original 250ms input window; the scroll
             // events arrive 60ms apart, as they do while a finger's fling slows.
             for (let i = 1; i <= 10; i++) {

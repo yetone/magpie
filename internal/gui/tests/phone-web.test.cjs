@@ -121,8 +121,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const v = document.querySelector("#view-settings");
       v.append(Object.assign(document.createElement("div"), { style: "height:3000px;flex:none" }));
       const frame = () => new Promise((r) => requestAnimationFrame(r));
-      // magpie reads only that a touch happened (WebKit makes no Touch here)
-      const touch = (type) => v.dispatchEvent(new Event(type, { bubbles: true }));
+      // WebKit makes no Touch here, so the finger is a plain object
+      const touch = (type) => v.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: type === "touchend" ? [] : [{ clientY: 400 }] }));
       touch("touchstart");
       for (let i = 1; i <= 5; i++) { touch("touchmove"); v.scrollTop += 20; await frame(); }
       touch("touchend");
@@ -142,8 +142,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const v = document.querySelector("#view-settings");
       const frame = () => new Promise((r) => requestAnimationFrame(r));
       const was = v.scrollTop;
-      v.dispatchEvent(new Event("touchstart", { bubbles: true }));
-      v.dispatchEvent(new Event("touchend", { bubbles: true }));
+      v.dispatchEvent(Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientY: 400 }] }));
+      v.dispatchEvent(Object.assign(new Event("touchend", { bubbles: true }), { touches: [] }));
       v.querySelector(".row.pref").click();
       v.scrollTop -= 200;
       await frame();
@@ -152,6 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       return [was, v.scrollTop];
     });
     assert.equal(tap[1], tap[0], "a tap's click is no flick");
+    assert.deepEqual(page.errors, []);
     await page.context().close();
   });
 

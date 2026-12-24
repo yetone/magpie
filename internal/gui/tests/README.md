@@ -3995,6 +3995,20 @@ Playwright's, ask `require("./playwright.cjs").installed("playwright/…")`.
 node --test internal/gui/tests/page-going.test.cjs internal/gui/tests/page-going-browser.test.cjs
 ```
 
+## A page error no one listens for
+
+A test that forgot its `page.on("pageerror", …)` stayed green while its page
+threw. In Chromium and WebKit, `playwright.cjs` now throws an error no one
+listens for from the test's own process (`page-unheard.cjs`), and Node's
+runner fails the running test with it. A test that listens, on the page or for
+its context's `weberror`, judges its errors itself. The blank page a context's
+init scripts run on before the test gets its page is left out: localStorage
+refuses them there.
+
+```sh
+node --test internal/gui/tests/page-unheard.test.cjs
+```
+
 ## Logos that show on both grounds
 
 `icon-one-tone.test.cjs` draws every logo that `icon()` shows as a picture

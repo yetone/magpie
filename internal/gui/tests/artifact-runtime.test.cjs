@@ -310,7 +310,7 @@ function fakeMagpie(t) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP });
       return res.end(served(READ_ONLY, { api: "/a/ro/_api", token: "tok", caps: { artifact: { publish: false } }, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/ro/" }));
     }
-    if (req.method === "GET" && url.pathname === "/a/list/_api/events") {
+    if (req.method === "GET" && (url.pathname === "/a/list/_api/events" || url.pathname === "/a/ro/_api/events")) {
       if (url.searchParams.get("t") !== "tok") return err(res, 403, "not_granted");
       res.writeHead(200, { "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       let hello = "retry: 2000\n: magpie\n\n";
