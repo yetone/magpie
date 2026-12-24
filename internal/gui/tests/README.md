@@ -2658,6 +2658,14 @@ kind has its own, the other kinds none, and a pasted setup fills it in. All
 six languages at 390, 420 and 980px, Chromium and WebKit, nothing wider than
 the window or cut off. The API is faked.
 
+`sync-rows-narrow.test.cjs` checks the rows of Settings › Sync in a phone-wide
+window: a row's words keep 180px, its title is read whole, and its buttons and
+choices are inside the row, under the words where both don't fit (German's "Jetzt
+synchronisieren" and "Bearbeiten" cut the title at 390px); at 980px they are
+beside them. Sync refused, with a restore to undo, following the server, and
+off, in all six languages at 360, 390, 420 and 980px, Chromium and WebKit. The
+API is faked.
+
 `github-sync.test.cjs` checks that Settings offers GitHub beside WebDAV and
 S3 in English, Chinese, Traditional Chinese, Japanese and German at 900px and 440px. It verifies
 the owner/repo, optional folder and branch, separate GitHub token, passphrase

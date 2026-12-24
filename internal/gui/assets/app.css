@@ -5672,12 +5672,18 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
 #busyLoadRow .who { flex: 1 1 220px; }
 #busyLoadSegs { margin-left: auto; max-width: 100%; }
 #busyLoadSegs > .segs { max-width: 100%; flex-wrap: wrap; }
-/* Sync by itself: seven choices go under their label when narrow and wrap
-   before overflowing a phone-wide window (#10960). */
-.row.pref.sync-auto-row { flex-wrap: wrap; row-gap: 8px; }
-.row.pref.sync-auto-row .who { flex: 1 1 180px; }
-.prefs .row.pref.sync-auto-row .val { max-width: 100%; margin-left: auto; }
-.row.pref.sync-auto-row .segs { max-width: 100%; flex-wrap: wrap; }
+/* Sync's rows: a row's buttons or choices go under its words when it is
+   narrow, and wrap before overflowing a phone-wide window (Sync by itself's
+   seven, #10960). Beside them, German's "Jetzt synchronisieren" and
+   "Bearbeiten" cut the title and left the server's answer a word a line. */
+:where(#syncList) .row.pref:not(.auto-backup) { flex-wrap: wrap; row-gap: 8px; }
+:where(#syncList) .row.pref:not(.auto-backup) > .who { flex: 1 1 180px; }
+/* This computer: with a pointer only its short title is in sight, so its
+   choices stay beside it while they fit */
+@media (hover: hover) { :where(#syncList) .row.pref > .who:has(> .sync-follows) { flex-basis: 110px; } }
+:where(#syncList) .row.pref:not(.auto-backup) > .val { max-width: 100%; margin-left: auto; }
+:where(#syncList) .row.pref:not(.auto-backup) .segs { max-width: 100%; flex-wrap: wrap; }
+:where(#syncList) .row.pref:not(.auto-backup) .name { white-space: normal; overflow-wrap: anywhere; }
 /* the address a refused allow list would shut out, added in one click */
 .row.pref.rule-row .who .allow-fix { display: block; max-width: 100%; margin: 4px 0 0 -7px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; color: var(--accent); }
 .row.pref.cors-origin .name { white-space: normal; overflow-wrap: anywhere; }
