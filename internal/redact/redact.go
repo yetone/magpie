@@ -2491,8 +2491,9 @@ func containsAny(s string, subs []string) bool {
 //
 // Its hash may have any letter or digit: a model that read the placeholder
 // off an image's pixels (imgmask draws it in the box) writes a 1 for an
-// l, a 0 for an o (lookalike).
-var placeholderBody = lazyre.New(`[A-Za-z][A-Za-z0-9_]*_[A-Za-z0-9]{8}`)
+// l, a 0 for an o (lookalike), and may leave a letter out or put one in
+// (miscopied).
+var placeholderBody = lazyre.New(`[A-Za-z][A-Za-z0-9_]*_[A-Za-z0-9]{6,10}`)
 
 // The ways a model writes a placeholder's braces and the spaces in them
 // back: as given; percent-encoded, in a link's target; as an HTML page's
@@ -2573,14 +2574,11 @@ func restoreNoting(s string, escaped bool, put map[string]int, unresolved *int, 
 		if a < last || a > 0 && isWordByte(s[a-1]) && !encodedBefore(s[:a]) || z < len(s) && isWordByte(s[z]) {
 			continue
 		}
-		p := canonical(s[a:z])
-		v, ok := values[p]
+		p, ok := meant(s, a, z)
 		if !ok {
-			if p, ok = lookalike(s[a:z]); !ok {
-				continue
-			}
-			v = values[p]
+			continue
 		}
+		v := values[p]
 		a, z, enc := braces(s, a, z)
 		if a < last {
 			continue
@@ -2626,8 +2624,8 @@ func unresolvedIn(s string) int {
 		return 0
 	}
 	n := 0
-	for _, p := range placeholderRe.FindAllString(s, -1) {
-		if _, ok := values[p]; !ok {
+	for _, m := range placeholderRe.FindAllStringIndex(s, -1) {
+		if _, ok := meant(s, m[0]+2, m[1]-2); !ok {
 			n++
 		}
 	}

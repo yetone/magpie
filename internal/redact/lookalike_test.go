@@ -144,3 +144,138 @@ func TestLookalikeLetGoWithItsValue(t *testing.T) {
 		t.Fatalf("put back a value let go: %q", got)
 	}
 }
+
+// heldAs has values hold v as p, just used.
+func heldAs(t testing.TB, vs map[string]string) {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	for p, v := range vs {
+		values[p], kinds[p[2:len(p)-11]] = v, true
+		addLook(p)
+		touch(p)
+	}
+}
+
+// Small models read {{PHONE_asqtskr7}} off a masked screenshot with a letter
+// wrong, left out or put in, and typed that into a form instead of the
+// number: it is put back on every protocol, whole or streamed.
+func TestMiscopiedPlaceholderPutBack(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	const v = "+49 40 5550 0119"
+	heldAs(t, map[string]string{"{{PHONE_asqtskr7}}": v, "{{PHONE_k3v9x2mq}}": "other", "{{PERSON_asqtskr7}}": "Ilse"})
+	for _, read := range []string{
+		"{{PHONE_asqtska7}}",   // one wrong
+		"{{PHONE_sqtskr7}}",    // one left out
+		"{{PHONE_asqtskm}}",    // two of them one
+		"{{PHONE_asqtskrr7}}",  // one put in
+		"{{PHONE_asqqtskr77}}", // two put in
+		"{{PHONE_sqtskr}}",     // two left out
+		"{{PH0NE_ASQT5KA7}}",   // one wrong, and what looks alike
+		"{{ PHONE_sqtskr7 }}",
+	} {
+		in, want := "Phone: "+read+" .", "Phone: "+v+" ."
+		var missed int
+		if got := restore(in, false, nil, &missed); got != want || missed != 0 {
+			t.Errorf("Restore(%q) = %q, %d without a value", in, got, missed)
+			continue
+		}
+		body := `{"type":"message","role":"assistant","content":[{"type":"tool_use","id":"a","name":"act","input":{"text":` + j(in) + `}}]}`
+		if got := string(RestoreJSON([]byte(body))); !strings.Contains(got, v) {
+			t.Errorf("a whole reply: %s", got)
+		}
+		r := rand.New(rand.NewSource(1))
+		for _, pr := range protos(r) {
+			in, want := in, want
+			if strings.HasSuffix(pr.name, "tool") {
+				in, want = j(map[string]any{"note": in}), j(map[string]any{"note": want})
+			}
+			for i := 1; i < len(in); i++ {
+				if got := runStream(pr, []string{in[:i], in[i:]}); got != want {
+					t.Fatalf("%s, %s cut at %d: %q", read, pr.name, i, got)
+				}
+			}
+			if got := runStream(pr, runeSplits(in, 1)); got != want {
+				t.Fatalf("%s, %s letter by letter: %q", read, pr.name, got)
+			}
+		}
+	}
+}
+
+// What isn't near one placeholder of its kind, and one only, stays as the
+// model wrote it: a value put in its place would be somebody else's.
+func TestMiscopiedNeedsOneThatIsNear(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	heldAs(t, map[string]string{
+		"{{PHONE_asqtskr7}}": "one",
+		"{{TOKEN_kq3ab7xy}}": "two", "{{TOKEN_kq3ac7xw}}": "three",
+	})
+	for _, s := range []string{
+		"{{PHONE_sqtsksr}}",     // three slips
+		"{{PHONE_mnpqrtvw}}",    // of a value not held
+		"{{PHONE_verified}}",    // a template's own
+		"{{TOKEN_kq3ad7xy}}",    // near two
+		"{{TOKEN_asqtska7}}",    // near one of another kind
+		"{{OFFICE_asqtskr7}}",   // of no kind there is
+		"PHONE_asqtska7",        // in no braces
+		"{PHONE_asqtska7}",      // in one
+		"{{PHONE_asqtska7} on",  // in one on a side
+		"or {PHONE_asqtska7}}",  // or the other
+		"{{PHONE_asqtskr7abc}}", // more letters than two too many
+	} {
+		if got := Restore(s, false); got != s {
+			t.Errorf("Restore(%q) = %q", s, got)
+		}
+		body := `{"content":[{"type":"text","text":` + j(s) + `}]}`
+		if got := string(RestoreJSON([]byte(body))); got != body {
+			t.Errorf("a whole reply with %q: %s", s, got)
+		}
+	}
+	var missed int
+	restore("{{PHONE_mnpqrtvw}} {{PHONE_asqtska7}}", false, nil, &missed)
+	if missed != 1 {
+		t.Errorf("%d counted as without a value, want 1", missed)
+	}
+
+	// one no longer used lately is what no model has before it
+	mu.Lock()
+	clock += lately
+	mu.Unlock()
+	if got := Restore("{{PHONE_asqtska7}}", false); got != "{{PHONE_asqtska7}}" {
+		t.Errorf("one used long ago is put back: %q", got)
+	}
+	if got := Restore("{{PHONE_asqtskr7}}", false); got != "one" {
+		t.Errorf("one copied right is put back however long ago it was used: %q", got)
+	}
+
+	// nor is one whose value was let go
+	heldAs(t, map[string]string{"{{PHONE_asqtskr7}}": "one"})
+	mu.Lock()
+	delete(values, "{{PHONE_asqtskr7}}")
+	mu.Unlock()
+	if got := Restore("{{PHONE_asqtska7}}", false); got != "{{PHONE_asqtska7}}" {
+		t.Errorf("one let go of is put back: %q", got)
+	}
+}
+
+// BenchmarkMiscopied is a miscopied placeholder looked for with as many
+// values held as there can be.
+func BenchmarkMiscopied(b *testing.B) {
+	Forget()
+	b.Cleanup(Forget)
+	mu.Lock()
+	for i := range maxValues {
+		p := fmt.Sprintf("{{PHONE_%08d}}", i)
+		values[p] = p
+		touch(p)
+	}
+	mu.Unlock()
+	heldAs(b, map[string]string{"{{PHONE_asqtskr7}}": "one"})
+	for b.Loop() {
+		if Restore("{{PHONE_asqtska7}}", false) != "one" {
+			b.Fatal("not put back")
+		}
+	}
+}

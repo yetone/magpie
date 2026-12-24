@@ -2338,6 +2338,9 @@ func heldIn(b []byte) bool {
 			return false
 		}
 		i += j + 1
+		if miscopiedHeld(b, i) {
+			return true
+		}
 		z := i + 8
 		if z > len(b) || z < len(b) && isWordByte(b[z]) || !lettersDigits(b[i:z]) {
 			continue
