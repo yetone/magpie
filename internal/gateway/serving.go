@@ -113,8 +113,9 @@ func holdServing(ctx context.Context, path string, work func()) (release func())
 		return h.release
 	}
 	log.Printf("gateway: another magpie serves from %s (a rolling update's old pod, or another instance): this one answers requests now, and renews sign-ins, checks in and updates plugins once that one ends", filepath.Dir(path))
+	every := servingRetry // read here: this gateway may end before the loop below begins
 	go func() {
-		t := time.NewTicker(servingRetry)
+		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
 			select {
