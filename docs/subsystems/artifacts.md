@@ -2104,8 +2104,12 @@ usemagpie.ai, so its visitors use it together
     `templates/motion.html`, `runtime.js`, `shell.js`, `artifacts_call.go`,
     `artifacts_call_ws.go`, `site/live.js`, `artifact_desktop_gtk3.go`,
     `artifact_desktop_gtk4.go`, `artifact_desktop_helpers.go`):
-      gateway background `KeepEndpointSchedules` ticker loop; `motion`
-      starter studio; `embed.picture()` lazy inert previews + full
+      gateway background `KeepEndpointSchedules` ticker loop: each schedule's
+      last run is kept in `endpoint_schedules_last.json`, apart from the
+      50-entry log, and written down before it runs; one whose last run can't
+      be read or written waits. `ImportShared` drops a shared page's
+      `schedules`, so a stranger's code never runs with its page unopened;
+      `motion` starter studio; `embed.picture()` lazy inert previews + full
       `embed.render()` handle (`takes`, `chip`, `zooms`, `onKey`, `over_cap`,
       `render_artifact` target, input propagation); `ui.comment` `set({avoid})`;
       `call.onClosing` warning & time-limit expiry; share-scoped

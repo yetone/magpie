@@ -1148,6 +1148,15 @@ func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Ar
 			return nil, fmt.Errorf("the shared page's capabilities don't read: %w", err)
 		}
 		maps.DeleteFunc(all, func(name string, _ json.RawMessage) bool { return !slices.Contains(SharedCaps, name) })
+		// nor does it run on its own: a shared copy's schedules aren't run,
+		// and here they would, with the page never opened
+		if raw, ok := all["endpoints"]; ok {
+			var ep map[string]json.RawMessage
+			if json.Unmarshal(raw, &ep) == nil {
+				maps.DeleteFunc(ep, func(name string, _ json.RawMessage) bool { return strings.EqualFold(name, "schedules") })
+				all["endpoints"], _ = json.Marshal(ep)
+			}
+		}
 		if len(all) > 0 {
 			kept, _ := json.Marshal(all)
 			if caps, err = ParseCapabilities(kept); err != nil {
