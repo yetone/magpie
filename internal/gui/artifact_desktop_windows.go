@@ -484,7 +484,7 @@ func sendWinHotkeyOp(op winHotkeyOp) bool {
 	return <-op.done
 }
 
-func nativeRegisterShortcut(artID, accel, handleID string, sink gateway.DesktopEventSink) bool {
+func nativeRegisterShortcut(artID, handleID, accel string, sink gateway.DesktopEventSink) bool {
 	vk, mods, ok := parseWinAccelerator(accel)
 	if !ok {
 		return false

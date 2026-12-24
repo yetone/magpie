@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -110,4 +111,30 @@ func TestArtifactWindowIsSeen(t *testing.T) {
 func isIdent(e ast.Expr, name string) bool {
 	id, ok := e.(*ast.Ident)
 	return ok && id.Name == name
+}
+
+// Every system's hooks take a shortcut's parts in the order they are given:
+// they are strings, so the compiler takes them in any. On Windows the page's
+// handle was read as the keys, and no shortcut was ever set.
+func TestShortcutHooksTakeOneOrder(t *testing.T) {
+	want := []string{"artID", "handleID", "accel"}
+	for _, name := range []string{"artifact_desktop_darwin.go", "artifact_desktop_linux.go", "artifact_desktop_windows.go"} {
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "nativeRegisterShortcut" {
+				for _, p := range fn.Type.Params.List {
+					for _, n := range p.Names {
+						got = append(got, strings.TrimSuffix(n.Name, "erator"))
+					}
+				}
+			}
+		}
+		if len(got) < 3 || !slices.Equal(got[:3], want) {
+			t.Errorf("%s takes %v, not %v first", name, got, want)
+		}
+	}
 }
