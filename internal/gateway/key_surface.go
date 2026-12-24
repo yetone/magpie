@@ -34,7 +34,7 @@ var keyModelRoutes = map[string]bool{
 	"GET " + provider.RemoteCardsPath: true, "POST " + provider.RemoteRefreshPath: true,
 	"POST " + provider.RemoteCodexResetPath: true, "GET " + provider.RemoteAgentModelsPath: true, "POST " + AgentConfigPath: true,
 	"GET /v1/magpie/route": true, "GET " + provider.RemotePlanPath: true, "GET " + StatuslinePath: true, "POST " + StatuslinePath: true,
-	"GET /v1/magpie/trace": true, "GET " + routeSnapshotPath: true, "GET " + routeEventsPath: true,
+	"GET /v1/magpie/trace": true, "GET " + DoctorPath: true, "GET " + routeSnapshotPath: true, "GET " + routeEventsPath: true,
 	"GET " + ChatPagePath + "/models":                     true,
 	"POST " + ChatPagePath + "/anthropic/v1/messages":     true,
 	"POST " + ChatPagePath + "/anthropic/v1/files":        true,

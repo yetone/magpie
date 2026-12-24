@@ -40,6 +40,10 @@ func TestHeldDials(t *testing.T) {
 	}{
 		"a transport": {"vendor.invalid:80", func() error { return get(made) }},
 		"one with http.DefaultTransport's own dial": {"vendor.invalid:80", func() error { return get(cloned) }},
+		"Connect": {"vendor.invalid:80", func() error {
+			_, err := Connect(ctx, &url.URL{Scheme: "http", Host: "vendor.invalid"})
+			return err
+		}},
 		"no proxy": {"vendor.invalid:443", func() error { _, err := DialVia(ctx, nil, "vendor.invalid:443"); return err }},
 		"an HTTP proxy": {"proxy.invalid:8080", func() error {
 			_, err := DialVia(ctx, plain, "vendor.invalid:443")

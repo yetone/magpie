@@ -150,14 +150,6 @@ func routeText(r gateway.SessionRoute, now time.Time) string {
 		}
 		return strconv.Itoa(code)
 	}
-	when := func(t time.Time) string {
-		t = t.Local()
-		if t.Format(time.DateOnly) == now.Local().Format(time.DateOnly) {
-			return t.Format(time.TimeOnly)
-		}
-		return t.Format(time.DateTime)
-	}
-
 	fmt.Fprintf(&b, "%s\n", dots("route "+strconv.FormatInt(r.ID, 10), r.Time.Local().Format(time.DateTime), status(r.Done, r.Status), clean(r.Kind)))
 	row("asked", dots(clean(r.Asked), effort(r.AskedEffort), clean(r.AskedTier)))
 	sent := dots(clean(r.Model), effort(r.Effort), clean(r.Tier))
@@ -196,7 +188,7 @@ func routeText(r gateway.SessionRoute, now time.Time) string {
 		if x == nil || x.Until.IsZero() {
 			return ""
 		}
-		s := "resting until " + when(x.Until) + ", " + gateway.FailWords(clean(x.Why))
+		s := "resting until " + whenWords(x.Until, now) + ", " + gateway.FailWords(clean(x.Why))
 		if x.Model != "" {
 			s += " (" + clean(x.Model) + " alone)"
 		}
@@ -255,4 +247,14 @@ func routeText(r gateway.SessionRoute, now time.Time) string {
 	seats("order", r.Order, true)
 	seats("left out", r.Left, false)
 	return b.String()
+}
+
+// whenWords is t on this computer's clock, with its day unless that is
+// today.
+func whenWords(t, now time.Time) string {
+	t = t.Local()
+	if t.Format(time.DateOnly) == now.Local().Format(time.DateOnly) {
+		return t.Format(time.TimeOnly)
+	}
+	return t.Format(time.DateTime)
 }

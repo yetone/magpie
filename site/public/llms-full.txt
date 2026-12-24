@@ -8780,6 +8780,8 @@ An error from magpie’s gateway says what went wrong in its own words. This pag
 
 Every request is listed on magpie’s Routing page, with which provider and account it went to and how each try ended. Copy Report on a request copies what you need to ask for help.
 
+Not sure where the fault is? `magpie doctor` checks the gateway, each provider’s address, the accounts and keys, the models, the connected agents and the usage log, and says what doesn’t work and why. It changes nothing and asks no model. What it prints names no account, so you can paste it into a report.
+
 ## 401 and 403: a key or sign-in refused
 
 **From the vendor.** The provider turned down the key or sign-in magpie sent. magpie sets that key or account aside and tries the next one, so you see the error only when none is left. A sign-in that has run out says so, for example “the ChatGPT sign-in has expired — sign in again”.

@@ -309,6 +309,12 @@ var running = listRunning
 // no file was written since the last one. Zero when the files aren't
 // there.
 func (a *Agent) changedAt(files []string, reads func() string) time.Time {
+	return a.changedAtNoted(files, reads, true)
+}
+
+// changedAtNoted is changedAt; without note it writes nothing: a change
+// first seen is answered the same, and left for the next one to keep.
+func (a *Agent) changedAtNoted(files []string, reads func() string, note bool) time.Time {
 	var mod time.Time
 	for _, f := range files {
 		if st, err := os.Stat(f); err == nil && st.ModTime().After(mod) {
@@ -321,6 +327,11 @@ func (a *Agent) changedAt(files []string, reads func() string) time.Time {
 	sum := sha256.Sum256([]byte(reads()))
 	digest := hex.EncodeToString(sum[:8])
 	key := a.ID + ".started"
+	keep := func(v string) {
+		if note {
+			stash(map[string]string{key: v})
+		}
+	}
 	was, at, ok := strings.Cut(stashShared()[key], " ")
 	n, err := strconv.ParseInt(at, 10, 64)
 	if ok && err == nil && was == digest {
@@ -331,7 +342,7 @@ func (a *Agent) changedAt(files []string, reads func() string) time.Time {
 		for _, before := range a.readsBefore() {
 			old := sha256.Sum256([]byte(before()))
 			if was == hex.EncodeToString(old[:8]) {
-				stash(map[string]string{key: digest + " " + at})
+				keep(digest + " " + at)
 				return time.Unix(0, n)
 			}
 		}
@@ -341,7 +352,7 @@ func (a *Agent) changedAt(files []string, reads func() string) time.Time {
 	if ok && err == nil && !mod.After(time.Unix(0, n)) {
 		mod = time.Now()
 	}
-	stash(map[string]string{key: digest + " " + strconv.FormatInt(mod.UnixNano(), 10)})
+	keep(digest + " " + strconv.FormatInt(mod.UnixNano(), 10))
 	return mod
 }
 
@@ -381,7 +392,13 @@ type StaleCopy struct {
 // files, and isn't counted: the row's Restart restarts this home's daemon
 // alone, so one of another home stayed counted whatever was pressed
 // (#8190).
-func (a *Agent) StaleCopies() []StaleCopy {
+func (a *Agent) StaleCopies() []StaleCopy { return a.staleCopies(true) }
+
+// StaleCopiesSeen is StaleCopies without writing down a change first seen
+// now, for magpie doctor, which changes no file.
+func (a *Agent) StaleCopiesSeen() []StaleCopy { return a.staleCopies(false) }
+
+func (a *Agent) staleCopies(note bool) []StaleCopy {
 	pats, files, reads := a.startsWith()
 	// Windows lists its processes slowly and without their start: only
 	// the Codex daemon, as KeepCodexDaemonCurrent last found it
@@ -391,7 +408,7 @@ func (a *Agent) StaleCopies() []StaleCopy {
 	if len(pats) == 0 || a.WSL != "" || runtime.GOOS == "windows" {
 		return nil
 	}
-	changed := a.changedAt(files, reads)
+	changed := a.changedAtNoted(files, reads, note)
 	if changed.IsZero() {
 		return nil
 	}

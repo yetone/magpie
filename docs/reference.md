@@ -3702,6 +3702,38 @@ prints the app's alone, `-n N` its last N lines and `-f` follows it,
 across a rotation, until Ctrl+C. `magpie serve`, `magpie web` and the TUI
 write no `app.log`: their log is the terminal's, or the service's.
 
+`magpie doctor [--json] [--accounts] [--addr host:port]` says what of this
+computer's magpie doesn't work, and why (#10922). It writes no file, asks no
+model and reads no usage or model list again:
+
+- `gateway`: whether magpie answers there, its version, or what holds the port;
+- `reach`: whether each provider's address takes a connection, by the proxy a
+  request to it would take. The connection is closed before a request is put
+  on it. A provider whose requests its plugin or Claude Code makes is
+  `unknown`;
+- `accounts`: each provider's accounts and keys that are on, and for one that
+  can't serve now why and until when, by what magpie last read. One resting
+  or used up while another can serve is no problem;
+- `models`: every listed model and routing group, a problem when nobody is
+  left to serve it, its fallbacks included, and the members and picks that
+  lead nowhere any more;
+- `agents`: what the Agents page says of each connected agent: what keeps it
+  off what magpie set, or its copies still running on older models;
+- `effort`: a reasoning level a model is listed with and wouldn't be sent at,
+  worked out and not asked;
+- `usage`: whether `usage.jsonl` can be written, and what its disk has left;
+- `config`: a fingerprint of the setup, the same until the setup changes, so
+  two reports can be told apart. It says what it covers; a changed key, an
+  account's name or a sign-in doesn't change it.
+
+Each finding's `state` is `ok`, `problem` or `unknown`; what can't be told is
+`unknown` and never counted as fine. The exit code is 0 when nothing is
+wrong, 1 when something is, and 2 when the running magpie couldn't be asked.
+With no magpie running, that is the problem, and only the usage log is
+checked beside it. Accounts and keys are told by their id, and emails, phone
+numbers, keys, public IP addresses and your name in a path are masked, in
+`--json` as well; `--accounts` names them.
+
 A gateway key held to a budget, to some models or to some accounts is told
 none of this magpie's accounts (#1981): `/v1/magpie/quotas`,
 `/v1/magpie/quotas/history`, `/v1/magpie/quotas/cards`,

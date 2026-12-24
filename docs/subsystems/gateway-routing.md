@@ -1945,6 +1945,45 @@ settings are, and remembers nothing it masks. A held key gets no `order` or
 `left`. `TestRouteLookupTellsWhy`, `TestRouteLookupSaysWhyEachWasLeftOut`,
 `TestRouteFoundByItsIDAlone`, `TestRouteCmd`.
 
+`GET /v1/magpie/doctor` (`DoctorPath`) is what `magpie doctor`
+([`doctor_cli.go`](../../internal/cli/doctor_cli.go)) asks the magpie that
+serves, as only that one knows who is resting (#10922, Arobotmaster). It
+answers a program on this computer alone: no held key, and no browser, as each
+ask opens connections (`profileRefused`). Its answers carry
+`X-Magpie-Doctor` (`DoctorAnswered`); of one without it, an older magpie's or
+another program's, `magpie doctor` prints nothing, marks its checks `unknown`
+and says to restart magpie.
+[`doctor.go`](../../internal/gateway/doctor.go) weighs each account and key as
+routing would before a try (`doctorLook.seat`), and a model or group by the
+plans routing makes for it (`perKeyEvery`, `planGroupAs`, dry), so it has no
+rules of its own for who can serve. It reads what magpie holds: `Catalog()`,
+the kept quotas, the rests. A provider or model with nobody left is
+`problem`, one with somebody is `ok` whoever else rests, and what can't be
+told is `unknown`. The agents' findings are the Agents page's own
+(`agent.Doctor`, through `DoctorAgents`, since this package can't import that
+one). Reading an allowance may start a renewal in the background at most once
+a minute, as a request does.
+
+A provider's address is tried with `netproxy.Connect`
+([`connect.go`](../../internal/netproxy/connect.go)): the route a request
+would take, its proxy, failover group and certificate rules included, opened
+as far as TLS and closed before a byte of a request is written
+(`unsentConn`). `Provider.SendsTo` lists where a provider's requests go,
+and `OriginOf` is how one is told, without its login, path or query. Six are
+tried at once, 6s each and 25s in all. A plain `http://` address behind a
+proxy is `unknown`: only a request tells the proxy where to go. A failover
+group's member that takes no connection goes last for a while, as after any
+request.
+
+[`doctor_config.go`](../../internal/gateway/doctor_config.go) has the usage
+log's check and the setup's fingerprint, a hash of ids and settings with no
+key, account name or email in it, and the version beside it, not in it.
+Without `accounts=1` no account is named, and names and reasons go through
+`forReport`, as a request's do for `magpie route`. `TestDoctorSeatsAndModels`, `TestDoctorAsksNoVendor`,
+`TestDoctorNames`, `TestDoctorFingerprint`, `TestDoctorToldHereOnly`, and
+`TestDoctorCmd`, which compares every file of a sandbox home before and
+after.
+
 `GET /v1/magpie/plan?model=<group>` (`provider.RemotePlanPath`) tells a
 routing group as another magpie may see it, for the Routing stage to hang
 under a member that is this magpie's group (enocxzlw on X again: the stage
@@ -3364,6 +3403,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
 | `GET /v1/magpie/quotas/history?days=&provider=&user=` | what was left of each window over time (45 days at most) |
 | `GET /v1/magpie/route?id=[&at=][&redact=1]` | one route by its id: its tries, `order`, `left`, rests and times, for the Routing page of the magpie that sent it (Remote magpie APIs, above) and `magpie route`; `redact=1` with no names or secrets; a held key only its own, with no account |
+| `GET /v1/magpie/doctor[?accounts=1]` | what of this magpie doesn't work, and why, for `magpie doctor` (above); this computer alone, refused to a held key and to a browser |
 | `GET /v1/magpie/plan?model=` | a routing group's members, routing and how many accounts or keys serve each, never whose, for another magpie's Routing stage (Remote magpie APIs, above); refused to a held key |
 | `GET /v1/magpie/limit` | the key's limits and its issuer's (`limited`, `limit`, `limits`, `issuerLimits`), its `expires`; a held key's `heldTo`, `models`, `quotas` and `quotaProviders`; `full` for a caller that may use all of magpie |
 | `GET`/`POST /v1/magpie/statusline[?format=json]` | Claude Code's status line, as text or JSON, of the cards `scopeQuotas` tells the key |

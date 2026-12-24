@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // A repository is downloaded and unpacked in the library's own folder, on
@@ -21,7 +23,7 @@ import (
 func downloadsDir() string { return filepath.Join(Dir(), ".downloads") }
 
 // freeSpace is how many bytes dir's disk has free; a variable for tests.
-var freeSpace = diskFree
+var freeSpace = appdir.DiskFree
 
 // createFile makes the file p of a download for writing, emptied; a
 // variable for tests, which run out of space there.

@@ -51,7 +51,7 @@ var readOnlyRefused = []string{
 	"POST " + provider.RemoteCodexResetPath,
 	// an update another magpie asks for, or pushes
 	"POST " + provider.RemoteUpdatePath, "GET " + update.PushPath, "POST " + update.PushPath,
-	"GET /v1/magpie/route", "GET /v1/magpie/plan", "GET /v1/magpie/trace",
+	"GET /v1/magpie/route", "GET /v1/magpie/plan", "GET /v1/magpie/trace", "GET " + DoctorPath,
 	"GET " + ClaudeRunsPath, "GET " + HeapPath, "GET " + CPUPath, "GET " + GoroutinesPath,
 	"POST " + RestartPath,
 	AdminPath, "POST " + KeysPath, "GET " + KeysPath, "DELETE " + KeysPath + "/{id}", "POST " + OIDCKeysPath,

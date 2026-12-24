@@ -69,6 +69,8 @@ func helpFor(args []string) string {
 		return quotaUsage
 	case "route":
 		return routeUsage
+	case "doctor":
+		return doctorUsage
 	case "statusline":
 		return statuslineUsage
 	case "status":
