@@ -511,9 +511,11 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   Claude Code makes holds what the caller sent, and nothing is added to
   it. The first message, a later one and words queued beside tool results
   (`subscriptionRun.queue`) all pass through `callerWords`, for every
-  caller alike, one on this computer or not. A `-p` run has the words as
-  the caller wrote them, but for the name of one of Claude Code's agents
-  (`asks`): a rule in its settings sees to the rest (`textOnlyRule`), from
+  caller alike, one on this computer or not. They are judged as Claude
+  Code reads them, composed (NFC) and without what shows as nothing
+  (`TestCallerWordsAsComposed`). A `-p` run has the words as the caller
+  wrote them, but for the name of one of Claude Code's agents (`asks`): a
+  rule in its settings sees to the rest (`textOnlyRule`), from
   the oldest Claude Code it was measured on (`textRuleFrom`); an older
   one, one in WSL and one of unknown version have all of `callerWords`.
   The interactive mode can't have the rule, which would refuse the images

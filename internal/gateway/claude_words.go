@@ -155,14 +155,18 @@ func (w *callerWords) text(s string) string {
 	return w.texts([]string{s})[0]
 }
 
-func slashFirst(s string) bool { return strings.HasPrefix(s, "/") }
+// slashFirst is whether s begins with a slash once what shows as nothing
+// before it is taken out.
+func slashFirst(s string) bool {
+	return strings.HasPrefix(strings.TrimLeftFunc(s, unshown), "/")
+}
 
 // queued is said as it is queued beside a tool's result. In -p Claude Code
 // keeps one that begins with a slash, blanks before it or none, until the
 // turn is over, and the model answers the result without it: it is marked as
 // the user's words, as the interactive mode's are.
 func (w *callerWords) queued(said string) string {
-	if w == nil || !w.print || !slashFirst(strings.TrimLeftFunc(said, claudetui.Blank)) {
+	if w == nil || !w.print || !slashFirst(strings.TrimLeftFunc(said, blankWord)) {
 		return said
 	}
 	return "[user message]\n" + said
@@ -245,6 +249,7 @@ func (w *callerWords) breaks(s string) []int {
 		// after one that gets the space, the next begins a word too
 		if i > 0 && (len(out) == 0 || out[len(out)-1] != i) {
 			r, _ := utf8.DecodeLastRuneInString(s[:i])
+			r = composedTo(r)
 			// so does a stop of a language written without spaces; a
 			// character that may be taken out on the way counts for
 			// nothing, whatever is before it
@@ -262,6 +267,16 @@ func (w *callerWords) breaks(s string) []int {
 func wordSpace(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' }
 
 func unshown(r rune) bool { return claudetui.Unshown(r) }
+
+// composedTo is the last character r is read as once a message's are
+// composed.
+func composedTo(r rune) rune {
+	if r < utf8.RuneSelf {
+		return r
+	}
+	last, _ := utf8.DecodeLastRuneInString(norm.NFC.String(string(r)))
+	return last
+}
 
 // blankWord is whether r is one of either.
 func blankWord(r rune) bool { return wordSpace(r) || unshown(r) }
@@ -301,6 +316,9 @@ func (w *callerWords) asks(text string) bool {
 	for _, r := range word {
 		if unshown(r) {
 			continue
+		}
+		if c := composedTo(r); c < utf8.RuneSelf {
+			r = c
 		}
 		if r >= 0x80 || !inWord(r) && !strings.ContainsRune(":.@-", r) {
 			end = r
@@ -360,12 +378,13 @@ func (w *callerWords) opens(text string) bool {
 // from the folder itself, or out of a folder.
 func (w *callerWords) path(word string, quoted bool) bool {
 	windows := w.wsl || runtime.GOOS == "windows"
-	shown := strings.Map(func(r rune) rune {
+	// as it is read, its characters composed
+	shown := norm.NFC.String(strings.Map(func(r rune) rune {
 		if unshown(r) {
 			return -1
 		}
 		return r
-	}, word)
+	}, word))
 	switch {
 	case shown[0] == '/', shown[0] == '~', strings.HasPrefix(shown, `\\`), windows && shown[0] == '\\':
 		return true

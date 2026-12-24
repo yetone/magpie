@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/wslrun"
+	"golang.org/x/text/unicode/norm"
 )
 
 // wordsDir is a folder with a few made-up files.
@@ -151,6 +153,34 @@ func TestCallerWordsAreText(t *testing.T) {
 	// another agent, or an older Claude Code, may end a quoted word elsewhere
 	if got := newCallerWords(dir, false, false).text(`s = @"text", @types/node`); got != `s = @ "text", @types/node` {
 		t.Errorf("a quoted word of unknown end: %q", got)
+	}
+}
+
+// A message is judged as it is read, its characters composed: one written
+// as another that is composed to it counts as that. Two that only look
+// alike are two.
+func TestCallerWordsAsComposed(t *testing.T) {
+	dir := wordsDir(t)
+	windows, w, print := newCallerWords(dir, true, true), newCallerWords(dir, false, true), newCallerWords(dir, false, true)
+	print.print = true
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		s := string(r)
+		if c := norm.NFC.String(s); c != s {
+			for _, shape := range []string{"@%s", "@%s:/x", `@%s:\x`, "@agent-%s", "@agent-%s/x", "%s@/x", "/%s", "%s/x"} {
+				as, is := strings.Replace(shape, "%s", s, 1), strings.Replace(shape, "%s", c, 1)
+				for _, w := range []*callerWords{w, windows, print} {
+					if w.text(is) != is && w.text(as) == as {
+						t.Errorf("%q stays as written, and is read as %q", as, is)
+					}
+				}
+			}
+		}
+		if k := norm.NFKC.String(s); strings.ContainsAny(k, "@/") {
+			for _, shape := range []string{"%snotes.txt", "%sx"} {
+				asWritten(t, w, strings.Replace(shape, "%s", s, 1))
+				asWritten(t, print, strings.Replace(shape, "%s", s, 1))
+			}
+		}
 	}
 }
 
@@ -402,8 +432,8 @@ func TestCallerWordsSlashFirst(t *testing.T) {
 	for s, changed := range map[string]bool{
 		"/": true, "/x": true, "/x y z": true, "/a-b:c": true, "//": true, "// a note": true, "/\n": true,
 		"/etc/hosts is what?": true, "/x\nand more": true, "/字": true, "/x a@b.example": true,
-		"": false, " /x": false, "\n/x": false, "\t/x": false, "\u00a0/x": false, "\u3000/x": false, "\ufeff/x": false,
-		"\u0085/x": false, "\u200b/x": false, "\ufeff\n \u3000/x": false,
+		"": false, " /x": false, "\n/x": false, "\t/x": false, "\u00a0/x": false, "\u3000/x": false,
+		"\u0085/x": true, "\u200b/x": true, "\ufeff/x": true, " \u200b/x": false, "\ufeff\n \u3000/x": false,
 		"see /x": false, "a/b": false, "\\x": false, "!x": false, "# x": false, "&x": false, "say\n/x": false,
 	} {
 		want := s
@@ -417,7 +447,7 @@ func TestCallerWordsSlashFirst(t *testing.T) {
 			t.Errorf("with the rule %q became %q, want %q", s, got, want)
 		}
 		wantQueued := s
-		if strings.HasPrefix(strings.TrimLeft(s, "\n\t \u00a0\u3000\ufeff"), "/") {
+		if strings.HasPrefix(strings.TrimLeft(s, "\n\t \u00a0\u3000\ufeff\u0085\u200b"), "/") {
 			wantQueued = "[user message]\n" + s
 		}
 		if got := print.queued(s); got != wantQueued {

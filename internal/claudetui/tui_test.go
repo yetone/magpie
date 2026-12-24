@@ -1733,6 +1733,29 @@ func TestPasteable(t *testing.T) {
 				t.Errorf("pasteable(%q) = %q", before+"x /y", got)
 			}
 		}
+		// in the middle of a word it is read without
+		in := "ex" + string(r) + "it"
+		if got := pasteable(in); Unshown(r) && got != userMark+in || !Unshown(r) && got != in {
+			t.Errorf("pasteable(%q) = %q", in, got)
+		}
+		if Unshown(r) && !heldBare(in) {
+			t.Errorf("%q isn't held", in)
+		}
+	}
+	// a message is judged as it is once its characters are composed, and
+	// no two that only look alike are taken for one
+	marked := func(s string) bool { return strings.HasPrefix(pasteable(s), userMark) }
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		s := string(r)
+		c, k := norm.NFC.String(s), norm.NFKC.String(s)
+		for _, rest := range []string{"x", "x /y", ""} {
+			if c != s && marked(s+rest) != marked(c+rest) {
+				t.Errorf("%q is judged otherwise than %q", s+rest, c+rest)
+			}
+			if k != c && !unread(r) && marked(s+rest) {
+				t.Errorf("%q is taken for %q", s+rest, k+rest)
+			}
+		}
 	}
 	for _, c := range []struct {
 		in   string

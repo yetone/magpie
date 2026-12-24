@@ -1259,7 +1259,7 @@ func pasteable(text string) string {
 	// shows as nothing round it is no hold either: the message is read
 	// without it, and has it after the mark.
 	t := strings.TrimFunc(text, unread)
-	if t != "" && strings.ContainsRune("/!#&", rune(t[0])) || slices.Contains(exitWords, t) {
+	if t != "" && strings.ContainsRune("/!#&", rune(t[0])) || slices.Contains(exitWords, asRead(t)) {
 		text = userMark + strings.TrimLeft(text, " \t\n")
 	}
 	return text
@@ -1329,7 +1329,7 @@ var exitWords = []string{"exit", "quit", ":q", ":q!", ":wq", ":wq!"}
 // Such a message is pasted without its format characters (noFormat).
 func heldBare(text string) bool {
 	t := strings.TrimFunc(strings.Map(noFormat, pasteClean(text)), unread)
-	return t != "" && (t[0] == '/' || t[0] == '!') || slices.Contains(exitWords, t)
+	return t != "" && (t[0] == '/' || t[0] == '!') || slices.Contains(exitWords, asRead(t))
 }
 
 // noFormat drops a format character (Unicode Cf: zero-width ones, the
@@ -2018,12 +2018,24 @@ func seenTail(text, tail string) (seen string, asWritten bool) {
 }
 
 // seenForm is what is seen of text whichever way it was written, for
-// looking for it on a screen: its letters composed, without what shows as
-// nothing (Unshown) or white space, which a row's end can take the place of.
-// Only for comparing: what Claude Code is given is the text as written.
+// looking for it on a screen: asRead without white space, which a row's end
+// can take the place of.
 func seenForm(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unread(r) || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, composed(text))
+}
+
+// asRead is text as Claude Code may read it once it has composed it and
+// left out what shows as nothing: its letters composed, and nothing that is
+// Unshown. Only for judging and comparing: what Claude Code is given is the
+// text as written.
+func asRead(text string) string {
+	return strings.Map(func(r rune) rune {
+		if Unshown(r) {
 			return -1
 		}
 		return r
