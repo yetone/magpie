@@ -289,6 +289,9 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.heldBack, _ = r.Context().Value(realtimeHeldBack{}).(*atomic.Bool)
 	sess.done = func(status int, u Usage) { recordRealtime(r, c, asked, status, u) }
+	if !keyLevels(r.Context()).Open() {
+		sess.levels = func(b []byte) []byte { return s.realtimeWithinKeyLevels(r.Context(), b, c.p, c.model) }
+	}
 	if allowed := keyHeldAt(r, c.p); allowed != nil {
 		sess.hold = &realtimeHold{key: access.Caller(r.Context()).KeyName, to: c.p.ID, upstream: c.p.OwnModelID(c.model), allowed: allowed}
 	}
@@ -627,6 +630,9 @@ type realtimeSession struct {
 	asked string // the model the client named
 	mask  *realtimeMask
 	hold  *realtimeHold // for a gateway key held to some models
+	// levels is a client's frame within the thinking levels of its key; nil
+	// for one held to none
+	levels func([]byte) []byte
 	// done takes a response's usage as it ends; nil for a session whose
 	// usage isn't counted
 	done func(status int, u Usage)
@@ -818,8 +824,8 @@ type realtimeUnsent struct{ err error }
 
 func (u realtimeUnsent) Error() string { return u.err.Error() }
 
-// copy passes from's frames to to, holding a client's to its key's models,
-// masking it and counting the vendor's usage, until from ends or to takes
+// copy passes from's frames to to, holding a client's to its key's models
+// and thinking levels, masking it and counting the vendor's usage, until from ends or to takes
 // no more (realtimeUnsent).
 func (rs *realtimeSession) copy(ctx context.Context, from, to *websocket.Conn, fromClient bool) error {
 	for {
@@ -831,6 +837,9 @@ func (rs *realtimeSession) copy(ctx context.Context, from, to *websocket.Conn, f
 			if b, err = rs.hold.out(typ, b); err != nil {
 				return realtimeHeld{err}
 			}
+		}
+		if fromClient && rs.levels != nil {
+			b = rs.levels(b)
 		}
 		if typ == websocket.MessageText {
 			kind := topGet(b, "type").String()

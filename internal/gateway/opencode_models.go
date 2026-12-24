@@ -1,8 +1,14 @@
 package gateway
 
 import (
+	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 
+	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -52,16 +58,60 @@ func openCodeModels(w http.ResponseWriter, r *http.Request, two bool) {
 		}
 	}
 	shown, _ := provider.CatalogFor(agent)
-	may := map[string]bool{}
+	may := map[string][]string{} // each model the key may use, and its levels
 	for _, e := range keyListed(r, shown, provider.ModelOff(agent)) {
-		may[e.ID] = true
+		may[e.ID] = e.Efforts
 	}
+	held := !access.Caller(r.Context()).Efforts.Open()
 	out := make([]OpenCodeModel, 0, len(list))
 	for _, m := range list {
-		if may[m.ID] {
-			out = append(out, m)
+		levels, ok := may[m.ID]
+		if !ok {
+			continue
 		}
+		if held {
+			m.Entry = openCodeAtLevels(m.Entry, levels)
+		}
+		out = append(out, m)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]any{"models": out})
+}
+
+// openCodeAtLevels is entry without the variants of the levels its caller's
+// key may not use (key_levels_routes.go): OpenCode 1 has them by name in an
+// object, OpenCode 2 in a list of ids, and one that asks for priority
+// processing too is a level's name with -fast after it. A variant named by no
+// level stays.
+func openCodeAtLevels(entry any, levels []string) any {
+	b, err := json.Marshal(entry)
+	if err != nil {
+		return entry
+	}
+	vs := gjson.GetBytes(b, "variants")
+	may := func(name string) bool {
+		level := strings.TrimSuffix(name, "-fast")
+		return !slices.Contains(catalog.EffortRank, level) || slices.Contains(levels, level)
+	}
+	var kept []string
+	open, shut := "[", "]"
+	switch {
+	case vs.IsArray():
+		for _, v := range vs.Array() {
+			if may(v.Get("id").String()) {
+				kept = append(kept, v.Raw)
+			}
+		}
+	case vs.IsObject():
+		open, shut = "{", "}"
+		vs.ForEach(func(k, v gjson.Result) bool {
+			if may(k.String()) {
+				kept = append(kept, k.Raw+":"+v.Raw)
+			}
+			return true
+		})
+	default:
+		return entry
+	}
+	return json.RawMessage(string(b[:vs.Index]) + open + strings.Join(kept, ",") + shut + string(b[vs.Index+len(vs.Raw):]))
 }

@@ -58,7 +58,7 @@ func TestCodexModelsAgentsV1(t *testing.T) {
 		t.Fatalf("ETag %q → %q", tagOff, tagOn)
 	}
 	h := http.Header{"X-Models-Etag": {`W/"up"`}}
-	modelsEtag(h)
+	modelsEtag(t.Context(), h)
 	if h.Get("X-Models-Etag") != tagOn {
 		t.Fatalf("X-Models-Etag %q, list %q", h.Get("X-Models-Etag"), tagOn)
 	}

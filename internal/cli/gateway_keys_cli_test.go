@@ -821,6 +821,40 @@ func TestGatewayKeyTierCLI(t *testing.T) {
 	}
 }
 
+// Yi_timeL on X: `gateway-key levels <id> [<lowest> <highest> | any]` shows
+// or sets the range of thinking levels a key's requests are sent at.
+func TestGatewayKeyLevelsCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Team"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	for _, c := range []struct{ set, want string }{{"", "any"}, {"low high", "low to high"}, {"any medium", "up to medium"}, {"high any", "high and above"}, {"any", "any"}, {"high high", "high"}, {"", "high"}} {
+		if got, err := call(append([]string{"levels", id}, strings.Fields(c.set)...)...); err != nil || got != "Team: thinking levels "+c.want+"\n" {
+			t.Fatalf("%q: %q %v", c.set, got, err)
+		}
+	}
+	for _, args := range [][]string{{"levels"}, {"levels", id, "low"}, {"levels", id, "--help"}, {"levels", id, "low", "turbo"}, {"levels", id, "high", "low"}, {"levels", id, "low", "high", "x"}, {"levels", "missing", "low", "high"}, {"levels", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if keys, _ = access.List(); keys[0].EffortMin != "high" || keys[0].EffortMax != "high" {
+		t.Fatalf("a refused call changed it: %q to %q", keys[0].EffortMin, keys[0].EffortMax)
+	}
+}
+
 // y0ngb1n on X: `gateway-key redact <id> [follow|on|off]` shows or sets
 // whether Settings › Privacy & Security's masking applies to a key's requests.
 func TestGatewayKeyRedactCLI(t *testing.T) {

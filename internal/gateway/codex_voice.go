@@ -222,6 +222,11 @@ func (s *Server) codexVoice(w http.ResponseWriter, r *http.Request) {
 	defer up.CloseNow()
 	up.SetReadLimit(realtimeReadLimit)
 	sess := &realtimeSession{to: call.Provider, host: provider.HostOf(codexAPIBase), mask: mask}
+	if !keyLevels(r.Context()).Open() {
+		sess.levels = func(b []byte) []byte {
+			return s.realtimeWithinKeyLevels(r.Context(), b, provider.Provider{ID: "codex"}, "")
+		}
+	}
 	status, why := s.relayRealtime(ctx, w, r, up, sess)
 	if status == 0 {
 		return

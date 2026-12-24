@@ -2581,6 +2581,43 @@ that honours no service tier is sent none, and Anthropic-protocol requests
 `TestKeyTieredChat`, `TestKeyServiceTier` in `internal/access`,
 `TestGatewayKeyTierCLI`, `gateway-key-tier.test.cjs`.
 
+A key's `EffortMin` and `EffortMax` (Yi_timeL on X; `access.Key`, set
+together by the `efforts-key` action or `magpie gateway-key levels <id>
+[<lowest> <highest> | any]`; "" is an open end) are the lowest and highest
+thinking level its requests may use. None is refused for its level: one
+above the range goes at the range's highest, one below it, thinking off
+among those, at its lowest, and where the model has no level inside the
+range, at its nearest under the highest, else its own lowest
+(`catalog.EffortRange`). A request that names no level is given the highest
+only where the model is known to think above it unasked (`unaskedLevel`; a
+group on another magpie isn't known here, and is held there if that
+magpie's key is). A token budget is a level too: it is lowered to, or raised
+to, the budget of the level it goes as (`levelBudgetOf`). "off" can't be a
+highest, and a lowest above the highest isn't saved.
+
+A level can come from the client, a group, a rule, a member's own level, an
+alias, the model's name or a provider's extra body, so it is held where the
+request leaves: `withinKeyLevels` on each try in the client's own API
+(`serve`), once whatever picks a level has, and `toppedForKey` on the body as
+it goes on the wire (`forwardOnce`), which only lowers. What goes another way
+is held where it is sent: Codex's own requests to OpenAI, their websocket and
+unary compaction among them (`codexWithinKeyLevels`, over the level's value
+alone), its search (`namedWithinKeyLevels`), `count_tokens`, a request a
+plugin takes as sent, a vendor's own API (`native.go`), Realtime and Codex's
+voice, and a relay's id with the level written in it (`sentIDFor`). A call
+magpie makes for the request on a model of its own settings (a title, a
+search, an image read, the decision model) is held to the highest alone. An
+issued key is held to its issuer's range too, and the keys of a group share
+one. The levels a key's lists offer are those inside its range:
+`/v1/models`, Codex's catalog and OpenCode's variants, and the lists' ETags
+change with it (`levelsTag`). Usage shows the level asked beside the one
+sent, as wherever they differ. Without the setting a request isn't read for
+it, and goes byte for byte as before. Code: `key_levels.go`,
+`key_levels_routes.go`, `internal/codexcat/within.go`. Tests:
+`key_levels_test.go` and `key_levels_routes_test.go`, one for each way out;
+`TestEffortRange*` in `internal/catalog`, `TestKeyEfforts*` in
+`internal/access`, `TestGatewayKeyLevelsCLI`, `TestAdminAPIKeyLevels`.
+
 A key's `Routing` (justforlxz on X; `access.Key`, set by the `routing-key`
 action, the key row's routing badge or `magpie gateway-key routing <id>
 follow|smart|order|drain|pace-drain|rotate|usage|pace|weight|free|fast|cheap|expiring|free-cheap|fit|<plugin>/<name>`; stored as

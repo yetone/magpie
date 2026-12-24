@@ -400,6 +400,7 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	// the path after the provider, as the caller escaped it
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), NativePath)
 	_, raw, _ := strings.Cut(rest, "/")
+	raw = nativePathWithinKeyLevels(r.Context(), p, raw)
 	at, err := nativeTarget(base, raw, nativeQuery(r.URL.RawQuery))
 	if err != nil {
 		refuse(http.StatusBadRequest, err.Error())
@@ -429,6 +430,11 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		if msg, off := modelOff(p, call.Model, p.ID+"/"+call.Model); call.Model != "" && off {
 			refuse(http.StatusForbidden, msg)
 			return
+		}
+		// at a thinking level the calling key may use, where the body says
+		// one in words magpie reads (key_levels_routes.go)
+		if len(trimmed) > 0 && trimmed[0] == '{' {
+			body, call.Model = s.nativeWithinKeyLevels(r.Context(), p, raw, call.Model, body)
 		}
 		var hits maskHits
 		if redactionWantedFor(r.Context()) && !p.SkipsRedaction() {

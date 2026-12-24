@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -780,8 +781,11 @@ func (s *Server) askWaited(ctx context.Context) classifier {
 		}
 		defer noteWait(ctx, "decision model")()
 		// and masked as the request is: a key's or agent's own masking
-		// holds for what its classifier is told of its message too
-		who := access.Identity{Accounts: caller.Accounts, Group: caller.Group, Redact: access.Caller(ctx).Redact}
+		// holds for what its classifier is told of its message too.
+		// So does the highest thinking level a key may use; its lowest is
+		// about the turn, not about how hard to weigh it (keyLevels)
+		who := access.Identity{Accounts: caller.Accounts, Group: caller.Group, Redact: access.Caller(ctx).Redact,
+			Efforts: catalog.EffortRange{Max: access.Caller(ctx).Efforts.Max}}
 		who = who.HeldToAgent(agent, own).HeldToGroup(held.Group, held.Accounts).AsJudged()
 		if askerElsewhere(ctx) {
 			// what it is told is the message of an agent that isn't
@@ -992,7 +996,7 @@ func (s *Server) askChat(wait time.Duration, spare bool, held access.Identity, m
 	// its temperature 0 is magpie's, left out where the model refuses it
 	// (zyh6036 on X)
 	r = r.WithContext(forElsewhere(OwnSampling(r.Context()), held))
-	if len(held.Accounts) > 0 || held.Redact != "" || held.Judged() {
+	if len(held.Accounts) > 0 || held.Redact != "" || held.Judged() || !held.Efforts.Open() {
 		r = r.WithContext(access.WithIdentity(r.Context(), held))
 	}
 	if spare {

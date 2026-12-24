@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/provider"
@@ -250,6 +251,13 @@ type Key struct {
 	// X): settings.CodexTierStandard for none, "priority" (Codex's Fast)
 	// or "ultrafast"; "" follows the request.
 	ServiceTier string `json:"serviceTier,omitempty"`
+	// EffortMin and EffortMax are the lowest and the highest thinking
+	// level the key's requests may use (Yi_timeL on X), levels of
+	// catalog.EffortRank, "" for no such end: a request asking above goes
+	// at the highest and one asking below, or thinking off, at the lowest
+	// (catalog.EffortRange); none is refused for it.
+	EffortMin string `json:"effortMin,omitempty"`
+	EffortMax string `json:"effortMax,omitempty"`
 	// Redact is whether Settings › Privacy & Security's masking applies to the key's
 	// requests (y0ngb1n on X): "" follows the setting, RedactOn masks them
 	// even where the setting masks nothing, RedactOff sends them as they
@@ -411,6 +419,9 @@ type Identity struct {
 	SkydiveMinutes int
 	// ServiceTier is Key.ServiceTier.
 	ServiceTier string
+	// Efforts are the thinking levels its requests may use (Key.EffortMin
+	// and EffortMax), inside its issuer's.
+	Efforts catalog.EffortRange
 	// Redact is Key.Redact; an issued key is held on by its issuer's on.
 	Redact string
 	// Routing is Key.Routing; an issued key that sets none follows its
@@ -665,6 +676,10 @@ type Change struct {
 	// ServiceTier is what "tier-key" sets (Key.ServiceTier), "" to follow
 	// the request.
 	ServiceTier string `json:"serviceTier,omitempty"`
+	// EffortMin and EffortMax are what "efforts-key" sets together
+	// (Key.EffortMin): "" or any for no such end.
+	EffortMin string `json:"effortMin,omitempty"`
+	EffortMax string `json:"effortMax,omitempty"`
 	// Redact is what "redact-key" sets (Key.Redact): "", "on" or "off".
 	Redact string `json:"redact,omitempty"`
 	// Routing is what "routing-key" sets (Key.Routing), "" to follow the
@@ -897,6 +912,12 @@ func Update(action string, in Change) (string, error) {
 				return "", err
 			}
 			keys[i].ServiceTier = tier
+		case "efforts-key":
+			r, err := catalog.CleanEffortRange(in.EffortMin, in.EffortMax)
+			if err != nil {
+				return "", err
+			}
+			keys[i].EffortMin, keys[i].EffortMax = r.Min, r.Max
 		case "routing-key":
 			routing, err := CleanRouting(in.Routing)
 			if err != nil {
@@ -1033,7 +1054,7 @@ func Update(action string, in Change) (string, error) {
 		if groupShared[action] {
 			shareGroup(keys, i, Now().Round(0))
 		}
-		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "skydive-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
+		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "skydive-key" && action != "tier-key" && action != "efforts-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}

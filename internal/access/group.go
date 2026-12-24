@@ -23,7 +23,8 @@ const MaxGroupName = 60
 var groupShared = map[string]bool{
 	"limit-key": true, "models-key": true, "aliases-key": true, "accounts-key": true,
 	"mcp-key": true, "quotas-key": true, "kinds-key": true, "concurrency-key": true,
-	"sessions-key": true, "skydive-key": true, "tier-key": true, "routing-key": true, "redact-key": true,
+	"sessions-key": true, "skydive-key": true, "tier-key": true, "efforts-key": true,
+	"routing-key": true, "redact-key": true,
 }
 
 // GroupShared says whether action's setting is shared by the keys of a
@@ -103,6 +104,7 @@ func shareGroup(keys []Key, from int, now time.Time) {
 		k.MaxSessions = src.MaxSessions
 		k.SkydiveMinutes = src.SkydiveMinutes
 		k.ServiceTier = src.ServiceTier
+		k.EffortMin, k.EffortMax = src.EffortMin, src.EffortMax
 		k.Redact = src.Redact
 		k.Routing = src.Routing
 	}

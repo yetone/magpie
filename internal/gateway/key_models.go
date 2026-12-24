@@ -543,7 +543,7 @@ func keyListed(r *http.Request, shown []provider.Entry, off func(string) bool) [
 	if kept := provider.KeptFrom(heldAs(r)); kept != nil {
 		shown = slices.DeleteFunc(slices.Clone(shown), kept)
 	}
-	return shown
+	return keyLevelsListed(r, shown)
 }
 
 // notesUntold is shown without the user's notes on their routing groups
