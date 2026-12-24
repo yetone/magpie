@@ -3665,6 +3665,7 @@ The lines you can see about intent:
 | Turn N begins and rule R matches — asks for “B” — so M goes first … | The rule that won, and the model put first. |
 | Rule R matches, but M has no account or key that can take this request, so the group’s order stands. | No account or key for the rule’s model can take this request. |
 | Rule R (…) sent turn N to M as it began; the turn stays there. | A tool round within the turn, held on its decision. |
+| No rule matched as turn N began, so the rules wait for the next one. | A tool round within a turn no rule matched as it began. |
 | This turn began before magpie saw it, so the rules wait for the next one. | See *Waits* above. |
 
 The classifier’s own calls appear in Usage under the agent *magpie*, with their tokens and cost, so you can see what classifying costs.

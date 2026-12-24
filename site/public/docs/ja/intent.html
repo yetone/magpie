@@ -296,6 +296,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <tr><td>Turn N begins and rule R matches — asks for “B” — so M goes first …</td><td>採用されたルールと、先頭になったモデルです。</td></tr>
       <tr><td>Rule R matches, but M has no account or key that can take this request, so the group’s order stands.</td><td>ルールのモデルには、このリクエストを処理できるアカウントやキーがありません。</td></tr>
       <tr><td>Rule R (…) sent turn N to M as it began; the turn stays there.</td><td>ターン内のツールのやり取りで、ターン開始時の判断に従っています。</td></tr>
+      <tr><td>No rule matched as turn N began, so the rules wait for the next one.</td><td>ターン内のツールのやり取りで、ターン開始時に一致するルールがありませんでした。</td></tr>
       <tr><td>This turn began before magpie saw it, so the rules wait for the next one.</td><td>上の<em>待機</em>を参照してください。</td></tr>
     </table></div>
     <p>判定モデル自身の呼び出しは <span class="ui">Usage</span> にエージェント <em>magpie</em> として、トークン数と費用付きで記録されるので、判定にかかる費用を確認できます。</p>

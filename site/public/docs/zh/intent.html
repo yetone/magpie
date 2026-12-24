@@ -296,6 +296,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <tr><td>第 N 轮开始，命中规则 R（意图是“B”），所以 M 排第一 …</td><td>生效的规则，以及被排到第一的模型</td></tr>
       <tr><td>规则 R 命中，但 M 没有能接这次请求的账号或 Key，按组原本的顺序路由。</td><td>规则指定的模型没有能接这次请求的账号或 Key</td></tr>
       <tr><td>第 N 轮开始时命中规则 R（…），发给了 M；这一轮一直留在那里。</td><td>这一轮里的工具往返请求，沿用开始时的决定</td></tr>
+      <tr><td>第 N 轮开始时没有命中规则，本轮不再判断。</td><td>这一轮里的工具往返请求，开始时没有命中规则</td></tr>
       <tr><td>这一轮在 magpie 看到之前就已开始，规则等下一轮再判断。</td><td>见上文「等待下一轮」</td></tr>
     </table></div>
     <p>意图判断模型自己的调用，在<span class="ui">用量</span>页里记在 Agent <em>magpie</em> 名下，带 token 数和费用，判断意图花了多少一看便知。</p>

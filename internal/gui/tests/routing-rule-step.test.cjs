@@ -10,8 +10,9 @@
 // rule's model when its tool rounds change files with nothing failing and
 // the rest of it costs less there, and the page says that too, with what
 // staying and moving were reckoned to cost. A turn its rule moves off a
-// warm cache for what it asks says what leaving the cache cost. In every
-// language, and at a phone's width.
+// warm cache for what it asks says what leaving the cache cost. The later
+// requests of a turn no rule matched say that it was so as the turn began.
+// In every language, and at a phone's width.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -37,8 +38,8 @@ const groups = () => ({
   pools: [],
 });
 const now = Date.now();
-const A = { id: "a", provider: "a", name: "A", kind: "key", model: "strong", known: true };
-const B = { id: "b", provider: "b", name: "B", kind: "key", model: "light", known: true };
+const A = { id: "a", provider: "a", name: "A", kind: "key", model: "strong", known: true, used: 41 };
+const B = { id: "b", provider: "b", name: "B", kind: "key", model: "light", known: true, used: 12 };
 const base = (first, aff) => ({
   id: 7, seq: 7, time: new Date(now - 2000).toISOString(), agent: "claude", provider: first.id, done: true, status: 200, ms: 900, tokens: 48000,
   order: first === A ? [A, B] : [B, A],
@@ -68,6 +69,9 @@ const routes = {
   switch: () => ({ ...base(A, { why: "rule", last: "b" }), model: "smart", group: smart,
     rule: { n: 1, use: "a/strong", when: [`intent "${HARD}"`], turn: 3, tokens: 48000, classified: { ...classified, intent: HARD, after: EASY },
       switch: { steps: 2, stay: 0.05, move: 0.285, from: "b/light" } } }),
+  // a later request of a turn that no rule matched as it began: it said
+  // nothing, beside a model none of the rules had picked
+  unmatched: () => ({ ...base(A, { why: "turn", last: "a" }), model: "smart", group: smart, rule: { turn: 3, tokens: 48000, held: true } }),
   // a hard turn moved down the rules: files changed with nothing failing
   down: () => ({ ...base(B, { why: "rule", last: "a" }), model: "smart", group: smart, rule: downRule(false) }),
   // a later request of the turn, held where the move down put it
@@ -194,6 +198,26 @@ const words = {
     ],
     "de": [
       "Das Gespräch lag im Cache von b/light: Wechseln wird für die Runde auf etwa $0.285 geschätzt, Bleiben auf $0.050."
+    ]
+  },
+  "unmatched": {
+    "en": [
+      "No rule matched as turn 3 began, so the rules wait for the next one."
+    ],
+    "zh": [
+      "第 3 轮开始时没有命中规则，本轮不再判断。"
+    ],
+    "zh-TW": [
+      "第 3 輪開始時沒有命中規則，本輪不再判斷。"
+    ],
+    "ja": [
+      "ターン 3 の開始時に一致するルールがなかったため、ルールは次のターンまで待ちます。"
+    ],
+    "de": [
+      "Zu Beginn von Runde 3 traf keine Regel zu, daher warten die Regeln auf die nächste."
+    ],
+    "ko": [
+      "3번째 turn이 시작될 때 일치하는 규칙이 없어서 규칙은 다음 turn부터 적용돼요."
     ]
   },
   "nested": {
