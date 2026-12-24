@@ -710,7 +710,7 @@ func KimiCodeSearch(p Provider) string {
 //
 // A plan on Kimi's monthly allowance (lidazi2016 on Discord) is also, or
 // only, told as shares in usages, as kimi-code reads them
-// (packages/oauth/src/managed-usage.ts, usage-format.ts):
+// (packages/account/src/managed-usage.ts):
 //
 //	"usages":{"limit_5h":{"used_ratio":0.4372,"reset_time":"…"},
 //	  "limit_7d":{…},"limit_month_total":{…},"limit_month_code":{…}}
@@ -719,7 +719,13 @@ func KimiCodeSearch(p Provider) string {
 // share of it (kimi-code) or, on the membership of 2026-09, the coding
 // allowance itself with no total beside it (GCMP's kimiUsage.ts), so it
 // is the month only when limit_month_total isn't there. A window told
-// both ways is taken from usages, as kimi-code does. Each share is read
+// both ways is taken from usages, as kimi-code does, but for a share
+// stuck at 0: Kimi counts some accounts right and tells their shares as 0
+// all the while, a spent window too (MoonshotAI/kimi-code#3908, #3951), so
+// a 0 beside a count of the same window that isn't 0 is the count's. Some
+// plans have no weekly limit any more (Jiabubu on Discord): usages that
+// name no limit_7d have no week, whatever usage says, as kimi-code, which
+// doesn't read usage at all, shows them. Each share is read
 // under its camelCase name too, a reset as text or epoch seconds or
 // milliseconds (EchoBird's fixture), and a limits[] window counted in
 // weeks or months by its length. A booster wallet (加油包) is its
@@ -821,8 +827,11 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 			out = append(out, w)
 		}
 	}
-	if w, ok := window(r.Usage, "7 days", 7*24*time.Hour); ok {
-		out = append(out, w)
+	share := func(key string) row {
+		if d := r.Usages[key]; d != nil {
+			return d
+		}
+		return r.Usages[camel(key)]
 	}
 	shares := []QuotaWindow{}
 	for _, k := range []struct {
@@ -830,10 +839,7 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 		span      time.Duration
 	}{{"limit_5h", "5 hours", 5 * time.Hour}, {"limit_7d", "7 days", 7 * 24 * time.Hour},
 		{"limit_month_total", "Month", 30 * 24 * time.Hour}, {"limit_month_code", "Month", 30 * 24 * time.Hour}} {
-		d := r.Usages[k.key]
-		if d == nil {
-			d = r.Usages[camel(k.key)]
-		}
+		d := share(k.key)
 		ratio, ok := num(d["used_ratio"])
 		if !ok {
 			ratio, ok = num(d["usedRatio"])
@@ -843,6 +849,22 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 			continue
 		}
 		shares = append(shares, QuotaWindow{Name: k.name, Span: k.span, Used: max(0, min(100, ratio*100)), ResetsAt: resetOf(d)})
+	}
+	if w, ok := window(r.Usage, "7 days", 7*24*time.Hour); ok && (len(shares) == 0 || share("limit_7d") != nil) {
+		out = append(out, w)
+	}
+	for i, s := range shares {
+		if s.Used > 0 {
+			continue
+		}
+		// the count's reset is the same moment to a second or two; another
+		// is a window that has begun anew, where 0 is right
+		if j := slices.IndexFunc(out, func(w QuotaWindow) bool {
+			return w.Span == s.Span &&
+				(s.ResetsAt == nil || w.ResetsAt == nil || s.ResetsAt.Sub(*w.ResetsAt).Abs() <= time.Minute)
+		}); j >= 0 {
+			shares[i].Used, shares[i].ResetsAt = out[j].Used, out[j].ResetsAt
+		}
 	}
 	if len(shares) > 0 {
 		out = slices.DeleteFunc(out, func(w QuotaWindow) bool {
@@ -888,7 +910,7 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 }
 
 // kimiBooster reads Kimi Code's booster wallet (加油包, "Extra usage"),
-// as kimi-code's parseBoosterWallet does (packages/oauth/src/
+// as kimi-code's parseBoosterWallet does (packages/account/src/
 // managed-usage.ts): a balance of type BOOSTER whose amount and
 // amountLeft are cents times 10^6, amountLeft missing meaning none is
 // left; the currency is the monthly limit's or used figure's, else USD.

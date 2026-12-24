@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -572,6 +573,80 @@ func TestReadKimiCodeMonthEveryWay(t *testing.T) {
 	if err != nil || len(ws) != 2 || ws[0].Name != "7 days" || ws[0].Used != 40 || ws[1].Name != "Month" || math.Abs(ws[1].Used-10) > 1e-9 {
 		t.Errorf("week and month: %+v %v", ws, err)
 	}
+}
+
+// A plan Kimi took the weekly limit off (Jiabubu on Discord) shows no
+// week: its usages name no limit_7d, whatever is left in usage. A counted
+// week by its length, or a limit_7d named, is still the week.
+func TestReadKimiCodeNoWeek(t *testing.T) {
+	const five = `"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"44","resetTime":"2026-12-25T06:47:09.122865Z"}}]`
+	const week = `"usage":{"limit":"100","used":"30","resetTime":"2026-12-28T05:24:18.44Z"}`
+	for _, c := range []struct{ name, body, want string }{
+		{"usage left over", `{` + week + `,` + five + `,"usages":{"limit_5h":{"used_ratio":0.4372,"reset_time":"2026-12-25T06:47:08Z"},
+			"limit_month_total":{"used_ratio":0.7877,"reset_time":"2027-01-17T00:00:00Z"},"limit_month_code":{"used_ratio":0.7877,"reset_time":"2027-01-17T00:00:00Z"}}}`,
+			"5 hours 43.72, Month 78.77"},
+		{"a null week", `{` + week + `,"usages":{"limit_7d":null,"limit_month_total":{"used_ratio":0.1}}}`, "Month 10.00"},
+		{"a week named", `{` + week + `,"usages":{"limit_7d":{"reset_time":"2026-12-28T05:24:18Z"},"limit_month_total":{"used_ratio":0.1}}}`, "7 days 30.00, Month 10.00"},
+		{"a week named in camelCase", `{` + week + `,"usages":{"limit7d":{},"limit_month_total":{"used_ratio":0.1}}}`, "7 days 30.00, Month 10.00"},
+		{"no share at all", `{` + week + `,` + five + `,"usages":{}}`, "5 hours 44.00, 7 days 30.00"},
+	} {
+		_, ws, err := readKimiCode([]byte(c.body))
+		if got := kimiWindows(ws); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+}
+
+// Kimi tells some accounts' shares as 0 all the while and counts them
+// right: a spent week is spent, not free. The bodies are the replies in
+// MoonshotAI/kimi-code#3951, #3908 (chilango74's, maxh213's) and
+// openchamber/openchamber#8808.
+func TestReadKimiCodeStuckShares(t *testing.T) {
+	for _, c := range []struct{ name, body, want string }{
+		{"#3951", `{"usage":{"limit":"100","used":"100","resetTime":"2026-09-24T02:09:07.465Z"},
+			"usages":{"limit_7d":{"used_ratio":0,"reset_time":"2026-09-24T02:09:06Z"}}}`, "7 days 100.00"},
+		{"#3908 without a week", `{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"100","resetTime":"2026-09-18T18:33:41.100062Z"}}],
+			"usages":{"limit_5h":{"used_ratio":0,"reset_time":"2026-09-18T18:33:40Z"},"limit_month_total":{"used_ratio":0.0306,"reset_time":"2026-10-19T00:00:00Z"}}}`,
+			"5 hours 100.00, Month 3.06"},
+		{"#3908 both windows", `{"usage":{"limit":"100","used":"29","remaining":"71","resetTime":"2026-10-02T12:58:51.471957Z"},
+			"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"88","remaining":"12","resetTime":"2026-10-01T01:58:51.471957Z"}}],
+			"usages":{"limit_5h":{"used_ratio":0,"reset_time":"2026-10-01T01:58:50Z"},"limit_7d":{"used_ratio":0,"reset_time":"2026-10-02T12:58:50Z"}}}`,
+			"5 hours 88.00, 7 days 29.00"},
+		{"#8808, no reset on the share", `{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"34","remaining":"66","resetTime":"2026-12-15T21:36:22.494915Z"}}],
+			"usages":{"limit_5h":{"used_ratio":0}}}`, "5 hours 34.00"},
+		{"no reset on the count", `{"usage":{"limit":"100","used":"60"},"usages":{"limit_7d":{"used_ratio":0,"reset_time":"2026-10-02T12:58:50Z"}}}`, "7 days 60.00"},
+		// another window's count isn't this one's
+		{"the week beside unused hours", `{"usage":{"limit":"100","used":"30"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"0"}}],
+			"usages":{"limit_5h":{"used_ratio":0},"limit_7d":{"used_ratio":0}}}`, "5 hours 0.00, 7 days 30.00"},
+		// 0 is right: nothing used, or a window begun anew since the count
+		{"unused", `{"usage":{"limit":"100","used":"0","resetTime":"2026-10-02T12:58:51Z"},"usages":{"limit_7d":{"used_ratio":0,"reset_time":"2026-10-02T12:58:50Z"}}}`, "7 days 0.00"},
+		{"a new window", `{"usage":{"limit":"100","used":"90","resetTime":"2026-10-02T12:58:51Z"},"usages":{"limit_7d":{"used_ratio":0,"reset_time":"2026-10-09T12:58:50Z"}}}`, "7 days 0.00"},
+		// a share that moves is the share's, to its fraction
+		{"a share that moves", `{"usage":{"limit":"100","used":"90","resetTime":"2026-10-02T12:58:51Z"},"usages":{"limit_7d":{"used_ratio":0.8951,"reset_time":"2026-10-02T12:58:50Z"}}}`, "7 days 89.51"},
+		// the month's own 0 isn't given to code's part of it
+		{"a counted month", `{"limits":[{"window":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"detail":{"limit":"100","used":"50"}}],
+			"usages":{"limit_month_total":{"used_ratio":0},"limit_month_code":{"used_ratio":0.2}}}`, "Month 50.00"},
+	} {
+		_, ws, err := readKimiCode([]byte(c.body))
+		if got := kimiWindows(ws); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
+			continue
+		}
+		if c.name != "#3951" && c.name != "#8808, no reset on the share" {
+			continue
+		}
+		if ws[0].ResetsAt == nil || ws[0].ResetsAt.Hour() == 0 {
+			t.Errorf("%s: resets at %v", c.name, ws[0].ResetsAt)
+		}
+	}
+}
+
+func kimiWindows(ws []QuotaWindow) string {
+	var s []string
+	for _, w := range ws {
+		s = append(s, fmt.Sprintf("%s %.2f", w.Name, w.Used))
+	}
+	return strings.Join(s, ", ")
 }
 
 // Every way a Kimi Code key is added shows the month Kimi tells: the
