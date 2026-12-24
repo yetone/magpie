@@ -808,7 +808,7 @@
   }
   function serializeLiveDoc() {
     var clone = document.documentElement.cloneNode(true);
-    var rm = clone.querySelectorAll("artifact-local, [data-artifact-local], style[data-magpie-sync]");
+    var rm = clone.querySelectorAll("artifact-local, [data-artifact-local], style[data-magpie-sync], [data-magpie-trace-ui]");
     for (var i = 0; i < rm.length; i++) rm[i].remove();
     var scripts = clone.querySelectorAll("script");
     for (var j = 0; j < scripts.length; j++) {
@@ -1748,6 +1748,9 @@
           break;
         case "print":
           try { window.print(); } catch (e) {}
+          break;
+        case "trace-inspect":
+          setTraceInspect(!!d.on);
           break;
         case "hot-snapshot":
           handleHotSnapshot(d);
@@ -4818,6 +4821,7 @@
   });
 
   // -- trace --------------------------------------------------------------
+  var setTraceInspect = function () {};
   var trace = (function makeTrace() {
     var SYM_PLACES = Symbol.for("claude.places");
     var SYM_TRACED = Symbol.for("claude.traced");
@@ -4978,6 +4982,66 @@
       }
       return out;
     };
+    var traceTip = null, traceStyle = null, traceMove = null;
+    setTraceInspect = function (on) {
+      var root = document.documentElement;
+      if (!root) return;
+      if (!on) {
+        root.removeAttribute("data-inspecting");
+        if (traceMove) { document.removeEventListener("pointermove", traceMove, true); traceMove = null; }
+        if (traceStyle) { traceStyle.remove(); traceStyle = null; }
+        if (traceTip) { traceTip.remove(); traceTip = null; }
+        return;
+      }
+      root.setAttribute("data-inspecting", "1");
+      if (!traceStyle) {
+        traceStyle = document.createElement("style");
+        traceStyle.setAttribute("data-magpie-trace-ui", "1");
+        traceStyle.textContent = "[data-path],[data-trace-from],[data-trace-writes],[data-trace-label]{outline:1.5px dashed #0a84ff!important;outline-offset:2px!important;cursor:help!important}#__magpie_trace_tip{position:fixed;z-index:2147483647;pointer-events:none;max-width:340px;padding:8px 10px;border-radius:8px;background:rgba(18,20,24,.94);color:#f5f7fa;font:11.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 8px 24px rgba(0,0,0,.35);white-space:pre-wrap;word-break:break-word;display:none}";
+        (document.head || root).appendChild(traceStyle);
+      }
+      if (!traceTip) {
+        traceTip = document.createElement("div");
+        traceTip.id = "__magpie_trace_tip";
+        traceTip.setAttribute("data-magpie-trace-ui", "1");
+        (document.body || root).appendChild(traceTip);
+      }
+      if (!traceMove) {
+        traceMove = function (ev) {
+          if (!traceTip) return;
+          var cur = ev.target, hit = null;
+          while (cur && cur.nodeType === 1) {
+            if (cur.trace || (cur.hasAttribute && (cur.hasAttribute("data-path") || cur.hasAttribute("data-trace-from") || cur.hasAttribute("data-trace-writes") || cur.hasAttribute("data-trace-label")))) {
+              hit = cur;
+              break;
+            }
+            cur = cur.parentElement;
+          }
+          if (!hit) { traceTip.style.display = "none"; return; }
+          var info = {};
+          if (hit.trace && typeof hit.trace.toJSON === "function") {
+            try { info = hit.trace.toJSON(); } catch (_) {}
+          }
+          ["data-path", "data-field", "data-trace-label", "data-trace-from", "data-trace-writes"].forEach(function (attr) {
+            var val = hit.getAttribute && hit.getAttribute(attr);
+            if (val != null && info[attr] === undefined) info[attr] = val;
+          });
+          var lines = [];
+          if (info.label || info["data-trace-label"]) lines.push("label: " + (info.label || info["data-trace-label"]));
+          if (info.path || info["data-path"]) lines.push("path: " + (info.path || info["data-path"]) + (info.field || info["data-field"] ? "." + (info.field || info["data-field"]) : ""));
+          if (info.from) lines.push("from: " + (typeof info.from === "string" ? info.from : JSON.stringify(info.from)));
+          if (info.writes) lines.push("writes: " + (typeof info.writes === "string" ? info.writes : JSON.stringify(info.writes)));
+          if (!lines.length) lines.push(JSON.stringify(info));
+          traceTip.textContent = lines.join("\n");
+          traceTip.style.display = "block";
+          var x = Math.min(window.innerWidth - 356, Math.max(8, ev.clientX + 14));
+          var y = Math.min(window.innerHeight - 140, Math.max(8, ev.clientY + 14));
+          traceTip.style.left = x + "px";
+          traceTip.style.top = y + "px";
+        };
+        document.addEventListener("pointermove", traceMove, true);
+      }
+    }
     var rootNode = new TraceNode(null, "with", 0, 0);
     return freeze({
       shows: rootNode.shows.bind(rootNode),

@@ -209,3 +209,18 @@ body.vp-framed #page{left:50%;right:auto;transform:translateX(-50%);box-shadow:v
 .call-why{position:fixed;bottom:62px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(420px,calc(100vw - 24px));max-height:30vh;overflow:hidden;overflow-wrap:anywhere;padding:8px 12px;border-radius:12px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);box-shadow:var(--shadow);border:.5px solid var(--line);font-size:12px;line-height:1.45}
 @media (max-width:640px){.call-bar{bottom:60px}.call-why{bottom:106px}}
 .pop.save .dwarn{margin-top:6px;padding:7px 9px;border-radius:7px;background:rgba(255,69,58,.12);color:var(--danger);font-size:11.5px;line-height:1.4}
+.pop.save.perms .stat-acts{display:inline-flex;gap:4px}
+.ver-diff-btn{margin-left:auto;padding:2px 6px;border-radius:5px;font-size:11px;color:var(--accent);background:var(--fill);flex:none}
+.ver-diff-btn:hover{background:var(--accent);color:#fff}
+.diff-pick{justify-content:flex-start}
+.diff-sel{height:26px;padding:0 8px;border-radius:6px;border:.5px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;font-size:12px}
+.db-top{gap:8px}
+.db-search{flex:1;height:26px;padding:0 8px;border:.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:12px}
+.db-split{flex:1;min-height:0;display:flex;overflow:hidden}
+.db-list{width:38%;min-width:140px;border-right:.5px solid var(--line);overflow:auto;padding:6px}
+.db-item{display:block;width:100%;text-align:left;padding:6px 8px;border-radius:6px;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db-item.on{background:var(--fill);font-weight:600}
+.db-ed{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;padding:10px}
+.db-path{height:28px;padding:0 8px;border:.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.db-json{flex:1;min-height:160px;padding:8px;border:.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;resize:none}
+.db-err{min-height:16px;font-size:11.5px;color:var(--danger)}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -28,16 +29,20 @@ const (
 )
 
 type artifactShellCall struct {
-	Token       string  `json:"t"`
-	Op          string  `json:"op"`
-	Version     int     `json:"version,omitempty"`
-	Format      string  `json:"format,omitempty"` // "html" | "zip"
-	What        string  `json:"what,omitempty"`   // "db" | "assets"
-	Title       *string `json:"title,omitempty"`
-	Description *string `json:"description,omitempty"`
-	Folder      *string `json:"folder,omitempty"`
-	Pinned      *bool   `json:"pinned,omitempty"`
-	Archived    *bool   `json:"archived,omitempty"`
+	Token          string         `json:"t"`
+	Op             string         `json:"op"`
+	Version        int            `json:"version,omitempty"`
+	CompareVersion int            `json:"compareVersion,omitempty"`
+	Format         string         `json:"format,omitempty"` // "html" | "zip"
+	What           string         `json:"what,omitempty"`   // "db" | "assets"
+	Path           string         `json:"path,omitempty"`
+	Query          string         `json:"q,omitempty"`
+	Data           map[string]any `json:"data,omitempty"`
+	Title          *string        `json:"title,omitempty"`
+	Description    *string        `json:"description,omitempty"`
+	Folder         *string        `json:"folder,omitempty"`
+	Pinned         *bool          `json:"pinned,omitempty"`
+	Archived       *bool          `json:"archived,omitempty"`
 }
 
 func safeExportFilename(title, ext string) string {
@@ -308,6 +313,168 @@ func (s *Server) artifactShellAction(w http.ResponseWriter, r *http.Request) {
 		st, _ := artifact.StorageStats(id)
 		h.Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"cleared": c.What, "stats": st})
+
+	case "diff":
+		fromN := c.CompareVersion
+		if fromN <= 0 {
+			for i := len(a.Versions) - 1; i >= 0; i-- {
+				if a.Versions[i].N < v.N {
+					fromN = a.Versions[i].N
+					break
+				}
+			}
+		}
+		if fromN <= 0 {
+			fromN = v.N
+		}
+		fromV := a.Version(fromN)
+		if fromV == nil {
+			artifactAPIError(w, http.StatusNotFound, "not_found", "no such compare version")
+			return
+		}
+		nameSet := map[string]bool{artifact.Page: true}
+		for _, fn := range fromV.Files {
+			nameSet[fn] = true
+		}
+		for _, fn := range v.Files {
+			nameSet[fn] = true
+		}
+		names := make([]string, 0, len(nameSet))
+		for fn := range nameSet {
+			if fn != artifact.Page {
+				names = append(names, fn)
+			}
+		}
+		slices.Sort(names)
+		names = append([]string{artifact.Page}, names...)
+
+		readVerText := func(verNum int, name string) (string, bool, bool) {
+			reqName := name
+			if reqName == artifact.Page {
+				reqName = ""
+			}
+			p, _, ferr := artifact.File(id, verNum, reqName)
+			if ferr != nil {
+				return "", false, false
+			}
+			fi, serr := os.Stat(p)
+			if serr != nil || fi.Size() > maxShellSourceFileBytes {
+				return "", true, true // exists, too large/binary
+			}
+			raw, rerr := os.ReadFile(p)
+			if rerr != nil {
+				return "", false, false
+			}
+			if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+				return "", true, true
+			}
+			return string(raw), true, false
+		}
+
+		type versionDiffFile struct {
+			Name   string     `json:"name"`
+			Status string     `json:"status"` // "added" | "removed" | "modified"
+			Much   bool       `json:"much,omitempty"`
+			Rows   []draftRow `json:"rows,omitempty"`
+		}
+		outFiles := []versionDiffFile{}
+		for _, name := range names {
+			was, hadOld, oldBin := readVerText(fromV.N, name)
+			now, hadNew, newBin := readVerText(v.N, name)
+			if !hadOld && !hadNew {
+				continue
+			}
+			status := "modified"
+			if !hadOld {
+				status = "added"
+			} else if !hadNew {
+				status = "removed"
+			}
+			if oldBin || newBin {
+				outFiles = append(outFiles, versionDiffFile{Name: shownText(name), Status: status, Much: true})
+				continue
+			}
+			if was == now && hadOld == hadNew {
+				continue
+			}
+			rows, ok := diffRows(was, now)
+			if ok && len(rows) == 0 && hadOld == hadNew {
+				continue
+			}
+			outFiles = append(outFiles, versionDiffFile{Name: shownText(name), Status: status, Much: !ok, Rows: rows})
+		}
+		h.Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"fromVersion": fromV.N,
+			"toVersion":   v.N,
+			"files":       outFiles,
+		})
+
+	case "db_browse":
+		docs, derr := artifact.DumpDocs(id)
+		if derr != nil {
+			artifactAPIError(w, http.StatusInternalServerError, "unavailable", derr.Error())
+			return
+		}
+		q := strings.ToLower(strings.TrimSpace(c.Query))
+		filtered := make([]artifact.SharedDoc, 0, len(docs))
+		for _, d := range docs {
+			if q != "" && !strings.Contains(strings.ToLower(d.Path), q) {
+				continue
+			}
+			filtered = append(filtered, d)
+		}
+		slices.SortFunc(filtered, func(a, b artifact.SharedDoc) int { return strings.Compare(a.Path, b.Path) })
+		total := len(filtered)
+		if len(filtered) > 500 {
+			filtered = filtered[:500]
+		}
+		h.Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"total": total, "docs": filtered})
+
+	case "db_put":
+		if strings.TrimSpace(c.Path) == "" || c.Data == nil {
+			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "path and JSON object data are required")
+			return
+		}
+		db, derr := artifact.OpenDB(id, 0, artifact.Viewer{Agent: true})
+		if derr != nil {
+			artifactAPIError(w, http.StatusInternalServerError, "unavailable", derr.Error())
+			return
+		}
+		if serr := db.Set(c.Path, c.Data); serr != nil {
+			var de *artifact.DBError
+			if errors.As(serr, &de) {
+				artifactAPIError(w, http.StatusBadRequest, de.Code, de.Message)
+				return
+			}
+			artifactAPIError(w, http.StatusInternalServerError, "unavailable", serr.Error())
+			return
+		}
+		h.Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": c.Path})
+
+	case "db_delete":
+		if strings.TrimSpace(c.Path) == "" {
+			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "path is required")
+			return
+		}
+		db, derr := artifact.OpenDB(id, 0, artifact.Viewer{Agent: true})
+		if derr != nil {
+			artifactAPIError(w, http.StatusInternalServerError, "unavailable", derr.Error())
+			return
+		}
+		if serr := db.Delete(c.Path); serr != nil {
+			var de *artifact.DBError
+			if errors.As(serr, &de) {
+				artifactAPIError(w, http.StatusBadRequest, de.Code, de.Message)
+				return
+			}
+			artifactAPIError(w, http.StatusInternalServerError, "unavailable", serr.Error())
+			return
+		}
+		h.Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": c.Path})
 
 	case "invite", "invite-on", "invite-off", "link-update", "unshare":
 		var lerr error
