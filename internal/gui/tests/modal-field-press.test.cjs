@@ -268,16 +268,21 @@ for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]
         if (went !== was) { await page.mouse.wheel(0, was - went); await still(); }
       }
 
-      // a coast: one wheel, then the scrolls it goes on with
+      // a coast: one wheel, then the scrolls it goes on with. The page starts
+      // them as it hears the wheel: a trip through this process between the two
+      // can outlast the time a wheel has
       await typedIn("a coast");
       const from = await place(), room = await body.evaluate((b) => b.scrollHeight - b.clientHeight - b.scrollTop);
+      await body.evaluate((b) => {
+        window.__coast = new Promise((done) => b.addEventListener("wheel", () => {
+          const t0 = performance.now();
+          let n = 0;
+          const step = () => { b.scrollTop += 2; n += 2; if (performance.now() - t0 > 1500 || n >= 90) done(n); else setTimeout(step, 30); };
+          setTimeout(step, 60);
+        }, { once: true, passive: true }));
+      });
       await wheel(mid, bb.y + bb.height / 2, 10);
-      const went = await page.evaluate(() => new Promise((done) => {
-        const b = document.querySelector("#modal .ebody"), t0 = performance.now();
-        let n = 0;
-        const step = () => { b.scrollTop += 2; n += 2; if (performance.now() - t0 > 1500 || n >= 90) done(n); else setTimeout(step, 30); };
-        setTimeout(step, 60);
-      }));
+      const went = await page.evaluate(() => window.__coast);
       await page.waitForTimeout(700);
       const ran = Math.min(room, 10 + went);
       assert.ok(Math.abs(await place() - (from - ran)) <= 2, `a coast ran to its end: Advanced at ${from} up by ${ran}, seen at ${await place()}`);
