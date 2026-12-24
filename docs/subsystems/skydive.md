@@ -470,6 +470,12 @@ there, it begins with the main one and goes to another by itself:
   went before.
 - The closer picture has the strip as well (`TestInspectWithTheStrip`).
 
+No display chosen was the main one alone until v0.1.7336. Who had Skydive on
+then is told once, in its window, when there is more than one display, and can
+keep to the main one there (`tell` in `window.js`, `SkydivePrefs.KnowsAll`,
+`skydive-window.test.cjs`). Turning Skydive on or choosing a display since
+counts as knowing (`TestSkydiveKnowsAll`, `TestSkydiveToldOfAllDisplays`).
+
 A display the user chose is all the model sees: no strip, and nothing says that
 there are others (`TestOnlyTheDisplayChosen`).
 

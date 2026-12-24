@@ -38,10 +38,13 @@
 
   // ask has the app do something and draws what came of it. Words half
   // written keep the keyboard here; else it goes back to the app in front.
-  async function ask(what, more) {
+  function ask(what, more) {
     if (what !== "status") fault = null; // that one is asked by itself, every few seconds
+    return post("/api/skydive/do", { do: what, stay: !!text.value.trim(), ...more });
+  }
+  async function post(path, body) {
     try {
-      take(await call("/api/skydive/do", { do: what, stay: !!text.value.trim(), ...more }));
+      take(await call(path, body));
       return true;
     } catch (e) {
       fault = String(e.message);
@@ -111,6 +114,9 @@
   const other = () => (now?.prefs?.by ? now.byName || now.prefs.by : "");
   const live = () => !["idle", "ended", "", undefined].includes(now?.view?.state);
   const lacks = () => [0, 1].filter((i) => now?.view?.grants && now.view.grants[i] !== 1);
+  // untold: Skydive was on when no display chosen was the main one alone,
+  // and the user hasn't been told that it is all of them now.
+  const untold = () => !!now?.on && !!now.prefs && !now.prefs.display && !now.prefs.knowsAll;
 
   // ended is why there is no session any more, for one the user didn't end.
   function ended(v) {
@@ -216,7 +222,22 @@
     name($("set"), t("Skydive's settings"));
     name($("away"), t("Put this window away"));
     needs();
+    tell();
     tick();
+  }
+
+  // tell says so where there is more than one, until it is answered.
+  const main = () => (now?.view?.displays || []).find((d) => d.main);
+  function tell() {
+    $("tell").hidden = !untold() || !main() || now.view.displays.length < 2 || !!lacks().length;
+    put($("tell").firstElementChild, t("Skydive now sees all your displays, not just the main one"));
+    put($("one"), t("Main display only"));
+    put($("all"), t("All displays"));
+  }
+  function told(patch) {
+    fault = null;
+    text.focus();
+    return post("/api/skydive/prefs", patch);
   }
 
   // tick counts down to a reviewed action.
@@ -378,13 +399,15 @@
   $("end").onclick = () => ask("end");
   $("set").onclick = () => ask("page");
   $("away").onclick = () => ask("hide");
+  $("one").onclick = () => told({ display: main().id });
+  $("all").onclick = () => told({ knowsAll: true });
   // how loud the user is heard, 0 to 1, told while the window shows
   window.skydiveLoud = (level) => $("mic").style.setProperty("--loud", level);
   // the window says when it is shown
   window.skydiveShown = () => {
     window.skydiveLoud(0); // as it was when the window was put away
     text.focus();
-    if (!live() && (!now?.view?.grants || lacks().length)) ask("status", { stay: true });
+    if (!live() && (!now?.view?.grants || lacks().length || untold())) ask("status", { stay: true });
   };
 
   let tall = 0;

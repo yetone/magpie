@@ -89,10 +89,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .act { flex: none; padding: 3px 8px; border-radius: 7px; color: var(--ctl-fg); white-space: nowrap; transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 /* the one that goes on, and what asks macOS for a permission */
 .act.main { background: var(--accent); color: var(--accent-fg); font-weight: calc(500 + var(--ui-shift, 0)); }
-.need .act { background: var(--pill); color: var(--fg); box-shadow: inset 0 0 0 1px var(--pill-line), var(--pill-shadow); }
+.need .act, .tell .act { background: var(--pill); color: var(--fg); box-shadow: inset 0 0 0 1px var(--pill-line), var(--pill-shadow); }
 @media (hover: hover) and (pointer: fine) {
   .act.main:hover { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
-  .need .act:hover { background: var(--pill-hover); }
+  .need .act:hover, .tell .act:hover { background: var(--pill-hover); }
 }
 
 .needs { padding: 6px 10px 8px 21px; border-top: 1px solid var(--line); }

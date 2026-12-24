@@ -54,6 +54,11 @@ function desk(boot = {}) {
           const a = req.postDataJSON();
           d.asked.push(a);
           if (a.do === "fit") d.tall = a.height;
+          if (url.pathname === "/api/skydive/prefs") {
+            if (d.refuse) return route.fulfill({ status: 400, json: { error: d.refuse } });
+            d.prefs = { ...d.prefs, ...a, ...(a.display && { knowsAll: true }) };
+            d.seq++;
+          }
           if (d.refuse && a.do === "text") return route.fulfill({ status: 400, json: { error: d.refuse } });
           return route.fulfill({ json: d.state() });
         }
@@ -432,6 +437,67 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.context().close();
     });
 
+    // it was the main display alone until v0.1.7336
+    await t.test("it says once that it sees all displays now", async () => {
+      const two = [{ id: 7, name: "Built-in", main: true }, { id: 9, name: "Studio" }];
+      const tell = (page) => page.locator("#tell").isVisible();
+      for (const [name, change, view] of [
+        ["one display", {}, { displays: two.slice(0, 1) }],
+        ["a display chosen", { display: 9 }, { displays: two }],
+        ["told before, or turned on since", { knowsAll: true }, { displays: two }],
+        ["macOS doesn't let it see yet", {}, { displays: two, grants: [0, 1, 2] }],
+      ]) {
+        const d = desk();
+        d.prefs = change;
+        d.view = { ...d.view, ...view };
+        const page = await open(browser, d);
+        await page.waitForTimeout(100);
+        assert.equal(await tell(page), false, name);
+        await page.context().close();
+      }
+      for (const [button, sent] of [["#all", { knowsAll: true }], ["#one", { display: 7 }]]) {
+        const d = desk();
+        d.view.displays = two;
+        const page = await open(browser, d);
+        await until(() => tell(page), "it is said");
+        assert.equal(await page.locator("#tell .say").textContent(), "Skydive now sees all your displays, not just the main one");
+        await until(() => d.tall > 80, "the window has room for it");
+        // it stays until it is answered, whatever goes on
+        await page.locator("#text").fill("Open Notes");
+        d.set({ state: "working", label: "Opening Notes" });
+        await said(page, "Opening Notes");
+        assert.equal(await tell(page), true);
+        d.refuse = "The disk is full";
+        await page.locator(button).click();
+        await said(page, "The disk is full");
+        assert.equal(await tell(page), true, "an answer that wasn't kept is asked for again");
+        d.refuse = "";
+        d.asked = [];
+        await page.locator(button).click();
+        await until(async () => !(await tell(page)), "and it is gone");
+        assert.deepEqual(d.asked.filter((a) => !a.do), [sent]);
+        assert.equal(await page.locator("#text").inputValue(), "Open Notes", "what is being typed stays");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "text", "with the keyboard in it");
+        await page.reload();
+        await page.waitForFunction(() => document.getElementById("text").placeholder);
+        await said(page, "Opening Notes");
+        assert.equal(await tell(page), false, "nor is it said again");
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+      }
+      // a second display plugged in since is seen as the window is shown
+      const d = desk();
+      d.view.displays = two.slice(0, 1);
+      const page = await open(browser, d);
+      await until(() => d.asked.some((a) => a.do === "status"));
+      d.asked = [];
+      await page.evaluate(() => window.skydiveShown());
+      await until(() => d.asked.some((a) => a.do === "status"), "the displays are asked for again");
+      d.set({ displays: two });
+      await until(() => tell(page));
+      await page.context().close();
+    });
+
     await t.test("what macOS has to allow first", async () => {
       const d = desk();
       d.view.grants = [0, 1, 2];
@@ -582,6 +648,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         d.set({ state: "idle", grants: [0, 0, 2] });
         await until(() => page.locator("#needs").isVisible());
         await fits("needs");
+        d.set({ state: "ready", voice: false, shows: false, grants: [1, 1, 2], displays: [{ id: 7, main: true }, { id: 9 }] });
+        await until(() => page.locator("#tell").isVisible());
+        assert.equal(await page.locator("#tell").innerText().then((s) => s.split(/\s*\n\s*/).join("|")), ["Skydive now sees all your displays, not just the main one", "Main display only", "All displays"].map(say).join("|"));
+        await fits("told");
         assert.deepEqual(page.errors, []);
         await page.context().close();
       }

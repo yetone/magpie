@@ -272,7 +272,7 @@ func TestSkydiveOnlyInItsWindow(t *testing.T) {
 			t.Errorf("%s: did %s", name, got)
 		}
 	}
-	if st := settings.Load(); !st.Skydive || st.SkydivePrefs != (settings.SkydivePrefs{}) || s.eng.done() != "" {
+	if st := settings.Load(); !st.Skydive || st.SkydivePrefs != (settings.SkydivePrefs{KnowsAll: true}) || s.eng.done() != "" {
 		t.Errorf("changed: on %v, %+v, engine told %s", st.Skydive, st.SkydivePrefs, s.eng.done())
 	}
 	// and the window itself is answered, whichever way it says its origin
@@ -992,5 +992,38 @@ func TestSkydiveTypedBefore(t *testing.T) {
 	s.ok("/api/skydive/forget", "{}")
 	if got := typed(); got != `{"typed":[]}` {
 		t.Errorf("forgotten: %s", got)
+	}
+}
+
+// No display chosen was the main one alone once: who had Skydive on then is
+// told that it is all of them now, until they answer or choose a display.
+// The answer changes no session, nor ends the one connected ahead.
+func TestSkydiveToldOfAllDisplays(t *testing.T) {
+	for _, c := range []struct {
+		name, ask string
+		want      settings.SkydivePrefs
+		orders    string
+	}{
+		{"answered", `{"knowsAll":true}`, settings.SkydivePrefs{KnowsAll: true}, "status"},
+		{"the main one alone", `{"display":7}`, settings.SkydivePrefs{Display: 7, KnowsAll: true}, "status end"},
+		{"something else chosen", `{"speed":"fast"}`, settings.SkydivePrefs{Speed: "fast"}, "status end"},
+		{"what it is chosen again", `{"display":0}`, settings.SkydivePrefs{}, "status"},
+	} {
+		s := newSky(t)
+		if err := settings.Save(settings.Settings{Skydive: true}); err != nil {
+			t.Fatal(err)
+		}
+		s.ok("/api/skydive/do", `{"do":"status"}`)
+		s.orders("status")
+		s.eng.note(skydive.Note{Note: "status", Displays: []skydive.Display{{ID: 7, Main: true}, {ID: 8}}, Grants: []skydive.Grant{skydive.Granted, skydive.Granted, skydive.Granted}})
+		s.until("the displays", func() bool { return len(s.ok("/api/skydive", "").View.Displays) == 2 })
+		if p := s.ok("/api/skydive", "").Prefs; p.KnowsAll {
+			t.Fatalf("%s: it knows already", c.name)
+		}
+		if p := s.ok("/api/skydive/prefs", c.ask).Prefs; *p != c.want || settings.Load().SkydivePrefs != c.want {
+			t.Errorf("%s: %+v, saved %+v", c.name, *p, settings.Load().SkydivePrefs)
+		}
+		s.orders(c.orders)
+		s.desk.close()
 	}
 }

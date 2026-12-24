@@ -409,6 +409,7 @@ func (d *skydiveDesk) choose(host skydiver, p settings.SkydivePrefs) error {
 	}
 	s := settings.Load()
 	was := s.SkydivePrefs
+	p.KnowsAll = p.KnowsAll || p.Display != was.Display
 	if p.Shortcut != was.Shortcut && s.Skydive {
 		if key := skydiveKey(p.Shortcut); key != "" && key == s.PanelShortcut {
 			return errors.New("The quick panel already uses this shortcut")
@@ -432,7 +433,7 @@ func (d *skydiveDesk) choose(host skydiver, p settings.SkydivePrefs) error {
 		if p.Display != was.Display {
 			_ = c.Do(skydive.Order{Do: "display", ID: p.Display})
 		}
-	} else if p != was {
+	} else if was.KnowsAll = p.KnowsAll; p != was {
 		d.unasked()
 	}
 	c.Touch()
