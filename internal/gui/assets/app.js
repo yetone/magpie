@@ -46,6 +46,10 @@ addEventListener("click", function wordsDragged(e) {
   const s = getSelection(), at = e.target;
   if (("" + s).trim() && at.contains?.(s.focusNode) && !at.closest("button, a[href], input, textarea, label, summary, [role=switch], [role=tab], [role=menuitem], [role=option], [contenteditable]")) e.stopPropagation();
 }, true);
+// A row that folds at a click takes a quick second one as the click that
+// folds it back, not as a word picked out (chen on Discord, Routing's
+// providers); a drag across its words still selects them.
+addEventListener("mousedown", (e) => { if (e.detail > 1 && e.target.closest?.("[role=button][aria-expanded]") && !e.target.closest("input, textarea, [contenteditable]")) e.preventDefault(); });
 // `magpie web`: the page in a browser tab, with no window of the app's
 // around it — it opens links itself, and what is the desktop's is left out
 const web = !!window.bootPrefs?.web;
