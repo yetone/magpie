@@ -80,7 +80,7 @@ type Executor struct {
 	// is the user's no
 	Review func(ctx context.Context, c Command) error
 	// Inspect shows the model the screen closer; nil when it can't be
-	Inspect func(ctx context.Context) error
+	Inspect func(ctx context.Context, seen time.Time) error
 	// Hangup ends the session, as the model asked
 	Hangup func()
 
@@ -224,7 +224,7 @@ func (e *Executor) do(ctx context.Context, c Command) error {
 		return nil
 	case "inspect":
 		if e.Inspect != nil {
-			return e.Inspect(ctx)
+			return e.Inspect(ctx, e.seen)
 		}
 	case "confirm":
 		if strings.EqualFold(c.Action, "cancel") {

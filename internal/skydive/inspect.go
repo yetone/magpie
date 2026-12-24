@@ -51,10 +51,19 @@ type closeUp struct {
 }
 
 // inspect sends the model one picture of the screen closer and waits until it
-// has it.
-func (e *Engine) inspect(ctx context.Context) error {
+// has it. The model may ask again before it has seen the one it asked for,
+// deciding on seen, a picture from before that: it is answered by it, and
+// ChatGPT says nothing of another.
+func (e *Engine) inspect(ctx context.Context, seen time.Time) error {
 	e.mu.Lock()
 	session, shown, was := e.ctx, e.shown, e.frame.Display
+	if n := len(e.closeUps); n > 0 {
+		// of this display: what was decided on before a change of it is stale
+		if c := e.closeUps[n-1]; c.seen && seen.UnixMilli() < c.from {
+			e.mu.Unlock()
+			return nil
+		}
+	}
 	e.mu.Unlock()
 	d, ok := e.display(shown)
 	if !ok || d.ID != shown || d.Rect != was {

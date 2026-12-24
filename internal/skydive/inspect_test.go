@@ -343,3 +343,88 @@ func TestInspectOften(t *testing.T) {
 		t.Errorf("%d kept, the last read as %d wide, the first as %d", len(p.closeUps), p.frameAt(last).W, p.frameAt(first).W)
 	}
 }
+
+// inspects is the model asking to see the screen closer, having decided so on
+// the picture of seen.
+func (p *play) inspects(seen time.Time) string {
+	p.seq++
+	id, on := fmt.Sprintf("c%d", p.seq), ""
+	if !seen.IsZero() {
+		on = fmt.Sprintf(`"input_video_capture_ntp_ms":%f,`, unixMS(seen)+ntpEpoch)
+	}
+	p.wire.on.Message(fmt.Appendf(nil, `{"type":"computer.commands","batch_seq":1,"updates":[{"op":"ready","command_id":%q,%s"command":{"type":"computer.inspect"}}]}`, id, on))
+	return id
+}
+
+// The model may ask again before it has seen the one it asked for: that one
+// answers both, as ChatGPT says nothing of another.
+func TestInspectAskedTwice(t *testing.T) {
+	// asked is one having been asked for, on the picture of before, and
+	// shown, of at.
+	asked := func(t *testing.T) (p *play, before, at time.Time, first string) {
+		p = closer(t)
+		p.box.closer = func(Frame) ([]byte, time.Time, error) { return []byte("<c>"), p.clock(), nil }
+		p.pass(time.Second)
+		before = p.clock()
+		p.pass(100 * time.Millisecond)
+		first = p.inspects(before)
+		p.closes(1)
+		at = p.clock()
+		p.pass(100 * time.Millisecond)
+		return p, before, at, first
+	}
+	came := func(t *testing.T, p *play, id, want string) {
+		t.Helper()
+		if got := p.result(id); got != want {
+			t.Fatalf("%s came to %s, not %s", id, got, want)
+		}
+	}
+	t.Run("before it saw it", func(t *testing.T) {
+		p, before, at, first := asked(t)
+		second := p.inspects(before)
+		p.has(at)
+		came(t, p, first, "succeeded")
+		came(t, p, second, "succeeded")
+		p.closes(1)
+	})
+	// a new one answers any other
+	for name, on := range map[string]func(at time.Time) time.Time{
+		"having seen it":   func(at time.Time) time.Time { return at },
+		"on none it names": func(time.Time) time.Time { return time.Time{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _, at, first := asked(t)
+			p.has(at)
+			came(t, p, first, "succeeded")
+			second := p.inspects(on(at))
+			p.closes(2)
+			p.has(p.clock())
+			came(t, p, second, "succeeded")
+		})
+	}
+	t.Run("it never had the first", func(t *testing.T) {
+		p := closer(t)
+		p.wait = 30 * time.Millisecond
+		p.pass(time.Second)
+		before := p.clock()
+		p.pass(100 * time.Millisecond)
+		came(t, p, p.inspects(before), "inspection_timeout")
+		came(t, p, p.inspects(before), "inspection_timeout")
+	})
+	t.Run("on another display since", func(t *testing.T) {
+		p, before, at, first := asked(t)
+		p.has(at)
+		came(t, p, first, "succeeded")
+		p.Do(Order{Do: "display", ID: 2})
+		p.Arranged() // waits for the change to be over
+		if got := p.result(p.inspects(before)); got == "succeeded" {
+			t.Error("answered by the first one's")
+		}
+	})
+}
+
+// closes waits for the nth closer picture to be the last sent.
+func (p *play) closes(n int) {
+	p.Helper()
+	p.until("shown", func() bool { return strings.Count(p.shown(), "<c>") == n })
+}

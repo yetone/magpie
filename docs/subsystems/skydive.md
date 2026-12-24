@@ -125,7 +125,8 @@ beside them, then `ended`.
     `TestCloserPictureSaysSo`).
   - A display with no more pixels than the video shows is skipped as
     `no_more_detail`. One asked for during another waits its turn, as every
-    command does.
+    command does. One the model decided on before it saw the last still is
+    answered by that one (`TestInspectAskedTwice`).
   - The context names both sizes. ChatGPT gives its model the command only
     from a client that says its version
     ([the offer](gateway-routing.md#a-skydive-sessions-offer)). Another model
