@@ -131,6 +131,51 @@ func TestTraceSessionIndexSharesMissesAndDoesNotQueueRequests(t *testing.T) {
 	}
 }
 
+// A request that starts during the first scan, with no snapshot to go by, is
+// told no at once. The check before its export waits for that scan and finds
+// the transcript, so the request isn't exported beside it (#11425).
+func TestTraceSessionFirstScanUnderWay(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("GEMINI_CLI_HOME", t.TempDir())
+	t.Setenv("OPENCODE_DB", "")
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
+	dir := filepath.Join(PiDir(), "sessions", "work")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2026-10-03T00-00-00_first.jsonl"), []byte("{\"type\":\"session\",\"id\":\"first\"}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	x := new(TraceSessionIndex)
+	x.refresh.Lock() // the scan under way
+	atOnce := make(chan bool, 1)
+	go func() { atOnce <- x.Visible("pi", "first") }()
+	select {
+	case visible := <-atOnce:
+		if visible {
+			t.Error("visible before any scan was done")
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("request queued behind the first scan")
+	}
+	fresh := make(chan bool, 1)
+	go func() { fresh <- x.VisibleFresh("pi", "first") }()
+	select {
+	case visible := <-fresh:
+		t.Errorf("answered %v without the scan under way", visible)
+		fresh <- visible
+	case <-time.After(50 * time.Millisecond):
+	}
+	x.refresh.Unlock()
+	if !<-fresh {
+		t.Error("transcript not found before the export")
+	}
+}
+
 func TestTraceClaudeChildrenCannotEvictMainStores(t *testing.T) {
 	now := time.Now()
 	files := []file{{agent: "codex", path: "codex", main: true, mod: modOf(now.Add(-time.Hour))}, {agent: "pi", path: "pi", main: true, mod: modOf(now.Add(-time.Hour))}}

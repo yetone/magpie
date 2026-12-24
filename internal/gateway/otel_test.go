@@ -93,8 +93,16 @@ func TestOTelSessionDedupOnlyUnkeyedLoopback(t *testing.T) {
 	t.Setenv("MAGPIE_OTEL_METRICS", "false")
 	t.Setenv("MAGPIE_OTEL_SESSIONS", "true")
 	fastOTel(t)
+	// The header-only requests are served with the watcher's first poll held
+	// off to the next hour: Session doesn't wait for a scan under way, so
+	// asked during the first one it knows no session yet, and a 50ms beat,
+	// kept on the clock, can bring that poll at once (#11425; the export
+	// asks again and waits, TestTraceSessionFirstScanUnderWay).
+	polls := otlp.OTelSessionsEvery
+	otlp.OTelSessionsEvery = time.Hour
 	stop := startOTel()
-	t.Cleanup(stop)
+	otlp.OTelSessionsEvery = polls
+	t.Cleanup(func() { stop() })
 	// Header-only first request: no user event or completed observation exists.
 	if !otelX.Session("pi", "session") {
 		t.Fatal("header-only session unavailable before first poll")
@@ -123,6 +131,9 @@ func TestOTelSessionDedupOnlyUnkeyedLoopback(t *testing.T) {
 	if codexReply.Code != 200 {
 		t.Fatalf("Codex first request: %d", codexReply.Code)
 	}
+	// from here on the watcher polls
+	stop()
+	stop = startOTel()
 
 	b, _ := json.Marshal(map[string]any{"type": "message", "id": "user", "timestamp": time.Now(), "message": map[string]any{"role": "user", "content": "private"}})
 	h, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
