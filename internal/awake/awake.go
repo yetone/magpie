@@ -16,9 +16,9 @@
 //
 // On a Mac it is `caffeinate -i` (-d with the display), on Windows
 // SetThreadExecutionState with ES_SYSTEM_REQUIRED (and ES_DISPLAY_REQUIRED),
-// on Linux `systemd-inhibit --what=idle:sleep`, whose idle inhibitor the
-// desktop may or may not take for the screen too; where none is there it
-// does nothing.
+// on Linux `systemd-inhibit --what=idle`, which the desktop may or may not
+// take for the screen too, with `--what=sleep` beside it while nobody is at
+// the computer (away.go); where none is there it does nothing.
 // Helpers are waited for from startup, so an early refusal is an error
 // with its stderr, and a later exit is reaped and logged even while the
 // gateway still requests its hold (#8482)

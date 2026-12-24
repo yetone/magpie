@@ -22,6 +22,8 @@ func TestTakeHoldReportsARefusedHelper(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
+	nobodyTells(t)
+
 	release, err := takeHold(false)
 	if release != nil {
 		defer release()
