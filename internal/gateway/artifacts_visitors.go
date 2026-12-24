@@ -607,7 +607,12 @@ func (s *Server) visitorRunMessages(w http.ResponseWriter, r *http.Request) {
 			in.Header.Set(h, x)
 		}
 	}
-	s.serve(w, in.WithContext(context.WithValue(in.Context(), callerCtx{}, callerFrom(in))), provider.Anthropic, body)
+	// Claude Code asks from here, but the words are a stranger's: a provider
+	// that works in a folder on this computer isn't given them, as it isn't
+	// an agent's on another one (provider.StaysHere)
+	c := callerFrom(in)
+	c.elsewhere = true
+	s.serve(w, in.WithContext(context.WithValue(in.Context(), callerCtx{}, c)), provider.Anthropic, body)
 }
 
 // visitorRunMCP is a run's tools.

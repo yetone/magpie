@@ -633,7 +633,7 @@ func (s *Server) artifactSample(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	shown := catalogFor(sampleInner(r, nil))
+	shown := sampleShown(r)
 	tried := map[string]bool{}
 	model, tier, named := sampleModel(shown, &c, len(c.Images) > 0, now, tried)
 	if model == "" {
@@ -752,7 +752,11 @@ func sampleWrite(w http.ResponseWriter, l sampleLine) bool {
 // the page's own headers go with it, nor the caller withCaller read from
 // them, whose agent and User-Agent are the page's browser's ("Mozilla"
 // in Usage, and the browser's User-Agent to a provider that is sent the
-// agent's, until a real Pi run's page showed it).
+// agent's, until a real Pi run's page showed it). What does go is whether
+// the viewer is at this computer: a browser on another one, signed in to
+// magpie web, asks from there, and a provider that works in a folder here
+// doesn't answer it (provider.StaysHere), nor is a folder it names one of
+// this computer's.
 func sampleInner(r *http.Request, body []byte) *http.Request {
 	in, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, "/v1/messages", bytes.NewReader(body))
 	in.RemoteAddr = "127.0.0.1:0"
@@ -763,7 +767,33 @@ func sampleInner(r *http.Request, body []byte) *http.Request {
 	in.Header.Set("Accept", "text/event-stream")
 	in.Header.Set("anthropic-version", "2023-06-01")
 	in.Header.Set("x-api-key", TokenFor(SampleAgent))
-	return in.WithContext(context.WithValue(in.Context(), callerCtx{}, callerFrom(in)))
+	c := callerFrom(in)
+	c.elsewhere = callerOf(r).elsewhere
+	return in.WithContext(context.WithValue(in.Context(), callerCtx{}, c))
+}
+
+// sampleShown is the models a page's call may be answered by: those
+// magpie offers its pages, without the ones of a provider that doesn't
+// answer the viewer asking (provider.StaysHere). A routing group stays: it
+// passes over such a member itself (notElsewhere).
+func sampleShown(r *http.Request) []provider.Entry {
+	in := sampleInner(r, nil)
+	shown := catalogFor(in)
+	if !askerElsewhere(in.Context()) {
+		return shown
+	}
+	stays := map[string]bool{}
+	return slices.DeleteFunc(slices.Clone(shown), func(e provider.Entry) bool {
+		if e.Provider == nil || e.Group != "" {
+			return false
+		}
+		yes, ok := stays[e.Provider.ID]
+		if !ok {
+			yes = provider.StaysHere(in.Context(), *e.Provider)
+			stays[e.Provider.ID] = yes
+		}
+		return yes
+	})
 }
 
 // sampleRoundResult is what a round wrote.

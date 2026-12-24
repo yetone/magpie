@@ -138,7 +138,7 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 
 	case "warm":
-		shown := catalogFor(sampleInner(r, nil))
+		shown := sampleShown(r)
 		sc := &sampleCall{Tier: c.ModelTier, Model: c.Model}
 		if sc.Model == "" {
 			sc.Model = cfg.Model
@@ -181,7 +181,7 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 			artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page asks at most %d times a minute", artifactSampleMost))
 			return
 		}
-		shown := catalogFor(sampleInner(r, nil))
+		shown := sampleShown(r)
 		sc := &sampleCall{Tier: c.ModelTier, Model: c.Model}
 		if sc.Model == "" {
 			sc.Model = cfg.Model
@@ -244,7 +244,9 @@ func (s *Server) artifactSession(w http.ResponseWriter, r *http.Request) {
 		})
 
 		host := r.Host
-		runCtx, cancel := context.WithCancel(context.Background())
+		// the turn outlives the page's request, and is still its viewer's:
+		// at this computer, or at another one (sampleInner)
+		runCtx, cancel := context.WithCancel(context.WithValue(context.Background(), callerCtx{}, callerOf(r)))
 		registerSessionRun(a.ID, c.Thread, asstMsg.ID, cancel)
 		running = true
 		artifactWork.Go("a session's turn on "+a.ID, func() { s.runSessionTurn(runCtx, cancel, turn, a.ID, c.Thread, asstMsg.ID, host, reqBody) })

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
@@ -49,10 +50,25 @@ func init() { provider.AskerElsewhere = askerElsewhere }
 
 // askerElsewhere is whether the agent whose request ctx carries doesn't
 // connect to magpie directly on this computer (agentElsewhere, as
-// withCaller read it). False for magpie's own work, which carries none.
+// withCaller read it), or magpie asks for such an agent (forElsewhere).
+// False for magpie's own work, which carries none.
 func askerElsewhere(ctx context.Context) bool {
-	c, _ := ctx.Value(callerCtx{}).(caller)
-	return c.elsewhere
+	if c, _ := ctx.Value(callerCtx{}).(caller); c.elsewhere {
+		return true
+	}
+	return ctx.Value(elsewhereCtx{}) != nil
+}
+
+type elsewhereCtx struct{}
+
+// forElsewhere is ctx for a call of magpie's own that who's agent is
+// behind, a routing group's classifier's: made in a context of its own, it
+// carries no caller, and what it tells is the agent's message.
+func forElsewhere(ctx context.Context, who access.Identity) context.Context {
+	if !who.Elsewhere() {
+		return ctx
+	}
+	return context.WithValue(ctx, elsewhereCtx{}, true)
 }
 
 // pluginCaller is the agent a request came from as a plugin is told it: the

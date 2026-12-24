@@ -339,6 +339,19 @@ func (who Identity) AsJudged() Identity {
 // Judged says who was marked by AsJudged.
 func (who Identity) Judged() bool { return who.judged }
 
+// FromElsewhere is who marked as an agent's that doesn't connect to magpie
+// directly on this computer, for an ask of magpie's own made for its
+// request in a context of its own (AsJudged's): what it says is that
+// agent's still, and a provider that works in a folder here isn't asked
+// (provider.StaysHere).
+func (who Identity) FromElsewhere() Identity {
+	who.elsewhere = true
+	return who
+}
+
+// Elsewhere says who was marked by FromElsewhere.
+func (who Identity) Elsewhere() bool { return who.elsewhere }
+
 // BeforeAgent is who without the accounts its agent was set to use
 // (HeldToAgent): what its gateway key, and a routing group, hold it to.
 // The agent's choice says which account serves its requests, never what

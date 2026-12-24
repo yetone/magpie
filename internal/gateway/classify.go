@@ -187,6 +187,13 @@ type answerError struct{ error }
 // for it.
 type waitSpent struct{ error }
 
+// notForAsker is a classifier that isn't asked for the agent the request
+// is from: its provider works in a folder on this computer, and the agent
+// isn't connected to magpie directly here (provider.StaysHere). It says
+// who asked and nothing of the classifier, which isn't left to rest for
+// it, and an agent here waiting on the same question asks it itself.
+type notForAsker struct{ error }
+
 // effortFailed is a chat classifier that told the message's intent but
 // not how hard the turn is, asked in a call of its own: the intent still
 // holds, and the turn reasons as the agent asked. It answered, so it
@@ -245,6 +252,9 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 	if c, ok := classified.inflight[key]; ok {
 		classified.Unlock()
 		<-c.done
+		if errors.As(c.err, new(notForAsker)) {
+			return classify(ask, held, model, intents, prev, effort, text)
+		}
 		return c.v, c.err == nil, c.err
 	}
 	if f, ok := classified.failed[rest]; ok && now.Sub(f.at) < classifyRest {
@@ -288,7 +298,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 	}
 	if err != nil {
 		f := classifyFailure{err: err.Error(), at: time.Now()}
-		if !errors.As(err, new(answerError)) && !errors.As(err, new(waitSpent)) {
+		if !errors.As(err, new(answerError)) && !errors.As(err, new(waitSpent)) && !errors.As(err, new(notForAsker)) {
 			classified.failed[rest] = f
 		}
 		if was, ok := classified.last[model]; !ok || was.err != f.err {
@@ -773,6 +783,11 @@ func (s *Server) askWaited(ctx context.Context) classifier {
 		// holds for what its classifier is told of its message too
 		who := access.Identity{Accounts: caller.Accounts, Group: caller.Group, Redact: access.Caller(ctx).Redact}
 		who = who.HeldToAgent(agent, own).HeldToGroup(held.Group, held.Accounts).AsJudged()
+		if askerElsewhere(ctx) {
+			// what it is told is the message of an agent that isn't
+			// connected to magpie directly on this computer
+			who = who.FromElsewhere()
+		}
 		return s.askClassifierIn(min(classifyTimeout(), left), who, model, intents, prev, effort, text)
 	}
 }
@@ -976,7 +991,7 @@ func (s *Server) askChat(wait time.Duration, spare bool, held access.Identity, m
 	r.Header.Set("User-Agent", RouterAgent)
 	// its temperature 0 is magpie's, left out where the model refuses it
 	// (zyh6036 on X)
-	r = r.WithContext(OwnSampling(r.Context()))
+	r = r.WithContext(forElsewhere(OwnSampling(r.Context()), held))
 	if len(held.Accounts) > 0 || held.Redact != "" || held.Judged() {
 		r = r.WithContext(access.WithIdentity(r.Context(), held))
 	}
@@ -1008,6 +1023,9 @@ func (s *Server) askChat(wait time.Duration, spare bool, held access.Identity, m
 		msg := http.StatusText(w.Code)
 		if out.Error != nil && out.Error.Message != "" {
 			msg = out.Error.Message
+		}
+		if held.Elsewhere() && provider.LocalFolderRefused(w.Code, w.Body.Bytes()) {
+			return "", notForAsker{fmt.Errorf("%s: %s", model, msg)}
 		}
 		return "", chatFailed{fmt.Errorf("%s: %s", model, msg), w.Code, w.Body.Bytes()}
 	}

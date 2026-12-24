@@ -616,7 +616,9 @@ Sample (`sample`), the page asking a model:
 - Each round is `POST /a/<ref>/_api/sample` and goes into the gateway's
   own Messages handler (`sampleInner`) under the agent `artifacts`'s
   token, so it is routed, failed over, masked and counted in Usage as an
-  agent's request is. None of the page's headers go with it. Its answer
+  agent's request is. None of the page's headers go with it, only whether
+  its viewer is at this computer: a provider that works in a folder here
+  isn't offered to one elsewhere (`sampleShown`). Its answer
   streams back as NDJSON: `{"text"}` pieces, then `{"end": {stop,
   truncated, tier, model, content}}`, or `{"error": {code, message,
   reason?}}` once text has gone out. A refusal before any text is a JSON

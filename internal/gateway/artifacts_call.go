@@ -744,7 +744,7 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 	images := slices.ContainsFunc(cs.history, func(m map[string]any) bool {
 		return slices.ContainsFunc(callBlocks(m), func(b map[string]any) bool { return b["type"] == "image" })
 	})
-	model, _, _ := sampleModel(catalogFor(sampleInner(r, nil)), &sampleCall{Tier: "default", Model: cs.model}, images, time.Now(), map[string]bool{})
+	model, _, _ := sampleModel(sampleShown(r), &sampleCall{Tier: "default", Model: cs.model}, images, time.Now(), map[string]bool{})
 	if model == "" {
 		if images {
 			return "", nil, callVoice{}, sampleRefuse(http.StatusServiceUnavailable, "images_unavailable", "none of the models enabled in magpie takes images")

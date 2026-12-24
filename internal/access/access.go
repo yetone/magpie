@@ -441,6 +441,8 @@ type Identity struct {
 	agentSet    bool
 	// judged is Judged's.
 	judged bool
+	// elsewhere is Elsewhere's.
+	elsewhere bool
 	// Spent are the key's limits of some models (Limit.Models) with
 	// nothing left, as the gateway found them for this request: their
 	// models are left out of its candidates, a routing group's members
