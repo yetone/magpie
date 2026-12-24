@@ -307,11 +307,31 @@ static CVPixelBufferRef beside(CVPixelBufferRef shown, sdShape s, CVPixelBufferR
 	return out;
 }
 
+// readBack is a locked picture in BGRA, pixel by pixel as it is there: the
+// system's own conversion smooths the colour over the thin lines, and on some
+// Macs (a virtual one) more than on others.
+static void readBack(CVPixelBufferRef px, int w, int h, uint8_t *to) {
+	for (int y = 0; y < h; y++) {
+		const uint8_t *l = part(px, 0, 0, y, w, 1).data;
+		if (isBGRA(px)) {
+			memcpy(to, l, 4 * w);
+			to += 4 * w;
+			continue;
+		}
+		const uint8_t *c = part(px, 1, 0, y, w, 2).data;
+		for (int x = 0; x < w; x++, to += 4) {
+			float v = 1.1644f * (l[x] - 16), cb = c[x & ~1] - 128, cr = c[x | 1] - 128; // BT.709
+			float bgr[] = {v + 2.1124f * cb, v - 0.2132f * cb - 0.5329f * cr, v + 1.7927f * cr};
+			for (int i = 0; i < 3; i++) to[i] = (uint8_t)MIN(MAX(bgr[i], 0), 255);
+			to[3] = 255;
+		}
+	}
+}
+
 int sdStripTried(sdShape s, int bgra, uint8_t *to) {
 	static const sdColour green = {{0, 255, 0, 255}, 173, {42, 26}}, blue = {{255, 0, 0, 255}, 32, {240, 118}};
 	OSType kind = bgra ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
 	CVPixelBufferRef shown = canvas(s.w - s.side, s.h, kind), small[16] = {NULL}, out = NULL;
-	CGImageRef img = NULL;
 	if (shown && CVPixelBufferLockBaseAddress(shown, 0) == kCVReturnSuccess) {
 		fill(shown, green, 0, 0, s.w - s.side, s.h);
 		CVPixelBufferUnlockBaseAddress(shown, 0);
@@ -323,16 +343,14 @@ int sdStripTried(sdShape s, int bgra, uint8_t *to) {
 			}
 		out = beside(shown, s, small);
 	}
-	if (out) VTCreateCGImageFromCVPixelBuffer(out, NULL, &img);
-	if (img) {
-		CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-		CGContextRef c = CGBitmapContextCreate(to, s.w, s.h, 8, 4 * s.w, rgb, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
-		if (c) CGContextDrawImage(c, CGRectMake(0, 0, s.w, s.h), img);
-		CGContextRelease(c);
-		CGColorSpaceRelease(rgb);
+	// what says how its colours are meant goes along
+	CFTypeRef m = out ? CVBufferCopyAttachment(out, kCVImageBufferYCbCrMatrixKey, NULL) : NULL;
+	int done = m && CFEqual(m, kCVImageBufferYCbCrMatrix_ITU_R_709_2) && CVPixelBufferLockBaseAddress(out, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess;
+	if (m) CFRelease(m);
+	if (done) {
+		readBack(out, s.w, s.h, to);
+		CVPixelBufferUnlockBaseAddress(out, kCVPixelBufferLock_ReadOnly);
 	}
-	int done = img != NULL;
-	CGImageRelease(img);
 	for (int i = 0; i < s.n; i++) CVPixelBufferRelease(small[i]);
 	CVPixelBufferRelease(shown);
 	CVPixelBufferRelease(out);

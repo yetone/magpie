@@ -69,7 +69,7 @@ func TestStripDrawn(t *testing.T) {
 				is("the line at its right", b.X+b.W, b.Y+b.H/2, line)
 				is("the line over it", b.X+b.W/2, b.Y-2, line)
 				is("the line under it", b.X+b.W/2, b.Y+b.H, line)
-				is("past the line", b.X-5, b.Y+b.H/2, black)
+				is("past the line", b.X-3, b.Y+b.H/2, black)
 			}
 		}
 	}
