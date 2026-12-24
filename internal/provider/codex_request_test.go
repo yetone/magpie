@@ -67,6 +67,65 @@ func TestCodexSignSessionHeaders(t *testing.T) {
 	}
 }
 
+// Codex names a turn's session and thread itself, and only the first agent
+// of a chat has both the same: a spawned one goes with its parent's session
+// and key and a thread of its own, and a review Codex runs for itself with
+// a key of its own on the session it reviews (codex-rs 0.180
+// build_session_headers and prompt_cache_key). Signed on an account, both
+// went as the key: every subagent's thread was its parent's. A Codex is
+// known by what it puts on each turn, not its name, which is the app's in
+// an app; any other agent's request is named by its key, as before.
+func TestCodexSignKeepsCodexsOwnIDs(t *testing.T) {
+	signIn(t)
+	p, _ := find(All(), "codex")
+	const install = `"client_metadata":{"x-codex-installation-id":"11111111-2222-3333-4444-555555555555"}`
+	window := map[string]string{"X-Codex-Window-Id": "child:0"}
+	metadata := map[string]string{"X-Codex-Turn-Metadata": `{"thread_id":"child"}`}
+	for _, tt := range []struct {
+		name            string
+		session, thread string // as the client sent them
+		mark            map[string]string
+		body            string
+		wantS, wantT    string
+	}{
+		{"spawned agent", "parent", "child", window, `{"prompt_cache_key":"parent",` + install + `}`, "parent", "child"},
+		{"spawned agent, by its window alone", "parent", "child", window, `{"prompt_cache_key":"parent"}`, "parent", "child"},
+		{"spawned agent, by its metadata alone", "parent", "child", metadata, `{"prompt_cache_key":"parent"}`, "parent", "child"},
+		{"spawned agent, by its body alone", "parent", "child", nil, `{"prompt_cache_key":"parent",` + install + `}`, "parent", "child"},
+		{"a review's own key", "parent", "review", window, `{"prompt_cache_key":"guardian:parent",` + install + `}`, "parent", "review"},
+		{"the chat itself", "parent", "parent", window, `{"prompt_cache_key":"parent",` + install + `}`, "parent", "parent"},
+		{"a key magpie made for a Codex without one", "parent", "child", window, `{"prompt_cache_key":"made-up"}`, "parent", "child"},
+		{"no thread sent", "parent", "", window, `{"prompt_cache_key":"key"}`, "parent", "key"},
+		{"no session sent", "", "child", window, `{"prompt_cache_key":"key"}`, "key", "child"},
+		{"neither sent", "", "", window, `{"prompt_cache_key":"key"}`, "key", "key"},
+		{"no key", "parent", "child", window, `{}`, "parent", "child"},
+		{"another agent", "s", "t", nil, `{"prompt_cache_key":"key"}`, "key", "key"},
+		{"another agent's metadata", "s", "t", nil, `{"prompt_cache_key":"key","client_metadata":{"user":"u"}}`, "key", "key"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req, _ := http.NewRequest("POST", p.Responses+"/responses", nil)
+			for k, v := range map[string]string{"session-id": tt.session, "thread-id": tt.thread} {
+				if v != "" {
+					req.Header.Set(k, v)
+				}
+			}
+			req.Header.Set("session_id", "old")
+			for k, v := range tt.mark {
+				req.Header.Set(k, v)
+			}
+			if err := p.Sign(context.Background(), req, Responses, []byte(tt.body)); err != nil {
+				t.Fatal(err)
+			}
+			if s, th := req.Header.Get("session-id"), req.Header.Get("thread-id"); s != tt.wantS || th != tt.wantT {
+				t.Errorf("session-id %q thread-id %q, want %q and %q", s, th, tt.wantS, tt.wantT)
+			}
+			if v := req.Header.Get("session_id"); v != "" {
+				t.Errorf("session_id %q went", v)
+			}
+		})
+	}
+}
+
 func TestCodexSignAndBody(t *testing.T) {
 	signIn(t)
 	p, _ := find(All(), "codex")

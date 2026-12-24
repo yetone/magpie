@@ -259,16 +259,33 @@ func codexAccountHeaders(accountID string) map[string]string {
 // 7659 from the second on with the headers (#1473). The underscored names
 // older Codex sent go no more, since a proxy may drop a header named with
 // an underscore. A body without a key leaves the session the client named.
+//
+// Codex names both itself, and its key is neither: a subagent goes with its
+// parent's session and key and a thread of its own, and a review Codex runs
+// for itself with a key of its own on the session it reviews
+// (build_session_headers, and prompt_cache_key's own policy, in codex-rs
+// core/src/client.rs). So the ones a Codex sent stay as it sent them, on
+// every account a turn is tried on, and only one it left out is the key.
 func sessionHeaders(h http.Header, body []byte) {
 	h.Del("session_id")
 	h.Del("conversation_id")
 	var v struct {
-		Key string `json:"prompt_cache_key"`
+		Key  string `json:"prompt_cache_key"`
+		Meta struct {
+			Install string `json:"x-codex-installation-id"`
+		} `json:"client_metadata"`
 	}
 	json.Unmarshal(body, &v)
-	if v.Key != "" {
-		h.Set("session-id", v.Key)
-		h.Set("thread-id", v.Key)
+	if v.Key == "" {
+		return
+	}
+	// by what Codex puts on every turn, whoever runs it: its name is the
+	// app's in an app, and what the user chose in Settings by now
+	codex := v.Meta.Install != "" || h.Get("x-codex-window-id") != "" || h.Get("x-codex-turn-metadata") != ""
+	for _, k := range []string{"session-id", "thread-id"} {
+		if !codex || h.Get(k) == "" {
+			h.Set(k, v.Key)
+		}
 	}
 }
 
