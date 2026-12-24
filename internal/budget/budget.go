@@ -46,13 +46,16 @@
 //     in each window.
 //   - A limit can count only some models' calls (access.Limit.Models,
 //     zola_xynb on X): "<provider>/<model>" or "<provider>/*", matched
-//     against the provider and model that answered each call. A request
-//     that names such a model is refused here once that limit is spent,
-//     and holds its reservation there; a routing group's, or a fallback's,
-//     goes on to the models outside it, as the gateway leaves a spent
-//     limit's models out of every route's candidates (Spent). A group's
-//     request holds no reservation in a model's limit, so parallel
-//     requests through groups can go over it by about one call each.
+//     against the provider and model that answered each call, by every id
+//     the model goes by (provider.CountedAs): another way to write it that
+//     its vendor takes too is neither free of the limit nor let in past
+//     it. A request that names such a model is refused here once that
+//     limit is spent, and holds its reservation there; a routing group's,
+//     or a fallback's, goes on to the models outside it, as the gateway
+//     leaves a spent limit's models out of every route's candidates
+//     (Spent). A group's request holds no reservation in a model's limit,
+//     so parallel requests through groups can go over it by about one call
+//     each.
 //   - Only requests that came with a gateway key are limited: from
 //     another computer one is required; on this one a request without one
 //     (or with a token that is no key) isn't limited.
@@ -87,7 +90,7 @@ import (
 type sums struct {
 	start time.Time
 	// scope is the limit's access.Limit.Scope, "" for the whole key, and
-	// models its patterns with each model's other ids (scopeModels)
+	// models its patterns
 	scope                                string
 	models                               []string
 	calls                                int
@@ -124,36 +127,28 @@ func (s *sums) add(r usage.Record, cost float64, priced bool) {
 	}
 }
 
-// counts says r is a call of the models s counts: every call, for the
-// whole key.
-func (s *sums) counts(r usage.Record) bool {
-	return s.scope == "" || access.ModelAllowed(s.models, r.Provider+"/"+r.Model)
+// counts says r is a call of the models s counts, by any id its model goes
+// by (names): every call, for the whole key.
+func (s *sums) counts(r usage.Record, names namer) bool {
+	return s.scope == "" || access.Counts(s.models, names(r))
 }
 
-// scopeModels is the patterns l counts by: its own, and for a model the
-// user lists by an id of their own (provider.SetModelID) the provider's
-// id of it and back, as calls are recorded by the provider's.
-func scopeModels(l *access.Limit) []string {
-	out := slices.Clone(l.Models)
-	for _, m := range l.Models {
-		if strings.Contains(m, "*") {
-			continue
-		}
-		pid, model, ok := strings.Cut(m, "/")
+// namer is the ids the model of a call goes by.
+type namer func(usage.Record) provider.CountedNames
+
+// newNamer is a namer that asks a provider's lists once for each model it
+// answered with, for a read of many calls.
+func newNamer() namer {
+	of := map[[2]string]provider.CountedNames{}
+	return func(r usage.Record) provider.CountedNames {
+		k := [2]string{r.Provider, r.Model}
+		n, ok := of[k]
 		if !ok {
-			continue
+			n = provider.CountedAs(r.Provider, r.Model)
+			of[k] = n
 		}
-		p, err := provider.Find(pid)
-		if err != nil {
-			continue
-		}
-		for _, o := range []string{p.OwnModelID(model), p.ListedModelID(model)} {
-			if o != model {
-				out = append(out, pid+"/"+o)
-			}
-		}
+		return n
 	}
-	return out
 }
 
 func (s *sums) tokens(l *access.Limit) int64 {
@@ -294,12 +289,13 @@ func readAhead(keyID string, ls []*access.Limit, starts []time.Time) {
 func read(keyID string, start time.Time, l *access.Limit) *sums {
 	s := &sums{start: start, scope: l.Scope()}
 	if l.Scoped() {
-		s.models = scopeModels(l)
+		s.models = l.Models
+		defer provider.Hold()() // the lists names asks, once for the read
 	}
-	cost := usage.NewCoster()
+	cost, names := usage.NewCoster(), newNamer()
 	s.unread = usage.VisitWhole(start, func(r usage.Record) {
 		// a key issued under keyID spends from its limits too
-		if (r.CallerKeyID == keyID || r.CallerIssuerID == keyID) && counts(r) && !r.Time.Before(start) && s.counts(r) {
+		if (r.CallerKeyID == keyID || r.CallerIssuerID == keyID) && counts(r) && !r.Time.Before(start) && s.counts(r, names) {
 			c, ok := cost(r)
 			s.add(r, c, ok)
 		}
@@ -330,6 +326,10 @@ func AppendWith(rec usage.Record, x usage.Extra) {
 		usage.AppendWith(rec, x)
 		return
 	}
+	names := newNamer()
+	if countsSome(rec.CallerKeyID, rec.CallerIssuerID) {
+		names(rec) // before the lock: it may read the provider's lists
+	}
 	state.Lock()
 	defer state.Unlock()
 	if rec.Time.IsZero() {
@@ -351,11 +351,20 @@ func AppendWith(rec usage.Record, x usage.Extra) {
 		}
 		c, ok := cost(rec)
 		for _, s := range kept {
-			if !rec.Time.Before(s.start) && s.counts(rec) {
+			if !rec.Time.Before(s.start) && s.counts(rec, names) {
 				s.add(rec, c, ok)
 			}
 		}
 	}
+}
+
+// countsSome says a limit of some models is counted now for one of keys.
+func countsSome(keys ...string) bool {
+	state.Lock()
+	defer state.Unlock()
+	return slices.ContainsFunc(keys, func(id string) bool {
+		return id != "" && slices.ContainsFunc(state.sums[slot(id)], func(s *sums) bool { return s.scope != "" })
+	})
 }
 
 // Status is a key's limit and what it has used of it.
@@ -611,7 +620,7 @@ func statusesOf(keys []access.Key, lists [][]*access.Limit, now time.Time) [][]S
 				x = &want{w: w}
 				x.prefix = sums{start: start, scope: l.Scope()}
 				if l.Scoped() {
-					x.prefix.models = scopeModels(l)
+					x.prefix.models = l.Models
 				}
 				kept.Lock()
 				// window keys a start by its second: what was kept can
@@ -634,7 +643,7 @@ func statusesOf(keys []access.Key, lists [][]*access.Limit, now time.Time) [][]S
 	// on every poll
 	keep := max(1024, 2*len(all))
 	if len(all) > 0 {
-		cost := usage.NewCoster()
+		cost, names := usage.NewCoster(), newNamer()
 		// the windows that stopped at the same place read together
 		for len(all) > 0 {
 			cur := all[0].cur
@@ -678,7 +687,7 @@ func statusesOf(keys []access.Key, lists [][]*access.Limit, now time.Time) [][]S
 					var ok, priced bool
 					for _, x := range ws {
 						// a key issued under keyID spends from its limits too
-						if s := into(x); !r.Time.Before(s.start) && s.counts(r) {
+						if s := into(x); !r.Time.Before(s.start) && s.counts(r, names) {
 							if !priced {
 								c, ok = cost(r)
 								priced = true
@@ -997,7 +1006,7 @@ func reserve(who access.Identity, body int64, model string, now time.Time) (rele
 	readAhead(who.KeyID, all, allStarts)
 	state.Lock()
 	defer state.Unlock()
-	ls, starts, resets, shares, ss := windowsOf(who.KeyID, all, allStarts, allResets, allShares, func(l *access.Limit) bool { return !l.Scoped() || scopeHas(l, served) })
+	ls, starts, resets, shares, ss := windowsOf(who.KeyID, all, allStarts, allResets, allShares, func(l *access.Limit) bool { return !l.Scoped() || access.Counts(l.Models, served) })
 	if len(ls) == 0 {
 		return func() {}, nil
 	}
@@ -1087,41 +1096,31 @@ func refuses(l *access.Limit, s *sums, ht int64, hc float64, u share) bool {
 	return s.unread != nil && needsLog(l) || l.Tokens > 0 && s.tokens(l)+ht >= l.Tokens || l.Cost > 0 && s.cost+hc >= l.Cost || stopped(l, u)
 }
 
-// servedAs is the ids a request for model would be answered by, as
-// "<provider>/<model>" with the provider's id of it and the user's own:
+// servedAs is the ids of the model that would answer a request for model:
 // none for a routing group, an auto/ model or a name magpie doesn't serve,
 // whose models routing decides.
-func servedAs(model string) []string {
+func servedAs(model string) provider.CountedNames {
+	var none provider.CountedNames
+	// Claude Code's 1M mark, and an effort of its own ("m:high"), are how
+	// the model is asked for (reachedPrice)
+	model = strings.TrimSuffix(strings.TrimSpace(model), "[1m]")
+	if m, e := provider.MemberEffort(model); e != "" && !strings.Contains(e, "+") {
+		model = m
+	}
 	if model == "" || provider.IsGroupRef(model) {
-		return nil
+		return none
 	}
 	if _, ok := provider.GroupFor(model); ok {
-		return nil
+		return none
 	}
 	if _, ok := provider.AutoStandIn(model); ok {
-		return nil
+		return none
 	}
 	p, m, ok := provider.Resolve(model)
 	if !ok {
-		return nil
+		return none
 	}
-	out := []string{p.ID + "/" + m}
-	for _, o := range []string{p.OwnModelID(m), p.ListedModelID(m)} {
-		if o != m {
-			out = append(out, p.ID+"/"+o)
-		}
-	}
-	return out
-}
-
-// scopeHas says one of ids is among l's models.
-func scopeHas(l *access.Limit, ids []string) bool {
-	for _, id := range ids {
-		if access.ModelAllowed(l.Models, id) {
-			return true
-		}
-	}
-	return false
+	return p.CountedAs(m)
 }
 
 // Spent is who's limits of some models that have nothing left now, or

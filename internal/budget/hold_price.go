@@ -83,19 +83,27 @@ func reachedPrice(s settings.Settings, model string, tokens int64, now time.Time
 		}
 		return most, true
 	}
-	// "<provider>/<model>" priced as written, as the usage log prices it
-	if pid, m, ok := strings.Cut(ref, "/"); ok && pid != "" && m != "" {
-		if p, ok := modelPrice(s, pid, []string{m}, tokens, now); ok {
-			return p, true
+	p, m, found := provider.Resolve(ref)
+	// "<provider>/<model>" priced by the id the request goes on by, as the
+	// usage log prices it
+	if pid, as, ok := strings.Cut(ref, "/"); ok && pid != "" && as != "" {
+		if found && p.ID == pid {
+			as = m
+		}
+		if pr, ok := modelPrice(s, pid, []string{as}, tokens, now); ok {
+			return pr, true
 		}
 	}
-	// a bare name, or one of a provider's that isn't priced as written:
-	// the model it resolves to, by each id its provider has for it
-	p, m, ok := provider.Resolve(ref)
-	if !ok {
+	// a bare name, or one of a provider's that isn't priced so: the model
+	// it resolves to, by each id its provider has for it
+	if !found {
 		return 0, false
 	}
-	return modelPrice(s, p.ID, []string{m, p.OwnModelID(m), p.ListedModelID(m)}, tokens, now)
+	var ids []string
+	for _, id := range p.CountedAs(m).IDs {
+		ids = append(ids, strings.TrimPrefix(id, p.ID+"/"))
+	}
+	return modelPrice(s, p.ID, ids, tokens, now)
 }
 
 // modelPrice is the highest input price per token of provider pid's model

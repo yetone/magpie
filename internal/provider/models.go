@@ -5821,7 +5821,7 @@ func resolveInRef(entries []Entry, id string) (p *Provider, model string, own, o
 		// model not listed lands here
 		if p := lookIn(sharedAll(), pid); p != nil {
 			if p.On() && !p.ServesNone() {
-				return p, model, true, true
+				return p, p.askedFor(model), true, true
 			}
 			// it names one of the user's providers, which takes no
 			// request now: that provider's model, served by none. Read

@@ -470,13 +470,13 @@ type SpentScope struct {
 	Why string
 }
 
-// SpentOn is the spent limit that counts model ("<provider>/<model>"),
-// the one that resets last when several do.
-func (who Identity) SpentOn(model string) (SpentScope, bool) {
+// SpentOn is the spent limit that counts a model, by any id it goes by
+// (provider.CountedAs), the one that resets last when several do.
+func (who Identity) SpentOn(model provider.CountedNames) (SpentScope, bool) {
 	var out SpentScope
 	found := false
 	for _, s := range who.Spent {
-		if ModelAllowed(s.Models, model) && (!found || s.Reset.After(out.Reset)) {
+		if Counts(s.Models, model) && (!found || s.Reset.After(out.Reset)) {
 			out, found = s, true
 		}
 	}

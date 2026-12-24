@@ -2425,14 +2425,19 @@ with it off, a key held to a limit gets 503 and nothing is sent. A limit can cou
 only some models (`access.Limit.Models`, zola_xynb on X), `<provider>/<model>`
 or `<provider>/*`: its sums are kept per window and scope (`sums.scope`,
 `window.scope`), and count a call only when the provider and model in the
-usage log match (`scopeModels` adds a model's other ids). `budget.reserve`
+usage log match, by any id the model goes by: `provider.CountedAs` gives the
+one it is listed by, the vendor's own, its family's for an id at a level,
+every spelling the vendor reads as it (`models/x`, `x:latest`) and the model
+an OpenRouter routing variant is of (`x:nitro`), and `access.Counts` asks the
+limit's patterns of them. A spelling nobody lists is asked of the ids typed in
+full only, so `relay/*:latest` isn't every model's. `budget.reserve`
 holds a request to it only when the model it names resolves to one of them
 (`servedAs`; a group, `auto/` or unknown name holds nothing there). Before
 the reservation, `keyLimited` puts the key's spent ones on the caller
 (`withSpent`, `budget.Spent` through `gwbudget.Spender`, its issuer's too,
 `access.Identity.Spent`), `count_tokens` included. Then `keyHolds` holds the
 request, magpie's own calls for the key too; `modelAllowed` refuses a spent
-model by any of its ids (`spentFor`); `groupAllowed` ignores them, so a group
+model by any of the same ids (`spentFor`); `groupAllowed` ignores them, so a group
 stays the key's; `groupKeeps` and so `allowedCandidates`, `drawingTries`,
 the decision groups and embeddings' group tries leave them out, so a group
 goes on to the members left from the next request on, midway through a
@@ -2445,7 +2450,8 @@ prefers a whole-key limit. A remote's key card shows each limit's cap,
 a model-scoped one named after its models ("Spend this week · codex/*"),
 and marks the whole key used up only by a spent whole-key limit, never
 by a spent model-scoped one alone (#10867, `keyLimitCard`). Tests:
-`TestKeyModelLimit*` in `key_model_limit_test.go`, `TestScoped*` in
+`TestKeyModelLimit*` in `key_model_limit_test.go` and
+`spelling_limit_test.go`, `TestScoped*` in
 `internal/budget`, `TestKeyLimitCardModelScoped*` and
 `TestRemoteMagpieKeyModelLimitCards`. A local magpie
 asks it with each of its remote-magpie keys for that key's card on its
@@ -6122,8 +6128,20 @@ Nothing is disabled by default.
   gives them, and a model off, unticked, or held to a key's thinking levels
   (`LevelInID`) by one is so by all. A spelling the provider lists itself is
   a model of its own (`listsItself`): `x` and `x:latest` both listed are two.
+  A pattern typed in full that is such a spelling turns the listed model off
+  (`ollama/foo` where Ollama lists `foo:latest`), in the lists too
+  (`spelledOff`); a glob isn't asked of a spelling nobody lists.
+- OpenRouter takes `:nitro`, `:floor`, `:exacto` and `:online` after any
+  model's id to say how to route it, and lists none of them: `x:nitro` is `x`
+  (`unrouted`) for the patterns, the ticks and a key's limits, and goes to
+  OpenRouter as it was asked.
   Not covered: a prefix one relay alone drops (`openai/gpt-x`), and a suffix
   that names another offer of the model (OpenRouter's `:free`).
+- A request that names a model by another spelling, or in another case, goes
+  on by the id it is listed by (`askedFor`, in `resolveInRef`), so what the
+  user set for that id, a proxy, a price, headers, holds for it. The vendor's
+  own id of a renamed model, an id at a level, a plugin's former id and
+  OpenRouter's variants go on as asked.
 - Lists: `buildEntries` (`entriesOff`) leaves a disabled model out of the
   catalog, so `/v1/models`, the agents' model files and pickers, Codex's
   list, Muse and every routing group go without it; `membersIn`

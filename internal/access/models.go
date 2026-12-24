@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // NoModels is the model list of a key held to no model at all, one for
@@ -188,6 +190,19 @@ func ModelAllowed(patterns []string, id string) bool {
 		}
 	}
 	return false
+}
+
+// Counts says a limit of the models patterns name counts the model n are the
+// ids of: any pattern may match one of its ids, and one that is an id typed
+// in full may be another way to write it that nobody lists.
+func Counts(patterns []string, n provider.CountedNames) bool {
+	if slices.ContainsFunc(n.IDs, func(id string) bool { return ModelAllowed(patterns, id) }) {
+		return true
+	}
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		return !IsPattern(p) && !strings.Contains(p, "*") &&
+			slices.ContainsFunc(n.Spelled, func(id string) bool { return strings.EqualFold(p, id) })
+	})
 }
 
 func isASCII(s string) bool {

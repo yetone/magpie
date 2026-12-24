@@ -148,3 +148,56 @@ func TestScopedBesideTheWholeKey(t *testing.T) {
 		release()
 	}
 }
+
+// A price set for a model by the id it is listed by is what another way to
+// write it is held at, as it is what the call is logged at.
+func TestHoldPriceOfAnotherSpelling(t *testing.T) {
+	scopedKey(t)
+	if err := catalog.SaveLive("plan", "https://plan.example/v1", []catalog.Model{{ID: "m1"}, {ID: "m2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelPrice("plan/m1", &catalog.Price{Input: 7, Output: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelPrice("plan/*", &catalog.Price{Input: 1, Output: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for model, want := range map[string]float64{"plan/m1": 7, "plan/models/m1": 7, "plan/m1:latest": 7, "plan/M1": 7, "plan/m1:high": 7, "plan/m2": 1} {
+		if got := HoldPrice(model, 1000, time.Now()) * 1e6; got < want-1e-6 || got > want+1e-6 {
+			t.Errorf("%s is held at $%v per million, want $%v", model, got, want)
+		}
+	}
+}
+
+// Reserve refuses a spent model by any way to write it, and counts a call
+// logged by one, as an earlier version logged it.
+func TestScopedLimitCountsEverySpelling(t *testing.T) {
+	who := scopedKey(t, access.Limit{Period: "day", Tokens: 1000, Models: []string{"plan/m1"}})
+	now := time.Now()
+	for _, model := range []string{"m2", "models/m2", "m1:free"} {
+		Append(usage.Record{Time: now, Provider: "plan", Model: model, Input: 5000, Status: 200, CallerKeyID: who.KeyID})
+	}
+	if _, r := Reserve(who, -1, "plan/m1", now); r != nil {
+		t.Fatal("other models' calls spent it:", r)
+	}
+	for _, model := range []string{"models/m1", "m1:latest", "/M1"} {
+		Append(usage.Record{Time: now, Provider: "plan", Model: model, Input: 400, Status: 200, CallerKeyID: who.KeyID})
+	}
+	for _, restart := range []bool{false, true} {
+		if restart {
+			Forget()
+		}
+		for _, model := range []string{"plan/m1", "plan/models/m1", "plan/m1:latest", "plan//m1", "plan/M1", "plan/m1:high", "plan/m1[1m]"} {
+			if _, r := Reserve(who, -1, model, now); r == nil {
+				t.Errorf("restart %v: %s was let in past the spent limit", restart, model)
+			}
+		}
+		ks, _ := access.List()
+		if st := Of(ks[0], now); st.Tokens != 1200 {
+			t.Errorf("restart %v: %d tokens counted, want 1200", restart, st.Tokens)
+		}
+	}
+	if _, r := Reserve(who, -1, "plan/m2", now); r != nil {
+		t.Error("another model refused:", r)
+	}
+}

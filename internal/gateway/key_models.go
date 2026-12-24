@@ -91,21 +91,7 @@ func spentFor(who access.Identity, p provider.Provider, model string) (access.Sp
 	if len(who.Spent) == 0 {
 		return access.SpentScope{}, false
 	}
-	ids := []string{p.ID + "/" + model}
-	if own := p.OwnModelID(model); own != model {
-		ids = append(ids, p.ID+"/"+own)
-	}
-	if local := p.ListedModelID(model); local != model {
-		ids = append(ids, p.ID+"/"+local)
-	}
-	var out access.SpentScope
-	found := false
-	for _, id := range ids {
-		if s, ok := who.SpentOn(id); ok && (!found || s.Reset.After(out.Reset)) {
-			out, found = s, true
-		}
-	}
-	return out, found
+	return who.SpentOn(p.CountedAs(model))
 }
 
 // spentRef is the spent limit a request for ref is refused by: a model's

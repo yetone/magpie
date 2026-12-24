@@ -228,9 +228,11 @@ func namesInto(buf *[3]string, pid, model string) []string {
 // ModelDisabled reports whether the user disabled p's model, as a request
 // names it, and the pattern that did: by that id, or by the one p lists the
 // model by (listedFor), which is the only one the user sees and disables,
-// or by another spelling the vendor takes for it (otherSpellings), unless p
-// lists model itself. A list nobody knows (DisabledUnknown) disables none
-// here: the gateway asks DisabledUnknown itself.
+// or by another spelling the vendor takes for it (otherSpellings, and the
+// model an OpenRouter variant is of, unrouted), unless p lists model
+// itself; then only by a spelling typed in full that p doesn't list. A list
+// nobody knows (DisabledUnknown) disables none here: the gateway asks
+// DisabledUnknown itself.
 func ModelDisabled(p Provider, model string) (string, bool) {
 	list, _ := disabledList()
 	if len(list) == 0 {
@@ -244,7 +246,10 @@ func ModelDisabled(p Provider, model string) (string, bool) {
 	if as := p.listedFor(model); as != model {
 		return matchDisabled(list, namesInto(&buf, p.ID, as)...)
 	}
-	for _, id := range p.otherSpellings(model) {
+	for _, id := range append(p.otherSpellings(model), p.unrouted(model)) {
+		if id == "" {
+			continue
+		}
 		pat, off := matchDisabled(list, namesInto(&buf, p.ID, id)...)
 		if !off {
 			if as := p.listedFor(id); as != id {
@@ -257,21 +262,44 @@ func ModelDisabled(p Provider, model string) (string, bool) {
 			return pat, true
 		}
 	}
+	return spelledOff(typedInFull(list), p, model)
+}
+
+// typedInFull are the patterns of list that are an id, with no * or ? in
+// them.
+func typedInFull(list []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(pat string) bool { return strings.ContainsAny(pat, "*?") })
+}
+
+// spelledOff is the pattern of ids, each one typed in full, that turns off
+// a model p lists by another way to write it that p doesn't list:
+// ollama/foo is foo:latest where that is what Ollama lists. A glob isn't
+// asked of a spelling nobody sees: *latest* would be every model's.
+func spelledOff(ids []string, p Provider, model string) (string, bool) {
+	if len(ids) == 0 {
+		return "", false
+	}
+	var buf [3]string
+	for _, id := range p.otherSpellings(model) {
+		if pat, off := matchDisabled(ids, namesInto(&buf, p.ID, id)...); off && !p.listsItself(id) {
+			return pat, true
+		}
+	}
 	return "", false
 }
 
 // disabledNow is ModelDisabled with the list read once, for a loop over
 // many models, each by the id its provider lists it by.
 func disabledNow() func(pid, model string) bool {
-	list, _ := disabledList()
-	if len(list) == 0 {
-		return func(string, string) bool { return false }
-	}
-	return func(pid, model string) bool {
-		var buf [3]string
-		_, off := matchDisabled(list, namesInto(&buf, pid, model)...)
-		return off
-	}
+	off := DisabledPattern()
+	return func(pid, model string) bool { return off(pid, model) != "" }
+}
+
+// lastSpelled is the last segment of id, bare of the ways to write it
+// (bareSpelling), lowercased.
+func lastSpelled(id string) string {
+	id = bareSpelling(id)
+	return strings.ToLower(id[strings.LastIndexByte(id, '/')+1:])
 }
 
 // offAsListed is whether a model of p's that no entry has by the id m a
@@ -289,9 +317,22 @@ func DisabledPattern() func(pid, model string) string {
 	if len(list) == 0 {
 		return func(string, string) string { return "" }
 	}
+	ids := typedInFull(list)
+	// what each of them names, so that a provider is looked for only for
+	// those: this runs for every model on a poll
+	named := map[string]bool{}
+	for _, id := range ids {
+		named[lastSpelled(id)] = true
+	}
 	return func(pid, model string) string {
 		var buf [3]string
-		pat, _ := matchDisabled(list, namesInto(&buf, pid, model)...)
+		pat, off := matchDisabled(list, namesInto(&buf, pid, model)...)
+		if off || len(ids) == 0 || !named[lastSpelled(model)] {
+			return pat
+		}
+		if p := lookIn(sharedAll(), pid); p != nil {
+			pat, _ = spelledOff(ids, *p, model)
+		}
 		return pat
 	}
 }
