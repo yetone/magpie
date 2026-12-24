@@ -1,5 +1,6 @@
-// Package live is a Skydive session of this magpie's: the engine is
-// magpie's own binary again, and its offer goes through magpie's gateway.
+// Package live is a Skydive session of this magpie's: the engine is the app
+// in magpie.app, or magpie's own binary again where there is none, and its
+// offer goes through magpie's gateway.
 package live
 
 import (
@@ -32,13 +33,11 @@ func spawn() (skydive.Process, error) {
 	if err != nil {
 		return skydive.Process{}, err
 	}
-	c := proc.Command(exe, skydive.EngineCommand)
-	c.Env = []string{}
-	for _, k := range engineEnv {
-		if v, ok := os.LookupEnv(k); ok {
-			c.Env = append(c.Env, k+"="+v)
-		}
+	if own := ownApp(exe); own != "" {
+		return spawnOwn(own)
 	}
+	c := proc.Command(exe, skydive.EngineCommand)
+	c.Env = engineEnviron()
 	in, err := c.StdinPipe()
 	if err != nil {
 		return skydive.Process{}, err
@@ -52,6 +51,16 @@ func spawn() (skydive.Process, error) {
 	}
 	wait := func() error { return c.Wait() } // the client's, once it has read out to its end
 	return skydive.Process{In: in, Out: out, Wait: wait, Kill: func() { _ = c.Process.Kill() }}, nil
+}
+
+func engineEnviron() []string {
+	env := []string{}
+	for _, k := range engineEnv {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // loopback goes to the gateway on this computer, never by a proxy.

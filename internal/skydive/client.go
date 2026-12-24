@@ -19,6 +19,13 @@ import (
 // EngineCommand is the hidden subcommand of magpie's binary that is the engine.
 const EngineCommand = "skydive-engine"
 
+// OwnApp is the engine's own app in magpie.app's Contents, and its program
+// (./app, make app).
+const OwnApp = "Helpers/magpie Skydive.app/Contents/MacOS/magpie-skydive"
+
+// AppID is magpie.app's bundle identifier.
+const AppID = "com.yetone.magpie"
+
 // Reply is what the gateway answered a session's offer.
 type Reply struct {
 	Status  int

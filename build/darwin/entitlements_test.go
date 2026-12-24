@@ -5,8 +5,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/skydive"
 )
 
 // plistDict reads a plist file's top-level dict: each key and its value,
@@ -120,6 +123,44 @@ func TestEntitlementsKnown(t *testing.T) {
 	for k := range plistDict(t, "magpie.entitlements") {
 		if !known[k] {
 			t.Errorf("magpie.entitlements has %s: add it to known here, with why", k)
+		}
+	}
+}
+
+// Skydive's engine is an app of its own inside magpie.app, so that macOS
+// gives the screen and the keys to it and not to magpie and all magpie
+// starts (#11191). It has an identifier of its own, under the hardened
+// runtime the microphone alone, and is where magpie looks for it.
+func TestSkydiveApp(t *testing.T) {
+	info, app := plistDict(t, "skydive/Info.plist"), plistDict(t, "Info.plist")
+	if id := info["CFBundleIdentifier"]; id != app["CFBundleIdentifier"]+".skydive" {
+		t.Errorf("skydive/Info.plist: CFBundleIdentifier = %q", id)
+	}
+	want := "Helpers/" + info["CFBundleName"] + ".app/Contents/MacOS/" + info["CFBundleExecutable"]
+	if skydive.OwnApp != want {
+		t.Errorf("magpie looks for the engine at %q, and it is %q", skydive.OwnApp, want)
+	}
+	for _, k := range []string{"LSMinimumSystemVersion", "LSUIElement", "NSMicrophoneUsageDescription", "CFBundleVersion", "CFBundleShortVersionString"} {
+		if info[k] == "" || info[k] != app[k] {
+			t.Errorf("%s is %q for the engine and %q for magpie", k, info[k], app[k])
+		}
+	}
+	ent := plistDict(t, "skydive/skydive.entitlements")
+	if ent["com.apple.security.device.audio-input"] != "true" || len(ent) != 1 {
+		t.Errorf("the engine is signed with %v, not the microphone alone", ent)
+	}
+
+	b, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := string(b)
+	for _, s := range []string{
+		`SKYDIVE  = "magpie.app/Contents/` + strings.TrimSuffix(skydive.OwnApp, "/Contents/MacOS/"+path.Base(skydive.OwnApp)) + `"`,
+		"-o $(SKYDIVE)/Contents/MacOS/" + path.Base(skydive.OwnApp) + " ./internal/skydive/app\n",
+	} {
+		if !strings.Contains(made, s) {
+			t.Errorf("the Makefile has no %q: make app puts the engine elsewhere", s)
 		}
 	}
 }

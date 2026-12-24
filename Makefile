@@ -121,7 +121,11 @@ test-ui:
 	@test -n "$(UI_TESTS)" || { echo "no GUI tests found under internal/gui/tests" >&2; exit 1; }
 	node --test --test-concurrency=$(UI_TEST_CONCURRENCY) --test-timeout=$(UI_TEST_TIMEOUT) --test-force-exit $(UI_TESTS)
 
-# macOS bundle: menu bar app with no Dock icon (LSUIElement).
+# macOS bundle: menu bar app with no Dock icon (LSUIElement). With
+# SKYDIVE_APP=1 it has Skydive's engine in it as an app of its own, which a
+# signed magpie then starts in place of itself (skydive.OwnApp). Sign that
+# one first, with build/darwin/skydive/skydive.entitlements.
+SKYDIVE  = "magpie.app/Contents/Helpers/magpie Skydive.app"
 app: build-release
 	@rm -rf magpie.app
 	@mkdir -p magpie.app/Contents/MacOS magpie.app/Contents/Resources
@@ -130,6 +134,12 @@ app: build-release
 	@cp build/darwin/Assets.car magpie.app/Contents/Resources/Assets.car
 	@cp THIRD_PARTY_NOTICES magpie.app/Contents/Resources/THIRD_PARTY_NOTICES
 	@sed 's/@VERSION@/$(VERSION)/' build/darwin/Info.plist > magpie.app/Contents/Info.plist
+ifdef SKYDIVE_APP
+	@mkdir -p $(SKYDIVE)/Contents/MacOS $(SKYDIVE)/Contents/Resources
+	$(OVERLAY) go build $$F -trimpath -ldflags="-s -w" -o $(SKYDIVE)/Contents/MacOS/magpie-skydive ./internal/skydive/app
+	@cp build/darwin/magpie.icns $(SKYDIVE)/Contents/Resources/magpie.icns
+	@sed 's/@VERSION@/$(VERSION)/' build/darwin/skydive/Info.plist > $(SKYDIVE)/Contents/Info.plist
+endif
 	@echo "  magpie.app"
 
 icons:

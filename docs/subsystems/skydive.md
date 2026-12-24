@@ -19,7 +19,8 @@ turns it on.
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Engine | [`internal/skydive`](../../internal/skydive): `engine.go`, `exec.go`, `drawing.go`, `peer.go`, `native_darwin.*` | A process of its own, magpie's binary run as `skydive-engine` (`EngineCommand`). Captures the screen and the microphone, holds the WebRTC connection, does the commands, watches the user's own input. |
+| Engine | [`internal/skydive`](../../internal/skydive): `engine.go`, `exec.go`, `drawing.go`, `peer.go`, `native_darwin.*` | A process of its own: magpie's binary run as `skydive-engine` (`EngineCommand`), or [`app`](../../internal/skydive/app) where magpie.app holds that. Captures the screen and the microphone, holds the WebRTC connection, does the commands, watches the user's own input. |
+| Engine's app | [`app`](../../internal/skydive/app), `child_darwin.go` (`Own`), [`build/darwin/skydive`](../../build/darwin/skydive), [`internal/farend`](../../internal/farend) | "magpie Skydive", a program with the engine alone, signed as an app of its own in `magpie.app/Contents/Helpers`. `make app SKYDIVE_APP=1` puts it there; releases don't yet (#11191). |
 | Client | `client.go`, [`live`](../../internal/skydive/live) | In the app. Starts the engine, posts its offer to the gateway, keeps the `View` that the window shows, reads the allowance. |
 | Bridge | [`bridge`](../../internal/skydive/bridge) | In the gateway. Ends the engine's connection and has its own to OpenAI: passes the picture and the sound on, and gives each data channel message to the gateway first. |
 | Driver | [`driver`](../../internal/skydive/driver) | In the gateway, for a session another model works. Has the model do the task a picture at a time. |
@@ -41,6 +42,31 @@ grants and no more. Opened through macOS (`open magpie.app --args
 skydive-engine`) or started to answer for itself, it would have magpie's
 grants, and it ends at once (`TestEngineTakesNoOrdersOnItsOwn`). A trial by
 hand is started from a terminal or by the app, not through `open`.
+
+The engine's app is the other way round. magpie starts it to answer for
+itself (`proc.StartOwn`), so macOS gives the screen and the keys to
+`com.yetone.magpie.skydive`, not to magpie and what magpie starts. Anybody can
+start it, so it asks who gives the orders before it takes any
+(`magpieOrders`, `farend.Check`): its stdin has to be one end of a socketpair
+whose other end was made and is held by a running `com.yetone.magpie` of the
+same signing team, under the hardened runtime and with no debugger. A pipe, a
+file, a listening address, an end that another program was given and a magpie
+that others can put code into are refused
+(`TestOwnEngineTakesMagpiesOrdersAlone`, `TestAnEndHandedOver`,
+`TestAConnectionToAnAddress`, `TestAnotherProgram`).
+
+`live.spawn` starts it when it is beside a signed magpie (`ownApp`), and then
+nothing else: refused, it doesn't fall back to the engine in magpie. It starts
+in `/`, as macOS starts an app: a program that answers for itself is asked
+about before it may read a removable volume or the user's Documents, a folder
+it was started in included, and waits until the user answers. So it does once
+where magpie.app itself is on an external drive. A magpie
+with another home folder than the user's own (a trial, a test) doesn't start
+it (`TestOwnEngineNotForAnotherHome`). None of this is a wall against a
+program that runs as the user and writes magpie's settings: it can choose the
+model, and a session still waits for the user's own words. An unsigned build
+has no team to ask for and keeps the engine in its own binary
+(`TestOwnAppNeedsASignedMagpie`).
 
 `/api/skydive…` answers only the app's own windows (`skydiveDesk.from`,
 `appPageOnly`): not a browser's page, `magpie web` or another computer
@@ -608,11 +634,17 @@ happened with a fixed text and numbers. Anything else in it goes through
 
 ## macOS's permissions
 
-Screen Recording and Accessibility are needed, the microphone for voice. macOS
-gives them to magpie, not to the engine alone, so what magpie starts, an agent
-included, can use them too (#11191). The page says so under the list. The microphone
-is asked for on the first use of voice, and the question may stand while the
-session goes on (`TestMicrophoneQuestionStands`).
+Screen Recording and Accessibility are needed, the microphone for voice. With
+the engine in magpie's binary macOS gives them to magpie, not to the engine
+alone, so what magpie starts, an agent included, can use them too (#11191).
+The page says so under the list. The engine's app has its own, and the page
+says its name in System Settings (`live.Own`). magpie keeps what it was
+allowed before that until the user presses Take it back, which has `tccutil`
+forget magpie's Screen Recording and Accessibility and nothing else
+(`live.GiveBack`, `TestGiveBack`): the page offers it once the engine has its
+own, or while Skydive is off (`live.OldGrants`). The microphone is asked for
+on the first use of voice, and the question may stand while the session goes
+on (`TestMicrophoneQuestionStands`).
 
 ## Lock order
 

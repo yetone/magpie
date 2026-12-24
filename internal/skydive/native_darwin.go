@@ -315,6 +315,10 @@ func (m *mac) Displays() []Display {
 	return out
 }
 
+// Allowed says macOS allows p to this program itself, or to the one it
+// answers to. It asks nobody.
+func Allowed(p Permission) bool { return C.sdPermission(C.int(p), 0) == C.int(Granted) }
+
 func (m *mac) Permission(p Permission, ask bool) Grant {
 	a := C.int(0)
 	if ask {

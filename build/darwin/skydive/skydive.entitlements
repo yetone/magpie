@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- magpie Skydive is signed with these under the hardened runtime,
+	     before the magpie.app it is in (yetone/magpie-releases'
+	     release.yml): the microphone, for when the user talks to it. It
+	     starts no other program and sends no Apple Events. -->
+	<key>com.apple.security.device.audio-input</key><true/>
+</dict>
+</plist>

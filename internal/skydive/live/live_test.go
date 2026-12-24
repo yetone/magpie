@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 			}
 		}
 	}
+	if len(os.Args) > 2 && os.Args[1] == "play-own" {
+		playOwn(os.Args[2])
+	}
 	testenv.Main(m)
 }
 

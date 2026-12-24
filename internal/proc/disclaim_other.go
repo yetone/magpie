@@ -4,8 +4,12 @@ package proc
 
 import (
 	"context"
+	"errors"
+	"os"
 	"os/exec"
 )
+
+func startOwn(cmd *exec.Cmd, s *os.File) (*os.Process, error) { return nil, errors.ErrUnsupported }
 
 // The context's error is returned whenever it ended, as on macOS: a
 // killed command's Wait would otherwise say "signal: killed".

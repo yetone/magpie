@@ -3,6 +3,7 @@
 package skydive
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -10,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yetone/magpie/internal/farend"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -30,11 +32,49 @@ const childEnd = 3 * time.Second
 // that was started to answer for itself, would have magpie's grants and take
 // orders from whoever holds its pipes: any program could look at the screen
 // and press keys in magpie's name. That one does nothing.
+//
+// A signed app has the engine as a program of its own instead: Own.
 func Main() int {
 	if proc.AnswersForItself() {
 		fmt.Fprintln(os.Stderr, "magpie: Skydive's engine is started by the magpie app alone")
 		return 1
 	}
+	return run()
+}
+
+// Own is Main for "magpie Skydive", the app inside magpie.app that the
+// engine is there (OwnApp). It answers for itself, so macOS gives the screen
+// and the keys to it and not to magpie, nor to the agents magpie starts.
+// Anybody can start it, so it takes orders from the app alone: its stdin has
+// to be one of a pair of sockets that magpie itself made, magpie as signed
+// by the team that signed this program, with no code of anybody else's in it.
+func Own() int {
+	if err := magpieOrders(0, farend.Team(), farend.Check); err != nil {
+		fmt.Fprintln(os.Stderr, "magpie: Skydive's engine is started by the magpie app alone:", err)
+		return 1
+	}
+	return run()
+}
+
+// magpieOrders is nil when the socket fd is the app's, signed by team.
+func magpieOrders(fd int, team string, check func(int, string) (farend.Far, error)) error {
+	if team == "" {
+		return errors.New("this copy isn't signed")
+	}
+	for _, r := range team {
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return errors.New("the signature's team can't be read")
+		}
+	}
+	far, err := check(fd, `anchor apple generic and identifier "`+AppID+`" and certificate leaf[subject.OU] = "`+team+`"`)
+	if err == nil && !far.Hardened {
+		err = errors.New("others can put code into the magpie at the other end")
+	}
+	return err
+}
+
+// run is the engine, whose orders are the app's.
+func run() int {
 	// a parent gone is seen by stdin ending, not by dying on a write with a
 	// key held down
 	signal.Ignore(syscall.SIGPIPE)

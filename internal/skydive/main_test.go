@@ -14,5 +14,8 @@ func TestMain(m *testing.M) {
 	if playsEngine() {
 		os.Exit(Main())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "own" {
+		os.Exit(Own())
+	}
 	testenv.Main(m)
 }
