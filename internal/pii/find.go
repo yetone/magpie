@@ -704,22 +704,17 @@ func (b *backend) takeTurn(ctx context.Context, left int, after bool, give func(
 		give()
 	}
 	for {
-		next, changed := b.queue.next(w)
-		if !next {
-			select {
-			case <-changed:
-				continue
-			case <-ctx.Done():
-				return false
-			}
+		turn := b.turn
+		if !b.queue.next(w) {
+			turn = nil // which nothing is ever sent on
 		}
 		select {
-		case b.turn <- struct{}{}:
+		case turn <- struct{}{}:
 			if !after {
 				b.queue.hold(1)
 			}
 			return true
-		case <-changed:
+		case <-w.look:
 		case <-ctx.Done():
 			return false
 		}
@@ -743,8 +738,8 @@ type queue struct {
 	waiters map[*waiter]bool
 	// held is how many requests not answered yet hold the turn
 	held int
-	// changed is closed when a request comes or goes, and made again
-	changed chan struct{}
+	// first is the one to take the turn next, nil when none may
+	first *waiter
 }
 
 // waiter is a request in a queue: left bytes to read, seq-th to come,
@@ -753,6 +748,19 @@ type waiter struct {
 	left  int
 	seq   uint64
 	after bool
+	// look is sent to when w has become the first, or no longer is
+	look chan struct{}
+}
+
+// before says whether w takes the turn before o.
+func (w *waiter) before(o *waiter) bool {
+	if w.after != o.after {
+		return o.after
+	}
+	if w.left != o.left {
+		return w.left < o.left
+	}
+	return w.seq < o.seq
 }
 
 // add puts a request with left bytes to read in q.
@@ -760,12 +768,12 @@ func (q *queue) add(left int, after bool) *waiter {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.seq++
-	w := &waiter{left, q.seq, after}
+	w := &waiter{left: left, seq: q.seq, after: after, look: make(chan struct{}, 1)}
 	if q.waiters == nil {
 		q.waiters = map[*waiter]bool{}
 	}
 	q.waiters[w] = true
-	q.changedLocked()
+	q.settle()
 	return w
 }
 
@@ -774,7 +782,7 @@ func (q *queue) remove(w *waiter) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	delete(q.waiters, w)
-	q.changedLocked()
+	q.settle()
 }
 
 // hold counts n more requests not answered yet holding the turn.
@@ -782,37 +790,43 @@ func (q *queue) hold(n int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.held += n
-	q.changedLocked()
+	q.settle()
 }
 
-// changedLocked wakes those waiting on q to look again; q.mu is held.
-func (q *queue) changedLocked() {
-	if q.changed != nil {
-		close(q.changed)
-	}
-	q.changed = make(chan struct{})
-}
-
-// next says whether w is the one to take the turn next, and gives what
-// is closed when that may have changed.
-func (q *queue) next(w *waiter) (bool, <-chan struct{}) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if w.after && q.held > 0 {
-		return false, q.changed
-	}
-	for o := range q.waiters {
-		if o.after != w.after {
-			if w.after {
-				return false, q.changed
-			}
+// settle finds who is first now, and tells it and the one that was; q.mu
+// is held. The others wait on: each time a request came or went, or took
+// or gave back the turn, all of them were woken to find it still wasn't
+// theirs: ~150 wake-ups a request with some 30 waiting.
+func (q *queue) settle() {
+	var first *waiter
+	for w := range q.waiters {
+		if w.after && q.held > 0 {
 			continue
 		}
-		if o.left < w.left || o.left == w.left && o.seq < w.seq {
-			return false, q.changed
+		if first == nil || w.before(first) {
+			first = w
 		}
 	}
-	return true, q.changed
+	if first == q.first {
+		return
+	}
+	for _, w := range [2]*waiter{q.first, first} {
+		if w != nil {
+			select {
+			case w.look <- struct{}{}:
+			default: // told already, and it hasn't looked yet
+			}
+		}
+	}
+	q.first = first
+}
+
+// next says whether w is the one to take the turn next. When that changes
+// w.look is sent to.
+func (q *queue) next(w *waiter) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.first == w
 }
 
 // waitErr is a request's that stopped waiting for the model.
