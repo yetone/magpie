@@ -353,11 +353,22 @@ func volcAudioFormat(name, ctype string) (string, bool) {
 	return kind, false
 }
 
+// volcLocales are the languages bigmodel_nostream takes, by the ISO 639-1
+// code OpenAI's form gives them with (volcengine.com/docs/6561/1354869).
+// Told none it hears Chinese with its dialects and English, so zh isn't
+// here: zh-CN would leave the dialects out.
+var volcLocales = map[string]string{
+	"en": "en-US", "ja": "ja-JP", "id": "id-ID", "es": "es-MX", "pt": "pt-BR", "de": "de-DE", "fr": "fr-FR", "ko": "ko-KR",
+	"ms": "ms-MY", "th": "th-TH", "ar": "ar-SA", "it": "it-IT", "bn": "bn-BD", "el": "el-GR", "nl": "nl-NL", "ru": "ru-RU",
+	"tr": "tr-TR", "vi": "vi-VN", "pl": "pl-PL", "ro": "ro-RO", "ne": "ne-NP", "uk": "uk-UA",
+}
+
 // volcTranscription asks an Agent Plan's ASR model at openspeech's
 // bigmodel_nostream, which answers once the last piece is in: the form's
 // file in pieces, in the format its name or type says (wav, pcm, ogg or
 // mp3; a WAV's rate, bits and channels read from its header, 16 kHz
-// 16-bit mono for pcm), and a language given as a locale (zh-CN, en-US).
+// 16-bit mono for pcm), and a language as a locale (zh-CN, en-US), which
+// OpenAI's own code (ja) is made into (volcLocales).
 // The transcript is given back as OpenAI's json, text or verbose_json;
 // srt, vtt and a translation are turned away.
 func (a *audioForm) volcTranscription(p provider.Provider, resource string) (*vendorAsk, string) {
@@ -391,6 +402,8 @@ func (a *audioForm) volcTranscription(p provider.Provider, resource string) (*ve
 		}
 	}
 	if l := strings.TrimSpace(a.language); strings.Contains(l, "-") {
+		spec["language"] = l
+	} else if l = volcLocales[strings.ToLower(l)]; l != "" {
 		spec["language"] = l
 	}
 	full, _ := json.Marshal(map[string]any{

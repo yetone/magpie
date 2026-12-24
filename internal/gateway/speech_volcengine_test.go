@@ -415,6 +415,20 @@ func TestAgentPlanTranscribes(t *testing.T) {
 	if _, lang := spec["language"]; spec["format"] != "mp3" || lang || pieces != 1 {
 		t.Fatalf("mp3 full request %v in %d pieces", spec, pieces)
 	}
+	// a language by its ISO code is told as the locale Volcengine has it by,
+	// one it doesn't list isn't
+	for n, c := range [][2]string{{"ja", "ja-JP"}, {"PT", "pt-BR"}, {"sv", ""}, {"yue-CN", "yue-CN"}} {
+		body, ctype = planAudioForm(t, "voice.wav", file, "model", "volcengine/doubao-seed-asr-2.0", "language", c[0])
+		if code, _, got := postAudio(t, s, "/v1/audio/transcriptions", ctype, body); code != 200 {
+			t.Fatalf("%s: %d %s", c[0], code, got)
+		}
+		up.mu.Lock()
+		spec, _ = up.full[2+n]["audio"].(map[string]any)
+		up.mu.Unlock()
+		if told, _ := spec["language"].(string); told != c[1] {
+			t.Errorf("in %s it is told %q, want %q", c[0], told, c[1])
+		}
+	}
 	body, ctype = planAudioForm(t, "voice.wav", file, "model", "volcengine/doubao-seed-asr-2.0", "response_format", "verbose_json")
 	if code, _, got := postAudio(t, s, "/v1/audio/transcriptions", ctype, body); code != 200 || !strings.Contains(got, `"duration":1.82`) || !strings.Contains(got, `"text":"欢迎使用喜鹊。"`) {
 		t.Fatalf("verbose_json: %d %s", code, got)
