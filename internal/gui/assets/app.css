@@ -2575,6 +2575,9 @@ body .sess-pick.model-btn > .ic { width: 14px; height: 14px; } /* body: over a w
 .sess-line code { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-family: var(--code-font, var(--code)); font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--pill); }
 :where(html[data-fonts]) .sess-line code { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .sess-line .copy { flex: none; }
+/* the tools a session called, on as many lines as they take */
+.sess-work { align-items: flex-start; }
+.sess-work .v { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sess-models { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; gap: 3px 12px; margin: 3px 0 2px 72px; font-variant-numeric: tabular-nums; }
 .sess-models .model { font-family: var(--code-font, var(--code)); font-size: 11px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 :where(html[data-fonts]) .sess-models .model { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }

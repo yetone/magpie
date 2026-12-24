@@ -211,6 +211,18 @@ again before, and ~12,000 gateway sessions held the page for minutes
 and a session opened from Usage, ask for every one. See
 [`internal/sessions/gateway_records.go`](../../internal/sessions/gateway_records.go),
 `TestSessionsManagePages` and `sessions-manage-older.test.cjs`.
+A session's details say how many requests it made and how often it called
+each tool (cheez_ai on X), on the Sessions page and in Usage's Sessions
+list. `GET /api/sessions/work?agent=&id=&via=` answers for that one session
+when its details are opened, never with the list. The tools are its parse's
+(`Days`, a subagent's in its session's), and the requests are counted from
+its own files' call readers (`ReadCallSource`), no other session's. `via` is
+the row's calls through magpie: Claude Code's, Codex's and Qoder's files
+hold those too, so the higher number stands; the others' leave them to the
+gateway, so they are added. Droid's and Grok Build's files hold a total and
+some agents' have no reader of calls: requests are 0 then, and the page
+leaves the line out. See [`internal/sessions/work.go`](../../internal/sessions/work.go),
+`TestWorkOf`, `TestWorkOfByWhatFilesSay` and `sessions-work.test.cjs`.
 It answers before a first read of a long history (hey_boyce on X: the page
 stood on its placeholder rows on its first open). A file it would read whole
 (no parse kept, an older index, a file written over, or a Claude Code or

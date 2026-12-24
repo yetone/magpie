@@ -159,6 +159,14 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, sp)
 	})
+	// work is what the session ?agent=&id= did, for its details when they
+	// are opened: its requests, ?via= of them through magpie (as its row
+	// says), and its tool calls by tool.
+	mux.HandleFunc("GET /api/sessions/work", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		via, _ := strconv.Atoi(q.Get("via"))
+		writeJSON(rw, sessions.WorkOf(q.Get("agent"), q.Get("id"), max(via, 0)))
+	})
 	// manage is the agents with sessions, and the sessions of ?agent= (the
 	// one with the most when none is named), newest first, ?limit= of them
 	// from ?offset= (every one without a limit), and the trash.

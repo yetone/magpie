@@ -5315,6 +5315,41 @@ function sessCtxLine(s, shown) {
   return box;
 }
 
+// sessWorkLines adds what a session did to its details (cheez_ai on X): how
+// many requests it made, and its tool calls by tool, the most called first.
+// Asked of the server when the details are drawn, and again once the session
+// went on; what was answered before is drawn at once. A line with nothing
+// to say isn't shown: a session only the gateway saw has no tools, and
+// some agents' files don't say each request.
+const sessWorks = new Map(); // agent/id -> { at, w, wait }
+const SESS_TOOLS = 8; // named in the line; every one is in its title
+function sessWorkLines(d, s) {
+  const row = (label) => {
+    const l = el("div", "sess-line sess-work");
+    l.append(el("span", "k", label), el("span", "v"));
+    l.hidden = true;
+    d.append(l);
+    return (text, title) => { l.hidden = !text; l.lastChild.textContent = text; l.lastChild.title = title; };
+  };
+  const requests = row(t("Requests")), tools = row(t("Tool calls"));
+  const draw = (w) => {
+    requests(w.requests ? ledNum(w.requests) : "", "");
+    const all = (w.tools || []).map((x) => x.name + " " + ledNum(x.calls));
+    const more = all.length > SESS_TOOLS + 1 ? all.length - SESS_TOOLS : 0;
+    const named = more ? [...all.slice(0, SESS_TOOLS), t("+{n} more", { n: more })] : all;
+    tools(all.length ? ledNum(w.tool_calls) + " · " + named.join(", ") : "", more ? all.join(", ") : "");
+  };
+  const k = s.agent + "/" + s.id, via = (s.via || []).reduce((n, v) => n + v.calls, 0), at = s.last + "|" + via;
+  let got = sessWorks.get(k);
+  if (got?.w) draw(got.w);
+  if (got?.at !== at) {
+    const ask = got = { at, w: got?.w, wait: null };
+    ask.wait = api("sessions/work?" + new URLSearchParams({ agent: s.agent, id: s.id, via })).then((w) => { ask.w = w; }, () => { ask.at = ""; });
+    sessWorks.set(k, ask);
+  }
+  got.wait.then(() => { if (got.w) draw(got.w); });
+}
+
 // sessUsageDetail adds to a session's details what it spent by model, and
 // what the gateway sent its calls to, at what reasoning; line(label, value)
 // adds a line of the details
@@ -5336,6 +5371,7 @@ function sessUsageDetail(d, s, line) {
     d.append(m);
   }
   (s.via || []).forEach((v, i) => line(i ? "" : t("Routed"), viaText(v) + " · " + t("{n} tokens", { n: fmtN(v.tokens) }) + (v.credited ? " · " + ledCredits(v).textContent : "")));
+  sessWorkLines(d, s);
   // how full its context was, request by request
   if (s.via?.length && window.ctxSpark) {
     const l = el("div", "sess-line sess-ctx");
