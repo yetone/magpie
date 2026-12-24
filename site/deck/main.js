@@ -292,8 +292,11 @@ function start(cards, renderer, canvas, MC) {
   // turning sky or a running wheel leaves it no way behind
   const TP = cards.map(() => new THREE.Vector3()), TQ = cards.map(() => new THREE.Quaternion()), TS = new Float32Array(N), tok = new Uint8Array(N);
   // one on its way that has come no nearer its place for a while (stall,
-  // and the nearest it got, GD) goes out of sight where it is (gone), and
-  // comes back at its place
+  // and the nearest it got, GD), or that the others squeeze below half its
+  // place's size, goes out of sight where it is (gone), and comes back at
+  // its place. Out of sight is a size of 0, not a small one: left at 1%,
+  // or growing only to be squeezed again, dozens of cards flew to 卡夹 for
+  // three seconds as specks (chen, A003)
   const stall = new Float32Array(N), gone = new Uint8Array(N), GD = new Float32Array(N).fill(Infinity);
   const jit = cards.map((c) => { const r = seeded(c.id); return [r() * 2 - 1, r() * 2 - 1, r() * 2 - 1]; });
 
@@ -551,15 +554,16 @@ function start(cards, renderer, canvas, MC) {
   }
   function shrinkStuck() {
     // one still caught between two others gives way by growing smaller
-    // for the moment, never by passing through: out of sight if need be,
-    // and then it comes back at its place
+    // for the moment, never by passing through. Under half its place's
+    // size it goes out of sight, and comes back at its place
     for (let k = 0; k < pairs.length; k += 2) {
       const a = pairs[k], b = pairs[k + 1];
       if (S[a] <= 0.02 || S[b] <= 0.02) continue;
       while (sat(a, b) >= 0) {
         const c = pin[a] ? b : pin[b] ? a : S[a] < S[b] ? a : b;
         S[c] *= 0.8;
-        if (S[c] <= 0.02) { S[c] = 0.01; break; }
+        if (!pin[c] && c !== state.held && S[c] < TS[c] * 0.5) gone[c] = 1;
+        if (S[c] <= 0.02) { S[c] = 0; break; }
       }
     }
   }
@@ -906,7 +910,7 @@ function start(cards, renderer, canvas, MC) {
     }
     const rank = L[m].rank || ((i) => Math.min(Math.abs(i - f), 30));
     for (let i = 0; i < N; i++) due[i] = quiet || still ? now : now + rank(i) * (L[m].rank ? 0.013 : 0.018);
-    pin.fill(0); tok.fill(0); stall.fill(0);
+    pin.fill(0); tok.fill(0); stall.fill(0); gone.fill(0);
     aim();
     ui.mode(m);
     state.motion = Infinity; // until the next frame measures it
@@ -1348,6 +1352,11 @@ function start(cards, renderer, canvas, MC) {
         const st = Math.min(ex[i], dt * 3.4);
         P[i].addScaledVector(EX[i], st); ex[i] -= st;
         V[i].copy(EX[i]).multiplyScalar(3.4);
+      } else if (S[i] <= 0.02 && i !== state.held && state.t >= due[i]) {
+        // out of sight: nothing of it is on the way, so it is in its place
+        // from here on, and grows there
+        P[i].copy(out.p); Q[i].copy(out.q); V[i].set(0, 0, 0); S[i] = 0;
+        pin[i] = 1; gone[i] = 0; stall[i] = 0;
       } else if (state.t >= due[i] || i === state.held) {
         // on its way: it makes for a point out from its place along the way
         // in, and once lined up and turned to it, slides in
@@ -1376,9 +1385,7 @@ function start(cards, renderer, canvas, MC) {
         // two wait on each other): it goes out of sight where it is, and
         // comes back at its place. Smaller about its middle, it is inside
         // what it was, and no two places cross, so neither way cuts a card
-        if (gone[i]) { S[i] = mix(S[i], 0, 1 - Math.exp(-dt * 14)); if (S[i] < 0.02) { gone[i] = 0; stall[i] = 0; } }
-        // one out of sight comes into sight only at its place
-        else if (S[i] > 0.03 || P[i].distanceToSquared(out.p) < 1e-4) S[i] = mix(S[i], out.s, 1 - Math.exp(-dt * 10));
+        S[i] = gone[i] ? mix(S[i], 0, 1 - Math.exp(-dt * 20)) : mix(S[i], out.s, 1 - Math.exp(-dt * 10));
         // there: from now on it moves with its layout
         if (i !== state.held && P[i].distanceToSquared(out.p) < 4e-6 && V[i].lengthSq() < 1e-4 && Q[i].angleTo(out.q) < 0.01) {
           pin[i] = 1; gone[i] = 0; stall[i] = 0; P[i].copy(out.p); Q[i].copy(out.q); V[i].set(0, 0, 0);

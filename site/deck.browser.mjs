@@ -501,6 +501,70 @@ for (const [ename, engine] of engines) {
     }
     await ctx.close();
   }
+  // Into the binder from any other way of looking, no card is left a speck
+  // on its way: one out of sight went on its way at a hundredth of its size,
+  // and one squeezed small was held there, so 30 cards flew about for up to
+  // 3.6 seconds the size of a stamp (chen on Discord, A003). Each card's time
+  // small is told in the deck's own time, and only for cards the binder shows.
+  {
+    const name = `${ename}-1280-no-specks`;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, locale: "en", deviceScaleFactor: 1 });
+    await shut(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      await settle(page);
+      await page.evaluate(() => {
+        const d = window.__deck;
+        let t = d.state.t;
+        const f = () => {
+          const dt = d.state.t - t, small = window.__small;
+          t = d.state.t;
+          if (small) for (let i = 0; i < d.S.length; i++) if (d.S[i] > 0.005 && d.S[i] < 0.4) small[i] += dt;
+          requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      });
+      const got = [], bad = [];
+      // from the galaxy each card is small until its turn comes, so its bar
+      // is higher
+      for (const [from, most, bar] of [["book", 0.01, 0.6], ["spread", 0.01, 0.6], ["sky", 0.25, 1.1]]) for (const how of ["still", "keys", "wheel"]) {
+        await page.click(`.dk-modes button[data-m=${from}]`);
+        await settle(page, most);
+        await page.evaluate(() => { window.__deck.jumpQuiet(40); });
+        await page.waitForTimeout(400);
+        await settle(page, most);
+        await page.evaluate(() => { window.__small = new Float32Array(window.__deck.S.length); });
+        await page.click(".dk-modes button[data-m=wheel]");
+        await page.waitForTimeout(150);
+        if (how === "keys") for (let k = 0; k < 12; k++) { await page.keyboard.press("ArrowRight"); await page.waitForTimeout(60); }
+        if (how === "wheel") { await page.mouse.move(640, 410); for (let k = 0; k < 20; k++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(30); } }
+        await settle(page);
+        await page.waitForTimeout(500);
+        const r = await page.evaluate((bar) => {
+          const d = window.__deck, small = window.__small, f = Math.round(d.state.f), near = (i) => Math.abs(i - f) <= 17;
+          window.__small = null;
+          let long = 0, top = 0, less = 0;
+          for (let i = 0; i < small.length; i++) if (near(i)) { top = Math.max(top, small[i]); if (small[i] > bar) long++; if (d.S[i] < 0.98) less++; }
+          return { long, top, less };
+        }, bar);
+        got.push(`${from}/${how} ${r.top.toFixed(2)}s`);
+        if (r.long || r.less) bad.push(`${from}, ${how}: ${r.long} cards small for more than ${bar}s (the longest ${r.top.toFixed(2)}s), ${r.less} not full size at rest`);
+      }
+      assert.deepEqual(bad, [], `cards left small in the binder: ${bad.join("; ")}`);
+      assert.deepEqual(errors, []);
+      console.log(`ok ${name} (${got.join(", ")})`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}`);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-FAIL.png` }).catch(() => {});
+    }
+    await ctx.close();
+  }
   // The card in the hand, turned far round, is never cut by the deck behind
   // it: inside its own outline (the card drawn alone) the whole scene draws
   // what it draws. 1920x960 is where 翻阅's pile is nearest it (a wider
