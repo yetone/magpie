@@ -323,7 +323,22 @@ const charts = {
   ownBars: "---\nconfig:\n  themeVariables:\n    xyChart:\n      plotColorPalette: \"#00aa00\"\n---\nxychart-beta\n  x-axis [jan, feb]\n  bar [5, 8]",
   forest: "%%{init: {\"theme\": \"forest\"}}%%\npie\n  \"Oak\" : 3\n  \"Elm\" : 2",
 };
-const coloured = [...Object.values(boxes), ...Object.values(authors)].map(([src]) => src).concat(Object.values(charts))
+// Mermaid's own colours: in the dark theme a git graph's branch names and a
+// mindmap's root came black on dark grey, and C4, which takes nothing from a
+// theme, writes and draws #444 on the card and white on its paler blues,
+// those in both themes. What a word lies on is a colour (C4's are fixed), or
+// "mark": the fill the drawing itself gives the branch or the root.
+const kinds = {
+  "a mindmap": ["mindmap\n  root((Stock))\n    Books\n    Games", { Stock: "mark" }],
+  "a git graph": ["gitGraph\n  commit id: \"one\"\n  branch dev\n  commit id: \"two\"\n  branch docs\n  commit id: \"three\"\n  checkout main\n  merge dev", { main: "mark", dev: "mark", docs: "mark" }],
+  "C4": ["C4Container\n  title Shop map\n  Person(ann, \"Ann\")\n  System_Ext(bank, \"Bank\")\n  Container_Boundary(shop, \"Shopfront\") {\n    Container(web, \"Web\")\n    Component(cart, \"Cart\")\n  }\n  Rel(ann, web, \"Browses\")\n  Rel(cart, bank, \"Pays\")",
+    { Ann: "#08427b", Bank: "#999999", Web: "#438dd5", Cart: "#85bbf0", Browses: "card", Pays: "card", Shopfront: "card" }],
+};
+const authorsKinds = {
+  "a git graph's": ["%%{init: {\"themeVariables\": {\"git0\": \"#839192\", \"gitBranchLabel0\": \"#f0f0f0\"}}}%%\ngitGraph\n  commit id: \"one\"\n  branch dev\n  commit id: \"two\"", { main: "#f0f0f0" }],
+  "C4's own, said by the author": ["C4Context\n  System(a, \"Pale\")\n  System(b, \"Other\")\n  Rel(a, b, \"Asks\")\n  UpdateElementStyle(a, $fontColor=\"white\", $bgColor=\"#eeeeee\")\n  UpdateRelStyle(a, b, $textColor=\"#444444\", $lineColor=\"#444444\")", { Pale: "#ffffff", Asks: "#444444" }],
+};
+const coloured = [boxes, authors, kinds, authorsKinds].flatMap((set) => Object.values(set)).map(([src]) => src).concat(Object.values(charts))
   .map((src) => "```mermaid\n" + src + "\n```\n").join("\n");
 const channels = (c) => c.startsWith("#") ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.match(/[\d.]+/g).slice(0, 3).map(Number);
 const luminance = (c) => channels(c).map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
@@ -344,7 +359,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", server("en", theme, asked, coloured));
       await page.goto("http://magpie.test/?view=plugins");
       await open(page, "magpie-advanced-provider");
-      const total = [boxes, authors, charts].reduce((sum, set) => sum + Object.keys(set).length, 0);
+      const total = [boxes, authors, kinds, authorsKinds, charts].reduce((sum, set) => sum + Object.keys(set).length, 0);
       await page.waitForFunction((n) => document.querySelectorAll("#modal .pm-readme .pm-diagram img").length === n, total, { timeout: 90000 });
       const { drawn, vars } = await page.locator("#modal .pm-readme .pm-md").evaluate((root) => {
         const host = document.body.appendChild(document.createElement("div")), out = [];
@@ -354,6 +369,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           host.replaceChildren(document.importNode(new DOMParser().parseFromString(decodeURIComponent(src.slice(src.indexOf(",") + 1)), "image/svg+xml").documentElement, true));
           out.push({
             words: [...host.querySelectorAll("text")].map((e) => [e.textContent.trim(), look([...e.querySelectorAll("tspan")].at(-1) || e).fill]),
+            marks: [...host.querySelectorAll(".branchLabelBkg, .section-root :is(circle, rect, path)")].map((e) => look(e).fill),
+            arrows: [...host.querySelectorAll("line[marker-end], path[marker-end]")].map((e) => look(e).stroke),
             slices: [...host.querySelectorAll("path.pieCircle")].map(look),
             bars: [...host.querySelectorAll(".plot rect")].map(look), lines: [...host.querySelectorAll(".plot path")].map(look),
             curves: [...host.querySelectorAll("[class^='radarCurve']")].map(look),
@@ -383,6 +400,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const [how, [, words]] of Object.entries(authors)) {
         const d = drawn[at++];
         for (const [name, want] of Object.entries(words)) assert.equal(word(d, name), plain(want), `${how}: the author's colour of ${name}`);
+      }
+      for (const [how, [, words]] of Object.entries(kinds)) {
+        const d = drawn[at++];
+        for (const [i, [name, on]] of Object.entries(words).entries()) {
+          const under = on === "mark" ? d.marks[i] : on === "card" ? vars["--card"] : on, fill = word(d, name), got = fill && under && contrast(fill, under);
+          if (!(got >= 4.5)) wrong.push(`${how}: ${name} is ${fill} on ${under}, ${got?.toFixed(2)}`);
+        }
+        if (how === "C4") for (const line of d.arrows) if (!(contrast(line, vars["--card"]) >= 3)) wrong.push(`${how}: a line is ${line} on the card`);
+      }
+      assert.deepEqual(wrong, [], "words Mermaid coloured that can't be read");
+      for (const [how, [, words]] of Object.entries(authorsKinds)) {
+        const d = drawn[at++];
+        for (const [name, want] of Object.entries(words)) assert.equal(word(d, name), plain(want), `${how}: the author's colour of ${name}`);
+        if (how.startsWith("C4")) assert.deepEqual(d.arrows, [plain("#444444")], "the author's line");
       }
       const chart = Object.fromEntries(Object.keys(charts).map((name) => [name, drawn[at++]]));
       const c = (i) => vars["--c" + i];

@@ -3539,7 +3539,9 @@ load, and a block Mermaid can't read keeps its source. A wide diagram
 scrolls inside its own box at 420px and never the page. Words on a box the
 author coloured without a text colour can be read (4.5:1 against the fill
 the block names) in both themes, one block for each way a fill is set, and
-a text colour the author gave is kept; a pie's slices, a chart's bars and
+a text colour the author gave is kept; so can the words Mermaid colours
+itself in a mindmap's root, a git graph's branch names and a C4 diagram,
+whose lines show on the card; a pie's slices, a chart's bars and
 lines and a radar's curves are `--c1` to `--c7`, and a diagram's own theme
 or colours stay. All five
 languages at 980px (light) and 420px (dark), Chromium and WebKit; the API

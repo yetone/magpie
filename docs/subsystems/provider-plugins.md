@@ -511,7 +511,10 @@ whatever the README writes. Authors colour a box for a white page and
 often give no text colour, so words in the window's own colour are given
 dark or light letters where what is drawn under them (a box, a group, a
 half-clear fill over either, a pie's slice) leaves them under 4.5:1; a text
-colour the author gave stays as it is. A pie's slices, an xychart's bars and
+colour the author gave stays as it is. The same goes for the words C4
+diagrams fix themselves (white, `#444`), whose `#444` lines take the
+window's line colour on a dark card, and a git graph's branch names and a
+mindmap's root are written in `--fg`. A pie's slices, an xychart's bars and
 lines and a radar's curves are `--c1` to `--c7`, the colours magpie's own
 charts use, unless the diagram names a theme or colours of its own. Nothing
 about a diagram's size, layout or fonts depends on either. A wide one fits the README down to 60% of its

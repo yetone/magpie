@@ -63,8 +63,10 @@ function charts(root) {
   const card = colour(root, "--card", "#ffffff"), out = { pieOpacity: "1", pieStrokeColor: card, pieOuterStrokeColor: colour(root, "--line", "#e3e3e8") };
   const all = ["#2563eb", "#d97706", "#059669", "#db2777", "#0891b2", "#7c3aed", "#64748b"].map((f, i) => colour(root, "--c" + (i + 1), f));
   for (let i = 0; i < 12; i++) out["pie" + (i + 1)] = i < 7 ? all[i] : hex(over([...rgb(all[i - 7]).slice(0, 3), 0.55], rgb(card)));
+  // a git graph's branch names and a mindmap's root: black in Mermaid's
+  // dark theme, on a dark grey
+  const fg = out.branchLabelColor = colour(root, "--fg", "#1c1c21");
   // all of a chart's: Mermaid fills in none that is left out here
-  const fg = colour(root, "--fg", "#1c1c21");
   out.xyChart = { backgroundColor: card, plotColorPalette: all.join(",") };
   for (const part of ["title", "dataLabel", "legendText", ...["Title", "Label", "Tick", "Line"].flatMap((x) => ["xAxis" + x, "yAxis" + x])]) out.xyChart[part + "Color"] = fg;
   return out;
@@ -111,11 +113,18 @@ const contrast = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.m
 // box. Judged from the drawing, not its source, so it holds however the
 // fill was set (style, classDef, :::, a group's, a sequence's rect, a
 // half-clear one over what is behind it) and for a pie's slices. Only words
-// in the window's own colours are touched: a colour the author gave a text
-// stays. s is in the drawing frame's page, laid out at its own size.
+// in the window's own colours, or C4's, are touched: a colour the author
+// gave a text stays. s is in the drawing frame's page, laid out at its own
+// size.
 const READ = 4.5;
-function readable(s, vars) {
-  const win = s.ownerDocument.defaultView, own = new Set([vars.primaryTextColor, vars.lineColor].map((c) => String(rgb(c))));
+// A C4 diagram takes no colour from a theme: its words are these three,
+// whatever they are drawn on, and its lines the first, unless the author
+// names another (UpdateElementStyle, UpdateRelStyle). One the source names
+// anywhere may be the author's, and stays.
+const C4 = { "#444444": /#444(444)?\b/i, "#ffffff": /#fff(fff)?\b|\bwhite\b/i, "#000000": /#000(000)?\b|\bblack\b/i };
+function readable(s, vars, text) {
+  const c4 = s.getAttribute("aria-roledescription") === "c4" ? Object.keys(C4).filter((c) => !C4[c].test(text)) : [];
+  const win = s.ownerDocument.defaultView, own = new Set([vars.primaryTextColor, vars.lineColor, ...c4].map((c) => String(rgb(c))));
   const shapes = [];
   for (const e of s.querySelectorAll("rect, circle, ellipse, polygon, path, text")) {
     if (e.closest("defs, marker, clipPath, mask, pattern, symbol")) continue;
@@ -144,12 +153,14 @@ function readable(s, vars) {
     if (contrast(rgb(to), bg) < READ) to = best("#000000", "#ffffff"); // one of these always is
     for (const t of spans) t.style.setProperty("fill", to, "important");
   }
+  if (c4.includes("#444444") && contrast(rgb("#444444"), rgb(vars.background)) < READ)
+    for (const e of s.querySelectorAll('[stroke="#444444"]')) e.setAttribute("stroke", vars.lineColor);
 }
 
 // Mermaid's SVG as a picture of its own size: read as HTML, so a label's
 // <br> (no XML) is the element it means, and written back as XML, which an
 // <img> needs
-function picture(svg, vars) {
+function picture(svg, vars, text) {
   const s = new DOMParser().parseFromString(svg, "text/html").querySelector("svg");
   const box = (s?.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
   if (!s || box.length !== 4 || !(box[2] > 0) || !(box[3] > 0)) return null;
@@ -163,7 +174,7 @@ function picture(svg, vars) {
   // laid out where it was drawn, under the frame's policy; words that can't
   // be judged stay as Mermaid drew them
   frame.contentDocument.body.append(s);
-  try { readable(s, vars); } catch {}
+  try { readable(s, vars, text); } catch {}
   s.remove();
   const img = new Image(w, h);
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(s));
@@ -207,7 +218,7 @@ window.mdMermaid = async function (root) {
         theme: "base", themeVariables: named ? vars : /^\s*radar-beta\b/m.test(text) ? withRadar : withCharts, htmlLabels: false, flowchart: { htmlLabels: false },
       });
       const { svg } = await mm.render(id, text);
-      const img = picture(svg, vars);
+      const img = picture(svg, vars, text);
       if (!img) continue;
       img.alt = text;
       await img.decode();
