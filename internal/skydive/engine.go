@@ -93,11 +93,14 @@ func (k UserKind) takes() Hands {
 }
 
 // needs is what the model is at by a command of its own, 0 for one that
-// touches neither or only ever lets go.
+// touches neither or only ever lets go. A press may change what the user's
+// keys write to, as theirs may the model's.
 func needs(c Command) Hands {
 	switch {
 	case !acts(c) || letsGo(c):
 		return 0
+	case presses(c):
+		return onBoth
 	case mouse(c):
 		return OnMouse
 	case keyboard(c):
@@ -105,6 +108,11 @@ func needs(c Command) Hands {
 	}
 	return onBoth
 }
+
+// keyedRest is how long after a key of the user's the model presses no button:
+// longer than between two keys, as they stop to think in the middle of a
+// sentence, and the rest of it would go where the model clicked.
+const keyedRest = 1500 * time.Millisecond
 
 // hand is when the user was last at the mouse or the keyboard, and until when
 // the model is kept off it.
@@ -300,10 +308,12 @@ type Engine struct {
 	hands   [len(userScopes)]atHand
 	handAt  time.Time
 	handing bool
-	taken   [2]hand // the mouse, the keyboard
-	pressed bool    // a button of theirs is down
-	doing   Hands   // what the command being done needs
-	lately  Hands   // what the last one that needed any did
+	taken   [2]hand   // the mouse, the keyboard
+	pressed bool      // a button of theirs is down
+	keyed   time.Time // when they last typed, in the composer too
+	doing   Hands     // what the command being done needs
+	presses bool      // it presses a button
+	lately  Hands     // what the last one that needed any did
 	lastEsc time.Time
 	review  chan bool
 	bitrate int
@@ -1404,7 +1414,7 @@ func (e *Engine) run(ctx context.Context) {
 			wctx, cancel := context.WithCancel(ctx)
 			e.mu.Lock()
 			if e.ctx == ctx {
-				e.work, e.doing = cancel, e.need(u.Command)
+				e.work, e.doing, e.presses = cancel, e.need(u.Command), presses(u.Command)
 				if n := needs(u.Command); n != 0 {
 					e.lately = n
 				}
@@ -1430,7 +1440,7 @@ func (e *Engine) run(ctx context.Context) {
 				e.mu.Unlock()
 				return
 			}
-			e.work, e.doing = nil, 0
+			e.work, e.doing, e.presses = nil, 0, false
 			if on, known := shows(u.Command); err == nil && known && on != e.drawn {
 				e.drawn = on
 				e.tellState()
@@ -1556,7 +1566,8 @@ func (e *Engine) allowed(u Update) error {
 		return before(e.barrier, e.barrierBy)
 	}
 	theirs, now := e.theirs(e.need(c)), e.clock()
-	if !IsDrawing(c) && u.Seen.Before(theirs.last) || acts(c) && now.Before(theirs.quiet) {
+	if !IsDrawing(c) && u.Seen.Before(theirs.last) || acts(c) && now.Before(theirs.quiet) ||
+		presses(c) && now.Before(e.keyed.Add(keyedRest)) {
 		// nor what it said with this one: the text for a field it couldn't
 		// click would go wherever the keyboard is
 		e.barrierBy = byUser
@@ -1586,6 +1597,12 @@ func letsGo(c Command) bool {
 func acts(c Command) bool {
 	k := c.Kind()
 	return k != "sleep" && k != "wait" && k != "inspect" && !IsDrawing(c)
+}
+
+// presses says whether c presses a button, which may bring another window to
+// the front.
+func presses(c Command) bool {
+	return mouse(c) && c.Kind() != "move" && c.Kind() != "scroll"
 }
 
 // mouse says whether c is for the pointer. One without a point is for where the
@@ -1677,9 +1694,17 @@ func (e *Engine) Input(u UserInput) {
 			e.stop()
 			return
 		}
-		if e.typing {
+		e.keyed = now
+		if e.typing { // into the composer
+			var work context.CancelFunc
+			if e.presses {
+				work, e.barrier, e.barrierBy = e.work, now, byUser
+			}
 			e.mu.Unlock()
-			return // into the composer
+			if work != nil {
+				work()
+			}
+			return
 		}
 	}
 	windows := e.cfg.Composer
@@ -1865,7 +1890,7 @@ func (e *Engine) text(s, hold string) {
 		e.mu.Unlock()
 		return
 	}
-	e.texts = append(e.texts, s)
+	e.texts, e.keyed = append(e.texts, s), time.Time{}
 	if e.stills {
 		e.label = "" // what it said of the last
 	}
@@ -2200,6 +2225,9 @@ func (e *Engine) composer(ids []uint32, typing bool) {
 	}
 	if ids != nil {
 		e.cfg.Composer = ids
+	}
+	if e.typing && !typing {
+		e.keyed = time.Time{} // they wrote it, and the keyboard is elsewhere
 	}
 	e.typing = typing
 	hide, on := e.hidden(), e.link != nil && e.ahead == nil

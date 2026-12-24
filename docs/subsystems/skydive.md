@@ -329,6 +329,11 @@ other is asked, and the window says to choose another.
     is let go, and the model's keys go on, held ones too. Typing takes the keys. A
     click takes both, as it can change which window the keys go to, and so does
     anything while the model holds a modifier.
+  - A click, drag or held button of the model's needs both for the same reason: the
+    rest of what the user is writing would go to the window it clicked in. It is refused
+    until 1.5s after their last key (`keyedRest`), in the Skydive window too, unless
+    what they wrote there is sent (`TestNoPressAsTheyType`). A user who stops for
+    longer than that in the middle of a sentence isn't covered.
   - What it takes is the user's until 250ms after the last of it, 500ms after a key.
     While a button of theirs is down it stays theirs however still they hold it, for
     5s at most should the let-go go unheard (`TestUserHoldsAButton`).
