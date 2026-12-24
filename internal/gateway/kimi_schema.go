@@ -221,6 +221,11 @@ func valuesType(vals []gjson.Result) string {
 // kimi-k2-thinking, kimi-latest — keep what the user set, as does anyone
 // not served by Moonshot or Ark.
 //
+// Kimi's servers fix presence_penalty and frequency_penalty (at 0) on the
+// same models, its docs asking for both to be omitted, so they go without
+// those too; Ark's docs don't say, and a refusal there is read as it comes
+// (refusedSampling).
+//
 // Kimi Work's plugin (kimi-work) serves Work's models at Kimi's own
 // agent-gw, which locks them the same way: Work's menu names them k3-agent,
 // k3d1-agent (K3.1 Pro) and k2d8-preview (K2.8), and an agent's own
@@ -228,11 +233,15 @@ func valuesType(vals []gjson.Result) string {
 // ousfifty on X). The plugin's address is plugin://kimi-work, so the host
 // checks above can't see it: the plugin's id says it.
 func kimiLockedSampling(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if !isKimi(p, to) && !isArk(p) && p.PluginProvider() != "kimi-work" {
+	kimi := isKimi(p, to) || p.PluginProvider() == "kimi-work"
+	if !kimi && !isArk(p) {
 		return body
 	}
 	if !kimiLockedSamplingModel(topGet(body, "model").String()) {
 		return body
+	}
+	if kimi {
+		return withoutFields(body, "temperature", "top_p", "presence_penalty", "frequency_penalty")
 	}
 	return withoutFields(body, "temperature", "top_p")
 }

@@ -137,22 +137,73 @@ func withReasoningSampling(p provider.Provider, to provider.Protocol, body []byt
 // takes ("'1.5' is not supported for 'temperature'", #9114), which goes
 // back to the client as it came. The quotes may come escaped, in a
 // relay's prose around the vendor's JSON.
-var onlyDefaultSampling = lazyre.New(`(?i)\\?['"\x60](temperature|top_p)\\?['"\x60]\s+does not support\b.{0,120}?\bonly the default\b`)
+var onlyDefaultSampling = lazyre.New(`(?i)\\?['"\x60](temperature|top_p|top_k|presence_penalty|frequency_penalty)\\?['"\x60]\s+does not support\b.{0,120}?\bonly the default\b`)
 
-// onlyDefaultRefused lists the sampling fields body carries that msg
-// says the model takes at their default alone.
-func onlyDefaultRefused(status int, msg, body []byte) []string {
+// fixedSampling is a server that fixes a sampling field naming the one
+// value it takes: Moonshot's "invalid temperature: only 1 is allowed for
+// this model" and Volcengine Ark's "`temperature` only 1 is allowed for
+// this model" (#4495), which a relay in front of either passes on
+// (heliar126 on X, Kimi K3.2 Flash). Left out, the server fills that value
+// in. A range or a list of values ("only 0 to 1 is allowed") is a value's
+// refusal, and goes back to the client as it came (#9114).
+var fixedSampling = lazyre.New(`(?i)(?:^|[^\w.-])(temperature|top_p|top_k|presence_penalty|frequency_penalty)\\?['"\x60]?\s*:?\s+only -?\d+(?:\.\d+)? is allowed\b`)
+
+// fixedRefused lists the sampling fields body carries that msg says the
+// model takes at one value alone: its default (onlyDefaultSampling), one
+// it names (fixedSampling), or none at all, in Claude's words
+// (samplingDeprecated). A Claude calling one of temperature, top_p and
+// top_k deprecated takes none of the three (samplingRefused), so all are
+// listed at once.
+func fixedRefused(status int, msg, body []byte) []string {
 	if !badRequest(status) {
 		return nil
 	}
 	var out []string
-	for _, m := range onlyDefaultSampling.FindAllSubmatch(msg, -1) {
-		f := strings.ToLower(string(m[1]))
+	add := func(f string) {
 		if !slices.Contains(out, f) && topGet(body, f).Exists() {
 			out = append(out, f)
 		}
 	}
+	for _, re := range []*lazyre.RE{onlyDefaultSampling, fixedSampling, samplingDeprecated} {
+		for _, m := range re.FindAllSubmatch(msg, -1) {
+			add(strings.ToLower(string(m[1])))
+			if len(m) > 2 && strings.EqualFold(string(m[2]), "deprecated") {
+				add("temperature")
+				add("top_p")
+				add("top_k")
+			}
+		}
+	}
 	return out
+}
+
+// withoutFixedSampling is a Messages body without temperature and top_p
+// when the provider's own list says its model takes neither
+// (RejectsTemperature), as a Chat or Responses one goes: MiniMax fixes
+// both on its Anthropic endpoint, where its presets are asked. A Claude is
+// left to samplingAsTaken, which knows which of them refuse sampling.
+func withoutFixedSampling(p provider.Provider, model string, body []byte) []byte {
+	if anthropicModel.MatchString(model) || !p.RejectsTemperature(model) {
+		return body
+	}
+	return withoutFields(body, "temperature", "top_p")
+}
+
+// samplingClassOf is samplingClass of the turn body asks for. A Messages
+// body may say it by its thinking alone, with no effort named: a refusal
+// while the model thinks says nothing of a turn with thinking off.
+func samplingClassOf(proto provider.Protocol, body []byte) string {
+	e := bodyEffort(proto, body)
+	if e == "" && proto == provider.Anthropic {
+		switch topGet(body, "thinking").Get("type").String() {
+		case "":
+		case "disabled", "between_tools":
+			e = "none"
+		default:
+			e = "on"
+		}
+	}
+	return samplingClass(e)
 }
 
 // samplingClass is the reasoning a turn asked for, as a sampling field's
