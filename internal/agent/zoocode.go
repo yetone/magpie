@@ -258,7 +258,9 @@ func zooCodeProfiles(ref, previous string) map[string]any {
 // zooCodeModelInfo is a model of magpie's as Zoo Code's modelInfo: the
 // window it trims a conversation to, what a reply may take, and whether it
 // sends images. contextWindow and supportsPromptCache are the two its
-// schema requires.
+// schema requires. supportsTemperature: false on a model that takes none
+// (noTemperatureIn) keeps the temperature set in Zoo Code's settings out of
+// its requests (src/api/providers/openai.ts).
 func zooCodeModelInfo(m catalog.Model) map[string]any {
 	info := map[string]any{"supportsPromptCache": false, "supportsImages": m.Images, "supportsReasoningEffort": false}
 	// Zoo Code 3.98.3 accepts these levels in modelInfoSchema
@@ -280,6 +282,9 @@ func zooCodeModelInfo(m catalog.Model) map[string]any {
 	}
 	if m.Output > 0 {
 		info["maxTokens"] = maxTokens(m)
+	}
+	if noTemperatureIn([]catalog.Model{m})[m.ID] {
+		info["supportsTemperature"] = false
 	}
 	return info
 }

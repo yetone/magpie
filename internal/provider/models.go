@@ -2712,6 +2712,21 @@ func (p Provider) RejectsTemperature(model string) bool {
 	return false
 }
 
+// TemperatureRejects are the models RejectsTemperature says refuse it, for
+// a caller that asks of many: the list is built once, not for each.
+func (p Provider) TemperatureRejects() map[string]bool {
+	out, said := map[string]bool{}, map[string]bool{}
+	for _, m := range p.Available() {
+		if m.Temperature != nil && !said[m.ID] {
+			said[m.ID] = true
+			if !*m.Temperature {
+				out[m.ID] = true
+			}
+		}
+	}
+	return out
+}
+
 // Efforts are the reasoning levels the model takes, when known: its own,
 // or those the user gave it when it has none known (magpie model spec
 // --reasoning on a custom provider's model). The gateway fits a request

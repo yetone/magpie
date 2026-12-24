@@ -278,7 +278,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 	// magpie's entry, on the protocol picked, laid over the one in the
 	// models file at path (ompKept), an api the user typed there kept
 	ompProvider := func(path string) any {
-		return ompKept(path, ompRemoteCompactionKept(path, ompAPIKept(path, ompOn(entry(), ompProtocol(protocol)))))
+		return ompKept(path, ompSamplingKept(path, ompRemoteCompactionKept(path, ompAPIKept(path, ompOn(entry(), ompProtocol(protocol))))))
 	}
 	path := pick("config")
 	// the entries of enabledModels a sync took out (scope_gone.go)
@@ -681,6 +681,11 @@ type ompModel struct {
 	// compaction where the provider compacts natively
 	// (ompRemoteCompaction)
 	RemoteCompaction *ompRemoteCompaction `yaml:"remoteCompaction,omitempty"`
+	// Compat is what omp may send the model: magpie writes
+	// supportsSamplingParams: false on one that takes no temperature, and
+	// keeps the user's own keys (omp_sampling.go). omp lays it over the
+	// provider's compat key by key.
+	Compat map[string]any `yaml:"compat,omitempty"`
 }
 
 // ompCost is a model's cost in omp's models.yml (omp 18.9.1,
@@ -800,8 +805,13 @@ func ompProviderAt(gw, version string) ompProviderEntry {
 	takesImageCountBudget := version != "" && !Newer(ompImageCountBudgetSince, version)
 	compacts := ompCompactsNatively(version)
 	ms := []ompModel{}
-	for _, m := range sharedModels("omp") {
+	shared := sharedModels("omp")
+	noTemperature := noTemperatureIn(shared)
+	for _, m := range shared {
 		e := ompModel{ID: m.ID, Name: m.Name, Context: m.Context, MaxTokens: maxTokens(m)}
+		if noTemperature[m.ID] {
+			e.Compat = ompNoSampling()
+		}
 		if compacts != nil && compacts(m.ID) {
 			e.RemoteCompaction = ompRemoteCompactionOn()
 		}
@@ -952,6 +962,8 @@ func ompGeminiMode(id string) string {
 // ProviderConfigSchema). Each stays; the address, API, auth, key and model
 // list are magpie's, an auth or key it no longer writes gone with it, so a
 // loopback's auth: none never sits beside the key a WSL omp needs (#2030).
+// What the user typed in one of those models' compat stays too
+// (ompSamplingKept).
 //
 // A User-Agent header is magpie's while it is one magpie writes
 // (ompOwnUserAgent): the one it writes now takes its place, or none, so an

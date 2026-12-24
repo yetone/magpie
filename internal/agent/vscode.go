@@ -640,7 +640,9 @@ func vscodeURL() string { return gatewayV1() + "/chat/completions" }
 // Code k is shown it.
 func vscodeGroupJSON(k vscodeKind, vendor string) map[string]any {
 	list := []any{}
-	for _, m := range sharedModels(k.id) {
+	shared := sharedModels(k.id)
+	noTemperature := noTemperatureIn(shared)
+	for _, m := range shared {
 		context := m.Context
 		if context == 0 {
 			context = unknownWindow(128000) // what VS Code takes a model of unknown window for
@@ -669,6 +671,13 @@ func vscodeGroupJSON(k vscodeKind, vendor string) map[string]any {
 		if len(m.Efforts) > 0 {
 			entry["supportsReasoningEffort"] = m.Efforts
 			entry["reasoningEffortFormat"] = "chat-completions"
+		}
+		if noTemperature[m.ID] && vendor == vscodeEndpoint {
+			// null leaves out the temperature Copilot Chat has for every
+			// model (byok/node/openAIEndpoint.ts,
+			// _applyConfiguredModelOptions, since 2026-06-29); one before
+			// that passes the key over
+			entry["modelOptions"] = map[string]any{"temperature": nil, "top_p": nil}
 		}
 		list = append(list, entry)
 	}

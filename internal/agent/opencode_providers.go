@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -32,6 +33,13 @@ const openCodeNativeKey = "providers." + magpieID
 // are capabilities beside tools (true, OpenCode's default), and its
 // variants a list of {id, settings, body} (openCodeNativeVariant).
 // reasoning, which OpenCode 2 doesn't read, goes.
+//
+// A model that takes no temperature (noTemperatureIn) says so in its
+// capabilities: OpenCode 2 then leaves out the temperature of an agent or
+// of its settings (packages/ai/src/route/client.ts at 2.6.7), where
+// OpenCode 1 sends none to a model that doesn't say it takes one. Said in
+// OpenCode 1's words, a temperature on the model is one OpenCode 2 warns of
+// on every load (normalize.ts, #2209), so magpie's v1 block has none.
 func openCodeNative(block any) any {
 	b, _ := block.(map[string]any)
 	out := map[string]any{"name": b["name"]}
@@ -63,6 +71,11 @@ func openCodeNative(block any) any {
 	if !listed {
 		return out
 	}
+	ids := make([]catalog.Model, len(in))
+	for i, p := range in {
+		ids[i].ID = p.k
+	}
+	noTemperature := noTemperatureIn(ids)
 	ms := orderedJSON{}
 	for _, p := range in {
 		m, _ := p.v.(map[string]any)
@@ -76,6 +89,17 @@ func openCodeNative(block any) any {
 		}
 		if mod, ok := m["modalities"].(map[string]any); ok {
 			e["capabilities"] = map[string]any{"tools": true, "input": mod["input"], "output": mod["output"]}
+		}
+		if noTemperature[p.k] {
+			c, _ := e["capabilities"].(map[string]any)
+			if c == nil {
+				// OpenCode 2's own for a model that says none
+				// (Capabilities.default, schema/src/model.ts): before
+				// 2.0.25 one that says any says these three
+				c = map[string]any{"tools": true, "input": []string{"text", "image"}, "output": []string{"text"}}
+				e["capabilities"] = c
+			}
+			c["temperature"] = false
 		}
 		if l, ok := m["limit"]; ok {
 			e["limit"] = l
@@ -132,6 +156,8 @@ func openCodeNativeVariant(id string, opts any) orderedJSON {
 // stays (theirsKept), as does a variant the user put on one of them, where
 // it is or after magpie's. A variant that says what magpie's of its name
 // says is magpie's (openCodeOwnVariant): one the model has no longer goes.
+// So does the user's word that a model takes a temperature: magpie writes
+// that one doesn't, never that it does.
 func openCodeNativeKept(path string, block func() any) func() any {
 	return theirsKept(path, openCodeNativeKey, func() any {
 		v := openCodeNative(block())
@@ -145,7 +171,10 @@ func openCodeNativeKept(path string, block func() any) func() any {
 			return v
 		}
 		var have map[string]struct {
-			Variants []json.RawMessage `json:"variants"`
+			Variants     []json.RawMessage `json:"variants"`
+			Capabilities struct {
+				Temperature any `json:"temperature"`
+			} `json:"capabilities"`
 		}
 		ms, _ := v.(map[string]any)["models"].(orderedJSON)
 		if json.Unmarshal([]byte(raw), &have) != nil {
@@ -165,6 +194,9 @@ func openCodeNativeKept(path string, block func() any) func() any {
 				continue
 			}
 			e, _ := p.v.(map[string]any)
+			if c, _ := e["capabilities"].(map[string]any); c != nil && h.Capabilities.Temperature == true {
+				c["temperature"] = true
+			}
 			ours, ok := e["variants"].([]any)
 			if !ok {
 				continue
