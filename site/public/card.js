@@ -1,6 +1,6 @@
 // A contributor's card (cards.js serves the page, its data in #cc-data).
-// The front is the house's bird, struck in metal on a black or white card,
-// with nothing round it or in its beak. Under it are a name, what magpie
+// The front is the house's bird, struck in metal on black or white cotton
+// paper, with nothing round it or in its beak. Under it are a name, what magpie
 // calls them and their number, and nothing else; the rest of the card is
 // left empty. The feathers of its breast are engraved from the
 // person's id, so no two are alike. The back is a wing, too large for the
@@ -33,9 +33,9 @@
   // lettering and its quieter second; and the card's core, seen at its
   // edge, with the shade a face darkens to as it turns away
   const EDITION = {
-    night: { sky: "#131314", paper: "#131314", lit: [17, 17, 18], metal: ["#3a2b16", "#b99a66", "#f1dfb8"], plume: ["#3a2b16", "#b99a66", "#f1dfb8"], breast: ["#55452c", "#dcc9a3", "#fff7e6"], ink: "#eadcbd", dim: "#9c8d6e", core: [22, 22, 24], shade: "#000" },
-    moon: { sky: "#131314", paper: "#131314", lit: [17, 17, 18], metal: ["#25272a", "#989b9f", "#eff0f1"], plume: ["#08090a", "#43464a", "#e3e5e8"], breast: ["#33363a", "#b4b7bb", "#ffffff"], ink: "#eceded", dim: "#85888c", core: [22, 22, 24], shade: "#000" },
-    snow: { sky: "#f3f2ef", paper: "#f3f2ef", lit: [245, 244, 241], metal: ["#6a6d71", "#b4b6b9", "#f7f7f7"], plume: ["#040405", "#222427", "#c9ccd0"], breast: ["#6a6d71", "#c4c6c9", "#ffffff"], ink: "#1b1b1c", dim: "#737578", core: [236, 236, 234], shade: "#2c3239" },
+    night: { sky: "#131314", paper: "#131314", lit: [21, 21, 22], metal: ["#1c1108", "#b4925c", "#fae8c0"], plume: ["#1a0f06", "#a98753", "#fae6ba"], breast: ["#38270f", "#d8bd88", "#fff7e2"], ink: "#eadcbd", dim: "#9c8d6e", core: [22, 22, 24], shade: "#000" },
+    moon: { sky: "#131314", paper: "#131314", lit: [21, 21, 22], metal: ["#0f1011", "#94979b", "#f6f7f8"], plume: ["#040405", "#3b3e42", "#dfe2e6"], breast: ["#1b1d1f", "#c6c9cc", "#ffffff"], ink: "#eceded", dim: "#85888c", core: [22, 22, 24], shade: "#000" },
+    snow: { sky: "#f3f2ef", paper: "#f3f2ef", lit: [245, 244, 241], metal: ["#3c3e41", "#a4a7ab", "#fbfbfb"], plume: ["#030304", "#2a2c30", "#d5d8dc"], breast: ["#25272a", "#cdd0d3", "#ffffff"], ink: "#1b1b1c", dim: "#737578", core: [236, 236, 234], shade: "#2c3239" },
   };
   // the ground a card lies on, in a picture of it and on its page: one
   // quiet stone colour for every card, as a card is shown on a counter
@@ -62,20 +62,22 @@
 
   // the room the metal reflects: a large soft lamp over the left shoulder, a
   // strip at the right, a low one at the left, a counter's bounce below, and
-  // the dark between them, which is what makes metal look like metal. Kept
+  // the dark between them. The lamps' edges are hard and the dark is dark,
+  // which is what makes metal look like metal: with soft lamps in a grey
+  // room it looked moulded in plastic and sprayed. Kept
   // as a square of brightnesses by which way a point reflects, once for
   // each of three finishes: polished, bright and satin. A tilt only moves
   // where in the square a point looks
-  const SPAN = 1.7, SIDE = 224, SCALE = SIDE / (2 * SPAN), FINISH = [0.05, 0.03, 0.1];
+  const SPAN = 1.7, SIDE = 224, SCALE = SIDE / (2 * SPAN), FINISH = [0.015, 0.01, 0.05];
   let room = null;
   function lamps() {
     if (room) return room;
-    const all = [[1.05, -0.38, -0.6, 0.36, 0.24, 0.12], [0.7, 0.74, -0.1, 0.12, 0.55, 0.08], [0.38, -0.9, 0.4, 0.16, 0.45, 0.14], [0.22, 0.15, 0.85, 0.6, 0.16, 0.14]];
+    const all = [[1.15, -0.42, -0.62, 0.34, 0.2, 0.06], [0.8, 0.78, -0.12, 0.08, 0.6, 0.03], [0.5, -0.95, 0.35, 0.1, 0.5, 0.05], [0.3, 0.15, 0.9, 0.6, 0.1, 0.06]];
     room = new Float32Array(FINISH.length * SIDE * SIDE);
     FINISH.forEach((f, n) => {
       for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
         const u = i / SCALE - SPAN, v = j / SCALE - SPAN;
-        let e = 0.05 + 0.3 * (1 - ramp(0, 0.55, dist(u + 0.08, v + 0.12)));
+        let e = 0.05 + 0.5 * (1 - ramp(0, 0.75, dist(u + 0.12, v + 0.2)));
         for (const [k, x, y, w, h, soft] of all) e += k * (1 - ramp(-soft - f, soft + f, Math.abs(u - x) - w)) * (1 - ramp(-soft - f, soft + f, Math.abs(v - y) - h));
         room[(n * SIDE + j) * SIDE + i] = e;
       }
@@ -100,23 +102,31 @@
     const l = (2 * SCALE) / (nx * nx + ny * ny + 1), o = SPAN * SCALE + 0.5;
     return (finish * SIDE + ((ny * l + o) | 0)) * SIDE + ((nx * l + o) | 0);
   };
+  // 256 by 256 chances, -1 to 1 and mostly near 0, always the same ones
+  let chances = null;
+  function grit() {
+    if (!chances) { const g = seeded("grit"); chances = Float32Array.from({ length: 65536 }, () => (g() + g() + g()) / 1.5 - 1); }
+    return chances;
+  }
   // a coat of feathers laid in rows round a point, at r from it and angle
   // an: how high it stands there and how much light gets in. Each row is
   // grow times as far out as the last, with cells feathers to a full turn,
-  // so they grow longer and wider as they go
+  // so they grow longer and wider as they go. Each leans a little its own
+  // way, as a cutter's hand leaves them, and so takes the light by itself:
+  // all alike, they looked moulded
   const coat = [0, 1];
   function feathers(r, an, grow, cells, amount, px) {
     const lg = Math.log(grow), at = Math.log(r / 30) / lg, first = Math.floor(at), pitch = r * lg, wide = (2 * Math.PI * r) / cells;
-    let d = -1, u = 0;
+    let d = -1, u = 0, own = 0;
     for (let n = first + 1; n >= first - 1; n--) {
       const a = (an / (2 * Math.PI)) * cells + (n & 1 ? 0.5 : 0), f = 2 * (a - Math.round(a)), v = at - n;
       const tip = Math.sqrt(1 - 0.98 * f * f) * 0.75 + 0.35 * (1 - Math.abs(f));
-      if (v <= tip) { d = (tip - v) * pitch; u = f; }
+      if (v <= tip) { d = (tip - v) * pitch; u = f; own = n * 57 + Math.round(a); }
     }
     coat[0] = 0; coat[1] = 1;
     if (d < 0) return coat;
-    const g = amount * ramp(1.8 * px, 4 * px, wide);
-    coat[0] = g * (0.85 * (1 - Math.exp(-d / 0.7)) - 0.13 * d + 0.28 * Math.exp((-u * u * wide * wide) / 1.4));
+    const g = amount * ramp(1.8 * px, 4 * px, wide), sand = grit(), lean = sand[own & 65535], side = sand[(own + 7919) & 65535];
+    coat[0] = g * (0.85 * (1 - Math.exp(-d / 0.7)) - (0.2 + 0.17 * lean) * d + 0.17 * side * u * wide + 0.28 * Math.exp((-u * u * wide * wide) / 1.4));
     coat[1] = 1 - 0.6 * g * Math.exp(-d / 0.45);
     return coat;
   }
@@ -184,11 +194,11 @@
     yield;
     const roll = yield* soft(mid.map, mid.w, mid.h, qm), sunk = yield* soft(palem, mid.w, mid.h, 1.5 * qm), body = new Float32Array(mid.map.length), dome = new Float32Array(far.map.length);
     for (let i = 0; i < body.length; i++) body[i] = 1.3 * roll[i] - 1.5 * sunk[i];
-    for (const [k, s] of [[3, 3], [7, 8], [12, 20]]) { const b = yield* soft(far.map, far.w, far.h, s * qf); for (let i = 0; i < dome.length; i++) dome[i] += k * b[i]; }
+    for (const [k, s] of [[4, 2.2], [5, 7], [6, 18]]) { const b = yield* soft(far.map, far.w, far.h, s * qf); for (let i = 0; i < dome.length; i++) dome[i] += k * b[i]; }
     { const b = yield* soft(palef, far.w, far.h, 5 * qf); for (let i = 0; i < dome.length; i++) dome[i] += 3.4 * b[i]; }
     const [bx, by] = rise(body, mid, q), [dx, dy] = rise(dome, far, q);
     yield;
-    const under = yield* soft(far.map, far.w, far.h, 7 * qf), close = yield* soft(far.map, far.w, far.h, 2.2 * qf);
+    const under = yield* soft(far.map, far.w, far.h, 4.5 * qf), close = yield* soft(far.map, far.w, far.h, 1.3 * qf);
     yield;
     // its feathers and the white's bright edge, cut finely
     const edge = yield* soft(pale, nw, nh, 0.55 * q), high = new Float32Array(N), keep = new Float32Array(N).fill(1), shown = (pitch) => ramp(1.4 * px, 2.8 * px, pitch);
@@ -216,9 +226,9 @@
         l *= (1 - 0.35 * wing * ramp(0.8, 1, f)) * (1 - 0.25 * g * (1 - c));
       }
       // its head and back: small feathers, growing away from the bill
-      const rest = plain * (1 - tail) * (1 - wing) * (1 - ramp(17, 14.5, x) * ramp(23, 20, y)), hx = 38.2 - x, hy = y - 10.6, hr = dist(hx, hy);
-      if (rest > 0.02 && hr > 5) {
-        const f = feathers(hr * UNIT, Math.atan2(hy, hx), 1.075, 74, ramp(6, 13, hr) * rest * 0.66, px);
+      const rest = plain * (1 - tail) * (1 - wing) * (1 - ramp(17, 14.5, x) * ramp(23, 20, y)), hx = 38.2 - x, hy = y - 10.6, hr = dist(hx, hy), eye = dist(x - 34.08, y - 9.92) * UNIT;
+      if (rest > 0.02 && hr > 3.6) {
+        const f = feathers(hr * UNIT, Math.atan2(hy, hx), 1.075, 74, ramp(3.6, 8, hr) * ramp(4, 11, eye) * rest * 0.66, px);
         e += f[0]; l *= f[1];
       }
       // the bill, set into the face, and its two halves
@@ -228,35 +238,41 @@
         l *= (1 - 0.45 * Math.exp((-b * b) / 0.035) * ramp(13.2, 12.2, y)) * (1 - 0.5 * on * Math.exp((-m * m) / 0.45));
       }
       // its eye, a bead of black
-      const eye = dist(x - 34.08, y - 9.92) * UNIT;
-      if (eye < 8) { e -= 2.2 * ramp(4.6, 2.2, eye); l *= 1 - 0.97 * ramp(3.7, 2.7, eye); }
+      if (eye < 8) l *= 1 - 0.97 * ramp(3.6, 2.6, eye);
       high[k] = e; keep[k] = l;
     }
     // each pixel: four points of the bird, and under it the shade it throws
-    // on the card
+    // on the card, close and dark, as it is fixed there: a soft wide one
+    // made it a sticker
     const at = [], end = [], look = [], kind = [], mul = [], from = [], pic = new Uint8ClampedArray(w * h * 4);
     const thrown = (map, i, j) => (i < 0 || j < 0 || i >= nw || j >= nh ? 0 : between(map, far, i, j));
     for (let j = 0; j < h; j++, yield) for (let i = 0; i < w; i++) {
       const k0 = 2 * j * nw + 2 * i, cover = (all[k0] + all[k0 + 1] + all[k0 + nw] + all[k0 + nw + 1]) / 4;
-      const a1 = thrown(under, 2 * i - 5 * q, 2 * j - 11 * q), a2 = thrown(close, 2 * i - 1.6 * q, 2 * j - 3.4 * q);
-      const shade = 1 - (1 - a1 * (white ? 0.17 : 0.5)) * (1 - a2 * (white ? 0.36 : 0.7)), whole = cover + (1 - cover) * shade;
+      const a1 = thrown(under, 2 * i - 2.4 * q, 2 * j - 5 * q), a2 = thrown(close, 2 * i - 0.9 * q, 2 * j - 1.8 * q);
+      const shade = 1 - (1 - a1 * (white ? 0.14 : 0.5)) * (1 - a2 * (white ? 0.5 : 0.85)), whole = cover + (1 - cover) * shade;
       if (whole < 0.003) continue;
       pic[(j * w + i) * 4 + 3] = whole * 255;
       if (!(cover > 0)) continue;
       for (let s = 0; s < 4; s++) {
         const k = Math.min(nh - 2, Math.max(1, 2 * j + (s >> 1))) * nw + Math.min(nw - 2, Math.max(1, 2 * i + (s & 1)));
-        look.push(0); from.push(k); kind.push(edge[k] > 0.5 ? 1 : 0); mul.push((keep[k] * cover) / 4 / whole);
+        // on white, its edge is dark where it turns down to the paper: a
+        // feather's highlight there ran into the white, and its outline with it
+        const turn = white ? 0.12 + 0.88 * ramp(0.5, 0.86, between(close, far, k % nw, (k / nw) | 0)) : 1;
+        look.push(0); from.push(k); kind.push(edge[k] > 0.5 ? 1 : 0); mul.push((keep[k] * turn * cover) / 4 / whole);
       }
       at.push(j * w + i); end.push(look.length);
     }
     const m = { w, h, nw, q, px, pic, high, edge, at: Uint32Array.from(at), end: Uint32Array.from(end), look: Uint32Array.from(look), kind: Uint8Array.from(kind), mul: Float32Array.from(mul), from: Uint32Array.from(from), rx: null, ry: null };
-    // which way the body turns at each point, which no engraving changes
+    // which way the body turns at each point, which no engraving changes,
+    // with the metal's own tooth, a pixel each: a surface without any is
+    // plastic's
     m.rx = new Float32Array(m.look.length); m.ry = new Float32Array(m.look.length);
-    const skin = [];
+    const skin = [], sand = grit(), TOOTH = 0.034;
     for (let s = 0; s < m.from.length; s++) {
       if (!(s & 8191)) yield;
       const k = m.from[s], i = k % nw, j = (k / nw) | 0;
-      m.rx[s] = between(bx, mid, i, j) + between(dx, far, i, j); m.ry[s] = between(by, mid, i, j) + between(dy, far, i, j);
+      const n = ((j >> 1) & 255) * 256 + ((i >> 1) & 255);
+      m.rx[s] = between(bx, mid, i, j) + between(dx, far, i, j) + TOOTH * sand[n]; m.ry[s] = between(by, mid, i, j) + between(dy, far, i, j) + TOOTH * sand[65535 - n];
       if (edge[k] > 0.004) skin.push(s);
       else m.look[s] = facing(-m.rx[s] - ((high[k + 1] - high[k - 1]) * q) / 2, -m.ry[s] - ((high[k + nw] - high[k - nw]) * q) / 2, 0);
     }
@@ -354,7 +370,7 @@
       struck = { key, m, cv, x, im, tones, ...engrave(m, cut) };
     }
     const { m, cv, x, im, tones, look, mul } = struck, E = lamps(), d = im.data, { at, end, kind } = m;
-    const shift = Math.round(tilt[1] * SCALE) * SIDE + Math.round(tilt[0] * SCALE), gain = [1.12, 1.1], add = [0.05, 0.14], lo = [0, STEPS];
+    const shift = Math.round(tilt[1] * SCALE) * SIDE + Math.round(tilt[0] * SCALE), gain = [1.15, 1.1], add = [0.02, 0.1], lo = [0, STEPS];
     for (let p = 0, s = 0; p < at.length; p++) {
       let r = 0, g = 0, b = 0;
       for (const n = end[p]; s < n; s++) {
@@ -368,7 +384,7 @@
     return cv;
   }
 
-  // The back is a wing, larger than the card, lying in its lacquer: three
+  // The back is a wing, larger than the card, lying on its paper: three
   // rows of feathers fanned from a point past its top right corner. A vane
   // is lit as satin is, by which way its barbs run, so one side of a
   // feather shines and the other falls away. Kept for each size and edition,
@@ -389,13 +405,14 @@
     const LX = -0.5, LY = -0.42, LZ = 0.757;
     // each feather's own: its length, the set of its barbs and its tilt
     const each = WING.map((R, q) => Array.from({ length: 40 }, (_, n) => [R.reach + R.fall * n * R.step + 10 * Math.sin(n * 2.4 + q), 1 + 0.12 * Math.sin(n * 1.7 + q), 0.3 + 0.1 * Math.sin(n * 3.1 + 2 * q)]));
+    const sand = grit();
     // its two distances are written out: with dist() in here, WebKit drew the
     // first wing six times slower on about half the loads of the deck
     for (let j = 0; j < h; j++, yield) for (let i = 0; i < w; i++) {
       const cx = (i + 0.5) / kx, cy = (j + 0.5) / ky, X = cx - HUB[0], Y = cy - HUB[1], r = Math.sqrt(X * X + Y * Y);
       if (r > 1190) continue;
       const an = Math.atan2(Y, X), a0 = 180 - an / deg + 11 * (r / 1000) * (r / 1000);
-      // glow is the light it gives back, dark the shade on the lacquer, over
+      // glow is the light it gives back, dark the shade on the paper, over
       // how far off the nearest feather lying above is, left what is still
       // to be seen through the edges of those above
       let glow = 0, dark = 0, over = 1e3, left = 1;
@@ -412,7 +429,9 @@
           if (e <= 0) { over = Math.min(over, -e); continue; }
           const sg = s < 0 ? -1 : 1, av = Math.min(1, Math.abs(v0) / Math.sqrt(Math.max(0.05, 1 - p * pp))), th = an + sg * (0.62 - 0.22 * av) * set, fall = tilt - 0.62 * av;
           const dot = (Math.cos(th) * LX + Math.sin(th) * LY + fall * LZ) / Math.sqrt(1 + fall * fall), flat = 1 - Math.min(1, dot * dot), flat3 = flat * flat * flat, sheen = flat3 * flat3 * flat3;
-          const comb = 1 - ramp(2 * px, 4 * px, R.barb) * 0.21 * (1 - Math.cos((2 * Math.PI * (r - 1.25 * Math.abs(s) + 9 * av * av)) / R.barb));
+          // each barb takes the light a little differently from the next
+          const at = (r - 1.25 * Math.abs(s) + 9 * av * av) / R.barb, of = Math.round(at), own = 1 + 0.55 * sand[(of + 911 * n + 4001 * q + (s < 0 ? 0 : 20011)) & 65535];
+          const comb = own * (1 - ramp(2 * px, 4 * px, R.barb) * 0.24 * (1 - Math.cos(2 * Math.PI * at)));
           const thick = R.quill * (0.35 + 0.65 * Math.min(1, back / 300)), quill = ramp(thick + px, thick - 0.2, Math.abs(s)) * ramp(2, 26, back), cast = 0.75 * Math.exp(-over / 16) + 0.25 * Math.exp(-over / 4);
           const g = ((0.1 + 0.9 * sheen) * comb * (1 - 0.75 * Math.exp((thick - Math.abs(s)) / 2.4)) * (1 - quill) + quill * (s < 0 ? 0.95 : 0.35) + 0.5 * Math.exp(-(((e - 1.1) / 0.8) ** 2)) * (sheen + 0.15)) * (1 - 0.85 * cast);
           const on = left * Math.min(1, e / (1.3 * px));
@@ -461,17 +480,46 @@
     x.restore();
   }
 
-  // a grain too fine to see, which keeps the ground's slow fall from light
-  // to dark from showing as bands
-  let grain = null;
-  function speckle() {
-    if (grain) return grain;
-    const n = 160, cv = document.createElement("canvas");
+  // what the card is made of: heavy cotton paper, its tooth and fibres lit
+  // low from the upper left. A tile of that light and shade, laid over the
+  // ground pixel for pixel. The ground was a smooth fall from light to dark,
+  // with nothing to say what it was, and looked like plastic
+  const stocks = [];
+  function stock(white) {
+    if (stocks[+white]) return stocks[+white];
+    const n = 320, g = seeded("cotton"), high = new Float32Array(n * n);
+    // its lumps, of three sizes, as running means of chance, meeting
+    // themselves at the tile's edges
+    for (const [r, much] of [[1, 0.85], [2, 0.4], [4, 0.22]]) {
+      let map = Float32Array.from({ length: n * n }, () => g() - 0.5), sum = 0;
+      for (let pass = 0; pass < 6; pass++) {
+        const o = new Float32Array(n * n), step = pass & 1 ? 1 : n, line = pass & 1 ? n : 1;
+        for (let l = 0; l < n; l++) {
+          let v = 0;
+          for (let i = -r; i <= r; i++) v += map[l * line + ((i + n) % n) * step];
+          for (let i = 0; i < n; i++) { o[l * line + i * step] = v; v += map[l * line + ((i + r + 1) % n) * step] - map[l * line + ((i - r + n) % n) * step]; }
+        }
+        map = o;
+      }
+      for (const v of map) sum += v * v;
+      for (let i = 0, k = much / Math.sqrt(sum / map.length); i < map.length; i++) high[i] += k * map[i];
+    }
+    for (let f = 0; f < 900; f++) {
+      const up = (g() < 0.6 ? 1 : -1) * (0.25 + 0.4 * g()), bend = (g() - 0.5) * 0.12;
+      let x = g() * n, y = g() * n, an = g() * 2 * Math.PI;
+      for (let l = 10 + g() * 30; l > 0; l--) { high[(y | 0) * n + (x | 0)] += up; x = (x + Math.cos(an) + n) % n; y = (y + Math.sin(an) + n) % n; an += bend; }
+    }
+    const cv = document.createElement("canvas");
     cv.width = cv.height = n;
     const x = cv.getContext("2d"), im = x.createImageData(n, n);
-    for (let i = 0; i < n * n; i++) { im.data.fill(Math.random() < 0.5 ? 0 : 255, i * 4, i * 4 + 3); im.data[i * 4 + 3] = Math.random() * 3; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const row = j * n, up = ((j + n - 1) % n) * n, down = ((j + 1) % n) * n, k = (row + i) * 4;
+      const v = 0.6 * (high[row + ((i + 1) % n)] - high[row + ((i + n - 1) % n)]) + 0.8 * (high[down + i] - high[up + i]);
+      im.data.fill(v > 0 ? 255 : 0, k, k + 3);
+      im.data[k + 3] = Math.min(40, Math.abs(v) * (white ? (v > 0 ? 22 : 3.4) : v > 0 ? 2.2 : 13));
+    }
     x.putImageData(im, 0, 0);
-    return (grain = cv);
+    return (stocks[+white] = cv);
   }
 
   // the card's drawing: this page's two sides, its link preview and saved
@@ -550,7 +598,7 @@
     // The edge lies under the ground, so nothing black shows past it
     function blank(x, lite, tilt) {
       const e = x.createLinearGradient(0, 0, 834, -500);
-      for (let i = 0; i <= 12; i++) e.addColorStop(i / 12, css(tone(metal, 0.36 + 0.34 * (0.5 + 0.5 * Math.sin((i / 12) * 9.6 + 0.6 + tilt[0] * 6)))));
+      for (let i = 0; i <= 12; i++) e.addColorStop(i / 12, css(tone(metal, 0.3 + 0.55 * (0.5 + 0.5 * Math.sin((i / 12) * 9.6 + 0.6 + tilt[0] * 6)))));
       round(x, 0, 0, W, H, R);
       x.fillStyle = e;
       x.fill();
@@ -562,15 +610,18 @@
       const g = x.createRadialGradient(0, 0, 0, 0, 0, 1.15);
       for (let i = 0; i <= 10; i++) {
         const f = 1 - ramp(0, 1, i / 10);
-        g.addColorStop(i / 10, css(K.lit.map((v) => Math.min(255, v * (white ? 0.945 + 0.06 * f : 0.42 + 0.95 * f)))));
+        g.addColorStop(i / 10, css(K.lit.map((v) => Math.min(255, v * (white ? 0.965 + 0.035 * f : 0.7 + 0.42 * f)))));
       }
       x.fillStyle = g;
       x.fillRect(-1, -1, 3, 3);
       x.restore();
       if (!lite) {
+        // its lumps are a few pixels wide at any size, so on a smaller
+        // drawing, where they would run into each other, they are fainter
         x.save();
+        x.globalAlpha = Math.min(1, x.getTransform().a / 1.1);
         x.setTransform(1, 0, 0, 1, 0, 0);
-        x.fillStyle = x.createPattern(speckle(), "repeat");
+        x.fillStyle = x.createPattern(stock(white), "repeat");
         x.fillRect(0, 0, x.canvas.width, x.canvas.height);
         x.restore();
       }
@@ -584,20 +635,25 @@
       if (white) return K.ink;
       if (lite) return css(tone(metal, 0.79));
       const g = x.createLinearGradient(130, 350, 726, 1095);
-      for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, css(tone(metal, 0.62 + 0.34 * (0.5 + 0.5 * Math.sin((i / 10) * 7.2 + 2.6 + tilt[0] * 5 + tilt[1] * 3)))));
+      for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, css(tone(metal, 0.6 + 0.42 * (0.5 + 0.5 * Math.sin((i / 10) * 7.2 + 2.6 + tilt[0] * 5 + tilt[1] * 3)))));
       return g;
     }
 
-    // the front without its lettering: the bird on the lacquer
+    // the lettering is pressed into the paper: the edge over it is in the
+    // shade, the one under it in the light
+    function press(x, say) {
+      for (const [d, ink] of white ? [[1.1, "#fff"]] : [[-0.9, "rgba(0,0,0,.75)"], [0.9, "rgba(255,255,255,.13)"]]) {
+        x.save();
+        x.translate(0.6 * d, d);
+        x.fillStyle = ink;
+        say();
+        x.restore();
+      }
+    }
+
+    // the front without its lettering: the bird on the paper
     function set(x, lite, tilt) {
       blank(x, lite, tilt);
-      if (!white) {
-        // the little light the lacquer gives back round it
-        const g = x.createRadialGradient(W / 2, 200, 0, W / 2, 200, 330);
-        for (let i = 0; i <= 8; i++) g.addColorStop(i / 8, `rgba(${metal[2].join(",")},${(0.05 * (1 - ramp(0, 1, i / 8))).toFixed(4)})`);
-        x.fillStyle = g;
-        x.fillRect(W / 2 - 330, 0, 660, 530);
-      }
       const m = x.getTransform(), [kx, ky] = scaleOf(m), [px, py, ox, oy] = seat(kx, ky, m.e, m.f);
       const pic = bird(lite ? "" : c.id, lite ? cutOf("") : cut, K, kx, ky, ox, oy, tilt);
       x.save();
@@ -626,13 +682,7 @@
         x.font = type(15.5);
         centre(x, "No. " + no, cx, H - 50, 2.6, 300);
       };
-      if (!white && !lite) {
-        x.save();
-        x.translate(0.5, 1.1);
-        x.fillStyle = "rgba(0,0,0,.7)";
-        say();
-        x.restore();
-      }
+      if (!lite) press(x, say);
       x.fillStyle = foil(x, tilt, lite);
       say();
       x.restore();
@@ -744,19 +794,14 @@
   // turn over. The turn is played here, not by a CSS transition, so the
   // light can follow it: the card lifts a little to turn, its edge shows,
   // each face darkens as it turns from the light (above right, in front),
-  // a glare crosses it where the light glances off, and the shadow under
-  // it narrows as it goes edge-on.
+  // and the shadow under it narrows as it goes edge-on.
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const mouse = matchMedia("(hover: hover) and (pointer: fine)");
   const flip = card.querySelector(".cc-flip"), ground = stage.querySelector(".cc-ground");
   const faces = [card.querySelector(".cc-front"), card.querySelector(".cc-back")];
   const RX = 0, RY = 0, TURN = 560, D = Math.PI / 180;
   const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
-  const L = unit(0.4, -0.5, 0.77), HALF = unit(L[0], L[1], L[2] + 1);
-  // the gloss's spot: narrow across, tall, so a turn about the card's
-  // upright sweeps it over the face; none at rest, the face held flat
-  const spot = (dx, dy) => Math.exp(-(dx * dx) / 0.05 - (dy * dy) / 0.25);
-  const REST = spot(HALF[0], HALF[1]);
+  const L = unit(0.4, -0.5, 0.77);
   // cubic-bezier(.77, 0, .175, 1), the turn's ease-in-out
   const ease = (p) => {
     const bz = (t, a, b) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
@@ -786,17 +831,12 @@
     faces.forEach((f, i) => {
       const m = i ? n.map((v) => -v) : n;
       const d = m[0] * L[0] + m[1] * L[1] + m[2] * L[2];
-      const dx = m[0] - HALF[0], dy = m[1] - HALF[1];
       f.style.setProperty("--dim", Math.min(0.62, 0.62 * (1 - Math.max(0, d) / L[2])).toFixed(3));
-      // the lacquer's gloss: a soft round highlight
-      // (none at rest: only as it tilts or turns)
-      f.style.setProperty("--glare", Math.max(0, 0.3 * (spot(dx, dy) - REST) / (1 - REST)).toFixed(3));
-      f.style.setProperty("--gx", `${(50 + (i ? 1 : -1) * dx * 260).toFixed(1)}%`);
     });
     // the edge that shows is the one turned toward the screen
     const e = Math.sin(b) > 0 ? [-Math.cos(b), 0, Math.sin(b)] : [Math.cos(b), 0, -Math.sin(b)];
     const k = Math.max(0, e[0] * L[0] + e[2] * L[2]);
-    // the edge is the card's core, a shade off its lacquer, and a little
+    // the edge is the card's core, a shade off its paper, and a little
     // lighter where the light meets it
     const lit = 0.72 + 0.28 * k;
     flip.style.setProperty("--edge", `rgb(${A.K.core.map((v) => Math.round(Math.min(255, v * lit + (v < 60 ? 14 * k : 0)))).join(", ")})`);
@@ -863,8 +903,6 @@
     ty = px * 9;
     card.style.setProperty("--rx", `${tx.toFixed(2)}deg`);
     card.style.setProperty("--ry", `${ty.toFixed(2)}deg`);
-    card.style.setProperty("--mx", `${((px + 1) * 50).toFixed(1)}%`);
-    card.style.setProperty("--my", `${((py + 1) * 50).toFixed(1)}%`);
     rest(false);
     card.classList.add("cc-lit");
     lean(tx, ty);

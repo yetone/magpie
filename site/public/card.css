@@ -16,7 +16,7 @@
 .cc-card {
   /* at rest the card faces the screen; a mouse tilts it, and its edge
      shows as it tilts or turns (card.js) */
-  --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%; --t: 2px;
+  --rx: 0deg; --ry: 0deg; --t: 2px;
   position: relative; width: min(620px, 100%); aspect-ratio: 1000 / 631;
   padding: 0; border: 0; background: none; cursor: pointer; color: inherit;
   border-radius: 3.8% / 6.02%;
@@ -66,29 +66,17 @@
 .cc-back { transform: rotateY(180deg) translateZ(var(--t)); visibility: hidden; background: var(--paper, #111); }
 .cc-past .cc-back { visibility: visible; }
 .cc-past .cc-front { visibility: hidden; }
-/* each face's light as it turns: a shade as it faces away from the light,
-   a glare crossing it where the light glances off (--dim, --glare, --gx) */
-.cc-shade, .cc-glare { position: absolute; inset: 0; pointer-events: none; }
-/* the shade is the card's own deepest colour (card.js --shade): black would
-   turn a light card a dirty grey as it faces away */
-.cc-shade { background: var(--shade, #000); opacity: var(--dim, 0); }
-.cc-glare {
-  opacity: var(--glare, 0); mix-blend-mode: screen;
-  background: linear-gradient(105deg, rgba(255, 255, 255, 0) calc(var(--gx, 50%) - 22%), rgba(255, 255, 255, .5) var(--gx, 50%), rgba(255, 255, 255, 0) calc(var(--gx, 50%) + 22%));
-}
-.cc-sheen {
-  position: absolute; inset: 0; border-radius: 3.8% / 6.02%; pointer-events: none;
-  transform: translateZ(calc(var(--t) + 1px));
-  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .13), rgba(255, 255, 255, 0) 46%);
-  mix-blend-mode: screen; opacity: 0; transition: opacity .3s ease;
-}
-.cc-lit .cc-sheen { opacity: 1; }
-.cc-turning .cc-sheen { opacity: 0; transition-duration: .1s; }
+/* each face's light as it turns: a shade as it faces away from the light
+   (--dim). Nothing shiny is laid over it: the card is paper, and only its
+   metal, which card.js draws, gives the light back. The shade is the
+   card's own deepest colour (card.js --shade): black would turn a light
+   card a dirty grey as it faces away */
+.cc-shade { position: absolute; inset: 0; pointer-events: none; background: var(--shade, #000); opacity: var(--dim, 0); }
 /* at rest, flat: no perspective and no thickness, so the face shows at
    the size it was drawn, pixel for pixel (card.js rest). The faces' own
    visibility (.cc-past) says which side shows */
 .cc-stage.cc-rest { perspective: none; }
-.cc-rest .cc-card, .cc-rest .cc-flip, .cc-rest .cc-face, .cc-rest .cc-sheen { transform: none !important; }
+.cc-rest .cc-card, .cc-rest .cc-flip, .cc-rest .cc-face { transform: none !important; }
 .cc-rest .cc-edge { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .cc-card:active { transform: rotateX(var(--rx)) rotateY(var(--ry)) scale(.985); }

@@ -85,7 +85,7 @@ test("the tiers and editions: night at ten lines, moon at three, snow below", ()
   for (const id of ["cxzlw", "vshulcz", "小八", "someone1", "someone2"]) for (const n of [1, 2]) assert.equal(editionOf(card(id, n)), "snow");
 });
 
-// the green, red and blue lacquers of 12-23 were turned down: a card is
+// the green, red and blue cards of 12-23 were turned down: a card is
 // black or white, and its lettering and metal are greys or a pale gold,
 // never a colour of their own
 test("no edition has a colour: black or white, with grey or pale gold on it", () => {
@@ -147,13 +147,13 @@ test("the back: a wing of the edition's metal, the same for everyone", () => {
       return m;
     };
     const one = wing("someone"), d = one.put.data;
-    // its pixels let the lacquer through, so they are judged on it
+    // its pixels let the paper through, so they are judged on it
     const on = (i, k) => (d[i + k] * d[i + 3] + EDITION[ed].lit[k] * (255 - d[i + 3])) / 255;
     let lo = 255, hi = 0, bare = 0;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] === 0) { bare++; continue; }
       const c = [0, 1, 2].map((k) => on(i, k));
-      if (Math.max(...c) - Math.min(...c) > 4) metal(ed, c.map(Math.round)); // else the lacquer's own grey
+      if (Math.max(...c) - Math.min(...c) > 4) metal(ed, c.map(Math.round)); // else the paper's own grey
       lo = Math.min(lo, c[0]); hi = Math.max(hi, c[0]);
     }
     assert.ok(hi - lo > (ed === "snow" ? 30 : 60), `${ed}'s wing is dull: ${lo}..${hi}`);

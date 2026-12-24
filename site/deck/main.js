@@ -160,7 +160,7 @@ function start(cards, renderer, canvas, MC) {
   // the lights light both passes (FRONT, below)
   for (const l of [key, amb]) { l.layers.enableAll(); scene.add(l); }
 
-  // each card's edge: the colour of its core, a shade off its lacquer
+  // each card's edge: the colour of its core, a shade off its paper
   // (card.js EDITION core, which the card's own page draws too)
   const lin = (hex) => new THREE.Color(hex).toArray().map((v) => v.toFixed(4)).join(", ");
   const core = (ed) => new THREE.Color().setRGB(...MC.EDITION[ed].core.map((v) => v / 255), THREE.SRGBColorSpace).getHex();
@@ -194,9 +194,10 @@ function start(cards, renderer, canvas, MC) {
     };
     m.customProgramCacheKey = () => "deck-" + side;
   }
-  // the lacquer: COAT in the deck and the hand, COAT1 on a dealt card close up
-  const COAT = 0.8, COAT1 = 0.25;
-  const faceMat = (map) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, metalness: 0.1, clearcoat: COAT, clearcoatRoughness: 0.3 });
+  // the card is paper: nothing clear over it, whose mirror of the room was
+  // a grey film on the black, as if it were laminated. Its metal's light is
+  // in its drawing
+  const faceMat = (map) => new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0 });
   const mFront = faceMat(atlas), mBack = faceMat(atlas);
   const mRim = new THREE.MeshPhysicalMaterial({ color: RIM[0], metalness: 0, roughness: 0.6 });
   patch(mFront, "xy"); patch(mBack, "zw"); patch(mRim, "");
@@ -1476,10 +1477,6 @@ function start(cards, renderer, canvas, MC) {
       m.material[2].color.setHex(RIM[EDS.indexOf(got.a.edition)]);
       const sh = Math.min(1, SH[i]);
       m.material[0].color.setScalar(sh); m.material[1].color.setScalar(sh);
-      // the dealt card close up: its lacquer's mirror of the room is a
-      // milky veil over the black, so the coat thins as the camera comes in
-      const coat = i === state.held ? COAT - (COAT - COAT1) * hi : COAT;
-      m.material[0].clearcoat = coat; m.material[1].clearcoat = coat;
       m.visible = !state.solo || i === state.held;
       m.layers.set(i === lifted ? FRONT : 0);
       if (i === lifted) one.visible = false;

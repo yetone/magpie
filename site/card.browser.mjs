@@ -152,8 +152,7 @@ for (const [ename, engine] of engines) {
           // a black band across a light card mid-turn
           assert.ok(await page.evaluate(() => !document.querySelector(".cc-card .cc-ground") && !!document.querySelector(".cc-stage > .cc-ground")), "the card's shadow is inside its 3D");
           // its tier and edition: the card says which, and its front is
-          // that edition's lacquer above the bird and the lettering, a
-          // little lighter there by the light behind the bird
+          // that edition's paper above the bird and the lettering
           assert.ok(await page.$eval(".cc-card", (el, t) => el.classList.contains("cc-" + t), tier), `not a ${tier} card`);
           const ed = await page.evaluate(() => [...document.querySelector(".cc-card").classList].map((c) => c.slice(3)).find((c) => c in window.magpieCard.EDITION));
           assert.ok(ed, "the card names no edition");
@@ -164,15 +163,15 @@ for (const [ename, engine] of engines) {
           const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
           const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
           const skyPx = await ground(page, ".cc-front canvas", 500, 20);
-          assert.ok(near(skyPx, K.sky, 12) && skyPx[3] === 255, `the front isn't ${ed}'s lacquer (${K.sky}): ${skyPx}`);
-          // the bird stands free: nothing round it, only the lacquer to
+          assert.ok(near(skyPx, K.sky, 12) && skyPx[3] === 255, `the front isn't ${ed}'s paper (${K.sky}): ${skyPx}`);
+          // the bird stands free: nothing round it, only the paper to
           // either side, over it and between it and the name; and nothing in
           // its beak (it carried a ring there: the last three)
           for (const [px, py] of [[250, 200], [750, 200], [330, 90], [670, 330], [500, 385], [638, 174], [662, 150], [655, 167]]) {
             const free = await ground(page, ".cc-front canvas", px, py);
             assert.ok(near(free, K.sky, 14), `something stands by the bird at ${px},${py}: ${free}`);
           }
-          // the back: the wing's metal over its top right, and the lacquer
+          // the back: the wing's metal over its top right, and the paper
           // left alone at its lower left
           const wing = await spread(page, 820, 60, 120, 120), bare = await spread(page, 60, 470, 120, 100);
           assert.ok(wing > (ed === "snow" ? 28 : 90), `no wing on the back: its brightness spreads over ${wing}`);
@@ -239,7 +238,6 @@ for (const [ename, engine] of engines) {
                 m11: m.m11, lift: m.m43, sx: transform(q(".cc-ground")).m11,
                 past: card.classList.contains("cc-past"), turning: card.classList.contains("cc-turning"),
                 dimBack: +q(".cc-back").style.getPropertyValue("--dim"),
-                glareFront: +q(".cc-front").style.getPropertyValue("--glare"),
                 edge: flip.style.getPropertyValue("--edge"),
               };
             });
@@ -254,8 +252,7 @@ for (const [ename, engine] of engines) {
           const last = fr.at(-1);
           assert.ok(!last.turning && last.m11 < -0.999, `not turned over: ${last.m11}`);
           // the light follows the turn: the card lifts and its shadow narrows,
-          // a glare crosses the front as it swings toward the light (above
-          // right), and the back comes round dark, turned from it, and lights
+          // and the back comes round dark, turned from the light, and lights
           // up as it faces the screen
           // (the turn is fastest edge-on, so a frame may never land within a few
           // degrees of it: look at the first part of the back's way round,
@@ -264,7 +261,12 @@ for (const [ename, engine] of engines) {
           const edge = fr.filter((f) => f.past && f.m11 > -0.88);
           assert.ok(edge.length && Math.max(...edge.map((f) => f.dimBack)) > 0.2, `the back doesn't come round dark: ${edge.map((f) => f.dimBack)}`);
           assert.ok(last.dimBack < 0.1, `the back stays dark: ${last.dimBack}`);
-          assert.ok(Math.max(...fr.map((f) => f.glareFront)) > 0.15, "no glare crosses the front");
+          // and no more than that is laid over the drawing: a white glare
+          // or sheen on it makes the paper and its metal look like plastic
+          const over = await page.evaluate(() => [...document.querySelectorAll(".cc-card, .cc-card *")].flatMap((el) => ["", "::before", "::after"].map((p) => [el, p, getComputedStyle(el, p || null)]))
+            .filter(([, p, s]) => (!p || s.content !== "none") && s.display !== "none" && (s.backgroundImage !== "none" || s.mixBlendMode !== "normal" || s.backdropFilter && s.backdropFilter !== "none"))
+            .map(([el, p]) => el.className + p));
+          assert.deepEqual(over, [], "something shiny is laid over the card");
           assert.ok(Math.min(...fr.map((f) => f.sx)) < 0.5, "the shadow doesn't narrow");
           assert.ok(Math.max(...fr.map((f) => f.lift)) > 10, "the card doesn't lift to turn");
           // and its thickness, seen as it turns, is the night card's black
@@ -467,8 +469,8 @@ for (const [ename, engine] of engines) {
         x.drawImage(im, 0, 0);
         const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3));
         // the card is 0.8 of the picture's height, in its middle: its sky
-        // at the card's (500, 20), over 16 pixels each way: the lacquer has a
-        // random grain, which one pixel alone can show
+        // at the card's (500, 20), over 16 pixels each way: the paper has a
+        // grain, which one pixel alone can show
         const s = 0.8 * im.height / 631, cx = (im.width - 1000 * s) / 2, cy = (im.height - 631 * s) / 2;
         const d = x.getImageData(Math.round(cx + 500 * s) - 8, Math.round(cy + 20 * s) - 8, 16, 16).data;
         const sky = [0, 1, 2].map((c) => Math.round(d.reduce((a, v, i) => (i % 4 === c ? a + v : a), 0) / 256));
@@ -506,6 +508,9 @@ for (const [ename, engine] of engines) {
       const page = await ctx.newPage();
       await page.goto(`${base}/c/${GH.id}`);
       await page.waitForSelector('.cc-card[data-ready="1"]');
+      // drawn isn't on the screen yet: a busy machine shows it frames later
+      await page.waitForFunction(() => document.querySelector(".cc-stage").classList.contains("cc-rest"), null, { timeout: 15000 });
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
       for (const face of ["front", "back"]) {
         if (face === "back") {
           await page.click(".cc-card");
