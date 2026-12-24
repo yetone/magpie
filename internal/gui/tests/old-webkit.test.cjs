@@ -22,7 +22,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { webkit } = require("playwright");
-const { babelParse } = require("playwright/lib/transform/babelBundle");
+const { babelParse } = require("./playwright.cjs").installed("playwright/lib/transform/babelBundle");
 
 const assets = path.resolve(__dirname, "../assets");
 // the page's scripts, the built-in plugins' under plugins/ among them, as

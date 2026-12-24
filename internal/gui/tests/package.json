@@ -1,0 +1,8 @@
+{
+  "name": "playwright",
+  "description": "Not Playwright: require(\"playwright\") from a test here loads playwright.cjs, which loads the real one. See 'A read asked as the page goes' in README.md.",
+  "private": true,
+  "exports": {
+    ".": "./playwright.cjs"
+  }
+}

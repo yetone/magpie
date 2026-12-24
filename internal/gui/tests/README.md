@@ -3972,6 +3972,29 @@ hasn't.
 node --test internal/gui/tests/nav-timeout.test.cjs
 ```
 
+## A read asked as the page goes isn't a page error
+
+From when a page's next document is asked for (a reload, a `goto`, a link)
+until it comes, WebKit refuses each read the page still asks for and calls it
+a page error, "… due to access control checks.", even when the page catches
+it. A test with a plain `page.on("pageerror", …)` went red the first time a
+busy machine left a read to ask then, some 40 files one at a time (#9680).
+
+So `require("playwright")` in this folder loads `playwright.cjs`: this
+folder's `package.json` has that name, and Node looks there before
+`NODE_PATH`. It is the Playwright installed, except that a WebKit page
+doesn't report those reads (`page-going.cjs`). A test file needs nothing for
+it, run alone or with the rest. A read that fails on a page that stays is
+still a page error, whatever its words. For another file of the installed
+Playwright's, ask `require("./playwright.cjs").installed("playwright/…")`.
+
+`page-going.test.cjs` checks which errors are left out, with no browser, and
+`page-going-browser.test.cjs` asks Chromium and WebKit.
+
+```sh
+node --test internal/gui/tests/page-going.test.cjs internal/gui/tests/page-going-browser.test.cjs
+```
+
 ## Logos that show on both grounds
 
 `icon-one-tone.test.cjs` draws every logo that `icon()` shows as a picture

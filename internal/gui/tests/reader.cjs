@@ -439,17 +439,11 @@ async function openPage(page, view) {
   await page.locator(`#view-${view}`).waitFor();
 }
 
-// WebKit reports a fixture's /api read that a navigation or reload cut off
-// as an access-control page error. Which reads are still out when it does
-// depends on timing (autobackup and datafolder, passkeys, update?lang=…),
-// so any of the fixture's own magpie.test /api reads is let off, in WebKit
-// only. Another origin's, and every other error, is kept.
+// recordNavigationErrors lists a page's errors, for a test that reloads its
+// page or goes to another. The reads WebKit refuses as the page goes aren't
+// among them, here or in a listener of a test's own (page-going.cjs).
 function recordNavigationErrors(page, engine, errors, onError = (e) => errors.push(e.message)) {
-  page.on("pageerror", (e) => {
-    const cutOff = /(?:^|\s)(?:https?:\/|\/)?\/magpie\.test\/api\/\S+ due to access control checks/m;
-    if (engine === "webkit" && cutOff.test(`${e.message}\n${e.stack || ""}`)) return;
-    onError(e);
-  });
+  page.on("pageerror", onError);
 }
 
 // saidWhole: what a change to agent id said: the status line's own words,
