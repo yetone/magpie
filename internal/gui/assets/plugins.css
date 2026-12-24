@@ -177,6 +177,9 @@ body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--
 }
 .pm-card:hover { border-color: color-mix(in srgb, var(--fg) 16%, var(--line)); box-shadow: 0 4px 14px rgba(20, 22, 30, .07); }
 .pm-card:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); border-color: var(--accent); }
+/* a row or a bar has the focus while its button can't be pressed (pluginfocus.js) */
+.pm-rest:focus-visible { outline: var(--ring-w) solid var(--accent); outline-offset: calc(-1 * var(--ring-w)); border-radius: 10px; }
+.pm-foot.pm-rest:focus-visible { outline-offset: 4px; } /* bare words: room round them */
 .pm-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pm-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 :is(#view-plugins, .pm-detail) .pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }

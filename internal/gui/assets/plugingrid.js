@@ -5,6 +5,7 @@
 // with focus is kept. plugins.js imports this when its page is first drawn,
 // so it weighs nothing on the core; a list shorter than VMIN is drawn
 // whole there. body() is Discover's body, and draw() draws it again.
+import "./pluginfocus.js";
 window.pmVirtualGrids = function (page, card, body, draw) {
   const VMIN = 48; // the shortest list drawn in part
   const VMORE = 700; // px drawn past each edge of the view
@@ -19,6 +20,28 @@ window.pmVirtualGrids = function (page, card, body, draw) {
     vgrids.add(v);
     vlayout(v);
     return g;
+  }
+  function made(v, i) {
+    let c = v.made.get(i);
+    if (!c) {
+      c = card(v.list[i]);
+      c.dataset.i = i;
+      v.made.set(i, c);
+    }
+    return c;
+  }
+  // a plugin's card, in the page even when far from the view: a draw made
+  // the cards anew, and it had the focus (pluginfocus.js)
+  let due = null;
+  function bring(pkg) {
+    for (const v of vgrids) {
+      const i = v.g.isConnected ? v.list.findIndex((l) => l.package === pkg) : -1;
+      if (i < 0) continue;
+      due = made(v, i);
+      vlayout(v);
+      due = null;
+      return;
+    }
   }
   function vlayout(v) {
     const { g, list } = v;
@@ -54,20 +77,15 @@ window.pmVirtualGrids = function (page, card, body, draw) {
       last = Math.max(first, last);
       const nodes = [];
       for (let i = first * cols; i < Math.min(list.length, (last + 1) * cols); i++) {
-        let c = v.made.get(i);
-        if (!c) {
-          c = card(list[i]);
-          c.dataset.i = i;
-          v.made.set(i, c);
-        }
+        const c = made(v, i);
         c.classList.remove("pm-held");
         c.style.cssText = "";
         nodes.push(c);
       }
       // the card with focus stays in the page, where it would be, out of
       // the rows drawn (keys go on from it as before)
-      const f = document.activeElement?.closest?.(".pm-card");
-      if (on && f && f.parentNode === g && !nodes.includes(f)) {
+      const f = due || document.activeElement?.closest?.(".pm-card");
+      if (on && f && (f === due || f.parentNode === g) && !nodes.includes(f)) {
         const i = +f.dataset.i, fr = Math.floor(i / cols), col = i % cols;
         const ws = cs.gridTemplateColumns.split(" ").map(parseFloat), cg = parseFloat(cs.columnGap) || gap;
         let left = parseFloat(cs.paddingLeft) || 0;
@@ -110,5 +128,6 @@ window.pmVirtualGrids = function (page, card, body, draw) {
   const vsoon = () => { if (vgrids.size && !vframe) vframe = requestAnimationFrame(vnow); };
   page.addEventListener("scroll", vsoon, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(vsoon).observe(page);
+  pmKeepFocus(page, bring);
   return { grid, now: vnow, min: VMIN };
 };
