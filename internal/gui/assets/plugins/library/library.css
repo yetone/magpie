@@ -1654,6 +1654,30 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
   .lib-calls .lib-spark, .lib-mcpcallsrow > .lib-spark { display: none; }
   .lib-list .row.lib-server > .lib-calls { order: 0; }
 }
+/* On a narrow window a server's switch ends its first line on every row
+   and its address is cut for it: a long address took the line whole, and
+   Test and the switch wrapped under it, at another place on each row. The
+   name isn't cut, it goes onto a second line. Test, the calls and the
+   agents are the line under it on every row, Test from the name's start
+   and the agents at the row's end, so a count moves neither. The row is
+   padded in as far as its name, the picture out in that room, so whatever
+   wraps starts there. Not while picking: a box stands before the picture
+   then, and no switch is there. */
+@media (max-width: 560px) {
+  /* 14px: a window's row (app.css); the panel has no Library */
+  .lib-list > .lib-server:has(> .lib-switch) { padding-left: calc(14px + var(--lib-indent)); row-gap: 5px; }
+  .lib-list > .lib-server:has(> .lib-switch) > :is(.lib-glyph, .lib-logo) { margin-left: calc(-1 * var(--lib-indent)); order: -3; }
+  /* the first line full: the name's column, the row's gap, the switch (32px) */
+  .lib-list > .lib-server:has(> .lib-switch) > .who { flex: 1 1 calc(100% - var(--lib-indent) - 6px); min-width: 0; max-width: none; order: -3; }
+  /* Korean's keep-all has WebKit pass over the hyphen and break a word */
+  .lib-list > .lib-server > .lib-srvwho > .name { white-space: normal; text-overflow: clip; word-break: normal; overflow-wrap: anywhere; }
+  .lib-list > .lib-server > .lib-switch { order: -2; margin-left: 0; }
+  /* closer by their own padding: a count kept Japanese's agents off the line */
+  .lib-list > .lib-server:has(> .lib-switch) > .lib-test { order: -1; margin: 0 -8px; }
+  .lib-list > .lib-server:has(> .lib-switch) > .lib-calls { margin-right: -8px; }
+  .lib-list > .lib-server:has(> .lib-switch) > .lib-agents { margin-left: auto; }
+  .lib-list > .lib-server:has(> .lib-switch) > :is(.lib-tools, .lib-browserask) { flex-basis: 100%; margin-left: 0; }
+}
 
 /* the view: as a System Settings pane, figures over a chart over inset
    groups, every number in tabular figures */

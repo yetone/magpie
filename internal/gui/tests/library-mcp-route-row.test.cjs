@@ -78,7 +78,8 @@ const clear = (page) => page.evaluate(() => {
     const nm = b.parentElement, text = document.createRange();
     text.selectNodeContents(nm.firstChild);
     const rects = [...text.getClientRects()], last = rects[rects.length - 1];
-    if (last && Math.abs(last.top - r.top) < r.height && r.left - last.right < 4) out.push(`${row.dataset.server}: ${(r.left - last.right).toFixed(1)}px from its name`);
+    // beside it, not on a line of its own under it
+    if (last && Math.min(last.bottom, r.bottom) - Math.max(last.top, r.top) > r.height / 2 && r.left - last.right < 4) out.push(`${row.dataset.server}: ${(r.left - last.right).toFixed(1)}px from its name`);
   }
   return out;
 });
