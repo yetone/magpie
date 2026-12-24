@@ -89,6 +89,9 @@ var (
 	// known are the values matched as known, by their first minKnown
 	// bytes; guarded by mu, as values is
 	known = map[string][]knownValue{}
+	// crowded are those of a start more than knownFew of them have, by it,
+	// in place of known's list (crowded.go)
+	crowded = map[string]*crowd{}
 	// sources are the finders of each known value, by value; a value with
 	// no entry (remembered from a sent cache of an earlier build) is
 	// covered by coversKind as before. Guarded by mu.
@@ -100,6 +103,10 @@ var (
 	// remembers is good only at the knownGen it was made at
 	knownGen atomic.Uint64
 )
+
+// knownTried, set by a test, is told how many values and forks of a crowd
+// were gone through to add a value, or for a text.
+var knownTried func(n int)
 
 func gram(s string, i int) uint32 {
 	g := uint32(s[i]) | uint32(s[i+1])<<8 | uint32(s[i+2])<<16 | uint32(s[i+3])<<24
@@ -114,19 +121,35 @@ func addKnown(p, v string) {
 	if kind == "TERM" || len(v) < minKnown {
 		return
 	}
-	head := v[:minKnown]
-	for i, k := range known[head] {
-		if k.v == v {
-			// one value under two kinds: the same one wins whichever came
-			// first, so it is the same after reindexKnown
-			if p < k.p {
-				known[head][i] = knownValue{v, p, kind}
+	head, k := v[:minKnown], knownValue{v, p, kind}
+	if c := crowded[head]; c != nil {
+		changed, tried := c.add(k)
+		if changed {
+			knownGen.Add(1)
+		}
+		if knownTried != nil {
+			knownTried(tried)
+		}
+		return
+	}
+	few := known[head]
+	if knownTried != nil {
+		knownTried(len(few))
+	}
+	for i := range few {
+		if few[i].v == v {
+			if few[i].better(k) {
 				knownGen.Add(1)
 			}
 			return
 		}
 	}
-	known[head] = append(known[head], knownValue{v, p, kind})
+	if few = append(few, k); len(few) > knownFew {
+		crowded[head] = newCrowd(few)
+		delete(known, head)
+	} else {
+		known[head] = few
+	}
 	g := gram(v, 0)
 	knownBits[g/64] |= 1 << (g % 64)
 	knownGen.Add(1)
@@ -136,6 +159,7 @@ func addKnown(p, v string) {
 // called with mu held.
 func reindexKnown() {
 	known = map[string][]knownValue{}
+	crowded = map[string]*crowd{}
 	knownBits = [1 << 14]uint64{}
 	knownGen.Add(1)
 	for p, v := range values {
@@ -541,17 +565,30 @@ func knownSpans(s string, o Options) []span {
 	}
 	mu.RLock()
 	defer mu.RUnlock()
-	if len(known) == 0 {
+	if len(known) == 0 && len(crowded) == 0 {
 		return nil
 	}
 	var out []span
+	var near []knownValue // a crowd's values that may be at i
+	tried := 0
 	end := 0 // where the values found so far end
 	for i := 0; i+minKnown <= len(s); i++ {
 		if g := gram(s, i); knownBits[g/64]&(1<<(g%64)) == 0 {
 			continue
 		}
 		var best *knownPick
-		for _, k := range known[s[i:i+minKnown]] {
+		head := s[i : i+minKnown]
+		here := known[head]
+		if c := crowded[head]; c != nil {
+			var n int
+			near, n = c.startOf(s[i:], near[:0])
+			here, tried = near, tried+n
+		}
+		for _, k := range here {
+			tried++
+			if !strings.HasPrefix(s[i:], k.v) {
+				continue
+			}
 			srcs, sourced := sources[k.v]
 			pick, ok := o.pickKnown(s, i, k, srcs, sourced)
 			if !ok {
@@ -569,7 +606,7 @@ func knownSpans(s string, o Options) []span {
 					continue
 				}
 			}
-			if best != nil && len(k.v) <= len(best.v) || !strings.HasPrefix(s[i:], k.v) || !standsAlone(pick.kind, s, i, i+len(k.v)) {
+			if best != nil && len(k.v) <= len(best.v) || !standsAlone(pick.kind, s, i, i+len(k.v)) {
 				continue
 			}
 			if pick.cat == "" && pick.by != knownByPlugin && pick.by != knownByYours && packageAt(s, i, i+len(k.v)) {
@@ -585,6 +622,9 @@ func knownSpans(s string, o Options) []span {
 			out = append(out, span{i, i + len(best.v), best.kind, ByKnown, best.score, false, best.by, best.cat})
 			end = i + len(best.v)
 		}
+	}
+	if knownTried != nil {
+		knownTried(tried)
 	}
 	return out
 }
