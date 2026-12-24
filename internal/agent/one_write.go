@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"errors"
 	"maps"
 
@@ -64,18 +63,16 @@ func (p place) once(fn func(at place, files []string) error, paths ...string) er
 	for try := 1; ; try++ {
 		c := &heldStash{}
 		p.held = c
-		was := make([][]byte, len(paths))
+		var texts []string
 		still := func(i int) error {
-			now, err := edit.Read(paths[i])
-			if try < changeTries && err == nil && !(bytes.Equal(was[i], now) && (was[i] == nil) == (now == nil)) {
+			if try < changeTries && edit.WrittenSince(texts[i]) {
 				return errWrittenMeanwhile
 			}
 			return nil
 		}
 		err := edit.OnceEach(paths, func(files []string) error {
-			p.drafts = map[string]string{}
+			p.drafts, texts = map[string]string{}, files
 			for i, file := range files {
-				was[i], _ = edit.Read(file)
 				p.drafts[file] = paths[i]
 			}
 			if err := fn(p, files); err != nil {

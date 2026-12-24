@@ -443,6 +443,93 @@ func TestReadNowOfADraft(t *testing.T) {
 	}
 }
 
+// A change reads its file with the parse and the text kept of it, not made
+// again: a sync with nothing to change parsed a config of 11k tables and
+// copied it several times over each time.
+func TestOnceReadsWhatIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	top := func(file, key, want string) {
+		t.Helper()
+		if v, _ := GetTOMLTop(file, key); v != want {
+			t.Errorf("%s is %q, want %q", key, v, want)
+		}
+	}
+	const text = "model = \"a\"\neffort = \"low\"\n\n[tools]\nweb = \"on\"\n"
+	write(text)
+	top(path, "model", "a")
+	if err := Once(path, func(file string) error {
+		n := tomlParses.Load()
+		top(file, "effort", "low")
+		if tools, _ := GetTOMLTable(file, "tools"); tools["web"] != "on" {
+			t.Errorf("tools: %v", tools)
+		}
+		if WrittenSince(file) {
+			t.Error("nothing wrote it")
+		}
+		if got := tomlParses.Load() - n; got != 0 {
+			t.Errorf("read, the file is parsed %d times more", got)
+		}
+		// what Read gives is the caller's own
+		mine, _ := Read(file)
+		mine[0] = 'M'
+		top(file, "model", "a")
+		if err := SetTOMLTop(file, KV{"model", "b"}); err != nil {
+			return err
+		}
+		top(file, "model", "b")
+		top(path, "model", "a")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, path), strings.Replace(text, `"a"`, `"b"`, 1); got != want {
+		t.Errorf("written %q, want %q", got, want)
+	}
+
+	// written while the change goes on, the change still reads what it began with
+	write(text)
+	if err := Once(path, func(file string) error {
+		write("model = \"theirs\"\n")
+		top(file, "model", "a")
+		top(file, "effort", "low")
+		top(path, "model", "theirs")
+		if !WrittenSince(file) {
+			t.Error("written since, it isn't said so")
+		}
+		write(text)
+		if WrittenSince(file) {
+			t.Error("it says what it said")
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		if !WrittenSince(file) {
+			t.Error("gone, it isn't said so")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Once(path, func(file string) error {
+		if WrittenSince(file) {
+			t.Error("there was none, and is none")
+		}
+		write("")
+		if !WrittenSince(file) {
+			t.Error("made, it isn't said so")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A change whose last file can't be written is taken back out of the ones
 // written before it, each only while it says exactly what it was given: one
 // another app wrote meanwhile stays as that app left it, told as such, and

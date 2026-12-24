@@ -54,6 +54,13 @@ func readHeld(path string) ([]byte, error) {
 }
 
 func readThrough(path string, through func(string, string, func([]byte) ([]byte, error)) ([]byte, error)) ([]byte, error) {
+	b, err := readShared(path, through)
+	return bytes.Clone(b), err
+}
+
+// readShared is readThrough without a copy of the caller's own: what
+// filememo keeps, so read only.
+func readShared(path string, through func(string, string, func([]byte) ([]byte, error)) ([]byte, error)) ([]byte, error) {
 	b, err := through("bytes", path, func(b []byte) ([]byte, error) { return b, nil })
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -61,7 +68,7 @@ func readThrough(path string, through func(string, string, func([]byte) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	return bytes.Clone(TrimBOM(b)), nil
+	return TrimBOM(b), nil
 }
 
 // jsonHeld is readHeld of a JSON or JSONC file made plain JSON (comments

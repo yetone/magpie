@@ -51,11 +51,11 @@ func Once(path string, fn func(file string) error) error {
 func OnceEach(paths []string, fn func(files []string) error, still func(i int) error) error {
 	ds, files := make([]*draft, len(paths)), make([]string, len(paths))
 	for i, path := range paths {
-		raw, err := Read(path)
+		raw, err := readNow(path)
 		if err != nil {
 			return err
 		}
-		ds[i] = &draft{data: raw, there: raw != nil, was: raw != nil}
+		ds[i] = &draft{path: path, was: raw, data: raw, there: raw != nil}
 		files[i] = filepath.Join(filepath.Dir(path), draftMark+strconv.FormatUint(draftN.Add(1), 10), filepath.Base(path))
 		drafts.Store(files[i], ds[i])
 		defer drafts.Delete(files[i])
@@ -70,7 +70,7 @@ func OnceEach(paths []string, fn func(files []string) error, still func(i int) e
 	}
 	var made []*change
 	for i, d := range ds {
-		if !d.edited || d.last || !d.there && !d.was && !d.name { // was: made and taken away again
+		if !d.edited || d.last || !d.there && d.was == nil && !d.name { // made and taken away again
 			continue
 		}
 		var err error
@@ -274,9 +274,10 @@ var (
 
 // draft is a file's text while Once's fn edits it.
 type draft struct {
-	data   []byte
-	there  bool // the file is one, with or without text
-	was    bool // and was one before
+	path   string // the file it is of
+	was    []byte // its text as read, nil for none there; shared, so read only
+	data   []byte // and as the edits leave it, read only too
+	there  bool   // the file is one, with or without text
 	edited bool
 	last   bool           // removed, and after the others are written (RemoveLast)
 	name   bool           // removed by its name (RemoveName)
@@ -303,12 +304,43 @@ func (d *draft) read() []byte {
 }
 
 func (d *draft) write(data []byte) {
-	d.data, d.there, d.edited, d.last, d.name, d.parsed = data, true, true, false, false, nil
+	if !d.there || !bytes.Equal(d.data, data) {
+		d.parsed = nil
+	}
+	d.data, d.there, d.edited, d.last, d.name = data, true, true, false, false
 }
 
 func (d *draft) remove() {
 	d.data, d.there, d.edited, d.last, d.name, d.parsed = nil, false, true, false, false, nil
 }
+
+// readNow is Read of a caller that only reads what it is given, so it is
+// shared, not copied.
+func readNow(path string) ([]byte, error) {
+	if d := draftOf(path); d != nil {
+		if d.there && d.data == nil {
+			return []byte{}, nil
+		}
+		return d.data, nil
+	}
+	return readShared(path, filememo.ReadNow[[]byte])
+}
+
+// WrittenSince says the file that file, one of OnceEach's, is the text of
+// has been written since it was read: made, taken away or given another
+// text. One that can't be read now isn't known to be.
+func WrittenSince(file string) bool {
+	d := draftOf(file)
+	if d == nil {
+		return false
+	}
+	now, err := readNow(d.path)
+	return err == nil && !sameText(now, d.was)
+}
+
+// sameText says a and b, texts as readNow gives them, are one, no file not
+// being an empty one.
+func sameText(a, b []byte) bool { return bytes.Equal(a, b) && (a == nil) == (b == nil) }
 
 // ReadNow is filememo.ReadNow, and the same of a file Once edits.
 func ReadNow[T any](kind, path string, parse func([]byte) (T, error)) (T, error) {
@@ -326,7 +358,10 @@ func readKept[T any](kind, path string, parse func([]byte) (T, error)) (T, error
 	return filememo.Read(kind, path, parse)
 }
 
-// readDraft is parse of d's text, made once each time that changes.
+// readDraft is parse of d's text, made once each time that changes, and
+// not at all where filememo has the file's own and the text is still that:
+// a sync with nothing to change parsed Codex's config of 11k projects each
+// time.
 func readDraft[T any](d *draft, kind, path string, parse func([]byte) (T, error)) (T, error) {
 	var zero T
 	if !d.there {
@@ -335,15 +370,33 @@ func readDraft[T any](d *draft, kind, path string, parse func([]byte) (T, error)
 	if v, ok := d.parsed[kind].(T); ok {
 		return v, nil
 	}
-	v, err := parse(d.data)
-	if err != nil {
-		return zero, err
+	v, ok := parsedOnDisk(d, kind, parse)
+	if !ok {
+		var err error
+		if v, err = parse(d.data); err != nil {
+			return zero, err
+		}
 	}
 	if d.parsed == nil {
 		d.parsed = map[string]any{}
 	}
 	d.parsed[kind] = v
 	return v, nil
+}
+
+// parsedOnDisk is what filememo has or makes of the file d is of, and
+// whether that is of d's text: not once an edit changed it, nor when the
+// file has been written since.
+func parsedOnDisk[T any](d *draft, kind string, parse func([]byte) (T, error)) (v T, ok bool) {
+	if !sameText(d.data, d.was) {
+		return v, false
+	}
+	v, err := ReadNow(kind, d.path, parse)
+	if err != nil {
+		return v, false
+	}
+	now, err := readNow(d.path)
+	return v, err == nil && sameText(now, d.was)
 }
 
 // draftError is an edit's error saying the file's own path, not its draft's.
