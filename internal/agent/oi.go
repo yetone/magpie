@@ -39,13 +39,21 @@ const (
 
 func oi(cfg string) *Agent {
 	dir := filepath.Join(cfg, "oi")
-	path := filepath.Join(dir, "config.json")
+	return oneWrite(place{}, func() {}, func(at place, files []string) *Agent {
+		return oiOn(at, dir, files[0])
+	}, filepath.Join(dir, "config.json"))
+}
+
+// oiOn is oi on its config.json at path: the file, or its text in memory
+// while a change to it is made (oneWrite).
+func oiOn(at place, dir, path string) *Agent {
 	v1 := func() string { return keyedV1(gateway.URL()) }
-	keyModel := "oi:" + path + ":model"
-	keyEntry := "oi:" + path + ":entry"
+	file := at.real(path)
+	keyModel := "oi:" + file + ":model"
+	keyEntry := "oi:" + file + ":entry"
 	// keyNew marks a file magpie made, which goes again once magpie's
 	// provider and model are taken out of it and nothing is left
-	keyNew := "oi:" + path + ":new"
+	keyNew := "oi:" + file + ":new"
 	model := func() string { v, _ := edit.GetJSON(path, "model"); return v }
 	entry := func() (string, bool) { return edit.GetJSONRaw(path, oiEntry) }
 	// ours: oi runs a model through magpie's entry
@@ -58,7 +66,7 @@ func oi(cfg string) *Agent {
 	value := theirsKept(path, oiEntry, protocolKept(path, oiEntry, "api", oiServed, func() any { return oiProviderJSON(v1()) }), "models")
 	setModel := func(v string) error {
 		if v == "" {
-			if !isFile(path) {
+			if !isFile(file) {
 				return nil
 			}
 			return edit.DelJSON(path, "model")
@@ -73,7 +81,7 @@ func oi(cfg string) *Agent {
 				return err
 			}
 		}
-		if was := unstash(keyEntry); was != "" {
+		if was := at.unstash(keyEntry); was != "" {
 			return edit.SetJSON(path, edit.KV{Path: oiEntry, Value: json.RawMessage(was)})
 		}
 		if raw, ok := edit.GetJSONRaw(path, "providers"); ok && len(gjson.Parse(raw).Map()) == 0 {
@@ -81,7 +89,7 @@ func oi(cfg string) *Agent {
 		}
 		return nil
 	}
-	return atomic(&Agent{
+	return &Agent{
 		ID: oiID, Name: "oi", Icon: "oi", Spelled: prefixed,
 		Bin: "oi", Dir: dir, Path: path,
 		ListOnly: true,
@@ -107,13 +115,13 @@ func oi(cfg string) *Agent {
 				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
 					// what the user had, unless magpie stashed it already
 					if !ours() {
-						forget(keyModel, keyEntry, keyNew)
-						stash(map[string]string{keyModel: model()})
+						at.forget(keyModel, keyEntry, keyNew)
+						at.stash(map[string]string{keyModel: model()})
 						if raw, ok := entry(); ok {
-							stash(map[string]string{keyEntry: raw})
+							at.stash(map[string]string{keyEntry: raw})
 						}
-						if !isFile(path) {
-							stash(map[string]string{keyNew: "1"})
+						if !isFile(file) {
+							at.stash(map[string]string{keyNew: "1"})
 						}
 					}
 					if err := edit.SetJSON(path, edit.KV{Path: oiEntry, Value: value()}); err != nil {
@@ -123,12 +131,12 @@ func oi(cfg string) *Agent {
 				}
 				made := false
 				if ours() {
-					made = unstash(keyNew) != ""
+					made = at.unstash(keyNew) != ""
 					// back to what the user had
 					if v == "" {
-						v = unstash(keyModel)
+						v = at.unstash(keyModel)
 					} else {
-						forget(keyModel)
+						at.forget(keyModel)
 					}
 					if err := dropEntry(); err != nil {
 						return err
@@ -153,7 +161,7 @@ func oi(cfg string) *Agent {
 				return withVia(group("oi", own), oiID, magpieID+"/")
 			},
 		}},
-	}, path)
+	}
 }
 
 // oiProviderJSON is magpie's entry in oi's providers, for the gateway's

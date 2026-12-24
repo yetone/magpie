@@ -33,7 +33,6 @@ var severalWrites = []string{
 	"mimocode",
 	"morph",
 	"mothx",
-	"oi",
 	"omp",
 	"opencode",
 	"openmausbot",
@@ -64,6 +63,11 @@ var ownConfigs = map[string]string{
   "theme": "One Dark",
   "agent": {"default_model": {"provider": "zed.dev", "model": "claude-sonnet-4"}},
   "language_models": {"openai_compatible": {"mine": {"api_url": "https://llm.example/v1", "available_models": []}}}
+}
+`,
+	"oi": `{
+  "model": "mine/m",
+  "providers": {"mine": {"base_url": "https://llm.example/v1"}}
 }
 `,
 	"claude": `{
