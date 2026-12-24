@@ -367,10 +367,22 @@ func hubPhraseIn(w, text string) bool {
 	return in*2 >= len(rs)-1
 }
 
+// hubQueryMax is how much of a query, in bytes, is looked for, and
+// hubNameMax the longest name a tool is looked for by in any way but as it
+// is written: MCP's names are 128 at most, and an agent's own has a word or
+// two before it. Each word asked for is compared with every tool's, and a
+// request can be 96 MB of them (hubBody): one that long kept a core busy
+// for hours, its caller long gone.
+const (
+	hubQueryMax = 2 << 10
+	hubNameMax  = 256
+)
+
 // hubKeyWords are query's words that say what is wanted: hubWords but
 // the stop words and single letters, a spaceless word as
-// hubSpacelessKeys, each once.
+// hubSpacelessKeys, each once, of its first hubQueryMax.
 func hubKeyWords(query string) []string {
+	query = cutName(query, hubQueryMax)
 	var out []string
 	add := func(w string) {
 		if !slices.Contains(out, w) {
@@ -520,8 +532,11 @@ func hubMatches(ts []hubTool, query string) []hubTool {
 // hubNear are ts whose names share a word with name, closest first: the
 // tools a mistyped name (create_isue) may have meant. A word counts less
 // the more names have it: of get_issue, a server's twenty get_ tools share
-// get and issue_read shares issue.
+// get and issue_read shares issue. None is near a name past hubNameMax.
 func hubNear(ts []hubTool, name string) []hubTool {
+	if len(name) > hubNameMax {
+		return nil
+	}
 	type near struct {
 		t     hubTool
 		score float64
@@ -737,8 +752,12 @@ func hubCallNamed(ctx context.Context, ts []hubTool, agent, name string) (hubToo
 // magpie__cities_weather and Claude Code mcp__magpie__cities__weather,
 // and a model writing run_code's script reaches for the name it was
 // given (a real Alma run: one failed try a turn). Words are runs of
-// letters and digits, so "s__weather" is never "cities__weather".
+// letters and digits, so "s__weather" is never "cities__weather". No agent
+// names one past hubNameMax.
 func hubAgentNamed(ts []hubTool, name string) []hubTool {
+	if len(name) > hubNameMax {
+		return nil
+	}
 	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var found []hubTool
 	for _, t := range ts {

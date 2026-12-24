@@ -608,3 +608,73 @@ func TestHubUnlistedToolSaysWhatIsClose(t *testing.T) {
 		t.Errorf("rows %+v", rows)
 	}
 }
+
+// A name or a query of any length is answered at once: each word was
+// compared with every tool's, and a request of megabytes of them kept a
+// core busy long after its caller was gone. Past hubNameMax a name is no
+// tool's, whatever it ends with, and of a query hubQueryMax is looked for.
+func TestHubLongNamesAndQueriesAreBounded(t *testing.T) {
+	fresh(t)
+	f := &fakeHub{on: true,
+		tools:   map[string][]HubTool{"opencode": manyHubTools(20)},
+		servers: map[string][]HubServer{"opencode": {{Name: "github"}, {Name: "fs"}}},
+	}
+	f.call = func(_ context.Context, _, tool string) (json.RawMessage, error) {
+		return json.RawMessage(`{"content":[{"type":"text","text":"ran ` + tool + `"}]}`), nil
+	}
+	withHub(t, f)
+	h := lanGuard(New().Handler())
+	call := func(tool string, args map[string]any) string {
+		t.Helper()
+		b, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := readMCP(t, hubPost(h, "opencode", here, toolsCall(tool, string(b))))
+		if m.Error != nil || len(m.Result.Content) == 0 {
+			t.Fatalf("%s: %+v", tool, m)
+		}
+		return m.Result.Content[0].Text
+	}
+	const tool = "github__create_issue"
+	// as an agent names it, up to the longest one looked for
+	most := strings.Repeat("a ", (hubNameMax-len(tool))/2) + tool
+	if len(most) != hubNameMax {
+		t.Fatalf("%d bytes, not %d", len(most), hubNameMax)
+	}
+	script := func(name string) string {
+		return `try { return await tools[` + fmt.Sprintf("%q", name) + `]({}) } catch (e) { return e.message }`
+	}
+	if got := call(hubCallTool, map[string]any{"name": most}); got != "ran create_issue" {
+		t.Errorf("call_tool of a name of %d: %.300q", len(most), got)
+	}
+	if got := call(hubCodeTool, map[string]any{"code": script(most)}); !strings.Contains(got, "ran create_issue") {
+		t.Errorf("run_code of a name of %d: %.300q", len(most), got)
+	}
+	// past it neither found nor near anything
+	long := "a " + most
+	if got, want := call(hubCallTool, map[string]any{"name": long}), "No tool is called "+long+". "+hubFindTool+" gives the tools' names."; got != want {
+		t.Errorf("call_tool of a name of %d: %.600q", len(long), got)
+	}
+	if got := call(hubCodeTool, map[string]any{"code": script(long)}); !strings.Contains(got, "no tool is called "+long) || strings.Contains(got, "close to it") {
+		t.Errorf("run_code of a name of %d: %.600q", len(long), got)
+	}
+	// one a server is asked for that it doesn't list
+	if near := hubNear(hubTools(context.Background(), "opencode"), "create_issue"+strings.Repeat("_x", hubNameMax)); near != nil {
+		t.Errorf("%d tools near a name past hubNameMax", len(near))
+	}
+	// a query is looked for by its start alone
+	var many strings.Builder
+	for i := range hubQueryMax {
+		fmt.Fprintf(&many, "w%d ", i)
+	}
+	if n := len(strings.Join(hubKeyWords(many.String()), "")); n == 0 || n > hubQueryMax {
+		t.Errorf("%d bytes of key words from a query of %d", n, many.Len())
+	}
+	if n := len(strings.Join(hubKeyWords(strings.Repeat("截图", hubQueryMax)), "")); n == 0 || n > hubQueryMax {
+		t.Errorf("%d bytes of key words from a long Chinese query", n)
+	}
+	if got := call(hubFindTool, map[string]any{"query": "create issue" + strings.Repeat(" ", hubQueryMax) + many.String()}); !strings.Contains(got, tool) {
+		t.Errorf("find_tools with a long query: %.300q", got)
+	}
+}
