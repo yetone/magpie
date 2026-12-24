@@ -50,21 +50,65 @@ type UserKind int
 const (
 	UserMoved UserKind = iota
 	UserScrolled
-	UserClicked
+	UserClicked // or drags: a button of theirs is down
 	UserTyped
+	UserLetGo // of the button
 )
 
-// quiet is how long the user's own input keeps the model off the mouse and
-// keyboard after it.
+// quiet is how long the user's own input keeps the model off what it is with
+// after it: it goes on for as long as they do, and what the model does next
+// must have been decided on by a picture from after it anyway.
 func (k UserKind) quiet() time.Duration {
 	switch k {
-	case UserTyped:
-		return 1500 * time.Millisecond
 	case UserClicked:
-		return 1200 * time.Millisecond
+		return 5 * time.Second // till they let go, should that go unheard
+	case UserTyped:
+		return 500 * time.Millisecond // between two keys of theirs
 	}
-	return 800 * time.Millisecond
+	return 250 * time.Millisecond
 }
+
+// Hands are what a hand can be at: the mouse, the keyboard or both. The user's
+// takes from the model's only what it is at: a mouse nudged as the model plays
+// by keys doesn't stop it.
+type Hands uint8
+
+const (
+	OnMouse Hands = 1 << iota
+	OnKeys
+
+	onBoth = OnMouse | OnKeys
+)
+
+// takes is what the user is at by an input of theirs. A click may change what
+// the keyboard writes to.
+func (k UserKind) takes() Hands {
+	switch k {
+	case UserMoved, UserScrolled:
+		return OnMouse
+	case UserTyped:
+		return OnKeys
+	}
+	return onBoth
+}
+
+// needs is what the model is at by a command of its own, 0 for one that
+// touches neither or only ever lets go.
+func needs(c Command) Hands {
+	switch {
+	case !acts(c) || letsGo(c):
+		return 0
+	case mouse(c):
+		return OnMouse
+	case keyboard(c):
+		return OnKeys
+	}
+	return onBoth
+}
+
+// hand is when the user was last at the mouse or the keyboard, and until when
+// the model is kept off it.
+type hand struct{ last, quiet time.Time }
 
 // UserInput is one input of the user's own, never the engine's.
 type UserInput struct {
@@ -256,7 +300,10 @@ type Engine struct {
 	hands   [len(userScopes)]atHand
 	handAt  time.Time
 	handing bool
-	quiet   time.Time
+	taken   [2]hand // the mouse, the keyboard
+	pressed bool    // a button of theirs is down
+	doing   Hands   // what the command being done needs
+	lately  Hands   // what the last one that needed any did
 	lastEsc time.Time
 	review  chan bool
 	bitrate int
@@ -593,7 +640,8 @@ func (e *Engine) openSession(cfg Config, ahead *unasked) {
 	e.created, e.sees, e.seen, e.begun, e.open = false, false, false, false, false
 	e.hold, e.label, e.drawn, e.dark, e.turning = "", "", false, false, false
 	e.hands, e.handing, e.handAt = [len(e.hands)]atHand{}, false, time.Time{}
-	e.barrier, e.halted, e.quiet, e.bitrate = time.Time{}, time.Time{}, time.Time{}, maxBitrate
+	e.barrier, e.halted, e.bitrate = time.Time{}, time.Time{}, maxBitrate
+	e.taken, e.pressed, e.doing, e.lately = [2]hand{}, false, 0, 0
 	e.turned = time.Time{}
 	e.atTurn, e.told, e.aside = false, time.Time{}, ""
 	if e.stills = turn.ByStills(cfg.Model); e.stills {
@@ -1226,7 +1274,8 @@ func (e *Engine) still(r turn.Request) {
 	defer e.taking.Store(false)
 	for end := time.Now().Add(stillWait); ; {
 		e.mu.Lock()
-		held, wait, turning, f := e.hold != "", e.quiet.Sub(e.clock()), e.turning, e.shot.frame
+		theirs := e.theirs(onBoth)
+		held, wait, turning, f := e.hold != "", theirs.quiet.Sub(e.clock()), e.turning, e.shot.frame
 		e.mu.Unlock()
 		if held {
 			tell(turn.Still{Code: turn.Paused})
@@ -1237,7 +1286,7 @@ func (e *Engine) still(r turn.Request) {
 			b, at, err := e.Host.Still(ctx, r.Quiet, r.Most)
 			e.mu.Lock()
 			same, ex := e.hold == "" && !e.turning && e.shot.frame == f, e.exec
-			after := !at.Before(e.barrier)
+			after := !at.Before(e.barrier) && !at.Before(e.theirs(onBoth).last)
 			e.mu.Unlock()
 			switch {
 			case ctx.Err() != nil:
@@ -1352,7 +1401,10 @@ func (e *Engine) run(ctx context.Context) {
 			wctx, cancel := context.WithCancel(ctx)
 			e.mu.Lock()
 			if e.ctx == ctx {
-				e.work = cancel
+				e.work, e.doing = cancel, e.need(u.Command)
+				if n := needs(u.Command); n != 0 {
+					e.lately = n
+				}
 			}
 			e.mu.Unlock()
 			// told before it is checked: a command refused still shows
@@ -1375,7 +1427,7 @@ func (e *Engine) run(ctx context.Context) {
 				e.mu.Unlock()
 				return
 			}
-			e.work = nil
+			e.work, e.doing = nil, 0
 			if on, known := shows(u.Command); err == nil && known && on != e.drawn {
 				e.drawn = on
 				e.tellState()
@@ -1438,16 +1490,42 @@ func (e *Engine) working() {
 	})
 }
 
+// theirs is the user's own hand on any of h: when they were last at it, and
+// until when it is theirs.
+func (e *Engine) theirs(h Hands) (out hand) {
+	for i, t := range e.taken {
+		if h&(1<<i) == 0 {
+			continue
+		}
+		if t.last.After(out.last) {
+			out.last = t.last
+		}
+		if t.quiet.After(out.quiet) {
+			out.quiet = t.quiet
+		}
+	}
+	return out
+}
+
+// need is what c needs of the mouse and keyboard as one of those the model
+// says together: a wait or a closer look is part of what it was doing.
+func (e *Engine) need(c Command) Hands {
+	n := needs(c)
+	if n != 0 || IsDrawing(c) {
+		return n
+	}
+	return cmp.Or(e.lately, onBoth)
+}
+
 // allowed says why a command seen at t isn't done now. The user's hand
-// comes first: nothing is done while they use the mouse or the keyboard,
-// nor from a picture older than their last input.
+// comes first: what they are at, the mouse or the keyboard, is left to them,
+// and nothing is done with it from a picture older than their last input.
 func (e *Engine) allowed(u Update) error {
 	c := u.Command
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	switch c.Kind() {
-	case "release", "stop", "hangup", "clear", "confirm.cancel":
-		return nil // only ever lets go
+	if letsGo(c) {
+		return nil
 	}
 	if e.hold != "" {
 		return fails(byUser, "paused by the user")
@@ -1474,13 +1552,30 @@ func (e *Engine) allowed(u Update) error {
 	if !IsDrawing(c) && u.Seen.Before(e.barrier) {
 		return before(e.barrier, e.barrierBy)
 	}
-	if acts(c) && e.clock().Before(e.quiet) {
+	theirs, now := e.theirs(e.need(c)), e.clock()
+	if !IsDrawing(c) && u.Seen.Before(theirs.last) || acts(c) && now.Before(theirs.quiet) {
+		// nor what it said with this one: the text for a field it couldn't
+		// click would go wherever the keyboard is
+		e.barrierBy = byUser
+		if e.barrier = theirs.last; u.Seen.Before(e.barrier) {
+			return before(e.barrier, byUser)
+		}
+		e.barrier = now
 		return fails(byUser, "the user is using the computer")
 	}
 	if e.typing && keyboard(c) {
 		return fails(byUser, "the user is typing")
 	}
 	return nil
+}
+
+// letsGo says a command only ever lets go.
+func letsGo(c Command) bool {
+	switch c.Kind() {
+	case "release", "stop", "hangup", "clear", "confirm.cancel":
+		return true
+	}
+	return false
 }
 
 // acts says a command that does more than let go touches the mouse or
@@ -1530,6 +1625,31 @@ func (e *Engine) drop(code string) {
 	}
 }
 
+// yield gives up what the model is doing with what the user is at now, and
+// lets go of what it holds of that.
+func (e *Engine) yield(h Hands) {
+	e.mu.Lock()
+	work, ex := e.work, e.exec
+	if e.doing&h == 0 {
+		work = nil
+	}
+	if work != nil {
+		e.barrier, e.barrierBy = e.clock(), byUser
+	}
+	e.mu.Unlock()
+	if work != nil {
+		work()
+	}
+	if ex != nil {
+		if h&OnMouse != 0 {
+			ex.aimAt(0) // the pointer is where the user has it
+		}
+		if ex.Holding() {
+			_ = ex.LetGo(h)
+		}
+	}
+}
+
 // Input is the user's own mouse or keyboard.
 func (e *Engine) Input(u UserInput) {
 	e.mu.Lock()
@@ -1562,19 +1682,40 @@ func (e *Engine) Input(u UserInput) {
 	windows := e.cfg.Composer
 	// asked again only once the last input's quiet is half over: the
 	// pointer sends hundreds a second
-	fresh := e.quiet.Sub(now) < u.Kind.quiet()/2
+	takes, fresh := u.Kind.takes(), false
+	if e.exec != nil && e.exec.heldMods() != 0 {
+		takes = onBoth // their click would be one with it, and what the model presses next one without
+	}
+	for i, t := range e.taken {
+		fresh = fresh || takes&(1<<i) != 0 && t.quiet.Sub(now) < u.Kind.quiet()/2
+	}
 	through := e.through // the model's pointer is there, and theirs with it
+	if u.Kind == UserLetGo {
+		if !e.pressed {
+			e.mu.Unlock()
+			return // of the composer's
+		}
+		fresh, e.pressed, e.taken = false, false, [2]hand{}
+	}
 	e.mu.Unlock()
 	if u.Kind != UserTyped && fresh && !through && len(windows) > 0 && e.Host.Over(u.X, u.Y, windows) {
 		return // the composer's own buttons
 	}
 	e.mu.Lock()
-	if q := now.Add(u.Kind.quiet()); q.After(e.quiet) {
-		e.quiet = q
+	e.pressed = e.pressed || u.Kind == UserClicked
+	for i := range e.taken {
+		if t := &e.taken[i]; takes&(1<<i) != 0 {
+			t.last = now
+			if q := now.Add(u.Kind.quiet()); q.After(t.quiet) {
+				t.quiet = q
+			}
+		}
 	}
-	wait := e.quiet.Sub(now)
+	wait := e.theirs(onBoth).quiet.Sub(now)
+	// one at the keyboard goes on while the user moves the mouse
+	mine := cmp.Or(e.doing|e.lately, onBoth)
 	busy := e.state == Working || e.state == Reviewing || e.work != nil || e.atTurn
-	if busy && e.hold == "" {
+	if busy && e.hold == "" && mine&takes != 0 {
 		e.to(Yielding, "")
 	}
 	if e.state == Yielding {
@@ -1594,11 +1735,7 @@ func (e *Engine) Input(u UserInput) {
 	}
 	e.mu.Unlock()
 	if fresh {
-		e.drop(byUser)
-	} else {
-		e.mu.Lock()
-		e.barrier = now
-		e.mu.Unlock()
+		e.yield(takes)
 	}
 	e.atHand(u.Kind)
 }
@@ -1613,6 +1750,12 @@ const (
 // atHand tells the model of a task that the user is using the computer, as
 // they do: it needn't decide on what would be refused.
 func (e *Engine) atHand(k UserKind) {
+	switch k {
+	case UserScrolled:
+		k = UserMoved
+	case UserLetGo:
+		k = UserClicked
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.stills || !e.open || e.hold != "" || !e.wanted {

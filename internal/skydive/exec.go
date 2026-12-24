@@ -681,18 +681,21 @@ func (e *Executor) keyUp(k Key) error {
 }
 
 // ReleaseAll lets go of every key and button the model holds, the last
-// first. It is done on every stop, pause and takeover.
-func (e *Executor) ReleaseAll() error {
+// first. It is done on every stop and pause.
+func (e *Executor) ReleaseAll() error { return e.LetGo(onBoth) }
+
+// LetGo lets go of what the model holds of h, the last first.
+func (e *Executor) LetGo(h Hands) error {
 	var first error
-	if b := e.heldButton(); b != "" {
+	if b := e.heldButton(); b != "" && h&OnMouse != 0 {
 		first = e.letGo(b)
 	}
-	for {
+	for h&OnKeys != 0 {
 		e.mu.Lock()
 		if len(e.keys) == 0 {
 			e.mods = 0
 			e.mu.Unlock()
-			return first
+			break
 		}
 		k := e.keys[len(e.keys)-1]
 		e.mu.Unlock()
@@ -700,6 +703,7 @@ func (e *Executor) ReleaseAll() error {
 			first = err
 		}
 	}
+	return first
 }
 
 func (e *Executor) tap(ctx context.Context, c Command) error {

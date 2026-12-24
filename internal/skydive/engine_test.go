@@ -443,6 +443,136 @@ func TestTakeover(t *testing.T) {
 	}
 }
 
+// The user's hand takes from the model only what it is at. In a game played by
+// keys the model stopped, and let go of them all, at each nudge of the mouse.
+func TestUserTakesWhatTheyAreAt(t *testing.T) {
+	const (
+		d     = `{"type":"hold","character":"d"}`
+		shift = `{"type":"hold","key":"shift"}`
+		left  = `{"type":"hold","button":"left"}`
+		nap   = `{"type":"sleep","ms":300}`
+		press = `{"type":"press","key":"left"}`
+		click = `{"type":"click"}`
+	)
+	for name, c := range map[string]struct {
+		holds []string
+		does  string // before and as the user steps in
+		user  UserKind
+		still int    // held after it
+		first string // what came of the one being done,
+		then  string // of the one decided on with it
+		next  string // and of one decided on just after it
+		do    string // which is this
+		state string
+	}{
+		"the mouse moved, at keys":         {[]string{d}, press, UserMoved, 1, "succeeded", "succeeded", "succeeded", press, Working},
+		"the wheel, at keys":               {[]string{d}, press, UserScrolled, 1, "succeeded", "succeeded", "succeeded", press, Working},
+		"the mouse moved, then a click":    {[]string{d}, press, UserMoved, 1, "succeeded", "succeeded", "user_input", click, Working},
+		"the mouse moved, shift held":      {[]string{shift, d}, press, UserMoved, 0, "user_input", "user_input", "user_input", press, Yielding},
+		"a click of theirs, at keys":       {[]string{d}, press, UserClicked, 0, "user_input", "user_input", "user_input", press, Yielding},
+		"a key of theirs, at keys":         {[]string{d}, press, UserTyped, 0, "user_input", "user_input", "user_input", press, Yielding},
+		"a key of theirs, at the mouse":    {[]string{d}, click, UserTyped, 0, "succeeded", "succeeded", "succeeded", click, Working},
+		"a key of theirs, a button held":   {[]string{left}, `{"type":"move","x":9,"y":9}`, UserTyped, 1, "succeeded", "succeeded", "user_input", press, Working},
+		"the mouse moved, at the mouse":    {[]string{d}, click, UserMoved, 1, "user_input", "user_input", "user_input", click, Yielding},
+		"the mouse moved, a button held":   {[]string{left}, `{"type":"move","x":9,"y":9}`, UserMoved, 0, "user_input", "user_input", "user_input", click, Yielding},
+		"the mouse moved, keys afterwards": {nil, click, UserMoved, 0, "user_input", "user_input", "succeeded", press, Yielding},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := started(t, Config{Speed: Fast})
+			p.Do(Order{Do: "text", Text: "go"})
+			for _, raw := range append(c.holds, c.does) {
+				if got := p.result(p.model(raw)[0]); got != "succeeded" {
+					t.Fatalf("%s: %s", raw, got)
+				}
+			}
+			ids := p.model(nap, c.does)
+			p.until("at it", func() bool { p.Engine.mu.Lock(); defer p.Engine.mu.Unlock(); return p.Engine.work != nil })
+			p.pass(10 * time.Millisecond)
+			p.Input(UserInput{Kind: c.user, X: 5, Y: 5})
+			if n := p.box.held(); n != c.still {
+				t.Errorf("%d held, want %d", n, c.still)
+			}
+			if got := p.last("state").State; got != c.state {
+				t.Errorf("says it is %s, want %s", got, c.state)
+			}
+			// decided on by a picture from after it
+			p.pass(10 * time.Millisecond)
+			next := p.model(c.do)[0]
+			if a, b := p.result(ids[0]), p.result(ids[1]); a != c.first || b != c.then {
+				t.Errorf("came to %s, %s, want %s, %s", a, b, c.first, c.then)
+			}
+			if got := p.result(next); got != c.next {
+				t.Errorf("the next came to %s, want %s", got, c.next)
+			}
+		})
+	}
+	// what it types is for the field it was to click first
+	t.Run("a click refused", func(t *testing.T) {
+		p := started(t, Config{Speed: Fast})
+		p.result(p.model(press)[0])
+		p.box.take()
+		seen := p.clock()
+		p.pass(10 * time.Millisecond)
+		p.Input(UserInput{Kind: UserMoved, X: 5, Y: 5})
+		p.pass(10 * time.Millisecond)
+		ids := p.modelAt(seen, click, `{"type":"text","text":"rm"}`)
+		if a, b := p.result(ids[0]), p.result(ids[1]); a != "stale_context" || b != "stale_context" || p.box.take() != "" {
+			t.Errorf("came to %s, %s", a, b)
+		}
+	})
+	t.Run("a click refused while they move it", func(t *testing.T) {
+		p := started(t, Config{Speed: Fast})
+		p.Input(UserInput{Kind: UserMoved, X: 5, Y: 5})
+		p.pass(10 * time.Millisecond)
+		seen := p.clock()
+		p.pass(10 * time.Millisecond)
+		ids := p.modelAt(seen, click, `{"type":"text","text":"rm"}`)
+		if a, b := p.result(ids[0]), p.result(ids[1]); a != "user_input" || b != "user_input" || p.box.take() != "" {
+			t.Errorf("came to %s, %s", a, b)
+		}
+	})
+	t.Run("a wait given up", func(t *testing.T) {
+		p := started(t, Config{Speed: Fast})
+		p.result(p.model(click)[0])
+		p.box.take()
+		ids := p.model(nap, `{"type":"text","text":"rm"}`)
+		p.until("at it", func() bool { p.Engine.mu.Lock(); defer p.Engine.mu.Unlock(); return p.Engine.work != nil })
+		p.pass(10 * time.Millisecond)
+		p.Input(UserInput{Kind: UserMoved, X: 5, Y: 5})
+		if a, b := p.result(ids[0]), p.result(ids[1]); a != "user_input" || b != "user_input" || p.box.take() != "" {
+			t.Errorf("came to %s, %s", a, b)
+		}
+	})
+}
+
+// A button of the user's that is down keeps the model off until they let go,
+// however still they hold it: its move would drag what they have elsewhere.
+func TestUserHoldsAButton(t *testing.T) {
+	p := started(t, Config{Speed: Fast})
+	const move = `{"type":"move","x":9,"y":9}`
+	p.Input(UserInput{Kind: UserClicked, X: 5, Y: 5})
+	p.pass(3 * time.Second)
+	for _, raw := range []string{move, `{"type":"press","key":"left"}`} {
+		if got := p.result(p.model(raw)[0]); got != "user_input" {
+			t.Errorf("%s with their button down: %s", raw, got)
+		}
+	}
+	p.Input(UserInput{Kind: UserLetGo, X: 5, Y: 5})
+	p.pass(UserLetGo.quiet() - time.Millisecond)
+	if got := p.result(p.model(move)[0]); got != "user_input" {
+		t.Errorf("at once: %s", got)
+	}
+	p.pass(time.Millisecond)
+	if got := p.result(p.model(move)[0]); got != "succeeded" {
+		t.Errorf("once they let go: %s", got)
+	}
+	// of a press the model was never kept off for
+	p.Input(UserInput{Kind: UserLetGo, X: 5, Y: 5})
+	if got := p.result(p.model(move)[0]); got != "succeeded" {
+		t.Errorf("a button let go in the composer: %s", got)
+	}
+}
+
 // The model is told of the user's own hand while they are at it: at what,
 // since when, and not at every step of the pointer. One that was asked
 // nothing isn't told what they do.
@@ -495,8 +625,11 @@ func TestUserAtHand(t *testing.T) {
 		t.Errorf("told %d times in %v", n, d)
 	}
 	up.Store(102_300)
+	p.Input(UserInput{Kind: UserScrolled})
+	told("scope=pointer since=102.300000 latest=102.300000")
+	up.Store(103_600)
 	p.Input(UserInput{Kind: UserTyped})
-	told("scope=keyboard since=102.300000 latest=102.300000")
+	told("scope=keyboard since=103.600000 latest=103.600000")
 	p.Do(Order{Do: "stop"})
 	quiet("once it was stopped")
 }

@@ -315,11 +315,22 @@ other is asked, and the window says to choose another.
   12-24 that was refused as ambiguous, so it could play nothing that wants a key
   kept down. Pressing a key that is held is refused, with why
   (`TestPressedWhileHeld`): the press would end by letting it go.
-- The user's own mouse or keyboard ends the command being done and holds the
-  model off for 0.8s (moved, scrolled), 1.2s (clicked) or 1.5s (typed), and
-  commands decided on before that are given up (`Input`, `allowed`;
-  `TestTakeover`). Input in the Skydive window doesn't count
-  (`TestComposerIsNoTakeover`).
+- The user's own mouse or keyboard takes from the model only what it is at
+  (`UserKind.takes`, `needs`; `TestUserTakesWhatTheyAreAt`). Until 12-24 any of it
+  stopped everything, so a game played by keys stood still, its keys let go, at each
+  nudge of the mouse.
+  - Moving or scrolling takes the pointer: the command that uses it ends, its button
+    is let go, and the model's keys go on, held ones too. Typing takes the keys. A
+    click takes both, as it can change which window the keys go to, and so does
+    anything while the model holds a modifier.
+  - What it takes is the user's until 250ms after the last of it, 500ms after a key.
+    While a button of theirs is down it stays theirs however still they hold it, for
+    5s at most should the let-go go unheard (`TestUserHoldsAButton`).
+  - A command that needs what was taken, and was decided on by a picture from before,
+    is refused, and with it all that the model said by then: the text for a field it
+    couldn't click would go wherever the keyboard is. A wait goes by what was done
+    before it.
+  - Input in the Skydive window doesn't count (`TestComposerIsNoTakeover`).
 - The Skydive window is over the other apps and left out of the model's
   picture, so the model would press its buttons unawares, the one that says yes
   to a review among them. Before the pointer gets to a point, presses or scrolls

@@ -929,11 +929,14 @@ static CGEventRef tapped(CGEventTapProxy p, CGEventType type, CGEventRef e, void
 		if (now - since > 150 * NSEC_PER_MSEC) { since = now; moved = 0; }
 		moved += fabs(CGEventGetDoubleValueField(e, kCGMouseEventDeltaX)) + fabs(CGEventGetDoubleValueField(e, kCGMouseEventDeltaY));
 		if (moved < 4) return e;
-		sdGoUser(0, at.x, at.y, 0, flags);
+		sdGoUser(type == kCGEventMouseMoved ? 0 : 2, at.x, at.y, 0, flags);
 		break;
 	}
 	case kCGEventScrollWheel: sdGoUser(1, at.x, at.y, 0, flags); break;
 	case kCGEventKeyDown: sdGoUser(3, at.x, at.y, (int)CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode), flags); break;
+	case kCGEventLeftMouseUp:
+	case kCGEventRightMouseUp:
+	case kCGEventOtherMouseUp: sdGoUser(4, at.x, at.y, 0, flags); break;
 	default: sdGoUser(2, at.x, at.y, 0, flags);
 	}
 	return e;
@@ -986,7 +989,8 @@ char *sdTapStart(void) {
 	if (tap) return NULL;
 	CGEventMask mask = CGEventMaskBit(kCGEventMouseMoved) | CGEventMaskBit(kCGEventLeftMouseDragged) | CGEventMaskBit(kCGEventRightMouseDragged) |
 		CGEventMaskBit(kCGEventOtherMouseDragged) | CGEventMaskBit(kCGEventScrollWheel) | CGEventMaskBit(kCGEventKeyDown) |
-		CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown) | CGEventMaskBit(kCGEventOtherMouseDown);
+		CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown) | CGEventMaskBit(kCGEventOtherMouseDown) |
+		CGEventMaskBit(kCGEventLeftMouseUp) | CGEventMaskBit(kCGEventRightMouseUp) | CGEventMaskBit(kCGEventOtherMouseUp);
 	CFMachPortRef t = CGEventTapCreate(kCGSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly, mask, tapped, NULL);
 	if (!t) return say(@"no leave to see the keyboard and mouse (Accessibility)");
 	tap = t;
