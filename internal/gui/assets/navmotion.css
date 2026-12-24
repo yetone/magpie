@@ -14,8 +14,8 @@
 .nav-play .a-sl { transform-origin: 100% 50%; animation: nm-sigL 340ms var(--nm-out); }
 .nav-play .a-sr { transform-origin: 0 50%; animation: nm-sigR 340ms var(--nm-out); }
 .nav-play .a-eye { transform-origin: center; animation: nm-blink 200ms ease 170ms; }
-/* Sessions: the bubble pops, three dots type */
-.nav-play .s-bub { transform-origin: 15% 100%; animation: nm-pop 260ms var(--nm-out); }
+/* Sessions: the bubble pops from its tail, three dots type */
+.nav-play .s-bub { transform-origin: 0 100%; animation: nm-pop 260ms var(--nm-out); }
 .nav-play .s-dot { animation: nm-typing 260ms ease backwards; }
 .nav-play .s-d2 { animation-delay: 30ms; }
 .nav-play .s-d3 { animation-delay: 60ms; }
@@ -24,8 +24,8 @@
 .nav-play .l-pg2 { animation-delay: 70ms; }
 /* Artifacts: the title bar loads, the brackets open, a slash drops in: </> */
 .nav-play .ar-t { animation: nm-draw 220ms var(--nm-out); }
-.nav-play .ar-l { animation: nm-apartL 360ms var(--nm-out); }
-.nav-play .ar-r { animation: nm-apartR 360ms var(--nm-out); }
+.nav-play .ar-l { animation: nm-arL 360ms var(--nm-out); }
+.nav-play .ar-r { animation: nm-arR 360ms var(--nm-out); }
 .nav-play .ar-s { animation: nm-slashIn 360ms var(--nm-out); }
 /* Providers: the key goes in, turns half a turn, turns back, comes out */
 .nav-play .k-key { animation: nm-kIn 420ms var(--nm-out); }
@@ -191,6 +191,8 @@
 @keyframes nm-drawR { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
 @keyframes nm-apartL { 0%, 100% { transform: none; } 35%, 70% { transform: translateX(-1.4px); } }
 @keyframes nm-apartR { 0%, 100% { transform: none; } 35%, 70% { transform: translateX(1.4px); } }
+@keyframes nm-arL { 0%, 100% { transform: none; } 35%, 70% { transform: translateX(-1px); } }
+@keyframes nm-arR { 0%, 100% { transform: none; } 35%, 70% { transform: translateX(1px); } }
 @keyframes nm-slashIn { 0% { opacity: 0; transform: translateY(-2px); } 35% { opacity: 1; transform: none; } 72% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes nm-kIn { 0% { transform: none; } 25%, 78% { transform: translateX(1.8px); } 100% { transform: none; } }
 @keyframes nm-kTurn { 0%, 25% { transform: none; } 52%, 66% { transform: scaleY(-1); } 92%, 100% { transform: none; } }

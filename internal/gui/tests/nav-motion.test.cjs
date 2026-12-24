@@ -10,6 +10,9 @@
 //   part untransformed, a part shown only in play hidden again, a drawn
 //   line whole;
 // - the Agents page is a bot, not a command prompt;
+// - the Library, Artifacts and Sessions read as a book, a window with < >
+//   and a speech bubble while they are at rest, wherever they are drawn:
+//   the sidebar, Usage's Sessions row and the Library's part bars;
 // - with reduced motion, the system's or Settings' own, nothing plays.
 // Both engines, every language.
 const assert = require("node:assert/strict");
@@ -116,7 +119,84 @@ const atRest = (ic) => {
   return off;
 };
 
+// the three drawings wherever they are, each part as [class, path or rect,
+// shown at rest]: the sidebar's (index.html), the sub-list's (navicons.js)
+// and the Library's part bars' (its client.js)
+async function drawings() {
+  const read = (f) => fs.readFile(path.join(assets, f), "utf8");
+  const literal = (src, from, end) => Function(`return ${src.slice(src.indexOf("{", src.indexOf(from)), src.indexOf(end, src.indexOf(from)) + end.length - 1)}`)();
+  const html = await read("index.html");
+  const page = (v) => {
+    const [, svg] = html.match(new RegExp(`data-view="${v}"[^>]*>\\s*(<svg class="nav-ic"[\\s\\S]*?</svg>)`));
+    return { svg, stroke: Number(svg.match(/stroke-width="([\d.]+)"/)[1]) };
+  };
+  const drawn = (box, stroke, parts) => ({ stroke, svg: `<svg viewBox="${box}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${parts.map(([c, d, shown]) => `<path class="${c}" d="${d}"${shown === 0 ? ' opacity="0"' : ""}/>`).join("")}</svg>` });
+  const subs = literal(await read("navicons.js"), "window.NAV_SUB_IC = {", "\n};");
+  const parts = literal(await read("plugins/library/client.js"), "const PART_IC = {", "\n  };");
+  const usage = subs.usage.sessions;
+  return {
+    book: { "the sidebar": page("library"), "the Library's part bar": drawn(...parts.library) },
+    window: { "the sidebar": page("artifacts") },
+    bubble: { "the sidebar": page("sessions"), "Usage › Sessions": drawn("0 0 16 16", usage.stroke || 1.4, Array.isArray(usage) ? usage : usage.parts) },
+  };
+}
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  // at 16px a drawing is read by its outline: kolapapa2021 on X took the
+  // Library, open along its spine, Artifacts, its < > filled in by their
+  // own lines, and Sessions, its tail a step in from its box, for broken
+  test(`${engine}: the Library is a book, Artifacts a window with < >, Sessions a bubble`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const css = await fs.readFile(path.join(assets, "navmotion.css"), "utf8");
+    // measured in the drawing's own units, with its line's width
+    const measure = async ({ svg }) => {
+      await page.setContent(`<style>${css}</style>${svg}`);
+      return page.evaluate(() => {
+        const svg = document.querySelector("svg");
+        const box = (e) => { const b = e.getBBox(); return { l: b.x, t: b.y, r: b.x + b.width, b: b.y + b.height }; };
+        const all = [...svg.querySelectorAll("path, rect")];
+        const rest = all.filter((e) => e.getAttribute("opacity") !== "0");
+        const outer = rest.map(box).reduce((a, b) => ({ l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) }));
+        // how much of the left edge, the round corners left out, has a line on it
+        const at = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; return rest.some((e) => e.isPointInStroke(p)); };
+        const edge = (from, to) => { let n = 0; for (let i = 0; i <= 40; i++) n += at(outer.l, outer.t + (outer.b - outer.t) * (from + (to - from) * i / 40)); return n / 41; };
+        // where each part is furthest out while it plays
+        svg.classList.add("nav-play");
+        const played = {};
+        for (const e of svg.querySelectorAll(".ar-l, .ar-r")) {
+          const a = e.getAnimations()[0];
+          a.pause();
+          a.currentTime = a.effect.getComputedTiming().duration / 2;
+          played[e.getAttribute("class")] = new DOMMatrix(getComputedStyle(e).transform).e;
+        }
+        return { outer, spine: edge(0.2, 0.8), tail: edge(0.2, 1), played, parts: Object.fromEntries(all.map((e) => [e.getAttribute("class") || e.tagName, box(e)])) };
+      });
+    };
+    const near = (a, b) => Math.abs(a - b) < 0.05;
+    const { book, window: win, bubble } = await drawings();
+    for (const [where, ic] of Object.entries(book)) await t.test(`the Library in ${where}`, async () => {
+      const m = await measure(ic);
+      assert.equal(m.spine, 1, `${where}: the book is closed along its spine`);
+      for (const leaf of ["l-pg", "l-pg l-pg2"]) {
+        const p = m.parts[leaf];
+        assert.ok(near(p.l, m.outer.l) && near(p.r, m.outer.r) && near(p.t, m.outer.t), `${where}: a page turns from the spine, over the cover: ${JSON.stringify([p, m.outer])}`);
+      }
+    });
+    for (const [where, ic] of Object.entries(win)) await t.test(`Artifacts in ${where}`, async () => {
+      const m = await measure(ic), { rect: frame, "ar-l": left, "ar-r": right, "ar-s": slash } = m.parts, line = ic.stroke;
+      for (const [side, b] of [["<", left], [">", right]]) assert.ok(b.b - b.t > 2 * line && b.r - b.l > line, `${where}: ${side} is open, not a solid wedge: ${JSON.stringify(b)}`);
+      assert.ok(slash.l >= left.l && slash.r <= right.r && slash.t >= left.t && slash.b <= left.b, `${where}: the slash lands between them: ${JSON.stringify(slash)}`);
+      assert.ok(m.played["ar-l"] < 0 && m.played["ar-r"] > 0, `${where}: they part: ${JSON.stringify(m.played)}`);
+      assert.ok(left.l + m.played["ar-l"] - line > frame.l && right.r + m.played["ar-r"] + line < frame.r, `${where}: parted, they keep off the frame`);
+    });
+    for (const [where, ic] of Object.entries(bubble)) await t.test(`Sessions in ${where}`, async () => {
+      const m = await measure(ic);
+      assert.equal(m.tail, 1, `${where}: the bubble's left edge runs down to its tail's tip in one line`);
+    });
+  });
+
   test(`${engine}: a sidebar row's icon plays once on hover and comes to rest`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
