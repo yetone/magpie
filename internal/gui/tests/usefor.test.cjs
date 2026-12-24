@@ -146,6 +146,13 @@ const shot = async (page, name) => {
   await page.mouse.move(2, 500);
   await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, name + ".png") });
 };
+// what the sheet says to someone who has magpie already: what the ticks
+// change, and what each button does (enzyme_dev on X couldn't tell)
+const SHOWS = {
+  en: ["Choose which pages to show", "What you tick keeps its pages in view; the rest move under “More features”. This only changes what shows: it turns nothing on or off.", "Show every page", "Done"],
+  zh: ["选择显示哪些页面", "勾上的，页面一直显示；没勾的，收进「更多功能」。这里只管显示，不会开启或关闭任何功能。", "显示全部页面", "完成"],
+};
+const sheetSays = (page) => page.locator(".uf-sheet").evaluate((e) => [e.querySelector(".ehead b"), e.querySelector(".uf-sub"), ...e.querySelectorAll(".bar button")].map((x) => x.textContent));
 const goalsOn = (page) => page.locator(".uf-goal.on").evaluateAll((bs) => bs.map((b) => b.dataset.goal));
 
 // The sheet borrows .editor's framed dialog, so its body must stay one
@@ -220,6 +227,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
 
+    // one pick is enough for a short sidebar (JNDliuliuM on X, who wants
+    // routing and the gateway only): its own pages beside the three
+    // everyone has, and a word on what it is for, no longer than a line or two
+    await t.test("one pick leaves a short sidebar", async () => {
+      const w = newWorld();
+      const { context, page, errors, posts } = await opened(browser, "zh", w);
+      await page.locator(".uf-sheet").waitFor();
+      for (const [title, say] of await page.locator(".uf-goal").evaluateAll((gs) => gs.map((g) => [g.querySelector("b").textContent, g.querySelector("b").nextElementSibling.textContent]))) {
+        assert.ok(say && say !== title && [...say].length <= 40, `${title}: ${say}`);
+      }
+      for (const g of ["own", "sub", "pool", "route"]) await page.locator(`.uf-goal[data-goal="${g}"]`).click();
+      await page.locator(".uf-sheet .bar .primary").click();
+      await page.locator(".uf-sheet").waitFor({ state: "detached" });
+      assert.deepEqual(posts, [["/api/usefor", { goals: ["route"] }]]);
+      await page.waitForFunction(() => !document.querySelector('#nav button[data-view="usage"]').offsetParent);
+      assert.deepEqual(await inNav(page), ["agents", "providers", "routing", "groups", "plugins"]);
+      assert.equal(await page.locator(".uf-more-h em").innerText(), "6");
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
     for (const lang of langs) await t.test(lang, async () => {
       const w = newWorld();
       const { context, page, errors, posts } = await opened(browser, lang, w);
@@ -233,6 +261,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(title, "你想用 magpie 做什么？");
         assert.equal(await page.locator('.uf-goal[data-goal="own"] b').innerText(), "数据归你，不绑定 agent");
       }
+      // the line and the buttons, to someone new
+      if (SHOWS[lang]) assert.deepEqual((await sheetSays(page)).slice(1), [SHOWS[lang][1], ...{ en: ["Show everything, I'll look around", "Start using magpie"], zh: ["全部显示，我自己看看", "开始使用"] }[lang]]);
       assert.deepEqual(await goalsOn(page), ["own", "sub", "pool"]);
       assert.equal(await page.locator(".uf-goal").count(), 7);
       // nothing has changed while it asks
@@ -287,6 +317,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await row.locator("button").click();
       await page.locator(".uf-sheet").waitFor();
       assert.deepEqual(await goalsOn(page), ["own", "sub", "mask"]);
+      if (SHOWS[lang]) assert.deepEqual(await sheetSays(page), SHOWS[lang]);
       // the row names the picks as the sheet does
       assert.equal(said, (await page.locator(".uf-goal.on .uf-words b").allInnerTexts()).join(" · "));
       await page.locator(".uf-sheet .bar button").first().click(); // show everything
@@ -378,12 +409,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await hint.locator(".primary").click();
       await page.locator(".uf-sheet").waitFor();
       await checkSheetLayout(page, { cols: 2 });
+      assert.deepEqual(await sheetSays(page), SHOWS[lang]);
       assert.deepEqual(await goalsOn(page), ["own", "mask"]);
       const why = await page.locator('.uf-goal[data-goal="mask"] .uf-why').innerText();
       // the reason is the feature's own line, in the reader's language
       assert.equal(why, await page.evaluate(() => t("In use · {why}", { why: t("Masking is on") })));
-      if (lang === "en") assert.equal(why, "In use · Masking is on");
-      // kept as it is: every page stays, and the offer goes
+      assert.equal(why, { en: "In use · Masking is on", zh: "正在用 · 脱敏已开启" }[lang]);
+      // every page stays, and the offer goes
       await page.locator(".uf-sheet .bar button").first().click();
       await page.locator(".uf-sheet").waitFor({ state: "detached" });
       assert.deepEqual(posts, [["/api/usefor", { goals: ["all"] }]]);
@@ -720,9 +752,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await context.close();
     });
 
-    await t.test("a narrow sheet stacks into one full-width column without overflow", async () => {
+    // German has the longest words
+    for (const lang of ["zh", "de"]) await t.test(`a narrow sheet stacks into one full-width column without overflow (${lang})`, async () => {
       const w = newWorld();
-      const { context, page, errors } = await opened(browser, "zh", w, { width: 420 });
+      const { context, page, errors } = await opened(browser, lang, w, { width: 420 });
       await page.locator(".uf-sheet").waitFor();
       await checkSheetLayout(page, { cols: 1 });
       assert.deepEqual(errors, []);

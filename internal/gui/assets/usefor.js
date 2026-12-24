@@ -10,13 +10,13 @@
 // core.
 
 const GOALS = [
-  { id: "own", title: "Your data is yours, not tied to an agent", say: "Memory, conversations, instructions, MCP and Skills stay with you. A preference you told Claude Code is still known in Codex." },
+  { id: "own", title: "Your data is yours, not tied to an agent", say: "Memory, conversations, MCP and Skills, for every agent" },
   { id: "sub", title: "Use the subscriptions you already pay for", say: "Claude, ChatGPT and Copilot plans, for any agent" },
-  { id: "pool", title: "Use several accounts together", say: "When one runs out the next takes over, and warm-ups start on time" },
+  { id: "pool", title: "Use several accounts together", say: "When one runs out, the next takes over" },
   { id: "route", title: "Give each task the right model", say: "Hard work to a strong model, easy work to a cheap one, another when one fails" },
-  { id: "usage", title: "See usage and spending", say: "Allowances, tokens and spending, by agent, model and account" },
-  { id: "mask", title: "Keep secrets from vendors", say: "Keys, passwords and emails become placeholders before a request leaves" },
-  { id: "share", title: "Use it from other devices or people", say: "Over the LAN, remotely or in Docker, with a limit for each key" },
+  { id: "usage", title: "See usage and spending", say: "What is left of each plan, and what each agent and model cost" },
+  { id: "mask", title: "Keep secrets from vendors", say: "Passwords and personal data too, set up under Masking" },
+  { id: "share", title: "Use it from other devices or people", say: "They need an address and a key, and you can limit each one's usage" },
 ];
 const BASE = ["Change an agent's model", "Add model sources", "Add plugins"];
 const FRESH = ["own", "sub", "pool"]; // a new user's picks to start from
@@ -67,18 +67,19 @@ async function inUse() {
 }
 
 window.useForSheet = async function (from) {
-  const s = said(), before = from === "before";
+  // a new user is asked what they do; one who has magpie already, what shows
+  const s = said(), before = from === "before", fresh = from === "new";
   const why = before ? await inUse() : {};
   const had = picksOf(s);
   const on = new Set(had.includes("all") ? GOALS.map((g) => g.id) : had.length ? had : before ? GOALS.filter((g) => why[g.id]).map((g) => g.id) : FRESH);
   let answered = false;
   const ed = el("div", "editor uf-sheet");
   const head = el("div", "ehead");
-  head.append(el("b", "", t(before ? "Ticked by how you use magpie now" : "What do you want to do with magpie?")));
+  head.append(el("b", "", t(fresh ? "What do you want to do with magpie?" : "Choose which pages to show")));
   ed.append(head);
-  ed.append(el("p", "uf-sub", t(before ? "What you use stays. The rest goes under “More features”, a click from coming back." : "Pick a few, and only what you need stays. You can change it any time.")));
+  ed.append(el("p", "uf-sub", t("What you tick keeps its pages in view; the rest move under “More features”. This only changes what shows: it turns nothing on or off.")));
   const base = el("div", "uf-base");
-  base.append(el("span", "uf-base-h", t("Everyone gets:")));
+  base.append(el("span", "uf-base-h", t("Always shown:")));
   for (const w of BASE) base.append(el("span", "uf-chip", t(w)));
   ed.append(base);
   const list = el("div", "uf-goals");
@@ -105,8 +106,8 @@ window.useForSheet = async function (from) {
   }
   ed.append(list);
   const bar = el("div", "bar");
-  const all = el("button", "text", t(before ? "Keep it as it is" : "Show everything, I'll look around"));
-  const ok = el("button", "text primary", t(before ? "Done" : "Start using magpie"));
+  const all = el("button", "text", t(fresh ? "Show everything, I'll look around" : "Show every page"));
+  const ok = el("button", "text primary", t(fresh ? "Start using magpie" : "Done"));
   all.type = ok.type = "button";
   const send = async (goals, b) => {
     answered = true;
@@ -346,7 +347,7 @@ window.useForRowDraw = function () {
 const STEPS = {
   pool: ["Add another account", "When one runs out, the next takes over", "providers"],
   own: ["Bring in what you already have", "Memory, instructions, MCP and Skills from your agents", "library"],
-  mask: ["Turn masking on", "Secrets become placeholders before a request leaves", "masking"],
+  mask: ["Turn masking on", "Keys and passwords are swapped for stand-ins before a request leaves, and put back in the reply", "masking"],
 };
 // step 1's words: a subscription first when that is what the user came for
 self.useForSource = () => picksOf(said()).includes("sub") ? ["Sign in to a subscription you pay for", "Once signed in, every agent can use the plan's models"] : null;
