@@ -5555,9 +5555,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	autoReset := resetFirst != nil          // a Codex or Claude reset looked at, once a request
 	creditsAsked := map[string]bool{}       // Codex accounts asked again onto their credits, once each (creditsAgain)
 	emptied := map[string]map[string]bool{} // a provider's model's accounts whose reply said nothing, this request (emptyAccounts)
-	regionAsked := map[string]int{}         // a provider's model refused for where the request came from, times this request (#5182)
-	unreachedAsked := map[string]int{}      // a way to a subscription's host that gave no reply, times this request (unreached.go)
-	lastCutDone, freshNext := false, false  // the last one left let go at FirstToken, once a request, and asked again on a new connection
+	var emptyRun emptyMembers
+	if isGroup {
+		emptyRun = emptyMembersFor(g, ms, settings.Shared().EmptyMemberLimit)
+	}
+	regionAsked := map[string]int{}        // a provider's model refused for where the request came from, times this request (#5182)
+	unreachedAsked := map[string]int{}     // a way to a subscription's host that gave no reply, times this request (unreached.go)
+	lastCutDone, freshNext := false, false // the last one left let go at FirstToken, once a request, and asked again on a new connection
 	// the subscription/model pairs an account refused as a model it doesn't
 	// serve, for the accounts whose own list lacks it to be asked next
 	// (unlistedNext); none for a request pinned to an account, a
@@ -6362,7 +6366,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// a group member's reply that said nothing at all goes to the
 		// next member while one is left (emptyEnded, #6712); the last
 		// one's goes as it came
-		hw.emptyFails = isGroup && !last && !pass
+		hw.emptyFails = isGroup && !last && !pass && !emptyRun.last(c.p.ID)
 		// WorkBuddy's 400 11133 goes to the next one too (wbModelState)
 		hw.p = c.p
 		// Claude's and GPT's reasoning is held for a refusal after it only
@@ -7599,6 +7603,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			call.Status, call.Error, call.Usage.ErrType = http.StatusBadGateway, c.p.MaskError(void), ""
 		}
 		c.retryDeclined = hw.noRetry
+		if emptyRun.limit > 0 {
+			emptyRun.note(c.p.ID, hw.failed() && strings.Contains(call.Error, emptyReply))
+		}
 		// its vendor said it is overloaded (vendorOverloaded): it rests,
 		// longer each time (restOverload), and is asked no more than
 		// overloadAsks times in this request (overSpent), never again at

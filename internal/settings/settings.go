@@ -1107,6 +1107,10 @@ type Settings struct {
 	GroupSink       bool `json:"groupSink,omitempty"`
 	GroupFirstToken int  `json:"groupFirstToken,omitempty"`
 	GroupPatience   int  `json:"groupPatience,omitempty"`
+	// EmptyMemberLimit lets a same-model group hand over the last
+	// reply after this many distinct providers in a row answered
+	// empty. Zero leaves every member eligible (#11019).
+	EmptyMemberLimit int `json:"emptyMemberLimit,omitempty"`
 	// Fallback is where every provider's requests go once the provider and
 	// its own fallbacks can't take them (GoldenLoaf12h on X: one place to
 	// say what a task goes on with, so it never stops): models as agents

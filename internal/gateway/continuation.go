@@ -64,6 +64,41 @@ func emptyRetries(w http.ResponseWriter, ctx context.Context) int {
 // over 10+ minutes). The others of its group, and other providers, are.
 const emptyAccounts = 2
 
+// emptyMembers counts distinct providers in an uninterrupted run of
+// empty replies to one request. Accounts of one provider share a slot.
+type emptyMembers struct {
+	limit int
+	seen  map[string]bool
+}
+
+func emptyMembersFor(g provider.Group, ms []provider.Member, limit int) emptyMembers {
+	if limit <= 0 || len(ms) < 2 {
+		return emptyMembers{}
+	}
+	// Found groups already account for alternate spellings of a model.
+	if !g.Auto && slices.ContainsFunc(ms, func(m provider.Member) bool { return m.Model != ms[0].Model }) {
+		return emptyMembers{}
+	}
+	return emptyMembers{limit: limit}
+}
+
+// last must be known before the writer discards an empty reply. Cutting
+// the candidate list afterwards could ask this provider twice (#11019).
+func (e emptyMembers) last(id string) bool {
+	return e.limit > 0 && !e.seen[id] && len(e.seen)+1 >= e.limit
+}
+
+func (e *emptyMembers) note(id string, empty bool) {
+	if !empty {
+		e.seen = nil
+		return
+	}
+	if e.seen == nil {
+		e.seen = make(map[string]bool)
+	}
+	e.seen[id] = true
+}
+
 // loopReasks is how many times a reply whose reasoning was stuck in a
 // loop (loopGuard) before it said anything is asked again in place, rather
 // than ended with the loop's error.
