@@ -16,7 +16,7 @@ func init() {
 	for _, w := range []*wbSite{wbCN, wbAI} {
 		movers[w.id] = &mover{
 			pkg:    "@magpie-community/opencode-workbuddy-auth",
-			min:    "0.2.84", // 0.2.84: a sign-in file with its times in seconds comes in, and WorkBuddy AI's window is about 50M (plugins#2879, #2877); 0.2.83: a check-in blocked for security isn't asked again that day (plugins#2845); 0.2.81: a renewal whose lock fails renews nothing instead of spending the refresh token again, which revoked the sign-in (12153; AXmake110 on X, plugins#2156); 0.2.80: reuse cached model list in spareFree and fall back on transient /v3/config errors (chen on Discord); 0.2.79: strip echoed reasoning_content prefix from content (plugins#2798); 0.2.78: WorkBuddy CN asks as 5.13.2 (plugins#2735); 0.2.77: telemetry memory in GiB and cache reads by conversation (plugins#2776); 0.2.76: ask as WorkBuddy AI 5.12.5 (plugins#2732); the reasons for earlier mins are in this line's git history
+			min:    "0.2.87", // 0.2.87: kimi-k3.2-flash's 5-hour free window is on the usage card (plugins#2953); 0.2.86: every renewal is said in magpie's log, and day-old sign-ins renew one at a time (plugins#2156); 0.2.85: an enterprise whose config names no models lists its own (plugins#2915); earlier mins in git history
 			agents: []string{w.id},
 			out: func() ([]Moving, error) {
 				var out []Moving
