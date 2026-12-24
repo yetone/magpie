@@ -4187,6 +4187,8 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 #gatewayKeys .klf-renew { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 0.6fr) minmax(0, 0.8fr) minmax(0, 1.6fr); gap: 6px; min-width: 0; }
 #gatewayKeys .klf-renew[hidden] { display: none; }
 #gatewayKeys .klf .klf-pick > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.editor .key-range { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.editor .key-range .sess-pick + span { margin-inline-start: 12px; }
 .editor .headers.aliases .pair .alias-pick { flex: 6; max-width: none; min-width: 0; height: 27px; }
 .editor .headers.aliases .pair .alias-pick > span { flex: 1; text-align: start; }
 .editor .headers.aliases .pair input:first-child { flex: 4; }

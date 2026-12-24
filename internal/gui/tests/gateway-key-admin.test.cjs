@@ -9,7 +9,8 @@
 // A read-only key and Magpie Browser's can't hold any of them, so their
 // menus don't offer them. The sharing key can't either, but Advanced is
 // where Magpie Memory is looked for (Kautism on Discord), so its Advanced
-// shows Magpie Memory off, saying why, and nothing else.
+// shows Magpie Memory off, saying why, and of the rest only what it can
+// hold: Effort.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -139,11 +140,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((want) => document.querySelector("#status")?.textContent.trim() === want, w.listOff);
         assert.deepEqual(listed().at(-1), { key: "server", kinds: false });
 
-        // the sharing key's Advanced has Magpie Memory off, and says why
+        // the sharing key's Advanced has Magpie Memory off, and says why, and
+        // the efforts it can be held to
         await menu("magpie");
         await item(w.adv).click();
         await page.waitForFunction((n) => [...document.querySelectorAll(".row-menu [role=menuitem]")].some((b) => b.textContent.includes(n)), w.mem);
-        assert.deepEqual(await page.locator(".row-menu [role=menuitem]").evaluateAll((bs) => bs.map((b) => b.querySelector(".rm-name").firstChild.textContent.trim())), [w.mem], "the sharing key's Advanced offers more than Magpie Memory");
+        assert.deepEqual(await page.locator(".row-menu [role=menuitem]").evaluateAll((bs) => bs.map((b) => b.querySelector(".rm-name").firstChild.textContent.trim())), [await page.evaluate(() => t("Effort")), w.mem], "the sharing key's Advanced offers what it can't hold");
         const lanMem = item(w.mem);
         assert.equal(await lanMem.isDisabled(), true, "Magpie Memory is on offer on the sharing key");
         assert.equal((await lanMem.locator(".rm-why").textContent()).trim(), w.lanWhy);

@@ -2583,9 +2583,11 @@ that honours no service tier is sent none, and Anthropic-protocol requests
 `TestGatewayKeyTierCLI`, `gateway-key-tier.test.cjs`.
 
 A key's `EffortMin` and `EffortMax` (Yi_timeL on X; `access.Key`, set
-together by the `efforts-key` action or `magpie gateway-key levels <id>
-[<lowest> <highest> | any]`; "" is an open end) are the lowest and highest
-thinking level its requests may use. None is refused for its level: one
+together by the `efforts-key` action, Effort under the key's Advanced (a
+badge on its row says the range once there is one, and opens it) or `magpie
+gateway-key levels <id> [<lowest> <highest> | any]`; "" is an open end) are
+the lowest and highest thinking level its requests may use. None is refused
+for its level: one
 above the range goes at the range's highest, one below it, thinking off
 among those, at its lowest, and where the model has no level inside the
 range, at its nearest under the highest, else its own lowest
@@ -2619,7 +2621,8 @@ it, and goes byte for byte as before. Code: `key_levels.go`,
 `key_levels_test.go` and `key_levels_routes_test.go`, one for each way out;
 `TestKeyLevelsHoldEverySpellingOfALevelID`;
 `TestEffortRange*` in `internal/catalog`, `TestKeyEfforts*` in
-`internal/access`, `TestGatewayKeyLevelsCLI`, `TestAdminAPIKeyLevels`.
+`internal/access`, `TestGatewayKeyLevelsCLI`, `TestAdminAPIKeyLevels`,
+`gateway-key-levels.test.cjs`.
 
 A key's `Routing` (justforlxz on X; `access.Key`, set by the `routing-key`
 action, the key row's routing badge or `magpie gateway-key routing <id>
