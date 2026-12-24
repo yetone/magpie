@@ -698,9 +698,13 @@ type ompCost struct {
 	CacheWrite float64 `yaml:"cacheWrite"`
 }
 
+// ompThinking is a model's levels in omp's models.yml: each by name, and for
+// an omp before ompEffortsSince the lowest and the highest (ompLevels).
 type ompThinking struct {
 	Mode    string   `yaml:"mode"`
 	Efforts []string `yaml:"efforts"`
+	Min     string   `yaml:"minLevel,omitempty"`
+	Max     string   `yaml:"maxLevel,omitempty"`
 }
 
 type ompProviderEntry struct {
@@ -732,6 +736,12 @@ const ompSessionSince = "16.0.6"
 // effort (pi-ai 16.4.0); 16.3.5's schema stops at xhigh and turns the whole
 // file away over a max.
 const ompMaxSince = "16.4.0"
+
+// ompEffortsSince is the first omp whose models.yml takes a model's levels
+// by name (thinking.efforts). One before it asks for minLevel and maxLevel,
+// and without them turns the whole file away, the user's own providers with
+// it (15.0.0 and 15.10.10 run on such a file, and 15.10.11, which reads it).
+const ompEffortsSince = "15.10.11"
 
 // ompNamedSince is the first omp that names itself to every provider: its
 // requests carry User-Agent omp/<version> (pi-ai 18.1.6, transportFetch's
@@ -781,6 +791,20 @@ var ompVersion = func() string { return (&Agent{ID: "omp", Bin: "omp"}).Installe
 // level of a model that has both.
 func ompTakesMax(v string) bool {
 	return v != "" && !Newer(ompMaxSince, v)
+}
+
+// ompLevels says a model's efforts, in omp's order, the way omp at version
+// takes them. An omp before ompEffortsSince offers every level from the
+// lowest to the highest; the gateway fits one the model hasn't. A later one
+// lists the same levels with the two as without them (15.10.11, 16.0.0,
+// 16.3.15, 16.4.0, 18.0.0 and 19.8.14 run on both), so one whose version
+// isn't known is given both.
+func ompLevels(version, mode string, efforts []string) *ompThinking {
+	t := &ompThinking{Mode: mode, Efforts: efforts}
+	if version == "" || Newer(ompEffortsSince, version) {
+		t.Min, t.Max = efforts[0], efforts[len(efforts)-1]
+	}
+	return t
 }
 
 // ompProvider is magpie's entry in models.yml. The thinking efforts are the
@@ -873,7 +897,7 @@ func ompProviderAt(gw, version string) ompProviderEntry {
 		}
 		if len(efforts) > 0 {
 			e.Reasoning = true
-			e.Thinking = &ompThinking{Mode: mode, Efforts: efforts}
+			e.Thinking = ompLevels(version, mode, efforts)
 		}
 		ms = append(ms, e)
 	}
