@@ -9,9 +9,17 @@ import (
 	"testing"
 )
 
+// withNoHold lifts the hold testenv puts on the package's tests, for a test of
+// what goes on without one: that test must open no real connection.
+func withNoHold(t *testing.T) {
+	t.Helper()
+	t.Cleanup(Hold(nil))
+}
+
 func TestHold(t *testing.T) {
+	withNoHold(t)
 	if err := Held("api.openai.com:443"); err != nil {
-		t.Fatalf("held before anything held it: %v", err)
+		t.Fatalf("held by nothing: %v", err)
 	}
 	no := errors.New("no")
 	undo := Hold(func(addr string) error {
@@ -50,6 +58,7 @@ func refused(t *testing.T) (asked func() []string, no error) {
 }
 
 func TestDialHeld(t *testing.T) {
+	withNoHold(t)
 	dialled := 0
 	dial := Dial(func(context.Context, string, string) (net.Conn, error) { dialled++; return nil, nil })
 	if _, err := dial(context.Background(), "tcp", "vendor.invalid:443"); err != nil || dialled != 1 {
@@ -85,6 +94,7 @@ func TestLookupHeld(t *testing.T) {
 // A packet's address is asked about once a packet: spelled out, it would
 // be an allocation each.
 func TestHeldAddrPort(t *testing.T) {
+	withNoHold(t)
 	at := netip.MustParseAddrPort("203.0.113.9:3478")
 	if n := testing.AllocsPerRun(100, func() {
 		if HeldAddrPort(at) != nil {

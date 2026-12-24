@@ -8,7 +8,11 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
+
+func TestMain(m *testing.M) { testenv.Main(m) }
 
 // Every .gz a packedassets file embeds is one datapack makes, from a file
 // in the tree: a snapshot added to a packed file is packed by the release

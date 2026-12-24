@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/magpie/internal/claudetui"
 	"github.com/yetone/magpie/internal/onep"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/tuihelper"
 	"github.com/yetone/magpie/internal/tuitools"
 )
@@ -20,6 +21,7 @@ import (
 // The child: the test binary started with a command as its first
 // argument, which onep's init reads before the tests run.
 func TestMain(m *testing.M) {
+	testenv.Offline()
 	if os.Getenv("ONEP_CHILD") != "" {
 		fmt.Printf("ONEP %d\n", runtime.GOMAXPROCS(0))
 		os.Exit(0)

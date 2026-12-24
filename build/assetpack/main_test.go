@@ -9,8 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
+
+func TestMain(m *testing.M) { testenv.Main(m) }
 
 // A tree packs to the same bytes twice; its text is Zstandard (method 93),
 // what is compressed already is stored, names a go:embed leaves out are

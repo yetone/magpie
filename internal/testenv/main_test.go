@@ -15,5 +15,6 @@ func TestMain(m *testing.M) {
 		os.Exit(Run(m))
 	}
 	ClearProxy()
+	Offline()
 	os.Exit(m.Run())
 }

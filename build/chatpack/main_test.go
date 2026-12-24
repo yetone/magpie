@@ -10,8 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
+
+func TestMain(m *testing.M) { testenv.Main(m) }
 
 const release = "../../internal/gateway/chatpage/chat-demo-v0.1.1.zip"
 
