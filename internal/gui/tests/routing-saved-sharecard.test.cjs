@@ -44,7 +44,7 @@ const words = {
   ko: { k: "스마트 라우팅", s: "절감액 $51.30", pct: "80% 절감", when: "최근 30일", spent: "라우팅을 쓴 비용" },
 };
 
-function serve(lang, theme, seen) {
+function serve(lang, theme, seen, answer) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme } };
   return async (r) => {
     const url = new URL(r.request().url());
@@ -59,7 +59,7 @@ function serve(lang, theme, seen) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], found: true, groups, templates: [] });
-    if (url.pathname === "/api/groups/saved") return json(saved);
+    if (url.pathname === "/api/groups/saved") return json(answer);
     if (url.pathname === "/api/image") {
       const b = r.request().postDataJSON();
       seen.images.push(b);
@@ -82,7 +82,7 @@ function serve(lang, theme, seen) {
 const boot = 15000;
 
 // share: the page open on the groups, Share pressed, the PNG it copied
-async function share(t, engine, lang, theme = "light") {
+async function share(t, engine, lang, theme = "light", answer = saved) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })).newPage();
   t.after(() => browser.close());
@@ -91,7 +91,7 @@ async function share(t, engine, lang, theme = "light") {
   const errors = [], seen = { images: [], copied: [] };
   page.on("pageerror", (e) => errors.push(e.message));
   // the page's own address only: WebKit routes the picture's blob: URL too
-  await page.route("http://magpie.test/**", serve(lang, theme, seen));
+  await page.route("http://magpie.test/**", serve(lang, theme, seen, answer));
   await page.goto("http://magpie.test/?view=groups");
   await page.locator("#view-groups .sv-share").waitFor({ timeout: boot });
   await page.locator("#view-groups .sv-share").click();
@@ -183,5 +183,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert(px.ink > 800, `the sum in light ink: ${px.ink}`);
     assert.equal(px.margin, 0, "nothing in the card's margin");
     assert.deepEqual(errors, []);
+  });
+
+  // the page's chart had its cost line leave over the top (iTialx on X,
+  // 12-24); the card's is the same two lines, under its key at 179
+  test(`${engine}: a day dearer than the priciest member alone stays under the chart's key`, async (t) => {
+    const at = saved.days.findIndex((d) => d.alone > 0);
+    const over = { ...saved, days: saved.days.map((d, i) => (i === at ? { ...d, cost: 3 * Math.max(...saved.days.map((x) => x.alone)) } : d)) };
+    const green = async (answer) => {
+      const { page, errors, png } = await share(t, engine, "en", "light", answer);
+      assert.deepEqual(errors, []);
+      // the solid line's green, in the chart's own columns: over its top
+      // (CY 214, less the stroke) under the key, and in it
+      return page.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + b64;
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const count = (y0, y1) => {
+          const d = ctx.getImageData(2 * 640, 2 * y0, 2 * 488, 2 * (y1 - y0)).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 40 && d[i + 1] > d[i + 2] + 20) n++;
+          return n;
+        };
+        return { above: count(192, 214), inside: count(214, 366) };
+      }, png.toString("base64"));
+    };
+    const px = await green(over);
+    assert(px.inside > 200, `the line drawn in its place: ${px.inside}`);
+    assert.equal(px.above, 0, "none of it over the chart's top");
   });
 }

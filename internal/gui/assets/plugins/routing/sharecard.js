@@ -150,7 +150,8 @@
     };
     key(key(CX, false, c.green, spentWord), true, c.faint, aloneWord);
     ctx.setLineDash([]);
-    const n = days.length, max = Math.max(...days.map((x) => x.alone), 0);
+    // by both lines, as the page's chart: neither leaves its place
+    const n = days.length, max = Math.max(...days.map((x) => Math.max(x.alone, x.cost)), 0);
     if (n && max > 0) {
       const x = (i) => (n === 1 ? (i ? CX + CW : CX) : CX + (i / (n - 1)) * CW);
       const y = (v) => CY + CH - (v / max) * (CH - 6);

@@ -455,7 +455,8 @@
   window.routingSavedHero = heroBox;
   // chart: what each day cost beside what it would have on the priciest
   // members, the room between them what routing saved; a pointer over it
-  // says the day's
+  // says the day's. Scaled by both lines: a day whose calls cost more than
+  // the priciest would have was drawn over the top (iTialx on X, 12-24)
   function chart(days, readout) {
     const NS = "http://www.w3.org/2000/svg", W = 600, H = 88;
     const wrap = el("div", "sv-chart");
@@ -464,7 +465,7 @@
     s.setAttribute("preserveAspectRatio", "none");
     s.setAttribute("aria-hidden", "true");
     wrap.append(s);
-    const n = days.length, max = Math.max(...days.map((d) => d.alone), 0);
+    const n = days.length, max = Math.max(...days.map((d) => Math.max(d.alone, d.cost)), 0);
     if (!n || !(max > 0)) return wrap;
     const x = (i) => (n === 1 ? W / 2 : (i / (n - 1)) * W), y = (v) => H - 2 - (v / max) * (H - 6);
     const at = (k) => days.map((d, i) => [x(i), y(d[k])]);

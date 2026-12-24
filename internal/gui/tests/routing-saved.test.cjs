@@ -249,6 +249,41 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
+  // iTialx on X, 12-24: their Nov 3 cost more than the priciest member alone,
+  // and its line left the chart over the top
+  for (const [what, list] of [
+    ["a day of a month", days(30, 60, 300).map((d, i) => (i === 12 ? { ...d, cost: 50 } : d))],
+    ["the only day", [{ day: dayOf(0), cost: 50, alone: 40 }]],
+    ["a day with nothing to weigh it by", [{ day: dayOf(1), cost: 50, alone: 0 }, { day: dayOf(0), cost: 0, alone: 0 }]],
+  ]) {
+    test(`${engine}: ${what} dearer than the priciest member alone stays inside the chart`, async (t) => {
+      const sum = (k) => list.reduce((n, d) => n + d[k], 0);
+      const cost = sum("cost"), alone = Math.max(sum("alone"), cost + 1);
+      const answer = (p) => ({ period: p || "30d", cost, alone, calls: 40, days: list,
+        groups: [{ id: "mix", name: "Mix", cost, alone, member: "b/dear", calls: 40, daily: list.map((d) => [d.cost, d.alone]) }] });
+      const { page, errors } = await open(t, engine, { name: "-over-" + list.length, answer });
+      const hero = page.locator("#view-groups .sv-hero");
+      await hero.locator(".sv-chart svg").waitFor({ timeout: boot });
+      // every point's height, the box's own 0 to 88 with room for the stroke
+      const drawn = () => hero.locator(".sv-chart").evaluate((c) => {
+        const box = c.querySelector("svg").viewBox.baseVal;
+        const ys = (q) => (c.querySelector(q)?.getAttribute("points") || "").split(/[ ,]+/).filter((_, i) => i % 2).map(Number);
+        return { h: box.height, cost: ys(".sv-cost"), alone: ys(".sv-alone"), gap: ys(".sv-gap") };
+      });
+      const inside = async (whose) => {
+        const c = await drawn();
+        assert.equal(c.cost.length, Math.max(2, list.length), `${whose}: the cost's line drawn`);
+        for (const k of ["cost", "alone", "gap"]) for (const y of c[k]) assert(y >= 1 && y <= c.h - 1, `${whose}: ${k} at ${y}, outside 0 to ${c.h}`);
+        assert(Math.min(...c.cost) < Math.min(...c.alone), `${whose}: the dearer day still over the dashed line`);
+      };
+      await inside("every group");
+      await hero.locator('.sv-group[data-id="mix"]').click();
+      await page.waitForFunction(() => document.querySelector("#view-groups .sv-read")?.textContent.startsWith("Mix"));
+      await inside("a picked group");
+      assert.deepEqual(errors, []);
+    });
+  }
+
   test(`${engine}: with motion on, the figures roll up, the chart sweeps in and the rows follow`, async (t) => {
     const { page, errors } = await open(t, engine, { motion: "no-preference" });
     // every figure the sidebar's card and the page's say on the way, kept
