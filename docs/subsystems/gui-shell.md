@@ -2328,6 +2328,18 @@ leaving suggested plugin cards in place so a click begun before the answer still
 opens the intended plugin. `plugin-market.test.cjs` holds the search response
 between pointerdown and pointerup to check this in Chromium and WebKit.
 
+A kind or an origin picked on Discover (`pluginglide.js`) with the strip
+held at the top leaves the page where it is: the new list starts right
+under the strip in the same frame, and only a view scrolled past that
+comes back to it (chen, 12-24, `plugin-kind-steady.test.cjs`, which reads
+every frame). Three things keep it so. `room` puts a view's height at the
+end before the body is drawn again, so a short list can't pull the page
+up; `land` sets the scroll once it is drawn; and the browser's own scroll
+anchoring is off for two frames, since it runs after the frame's callbacks
+and would follow the install bar down as a long list came in above it.
+Installed's strip has only the page's head above it, so a pick there never
+moves it out of view, and it has no glide.
+
 ### Routing shown by the magpie that serves the gateway
 
 A magpie on this computer that does not serve the gateway shows the serving

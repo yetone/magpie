@@ -1207,10 +1207,12 @@
       }
       // a kind picked keeps the week's picks; pluginglide.js glides the bar
       // up, its room at the end, never between the cards and the install bar
-      if (window.pmGlide) out.push(pmGlide.room(kindPick, page));
+      if (window.pmGlide) out.push(pmGlide.room(kindPick, page, srcPick + (onlyNew ? "!" : "")));
       const at = shelfInSight();
       replaceKeeping(body, out);
-      keepShelf(at);
+      // a kind or an origin picked: its list's start, not the shelf left
+      if (window.pmGlide?.land(page)) shelfKept = true;
+      else keepShelf(at);
       vg?.now();
       if (agentsFor && body.querySelector(".pm-agents")) {
         // after the view is put back where the reader was, as showing it
