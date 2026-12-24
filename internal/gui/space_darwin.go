@@ -4,8 +4,10 @@ package gui
 
 /*
 #cgo CFLAGS: -x objective-c
-#cgo LDFLAGS: -framework Cocoa
+#cgo LDFLAGS: -framework Cocoa -framework WebKit
 #import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
 
 static void setMovesToActiveSpace(void *win, int on) {
 	NSWindow *w = (NSWindow *)win;
@@ -40,6 +42,35 @@ static void setPanelLevel(void *win) {
 }
 
 static long statusLevel(void) { return (long)NSStatusWindowLevel; }
+
+// An input method puts its candidates over the window of the view it types
+// into by asking the view for that window's level, which a view above
+// NSFloatingWindowLevel is to say (NSTextInputClient.h). NSTextView does
+// and WKWebView doesn't, so they were drawn at a lower one, under the quick
+// panel and Skydive's window (#11305). WebKit's own answer, if it comes to
+// have one, is left as it is.
+static NSInteger levelOfWindow(NSView *v, SEL s) {
+	return v.window.level;
+}
+
+static void sayInputLevel(void) {
+	SEL s = @selector(windowLevel);
+	if (![WKWebView instancesRespondToSelector:s]) class_addMethod([WKWebView class], s, (IMP)levelOfWindow, "q@:");
+}
+
+// What an input method typing into win's page is told, -1 for nothing.
+static long inputLevel(void *win) {
+	NSMutableArray<NSView *> *left = [NSMutableArray arrayWithObject:((NSWindow *)win).contentView];
+	while (left.count) {
+		NSView *v = left.lastObject;
+		[left removeLastObject];
+		if ([v isKindOfClass:[WKWebView class]]) {
+			return [v respondsToSelector:@selector(windowLevel)] ? (long)[(id<NSTextInputClient>)v windowLevel] : -1;
+		}
+		[left addObjectsFromArray:v.subviews];
+	}
+	return -1;
+}
 
 static long windowLevel(void *win) {
 	return (long)((NSWindow *)win).level;
@@ -174,6 +205,18 @@ func panelLevel(w *application.WebviewWindow) int {
 		return int(C.windowLevel(p))
 	}
 	return -1
+}
+
+// sayInputLevel has every page say which level its window is at when an
+// input method asks, for its candidates to be drawn over the window; before
+// the first window above NSFloatingWindowLevel is made, on the main thread.
+func sayInputLevel() { C.sayInputLevel() }
+
+// inputLevelOK says whether an input method typing into w's page is told
+// the level w is at; on the main thread.
+func inputLevelOK(w *application.WebviewWindow) bool {
+	p := w.NativeWindow()
+	return p != nil && C.inputLevel(p) == C.windowLevel(p)
 }
 
 // panelLevelOK says whether w is at a menu bar extra's level; on the

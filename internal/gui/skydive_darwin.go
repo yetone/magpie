@@ -323,6 +323,7 @@ func (h *host) skydiveWin() *application.WebviewWindow {
 	z := h.zoom()
 	o := skydiveOptions(h.query, C.skydiveHasGlass() != 0)
 	o.Width, o.Height, o.Zoom = zoomed(skydiveWidth, z), zoomed(skydiveStart, z), z
+	sayInputLevel()
 	w := h.app.Window.NewWithOptions(o)
 	h.sky.win = w
 	if z != 1 {

@@ -152,6 +152,7 @@ func (h *host) makePanel() *application.WebviewWindow {
 	z := h.zoom()
 	po := panelOptions(runtime.GOOS, h.query)
 	po.Width, po.Height, po.Zoom = h.panelW(), cmp.Or(h.panelHeight, zoomed(panelStart, z)), z
+	sayInputLevel()
 	w := h.app.Window.NewWithOptions(po)
 	h.zoomWhenLoaded(w)
 	lowWhileHidden(w)

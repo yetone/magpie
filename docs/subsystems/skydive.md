@@ -564,6 +564,13 @@ and a change in Settings ends the wait of that read (`skydiveDesk.looked`,
   (`TestSkydiveDark`).
 - With less transparency asked of macOS the ground is solid, with more contrast
   there is also a line round it.
+- An input method draws its candidates over the window typed into when the text
+  system has that window's level (`kTSMDocumentWindowLevelPropertyTag`). AppKit
+  gets it from the view's `windowLevel`, which `NSTextView` has and `WKWebView`
+  doesn't, so they were drawn under this window and the quick panel, both at a
+  menu bar extra's level. `sayInputLevel` gives every page of magpie's that
+  answer before either is made (#11305, `TestSkydiveWindowGround`,
+  `TestPanelJoinsFullScreenSpaces`).
 
 It is one row with a field, and at the row's end only what can be done now:
 Send for words, Stop at work, and to go on after a stop. A state of a few words

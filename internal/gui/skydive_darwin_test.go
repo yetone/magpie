@@ -58,7 +58,8 @@ func TestSkydiveGlass(t *testing.T) {
 
 type skydiveGrounds struct {
 	Dark, Light, Tall windowshape.Ground
-	Left              int // windows of ours once it is let go
+	Told              bool // an input method, where the window is (#11305)
+	Left              int  // windows of ours once it is let go
 }
 
 // The window itself, measured: nothing is drawn under the page's own veil
@@ -105,6 +106,9 @@ func TestSkydiveWindowGround(t *testing.T) {
 			t.Errorf("%s: macOS's shadow %v, its own %v, clear and out of the way %v, %v round it", what, c.Shadow, c.Shade, c.Through, c.Spread)
 		}
 	}
+	if !g.Told {
+		t.Error("an input method isn't told the window's level, so its candidates are drawn under it")
+	}
 	if g.Left != 0 {
 		t.Errorf("%d windows left once it is let go", g.Left)
 	}
@@ -143,6 +147,10 @@ func init() {
 			as("light", &g.Light)
 			h.FitSkydive(112)
 			application.InvokeSync(func() { g.Tall = windowshape.Behind(h.sky.win.NativeWindow()) })
+			application.InvokeSync(func() {
+				setPanelLevel(h.sky.win) // as showSkydive does
+				g.Told = inputLevelOK(h.sky.win)
+			})
 			application.InvokeSync(h.dropSkydive)
 			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 				if application.InvokeSync(func() { g.Left = windowshape.Windows() }); g.Left == 0 {

@@ -71,6 +71,10 @@ func init() {
 		if !application.InvokeSyncWithResult(func() bool { return panelLevelOK(w) }) {
 			fail("%s: placed by the icon, the panel is at level %d, not a menu bar extra's (NSStatusWindowLevel), so a screenshot tool's overlay can't cover it", how, application.InvokeSyncWithResult(func() int { return panelLevel(w) }))
 		}
+		// #11305: an input method's candidates were drawn under the panel
+		if !application.InvokeSyncWithResult(func() bool { return inputLevelOK(w) }) {
+			fail("%s: an input method isn't told the panel's level, so its candidates are drawn under it", how)
+		}
 		waitFor(how+": the panel shows", func() bool { return application.InvokeSyncWithResult(func() bool { return windowOpen(w) }) })
 		// activation is asked for and comes a moment later: give it time
 		time.Sleep(500 * time.Millisecond)
