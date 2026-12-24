@@ -8,11 +8,15 @@
   const text = $("text");
 
   // the language as i18n.js picks it
-  const sys = (navigator.language || "").toLowerCase();
-  const asked = new URLSearchParams(location.search).get("locale") || window.bootPrefs?.lang || "system";
-  const lang = asked !== "system" ? asked : /^zh-(tw|hk|mo|hant)\b/.test(sys) ? "zh-TW" : /^(zh|ja|de|ko)/.test(sys) ? sys.slice(0, 2) : "en";
-  document.documentElement.lang = { zh: "zh-CN", ja: "ja-JP", de: "de-DE", ko: "ko-KR" }[lang] || lang;
-  const words = window.magpie.words[lang] || {};
+  const query = new URLSearchParams(location.search);
+  let words = {};
+  function speak(set) {
+    const sys = (navigator.language || "").toLowerCase(), asked = query.get("locale") || set || "system";
+    const lang = asked !== "system" ? asked : /^zh-(tw|hk|mo|hant)\b/.test(sys) ? "zh-TW" : /^(zh|ja|de|ko)/.test(sys) ? sys.slice(0, 2) : "en";
+    document.documentElement.lang = { zh: "zh-CN", ja: "ja-JP", de: "de-DE", ko: "ko-KR" }[lang] || lang;
+    words = window.magpie.words[lang] || {};
+  }
+  speak(window.bootPrefs?.lang);
   const t = (s, vars = {}) => (words[s] ?? s).replace(/\{(\w+)\}/g, (all, k) => vars[k] ?? all);
   if (window.bootPrefs?.reduceMotion) window.holdStill?.(true);
   import("/wails/runtime.js").catch(() => null); // it drags the window
@@ -53,6 +57,7 @@
     if (v.state === "reviewing") until = performance.now() + (v.reviewMs || 0);
     if (v.checked !== was.checked || v.checking !== was.checking) blocked = !v.checking && v.checked === "blocked";
     now = s;
+    if (s.look) dress(s.look);
     if (v.state === "ready" || v.state === "working") sent = [];
     if (v.state === "ended" && began && sent.length) { // it never began: they are the user's again
       if (v.error || v.reason) text.value = [...sent, text.value].filter(Boolean).join("\n");
@@ -60,6 +65,34 @@
       grow();
     }
     draw();
+  }
+
+  // dress has the window look as Settings say now: it is kept while magpie
+  // runs, so what boot.js gave it may be old. The accent and the contrast
+  // are magpie's own stylesheet, as the other windows' (appearance.js).
+  let worn = { theme: window.bootPrefs?.theme, key: window.bootPrefs?.look, still: !!window.bootPrefs?.reduceMotion, lang: window.bootPrefs?.lang };
+  function dress(look) {
+    const was = worn, root = document.documentElement;
+    worn = look;
+    if (look.theme !== was.theme && !query.get("theme")) {
+      if (look.theme && look.theme !== "system") root.dataset.theme = look.theme;
+      else delete root.dataset.theme;
+    }
+    if (look.still !== was.still) window.holdStill?.(look.still);
+    if (look.lang !== was.lang) { speak(look.lang); drawn = ""; }
+    window.desktopFonts?.apply(look);
+    if (look.key !== was.key) paint();
+  }
+  let paints = 0;
+  async function paint() {
+    const n = ++paints;
+    try {
+      const { css } = await call("/api/appearance/css");
+      if (n !== paints) return;
+      let e = $("lookCSS");
+      if (!e) document.head.append(e = Object.assign(document.createElement("style"), { id: "lookCSS" }));
+      e.textContent = css || "";
+    } catch { worn = { ...worn, key: null }; } // asked again with the next state
   }
 
   async function follow() {
@@ -175,6 +208,11 @@
     $("used").title = t("{n}% of this account's allowance is used", { n: used });
     $("used").classList.toggle("much", used >= 40);
     $("end").hidden = !on || busy;
+    put($("no"), t("Don't do it"));
+    put($("wipe"), t("Wipe its drawings"));
+    put($("end"), t("End the session"));
+    name($("set"), t("Skydive's settings"));
+    name($("away"), t("Put this window away"));
     needs();
     tick();
   }
@@ -217,7 +255,7 @@
       }
       // macOS asks once; after a no, it is given in System Settings
       const b = document.createElement("button"), again = tried.has(r.i) || r.i === 2;
-      b.className = "act main";
+      b.className = "act";
       b.textContent = again ? t("Open System Settings to allow") : t("Let macOS ask");
       b.onclick = () => { tried.add(r.i); ask(again ? "pane" : "ask", { which: r.i, stay: true }); };
       row.append(b);
@@ -339,12 +377,6 @@
   $("end").onclick = () => ask("end");
   $("set").onclick = () => ask("page");
   $("away").onclick = () => ask("hide");
-  put($("no"), t("Don't do it"));
-  put($("wipe"), t("Wipe its drawings"));
-  put($("end"), t("End the session"));
-  name($("set"), t("Skydive's settings"));
-  name($("away"), t("Put this window away"));
-
   // the window says when it is shown
   window.skydiveShown = () => {
     text.focus();

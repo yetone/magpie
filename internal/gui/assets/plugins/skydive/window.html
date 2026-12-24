@@ -6,12 +6,13 @@
 <title>Skydive</title>
 <script src="/boot.js"></script>
 <script src="/theme.js"></script>
+<script src="/fonts.js"></script>
 <link rel="stylesheet" href="window.css">
 <!-- the window has the plugin's words and not i18n.js, which is megabytes -->
 <script>window.magpie = { words: {}, strings(d) { Object.assign(this.words, d); } };</script>
 <script src="i18n.js"></script>
 </head>
-<body>
+<body class="panel">
 <main id="sky">
   <div class="row">
     <button id="mic" class="ic"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="7.25" y="2.75" width="5.5" height="9" rx="2.75"/><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5"/><path class="slash" d="M3.5 3.5l13 13"/></g></svg></button>

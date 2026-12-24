@@ -1,32 +1,42 @@
 /* Skydive's own window: a field on the frosted panel the quick panel has
-   too. The colours are app.css's, which is too long to load for this. */
+   too. The colours are app.css's, which is too long to load for this.
+   What the user set in Settings (theme, accent, contrast) is laid over it by
+   boot.js's stylesheet (appearance.go lookCSS), which knows these names on
+   body.panel: TestSkydiveWindowHasThePanelsColours. */
 :root {
   color-scheme: light dark;
-  --bg: #f2f2f5; --card: #fff; --hover: rgba(0, 0, 0, .06); --line: rgba(0, 0, 0, .07);
-  --fg: #1c1c21; --muted: #68686f; --ctl: #63636b;
-  --accent: #4f46e5; --accent-fg: #fff; --green: #189a58; --red: #c13232; --amber: #b45309;
+  --fg: #1c1c21; --muted: #68686f; --ctl-fg: #63636b;
+  --accent: #4f46e5; --accent-soft: #eeedfd; --accent-fg: #ffffff;
+  --green: #189a58; --red: #c13232; --amber: #b45309;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #1b1c20; --card: #25262c; --hover: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .07);
-  --fg: #ededf1; --muted: #9c9ca6; --ctl: #a1a1aa;
-  --accent: #a5b4fc; --accent-fg: #14142a; --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
+  --fg: #ededf1; --muted: #9c9ca6; --ctl-fg: #a1a1aa;
+  --accent: #a5b4fc; --accent-soft: #2b2c47; --accent-fg: #14142a;
+  --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1b1c20; --card: #25262c; --hover: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .07);
-    --fg: #ededf1; --muted: #9c9ca6; --ctl: #a1a1aa;
-    --accent: #a5b4fc; --accent-fg: #14142a; --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
+    --fg: #ededf1; --muted: #9c9ca6; --ctl-fg: #a1a1aa;
+    --accent: #a5b4fc; --accent-soft: #2b2c47; --accent-fg: #14142a;
+    --green: #6fd99b; --red: #f28b82; --amber: #f2b544;
   }
+  :root:not([data-theme="light"]) body.panel { --bg: #1b1c20; --line: rgba(255, 255, 255, .07); --pill: #2e2f36; --pill-hover: #383942; --pill-line: rgba(255, 255, 255, .11); --pill-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
 }
+:root[data-theme="dark"] body.panel { --bg: #1b1c20; --line: rgba(255, 255, 255, .07); --pill: #2e2f36; --pill-hover: #383942; --pill-line: rgba(255, 255, 255, .11); --pill-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) body.panel { --bg: #f2f2f5; --line: rgba(0, 0, 0, .07); --pill: #ffffff; --pill-hover: #f4f4f7; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); }
+}
+:root[data-theme="light"] body.panel { --bg: #f2f2f5; --line: rgba(0, 0, 0, .07); --pill: #ffffff; --pill-hover: #f4f4f7; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: transparent; }
 body {
   margin: 0; overflow: hidden; border-radius: 12px; cursor: default;
-  background: color-mix(in srgb, var(--bg) 93%, transparent); color: var(--fg);
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", system-ui, sans-serif;
+  background: var(--bg); background: color-mix(in srgb, var(--bg) 93%, transparent); color: var(--fg);
+  font: var(--ui-style, normal) var(--ui-weight, 400) 13px/1.45 var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%);
   user-select: none; -webkit-user-select: none; --wails-draggable: drag;
 }
 button, textarea { font: inherit; color: inherit; background: none; border: 0; margin: 0; --wails-draggable: no-drag; }
@@ -34,11 +44,10 @@ button { cursor: default; appearance: none; -webkit-appearance: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .row { display: flex; align-items: flex-end; gap: 4px; padding: 10px; }
-.ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--ctl); transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--ctl-fg); transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 .ic:active:not(:disabled), .act:active { transform: scale(.97); }
 @media (hover: hover) and (pointer: fine) {
-  .ic:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
-  .act:hover { background: var(--hover); color: var(--fg); }
+  .ic:hover:not(:disabled), .act:hover { background: var(--pill); color: var(--fg); }
 }
 #text {
   flex: 1; min-width: 0; height: 32px; padding: 6px 4px; resize: none; overflow: hidden; outline: 0;
@@ -50,7 +59,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #mic.on { color: var(--accent); }
 #mic.off .slash { display: inline; }
 .go { border-radius: 50%; width: 28px; height: 28px; margin: 2px; background: var(--accent); color: var(--accent-fg); }
-.go:disabled { background: var(--hover); color: var(--muted); }
+.go:disabled { background: var(--pill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--pill-line); }
 .go .halt, .go.stop .send { display: none; }
 .go.stop .halt { display: block; }
 .go.stop { background: var(--fg); color: var(--bg); }
@@ -73,8 +82,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #left { color: var(--muted); font-variant-numeric: tabular-nums; }
 .used { flex: none; padding: 0 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .used.much { color: var(--amber); }
-.act { flex: none; padding: 3px 8px; border-radius: 7px; color: var(--ctl); white-space: nowrap; transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-.act.main { background: var(--hover); color: var(--fg); font-weight: 500; }
+.act { flex: none; padding: 3px 8px; border-radius: 7px; color: var(--ctl-fg); white-space: nowrap; transition: background-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+/* the one that goes on, and what asks macOS for a permission */
+.act.main { background: var(--accent); color: var(--accent-fg); font-weight: calc(500 + var(--ui-shift, 0)); }
+.need .act { background: var(--pill); color: var(--fg); box-shadow: inset 0 0 0 1px var(--pill-line), var(--pill-shadow); }
+@media (hover: hover) and (pointer: fine) {
+  .act.main:hover { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
+  .need .act:hover { background: var(--pill-hover); }
+}
 
 .needs { padding: 6px 10px 8px 21px; border-top: 1px solid var(--line); }
 .need { display: flex; align-items: center; gap: 8px; min-height: 32px; }

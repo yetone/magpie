@@ -12,21 +12,41 @@ const assets = path.resolve(__dirname, "../assets");
 const { I18N } = strings();
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
+// appearance.go's lookCSS for two accents and more contrast, as it draws them:
+// the rules' selectors and the tokens this window has
+const grounds = (vars) => (theme) => {
+  const other = theme === "dark" ? "light" : "dark", all = (sel, v) => `@media (prefers-color-scheme: ${theme}){html:not(.omarchy):root:not([data-theme="${other}"])${sel}{${v}}}\nhtml:not(.omarchy):root[data-theme="${theme}"]${sel}{${v}}\n`;
+  return (theme === "light" ? `html:not(.omarchy):root{${vars.light}}\n` : all("", vars.dark)) + all(" body.panel", vars[theme + "Panel"]);
+};
+const drawn = (vars) => ["light", "dark"].map(grounds(vars)).join("");
+const LOOKS = {
+  "": "",
+  teal: drawn({ light: "--accent:#0d9488;--accent-fg:#ffffff", dark: "--accent:#2dd4bf;--accent-fg:#04211e", lightPanel: "--bg:#eff4f6;--pill-hover:#f1f6f8", darkPanel: "--bg:#151d21;--pill:#283036;--pill-hover:#323a42" }),
+  rose: drawn({ light: "--accent:#be123c;--accent-fg:#ffffff", dark: "--accent:#fda4af;--accent-fg:#2a0a10", lightPanel: "--bg:#f7f0f3;--pill-hover:#f9f2f5", darkPanel: "--bg:#221a1f;--pill:#352d35;--pill-hover:#3f3741" }),
+  more: ["light", "dark"].map((theme) => `html:not(.omarchy):root:not([data-theme="${theme === "dark" ? "light" : "dark"}"]), html:not(.omarchy):root[data-theme="${theme}"] body.panel{--muted:${theme === "dark" ? "#bdbdc5" : "#55555d"};--line:${theme === "dark" ? "#77777f" : "#84848e"}}`).join("\n"),
+};
+
 // desk plays magpie's side: view is changed by a test, and a read waits for
 // that as the app's does.
 function desk(boot = {}) {
   let wake = [];
   const d = {
-    seq: 1, asked: [], typed: [], refuse: "", available: true, tall: 0, prefs: {}, byName: undefined,
+    seq: 1, asked: [], typed: [], refuse: "", available: true, tall: 0, prefs: {}, byName: undefined, sheets: 0,
+    look: { theme: "light", key: "", still: false, lang: "en", ...boot },
     view: { state: "idle", used: -1, grants: [1, 1, 2] },
     set(v) { d.view = { ...d.view, ...v }; d.seq++; wake.splice(0).forEach((f) => f()); },
-    state: () => (d.available ? { available: true, on: true, shown: true, shortcut: "Ctrl+Space", prefs: d.prefs, byName: d.byName, view: { ...d.view, seq: d.seq } } : { available: false }),
+    state: () => (d.available ? { available: true, on: true, shown: true, shortcut: "Ctrl+Space", prefs: d.prefs, byName: d.byName, look: d.look, view: { ...d.view, seq: d.seq } } : { available: false }),
     // the asks but for the reads of the permissions, the window's height and
     // the connecting ahead
     did: () => d.asked.filter((a) => !["status", "fit", "ahead"].includes(a.do)).map(({ do: what, stay, ...rest }) => [what, ...Object.values(rest)].join(":") + (stay ? "+stay" : "")),
     async route(route) {
       const req = route.request(), url = new URL(req.url());
-      if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: "en", theme: "light", ...boot })};` });
+      if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: "en", theme: "light", ...boot, look: d.look.key })};` + (d.look.key ? `(function(){var e=document.createElement("style");e.id="lookCSS";e.textContent=${JSON.stringify(LOOKS[d.look.key])};document.head.appendChild(e)})();` : "") });
+      if (url.pathname === "/api/appearance/css") {
+        d.sheets++;
+        if (d.lost) { d.lost--; return route.fulfill({ status: 500, json: { error: "lost" } }); }
+        return route.fulfill({ json: { css: LOOKS[d.look.key], key: d.look.key } });
+      }
       if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
       if (url.pathname.startsWith("/api/skydive")) {
         assert.ok(req.headers()["x-magpie-skydive"], "every request says it is magpie's own page's");
@@ -382,6 +402,80 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await said(page, "The microphone can't be used");
       await rows.locator("button").click();
       await until(() => d.did().at(-1) === "pane:2+stay");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    // what the window is drawn in: its ground's red, green and blue, and Send's
+    const looks = (page) => page.evaluate(() => {
+      const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const rgb = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+      const of = (e, k) => rgb(getComputedStyle(e)[k]);
+      const hex = (e, k) => "#" + of(e, k).slice(0, 3).map((n) => n.toString(16).padStart(2, "0")).join("");
+      const go = document.getElementById("go"), was = go.disabled;
+      go.disabled = false; go.style.transition = "none";
+      const out = { ground: of(document.body, "backgroundColor"), go: hex(go, "backgroundColor"), arrow: hex(go, "color"), text: hex(document.body, "color"), mic: hex(document.getElementById("set"), "color") };
+      go.disabled = was;
+      return out;
+    });
+    const near = (got, hex, what) => {
+      const want = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      assert.ok(want.every((n, i) => Math.abs(n - got[i]) <= 2) && got[3] > 225 && got[3] < 250, `${what}: ${got}, not the frosted ${hex}`);
+    };
+
+    await t.test("it has magpie's theme and accent", async () => {
+      for (const [theme, key, ground, go, arrow] of [
+        ["light", "", "#f2f2f5", "#4f46e5", "#ffffff"], ["dark", "", "#1b1c20", "#a5b4fc", "#14142a"],
+        ["light", "teal", "#eff4f6", "#0d9488", "#ffffff"], ["dark", "teal", "#151d21", "#2dd4bf", "#04211e"],
+        ["light", "rose", "#f7f0f3", "#be123c", "#ffffff"], ["dark", "rose", "#221a1f", "#fda4af", "#2a0a10"],
+      ]) for (const system of ["light", "dark"]) for (const left of theme === system ? [false, true] : [false]) {
+        const d = desk({ theme: left ? "system" : theme, key }), page = await open(browser, d, { colorScheme: system });
+        const at = `${theme} ${key || "magpie's own"} on a ${system} Mac${left ? ", left to it" : ""}`, now = await looks(page);
+        near(now.ground, ground, at);
+        assert.deepEqual([now.go, now.arrow], [go, arrow], at);
+        assert.equal(d.sheets, 0, "boot.js gave it the stylesheet already");
+        if (process.env.SHOTS && !left) {
+          d.set({ state: "paused", reason: "usage", used: 52, voice: true, shows: true, grants: [1, 0, 1] });
+          await page.locator("#text").fill("Open Notes");
+          await until(() => page.locator("#needs").isVisible());
+          await page.locator("#sky").screenshot({ path: path.join(process.env.SHOTS, `${engine}-look-${theme}-${key || "own"}.png`) });
+        }
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+      }
+    });
+
+    await t.test("Settings changed while it is up change it", async () => {
+      const d = desk(), page = await open(browser, d, { colorScheme: "light" });
+      const wear = async (look, ok, what) => { d.look = { ...d.look, ...look }; d.set({}); await until(async () => ok(await looks(page)), what); };
+      d.set({ state: "ready", voice: true });
+      await said(page, "Listening to you…");
+      await page.locator("#text").fill("half a sent");
+      await wear({ key: "teal" }, (l) => l.go === "#0d9488", "the accent");
+      await wear({ theme: "dark" }, (l) => l.go === "#2dd4bf" && l.text === "#ededf1", "the dark theme");
+      near((await looks(page)).ground, "#151d21", "dark, in teal");
+      const sheets = d.sheets;
+      d.set({ label: "Opening Notes", state: "working" });
+      await said(page, "Opening Notes");
+      assert.equal(d.sheets, sheets, "the stylesheet is read once for each change of it");
+      d.lost = 1; // a read that fails is made again
+      await wear({ key: "rose" }, () => d.lost === 0, "the read that fails");
+      d.set({});
+      await until(async () => (await looks(page)).go === "#fda4af", "the next accent");
+      await wear({ key: "more" }, (l) => l.go === "#a5b4fc" && l.mic === "#a1a1aa", "magpie's own again, with more contrast");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--line").trim()), "#77777f");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await wear({ theme: "system", key: "" }, (l) => l.go === "#a5b4fc", "left to a dark Mac");
+      await page.emulateMedia({ colorScheme: "light" });
+      await until(async () => (await looks(page)).go === "#4f46e5", "and to a light one");
+      await wear({ still: true }, () => page.evaluate(() => document.documentElement.dataset.motion === "reduce"), "no motion");
+      await wear({ still: false }, () => page.evaluate(() => !document.documentElement.dataset.motion), "motion");
+      await wear({ uiFont: { family: "Georgia", name: "Georgia", weight: 400, style: "normal", stretch: 100 } }, () => page.evaluate(() => /Georgia/.test(getComputedStyle(document.getElementById("text")).fontFamily)), "the font");
+      d.set({ state: "ready", label: "", voice: true });
+      await wear({ lang: "de" }, async () => (await page.locator("#say").textContent()) === I18N.de["Listening to you…"], "the language");
+      assert.equal(await page.locator("#end").textContent(), I18N.de["End the session"]);
+      assert.equal(await page.locator("#away").getAttribute("aria-label"), I18N.de["Put this window away"]);
+      assert.equal(await page.locator("#text").inputValue(), "half a sent", "what is typed stays");
       assert.deepEqual(page.errors, []);
       await page.context().close();
     });

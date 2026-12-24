@@ -415,6 +415,18 @@ commands are refused meanwhile, for their coordinates are of the old picture
 The Skydive window is left out of the picture, and of the small ones, unless
 the user shows it.
 
+## The window looks as magpie does
+
+It is made once and kept, so it can't go by what it was loaded with. Every
+answer to its read says how magpie looks now (`skydiveJSON.Look`: theme, the
+key of the accent's and contrast's stylesheet, reduced motion, language, font),
+and a change in Settings ends the wait of that read (`skydiveDesk.looked`,
+`TestSkydiveLooksAsSettingsSay`). `dress` in `window.js` puts it on.
+
+- The stylesheet is `lookCSS`, as every window's. It knows the panel's colours
+  by app.css's names, so `window.css` uses those and no others, with the values
+  of the quick panel (`TestSkydiveWindowHasThePanelsColours`).
+
 ## An engine that ends or hangs
 
 - stdin ending ends it: it lets go of what it holds and is gone within 3s
