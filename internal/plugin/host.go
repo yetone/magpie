@@ -3,6 +3,7 @@ package plugin
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -77,6 +78,9 @@ type message struct {
 	Title    string `json:"title"`
 	Variant  string `json:"variant"`
 	Count    int    `json:"count"`
+	// Spec is a "loading" event's plugin, the one whose load is next; ""
+	// says the loads begin (about in host.js)
+	Spec string `json:"spec"`
 	// Again is an "auth" event's account signed in already and only
 	// saved again: a token renewed, a field its plugin keeps beside it
 	Again bool `json:"again"`
@@ -507,6 +511,8 @@ type host struct {
 	dead     chan struct{}
 	err      error
 	loaded   []Loaded
+	// loading is the "loading" events so far, under mu (whileLoading)
+	loading []string
 	// renewing is how many sign-ins the host is renewing: stop lets them
 	// end, their new tokens saved, before it kills the host
 	renewing atomic.Int32
@@ -733,6 +739,12 @@ type writeReq struct {
 type Loaded struct {
 	Spec  string `json:"spec"`
 	Error string `json:"error,omitempty"`
+	// Ended is the call by which it would have ended the host while it
+	// loaded, "process.exit(1)" (refuse in host.js), Error saying so
+	Ended string `json:"ended,omitempty"`
+	// Crashed says the host died as it loaded, and was started without it
+	// (startWithout), Error saying how
+	Crashed bool `json:"crashed,omitempty"`
 	// Provides are the provider ids its auth hooks sign in to
 	Provides []string `json:"provides,omitempty"`
 	// ServedBy is, for each of them another plugin signs in to and
@@ -1043,6 +1055,8 @@ func Restart() { RestartFor() }
 // (listScope). No spec is every plugin, as Restart. Each update had
 // every plugin listed again, every vendor asked.
 func RestartFor(specs ...string) {
+	// one of them the host died loading is given another try
+	letIn(specs...)
 	lookAgain()
 	// the next host loads the plugins as they are now: what this magpie
 	// installed is not another magpie's change (checkList)
@@ -1394,27 +1408,34 @@ func start(ctx context.Context) (*host, error) {
 		return nil, err
 	}
 	h, crashed, err := startOn(ctx, bun)
+	var died *loadDeath
+	loading := errors.As(err, &died)
 	if crashed {
 		err = whyDied(ctx, bun, err)
 	}
-	if err == nil || !crashed || os.Getenv("MAGPIE_BUN") != "" {
+	if err == nil || !crashed {
 		// a Bun that can't be started at all isn't fallen back from: the
 		// one before is the same build for this system, and setting this
 		// one aside would mark a good version bad (#1877)
 		return h, cantStart(bun, err)
 	}
-	// the Bun magpie last took died starting the host: the one before it,
-	// and the new one set aside when that one starts it
-	prev, ok := fallBack()
-	if !ok {
-		return nil, err
+	if os.Getenv("MAGPIE_BUN") == "" {
+		// the Bun magpie last took died starting the host: the one before
+		// it, and the new one set aside when that one starts it
+		if prev, ok := fallBack(); ok {
+			if h, _, perr := startOn(ctx, prev); perr == nil {
+				setAside(filepath.Base(filepath.Dir(bun)), fmt.Sprintf("the plugin host died on it: %s", err))
+				return h, nil
+			}
+		}
 	}
-	h, _, perr := startOn(ctx, prev)
-	if perr != nil {
-		return nil, err
+	if loading {
+		// it ran, and died once its plugins loaded: one of them ended it
+		if h, werr := startWithout(ctx, bun); werr == nil {
+			return h, nil
+		}
 	}
-	setAside(filepath.Base(filepath.Dir(bun)), fmt.Sprintf("the plugin host died on it: %s", err))
-	return h, nil
+	return nil, cantStart(bun, err)
 }
 
 var (
@@ -1439,9 +1460,18 @@ func cancelCatalogSyncs() {
 	catalogSyncing.Wait()
 }
 
-// startOn starts the host on the bun given; crashed is whether it died
-// before it started.
+// startOn starts the host on the bun given, its plugins loaded side by
+// side; crashed is whether it died before it started.
 func startOn(ctx context.Context, bun string) (*host, bool, error) {
+	return startWith(ctx, bun, nil)
+}
+
+// startWith is startOn, for a search the plugins loaded one at a time.
+func startWith(ctx context.Context, bun string, search *crashSearch) (*host, bool, error) {
+	oneByOne := search != nil
+	if !oneByOne {
+		search = &crashSearch{}
+	}
 	js, err := hostFile()
 	if err != nil {
 		return nil, false, err
@@ -1566,6 +1596,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	}
 	var items []item
 	var held []Loaded
+	keepLeftOut()
 	moved := MovedServices(l)
 	for _, e := range l.Plugins {
 		// a plugin that is only gateway middleware or an agent runs in
@@ -1579,6 +1610,11 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		// starts the host again
 		if why := Held(Target(e.Spec)); why != "" {
 			held = append(held, Loaded{Spec: e.Spec, Error: why})
+			continue
+		}
+		// one the host died loading, as it was then (startWithout)
+		if why := cmp.Or(search.out[e.Spec], leftOutFor(e.Spec, bun)); why != "" {
+			held = append(held, Loaded{Spec: e.Spec, Error: why, Crashed: true})
 			continue
 		}
 		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options, moved[e.Spec]), Gateway(Target(e.Spec)), IsPath(e.Spec)})
@@ -1602,6 +1638,8 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		"prefer":        l.Prefer,
 		"options":       opts,
 		"plugins":       items,
+		"oneByOne":      oneByOne,
+		"ahead":         search.ahead,
 		"loadMillis":    loadWait().Milliseconds(),
 		"listMillis":    pluginListWait.Milliseconds(),
 		"lineMax":       h.lineLimit(),
@@ -1613,6 +1651,9 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	}, &res)
 	if err != nil {
 		crashed := !h.alive()
+		if crashed {
+			err = h.whileLoading(err)
+		}
 		h.stop()
 		return nil, crashed, fmt.Errorf("starting plugins: %w", err)
 	}
@@ -1994,6 +2035,10 @@ func (h *host) hostEvent(m message) {
 		lastgood.Noted(AuthPath(), m.Said)
 	case "renewing":
 		h.renewing.Store(int32(m.Count))
+	case "loading":
+		h.mu.Lock()
+		h.loading = append(h.loading, m.Spec)
+		h.mu.Unlock()
 	case "signIn":
 		onSignInMu.Lock()
 		f := onSignIn

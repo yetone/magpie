@@ -956,7 +956,8 @@ var indexFiles = []string{"index.ts", "index.tsx", "index.js", "index.mjs", "ind
 // or nil: a package that names no file to import (main, exports), has no
 // index file, and is neither pi's nor a middleware — a command alone
 // (bin), an MCP server like magpie-x-search, is installed fine and then
-// never loads (#1327).
+// never loads (#1327). One whose main is only the command itself, npm's
+// orca, is no plugin either (commandAlone).
 func notPlugin(target string) error {
 	st, err := statAt(target, target)
 	if err != nil || !st.IsDir() || IsPi(target) {
@@ -982,12 +983,10 @@ func notPlugin(target string) error {
 		Main    string          `json:"main"`
 		Exports json.RawMessage `json:"exports"`
 		Bin     json.RawMessage `json:"bin"`
+		Module  string          `json:"module"`
 	}
 	b, err := readAt(target, filepath.Join(target, "package.json"))
 	if err != nil || json.Unmarshal(b, &pkg) != nil {
-		return nil
-	}
-	if hasHostEntry(pkg.Main, pkg.Exports) {
 		return nil
 	}
 	for _, f := range indexFiles {
@@ -999,11 +998,44 @@ func notPlugin(target string) error {
 	if name == "" {
 		name = filepath.Base(target)
 	}
+	if hasHostEntry(pkg.Main, pkg.Exports) {
+		if len(pkg.Bin) > 0 && string(pkg.Bin) != "null" && len(pkg.Exports) == 0 && pkg.Module == "" && commandAlone(target, b, pkg.Main) {
+			return fmt.Errorf("%s isn't an OpenCode or magpie plugin: it is a command (bin), and the file it names as main exports nothing. If it is an MCP server, add it under Library › MCP servers instead", name)
+		}
+		return nil
+	}
 	why := fmt.Sprintf("%s isn't an OpenCode or magpie plugin: its package names no file to load (no main or exports in package.json, no index file)", name)
 	if len(pkg.Bin) > 0 && string(pkg.Bin) != "null" {
 		why += ", only a command (bin). If it is an MCP server, add it under Library › MCP servers instead"
 	}
 	return errors.New(why)
+}
+
+// exporting is what a file that exports anything has, however it is
+// written or bundled, in any of the module systems. A "this" before a
+// word is a comment's.
+var exporting = lazyre.New(`\b(exports|module|define|globalThis|eval|Function)\b|\bthis(\s*[^\s\w]|\s+(instanceof|in|as)\b|\s*$)|\bexport\s*[*{/]|\bexport\s+(default|const|let|var|function|async|class|enum|abstract|namespace|import)\b`)
+
+// commandAlone is whether the package at target, pkg its package.json, is
+// surely a command and no plugin: its package.json never speaks of
+// OpenCode or magpie, and the file main names, read whole, has nothing
+// that could export a plugin. Anything short of that is left to the host,
+// which stops a plugin that ends the process by itself (refuse in
+// host.js).
+func commandAlone(target string, pkg []byte, main string) bool {
+	p := bytes.ToLower(pkg)
+	for _, w := range []string{"opencode", "oc-plugin", "magpie"} {
+		if bytes.Contains(p, []byte(w)) {
+			return false
+		}
+	}
+	f := filepath.Join(target, filepath.FromSlash(strings.TrimSpace(main)))
+	st, err := statAt(target, f)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
+		return false
+	}
+	b, err := readAt(target, f)
+	return err == nil && len(bytes.TrimSpace(b)) > 0 && !exporting.Match(b)
 }
 
 // Update installs npm's newest version (asked now, installAt) of each npm

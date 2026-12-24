@@ -496,7 +496,8 @@ async function answer(events, { model, stream, res, said }) {
 
 // load loads the pi plugins in list ({spec, target}) and gives, for each,
 // the hooks of the providers it registers, or why it couldn't load.
-// h is what host.js lends: readAuth, changeAuth, keyFor, send, directory.
+// h is what host.js lends: readAuth, changeAuth, keyFor, send, directory,
+// about, whileLoading, notLoaded.
 export async function load(h, list) {
   const home = path.join(h.directory, "pi")
   // pi keeps its settings and caches here, not in the user's ~/.pi. This
@@ -612,7 +613,8 @@ export async function load(h, list) {
   const out = []
   for (const p of list) {
     try {
-      const r = await pi.discoverAndLoadExtensions(await entriesOf(pi, p.target, none), none, none, pi.createEventBus())
+      await h.about(p.spec)
+      const r = await h.whileLoading(p.spec, async () => pi.discoverAndLoadExtensions(await entriesOf(pi, p.target, none), none, none, pi.createEventBus()))
       const ids = [
         ...(r.runtime?.pendingProviderRegistrations ?? []).map((x) => x.name),
         ...(r.runtime?.pendingNativeProviderRegistrations ?? []).map((x) => x.provider.id),
@@ -625,7 +627,7 @@ export async function load(h, list) {
       const hooks = [...new Set(ids)].map((id) => ({ spec: p.spec, target: p.target, hooks: hooksOf(hp, mr, ai, id) }))
       out.push({ spec: p.spec, hooks })
     } catch (e) {
-      out.push({ spec: p.spec, error: String(e?.stack ?? e) })
+      out.push(h.notLoaded(p.spec, e))
     }
   }
   mirror()

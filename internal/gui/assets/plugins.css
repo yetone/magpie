@@ -389,6 +389,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-row .name > span:first-child { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .pm-row .sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
 .pm-row .sub.bad { color: var(--red); display: block; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
+.pm-row .sub.bad.whole { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .pm-row .sub .sep { color: var(--faint); }
 .pm-sub { display: inline-flex; align-items: center; gap: 5px; }
 .pm-sub .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }

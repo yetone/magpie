@@ -3,6 +3,7 @@ package plugin
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha1"
@@ -20,9 +21,10 @@ import (
 )
 
 // npmTarball is an npm package's tarball: package/package.json and an
-// index.js the host can load.
-func npmTarball(t *testing.T, name, version string) []byte {
+// index.js the host can load, or js.
+func npmTarball(t *testing.T, name, version string, js ...string) []byte {
 	t.Helper()
+	index := cmp.Or(append(js, "export default async () => ({})\n")...)
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
@@ -30,7 +32,7 @@ func npmTarball(t *testing.T, name, version string) []byte {
 	for _, f := range []struct {
 		name string
 		body []byte
-	}{{"package/package.json", pj}, {"package/index.js", []byte("export default async () => ({})\n")}} {
+	}{{"package/package.json", pj}, {"package/index.js", []byte(index)}} {
 		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o644, Size: int64(len(f.body)), ModTime: time.Unix(1700000000, 0)}); err != nil {
 			t.Fatal(err)
 		}
@@ -44,6 +46,13 @@ func npmTarball(t *testing.T, name, version string) []byte {
 // A registry of the package's versions, published at the times given,
 // npm's newest last: what bun and magpie both ask.
 func heldRegistry(t *testing.T, pkg string, published map[string]time.Time, newest string) {
+	t.Helper()
+	registryOf(t, pkg, published, newest, nil)
+}
+
+// registryOf is heldRegistry, js the index.js of a version that has its
+// own.
+func registryOf(t *testing.T, pkg string, published map[string]time.Time, newest string, js map[string]string) {
 	t.Helper()
 	tarballs := map[string][]byte{}
 	var base string
@@ -82,7 +91,7 @@ func heldRegistry(t *testing.T, pkg string, published map[string]time.Time, newe
 	})
 	base = npmRegistry
 	for v := range published {
-		tarballs[v] = npmTarball(t, pkg, v)
+		tarballs[v] = npmTarball(t, pkg, v, js[v])
 	}
 	t.Setenv("BUN_CONFIG_REGISTRY", base+"/")
 }

@@ -1489,7 +1489,8 @@
       sub.classList.add("ask");
     } else if (e.malware) { sub.textContent = t("v{v} is flagged as malware, so magpie switched it off", { v: e.version }); sub.classList.add("bad"); }
     else if (e.off) sub.textContent = t("Off");
-    else if (e.error) { sub.textContent = t("Didn't load: {error}", { error: e.error }); sub.classList.add("bad"); sub.title = e.error; }
+    // what it says, in the page's language: pluginended.js
+    else if (e.error) { sub.textContent = e.error; import("./pluginended.js").then(() => pmErrorLine(e, sub), () => {}); }
     else if (subs.length) {
       for (const [i, x] of subs.entries()) {
         if (i) sub.append(el("span", "sep", " · "));

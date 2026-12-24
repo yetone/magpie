@@ -127,6 +127,8 @@ func pluginSubs() []pluginSubJSON {
 type pluginEntryJSON struct {
 	plugin.Entry
 	Error     string   `json:"error,omitempty"`   // why it didn't load
+	Ended     string   `json:"ended,omitempty"`   // plugin.Loaded's Ended,
+	Crashed   bool     `json:"crashed,omitempty"` // and Crashed
 	Providers []string `json:"providers"`         // the names of those it signs in to
 	Version   string   `json:"version,omitempty"` // installed
 	Latest    string   `json:"latest,omitempty"`  // on npm, when the market asked
@@ -328,6 +330,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 	}
 	l := plugin.Load()
 	errs := map[string]string{}
+	how := map[string]plugin.Loaded{}
 	names := map[string][]string{}
 	clashes := map[string][]plugin.Clash{}
 	idName := map[string]string{}
@@ -340,6 +343,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		}
 		for _, p := range loaded {
 			errs[p.Spec] = p.Error
+			how[p.Spec] = p
 			if p.Error == "" && len(p.Tools) > 0 {
 				tools = append(tools, plugin.PluginTools{Spec: p.Spec, Tools: p.Tools})
 			}
@@ -410,7 +414,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 	}
 	flagged := plugin.Flagged()
 	for _, e := range l.Plugins {
-		j := pluginEntryJSON{Entry: e, Error: errs[e.Spec], Providers: names[e.Spec], Version: plugin.Installed(e.Spec), Named: answered, OwnName: plugin.InstalledName(e.Spec), Auto: plugin.AutoUpdates(e), AutoWanted: plugin.AutoUpdateWanted(e), Pinned: plugin.Pinned(e.Spec)}
+		j := pluginEntryJSON{Entry: e, Error: errs[e.Spec], Ended: how[e.Spec].Ended, Crashed: how[e.Spec].Crashed, Providers: names[e.Spec], Version: plugin.Installed(e.Spec), Named: answered, OwnName: plugin.InstalledName(e.Spec), Auto: plugin.AutoUpdates(e), AutoWanted: plugin.AutoUpdateWanted(e), Pinned: plugin.Pinned(e.Spec)}
 		if plugin.Gateway(plugin.Target(e.Spec)) != "" {
 			j.IsGateway = true
 			j.GatewayOnly = plugin.GatewayOnly(plugin.Target(e.Spec))

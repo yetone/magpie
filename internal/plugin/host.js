@@ -259,7 +259,7 @@ process.stdout.write = (chunk, enc, cb) => process.stderr.write(chunk, enc, cb)
 const loadScope = new AsyncLocalStorage()
 
 function reportUnhandled(kind, err) {
-  if (outFail) return
+  if (outFail || err instanceof PluginExit) return // refuse said that one
   let detail
   try {
     detail = err?.stack || err?.message || (typeof err === "string" ? err : Bun.inspect(err))
@@ -274,6 +274,170 @@ function reportUnhandled(kind, err) {
 
 process.on("unhandledRejection", (reason) => reportUnhandled("unhandledRejection", reason))
 process.on("uncaughtException", (err) => reportUnhandled("uncaughtException", err))
+
+// ---- a plugin that ends the process ------------------------------------------
+
+// Every plugin runs in this one process, so one that ended it ended them
+// all: npm's orca, a command and no plugin, prints its usage and calls
+// process.exit(1) as it is imported, and from then on no plugin started and
+// every sign-in failed with that one line (meetingzw on X). What ends the
+// process throws here instead: the code that asked goes no further, as after
+// a real exit, and the error is its plugin's. A Worker, and a program a
+// plugin starts, has a process object of its own and ends as ever.
+const ends = {}
+for (const name of ["exit", "reallyExit", "abort", "execve", "kill", "_kill"]) ends[name] = process[name]
+let leaving = false
+
+class PluginExit extends Error {}
+
+// leave is this process's own end: once it is leaving, exit is the real one
+// again, as what a plugin does as the process ends may call it too.
+function leave(code) {
+  leaving = true
+  try {
+    process.exit(code)
+  } finally {
+    ends.exit.call(process, code)
+  }
+}
+
+for (const name of ["exit", "reallyExit"]) {
+  process[name] = function (code) {
+    if (leaving) return ends[name].call(process, code)
+    refuse(`process.${name}(${/^\d{1,3}$/.test(String(code)) ? code : ""})`)
+  }
+}
+for (const name of ["abort", "execve"]) {
+  if (typeof ends[name] !== "function") continue
+  process[name] = function (...args) {
+    if (leaving) return ends[name].apply(process, args)
+    refuse(`process.${name}()`)
+  }
+}
+for (const name of ["kill", "_kill"]) {
+  if (typeof ends[name] !== "function") continue
+  process[name] = function (pid, signal) {
+    const how = leaving ? "" : endsUs(pid, signal)
+    if (how) refuse(how)
+    return ends[name].call(process, pid, signal)
+  }
+}
+
+// endsUs is the kill, as it is written, when a signal to pid would end this
+// process or stop it: sent to itself, to its group, to every process, or to
+// magpie, which started it. "" for one that ends nothing here: 0 only asks
+// whether the process is there, a few are ignored unless listened for, and
+// a signal this process listens for is its listener's.
+const IGNORED = new Set(["SIGCHLD", "SIGCONT", "SIGURG", "SIGWINCH", "SIGINFO"])
+function endsUs(pid, signal) {
+  const who = new Map([[process.pid, "process.pid"], [-process.pid, "-process.pid"], [0, "0"], [process.ppid, "process.ppid"], [-1, "-1"]]).get(Number(pid))
+  if (!who) return ""
+  const all = os.constants.signals
+  const name = signal == null ? "SIGTERM" : typeof signal === "number" ? Object.keys(all).find((k) => all[k] === signal) : String(signal)
+  if (!Object.hasOwn(all, name ?? "") || IGNORED.has(name)) return ""
+  const heard = process.platform !== "win32" && name !== "SIGKILL" && name !== "SIGSTOP" && process.listenerCount(name) > 0
+  if (heard && who !== "process.ppid" && who !== "-1") return ""
+  return `process.kill(${who}, "${name}")`
+}
+
+// REFUSED_MAX is how many ends are refused before the event loop turns: code
+// that catches the error and asks again for ever, its exit never having come
+// back before, would hold every plugin up, so this process does end then.
+const REFUSED_MAX = 1000
+const EXIT_SAID_GAP = 60 * 1000
+const exitSaid = new Map() // who → when its end was last logged
+const nextTurn = setImmediate
+let refused = 0
+
+function refuse(how) {
+  const limit = Error.stackTraceLimit
+  Error.stackTraceLimit = 100
+  const err = new PluginExit()
+  let stack = ""
+  try { stack = String(err.stack) } catch {}
+  Error.stackTraceLimit = limit
+  const spec = whose(stack)
+  const who = spec || "a plugin"
+  if (++refused === 1) nextTurn(() => { refused = 0 })
+  if (refused > REFUSED_MAX) {
+    try { fs.writeSync(2, `${who} called ${how} over and over\n`) } catch {}
+    leave(1)
+  }
+  err.name = "PluginExit"
+  err.plain = true
+  err.how = how
+  err.message = `${who} called ${how}, which would end every plugin, so it was stopped there. If it keeps doing that, switch it off or remove it on Plugins › Installed.`
+  const now = Date.now()
+  if (!(now - exitSaid.get(who) < EXIT_SAID_GAP)) {
+    exitSaid.set(who, now)
+    const said = `${err.message}\n${stack.split("\n").slice(1).join("\n")}`
+    try { toErr(said) } catch {}
+    try { send({ event: "log", level: "error", message: said }) } catch {}
+  }
+  loading.get(spec)?.(err)
+  throw err
+}
+
+// whose is the plugin the code at stack is of, by its spec: the innermost
+// frame that is in one's folder, else the plugin whose load, or whose
+// account's work, it came from. A module's own top level has no scope
+// (Bun drops it across an import), and a timer's call may have no frame.
+let places = [] // {spec, dirs}: where each plugin's files are
+function whose(stack) {
+  let best = { at: Infinity, long: 0, spec: "" }
+  for (const { spec, dirs } of places) {
+    for (const d of dirs) {
+      const at = stack.indexOf(d)
+      if (at >= 0 && (at < best.at || (at === best.at && d.length > best.long))) best = { at, long: d.length, spec }
+    }
+  }
+  if (best.spec) return best.spec
+  const id = scope.getStore()?.provider
+  return loadScope.getStore()?.spec ?? (id ? auths().get(id)?.spec : undefined) ?? ""
+}
+
+function placeOf(p) {
+  const dirs = new Set([p.target])
+  try { dirs.add(fs.realpathSync(p.target)) } catch {}
+  const dir = fs.statSync(p.target, { throwIfNoEntry: false })?.isDirectory()
+  return { spec: p.spec, dirs: [...dirs].map((d) => (dir ? d + path.sep : d)) }
+}
+
+// whileLoading runs a step of the plugin's load in its loadScope. An end it
+// asks for fails the load at once, though it catches the error: what it
+// went on to export, or not, is no answer.
+const loading = new Map() // spec → what fails its load
+function whileLoading(spec, step) {
+  return new Promise((resolve, reject) => {
+    loading.set(spec, reject)
+    loadScope.run({ spec }, async () => step()).then(resolve, reject)
+  }).finally(() => loading.delete(spec))
+}
+
+// notLoaded is the entry of a plugin whose load failed with e. ended is the
+// call by which it would have ended the process, for the page to say so in
+// the user's language.
+function notLoaded(spec, e) {
+  if (e instanceof PluginExit) return { spec, ended: e.how, error: `${spec} called ${e.how} while loading, which would end every plugin, so it was left out. Switch it off or remove it on Plugins › Installed.` }
+  return { spec, error: e?.plain ? e.message : String(e?.stack ?? e) }
+}
+
+// about tells magpie that the plugins' loads begin (no spec) or, when they
+// load one at a time, whose is next: a crash no code here can catch (a
+// native module's) is then that plugin's (startWithout in host.go). It is
+// written before the load runs, and the plugin before it has SETTLE to
+// crash in, on a timer its load began.
+const SETTLE = 200
+let oneByOne = false
+let was = ""
+async function about(spec) {
+  if (spec && !oneByOne) return
+  if (spec !== was) await settled()
+  was = spec
+  await send({ event: "loading", spec })
+  await new Promise((done) => rpcWrite("", () => done()))
+}
+const settled = () => (was ? new Promise((done) => setTimeout(done, SETTLE)) : undefined)
 
 // Nor may a program a plugin starts have them: one given the host's stdin
 // reads magpie's messages away (pi-devin-plus runs `devin auth login` with
@@ -1876,7 +2040,9 @@ function servers(mod) {
   return out
 }
 
-async function loadPlugins(list) {
+async function loadPlugins(list, ahead) {
+  places = list.map(placeOf)
+  await about()
   const input = {
     client: makeClient(),
     project: { id: "magpie", worktree: directory, vcs: undefined, time: { created: Date.now() } },
@@ -1913,13 +2079,18 @@ async function loadPlugins(list) {
       toErr("pi.js:", e)
     }
   }
-  const pis = pi ? list.filter((p) => pi.isPi(p.target)) : []
+  // the order they load in, one at a time: the ones magpie looks at first
+  const place = (p) => (ahead.indexOf(p.spec) + 1 || ahead.length + 1) * list.length + list.indexOf(p)
+  const inTurn = [...list].sort((a, b) => place(a) - place(b))
+  const pis = pi ? (oneByOne ? inTurn : list).filter((p) => pi.isPi(p.target)) : []
   if (pis.length) {
-    const h = { readAuth: authCopy, changeAuth, keyFor, send, directory }
-    const got = await pi.load(h, pis).catch((e) => pis.map((p) => ({ spec: p.spec, error: String(e?.stack ?? e) })))
+    const h = { readAuth: authCopy, changeAuth, keyFor, send, directory, about, whileLoading, notLoaded }
+    await about(pis[0].spec) // pi itself, loaded for it
+    const got = await pi.load(h, pis).catch((e) => pis.map((p) => notLoaded(p.spec, e)))
+    got.sort((a, b) => list.findIndex((p) => p.spec === a.spec) - list.findIndex((p) => p.spec === b.spec))
     for (const r of got) {
       for (const x of r.hooks ?? []) hooks.push(x)
-      loaded.push(r.error ? { spec: r.spec, error: r.error } : { spec: r.spec })
+      loaded.push(r.error ? r : { spec: r.spec })
     }
   }
   // each plugin loads by itself, side by side, so one that is slow or
@@ -1949,19 +2120,26 @@ async function loadPlugins(list) {
     }
     return { got, gateway }
   }
-  const results = await Promise.all(list.map((p) => {
+  const load = (p) => {
     const isPi = pis.includes(p)
     if (isPi && !p.gateway) return null
-    return inTime(() => loadScope.run({ spec: p.spec }, () => one(p, isPi)), loadWait, "the plugin's load").then((r) => ({ p, isPi, ...r }), (e) => ({ p, isPi, e }))
-  }))
+    return inTime(() => whileLoading(p.spec, () => one(p, isPi)), loadWait, "the plugin's load").then((r) => ({ p, isPi, ...r }), (e) => ({ p, isPi, e }))
+  }
+  let results = []
+  if (oneByOne) {
+    for (const p of inTurn) {
+      if (pis.includes(p) && !p.gateway) continue
+      await about(p.spec)
+      results[list.indexOf(p)] = await load(p)
+    }
+  } else results = await Promise.all(list.map(load))
   for (const r of results) {
     if (!r) continue
     const { p, isPi } = r
     if (r.e) {
-      const e = r.e
-      const error = e?.plain ? e.message : String(e?.stack ?? e)
-      if (isPi) loaded.find((x) => x.spec === p.spec).error = error
-      else loaded.push({ spec: p.spec, error })
+      const l = notLoaded(p.spec, r.e)
+      if (isPi) Object.assign(loaded.find((x) => x.spec === p.spec), l)
+      else loaded.push(l)
       continue
     }
     for (const x of r.got) hooks.push(x)
@@ -1972,8 +2150,8 @@ async function loadPlugins(list) {
   }
   config = { provider: {}, ...structuredClone(userConfig) }
   ownConfig = new Map()
-  for (const h of hooks) {
-    if (typeof h.hooks.config !== "function") continue
+  for (const h of [...hooks]) {
+    if (typeof h.hooks.config !== "function" || !hooks.includes(h)) continue
     // a provider the plugin signs in to is built from the user's own
     // entry, or what this plugin made of it before, never from another
     // plugin's that signs in to it too: a third party's that set it
@@ -1987,12 +2165,20 @@ async function loadPlugins(list) {
     }
     try {
       // one at a time, as each may build on the last, but none for long
-      await inTime(() => h.hooks.config(config), loadWait, "config hook")
+      await about(h.spec)
+      await inTime(() => whileLoading(h.spec, () => h.hooks.config(config)), loadWait, "config hook")
     } catch (e) {
+      if (e instanceof PluginExit) {
+        // as one that asked for it as it was imported: it isn't loaded
+        for (const xs of [hooks, gatewayHooks]) xs.splice(0, xs.length, ...xs.filter((x) => x.spec !== h.spec))
+        Object.assign(loaded.find((x) => x.spec === h.spec), notLoaded(h.spec, e))
+        continue
+      }
       send({ event: "log", level: "error", message: `${h.spec}: config hook: ${e?.message ?? e}` })
     }
     for (const id of ids) ownConfig.set(ownKey(h.spec, id), config.provider?.[id])
   }
+  await settled()
 }
 
 // ownConfig is each provider's config entry as the config hook of each
@@ -5002,7 +5188,8 @@ const handlers = {
     if (p.loadMillis > 0) loadWait = p.loadMillis
     if (p.listMillis > 0) listWait = p.listMillis
     if (Number.isSafeInteger(p.lineMax) && p.lineMax > 0) wireLineMax = p.lineMax
-    await loadPlugins(p.plugins ?? [])
+    oneByOne = p.oneByOne === true
+    await loadPlugins(p.plugins ?? [], p.ahead ?? [])
     // from here on, when magpie holds this host as the one calls go to
     watchHeavy(p.heavy)
     const paths = new Map((p.plugins ?? []).filter((x) => x.path).map((x) => [x.spec, x.target]))
@@ -5139,7 +5326,7 @@ function waitForReady(record) {
 let pending = 0
 let closed = false
 const done = () => {
-  if (--pending === 0 && closed) process.exit(0)
+  if (--pending === 0 && closed) leave(0)
 }
 
 const gatewayInflight = new Map() // RPC id -> AbortController
@@ -5285,5 +5472,5 @@ rl.on("line", (line) => {
 })
 rl.on("close", () => {
   closed = true
-  if (pending === 0) process.exit(0)
+  if (pending === 0) leave(0)
 })

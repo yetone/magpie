@@ -925,12 +925,49 @@ exit the host with status 1 and break every plugin provider (#7868, #10291).
 `host.js` catches `unhandledRejection` and `uncaughtException` (tagging work
 started inside a plugin's load with `loadScope`), logs the stack with the
 plugin spec to stderr and the event log, and keeps the host alive for all
-other plugins. If the host still exits unexpectedly (for example via
-`process.exit` or a native crash), `host.go` retains a bounded tail of its
-recent stderr (`stderrTail`, waited on for at most 200 ms after exit so a
-grandchild holding stderr cannot stall reaping) and includes it in `quitErr`.
-Tests: `TestHostSurvivesPluginUnhandledRejectionAndUncaughtException`,
+other plugins. If the host still exits unexpectedly, `host.go` retains a
+bounded tail of its recent stderr (`stderrTail`, waited on for at most 200 ms
+after exit so a grandchild holding stderr cannot stall reaping) and includes it
+in `quitErr`. Tests:
+`TestHostSurvivesPluginUnhandledRejectionAndUncaughtException`,
 `TestHostQuitIncludesStderrTail`.
+
+A plugin that asks for the process to end no longer ends it (meetingzw on X:
+npm's `orca`, a command and no plugin, calls `process.exit(1)` as it is
+imported, and no plugin started). `host.js` guards `process.exit`,
+`reallyExit`, `abort`, `execve` and a `kill` of its own process: each throws a
+`PluginExit` where it was called (`refuse`), so the code after it doesn't run.
+While the plugin loads, that is its load's error, whatever its own code catches
+(`whileLoading`), with the call in `Loaded.Ended`; later, only that call
+fails. A plugin that goes on asking (`REFUSED_MAX`) does end the host, which
+leaves by `leave` as it does for its own ends. Tests:
+`TestPluginExitEndsOnlyItself`, `TestPluginExitAfterItLoaded`,
+`TestPluginExitForever`.
+
+What no guard stops, a native module's crash or a signal from a program the
+plugin runs, still ends the host. When it dies once the loads have begun (its
+`loading` events, `loadDeath`), `startWithout` starts it again with the plugins
+loaded one at a time, the one it died in first the next time, and leaves that
+one out only when the host dies in its load again. The others start, and its
+row has the error with `Loaded.Crashed`. A search its caller has no time left
+for goes on with the next start (`suspects`). The plugin left out is kept in `plugin-left-out.json`,
+so a restart of the host or of magpie neither runs the crash again nor searches
+for it. The plugin is loaded again once its files, its version or Bun change
+(`leftOutKey`), or the user switches it off and on, updates it or adds it again
+(`letIn`, `keepLeftOut`). `plugins.json` isn't changed. Tests:
+`TestPluginThatCrashesTheHostIsLeftOut`,
+`TestPluginLeftOutStaysOutAcrossRestarts`, `TestPluginLeftOutIsTriedAgain`,
+`TestPluginLeftOutLoadsItsNewVersion`, `TestPluginHostDeathOnceLeavesNoneOut`,
+`TestPluginCrashSearchGoesOn` and, for both rows on Plugins › Installed,
+`tests/plugin-ended-row.test.cjs`. The words of a row that didn't
+load, in the page's language, are in `pluginended.js`, imported when a row has
+an error, apart from the core's scripts and their budget.
+
+`Add` refuses a package that is surely a command and no plugin (`notPlugin`):
+one that names no file to load, or whose `main` is a command's own file that
+exports nothing (`commandAlone`). Anything less certain is added, and the guard
+above holds it. Tests: `TestCommandOnlyPackageIsNoPlugin`,
+`TestCommandAsMainIsNoPlugin`, `TestCommandBesidePluginIsKept`.
 
 ## Native Responses compaction
 

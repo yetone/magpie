@@ -71,49 +71,42 @@ export async function BadPlugin() {
 	}
 }
 
-// If the plugin host still exits unexpectedly (e.g. a plugin calling
-// process.exit(1)), quitErr surfaces the recent stderr lines instead of bare
+// dieJS ends the host the way a native module's crash does: nothing in
+// host.js sees it coming.
+const dieJS = `Bun.spawnSync(process.platform === "win32" ? ["taskkill", "/F", "/PID", String(process.pid)] : ["kill", "-9", String(process.pid)])`
+
+// When the plugin host still dies as a plugin loads (a native module's
+// crash), the plugin's error has the recent stderr lines instead of bare
 // "the plugin host quit: exit status 1" (#10291).
 func TestHostQuitIncludesStderrTail(t *testing.T) {
 	sandbox(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-
-	exitDir := filepath.Join(t.TempDir(), "exit-plugin")
-	if err := os.MkdirAll(exitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(exitDir, "package.json"), []byte(`{"name":"exit-plugin","type":"module","main":"./index.js"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(exitDir, "index.js"), []byte(`
+	dir := exitPlugin(t, "exit-plugin", `
 console.error("fatal-plugin-clue-10291: cannot initialize native binding")
-process.exit(1)
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
+`+dieJS+`
+`)
 	// Write directly to plugins.json so Add's own check doesn't short-circuit
 	// before we test the host startup failure path.
-	if err := save(List{Plugins: []Entry{{Spec: exitDir}}}); err != nil {
+	if err := save(List{Plugins: []Entry{{Spec: dir}}}); err != nil {
 		t.Fatal(err)
 	}
 	Restart()
 
-	_, err := Providers(ctx)
-	if err == nil {
-		t.Fatal("Providers succeeded despite plugin calling process.exit(1)")
+	ls, err := Plugins(ctx)
+	if err != nil || len(ls) != 1 {
+		t.Fatalf("Plugins = %+v, %v", ls, err)
 	}
-	if !strings.Contains(err.Error(), "the plugin host quit") {
-		t.Fatalf("err = %q, want 'the plugin host quit'", err)
+	if !strings.Contains(ls[0].Error, "the plugin host quit") {
+		t.Fatalf("error = %q, want 'the plugin host quit'", ls[0].Error)
 	}
-	if !strings.Contains(err.Error(), "fatal-plugin-clue-10291") {
-		t.Fatalf("err = %q, want stderr diagnostic clue included", err)
+	if !strings.Contains(ls[0].Error, "fatal-plugin-clue-10291") {
+		t.Fatalf("error = %q, want stderr diagnostic clue included", ls[0].Error)
 	}
 }
 
 // TestLateCallSaysWhyTheHostQuit: a call that reaches a host only after its
-// child quit (a plugin that exits while it loads, before init is admitted)
+// child quit (one that crashes while a plugin loads, before init is admitted)
 // is told why it quit, stderr's tail and all, not just that it is gone.
 // TestHostQuitIncludesStderrTail met this order now and then.
 func TestLateCallSaysWhyTheHostQuit(t *testing.T) {
