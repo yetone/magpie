@@ -68,9 +68,11 @@ func (v *fixedVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	stream := gjson.GetBytes(b, "stream").Bool()
+	stream := gjson.GetBytes(b, "stream").Bool() || strings.Contains(r.URL.Path, ":stream")
 	w.Header().Set("Content-Type", map[bool]string{true: "text/event-stream", false: "application/json"}[stream])
 	switch {
+	case strings.Contains(r.URL.Path, "enerateContent"):
+		geminiHello(w, stream)
 	case strings.HasSuffix(r.URL.Path, "/messages") && stream:
 		io.WriteString(w, sse(
 			"event: message_start\n"+`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"`+model+`","content":[],"usage":{"input_tokens":1,"output_tokens":0}}}`,
@@ -138,6 +140,8 @@ func fixedRelay(t *testing.T, proto provider.Protocol, v *fixedVendor, models ..
 		p.Responses = up.URL + "/v1"
 	case provider.Anthropic:
 		p.Anthropic = up.URL
+	case provider.Gemini:
+		p.Gemini = up.URL + "/v1beta"
 	}
 	if err := provider.Save(p); err != nil {
 		t.Fatal(err)
@@ -159,11 +163,11 @@ func fixedAsk(path, model, sampling string) string {
 
 // heliar126 on X: Kimi K3.2 Flash takes temperature at one value and an
 // agent's own failed every request. Behind a relay nothing says so before
-// the refusal does, so the request is asked again without the field it
-// names, on every API the relay speaks and the client does, before the
-// client hears anything, and the next one goes without from the start. The
-// relay's other model, which takes them, keeps both.
-func TestFixedSamplingAskedAgainWithout(t *testing.T) {
+// the refusal does, so the request is asked again at the value it names
+// (only_sampling.go), on every API the relay speaks and the client does,
+// before the client hears anything, and the next one says it from the
+// start. The relay's other model, which takes them, keeps both.
+func TestFixedSamplingAskedAgain(t *testing.T) {
 	for _, words := range []struct {
 		name   string
 		refuse func(field, value string) string
@@ -180,20 +184,20 @@ func TestFixedSamplingAskedAgainWithout(t *testing.T) {
 							t.Fatalf("%s: %d %s", model, code, reply)
 						}
 					}
-					taken, first := "temperature=0.3 top_p=0.8", "temperature=0.3 top_p=0.8 | top_p=0.8 | -"
+					taken, first := "temperature=0.3 top_p=0.8", "temperature=0.3 top_p=0.8 | temperature=1 top_p=0.8 | temperature=1 top_p=0.95"
+					then := "temperature=1 top_p=0.95"
 					if proto == provider.Anthropic && path != "/v1/messages" {
 						// a request translated to Messages names one of the
-						// two, as Claude wants: top_p once temperature is
-						// turned away
-						taken, first = "temperature=0.3", "temperature=0.3 | top_p=0.8 | -"
+						// two, as Claude wants
+						taken, first, then = "temperature=0.3", "temperature=0.3 | temperature=1", "temperature=1"
 					}
 					ask("kimi-k3.2-flash")
 					if got := v.tookSampling(); got != first {
 						t.Errorf("first request sent %q, want %q", got, first)
 					}
 					ask("kimi-k3.2-flash")
-					if got := v.tookSampling(); got != "-" {
-						t.Errorf("second request sent %q, want once, without either", got)
+					if got := v.tookSampling(); got != then {
+						t.Errorf("second request sent %q, want %q", got, then)
 					}
 					ask("glm-5.3")
 					if got := v.tookSampling(); got != taken {
@@ -205,9 +209,11 @@ func TestFixedSamplingAskedAgainWithout(t *testing.T) {
 	}
 }
 
-// Only what is refused goes: the fields a server takes are sent as they
-// came, in the first try after the refusal and from then on.
-func TestFixedSamplingDropsOnlyTheFieldRefused(t *testing.T) {
+// Only what is refused changes: the fields a server takes are sent as they
+// came, in the first try after the refusal and from then on. The refused
+// one goes at the value named, or is left out when no server takes it at
+// that (a top_p or top_k of 0).
+func TestFixedSamplingChangesOnlyTheFieldRefused(t *testing.T) {
 	values := map[string]string{"temperature": "0.3", "top_p": "0.8", "top_k": "20", "presence_penalty": "0.5", "frequency_penalty": "0.4"}
 	for _, proto := range []provider.Protocol{provider.Chat, provider.Responses, provider.Anthropic} {
 		for _, field := range samplingNames {
@@ -218,8 +224,11 @@ func TestFixedSamplingDropsOnlyTheFieldRefused(t *testing.T) {
 				for _, f := range samplingNames {
 					members = append(members, `"`+f+`":`+values[f])
 					all = append(all, f+"="+values[f])
-					if f != field {
+					switch {
+					case f != field:
 						kept = append(kept, f+"="+values[f])
+					case f != "top_p" && f != "top_k":
+						kept = append(kept, f+"=0")
 					}
 				}
 				path := map[provider.Protocol]string{provider.Chat: "/v1/chat/completions", provider.Responses: "/v1/responses", provider.Anthropic: "/v1/messages"}[proto]
@@ -289,7 +298,7 @@ func TestFixedSamplingBesideThinkingRefused(t *testing.T) {
 				return ""
 			}
 			fixed := func(b []byte) string {
-				if gjson.GetBytes(b, "temperature").Exists() && gjson.GetBytes(b, "thinking.type").String() != "enabled" {
+				if at := gjson.GetBytes(b, "temperature"); at.Exists() && at.Num != 1 && gjson.GetBytes(b, "thinking.type").String() != "enabled" {
 					return moonshotFixed("temperature", "1")
 				}
 				return ""
@@ -311,8 +320,9 @@ func TestFixedSamplingBesideThinkingRefused(t *testing.T) {
 			if code, reply := sampledAsk(t, s, "/v1/messages", off); code != 200 {
 				t.Fatalf("%d %s", code, reply)
 			}
-			if got := v.took(); len(got) != 3 || gjson.Get(got[2], "temperature").Exists() || gjson.Get(got[2], "thinking.type").String() == "disabled" {
-				t.Errorf("sent %q, want the two refusals and once more without either", got)
+			got := v.took()
+			if last := got[len(got)-1]; len(got) > 4 || gjson.Get(last, "temperature").Raw != "1" || gjson.Get(last, "thinking.type").String() == "disabled" {
+				t.Errorf("sent %q, want what each refusal asks", got)
 			}
 			on := fixedAsk("/v1/messages", "relay/kimi-k3.2-flash", `"temperature":0.3,"thinking":{"type":"enabled","budget_tokens":2000}`)
 			if code, reply := sampledAsk(t, s, "/v1/messages", on); code != 200 {
@@ -375,12 +385,12 @@ func TestListedFixedSamplingOnMessages(t *testing.T) {
 }
 
 // magpie's own requests go the same way: the routing classifier's
-// temperature 0 to a relay's Kimi is refused once, and left out of the
-// next.
+// temperature 0 to a relay's Kimi is refused once, and the next goes at
+// the value it takes.
 func TestOwnSamplingFixedAskedAgain(t *testing.T) {
 	v := &fixedVendor{refuse: moonshotFixed, fixed: map[string][][2]string{"kimi-k3.2-flash": {{"temperature", "1"}}}}
 	s := fixedRelay(t, provider.Chat, v, "kimi-k3.2-flash")
-	for _, want := range []string{"temperature=0 | -", "-"} {
+	for _, want := range []string{"temperature=0 | temperature=1", "temperature=1"} {
 		got, err := s.askClassifier("relay/kimi-k3.2-flash", []string{"code", "chat"}, before{}, false, "hi")
 		if err != nil || got.Intent != "code" {
 			t.Fatalf("%+v %v", got, err)
@@ -391,16 +401,16 @@ func TestOwnSamplingFixedAskedAgain(t *testing.T) {
 	}
 }
 
-// A plugin's model whose vendor fixes temperature is asked again without
-// it, and its other model keeps it.
+// A plugin's model whose vendor fixes temperature is asked again at its
+// value, and its other model keeps the client's.
 func TestPluginFixedSamplingAskedAgain(t *testing.T) {
 	t.Setenv("FAKE_OFF", "1")
 	v := &fixedVendor{t: t, refuse: moonshotFixed, fixed: map[string][][2]string{"fake-1": {{"temperature", "1"}}}}
 	pid := besideFake(t, "opencode-zen-free", v)
 	s := New()
 	for _, c := range []struct{ path, model, want string }{
-		{"/v1/chat/completions", "fake-1", "temperature=0.3 | -"},
-		{"/v1/messages", "fake-1", "-"},
+		{"/v1/chat/completions", "fake-1", "temperature=0.3 | temperature=1"},
+		{"/v1/messages", "fake-1", "temperature=1"},
 		{"/v1/chat/completions", "fake-on", "temperature=0.3"},
 	} {
 		v.took()

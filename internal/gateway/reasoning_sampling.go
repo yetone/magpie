@@ -143,10 +143,12 @@ var onlyDefaultSampling = lazyre.New(`(?i)\\?['"\x60](temperature|top_p|top_k|pr
 // value it takes: Moonshot's "invalid temperature: only 1 is allowed for
 // this model" and Volcengine Ark's "`temperature` only 1 is allowed for
 // this model" (#4495), which a relay in front of either passes on
-// (heliar126 on X, Kimi K3.2 Flash). Left out, the server fills that value
-// in. A range or a list of values ("only 0 to 1 is allowed") is a value's
-// refusal, and goes back to the client as it came (#9114).
-var fixedSampling = lazyre.New(`(?i)(?:^|[^\w.-])(temperature|top_p|top_k|presence_penalty|frequency_penalty)\\?['"\x60]?\s*:?\s+only -?\d+(?:\.\d+)? is allowed\b`)
+// (heliar126 on X, Kimi K3.2 Flash). It is asked again at that value first
+// (onlySampling), and without the field when that is refused too: left out,
+// most servers fill the value in. A range or a list of values ("only 0 to 1
+// is allowed") is a value's refusal, and goes back to the client as it came
+// (#9114).
+var fixedSampling = lazyre.New(`(?i)(?:^|[^\w.-])(temperature|top_?p|top_?k|presence_?penalty|frequency_?penalty)\\?['"\x60]?\s*:?\s+only (-?(?:0|[1-9]\d*)(?:\.\d+)?) is allowed\b`)
 
 // fixedRefused lists the sampling fields body carries that msg says the
 // model takes at one value alone: its default (onlyDefaultSampling), one
