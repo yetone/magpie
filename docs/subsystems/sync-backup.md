@@ -16,7 +16,15 @@ clone a working tree or synchronize arbitrary files.
   blob SHA. S3's conditions (`If-Match`, `If-None-Match`) go outside the
   SigV4 signature ([`unsigned`](../../internal/davsync/s3.go)): a server that
   reads one back otherwise than it arrived refused the signed request with
-  403 SignatureDoesNotMatch once a sync had an ETag to ask with. [`github.go`](../../internal/davsync/github.go)
+  403 SignatureDoesNotMatch once a sync had an ETag to ask with.
+  `Config.UserAgent` ([`useragent.go`](../../internal/davsync/useragent.go),
+  zxg1350480 on X, #11241) names an app to an S3 or WebDAV server that takes
+  a key only from the app it was made for. It is set in the transport, under
+  the signing, so every request of the remote has it (the archive's and
+  usage's too, through `SyncBucket` and the same remote) and S3's signature
+  doesn't cover it; empty leaves each request as Go sends it. A 401 or 403
+  from a `cstcloud.cn` host with none set says so (`appBound`), except for
+  an S3 code that names the fault itself. [`github.go`](../../internal/davsync/github.go)
   interprets `github://owner/repo[/prefix]`, with `Config.Branch` selecting a
   branch or using the repository's default.
 - [`azblob.go`](../../internal/davsync/azblob.go) keeps it in an Azure Blob

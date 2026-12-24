@@ -2647,6 +2647,17 @@ works as follows, in English and Chinese:
 - Edit opens the form with S3 picked, marked "S3 · on", and the fields as
   saved. The secret field is empty, with "saved" as its placeholder.
 
+`sync-user-agent.test.cjs` checks the User-Agent of S3 and WebDAV sync, for
+a server that takes a key only from the app it was made for (zxg1350480 on
+X, #11241). It is under Advanced, folded while there is none, and an empty
+one posts no field. A server's refusal and a value with a control character
+are said in the page's language, the sentences read from
+`internal/davsync/useragent.go`. One typed is posted, shown with Advanced
+open when the form is opened again, and posted empty when taken away. Each
+kind has its own, the other kinds none, and a pasted setup fills it in. All
+six languages at 390, 420 and 980px, Chromium and WebKit, nothing wider than
+the window or cut off. The API is faked.
+
 `github-sync.test.cjs` checks that Settings offers GitHub beside WebDAV and
 S3 in English, Chinese, Traditional Chinese, Japanese and German at 900px and 440px. It verifies
 the owner/repo, optional folder and branch, separate GitHub token, passphrase

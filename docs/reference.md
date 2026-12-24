@@ -5396,6 +5396,12 @@ For S3:
 - `region` defaults to `us-east-1`, or to `auto` on R2.
 - `path-style=yes` puts the bucket in the path, which MinIO and most servers
   you run yourself need.
+- `user-agent=` is an app's name, for a server that takes a key only from the
+  app it was made for, and answers 401 AccessDenied to any other:
+  `user-agent=rclone/v1.71.0` on 中科院数据胶囊 (`s3.cstcloud.cn`) with a key
+  made for Rclone. WebDAV sync has it too, for an app's password
+  (`user-agent=Zotero/8.0`). In Settings it is **User-Agent**, under
+  **Advanced** in the sync form. `user-agent=` alone takes it away.
 - The secret is asked for and saved like the WebDAV password. It is used only
   with the endpoint and access key it was given for.
 - The bucket must already exist.

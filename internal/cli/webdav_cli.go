@@ -23,13 +23,13 @@ import (
 
 const webdavUsage = `usage:
   magpie webdav                           whether sync is on, where to, and how the last sync went
-  magpie webdav on <address> [user=…] [keys=no] [agents=no] [library=no]
+  magpie webdav on <address> [user=…] [user-agent=…] [keys=no] [agents=no] [library=no]
                                           keep providers, settings, profiles, agents' models and the library
                                           the same on every computer through a WebDAV folder (a folder named
                                           magpie is made in it), and sync at once; asks for the password
                                           (with a user) and the passphrase
-  magpie webdav set k=v…                  change it: address, user, providers, settings, profiles, keys, agents,
-                                          library, skills, mcp, memory, usage, sign-ins, agent-settings,
+  magpie webdav set k=v…                  change it: address, user, user-agent, providers, settings, profiles, keys,
+                                          agents, library, skills, mcp, memory, usage, sign-ins, agent-settings,
                                           provider-settings-here (yes|no); password= and passphrase= ask for a new one
   magpie webdav now                       sync now (the gateway also syncs by itself while it runs: see auto)
   magpie webdav preview                   what syncing now would change, here and on the server; nothing is changed
@@ -56,6 +56,9 @@ const webdavUsage = `usage:
               is only sent to the server and user it was given for: change either and it is asked for
               again; user= alone for a server that asks for no sign-in. An app password where the server
               has them
+  user-agent  the app's name, for a server that takes a password only from the app it was made for
+              (data.cstcloud.cn): user-agent=Zotero/8.0 for one made for Zotero. None is Go's own;
+              user-agent= alone takes it away
   keys        no: providers go without their API keys, and each computer keeps its own
   providers, settings, profiles, agents, library, memory
               no: that part stays as it is on each computer, never brought in nor sent up; e.g.
@@ -103,15 +106,15 @@ const webdavUsage = `usage:
 const s3Usage = `usage:
   magpie s3                               whether sync is on, where to, and how the last sync went
   magpie s3 on s3://<bucket>[/<prefix>] access-key-id=… [endpoint=…] [region=…] [path-style=yes]
-               [keys=no] [agents=no] [library=no]
+               [user-agent=…] [keys=no] [agents=no] [library=no]
                                           keep providers, settings, profiles, agents' models and the library
                                           the same on every computer through an S3-compatible bucket (AWS S3,
                                           Cloudflare R2, Backblaze B2, MinIO, a NAS…), in <prefix>/magpie/,
                                           and sync at once; asks for the secret and the passphrase
   magpie s3 set k=v…                      change it: address, bucket, prefix, endpoint, region, access-key-id,
-                                          path-style, providers, settings, profiles, keys, agents, library, skills, mcp,
-                                          memory, usage, sign-ins, agent-settings, provider-settings-here (yes|no); secret= and
-                                          passphrase= ask for a new one
+                                          path-style, user-agent, providers, settings, profiles, keys, agents, library,
+                                          skills, mcp, memory, usage, sign-ins, agent-settings, provider-settings-here (yes|no);
+                                          secret= and passphrase= ask for a new one
   magpie s3 now                           sync now (the gateway also syncs by itself while it runs: see auto)
   magpie s3 preview                       what syncing now would change, here and on the server; nothing is changed
   magpie s3 undo-sync [anyway]            put back what the last sync brought in, on this computer only
@@ -133,6 +136,9 @@ const s3Usage = `usage:
   region      none is us-east-1, or auto on R2; AWS says which when it is another
   path-style  yes: the bucket in the path (https://host/bucket/…), as MinIO and most servers of your
               own want; no: in the host name (https://bucket.host/…). Always yes for an IP address
+  user-agent  the app's name, for a server that takes a key only from the app it was made for
+              (s3.cstcloud.cn): user-agent=rclone/v1.71.0 for a key made for Rclone. None is Go's
+              own; user-agent= alone takes it away
   passphrase  the same on every computer: the file is sealed with it on this one, and the server only
               ever sees it sealed. Keep it: without it the file can't be opened. Never the secret
   secret      the access key's, asked for, unechoed, never given on the command line. The one saved is
@@ -385,6 +391,26 @@ func driveCmd(args []string) error {
 }
 
 func syncCmd(k syncKind, args []string) error {
+	err := syncRun(k, args)
+	if err == nil {
+		return nil
+	}
+	if how := userAgentHow(err.Error()); how != "" {
+		return fmt.Errorf("%w%s", err, how)
+	}
+	return err
+}
+
+// userAgentHow is the command that sets the app's name, for a sync's error
+// that asks for one; "" for every other.
+func userAgentHow(said string) string {
+	if kind := davsync.AppRefused(said); kind != "" {
+		return " (here: magpie " + kind + " set user-agent=…)"
+	}
+	return ""
+}
+
+func syncRun(k syncKind, args []string) error {
 	if len(args) == 0 || args[0] == "show" {
 		return syncShow(k)
 	}
@@ -554,7 +580,7 @@ func syncSet(k syncKind, args []string, on bool) error {
 		next := davsync.Config{Passphrase: c.Passphrase, Keys: c.Keys, Agents: c.Agents, Library: c.Library, Memory: c.Memory, Usage: c.Usage, SignIns: c.SignIns, SignInsExcept: c.SignInsExcept, SignInsPark: c.SignInsPark, AgentFiles: c.AgentFiles, ProviderSettingsHere: c.ProviderSettingsHere,
 			Providers: c.Providers, Settings: c.Settings, Profiles: c.Profiles}
 		if o, ok := c.Kept(k.name); ok { // its server, as it was kept when sync moved from it
-			next.URL, next.User, next.Endpoint, next.Region, next.PathStyle, next.Branch = o.URL, o.User, o.Endpoint, o.Region, o.PathStyle, o.Branch
+			next.URL, next.User, next.Endpoint, next.Region, next.PathStyle, next.UserAgent, next.Branch = o.URL, o.User, o.Endpoint, o.Region, o.PathStyle, o.UserAgent, o.Branch
 			next.GitName, next.GitEmail = o.GitName, o.GitEmail
 		}
 		c = next
@@ -589,6 +615,8 @@ func syncSet(k syncKind, args []string, on bool) error {
 			c.URL = v
 		case key == "user" && k.cmd == "webdav", key == "access-key-id" && k.cmd == "s3":
 			c.User = v
+		case key == "user-agent" && (k.cmd == "s3" || k.cmd == "webdav"): // none: Go's own again
+			c.UserAgent = v
 		case key == "branch" && k.cmd == "github":
 			c.Branch = v
 		case key == "commit-as" && k.cmd == "github": // "name <email>", or default
@@ -664,7 +692,7 @@ func syncSet(k syncKind, args []string, on bool) error {
 				c.Library = &yes
 			}
 		case k.cmd == "s3":
-			return fmt.Errorf("unknown field %q (address, bucket, prefix, endpoint, region, access-key-id, secret, passphrase, path-style, providers, settings, profiles, keys, agents, library, skills, mcp, memory, usage, sign-ins, sign-ins-except, sign-ins-park, agent-settings, provider-settings-here)", key)
+			return fmt.Errorf("unknown field %q (address, bucket, prefix, endpoint, region, access-key-id, secret, passphrase, path-style, user-agent, providers, settings, profiles, keys, agents, library, skills, mcp, memory, usage, sign-ins, sign-ins-except, sign-ins-park, agent-settings, provider-settings-here)", key)
 		case k.cmd == "azure":
 			return fmt.Errorf("unknown field %q (address, prefix, endpoint, secret, passphrase, providers, settings, profiles, keys, agents, library, skills, mcp, memory, usage, sign-ins, sign-ins-except, sign-ins-park, agent-settings, provider-settings-here)", key)
 		case k.cmd == "drive":
@@ -672,7 +700,7 @@ func syncSet(k syncKind, args []string, on bool) error {
 		case k.cmd == "github":
 			return fmt.Errorf("unknown field %q (address, branch, commit-as, token, passphrase, providers, settings, profiles, keys, agents, library, skills, mcp, memory, usage, sign-ins, sign-ins-except, sign-ins-park, agent-settings, provider-settings-here)", key)
 		default:
-			return fmt.Errorf("unknown field %q (address, user, password, passphrase, providers, settings, profiles, keys, agents, library, skills, mcp, memory, usage, sign-ins, sign-ins-except, sign-ins-park, agent-settings, provider-settings-here)", key)
+			return fmt.Errorf("unknown field %q (address, user, password, passphrase, user-agent, providers, settings, profiles, keys, agents, library, skills, mcp, memory, usage, sign-ins, sign-ins-except, sign-ins-park, agent-settings, provider-settings-here)", key)
 		}
 	}
 	if k.cmd == "drive" { // the account signed in with, and the folder
@@ -914,6 +942,9 @@ func syncShow(k syncKind) error {
 		if v.PathStyle {
 			who = append(who, "path-style")
 		}
+		if v.UserAgent != "" {
+			who = append(who, "User-Agent "+v.UserAgent)
+		}
 		if v.User != "" {
 			who = append(who, "access key "+v.User)
 		}
@@ -949,6 +980,9 @@ func syncShow(k syncKind) error {
 	} else {
 		if v.User != "" {
 			who = append(who, v.User)
+		}
+		if v.UserAgent != "" {
+			who = append(who, "User-Agent "+v.UserAgent)
 		}
 		if v.PasswordSet {
 			who = append(who, "password saved")
@@ -1024,14 +1058,14 @@ func syncShow(k syncKind) error {
 
 	switch {
 	case v.Error != "":
-		fmt.Println("  couldn't sync:", v.Error)
+		fmt.Println("  couldn't sync:", v.Error+userAgentHow(v.Error))
 	case v.Last.IsZero():
 		fmt.Println("  " + muted.Render("not synced yet"))
 	default:
 		fmt.Println(" ", green.Render("✓"), "synced", syncWhen(v.Last))
 	}
 	if v.UsageError != "" {
-		fmt.Println("  couldn't share usage:", v.UsageError)
+		fmt.Println("  couldn't share usage:", v.UsageError+userAgentHow(v.UsageError))
 	}
 	if len(v.SignIn) > 0 {
 		fmt.Println("  synced settings use these, not signed in on this computer (sync carries settings, not sign-ins, unless sign-ins=yes; to use one here: magpie accounts add <id>):", strings.Join(v.SignIn, ", "))

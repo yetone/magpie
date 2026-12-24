@@ -25,6 +25,7 @@ type s3 struct {
 	endpoint    *url.URL // scheme and host, and a path for a server under one
 	bucket, key string
 	pathStyle   bool
+	userAgent   string // Config.UserAgent, "" for Go's own
 	sig         sigv4.Signer
 	client      *http.Client
 	now         func() time.Time
@@ -70,8 +71,14 @@ func newS3(c Config) (*s3, error) {
 	if p := strings.Trim(u.Path, "/"); p != "" {
 		key = p + "/" + key
 	}
-	s := &s3{endpoint: e, bucket: u.Host, key: key, pathStyle: c.PathStyle,
-		sig: sigv4.Signer{ID: strings.TrimSpace(c.User), Secret: c.Password, Region: region, Service: "s3"}, client: syncClient, now: time.Now}
+	ua, err := c.userAgent()
+	if err != nil {
+		return nil, err
+	}
+	client := *syncClient
+	client.Transport = syncTransport(ua)
+	s := &s3{endpoint: e, bucket: u.Host, key: key, pathStyle: c.PathStyle, userAgent: ua,
+		sig: sigv4.Signer{ID: strings.TrimSpace(c.User), Secret: c.Password, Region: region, Service: "s3"}, client: &client, now: time.Now}
 	// a bucket can't go before an address or localhost, nor one with a dot
 	// in it before a certificate for *.host: the bucket goes in the path
 	host := e.Hostname()
@@ -181,6 +188,12 @@ func (e s3Error) String() string {
 	return s
 }
 
+// saysWhy is a refusal whose code names its reason, the key, the signature
+// or the clock, rather than an access denied that may be for any.
+func (e s3Error) saysWhy() bool {
+	return e.Code == "InvalidAccessKeyId" || e.Code == "SignatureDoesNotMatch" || e.Code == "RequestTimeTooSkewed"
+}
+
 // explain says what an answer to reading or writing ("read", "write")
 // meant.
 func (s *s3) explain(op string, e s3Error) error {
@@ -188,6 +201,8 @@ func (s *s3) explain(op string, e s3Error) error {
 	// 503 SlowDown: AWS's, and others', for too many requests
 	case e.Status == http.StatusTooManyRequests || e.Status == http.StatusServiceUnavailable || e.Code == "SlowDown":
 		return &rateLimited{kind: "S3", status: e.Status, after: e.After}
+	case appBound(s.endpoint.Hostname(), s.userAgent, e.Status) && !e.saysWhy():
+		return errKeyApp
 	case e.Code == "InvalidAccessKeyId" || e.Code == "SignatureDoesNotMatch" || e.Status == http.StatusUnauthorized:
 		return fmt.Errorf("the S3 server refused the access key ID or secret (%s)", e)
 	case e.Code == "RequestTimeTooSkewed":

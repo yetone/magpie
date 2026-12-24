@@ -102,6 +102,18 @@ window.davForm = function (v) {
   gdFolder.setAttribute("aria-label", t("Folder in My Drive"));
   const gdFolderL = el("div", "sync-gdrive-folder");
   gdFolderL.append(el("span", "", t("Folder in My Drive")), gdFolder);
+  // the User-Agent an S3 or WebDAV server is sent, for one whose key or app
+  // password works only from the app it was made for (zxg1350480 on X,
+  // #11241). Sent only when there is one, or was before
+  const agentRow = (saved, example) => {
+    const i = input(saved || "", example), l = el("div", "sync-user-agent");
+    i.setAttribute("aria-label", t("User-Agent"));
+    l.append(el("span", "", t("User-Agent")), i);
+    return [l, i];
+  };
+  const [bkAgentL, bkAgent] = agentRow(bk.userAgent, "rclone/v1.71.0");
+  const [davAgentL, davAgent] = agentRow(dav.userAgent, "Zotero/8.0");
+  const agentOf = (i, was) => i.value.trim() || was ? { userAgent: i.value.trim() } : {};
   const gdDraw = (waiting) => {
     const who = gdEmail || gdAccount;
     gdWho.textContent = waiting ? t("Finish signing in in the browser") : who ? t("Signed in as {email}", { email: who }) : t("Not signed in");
@@ -225,8 +237,8 @@ window.davForm = function (v) {
   asDefault.onclick = () => { gitName.value = def.name || ""; gitEmail.value = def.email || ""; defShow(); };
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
-  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] });
-  advIn.append(commitL, commitSay, azKeyL, gdFolderL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
+  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] || !!bk.userAgent || !!dav.userAgent });
+  advIn.append(commitL, commitSay, azKeyL, gdFolderL, bkAgentL, davAgentL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -259,6 +271,8 @@ window.davForm = function (v) {
     for (const x of gdFields) x.hidden = kind !== "drive";
     azKeyL.hidden = kind !== "azure";
     gdFolderL.hidden = kind !== "drive";
+    bkAgentL.hidden = kind !== "s3";
+    davAgentL.hidden = kind !== "webdav";
     commitL.hidden = commitSay.hidden = kind !== "github";
     where.textContent = !active ? ""
       : kind === active ? (other ? t("Syncing here now. The {other} settings are kept, not synced to: pick {other} to see them.", { other }) : t("Syncing here now."))
@@ -296,6 +310,8 @@ window.davForm = function (v) {
       const m = /^s3:\/\/([^/]*)\/?(.*)$/i.exec(s.url);
       bucket.value = m[1]; prefix.value = m[2];
       endpoint.value = s.endpoint || ""; region.value = s.region || ""; keyID.value = s.user || ""; secret.value = s.password || ""; pathStyle.checked = !!s.pathStyle;
+      bkAgent.value = s.userAgent || "";
+      if (bkAgent.value) adv.open = true;
     } else if (kind === "github") {
       const m = /^github:\/\/([^/]+\/[^/]+)\/?(.*)$/i.exec(s.url);
       repo.value = m?.[1] || ""; ghPrefix.value = m?.[2] || ""; branch.value = s.branch || ""; token.value = s.password || "";
@@ -320,7 +336,10 @@ window.davForm = function (v) {
       gdFolder.value = m[2] || "";
       if (gdFolder.value) adv.open = true;
       gdDraw();
-    } else { url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; }
+    } else {
+      url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; davAgent.value = s.userAgent || "";
+      if (davAgent.value) adv.open = true;
+    }
     keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles;
     // left out only when the setup says so: one from before the choice syncs them
     prov.checked = s.providers !== false; sets.checked = s.settings !== false; prof.checked = s.profiles !== false;
@@ -386,8 +405,8 @@ window.davForm = function (v) {
       : kind === "drive"
       ? { url: "gdrive://" + (gdEmail || gdAccount) + (gdDir ? "/" + gdDir : ""), ...(gdEmail ? { googleSignIn: gdSignIn } : {}) }
       : kind === "s3"
-      ? { url: "s3://" + b + (p ? "/" + p : ""), user: keyID.value.trim(), password: secret.value, endpoint: endpoint.value.trim(), region: region.value.trim(), pathStyle: pathStyle.checked }
-      : { url: url.value.trim(), user: user.value.trim(), password: pass.value };
+      ? { url: "s3://" + b + (p ? "/" + p : ""), user: keyID.value.trim(), password: secret.value, endpoint: endpoint.value.trim(), region: region.value.trim(), pathStyle: pathStyle.checked, ...agentOf(bkAgent, bk.userAgent) }
+      : { url: url.value.trim(), user: user.value.trim(), password: pass.value, ...agentOf(davAgent, dav.userAgent) };
     // a part left out is said; one synced only when it was left out before,
     // so a setup from before the choice is saved as it was
     const outs = {};
@@ -417,7 +436,7 @@ window.davForm = function (v) {
       refreshAfterSync();
     } catch (e) {
       save.classList.remove("busy");
-      say(e.message);
+      say(t(e.message));
     }
   };
   return ed;

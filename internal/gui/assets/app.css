@@ -7159,9 +7159,13 @@ html:not(.omarchy) body.linux .lib-subbar { background: var(--card-2); }
 .editor.sync-form .sync-except { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
 .editor.sync-form .sync-except[hidden] { display: none; }
 .sync-except .sync-except-pick { flex: 1 1 auto; max-width: 360px; }
-.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-gdrive) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
-.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-commit-say)[hidden] { display: none; }
-:is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder) input { flex: 1 1 150px; min-width: 0; }
+.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-user-agent, .sync-gdrive) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
+.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-user-agent, .sync-commit-say)[hidden] { display: none; }
+:is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-user-agent) input { flex: 1 1 150px; min-width: 0; }
+/* under Advanced they are named as the ticks around them are, and stand as
+   far from the tick after them as the form's rows from each other */
+.sync-advanced :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-user-agent, .sync-except) > span { font-size: 12px; color: var(--fg-2); }
+.sync-advanced :is(.sync-azure-key, .sync-gdrive-folder, .sync-user-agent) { margin-bottom: 4px; }
 /* Google Drive's account: who is signed in, the button after it */
 .sync-gdrive-who { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .sync-commit-as input[type="email"] { flex-basis: 220px; }

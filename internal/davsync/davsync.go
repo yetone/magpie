@@ -97,6 +97,10 @@ type Config struct {
 	Endpoint  string `json:"endpoint,omitempty"`
 	Region    string `json:"region,omitempty"`
 	PathStyle bool   `json:"pathStyle,omitempty"`
+	// S3 and WebDAV alone: the User-Agent every request goes with, for a
+	// server that takes a key only from the app it was made for
+	// (useragent.go); none is Go's own, as ever
+	UserAgent string `json:"userAgent,omitempty"`
 	// Container is a container's address as the Azure portal gives it,
 	// a SAS token after it or not, which Configure and PreviewWith read
 	// into URL, Endpoint and Password (ParseAzureContainer): never saved.
@@ -228,18 +232,19 @@ type Server struct {
 	Endpoint  string `json:"endpoint,omitempty"`
 	Region    string `json:"region,omitempty"`
 	PathStyle bool   `json:"pathStyle,omitempty"`
+	UserAgent string `json:"userAgent,omitempty"`
 	Branch    string `json:"branch,omitempty"`
 	GitName   string `json:"gitName,omitempty"`
 	GitEmail  string `json:"gitEmail,omitempty"`
 }
 
 func (c Config) where() Server {
-	return Server{URL: c.URL, User: c.User, Password: c.Password, Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, Branch: c.Branch,
+	return Server{URL: c.URL, User: c.User, Password: c.Password, Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, UserAgent: c.UserAgent, Branch: c.Branch,
 		GitName: c.GitName, GitEmail: c.GitEmail}
 }
 
 func (s Server) config() Config {
-	return Config{URL: s.URL, User: s.User, Password: s.Password, Endpoint: s.Endpoint, Region: s.Region, PathStyle: s.PathStyle, Branch: s.Branch,
+	return Config{URL: s.URL, User: s.User, Password: s.Password, Endpoint: s.Endpoint, Region: s.Region, PathStyle: s.PathStyle, UserAgent: s.UserAgent, Branch: s.Branch,
 		GitName: s.GitName, GitEmail: s.GitEmail}
 }
 
@@ -553,6 +558,7 @@ func Configure(c Config) error {
 	}
 	c.URL, c.User = strings.TrimSpace(c.URL), strings.TrimSpace(c.User)
 	c.Endpoint, c.Region = strings.TrimSpace(c.Endpoint), strings.TrimSpace(c.Region)
+	c.UserAgent = strings.Trim(c.UserAgent, " ")
 	c.Branch = strings.TrimSpace(c.Branch)
 	c.GitName, c.GitEmail = strings.TrimSpace(c.GitName), strings.TrimSpace(c.GitEmail)
 	if c.GitName == DefaultCommitName && c.GitEmail == DefaultCommitEmail {
@@ -563,6 +569,9 @@ func Configure(c Config) error {
 			c.Endpoint = ""
 		}
 		c.Region, c.PathStyle = "", false
+		if c.Kind() != "WebDAV" {
+			c.UserAgent = ""
+		}
 	}
 	if c.Azure() { // a SAS token or key, no user; a SAS URL is its token
 		c.User, c.Password = "", azureToken(c.Password)
@@ -814,6 +823,7 @@ type View struct {
 	AccountKey bool   `json:"accountKey,omitempty"`
 	Region     string `json:"region,omitempty"`
 	PathStyle  bool   `json:"pathStyle,omitempty"`
+	UserAgent  string `json:"userAgent,omitempty"`
 	Branch     string `json:"branch,omitempty"`
 	// GitName and GitEmail are who GitHub sync commits as, none for
 	// CommitDefault (Config.GitName)
@@ -900,6 +910,7 @@ type OtherView struct {
 	AccountKey  bool   `json:"accountKey,omitempty"`
 	Region      string `json:"region,omitempty"`
 	PathStyle   bool   `json:"pathStyle,omitempty"`
+	UserAgent   string `json:"userAgent,omitempty"`
 	Branch      string `json:"branch,omitempty"`
 	GitName     string `json:"gitName,omitempty"`
 	GitEmail    string `json:"gitEmail,omitempty"`
@@ -923,7 +934,7 @@ func Status() View {
 		Keys: c.Keys, Agents: c.Agents, Library: c.library(), Memory: c.memoryOn(), Error: st.Error, Notice: st.Notice,
 		Skills: yes(c.Skills), MCP: yes(c.MCP),
 		Providers: c.syncs("providers"), Settings: c.syncs("settings"), Profiles: c.syncs("profiles"),
-		Kind: strings.ToLower(c.Kind()), Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, Branch: c.Branch,
+		Kind: strings.ToLower(c.Kind()), Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, UserAgent: c.UserAgent, Branch: c.Branch,
 		GitName: c.GitName, GitEmail: c.GitEmail, CommitDefault: commitDefault,
 		Auto: int(c.auto() / time.Minute), FollowServer: c.FollowServer, Drive: GDriveAvailable(), Account: GDriveAccount(c.URL)}
 	if st.Key == stateKey(c) {
@@ -967,7 +978,7 @@ func Status() View {
 	v.Container, v.AccountKey = c.azureView()
 	if o := c.Other; o != nil {
 		v.Other = &OtherView{Kind: strings.ToLower(o.config().Kind()), URL: o.URL, User: o.User, PasswordSet: o.Password != "",
-			Endpoint: o.Endpoint, Region: o.Region, PathStyle: o.PathStyle, Branch: o.Branch, GitName: o.GitName, GitEmail: o.GitEmail}
+			Endpoint: o.Endpoint, Region: o.Region, PathStyle: o.PathStyle, UserAgent: o.UserAgent, Branch: o.Branch, GitName: o.GitName, GitEmail: o.GitEmail}
 		v.Other.Container, v.Other.AccountKey = o.config().azureView()
 	}
 	for kind, s := range c.Servers {
@@ -975,7 +986,7 @@ func Status() View {
 			v.Servers = map[string]OtherView{}
 		}
 		ov := OtherView{Kind: kind, URL: s.URL, User: s.User, PasswordSet: s.Password != "",
-			Endpoint: s.Endpoint, Region: s.Region, PathStyle: s.PathStyle, Branch: s.Branch, GitName: s.GitName, GitEmail: s.GitEmail}
+			Endpoint: s.Endpoint, Region: s.Region, PathStyle: s.PathStyle, UserAgent: s.UserAgent, Branch: s.Branch, GitName: s.GitName, GitEmail: s.GitEmail}
 		ov.Container, ov.AccountKey = s.config().azureView()
 		v.Servers[kind] = ov
 	}

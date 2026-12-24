@@ -17,7 +17,7 @@ import (
 func TestSetupTextOpensWithItsPassphrase(t *testing.T) {
 	for _, c := range []Config{
 		{URL: "https://dav.jianguoyun.com/dav/", User: "me@example.com", Password: "dav-app-password-9z", Passphrase: "correct horse", Keys: true, Agents: true, Usage: true},
-		{URL: "s3://bucket/team", User: "AKIAEXAMPLE", Password: "s3-secret-Qx7", Passphrase: "correct horse", Endpoint: "https://acc.r2.cloudflarestorage.com", Region: "auto", PathStyle: true, Library: new(bool), SignIns: true},
+		{URL: "s3://bucket/team", User: "AKIAEXAMPLE", Password: "s3-secret-Qx7", Passphrase: "correct horse", Endpoint: "https://acc.r2.cloudflarestorage.com", Region: "auto", PathStyle: true, UserAgent: "rclone/v1.71.0", Library: new(bool), SignIns: true},
 		{URL: "github://me/backup/magpie", Password: "github_pat_11ABCDEF", Passphrase: "correct horse", Branch: "sync", Memory: new(bool)},
 	} {
 		newComputer(t).use(t)
@@ -49,7 +49,7 @@ func TestSetupTextOpensWithItsPassphrase(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := Setup{URL: c.URL, User: c.User, Password: c.Password, Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle,
+		want := Setup{URL: c.URL, User: c.User, Password: c.Password, Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, UserAgent: c.UserAgent,
 			Branch: c.Branch, Keys: c.Keys, Agents: c.Agents, Library: c.library(), Memory: c.memoryOn(), Usage: c.Usage, SignIns: c.SignIns}
 		if s != want {
 			t.Fatalf("opened %+v, want %+v", s, want)
