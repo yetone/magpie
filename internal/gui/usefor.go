@@ -5,17 +5,20 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/settings"
 )
 
 // What the user does with magpie (the onboarding sheet, usefor.js):
-// each pick adds the sidebar pages it needs, and the pages no pick needs
-// wait under the sidebar's More. Agents, Providers, Plugins and Settings
-// always show. A pick changes which pages show and nothing else: the
-// built-ins' switches (plugins.yml) are never touched. A page whose
-// built-in is in use (pluginrt's InUse) when the user picks goes where the
-// picks say: leaving it out is the user's call, and it is a click away
-// under More. One that comes into use after the pick comes back by itself.
+// each pick adds the pages it needs, and the pages no pick needs wait
+// under More features: at the sidebar's foot, at the end of the header's
+// tabs, in a phone's More. Agents, Providers, Plugins and Settings always
+// show. A pick changes which pages show and nothing else: the built-ins'
+// switches (plugins.yml) are never touched. A page whose built-in is in
+// use (pluginrt's InUse) when the user picks goes where the picks say:
+// leaving it out is the user's call, and it is a click away under More.
+// One that comes into use after the pick comes back by itself, and one
+// whose built-in the user turns on comes back with it (ShowBuiltinPages).
 
 // useForGoals are the picks, by id, and the pages each adds; "sub" (a
 // subscription already paid for) adds none, only a step to Get started
@@ -35,8 +38,8 @@ const useForAll = "all"
 // useForPages are the pages a pick can leave out, in the sidebar's order
 var useForPages = []string{"sessions", "library", "artifacts", "routing", "groups", "gateway", "usage", "masking"}
 
-// useForKeeps are the pages a built-in in use keeps in the sidebar, by
-// the built-in's id: what the user made with it is seen and changed there
+// useForKeeps are the pages a built-in in use keeps showing, by the
+// built-in's id: what the user made with it is seen and changed there
 var useForKeeps = map[string][]string{
 	"library":  {"library", "artifacts"},
 	"sessions": {"sessions"},
@@ -48,7 +51,7 @@ var useForKeeps = map[string][]string{
 	"rotation": {"usage"},
 }
 
-// useForHidden says which pages the sidebar leaves out, and back, the
+// useForHidden says which pages the window leaves out, and back, the
 // pages the picks leave out that show because they came into use after
 // the pick and the user hasn't been told yet (the window says so once,
 // and keeps them, through /api/usefor/show). Pages in use at the pick
@@ -101,6 +104,73 @@ func useForPick(s *settings.Settings, goals []string, list []builtinJSON) {
 	_, s.UseForLeft = useForHidden(*s, list)
 }
 
+// useForShow keeps pages showing whatever the picks leave out
+func useForShow(s *settings.Settings, pages []string) {
+	for _, p := range pages {
+		if !slices.Contains(s.UseForShown, p) {
+			s.UseForShown = append(s.UseForShown, p)
+		}
+		s.UseForLeft = slices.DeleteFunc(s.UseForLeft, func(l string) bool { return l == p })
+	}
+}
+
+// builtinPages are the pages a pick can leave out that a built-in is used
+// on: its own, or the one it opens (key limits' is Gateway's), and what it
+// keeps showing in use (routing groups are seen on both Routing's and
+// their own). One used on a page that always shows (warm-ups, on
+// Providers) has none, whatever it keeps.
+func builtinPages(m pluginrt.Manifest) []string {
+	var own []string
+	for _, p := range m.Parts {
+		if p.Slot == "nav.page" {
+			own = append(own, p.Key)
+		}
+	}
+	own = append(own, m.Opens)
+	own = slices.DeleteFunc(own, func(p string) bool { return !slices.Contains(useForPages, p) })
+	if len(own) == 0 {
+		return nil
+	}
+	var out []string
+	for _, p := range useForPages {
+		if slices.Contains(own, p) || slices.Contains(useForKeeps[m.ID], p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// ShowBuiltinPages keeps the pages of the built-ins the user turned on
+// (ids), in the window or with `magpie plugin`: the picks left them out
+// earlier, and a switch just turned on whose page isn't there reads as
+// broken (chaine_ye on X: 打开了路由组、路由，界面上没有路由页). A page the
+// reader hid in Settings › Sidebar pages is this window's own and stays
+// hidden, and turning one off changes nothing here.
+func ShowBuiltinPages(ids ...string) error {
+	var pages []string
+	for _, m := range pluginrt.Registered() {
+		if slices.Contains(ids, m.ID) {
+			pages = append(pages, builtinPages(m)...)
+		}
+	}
+	if len(pages) == 0 {
+		return nil
+	}
+	s, err := settings.LoadChecked()
+	if err != nil {
+		return err
+	}
+	if !s.UseForChosen || slices.Contains(s.UseFor, useForAll) {
+		return nil // nothing is left out
+	}
+	n, left := len(s.UseForShown), len(s.UseForLeft)
+	useForShow(&s, pages)
+	if len(s.UseForShown) == n && len(s.UseForLeft) == left {
+		return nil
+	}
+	return settings.Save(s)
+}
+
 func useForRoutes(mux *http.ServeMux) {
 	// the picks, from the sheet: what shows now, the pages brought back
 	// before started again
@@ -134,8 +204,8 @@ func useForRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// a page kept in the sidebar after the pick left it out: opened from
-	// More and kept, or come back by itself once in use
+	// a page kept after the pick left it out: opened from More features,
+	// or come back by itself once in use
 	mux.HandleFunc("POST /api/usefor/show", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Pages []string `json:"pages"`
@@ -154,11 +224,8 @@ func useForRoutes(mux *http.ServeMux) {
 				http.Error(rw, "no such page: "+p, http.StatusBadRequest)
 				return
 			}
-			if !slices.Contains(s.UseForShown, p) {
-				s.UseForShown = append(s.UseForShown, p)
-			}
-			s.UseForLeft = slices.DeleteFunc(s.UseForLeft, func(l string) bool { return l == p })
 		}
+		useForShow(&s, in.Pages)
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return

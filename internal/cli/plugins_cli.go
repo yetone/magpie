@@ -18,7 +18,6 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/plugin"
-	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"golang.org/x/term"
@@ -207,11 +206,7 @@ func pluginCmd(args []string) error {
 		if len(rest) != 1 {
 			return errors.New(pluginUsage)
 		}
-		if err := pluginrt.SetPreset(rest[0]); err != nil {
-			return err
-		}
-		fmt.Println(green.Render("✓"), "built-in plugins start from", rest[0])
-		return builtinCmd(nil)
+		return presetCmd(rest[0])
 	case "registry":
 		if len(rest) > 1 {
 			return errors.New(pluginUsage)

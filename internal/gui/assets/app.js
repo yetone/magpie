@@ -75,11 +75,10 @@ const gatewayHides = (v) => gatewayMode && gatewayWhy !== "no-agents" && GATEWAY
 // there only while off: where a page says what went (bigbenniu).
 let featuresOff = new Set(window.bootPrefs?.featuresOff || []);
 // What the user does with magpie (usefor.go): the pages their picks leave
-// out of the sidebar and the panel's tabs, by the server's word (boot.js,
+// out of the window and the panel's tabs, by the server's word (boot.js,
 // then /api/settings); usefor.js redraws on a change, and draws the rest
 let useForOff = new Set(window.bootPrefs?.useForHidden || []);
 const USEFOR_TABS = { art: "artifacts", stats: "usage", routing: "routing" };
-const useForApply = (s) => import("./usefor.js").then(() => self.useForSet(s), () => {});
 const featureSel = () => [...featuresOff].map((id) => `[data-feature~="${id}"]`).join(",");
 const featureHides = (n) => { const sel = featureSel(); return !!sel && !!n?.closest(sel); };
 function featureStyle() {
@@ -4588,8 +4587,8 @@ async function load(again) {
   recoveredOnce();
   netfsOnce();
   // what the user does with magpie: picks changed in another window, the
-  // question, the sidebar's More (usefor.js)
-  if (!gatewayMode) import("./usefor.js").then(() => self.useForLoad?.(again), () => {});
+  // question, the pages left out (usefor.js)
+  if (!gatewayMode || useForOff.size) import("./usefor.js").then(() => self.useForLoad?.(again), () => {});
 }
 
 // recoveredOnce tells, once each, of a file of magpie's own a crash left
@@ -19573,7 +19572,7 @@ async function loadSettings() {
   // the state's copy too, which the other pages draw from (#1433)
   prefs = state.settings = s;
   applyFeatures(s.builtins);
-  setHold(useForApply(s));
+  setHold(import("./usefor.js").then(() => self.useForSet(s), () => {}));
   // the WebDAV setup can have been changed from outside the window (magpie
   // webdav at the terminal): the page's copy of it is dropped, so the page
   // is drawn from a fresh read. Coming back to the window is safe with a
@@ -22253,6 +22252,8 @@ function applyFeatures(list) {
   for (const f of list) if (f.schema) magpie.configure(f.id, f.config);
   const off = new Set(list.filter((f) => !f.on).map((f) => f.id));
   if (off.size === featuresOff.size && [...off].every((id) => featuresOff.has(id))) return;
+  // the pages of what comes on (usefor.js)
+  self.useForCame?.(list);
   featuresOff = off;
   featureStyle();
   if (mode === "panel" && panelTab !== "agents") setPanelTab(panelTab); // its tab may be gone

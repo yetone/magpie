@@ -1,9 +1,10 @@
 // What the user does with magpie (usefor.go): a sheet of picks asked once
 // of a new user, offered on the Agents page to one from before with what
 // they use ticked already, and changed later from Settings › General. A
-// pick adds its pages to the sidebar; the ones no pick needs wait under
-// "More" at the sidebar's foot, a click from coming back. The server says
-// which pages go (useForHidden), app.js leaves them out (navHides,
+// pick adds its pages to the window; the ones no pick needs wait under
+// More features, a click from coming back: at the sidebar's foot, at the
+// end of the header's tabs, in a phone's More (phonetabs.js). The server
+// says which pages go (useForHidden), app.js leaves them out (navHides,
 // setPanelTab); this draws the rest, and the change. app.js imports it
 // after each load and with each settings read, so it weighs nothing on the
 // core.
@@ -25,8 +26,9 @@ let asked = false, moreOpen = false, readAt = 0, backTold = new Set();
 // said last: a Settings read, else boot's
 const said = () => ({ ...prefs, ...state?.settings, useForHidden: prefs?.useForHidden ?? window.bootPrefs?.useForHidden, useForBack: prefs?.useForBack ?? window.bootPrefs?.useForBack });
 const picksOf = (s) => s.useForChosen ? s.useFor || [] : [];
+const navTab = (v) => $("#nav").querySelector(`:scope > button[data-view="${v}"]`);
 const pageName = (v) => {
-  const b = $(`#nav button[data-view="${v}"]`);
+  const b = navTab(v);
   return (b?.querySelector(":scope > span[data-t]") || b?.querySelector(":scope > span"))?.textContent || v;
 };
 
@@ -74,7 +76,7 @@ window.useForSheet = async function (from) {
   const head = el("div", "ehead");
   head.append(el("b", "", t(before ? "Ticked by how you use magpie now" : "What do you want to do with magpie?")));
   ed.append(head);
-  ed.append(el("p", "uf-sub", t(before ? "What you use stays. The rest goes under “More features” in the sidebar, a click from coming back." : "Pick a few, and only what you need stays. You can change it any time.")));
+  ed.append(el("p", "uf-sub", t(before ? "What you use stays. The rest goes under “More features”, a click from coming back." : "Pick a few, and only what you need stays. You can change it any time.")));
   const base = el("div", "uf-base");
   base.append(el("span", "uf-base-h", t("Everyone gets:")));
   for (const w of BASE) base.append(el("span", "uf-chip", t(w)));
@@ -155,18 +157,74 @@ function hint(show) {
   x.append(svg("M4.5 4.5l7 7M11.5 4.5l-7 7", 12, 1.6));
   go.onclick = () => window.useForSheet("before");
   x.onclick = () => { h.remove(); post("usefor/hint", {}).catch(statusErr); };
-  h.append(el("span", "uf-hint-t", t("magpie can now trim the sidebar to how you use it.")), go, x);
+  h.append(el("span", "uf-hint-t", t("magpie can now show only the pages you use.")), go, x);
   page.prepend(h);
 }
 
-// ---------- More, at the sidebar's foot ----------
+// ---------- More features: the pages left out ----------
 
+// left are the pages the picks leave out, in the sidebar's own order. Not
+// one the reader hid in Settings › Sidebar pages, which is where it comes
+// back, nor one whose built-in is off
+const left = () => [...$("#nav").querySelectorAll(":scope > button[data-view]")].map((b) => b.dataset.view)
+  .filter((v) => useForOff.has(v) && !featureHides(navTab(v)) && !gatewayHides(v) && !navMine().includes(v));
+// the header's tabs have none for these: their page's head is the way
+// there (app.js markNav), so they are listed only while that page is too
+const UNDER = { groups: "routing", artifacts: "library" };
+
+// keep shows pages again, at once, and has the server keep them
+async function keep(pages) {
+  const was = useForOff;
+  useForOff = new Set([...was].filter((v) => !pages.includes(v)));
+  redraw();
+  try {
+    await post("usefor/show", { pages });
+  } catch (err) {
+    useForOff = was;
+    redraw();
+    throw err;
+  }
+}
+function redraw() {
+  navHides();
+  navSubsAt = "";
+  navSubs();
+  useForDrawn();
+}
+// bring opens a page left out, back among the others: with its page's tab
+// where it has none of its own
+async function bring(v) {
+  try {
+    await keep([v, ...(!sideNav() && useForOff.has(UNDER[v]) ? [UNDER[v]] : [])]);
+    show(v);
+  } catch (err) {
+    statusErr(err);
+  }
+}
+// Settings › Sidebar pages (navpages.js) shows one again too, and the
+// phone's More (phonetabs.js) lists them
+self.useForKeep = keep;
+self.useForLeft = left;
+self.useForBring = bring;
+
+// more draws the way back to them wherever the pages' tabs are, and takes
+// it away once there is none
 function more() {
-  // in the sidebar's own order
-  const nav = $("#nav"), off = [...(nav?.querySelectorAll(":scope > button[data-view]") || [])].filter((b) => useForOff.has(b.dataset.view) && !featureHides(b)).map((b) => b.dataset.view);
+  const off = left();
+  foot(sideNav() ? off : []);
+  strip(sideNav() || phoneWeb() ? [] : off.filter((v) => !UNDER[v] || off.includes(UNDER[v])));
+  self.phoneMore?.();
+  watch.takeRecords(); // its own changes aren't news
+}
+
+// at the sidebar's foot: a list that folds
+let footSaid = "";
+function foot(off) {
+  const nav = $("#nav");
   let box = document.querySelector(".uf-more");
-  if (!sideNav() || !off.length) return box?.remove();
+  if (!off.length) return box?.remove();
   if (!box) {
+    footSaid = "";
     box = el("div", "uf-more");
     const h = el("button", "uf-more-h");
     h.type = "button";
@@ -174,33 +232,93 @@ function more() {
     box.append(h, el("div", "uf-more-list"));
   }
   if (box.previousElementSibling !== nav) nav.after(box);
+  const names = off.map(pageName), now = JSON.stringify([t("More features"), names, moreOpen, gatewayMode]);
+  if (now === footSaid) return; // a row pressed or focused stays
+  footSaid = now;
   const h = box.firstElementChild, list = box.lastElementChild;
   h.replaceChildren(el("span", "", t("More features")), el("em", "", String(off.length)), svg("M6 4.5 9.5 8 6 11.5", 10, 1.6));
   h.setAttribute("aria-expanded", String(moreOpen));
   list.hidden = !moreOpen;
-  const rows = off.map((v) => {
-    const r = el("div", "uf-more-row"), b = nav.querySelector(`button[data-view="${v}"]`);
+  const rows = off.map((v, i) => {
+    const r = el("div", "uf-more-row"), ic = navTab(v).querySelector(".nav-ic")?.cloneNode(true);
     r.dataset.view = v;
-    const ic = b.querySelector(".nav-ic")?.cloneNode(true);
     const open = el("button", "text", t("Open"));
     open.type = "button";
-    open.onclick = async () => {
-      open.disabled = true;
-      try {
-        await post("usefor/show", { pages: [v] });
-        show(v);
-      } catch (err) {
-        statusErr(err);
-      }
-      open.disabled = false;
-    };
-    r.append(...(ic ? [ic] : []), el("span", "uf-more-n page-name", pageName(v)), open);
+    open.onclick = () => bring(v);
+    r.append(...(ic ? [ic] : []), el("span", "uf-more-n page-name", names[i]), open);
     return r;
   });
-  const adjust = el("button", "uf-more-adjust", t("Change how I use magpie…"));
-  adjust.type = "button";
-  adjust.onclick = () => window.useForSheet();
-  list.replaceChildren(...rows, adjust);
+  list.replaceChildren(...rows, ...adjust());
+}
+// not in gateway mode, whose pages aren't picked (useForRowDraw)
+function adjust() {
+  if (gatewayMode) return [];
+  const b = el("button", "uf-more-adjust", t("Change how I use magpie…"));
+  b.type = "button";
+  b.onclick = () => window.useForSheet();
+  return [b];
+}
+
+// at the end of the header's tabs: three dots, and the same list as a menu.
+// The header had none, so a page left out was gone for good there
+// (chaine_ye and tongxiaotuo on X)
+function strip(off) {
+  const nav = $("#nav");
+  let b = nav.querySelector(":scope > .uf-strip");
+  if (!off.length) {
+    if (!b) return;
+    if (b.classList.contains("open")) closeProtoMenu();
+    b.remove();
+  } else {
+    const made = !b;
+    if (made) {
+      b = el("button", "uf-strip");
+      b.type = "button";
+      menuOpener(b);
+      b.append(svg(DOTS, 14, 2));
+      b.onclick = () => b.classList.contains("open") ? closeProtoMenu() : stripMenu(b);
+    }
+    b.title = t("More features");
+    b.setAttribute("aria-label", b.title);
+    b.off = off;
+    if (nav.lastElementChild !== b) nav.append(b);
+    if (!made) return;
+  }
+  // the header fitted to it, as to a page come or gone (app.js navHides)
+  fitTop();
+  slide(nav, "nav");
+}
+function stripMenu(b) {
+  const items = b.off.map((v) => ({ v, name: pageName(v), literalName: true }));
+  if (!gatewayMode) items.push({ v: "", name: "Change how I use magpie…" });
+  openProtoMenu(b, items, null, (v) => v ? bring(v) : window.useForSheet(), "More features", "uf-menu", "right");
+  const box = document.querySelector(".uf-menu");
+  box.setAttribute("aria-label", t("More features"));
+  [...box.querySelectorAll(".pm-item")].forEach((r, i) => {
+    // each opens something: there is nothing to tick
+    r.setAttribute("role", "menuitem");
+    r.removeAttribute("aria-checked");
+    const v = items[i].v;
+    if (!v) {
+      const gap = el("div", "uf-gap");
+      gap.setAttribute("role", "separator");
+      return r.before(gap);
+    }
+    r.dataset.view = v;
+    r.querySelector(".pm-name").classList.add("page-name");
+    const ic = navTab(v).querySelector(".nav-ic")?.cloneNode(true);
+    if (ic) r.querySelector(".pm-words").before(ic);
+  });
+}
+
+// a page shown or left out, its name in another language, a plugin's tab
+// come after the dots; the tabs gone to the sidebar or back; a browser as
+// narrow as a phone
+const watch = new MutationObserver(more);
+if (mode === "window") {
+  watch.observe($("#nav"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  watch.observe($("#side .side-scroll"), { childList: true });
+  matchMedia(PHONE_NAV).addEventListener?.("change", more);
 }
 
 // ---------- Settings › General ----------
@@ -255,7 +373,19 @@ self.useForSteps = function (list, n, first) {
 
 // ---------- after each load ----------
 
-// the pages the server says the picks leave out (app.js's useForApply):
+// a built-in turned on brings its pages back (usefor.go ShowBuiltinPages):
+// at once, as app.js applyFeatures is told of it, and then as the server
+// has them
+self.useForCame = function (list) {
+  if (mode !== "window") return;
+  const back = list.filter((f) => f.on && featuresOff.has(f.id)).flatMap((f) => f.pages || []);
+  if (!back.some((v) => useForOff.has(v))) return;
+  useForOff = new Set([...useForOff].filter((v) => !back.includes(v)));
+  navSubsAt = "";
+  api("settings").then(self.useForSet, () => {});
+};
+
+// the pages the server says the picks leave out (app.js's loadSettings):
 // on a change, the sidebar or the panel's tabs drawn again
 self.useForSet = function (s) {
   const off = new Set(s?.useForHidden || []);
@@ -265,11 +395,7 @@ self.useForSet = function (s) {
     for (const b of $("#ptabs").querySelectorAll("button")) b.classList.toggle("uf-off", useForOff.has(USEFOR_TABS[b.dataset.ptab]));
     setPanelTab(panelTab);
   }
-  if (mode !== "window") return;
-  navHides();
-  navSubsAt = "";
-  navSubs();
-  useForDrawn();
+  if (mode === "window") redraw();
 };
 
 // a page the picks left out that came back by itself, being in use: said
@@ -281,13 +407,13 @@ function backOnce() {
   const v = back[0], open = el("button", "text", t("Open"));
   open.type = "button";
   open.onclick = () => show(v);
-  status(t("You use {page} now, so it is back in the sidebar.", { page: pageName(v) }), "ok", 8000, open);
+  status(t("You use {page} now, so it is shown again.", { page: pageName(v) }), "ok", 8000, open);
   post("usefor/show", { pages: back }).catch(() => {});
 }
 
 self.useForDrawn = function () {
   more();
-  if (view === "settings") window.useForRowDraw();
+  if (view === "settings") (window.renderNavPages || window.useForRowDraw)(); // the count of pages hidden too
 };
 
 let seen; // the picks as the last load read them
@@ -298,6 +424,8 @@ self.useForLoad = async function (again) {
   seen = now;
   if (mode !== "window") return;
   more();
+  // picked before the window was in gateway mode, which asks nothing
+  if (gatewayMode) return;
   const s = state?.settings || {};
   if (window.bootPrefs?.useForAsk && !s.useForChosen && !s.useForHintOff) {
     const set = ((state.served || 0) > 0 || anyMagpieModels()) || state.agents.some((a) => a.wired);
@@ -368,6 +496,17 @@ st.textContent = `
 .uf-more-row .nav-ic { flex: none; opacity: .7; }
 .uf-more-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .uf-more-row .text { padding: 2px 6px; font-size: 12px; }
+/* the header's: a tab's height and ink, the last in the row; once the tabs
+   scroll it stays at their end, over the one passing under it */
+.top #nav > .uf-strip { display: grid; place-items: center; flex: none; order: 1; width: 26px; padding: 0; }
+.uf-strip svg { box-sizing: content-box; padding: 5px 6px; border-radius: 6px; }
+.top #nav > .uf-strip.open { color: var(--fg-2); }
+.uf-strip.open svg { background: var(--pill); }
+.top.packed #nav > .uf-strip { position: sticky; right: -2px; z-index: 2; border-radius: 0; background: var(--ground); }
+.pop.proto-menu.uf-menu { width: max-content; min-width: 190px; max-width: min(300px, calc(100vw - 16px)); }
+.uf-menu .pm-item { align-items: center; }
+.uf-menu .nav-ic { display: block; flex: none; width: 16px; height: 16px; color: var(--muted); }
+.uf-menu .uf-gap { margin: 4px 8px; border-top: .5px solid var(--line); }
 .uf-more-adjust { display: block; padding: 4px 10px; font-size: 12px; color: var(--accent); text-align: left; }
 @media (prefers-reduced-motion: reduce) { .uf-goal:active { transform: none; } .uf-more-h svg { transition: none; } }
 `;

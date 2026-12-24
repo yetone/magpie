@@ -4,6 +4,8 @@
 // (navMine in app.js reads it), and the order they go in (chet030714 on
 // X: Routing, Providers and Agents first in a phone's tab bar, the rest
 // under More), kept in magpie.navOrder (navorder.js).
+// A page the picks of what the user does with magpie leave out (usefor.js)
+// is unticked here too, and ticking it brings it back.
 // A row is dragged to its place, or moved with Alt+↑/↓; Providers is
 // always shown. app.js imports this when Settings draws, so it weighs
 // nothing on the core.
@@ -25,6 +27,9 @@ function navPagesSave(k, list) {
   navSubs();
   window.renderNavPages();
 }
+
+// left out, by the reader here or by the picks
+const navPageOut = (v) => navMine().includes(v) || useForOff.has(v);
 
 const words = (name) => { const w = el("span", "pm-words"); w.append(el("span", "pm-name page-name", name)); return w; };
 
@@ -52,8 +57,8 @@ function navPagesMenu(anchor) {
     draw();
     focus(v);
   };
-  const item = (p, hid) => {
-    const r = el("button", "pm-item"), on = p.v === "providers" || !hid.includes(p.v);
+  const item = (p) => {
+    const r = el("button", "pm-item"), on = p.v === "providers" || !navPageOut(p.v);
     r.type = "button";
     r.dataset.v = p.v;
     r.setAttribute("role", "menuitemcheckbox");
@@ -69,10 +74,11 @@ function navPagesMenu(anchor) {
     }
     r.onclick = () => {
       if (r.dataset.dragged || p.v === "providers") return;
-      const h = navMine();
+      const h = navMine(), kept = !on && useForOff.has(p.v) && self.useForKeep([p.v]);
       navPagesSave("Hidden", on ? [...h, p.v] : h.filter((x) => x !== p.v));
       draw();
       focus(p.v);
+      kept && kept.catch((err) => { statusErr(err); if (list.isConnected) { draw(); focus(p.v); } });
     };
     hoverFocus(r);
     // a plugin's page keeps its place in the Plugins group (pluginpages.js)
@@ -85,8 +91,7 @@ function navPagesMenu(anchor) {
     return r;
   };
   const draw = () => {
-    const hid = navMine();
-    list.replaceChildren(...navPagesOf(nav).map((p) => item(p, hid)));
+    list.replaceChildren(...navPagesOf(nav).map(item));
     reset.hidden = navOrder(home()).join() === home().join();
   };
   draw();
@@ -120,8 +125,7 @@ window.renderNavPages = function () {
   const pages = navPagesOf(nav);
   row.hidden = pages.length < 2;
   if (row.hidden) return;
-  const mine = navMine();
-  const n = pages.filter((p) => p.v !== "providers" && mine.includes(p.v)).length;
+  const n = pages.filter((p) => p.v !== "providers" && navPageOut(p.v)).length;
   let b = row.querySelector(".nav-pages-pick");
   if (!b) {
     b = el("button", "sess-pick pref-pick nav-pages-pick");

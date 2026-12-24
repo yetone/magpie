@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -169,5 +170,98 @@ func TestUseForHint(t *testing.T) {
 	useForPost(t, "/api/usefor/hint", ``, http.StatusOK)
 	if s := settings.Load(); !s.UseForHintOff || s.UseForChosen {
 		t.Fatalf("after the line put away: %+v", s)
+	}
+}
+
+// which pages come back with each built-in: its own, the one it opens and
+// what goes with them; none for one used on a page that always shows
+func TestBuiltinPages(t *testing.T) {
+	want := map[string][]string{
+		"budget":   {"gateway"},
+		"gateway":  {"gateway"},
+		"groups":   {"routing", "groups"},
+		"library":  {"library", "artifacts"},
+		"redact":   {"masking"},
+		"routing":  {"routing", "groups"},
+		"sessions": {"sessions"},
+		"usage":    {"usage"},
+	}
+	got := map[string]bool{}
+	for _, m := range pluginrt.Registered() {
+		if p := builtinPages(m); !slices.Equal(p, want[m.ID]) {
+			t.Errorf("%s: %v, want %v", m.ID, p, want[m.ID])
+		} else if len(p) > 0 {
+			got[m.ID] = true
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("checked %v, want each of %v", got, want)
+	}
+}
+
+// A built-in turned on brings back the pages the picks left out with it
+// (chaine_ye on X: 打开了路由组、路由，界面上没有路由页), one in use at the
+// pick too. Turning it off changes no pick, and nothing is kept for a user
+// who has picked nothing or everything.
+func TestBuiltinOnBringsItsPagesBack(t *testing.T) {
+	h := builtinHome(t)
+	flip := func(id string, on bool) {
+		t.Helper()
+		body := `{"id":"` + id + `","on":false}`
+		if on {
+			body = `{"id":"` + id + `","on":true}`
+		}
+		if rec := postBuiltin(h, body); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		} else if on && id == "groups" && !strings.Contains(rec.Body.String(), `"pages":["routing","groups"]`) {
+			t.Fatalf("the answer doesn't say the pages: %s", rec.Body)
+		}
+	}
+	hidden := func() []string {
+		h, _ := useForHidden(settings.Load(), builtinsState())
+		return h
+	}
+	// nothing picked: nothing hidden, nothing kept
+	flip("groups", false)
+	flip("groups", true)
+	if s := settings.Load(); len(s.UseForShown) != 0 {
+		t.Fatalf("no pick, yet kept %v", s.UseForShown)
+	}
+	useForPost(t, "/api/usefor", `{"goals":["sub"]}`, http.StatusOK)
+	s := settings.Load()
+	s.UseForLeft = []string{"routing", "usage"} // in use as the user picked
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"groups", "budget", "warmups"} {
+		flip(id, false)
+	}
+	if h := hidden(); !slices.Equal(h, useForPages) {
+		t.Fatalf("turning built-ins off showed pages: hidden %v", h)
+	}
+	flip("warmups", true) // used on Providers
+	if h := hidden(); !slices.Equal(h, useForPages) {
+		t.Fatalf("warm-ups brought a page: hidden %v", h)
+	}
+	flip("groups", true)
+	if h := hidden(); !slices.Equal(h, []string{"sessions", "library", "artifacts", "gateway", "usage", "masking"}) {
+		t.Fatalf("routing groups on, yet hidden %v", h)
+	}
+	if s := settings.Load(); !slices.Equal(s.UseForLeft, []string{"usage"}) {
+		t.Fatalf("left %v", s.UseForLeft)
+	}
+	flip("budget", true)
+	if h := hidden(); slices.Contains(h, "gateway") {
+		t.Fatalf("key limits on, yet Gateway hidden: %v", h)
+	}
+	was := settings.Load().UseForShown
+	flip("groups", false)
+	if s := settings.Load(); !slices.Equal(s.UseForShown, was) {
+		t.Fatalf("turned off: kept %v, before %v", s.UseForShown, was)
+	}
+	useForPost(t, "/api/usefor", `{"goals":["all"]}`, http.StatusOK)
+	flip("groups", true)
+	if s := settings.Load(); len(s.UseForShown) != 0 {
+		t.Fatalf("everything shows, yet kept %v", s.UseForShown)
 	}
 }

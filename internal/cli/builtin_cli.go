@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/pluginrt"
 )
 
@@ -55,7 +56,37 @@ func builtinCmd(rest []string) error {
 		return err
 	}
 	fmt.Println(green.Render("✓"), id, "is", rest[0])
+	if on {
+		return gui.ShowBuiltinPages(id) // as the window's switch does
+	}
 	return nil
+}
+
+// presetCmd: `magpie plugin preset <name>`. What comes on with it brings
+// its pages back, as a switch turned on does.
+func presetCmd(name string) error {
+	was, err := pluginrt.Refresh()
+	if err != nil {
+		return err
+	}
+	if err := pluginrt.SetPreset(name); err != nil {
+		return err
+	}
+	now, err := pluginrt.Refresh()
+	if err != nil {
+		return err
+	}
+	var on []string
+	for _, c := range now {
+		if c.Enabled && slices.ContainsFunc(was, func(w pluginrt.Composed) bool { return w.ID == c.ID && !w.Enabled }) {
+			on = append(on, c.ID)
+		}
+	}
+	if err := gui.ShowBuiltinPages(on...); err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), "built-in plugins start from", name)
+	return builtinCmd(nil)
 }
 
 // dumpPlugins: `magpie plugin dump` — what plugins.yml comes to after its

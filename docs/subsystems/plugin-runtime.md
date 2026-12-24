@@ -546,7 +546,8 @@ remembering its layer (`Source`):
 - **Switch**: `Set(id, on)` (`POST /api/plugins/builtin`, `magpie plugin
   builtin on|off <id>`) writes the user's row; `SetPreset` the preset
   (`magpie plugin preset essentials|all`). Off is refused while the plugin
-  is in use.
+  is in use. On also brings back the pages it adds that *Features to show*
+  had left out (`gui.ShowBuiltinPages`).
 - **The window**: see [GUI app shell](gui-shell.md), "Built-in plugins".
 - **The gateway**: the process serving it runs `pluginrt.KeepFresh` (every
   2s), which refreshes when plugins.yml, settings.json or providers.json
