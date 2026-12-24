@@ -892,6 +892,9 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 	}
 	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	fail := func(status int, msg string) *sampleRoundResult {
+		if keyRefused(status, []byte(msg)) {
+			status = http.StatusUnauthorized
+		}
 		code := sampleCode(status, errType, msg)
 		le := &sampleLineErr{Code: code, Message: msg}
 		if code == "rate_limited" && sampleUsageLimit(msg) {

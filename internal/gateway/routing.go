@@ -915,10 +915,14 @@ var pluginGloss = []byte("while the credits route takes the same sign-in, so the
 // is the only place its runtime can say one); words streamStatus doesn't
 // know (its 502) keep the 200, and read as before; any other status is
 // the reply's own, but for a relay's 5xx saying its accounts' allowance is
-// used up (poolSpent), which is a 429.
+// used up (poolSpent), which is a 429, and a 400 refusing the API key
+// (keyRefused), which is a 401.
 func carriedStatus(status int, body []byte) int {
 	if status >= 500 && poolSpent.Match(wordsOf(body)) {
 		return http.StatusTooManyRequests
+	}
+	if keyRefused(status, body) {
+		return http.StatusUnauthorized
 	}
 	if status < 200 || status >= 400 {
 		return status

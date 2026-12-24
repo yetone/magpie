@@ -511,6 +511,10 @@ func TestAPIErrorShapes(t *testing.T) {
 	if got := APIError([]byte(`{"code":11001,"msg":"model not supported"}`), "400 Bad Request"); got != "model not supported" {
 		t.Fatal(got)
 	}
+	// Google's OpenAI-compatible endpoint puts its error in a list
+	if got := APIError([]byte(`[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]`), "400 Bad Request"); got != "API key not valid. Please pass a valid API key." {
+		t.Fatal(got)
+	}
 	long := `{"code":400,"data":null,"trace":"` + strings.Repeat("x", 400) + `"}`
 	got := APIError([]byte(long), "400 Bad Request")
 	if !strings.HasPrefix(got, `400 Bad Request: {"code":400`) || !strings.HasSuffix(got, "…") || len([]rune(got)) > 320 {

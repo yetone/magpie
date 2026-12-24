@@ -158,7 +158,7 @@ func userMayRetry(status int, body []byte) bool {
 		return false
 	}
 	words := wordsOf(body)
-	if promptRefused(status, body) || protectionRefused(status, body) || zdrRefused(status, body) || retentionRefused(status, body) || legalRefused(status, body) ||
+	if promptRefused(status, body) || keyRefused(status, body) || protectionRefused(status, body) || zdrRefused(status, body) || retentionRefused(status, body) || legalRefused(status, body) ||
 		restrictedSaid(status, body) || overflowed(status, words) || tooLong(status, string(words)) ||
 		moneySaid(body) || walled(body) || bodyHas(body, didNotStream) || bodyHas(body, cutVoidWords) {
 		return false

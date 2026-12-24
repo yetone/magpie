@@ -124,6 +124,7 @@ func TestRestCapOff(t *testing.T) {
 		why    string
 	}{
 		{401, `{"error":{"message":"invalid api key","type":"api_error"}}`, failOther},
+		{400, googleBadKey, failOther},
 		{403, `{"error":{"message":"forbidden","type":"api_error"}}`, failOther},
 		{429, `{"error":{"message":"Too many requests","type":"rate_limit_error"}}`, failRate},
 		{429, `{"error":{"message":"You exceeded your current quota, please check your plan","type":"insufficient_quota"}}`, failCredit},
