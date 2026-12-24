@@ -1638,6 +1638,8 @@ func ruleSpans(s string, o Options) []span {
 			found = append(found, markedSpans(s, lower)...) // marked.go
 			found = append(found, boldSpans(s)...)          // boldlabel.go
 			found = append(found, anchoredSpans(s)...)      // yamlanchor.go
+			found = append(found, codeSpans(s)...)          // mdvalue.go
+			found = append(found, cellSpans(s)...)          // mdvalue.go
 		}
 		for _, sp := range split {
 			found = slices.DeleteFunc(found, func(f span) bool {

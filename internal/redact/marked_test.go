@@ -69,7 +69,7 @@ func TestSignedPasswordMasked(t *testing.T) {
 		"https://x.dev/?token=$k9!mPq2v1&$top=100":        "$k9!mPq2v1",
 		"grant=pw&client_secret=%24k9%23mPq2v1&scope=ab2": "%24k9%23mPq2v1",
 		"password=$k9&x2=mPq2v1":                          "$k9&x2=mPq2v1",
-		"password: `$k9#mPq2v1` 改了":                       "", // a ` is no quote of a value's, as before
+		"password: `$k9#mPq2v1` 改了":                       "$k9#mPq2v1", // as code: mdvalue_test.go
 	} {
 		got := strings.Join(markedIn(in), "|")
 		if got != want {
