@@ -521,6 +521,21 @@ test("groups: the worker routes the pages and the API", async () => {
   assert.equal((await worker.fetch(req("GET", `/g/${got.id}`), {}, s.ctx)).status, 404);
 });
 
+test("groups: a rule that pauses a model isn't shown as one that sends turns to it", async () => {
+  const s = setup();
+  const hours = { from: "08:30", to: "17:30", zone: "Asia/Shanghai" };
+  const rules = [
+    { use: "anthropic/claude-opus-4-6", pause: true, time: hours },
+    { use: "deepseek/deepseek-v4", pause: true, after: { tokens: 1e8, time: hours } },
+    { use: "openai/gpt-5.5", images: true },
+  ];
+  const got = await share(s, { group: { ...GROUP, group: { ...GROUP.group, rules } } });
+  const en = await (await page(req("GET", `/g/${got.id}`, { lang: "en-US" }), s.env)).text();
+  const turns = [...en.matchAll(/<li data-k="([^"]*)" data-turn="[^"]*" data-m="([^"]*)"/g)].map((m) => m.slice(1));
+  assert.deepEqual(turns.map((x) => x[0]), ["when", "rest"]);
+  assert.equal(turns[0][1], "gpt-5.5");
+});
+
 test("groups: rules with where conditions are shown as conditions, never Always, and fold long patterns (#10283)", async () => {
   const s = setup();
   const longRe = "^/(review|audit|security|performance|refactor|migrate|benchmark|explain|docs)$&<tag>";

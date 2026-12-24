@@ -1110,7 +1110,9 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   const members = Array.isArray(g.members) ? g.members.filter((x) => typeof x === "string") : [];
   const match = Array.isArray(g.match) ? g.match.filter((x) => typeof x === "string") : [];
   const routing = typeof g.routing === "string" ? g.routing : "";
-  const rules = Array.isArray(g.rules) ? g.rules.filter((x) => x && typeof x === "object") : [];
+  // a pause sends no turn anywhere: on the stage it would read as one that
+  // goes to the very model it leaves out
+  const rules = Array.isArray(g.rules) ? g.rules.filter((x) => x && typeof x === "object" && x.pause !== true) : [];
   const shortChain = members.slice(0, 6).join(" → ") + (members.length > 6 ? " …" : "");
   const description = esc(fill(t.desc, shortChain || match.join(", ")));
   const report = `mailto:${REPORT_TO}?subject=${encodeURIComponent("Report a shared routing group: " + id)}&body=${encodeURIComponent(groupURL(id) + "\n\nWhat's wrong with it:\n")}`;
