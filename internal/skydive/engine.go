@@ -1283,11 +1283,9 @@ func (e *Engine) run(ctx context.Context) {
 				return
 			}
 			e.work = nil
-			if k := u.Command.Kind(); err == nil && (k == "clear" || k == "eraser" || IsDrawing(u.Command)) {
-				if on := k != "clear" && k != "eraser"; on != e.drawn {
-					e.drawn = on
-					e.tellState()
-				}
+			if on, known := shows(u.Command); err == nil && known && on != e.drawn {
+				e.drawn = on
+				e.tellState()
 			}
 			trace := e.cfg.Trace
 			e.mu.Unlock()

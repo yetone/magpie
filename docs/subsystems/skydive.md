@@ -133,6 +133,23 @@ beside them, then `ended`.
 - `session.context` has the date, the picture's size, the folder to save in,
   the user's own instructions, and that the model is to ask with a label before it sends,
   buys or deletes. It names neither magpie nor a limit of the vendor's.
+- **The model may draw over the screen** (`computer.ink`,
+  `computer.annotations.clear`; `ink.go`): pens, a marker (`bg`), a rubber, a
+  lasso (`selection`) and texts, each a whole stroke or down, move and lift.
+  The offer names these two, and the server answers with `style_profile: ink`.
+  Its other commands, a shape each (`drawing.go`), are done when they come.
+  - A `Canvas` keeps the drawings, in points of the display the picture was of;
+    the native half only shows them. A tool keeps its colour and size, since the
+    moves of a stroke name neither (`TestInkDraws`, `TestInkGestures`).
+  - What isn't the server's word but ours: a text goes once half of it is
+    rubbed, a drawing is picked by half of it, a paste without a place lands
+    beside the last, and a tool that names no colour is red (`TestInkErases`,
+    `TestInkSelects`, `TestLassoPicks`).
+  - **The model sees its drawings** in the picture, so it can put one right.
+    They are the one window of ours that isn't left out (`filterFor`), from the
+    first drawing on.
+  - At most 256 drawings are kept, a stroke of at most 4096 points
+    (`TestInkRefuses`). Another display's take the place of the last one's.
 - `computer.confirm` (a timed "about to do this") is drawn when it comes, but
   the server hasn't sent it: of the extensions the client declared it kept
   `hangup` alone.

@@ -245,7 +245,7 @@ func (e *Executor) do(ctx context.Context, c Command) error {
 			e.Hangup()
 		}
 		return nil
-	case "clear":
+	case "clear", "annotations.clear":
 		e.Desk.ClearDrawings()
 		return nil
 	}

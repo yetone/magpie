@@ -1099,6 +1099,30 @@ func TestDrawingsCleared(t *testing.T) {
 	}
 }
 
+func TestInkShown(t *testing.T) {
+	p := started(t, Config{Speed: Fast})
+	ink := func(raw string, shows bool) {
+		t.Helper()
+		if got := p.result(p.model(raw)[0]); got != "succeeded" {
+			t.Errorf("%s: %s", raw, got)
+		}
+		p.until("told", func() bool { return p.last("state").Shows == shows })
+	}
+	ink(`{"type":"ink","tool":"eraser","points":["9,9"]}`, false)
+	ink(`{"type":"ink","tool":"bg","gesture":"on","color":"red"}`, false)
+	ink(`{"type":"ink","tool":"pen","points":["9,9","20,20"]}`, true)
+	ink(`{"type":"ink","tool":"eraser","points":["9,9"]}`, true)
+	ink(`{"type":"ink","tool":"selection","gesture":"copy"}`, true)
+	ink(`{"type":"annotations.clear"}`, false)
+	ink(`{"type":"ink","tool":"selection","gesture":"paste","points":["9,9"]}`, true)
+	if got := p.box.take(); strings.Count(got, "draw(ink)") != 6 || !strings.Contains(got, "cleared") {
+		t.Error(got)
+	}
+	if o := p.last("offer").Body; !strings.Contains(o, `"supported":["ink","annotations.clear"]`) {
+		t.Errorf("offered %s", o)
+	}
+}
+
 func TestOtherDisplay(t *testing.T) {
 	p := started(t, Config{Speed: Fast})
 	p.Do(Order{Do: "text", Text: "go"})

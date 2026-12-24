@@ -213,6 +213,7 @@ API_AVAILABLE(macos(12.3))
 	SCStream *stream;
 	SCDisplay *display;
 	SCContentFilter *filter; // what is taken of it now
+	NSSet *hides; // the windows that aren't
 	VTCompressionSessionRef enc;
 	CVPixelBufferRef last;
 	dispatch_source_t still;
@@ -320,12 +321,16 @@ static NSLock *screenLock;
 
 __attribute__((constructor)) static void initLock(void) { screenLock = [NSLock new]; }
 
+static _Atomic uint32_t inkID; // the window the drawings are on, once there is one
+
+// The model sees what it has drawn, and nothing else of ours.
 API_AVAILABLE(macos(12.3))
 static SCContentFilter *filterFor(SCShareableContent *c, SCDisplay *d, NSSet<NSNumber *> *hide) {
 	NSMutableArray *out = [NSMutableArray array];
 	pid_t me = getpid();
+	uint32_t ink = atomic_load(&inkID);
 	for (SCWindow *w in c.windows)
-		if ([hide containsObject:@(w.windowID)] || w.owningApplication.processID == me) [out addObject:w];
+		if ([hide containsObject:@(w.windowID)] || (w.owningApplication.processID == me && w.windowID != ink)) [out addObject:w];
 	return [[SCContentFilter alloc] initWithDisplay:d excludingWindows:out];
 }
 
@@ -370,6 +375,7 @@ char *sdCaptureStart(uint32_t display, int w, int h, int fps, int bitrate, const
 			// the picture fills its size exactly, or every click is off by
 			// the bars
 			if (@available(macOS 14.0, *)) cfg.preservesAspectRatio = NO;
+			me->hides = hides;
 			me->filter = filterFor(c, me->display, hides);
 			me->stream = [[SCStream alloc] initWithFilter:me->filter configuration:cfg delegate:me];
 			NSError *add = nil;
@@ -519,17 +525,25 @@ void *sdCaptureInspect(int w, int h, int *n, double *at, char **why) {
 	return NULL;
 }
 
+// filterAgain leaves out of the pictures what is to be left out by now.
+API_AVAILABLE(macos(12.3))
+static void filterAgain(SDScreen *s) {
+	[SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *c, NSError *e) {
+		if (!c) return;
+		dispatch_async(s->q, ^{
+			SCContentFilter *f = s->filter = filterFor(c, s->display, s->hides);
+			[s->stream updateContentFilter:f completionHandler:^(NSError *e) {}];
+		});
+	}];
+}
+
 void sdCaptureHide(const uint32_t *hide, int hidden) {
 	if (@available(macOS 12.3, *)) {
 		SDScreen *s = current();
 		if (!s) return;
 		NSSet *hides = idSet(hide, hidden);
-		[SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *c, NSError *e) {
-			if (!c) return;
-			SCContentFilter *f = filterFor(c, s->display, hides);
-			dispatch_async(s->q, ^{ s->filter = f; });
-			[s->stream updateContentFilter:f completionHandler:^(NSError *e) {}];
-		}];
+		dispatch_async(s->q, ^{ s->hides = hides; });
+		filterAgain(s);
 	}
 }
 
@@ -982,6 +996,25 @@ static CGColorRef colour(NSArray *c) {
 	return [NSColor colorWithSRGBRed:[c[0] doubleValue] green:[c[1] doubleValue] blue:[c[2] doubleValue] alpha:[c[3] doubleValue]].CGColor;
 }
 
+static NSAttributedString *words(NSString *text, NSString *name, CGFloat size, BOOL bold, NSColor *c) {
+	NSFont *font = name.length ? [NSFont fontWithName:name size:size] : nil;
+	if (!font) font = [NSFont systemFontOfSize:size weight:bold ? NSFontWeightBold : NSFontWeightMedium];
+	return [[NSAttributedString alloc] initWithString:text ?: @"" attributes:@{NSFontAttributeName : font, NSForegroundColorAttributeName : c}];
+}
+
+static CGSize wordsSize(NSAttributedString *t, CGFloat wrap) {
+	CGRect r = [t boundingRectWithSize:CGSizeMake(wrap > 0 ? wrap : 420, 20000) options:NSStringDrawingUsesLineFragmentOrigin];
+	return CGSizeMake(ceil(r.size.width) + 2, ceil(r.size.height) + 2);
+}
+
+void sdTextSize(const char *text, const char *font, double size, int bold, double wrap, double *w, double *h) {
+	@autoreleasepool {
+		CGSize s = wordsSize(words(@(text), @(font), size, bold, NSColor.blackColor), wrap);
+		*w = s.width;
+		*h = s.height;
+	}
+}
+
 static CALayer *layerFor(NSDictionary *s, CGRect *box, CGFloat scale) {
 	NSString *kind = s[@"kind"];
 	NSArray *pts = s[@"points"];
@@ -990,22 +1023,26 @@ static CALayer *layerFor(NSDictionary *s, CGRect *box, CGFloat scale) {
 	CGPoint p = at(0);
 	if ([kind isEqual:@"text"]) {
 		CGFloat size = [s[@"size"] doubleValue] ?: 16;
-		NSFont *font = [s[@"font"] length] ? [NSFont fontWithName:s[@"font"] size:size] : nil;
-		if (!font) font = [NSFont systemFontOfSize:size weight:[s[@"bold"] boolValue] ? NSFontWeightBold : NSFontWeightMedium];
-		NSDictionary *a = @{NSFontAttributeName : font, NSForegroundColorAttributeName : [NSColor colorWithCGColor:colour(s[@"stroke"]) ?: NSColor.redColor.CGColor]};
-		NSAttributedString *t = [[NSAttributedString alloc] initWithString:s[@"text"] ?: @"" attributes:a];
-		CGRect r = [t boundingRectWithSize:CGSizeMake(420, 2000) options:NSStringDrawingUsesLineFragmentOrigin];
+		NSAttributedString *t = words(s[@"text"], s[@"font"], size, [s[@"bold"] boolValue], [NSColor colorWithCGColor:colour(s[@"stroke"]) ?: NSColor.redColor.CGColor]);
+		CGSize r = wordsSize(t, [s[@"wrap"] doubleValue]);
 		CATextLayer *l = [CATextLayer layer];
 		l.string = t;
 		l.wrapped = YES;
 		l.contentsScale = scale;
-		l.frame = CGRectMake(p.x + 8, p.y + 5, ceil(r.size.width) + 2, ceil(r.size.height) + 2);
+		l.frame = CGRectMake(p.x + 8, p.y + 5, r.width, r.height);
 		// words over any picture are read on a plain ground
 		CALayer *back = [CALayer layer];
 		back.frame = CGRectMake(p.x, p.y, l.frame.size.width + 16, l.frame.size.height + 10);
 		if ([s[@"bare"] boolValue]) {
 			l.frame = CGRectMake(p.x, p.y, l.frame.size.width, l.frame.size.height);
-			*box = l.frame;
+			// light words get a dark rim and dark ones a light one
+			NSArray *c = s[@"stroke"];
+			CGFloat light = .3 * [c[0] doubleValue] + .59 * [c[1] doubleValue] + .11 * [c[2] doubleValue];
+			l.shadowColor = (light > .5 ? NSColor.blackColor : NSColor.whiteColor).CGColor;
+			l.shadowOpacity = 1;
+			l.shadowRadius = 1.5;
+			l.shadowOffset = CGSizeZero;
+			*box = CGRectInset(l.frame, -4, -4);
 			return l;
 		}
 		back.backgroundColor = [NSColor colorWithWhite:.1 alpha:.82].CGColor;
@@ -1056,7 +1093,8 @@ void sdDraw(const char *json, double x, double y, double w, double h) {
 		// AppKit counts up from the main display's lower left
 		CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
 		NSRect r = NSMakeRect(x, top - y - h, w, h);
-		if (!sheet) {
+		BOOL first = !sheet;
+		if (first) {
 			sheet = plainWindow(r, NO);
 			NSView *v = [NSView new];
 			v.layer = [CALayer layer];
@@ -1094,5 +1132,12 @@ void sdDraw(const char *json, double x, double y, double w, double h) {
 		CGFloat cx = MAX(0, MIN(all.origin.x - 28, w - 24)), cy = MAX(0, MIN(all.origin.y - 28, h - 24));
 		[closer setFrameOrigin:NSMakePoint(x + cx, top - y - cy - 24)];
 		[closer orderFrontRegardless];
+		if (!first) return;
+		// a window that came after the pictures began is in them until told
+		atomic_store(&inkID, (uint32_t)sheet.windowNumber);
+		if (@available(macOS 12.3, *)) {
+			SDScreen *s = current();
+			if (s) filterAgain(s);
+		}
 	});
 }

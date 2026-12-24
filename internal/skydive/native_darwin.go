@@ -121,6 +121,13 @@ var modFlags = []struct {
 	{ModShift, 1 << 17, 0x2}, {ModControl, 1 << 18, 0x1}, {ModOption, 1 << 19, 0x20}, {ModCmd, 1 << 20, 0x8}, {ModFn, 1 << 23, 0},
 }
 
+func flag(on bool) C.int {
+	if on {
+		return 1
+	}
+	return 0
+}
+
 func flagsOf(m Mod) C.uint64_t {
 	var f uint64
 	for _, x := range modFlags {
@@ -151,8 +158,7 @@ func windowIDs(ids []uint32) (*C.uint32_t, C.int) {
 // mac is the Desktop, the screen and the microphone of this Mac.
 type mac struct {
 	mu     sync.Mutex
-	shapes []Shape
-	view   Rect // the display the shapes are over
+	canvas Canvas
 }
 
 func (m *mac) Cursor() (float64, float64) {
@@ -252,56 +258,38 @@ func (m *mac) Layout(r rune) (code uint16, shift, ok bool) {
 
 func (m *mac) CmdQ(code uint16) bool { return C.sdCmdQ(C.uint16_t(code)) != 0 }
 
-// maxShapes is the most drawings kept on the screen.
-const maxShapes = 256
-
 func (m *mac) Draw(c Command, f Frame) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if c.Kind() == "eraser" {
-		m.shapes = nil
-		m.show()
-		return nil
-	}
-	s, err := ShapeOf(c, f)
-	if err != nil {
-		return err
-	}
-	m.view = f.Display
-	replaced := false
-	for _, p := range m.shapes {
-		s.Bare = s.Bare || s.Kind == "text" && p.On(s.Points[0])
-	}
-	for i := range m.shapes {
-		if s.ID != "" && m.shapes[i].ID == s.ID {
-			m.shapes[i], replaced = s, true
-		}
-	}
-	if !replaced {
-		if len(m.shapes) >= maxShapes {
-			return fails("execution_failed", "too many drawings")
-		}
-		m.shapes = append(m.shapes, s)
-	}
+	m.canvas.Measure = written
+	err := m.canvas.Do(c, f)
 	m.show()
-	return nil
+	return err
+}
+
+// written is how large the screen has a text.
+func written(s Shape) (w, h float64) {
+	p, font := C.CString(s.Text), C.CString(s.Font)
+	defer C.free(unsafe.Pointer(p))
+	defer C.free(unsafe.Pointer(font))
+	var cw, ch C.double
+	C.sdTextSize(p, font, C.double(s.Size), flag(s.Bold), C.double(s.Wrap), &cw, &ch)
+	return float64(cw), float64(ch)
 }
 
 func (m *mac) ClearDrawings() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.shapes = nil
+	m.canvas.Clear()
 	m.show()
 }
 
 func (m *mac) show() {
-	b, _ := json.Marshal(m.shapes)
-	if m.shapes == nil {
-		b = []byte("[]")
-	}
+	b, _ := json.Marshal(m.canvas.Shapes())
 	p := C.CString(string(b))
 	defer C.free(unsafe.Pointer(p))
-	C.sdDraw(p, C.double(m.view.X), C.double(m.view.Y), C.double(m.view.W), C.double(m.view.H))
+	v := m.canvas.view
+	C.sdDraw(p, C.double(v.X), C.double(v.Y), C.double(v.W), C.double(v.H))
 }
 
 func (m *mac) Displays() []Display {

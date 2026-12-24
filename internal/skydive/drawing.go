@@ -2,6 +2,7 @@ package skydive
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -19,17 +20,18 @@ type Shape struct {
 	Size   float64      `json:"size,omitempty"`
 	Font   string       `json:"font,omitempty"`
 	Bold   bool         `json:"bold,omitempty"`
-	Bare   bool         `json:"bare,omitempty"` // a label on a platter, with no ground of its own
+	Bare   bool         `json:"bare,omitempty"` // a label on a platter, or ink: with no ground of its own
+	Wrap   float64      `json:"wrap,omitempty"` // how wide a text's lines may be, 420 when 0
 	Width  float64      `json:"width,omitempty"`
 	Stroke [4]float64   `json:"stroke"`
 	Fill   [4]float64   `json:"fill"`
 }
 
-// DrawingNames are the drawing commands the vendor's server knows, as its
-// session.created lists them.
-func DrawingNames() []string {
-	return []string{"arc", "box", "circle", "clear", "fill", "label", "line", "platter", "polyline", "rect"}
-}
+// DrawingNames are the drawing commands the engine offers: ink, which the
+// vendor's own client draws with too. Its server knows shapes as well (arc,
+// box, circle, clear, fill, label, line, platter, polyline, rect), which are
+// drawn when they come.
+func DrawingNames() []string { return []string{"ink", "annotations.clear"} }
 
 // drawKinds are the commands that draw, by the kind of shape each makes.
 var drawKinds = map[string]string{
@@ -59,10 +61,11 @@ func drawKind(c Command) string {
 
 // IsDrawing says a command draws on the screen or takes a drawing off it.
 func IsDrawing(c Command) bool {
-	return drawKind(c) != "" || c.Kind() == "eraser" || strings.HasPrefix(c.Kind(), "draw") || strings.HasPrefix(c.Kind(), "canvas")
+	k := c.Kind()
+	return k == "ink" || k == "annotations.clear" || drawKind(c) != "" || k == "eraser" || strings.HasPrefix(k, "draw") || strings.HasPrefix(k, "canvas")
 }
 
-// xy reads a point: [x, y], {"x":…,"y":…}, each number a Coord.
+// xy reads a point: [x, y], {"x":…,"y":…}, each number a Coord, or "x,y".
 type xy struct{ X, Y Coord }
 
 func (p *xy) UnmarshalJSON(b []byte) error {
@@ -70,6 +73,14 @@ func (p *xy) UnmarshalJSON(b []byte) error {
 	if json.Unmarshal(b, &a) == nil && len(a) == 2 {
 		p.X, p.Y = a[0], a[1]
 		return nil
+	}
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		x, y, _ := strings.Cut(s, ",")
+		var err, err2 error
+		p.X.Value, err = strconv.ParseFloat(strings.TrimSpace(x), 64)
+		p.Y.Value, err2 = strconv.ParseFloat(strings.TrimSpace(y), 64)
+		return errors.Join(err, err2)
 	}
 	var o struct{ X, Y Coord }
 	if err := json.Unmarshal(b, &o); err != nil {
@@ -200,17 +211,8 @@ func ShapeOf(c Command, f Frame) (Shape, error) {
 	}
 	sx, sy := f.Scale()
 	s := Shape{ID: d.text("drawing_id", "id", "label_id"), Kind: kind, Text: d.text("text", "title")}
-	var cx, cy float64 // relative points count from the one before
-	for _, p := range d.places(c) {
-		x, y := p.X.Value, p.Y.Value
-		if p.X.Relative {
-			x += cx
-		}
-		if p.Y.Relative {
-			y += cy
-		}
-		cx, cy = x, y
-		s.Points = append(s.Points, [2]float64{x * sx, y * sy})
+	if s.Points, err = placed(d.places(c), f); err != nil {
+		return Shape{}, err
 	}
 	if len(s.Points) == 0 {
 		return Shape{}, fails("invalid_command", "a drawing without a place")
@@ -281,11 +283,6 @@ func ShapeOf(c Command, f Frame) (Shape, error) {
 		return Shape{}, fails("invalid_command", "a "+kind+" needs two points")
 	}
 	s.look(d, strings.HasSuffix(strings.ToLower(c.Kind()), "fill"))
-	for _, p := range s.Points {
-		if math.IsNaN(p[0]) || math.IsNaN(p[1]) || math.IsInf(p[0], 0) || math.IsInf(p[1], 0) {
-			return Shape{}, fails("invalid_command", "a point that is no number")
-		}
-	}
 	return s, nil
 }
 
