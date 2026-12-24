@@ -71,6 +71,8 @@ type helper struct {
 	errf   *os.File
 	pipes  sync.Once
 	stderr *tail
+	// copied is closed once stderr has been read to its end
+	copied chan struct{}
 	hello  hello
 	exited chan struct{}
 	// slow says magpie ended it, given too long to answer
@@ -359,7 +361,7 @@ func startHelper(cmd *exec.Cmd, wait time.Duration, onWhat string, stop <-chan s
 	}
 	cmd.Stdout = w
 	cmd.Stderr = errW
-	h := &helper{cmd: cmd, in: in, out: bufio.NewReaderSize(out, 64<<10), outf: out, errf: errR, stderr: &tail{}, exited: make(chan struct{})}
+	h := &helper{cmd: cmd, in: in, out: bufio.NewReaderSize(out, 64<<10), outf: out, errf: errR, stderr: &tail{}, copied: make(chan struct{}), exited: make(chan struct{})}
 	tree, err := proc.StartTree(cmd)
 	// pf-serve has its own copy: once it exits, a read here sees EOF
 	w.Close()
@@ -371,7 +373,10 @@ func startHelper(cmd *exec.Cmd, wait time.Duration, onWhat string, stop <-chan s
 		return nil, err
 	}
 	h.tree = tree
+	before := beforeCopy
 	go func() {
+		defer close(h.copied)
+		before(h)
 		_, _ = io.Copy(h.stderr, errR)
 		errR.Close()
 	}()
@@ -405,11 +410,14 @@ func startHelper(cmd *exec.Cmd, wait time.Duration, onWhat string, stop <-chan s
 		return nil, fmt.Errorf("%s: invalid greeting: %w", baseName(path), readErr)
 	}
 	if err := json.Unmarshal([]byte(s), &h.hello); err != nil || h.hello.Error != "" || h.hello.Device == "" {
-		h.kill()
 		why := h.hello.Error
 		if why == "" {
+			// ended before its pipes are closed: what it said last is
+			// still to be read
+			h.killTree()
 			why = h.died()
 		}
+		h.kill()
 		return nil, fmt.Errorf("%s: %s", baseName(path), why)
 	}
 	return h, nil
@@ -474,10 +482,20 @@ func onWhat(cpu bool) string {
 // ended for being slow (lazyeo: "pf-serve ended: ggml_metal_device_init:
 // tensor API disabled for pre-M5 …", which every Mac before the M5
 // prints and means nothing).
+//
+// Its exit can be seen before what it said last has been read: on a busy
+// Mac a GPU's "device lost" was still in the pipe, and the status said
+// only "ended (exit status 3)" and no longer that the GPU was reset
+// (#11129). So its stderr is read to the end first, for OutputGrace at
+// most: something it started can hold the other end open for good.
 func (h *helper) died() string {
 	exited := true
 	select {
 	case <-h.exited:
+		select {
+		case <-h.copied:
+		case <-time.After(proc.OutputGrace):
+		}
 	case <-time.After(2 * time.Second):
 		exited = false
 	}
@@ -856,6 +874,11 @@ func (h *helper) classify(texts []string) ([][]redact.Found, error) {
 // beforeRead runs between sending a request and reading its answer, for
 // a test to read after pf-serve has exited (TestGPUDeathReadAfterExit).
 var beforeRead = func(*helper) {}
+
+// beforeCopy runs as pf-serve's stderr starts to be read, for a test to
+// read it only after pf-serve has exited (TestGPUDeathSaidAfterExit).
+// Taken before the reader's goroutine starts, so a test can put it back.
+var beforeCopy = func(*helper) {}
 
 type reader struct {
 	r        *bufio.Reader

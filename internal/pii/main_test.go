@@ -46,6 +46,10 @@ const (
 //
 //	ok           as pf-serve does
 //	gpudies      on the GPU, ends at its first request
+//	gpudiesleft  as gpudies, and leaves a process running that holds
+//	             its stderr (startLeft); else ok
+//	badhello     says something that isn't its greeting, and why on
+//	             stderr
 //	hang         never answers a request
 //	loadhang     never says the model is loaded
 //	slow         answers each request after 300ms
@@ -70,6 +74,9 @@ const (
 // runs on MTL0, or on the GPU PF_DEVICE names (fakeDevices), and with
 // --devices lists fakeDevices.
 func fakeServe(mode string) {
+	if mode == "left" {
+		time.Sleep(time.Hour)
+	}
 	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 	if len(os.Args) > 1 && os.Args[1] == "--devices" {
 		fmt.Fprintln(os.Stderr, "ggml_vulkan: Found 2 Vulkan devices:")
@@ -124,6 +131,11 @@ func fakeServe(mode string) {
 		json.NewEncoder(os.Stdout).Encode(map[string]string{"error": "can't load " + mode})
 		os.Exit(1)
 	}
+	if mode == "badhello" {
+		fmt.Fprintln(os.Stderr, "no kernel for this device")
+		fmt.Println("hello")
+		time.Sleep(time.Hour)
+	}
 	if mode == "loadhang" || mode == "rulesloadhang" || mode == "gpuloadhang" && gpu {
 		time.Sleep(time.Hour)
 	}
@@ -173,6 +185,10 @@ func fakeServe(mode string) {
 		case mode == "gpudies" && gpu, mode == "gpudiestwice" && gpu && nth <= 2:
 			fmt.Fprintln(os.Stderr, "ggml_metal: device lost")
 			os.Exit(3)
+		case mode == "gpudiesleft" && gpu:
+			fmt.Fprintln(os.Stderr, "ggml_metal: device lost")
+			logf("left %d", startLeft())
+			os.Exit(3)
 		case mode == "gpulostidle" && nth == 2:
 			// as pf-serve-vulkan on Windows (MinGW) ends with it
 			fmt.Fprintln(os.Stderr, "terminate called after throwing an instance of 'vk::DeviceLostError'")
@@ -221,6 +237,10 @@ func fakeServe(mode string) {
 		}
 	}
 }
+
+// startLeft starts a process that outlives the stand-in and holds its
+// stderr, and answers its pid (serve_left_other_test.go).
+var startLeft func() int
 
 // fakeInstall puts the stand-in where pf-serve goes (and as
 // pf-serve-vulkan too, with vulkan), and a model file, in a folder of the

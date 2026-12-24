@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/redact"
 )
 
@@ -167,6 +168,44 @@ func TestGPUDeathReadAfterExit(t *testing.T) {
 	}
 	if st := Now(); st.Device != "CPU" || !strings.Contains(st.GPUError, "device lost") {
 		t.Fatalf("Now = %+v, want on the CPU saying the GPU was lost", st)
+	}
+}
+
+// lateCopy has what a pf-serve says on stderr read only once it has
+// exited, and a moment after that: without the wait in died its last
+// words are missed every time. The wait has a minute here, so a busy
+// computer doesn't end it.
+func lateCopy(t *testing.T) {
+	t.Helper()
+	old, grace := beforeCopy, proc.OutputGrace
+	beforeCopy = func(h *helper) {
+		<-h.exited
+		time.Sleep(200 * time.Millisecond)
+	}
+	proc.OutputGrace = time.Minute
+	t.Cleanup(func() { beforeCopy, proc.OutputGrace = old, grace })
+}
+
+// What a pf-serve said last is still in the pipe as its exit is seen, as
+// on a busy Mac (#11129): the status says the GPU was reset all the same.
+func TestGPUDeathSaidAfterExit(t *testing.T) {
+	gpuInstall(t, "gpudies")
+	lateCopy(t)
+	if _, err := Find([]string{"hi Alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if st := Now(); st.Device != "CPU" || !strings.Contains(st.GPUError, "exit status 3") || !strings.Contains(st.GPUError, "device lost") || !st.GPUReset {
+		t.Fatalf("Now = %+v, want on the CPU saying the GPU was reset", st)
+	}
+}
+
+// One ended for a greeting that is none says why, though that is read
+// only once it has ended.
+func TestBadGreetingSaysLastWords(t *testing.T) {
+	fakeInstall(t, "badhello", false)
+	lateCopy(t)
+	if _, err := Find([]string{"hi Alice"}); err == nil || !strings.Contains(err.Error(), "no kernel for this device") {
+		t.Fatalf("err = %v, want what it said on stderr", err)
 	}
 }
 
