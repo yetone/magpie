@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/maskrec"
+	"github.com/yetone/magpie/internal/redact"
 )
 
 // Masked is what masking swapped in a request, for the Routing page and
@@ -203,11 +204,15 @@ func snipsOf(sent string, hits []gwmw.Hit) map[string]string {
 	t := strings.TrimSpace(sent)
 	inJSON := t != "" && (t[0] == '{' || t[0] == '[')
 	out := map[string]string{}
+	first := firstPlaces(sent, hits)
 	for _, x := range hits {
 		if _, ok := out[x.Placeholder]; ok || len(out) >= 200 || x.Placeholder == "" { // "": an unread image
 			continue
 		}
-		i := strings.Index(sent, x.Placeholder)
+		i, ok := first[x.Placeholder]
+		if !ok {
+			i = bodyIndex(eventBytes(sent), x.Placeholder)
+		}
 		if i < 0 {
 			continue
 		}
@@ -248,6 +253,31 @@ func snipsOf(sent string, hits []gwmw.Hit) map[string]string {
 		out[x.Placeholder] = strings.Clone(s)
 	}
 	return out
+}
+
+// firstPlaces are where sent first has each of hits' placeholders, -1 for one
+// it has not. They are found in one pass, which ends at the last of them: a
+// search for each read the conversation from its start once a value. A
+// stand-in written another way (a key's, an address's) isn't among them.
+func firstPlaces(sent string, hits []gwmw.Hit) map[string]int {
+	first, left := map[string]int{}, 0
+	for _, x := range hits {
+		if _, ok := first[x.Placeholder]; !ok && x.Placeholder != "" && redact.PlaceholderLen(x.Placeholder) == len(x.Placeholder) {
+			first[x.Placeholder] = -1
+			left++
+		}
+	}
+	for w := placeholdersOf(eventBytes(sent)); left > 0; {
+		i, size := w.next()
+		if i < 0 {
+			break
+		}
+		if at, ok := first[sent[i:i+size]]; ok && at < 0 {
+			first[sent[i:i+size]] = i
+			left--
+		}
+	}
+	return first
 }
 
 // snipWith is a snip in out that shows p, the first one in sorted order.

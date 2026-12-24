@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -83,7 +82,14 @@ func notesPlaceholders(p provider.Provider, from provider.Protocol, body []byte)
 func withPlaceholderNote(from provider.Protocol, body []byte) []byte {
 	// read where it lies: gjson.ParseBytes and string(body) each copied
 	// the whole conversation, on every request of a masked one
-	if !gjson.ValidBytes(body) || firstByte(body) != '{' || !redact.HasPlaceholder(bytesStr(body)) {
+	if firstByte(body) != '{' || placeholderIn(body) < 0 {
+		return body
+	}
+	if len(body) < validMemoMin {
+		if !gjson.ValidBytes(body) {
+			return body
+		}
+	} else if valid, _ := longBody(body); !valid {
 		return body
 	}
 	switch from {
@@ -99,18 +105,89 @@ func withPlaceholderNote(from provider.Protocol, body []byte) []byte {
 	return body
 }
 
-// holds says whether r's text has a placeholder.
-func holdsPlaceholder(r gjson.Result) bool { return r.Exists() && redact.HasPlaceholder(r.Raw) }
+// placeholderWalk finds the placeholders of a text, written as masking
+// writes them, one after the other. An agent's own code is full of single
+// braces, which a search for two of them stopped at each of.
+type placeholderWalk struct {
+	b  []byte
+	at int // read up to here
+	n  needle
+}
 
-// earliest is the index of the first element of the array r with a
-// placeholder, -1 for none.
-func earliest(r gjson.Result) int {
-	for i, e := range r.Array() {
-		if holdsPlaceholder(e) {
-			return i
+func placeholdersOf(b []byte) placeholderWalk {
+	n := needleIn(b, "{{")
+	n.pair, n.l = true, 1-n.k
+	return placeholderWalk{b: b, n: n}
+}
+
+// next is where the next placeholder is and how long; -1 when there is none.
+func (w *placeholderWalk) next() (i, size int) {
+	for {
+		i := w.n.index(w.b[w.at:])
+		if i < 0 {
+			w.at = len(w.b)
+			return -1, 0
 		}
+		i += w.at
+		if size := redact.PlaceholderLen(bytesStr(w.b[i:])); size > 0 {
+			w.at = i + size
+			return i, size
+		}
+		w.at = i + 1
 	}
-	return -1
+}
+
+// placeholderIn is where b first has a placeholder, in JSON or not; -1 for
+// none.
+func placeholderIn(b []byte) int {
+	w := placeholdersOf(b)
+	i, _ := w.next()
+	return i
+}
+
+// holdsPlaceholder says whether r's text has a placeholder.
+func holdsPlaceholder(r gjson.Result) bool { return placeholderIn(eventBytes(r.Raw)) >= 0 }
+
+// earliest is the first element of the list r of body with a placeholder.
+// ok is false when r has none; el is nil when r has one and is no list. A
+// placeholder lies in one string, and so in one element: the first one's
+// place says which, and no element is read for it.
+func earliest(body []byte, r gjson.Result) (el []byte, ok bool) {
+	fromEarliest(body, r, func(e []byte) bool {
+		el, ok = e, true
+		return false
+	})
+	return el, ok
+}
+
+// fromEarliest calls f with the element earliest is and those after it,
+// until f returns false.
+func fromEarliest(body []byte, r gjson.Result, f func(el []byte) bool) {
+	if !at(body, r) {
+		return
+	}
+	list := body[r.Index : r.Index+len(r.Raw)]
+	p := placeholderIn(list)
+	if p < 0 {
+		return
+	}
+	if list[0] != '[' {
+		f(nil)
+		return
+	}
+	first := startOf(list) + uintptr(p)
+	eachElement(list, func(el []byte) bool {
+		return startOf(el)+uintptr(len(el)) <= first || f(el)
+	})
+}
+
+// memberIn is el's value of key, placed in body, which el is a part of.
+func memberIn(body, el []byte, key string) gjson.Result {
+	r := gjson.Get(bytesStr(el), key)
+	if from, ok := offsetIn(body, el); ok && r.Index > 0 {
+		r.Index += from
+	}
+	return r
 }
 
 // anyHolds says whether an element of the array r that ok picks holds a
@@ -127,13 +204,13 @@ func anyHolds(r gjson.Result, ok func(gjson.Result) bool) bool {
 func withNoteAnthropic(body []byte) []byte {
 	s := topView(body, "system")
 	if !holdsPlaceholder(s) && !holdsPlaceholder(topView(body, "tools")) {
-		i := earliest(topView(body, "messages"))
-		if i < 0 {
+		el, ok := earliest(body, topView(body, "messages"))
+		if !ok {
 			return body
 		}
 		// a tool's output, tool_result or a server tool's own
 		// (web_search_tool_result, mcp_tool_result…), is told after it
-		c := gjson.GetBytes(body, "messages."+strconv.Itoa(i)+".content")
+		c := memberIn(body, el, "content")
 		if c.IsArray() && anyHolds(c, func(b gjson.Result) bool { return strings.HasSuffix(b.Get("type").String(), "tool_result") }) {
 			return appended(body, c, textPart("text"))
 		}
@@ -157,29 +234,34 @@ func withNoteChat(body []byte) []byte {
 		return body
 	}
 	tools := holdsPlaceholder(topView(body, "tools"))
-	i := earliest(msgs)
-	if i < 0 && !tools {
-		return body
-	}
-	if i >= 0 && !tools {
+	if !tools {
+		el, ok := earliest(body, msgs)
+		if !ok {
+			return body
+		}
 		// a tool's output is told after what it has
-		if role := msgs.Array()[i].Get("role").String(); role == "tool" || role == "function" {
-			return withNoteOnChatMessage(body, i)
+		if role := roleOf(el); role == "tool" || role == "function" {
+			return withNoteOnChatMessage(body, el)
 		}
 	}
 	// the instructions: the first system message, or one of their own
-	for j, m := range msgs.Array() {
-		if isSystemRole(m) {
-			return withNoteOnChatMessage(body, j)
+	var system []byte
+	eachElement(body[msgs.Index:msgs.Index+len(msgs.Raw)], func(el []byte) bool {
+		if systemRole(roleOf(el)) {
+			system = el
 		}
+		return system == nil
+	})
+	if system != nil {
+		return withNoteOnChatMessage(body, system)
 	}
 	return prepended(body, msgs, noteJSON(map[string]any{"role": "system", "content": placeholderNote}))
 }
 
-// withNoteOnChatMessage is body with the note after the content of Chat
-// message i.
-func withNoteOnChatMessage(body []byte, i int) []byte {
-	c := gjson.GetBytes(body, "messages."+strconv.Itoa(i)+".content")
+// withNoteOnChatMessage is body with the note after the content of its Chat
+// message el.
+func withNoteOnChatMessage(body, el []byte) []byte {
+	c := memberIn(body, el, "content")
 	switch {
 	case c.Type == gjson.String:
 		return spliced(body, c, noteQuoted(withLine(c.String(), placeholderNote)))
@@ -191,10 +273,12 @@ func withNoteOnChatMessage(body []byte, i int) []byte {
 	return body
 }
 
-func isSystemRole(m gjson.Result) bool {
-	role := m.Get("role").String()
-	return role == "system" || role == "developer"
-}
+// roleOf is the role of the message el.
+func roleOf(el []byte) string { return gjson.Get(bytesStr(el), "role").String() }
+
+func isSystemRole(m gjson.Result) bool { return systemRole(m.Get("role").String()) }
+
+func systemRole(role string) bool { return role == "system" || role == "developer" }
 
 func withNoteResponses(body []byte) []byte {
 	in := topView(body, "input")
@@ -209,30 +293,31 @@ func withNoteResponses(body []byte) []byte {
 	if holdsPlaceholder(topView(body, "instructions")) || holdsPlaceholder(topView(body, "tools")) {
 		return prepended(body, in, dev)
 	}
-	items := in.Array()
-	i := earliest(in)
-	if i < 0 {
-		return body
-	}
 	// a person's message is told right before it: what follows it is the
 	// model's to answer. An assistant's message or a call stays beside
-	// what it belongs with (a reasoning item before it), told after
-	if isSystemRole(items[i]) || items[i].Get("role").String() == "user" {
-		first := gjson.GetBytes(body, "input."+strconv.Itoa(i))
-		if !at(body, first) {
-			return body
+	// what it belongs with (a reasoning item before it), told after it and
+	// the outputs beside it: a call's run of outputs stays whole
+	var last []byte
+	before := false
+	fromEarliest(body, in, func(el []byte) bool {
+		if last != nil && !strings.HasSuffix(gjson.Get(bytesStr(el), "type").String(), "_call_output") {
+			return false
 		}
-		return insertAt(body, first.Index, string(dev)+",")
-	}
-	// after the outputs beside it: a call's run of outputs stays whole
-	for i+1 < len(items) && strings.HasSuffix(items[i+1].Get("type").String(), "_call_output") {
-		i++
-	}
-	last := gjson.GetBytes(body, "input."+strconv.Itoa(i))
-	if !at(body, last) {
+		if last == nil {
+			role := roleOf(el)
+			before = systemRole(role) || role == "user"
+		}
+		last = el
+		return !before
+	})
+	i, ok := offsetIn(body, last)
+	switch {
+	case !ok:
 		return body
+	case before:
+		return insertAt(body, i, string(dev)+",")
 	}
-	return insertAt(body, last.Index+len(last.Raw), ","+string(dev))
+	return insertAt(body, i+len(last), ","+string(dev))
 }
 
 func withNoteGemini(body []byte) []byte {
@@ -243,8 +328,8 @@ func withNoteGemini(body []byte) []byte {
 		}
 	}
 	if !holdsPlaceholder(si) && !holdsPlaceholder(topView(body, "tools")) {
-		i := earliest(topView(body, "contents"))
-		if i < 0 {
+		el, ok := earliest(body, topView(body, "contents"))
+		if !ok {
 			return body
 		}
 		// a tool's output (functionResponse) is told after what it has,
@@ -253,9 +338,8 @@ func withNoteGemini(body []byte) []byte {
 		// trailing model prefill that Gemini upstreams reject with 400
 		// ("Requests ending with a model turn are not supported"). Fall
 		// through to systemInstruction instead.
-		role := gjson.GetBytes(body, "contents."+strconv.Itoa(i)+".role").String()
-		parts := gjson.GetBytes(body, "contents."+strconv.Itoa(i)+".parts")
-		if !strings.EqualFold(role, "model") && parts.IsArray() && anyHolds(parts, func(p gjson.Result) bool {
+		parts := memberIn(body, el, "parts")
+		if !strings.EqualFold(roleOf(el), "model") && parts.IsArray() && anyHolds(parts, func(p gjson.Result) bool {
 			return p.Get("functionResponse").Exists() || p.Get("function_response").Exists()
 		}) {
 			return appended(body, parts, noteJSON(map[string]any{"text": noteBlock}))
@@ -314,7 +398,7 @@ func appended(body []byte, r gjson.Result, item []byte) []byte {
 	}
 	end := r.Index + len(r.Raw) - 1 // its ]
 	sep := ","
-	if len(r.Array()) == 0 {
+	if firstByte(body[r.Index+1:]) == ']' {
 		sep = ""
 	}
 	return insertAt(body, end, sep+string(item))
@@ -326,7 +410,7 @@ func prepended(body []byte, r gjson.Result, item []byte) []byte {
 		return body
 	}
 	sep := ","
-	if len(r.Array()) == 0 {
+	if firstByte(body[r.Index+1:]) == ']' {
 		sep = ""
 	}
 	return insertAt(body, r.Index+1, string(item)+sep)

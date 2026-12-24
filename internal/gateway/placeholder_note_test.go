@@ -62,15 +62,22 @@ func TestPlaceholderNotePlaces(t *testing.T) {
 		{"anthropic message no system", provider.Anthropic, `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"mail ` + ph + `"}]}]}`, "system", "messages"},
 		{"anthropic prefill", provider.Anthropic, `{"model":"m","system":[{"type":"text","text":"S"}],"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"Dear ` + ph + `,"}]}`, "system.1.text", "messages"},
 		{"anthropic tool result", provider.Anthropic, `{"model":"m","system":"S","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"` + ph + `"}]}]}`, "messages.0.content.1.text", "system"},
+		{"anthropic empty system", provider.Anthropic, `{"model":"m","system":[ ],"messages":[{"role":"user","content":"mail ` + ph + `"}]}`, "system.0.text", "messages"},
+		{"anthropic messages no list", provider.Anthropic, `{"model":"m","system":"S","messages":"mail ` + ph + `"}`, "system", "messages"},
 		{"chat system", provider.Chat, `{"model":"m","messages":[{"role":"user","content":"u"},{"role":"system","content":"S ` + ph + `"}]}`, "messages.1.content", "messages.0"},
 		{"chat developer parts", provider.Chat, `{"model":"m","messages":[{"role":"developer","content":[{"type":"text","text":"S ` + ph + `"}]},{"role":"user","content":"u"}]}`, "messages.0.content.1.text", "messages.1"},
 		{"chat tools no system", provider.Chat, `{"model":"m","tools":[{"type":"function","function":{"name":"f","description":"` + ph + `"}}],"messages":[{"role":"user","content":"u"}]}`, "messages.0.content", "tools"},
 		{"chat translator", provider.Chat, `{"model":"m","messages":[{"role":"system","content":"Translate to Chinese."},{"role":"user","content":"Julien ` + ph + ` stayed there"}]}`, "messages.0.content", "messages.1"},
 		{"chat user no system", provider.Chat, `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"Translate: ` + ph + `"}]}]}`, "messages.0.content", "model"},
 		{"chat tool output", provider.Chat, `{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"u"},{"role":"tool","tool_call_id":"c","content":"` + ph + `"}]}`, "messages.2.content", "messages.0"},
+		{"chat function output", provider.Chat, `{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"u"},{"role":"function","name":"f","content":"` + ph + `"},{"role":"tool","tool_call_id":"c","content":"` + ph + `"}]}`, "messages.2.content", "messages.3"},
+		{"chat two systems", provider.Chat, `{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"u ` + ph + `"},{"role":"system","content":"T"}]}`, "messages.0.content", "messages.2"},
+		{"chat tools no messages", provider.Chat, `{"model":"m","tools":[{"type":"function","function":{"name":"f","description":"` + ph + `"}}],"messages":[ ]}`, "messages.0.content", "tools"},
 		{"responses instructions", provider.Responses, `{"model":"m","instructions":"You are a coding agent. ` + ph + `","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"u"}]}]}`, "input.0.content.0.text", "input.1"},
 		{"responses item", provider.Responses, `{"model":"m","instructions":"I","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"u"}]},{"type":"function_call","call_id":"a","name":"f","arguments":"{}"},{"type":"function_call","call_id":"b","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"a","output":"` + ph + `"},{"type":"function_call_output","call_id":"b","output":"x"},{"type":"message","role":"user","content":[{"type":"input_text","text":"next"}]}]}`, "input.5.content.0.text", "input.4"},
 		{"responses user message", provider.Responses, `{"model":"m","instructions":"I","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"u"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"mail ` + ph + `"}]}]}`, "input.2.content.0.text", "input.1"},
+		{"responses outputs together", provider.Responses, `{"model":"m","input":[{"type":"function_call","call_id":"a","name":"f","arguments":"{}"},{"type":"function_call","call_id":"b","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"a","output":"` + ph + `"},{"type":"function_call_output","call_id":"b","output":"o"},{"type":"message","role":"user","content":"u"}]}`, "input.4.content.0.text", "input.3"},
+		{"responses developer message", provider.Responses, `{"model":"m","input":[{"type":"message","role":"user","content":"u"},{"type":"message","role":"developer","content":"D ` + ph + `"}]}`, "input.1.content.0.text", "input.0"},
 		{"responses text", provider.Responses, `{"model":"m","instructions":"I","input":"hello ` + ph + `"}`, "input.0.content.0.text", "instructions"},
 		{"gemini system", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S ` + ph + `"}]},"contents":[{"role":"user","parts":[{"text":"u"}]}]}`, "systemInstruction.parts.1.text", "contents"},
 		{"gemini snake", provider.Gemini, `{"system_instruction":{"parts":[{"text":"S ` + ph + `"}]},"contents":[]}`, "system_instruction.parts.1.text", "contents"},
@@ -114,9 +121,10 @@ func TestPlaceholderNotePlaces(t *testing.T) {
 		t.Fatalf("input text lost: %s", out)
 	}
 	// with no placeholder, or none it can place, it is left as it was
-	for _, b := range []string{`not json`, `[1]`, `{"model":"m","input":[{"type":"message","role":"user","content":"hi"}]}`, `{"model":"m"}`} {
+	broken := `{"model":"m","instructions":"I","input":"hello ` + ph
+	for _, b := range []string{`not json`, broken + `"`, broken + strings.Repeat(" a long prompt", 4000) + `"`, `[1]`, `{"model":"m","input":[{"type":"message","role":"user","content":"hi"}]}`, `{"model":"m"}`} {
 		if out := withPlaceholderNote(provider.Responses, []byte(b)); string(out) != b {
-			t.Errorf("%s became %s", b, out)
+			t.Errorf("%.200s became %.200s", b, out)
 		}
 	}
 	plain := `{"model":"m","system":"S","messages":[{"role":"user","content":"Values like {{NAME_ab12cd34}}"}]}`
