@@ -433,9 +433,12 @@ func Unwaited() (release func()) {
 
 // readsOut counts the allowance and usage reads a caller left running
 // in the background (Allowances past firstWait, SubscriptionUsage with a
-// stale copy to serve, a key's allowance), for a test to wait for at its
-// end: what such a read finds — Claude Code's sign-in in whatever home is
-// set by then — lands in the next test's caches otherwise (#3174).
+// stale copy to serve, a key's allowance, one account's reading its asker
+// gave up on), for a test to wait for at its end: what such a read finds
+// — Claude Code's sign-in in whatever home is set by then — lands in the
+// next test's caches otherwise (#3174), and what it writes (an account's
+// plan in logins.json) in a folder being removed (#10390). plugin.Settle
+// waits for them too.
 var readsOut struct {
 	sync.Mutex
 	n    int

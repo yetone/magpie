@@ -1257,6 +1257,9 @@ func init() {
 	// a models hook saying its account's sign-in expired marks it, as a
 	// built-in whose model list the vendor refused marked the account
 	plugin.OnSignIn(signInToldByHost)
+	// an account's usage read past whoever asked for it writes its plan
+	// in logins.json: a test's end waits for it (#10390)
+	plugin.OnSettle(func() { ReadsOutEnded(time.Minute) })
 }
 
 // signInToldByHost is what a plugin said, outside an answer, of its

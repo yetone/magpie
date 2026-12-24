@@ -16,6 +16,7 @@ import (
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"gopkg.in/yaml.v3"
 )
@@ -172,7 +173,13 @@ var soon struct {
 	idle *sync.Cond
 }
 
-func init() { soon.idle = sync.NewCond(&soon.Mutex) }
+func init() {
+	soon.idle = sync.NewCond(&soon.Mutex)
+	// a round behind a test's last save lists the plugins' models and has
+	// their accounts' usage read: a test's end waits for it before the
+	// reads it began (#10390)
+	plugin.OnSettle(SyncCatalogSettled)
+}
 
 // SyncCatalogSoon is SyncCatalog behind the caller, which is what
 // catalog.Changed is set to: a group or a provider saved answers at once,

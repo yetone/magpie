@@ -562,7 +562,9 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		c.pending[key] = r
 		ctx, _ = quotaReading(ctx)
 		asked := claudeAskGeneration.Load()
-		go func() {
+		// counted as a read left out: whoever began it may give up on it
+		// below, and it goes on to write what it read (#10390)
+		goRead(func() {
 			// one of usageReadsAtOnce for the vendor's host first, waited
 			// for as long as it takes: each read holds one for its 20s at
 			// most (zaizai on Discord: 400 ChatGPT accounts read at once)
@@ -594,7 +596,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 			}
 			c.Unlock()
 			close(r.done)
-		}()
+		})
 	}
 	c.Unlock()
 	// the time a refresh gives its reads (queueDeadline) doesn't run

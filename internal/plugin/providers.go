@@ -1317,9 +1317,26 @@ func Answered() bool {
 	return provGood
 }
 
-// Settle waits for Cached's refreshes to end, stops the host, waits for
-// the hooks told of a change (Told) and forgets the plugins (UseCached
-// nil): for tests, whose folders the host runs in go when they end, so
+var (
+	onSettleMu sync.Mutex
+	onSettle   []func()
+)
+
+// OnSettle registers f for Settle to wait for before it stops anything: the
+// work a package above this one leaves running behind an answer, which asks
+// the plugins and writes in the test's folder. The last registered runs
+// first, as a package's init runs after those of the packages it imports,
+// and its work is what may begin theirs.
+func OnSettle(f func()) {
+	onSettleMu.Lock()
+	onSettle = append(onSettle, f)
+	onSettleMu.Unlock()
+}
+
+// Settle waits for the work left running over the plugins (OnSettle) and
+// Cached's refreshes to end, stops the host, waits for the hooks told of a
+// change (Told) and forgets the plugins (UseCached nil): for tests, whose
+// folders the host runs in go when they end, so
 // the next test starts with nothing of this one's running or seen. Each
 // ask is bounded and the retries are few, so this waits a bounded time
 // even for a host that never answers.
@@ -1329,6 +1346,12 @@ func Answered() bool {
 // folder as it went, or in the next test's, while that one signed in
 // (#2449).
 func Settle() {
+	onSettleMu.Lock()
+	fs := slices.Clone(onSettle)
+	onSettleMu.Unlock()
+	for _, f := range slices.Backward(fs) {
+		f()
+	}
 	// no change to the plugins waits to start a host (staleLater), and
 	// the next test's path plugins are looked at whole until loaded
 	staleStop()
