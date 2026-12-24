@@ -7,6 +7,22 @@
   document.body.classList.add(mode);
   if (window.bootPrefs && window.bootPrefs.reduceMotion) window.holdStill(true);
   if (web) document.body.classList.add("web");
+  // A page's button or Find pressed while app.js was still on its way (a slow
+  // link to `magpie web`, a slow computer) did nothing. It is kept for
+  // start.js, until anything else is pressed or typed, and for 5s; not when a
+  // link opened the window on something to confirm, which it would cover.
+  // Pressed with app.js there it is done already
+  var early = null;
+  function press(e) {
+    early = e.type === "click" && !window.openSettings && e.target.closest && e.target.closest("#prefs, #find, #nav button[data-view]");
+    if (early) early = { b: early, at: performance.now() };
+  }
+  var heard = mode === "window" && !/[?&](plugin|import|ask|uninstall)=/.test(location.search) ? ["pointerdown", "keydown", "click"] : [];
+  heard.forEach(function (k) { addEventListener(k, press, true); });
+  window.earlyPress = function () {
+    heard.forEach(function (k) { removeEventListener(k, press, true); });
+    return early && performance.now() - early.at < 5000 ? early.b : null;
+  };
   // Preserve the existing iOS viewport policy before app.js runs.
   if (web && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) {
     var viewport = document.querySelector('meta[name="viewport"]');
