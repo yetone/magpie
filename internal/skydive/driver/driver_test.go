@@ -739,3 +739,17 @@ func TestClose(t *testing.T) {
 		d.Close()
 	}
 }
+
+// What was said aloud is told from what was typed: it may be misheard, or
+// not meant for the computer at all.
+func TestSaidAloud(t *testing.T) {
+	m := newMac(t, driver.Options{}, done("Done."), done(""))
+	m.d.Hear([]byte(`{"type":"input.text.append","text":"open the male","source":"spoken"}`))
+	m.ends("Done.")
+	m.types("No, the mail")
+	m.ends("")
+	first, second := m.asked(), m.asked()
+	has(t, first.Before, "The user said aloud: open the male\n")
+	has(t, first.System, "What the user said aloud was written down by a machine")
+	has(t, second.Before, "The user said aloud: open the male\n", "The user said: No, the mail\n")
+}

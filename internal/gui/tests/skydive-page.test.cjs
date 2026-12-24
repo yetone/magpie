@@ -150,7 +150,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await until("a microphone refused", async () => (await need.locator(".name").allTextContents()).join() === "Hear you talk");
       d.prefs = { by: "claude/opus" };
       d.set({ grants: [2, 1, 0] });
-      await until("no microphone for a model that can't hear", async () => (await need.locator(".name").allTextContents()).join() === "See this Mac's screen");
+      await until("another model hears too", async () => (await need.locator(".name").allTextContents()).join() === "See this Mac's screen,Hear you talk");
       d.set({ grants: [1, 1, 1] });
       await until("nothing left to allow", async () => (await need.count()) === 0);
       assert.equal(await notes.count(), 1);
@@ -361,10 +361,10 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.ok(!/ChatGPT/.test(await page.locator("#skyPage").textContent()), "nothing of the page speaks of ChatGPT");
       // the pictures it is given are masked as every image is, or aren't
       const note = () => page.locator("#skyPage .usage-note").last().textContent();
-      assert.equal(await note(), "With masking on, what you type is masked. The pictures of the screen aren't.");
+      assert.equal(await note(), "With masking on, what you type is masked. The pictures of the screen and your voice aren't.");
       d.readsPictures = true;
       d.set({});
-      await until("the pictures are masked", async () => await note() === "With masking on, private text is masked in what you type and in the pictures of the screen.");
+      await until("the pictures are masked", async () => await note() === "With masking on, private text is masked in what you type and in the pictures of the screen. Your voice isn't.");
       await pick.click();
       await pop.waitFor();
       await pop.locator("#list li[data-i]", { hasText: "ChatGPT" }).click();

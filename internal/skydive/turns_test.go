@@ -13,13 +13,17 @@ import (
 
 // inTurns is a session with a model that asks for its pictures.
 func inTurns(t *testing.T, c Config) *play {
+	return inTurnsBy(t, c, `v=0 answer\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n`)
+}
+
+func inTurnsBy(t *testing.T, c Config, sdp string) *play {
 	t.Helper()
 	c.Model = "claude/some-model"
 	p := newPlay(t)
 	p.box.still = func() ([]byte, time.Time, error) { return []byte(strings.Repeat("jpeg", 30_000)), p.clock(), nil }
 	p.Do(Order{Do: "start", Config: &c})
 	p.until("offered", func() bool { return p.last("offer").Body != "" })
-	p.Do(Order{Do: "answer", Status: 201, Body: `{"session":{"id":"s"},"transport":{"type":"webrtc","sdp":"v=0 answer"}}`})
+	p.Do(Order{Do: "answer", Status: 201, Body: `{"session":{"id":"s"},"transport":{"type":"webrtc","sdp":"` + sdp + `"}}`})
 	p.until("answered", p.wire.answered)
 	p.wire.on.Message([]byte(`{"type":"session.created","session":{"id":"s"}}`))
 	p.state(Ready)
@@ -50,10 +54,10 @@ func (p *play) gives(id string) *turn.Still {
 	return p.given(id)
 }
 
-// A model that works in turns is given no video and no sound, but each
+// A model that works in turns is given no video, but each
 // picture it asks for, and is at work until it says it is done.
 func TestTurns(t *testing.T) {
-	p := inTurns(t, Config{Display: 1, Voice: true})
+	p := inTurns(t, Config{Display: 1})
 	body := p.last("offer").Body
 	for _, want := range []string{`"stills":{"types":["image/jpeg"]}`, `"model":"claude/some-model"`, "ask them and wait"} {
 		if !strings.Contains(body, want) {
@@ -95,9 +99,11 @@ func TestTurns(t *testing.T) {
 	if got := p.last("state").Label; got != "" {
 		t.Errorf("still says %q", got)
 	}
+	// talked to in the middle of it
 	p.Do(Order{Do: "voice", On: true})
-	if n := p.last("state"); n.Voice || p.box.running() != "screen true mic false tap true" {
-		t.Errorf("listens: %+v, %s", n, p.box.running())
+	p.micOn(true)
+	if n := p.last("state"); !n.Voice {
+		t.Errorf("doesn't listen: %+v", n)
 	}
 }
 

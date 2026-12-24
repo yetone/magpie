@@ -6,6 +6,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
+#import <NaturalLanguage/NaturalLanguage.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
@@ -18,6 +19,8 @@ extern int sdGoWatched(void);
 extern void sdGoFrame(void *px, int stride, int w, int h);
 extern void sdGoAudio(void *data, int len, double at);
 extern void sdGoLoud(double rms);
+extern void sdGoPlayed(double rms);
+extern void sdGoSpoken(int n);
 extern void sdGoUser(int kind, double x, double y, int code, uint64_t flags);
 extern void sdGoFailed(int what, char *why);
 extern void sdGoClear(void);
@@ -905,6 +908,162 @@ void sdMicStop(void) {
 	SDMic *m = mic;
 	mic = nil;
 	[m stop];
+}
+
+#pragma mark reading aloud
+
+// voiceFor is the best voice there is for what text is written in.
+static AVSpeechSynthesisVoice *voiceFor(NSString *text) {
+	NSArray<NSString *> *own = NSLocale.preferredLanguages;
+	NLLanguageRecognizer *r = [NLLanguageRecognizer new];
+	NSMutableDictionary<NLLanguage, NSNumber *> *likely = [NSMutableDictionary dictionary];
+	for (NSString *l in own) { // a few words are as likely one as another
+		NSString *code = [l hasPrefix:@"zh-Hant"] || [l hasPrefix:@"zh-TW"] || [l hasPrefix:@"zh-HK"] ? @"zh-Hant"
+			: [l hasPrefix:@"zh"] ? @"zh-Hans" : [l componentsSeparatedByString:@"-"].firstObject;
+		likely[code] = @1;
+	}
+	r.languageHints = likely;
+	[r processString:text];
+	NSString *lang = r.dominantLanguage;
+	if (!lang || [lang isEqualToString:NLLanguageUndetermined]) lang = own.firstObject ?: @"en-US";
+	if ([lang isEqualToString:@"zh-Hans"]) lang = @"zh-CN";
+	if ([lang isEqualToString:@"zh-Hant"]) lang = @"zh-TW";
+	NSString *base = [lang componentsSeparatedByString:@"-"].firstObject;
+	for (NSString *l in own) // en-GB for one who has that
+		if (![base isEqualToString:@"zh"] && [[l componentsSeparatedByString:@"-"].firstObject isEqualToString:base]) {
+			lang = l;
+			break;
+		}
+	AVSpeechSynthesisVoice *best = [AVSpeechSynthesisVoice voiceWithLanguage:lang] ?: [AVSpeechSynthesisVoice voiceWithLanguage:base];
+	for (AVSpeechSynthesisVoice *v in AVSpeechSynthesisVoice.speechVoices)
+		if (best && [v.language isEqualToString:best.language] && v.quality > best.quality) best = v;
+	return best;
+}
+
+// SDReader plays what the synthesizer makes itself, to know how loud it is.
+@interface SDReader : NSObject {
+@public
+	int n;
+	AVSpeechSynthesizer *synth;
+	AVAudioEngine *engine;
+	AVAudioPlayerNode *player;
+	AVAudioFormat *format;
+	dispatch_queue_t q; // all below, and the engine
+	int waiting;        // pieces not played yet
+	BOOL made, over;    // there are no more; it was told, or stopped
+	id changed;
+}
+@end
+
+@implementation SDReader
+- (void)end { // on q
+	if (over) return;
+	over = YES;
+	sdGoSpoken(n);
+	[self quiet];
+}
+
+- (void)quiet {
+	if (changed) [NSNotificationCenter.defaultCenter removeObserver:changed];
+	changed = nil;
+	if (!engine) return;
+	[engine.mainMixerNode removeTapOnBus:0];
+	[player stop];
+	[engine stop];
+	engine = nil;
+}
+
+- (BOOL)open:(AVAudioFormat *)f { // on q
+	format = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:f.sampleRate channels:1 interleaved:NO];
+	AVAudioEngine *e = [AVAudioEngine new];
+	player = [AVAudioPlayerNode new];
+	[e attachNode:player];
+	[e connect:player to:e.mainMixerNode format:format];
+	__weak SDReader *me = self;
+	[e.mainMixerNode installTapOnBus:0 bufferSize:2048 format:nil block:^(AVAudioPCMBuffer *b, AVAudioTime *t) {
+		if (!b.floatChannelData || !b.frameLength) return;
+		float rms = 0;
+		vDSP_rmsqv(b.floatChannelData[0], 1, &rms, b.frameLength);
+		SDReader *r = me;
+		if (r) dispatch_async(r->q, ^{ if (!r->over) sdGoPlayed(rms); });
+	}];
+	engine = e;
+	NSError *why = nil;
+	if (![e startAndReturnError:&why]) return NO;
+	changed = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioEngineConfigurationChangeNotification object:e queue:nil usingBlock:^(NSNotification *x) {
+		SDReader *r = me;
+		if (r) dispatch_async(r->q, ^{ [r end]; }); // the speakers are others
+	}];
+	[player play];
+	return YES;
+}
+
+- (void)take:(AVAudioPCMBuffer *)b { // on q
+	if (over) return;
+	if (!b.frameLength) {
+		made = YES;
+		if (!waiting) [self end];
+		return;
+	}
+	if (!engine && ![self open:b.format]) return [self end];
+	AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:b.frameLength];
+	out.frameLength = b.frameLength;
+	float *to = out.floatChannelData[0];
+	AVAudioFrameCount len = b.frameLength;
+	NSUInteger step = b.stride;
+	if (b.floatChannelData)
+		for (AVAudioFrameCount i = 0; i < len; i++) to[i] = b.floatChannelData[0][i * step];
+	else if (b.int16ChannelData)
+		for (AVAudioFrameCount i = 0; i < len; i++) to[i] = b.int16ChannelData[0][i * step] / 32768.f;
+	else if (b.int32ChannelData)
+		for (AVAudioFrameCount i = 0; i < len; i++) to[i] = b.int32ChannelData[0][i * step] / 2147483648.f;
+	else return;
+	waiting++;
+	__weak SDReader *me = self;
+	[player scheduleBuffer:out atTime:nil options:0 completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack completionHandler:^(AVAudioPlayerNodeCompletionCallbackType t) {
+		SDReader *r = me;
+		if (r) dispatch_async(r->q, ^{
+			if (--r->waiting == 0 && r->made) [r end];
+		});
+	}];
+}
+@end
+
+static SDReader *reader;
+
+char *sdSpeak(int n, const char *text) {
+	sdHush();
+	@autoreleasepool {
+		NSString *s = [NSString stringWithUTF8String:text];
+		AVSpeechSynthesisVoice *v = voiceFor(s ?: @"");
+		if (!s || !v) return say(@"no voice for it");
+		SDReader *r = [SDReader new];
+		r->n = n;
+		r->q = dispatch_queue_create("skydive.reader", DISPATCH_QUEUE_SERIAL);
+		reader = r;
+		AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:s];
+		u.voice = v;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			r->synth = [AVSpeechSynthesizer new];
+			__weak SDReader *me = r;
+			[r->synth writeUtterance:u toBufferCallback:^(AVAudioBuffer *b) {
+				SDReader *r = me;
+				if (r && [b isKindOfClass:AVAudioPCMBuffer.class]) dispatch_async(r->q, ^{ [r take:(AVAudioPCMBuffer *)b]; });
+			}];
+		});
+	}
+	return NULL;
+}
+
+void sdHush(void) {
+	SDReader *r = reader;
+	reader = nil;
+	if (!r) return;
+	dispatch_sync(r->q, ^{
+		r->over = YES;
+		[r quiet];
+	});
+	dispatch_async(dispatch_get_main_queue(), ^{ [r->synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate]; });
 }
 
 #pragma mark the user's own input

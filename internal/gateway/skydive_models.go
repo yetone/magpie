@@ -11,11 +11,14 @@ package gateway
 // its key's models, limits and end, its masking, its routing — and each
 // has its own row in Usage.
 //
+// It hears the user too, through a transcriber (skydive_voice.go).
+//
 // The model is shown still pictures, which the client takes when asked: a
 // client says that it does in its offer (turn.StillsKey). One that sends a
 // video alone is turned away, as nothing here reads one.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -130,6 +133,7 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 
 	bridge, sdp, err := skybridge.Host(gjson.GetBytes(body, "transport.sdp").String(), skybridge.Options{
 		At: at.At, From: at.From, Message: t.message, Opened: t.opened, Live: t.goesOn, Look: skydiveLook, Ended: t.ended,
+		Sound: t.voice(),
 	})
 	if err != nil {
 		t.stop()
@@ -400,7 +404,7 @@ func (t *skydiveSession) ask(ctx context.Context, a driver.Ask) (driver.Reply, e
 	defer stop()
 	defer context.AfterFunc(ctx, stop)()
 	w := httptest.NewRecorder()
-	t.from.via.ServeHTTP(w, t.request(in, buildAnthropic(q, t.model)))
+	t.from.via.ServeHTTP(w, t.request(in, "/v1/messages", "application/json", buildAnthropic(q, t.model)))
 	if err := context.Cause(ctx); err != nil {
 		return driver.Reply{}, err
 	}
@@ -441,9 +445,9 @@ func (t *skydiveSession) ask(ctx context.Context, a driver.Ask) (driver.Reply, e
 	return got, nil
 }
 
-// request is the Messages request a step is: from where the offer came,
-// with what it said of itself.
-func (t *skydiveSession) request(ctx context.Context, body []byte) *http.Request {
+// request is one the session makes of the gateway, a step's to /v1/messages:
+// from where the offer came, with what it said of itself.
+func (t *skydiveSession) request(ctx context.Context, path, ctype string, body []byte) *http.Request {
 	r := t.from.req.Clone(ctx)
 	for k := range r.Header {
 		switch ck := http.CanonicalHeaderKey(k); {
@@ -451,16 +455,16 @@ func (t *skydiveSession) request(ctx context.Context, body []byte) *http.Request
 			delete(r.Header, k)
 		}
 	}
-	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Content-Type", ctype)
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("Content-Length", strconv.Itoa(len(body)))
 	if sessionOf(r.Header) == "" {
 		r.Header.Set(SessionHeader, t.id) // its steps are one conversation
 	}
 	u := *r.URL
-	u.Path, u.RawPath = strings.TrimSuffix(strings.TrimSuffix(u.Path, skydivePath), "/v1")+"/v1/messages", ""
+	u.Path, u.RawPath = strings.TrimSuffix(strings.TrimSuffix(u.Path, skydivePath), "/v1")+path, ""
 	r.URL, r.RequestURI = &u, ""
-	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.GetBody = nil
 	r.ContentLength, r.TransferEncoding = int64(len(body)), nil
 	return r

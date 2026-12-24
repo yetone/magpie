@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pion/rtp"
 	"github.com/pion/sctp"
 )
 
@@ -19,8 +22,9 @@ const takes = 256 << 10
 
 // Host answers the client's offer itself and starts the session, which has
 // no far end: what the client says on its channels goes to o.Message, whose
-// back is what it is told at once, and Say tells it anything else. The
-// session has channels alone: no sound or picture is taken or sent.
+// back is what it is told at once, and Say tells it anything else. Its
+// sound goes to o.Sound, if there is one. No picture is taken, and neither
+// is sent.
 func Host(offer string, o Options) (*Bridge, string, error) {
 	b, err := newBridge(offer, o)
 	if err != nil {
@@ -32,8 +36,18 @@ func Host(offer string, o Options) (*Bridge, string, error) {
 		b.Close()
 		return nil, "", err
 	}
-	b.answerDoors(nil)
 	starts := b.theirs.setup != "active"
+	answer, voice := hosted(offer, b.me, cands, starts, o.Sound != nil)
+	var media *crossing
+	if len(voice) > 0 {
+		b.up.hear = func(p *rtp.Packet) {
+			if slices.Contains(voice, p.PayloadType) {
+				o.Sound(p.SequenceNumber, p.Timestamp, p.Payload)
+			}
+		}
+		media = &b.up
+	}
+	b.answerDoors(media)
 	b.begun.Store(true)
 	b.wg.Go(b.watch)
 	b.wg.Go(func() {
@@ -41,7 +55,7 @@ func Host(offer string, o Options) (*Bridge, string, error) {
 			b.over(&b.client, notThere(err))
 		}
 	})
-	return b, hosted(offer, b.me, cands, starts), nil
+	return b, answer, nil
 }
 
 func (b *Bridge) joinClient(starts bool) error {
@@ -51,8 +65,12 @@ func (b *Bridge) joinClient(starts bool) error {
 		return err
 	}
 	b.client.follow()
-	if _, _, err := b.client.secure(ctx, b.cert, b.theirs, starts); err != nil {
+	open, _, err := b.client.secure(ctx, b.cert, b.theirs, starts)
+	if err != nil {
 		return err
+	}
+	if b.up.hear != nil {
+		b.up.ready(open, nil)
 	}
 	if err := b.client.associate(ctx, b, nil); err != nil {
 		return err
@@ -163,11 +181,12 @@ func (b *Bridge) listenTo(ch *channel) {
 	}
 }
 
-// hosted is the answer to offer of one that takes its data channel and
-// nothing else, reached at cands. The sound and the picture it offers are
-// put on hold rather than refused, so that the transport all share stays
-// the first section's.
-func hosted(offer string, me party, cands []string, starts bool) string {
+// hosted is the answer to offer of one that takes its data channel and,
+// with sound, the first voice it sends, reached at cands; voice is what
+// packets of that are marked with. Any other sound and the picture are put
+// on hold rather than refused, so that the transport all share stays the
+// first section's.
+func hosted(offer string, me party, cands []string, starts, sound bool) (answer string, voice []uint8) {
 	parts, end := sections(offer)
 	setup := "passive"
 	if starts {
@@ -196,15 +215,35 @@ func hosted(offer string, me party, cands []string, starts bool) string {
 			continue
 		}
 		f[1] = "9"
+		var opus []string
+		if sound && voice == nil {
+			if opus = s.opus(); opus != nil {
+				f = append(f[:3], opus...)
+				for _, t := range opus {
+					n, _ := strconv.ParseUint(t, 10, 7)
+					voice = append(voice, uint8(n))
+				}
+			}
+		}
 		out = append(out, strings.Join(f, " "), "c=IN IP4 0.0.0.0")
 		for _, l := range s.lines {
-			switch name, _, _ := strings.Cut(strings.TrimPrefix(l, "a="), ":"); name {
-			case "mid", "rtcp-mux", "rtcp-rsize", "rtpmap", "fmtp", "rtcp-fb":
+			name, v, _ := strings.Cut(strings.TrimPrefix(l, "a="), ":")
+			switch name {
+			case "mid", "rtcp-mux", "rtcp-rsize":
 				out = append(out, l)
+			case "rtpmap", "fmtp", "rtcp-fb":
+				// of a voice that is taken, Opus is all there is, and
+				// nothing is reported of how it came
+				of, _, _ := strings.Cut(v, " ")
+				if opus == nil || name != "rtcp-fb" && slices.Contains(opus, of) {
+					out = append(out, l)
+				}
 			}
 		}
 		if f[0] == "m=application" {
 			out = append(out, "a=sctp-port:5000", fmt.Sprintf("a=max-message-size:%d", takes))
+		} else if opus != nil {
+			out = append(out, "a=recvonly")
 		} else {
 			out = append(out, "a=inactive")
 		}
@@ -218,5 +257,25 @@ func hosted(offer string, me party, cands []string, starts bool) string {
 		}
 		cands = nil // the first section stands for all bundled with it
 	}
-	return strings.Join(out, end) + end
+	return strings.Join(out, end) + end, voice
+}
+
+// opus are the payload types s, a section of an offer, may send Opus as;
+// nil when it is no sound, or sends none.
+func (s section) opus() (types []string) {
+	f := strings.Fields(s.media)
+	if len(f) < 4 || f[0] != "m=audio" || s.has("recvonly") || s.has("inactive") {
+		return nil
+	}
+	for _, l := range s.lines {
+		v, ok := strings.CutPrefix(l, "a=rtpmap:")
+		of, codec, _ := strings.Cut(v, " ")
+		if n, err := strconv.ParseUint(of, 10, 7); !ok || err != nil || n > 127 || !slices.Contains(f[3:], of) {
+			continue
+		}
+		if name, _, _ := strings.Cut(codec, "/"); strings.EqualFold(strings.TrimSpace(name), "opus") {
+			types = append(types, of)
+		}
+	}
+	return types
 }

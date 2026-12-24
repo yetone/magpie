@@ -36,8 +36,14 @@ func (e *Engine) Loud(rms float64) {
 	if !e.mic { // closed meanwhile
 		return
 	}
-	e.peak = max(e.peak, l)
 	now := e.awake()
+	if e.aloud.hears(now, rms) {
+		go e.stopReading()
+	}
+	if e.aloud.deaf() {
+		l = 0 // it is what is read, not the user
+	}
+	e.peak = max(e.peak, l)
 	if e.loudAt != 0 && now-e.loudAt < loudEvery {
 		return
 	}

@@ -220,11 +220,49 @@ computer.command.results → computer.still.request → …`, till the model cal
   user has the mouse (`TestTurnsYield`).
 - After 100 steps it asks whether to go on. An answer with nothing in it is
   asked for twice more (`TestFails`).
-- There is **no voice**: the window has no microphone for such a session. The
-  half-of-the-allowance pause and the ChatGPT account are ChatGPT's session's
-  alone.
+- The half-of-the-allowance pause and the ChatGPT account are ChatGPT's
+  session's alone.
 - What the model is told names neither magpie nor a vendor
   (`TestNamesNobody`).
+
+### Talking to it
+
+The user talks to another model as they do to ChatGPT's, over the same
+connection, at any time and while it works. The model only reads, so two others
+help it: one that writes down what is said, and the Mac's own voice.
+
+- **The sound goes to the gateway** in the session's audio, as Opus. Its answer
+  takes it (`a=recvonly`) when the user has a model that writes speech down and
+  may use it (`skydiveHears`, `TestSkydiveVoiceTaken`), and else says
+  `a=inactive`: the client then opens no microphone and says why (`turn.Hears`,
+  `TestTurnsUnheard`).
+- [`ear`](../../internal/skydive/ear) decodes it (`github.com/pion/opus`),
+  cuts it where the user pauses (`cut.go`) and has each piece written down by
+  the gateway's own `/v1/audio/transcriptions`, as a request of the same client
+  (`skydive_voice.go`). So **what is said goes to that model's provider**, and
+  is counted and limited there. Silence is sent to nobody.
+- **The words go the way typed ones go**, masked as those are. They stop the
+  ask the model is at, so what is said while it works is heeded at once
+  (`driver.Hear`). The client is told them (`input.audio.transcribed`) and
+  shows them in the window, or why a piece couldn't be written down
+  (`input.audio.failed`). They are in no record and no trace
+  (`TestTurnsHeardIsNotTraced`).
+- **What it says at the end is read aloud** to a user who talks to it
+  (`readAloud`, `SDReader` in `native_darwin.m`), in a voice of the text's
+  language, unless they are speaking (`TestReadToWhoTalks`).
+- **They can speak over that.** The microphone hears the reading too, so
+  nothing of it is sent meanwhile. How loud the reading comes back is learnt
+  as it goes, and a sound twice as loud for a fifth of a second is somebody:
+  the reading stops, and what they said is sent from its beginning
+  (`aloud.go`, `TestAloudIsSpokenOver`). A volume turned up in the middle looks
+  the same, but then nobody speaks once it has stopped, and nothing is sent
+  (`TestAloudGetsLouder`). Typing, Stop and muting stop it as well
+  (`TestTurnsHush`).
+
+It isn't a model that hears by itself: a tone of voice is lost, and the words
+arrive once the user pauses. A very short word said over a loudspeaker's
+reading stops it and may be lost itself; over headphones it is heard
+(`TestAloudAWord`).
 
 The user's masking covers the pictures too, which it can't in ChatGPT's
 session: see [Another model's session](gateway-routing.md#another-models-session).
@@ -456,7 +494,8 @@ The microphone's button moves with the user's voice while they are listened to:
 the engine measures what it sends (`loud.go`), at most every 80 ms and only
 when it changed, and the app hands that to the page (`skydiveLoud`). It isn't
 part of the view, whose readers it would wake, nor of the record
-(`TestLoud`, `TestClientLoud`).
+(`TestLoud`, `TestClientLoud`). It stays still while another model's words are
+read aloud, since the microphone hears those (`TestTurnsVoice`).
 
 ## An engine that ends or hangs
 
@@ -514,13 +553,14 @@ Screen Recording and Accessibility are needed, the microphone for voice. macOS
 gives them to magpie, not to the engine alone, so what magpie starts, an agent
 included, can use them too (#11191). The page says so under the list. The microphone
 is asked for on the first use of voice, and the question may stand while the
-session goes on (`TestMicrophoneQuestionStands`). The page doesn't list it while
-another model is chosen: that one can't hear.
+session goes on (`TestMicrophoneQuestionStands`).
 
 ## Lock order
 
 `turn`, `words`, then `life` or `sound`, then `mu`, in the engine. `life` is held over a whole start or end, so that a session connected ahead is
-either taken over or ended (`TestAheadAskedAtTheEnd`). Nothing that
+either taken over or ended (`TestAheadAskedAtTheEnd`). `reader` comes before
+`mu` too: it is held while a reading aloud is begun or stopped, so one stopped
+before it began isn't read (`TestTurnsHushFirst`). Nothing that
 macOS answers is waited for under `mu`. The `Executor` posts each key, button
 and move with its own `mu` held, after a look at the context, so a stop finds
 either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
@@ -528,8 +568,8 @@ either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
 ## Not covered
 
 ChatGPT's task recordings, and sound the server sends. Windows and Linux have
-no engine. Another model has no voice, and works for no client that sends a
-video alone: nothing here decodes one.
+no engine. Another model works for no client that sends a video alone: nothing
+here decodes one.
 
 ## Verify
 

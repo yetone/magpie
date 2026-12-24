@@ -491,7 +491,7 @@ func TestSkydiveAccountChosen(t *testing.T) {
 }
 
 // Another model than ChatGPT's can work the screen: any of the user's that
-// sees images, which is typed to alone.
+// sees images.
 func TestSkydiveByModel(t *testing.T) {
 	s := newSky(t)
 	home := t.TempDir()
@@ -541,13 +541,10 @@ func TestSkydiveByModel(t *testing.T) {
 		t.Errorf("chosen: %q %+v", st.ByName, st.Prefs)
 	}
 	skydivePicturesMasked(t, s)
-	if _, err := s.ask("/api/skydive/do", `{"do":"voice","on":true}`); err != errSkydiveTyped.Error() || s.eng.runs != 0 {
-		t.Errorf("spoken to, it said %q, %d engines", err, s.eng.runs)
-	}
-	s.ok("/api/skydive/do", `{"do":"text","text":"Open Notes"}`)
-	s.orders("start composer text:Open Notes")
-	if c := s.eng.config(); c.Model != "plan/m1" || c.Voice {
-		t.Errorf("started with %+v", c)
+	s.ok("/api/skydive/do", `{"do":"voice","on":true}`)
+	s.orders("start composer")
+	if c := s.eng.config(); c.Model != "plan/m1" || !c.Voice {
+		t.Errorf("spoken to, started with %+v", c)
 	}
 }
 

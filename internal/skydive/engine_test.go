@@ -43,6 +43,9 @@ type box struct {
 	frame        Frame
 	beside       []Thumb // with the picture, and with the last one taken closer
 	besideCloser []Thumb
+	reads        bool     // something aloud
+	said         []string // all it was told to
+	mute         error    // it has no voice
 }
 
 // only is the shot of a display that is the only one.
@@ -127,7 +130,13 @@ func (b *box) StartMic() error {
 	b.mic = b.micErr == nil
 	return b.micErr
 }
-func (b *box) StopMic()        { defer b.lock()(); b.mic = false }
+func (b *box) StopMic() { defer b.lock()(); b.mic = false }
+func (b *box) Speak(n int, text string) error {
+	defer b.lock()()
+	b.reads, b.said = true, append(b.said, text)
+	return b.mute
+}
+func (b *box) Hush()           { defer b.lock()(); b.reads = false }
 func (b *box) StartTap() error { defer b.lock()(); b.tap = true; return nil }
 func (b *box) StopTap()        { defer b.lock()(); b.tap = false }
 func (b *box) LetGo()          { defer b.lock()(); b.letGo++ }
@@ -178,13 +187,14 @@ type wire struct {
 	sent   []map[string]any
 	video  string
 	closed bool
+	audio  string // each packet
 	up     bool   // answered
 	ending func() // runs as it is closed
 }
 
 func (w *wire) Offer(context.Context) (string, error) { return "v=0 offer", nil }
 func (w *wire) Answer(sdp string) error {
-	if sdp != "v=0 answer" {
+	if !strings.HasPrefix(sdp, "v=0 answer") {
 		return fmt.Errorf("answered with %q", sdp)
 	}
 	w.on.Keyframe() // connected, as far as the engine sees
@@ -210,7 +220,8 @@ func (w *wire) Video(b []byte, _ time.Time) bool {
 	w.video += string(b)
 	return true
 }
-func (w *wire) Audio([]byte, time.Time) {}
+func (w *wire) Audio(b []byte, _ time.Time) { w.mu.Lock(); defer w.mu.Unlock(); w.audio += string(b) }
+func (w *wire) heard() string               { w.mu.Lock(); defer w.mu.Unlock(); return w.audio }
 func (w *wire) Close() {
 	w.mu.Lock()
 	w.closed = true

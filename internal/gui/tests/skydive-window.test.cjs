@@ -292,13 +292,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       d.prefs = { by: "claude/opus" };
       d.byName = "Claude Opus";
       const page = await open(browser, d), text = page.locator("#text");
-      assert.equal(await text.getAttribute("placeholder"), "What should Claude Opus do on this Mac?");
-      assert.equal(await page.locator("#mic").isVisible(), false, "it can't hear");
+      assert.equal(await text.getAttribute("placeholder"), "What should Claude Opus do?");
       await page.keyboard.press("Meta+d");
       await text.fill("Open Notes");
       await text.press("Enter");
-      await until(() => d.did().length);
-      assert.deepEqual(d.did(), ["text:Open Notes"]);
+      await until(() => d.did().length > 1);
+      assert.deepEqual(d.did(), ["voice:true", "text:Open Notes"]);
       d.set({ state: "connecting" });
       await said(page, "Connecting…");
       d.set({ state: "working", label: "Clicking Notes" });
@@ -308,7 +307,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       d.set({ state: "ready", label: long });
       await said(page, long);
       await until(() => page.evaluate(() => { const s = document.getElementById("say"); return s.scrollWidth <= s.clientWidth + 1 && s.getBoundingClientRect().bottom <= document.getElementById("sky").getBoundingClientRect().bottom + 1; }), "all of it can be read");
+      // it is talked to as ChatGPT is, and what it said stays to be read
+      const mic = page.locator("#mic"), dot = page.locator("#dot");
+      d.set({ voice: true });
+      await until(async () => /\bon\b/.test(await mic.getAttribute("class")));
+      await said(page, long);
+      assert.match(await dot.getAttribute("class"), /\bhear\b/);
       d.set({ label: "" });
+      await said(page, "Listening to you…");
+      d.set({ state: "working", label: "“open my notes”" });
+      await said(page, "“open my notes”");
+      d.set({ state: "ready", label: "", trouble: "unheard", troubleSaid: "HTTP 429: no credit" });
+      await said(page, "What you said wasn't understood: no credit");
+      d.set({ voice: false, troubleSaid: "" });
+      await said(page, "None of your models turns speech into text, so type it here");
+      d.set({ trouble: "" });
       await said(page, "Ready for the next task");
       for (const [v, s] of [
         [{ reason: "refused", error: "HTTP 400: This model can't see pictures" }, "This model can't see pictures"],
@@ -527,7 +540,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         d.byName = "Model 4.5 Flash";
         const page = await open(browser, d), say = (s) => (lang === "en" ? s : I18N[lang][s]);
         const f = await page.evaluate(() => { const f = document.getElementById("text"), c = document.createElement("canvas").getContext("2d"); c.font = getComputedStyle(f).font; return [f.placeholder, c.measureText(f.placeholder).width - (f.clientWidth - 8)]; });
-        assert.equal(f[0], say("What should {model} do on this Mac?").replace("{model}", d.byName));
+        assert.equal(f[0], say("What should {model} do?").replace("{model}", d.byName));
         assert.ok(f[1] <= 0, `${lang}: the placeholder is ${f[1]}px too long`);
         d.set({ state: "connecting" });
         await said(page, say("Connecting…"));

@@ -34,6 +34,14 @@ const (
 	StillEvent    = "computer.still"
 	FinishedEvent = "computer.turn.finished"
 
+	// HeardEvent gives the client the words of something the user said
+	// aloud, which a session worked in turns has written down, and
+	// UnheardEvent why it couldn't be. Spoken is the source of an
+	// input.text.append whose text was said, not typed.
+	HeardEvent   = "input.audio.transcribed"
+	UnheardEvent = "input.audio.failed"
+	Spoken       = "spoken"
+
 	// StopText is what the client sends when the user presses Stop, and
 	// GoOnText when they press Resume and say nothing else. A model that
 	// watches a video reads them like anything the user says; one that works
@@ -213,6 +221,27 @@ func ParseFinished(b []byte) string {
 	}
 	_ = json.Unmarshal(b, &v)
 	return v.Text
+}
+
+// Hears says an answer takes the user's voice: its first sound is one the far
+// end receives.
+func Hears(sdp string) bool {
+	in, way := false, ""
+	takes := func() bool { return in && way != "inactive" && way != "sendonly" }
+	for line := range strings.Lines(sdp) {
+		switch line = strings.TrimSpace(line); {
+		case strings.HasPrefix(line, "m="):
+			if in {
+				return takes()
+			}
+			if in = strings.HasPrefix(line, "m=audio "); in && strings.HasPrefix(line, "m=audio 0 ") {
+				return false // refused
+			}
+		case in && (line == "a=recvonly" || line == "a=sendrecv" || line == "a=inactive" || line == "a=sendonly"):
+			way = line[2:]
+		}
+	}
+	return takes()
 }
 
 // NTP is t in the milliseconds since 1900 that the protocol's capture times

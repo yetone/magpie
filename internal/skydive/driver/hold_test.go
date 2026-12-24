@@ -61,7 +61,11 @@ func TestHoldsWhatIsSaidMeanwhile(t *testing.T) {
 	held := func() []string {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		return d.texts
+		var texts []string
+		for _, l := range d.texts {
+			texts = append(texts, l.text)
+		}
+		return texts
 	}
 	got := held()
 	if n := total(got); n > words || n < words-2000 {

@@ -138,9 +138,9 @@ type Driver struct {
 	wake   chan struct{}
 
 	mu      sync.Mutex
-	texts   []string // the user's, not yet read: no more than the history keeps
-	unread  int      // their bytes
-	halt    bool     // they said to stop
+	texts   []line // the user's, not yet read: no more than the history keeps
+	unread  int    // their bytes
+	halt    bool   // they said to stop
 	turning context.CancelCauseFunc
 	join    turn.Joiner
 	asked   string // the picture waited for
@@ -159,8 +159,9 @@ type Driver struct {
 
 // line is one of the history's: the user's words, or what was done.
 type line struct {
-	user bool
-	text string
+	user  bool
+	aloud bool // said, and written down by a transcriber
+	text  string
 }
 
 // New starts a session's driver. It is over with ctx, or Close.
@@ -188,6 +189,7 @@ func (d *Driver) Hear(msg []byte) {
 	var v struct {
 		Type    string `json:"type"`
 		Text    string `json:"text"`
+		Source  string `json:"source"`
 		Results []struct {
 			ID     string `json:"command_id"`
 			Status string `json:"status"`
@@ -208,10 +210,10 @@ func (d *Driver) Hear(msg []byte) {
 		if text == turn.StopText {
 			d.texts, d.unread, d.halt = nil, 0, true
 		} else {
-			d.texts, d.halt = append(d.texts, text), false
+			d.texts, d.halt = append(d.texts, line{user: true, aloud: v.Source == turn.Spoken, text: text}), false
 			d.unread += len(text)
 			for len(d.texts) > 1 && d.unread > words {
-				d.unread -= len(d.texts[0])
+				d.unread -= len(d.texts[0].text)
 				d.texts = d.texts[1:]
 			}
 		}
@@ -282,9 +284,9 @@ func (d *Driver) read(first bool) bool {
 	}
 	some := len(d.texts) > 0
 	for _, t := range d.texts {
-		d.log = append(d.log, line{user: true, text: t})
+		d.log = append(d.log, t)
+		d.asks = append(d.asks, t.text)
 	}
-	d.asks = append(d.asks, d.texts...)
 	d.texts, d.unread = nil, 0
 	return some || !first
 }

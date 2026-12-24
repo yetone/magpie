@@ -13,15 +13,20 @@ import (
 // buffer they came in and on the goroutine that read them. Nothing else of
 // a packet changes, so what the two ends tell each other of loss, delay
 // and rate is about the way between them, as it is with no one there.
+//
+// With hear set nothing crosses: this is where the sound was going. Each
+// packet of it is opened and given to hear, and the rest let go.
 type crossing struct {
 	to   *end
 	hold int // packets kept until the keys are there
+	hear func(*rtp.Packet)
 
 	mu         sync.Mutex
 	open, seal *srtp.Context
 	rtp        rtp.Header
 	rtcp       rtcp.Header
 	early      [][]byte
+	heard      rtp.Packet
 
 	bytes int64
 }
@@ -55,7 +60,18 @@ func (c *crossing) pass(p []byte) {
 func (c *crossing) cross(p []byte) {
 	var err error
 	n := len(p)
-	if len(p) > 1 && p[1] >= 192 && p[1] <= 223 { // RFC 5761
+	report := len(p) > 1 && p[1] >= 192 && p[1] <= 223 // RFC 5761
+	if c.hear != nil {
+		if report {
+			return
+		}
+		if p, err = c.open.DecryptRTP(p[:0], p, &c.rtp); err == nil && c.heard.Unmarshal(p) == nil {
+			c.bytes += int64(n)
+			c.hear(&c.heard)
+		}
+		return
+	}
+	if report {
 		if p, err = c.open.DecryptRTCP(p[:0], p, &c.rtcp); err == nil {
 			p, err = c.seal.EncryptRTCP(p[:0], p, &c.rtcp)
 		}

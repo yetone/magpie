@@ -6686,7 +6686,16 @@ and none of it can be left out:
   What is typed then is the text as it was read from the picture, so a letter
   misread there is typed wrong. The name itself may be miscopied by two letters
   and still give the text, when that step's own picture has it (`miscopied` in
-  `internal/redact`).
+  `internal/redact`);
+- **what the user says is written down by a request of the same kind**, to
+  `/v1/audio/transcriptions`, one for each stretch between two pauses
+  ([`skydive_voice.go`](../../internal/gateway/skydive_voice.go),
+  `TestSkydiveVoice`). The key's limits hold it and it has its row in Usage. The
+  words are masked as typed ones are, but **the sound itself goes to that
+  model's provider as it is** (`TestSkydiveVoiceMasked`). Without such a model,
+  or with none the key may use, no sound is taken (`TestSkydiveVoiceTaken`). A
+  piece that is refused is told to the client and ends nothing
+  (`TestSkydiveVoiceRefused`).
 
 What a client sends is bounded, since no vendor is there to end the session: 16
 channels at once, as in a session with ChatGPT (`TestHostChannelsAtOnce`,

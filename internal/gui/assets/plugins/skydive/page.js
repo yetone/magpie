@@ -80,11 +80,10 @@ window.skydivePage = (() => {
   }
 
   // the first two are needed for anything; the microphone is asked for the
-  // first time the user talks, so only a no is shown here, and nothing for a
-  // model that can't hear
+  // first time the user talks, so only a no is shown here
   const missing = () => {
     const g = now?.view?.grants;
-    return g ? [0, 1, 2].filter((i) => i < 2 ? g[i] !== 1 : g[i] === 0 && !now.prefs?.by) : [];
+    return g ? [0, 1, 2].filter((i) => i < 2 ? g[i] !== 1 : g[i] === 0) : [];
   };
   // look asks the engine for the displays and what macOS allows, again and
   // again only while something is missing
@@ -176,7 +175,7 @@ window.skydivePage = (() => {
       onPick: (v) => set({ by: v }),
     });
     m.dataset.at = "by";
-    list.append(ui.row(t("Model"), p.by ? t("It works step by step, and can't hear you") : "", m));
+    list.append(ui.row(t("Model"), p.by ? t("It works step by step. What you say goes to your speech-to-text model first") : "", m));
     if (!p.by) list.append(pick(t("Model speed"), t("The fastest one needs ChatGPT Pro 500"),
       [["default", t("Default")], ["fastest", t("Fastest")]], p.model || "default", (v) => set({ model: v === "default" ? "" : v }, true)));
     list.append(pick(t("Action speed"), t("How quickly it moves the mouse and types"),
@@ -312,8 +311,8 @@ window.skydivePage = (() => {
       parts.push(title(t("How it works for you")), choices(), seldom());
     }
     parts.push(el("p", "usage-note", !now.prefs?.by ? t("With masking on, what you type is masked. The screen and your voice aren't.")
-      : now.readsPictures ? t("With masking on, private text is masked in what you type and in the pictures of the screen.")
-        : t("With masking on, what you type is masked. The pictures of the screen aren't.")));
+      : now.readsPictures ? t("With masking on, private text is masked in what you type and in the pictures of the screen. Your voice isn't.")
+        : t("With masking on, what you type is masked. The pictures of the screen and your voice aren't.")));
     box.replaceChildren(...parts);
     if (had != null) [...box.querySelectorAll("[data-at], [data-seg]")].find((x) => (x.dataset.at || x.dataset.seg) === had)?.focus({ preventScroll: true });
   }

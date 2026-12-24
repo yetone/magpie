@@ -1,8 +1,7 @@
-// Skydive's own window: what the user types or says goes to ChatGPT, or what
-// they type to another model of theirs, which works on this Mac's screen, and
-// a line under it says how that goes. The
-// session is magpie's (internal/skydive), told here by /api/skydive; the
-// window is internal/gui/skydive_darwin.go's.
+// Skydive's own window: what the user types or says goes to ChatGPT, or to
+// another model of theirs, which works on this Mac's screen, and a line
+// under it says how that goes. The session is magpie's (internal/skydive),
+// told here by /api/skydive; the window is internal/gui/skydive_darwin.go's.
 (() => {
   const $ = (id) => document.getElementById(id);
   const text = $("text");
@@ -107,8 +106,8 @@
     }
   }
 
-  // other is the model chosen in ChatGPT's place, "" for ChatGPT: it is typed
-  // to alone, and what it says when it is done is the line's.
+  // other is the model chosen in ChatGPT's place, "" for ChatGPT: what it says
+  // when it is done is the line's.
   const other = () => (now?.prefs?.by ? now.byName || now.prefs.by : "");
   const live = () => !["idle", "ended", "", undefined].includes(now?.view?.state);
   const lacks = () => [0, 1].filter((i) => now?.view?.grants && now.view.grants[i] !== 1);
@@ -149,6 +148,8 @@
     if (blocked && live()) return ["bad", v.checkedSaid ? t("ChatGPT's safety check stopped this: {why}", { why: v.checkedSaid }) : t("ChatGPT's safety check stopped this")];
     if (v.trouble && live()) {
       if (v.trouble === "microphone" || v.troubleSaid === "microphone") return ["bad", t("The microphone can't be used")];
+      // another model is given the user's words, which a third writes down
+      if (v.trouble === "unheard") return ["bad", v.troubleSaid ? t("What you said wasn't understood: {why}", { why: v.troubleSaid.replace(/^HTTP \d+: /, "") }) : t("None of your models turns speech into text, so type it here")];
       return ["bad", v.troubleSaid || v.trouble];
     }
     switch (v.state) {
@@ -159,9 +160,11 @@
         if (v.reason === "usage") return ["wait", t("Half of your allowance is used. Keep going?")];
         if (v.reason === "stopped") return ["wait", t("Stopped. What should it do instead?")];
         return ["wait", t("Skydive is paused")];
-      case "ready":
-        if (v.voice) return v.muted ? ["", t("Your voice is muted")] : ["hear", t("Listening to you…")];
-        return ["good", (other() && v.label) || t("Ready for the next task")];
+      case "ready": {
+        const said = other() && v.label;
+        if (v.voice) return v.muted ? ["", said || t("Your voice is muted")] : ["hear", said || t("Listening to you…")];
+        return ["good", said || t("Ready for the next task")];
+      }
       case "ended": return ended(v) ? ["bad", ended(v)] : null;
     }
     return null;
@@ -182,13 +185,12 @@
   function draw() {
     const v = now?.view || {}, on = live(), busy = BUSY.includes(v.state), typed = !!text.value.trim();
     const mic = $("mic"), go = $("go"), model = other();
-    mic.hidden = !!model;
     mic.className = "ic" + (on && v.voice ? (v.muted ? " off" : " on") : "");
     name(mic, !on || !v.voice ? t("Talk to Skydive") + " (⌘D)" : v.muted ? t("Let Skydive hear you") : t("Mute your voice"));
     go.className = "ic go" + (busy && !typed ? " stop" : "");
     go.disabled = !busy && !typed;
     name(go, busy && !typed ? t("Stop this task") + " (esc esc)" : t("Give it to Skydive") + " (⏎)");
-    text.placeholder = on && v.voice && !v.muted ? t("Say it, or type here") : busy ? t("Add to the task") : model ? t("What should {model} do on this Mac?", { model }) : t("What should ChatGPT do on this Mac?");
+    text.placeholder = on && v.voice && !v.muted ? t("Say it, or type here") : busy ? t("Add to the task") : model ? t("What should {model} do?", { model }) : t("What should ChatGPT do on this Mac?");
     text.setAttribute("aria-label", text.placeholder);
 
     const l = line(v), review = v.state === "reviewing", paused = v.state === "paused";
@@ -306,7 +308,6 @@
   }
 
   const talk = () => {
-    if (other()) return;
     const v = now?.view || {}, on = !live() || !v.voice || v.muted || v.state === "paused";
     return ask("voice", on ? { on } : { on, stay: true }); // back to typing, the keyboard stays
   };
