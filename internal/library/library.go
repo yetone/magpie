@@ -176,6 +176,10 @@ type Library struct {
 	// draft is the page's texts not saved yet, which a preview reads in
 	// place of those kept (instr_pack.go); nil everywhere else
 	draft *instrDraft
+	// api is the instructions read or saved through the management API,
+	// where the texts kept in a file of the user's stay magpie's to manage
+	// (instr_api.go)
+	api bool
 	// from is the file it was read from, and save writes there: a sync or
 	// a read holds what it read through slow work (an agent's files in
 	// WSL, a remote magpie that doesn't answer), and with the file named

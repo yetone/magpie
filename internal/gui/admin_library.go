@@ -9,16 +9,21 @@ import (
 	"slices"
 
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/libshare"
 )
 
 // The management API's Library routes (new_niu_ma on X): the Library's
 // instructions and skills, written from a script on another computer
 // without Git sync, by a key that carries Library (access.Key.Library) and
 // nothing else under AdminPath needs (gateway's admin decides who reaches
-// them). Each write is the Library page's own (POST /api/library/…), so
-// the two can't drift; what they answer is cut down to the instructions,
-// or the skills, since the page's whole view carries the MCP servers, and
-// with them their keys and headers.
+// them). Each write is the Library page's own, so the two can't drift: the
+// instructions' is library.SaveInstructions, held to the texts magpie
+// keeps itself (library.SaveInstructionsAPI), and a skill's is the page's
+// action (POST /api/library/skills/…). A body is read here once, into the
+// fields the route takes (adminInstructions, adminSkill), and only those
+// are passed on. What they answer is cut down to the instructions, or the
+// skills, since the page's whole view carries the MCP servers, and with
+// them their keys and headers.
 //
 // Left out on purpose: the MCP servers, plugins, hooks, subagents and the
 // rest, a skill from a folder on this computer or over SSH (git would sign
@@ -46,6 +51,81 @@ func adminSkills(res *library.Result) (adminSkillsJSON, error) {
 	return out, err
 }
 
+// adminInstructions is what instructions/save takes: the page's own save,
+// but for a set linked to a file, which is added in magpie.
+type adminInstructions struct {
+	Shared   *string            `json:"shared"`
+	Agents   []string           `json:"agents"`
+	Extra    map[string]*string `json:"extra"`
+	Rewrite  []string           `json:"rewrite"`
+	Texts    map[string]*string `json:"texts"`
+	Activate string             `json:"activate"`
+	Create   *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		File string `json:"file"` // refused
+	} `json:"create"`
+	Rename *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"rename"`
+	Remove    string                        `json:"remove"`
+	On        map[string]bool               `json:"setsOn"`
+	SetAgents map[string][]string           `json:"setAgents"`
+	Join      map[string]string             `json:"join"`
+	SubTexts  map[string]map[string]*string `json:"subTexts"`
+	SubLock   *library.SubLockChange        `json:"subLock"`
+	SubAdd    *library.SubChange            `json:"subAdd"`
+	SubMove   *library.SubChange            `json:"subMove"`
+	SubRemove *library.SubChange            `json:"subRemove"`
+	SubOrder  *library.SubOrderChange       `json:"subOrder"`
+}
+
+func (in adminInstructions) change() library.InstructionsChange {
+	c := library.InstructionsChange{
+		Shared: in.Shared, Agents: in.Agents, Extra: in.Extra, Rewrite: in.Rewrite,
+		Texts: in.Texts, Activate: in.Activate, Remove: in.Remove, On: in.On, SetAgents: in.SetAgents, Join: in.Join,
+		SubTexts: in.SubTexts, SubLock: in.SubLock, SubAdd: in.SubAdd, SubMove: in.SubMove, SubRemove: in.SubRemove, SubOrder: in.SubOrder,
+	}
+	if x := in.Create; x != nil {
+		c.Create = &library.InstrSet{ID: x.ID, Name: x.Name, File: x.File}
+	}
+	if x := in.Rename; x != nil {
+		c.Rename = &library.InstrSet{ID: x.ID, Name: x.Name}
+	}
+	return c
+}
+
+// adminSkill is what the skills actions take, passed on to the page's
+// under the same names. Dir is refused.
+type adminSkill struct {
+	Source   string   `json:"source,omitempty"` // install
+	Paths    []string `json:"paths"`
+	Agents   []string `json:"agents"`
+	Dir      string   `json:"dir,omitempty"`
+	Name     string   `json:"name,omitempty"`    // update, remove
+	Replace  bool     `json:"replace,omitempty"` // update
+	Seen     string   `json:"seen,omitempty"`
+	Delete   bool     `json:"delete,omitempty"` // remove
+	NoBackup bool     `json:"noBackup,omitempty"`
+	On       bool     `json:"on,omitempty"` // auto-update
+}
+
+// of is the fields the action takes, alone.
+func (in adminSkill) of(action string) adminSkill {
+	switch action {
+	case "install":
+		return adminSkill{Source: in.Source, Paths: in.Paths, Agents: in.Agents, Dir: in.Dir}
+	case "update":
+		return adminSkill{Name: in.Name, Replace: in.Replace, Seen: in.Seen}
+	case "remove":
+		return adminSkill{Name: in.Name, Delete: in.Delete, NoBackup: in.NoBackup}
+	case "auto-update":
+		return adminSkill{On: in.On}
+	}
+	return adminSkill{}
+}
+
 // adminLibraryRoutes adds the Library's routes to mux, served by app's.
 func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 	toApp := func(w http.ResponseWriter, r *http.Request, to string, body []byte) {
@@ -58,7 +138,7 @@ func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 		app.ServeHTTP(w, r2)
 	}
 	mux.HandleFunc("GET /library/instructions", func(w http.ResponseWriter, r *http.Request) {
-		v, err := instructionsView(nil)
+		v, err := instructionsViewOf(nil, library.ReadInstructionsAPI)
 		if err != nil {
 			adminError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -72,7 +152,25 @@ func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 			adminError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		toApp(w, r, "/api/library/instructions/save", body)
+		var in adminInstructions
+		if err := json.Unmarshal(body, &in); err != nil {
+			adminError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		res, err := library.SaveInstructionsAPI(in.change())
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if in.Remove != "" {
+			shareNote(libshare.Forget(libshare.Instructions, []string{in.Remove}))
+		}
+		v, err := instructionsViewOf(res, library.ReadInstructionsAPI)
+		if err != nil {
+			adminError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, v)
 	})
 	mux.HandleFunc("GET /library/skills", func(w http.ResponseWriter, r *http.Request) {
 		v, err := adminSkills(nil)
@@ -93,15 +191,12 @@ func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 			adminError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if action == "install" {
-			var in struct {
-				Source string
-				Dir    string
-			}
-			if err := json.Unmarshal(body, &in); err != nil {
-				adminError(w, http.StatusBadRequest, err.Error())
-				return
-			}
+		var in adminSkill
+		if err := json.Unmarshal(body, &in); err != nil {
+			adminError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if in = in.of(action); action == "install" {
 			if in.Dir != "" {
 				adminError(w, http.StatusBadRequest, "the management API installs skills into the Library, not into a project's folder")
 				return
@@ -110,6 +205,10 @@ func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 				adminError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+		}
+		if body, err = json.Marshal(in); err != nil {
+			adminError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		// the page's own action, its whole view put aside for the skills
 		rec := httptest.NewRecorder()

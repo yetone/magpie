@@ -178,6 +178,12 @@ func mcpView(res *library.Result) (mcpJSON, error) {
 }
 
 func instructionsView(res *library.Result) (instructionsJSON, error) {
+	return instructionsViewOf(res, library.ReadInstructions)
+}
+
+// instructionsViewOf is instructionsView of what read tells: the page's
+// own, or the management API's.
+func instructionsViewOf(res *library.Result, read func() (*library.InstructionsView, error)) (instructionsJSON, error) {
 	lastProblems.Lock()
 	// an instruction change wrote only the instructions: the problems the
 	// last change had with servers and skills still stand
@@ -192,7 +198,7 @@ func instructionsView(res *library.Result) (instructionsJSON, error) {
 	}
 	lastProblems.p = p
 	lastProblems.Unlock()
-	iv, err := library.ReadInstructions()
+	iv, err := read()
 	return instructionsJSON{Part: "instructions", Instructions: iv, Result: res, Problems: p}, err
 }
 

@@ -1491,8 +1491,8 @@ as their system prompt) and its skills from a script, with no Git sync
 
 | Route | What it does |
 | --- | --- |
-| `GET library/instructions` | the instructions, as the Library page shows them |
-| `POST library/instructions/save` | the page's own save (`shared`, `sets`, `agents`, …) |
+| `GET library/instructions` | the instructions, as the Library page shows them; a set kept in a file of yours by its name, with `managed` |
+| `POST library/instructions/save` | the page's own save (`shared`, `agents`, `extra`, `texts`, `create`, `rename`, `remove`, `activate`, `setsOn`, `setAgents`, `join`, and the sub-rules' `subTexts`, `subAdd`, …) |
 | `GET library/skills` | `skills`, and `autoUpdateSkills` (Update by themselves) |
 | `POST library/skills/{action}` | `install` (`source`), `update` (`name`), `update-all`, `remove` (`name`), `auto-update` (`on`) |
 
@@ -1506,7 +1506,14 @@ and neither the API nor a managing key can set it, rotate or remove such
 a key. A skill is installed only from a repository over https (a GitHub
 `owner/repo`, or an `https://` git address): a folder on this computer, a
 `file://` or SSH address (which git reaches with this computer's own key)
-and a project's folder (`dir`) are 400. The answers carry the
+and a project's folder (`dir`) are 400. A set kept in a file of yours,
+linked there in the Library or by a link in the library's own folder, is
+managed in magpie (the page, the TUI, `magpie library`): these routes
+list it by name, whether it is on and its agents, with `"managed": true`,
+and a save that would change it, or switch it off for another, is 400
+with nothing written. What an agent gets besides (`extra`), kept so, is
+the same. `create` adds a set with a text of its own (`texts`); one with
+a `file` is 400. The answers carry the
 instructions or the skills alone, never the MCP servers and their keys,
 which stay out, as do skill files one by one, plugins, hooks and
 subagents.

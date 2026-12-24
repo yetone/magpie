@@ -179,9 +179,14 @@ func (l *Library) setFor(id string) *InstrSet {
 
 // onAlone switches set id on for every agent and the others off: the one
 // set the agents read, as before each had a switch.
+//
+// Through the management API a set managed in magpie stays as it is
+// (apiTakes refuses an Activate that would switch one off).
 func (l *Library) onAlone(id string) {
 	for i := range l.Instructions.Sets {
-		l.Instructions.Sets[i].On = false
+		if s := &l.Instructions.Sets[i]; !l.api || !l.managed(s.ID) {
+			s.On = false
+		}
 	}
 	s := l.setFor(id)
 	s.On, s.Agents, s.Picked = true, nil, false
@@ -205,6 +210,9 @@ func (l *Library) linked(p string) bool {
 // set is linked to is kept aside first and written, never removed: an
 // emptied set leaves it empty, and a text it has already is no write.
 func (l *Library) putText(p, text string) error {
+	if l.api && (l.linked(p) || usersFile(p)) {
+		return errManaged
+	}
 	if !l.linked(p) {
 		return writeText(p, text)
 	}
@@ -818,6 +826,10 @@ type SetView struct {
 	Agents []string `json:"agents,omitempty"` // the agents it is for; none is every one
 	Picked bool     `json:"picked,omitempty"` // Agents alone, none being none (InstrSet.Picked)
 	File   string   `json:"file,omitempty"`   // the user's own file it is kept in
+	// Managed is a set kept in a file of the user's, as the management API
+	// lists it (instr_api.go): by name, without its text, file or
+	// sub-rules. The page's own view never has it.
+	Managed bool `json:"managed,omitempty"`
 	// Subs are its sub-rules (InstrSet.Subs), and Issues the links in its
 	// files that lead nowhere
 	Subs   []SubView   `json:"subs,omitempty"`
@@ -833,13 +845,16 @@ type SubView struct {
 }
 
 // ReadInstructions is the shared text and each agent's file.
-func ReadInstructions() (*InstructionsView, error) {
+func ReadInstructions() (*InstructionsView, error) { return readInstructions(false) }
+
+func readInstructions(api bool) (*InstructionsView, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	l, err := load()
 	if err != nil {
 		return nil, err
 	}
+	l.api = api
 	return l.instructionsView(targetsAsleep(false)), nil
 }
 
@@ -848,8 +863,15 @@ func ReadInstructions() (*InstructionsView, error) {
 // through every agent's folders, in WSL too, which one read of the Library
 // did three times over (#1624).
 func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *InstructionsView {
-	v := &InstructionsView{Shared: setText(l.sharedPath()), Agents: []AgentInstructions{}}
+	v := &InstructionsView{Agents: []AgentInstructions{}}
+	if !l.api || !l.managed(l.sharedSet()) {
+		v.Shared = setText(l.sharedPath())
+	}
 	for _, s := range l.sets() {
+		if l.api && l.managed(s.ID) {
+			v.Sets = append(v.Sets, SetView{ID: s.ID, Name: s.Name, On: s.On, Agents: slices.Clone(s.Agents), Picked: s.Picked, Managed: true})
+			continue
+		}
 		sv := SetView{ID: s.ID, Name: s.Name, Text: setText(l.textPath(s.ID)), On: s.On, Agents: slices.Clone(s.Agents), Picked: s.Picked, File: s.File}
 		for _, n := range s.Subs {
 			sv.Subs = append(sv.Subs, SubView{Name: n, Text: readText(subPath(s.ID, n)), Locked: slices.Contains(s.SubLocked, n)})
@@ -867,7 +889,7 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 		keyOf[t.Agent.ID] = keys[len(keys)-1]
 		id := t.Agent.ID
 		ai := AgentInstructions{Agent: id, Name: t.Agent.Name, Icon: t.Agent.Icon, Path: t.Instructions,
-			On: slices.Contains(l.Instructions.Agents, id), Extra: readText(extraPath(id)), Profile: t.Profile, SharedBy: t.SharedBy}
+			On: slices.Contains(l.Instructions.Agents, id), Extra: l.extraShown(id), Profile: t.Profile, SharedBy: t.SharedBy}
 		file := instrText(t)
 		if o := own(file); o != "" {
 			ai.Own = strings.Count(o, "\n") + 1
@@ -1043,8 +1065,16 @@ func changeInstructions(f func(l *Library) error) (*Result, error) {
 }
 
 // SaveInstructions saves the change and writes it into the agents.
-func SaveInstructions(c InstructionsChange) (*Result, error) {
+func SaveInstructions(c InstructionsChange) (*Result, error) { return saveInstructions(c, false) }
+
+func saveInstructions(c InstructionsChange, api bool) (*Result, error) {
 	return changeInstructions(func(l *Library) error {
+		if api {
+			l.api = true
+			if err := l.apiTakes(c); err != nil {
+				return err
+			}
+		}
 		// what each twin's own text becomes is settled before anything is
 		// written, so a refusal leaves every file as it was
 		drop, err := l.twinExtrasToDrop(c)
@@ -1143,6 +1173,9 @@ func (l *Library) twinExtrasToDrop(c InstructionsChange) ([]string, error) {
 				continue
 			}
 			p := extraPath(tw)
+			if l.api && usersFile(p) {
+				return nil, fmt.Errorf("what %s, which reads the same file as %s, gets besides: %w", tw, id, errManaged)
+			}
 			theirs := readText(p)
 			if theirs == "" {
 				continue

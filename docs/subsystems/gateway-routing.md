@@ -3514,11 +3514,22 @@ Admin key on these, because what they write is in every agent's prompt.
 `serveAdmin` holds the same line again before its mux, so neither layer
 lets a route in alone. The routes
 ([`internal/gui/admin_library.go`](../../internal/gui/admin_library.go))
-hand the body to the Library page's own `/api/library/instructions/save`
-and `/api/library/skills/{install,update,update-all,remove,auto-update}`,
-and answer the instructions, or `adminSkillsJSON` (the skills and
-`autoUpdateSkills`), never the page's whole view, which carries the MCP
-servers' env and headers. `install` takes only `library.RemoteSkillSource`
+read a body once, into the fields each takes (`adminInstructions`,
+`adminSkill`), and pass on only those: to `library.SaveInstructionsAPI`,
+which is the page's `SaveInstructions` held to the texts the library
+keeps itself, and to the Library page's own
+`/api/library/skills/{install,update,update-all,remove,auto-update}`. A
+set kept in a file of the user's (`InstrSet.File`, or a place in the
+library's folder that is a link, a hard link or below a linked folder,
+`usersFile` in [`instr_api.go`](../../internal/library/instr_api.go)) is
+managed in magpie: `ReadInstructionsAPI` lists it by name, `Managed`, and
+a save that names it, or adds a set with a `file`, is refused before
+anything is written (`TestLinkedSetsAreManagedInMagpieOnly`,
+`TestLinkedTextsAreManagedInMagpieOnly`,
+`TestAdminAPILinkedSetsAreManagedInMagpieOnly`). They answer the
+instructions, or `adminSkillsJSON` (the skills and `autoUpdateSkills`),
+never the page's whole view, which carries the MCP servers' env and
+headers. `install` takes only `library.RemoteSkillSource`
 (GitHub, or git over https; no folder here, `file://` or SSH, which git
 reaches with this computer's key) and no `dir`, and fetches it as anyone
 (`library.Anonymous`): GitHub is asked without the user's token, a probe

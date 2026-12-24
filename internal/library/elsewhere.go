@@ -351,7 +351,7 @@ func (l *Library) elsewhereInstructions(here func(string) bool) []AgentInstructi
 			continue
 		}
 		out = append(out, AgentInstructions{Agent: a.ID, Name: a.Name, Icon: a.Icon, Path: a.Shape.Instructions,
-			On: slices.Contains(l.Instructions.Agents, a.ID), Extra: readText(extraPath(a.ID)), Elsewhere: a.on})
+			On: slices.Contains(l.Instructions.Agents, a.ID), Extra: l.extraShown(a.ID), Elsewhere: a.on})
 	}
 	return out
 }

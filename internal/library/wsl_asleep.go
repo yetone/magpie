@@ -135,7 +135,7 @@ func (l *Library) asleepInstructions(a *agent.Agent) (AgentInstructions, bool) {
 	if (sh == nil || sh.Instructions == "") && !on {
 		return AgentInstructions{}, false
 	}
-	ai := AgentInstructions{Agent: a.ID, Name: a.Name, Icon: a.Icon, On: on, Extra: readText(extraPath(a.ID)), Asleep: a.WSL}
+	ai := AgentInstructions{Agent: a.ID, Name: a.Name, Icon: a.Icon, On: on, Extra: l.extraShown(a.ID), Asleep: a.WSL}
 	if sh != nil && sh.Instructions != "" {
 		ai.Path = sh.Instructions
 	} else {
