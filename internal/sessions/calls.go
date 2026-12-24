@@ -483,9 +483,10 @@ func callSourcesWith(codex []file) []file { return callSourcesInto(nil, codex) }
 func callSourcesInto(out []file, codex []file) []file {
 	lists := append(callFileLists(codex), openCodeCallFiles(), zcodeCallFiles(), dshCallFiles(),
 		minimaxCallFiles(), kimiCallFiles(), wslFiles("kimi"), piCallFiles(), codebuddyCallFiles(), workbuddyAIFiles(),
-		agyCallFiles(),                               // #2097
-		antigravityCallFiles(),                       // #2190
-		wslFiles("antigravity"), wslCallFiles("agy"), // @guyng35955 on X
+		agyCallFiles(),         // #2097
+		antigravityCallFiles(), // #2190
+		// @guyng35955 on X, and uk.jent on Discord: OpenCode's
+		wslFiles("antigravity"), wslCallFiles("agy", "opencode"),
 		devinCallFiles(),                      // aohan0905 on X
 		droidFiles(),                          // _meouwu on X: its settings' totals (calls_droid.go)
 		workbuddyCallFiles(), grokCallFiles(), // #4423

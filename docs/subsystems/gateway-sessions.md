@@ -836,8 +836,9 @@ is written (`readsAllInTests`).
 `/api/sessions/reads` (GET; POST `{all, agents}`) in
 [`sessions_reads.go`](../../internal/gui/sessions_reads.go) gives the
 choice and the agents found (`sessions.Found`, by a stat of each agent's
-folder, nothing in it read; WSL distros are not looked into, Allow all
-covers them), and `sessions/manage` carries the same as `reads`. While
+folder, nothing in it read; then those found only in a WSL distro,
+`wslFound`, by the same stat as the distro's last listing took it,
+`wslFoundIn`), and `sessions/manage` carries the same as `reads`. While
 `asked` is false the Sessions page shows the consent (`consentCard` in
 the sessions plugin, a card as wide as the gateway conversations card,
 which shows beside it since manage lists gateway sessions before any
@@ -2206,6 +2207,27 @@ agent's launch command (the gateway's variables and `--model`) with
 Subagents (`parent_conversation_id`) are not read. On Windows, agy's
 conversations in a WSL distro's `~/.gemini/antigravity-cli` are read with
 the distro's other sessions (`wslScan`, `TestWSLAntigravityApp`).
+OpenCode's in a WSL distro (uk.jent on Discord) are read from
+`~/.local/share/opencode` there, `opencode.db` or an older OpenCode's
+`storage/` files, by
+[`opencode_wsl.go`](../../internal/sessions/opencode_wsl.go): listed and
+transcribed, resumed through `wsl.exe`, their calls on Usage. SQLite
+can't take a WAL database's locks over `\\wsl.localhost`, so the database
+is opened by `OpenUntouched`, in place while its `-wal` is empty, else from
+a copy of the two. One opened serves every read until none came for two
+minutes (`wslOCIdle`), and a changed database is copied again after a
+minute for each 50 MB of it at the soonest (`wslOCEvery`), so what is new
+in a large one shows that much later. The distro's listing keeps each
+session's parent, subagent kind and call size, so a stopped distro's stay
+as they were and nothing opens the database for a listing. One that can't
+be opened keeps the sessions it had. A `$XDG_DATA_HOME` or `$OPENCODE_DB`
+set in the distro isn't seen from Windows. Such a session can't be deleted
+from the Sessions page (`rowDeletable`): OpenCode's are deleted by its own
+command, and the one on Windows has Windows' sessions. Verification:
+`TestWSLOpenCode`, `TestWSLOpenCodeSubagentKind`,
+`TestWSLOpenCodeStopped`, `TestWSLOpenCodeCopies`,
+`TestWSLOpenCodeCopyCloses`, `TestWSLOpenCodeUnreadable`,
+`TestWSLOpenCodeFound`.
 Cindy runs agy ACP as a plugin with an isolated data folder for each
 Antigravity account. `cindyAgyDirs` lists
 `<Cindy data>/owners/*/plugin-engine-accounts/_root__cindy-antigravity-acp/agy/*/.gemini/antigravity-cli`,

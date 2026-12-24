@@ -54,7 +54,7 @@ func zcodeCallFiles() []file {
 	}
 	var out []file
 	withOCCallDB(path, func(db *sql.DB) {
-		out = openCodeDBFilesIn("zcode", path, db, "COUNT(m.id) + COALESCE(SUM(m.time_updated), 0)")
+		out = openCodeDBFilesIn("zcode", path, db, ocCallSize)
 	})
 	for i := range out {
 		out[i].w().oc = nil // the handle is not kept; a read opens it again

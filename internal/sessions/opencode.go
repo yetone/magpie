@@ -555,6 +555,9 @@ func (s ocFiles) parts(mid string) [][]byte    { return s.docs(filepath.Join("pa
 // parseOpenCode reads a session whole: a message's usage is written in
 // place as its reply goes on, so there is no reading on from before.
 func parseOpenCode(f file) *state {
+	if w, ok := f.m().oc.(wslOCStore); ok {
+		return w.parse(f)
+	}
 	s := &state{Size: f.size, Mod: f.mod.UnixNano()}
 	if f.m().oc == nil {
 		return s

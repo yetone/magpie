@@ -53,10 +53,8 @@ func openCodeCallFiles() []file {
 		return append([]file(nil), ocCallList.files...)
 	}
 	var out []file
-	// the size is the sum of the messages' times as well as their count, so
-	// an older message written again tells too, not only the latest
 	withOCCallDB(path, func(db *sql.DB) {
-		out = openCodeDBFilesIn("opencode", path, db, "COUNT(m.id) + COALESCE(SUM(m.time_updated), 0)")
+		out = openCodeDBFilesIn("opencode", path, db, ocCallSize)
 	})
 	for i := range out {
 		out[i].w().oc = nil // the handle is not kept; a read opens it again
@@ -64,6 +62,11 @@ func openCodeCallFiles() []file {
 	ocCallList.stamp, ocCallList.files = stamp, out
 	return append([]file(nil), out...)
 }
+
+// ocCallSize is a session's size as a call source: the sum of its messages'
+// times as well as their count, so an older message written again tells too,
+// not only the latest.
+const ocCallSize = "COUNT(m.id) + COALESCE(SUM(m.time_updated), 0)"
 
 // ocStamp is what tells OpenCode's database changed: it and its WAL's sizes
 // and times.
@@ -96,6 +99,9 @@ type ocCallHandle struct {
 const ocCallIdle = 10 * time.Second
 
 func withOCCallDB(path string, fn func(*sql.DB)) bool {
+	if inWSLOC(path) { // one in a WSL distro isn't opened in place
+		return withWSLOCDB(path, fn)
+	}
 	ocCallDBs.Lock()
 	h := ocCallDBs.m[path]
 	if h == nil {
@@ -151,6 +157,18 @@ func resetOCCalls() {
 	}
 }
 
+// ocStoreOf is where db keeps the session sid: OpenCode 2's tables once it
+// has moved there, else the ones before.
+func ocStoreOf(db *sql.DB, sid string) ocStore {
+	if ocHasTable(db, "session_v2") {
+		var n int
+		if db.QueryRow(`SELECT COUNT(*) FROM session_v2 WHERE id = ?`, sid).Scan(&n) == nil && n > 0 {
+			return ocV2DB{db}
+		}
+	}
+	return ocDB{db}
+}
+
 // readOpenCodeCalls reads a session's calls whole: a message's tokens are
 // written in place as its reply goes on, so there is no reading on.
 func readOpenCodeCalls(f file) (*callFile, bool) {
@@ -170,13 +188,7 @@ func readOpenCodeCalls(f file) (*callFile, bool) {
 		}
 		path, sid := f.path[:i], f.path[i+1:]
 		if !withOCCallDB(path, func(db *sql.DB) {
-			var store ocStore = ocDB{db}
-			if ocHasTable(db, "session_v2") {
-				var n int
-				if db.QueryRow(`SELECT COUNT(*) FROM session_v2 WHERE id = ?`, sid).Scan(&n) == nil && n > 0 {
-					store = ocV2DB{db}
-				}
-			}
+			store := ocStoreOf(db, sid)
 			info, _ = store.info(sid)
 			msgs = store.messages(sid)
 		}) {

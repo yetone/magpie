@@ -81,6 +81,9 @@ func subagentsOf(s Session, fs []file) []Subagent {
 			if v2, ok := f.m().oc.(ocV2DB); ok {
 				sa.Kind = cmp.Or(v2.agent(f.path, f.m().sid), sa.Kind)
 			}
+			if w, ok := f.m().oc.(wslOCStore); ok {
+				sa.Kind = cmp.Or(w.kind, sa.Kind)
+			}
 		case "kimi":
 			sa.ID = filepath.Base(filepath.Dir(f.path))
 			if spawned == nil {
@@ -248,13 +251,19 @@ func (s ocV2DB) agent(path, sid string) string {
 	if v, ok := ocAgents.Load(path); ok {
 		return v.(string)
 	}
+	k := s.agentOf(sid)
+	if k != "" {
+		ocAgents.Store(path, k)
+	}
+	return k
+}
+
+func (s ocV2DB) agentOf(sid string) string {
 	var a sql.NullString
-	if s.db.QueryRow(`SELECT agent FROM session_v2 WHERE id = ?`, sid).Scan(&a) != nil || a.String == "" {
+	if s.db.QueryRow(`SELECT agent FROM session_v2 WHERE id = ?`, sid).Scan(&a) != nil {
 		return ""
 	}
-	k := a.String[:min(len(a.String), 128)]
-	ocAgents.Store(path, k)
-	return k
+	return a.String[:min(len(a.String), 128)]
 }
 
 var ocAgents sync.Map

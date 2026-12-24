@@ -107,10 +107,15 @@ func Deletable(agent string) bool {
 // rowDeletable says whether one session of an agent can be moved to the
 // trash, and, for one that can't of an agent whose sessions can, why. A
 // read-only session can't, except a Cursor editor transcript whose chat
-// the editor keeps no longer (fileMore.loose): it is files of its own.
+// the editor keeps no longer (fileMore.loose): it is files of its own. Nor
+// can OpenCode's in a WSL distro: its sessions are deleted through its own
+// command, and the one here has this computer's.
 func rowDeletable(agent string, s Session, fs []file) (bool, string) {
 	if !Deletable(agent) {
 		return false, ""
+	}
+	if agent == "opencode" && s.WSL != "" {
+		return false, "read-only"
 	}
 	if !s.ReadOnly {
 		return true, ""

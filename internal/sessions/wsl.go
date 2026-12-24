@@ -24,7 +24,8 @@ import (
 // with its distro (Session.WSL) and resumed through wsl.exe (wslResume).
 // So are agy's, and the Antigravity app's when it is connected to the
 // distro: its language server runs there and keeps the conversations in
-// the distro's ~/.gemini/antigravity (@guyng35955 on X).
+// the distro's ~/.gemini/antigravity (@guyng35955 on X); and OpenCode's,
+// whose one database is read from a copy (opencode_wsl.go).
 //
 // Reading over \\wsl.localhost is slow, and looking at a stopped distro's
 // files starts it. So the distros' files are listed behind, at most every
@@ -89,6 +90,44 @@ var wslAgents = []struct{ agent, dir string }{
 	{"antigravity", filepath.Join(".gemini", "antigravity")},
 	{"antigravity", filepath.Join(".gemini", "antigravity-insiders")},
 	{"agy", filepath.Join(".gemini", "antigravity-cli")},
+	{"opencode", wslOCDir},
+}
+
+// wslStores are what tells an agent of wslAgents keeps sessions in its
+// folder: any of these is there, as Found asks of this computer's.
+var wslStores = map[string][]string{
+	"claude":      {"projects"},
+	"codex":       {"sessions", "archived_sessions"},
+	"pi":          {"."},
+	"raft":        {"agents"},
+	"omp":         {"sessions"},
+	"stepcode":    {"sessions"},
+	"kimi":        {"sessions"},
+	"antigravity": {"conversations"},
+	"agy":         {"brain"},
+	"opencode":    {"opencode.db", "storage"},
+}
+
+// wslFoundIn are the agents with a session store under a distro's home, by
+// a look at their folders only: magpie may read none of them yet.
+func wslFoundIn(h WSLHome) []string {
+	var out []string
+	for _, a := range wslAgents {
+		if slices.Contains(out, a.agent) {
+			continue
+		}
+		dir := filepath.Join(h.Home, a.dir)
+		if h.Open != nil {
+			dir = h.Open(dir)
+		}
+		for _, p := range wslStores[a.agent] {
+			if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+				out = append(out, a.agent)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // wslScan lists the session files under a distro's home.
@@ -128,6 +167,8 @@ func wslScan(h WSLHome) []file {
 			if !sameDir(dir, AgyDir()) {
 				out = append(out, agyFilesIn(dir, "linux")...)
 			}
+		case "opencode":
+			out = append(out, wslOCFiles(dir)...)
 		}
 	}
 	return out
@@ -183,9 +224,15 @@ type wslEntry struct {
 	Agy *agySummary `json:"agy,omitempty"`
 	Rev string      `json:"rev,omitempty"`
 	// Calls is an agy transcript's size and time as a call source, its
-	// conversation's database taken in (agyCallStat); nil for a file that
-	// isn't one (a conversation listed from its row alone)
+	// conversation's database taken in (agyCallStat), nil for a file that
+	// isn't one (a conversation listed from its row alone); or those of an
+	// OpenCode session in a database (ocCallSize), nil for one in files,
+	// which has the same for both
 	Calls *wslStat `json:"calls,omitempty"`
+	// Parent and Kind: the session an OpenCode subagent's ran under, and
+	// the agent it ran as (fileMore.parent, wslOCStore.kind)
+	Parent string `json:"parent,omitempty"`
+	Kind   string `json:"kind,omitempty"`
 	// CallsOnly: a call source that isn't listed as a session, as
 	// T3 Code's agy conversations were kept before they were listed
 	// (wslT3Agy); one kept so is still read so until the distro is
@@ -210,6 +257,12 @@ func wslEntryOf(f file) wslEntry {
 		agyCallStat(&c)
 		e.Calls = &wslStat{Size: c.size, Mod: c.mod.Time()}
 	}
+	if f.agent == "opencode" {
+		e.Parent = f.m().parent
+		if s, ok := f.m().oc.(wslOCStore); ok {
+			e.Kind, e.Calls = s.kind, &wslStat{Size: s.calls, Mod: f.mod.Time()}
+		}
+	}
 	return e
 }
 
@@ -217,7 +270,8 @@ func wslEntryOf(f file) wslEntry {
 type wslListing struct {
 	Home    string     `json:"home"`
 	Files   []wslEntry `json:"files"`
-	Running bool       `json:"-"` // as the last listing found it; false until one has
+	Found   []string   `json:"found,omitempty"` // wslFoundIn, whether they may be read or not
+	Running bool       `json:"-"`               // as the last listing found it; false until one has
 }
 
 var wslSess struct {
@@ -251,7 +305,8 @@ func wslFiles(agents ...string) []file { return wslFilesAs(false, agents...) }
 
 // wslCallFiles are wslFiles as call sources: an agy transcript with its
 // conversation's database taken into its size and time, as agyCallFiles
-// has it, and none of agy's conversations listed from their row alone.
+// has it, and none of agy's conversations listed from their row alone; an
+// OpenCode session's as openCodeCallFiles has it.
 func wslCallFiles(agents ...string) []file { return wslFilesAs(true, agents...) }
 
 func wslFilesAs(calls bool, agents ...string) []file {
@@ -259,41 +314,7 @@ func wslFilesAs(calls bool, agents ...string) []file {
 	if len(agents) == 0 || !wslLooking() {
 		return nil
 	}
-	wslSess.Lock()
-	if !wslSess.loaded {
-		wslSess.loaded = true
-		wslSess.lists = map[string]*wslListing{}
-		if b, err := os.ReadFile(wslListPath()); err == nil && json.Unmarshal(b, &wslSess.lists) == nil {
-			wslSess.kept = b
-		}
-		for n, l := range wslSess.lists {
-			if l == nil {
-				delete(wslSess.lists, n)
-			}
-		}
-	}
-	if wslSess.done == nil && time.Since(wslSess.at) > wslRelist {
-		done := make(chan struct{})
-		wslSess.done, wslSess.at = done, time.Now()
-		if wslSess.first.IsZero() {
-			wslSess.first = wslSess.at
-		}
-		go wslList(wslSess.gen, done)
-	}
-	wait := wslSess.done
-	if len(wslSess.lists) > 0 {
-		wait = nil // what was found before is read now; the new listing comes next time
-	}
-	left := wslFirstWait - time.Since(wslSess.first)
-	wslSess.Unlock()
-	if wait != nil && left > 0 {
-		t := time.NewTimer(left)
-		select {
-		case <-wait:
-		case <-t.C:
-		}
-		t.Stop()
-	}
+	wslLook()
 	want := map[string]bool{}
 	for _, a := range agents {
 		want[a] = true
@@ -335,10 +356,76 @@ func wslFilesAs(calls bool, agents ...string) []file {
 				m := f.w()
 				m.agy, m.rev = e.Agy, e.Rev
 			}
+			if e.Agent == "opencode" {
+				e.openCode(&f)
+				if calls && e.Calls != nil {
+					f.size, f.mod = e.Calls.Size, modOf(e.Calls.Mod)
+				}
+			}
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+// wslFound are the agents with a session store in a distro, as last listed.
+func wslFound() []string {
+	if !wslLooking() {
+		return nil
+	}
+	wslLook()
+	wslSess.Lock()
+	defer wslSess.Unlock()
+	var out []string
+	for _, l := range wslSess.lists {
+		out = append(out, l.Found...)
+		for _, e := range l.Files { // a listing kept from before it had Found
+			out = append(out, e.Agent)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// wslLook has the distros' listing as last kept, starting one behind when
+// that is older than wslRelist; with none at all it waits for the first,
+// wslFirstWait at most.
+func wslLook() {
+	wslSess.Lock()
+	if !wslSess.loaded {
+		wslSess.loaded = true
+		wslSess.lists = map[string]*wslListing{}
+		if b, err := os.ReadFile(wslListPath()); err == nil && json.Unmarshal(b, &wslSess.lists) == nil {
+			wslSess.kept = b
+		}
+		for n, l := range wslSess.lists {
+			if l == nil {
+				delete(wslSess.lists, n)
+			}
+		}
+	}
+	if wslSess.done == nil && time.Since(wslSess.at) > wslRelist {
+		done := make(chan struct{})
+		wslSess.done, wslSess.at = done, time.Now()
+		if wslSess.first.IsZero() {
+			wslSess.first = wslSess.at
+		}
+		go wslList(wslSess.gen, done)
+	}
+	wait := wslSess.done
+	if len(wslSess.lists) > 0 {
+		wait = nil // what was found before is read now; the new listing comes next time
+	}
+	left := wslFirstWait - time.Since(wslSess.first)
+	wslSess.Unlock()
+	if wait != nil && left > 0 {
+		t := time.NewTimer(left)
+		select {
+		case <-wait:
+		case <-t.C:
+		}
+		t.Stop()
+	}
 }
 
 // wslList lists the distros' files: a running one's afresh, a stopped
@@ -364,7 +451,7 @@ func wslList(gen uint64, done chan struct{}) {
 			}
 			continue
 		}
-		l := &wslListing{Home: h.Home, Running: true, Files: []wslEntry{}}
+		l := &wslListing{Home: h.Home, Running: true, Files: []wslEntry{}, Found: wslFoundIn(h)}
 		for _, f := range wslScan(h) {
 			l.Files = append(l.Files, wslEntryOf(f))
 		}
@@ -544,9 +631,10 @@ func wslRelistNow(items []moved) {
 // wslReset forgets the listings, in memory.
 func wslReset() {
 	wslSess.Lock()
-	defer wslSess.Unlock()
 	wslSess.gen++
 	wslSess.loaded, wslSess.lists, wslSess.at, wslSess.first, wslSess.done, wslSess.kept = false, nil, time.Time{}, time.Time{}, nil, nil
+	wslSess.Unlock()
+	forgetWSLOC() // after: a database's lock is taken before wslSess's
 }
 
 // wslResume is the PowerShell line that resumes a session in a WSL distro
