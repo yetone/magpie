@@ -27,6 +27,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -623,7 +624,7 @@ func xaiHeldNote(m xaiMark, all bool, now time.Time) string {
 	if all {
 		who = "xAI"
 	}
-	return fmt.Sprintf("This conversation isn't sent to %s again before %s: start a new conversation, or use another provider's model", who, heldClock(m.until, now))
+	return fmt.Sprintf("This conversation isn't sent to %s again before %s: start a new conversation, use another provider's model, or press Try now in magpie's Providers page", who, heldClock(m.until, now))
 }
 
 // xaiHeldError answers a request of a refused conversation in xAI's place,
@@ -666,4 +667,43 @@ func liftXAI(key string) {
 			}
 		}
 	}
+}
+
+// ConversationHoldsUnder are the accounts and keys whose rest key starts
+// with prefix that refused a conversation still held from them (xaiHeld),
+// one for each with the hold that ends first, Conversations how many: By
+// "conversation", for the GUI's account and key rows. None is a rest: other
+// conversations go there as before.
+func ConversationHoldsUnder(prefix string) []Rest {
+	now, held := time.Now(), map[string]Rest{}
+	xaiRefusals.Lock()
+	for _, v := range xaiRefusals.convs {
+		for k, a := range v.by {
+			until := a.until
+			if v.all.standing(now) && v.all.until.After(until) {
+				until = v.all.until
+			}
+			if !strings.HasPrefix(k, prefix) || !now.Before(until) {
+				continue
+			}
+			r := held[k]
+			if r.Key == "" || until.Before(r.Until) {
+				r = Rest{Why: refusalFail(a.said.note()), Status: a.status, By: "conversation", Vendor: "xAI", Key: k, Until: until, Conversations: r.Conversations, Error: cmp.Or(a.said.words, a.said.code)}
+			}
+			r.Conversations++
+			held[k] = r
+		}
+	}
+	xaiRefusals.Unlock()
+	return slices.SortedFunc(maps.Values(held), func(a, b Rest) int { return strings.Compare(a.Key, b.Key) })
+}
+
+// ConversationHoldOf is the one of the account or key key rests by, if any.
+func ConversationHoldOf(key string) (Rest, bool) {
+	for _, r := range ConversationHoldsUnder(key) {
+		if r.Key == key {
+			return r, true
+		}
+	}
+	return Rest{}, false
 }

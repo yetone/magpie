@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -348,10 +349,12 @@ func TestSuspendedByTheirOwnWords(t *testing.T) {
 // suspended.
 func TestGrokRefusedAloneIsToldHere(t *testing.T) {
 	f := grokGroup(t, 1, false)
+	scriptedOn(t, "o", provider.Anthropic, f.other)
 	s := New()
+	model := "group/g"
 	header := func(conv, turn string) (int, http.Header, string) {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"group/g","max_tokens":10,"stream":true,"messages":[{"role":"user","content":`+quote(turn)+`}]}`))
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":`+quote(model)+`,"max_tokens":10,"stream":true,"messages":[{"role":"user","content":`+quote(turn)+`}]}`))
 		req.Header.Set("x-claude-code-session-id", conv)
 		s.Handler().ServeHTTP(rec, req)
 		return rec.Code, rec.Header(), rec.Body.String()
@@ -383,16 +386,30 @@ func TestGrokRefusedAloneIsToldHere(t *testing.T) {
 		}
 		if code != 400 || h.Get("Retry-After") == "" || !strings.Contains(out, c.words) ||
 			!strings.Contains(out, "xAI refused this conversation "+c.reason+" via") ||
-			!strings.Contains(out, "earlier, so this request wasn't sent") || !strings.Contains(out, "start a new conversation, or use another provider's model") {
+			!strings.Contains(out, "earlier, so this request wasn't sent") || !strings.Contains(out, "start a new conversation, use another provider's model, or press Try now in magpie's Providers page") {
 			t.Errorf("held, it is told %d Retry-After %q %s", code, h.Get("Retry-After"), out)
 		}
 		if r := lastRoute(s); len(r.Tries) == 0 || r.Tries[len(r.Tries)-1].Status != 400 {
 			t.Errorf("the held turn's tries: %+v", r.Tries)
 		}
-		// a new conversation is asked
-		header("conv-2", "hello")
-		if asked := f.since(); asked != "k1" {
-			t.Errorf("a new conversation asked %q, want k1", asked)
+		// each way out it names works: another provider's model answers
+		// the same conversation, a new conversation is asked, and so is
+		// this one after Try now
+		model = "o/m"
+		if code, _, out := header("conv-1", "hello again"); code != 200 || f.since() != "" {
+			t.Errorf("another provider's model told the held conversation %d %s", code, out)
+		}
+		model = "group/g"
+		if code, _, out := header("conv-1", "hello again"); code != 400 || f.since() != "" {
+			t.Errorf("back on Grok's it is told %d %s, want it held still", code, out)
+		}
+		f.says(func(string, string) string { return "" })
+		if code, _, out := header("conv-2", "hello"); code != 200 || f.since() != "k1" {
+			t.Errorf("a new conversation is told %d %s", code, out)
+		}
+		s.Unrest(f.pid + "@" + f.ids["k1"])
+		if code, _, out := header("conv-1", "hello again"); code != 200 || f.since() != "k1" {
+			t.Errorf("after Try now it is told %d %s", code, out)
 		}
 	}
 
@@ -465,6 +482,57 @@ func TestGrokUnknownRefusalAsksOneMore(t *testing.T) {
 	f.says(func(string, string) string { return xaiAway })
 	got, _ = f.turns(t, s, "conv-4", 3, 200)
 	wantAsked(t, "all denied the chat endpoint", got, "k1 k2 k3", "", "")
+}
+
+// An account or key that refused a conversation still held from it is given
+// by its rest key, for its row in the GUI: none before, none once Try now
+// lifted it, and none for one that never refused.
+func TestGrokHeldConversationsAreShown(t *testing.T) {
+	f := grokGroup(t, 2, true)
+	s := New()
+	key := func(k string) string { return f.pid + "@" + f.ids[k] }
+	if got := ConversationHoldsUnder(f.pid + "@"); len(got) != 0 {
+		t.Fatalf("before any refusal: %+v", got)
+	}
+
+	f.says(func(string, string) string { return xaiCant })
+	f.turns(t, s, "conv-1", 2, 200)
+	got := ConversationHoldsUnder(f.pid + "@")
+	if len(got) != 1 {
+		t.Fatalf("refused by k1 alone: %+v", got)
+	}
+	if r := got[0]; r.Key != key("k1") || r.By != "conversation" || r.Conversations != 1 || r.Vendor != "xAI" || r.Status != 403 || r.Why == "" || r.Error != "I'm sorry, I can't help with that request." || time.Until(r.Until) < 29*time.Minute || time.Until(r.Until) > 30*time.Minute {
+		t.Errorf("k1's: %+v", r)
+	}
+	if _, ok := grokRest(t, f, "k1"); ok {
+		t.Error("k1 rests too")
+	}
+	if r, ok := ConversationHoldOf(key("k1")); !ok || !reflect.DeepEqual(r, got[0]) {
+		t.Errorf("k1 by its key: %v %+v", ok, r)
+	}
+	if r, ok := ConversationHoldOf(key("k2")); ok {
+		t.Errorf("k2 refused nothing: %+v", r)
+	}
+	// a key's own prefix is no match for another's
+	if r, ok := ConversationHoldOf(strings.TrimSuffix(key("k1"), "y")); ok {
+		t.Errorf("half a key: %+v", r)
+	}
+
+	// of two, the one that ends first says till when
+	f.turns(t, s, "conv-2", 1, 200)
+	if again := ConversationHoldsUnder(f.pid + "@"); len(again) != 1 || again[0].Conversations != 2 || !again[0].Until.Equal(got[0].Until) {
+		t.Errorf("a second conversation: %+v, want two until %s", again, got[0].Until)
+	}
+
+	s.Unrest(key("k1"))
+	if got := ConversationHoldsUnder(f.pid + "@"); len(got) != 0 {
+		t.Errorf("after Try now: %+v", got)
+	}
+	f.since()
+	f.turns(t, s, "conv-1", 1, 200)
+	if got := ConversationHoldsUnder(f.pid + "@"); len(got) != 1 {
+		t.Errorf("asked and refused again: %+v", got)
+	}
 }
 
 // Three refusals in a row, of different conversations, rest the account.

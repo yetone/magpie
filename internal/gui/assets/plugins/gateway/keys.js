@@ -2173,11 +2173,13 @@ const restShown = (r) => !!r && (r.notice && !(Date.parse(r.until) > 0) || new D
 // on X: one of two agy accounts banned, and no row said which). A ChatGPT
 // API account OpenAI won't let share its plan (by "ineligible") says that
 // the same way, with Add as ChatGPT: the way that account works (zyh6036
-// on X).
+// on X). One that doesn't rest but refused a conversation, which the gateway
+// keeps from it for now (by "conversation", IAn2018cs on X), says till when.
 function restLineOf(r, model, title, name, lifted) {
-  const e = Date.parse(r.until) > 0, why = (r.status ? r.status + " " : "") + t(keyFail(r)), time = restBack(r.notice && !e ? r.at : r.until), nope = r.by === "ineligible" && !r.notice, off = r.by === "disabled" && !r.notice || nope;
-  const s = el("span", "key-rest" + (off ? " off" : ""), nope ? t("Not eligible for subscription sharing") : off ? t("Disabled by {vendor}", { vendor: r.vendor || t("the vendor") }) : r.notice ? (model ? model + " " : "") + t(e ? "{why} · resets at {time}" : "{why} since {time}", { why, time }) : (model ? t("{model} resting · {why} · back at {time}", { model, why, time }) : t("Resting · {why} · back at {time}", { why, time })) + (r.probed ? " · " + t("checked in the background, back as soon as it answers") : ""));
+  const e = Date.parse(r.until) > 0, why = (r.status ? r.status + " " : "") + t(keyFail(r)), time = restBack(r.notice && !e ? r.at : r.until), nope = r.by === "ineligible" && !r.notice, off = r.by === "disabled" && !r.notice || nope, conv = r.by === "conversation", many = r.conversations > 1;
+  const s = el("span", "key-rest" + (off ? " off" : ""), conv ? t(many ? "{vendor} refused {n} conversations, retry after {time}" : "{vendor} refused a conversation, retry after {time}", { vendor: r.vendor, n: r.conversations, time }) : nope ? t("Not eligible for subscription sharing") : off ? t("Disabled by {vendor}", { vendor: r.vendor || t("the vendor") }) : r.notice ? (model ? model + " " : "") + t(e ? "{why} · resets at {time}" : "{why} since {time}", { why, time }) : (model ? t("{model} resting · {why} · back at {time}", { model, why, time }) : t("Resting · {why} · back at {time}", { why, time })) + (r.probed ? " · " + t("checked in the background, back as soon as it answers") : ""));
   if (off) title = nope ? t("The gateway leaves this account out until you check it again or remove it.") : t("The gateway leaves this account out until you check it again or remove it. Appeal with {vendor} first.", { vendor: r.vendor || t("the vendor") });
+  if (conv) title = t(many ? "Until then those conversations go to other accounts and providers. Every other conversation still uses this one." : "Until then that conversation goes to other accounts and providers. Every other conversation still uses this one.");
   const go = el("button", "text key-unrest", t(off ? "Check again" : "Try now"));
   go.onclick = async (e) => {
     e.stopPropagation();
@@ -2197,7 +2199,7 @@ function restLineOf(r, model, title, name, lifted) {
   add("why", r.notice ? t(e ? "The gateway asks it again; this shows until the limit resets" : "The gateway asks it again; this shows until a request on it is answered") : title);
   // a key reaches the card: a notice has no Try now to stop on
   if (r.notice) s.tabIndex = 0;
-  else line.append(go), add("why", t(off ? "The next request asks it again. Refused again, it stays out." : "Ends the rest: the next request asks it again. Refused again, it rests again."));
+  else line.append(go), add("why", t(off ? "The next request asks it again. Refused again, it stays out." : conv ? many ? "Used again from those conversations' next requests" : "Used again from that conversation's next request" : "Ends the rest: the next request asks it again. Refused again, it rests again."));
   if (nope) {
     const as = el("button", "text key-as-chatgpt", t("Add as ChatGPT"));
     as.onclick = (e) => { e.stopPropagation(); pluginSignIn("codex", e); };

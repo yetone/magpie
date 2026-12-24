@@ -185,3 +185,59 @@ func TestKeyModelRestsInProviderState(t *testing.T) {
 		t.Fatalf("not sent to the page: %s", b)
 	}
 }
+
+// An account or a key xAI refused a conversation on is in the state with
+// it, By "conversation", when it doesn't rest itself (IAn2018cs on X): the
+// row says till when that conversation isn't sent to it, and Try now lifts
+// it by the same key. One that rests shows its rest, not this.
+func TestConversationHoldsInProviderState(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	until := time.Now().Add(30 * time.Minute).Truncate(time.Second)
+	wasRests, wasKey, wasUnder, wasOf := restsUnder, keyRestOf, conversationHoldsUnder, conversationHoldOf
+	defer func() {
+		restsUnder, keyRestOf, conversationHoldsUnder, conversationHoldOf = wasRests, wasKey, wasUnder, wasOf
+	}()
+	hold := func(key string) gateway.Rest {
+		return gateway.Rest{Why: "other", Status: 403, By: "conversation", Conversations: 2, Vendor: "xAI", Until: until, Key: key, Error: "This request is not permitted."}
+	}
+	restsUnder = func(prefix string) []gateway.Rest {
+		if prefix != "grok@" {
+			return nil
+		}
+		return []gateway.Rest{{Why: "other", Status: 403, By: "turned-away", Vendor: "xAI", Until: until, Key: "grok@resting@example.com"}}
+	}
+	conversationHoldsUnder = func(prefix string) []gateway.Rest {
+		if prefix != "grok@" {
+			return nil
+		}
+		return []gateway.Rest{hold("grok@me@example.com"), hold("grok@resting@example.com")}
+	}
+	rests := accountRests("grok")
+	if m := rests["me@example.com"]; len(m) != 1 || m[0].By != "conversation" || m[0].Conversations != 2 || m[0].Key != "grok@me@example.com" || m[0].Vendor != "xAI" || !m[0].Until.Equal(until) || m[0].Error == "" || m[0].Model != "" {
+		t.Errorf("me: %+v", m)
+	}
+	if m := rests["resting@example.com"]; len(m) != 1 || m[0].By != "turned-away" {
+		t.Errorf("resting: %+v, want its rest alone", m)
+	}
+
+	resting := false
+	keyRestOf = func(key string) (gateway.Rest, bool) {
+		return gateway.Rest{Why: "rate", Status: 429, Until: until, Key: key}, resting
+	}
+	conversationHoldOf = func(key string) (gateway.Rest, bool) { return hold(key), key == "xai" }
+	p := provider.Provider{ID: "xai", Name: "xAI", Chat: "https://api.x.ai/v1", Key: "k"}
+	for _, resting = range []bool{false, true} {
+		out := providerInfo(p, nil)
+		want := "conversation"
+		if resting {
+			want = ""
+		}
+		if len(out.KeyList) != 1 || out.KeyList[0].Rest == nil || out.KeyList[0].Rest.By != want || out.KeyList[0].Rest.Key != "xai" {
+			t.Errorf("key, resting %v: %+v, want its rest by %q", resting, out.KeyList, want)
+		}
+	}
+}

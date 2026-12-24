@@ -2639,6 +2639,13 @@ GLM Coding Plan or another provider in the group) is on its own line in English 
 another 405 gets none, and picking the request leaves the page where it is.
 Chromium and WebKit, API faked.
 
+`conversation-held.test.cjs` opens the Grok account and the xAI key that
+refused conversations (IAn2018cs on X): the row says how many and after
+when to retry, xAI's words, that every other conversation goes on, and Try
+now, clear of the line, lifts them by its key. Chromium and WebKit, six
+languages, at 980 and 420 px, light and dark, API faked. `ARTIFACT_DIR`
+keeps the pictures.
+
 `routing-xai-refused.test.cjs` opens a request two Grok accounts refused
 (IAn2018cs on X). The account xAI refused three times in a row says how long
 it rests, the one xAI suspended says it is disabled, with magpie's hint on

@@ -1699,6 +1699,8 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			out.KeyList[i].Rest = &provider.KeyRest{Why: r.Why, Status: r.Status, Until: r.Until, Key: key, Probed: r.Probed, By: r.By, Vendor: r.Vendor, Error: r.Error, Rate: r.Rate}
 		} else if n, ok := limitNoticeOf(key); ok {
 			out.KeyList[i].Rest = noticeRest(n)
+		} else if h, ok := conversationHoldOf(key); ok {
+			out.KeyList[i].Rest = holdRest(h)
 		}
 	}
 	keyModelRests(p.ID, out.KeyList, restKey)
@@ -2297,6 +2299,14 @@ var (
 	limitNoticesUnder = gateway.LimitNoticesUnder
 )
 
+// conversationHoldOf and conversationHoldsUnder are
+// gateway.ConversationHoldOf and gateway.ConversationHoldsUnder, swapped
+// in tests.
+var (
+	conversationHoldOf     = gateway.ConversationHoldOf
+	conversationHoldsUnder = gateway.ConversationHoldsUnder
+)
+
 // keyAllowance is provider.KeyAllowance, swapped in tests.
 var keyAllowance = provider.KeyAllowance
 
@@ -2346,11 +2356,19 @@ func noticeRest(n gateway.LimitNotice) *provider.KeyRest {
 	return &provider.KeyRest{Why: n.Why, Status: n.Status, Until: n.Until, Key: n.Key, Model: n.Model, Error: n.Error, Rate: n.Rate, Notice: true, At: n.At}
 }
 
+// holdRest is a conversation its vendor refused, kept from the account or
+// key for now, as the row shows it: By "conversation", nothing resting.
+func holdRest(h gateway.Rest) *provider.KeyRest {
+	return &provider.KeyRest{Why: h.Why, Status: h.Status, Until: h.Until, Key: h.Key, By: h.By, Conversations: h.Conversations, Vendor: h.Vendor, Error: h.Error}
+}
+
 // accountRests are the rests in force of a subscription's accounts, by
 // user in lower case: an account's own (provider@user) and each of its
 // models' (provider@user/model), as the gateway keys them (restKey,
 // restID); then the rate limits and quotas whose rests ended before the
-// limit did (gateway.LimitNotice, @eachg0 on X); nil when there are none.
+// limit did (gateway.LimitNotice, @eachg0 on X), and a conversation xAI
+// refused on one, held from it for now (gateway.ConversationHoldsUnder);
+// nil when there are none.
 func accountRests(id string) map[string][]provider.KeyRest {
 	var out map[string][]provider.KeyRest
 	add := func(key string, r provider.KeyRest) {
@@ -2372,6 +2390,12 @@ func accountRests(id string) map[string][]provider.KeyRest {
 	for _, n := range limitNoticesUnder(id + "@") {
 		if !resting[n.Key] {
 			add(n.Key, *noticeRest(n))
+		}
+	}
+	for _, h := range conversationHoldsUnder(id + "@") {
+		// one that rests says so, and until when, instead
+		if !resting[h.Key] {
+			add(h.Key, *holdRest(h))
 		}
 	}
 	return out

@@ -1533,6 +1533,9 @@ type Rest struct {
 	// row; restOverload).
 	By       string `json:"by"`
 	Failures int    `json:"failures,omitempty"` // in a row, for a backoff
+	// Conversations: how many are held from it, By "conversation"
+	// (ConversationHoldsUnder)
+	Conversations int `json:"conversations,omitempty"`
 	// Key is what it rests by, for the app to lift the rest (Unrest)
 	Key string `json:"key,omitempty"`
 	// Model: the one model resting, when the account or key still

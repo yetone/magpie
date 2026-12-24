@@ -152,8 +152,12 @@ type KeyRest struct {
 	// By: what set how long (gateway.Rest.By): "resets" or "retry-after"
 	// when the vendor named the time, "disabled" for an account its
 	// vendor disabled, out until the user acts, "turned-away" for one xAI
-	// refuses request after request
+	// refuses request after request, "conversation" for one that doesn't
+	// rest but has a conversation held from it, which xAI refused
 	By string `json:"by,omitempty"`
+	// Conversations: how many are held from it, Until the first of them
+	// is sent to it again (gateway.Rest.Conversations)
+	Conversations int `json:"conversations,omitempty"`
 	// Vendor: who disabled it, for a "disabled" rest (gateway.Rest.Vendor)
 	Vendor string `json:"vendor,omitempty"`
 	// Model: the one model resting, the account still answering its
