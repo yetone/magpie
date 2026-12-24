@@ -27816,7 +27816,7 @@ const I18N = {
     "Command Code wants its own sign-in (cmd login) even for models through magpie.": "Command Code verlangt auch für Modelle über magpie eine eigene Anmeldung (cmd login).",
     "Devin reads its model at start-up — restart open Devin sessions to use this.": "Devin liest sein Modell beim Start – offene Devin-Sitzungen neu starten, damit es gilt.",
     "Droid reads its settings at start-up — restart open droid sessions to use this.": "Droid liest seine Einstellungen beim Start – offene droid-Sitzungen neu starten, damit es gilt.",
-    "{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie": "Das Modell {model} von {agent} fehlt in {file}, daher läuft {agent} nicht mehr über magpie",
+    "{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie": "Das Modell {model} von {agent} fehlt in {file}, daher läuft der Agent nicht mehr über magpie",
     "magpie can't serve {model} any more. Pick another model for {agent}.": "magpie kann {model} nicht mehr bereitstellen. Wähle ein anderes Modell für {agent}.",
     "magpie can't read {agent}'s {file}: line {line} isn't valid JSON.": "magpie kann {file} von {agent} nicht lesen: Zeile {line} ist kein gültiges JSON.",
     "{agent} can't read {file}: there is a comma too many on line {line}.": "{agent} kann {file} nicht lesen: In Zeile {line} steht ein Komma zu viel.",
