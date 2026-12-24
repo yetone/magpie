@@ -871,7 +871,7 @@ func hubServerLine(s HubServer, room int) string {
 		if n := room/2 - runeLen(head) - len(": ."); n < 12 {
 			about = ""
 		} else {
-			about = strings.TrimSuffix(hubCut(about, n), "…")
+			about = strings.TrimRight(strings.TrimSuffix(hubCut(about, n), "…"), ".:;")
 		}
 	}
 	for kept := len(names); kept >= 0; kept-- {

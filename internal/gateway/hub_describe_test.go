@@ -57,6 +57,26 @@ func TestHubServerLine(t *testing.T) {
 	}
 }
 
+// What a server is for, cut where a sentence of it ends, ends once: a
+// model was told "kept in Magpie.. Tools: …".
+func TestHubServerLineCutAtASentence(t *testing.T) {
+	s := HubServer{Name: "notes", About: "Keeps notes. Finds them: by word, by day; by tag. Saves new ones too, each with its day.", Tools: []HubToolNote{{Name: "search"}, {Name: "save"}, {Name: "list_all_the_notes_of_a_day"}}}
+	seen := map[string]bool{}
+	for room := 40; room < 200; room++ {
+		line := hubServerLine(s, room)
+		if strings.Contains(line, "..") || strings.Contains(line, ":.") || strings.Contains(line, ";.") {
+			t.Errorf("room %d: %q", room, line)
+		}
+		about, _, _ := strings.Cut(strings.TrimPrefix(line, "- notes: "), " Tools:")
+		seen[about] = true
+	}
+	for _, want := range []string{"Keeps notes.", "Keeps notes. Finds them.", "Keeps notes. Finds them: by word, by day."} {
+		if !seen[want] {
+			t.Errorf("no room cut it to %q: %v", want, seen)
+		}
+	}
+}
+
 // A server's line names its first tool whole, as it is called, and the
 // others by their part of that name, which with the server's part before
 // it is theirs: told "magpie-memory … Tools: memory_search", a model in an
