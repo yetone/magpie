@@ -82,9 +82,6 @@ var readOnlyRefused = []string{
 	"GET /v1/videos/{id}/content", "GET /videos/{id}/content",
 	"POST " + NativePath + "{provider}/{path...}", "GET " + NativePath + "{provider}/{path...}", "DELETE " + NativePath + "{provider}/{path...}",
 	"PUT " + NativePath + "{provider}/{path...}", "PATCH " + NativePath + "{provider}/{path...}",
-	// the model and the tools of a shared page's visitor's run, by the
-	// run's own token
-	"POST " + visitorRunPath + "{run}/v1/messages", visitorRunPath + "{run}/mcp",
 	// MCP servers, plugins' and Codex's backends, Gemini, everything else
 	"POST " + claudeMCPPath + "{token}", "/mcp/{name}", "/mcp/run/{name}",
 	// a run on a visitor's comment, by its own secret, never with a key
