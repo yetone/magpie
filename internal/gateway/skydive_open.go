@@ -248,6 +248,7 @@ func (t *skydiveTry) ended(proxied bool, st skybridge.Stats) {
 		line += "; " + t.notes.done()
 	}
 	log.Printf("skydive: %s", line)
+	skydiveRecorded("ChatGPT", proxied, st, t.notes.done())
 }
 
 // message is what goes on of one of the data channel's, and what the one

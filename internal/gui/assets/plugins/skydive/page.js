@@ -256,10 +256,17 @@ window.skydivePage = (() => {
     recalls.disabled = !!now.wordsOff;
     recalls.dataset.at = "past";
     keeps.append(recalls);
+    const save = ui.button(t("Save"), async () => {
+      save.disabled = true;
+      try { status(t("Saved to {path}", await call("/api/skydive/diagnostics", {})), "ok", 4000); } catch (e) { statusTErr(e); }
+      save.disabled = false;
+    });
+    save.dataset.at = "diagnostics";
     body.append(told,
       ui.row(t("Where it saves files"), t("Unless you name another folder"), where),
       ui.row(see, t("Off, the window is left out of the picture"), sees),
-      ui.row(past, now.wordsOff ? t("Off, as Show request content is off in Settings") : t("What you asked and what it did, kept on this Mac for 30 days"), keeps));
+      ui.row(past, now.wordsOff ? t("Off, as Show request content is off in Settings") : t("What you asked and what it did, kept on this Mac for 30 days"), keeps),
+      ui.row(t("Diagnostic file"), t("Each step and when it was taken, without pictures, words or names"), save));
     return fold;
   }
 

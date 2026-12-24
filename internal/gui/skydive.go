@@ -85,6 +85,7 @@ type skydiveDesk struct {
 	available bool
 	make      func() *skydive.Client
 	most      func(skydive.View, bool) time.Duration // skydiveIdle
+	saves     func() string                          // downloads
 
 	mu     sync.Mutex
 	client *skydive.Client
@@ -100,7 +101,7 @@ type skydiveDesk struct {
 }
 
 func newSkydiveDesk(available bool, make func() *skydive.Client) *skydiveDesk {
-	return &skydiveDesk{available: available, make: make, most: skydiveIdle}
+	return &skydiveDesk{available: available, make: make, most: skydiveIdle, saves: downloads}
 }
 
 // theSkydive is the app's.
@@ -681,6 +682,7 @@ func (d *skydiveDesk) routes(mux *http.ServeMux, w Windows) {
 		defer d.unasked()
 		return memory.Forget()
 	}))
+	d.reportRoute(mux, w)
 	mux.HandleFunc("POST /api/skydive/do", ask(func(host skydiver, body []byte) error {
 		var in skydiveAsk
 		if err := json.Unmarshal(body, &in); err != nil {

@@ -389,6 +389,44 @@ the user shows it.
   that is down (`TestClientEngineCrashes`). macOS doesn't say who holds a key,
   so one the user holds just then comes up too.
 
+## Diagnostics
+
+The page's Advanced has Diagnostic file, whose Save writes a text file to the
+user's downloads (`internal/gui/skydive_report.go`, readable by them alone)
+for a person to read and send with a report. It has the version and the
+system, how Skydive is set, and what happened when, from two records
+(`internal/skydive/record`):
+
+- the client's (`Client.Record`): what was asked of it (that something was,
+  not what), the session's states and why, each command's kind, how it went
+  and where its time went, and every ten seconds the pictures sent, the
+  packets lost and the events that came, by type. The engine tells its lines
+  as notes `fact`. They don't count as a sign that the engine is well, as its
+  clock sends some;
+- the gateway's (`gateway.SkydiveRecord`): which of how many accounts gave the
+  session and what the others answered, how long it was open, how much went
+  each way and over what, and another model's steps. Where the app uses a
+  gateway in another process, that process has them, and the file lacks them.
+
+A record is in memory, the newest 6000 lines of it, and gone when magpie
+ends. What is never in one:
+
+- a picture, or anything typed, said, heard or written, by the user or by the
+  model, or read on the screen;
+- a point on the screen or a key;
+- the name of an account, a key, a display, an app, a model the user named, a
+  file, this computer or its user;
+- another server's own words. They may name an account or give back what was
+  asked, so of a refusal there is the HTTP code or the event's code
+  (`because`, `skydiveSaid`), and of a code that isn't one, "(not a code)"
+  (`record.Word`).
+
+What broke here is told in this app's words or macOS's, through
+`record.Plain`, which takes out what is quoted, links, addresses, paths, ids,
+secrets and the names of this computer and its user. A new line says what
+happened with a fixed text and numbers. Anything else in it goes through
+`Word` or `Plain`, and `TestRecordGivesNothingAway` is given it.
+
 ## macOS's permissions
 
 Screen Recording and Accessibility are needed, the microphone for voice. macOS

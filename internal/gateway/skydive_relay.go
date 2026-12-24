@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
+	skybridge "github.com/yetone/magpie/internal/skydive/bridge"
 	"github.com/yetone/magpie/internal/skydive/memory"
 	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
 )
@@ -200,6 +201,7 @@ func (s *skydiveRelays) carried(r *http.Request, c candidate, proxied bool, st s
 		s.heard(skydiveClient(r), true) // so its next is one the gateway reads
 	}
 	log.Printf("skydive: %s", skydiveCarried(c.label(), proxied, st))
+	skydiveRecorded("ChatGPT, carried unread", proxied, skybridge.Stats{Why: st.Why, For: st.For, Client: st.Out > 0, Out: st.Out, In: st.In, Via: st.Via, FarError: st.FarError}, "")
 }
 
 // skydiveDoors is where r's client reaches the relay, and from where; not

@@ -200,6 +200,8 @@ type Engine struct {
 	up   func() time.Duration // likewise
 	wait time.Duration        // likewise, for inspectWait
 	exec *Executor
+	// tally counts for the client's record what is too much for a line each
+	tally tally
 
 	// life is held while a session begins or ends and while the capture is
 	// turned on, so none is left on by a session that ended meanwhile; sound
@@ -551,6 +553,7 @@ func (e *Engine) asked(cfg Config, s shot) bool {
 		cfg.Display = s.ID
 	}
 	e.cfg, e.wanted = cfg, cfg.Voice
+	e.fact("the connection made ahead is used")
 	e.to(Connecting, "")
 	ctx, rate := e.ctx, e.bitrate
 	go func() {
@@ -590,6 +593,7 @@ func (e *Engine) openSession(cfg Config, ahead *unasked) {
 		e.cfg.Voice = false // it hears nothing
 	}
 	e.wanted = e.stills || e.cfg.Voice
+	e.tally.again(e.clock())
 	e.queue = make(chan Update, 256)
 	e.answer = make(chan Order, 1)
 	answer := e.answer
@@ -650,6 +654,7 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 		e.cfg.Display = s.ID // this one, whatever is plugged in later
 	}
 	e.mu.Unlock()
+	e.showing(s)
 	// the picture comes before the offer: a screen that can't be had costs
 	// no session. None of it is sent until the connection is up
 	if asked {
@@ -689,6 +694,17 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order, ask
 		return err
 	}
 	go e.run(ctx)
+	go func() {
+		for t := time.NewTicker(tallyEvery); ; {
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+				e.count()
+			}
+		}
+	}()
 	select {
 	case <-ctx.Done():
 	case <-time.After(30 * time.Second):
@@ -827,6 +843,7 @@ func (e *Engine) close(ctx context.Context, reason string, err error) {
 			n.Reason = "error"
 		}
 	}
+	e.count()
 	if ahead != nil { // nobody waits for it
 		ahead.end.Stop()
 		if err != nil {
@@ -847,11 +864,14 @@ func (e *Engine) close(ctx context.Context, reason string, err error) {
 // Picture and Sound hand what the Mac captured to the link.
 func (e *Engine) Picture(b []byte, key bool, at time.Time) {
 	if l := e.linked(); l != nil && e.shared(key, at) {
+		old := e.clock().Sub(at)
 		if len(b) > 0 {
 			now := e.awake()
-			b = timed(b, at, now-e.clock().Sub(at), now, e.sview())
+			b = timed(b, at, now-old, now, e.sview())
 		}
-		if (len(b) == 0 || l.Video(b, at)) && key {
+		went := len(b) == 0 || l.Video(b, at)
+		e.tally.picture(len(b), key, went, old)
+		if went && key {
 			e.pictured()
 			go e.say(false)
 		}
@@ -864,6 +884,7 @@ func (e *Engine) pictured() {
 	defer e.mu.Unlock()
 	if !e.seen {
 		e.seen = true
+		e.fact("the first whole picture was sent")
 		e.arrived()
 	}
 }
@@ -980,6 +1001,7 @@ func (e *Engine) wake() {
 		return
 	}
 	e.wanted, e.dark = true, true
+	e.fact("pictures go again")
 	aside, on := e.aside, e.hold == ""
 	e.aside = ""
 	e.mu.Unlock()
@@ -995,6 +1017,9 @@ func (e *Engine) wake() {
 // or to hear. One that is shown pictures one by one asks for each itself.
 func (e *Engine) rest() {
 	if !e.stills && e.hold == "" && !e.listens() && len(e.texts) == 0 && e.state != Working && e.state != Yielding && e.state != Reviewing {
+		if e.wanted {
+			e.fact("no picture goes, as nothing is asked of it")
+		}
 		e.wanted = false
 	}
 }
@@ -1066,6 +1091,7 @@ func (e *Engine) message(b []byte) {
 	if trace {
 		e.Tell(Note{Note: "trace", Event: ev.Type, Body: string(b)})
 	}
+	e.tally.event(ev.Type)
 	if ahead && ev.Type != "session.created" && ev.Type != "session.closed" && ev.Type != "error" {
 		return // it was shown nothing to say or do anything about
 	}
@@ -1078,6 +1104,7 @@ func (e *Engine) message(b []byte) {
 		}
 		defer e.mu.Unlock()
 		e.created = true
+		e.fact("connected")
 		e.arrived()
 	case "session.closed":
 		var err error
@@ -1316,8 +1343,10 @@ func (e *Engine) run(ctx context.Context) {
 				e.report(done) // this one may take its time
 				done = nil
 			}
+			at := e.clock()
 			err := exec.Run(wctx, u)
 			cancel()
+			e.did(u, at, err)
 			e.mu.Lock()
 			if ctx.Err() != nil {
 				e.mu.Unlock()
@@ -1984,6 +2013,7 @@ func (e *Engine) look(to uint32, told string) {
 		}
 	}
 	e.mu.Unlock()
+	e.showing(s)
 	if stills || told == "" {
 		return // the next picture says it; a word here would begin a turn
 	}
@@ -2016,6 +2046,7 @@ func (e *Engine) quality(lost float64, rtt time.Duration) {
 		e.mu.Unlock()
 		return
 	}
+	e.tally.quality(lost, rtt)
 	b := nextBitrate(e.bitrate, lost, rtt)
 	same := b == e.bitrate
 	e.bitrate = b

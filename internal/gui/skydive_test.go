@@ -251,7 +251,7 @@ func TestSkydiveOnlyInItsWindow(t *testing.T) {
 	} {
 		s.host.take()
 		for _, req := range [][3]string{{"POST", "/api/skydive/do", `{"do":"text","text":"hi"}`}, {"POST", "/api/skydive/on", `{"on":false}`},
-			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"POST", "/api/skydive/forget", `{}`}, {"GET", "/api/skydive", ""},
+			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"POST", "/api/skydive/forget", `{}`}, {"POST", "/api/skydive/diagnostics", `{}`}, {"GET", "/api/skydive", ""},
 			{"GET", "/api/skydive/models", ""}, {"GET", "/api/skydive/typed", ""}} {
 			r := skyRequest(req[0], req[1], req[2])
 			if c.change != nil {

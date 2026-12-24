@@ -67,6 +67,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 	// turnAway is refuse before ChatGPT is asked: magpie's own
 	turnAway := func(code int, msg string) {
 		call.refused = true
+		SkydiveRecord.Add("gateway: an offer is turned away, HTTP %d", code) // msg may name an account or a key
 		refuse(code, msg)
 	}
 	if !settings.Shared().Skydive {
@@ -153,6 +154,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		if err != nil { // magpie's own: this account isn't asked
 			st := skydiveRefusal(err)
 			side.end(c.p, c.model, st, err, Usage{})
+			SkydiveRecord.Add("gateway: no session is opened, HTTP %d", st)
 			call.Fallback, call.refused = strings.Join(skipped, "; "), i == 0
 			refuse(st, err.Error())
 			return
@@ -167,6 +169,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		tried(ans.status, err)
+		skydiveTried(i+1, len(tries), ans.status, time.Since(start), err)
 		if err != nil && i < len(tries)-1 && r.Context().Err() == nil && skydiveNext(ans.status) {
 			skipped = append(skipped, c.label()+": "+err.Error())
 			skydiveMoved(tries[i+1], tries[:i+1])

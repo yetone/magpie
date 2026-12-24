@@ -40,6 +40,7 @@ import (
 	skybridge "github.com/yetone/magpie/internal/skydive/bridge"
 	"github.com/yetone/magpie/internal/skydive/driver"
 	"github.com/yetone/magpie/internal/skydive/memory"
+	"github.com/yetone/magpie/internal/skydive/record"
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
@@ -308,6 +309,15 @@ func (t *skydiveSession) goesOn() (last []byte, on bool) {
 	return skydiveError(code, why), false
 }
 
+// skydiveSaid is a refusal in words that may name an account or a key, or
+// give back what was asked: the record has only its code.
+type skydiveSaid struct {
+	code string
+	said string
+}
+
+func (e skydiveSaid) Error() string { return e.said }
+
 // step notes how one of the driver's went. The driver says so one at a
 // time.
 func (t *skydiveSession) step(st driver.Step) {
@@ -318,6 +328,21 @@ func (t *skydiveSession) step(st driver.Step) {
 		line += ": " + skydiveCut(st.Err.Error())
 	}
 	t.notes.say(line)
+	SkydiveRecord.Add("gateway: step %d, %d ms to see the screen, %d ms to think, %d ms to act%s", st.N,
+		st.Look.Milliseconds(), st.Think.Milliseconds(), st.Act.Milliseconds(), skydiveWhy(st.Err, t.model))
+}
+
+// skydiveWhy is how a step failed as the record has it: a vendor's words by
+// their code alone, and the model without its name.
+func skydiveWhy(err error, model string) string {
+	var said skydiveSaid
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &said):
+		return ": " + said.code
+	}
+	return record.Because("", strings.ReplaceAll(err.Error(), model, "the model"))
 }
 
 // Close ends the session, and returns once nothing of it is left.
@@ -349,14 +374,15 @@ func (t *skydiveSession) ended(st skybridge.Stats) {
 		line += "; " + t.notes.done()
 	}
 	log.Printf("skydive: %s", line)
+	skydiveRecorded("another model", false, st, t.notes.done())
 }
 
 // ask asks the model for a step.
 func (t *skydiveSession) ask(ctx context.Context, a driver.Ask) (driver.Reply, error) {
 	// a key that is no more isn't one to the gateway: on this computer the
 	// step would be served as a request without one
-	if _, why := skydiveMay(t.r, true); why != "" {
-		return driver.Reply{}, errors.New(why)
+	if code, why := skydiveMay(t.r, true); why != "" {
+		return driver.Reply{}, skydiveSaid{code, why}
 	}
 	q := &Request{Model: t.model, System: a.System, MaxTokens: skydiveStepMost, Effort: "low", Messages: []Message{{Role: "user", Parts: []Part{
 		{Kind: Text, Text: a.Before},
@@ -390,7 +416,7 @@ func (t *skydiveSession) ask(ctx context.Context, a driver.Ask) (driver.Reply, e
 	err := json.Unmarshal(w.Body.Bytes(), &out)
 	switch {
 	case out.Error != nil && out.Error.Message != "":
-		return driver.Reply{}, errors.New(out.Error.Message)
+		return driver.Reply{}, skydiveSaid{fmt.Sprint("HTTP ", w.Code), out.Error.Message}
 	case w.Code >= 300 || out.Error != nil:
 		return driver.Reply{}, fmt.Errorf("%s answered with an error: %d %s", t.model, w.Code, http.StatusText(w.Code))
 	case err != nil:

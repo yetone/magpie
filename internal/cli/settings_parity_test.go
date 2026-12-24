@@ -613,6 +613,7 @@ var notYet = map[string]string{
 	"POST /api/skydive/prefs":                    W,  // skydive.go
 	"POST /api/skydive/do":                       W,  // skydive.go
 	"POST /api/skydive/forget":                   W,  // skydive.go: all that is remembered of earlier sessions
+	"POST /api/skydive/diagnostics":              W,  // skydive_report.go: the app's own record of its sessions, which no other process has
 	"GET /api/plugin-panels":                     W,  // pluginpage.go
 	"POST /api/plugin-pages/image":               W,  // pageimage.go
 	"POST /api/image":                            W,  // pageimage.go: the window's own pictures (Routing's savings card)

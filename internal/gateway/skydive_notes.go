@@ -16,6 +16,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/skydive/record"
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
@@ -78,7 +79,7 @@ func (n *skydiveNotes) done() string {
 	}
 	for i, k := range kinds {
 		if c := n.did[k]; c > 0 {
-			kinds[i] = strconv.Itoa(c) + " " + k
+			kinds[i] = strconv.Itoa(c) + " " + record.Word(k)
 		}
 	}
 	if all > 0 {
