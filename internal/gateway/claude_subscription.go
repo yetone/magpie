@@ -87,8 +87,11 @@ type subscriptionBridge struct {
 	resuming    map[*savedSession]bool      // taken off the shelf, not yet owned by a run
 	cancelTurns map[*cancelTurn]struct{}    // requests whose cancellation can leave a saved session
 	baseURL     string
-	sweep       sync.Once
-	swept       sync.Map // Claude Code's project folders sweepSessions went through
+	// leaving is the runs asked to end whose Claude Code hasn't yet: out of
+	// runs at once, they are still waited for as the gateway ends (abortAll)
+	leaving sync.Map // *subscriptionRun
+	sweep   sync.Once
+	swept   sync.Map // Claude Code's project folders sweepSessions went through
 	// lost is why each run that had a conversation ended, by that
 	// conversation (convKey), and lostCalls by the tool calls it waited
 	// on or was last handed results for, for the log of a request that
@@ -8467,6 +8470,9 @@ func (r *subscriptionRun) launch() error {
 		close(exited)
 		room, left := r.room, r.roomLeft
 		r.room = nil
+		if r.bridge != nil {
+			r.bridge.leaving.Delete(r)
+		}
 		r.mu.Unlock()
 		if room != nil {
 			room(left)
@@ -8698,6 +8704,9 @@ func (r *subscriptionRun) abort() <-chan struct{} {
 				claudeRoom.leave()
 			}
 			r.killed = true
+			if r.bridge != nil { // a run made in a test may have none
+				r.bridge.leaving.Store(r, nil)
+			}
 		}
 	}
 	r.mu.Unlock()
@@ -8741,6 +8750,12 @@ func (b *subscriptionBridge) abortAll() {
 	for _, run := range runs {
 		stops = append(stops, run.abort())
 	}
+	// one let go just before, as a title's is once its reply is in its
+	// session, is no longer among the runs, but may not have ended yet
+	b.leaving.Range(func(run, _ any) bool {
+		stops = append(stops, run.(*subscriptionRun).abort())
+		return true
+	})
 	for _, s := range stops {
 		<-s
 	}

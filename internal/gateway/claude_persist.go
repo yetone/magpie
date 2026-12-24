@@ -127,7 +127,7 @@ func (b *subscriptionBridge) keepShelf() {
 		s.mu.Lock()
 		gone := s.gone
 		s.mu.Unlock()
-		if gone || !s.saved() || !time.Now().Before(s.expires()) {
+		if gone || !s.saved() || !s.answered() || !time.Now().Before(s.expires()) {
 			continue
 		}
 		e := shelfEntry{Session: s.session, Sessions: s.sessions, Owner: s.owner, Conv: s.conv, Key: s.key,
@@ -171,6 +171,22 @@ func (b *subscriptionBridge) keepShelf() {
 		return
 	}
 	log.Printf("claude: %d saved session(s) kept for the next start", len(entries))
+}
+
+// answered is whether s's session has its reply. A one-off's is shelved
+// before Claude Code has written the reply's line (written), and ends with
+// the gateway: resumed by the next one, it would be a session with the first
+// ask and no answer (#10125), where its next turn told anew has both.
+func (s *savedSession) answered() bool {
+	if s.written == nil {
+		return true
+	}
+	select {
+	case <-s.written:
+		return s.whole
+	default:
+		return false
+	}
 }
 
 // loadShelf puts the saved sessions an earlier gateway left on the shelf,
