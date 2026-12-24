@@ -2109,7 +2109,7 @@ usemagpie.ai, so its visitors use it together
       50-entry log, and written down before it runs; one whose last run can't
       be read or written waits. `ImportShared` drops a shared page's
       `schedules`, so a stranger's code never runs with its page unopened;
-      `motion` starter studio; `embed.picture()` lazy inert previews + full
+      `motion` starter studio (no starter puts a db value into HTML); `embed.picture()` lazy inert previews + full
       `embed.render()` handle (`takes`, `chip`, `zooms`, `onKey`, `over_cap`,
       `render_artifact` target, input propagation); `ui.comment` `set({avoid})`;
       `call.onClosing` warning & time-limit expiry; share-scoped
