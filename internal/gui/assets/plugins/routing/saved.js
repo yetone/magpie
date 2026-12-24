@@ -44,8 +44,15 @@
   const worth = (s) => known(s) && savedOf(s) >= 0.01;
   const pctOf = (s) => (s.alone > 0 ? Math.round((savedOf(s) / s.alone) * 100) : 0);
   const periodWord = (p) => t(PERIODS.find(([id]) => id === p)?.[1] || "Past 30 days");
+  // lost: the calls that cost more than on the priciest member and why
+  // (dearerCalls in group_savings.go), "" for less than a cent; the
+  // evidence under a group's row says it too (proof.js)
+  const lost = window.savedLost = (s) => (!(s.more >= 0.005) ? "" : t(s.moreInput
+    ? (s.moreCalls === 1 ? "{n} call cost {more} more than it would have on the group's priciest member, because of its input." : "{n} calls cost {more} more than they would have on the group's priciest member, because of their input.")
+    : (s.moreCalls === 1 ? "{n} call cost {more} more than it would have on the group's priciest member, because of its cached input." : "{n} calls cost {more} more than they would have on the group's priciest member, because of their cached input."), { n: s.moreCalls, more: money(s.more) }));
   const why = (s) => t("What your routing groups' calls cost at list prices, a plan's calls too, against what the same calls would have cost on each group's priciest member alone: {cost} instead of {alone}.", { cost: money(s.cost), alone: money(s.alone) })
-    + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "");
+    + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "")
+    + (lost(s) ? " " + lost(s) : "");
   // roll: a figure counts from what it last said to what it says now, fast
   // then settling (the owner, 12-04: 特别牛逼的动效), as every place draws
   // it anew; with motion reduced, or the same figure, it is said at once.
@@ -493,7 +500,11 @@
       const d = days[i];
       rule.hidden = false;
       rule.style.left = (n === 1 ? 50 : (i / (n - 1)) * 100) + "%";
-      readout.textContent = t("{day}: saved {saved}, spent {cost}", { day: dayWord(d.day), saved: money(Math.max(0, d.alone - d.cost)), cost: money(d.cost) });
+      const over = d.cost - d.alone, says = { day: dayWord(d.day), saved: money(Math.max(0, -over)), cost: money(d.cost), more: money(over) };
+      // a day that cost more than the priciest would have says why, as
+      // the evidence does
+      readout.textContent = over < 0.005 ? t("{day}: saved {saved}, spent {cost}", says)
+        : t(d.input ? "{day}: spent {cost}, {more} more because of input" : "{day}: spent {cost}, {more} more because of cached input", says);
     };
     wrap.onpointerleave = () => {
       rule.hidden = true;
@@ -705,7 +716,7 @@
     const all = s.days || [];
     const fg = focus && (s.groups || []).find((g) => g.id === focus && Array.isArray(g.daily) && g.daily.length === all.length);
     if (!fg) focus = null;
-    const ofGroup = (g) => all.map((d, i) => ({ day: d.day, cost: g.daily?.[i]?.[0] || 0, alone: g.daily?.[i]?.[1] || 0 }));
+    const ofGroup = (g) => all.map((d, i) => ({ day: d.day, input: d.input, cost: g.daily?.[i]?.[0] || 0, alone: g.daily?.[i]?.[1] || 0 }));
     const days = fg ? ofGroup(fg) : all;
     const readout = el("div", "sv-read", fg ? (fg.name || fg.id) + " · " + periodWord(period) : periodWord(period));
     const axis = el("div", "sv-axis");

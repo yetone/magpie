@@ -19,7 +19,8 @@ import (
 // member, whose price is named; the calls of no known price, counted and
 // in neither sum; and the latest calls one by one. It is read in the same
 // pass as the group's row (savedLocked), so its members add up to the
-// row's figure exactly.
+// row's figure exactly. The row's own Own and dearerCalls say which calls
+// saved nothing, or cost more, and why.
 type savedProof struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -69,8 +70,9 @@ type peakMember struct {
 }
 
 // proofMember is one member's calls in the period: Cost what they cost at
-// its price, Alone the same tokens at the priciest member's. Price is its
-// price on its latest priced call; nil when none of its calls had one.
+// its price, Alone the same tokens at the priciest member's, or at its own
+// where that was dearer (dear.weigh). Price is its price on its latest
+// priced call; nil when none of its calls had one.
 type proofMember struct {
 	Member       string      `json:"member"` // "provider/model"
 	Name         string      `json:"name,omitempty"`

@@ -60,12 +60,13 @@
   function fill(box, p) {
     box.drawnIn = inSum(1).join(" ");
     const dear = p.memberName || p.member;
+    const dearOf = dear + (p.memberProvider ? " (" + p.memberProvider + ")" : "");
     const at = t("At {model}", { model: dear });
     const oneHour = (p.members || []).some((m) => m.cache_write_1h > 0);
     const lead = el("p", "sv-plead", t(oneHour
       ? "Each call's tokens at its own model's list price, against the same tokens at {model}'s: {in} input, {out} output, {cr} cache read, {cw} 5-minute cache write, {cw1h} 1-hour cache write per 1M tokens."
       : "Each call's tokens at its own model's list price, against the same tokens at {model}'s: {in} input, {out} output, {cr} cache read, {cw} cache write per 1M tokens.", {
-      model: dear + (p.memberProvider ? " (" + p.memberProvider + ")" : ""), ...rates(p.price),
+      model: dearOf, ...rates(p.price),
     }));
     const tbl = el("table", "sv-ptbl sv-pmembers");
     tbl.append(head([[t("Model")], [t("In / out per 1M"), "num"], [t("Calls"), "num"], [t("Input"), "num"], [t("Output"), "num"], [t("Cache"), "num"], [t("Cost"), "num"], [at, "num"], [t("Difference"), "num"]]));
@@ -97,6 +98,12 @@
     if (p.peakCalls > 0) parts.push(el("p", "sv-pnote", t(p.peakCalls === 1 ? "{n} call was made in peak hours, when {models} cost twice the list price; it is weighed against the group's priciest member at that hour." : "{n} calls were made in peak hours, when {models} cost twice the list price; each is weighed against the group's priciest member at that hour.", {
       n: p.peakCalls, models: listNames((p.peakMembers || []).map((m) => nameOf(m) + (m.provider ? " (" + m.provider + ")" : ""))),
     })));
+    // a call on a model listed above the priciest member is weighed at its
+    // own price (dear.weigh), and one that cost more all the same says why:
+    // the sums over it say neither (iTialx on X, 12-24)
+    if (p.own > 0) parts.push(el("p", "sv-pnote", t(p.own === 1 ? "{n} call ran at a higher list price than {model}'s, for example on a model no longer in the group or past a long prompt's price step. It is weighed at its own price, so it saved nothing." : "{n} calls ran at a higher list price than {model}'s, for example on a model no longer in the group or past a long prompt's price step. Each is weighed at its own price, so it saved nothing.", { n: p.own, model: dearOf })));
+    const lost = window.savedLost(p);
+    if (lost) parts.push(el("p", "sv-pnote", lost));
     if ((p.recent || []).length) {
       const more = el("button", "text sv-pmore", t("Latest calls"));
       more.type = "button";

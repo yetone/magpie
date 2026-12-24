@@ -54,6 +54,18 @@ const nothing = {
   ko: { k: "스마트 라우팅", s: "절감액 $", aria: "라우팅 절감액", month: "최근 30일", none: "이 기간에는 절감액이 없어요" },
 };
 
+// a day that cost $1.48 more than on the priciest member, for its cached
+// input or its input at all, a day that saved $2, and the tooltip's
+// sentence of 200 calls
+const lost = {
+  en: { cache: "spent $13.58, $1.48 more because of cached input", input: "spent $13.58, $1.48 more because of input", saved: "saved $2.00, spent $1.00", why: "200 calls cost $1.83 more than they would have on the group's priciest member, because of their cached input." },
+  zh: { cache: "花 $13.58，因为缓存输入多花 $1.48", input: "花 $13.58，因为输入多花 $1.48", saved: "省 $2.00，花 $1.00", why: "200 次调用比用组内最贵的成员多花了 $1.83，因为缓存输入更贵。" },
+  "zh-TW": { cache: "花 $13.58，因為快取輸入多花 $1.48", input: "花 $13.58，因為輸入多花 $1.48", saved: "省 $2.00，花 $1.00", why: "200 次呼叫比用組內最貴的成員多花了 $1.83，因為快取輸入更貴。" },
+  ja: { cache: "$13.58 使用、キャッシュ入力の分 $1.48 多め", input: "$13.58 使用、入力の分 $1.48 多め", saved: "$2.00", why: "200 件の呼び出しは、キャッシュ入力の料金のため、グループ内で最も高いメンバーより $1.83 多くかかりました。" },
+  de: { cache: "$13.58 ausgegeben, $1.48 mehr wegen Eingabe aus dem Cache", input: "$13.58 ausgegeben, $1.48 mehr wegen der Eingabe", saved: "$2.00", why: "200 Aufrufe kosteten wegen ihrer Eingabe aus dem Cache $1.83 mehr als mit dem teuersten Mitglied der Gruppe." },
+  ko: { cache: "비용 $13.58, 캐시 입력 때문에 $1.48 더 들었어요", input: "비용 $13.58, 입력 때문에 $1.48 더 들었어요", saved: "$2.00", why: "호출 200건은 캐시 입력 비용 때문에 그룹에서 가장 비싼 멤버보다 $1.83 더 들었어요." },
+};
+
 const words = {
   en: { k: "Smart routing", s: "Saved $", sub: "80% less · Past 30 days", week: "Past 7 days" },
   zh: { k: "智能路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
@@ -280,6 +292,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await hero.locator('.sv-group[data-id="mix"]').click();
       await page.waitForFunction(() => document.querySelector("#view-groups .sv-read")?.textContent.startsWith("Mix"));
       await inside("a picked group");
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // such a day said "saved $0.00" beside a cost over the dashed line, and
+  // a period of them "Nothing saved", with no word of why
+  for (const [lang, w] of Object.entries(lost)) {
+    test(`${engine} ${lang}: a day dearer than the priciest member alone says why, and so does the figure's tooltip`, async (t) => {
+      const list = [{ day: dayOf(2), cost: 13.58, alone: 12.1 }, { day: dayOf(1), cost: 13.58, alone: 12.1, input: true }, { day: dayOf(0), cost: 1, alone: 3 }];
+      let alone = 40;
+      const answer = (p) => ({ period: p || "30d", cost: 28.16, alone, calls: 40, days: list, moreCalls: 200, more: 1.83,
+        groups: [{ id: "mix", name: "Mix", cost: 28.16, alone, member: "b/dear", calls: 40, daily: list.map((d) => [d.cost, d.alone]) }] });
+      const { page, errors } = await open(t, engine, { lang, name: "-lost", answer });
+      const hero = page.locator("#view-groups .sv-hero"), read = hero.locator(".sv-read");
+      await hero.locator(".sv-chart svg").waitFor({ timeout: boot });
+      assert((await hero.locator(".sv-big").getAttribute("title")).endsWith(w.why), await hero.locator(".sv-big").getAttribute("title"));
+      const over = async (i) => {
+        const b = await hero.locator(".sv-chart").boundingBox();
+        await page.mouse.move(b.x + (b.width - 2) * (i / 2) + 1, b.y + b.height / 2);
+        return read.textContent();
+      };
+      for (const whose of ["every group", "a picked group"]) {
+        const said = [await over(0), await over(1), await over(2)];
+        for (const [i, v] of [w.cache, w.input, w.saved].entries()) assert(said[i].includes(v), `${whose}: ${said[i]}, not ${v}`);
+        said.forEach(noPlaceholder);
+        if (whose === "every group") {
+          await hero.locator('.sv-group[data-id="mix"]').click();
+          await page.waitForFunction(() => document.querySelector("#view-groups .sv-read")?.textContent.startsWith("Mix"));
+        }
+      }
+      // a period that nets no saving has no row to unfold: its line says it
+      alone = 28;
+      await page.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 61e3;
+        window.dispatchEvent(new Event("focus"));
+      });
+      await hero.locator(".sv-none").waitFor();
+      assert((await hero.locator(".sv-none").getAttribute("title")).endsWith(w.why), await hero.locator(".sv-none").getAttribute("title"));
       assert.deepEqual(errors, []);
     });
   }
