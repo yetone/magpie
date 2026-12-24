@@ -2524,7 +2524,9 @@ func (u aUsage) usage() Usage {
 			}
 			use := aUsage{InputTokens: it.InputTokens, OutputTokens: it.OutputTokens, CacheReadInputTokens: it.CacheReadInputTokens,
 				CacheCreationInputTokens: it.CacheCreationInputTokens, CacheCreation: it.CacheCreation}.usage()
-			a.calls = append(a.calls, advisorCall{served: it.Model, use: use})
+			// a copy: a stream's reader decodes an event where it lies
+			// (sniffOnce.decode), and this outlives it
+			a.calls = append(a.calls, advisorCall{served: strings.Clone(it.Model), use: use})
 		}
 		if len(a.calls) > 0 {
 			out.advised = a
