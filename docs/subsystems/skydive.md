@@ -264,6 +264,10 @@ that every client has it and any model can.
   told each is kept, or it would never be done.
 - A file that can't be read costs the session its memory and nothing else, and
   isn't written over (`TestSkydiveMemoryUnreadable`, `TestTasks`).
+- What the user typed is kept there too, by the window's app and for the window
+  alone: ↑ brings it back, the newest first (`typed.json`, `AddTyped`;
+  `TestTyped`, `TestSkydiveTypedBefore`). The last 100, of at most 64 KB
+  together, for as long as the rest.
 - ChatGPT can ask for a file it was given earlier
   (`memory.attachment.request`). None is kept, and it is told so.
 

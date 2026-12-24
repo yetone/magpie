@@ -276,15 +276,47 @@
   // the session connects while the words are typed; one that waited too long
   // for them is gone, and another is asked for
   let ahead = 0;
-  text.addEventListener("input", () => {
+  function typed() {
     fault = null; grow(); draw();
     if (live() || !now?.on || !text.value.trim() || Date.now() - ahead < 30e3) return;
     ahead = Date.now();
     call("/api/skydive/do", { do: "ahead" }).catch(() => {}); // the words have it connect if this can't
-  });
+  }
+  text.addEventListener("input", typed);
+
+  // the up arrow brings back what was typed before, and the down arrow what
+  // came after it, as in a terminal: from where the words begin, and from
+  // the end of what was brought back while it is as it was
+  let past = [], at = -1, draft = "", going = Promise.resolve();
+  const back = () => at >= 0 && text.value === past[at];
+  const turns = (up) => {
+    const c = text.selectionStart;
+    return c === text.selectionEnd && ((up && !c) || (back() && c === text.value.length));
+  };
+  async function turn(up) {
+    if (!turns(up)) return;
+    if (!back()) {
+      const l = (await call("/api/skydive/typed").catch(() => null))?.typed || [];
+      if (!turns(up)) return; // typed in meanwhile
+      past = l; at = -1; draft = text.value;
+    }
+    const to = at + (up ? 1 : -1);
+    if (to >= past.length) return;
+    at = to;
+    text.value = at < 0 ? draft : past[at];
+    text.setSelectionRange(text.value.length, text.value.length);
+    typed();
+    text.scrollTop = text.scrollHeight;
+  }
   text.addEventListener("keydown", (e) => {
     // the Return that ends a word in an input method isn't one to send
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    if (e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    const up = e.key === "ArrowUp";
+    if ((up || e.key === "ArrowDown") && !e.altKey && !e.metaKey && !e.ctrlKey && turns(up)) {
+      e.preventDefault();
+      going = going.then(() => turn(up));
+    }
+    if (e.key !== "Enter") return;
     e.preventDefault();
     if (text.value.trim()) send();
     else if (now?.view?.state === "paused") ask("resume");

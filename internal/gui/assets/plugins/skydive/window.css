@@ -4,7 +4,7 @@
   color-scheme: light dark;
   --bg: #f2f2f5; --card: #fff; --hover: rgba(0, 0, 0, .06); --line: rgba(0, 0, 0, .07);
   --fg: #1c1c21; --muted: #68686f; --ctl: #63636b;
-  --accent: #4f46e5; --accent-fg: #fff; --green: #189a58; --red: #d64545; --amber: #b45309;
+  --accent: #4f46e5; --accent-fg: #fff; --green: #189a58; --red: #c13232; --amber: #b45309;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {

@@ -251,17 +251,18 @@ func TestSkydiveOnlyInItsWindow(t *testing.T) {
 	} {
 		s.host.take()
 		for _, req := range [][3]string{{"POST", "/api/skydive/do", `{"do":"text","text":"hi"}`}, {"POST", "/api/skydive/on", `{"on":false}`},
-			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"POST", "/api/skydive/forget", `{}`}, {"GET", "/api/skydive", ""}} {
+			{"POST", "/api/skydive/prefs", `{"speed":"fast"}`}, {"POST", "/api/skydive/forget", `{}`}, {"GET", "/api/skydive", ""},
+			{"GET", "/api/skydive/models", ""}, {"GET", "/api/skydive/typed", ""}} {
 			r := skyRequest(req[0], req[1], req[2])
 			if c.change != nil {
 				c.change(r)
 			}
 			w := httptest.NewRecorder()
 			c.srv.ServeHTTP(w, r)
-			if req[0] == "POST" && w.Code != http.StatusBadRequest {
+			if req[1] != "/api/skydive" && w.Code != http.StatusBadRequest {
 				t.Errorf("%s: %s answered %d %s", name, req[1], w.Code, w.Body)
 			}
-			if req[0] == "GET" && strings.TrimSpace(w.Body.String()) != `{"available":false,"on":false,"shown":false,"shortcut":""}` {
+			if req[1] == "/api/skydive" && strings.TrimSpace(w.Body.String()) != `{"available":false,"on":false,"shown":false,"shortcut":""}` {
 				t.Errorf("%s: told %s", name, w.Body)
 			}
 		}
@@ -790,5 +791,43 @@ func TestSkydiveSessionForgets(t *testing.T) {
 		if got := c.Forgets(); got != off {
 			t.Errorf("with nothing kept set to %v it forgets: %v", off, got)
 		}
+	}
+}
+
+// What was typed is brought back, the newest first, but not once it is
+// forgotten or while nothing is remembered.
+func TestSkydiveTypedBefore(t *testing.T) {
+	s := newSky(t)
+	typed := func() string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.srv.ServeHTTP(w, skyRequest("GET", "/api/skydive/typed", ""))
+		return strings.TrimSpace(w.Body.String())
+	}
+	say := func(text string) {
+		t.Helper()
+		s.ok("/api/skydive/do", `{"do":"text","text":"`+text+`"}`)
+	}
+	s.ok("/api/skydive/on", `{"on":true}`)
+	if got := typed(); got != `{"typed":[]}` {
+		t.Errorf("before anything was: %s", got)
+	}
+	say(" Open Notes ")
+	say("write a line")
+	if got := typed(); got != `{"typed":["write a line","Open Notes"]}` {
+		t.Errorf("got %s", got)
+	}
+	s.ok("/api/skydive/prefs", `{"noMemory":true}`)
+	say("a secret")
+	if got := typed(); got != `{"typed":[]}` {
+		t.Errorf("with nothing remembered: %s", got)
+	}
+	s.ok("/api/skydive/prefs", `{"noMemory":false}`)
+	if got := typed(); got != `{"typed":["write a line","Open Notes"]}` {
+		t.Errorf("on again: %s", got)
+	}
+	s.ok("/api/skydive/forget", "{}")
+	if got := typed(); got != `{"typed":[]}` {
+		t.Errorf("forgotten: %s", got)
 	}
 }
