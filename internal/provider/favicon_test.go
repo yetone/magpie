@@ -3,12 +3,14 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -21,9 +23,43 @@ func TestFaviconSites(t *testing.T) {
 		"https://open.bigmodel.cn/api/paas/v4": {"https://open.bigmodel.cn", "https://bigmodel.cn"},
 		"https://example.com:8443/v1":          {"https://example.com:8443", "https://example.com"},
 		"https://openrouter.ai/api/v1":         {"https://openrouter.ai"},
+		// two labels aren't a site everywhere: com.cn and co.uk are nobody's,
+		// and vercel.app's icon is Vercel's, not that of what runs on it
+		"https://api.relay.com.cn/v1":     {"https://api.relay.com.cn", "https://relay.com.cn"},
+		"https://relay.com.cn/v1":         {"https://relay.com.cn"},
+		"https://API.Relay.co.uk/v1":      {"https://API.Relay.co.uk", "https://relay.co.uk"},
+		"https://my-relay.vercel.app/v1":  {"https://my-relay.vercel.app"},
+		"https://api.me.workers.dev":      {"https://api.me.workers.dev", "https://me.workers.dev"},
+		"https://api.relay.com./v1":       {"https://api.relay.com.", "https://relay.com"},
+		"https://203.0.114.5/v1":          {"https://203.0.114.5"},
+		"https://[2606:4700::1111]:8443/": {"https://[2606:4700::1111]:8443", "https://[2606:4700::1111]"},
 	} {
 		if got, err := faviconSites(base); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %v %v, want %v", base, got, err, want)
+		}
+	}
+	// a space of another script typed in the host, which url.Parse lets
+	// through: the walk up from it ends. One that doesn't takes gigabytes
+	// a second, so the test binary goes down with it at 256 MB
+	for _, base := range []string{"https://api.relay.com\u3000/v1", "https://\u3000relay.com/v1", "https://api.relay.com\u00a0/v1", "https://api.relay.com../v1", "https://api..relay.com/v1"} {
+		done := make(chan []string, 1)
+		go func() {
+			got, _ := faviconSites(base)
+			done <- got
+		}()
+		var m runtime.MemStats
+		for start, ended := time.Now(), false; !ended; {
+			select {
+			case got := <-done:
+				ended = true
+				if len(got) > 3 {
+					t.Errorf("%q: %d sites", base, len(got))
+				}
+			case <-time.After(5 * time.Millisecond):
+				if runtime.ReadMemStats(&m); m.HeapAlloc > 256<<20 || time.Since(start) > 20*time.Second {
+					panic(fmt.Sprintf("faviconSites(%q) doesn't end: %d MB", base, m.HeapAlloc>>20))
+				}
+			}
 		}
 	}
 	for _, base := range []string{"", "http://127.0.0.1:11434/v1", "http://localhost:1234", "http://192.168.1.2/v1"} {

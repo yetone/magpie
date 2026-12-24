@@ -91,7 +91,9 @@ func iconFromURL(ctx context.Context, c *http.Client, raw, name string, check fu
 }
 
 // faviconSites are the https origins to look on for base's icon: its host
-// with its port, then each domain above it down to two labels.
+// with its port, then each domain above it down to the registrable one
+// (SiteOf). Never one above that: x.com.cn's icon isn't com.cn's, nor is
+// a.vercel.app's Vercel's.
 func faviconSites(base string) ([]string, error) {
 	u, err := url.Parse(strings.TrimSpace(base))
 	if err != nil || u.Hostname() == "" {
@@ -102,13 +104,15 @@ func faviconSites(base string) ([]string, error) {
 		return nil, errors.New("the base URL is on this computer or the local network; its icon can't be fetched")
 	}
 	sites := []string{"https://" + u.Host}
-	if host != u.Host {
-		sites = append(sites, "https://"+host)
+	if p := u.Port(); p != "" {
+		sites = append(sites, "https://"+strings.TrimSuffix(u.Host, ":"+p))
 	}
-	if strings.Trim(host, "0123456789.") != "" && !strings.Contains(host, ":") { // not an IP
-		labels := strings.Split(host, ".")
-		for i := 1; len(labels)-i >= 2; i++ {
-			sites = append(sites, "https://"+strings.Join(labels[i:], "."))
+	if site := SiteOf(host); site != "" { // none for an IP
+		// only while h is below site, so it ends whatever the host is:
+		// SiteOf reads past a full-width space that h still has
+		for h := strings.TrimSuffix(strings.ToLower(host), "."); strings.HasSuffix(h, "."+site); {
+			_, h, _ = strings.Cut(h, ".")
+			sites = append(sites, "https://"+h)
 		}
 	}
 	return sites, nil
