@@ -221,3 +221,29 @@ func TestTUIFetchesAProvidersModels(t *testing.T) {
 		t.Fatalf("filter %q", m.pk.input.Value())
 	}
 }
+
+// m on a provider of several keys, some of them refused, counts the
+// models the others list and says how many keys weren't read (#9997).
+func TestTUIFetchCountsTheKeysNotRead(t *testing.T) {
+	home(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-b" {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":"m1"},{"id":"m2"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{ID: "nv", Name: "NVIDIA", Chat: srv.URL + "/v1", Key: "sk-a", Keys: []provider.KeyAccount{{Key: "sk-b"}, {Key: "sk-c"}}}); err != nil {
+		t.Fatal(err)
+	}
+	m := press(t, model{w: 160, h: 40}, "2")
+	for i, q := range m.provs {
+		if q.ID == "nv" {
+			m.prow = i
+		}
+	}
+	m = press(t, m, "m")
+	wantFlash(t, m, true, "NVIDIA: 2 models from its list")
+	wantFlash(t, m, true, " · 2 of 3 keys not read")
+}

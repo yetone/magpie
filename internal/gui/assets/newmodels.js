@@ -69,8 +69,10 @@ window.refetchModels = async function refetchModels(p, refresh) {
     if (r.dropped?.length && editing === p.id && draft) draft.chosen = draft.chosen.filter((x) => !r.dropped.includes(x));
     // and how it differs from the list before, a second longer to read it (chen on Discord),
     // with the models in it new to the user and not picked (canlee886 on X)
-    const said = [t("{p}: {n} models", { p: p.name, n: r.count }), ...fetchSaid(r, editing === p.id && draft?.chosen)].join(" · ");
-    status(said, "ok", statusShown(said, 3500) + 1000);
+    // and the keys whose lists weren't read, which keep the models they had (#9997)
+    const said = [t("{p}: {n} models", { p: p.name, n: r.count }), ...fetchSaid(r, editing === p.id && draft?.chosen),
+      ...(r.unread ? [t("{n} of {m} keys not read", { n: r.unread, m: r.keys })] : [])].join(" · ");
+    status(said, r.unread ? "warn" : "ok", statusShown(said, 3500) + 1000);
     // the redraw keeps the draft and its picks (#464)
     await loadProviders();
   } catch (e) { statusErr(e); refresh.classList.remove("busy"); }

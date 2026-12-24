@@ -609,6 +609,7 @@ func refetchCmd(id string) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		before, had := p.ListedIDs()
+		ctx, keys := provider.CountKeysRead(ctx)
 		ms, dropped, err := p.Refetch(ctx)
 		if h := provider.RemoteReachHint(*p, err); h != "" {
 			// a Remote magpie not connected to: what to check there
@@ -623,6 +624,10 @@ func refetchCmd(id string) tea.Cmd {
 			if c := listChangeNote(q.ListChangeSince(before, had)); c != "" {
 				text += " · " + c
 			}
+		}
+		if keys.Unread > 0 {
+			// the others' lists are what was read (#9997)
+			text += " · " + trf("%d of %d keys not read", keys.Unread, keys.Keys)
 		}
 		if len(dropped) > 0 {
 			text += " · " + trf("gone from its list, so no longer picked: %s", strings.Join(dropped, ", "))

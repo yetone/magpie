@@ -181,6 +181,7 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"%d fewer models":                             "少了 %d 个模型",
 		"same as last time":                           "与上次相同，没有变化",
 		"%d models from its list":                     "它的列表中有 %d 个模型",
+		"%d of %d keys not read":                      "%d 个密钥没读到（共 %d 个）",
 		"%d for agents (↵ picks)":                     "%d 个给 Agent（↵ 选择）",
 		"no model list · %s · m asks again":           "没有模型列表 · %s · m 重新获取",
 		"nothing to test":                             "没有可测试的",

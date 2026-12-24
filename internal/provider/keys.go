@@ -519,9 +519,10 @@ func AddKeys(id string, keys []string, proto Protocol) (added, had int, err erro
 }
 
 // keyReadsAtOnce is how many of one provider's keys have their balance,
-// plan or limits read from the vendor at once. Every key at once was a
-// thousand requests to one relay together for a provider of a thousand
-// keys (@NetRozee on X); other providers' keys are read beside them.
+// plan, limits or model list read from the vendor at once. Every key at
+// once was a thousand requests to one relay together for a provider of a
+// thousand keys (@NetRozee on X); other providers' keys are read beside
+// them.
 const keyReadsAtOnce = 8
 
 // keySlots is one read's slots, keyReadsAtOnce for each provider.

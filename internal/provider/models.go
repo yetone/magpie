@@ -1822,11 +1822,13 @@ func (p Provider) setV1(base string) string {
 	return base
 }
 
-// fetchPerKey asks with each key in turn, at the endpoint it is made for: a
-// relay that hands out a key per group lists each group's models to its key
-// only. The lists are merged, each model marking the keys that see it. A
-// key that can't be asked now keeps the models it saw last time, and so does
-// a base of its own that can't be asked (#904).
+// fetchPerKey asks with each key, at the endpoint it is made for (askKeys):
+// a relay that hands out a key per group lists each group's models to its
+// key only. The lists are merged in the keys' order, each model marking the
+// keys that see it. A key that can't be asked now keeps the models it saw
+// last time, and so does a base of its own that can't be asked (#904); how
+// many those are is told (CountKeysRead), and with no key's list read the
+// fetch failed.
 func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog.Model, error) {
 	old, _, _ := catalog.Live(p.ID)
 	old = append(old, catalog.LiveDrawers(p.ID)...)
@@ -1870,23 +1872,15 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 	var oldOf map[string][]int // a key's models in old, made when one fails
 	keptOld := map[int]bool{}  // the models of old kept for a key that failed
 	var base string
-	var lastErr error
-	for _, k := range keys {
+	read, round := KeysRead{Keys: len(keys)}, keyRound{}
+	answers := p.askKeys(ctx, keys, old)
+	for n, k := range keys {
 		id := keyID(k.Key)
-		q := p.WithKey(k)
-		var l fetched
-		var err error
-		if ms, ok := q.planOnly(); ok {
-			// a key at a plan with no list to ask (Volcengine's Agent
-			// Plan beside its pay as you go): the plan's models, unasked
-			l = fetched{models: ms, base: cmp.Or(q.Base(Chat), q.Base(Anthropic))}
-		} else {
-			// through the key's own proxy (AccountProxies), not the
-			// first key's that ctx came with
-			l, err = q.fetchOne(q.Via(ctx))
-		}
-		if err != nil {
-			lastErr = err
+		l := <-answers[n]
+		answers[n] = nil // merged below, and let go
+		if l.err != nil {
+			read.missed(l.err)
+			round.missed(id, l.err)
 			if oldOf == nil {
 				oldOf = map[string][]int{}
 				for j, m := range old {
@@ -1932,8 +1926,12 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 			}
 		}
 	}
-	if len(out) == 0 {
-		return nil, lastErr
+	round.keep(p.ID, len(keys))
+	if n, ok := ctx.Value(keysReadKey{}).(*KeysRead); ok {
+		*n = read
+	}
+	if read.Unread == len(keys) || len(out) == 0 {
+		return nil, read.Err
 	}
 	// the parts saved beside the list say which bases listed a model kept
 	// for a key that could not be asked at all, so it is as its own base's

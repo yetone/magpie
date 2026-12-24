@@ -49,7 +49,7 @@ function server(lang, ctl) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state());
-    if (url.pathname === "/api/sync") return json({ ...state(), unread: ctl.unread });
+    if (url.pathname === "/api/sync") return json({ ...state(), unread: ctl.unread, partly: ctl.partly });
     if (url.pathname === "/api/agents/rescan") {
       // Claude Code was installed meanwhile
       ctl.agents = [...ctl.agents, agent("claude", "Claude Code")];
@@ -178,6 +178,14 @@ const lines = {
   de: ["Modelllisten aktualisiert", "Modelllisten aktualisiert, 3 nicht gelesen: models.dev, GLM Coding Plan, OpenRouter"],
   ko: ["모델 목록을 새로 고쳤어요", "모델 목록을 새로 고쳤어요. 3개는 읽지 못했어요: models.dev, GLM Coding Plan, OpenRouter"],
 };
+const keys = {
+  en: "Model lists refreshed, 1 not read: NVIDIA (3 of 5 keys)",
+  zh: "模型列表已刷新，1 个没读到：NVIDIA (5 个密钥中的 3 个)",
+  "zh-TW": "模型列表已重新整理，1 個沒讀到：NVIDIA (5 個金鑰中的 3 個)",
+  ja: "モデル一覧を更新しました。1 件は読み取れませんでした：NVIDIA (5 個中 3 個のキー)",
+  de: "Modelllisten aktualisiert, 1 nicht gelesen: NVIDIA (3 von 5 Schlüsseln)",
+  ko: "모델 목록을 새로 고쳤어요. 1개는 읽지 못했어요: NVIDIA (키 5개 중 3개)",
+};
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": the refresh names the lists it couldn't read", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -201,7 +209,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const box = await line.evaluate((s) => { const r = s.getBoundingClientRect(); return { cut: s.scrollWidth > s.clientWidth || s.scrollHeight > s.clientHeight, left: r.left, right: innerWidth - r.right, bottom: innerHeight - r.bottom }; });
           assert(!box.cut && box.left >= 0 && box.right >= 0 && box.bottom >= 0, "the line is cut: " + JSON.stringify(box));
           if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${engine}-${lang}-${width}.png`) });
+          // a provider of five keys, three of them not read, isn't read
+          // whole: it is named with how many (#9997)
           ctl.unread = undefined;
+          ctl.partly = [{ name: "NVIDIA", unread: 3, keys: 5 }];
+          await click(page, sync);
+          assert.equal(await line.textContent(), keys[lang]);
+          assert.match(await line.getAttribute("class"), /\bwarn\b/);
+          if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${engine}-${lang}-${width}-keys.png`) });
+          ctl.partly = undefined;
           await click(page, sync);
           assert.equal(await line.textContent(), all);
           assert.match(await line.getAttribute("class"), /\bok\b/);

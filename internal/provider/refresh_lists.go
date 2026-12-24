@@ -69,12 +69,15 @@ func RefreshAll(ctx context.Context) (lists []Listed, catalogErr error) {
 
 // Listed is a provider RefreshLists was to ask: how many models it listed,
 // and how its list differs from the one before (nil on a first fetch), or
-// why its list wasn't read (Err), which leaves it the list it had.
+// why its list wasn't read (Err), which leaves it the list it had. With
+// Unread, the lists of that many of its Keys keys weren't, for Err, and the
+// others' were (#9997).
 type Listed struct {
-	ID, Name string
-	Models   int
-	Change   *ListChange
-	Err      error
+	ID, Name     string
+	Models       int
+	Change       *ListChange
+	Keys, Unread int
+	Err          error
 }
 
 // errNoTurn is a provider's whose turn didn't come before the time was
@@ -113,16 +116,19 @@ func refreshList(ctx context.Context, p Provider) Listed {
 	before, had := p.ListedIDs()
 	c, cancel := context.WithTimeout(ctx, refreshEach)
 	defer cancel()
+	c, keys := CountKeysRead(c)
 	began := time.Now()
 	ms, err := p.Fetch(c)
-	switch {
-	case err != nil && c.Err() != nil:
-		l.Err = fmt.Errorf("no answer in %s", time.Since(began).Round(time.Second/10))
-	case err != nil:
-		l.Err = err
-	default:
+	if err == nil {
 		l.Models, l.Change = len(ms), p.ListChangeSince(before, had)
+		if err = keys.Err; err != nil {
+			l.Keys, l.Unread = keys.Keys, keys.Unread
+		}
 	}
+	if err != nil && c.Err() != nil {
+		err = fmt.Errorf("no answer in %s", time.Since(began).Round(time.Second/10))
+	}
+	l.Err = err
 	return l
 }
 
@@ -139,14 +145,17 @@ func (p Provider) listHosts() []string {
 	}
 	var out []string
 	for _, u := range urls {
-		h := hostOf(strings.TrimSpace(u))
-		// the port a scheme has anyway names no other host
-		h = strings.TrimSuffix(strings.TrimSuffix(h, ":443"), ":80")
-		if h != "" && !slices.Contains(out, h) {
+		if h := listHostOf(u); h != "" && !slices.Contains(out, h) {
 			out = append(out, h)
 		}
 	}
 	return out
+}
+
+// listHostOf is the host of the URL u, without the port its scheme has
+// anyway, which names no other host.
+func listHostOf(u string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(hostOf(strings.TrimSpace(u)), ":443"), ":80")
 }
 
 // eachApart runs do for each index of keys, in order, atOnce at a time and

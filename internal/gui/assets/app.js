@@ -22423,10 +22423,11 @@ async function refreshPage(kind) {
   }
   state = await api("sync", {});
   renderAgents();
-  const missed = state.unread;
+  // a provider of several keys is read when each of them is (#9997)
+  const missed = [...state.unread || [], ...(state.partly || []).map((p) => `${p.name} (${t("{n} of {m} keys", { n: p.unread, m: p.keys })})`)];
   if (providers) await loadProviders();
   // a list not read stays the one it was (#7026)
-  if (missed) return [t("Model lists refreshed, {n} not read: {names}", { n: missed.length, names: missed.join(t(", ")) }), "warn", 9000];
+  if (missed.length) return [t("Model lists refreshed, {n} not read: {names}", { n: missed.length, names: missed.join(t(", ")) }), "warn", 9000];
   return t("Model lists refreshed");
 }
 syncTitle();

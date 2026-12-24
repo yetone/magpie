@@ -5,8 +5,9 @@
 // on a first fetch, which has no list before it. Models new to the user
 // and not picked are named instead of counted ("New: m4"), each fetch till
 // a Save (canlee886 on X); one seen before, gone and back, is counted. The
-// line stays a second longer than a line of its length would. Every GUI
-// language, Chromium and WebKit.
+// line stays a second longer than a line of its length would. Keys whose
+// lists weren't read are counted at its end, and the line warns (#9997).
+// Every GUI language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -30,6 +31,8 @@ const answers = [
   { list: ["m1", "m2", "m3"], change: { added: ["m2", "m3"], removed: [] } },
   { list: ["m1", "m2", "m3", "m4"], change: { added: ["m4"], removed: [] } },
   { list: ["m1", "m2", "m4", "m5"], change: { added: ["m5"], removed: ["m3"] } },
+  // three of its five keys refused (#9997)
+  { list: ["m1", "m2", "m4", "m5"], change: { added: [], removed: [] }, unread: 3, keys: 5 },
 ];
 
 function serve(lang, calls) {
@@ -48,7 +51,7 @@ function serve(lang, calls) {
       const a = answers[calls.length];
       calls.push(req.postDataJSON());
       p = relay(a.list, new Date().toISOString());
-      return json({ count: a.list.length, ...(a.change ? { change: a.change } : {}), provider: p });
+      return json({ count: a.list.length, ...(a.change ? { change: a.change } : {}), unread: a.unread, keys: a.keys, provider: p });
     }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -58,7 +61,7 @@ function serve(lang, calls) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
     test(`${engine} ${lang}: Fetch models says how the list changed since the last fetch`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const page = await (await browser.newContext({ viewport: { width: 900, height: 820 }, reducedMotion: "reduce" })).newPage();
@@ -108,6 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((k) => document.querySelector("#status").textContent.includes(k), (await tr("{p}: {n} models", { p: "Relay", n: answers[i].list.length })));
         const said = await status.textContent();
         assert.equal(said, [await tr("{p}: {n} models", { p: "Relay", n: answers[i].list.length }), ...want].join(" · "), `fetch ${i + 1}`);
+        assert.match(await status.getAttribute("class"), answers[i].unread ? /\bwarn\b/ : /\bok\b/);
         // a second longer than a line of its length, 3.5s at least, is kept
         const kept = await page.evaluate(() => window.statusKept);
         assert.equal(kept[0], Math.max(3500, Math.min(said.length * 80, 15000)) + 1000, `fetch ${i + 1}'s line is kept a second longer`);
@@ -125,6 +129,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // new to the user: named, and again on the next fetch
       await fetchOnce(6, [words["New: {models}"].replace("{models}", "m4")]);
       await fetchOnce(7, [words["New: {models}"].replace("{models}", "m4, m5"), words["1 fewer model"]]);
+      const unread = await tr("{n} of {m} keys not read", { n: 3, m: 5 });
+      assert.ok(unread, `"{n} of {m} keys not read" has its ${lang}`);
+      await fetchOnce(8, [words["New: {models}"].replace("{models}", "m4, m5"), unread]);
       assert.equal(calls.length, answers.length);
       assert.deepEqual(errors, []);
     });

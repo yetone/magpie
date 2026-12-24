@@ -146,7 +146,7 @@ func geminiPage(ctx context.Context, u, key string, headers map[string]string, b
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if res.StatusCode != http.StatusOK {
-		return nil, "", res.StatusCode, &ListError{URL: u, Status: res.StatusCode, StatusText: res.Status, Msg: errorMessage(b)}
+		return nil, "", res.StatusCode, listRefused(ctx, u, res, b)
 	}
 	var v struct {
 		Models []geminiModel `json:"models"`

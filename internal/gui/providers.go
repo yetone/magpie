@@ -4930,11 +4930,15 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			}
 			// the list before, for how the fetched one differs from it
 			before, had := p.ListedIDs()
+			ctx, keys := provider.CountKeysRead(ctx)
 			ms, dropped, err := ask.Refetch(ctx)
 			if err != nil {
 				// a Remote magpie not connected to: what to check there
 				fail(rw, provider.WithRemoteReachHint(ask, err))
 				return
+			}
+			if keys.Unread > 0 {
+				log.Printf("%s: %d of %d keys not read: %v", p.ID, keys.Unread, keys.Keys, keys.Err)
 			}
 			// the picks the vendor's list no longer has are gone from
 			// the saved provider: the editor takes them out of its draft
@@ -4961,9 +4965,12 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				Dropped []string `json:"dropped,omitempty"`
 				// Change is how the list differs from the one fetched
 				// before it, none on a first fetch (chen on Discord)
-				Change   *provider.ListChange `json:"change,omitempty"`
-				Provider providerJSON         `json:"provider"`
-			}{fetchedCount(*p, len(ms)), dropped, p.ListChangeSince(before, had), providerInfo(*p, agentUses(agent.Detected(), provider.GroupFinder()))})
+				Change *provider.ListChange `json:"change,omitempty"`
+				// Unread of Keys keys had no list read (#9997)
+				Unread   int          `json:"unread,omitempty"`
+				Keys     int          `json:"keys,omitempty"`
+				Provider providerJSON `json:"provider"`
+			}{fetchedCount(*p, len(ms)), dropped, p.ListChangeSince(before, had), keys.Unread, keys.Keys, providerInfo(*p, agentUses(agent.Detected(), provider.GroupFinder()))})
 			return
 		default:
 			http.NotFound(rw, r)

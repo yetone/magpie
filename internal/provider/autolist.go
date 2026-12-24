@@ -343,6 +343,9 @@ var listsFailed = struct {
 	m map[string]int
 }{m: map[string]int{}}
 
+// failsNoRetry is as many as have a list wait its whole schedule.
+const failsNoRetry = 1 << 10
+
 // retryAfter is how long a provider whose scheduled fetches failed fails
 // times in a row waits for the next, on a schedule of every.
 func retryAfter(every time.Duration, fails int) time.Duration {
@@ -445,6 +448,7 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 		asked = append(asked, p.ID)
 		p := p.clone()
 		fctx, cancel := context.WithTimeout(ctx, time.Minute)
+		fctx, keys := CountKeysRead(fctx)
 		ms, dropped, taken, err := p.RefetchTaking(fctx)
 		cancel()
 		// a list that answered no model at all is waited on as one that
@@ -454,6 +458,11 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 			listsFailed.Lock()
 			if err != nil || !listed {
 				listsFailed.m[p.ID]++
+				if keys.Keys > 1 {
+					// each try is a request a key: on its schedule, as when
+					// a round no key answered was saved as a list (#9997)
+					listsFailed.m[p.ID] = failsNoRetry
+				}
 			} else {
 				delete(listsFailed.m, p.ID)
 			}
@@ -478,7 +487,11 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 			}
 			log.Printf("%s: its scheduled list fetch failed: %s (%s)", p.ID, err, again)
 		case err == nil:
-			log.Printf("%s: fetched its list on schedule, %d models%s%s", p.ID, len(ms), listNote(" taken by rule: ", taken), listNote(" no longer listed: ", dropped))
+			unread := ""
+			if keys.Unread > 0 {
+				unread = fmt.Sprintf(", %d of %d keys not read: %v", keys.Unread, keys.Keys, keys.Err)
+			}
+			log.Printf("%s: fetched its list on schedule, %d models%s%s%s", p.ID, len(ms), listNote(" taken by rule: ", taken), listNote(" no longer listed: ", dropped), unread)
 		}
 	}
 	return asked

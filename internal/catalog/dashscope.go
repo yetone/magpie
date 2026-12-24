@@ -102,7 +102,7 @@ func dashScopePage(ctx context.Context, root, key string, headers map[string]str
 		return nil, 0, ErrNoDashScopeList
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, 0, &ListError{URL: u, Status: res.StatusCode, StatusText: res.Status, Msg: errorMessage(b)}
+		return nil, 0, listRefused(ctx, u, res, b)
 	}
 	var list struct {
 		Output *struct {

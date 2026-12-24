@@ -213,3 +213,65 @@ func TestRefreshButtonWithNothingRead(t *testing.T) {
 		t.Errorf("one lists %v, want the list it had", got)
 	}
 }
+
+// A provider of several keys is read when each of them is (#9997): with
+// some refused, the refresh button names it with how many weren't, apart
+// from the providers not read at all, and so does its editor's Fetch
+// models.
+func TestRefreshButtonCountsTheKeysNotRead(t *testing.T) {
+	syncHome(t)
+	catalogServer(t)
+	var refuse atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuse.Load() && r.Header.Get("Authorization") != "Bearer sk-b" {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		io.WriteString(w, `{"data":[{"id":"m1"},{"id":"m2"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	p := provider.Provider{ID: "nv", Name: "NVIDIA", Chat: srv.URL + "/v1", Key: "sk-a", Keys: []provider.KeyAccount{{Key: "sk-b"}, {Key: "sk-c"}}}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	down := addListVendor(t, "down", "Down")
+	down.down.Store(true)
+	type answer struct {
+		Partly []struct {
+			Name         string
+			Unread, Keys int
+		}
+		Count, Unread, Keys int
+	}
+	press := func() (a answer, unread []string) {
+		t.Helper()
+		code, body, unread := pressRefresh(t)
+		json.Unmarshal([]byte(body), &a)
+		if code != 200 {
+			t.Fatalf("answered %d %.300s", code, body)
+		}
+		return a, unread
+	}
+	fetch := func() (a answer) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", "/api/provider/models", strings.NewReader(`{"id":"nv"}`)))
+		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil || rec.Code != 200 {
+			t.Fatalf("answered %d %.300s: %v", rec.Code, rec.Body, err)
+		}
+		return a
+	}
+	if a, unread := press(); len(a.Partly) != 0 || !slices.Equal(unread, []string{"Down"}) {
+		t.Errorf("every key read: told %+v, not read %v", a.Partly, unread)
+	}
+	if a := fetch(); a.Count != 2 || a.Unread != 0 {
+		t.Errorf("every key read: Fetch models told %+v", a)
+	}
+	refuse.Store(true)
+	if a, unread := press(); len(a.Partly) != 1 || a.Partly[0].Name != "NVIDIA" || a.Partly[0].Unread != 2 || a.Partly[0].Keys != 3 || !slices.Equal(unread, []string{"Down"}) {
+		t.Errorf("two of three keys refused: told %+v, not read %v", a.Partly, unread)
+	}
+	if a := fetch(); a.Count != 2 || a.Unread != 2 || a.Keys != 3 {
+		t.Errorf("two of three keys refused: Fetch models told %+v", a)
+	}
+}
