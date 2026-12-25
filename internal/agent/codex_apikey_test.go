@@ -48,17 +48,24 @@ func TestCodexAPIKeyUsesProvider(t *testing.T) {
 // A Codex an older magpie routed by the base URL alone while it was signed
 // in with an API key moves to magpie as its provider on the next sync.
 func TestCodexAPIKeyBaseURLMoved(t *testing.T) {
-	home, read := codexHome(t, `{"OPENAI_API_KEY":"sk-relay"}`,
-		"model = \"fake/m1\"\nopenai_base_url = \""+codexGatewayURL()+"\"\n")
-	cx := codex(home)
-	if err := cx.Sync(); err != nil {
-		t.Fatal(err)
-	}
-	if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) || !strings.Contains(cfg, "model_catalog_json") ||
-		!strings.Contains(cfg, `model = "fake/m1"`) {
-		t.Fatalf("\n%s", cfg)
-	}
-	if c := cx.Check(); c != "" {
-		t.Fatal(c)
+	for name, auth := range map[string]string{
+		"key alone":             `{"OPENAI_API_KEY":"sk-relay"}`,
+		"over ChatGPT's tokens": `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-relay","tokens":{"access_token":"x","id_token":"x.e30.x"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, read := codexHome(t, auth,
+				"model = \"fake/m1\"\nopenai_base_url = \""+codexGatewayURL()+"\"\n")
+			cx := codex(home)
+			if err := cx.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) || !strings.Contains(cfg, "model_catalog_json") ||
+				!strings.Contains(cfg, `model = "fake/m1"`) {
+				t.Fatalf("\n%s", cfg)
+			}
+			if c := cx.Check(); c != "" {
+				t.Fatal(c)
+			}
+		})
 	}
 }

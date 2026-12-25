@@ -136,6 +136,26 @@ func TestCodexMagpieProviderKeepsChatGPTAccount(t *testing.T) {
 		}
 	})
 
+	// a ChatGPT sign-in with a key kept beside it is still ChatGPT's
+	for name, auth := range map[string]string{
+		"a key beside": `{"auth_mode":"chatgpt","OPENAI_API_KEY":"sk-old","tokens":{"access_token":"x","id_token":"x.e30.x"}}`,
+		"a null key":   `{"OPENAI_API_KEY":null,"tokens":{"access_token":"x","id_token":"x.e30.x"}}`,
+	} {
+		t.Run("ChatGPT, "+name, func(t *testing.T) {
+			home, read := codexHome(t, auth, "")
+			cx := codex(home)
+			if err := cx.Field("login").Set("api"); err != nil {
+				t.Fatal(err)
+			}
+			if err := cx.Fields[0].Set("fake/m1"); err != nil {
+				t.Fatal(err)
+			}
+			if cfg := read(); flag(t, cfg) != "true" {
+				t.Fatalf("signed in to ChatGPT: requires_openai_auth wanted:\n%s", cfg)
+			}
+		})
+	}
+
 	t.Run("older table synced", func(t *testing.T) {
 		home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, older)
 		cx := codex(home)
@@ -152,6 +172,11 @@ func TestCodexMagpieProviderKeepsChatGPTAccount(t *testing.T) {
 
 	for _, c := range []struct{ name, auth string }{
 		{"API key", `{"OPENAI_API_KEY":"sk-relay"}`},
+		// Codex uses the key, the ChatGPT tokens left beside it or not
+		// (resolved_mode); real 0.179 and 0.180 with this file and
+		// requires_openai_auth offer no image tool, and without it do
+		{"API key over ChatGPT tokens", `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-relay","tokens":{"access_token":"x","id_token":"x.e30.x"}}`},
+		{"API key over ChatGPT tokens, no auth_mode", `{"OPENAI_API_KEY":"sk-relay","tokens":{"access_token":"x","id_token":"x.e30.x"}}`},
 		{"no sign-in", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
