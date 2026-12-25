@@ -14,11 +14,15 @@ func TestModelSameWithoutAVX2(t *testing.T) {
 	if !useAVX2 {
 		t.Skip("no AVX2 on this CPU")
 	}
-	m, err := Load(dir(t))
-	if err != nil {
-		t.Fatal(err)
+	// loaded for each: the weights are laid out for the kernels
+	find := func(text string) []Span {
+		m, err := Load(dir(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.ml, m.npu = nil, nil
+		return m.Find(text)
 	}
-	m.ml, m.npu = nil, nil
 	var b strings.Builder
 	for i := 0; b.Len() < 6<<10; i++ {
 		fmt.Fprintf(&b, "/home/mrwl/projects/api/store_%d.go:%d: db.QueryRow(\"SELECT email FROM users WHERE id = $1\")\n", i, 40+i)
@@ -26,10 +30,10 @@ func TestModelSameWithoutAVX2(t *testing.T) {
 		fmt.Fprintf(&b, "联系人：张三，电话 138%08d，住在北京市海淀区中关村大街%d号。\n", i*7919, i)
 	}
 	text := b.String()
-	with := m.Find(text)
+	with := find(text)
 	useAVX2 = false
 	pickKernels()
-	without := m.Find(text)
+	without := find(text)
 	useAVX2 = true
 	pickKernels()
 	if len(with) == 0 {

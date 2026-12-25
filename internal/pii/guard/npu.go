@@ -180,10 +180,17 @@ func npuHash(info levelzero.Info, nt *net) string {
 			ws = ws[n:]
 		}
 	}
+	var buf []int8
+	cols := func(m *qmat) {
+		for c := range m.n {
+			buf = m.col(c, buf)
+			bytes8(buf)
+		}
+	}
 	for i := range nt.layers {
 		l := &nt.layers[i]
 		for _, q := range []*qmat{&l.qkv, &l.attnOut, &l.up, &l.down} {
-			bytes8(q.w)
+			cols(q)
 			floats(q.scale)
 			ints(q.zp)
 			ints(q.sum)
@@ -192,7 +199,7 @@ func npuHash(info levelzero.Info, nt *net) string {
 			floats(fs)
 		}
 	}
-	bytes8(nt.cls.w)
+	cols(&nt.cls)
 	ints(nt.cls.zp)
 	floats(nt.cls.scale)
 	floats(nt.clsBias)
@@ -317,15 +324,7 @@ func npuIR(nt *net, compilerMajor, compilerMinor uint16) []byte {
 	lnAxes := b.constI64("ln_axes", []int64{-1})
 	qScale := b.constF16("q_scale", []float32{float32(1 / math.Sqrt(headDim))}, []int{1, 1, 1, 1})
 
-	deq := func(m *qmat) []float32 {
-		out := make([]float32, len(m.w))
-		for c := 0; c < m.n; c++ {
-			for r := 0; r < m.k; r++ {
-				out[c*m.k+r] = float32(int32(m.w[c*m.k+r])-m.zp[c]) * m.scale[c]
-			}
-		}
-		return out
-	}
+	deq := (*qmat).floats
 	toHeads := func(name string, t int) int {
 		r := b.reshape(name+"_r", t, xDims, shHeads, 4, h4d)
 		return b.transpose(name+"_t", r, h4d, perm, t4d)

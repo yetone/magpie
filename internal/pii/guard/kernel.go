@@ -89,6 +89,85 @@ func mix(c *[32]float32, p, v []float32) {
 	}
 }
 
+// The kernels below, where the CPU has the instructions for them
+// (kernel_amd64.go), do what the Go beside each call does, to the bit.
+var (
+	// mulFast is one tile of a packed matrix's product (pack.go):
+	// mulRows rows of a (rows*[k]int16, each less its zero point) times
+	// one panel w of packCols columns, less zp[c]·sums[r], times f[c], in
+	// out, whose rows are n apart.
+	mulFast func(a []int16, k int, w []int8, sums, zp []int32, f, out []float32, n int)
+	// quantFast sets a[i] to x[i]/scale rounded to even, plus zp, held to
+	// 0..255, less zp again, and gives their sum. len(x) is a multiple of 16.
+	quantFast func(x []float32, scale float32, zp int32, a []int16) int32
+	// rangeFast widens lh to the smallest and largest of x, a multiple of
+	// 8 of them, and says whether one is NaN.
+	rangeFast func(x []float32, lh *[2]float32) (nan bool)
+	// scaleFast multiplies p by f, and addFast adds b to p, a multiple of
+	// 8 of them.
+	scaleFast func(p []float32, f float32)
+	addFast   func(p, b []float32)
+)
+
+// scaleBy multiplies p by f.
+func scaleBy(p []float32, f float32) {
+	i := 0
+	if scaleFast != nil && len(p) >= 8 {
+		i = len(p) &^ 7
+		scaleFast(p[:i], f)
+	}
+	for ; i < len(p); i++ {
+		p[i] *= f
+	}
+}
+
+// addTo adds b to p.
+func addTo(p, b []float32) {
+	b = b[:len(p)]
+	i := 0
+	if addFast != nil && len(p) >= 8 {
+		i = len(p) &^ 7
+		addFast(p[:i], b[:i])
+	}
+	for ; i < len(p); i++ {
+		p[i] += b[i]
+	}
+}
+
+// sumRows sets out[i] to the sum of p's row i, n values from i*step on,
+// each row's added in order as one loop over it would. The rows are added
+// side by side: one alone waits for each addition before the next, which
+// was as long as the softmax's exponentials take.
+func sumRows(p []float32, step, n int, out []float32) {
+	i := 0
+	for ; i+8 <= len(out); i += 8 {
+		row := func(j int) []float32 { return p[(i+j)*step:][:n] }
+		p0, p1, p2, p3, p4, p5, p6, p7 := row(0), row(1), row(2), row(3), row(4), row(5), row(6), row(7)
+		p1, p2, p3 = p1[:len(p0)], p2[:len(p0)], p3[:len(p0)]
+		p4, p5, p6, p7 = p4[:len(p0)], p5[:len(p0)], p6[:len(p0)], p7[:len(p0)]
+		var s0, s1, s2, s3, s4, s5, s6, s7 float32
+		for u := range p0 {
+			s0 += p0[u]
+			s1 += p1[u]
+			s2 += p2[u]
+			s3 += p3[u]
+			s4 += p4[u]
+			s5 += p5[u]
+			s6 += p6[u]
+			s7 += p7[u]
+		}
+		out[i], out[i+1], out[i+2], out[i+3] = s0, s1, s2, s3
+		out[i+4], out[i+5], out[i+6], out[i+7] = s4, s5, s6, s7
+	}
+	for ; i < len(out); i++ {
+		var s float32
+		for _, v := range p[i*step:][:n] {
+			s += v
+		}
+		out[i] = s
+	}
+}
+
 // maxOf is the largest of p (-Inf for none), and rangeOf the smallest
 // and largest of x and 0: what min and max over them give, but compared
 // in a plain loop. The builtins' order of NaN and of -0 against +0 took
@@ -97,6 +176,13 @@ func mix(c *[32]float32, p, v []float32) {
 // neither caller tells apart (s-mx and 0-lo/scale come out the same).
 func maxOf(p []float32) float32 {
 	mx := float32(math.Inf(-1))
+	if n := len(p) &^ 7; rangeFast != nil && n > 0 {
+		lh := [2]float32{mx, mx}
+		if rangeFast(p[:n], &lh) {
+			return float32(math.NaN())
+		}
+		mx, p = lh[1], p[n:]
+	}
 	for _, s := range p {
 		if s > mx {
 			mx = s
@@ -108,6 +194,14 @@ func maxOf(p []float32) float32 {
 }
 
 func rangeOf(x []float32) (lo, hi float32) {
+	if n := len(x) &^ 7; rangeFast != nil && n > 0 {
+		var lh [2]float32
+		if rangeFast(x[:n], &lh) {
+			nan := float32(math.NaN())
+			return nan, nan
+		}
+		lo, hi, x = lh[0], lh[1], x[n:]
+	}
 	for _, v := range x {
 		if v < lo {
 			lo = v

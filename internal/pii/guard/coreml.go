@@ -132,15 +132,7 @@ func coremlWeights(nt *net) ([]byte, error) {
 		return nil, err
 	}
 	src := map[string][]float32{}
-	deq := func(m *qmat) []float32 {
-		out := make([]float32, len(m.w))
-		for c := 0; c < m.n; c++ {
-			for r := 0; r < m.k; r++ {
-				out[c*m.k+r] = float32(int32(m.w[c*m.k+r])-m.zp[c]) * m.scale[c]
-			}
-		}
-		return out
-	}
+	deq := (*qmat).floats
 	for i := range nt.layers {
 		l := &nt.layers[i]
 		for k, v := range map[string][]float32{

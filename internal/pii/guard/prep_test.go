@@ -56,8 +56,14 @@ func TestPrepLaysOutWeights(t *testing.T) {
 		}
 		fillMats(path, ms)
 		for i, m := range ms {
-			if !slices.Equal(m.w, ws[i]) || !slices.Equal(m.sum, sums[i]) || m.src != nil {
-				t.Fatalf("%s: matrix %d is %v %v, want %v %v", step, i, m.w, m.sum, ws[i], sums[i])
+			// by column again, where this CPU's kernel has them packed
+			var w, buf []int8
+			for c := range m.n {
+				buf = m.col(c, buf)
+				w = append(w, buf...)
+			}
+			if !slices.Equal(w, ws[i]) || !slices.Equal(m.sum, sums[i]) || m.src != nil {
+				t.Fatalf("%s: matrix %d is %v %v, want %v %v", step, i, w, m.sum, ws[i], sums[i])
 			}
 		}
 	}

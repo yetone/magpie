@@ -18,11 +18,13 @@ import (
 // The file: prepMagic, the matrices' count, the source's CRC, the body's
 // CRC, each matrix's k and n (uint32s, little-endian), then from
 // prepAlign on, each matrix's w and then its column sums (int32s), each
-// at a multiple of prepAlign.
+// at a multiple of prepAlign. Where the matrices are packed (pack.go)
+// prepMagic is prepPacked.
 
 const (
-	prepMagic = "magpie guard w1\n"
-	prepAlign = 64
+	prepMagic  = "magpie guard w1\n"
+	prepPacked = "magpie guard w2\n"
+	prepAlign  = 64
 )
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -45,7 +47,13 @@ func (nt *net) mats() []*qmat {
 // prepLayout is the header for ms and where each matrix's w and sums
 // start, and the file's length.
 func prepLayout(ms []*qmat, srcCRC uint32) (head []byte, offs []int, size int) {
-	head = append([]byte(prepMagic), make([]byte, 12)...)
+	magic := prepMagic
+	for _, m := range ms {
+		if m.packed {
+			magic = prepPacked
+		}
+	}
+	head = append([]byte(magic), make([]byte, 12)...)
 	binary.LittleEndian.PutUint32(head[16:], uint32(len(ms)))
 	binary.LittleEndian.PutUint32(head[20:], srcCRC)
 	for _, m := range ms {
@@ -55,7 +63,7 @@ func prepLayout(ms []*qmat, srcCRC uint32) (head []byte, offs []int, size int) {
 	at := alignUp(len(head))
 	for _, m := range ms {
 		offs = append(offs, at)
-		at = alignUp(at + m.k*m.n)
+		at = alignUp(at + m.k*m.width())
 		at = alignUp(at + 4*m.n)
 	}
 	return head, offs, at
@@ -70,6 +78,7 @@ func fillMats(path string, ms []*qmat) {
 		for _, p := range m.src {
 			h.Write(p)
 		}
+		m.packed = packs(m.k)
 	}
 	head, offs, size := prepLayout(ms, h.Sum32())
 	var b []byte
@@ -93,8 +102,8 @@ func fillMats(path string, ms []*qmat) {
 	}
 	for i, m := range ms {
 		at := offs[i]
-		m.w = unsafe.Slice((*int8)(unsafe.Pointer(&b[at])), m.k*m.n)
-		at = alignUp(at + m.k*m.n)
+		m.w = unsafe.Slice((*int8)(unsafe.Pointer(&b[at])), m.k*m.width())
+		at = alignUp(at + len(m.w))
 		m.sum = make([]int32, m.n)
 		for c := range m.sum {
 			m.sum[c] = int32(binary.LittleEndian.Uint32(b[at+4*c:]))
@@ -111,25 +120,25 @@ func prepOK(f, head []byte, size int) bool {
 	return binary.LittleEndian.Uint32(f[24:]) == crc32.Checksum(f[alignUp(len(head)):], castagnoli)
 }
 
-// layOut writes m's columns, each a run of k bytes, into b, and after
-// them the columns' sums. src's parts are [k, n_i] by row, side by side.
+// layOut writes m's columns, each a run of k bytes or packed, into b, all
+// zero, and after them the columns' sums. src's parts are [k, n_i] by row,
+// side by side.
 func layOut(m *qmat, b []byte) {
 	sums := make([]int32, m.n)
 	c := 0
 	for _, p := range m.src {
 		pn := len(p) / m.k
 		for pc := 0; pc < pn; pc, c = pc+1, c+1 {
-			col := b[c*m.k : (c+1)*m.k]
 			var s int32
-			for r := range col {
+			for r := range m.k {
 				v := p[r*pn+pc]
-				col[r] = v
+				b[m.place(c, r)] = v
 				s += int32(int8(v))
 			}
 			sums[c] = s
 		}
 	}
-	at := alignUp(m.k * m.n)
+	at := alignUp(m.k * m.width())
 	for c, s := range sums {
 		binary.LittleEndian.PutUint32(b[at+4*c:], uint32(s))
 	}

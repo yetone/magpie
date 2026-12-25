@@ -27,6 +27,24 @@ func expSubAVX2(p *float32, n int, mx float32, k *[23][8]uint32)
 //go:noescape
 func geluAVX2(row, bias, smooth *float32, n int, k *[23][8]uint32)
 
+//go:noescape
+func mul6x8(a *int16, as int, w *int8, quads int, sums, zp *int32, f, out *float32, os int)
+
+//go:noescape
+func quantAVX2(x *float32, n int, scale float32, zp int32, a *int16) int32
+
+//go:noescape
+func rangeAVX2(x *float32, n int, lh *[2]float32) bool
+
+//go:noescape
+func scaleAVX2(p *float32, n int, f float32)
+
+//go:noescape
+func addAVX2(p, b *float32, n int)
+
+//go:noescape
+func mixAVX2(c, p, v *float32, n int)
+
 // avxK are expf's and gelu's constants as float32 bits, eight lanes each,
 // in the order kernel_amd64.s reads them.
 var avxK = func() (k [23][8]uint32) {
@@ -66,6 +84,7 @@ func pickKernels() {
 		mix32(&c[0], &p[0], &v[0], len(p))
 	}
 	expSubFast, geluFast = nil, nil
+	mulFast, quantFast, rangeFast, scaleFast, addFast = nil, nil, nil, nil, nil
 	// AVX2 (Haswell, Zen and later): twice the lanes for the int8 dot
 	// products, the scores, the softmax's exponentials and the GELU, where
 	// a 2-core server read 4 KB of a tool result in about 4 s on SSE2
@@ -87,5 +106,28 @@ func pickKernels() {
 	geluFast = func(row, bias, smooth []float32) {
 		_, _ = bias[len(row)-1], smooth[len(row)-1]
 		geluAVX2(&row[0], &bias[0], &smooth[0], len(row), &avxK)
+	}
+	// The rest of a window's work, and the products a tile at a time: with
+	// those alone on AVX2, five or six agents' tool results still kept two
+	// to four cores busy (ivenvd on Linux and NT51014991 on Windows, both
+	// on X, 12-25).
+	mixFast = func(c *[32]float32, p, v []float32) {
+		_ = v[32*len(p)-1]
+		mixAVX2(&c[0], &p[0], &v[0], len(p))
+	}
+	mulFast = func(a []int16, k int, w []int8, sums, zp []int32, f, out []float32, n int) {
+		_, _, _ = a[mulRows*k-1], w[packCols*k-1], sums[mulRows-1]
+		_, _, _ = zp[packCols-1], f[packCols-1], out[(mulRows-1)*n+packCols-1]
+		mul6x8(&a[0], 2*k, &w[0], k/4, &sums[0], &zp[0], &f[0], &out[0], 4*n)
+	}
+	quantFast = func(x []float32, scale float32, zp int32, a []int16) int32 {
+		_ = a[len(x)-1]
+		return quantAVX2(&x[0], len(x), scale, zp, &a[0])
+	}
+	rangeFast = func(x []float32, lh *[2]float32) bool { return rangeAVX2(&x[0], len(x), lh) }
+	scaleFast = func(p []float32, f float32) { scaleAVX2(&p[0], len(p), f) }
+	addFast = func(p, b []float32) {
+		_ = b[len(p)-1]
+		addAVX2(&p[0], &b[0], len(p))
 	}
 }
