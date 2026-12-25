@@ -353,6 +353,18 @@ further (`State.Since`), unless a range is picked.
   and the row says how many (`State.Left`) (`TestBacklogReadAtOnce`,
   `TestStopEndsTheRun`). Before, every run read 10, and 400 took 40
   hours (RealZeroP27 on X).
+- An agent magpie learns to read after someone switched this on (`later`:
+  dsh) doesn't have all its old conversations sent on the update. It
+  starts as learning itself does when first switched on: the last seven
+  days before the first run that could read it (`State.From`,
+  `startLater`), whatever range was picked before, for the hourly run and
+  Read now alike. A range picked after it, or switching off and on, looks
+  back on it as far as on every agent (`State.start`)
+  (`TestAgentReadableLaterStartsAWeekBack`, `TestLaterAgentInANewStart`).
+  An agent added to `sessions.HasTranscript` is added to `later` in the
+  same commit (`TestEveryReadableAgentHasAStart`). Consent, masking and
+  routing are the same for every agent: there is one switch, off until
+  switched on, and one request path (below).
 - State is `distill.json` beside the `memory` folder (`memdistill.Path`):
   the switch, the model, the reasoning level, the range, Keep, the
   conversations done, and the last run's time, counts, error and how
@@ -462,7 +474,15 @@ further (`State.Since`), unless a range is picked.
   (`sessions.HasTranscript`); `noTranscriptYet` in sessions' tests names
   the agents listed without one. Hermes Agent was one until its rows were
   read (`hermesTranscript`, every profile's `state.db`; CFK on Discord,
-  `TestHermesSessionsRead`).
+  `TestHermesSessionsRead`). DeepSeek Harness, the CLI and the Desktop
+  app, was one until `dshTranscript` (`transcript_dsh.go`; lcc580 on X,
+  Desktop 0.3.0-rc4, `TestDshSessionsRead`): the Sessions page listed its
+  files, packed ones (`session.v4.jsonl.zstd`) too, and nothing read
+  their words. A dsh event says who wrote a message (`source.kind`):
+  `user` is the user's, a relayed one (`agent-message`, `team-message`,
+  `im`) or one typed by a reader of a shared session is someone else's
+  (`Part.By`), and every other kind is dsh's own, context
+  (`TestDshTranscript`, `TestDshTranscriptOthersWords`).
 - A turn counts by what the user said, a user `text` part. WorkBuddy
   (and WorkBuddy AI, CodeBuddy Code) writes each turn as one block, its
   `<system-reminder>` context and then the words in `<user_query>`, in

@@ -36,7 +36,6 @@ func listedAgents(t *testing.T) []string {
 // leaves this list when its reader is written, and may not be added to it
 // without one being filed.
 var noTranscriptYet = map[string]string{
-	"dsh":   "session.v3.jsonl not read as a transcript",
 	"cline": "messages.json not read as a transcript",
 	"droid": "not read as a transcript",
 	"alma":  "database rows",
