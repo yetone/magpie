@@ -8748,8 +8748,15 @@ function routingPage(part) {
     renderGroups();
     return true;
   }
+  // a press takes focus as it goes down (Safari's engine gives a button
+  // none): drawn at once, the button was gone before its click, and the
+  // press did nothing. Drawn as it is let go of
+  let gPressed = false;
+  const drawOwed = () => setTimeout(() => { if (gOwed && !gHeld()) drawGroupsFree(); });
+  addEventListener("pointerdown", () => { gPressed = true; }, true);
+  for (const up of ["pointerup", "pointercancel"]) addEventListener(up, () => { gPressed = false; if (gOwed) drawOwed(); }, true);
   gsec.addEventListener("focusout", (e) => {
-    if (gOwed && !gsec.contains(e.relatedTarget)) setTimeout(() => { if (gOwed && !gHeld()) drawGroupsFree(); });
+    if (gOwed && !gPressed && !gsec.contains(e.relatedTarget)) drawOwed();
   });
   const gHead = el("div", "row-head"), gList = el("div", "list rt-groups");
   const pHead = el("div", "row-head"), pList = el("div", "list rt-pools");

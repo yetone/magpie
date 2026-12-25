@@ -1114,7 +1114,10 @@ button Chrome keeps focused after a click), the list isn't drawn again:
 instead, and moves the view by as much as the focused element moved, so
 it stays where it was on screen. The whole draw is owed (`gOwed` in
 `drawGroupsFree`) and made once focus leaves the section; quotas, the
-groups, the tokens and a currency change wait the same way. Under an
+groups, the tokens and a currency change wait the same way. Focus that a
+press takes away waits for the press to end: in Safari's engine, which
+gives a button no focus, Cancel under Import was drawn anew between the
+press and its click, and did nothing. Under an
 open editor nothing is placed, and the cards are drawn when it closes.
 Before, an answer that came in under focus was never drawn, and the
 next, the same, drew nothing either, so no card had a line (chen on

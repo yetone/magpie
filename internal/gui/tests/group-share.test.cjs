@@ -68,7 +68,7 @@ function plan(use) {
   return { name: "One", routing: "order", members: m, rules: 1, dropped: 1, empty: !m[0].here };
 }
 
-function serve(lang, posts) {
+function serve(lang, posts, start = {}) {
   let list = [
     group("one", "One", ["a/x", "a/m"], { routing: "order" }),
     group("two", "Two", ["a/m"]),
@@ -130,7 +130,7 @@ function serve(lang, posts) {
         case "unpublish": { const { [b.id]: _, ...rest } = links; links = rest; return json(groups()); }
         case "community": return json({ groups: [CARD, BARE], more: false });
         case "like": return json({ likes: b.on ? 3 : 2 });
-        case "updates": return json({ updates: { two: { id: "g7", version: 2, title: "Two" } } });
+        case "updates": await start.held; return json({ updates: { two: { id: "g7", version: 2, title: "Two" } } });
         case "passover": { from = { ...from, two: { ...from.two, seen: b.version } }; return json(groups()); }
         case "preview": case "import": {
           if (act === "preview" && String(b.text).startsWith("mgs_")) return json({ text: "", manage: true, source: { ...CARD, id: "abc" }, plan: plan(b.use), into: "two" });
@@ -153,7 +153,7 @@ function serve(lang, posts) {
   };
 }
 
-async function open(t, engine, lang, at, width = 420) {
+async function open(t, engine, lang, at, width = 420, start) {
   const errors = [], posts = [];
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 1800 }, reducedMotion: "reduce" })).newPage();
@@ -171,7 +171,7 @@ async function open(t, engine, lang, at, width = 420) {
   // WebKit reports a ResizeObserver round left to the next frame as a
   // page error; see group-duplicate.test.cjs
   page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.stack || e.message); });
-  await page.route("**/*", serve(lang, posts));
+  await page.route("**/*", serve(lang, posts, start));
   // a web link opens in the browser (api's open): kept here, never fetched
   await page.addInitScript(() => { window.open = (u) => { window.opened = u; return null; }; });
   // the found groups shown, not folded below the user's (group-pin-found.test.cjs)
@@ -467,6 +467,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // again. In Import the token previews its share with the group here it
 // goes to, or one added from it. 420 and 980 wide.
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  // an answer that lands while Import's box has the keyboard waits for it;
+  // the press that leaves the box still does what it is for, held as long
+  // as a finger does
+  test(`${engine}: a press on Cancel closes Import with the groups waiting to be drawn`, async (t) => {
+    let answer;
+    const { page, errors } = await open(t, engine, "en", "", 980, { held: new Promise((r) => { answer = r; }) });
+    const box = page.locator(".rt-gimport"), up = page.locator(".rt-gupdate");
+    await page.locator(".rt-gimportbtn").click();
+    await page.waitForFunction(() => document.activeElement?.matches(".rt-gimport-text"));
+    const answered = page.waitForResponse(/groups\/updates/);
+    answer();
+    await answered;
+    await page.waitForTimeout(300);
+    assert.equal(await up.count(), 0, "drawn under the reader's hands");
+    await box.getByRole("button", { name: "Cancel", exact: true }).click({ delay: 150 });
+    await box.waitFor({ state: "detached" });
+    await up.waitFor();
+    assert.deepEqual(errors, []);
+  });
+
   for (const [lang, width] of [...LANGS.map((l) => [l, 420]), ["zh", 980]]) {
     test(`${engine} ${lang} ${width}: the management token is copied, and another computer's changes told`, async (t) => {
       const { page, errors, posts, say, status, scrolled, snap } = await open(t, engine, lang, "", width);
