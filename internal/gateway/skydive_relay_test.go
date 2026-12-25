@@ -82,8 +82,11 @@ func skydiveFar(t *testing.T) *skydiveMedia {
 	return m
 }
 
-// skydiveNames are the addresses the answer in body names.
-func skydiveNames(t *testing.T, body []byte) (out []string) {
+// skydiveCandidates are the candidates ("udp host:port" / "tcp host:port")
+// the answer in body names. Including the transport avoids mistaking a
+// relay's UDP door for OpenAI's TCP listener when both get the same port
+// number (#11424).
+func skydiveCandidates(t *testing.T, body []byte) (out []string) {
 	t.Helper()
 	var v struct{ Transport struct{ SDP string } }
 	if err := json.Unmarshal(body, &v); err != nil {
@@ -91,10 +94,35 @@ func skydiveNames(t *testing.T, body []byte) (out []string) {
 	}
 	for line := range strings.Lines(v.Transport.SDP) {
 		if f := strings.Fields(line); strings.HasPrefix(line, "a=candidate:") {
-			out = append(out, net.JoinHostPort(f[4], f[5]))
+			out = append(out, strings.ToLower(f[2])+" "+net.JoinHostPort(f[4], f[5]))
 		}
 	}
 	return out
+}
+
+// skydiveNames are the addresses the answer in body names.
+func skydiveNames(t *testing.T, body []byte) (out []string) {
+	t.Helper()
+	for _, c := range skydiveCandidates(t, body) {
+		_, addr, _ := strings.Cut(c, " ")
+		out = append(out, addr)
+	}
+	return out
+}
+
+// A relay's UDP door can legally receive the same port number as OpenAI's
+// TCP listener; skydiveCandidates keeps the transport so the two stay apart
+// while still catching a leaked OpenAI candidate (#11424).
+func TestSkydiveCandidatesKeepProtocol(t *testing.T) {
+	body := []byte(`{"transport":{"sdp":"v=0\r\na=candidate:1 1 udp 2000 127.0.0.1 53079 typ host\r\na=candidate:2 1 udp 1000 127.0.0.1 50272 typ host\r\n"}}`)
+	got := skydiveCandidates(t, body)
+	if slices.Contains(got, "tcp 127.0.0.1:50272") || !slices.Contains(got, "udp 127.0.0.1:50272") {
+		t.Fatalf("UDP door collided with TCP listener: %v", got)
+	}
+	leaked := []byte(`{"transport":{"sdp":"v=0\r\na=candidate:1 1 tcp 1000 127.0.0.1 50272 typ host tcptype passive\r\n"}}`)
+	if !slices.Contains(skydiveCandidates(t, leaked), "tcp 127.0.0.1:50272") {
+		t.Fatalf("leaked TCP candidate missed")
+	}
 }
 
 // skydiveReaches says whether a packet sent to addr is answered by the far
@@ -157,16 +185,16 @@ func skydiveCarrier(t *testing.T) (s *Server, open func(secret string) string) {
 		if w.Code != http.StatusCreated {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
-		names := skydiveNames(t, w.Body.Bytes())
-		if len(names) == 0 || !strings.HasPrefix(names[0], "127.0.0.1:") || slices.Contains(names, far.udp) || slices.Contains(names, far.tcp) {
-			t.Fatalf("the client is told %v, and OpenAI is at %s and %s", names, far.udp, far.tcp)
+		cands := skydiveCandidates(t, w.Body.Bytes())
+		if len(cands) == 0 || !strings.HasPrefix(cands[0], "udp 127.0.0.1:") || slices.Contains(cands, "udp "+far.udp) || slices.Contains(cands, "tcp "+far.tcp) {
+			t.Fatalf("the client is told %v, and OpenAI is at udp %s and tcp %s", cands, far.udp, far.tcp)
 		}
 		for _, more := range []string{`"id":"sess_1"`, `"expires_at":12345678901234567890`, `"more":[1.50]`, `a=ice-ufrag:u\r\n`, `a=fingerprint:sha-256 AA\r\n`} {
 			if !strings.Contains(w.Body.String(), more) {
 				t.Errorf("the answer lost %s: %s", more, w.Body)
 			}
 		}
-		return names[0]
+		return strings.TrimPrefix(cands[0], "udp ")
 	}
 }
 
@@ -338,11 +366,11 @@ func TestSkydiveDoors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := skydiveNames(t, got)
-	if len(names) != 4 || names[1] != far.udp || names[3] != far.tcp || names[0] == far.udp || names[2] == far.tcp {
-		t.Fatalf("one elsewhere is told %v", names)
+	cands := skydiveCandidates(t, got)
+	if len(cands) != 4 || cands[1] != "udp "+far.udp || cands[3] != "tcp "+far.tcp || !strings.HasPrefix(cands[0], "udp ") || cands[0] == "udp "+far.udp || !strings.HasPrefix(cands[2], "udp ") {
+		t.Fatalf("one elsewhere is told %v", cands)
 	}
-	if skydiveReaches(t, names[0], 300*time.Millisecond) {
+	if skydiveReaches(t, strings.TrimPrefix(cands[0], "udp "), 300*time.Millisecond) {
 		t.Error("another's packets went through")
 	}
 }
