@@ -124,17 +124,31 @@ var HostName = func() string {
 // and a file name's first part, nothing else.
 func ValidComputer(id string) bool { return validID(id) }
 
+// sessionCalls are the calls the agents' own session files tell of.
+func sessionCalls(since time.Time) []sessions.Call {
+	if LogCalls != nil {
+		return LogCalls(since)
+	}
+	return sessions.Calls(since)
+}
+
+// otherHost is the OS host name to tell beside name, "" when name is it.
+func otherHost(name string) string {
+	host := HostName()
+	short, _, _ := strings.Cut(name, ".")
+	if strings.EqualFold(host, name) || strings.EqualFold(host, short) {
+		return ""
+	}
+	return host
+}
+
 // OwnDays are this computer's calls since the day of since, by day, as the
 // Usage page lists them: a call another magpie passed on here is left to
 // that computer, which counts it itself, and where the request archive
 // keeps a call is this computer's own. unsure are the days with calls whose
 // repository may be known later (FillRepos).
 func OwnDays(since time.Time) (days map[string][]SharedCall, unsure map[string][]string) {
-	reader := LogCalls
-	if reader == nil {
-		reader = sessions.Calls
-	}
-	logs := reader(since)
+	logs := sessionCalls(since)
 	rows, _, _, _ := ledgerWith(since, Filter{}, gatewayRecords(since.Add(-24*time.Hour)), logs)
 	// a session file's call whose twin was written from CC Switch: the
 	// other computers count the record (ccswitch.go)

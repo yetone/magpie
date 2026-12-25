@@ -85,7 +85,7 @@ var adminProviderActions = []string{
 }
 
 // adminKeyActions are access.Update's actions but "admin-key",
-// "memory-key", "library-key" and "copy-key".
+// "memory-key", "library-key", "usage-key" and "copy-key".
 var adminKeyActions = []string{
 	"add-key", "rotate-key", "rename-key", "limit-key", "reset-limit-key",
 	"models-key", "aliases-key", "accounts-key", "mcp-key", "quotas-key", "kinds-key",
@@ -195,7 +195,9 @@ func adminAPI() http.Handler {
 // reads and writes what goes into every agent's instructions here, which
 // managing magpie doesn't give, and memory-key is left out above too; and
 // a key that may write the Library (access.Key.Library), for the same
-// reason, library-key left out as well. The
+// reason, library-key left out as well; and a key that may show this
+// computer's usage (access.Key.Usage), which tells of everybody's
+// requests, with usage-key. The
 // caller's own key stays its to change.
 //
 // A key group (access.Key.Group) carries a change to one key onto every
@@ -278,6 +280,8 @@ func adminKeptKey(k access.Key) string {
 		return "may use Magpie Memory from another computer"
 	case k.Library != "":
 		return "may write the Library's instructions and skills"
+	case k.Usage:
+		return "may show this computer's usage"
 	}
 	return ""
 }

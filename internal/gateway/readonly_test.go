@@ -37,6 +37,8 @@ var readOnlyRefused = []string{
 	"GET /v1/models", "GET /models", "GET /v1/models/{id...}", "GET /muse-code/models",
 	"GET /api/hello", "GET /api/version", "GET /api/tags",
 	"POST /api/show", "POST /api/chat", "POST /api/generate",
+	// everybody's calls here, for a key that may see them (usage_days.go)
+	"GET " + provider.RemoteUsagePath,
 	// writes, another key's routes, the whole trace, debugging
 	"POST /v1/magpie/usage/requests", "POST " + provider.RemoteRefreshPath,
 	// the chat page's models, its chat, files and speech

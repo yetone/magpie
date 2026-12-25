@@ -3649,6 +3649,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/usage?period=today\|7d\|30d\|all\|last:<dur>\|<from>..<to>` | the gateway-only usage summary: totals, by model, agent, provider, account and gateway key, narrowed by `agent`, `callerKey`, `model`, `provider`, `account`, `purpose` and `computer` together; a parameter it doesn't take, or a period it can't read, is a 400 naming it in `param` (#10921) |
 | `GET /v1/magpie/usage/requests?period=&offset=&limit=` | the complete request log, including calls read from agents' session files, filtered by `day`, `model`, `agent`, `provider`, `account`, `callerKey` (a gateway key's id, an issued one's too), `failed=1`, `retried=1`, `q`, `computer`, `via`; totals, `through`, `direct` and `by` cover every match even with `limit=1` |
 | `GET /v1/magpie/usage/requests?cursor=start\|now\|<next_cursor>&limit=` | the same requests as changes (#6060): `rows` to upsert by stable `id` with `original_ids`, `deleted` ids, `next_cursor`, `has_more`; a cursor it can't resume from is a 400/410 with a `code`, never a gap (see [the request feed](gateway-sessions.md#the-request-feed)) |
+| `GET /v1/magpie/usage/days?from=&to=` | every request made on this computer, by whole days, for the magpie on another one that shows its usage; a key with `Key.Usage` alone, never a web page (below) |
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
 | `GET /v1/magpie/quotas/history?days=&provider=&user=` | what was left of each window over time (45 days at most) |
 | `GET /v1/magpie/route?id=[&at=][&redact=1]` | one route by its id: its tries, `order`, `left`, rests and times, for the Routing page of the magpie that sent it (Remote magpie APIs, above) and `magpie route`; `redact=1` with no names or secrets; a held key only its own, with no account |
@@ -3717,6 +3718,29 @@ fields over it and hands that to the same `save` (`adminGroupWrite`), so
 (`TestAdminAPIRoutingGroups`, `TestAdminAPIRoutingGroupsGuarded`). The app
 sets `Key.Admin` from a key's menu, Advanced (`gatewayAdminPick`,
 `gateway-key-admin.test.cjs`). Sign-in export is left out (#6307).
+
+`Key.Usage` (#6211, myvoice2007 on X) lets the magpie on another computer
+show this one's usage. `access`
+refuses it (`usage-key`) for a read-only, issued or expiring key, the
+sharing key and the extension's, `usageOf` reads it as off on those whatever
+the file says, and making a key read-only takes it away. `Export` never
+carries it and `Restore` keeps it only on a key that had it here with the
+same id and secret, so no update, sync or import turns it on
+(`TestUsageKey`, `TestUsageOfWhateverTheFileSays`, `TestUsageKeyStaysHere`). `usageDays`
+([`usage_days.go`](../../internal/gateway/usage_days.go)) serves
+`GET /v1/magpie/usage/days`: a request that carries `Origin` or `Sec-Fetch-*`
+is refused before its key is looked at, one with no key is refused from this
+computer too, and any key without the permission is 403 with
+`KeyUsageCode`, not told even this computer's name. The answer is
+`usage.RemoteAnswer`, whose rows are `RemoteCall`: a list of its own, not a
+`Record` with fields removed, so a field added to `Record` isn't sent
+(`TestRemoteCallTellsTheseFieldsAlone` names them all). The words in them
+say nobody either (`remote_told.go`, `TestUsageDaysNameNobody`): a client
+known by its key's name is `other`, a model by a file's path is the file's
+name, one asked for on an account goes without it, and a provider that goes
+by its address is `Custom provider` under an id of no meaning. A call
+another magpie passed on here isn't told. A log that can't be
+read whole for the days asked is 503, never a short day.
 
 The Library's routes (`library/…`, new_niu_ma on X) take `Key.Library`
 instead of `Key.Admin`: `AdminLibrary` reads the path as the router will

@@ -22,7 +22,7 @@ import (
 var keySurfaceNeither = []string{
 	"GET /{$}", "GET /v1", "GET /v1/{$}", "/",
 	// usage, a key's own limits and slots, the Library's skills
-	"GET /v1/magpie/usage", "GET /v1/magpie/usage/requests", "POST /v1/magpie/usage/requests",
+	"GET /v1/magpie/usage", "GET " + provider.RemoteUsagePath, "GET /v1/magpie/usage/requests", "POST /v1/magpie/usage/requests",
 	"GET /v1/magpie/limit", "GET /v1/magpie/concurrency", "GET /v1/magpie/library",
 	"GET " + SkillsArchivePath, "GET " + SkillsPullPath,
 	// a run on a visitor's comment, by its own secret, never with a key

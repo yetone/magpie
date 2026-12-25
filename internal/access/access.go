@@ -210,6 +210,15 @@ type Key struct {
 	// an agent runs, which managing providers and keys doesn't give. Only
 	// a key the user made themselves can have it, as Admin (libraryOf).
 	Library string `json:"library,omitempty"`
+	// Usage lets the magpie that has the key show this computer's usage and
+	// routing on its own pages (#6211): every request here, whoever made it,
+	// by its time, agent, provider, model, tokens and cost, and which member
+	// of a routing group rests, until when. Never text, folders, accounts or
+	// keys (usage.RemoteCall). It tells of other people's requests, so it is
+	// off until the user turns it on here, on this key: a sync or a restored
+	// backup doesn't bring it (Export, Restore), and only a key the user made
+	// themselves can have it, as Memory (usageOf).
+	Usage bool `json:"usage,omitempty"`
 	// Kinds lets the key's /v1/models list image, video, embedding and
 	// rerank models too without asking for them with ?kind=, as Cherry
 	// Studio is listed: for an app that can't ask and tells them from its
@@ -390,6 +399,8 @@ type Identity struct {
 	Memory bool
 	// Library is Key.Library, "" for a key that can't have it (libraryOf).
 	Library string
+	// Usage is Key.Usage, false for a key that can't have it (usageOf).
+	Usage bool
 	// Kinds is Key.Kinds.
 	Kinds bool
 	// sum is the SHA-256 of the secret the request came with, so a
@@ -520,22 +531,27 @@ func List() ([]Key, error) {
 	}
 	for i := range keys {
 		k := &keys[i]
-		if len(k.Secret) > 8 {
-			prefix := legacyLANPrefix
-			if strings.HasPrefix(k.Secret, Prefix) {
-				prefix = Prefix
-			}
-			k.Masked = prefix + "…" + k.Secret[len(k.Secret)-6:]
-		}
-		if k.Secret != "" && !Managed(k.Secret) { // a key of the user's own: only its end
-			k.Masked = "…"
-			if len(k.Secret) >= 12 {
-				k.Masked += k.Secret[len(k.Secret)-4:]
-			}
-		}
+		k.Masked = Masked(k.Secret)
 		k.Secret = ""
 	}
 	return keys, nil
+}
+
+// Masked is a key's secret as its row shows it, here and on the computer
+// it is used from.
+func Masked(secret string) string {
+	switch {
+	case secret == "":
+		return ""
+	case !Managed(secret): // a key of the user's own: only its end
+		if len(secret) < 12 {
+			return "…"
+		}
+		return "…" + secret[len(secret)-4:]
+	case strings.HasPrefix(secret, Prefix):
+		return Prefix + "…" + secret[len(secret)-6:]
+	}
+	return legacyLANPrefix + "…" + secret[len(secret)-6:]
 }
 
 // LANSecret is the key magpie shares the gateway on the local network with
@@ -597,18 +613,37 @@ func Default(secret string) bool {
 		subtle.ConstantTimeCompare([]byte(secret), []byte(s.LANKey)) == 1
 }
 
-// Export returns credentials only for the encrypted backup bundle.
+// Export returns credentials only for the encrypted backup bundle. Which
+// keys may show this computer's usage (Key.Usage) stays here.
 func Export() ([]Key, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	return load()
+	keys, err := load()
+	for i := range keys {
+		keys[i].Usage = false
+	}
+	return keys, err
 }
 
 // Restore replaces the gateway credentials when restoring their settings.
+// A key may show this computer's usage after it only when it could here
+// before, with the same secret: a backup or another computer's sync never
+// turns that on (Key.Usage).
 func Restore(keys []Key) error {
 	mu.Lock()
 	defer mu.Unlock()
-	return save(slices.Clone(keys))
+	here, err := load()
+	if err != nil {
+		here = nil // unknown: off
+	}
+	keys = slices.Clone(keys)
+	for i := range keys {
+		k := &keys[i]
+		k.Usage = slices.ContainsFunc(here, func(h Key) bool {
+			return h.Usage && h.ID == k.ID && h.Secret != "" && h.Secret == k.Secret
+		})
+	}
+	return save(keys)
 }
 
 func random(n int) (string, error) {
@@ -654,6 +689,8 @@ type Change struct {
 	Admin string `json:"admin,omitempty"`
 	// Memory is what "memory-key" sets (Key.Memory).
 	Memory bool `json:"memory,omitempty"`
+	// Usage is what "usage-key" sets (Key.Usage).
+	Usage bool `json:"usage,omitempty"`
 	// Library is what "library-key" sets (CleanAdmin's levels, Key.Library).
 	Library string `json:"library,omitempty"`
 	// Kinds is what "kinds-key" sets (Key.Kinds).
@@ -959,6 +996,7 @@ func Update(action string, in Change) (string, error) {
 				keys[i].Admin = ""
 				keys[i].Memory = false
 				keys[i].Library = ""
+				keys[i].Usage = false
 			}
 		case "admin-key":
 			// the management API changes providers, accounts and keys, so
@@ -993,6 +1031,20 @@ func Update(action string, in Change) (string, error) {
 				}
 			}
 			keys[i].Memory = in.Memory
+		case "usage-key":
+			// it tells of everybody's requests here, so only a key the user
+			// made for a computer of their own can have it
+			if in.Usage {
+				switch {
+				case defaultKey:
+					return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't show this computer's usage: add a key of its own for that")
+				case keys[i].Browser || keys[i].ReadOnly:
+					return "", errors.New("A read-only key, or the Magpie Browser extension's, can't show this computer's usage: add another key for that")
+				case keys[i].Issuer != "" || !keys[i].Expires.IsZero():
+					return "", errors.New("An issued key can't show this computer's usage: let a key of yours do it")
+				}
+			}
+			keys[i].Usage = in.Usage
 		case "library-key":
 			// the instructions go into every agent's prompt here, and a
 			// skill is what an agent runs: only a key the user made for it
@@ -1054,7 +1106,7 @@ func Update(action string, in Change) (string, error) {
 		if groupShared[action] {
 			shareGroup(keys, i, Now().Round(0))
 		}
-		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "skydive-key" && action != "tier-key" && action != "efforts-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
+		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "skydive-key" && action != "tier-key" && action != "efforts-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "usage-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}
@@ -1347,4 +1399,10 @@ func libraryOf(k Key) string {
 // computer: never one that can't hold it, whatever the file says.
 func memoryOf(k Key) bool {
 	return k.Memory && k.Issuer == "" && !k.ReadOnly && !k.Browser && k.Expires.IsZero() && !k.LAN
+}
+
+// usageOf is whether a key really may show this computer's usage: never
+// one that can't hold it, whatever the file says.
+func usageOf(k Key) bool {
+	return k.Usage && k.Issuer == "" && !k.ReadOnly && !k.Browser && k.Expires.IsZero() && !k.LAN
 }

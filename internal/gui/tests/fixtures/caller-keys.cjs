@@ -219,6 +219,7 @@ function fixture(lang, theme, events, options = {}) {
       if (action === "admin-key") k.admin = body.admin || undefined;
       if (action === "memory-key") k.memory = body.memory || undefined;
       if (action === "library-key") k.library = body.library || undefined;
+      if (action === "usage-key") k.usage = body.usage || undefined;
       if (action === "limit-key") {
         // what a key has used is the fixture's; a new limit starts unused
         const usedOf = (l) => {

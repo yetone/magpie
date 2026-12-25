@@ -205,11 +205,16 @@ func TestAdminAPILeavesMemoryKeys(t *testing.T) {
 		keys, _ := access.List()
 		return keys[len(keys)-1].ID
 	}
-	admin, mem := add("Admin"), add("Remote box")
+	admin, mem, use := add("Admin"), add("Remote box"), add("Laptop")
 	if _, err := access.Update("admin-key", access.Change{Key: admin, Admin: access.AdminAny}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := access.Update("memory-key", access.Change{Key: mem, Memory: true}); err != nil {
+		t.Fatal(err)
+	}
+	// nor one that may show this computer's usage: it tells of everybody's
+	// requests here (#6211)
+	if _, err := access.Update("usage-key", access.Change{Key: use, Usage: true}); err != nil {
 		t.Fatal(err)
 	}
 	as := func(action, body string) *httptest.ResponseRecorder {
@@ -225,6 +230,10 @@ func TestAdminAPILeavesMemoryKeys(t *testing.T) {
 		{"rotate-key", `{"key":"` + mem + `","secret":"chosen-by-the-caller-5678"}`},
 		{"memory-key", `{"key":"` + admin + `","memory":true}`},
 		{"memory-key", `{"key":"` + mem + `"}`},
+		{"rotate-key", `{"key":"` + use + `"}`},
+		{"rotate-key", `{"key":"` + use + `","secret":"chosen-by-the-caller-5678"}`},
+		{"usage-key", `{"key":"` + admin + `","usage":true}`},
+		{"usage-key", `{"key":"` + use + `"}`},
 	} {
 		w := as(c.action, c.body)
 		if w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
@@ -241,6 +250,9 @@ func TestAdminAPILeavesMemoryKeys(t *testing.T) {
 	for _, k := range keys {
 		if k.ID == mem && !k.Memory || k.ID == admin && k.Memory {
 			t.Errorf("memory changed through the API: %+v", k)
+		}
+		if k.Usage != (k.ID == use) {
+			t.Errorf("usage changed through the API: %+v", k)
 		}
 	}
 }

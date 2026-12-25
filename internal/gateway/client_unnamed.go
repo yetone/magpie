@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/access"
@@ -141,31 +140,10 @@ func extensionOf(origin string) string {
 	return clientWord("extension-" + id[:8])
 }
 
-// clientWord is s as a client's name a record can keep: one word, as
-// usage.AgentOf reads a record's agent back (up to a space or a "/"), so
-// "Home Assistant" is "Home-Assistant"; "#" and "@" too, which other ids
-// are cut at (agent@wsl:distro, provider#key). "" for a name that would be read
-// as another's, or says nothing.
+// clientWord is s as a client's name a record can keep (usage.ClientWord).
+// "" for a name that would be read as another's, or says nothing.
 func clientWord(s string) string {
-	var b strings.Builder
-	dash := false
-	for _, c := range strings.TrimSpace(s) {
-		switch {
-		case unicode.IsSpace(c) || c == '/' || c == '\\' || c == '#' || c == '@':
-			dash = b.Len() > 0
-		case unicode.IsControl(c) || c == '(' || c == ')' || c == ',' || c == ';':
-		default:
-			if dash {
-				b.WriteByte('-')
-				dash = false
-			}
-			b.WriteRune(c)
-		}
-	}
-	n := b.String()
-	if r := []rune(n); len(r) > 48 {
-		n = string(r[:48])
-	}
+	n := usage.ClientWord(s)
 	l := strings.ToLower(n)
 	if n == "" || l == "other" || l == "mozilla" || strings.HasPrefix(l, "magpie") ||
 		usage.IsLibrary(n) || usage.IsAgent(n) || usage.AgentOf(n) != n {

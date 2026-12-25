@@ -322,7 +322,7 @@ function renderGatewayKeys() {
     tick.onclick = () => gatewayKeyAction(k.off ? "on-key" : "off-key", { key: k.id });
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
-    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...gatewayGroupBadge(k), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), ...(k.library && gatewayKeyCanAdmin(k) ? [gatewayLibraryTag(k)] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), ...gatewaySkydiveBadge(k), ...gatewayLevelsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
+    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...gatewayGroupBadge(k), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), ...(k.library && gatewayKeyCanAdmin(k) ? [gatewayLibraryTag(k)] : []), ...(k.usage && gatewayKeyCanAdmin(k) ? [gatewayUsageTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), ...gatewaySkydiveBadge(k), ...gatewayLevelsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
     const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : [...keyUsed(k).map((u) => gatewayLimitLine(k, u)), ...(gatewayUsageHidden ? [] : gatewaySpendLine(k))];
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     row.onpointerenter = () => gatewayKeyFit(row);
@@ -548,6 +548,7 @@ function gatewayAdvanced(k, anchor) {
     ...(k.browser || k.readOnly || !(gatewaySkydiveOn || k.skydiveMinutes) ? [] : [{ name: "Skydive", icon: SKYDIVE_GLYPH, run: () => gatewaySkydivePick(k, anchor) }]),
     ...(gatewayKeyCanAdmin(k) ? [{ name: "Management API", icon: ADVANCED_GLYPH, run: () => gatewayAdminPick(k, anchor) }] : []),
     ...(gatewayKeyCanAdmin(k) ? [{ name: "Library API", icon: LIBRARY_GLYPH, run: () => gatewayLibraryPick(k, anchor) }] : []),
+    ...(gatewayKeyCanAdmin(k) ? [{ name: "This computer's usage", icon: USAGE_GLYPH, run: () => gatewayUsagePick(k, anchor) }] : []),
     { name: "Magpie Memory", icon: MEMORY_GLYPH, run: () => gatewayMemoryPick(k, anchor), off: !gatewayKeyCanAdmin(k), why: gatewayMemoryWhyNot(k) },
   ]);
 }
@@ -702,6 +703,27 @@ function gatewayLibraryPick(k, anchor) {
     const out = await gatewayKeyAction("library-key", { key: k.id, library: v });
     if (out) status(t(v === "any" ? "{name} can write the Library's instructions and skills from any computer" : v ? "{name} can write the Library's instructions and skills from this computer" : "{name} can't write the Library", { name: k.name }), "ok");
   }, "Library API", "sess-menu");
+}
+const USAGE_GLYPH = "M3 13.5V8.5M8 13.5v-11M13 13.5v-8";
+// gatewayUsagePick sets whether the key may see every request of this
+// computer, whoever made it, as a Remote magpie on another computer shows
+// them on its Usage page (#6211)
+function gatewayUsagePick(k, anchor) {
+  const opts = [
+    { v: "", name: "Off" },
+    { v: "on", name: "On", note: "Every request here: agent, model, tokens and cost, never its text" },
+  ];
+  openProtoMenu(anchor, opts, k.usage ? "on" : "", async (v) => {
+    if (v === (k.usage ? "on" : "")) return;
+    const out = await gatewayKeyAction("usage-key", { key: k.id, usage: v === "on" });
+    if (out) status(t(v ? "{name} can see this computer's usage" : "{name} can't see this computer's usage", { name: k.name }), "ok");
+  }, "This computer's usage"); // its line wraps, where a sess-menu's is cut
+}
+// a key that sees everybody's requests says so in its row, always
+function gatewayUsageTag() {
+  const tag = el("span", "amodels key-readonly key-usage set", t("Sees this computer's usage"));
+  tag.title = t("Every request here: agent, model, tokens and cost, never its text");
+  return tag;
 }
 // a key that can write the Library says so in its row, always: what it
 // writes goes into every agent's instructions and skills here
