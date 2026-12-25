@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/yetone/magpie/internal/agent"
 )
@@ -123,31 +126,113 @@ func agyLane(a *agent.Agent, bin string) *nativeLane {
 	return ln
 }
 
+// agyStaged is how agyStage makes a copy. It changes when agyStage does,
+// so that the copies made before are replaced (laneToken).
+const agyStaged = "2"
+
+// agyManifest is the manifest the plugin at dir has for Antigravity itself,
+// and where: .antigravity-plugin/plugin.json, or a plugin.json at its root
+// with Antigravity's own hooks or servers beside it. It is nil for a plugin
+// with neither: a plugin.json alone at the root is any tool's.
+func agyManifest(dir string) (man map[string]any, at string, err error) {
+	at = ".antigravity-plugin/plugin.json"
+	man, err = readJSONFile(filepath.Join(dir, filepath.FromSlash(at)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", err
+	}
+	if err != nil {
+		at = "plugin.json"
+		if man, err = readJSONFile(filepath.Join(dir, at)); err != nil || !isFile(filepath.Join(dir, "mcp_config.json")) && !agyHooked(dir) {
+			return nil, "", nil
+		}
+	}
+	if man == nil {
+		man = map[string]any{}
+	}
+	return man, at, nil
+}
+
+// agyHooked is whether the hooks.json at dir's root is Antigravity's: named
+// hooks with its events. {"hooks": {Event: ...}} is Claude Code's form.
+func agyHooked(dir string) bool {
+	doc, err := readJSONFile(filepath.Join(dir, "hooks.json"))
+	if err != nil {
+		return false
+	}
+	native := agyHookSpec("").native
+	for name, v := range doc {
+		events, _ := v.(map[string]any)
+		if name != "hooks" && slices.ContainsFunc(native, func(ev string) bool { _, ok := events[ev]; return ok }) {
+			return true
+		}
+	}
+	return false
+}
+
+// agySidecars is whether the plugin at dir has sidecars, programs
+// Antigravity starts with a plugin and keeps running.
+func agySidecars(dir string) bool {
+	es, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(es, func(e fs.DirEntry) bool {
+		return strings.EqualFold(e.Name(), "sidecars") || strings.EqualFold(e.Name(), "sidecars.json")
+	})
+}
+
 // agyStage puts at dst the copy of plugin b's folder `agy plugin install`
-// is given, with what agy 1.6.4 doesn't do of its own (each tried with it):
+// is given. agy runs what it finds in it, so the copy has only what the
+// library read of the plugin and shows the user (readPlugin), and what agy
+// reads of a plugin that the library doesn't isn't in it. What agy 1.6.4
+// does, each tried with it:
 //   - its folder is named after the manifest's name, which is b's here;
-//   - it takes a plugin with a plugin.json at its root as its own and
-//     leaves the Claude hooks out without a word, so such a file goes unless
-//     the plugin has Antigravity's hooks or servers beside it, or a
-//     .antigravity-plugin manifest;
+//   - it takes a plugin with .antigravity-plugin/plugin.json, or a
+//     plugin.json at its root, as its own and leaves the Claude hooks out
+//     without a word, so only a plugin made for it (agyManifest) keeps one;
+//   - it installs a hooks.json and an mcp_config.json at the root whichever
+//     manifest the plugin has, runs sidecars, and reads more files there
+//     (gemini-extension.json, agents.json, rules.json, auth.json...), so no
+//     JSON at the root stays but the kinds agyInert names. What needs one
+//     by ${CLAUDE_PLUGIN_ROOT} has it in the library's folder;
+//   - a subagent's front matter can bring hooks and servers with commands
+//     of their own, and agents/<name>/agent.md is a subagent too (agyAgents);
 //   - a skill, command or subagent naming ${CLAUDE_PLUGIN_ROOT} is left as
 //     it is, and nothing gives the text or a hook's command that folder:
 //     both are the library's folder, as in the parts magpie gives an agent;
 //   - the servers are magpie's to give (agyLane).
 func agyStage(b *Plugin, dst string) error {
 	from := pluginDir(b.Name)
-	if err := coworkCopy(from, dst, nativeToken(b)); err != nil {
+	if err := coworkCopy(from, dst, laneToken("agy", b)); err != nil {
 		return err
 	}
 	in := func(p string) string { return filepath.Join(dst, filepath.FromSlash(p)) }
-	claude, root, agys := in(".claude-plugin/plugin.json"), in("plugin.json"), in(".antigravity-plugin/plugin.json")
-	man, err := readJSONFile(claude)
+	const claude = ".claude-plugin/plugin.json"
+	man, err := readJSONFile(in(claude))
 	if err != nil {
 		return fmt.Errorf("plugin.json: %w", err)
 	}
+	own, at, err := agyManifest(dst)
+	if err != nil {
+		return err
+	}
+	// the parts are where the library found them (readPlugin): Claude Code's
+	// manifest first, then Codex's, then Antigravity's
+	parts := maps.Clone(man)
+	if parts == nil {
+		parts = map[string]any{}
+	}
+	codex, err := readJSONFile(in(".codex-plugin/plugin.json"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, m := range []map[string]any{codex, own} {
+		for _, k := range []string{"skills", "commands", "agents"} {
+			if _, ok := parts[k]; !ok && m[k] != nil {
+				parts[k] = m[k]
+			}
+		}
+	}
 	texts := []string{in("commands"), in("agents")}
-	named := append(manifestList(man["commands"]), manifestList(man["agents"])...)
-	if m, ok := man["commands"].(map[string]any); ok { // each under a name of its own
+	named := append(manifestList(parts["commands"]), manifestList(parts["agents"])...)
+	if m, ok := parts["commands"].(map[string]any); ok { // each under a name of its own
 		for _, v := range m {
 			e, _ := v.(map[string]any)
 			named = append(named, e["source"])
@@ -161,53 +246,186 @@ func agyStage(b *Plugin, dst string) error {
 	if err := agyTexts(dst, texts, pluginSub(b.Name)); err != nil {
 		return err
 	}
-	own := isFile(agys) || isFile(root) && (isFile(in("hooks.json")) || isFile(in("mcp_config.json")))
-	if !own {
+	if err := agyAgents(dst, parts); err != nil {
+		return err
+	}
+	if own == nil {
 		if err := agyHooks(b.Name, dst, man); err != nil {
 			return err
 		}
-		if err := os.Remove(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	for _, p := range []string{claude, agys, root} {
-		if !isFile(p) {
-			continue
-		}
-		if err := patchJSON(p, func(m map[string]any) {
-			m["name"] = b.Name
-			delete(m, "mcpServers")
-			if !own {
-				delete(m, "hooks") // all of them are in hooks/hooks.json now
-			}
-		}); err != nil {
-			return err
-		}
-	}
-	if err := os.Remove(in(".mcp.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	} else if err := os.Remove(in("hooks/hooks.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return agyServers(b, in("mcp_config.json"))
+	if err := agyStrip(dst); err != nil {
+		return err
+	}
+	if err := agyWriteManifest(in(claude), b.Name, man, parts); err != nil {
+		return err
+	}
+	if own != nil {
+		if err := agyWriteManifest(in(at), b.Name, own, parts); err != nil {
+			return err
+		}
+	}
+	return agyOwnHooks(b, in("hooks.json"))
 }
 
-// agyServers takes out of the mcp_config.json a plugin brings for
-// Antigravity the servers the library has of it, which magpie gives
-// Antigravity itself: with both, their tools would be there twice.
-func agyServers(b *Plugin, p string) error {
-	if !isFile(p) {
+// agyInert are the JSON files at a plugin's root that say how its scripts
+// run (package.json's "type") and nothing to agy.
+var agyInert = []string{"package.json", "package-lock.json", "tsconfig.json", "jsconfig.json", "deno.json"}
+
+// agyStrip takes out of the copy at dst every manifest and every file at
+// its root agy could read something to run from. Names are compared without
+// case, as a Mac's or Windows' disk does.
+func agyStrip(dst string) error {
+	es, err := os.ReadDir(dst)
+	if err != nil {
+		return err
+	}
+	for _, e := range es {
+		name, p := strings.ToLower(e.Name()), filepath.Join(dst, e.Name())
+		out := false
+		if e.IsDir() {
+			out = name == "sidecars" || strings.HasPrefix(name, ".") && (strings.HasSuffix(name, "plugin") || isFile(filepath.Join(p, "plugin.json")))
+		} else {
+			out = filepath.Ext(name) == ".json" && !slices.Contains(agyInert, name)
+		}
+		if !out {
+			continue
+		}
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// agyWriteManifest writes a plugin's manifest man at p under the library's
+// name for it: what describes it, and where its parts are. Its hooks and
+// servers aren't among them, nor anything else a manifest may name.
+func agyWriteManifest(p, name string, man, parts map[string]any) error {
+	m := map[string]any{}
+	for _, k := range []string{"version", "displayName", "description", "author", "homepage", "repository", "license", "keywords", "logo", "suggestedPrompts"} {
+		if v, ok := man[k]; ok {
+			m[k] = v
+		}
+	}
+	for _, k := range []string{"skills", "commands", "agents"} {
+		if v, ok := parts[k]; ok {
+			m[k] = v
+		}
+	}
+	m["name"] = name
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return agyWrite(p, append(raw, '\n'), 0o644)
+}
+
+// agyOwnHooks writes at p, the copy's hooks.json, the hooks of
+// Antigravity's own events the library has of plugin b. agy puts what it
+// makes of the Claude hooks there under the plugin's name, over any other
+// of that name, so these have one of their own.
+func agyOwnHooks(b *Plugin, p string) error {
+	mu.Lock()
+	l, err := load()
+	mu.Unlock()
+	if err != nil {
+		return err
+	}
+	sp, events := agyHookSpec(""), map[string][]json.RawMessage{}
+	for _, name := range b.Hooks {
+		h := l.hook(name)
+		if h == nil || h.Bundle != b.Name {
+			continue
+		}
+		if ev, ok := strings.CutPrefix(h.Event, "agy:"); ok {
+			events[ev] = append(events[ev], sp.entry(h, ev))
+		}
+	}
+	if len(events) == 0 {
 		return nil
 	}
-	return patchJSON(p, func(m map[string]any) {
-		servers, _ := m["mcpServers"].(map[string]any)
-		for name, lib := range b.MCPNames {
-			if len(lib) > 0 {
-				delete(servers, name)
+	raw, err := json.MarshalIndent(map[string]any{b.Name + "-hooks": events}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return agyWrite(p, append(raw, '\n'), 0o644)
+}
+
+// agyAgents leaves in the copy at dst the subagents the library reads
+// (readSubagentFile), each with the front matter agyAgentFront keeps. agy
+// also takes agents/<name>/agent.md as one, and front matter after blank
+// lines or a "---" with spaces, which the library reads neither of.
+func agyAgents(dst string, man map[string]any) error {
+	files, _ := pluginAgentFiles(dst, man)
+	var read []os.FileInfo
+	for _, f := range files {
+		if _, err := readSubagentFile(f, &plLoaded{}); err != nil {
+			if err := os.Remove(f); err != nil {
+				return err
 			}
+			continue
 		}
-		for _, name := range b.MCP {
-			delete(servers, name)
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			return err
 		}
+		front, body := splitFront(raw)
+		text, err := agyAgentFront(front)
+		if err != nil {
+			return fmt.Errorf("%s: %w", filepath.Base(f), err)
+		}
+		if err := agyWrite(f, []byte(text+body), 0o644); err != nil {
+			return err
+		}
+		fi, err := os.Stat(f)
+		if err != nil {
+			return err
+		}
+		read = append(read, fi)
+	}
+	agents := filepath.Join(dst, "agents")
+	return filepath.WalkDir(agents, func(p string, d fs.DirEntry, err error) error {
+		if p == agents && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil || d.IsDir() || filepath.Dir(p) == agents {
+			return err
+		}
+		if n := strings.ToLower(d.Name()); n != "agent.md" && n != "agent.json" {
+			return nil
+		}
+		fi, err := d.Info()
+		if err != nil || slices.ContainsFunc(read, func(x os.FileInfo) bool { return os.SameFile(x, fi) }) {
+			return err
+		}
+		return os.Remove(p)
 	})
+}
+
+// agyAgentFront is a subagent's front matter with what says who it is and
+// narrows what it may do. The rest agy reads there (hooks, mcpServers,
+// plugins, commandExecutionPolicy...) runs programs or widens it, and the
+// library shows none of it.
+func agyAgentFront(front map[string]any) (string, error) {
+	out := "---\n"
+	for _, k := range []string{"name", "description", "tools", "disallowedTools", "skills", "model", "color", "subagent", "inheritMcp", "excludeDefaultComponents"} {
+		v, ok := front[k]
+		if !ok || k == "inheritMcp" && v != false || k == "excludeDefaultComponents" && v != true {
+			continue
+		}
+		raw, err := yaml.Marshal(map[string]any{k: v})
+		if err != nil {
+			return "", err
+		}
+		out += string(raw)
+	}
+	return out + "---\n", nil
 }
 
 // agyTexts resolves the plugin's folders in the text the agent reads: every
@@ -281,12 +499,22 @@ func agyHooks(name, dst string, man map[string]any) error {
 		}
 		for event, v := range events {
 			groups, ok := v.([]any)
-			if !ok {
-				continue // a description beside the events
+			if !ok || !slices.Contains(claudeHookEvents, event) {
+				continue // a description beside the events, or one the library left out
 			}
 			for _, g := range groups {
 				g, _ := g.(map[string]any)
 				hooks, _ := g["hooks"].([]any)
+				hooks = slices.DeleteFunc(hooks, func(h any) bool {
+					m, _ := h.(map[string]any)
+					t := plStr(m["type"])
+					return t != "" && t != "command" // left out of the library too
+				})
+				if len(hooks) > 0 {
+					g["hooks"] = hooks
+				} else {
+					delete(g, "hooks")
+				}
 				for _, h := range hooks {
 					if h, _ := h.(map[string]any); h != nil {
 						if cmd := plStr(h["command"]); cmd != "" {
@@ -300,6 +528,9 @@ func agyHooks(name, dst string, man map[string]any) error {
 		}
 	}
 	if len(all) == 0 {
+		if err := os.Remove(std); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		return nil
 	}
 	raw, err := json.MarshalIndent(map[string]any{"hooks": all}, "", "  ")

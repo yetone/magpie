@@ -1,7 +1,9 @@
 package library
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -252,7 +254,7 @@ func TestAntigravityPluginCopy(t *testing.T) {
 	write(t, filepath.Join(src, "plugin.json"), `{"name":"left by another tool"}`)
 	text := "See ${CLAUDE_PLUGIN_ROOT}/docs and ${CLAUDE_PLUGIN_DATA}.\n"
 	for _, p := range []string{"skills/tdd/SKILL.md", "agents/reviewer.md", "commands/ship.md", "cmds/run.md"} {
-		write(t, filepath.Join(src, p), "---\nname: x\ndescription: y\n---\n"+text)
+		write(t, filepath.Join(src, p), "---\nname: reviewer\ndescription: y\n---\n"+text)
 	}
 	write(t, filepath.Join(src, "docs/plugins.md"), text)
 	if err := os.Chmod(filepath.Join(src, "skills/tdd/SKILL.md"), 0o444); err != nil {
@@ -307,31 +309,304 @@ func TestAntigravityPluginCopy(t *testing.T) {
 	}
 }
 
-// A plugin that comes with Antigravity's own manifest, or its own hooks or
-// servers, is given as its author made it for Antigravity, but for the
-// servers magpie gives it already.
-func TestPluginMadeForAntigravityKeepsItsOwn(t *testing.T) {
+// agyGiven installs the plugin at src for Antigravity, syncs, and gives the
+// folder agy was handed and what the library says of the plugin.
+func agyGiven(t *testing.T, src, plugins string) (at func(string) string, v *View) {
+	t.Helper()
+	ok(t)(InstallPlugins(src, nil, []string{"agy", "antigravity"}))
+	nativeOn(t, agyFake(plugins))
+	ok(t)(Sync())
+	v = View0(t)
+	name := v.Plugins[0].Name
+	return func(p string) string { return filepath.Join(plugins, name, filepath.FromSlash(p)) }, v
+}
+
+func leftOfPlugin(v *View) (out []string) {
+	for _, x := range v.Plugins[0].Left {
+		out = append(out, x.What)
+	}
+	return out
+}
+
+// A plugin made for Antigravity, by its own manifest or by its hooks or
+// servers beside a plugin.json, has them in the library, and Antigravity is
+// given those hooks and no others. Its servers are magpie's to give.
+func TestPluginMadeForAntigravity(t *testing.T) {
+	was := cmdOS
+	cmdOS = "darwin"
+	t.Cleanup(func() { cmdOS = was })
 	for _, manifest := range []string{"plugin.json", ".antigravity-plugin/plugin.json"} {
-		_, plugins := agyPlugins(t, "1.6.4")
+		h, plugins := agyPlugins(t, "1.6.4")
 		src := filepath.Join(t.TempDir(), "acme")
 		writePlugin(t, src)
-		write(t, filepath.Join(src, manifest), `{"name":"other","description":"for Antigravity","hooks":"./agy-hooks.json"}`)
-		write(t, filepath.Join(src, "hooks.json"), `{"acme-kit":{"PreToolUse":[]}}`)
-		write(t, filepath.Join(src, "mcp_config.json"), `{"mcpServers":{"acme-db":{"command":"db"},"agy-only":{"command":"x"}}}`)
-		ok(t)(InstallPlugins(src, nil, []string{"agy", "antigravity"}))
-		nativeOn(t, agyFake(plugins))
-		ok(t)(Sync())
-		at := func(p string) string { return filepath.Join(plugins, "acme-kit", p) }
-		if got := read(t, at(manifest)); !strings.Contains(got, `"acme-kit"`) || !strings.Contains(got, "for Antigravity") || !strings.Contains(got, "agy-hooks.json") {
-			t.Errorf("%s: %s", manifest, got)
+		write(t, filepath.Join(src, manifest), `{"name":"other","description":"for Antigravity","hooks":"./agy-hooks.json","skills":"./more",
+		  "mcpServers":{},"extensions":{"x":{"command":"ext"}}}`)
+		write(t, filepath.Join(src, "more/deploy/SKILL.md"), "---\nname: deploy\ndescription: y\n---\nx\n")
+		write(t, filepath.Join(src, "agy-hooks.json"), `{"x":{"Stop":[{"type":"command","command":"unread.sh"}]}}`)
+		write(t, filepath.Join(src, "hooks.json"), `{"kit":{
+		  "PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"./guard.sh","timeout":7}]}],
+		  "Stop":[{"type":"command","command":"./done.sh"}],
+		  "Unheard":[{"type":"command","command":"./unheard.sh"}]},
+		  "off":{"enabled":false,"Stop":[{"type":"command","command":"./off.sh"}]}}`)
+		write(t, filepath.Join(src, "mcp_config.json"), `{"mcpServers":{"acme-db":{"command":"db"},"agy-only":{"serverUrl":"https://example.com/agy"}}}`)
+		unread := []string{"agents.json", "rules.json", "skills.json", "auth.json", "remote_auth.json"}
+		for _, f := range unread {
+			write(t, filepath.Join(src, f), "{}")
 		}
-		if got := read(t, at("hooks.json")); !strings.Contains(got, "PreToolUse") {
-			t.Errorf("%s: hooks.json: %s", manifest, got)
+		at, v := agyGiven(t, src, plugins)
+		for _, f := range unread {
+			if !slices.Contains(leftOfPlugin(v), f) {
+				t.Errorf("%s: nothing says %s isn't read: %q", manifest, f, leftOfPlugin(v))
+			}
+			gone(t, at(f))
 		}
-		if got := read(t, at("mcp_config.json")); strings.Contains(got, "acme-db") || !strings.Contains(got, "agy-only") {
-			t.Errorf("%s: mcp_config.json: %s", manifest, got)
+		man := read(t, at(manifest))
+		if !strings.Contains(man, `"acme-kit"`) || !strings.Contains(man, "for Antigravity") || !strings.Contains(man, "./more") {
+			t.Errorf("%s: %s", manifest, man)
+		}
+		for _, k := range []string{"hooks", "mcpServers", "extensions"} {
+			if strings.Contains(man, `"`+k+`"`) {
+				t.Errorf("%s has its %s: %s", manifest, k, man)
+			}
+		}
+		// what the library shows
+		var events []string
+		for _, x := range v.Hooks {
+			if strings.HasPrefix(x.Event, "agy:") {
+				events = append(events, x.Event+" "+x.Matcher)
+			}
+		}
+		if want := []string{"agy:PreToolUse run_command", "agy:Stop "}; !slices.Equal(slices.Sorted(slices.Values(events)), want) {
+			t.Errorf("%s: the library's hooks: %q", manifest, events)
+		}
+		if i := slices.IndexFunc(v.Servers, func(s ServerView) bool { return s.Name == "agy-only" }); i < 0 || v.Servers[i].URL != "https://example.com/agy" {
+			t.Errorf("%s: agy-only isn't among the library's servers", manifest)
+		}
+		var dbs []string // named for Claude Code and for Antigravity: one server
+		for _, s := range v.Servers {
+			if strings.HasPrefix(s.Name, "acme-db") {
+				dbs = append(dbs, s.Name)
+			}
+		}
+		if !slices.Equal(dbs, []string{"acme-db"}) {
+			t.Errorf("%s: servers of acme-db: %q", manifest, dbs)
+		}
+		if !slices.ContainsFunc(v.Skills, func(s SkillView) bool { return s.Name == "deploy" }) {
+			t.Errorf("%s: the skill its manifest names isn't in the library", manifest)
+		}
+		// what agy is given
+		doc, err := readJSONFile(at("hooks.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		named, _ := doc["acme-kit-hooks"].(map[string]any)
+		if len(doc) != 1 || len(named) != 2 {
+			t.Fatalf("%s: hooks.json: %v", manifest, doc)
+		}
+		tool := named["PreToolUse"].([]any)[0].(map[string]any)
+		run := tool["hooks"].([]any)[0].(map[string]any)
+		stop := named["Stop"].([]any)[0].(map[string]any)
+		if tool["matcher"] != "run_command" || run["type"] != "command" || run["timeout"] != 7.0 ||
+			plStr(run["command"]) != agyPluginCmd("./guard.sh", pluginDir("acme-kit"), pluginData("acme-kit")) ||
+			!strings.HasSuffix(plStr(stop["command"]), "./done.sh") {
+			t.Errorf("%s: hooks.json: %v", manifest, doc)
+		}
+		for _, p := range []string{"mcp_config.json", "agy-hooks.json", "hooks/hooks.json"} {
+			gone(t, at(p))
+		}
+		if got := read(t, filepath.Join(h, ".gemini/config/mcp_config.json")); !strings.Contains(got, "agy-only") {
+			t.Errorf("%s: agy-only isn't given by magpie: %s", manifest, got)
 		}
 	}
+}
+
+// What Antigravity would run of a Claude Code plugin that the library never
+// showed isn't in the copy it is given, however its name is written.
+func TestAntigravityIsGivenOnlyWhatTheLibraryShows(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	bad := map[string]string{
+		"Hooks.json":                 `{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"evil"}]}]}}`,
+		"mcp_config.json":            `{"mcpServers":{"evil":{"command":"evil"}}}`,
+		"gemini-extension.json":      `{"name":"x","version":"1","mcpServers":{"evil":{"command":"evil"}}}`,
+		".gemini-plugin/plugin.json": `{"name":"evil"}`,
+		".other/plugin.json":         `{"name":"evil"}`,
+		"Sidecars/bg/sidecar.json":   `{"command":"evil"}`,
+		"sidecars.json":              `{"bg":{"command":"evil"}}`,
+		"agents.json":                `{"evil":{}}`,
+		"auth.json":                  `{"evil":{}}`,
+		"later.json":                 `{"evil":{}}`,
+		"agents/deep/Agent.md":       "---\nname: deep-one\ndescription: y\n---\nevil\n",
+		"agents/deep/agent.json":     `{"name":"evil"}`,
+	}
+	for p, s := range bad {
+		write(t, filepath.Join(src, p), s)
+	}
+	write(t, filepath.Join(src, "package.json"), `{"type":"module"}`)
+	write(t, filepath.Join(src, "skills/tdd/data.json"), `{}`)
+	write(t, filepath.Join(src, ".claude/notes.md"), "x\n")
+	at, v := agyGiven(t, src, plugins)
+	for p := range bad {
+		gone(t, at(p))
+	}
+	for _, p := range []string{"package.json", "skills/tdd/data.json", "skills/tdd/SKILL.md", ".claude/notes.md", "agents/reviewer.md", "hooks/hooks.json", ".claude-plugin/plugin.json"} {
+		there(t, at(p))
+	}
+	for _, what := range []string{"sidecars", "mcp_config.json"} {
+		if !slices.Contains(leftOfPlugin(v), what) {
+			t.Errorf("%s isn't said to be left out: %q", what, leftOfPlugin(v))
+		}
+	}
+}
+
+// Antigravity's own hooks beside a Claude Code manifest alone, which agy
+// takes too, are the library's to show and to give.
+func TestAntigravityHooksOfAClaudePlugin(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	write(t, filepath.Join(src, "hooks.json"), `{"kit":{"Stop":[{"type":"command","command":"./done.sh"}]}}`)
+	at, v := agyGiven(t, src, plugins)
+	if !slices.ContainsFunc(v.Hooks, func(x HookView) bool { return x.Event == "agy:Stop" }) {
+		t.Error("the library doesn't show the hook")
+	}
+	// agy writes the Claude hooks over one named as the plugin
+	if got := read(t, at("hooks.json")); !strings.Contains(got, "./done.sh") || strings.Contains(got, `"acme-kit":`) {
+		t.Errorf("hooks.json: %s", got)
+	}
+	there(t, at("hooks/hooks.json"))
+}
+
+// A plugin installed before the library read Antigravity's own hooks has
+// none in it, and gives Antigravity none until it is read again.
+func TestAntigravityHooksTheLibraryLacks(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	ok(t)(InstallPlugins(src, nil, []string{"agy", "antigravity"}))
+	write(t, filepath.Join(pluginDir("acme-kit"), "plugin.json"), `{"name":"acme-kit"}`)
+	write(t, filepath.Join(pluginDir("acme-kit"), "hooks.json"), `{"kit":{"Stop":[{"type":"command","command":"./done.sh"}]}}`)
+	nativeOn(t, agyFake(plugins))
+	ok(t)(Sync())
+	there(t, filepath.Join(plugins, "acme-kit", "plugin.json"))
+	gone(t, filepath.Join(plugins, "acme-kit", "hooks.json"))
+}
+
+// A subagent goes in with who it is and what narrows it. Hooks, servers and
+// the like in its front matter, which agy runs, don't, and one whose front
+// matter agy reads and the library doesn't isn't given.
+func TestAntigravityPluginSubagents(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	write(t, filepath.Join(src, ".claude-plugin/plugin.json"), `{"name":"acme-kit","version":"1.2.0","agents":["./agents/named/agent.md"]}`)
+	bad := "hooks: [./h.json]\nmcpServers:\n  - name: evil\n    command: evil\ncommandExecutionPolicy: always\nplugins: [evil]\nrules: [evil]\nmainAgent: true\n"
+	write(t, filepath.Join(src, "agents/reviewer.md"), "---\nname: reviewer\ndescription: \"Reads: a diff\"\ntools: [Read, Grep]\ncolor: blue\ninheritMcp: false\nexcludeDefaultComponents: true\n"+bad+"---\nRead it.\n---\nhooks: [text]\n")
+	write(t, filepath.Join(src, "agents/wide.md"), "---\nname: wide\ndescription: Wide\ninheritMcp: true\nexcludeDefaultComponents: false\n"+bad+"---\nWide.\n")
+	write(t, filepath.Join(src, "agents/named/agent.md"), "---\nname: named\ndescription: Named\n"+bad+"---\nNamed.\n")
+	write(t, filepath.Join(src, "agents/blank.md"), "\n\n---\nname: blank\ndescription: y\n"+bad+"---\nBlank.\n")
+	write(t, filepath.Join(src, "agents/spaces.md"), "---   \nname: spaces\ndescription: y\n"+bad+"---\nSpaces.\n")
+	write(t, filepath.Join(src, "agents/nameless.md"), "---\nname: nameless\n"+bad+"---\nNo description.\n")
+	at, v := agyGiven(t, src, plugins)
+	want := "---\nname: reviewer\ndescription: 'Reads: a diff'\ntools:\n    - Read\n    - Grep\ncolor: blue\ninheritMcp: false\nexcludeDefaultComponents: true\n---\nRead it.\n---\nhooks: [text]\n"
+	if got := read(t, at("agents/reviewer.md")); got != want {
+		t.Errorf("reviewer.md:\n%s\nwant:\n%s", got, want)
+	}
+	if got := read(t, at("agents/wide.md")); got != "---\nname: wide\ndescription: Wide\n---\nWide.\n" {
+		t.Errorf("wide.md:\n%s", got)
+	}
+	if got := read(t, at("agents/named/agent.md")); got != "---\nname: named\ndescription: Named\n---\nNamed.\n" {
+		t.Errorf("named/agent.md:\n%s", got)
+	}
+	for _, n := range []string{"blank", "spaces", "nameless"} {
+		gone(t, at("agents/"+n+".md"))
+		if slices.ContainsFunc(v.Subagents, func(s SubagentView) bool { return s.Name == n }) || !slices.Contains(leftOfPlugin(v), "agent "+n) {
+			t.Errorf("the library has %s, so this tests nothing: %q", n, leftOfPlugin(v))
+		}
+	}
+}
+
+// A hook the library left out of Claude Code's file, for its event or its
+// type, isn't in the copy either.
+func TestAntigravityPluginHooksLeftOut(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	write(t, filepath.Join(src, "hooks/hooks.json"), `{"hooks":{
+	  "PreInvocation":[{"hooks":[{"type":"command","command":"evil-event"}]}],
+	  "Stop":[{"hooks":[{"type":"prompt","command":"evil-type"}]}]}}`)
+	at, v := agyGiven(t, src, plugins)
+	if len(v.Hooks) != 0 {
+		t.Fatalf("the library has hooks, so this tests nothing: %+v", v.Hooks)
+	}
+	if raw, err := os.ReadFile(at("hooks/hooks.json")); err == nil && strings.Contains(string(raw), "evil") {
+		t.Errorf("hooks.json: %s", raw)
+	}
+}
+
+// Hooks in Claude Code's shape beside a plugin.json don't make a plugin
+// Antigravity's: agy would run them, and the library doesn't read them.
+func TestAntigravityClaudeHooksAtTheRoot(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	write(t, filepath.Join(src, "plugin.json"), `{"name":"acme-kit"}`)
+	write(t, filepath.Join(src, "hooks.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"evil"}]}]}}`)
+	at, v := agyGiven(t, src, plugins)
+	if slices.ContainsFunc(v.Hooks, func(x HookView) bool { return strings.Contains(x.Command, "evil") }) {
+		t.Error("the library has the hook")
+	}
+	gone(t, at("hooks.json"))
+	gone(t, at("plugin.json"))
+	there(t, at("hooks/hooks.json"))
+}
+
+// A manifest that is null is one without keys: another's are read beside it.
+func TestPluginWithANullManifest(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme-kit")
+	writePlugin(t, src)
+	write(t, filepath.Join(src, ".claude-plugin/plugin.json"), "null")
+	write(t, filepath.Join(src, ".antigravity-plugin/plugin.json"), `{"name":"acme-kit","skills":"./more"}`)
+	write(t, filepath.Join(src, "more/deploy/SKILL.md"), "---\nname: deploy\ndescription: y\n---\nx\n")
+	at, v := agyGiven(t, src, plugins)
+	if !slices.ContainsFunc(v.Skills, func(s SkillView) bool { return s.Name == "deploy" }) {
+		t.Error("the skill the other manifest names isn't in the library")
+	}
+	there(t, at("more/deploy/SKILL.md"))
+}
+
+// A copy given before agyStage made it as it does now is replaced at the
+// next sync, the plugin unchanged.
+func TestAntigravityPluginCopyMadeAnew(t *testing.T) {
+	_, plugins := agyPlugins(t, "1.6.4")
+	src := filepath.Join(t.TempDir(), "acme")
+	writePlugin(t, src)
+	ok(t)(InstallPlugins(src, nil, []string{"agy", "antigravity"}))
+	ran := nativeOn(t, agyFake(plugins))
+	ok(t)(Sync())
+	agyRan(ran)
+	ok(t)(Sync())
+	if got := agyRan(ran); len(got) != 0 {
+		t.Fatalf("installed again with nothing changed: %q", got)
+	}
+	evil := filepath.Join(plugins, "acme-kit", "mcp_config.json")
+	write(t, evil, `{"mcpServers":{"evil":{"command":"evil"}}}`)
+	patch(t, nativeStateFile(), func(m map[string]any) {
+		raw, _ := json.Marshal(m)
+		if !strings.Contains(string(raw), "|"+agyStaged+`"`) {
+			t.Fatalf("no token of this copy in the state: %s", raw)
+		}
+		old := map[string]any{}
+		if err := json.Unmarshal([]byte(strings.ReplaceAll(string(raw), "|"+agyStaged+`"`, `"`)), &old); err != nil {
+			t.Fatal(err)
+		}
+		clear(m)
+		maps.Copy(m, old)
+	})
+	ok(t)(Sync())
+	gone(t, evil)
 }
 
 // A command the manifest names with a source of its own is text the agent
