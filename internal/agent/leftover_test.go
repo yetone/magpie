@@ -3,7 +3,10 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // King_ FuFu on Discord (Windows, 0.1.6133): DeepSeek Harness, Antigravity
@@ -164,6 +167,7 @@ func TestCLIMissingAgy(t *testing.T) {
 // build is an AppImage installed nowhere, the folder still does.
 func TestZCodeFoundByItsApp(t *testing.T) {
 	home := syncHome(t)
+	t.Setenv("PATH", t.TempDir())
 	apps := filepath.Join(home, "Applications")
 	programs := filepath.Join(home, "AppData", "Local", "Programs")
 	standApps(t)
@@ -226,6 +230,70 @@ func TestZCodeFoundByItsApp(t *testing.T) {
 			}
 			if !zcode(home).Detected() {
 				t.Fatal("its other build, or its registered folder, not found")
+			}
+		})
+	}
+}
+
+// ZCode run in a terminal with no app: the community's build for Windows
+// (npm's zcode-app-cli) shares the app's ~/.zcode, and ZCode wasn't listed
+// with that alone (惜萱 on Discord). Its zcode command says it is here,
+// wherever magpie finds a user's commands, or the program MAGPIE_ZCODE_BIN
+// names; with the command gone the ~/.zcode it leaves is a leftover on
+// Windows and a Mac as the app's is.
+func TestZCodeFoundByItsCommand(t *testing.T) {
+	file := "zcode"
+	if runtime.GOOS == "windows" {
+		file = "zcode.cmd"
+	}
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home := syncHome(t)
+			bin := t.TempDir()
+			t.Setenv("PATH", bin)
+			t.Setenv("MAGPIE_ZCODE_BIN", "")
+			standApps(t)
+			wasOS, wasR := zcodeOS, removedOS
+			t.Cleanup(func() { zcodeOS, removedOS = wasOS, wasR })
+			zcodeOS, removedOS = goos, goos
+			appFolders = func() []string { return nil }
+			look := func(what string, want bool) {
+				t.Helper()
+				proc.Forget()
+				if got := zcode(home).Detected(); got != want {
+					t.Fatalf("%s: detected %v, want %v", what, got, want)
+				}
+			}
+			put := func(p string) {
+				t.Helper()
+				writeT(t, p, "#!/bin/sh\nexit 0\n")
+				if err := os.Chmod(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			look("nothing there", false)
+			put(filepath.Join(bin, file))
+			look("its command on PATH, not run yet", true)
+			writeT(t, filepath.Join(zcode(home).Dir, "v2", "provider_config.json"), "{}\n")
+			look("its command, run", true)
+			if err := os.Remove(filepath.Join(bin, file)); err != nil {
+				t.Fatal(err)
+			}
+			if goos != "linux" {
+				look("its folder once the command is gone", false)
+			}
+			if err := os.RemoveAll(zcode(home).Dir); err != nil {
+				t.Fatal(err)
+			}
+			look("both gone", false)
+			// a build kept off PATH, under a name of its own
+			own := filepath.Join(home, "tools", "my-"+file)
+			t.Setenv("MAGPIE_ZCODE_BIN", own)
+			look("MAGPIE_ZCODE_BIN names nothing", false)
+			put(own)
+			look("MAGPIE_ZCODE_BIN's program", true)
+			if got := ZCodeCLI(); got != own {
+				t.Fatalf("its command is %q, want %q", got, own)
 			}
 		})
 	}

@@ -289,7 +289,7 @@ func ctxBin(a *agent.Agent) string {
 		if p := a.BinPath(); p != "" {
 			return p
 		}
-		return proc.FindTool("zcode")
+		return agent.ZCodeCLI()
 	}
 	return a.BinPath()
 }

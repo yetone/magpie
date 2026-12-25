@@ -364,6 +364,18 @@ running on another host. On macOS, if the configured binary does not resolve to
 a `.app` bundle, Magpie falls back to the standard Zed application locations
 when authorizing the gateway credential.
 
+#### ZCode's command
+
+Magpie finds ZCode by its desktop app or by a `zcode` command, such as the
+community's build for Windows (npm's `zcode-app-cli`): both keep their
+providers in `~/.zcode`. When the command has another name or is on no PATH, name it
+before starting Magpie:
+
+```sh
+export MAGPIE_ZCODE_BIN="$HOME/tools/zcode"
+magpie serve
+```
+
 ## Providers and the gateway
 
 Every model an agent can pick is spelled `provider/model` and served by
