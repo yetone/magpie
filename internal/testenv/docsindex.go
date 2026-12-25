@@ -88,8 +88,6 @@ func docsPages(pub string) ([]string, error) {
 	return names, nil
 }
 
-var sitemapPage = regexp.MustCompile(`<loc>https://usemagpie\.ai/(docs/[^<]+)</loc><lastmod>([^<]+)</lastmod>`)
-
 // SitemapStale lists the docs pages whose hash isn't the one
 // site/sitemap-dates.tsv has, or whose day there isn't the one
 // public/sitemap.xml gives. docs-index.mjs writes both with the sums, but
@@ -118,7 +116,8 @@ func SitemapStale(root string) ([]string, error) {
 			kept[f[0]] = f[1:]
 		}
 	}
-	for _, m := range sitemapPage.FindAllStringSubmatch(string(xml), -1) {
+	page := regexp.MustCompile(`<loc>https://usemagpie\.ai/(docs/[^<]+)</loc><lastmod>([^<]+)</lastmod>`)
+	for _, m := range page.FindAllStringSubmatch(string(xml), -1) {
 		shown[m[1]+".html"] = m[2]
 	}
 	var stale []string
