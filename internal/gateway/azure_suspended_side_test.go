@@ -3,7 +3,9 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -348,7 +350,9 @@ func TestAzureSuspendedRestPersistsAcrossRestart(t *testing.T) {
 	if azHits.Load() != 3 || bkHits.Load() != 2 {
 		t.Fatalf("after s2 probe recovery: az %d, bk %d, want 3 and 2", azHits.Load(), bkHits.Load())
 	}
-	if b, err := os.ReadFile(restsPath()); err == nil && strings.Contains(string(b), `"suspended"`) {
-		t.Fatalf("rests.json still contains lifted suspended rest: %s", b)
-	}
+	// the probe lifts the rest first, and writes the file after
+	untilState(t, "rests.json to drop the lifted rest", func() bool {
+		b, err := os.ReadFile(restsPath())
+		return errors.Is(err, fs.ErrNotExist) || err == nil && !strings.Contains(string(b), `"suspended"`)
+	})
 }
