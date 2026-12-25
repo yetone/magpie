@@ -307,7 +307,7 @@ func pageCold(cut, since time.Time, pass *cellPass, identities map[string]sessio
 	cells := &chunkPart{}
 	var effort effortSums
 	if effortKey != "" {
-		if _, found := effortDiskRead(effortKey); !found {
+		if !effortDiskHas(effortKey) {
 			effort = effortSums{}
 		}
 	}

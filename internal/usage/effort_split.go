@@ -1,14 +1,17 @@
 package usage
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -57,13 +60,26 @@ type effortDiskEntry struct {
 // (#2278).
 const effortDiskPeriods = 4
 
-// effortDiskEntries is the file's entries; a file of one entry, as
-// releases before wrote it, is that one.
-func effortDiskEntries() []effortDiskEntry {
+// effortHead is an entry of the file with its sums not read yet: they are
+// megabytes each, and a reader wants those of one entry.
+type effortHead struct {
+	key        string
+	cut, since time.Time
+	entry      []byte // the entry as it is written
+	sums       []byte // its sums as they are written
+}
+
+// effortDiskHeads is the file's entries; a file of one entry, as releases
+// before wrote it, is that one.
+func effortDiskHeads() []effortHead {
 	b, err := os.ReadFile(effortDiskPath())
 	if err != nil {
 		return nil
 	}
+	if heads, ok := effortHeadsIn(b); ok {
+		return heads
+	}
+	// not as effortDiskWrite writes it: what encoding/json makes of it
 	var all []effortDiskEntry
 	if json.Unmarshal(b, &all) != nil {
 		var e effortDiskEntry
@@ -72,14 +88,171 @@ func effortDiskEntries() []effortDiskEntry {
 		}
 		all = []effortDiskEntry{e}
 	}
-	return slices.DeleteFunc(all, func(e effortDiskEntry) bool { return e.Sums == nil })
+	var heads []effortHead
+	for _, e := range all {
+		if e.Sums == nil {
+			continue
+		}
+		b, err := json.Marshal(e)
+		if err != nil {
+			return nil
+		}
+		if h, ok := effortHeadsIn(b); ok {
+			heads = append(heads, h...)
+		}
+	}
+	return heads
+}
+
+// effortHeadsIn is effortDiskHeads of b in one pass; false for a text that
+// isn't entries as effortDiskWrite writes them.
+func effortHeadsIn(b []byte) ([]effortHead, bool) {
+	var heads []effortHead
+	r := jsonread.Reader{B: b}
+	one := func() bool {
+		var h effortHead
+		start := r.I
+		ok := r.Object(func(name []byte) bool {
+			at := r.I
+			if h.sums != nil || !r.Skip() {
+				return false
+			}
+			switch v := b[at:r.I]; string(name) {
+			case "key":
+				return json.Unmarshal(v, &h.key) == nil
+			case "cut":
+				return h.cut.UnmarshalJSON(v) == nil
+			case "since":
+				return h.since.UnmarshalJSON(v) == nil
+			case "sums":
+				h.sums = v
+				return v[0] == '{'
+			}
+			return false
+		})
+		h.entry = b[start:r.I]
+		heads = append(heads, h)
+		return ok && h.sums != nil
+	}
+	r.Space()
+	var ok bool
+	if r.Peek() == '[' {
+		ok = r.Array(one)
+	} else {
+		ok = one()
+	}
+	r.Space()
+	return heads, ok && r.I == len(b)
+}
+
+// read is h's sums, nil when they can't be read. Their model and effort
+// names are one string each, a few names over ~20k values on a long Codex
+// history, and the sums are kept (#2278).
+func (h effortHead) read() map[string][]sessions.ModelEffort {
+	if sums, ok := effortSumsIn(h.sums); ok {
+		return sums
+	}
+	var sums map[string][]sessions.ModelEffort
+	if json.Unmarshal(h.sums, &sums) != nil {
+		return nil
+	}
+	internEffortNames(sums)
+	return sums
+}
+
+// effortSumsIn is an entry's sums as effortDiskWrite writes them; false
+// for a text encoding/json should read.
+func effortSumsIn(b []byte) (map[string][]sessions.ModelEffort, bool) {
+	r := jsonread.Reader{B: b}
+	names := map[string]string{} // by the bytes between their quotes
+	name := func(to *string) bool {
+		if r.Peek() != '"' {
+			return false
+		}
+		if end := bytes.IndexByte(b[r.I+1:], '"'); end >= 0 {
+			if s, ok := names[string(b[r.I+1:r.I+1+end])]; ok {
+				*to = s
+				r.I += end + 2
+				return true
+			}
+		}
+		at := r.I + 1
+		s, ok := r.String()
+		if ok {
+			names[string(b[at:r.I-1])] = s
+			*to = s
+		}
+		return ok
+	}
+	count := func(to *int) bool {
+		n, ok := r.Number()
+		if !ok {
+			return false
+		}
+		v, err := strconv.Atoi(string(n))
+		*to = v
+		return err == nil
+	}
+	sums := map[string][]sessions.ModelEffort{}
+	var list []sessions.ModelEffort
+	ok := r.Object(func(actor []byte) bool {
+		list = list[:0]
+		if !r.Array(func() bool {
+			var m sessions.ModelEffort
+			ok := r.Object(func(field []byte) bool {
+				switch string(field) {
+				case "model":
+					return name(&m.Model)
+				case "effort":
+					return name(&m.Effort)
+				case "input":
+					return count(&m.Input)
+				case "output":
+					return count(&m.Output)
+				case "cache_read":
+					return count(&m.CacheRead)
+				case "cache_write":
+					return count(&m.CacheWrite)
+				case "cache_write_1h":
+					return count(&m.CacheWrite1h)
+				case "reasoning":
+					return count(&m.Reasoning)
+				case "cost":
+					n, ok := r.Number()
+					if !ok {
+						return false
+					}
+					v, err := strconv.ParseFloat(string(n), 64)
+					m.Cost = v
+					return err == nil
+				case "priced":
+					m.Priced = r.Peek() == 't'
+					return r.Word("true") || r.Word("false")
+				}
+				return false
+			})
+			list = append(list, m)
+			return ok
+		}) {
+			return false
+		}
+		sums[jsonread.Text(actor)] = append(make([]sessions.ModelEffort, 0, len(list)), list...)
+		return true
+	})
+	r.Space()
+	return sums, ok && r.I == len(b)
+}
+
+// effortDiskHas says the file has key's sums.
+func effortDiskHas(key string) bool {
+	return slices.ContainsFunc(effortDiskHeads(), func(h effortHead) bool { return h.key == key })
 }
 
 func effortDiskRead(key string) (map[string][]sessions.ModelEffort, bool) {
-	for _, e := range effortDiskEntries() {
-		if e.Key == key {
-			internEffortNames(e.Sums)
-			return e.Sums, true
+	for _, h := range effortDiskHeads() {
+		if h.key == key {
+			sums := h.read()
+			return sums, sums != nil
 		}
 	}
 	return nil, false
@@ -108,15 +281,17 @@ func internEffortNames(sums map[string][]sessions.ModelEffort) {
 // since, through a file renamed over the last.
 func effortDiskWrite(key string, cut, since time.Time, sums map[string][]sessions.ModelEffort) error {
 	saveAsks() // the asks its rows were made of first (catalogBase)
-	all := []effortDiskEntry{{Key: key, Cut: cut, Since: since, Sums: sums}}
-	for _, o := range effortDiskEntries() {
-		if o.Key != key && !o.Since.Equal(since) && len(all) < effortDiskPeriods {
-			all = append(all, o)
-		}
-	}
-	b, err := json.Marshal(all)
+	b, err := json.Marshal([]effortDiskEntry{{Key: key, Cut: cut, Since: since, Sums: sums}})
 	if err != nil {
 		return err
+	}
+	n := 1
+	for _, o := range effortDiskHeads() {
+		if o.key != key && !o.since.Equal(since) && n < effortDiskPeriods {
+			b = append(append(b[:len(b)-1], ','), o.entry...) // as it was written
+			b = append(b, ']')
+			n++
+		}
 	}
 	path := effortDiskPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -245,26 +420,26 @@ func effortCold(cut, since, until time.Time, identities map[string]sessions.Code
 // an earlier cut counted under the same key there and a pairing of the
 // chunks of the days between, written under key; or false.
 func effortAdvance(d heatDiskRef, cut, since, until time.Time, identities map[string]sessions.CodexIdentity, sets [3][]*rowChunk, key string) (map[string][]sessions.ModelEffort, bool) {
-	var e effortDiskEntry
-	for _, o := range effortDiskEntries() {
-		if o.Since.Equal(since) {
-			e = o
-			break
-		}
-	}
-	if e.Cut.IsZero() || !e.Cut.Before(cut) {
+	heads := effortDiskHeads()
+	n := slices.IndexFunc(heads, func(h effortHead) bool { return h.since.Equal(since) })
+	if n < 0 || heads[n].cut.IsZero() || !heads[n].cut.Before(cut) {
 		return nil, false
 	}
-	at := e.Cut.In(cut.Location())
+	e := heads[n]
+	at := e.cut.In(cut.Location())
 	recent, k, ok := settledAt(d, at, since, Filter{}, identities, sets)
-	if !ok || fmt.Sprintf("%x", sha256.Sum256([]byte("effort-v1\x00"+k))) != e.Key {
+	if !ok || fmt.Sprintf("%x", sha256.Sum256([]byte("effort-v1\x00"+k))) != e.key {
+		return nil, false
+	}
+	before := e.read()
+	if before == nil {
 		return nil, false
 	}
 	if effortPairing != nil {
 		effortPairing(chunksIn(recent))
 	}
 	part := effortSums{}
-	for actor, values := range e.Sums {
+	for actor, values := range before {
 		for _, v := range values {
 			part.addValue(actor, v)
 		}
