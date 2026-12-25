@@ -63,6 +63,11 @@ func holdArchive(t *testing.T) (p *heldPutter, release func()) {
 // the bodies waiting holds a file open.
 func TestArchiveKeepsABurst(t *testing.T) {
 	fresh(t)
+	// its own temporary folder: the user's holds what other runs left there
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
 	refusal := `{"type":"error","error":{"type":"invalid_request_error","message":"` + strings.Repeat("no ", 20) + `"}}`
 	serveOn(t, "fake", "k", []string{"m1"}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
