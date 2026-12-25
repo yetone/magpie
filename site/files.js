@@ -35,6 +35,38 @@ export function githubFile(repo, tag, name) {
   return `https://github.com/${repo}/releases/download/${tag}/${name}`;
 }
 
+// singleByteRange reports whether raw is a single syntactically valid RFC 9110
+// byte range. R2 ignores multi-range, inverted, and malformed Range headers and
+// returns the whole file with obj.range still populated, which would otherwise
+// answer 206 with the full file instead of 200.
+function singleByteRange(raw) {
+  if (!raw) return false;
+  const m = raw.trim().match(/^bytes=(\d*)-(\d*)$/i);
+  if (!m || (!m[1] && !m[2])) return false;
+  if (m[1] && m[2]) {
+    const start = Number(m[1]), end = Number(m[2]);
+    return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end;
+  }
+  return Number.isSafeInteger(Number(m[1] || m[2]));
+}
+
+// ifRangeMatches checks If-Range against obj per RFC 9110 §13.1.5: strong ETag
+// match (weak W/ tags never match), or exact Last-Modified HTTP-date match.
+// R2 does not evaluate If-Range, so a stale resume would otherwise get 206.
+function ifRangeMatches(raw, obj) {
+  const v = raw.trim();
+  if (!v || !obj) return false;
+  if (v.startsWith('"')) return !!obj.httpEtag && !obj.httpEtag.startsWith("W/") && v === obj.httpEtag;
+  if (v.startsWith("W/")) return false;
+  return obj.uploaded instanceof Date && v === obj.uploaded.toUTCString();
+}
+
+function hexToBase64(hex) {
+  let bin = "";
+  for (let i = 0; i < hex.length; i += 2) bin += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+  return btoa(bin);
+}
+
 // serve answers GET and HEAD for /files/<tag>/<name> from R2, a Range
 // included, and sends anything R2 can't give to GitHub.
 export async function serve(req, env, repo, tag, name) {
@@ -43,8 +75,27 @@ export async function serve(req, env, repo, tag, name) {
   if (!env.RELEASES) return toGitHub();
   const key = `${tag}/${name}`;
   let obj = null;
+  let wantRange = req.method === "GET" && singleByteRange(req.headers.get("Range"));
+  const ifRange = wantRange ? req.headers.get("If-Range") : null;
   try {
-    obj = req.method === "HEAD" ? await env.RELEASES.head(key) : await env.RELEASES.get(key, { range: req.headers, onlyIf: req.headers });
+    if (req.method === "HEAD") {
+      obj = await env.RELEASES.head(key);
+    } else {
+      if (ifRange) {
+        const meta = await env.RELEASES.head(key);
+        if (!meta) return toGitHub();
+        if (!ifRangeMatches(ifRange, meta)) wantRange = false;
+      }
+      const range = wantRange ? new Headers({ Range: req.headers.get("Range").trim().replace(/^bytes=/i, "bytes=") }) : undefined;
+      obj = await env.RELEASES.get(key, range ? { range, onlyIf: req.headers } : { onlyIf: req.headers });
+      if (obj && ifRange && wantRange && !ifRangeMatches(ifRange, obj)) {
+        if ("body" in obj && obj.body) {
+          try { await obj.body.cancel(); } catch {}
+        }
+        wantRange = false;
+        obj = await env.RELEASES.get(key, { onlyIf: req.headers });
+      }
+    }
   } catch (e) {
     // a Range R2 refuses, or R2 failing: GitHub answers it its own way
     console.log("r2 get", key, String(e));
@@ -54,16 +105,19 @@ export async function serve(req, env, repo, tag, name) {
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set("ETag", obj.httpEtag);
+  if (obj.uploaded instanceof Date) headers.set("Last-Modified", obj.uploaded.toUTCString());
+  const sha256 = obj.customMetadata && obj.customMetadata.sha256;
+  if (sha256 && /^[0-9a-f]{64}$/i.test(sha256)) headers.set("Repr-Digest", `sha-256=:${hexToBase64(sha256)}:`);
   headers.set("Accept-Ranges", "bytes");
-  // a tag's file never changes
-  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  // a tag's file never changes; no-transform keeps proxies from altering binary bytes
+  headers.set("Cache-Control", "public, max-age=31536000, immutable, no-transform");
   if (req.method === "HEAD") {
     headers.set("Content-Length", String(obj.size));
     return new Response(null, { status: 200, headers });
   }
   // onlyIf not met: the object comes without its body
   if (!("body" in obj) || !obj.body) return new Response(null, { status: req.headers.has("If-None-Match") ? 304 : 412, headers });
-  if (req.headers.has("Range") && obj.range) {
+  if (wantRange && obj.range) {
     // R2 hands back every key of its range, the ones not asked for as
     // undefined (a suffix range has offset and length undefined, an
     // offset range has suffix undefined), so a key's being there says
@@ -113,7 +167,8 @@ export function onR2(rel, have, repo, site) {
   const assets = {};
   for (const [name, a] of Object.entries(rel.assets)) {
     const github = githubFile(repo, tag, name);
-    const there = have && a.sha256 && have[name] === a.sha256;
+    const sum = a.sha256 ? a.sha256.toLowerCase() : "";
+    const there = !!(have && sum && (have[name] || "").toLowerCase() === sum);
     assets[name] = there ? { ...a, url: `${site}/files/${tag}/${encodeURIComponent(name)}`, github } : { ...a, github };
   }
   return { ...rel, assets };
@@ -138,7 +193,7 @@ export async function mirror(env, rels, open, now = Date.now, attest = null) {
     const have = await held(env, tag);
     if (!have) continue;
     for (const [name, a] of Object.entries(rel.assets)) {
-      if (!a.sha256 || have[name] === a.sha256) continue;
+      if (!a.sha256 || (have[name] || "").toLowerCase() === a.sha256.toLowerCase()) continue;
       if (now() > until) return done;
       if (await copy(env, tag, name, a, open)) done.copied.push(`${tag}/${name}`);
       else done.failed.push(`${tag}/${name}`);
@@ -224,19 +279,22 @@ async function copy(env, tag, name, a, open) {
     console.log("r2 copy: github", tag, name, res && res.status);
     return false;
   }
-  // R2 takes a stream of a known length: GitHub's own, or the feed's size
-  const length = Number(res.headers.get("Content-Length")) || a.size || 0;
+  // R2 takes a stream of a known length: GitHub's own (only when not
+  // content-encoded, since fetch decompresses the stream), or the feed's size
+  const rawLen = res.headers.get("Content-Encoding") ? 0 : Number(res.headers.get("Content-Length"));
+  const length = rawLen > 0 ? rawLen : a.size || 0;
   let body = res.body;
   if (length > 0 && typeof FixedLengthStream === "function") {
     const fixed = new FixedLengthStream(length);
     res.body.pipeTo(fixed.writable).catch(() => {});
     body = fixed.readable;
   }
+  const sum = a.sha256.toLowerCase();
   try {
     await env.RELEASES.put(`${tag}/${name}`, body, {
-      sha256: a.sha256,
+      sha256: sum,
       httpMetadata: { contentType: "application/octet-stream", contentDisposition: `attachment; filename="${name}"` },
-      customMetadata: { sha256: a.sha256 },
+      customMetadata: { sha256: sum },
     });
     return true;
   } catch (e) {

@@ -327,6 +327,7 @@ test("download: a platform's link goes to that asset of the latest release", asy
   const res = await ask("/download/linux");
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("Location"), "https://dl/x");
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
   assert.equal((await ask("/download/nothing-like-it")).status, 404);
 });
 
@@ -972,6 +973,7 @@ test("r2: the feed and /download name the site's /files for a file R2 holds, wit
   const dl = await ask("/download/linux", env);
   assert.equal(dl.status, 302);
   assert.equal(dl.headers.get("Location"), "https://usemagpie.ai/files/v0.1.3/magpie-linux-amd64");
+  assert.equal(dl.headers.get("Cache-Control"), "no-store");
   const file = await ask("/files/v0.1.3/magpie-linux-amd64", env);
   assert.equal(file.status, 200);
   assert.equal(await file.text(), "bytes");

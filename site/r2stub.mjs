@@ -17,6 +17,7 @@ export function bucket() {
       return {
         key,
         size: o.bytes.length,
+        uploaded: o.uploaded,
         httpEtag: `"${o.sha256.slice(0, 8)}"`,
         customMetadata: o.customMetadata,
         writeHttpMetadata(h) {
@@ -40,7 +41,11 @@ export function bucket() {
       const rh = opts.range instanceof Headers ? opts.range.get("Range") : null;
       if (!rh) return b.view(key, o, new Blob([o.bytes]).stream(), undefined);
       const m = rh.match(/^bytes=(\d*)-(\d*)$/);
-      if (!m || (m[1] === "" && m[2] === "")) throw new Error("bad range");
+      // Match live R2: multi-range, malformed, or inverted ranges return the
+      // whole object with range still populated.
+      if (!m || (m[1] === "" && m[2] === "") || (m[1] !== "" && m[2] !== "" && +m[1] > +m[2])) {
+        return b.view(key, o, new Blob([o.bytes]).stream(), { offset: 0, length: o.bytes.length, suffix: undefined });
+      }
       let range, start, end;
       if (m[1] === "") {
         range = { offset: undefined, length: undefined, suffix: +m[2] };
@@ -60,7 +65,7 @@ export function bucket() {
       const bytes = new Uint8Array(await new Response(body).arrayBuffer());
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       if (opts.sha256 && opts.sha256 !== sha256) throw new Error(`put: The SHA-256 checksum you specified did not match what we received`);
-      objs.set(key, { bytes, sha256, httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {} });
+      objs.set(key, { bytes, sha256, uploaded: new Date(Date.UTC(2026, 11, 25, 0, 0, 0)), httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {} });
       return b.view(key, objs.get(key));
     },
     async list(opts = {}) {

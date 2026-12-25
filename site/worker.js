@@ -264,7 +264,7 @@ export default {
       const asset = rel && rel.assets && rel.assets[SHORT[want] || want];
       if (!asset) return new Response(ch && !got ? `the ${ch} version isn't known yet\n` : "not found\n", { status: ch && !got ? 503 : 404, headers: NO_STORE });
       if (req.method === "GET") ctx.waitUntil(capture("magpie site download", { link: ch ? ch + "/" + want : want, file: SHORT[want] || want, client: client(req), country: country(req) }));
-      return Response.redirect(asset.url, 302);
+      return new Response(null, { status: 302, headers: { Location: asset.url, ...NO_STORE } });
     }
     // crawlers and old browsers ask for /favicon.ico whatever the page links
     if (url.pathname === "/favicon.ico") return Response.redirect(new URL("/favicon.png", url).toString(), 301);
