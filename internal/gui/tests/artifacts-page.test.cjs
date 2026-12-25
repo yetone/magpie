@@ -78,6 +78,7 @@ function serve(lang, web, got, list, off, artifactWebBase) {
       if ("on" in b) { got.lanOps.push(b); got.lan = { on: b.on, urls: b.on ? got.lanURLs : null, asks: true }; }
       return json(got.lan);
     }
+    if (url.pathname === "/api/artifacts/import") return json({ artifact: { ...artifacts[0], id: "imported", title: "Copy" }, codeStayed: req.postDataJSON().url.endsWith("code") });
     if (url.pathname === "/api/artifacts/owner-link") { got.owned.push(req.postDataJSON().id); return json({ url: LINK + "#owner=c0de" }); }
     if (url.pathname === "/api/artifacts/unshare") { got.unshared.push(req.postDataJSON().id); return json({ unshared: true }); }
     if (url.pathname === "/api/artifacts/share-access") {
@@ -201,6 +202,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await middle("Storage & data", pick("Storage & data"));
       await middle("Import", () => page.locator("#view-artifacts button", { hasText: "Import shared URL" }).click());
       assert.deepEqual(errors, [], `${width}px`);
+      await context.close();
+    }
+  });
+
+  test(`${engine}: an import says when the page's server code stayed with its author`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const [lang, w] of Object.entries({
+      en: ["Import shared URL", "Imported artifact Copy", ". Its server code stays with its author."],
+      zh: ["导入分享链接", "已导入 Artifact：Copy", "。它的服务端代码留在作者那里，没有一起导入。"],
+    })) {
+      const { context, page, errors } = await openPage(browser, { lang, web: false, width: 980, items: artifacts });
+      for (const [url, said] of [["https://share.example.com/a/page", w[1]], ["https://share.example.com/a/code", w[1] + w[2]]]) {
+        await page.locator("#view-artifacts button", { hasText: w[0] }).click();
+        const dlg = page.locator("dialog.art-dialog[open]");
+        await dlg.locator("input").fill(url);
+        await page.keyboard.press("Enter");
+        await dlg.waitFor({ state: "detached" });
+        await page.waitForFunction((said) => document.querySelector("#status").textContent === said, said);
+      }
+      assert.deepEqual(errors, [], lang);
       await context.close();
     }
   });

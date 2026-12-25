@@ -1741,7 +1741,11 @@ func artifactShare(ctx context.Context, c *artifactCaller, a artifactArgs) (stri
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Imported %q locally: %s\nid: %s, version %d.", art.Title, c.link(art.ID, 0), art.ID, art.Latest().N), nil
+		said := fmt.Sprintf("Imported %q locally: %s\nid: %s, version %d.", art.Title, c.link(art.ID, 0), art.ID, art.Latest().N)
+		if artifact.CodeStayed(art.Latest()) {
+			said += " " + artifact.CodeStays
+		}
+		return said, nil
 	}
 	art, n, err := artifactNamed(a)
 	if err != nil {

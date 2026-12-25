@@ -452,6 +452,26 @@ test("shares: OpenGraph preview SVG card and Remix portable bundle endpoint", as
   assert.equal(okWithTok.status, 200);
 });
 
+test("shares: a page is served, and bundled, without its server code", async () => {
+  const s = setup();
+  const code = "export default 1";
+  const files = (...names) => [["index.html", PAGE], ["app.js", "1"], ...names.map((n) => [n, code])];
+  for (const [caps, up, own, entries] of [
+    [{ endpoints: { paths: {} }, server: {} }, ["_Endpoints.js", "server/endpoints.js", "server.js"], [], { endpoints: "_Endpoints.js", server: "server.js" }],
+    [{ endpoints: { entry: "./run//go.js", paths: {} }, db: {} }, ["run/go.js", "_server.js"], ["run/a.js", "server.js"], { endpoints: "run/go.js", db: undefined }],
+    [{ server: {} }, [], ["endpoints.js", "api/endpoints.js"], { server: undefined }],
+  ]) {
+    const got = await share(s, files(...up, ...own), { title: "Q3", capabilities: caps });
+    const file = async (n) => (await content(req("GET", `/${got.id}/1/${n}`, { host: CONTENT }), s.env)).status;
+    for (const n of up) assert.equal(await file(n), 404, n);
+    for (const n of ["", "app.js", ...own]) assert.equal(await file(n), 200, n);
+    const b = await (await api(req("GET", `/api/shares/${got.id}/bundle`), s.env, s.ctx)).json();
+    assert.deepEqual(b.files.map((f) => f.path).sort(), files(...own).map(([p]) => p).sort());
+    // the copy still says which file ran, one that isn't there
+    for (const [c, entry] of Object.entries(entries)) assert.equal(b.capabilities[c].entry, entry, c);
+  }
+});
+
 test("shares: a bundle's files come back as they went up, whatever their size", async () => {
   const s = setup();
   const big = Buffer.alloc(3 * 393216 + 1000);

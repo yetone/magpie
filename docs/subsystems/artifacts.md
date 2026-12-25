@@ -1487,6 +1487,16 @@ usemagpie.ai only; the user can also share a page
 opens for anyone with its link on magpieusercontent.com ([internal/artifact/share.go](../../internal/artifact/share.go),
 [site/shares.js](../../site/shares.js)).
 
+A page's server code, an endpoint's handler or a server's reducers, stays on
+the computer ([internal/artifact/servercode.go](../../internal/artifact/servercode.go)).
+magpie leaves it out of what it sends, and sends the capability naming the
+file as its `entry`: an entry that isn't in a copy is how an import knows
+(`CodeStayed`). The site serves no such file and leaves it out of the bundle
+([site/servercode.js](../../site/servercode.js); `TestServerCodeIsTheSites`
+fails when the two name different files). A page that declares neither
+capability may have an `endpoints.js` of its own; a name that starts with
+`_` never is the page's.
+
 The site:
 
 - Shared pages are strangers' pages, so they are on a domain that holds
@@ -2084,7 +2094,9 @@ so in one line, there only.
     /api/artifacts/import`, `magpie artifacts import`, and `share_artifact`
     `action: "import"`). The page is a stranger's, so it keeps only
     `SharedCaps`, whatever the site says it declares: no `files`, `mcp`,
-    `sample`, `call` or `desktop`.
+    `sample`, `call` or `desktop`. Its server code isn't in the bundle; an
+    import of a page that had some says that it stays with its author
+    (`CodeStayed`).
   - `GetShareAccess`, `SetShareAccess`, and `CreateShareInviteLink` expose
     ACL & one-time invite link management via `POST /api/artifacts/share-access`,
     `magpie artifacts share-access`, and `share_artifact`.
@@ -2175,8 +2187,9 @@ so in one line, there only.
     judged again. An `env.json` that can't be read fails the call.
     A page's own publish can't add, change or remove any file the endpoints
     may run (`endpointHandlers`: `entry`, then the usual names), declared or
-    not: it would read `ctx.env` through it (`pageMayWrite`, `ErrAgentsFile`,
-    `not_granted`). An agent's publish can.
+    not: it would read `ctx.env` through it. Nor its server's reducers
+    (`mayRun`, `pageMayWrite`, `ErrAgentsFile`, `not_granted`). An agent's
+    publish can.
   - `server` supports `baseSeq` Operational Transformation for concurrent text
     splices (local + Cloudflare ShareLive), plus `server.lazy`, `server.digest`,
     `server.capture`, and `server.follow`. Shared `rt/endpoints` adds query
@@ -2336,7 +2349,7 @@ so in one line, there only.
       last run is kept in `endpoint_schedules_last.json`, apart from the
       50-entry log, and written down before it runs; one whose last run can't
       be read or written waits. `ImportShared` drops a shared page's
-      `schedules`, so a stranger's code never runs with its page unopened;
+      `schedules`: nothing of a stranger's page runs with it unopened;
       `motion` starter studio (no starter puts a db value into HTML); `embed.picture()` lazy inert previews + full
       `embed.render()` handle (`takes`, `chip`, `zooms`, `onKey`, `over_cap`,
       `render_artifact` target, input propagation); `ui.comment` `set({avoid})`;

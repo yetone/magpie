@@ -383,7 +383,7 @@ func artifactRoutes(mux *http.ServeMux) {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, map[string]any{"artifact": oneArtifactJSON(a, func(id string) string { return id })})
+		writeJSON(rw, map[string]any{"artifact": oneArtifactJSON(a, func(id string) string { return id }), "codeStayed": artifact.CodeStayed(a.Latest())})
 	})
 	mux.HandleFunc("POST /api/artifacts/share-site", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {

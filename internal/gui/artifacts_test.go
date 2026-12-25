@@ -210,6 +210,35 @@ func TestArtifactsShareAPI(t *testing.T) {
 	}
 }
 
+// An import says whether the page's server code stayed with its author.
+func TestArtifactsImport(t *testing.T) {
+	dir := t.TempDir()
+	was := artifact.Dir
+	artifact.Dir = func() string { return dir }
+	t.Cleanup(func() { artifact.CloseDBs(); artifact.Dir = was })
+	caps := map[string]any{"db": map[string]any{}}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"title": "Report", "version": 1, "capabilities": caps,
+			"files": []map[string]string{{"path": artifact.Page, "contentBase64": "PHA+b25l"}}})
+	}))
+	t.Cleanup(site.Close)
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	for _, stayed := range []bool{false, true} {
+		if stayed {
+			caps["server"] = map[string]any{"entry": "_server.js"}
+		}
+		rw := httptest.NewRecorder()
+		srv.ServeHTTP(rw, httptest.NewRequest("POST", "/api/artifacts/import", strings.NewReader(`{"url":"`+site.URL+`/a/abcdefghijklmnop"}`)))
+		var got struct {
+			Artifact   artifactJSON
+			CodeStayed *bool
+		}
+		if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &got) != nil || got.Artifact.Title != "Report" || got.CodeStayed == nil || *got.CodeStayed != stayed {
+			t.Errorf("its code stayed %v: %d %s", stayed, rw.Code, rw.Body)
+		}
+	}
+}
+
 // A page is shared on the local network from the list, and stopped there:
 // the list says so, and only a click in magpie's own window asks for it.
 func TestArtifactsLAN(t *testing.T) {

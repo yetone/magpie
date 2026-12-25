@@ -98,6 +98,9 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 			return err
 		}
 		fmt.Fprintf(w, "✓ imported %s\n%s\n", a.Title, artifactLink(a.ID, 0))
+		if artifact.CodeStayed(a.Latest()) {
+			fmt.Fprintln(w, artifact.CodeStays)
+		}
 		return nil
 	case "share-site":
 		if len(args) == 1 {

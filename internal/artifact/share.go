@@ -737,6 +737,7 @@ func relativeLibsPrefix(filePath string) string {
 // shareBody is version v of a as site/shares.js reads it: a meta part,
 // then part i holding files[i], the page first. invite asks for comments on
 // the link; without it the site leaves them as they are.
+// The page's server code isn't in it (serverCode).
 // Supporting .jsx/.tsx/.ts files are pre-transpiled to JS, and any bundled
 // /a/_libs/<name> offline libraries referenced by the page (plus transitive
 // font/CSS references) are packaged under _libs/<name> with rewritten relative
@@ -746,7 +747,17 @@ func shareBody(ctx context.Context, a *Artifact, v *Version, invite bool) ([]byt
 		return nil, "", fmt.Errorf("%s is %.1f MB with its files; a shared page holds %d MB at most", a.Title, float64(v.Size)/(1<<20), MaxShared>>20)
 	}
 	rt := SharedRuntime(v)
-	origNames := append([]string{Page}, v.Files...)
+	// what runs for the page on this computer stays on it
+	var left []string
+	origNames := []string{Page}
+	for _, name := range v.Files {
+		if serverCode(v.Capabilities, name) {
+			left = append(left, name)
+		} else {
+			origNames = append(origNames, name)
+		}
+	}
+	nameLeft(rt.Caps, left)
 	names := make([]string, 0, len(origNames))
 	bodies := make([][]byte, 0, len(origNames))
 	seenFiles := make(map[string]bool, len(origNames))
@@ -1180,6 +1191,7 @@ func RevokeShareInviteLink(ctx context.Context, id, linkID string) error {
 
 // ImportShared fetches a shared artifact bundle (from usemagpie.ai or a
 // self-hosted share URL) and imports it as a fresh local artifact (Remix).
+// Its server code isn't in the bundle: CodeStayed says whether it had some.
 func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Artifact, error) {
 	u, err := url.Parse(strings.TrimSpace(shareURL))
 	if err == nil && u.Scheme == "http" && u.Host != "" && !shareReachable(u) {

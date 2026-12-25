@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/artifact"
 )
 
 func TestPhase6MCPArtifactTypesAndShareActions(t *testing.T) {
@@ -28,13 +30,15 @@ func TestPhase6MCPArtifactTypesAndShareActions(t *testing.T) {
 	}
 
 	// share_artifact action: "import" imports a shared bundle locally.
+	caps := map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/shares/abcdefghijklmnop/bundle" {
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"id":          "abcdefghijklmnop",
-				"title":       "Imported Chart",
-				"description": "Shared copy",
-				"version":     1,
+				"capabilities": caps,
+				"id":           "abcdefghijklmnop",
+				"title":        "Imported Chart",
+				"description":  "Shared copy",
+				"version":      1,
 				"files": []map[string]any{
 					{"path": "index.html", "contentBase64": base64.StdEncoding.EncodeToString([]byte("<!doctype html><title>Imported Chart</title><p>ok</p>"))},
 				},
@@ -49,7 +53,13 @@ func TestPhase6MCPArtifactTypesAndShareActions(t *testing.T) {
 		"action": "import",
 		"url":    srv.URL + "/a/abcdefghijklmnop",
 	})
-	if isErr || !strings.Contains(imp, "Imported \"Imported Chart\" locally") {
+	if isErr || !strings.Contains(imp, "Imported \"Imported Chart\" locally") || strings.Contains(imp, artifact.CodeStays) {
 		t.Fatalf("share_artifact(import) failed: err=%v out=%s", isErr, imp)
+	}
+	// one whose endpoints run code the copy hasn't
+	caps["endpoints"] = map[string]any{"entry": "_endpoints.js", "paths": map[string]any{"/x": map[string]any{"get": map[string]any{}}}}
+	imp, isErr = artifactsCall(t, h, artifactShareTool, map[string]any{"action": "import", "url": srv.URL + "/a/abcdefghijklmnop"})
+	if isErr || !strings.Contains(imp, artifact.CodeStays) {
+		t.Fatalf("imported without its server code: err=%v out=%s", isErr, imp)
 	}
 }

@@ -761,19 +761,18 @@ func PublishPage(p Publish) (*Artifact, error) {
 	return a, nil
 }
 
-// pageMayWrite refuses, in a page's own publish, the files an endpoint may
-// run: that code is given the artifact's secrets (ctx.env), so a page that
-// could write it would read them, and so would whatever got into the page.
-// They are refused whether or not endpoints is declared yet, or a page could
-// leave one for the day an agent declares it.
+// pageMayWrite refuses, in a page's own publish, the page's server code. An
+// endpoint's is given the artifact's secrets (ctx.env), so a page that could
+// write it would read them, and so would whatever got into the page: what an
+// endpoint may run is refused whether or not endpoints is declared yet, or a
+// page could leave one for the day an agent declares it. The server's
+// reducers decide what everyone with the page is shown.
 func pageMayWrite(caps Capabilities, files map[string][]byte, from map[string]string, removed map[string]bool) error {
 	names := slices.Concat(mapKeys(files), slices.Collect(maps.Keys(from)), slices.Collect(maps.Keys(removed)))
 	slices.Sort(names)
-	for _, h := range endpointHandlers(caps) {
-		for _, f := range names {
-			if strings.EqualFold(f, h) {
-				return fmt.Errorf("%w: %s is what the artifact's endpoints run, with its secrets", ErrAgentsFile, f)
-			}
+	for _, f := range names {
+		if mayRun(caps, f) {
+			return fmt.Errorf("%w: %s is the artifact's server code, which only an agent changes", ErrAgentsFile, f)
 		}
 	}
 	return nil

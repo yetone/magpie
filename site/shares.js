@@ -37,6 +37,7 @@
 import * as Live from "./live.js";
 import { madeOnce, callerOf } from "./groups.js";
 import { COMMENTS_CSS, COMMENTS_MARKUP, talk } from "./linkcomments.js";
+import { serverCode, nameLeft } from "./servercode.js";
 
 export const SITE = "https://usemagpie.ai";
 // Shared pages are strangers' pages, so they are on a domain that holds
@@ -411,7 +412,8 @@ export async function api(req, env, ctx, now = Date.now()) {
 // bundleAPI serves a portable JSON bundle of a share's files so users can
 // Remix / Copy a shared artifact back into their local Magpie. An invited
 // share's takes its token or an invite link, and spends one of the link's
-// uses, as opening the page with it does. The files go out one by one: a
+// uses, as opening the page with it does. Its server code isn't in it
+// (servercode.js). The files go out one by one: a
 // share is as large as a quarter of what a worker may hold, and base64
 // makes a third more of it.
 async function bundleAPI(req, env, now, id) {
@@ -430,12 +432,13 @@ async function bundleAPI(req, env, now, id) {
   }
   let fileList = [];
   try { fileList = JSON.parse(row.files || "[]"); } catch {}
-  const head = JSON.stringify({ id, title: row.title, description: row.description || "", version: row.version, capabilities: capsOf(row) });
+  const caps = capsOf(row), left = fileList.filter((p) => serverCode(caps, p));
+  const head = JSON.stringify({ id, title: row.title, description: row.description || "", version: row.version, capabilities: nameLeft(caps, left) });
   async function* parts() {
     yield head.slice(0, -1) + ',"files":[';
     let sep = "";
     for (const p of fileList) {
-      if (!cleanPath(p)) continue;
+      if (!cleanPath(p) || left.includes(p)) continue;
       const obj = await bucket.get(`${id}/${row.version}/${p}`);
       if (!obj) continue;
       const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
@@ -1460,6 +1463,7 @@ export function shell(cfg) {
 // in the sandbox, at /<id>/<version>/<path>. An invited share's is at
 // /<id>/<version>-<key>/<path>, the key in the session of who may see it
 // (live.js contentKey), so what the page names beside itself has it too.
+// The page's server code is no file of it here (servercode.js).
 export async function content(req, env) {
   const url = new URL(req.url);
   const m = url.pathname.match(/^\/([a-z2-7]{16})\/([1-9][0-9]{0,8})(?:-([A-Za-z0-9_-]{32}))?\/(.*)$/);
@@ -1488,10 +1492,10 @@ export async function content(req, env) {
   await schema(env.SHARES_DB);
   // a page taken down, or a version since replaced, is served no more,
   // whatever of its files is still being deleted
-  const row = await env.SHARES_DB.prepare("SELECT version, access, epoch FROM shares WHERE id = ?1").bind(id).first();
+  const row = await env.SHARES_DB.prepare("SELECT version, access, epoch, caps FROM shares WHERE id = ?1").bind(id).first();
   const invited = row?.access === "invited";
   if (!row || row.version !== +n || (invited && !(await Live.opens(env, id, row, key)))) return new Response("not found", { status: 404, headers: { "Cache-Control": "no-store" } });
-  const obj = await env.SHARES.get(`${id}/${n}/${path}`);
+  const obj = serverCode(capsOf(row), path) ? null : await env.SHARES.get(`${id}/${n}/${path}`);
   if (!obj) return new Response("not found", { status: 404 });
   return new Response(req.method === "HEAD" ? null : obj.body, {
     headers: {

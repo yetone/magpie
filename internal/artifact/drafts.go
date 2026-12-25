@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -164,18 +163,17 @@ const draftMost = 32 << 20
 
 // DraftFiles are the files of the artifact's newest version, base, that an
 // agent given a visitor's thread reads and changes: its text, the page under
-// Page, by name. What an endpoint runs isn't among them: it is given the
-// artifact's secrets, and never came from a page either (pageMayWrite).
+// Page, by name. Its server code isn't among them: an endpoint's is given the
+// artifact's secrets, and it never came from a page either (pageMayWrite).
 func DraftFiles(id string) (a *Artifact, base int, files map[string]string, err error) {
 	if a, err = Get(id); err != nil {
 		return nil, 0, nil, err
 	}
 	v := a.Latest()
-	kept := endpointHandlers(v.Capabilities)
 	files = map[string]string{}
 	left := int64(draftMost)
 	for _, name := range append([]string{Page}, v.Files...) {
-		if slices.ContainsFunc(kept, func(h string) bool { return strings.EqualFold(h, name) }) {
+		if mayRun(v.Capabilities, name) {
 			continue
 		}
 		at := name

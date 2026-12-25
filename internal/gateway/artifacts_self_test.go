@@ -428,8 +428,9 @@ func holdLimitClock(t *testing.T, l *minuteLimit) {
 
 // What an endpoint runs is given the artifact's secrets, so the page's own
 // publish can't write it, however it asks: a changed, added or removed
-// handler, or one of the names looked for before it. An agent still can, and
-// the page still saves its other files.
+// handler, or one of the names looked for before it; nor what its server
+// runs. An agent still can, and the page still saves its other files, a
+// server.js of its own too when it declares no server.
 func TestArtifactPageCantWriteItsEndpoints(t *testing.T) {
 	h := artifacts(t)
 	const handler = `export default async (req, ctx) => ({status: 200, body: {ok: true}})`
@@ -448,6 +449,9 @@ func TestArtifactPageCantWriteItsEndpoints(t *testing.T) {
 		"one before it":     {usual, "api/endpoints.js", map[string]any{"files": map[string]any{"server/endpoints.js": text}}},
 		"the entry":         {own, "lib/handler.js", map[string]any{"files": map[string]any{"lib/handler.js": text}}},
 		"before it's asked": {`{"artifact": {}}`, "a.txt", map[string]any{"files": map[string]any{"_endpoints.js": text}}},
+		"by another name":   {`{"artifact": {}}`, "a.txt", map[string]any{"files": map[string]any{"endpoints.js": text}}},
+		"the server's":      {`{"artifact": {}, "server": {}}`, "_server.js", map[string]any{"files": map[string]any{"server.js": text}}},
+		"its entry":         {`{"artifact": {}, "server": {"entry": "lib/reduce.js"}}`, "lib/reduce.js", map[string]any{"files": map[string]any{"lib/reduce.js": text}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := selfPage(t, c.caps, map[string][]byte{c.file: []byte(handler)})
@@ -485,7 +489,7 @@ func TestArtifactPageCantWriteItsEndpoints(t *testing.T) {
 	}
 
 	a := selfPage(t, usual, map[string][]byte{"_endpoints.js": []byte(handler)})
-	if code, out := pageCall(h, a.ID, "publish", map[string]any{"t": ptok(t, a.ID), "base": 1, "files": map[string]any{"data.json": map[string]any{"text": "{}"}}}); code != 200 {
+	if code, out := pageCall(h, a.ID, "publish", map[string]any{"t": ptok(t, a.ID), "base": 1, "files": map[string]any{"data.json": map[string]any{"text": "{}"}, "server.js": text}}); code != 200 {
 		t.Fatalf("the page's other files: %d %v", code, out)
 	}
 	if code, out := pageCall(h, a.ID, "publish", map[string]any{"t": ptok(t, a.ID), "base": 2, "html": "<!doctype html><p>1"}); code != 200 {

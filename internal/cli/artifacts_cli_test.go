@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -268,5 +269,29 @@ func TestArtifactsLANCommand(t *testing.T) {
 	}
 	if out, _ := run(); strings.Contains(out, "local network") {
 		t.Fatalf("still listed as shared:\n%s", out)
+	}
+}
+
+// An import says when the page's server code stayed with its author, and
+// only then.
+func TestArtifactsImportCommand(t *testing.T) {
+	artifactsSandbox(t)
+	caps := map[string]any{"db": map[string]any{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"title": "Plan", "version": 1, "capabilities": caps,
+			"files": []map[string]string{{"path": artifact.Page, "contentBase64": base64.StdEncoding.EncodeToString([]byte("<!doctype html><p>one"))}}})
+	}))
+	defer srv.Close()
+	for _, stayed := range []bool{false, true} {
+		if stayed {
+			caps["server"] = map[string]any{"entry": "_server.js"}
+		}
+		var out bytes.Buffer
+		if err := artifactsTo(&out, []string{"import", srv.URL + "/a/abcdefghijklmnop"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); !strings.Contains(got, "✓ imported Plan") || strings.Contains(got, artifact.CodeStays+"\n") != stayed {
+			t.Errorf("its code stayed %v: %q", stayed, got)
+		}
 	}
 }

@@ -233,12 +233,13 @@ func TestVisitorRunKept(t *testing.T) {
 // what an endpoint runs.
 func TestDraftFiles(t *testing.T) {
 	sandbox(t)
-	caps, err := ParseCapabilities(json.RawMessage(`{"endpoints":{"openapi":"3.1.0","entry":"run.js","paths":{"/run":{"post":{}}}}}`))
+	caps, err := ParseCapabilities(json.RawMessage(`{"endpoints":{"openapi":"3.1.0","entry":"run.js","paths":{"/run":{"post":{}}}},"server":{"entry":"reduce.js"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a, err := PublishPage(Publish{Page: []byte("<!doctype html><body><p>one"), Files: map[string][]byte{
 		"a.css": []byte("p{}"), "b.png": {0x89, 'P', 0, 1}, "run.js": []byte("export default 1"), "_Endpoints.js": []byte("export default 1"),
+		"reduce.js": []byte("export default 1"), "server.js": []byte("export default 1"),
 	}, Capabilities: caps})
 	if err != nil {
 		t.Fatal(err)
@@ -249,6 +250,17 @@ func TestDraftFiles(t *testing.T) {
 	}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, []string{"a.css", Page}) {
 		t.Errorf("given %v", got)
+	}
+	// endpoints it may declare one day would run this one
+	a, err = PublishPage(Publish{Page: []byte("<!doctype html><body><p>one"), Files: map[string][]byte{"endpoints.js": []byte("export default 1"), "server.js": []byte("1")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, files, err = DraftFiles(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, []string{Page, "server.js"}) {
+		t.Errorf("given %v of a page with no server code", got)
 	}
 }
 

@@ -695,7 +695,7 @@ function artifactsPage() {
         if (r?.artifact) {
           list.unshift(here(r.artifact));
           draw();
-          status(t("Imported artifact {name}", { name: r.artifact.title }), "ok");
+          status(t(r.codeStayed ? "Imported artifact {name}. Its server code stays with its author." : "Imported artifact {name}", { name: r.artifact.title }), "ok");
         }
       },
     });
