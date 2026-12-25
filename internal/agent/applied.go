@@ -1262,9 +1262,13 @@ func (a *Agent) reconnect(now map[string]string) (bool, error) {
 		}
 		// a main model the gateway has refused since (turned off, or left
 		// unticked in its provider's list) would connect the agent to
-		// nothing: it is connected as at first
+		// nothing: it is connected as at first. So is one on a model whose
+		// provider is away for the moment, while magpie has another for it;
+		// with none it is put back as it was, to answer when the provider is
+		// there again
 		if k == a.Fields[0].Key {
-			if ref := a.refIn(rec.Magpie[k]); isMagpie(ref) && refused(a.ListsFor(), ref) {
+			ref := a.refIn(rec.Magpie[k])
+			if isMagpie(ref) && (refused(a.ListsFor(), ref) || !served(ref) && a.noModelLeft() == nil) {
 				return false, nil
 			}
 		}

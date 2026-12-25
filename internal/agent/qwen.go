@@ -201,10 +201,12 @@ func qwenModalities(m catalog.Model) json.RawMessage {
 }
 
 // qwenEntriesAt are magpie's entries for a qwen reaching the gateway at
-// v1.
-func qwenEntriesAt(v1 string) []qwenEntry {
+// v1; pick is the wired model's wire id, "" for none. It has an entry while
+// the gateway answers for it, or magpie can't tell (sharedModelsWith):
+// Qwen Code finds its model by its entry.
+func qwenEntriesAt(v1, pick string) []qwenEntry {
 	var out []qwenEntry
-	for _, m := range sharedModels("qwen") {
+	for _, m := range sharedModelsWith("qwen", pick) {
 		// name is what /model shows, the id beside it when they differ:
 		// the model's name as every agent's list calls it, by the Provider
 		// in model names setting (magpie/<id> before, which none of the
@@ -225,6 +227,32 @@ type qwen1xModel struct {
 	DisplayName   string      `json:"displayName,omitempty"`
 	ContextWindow int         `json:"contextWindow,omitempty"`
 	Capabilities  *qwen1xCaps `json:"capabilities,omitempty"`
+	// raw is the member as the file has it, written in place of the rest
+	// (qwenStays)
+	raw json.RawMessage
+}
+
+func (m qwen1xModel) MarshalJSON() ([]byte, error) {
+	if m.raw != nil {
+		return m.raw, nil
+	}
+	type plain qwen1xModel
+	return json.Marshal(plain(m))
+}
+
+// qwenStays is the entry of the model a qwen is on among have, magpie's in
+// its file now, each naming its model at id: nil where it has none, or
+// magpie knows the model and writes the entry itself. While the model's
+// provider is off for a while, or its plugin hasn't answered, magpie has
+// nothing of it but its name (unsure), so the entry stays as it is. Written
+// without one, Qwen Code was on a model it had no entry of, and read as
+// taken off magpie in its own files.
+func qwenStays(pick, id string, have []json.RawMessage) json.RawMessage {
+	i := slices.IndexFunc(have, func(e json.RawMessage) bool { return pick != "" && gjson.GetBytes(e, id).String() == pick })
+	if i < 0 || !unsure("qwen", pick) {
+		return nil
+	}
+	return have[i]
 }
 
 // qwen1xCaps is a model's capabilities as 1.x reads them
@@ -314,7 +342,7 @@ type qwen1xProvider struct {
 func qwen1xEntriesAt(v1, key, pick string) qwen1xProvider {
 	var ms []qwen1xModel
 	seen := map[string]bool{}
-	for _, m := range sharedModels("qwen") {
+	for _, m := range sharedModelsWith("qwen", pick) {
 		if m.ID == "" || seen[m.ID] {
 			continue
 		}
@@ -601,6 +629,20 @@ func qwenModelOf(path string) (name, base string) {
 	return name, base
 }
 
+// qwenEntryAt is raw, an entry of modelProviders.openai, with its baseUrl
+// the gateway at v1: as it is when it already names that.
+func qwenEntryAt(raw json.RawMessage, v1 string) (json.RawMessage, error) {
+	if gjson.GetBytes(raw, "baseUrl").String() == v1 {
+		return raw, nil
+	}
+	e := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return nil, err
+	}
+	e["baseUrl"], _ = json.Marshal(v1)
+	return json.Marshal(e)
+}
+
 // qwenPrune takes a parent key out once the last thing in it is gone: the
 // "env": {} or "modelProviders": {} that emptying magpie's writes would
 // leave was never the user's.
@@ -643,7 +685,7 @@ func qwenIn(at place) *Agent {
 func qwenOn(at place, dir, path string) *Agent {
 	stash, unstash, forget, stashShared := at.stash, at.unstash, at.forget, at.stashShared
 	file := at.real(path) // what the stash's keys name it by
-	entries := func() []qwenEntry { return qwenEntriesAt(at.v1()) }
+	entries := func(pick string) []qwenEntry { return qwenEntriesAt(at.v1(), pick) }
 	key1x := func() string { return agentKeyAt("qwen", at.gw()) }
 	entries1x := func(pick string) qwen1xProvider { return qwen1xEntriesAt(at.v1(), key1x(), pick) }
 	ours1x := func() *qwen1xCustom { return qwen1xOurs(path, key1x(), at.v1()) }
@@ -756,7 +798,7 @@ func qwenOn(at place, dir, path string) *Agent {
 	// setProviders writes modelProviders.openai with the user's own and,
 	// when with, magpie's after them; none left takes the array out. A
 	// with=false when none were magpie's changes nothing.
-	setProviders := func(with bool) error {
+	setProviders := func(with bool, pick string) error {
 		if err := setPct(with); err != nil {
 			return err
 		}
@@ -778,9 +820,19 @@ func qwenOn(at place, dir, path string) *Agent {
 			if err := setAuth(true); err != nil {
 				return err
 			}
-			es := entries()
+			es := entries(pick)
 			qwenEntriesKept(at, path, es, ours)
+			stays := qwenStays(pick, "id", ours)
 			for _, e := range es {
+				if e.ID == pick && stays != nil {
+					// the gateway's address is as it is now
+					raw, err := qwenEntryAt(stays, e.BaseURL)
+					if err != nil {
+						return err
+					}
+					ms = append(ms, raw)
+					continue
+				}
 				ms = append(ms, e)
 			}
 		} else if !had {
@@ -830,8 +882,19 @@ func qwenOn(at place, dir, path string) *Agent {
 			if err := setAuth(true); err != nil {
 				return err
 			}
-			mp := entries1x(pick)
-			qwen1xKept(at, path, mp.Models, gjson.GetBytes(ours, "models"))
+			mp, have := entries1x(pick), gjson.GetBytes(ours, "models")
+			qwen1xKept(at, path, mp.Models, have)
+			var was []json.RawMessage
+			for _, m := range have.Array() {
+				was = append(was, json.RawMessage(m.Raw))
+			}
+			if stays := qwenStays(pick, "model", was); stays != nil {
+				for i := range mp.Models {
+					if mp.Models[i].Model == pick {
+						mp.Models[i].raw = stays
+					}
+				}
+			}
 			e, err := json.Marshal(mp)
 			if err != nil {
 				return err
@@ -1069,12 +1132,16 @@ func qwenOn(at place, dir, path string) *Agent {
 				}
 				return dropLegacy()
 			}
-			for _, c := range qwenCustoms(path) {
-				if c.ours {
-					return setProviders(true)
-				}
+			cs := qwenCustoms(path)
+			if !slices.ContainsFunc(cs, func(c qwenCustom) bool { return c.ours }) {
+				return nil
 			}
-			return nil
+			pick := ""
+			name, base := qwenModelOf(path)
+			if c := qwenFind(cs, name, base); c != nil && c.ours {
+				pick = c.id
+			}
+			return setProviders(true, pick)
 		},
 		Notice: func() string {
 			if Running(`(^|/)qwen( |$)`) {
@@ -1150,7 +1217,7 @@ func qwenOn(at place, dir, path string) *Agent {
 						}
 						stash(kv)
 					}
-					if err := setProviders(true); err != nil {
+					if err := setProviders(true, ref); err != nil {
 						return err
 					}
 					return put(ref, at.v1())
@@ -1173,7 +1240,7 @@ func qwenOn(at place, dir, path string) *Agent {
 				if err := put(v, base); err != nil {
 					return err
 				}
-				return setProviders(false)
+				return setProviders(false, "")
 			},
 			Options: func(cur map[string]string) []Option {
 				return withVia(qwenOwnOptions(path, key1x(), at.v1(), cur["model"]), "qwen", magpieID+"/")

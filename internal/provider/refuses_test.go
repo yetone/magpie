@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -102,6 +103,15 @@ func refusesLoads(t *testing.T, of plugin.Loaded) {
 // is known to refuse: an agent on it keeps its entry, and isn't told that
 // magpie can't serve it any more.
 func TestRefusesNothingItCantTell(t *testing.T) {
+	// what magpie has no trace of is not known to be the user's either
+	// (Has): a plugin never listed, or whose list is lost
+	unseen := map[string][]string{
+		"plugins never listed":                                          {"acme/a"},
+		"the plugin serves nothing, not asked since":                    {"acme/a"},
+		"the plugin didn't load":                                        {"acme/a"},
+		"half a plugin-providers.json":                                  {"acme/a"},
+		"a provider of a name no plugin had, the plugins not asked yet": {"new/a"},
+	}
 	for name, c := range map[string]struct {
 		refs []string
 		do   func(t *testing.T, home string)
@@ -227,8 +237,39 @@ func TestRefusesNothingItCantTell(t *testing.T) {
 				if Refuses("droid", ref) {
 					t.Errorf("%s: known to be refused", ref)
 				}
+				if has, want := Has(ref), !slices.Contains(unseen[name], ref); has != want {
+					t.Errorf("%s: one of the user's %v, want %v", ref, has, want)
+				}
 			}
 		})
+	}
+}
+
+// Whether a value is one of the user's in magpie is the same with its
+// provider on and with it away: the models it offers, and one it doesn't
+// list (typed in the agent), are; what an agent has of its own by a name no
+// provider of magpie's has isn't, though a plugin not heard from yet might.
+func TestHasSameWithItsProviderAway(t *testing.T) {
+	refusesHome(t)
+	for _, away := range []bool{false, true} {
+		if away {
+			if err := SetOffFor("oc", time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ForgetAccounts()
+		if _, _, ok := Resolve("oc/glm-5"); ok == away {
+			t.Fatalf("away %v: oc/glm-5 served %v", away, ok)
+		}
+		for id, want := range map[string]bool{
+			"oc/glm-5": true, "oc/glm-5[1m]": true, "oc/typed": true, "group/own": true,
+			"z-ai/glm-5": false, "anthropic/claude-sonnet-4-6": false, "openrouter/x": false,
+			"group/none": false, "oc": false, "": false,
+		} {
+			if Has(id) != want {
+				t.Errorf("away %v: %q one of the user's %v, want %v", away, id, !want, want)
+			}
+		}
 	}
 }
 
@@ -288,6 +329,9 @@ func TestRefusesWhatTheUserTookAway(t *testing.T) {
 				}
 				if !Refuses("droid", ref) {
 					t.Errorf("%s: not known to be refused", ref)
+				}
+				if _, _, ok := Resolve(ref); !ok && Has(ref) {
+					t.Errorf("%s: still one of the user's", ref)
 				}
 			}
 		})

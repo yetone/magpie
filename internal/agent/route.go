@@ -233,7 +233,12 @@ func listLabels(agent string) map[string]string {
 	return out
 }
 
-// isMagpie reports whether a model value is a catalog reference.
+// isMagpie reports whether a model value is a catalog reference: a model
+// or group the user has in magpie, one whose provider is away for the
+// moment among them (provider.Has). An agent on one of those is on magpie
+// still, and what is asked with this (Wired, Drift, setting it again at
+// another port, Disconnect) goes on taking it so; served says whether a
+// request would be taken now.
 func isMagpie(v string) bool {
 	if pid, _, ok := strings.Cut(v, "/"); ok && dryProviders[pid] {
 		return true
@@ -242,8 +247,7 @@ func isMagpie(v string) bool {
 		return false
 	}
 	return magpieRefs.get(v, func() bool {
-		_, _, ok := provider.Resolve(v)
-		return ok
+		return provider.Has(v)
 	})
 }
 
@@ -415,8 +419,7 @@ func unlisted(agent, ref string) []catalog.Model {
 // refused reports whether the gateway is known to refuse agent the model
 // ref: never while magpie can't tell (provider.Refuses). isMagpie doesn't
 // say: it takes a model the user turned off or left unticked in its
-// provider's list, which the gateway refuses, and none of a provider that
-// isn't there right now.
+// provider's list, which the gateway refuses.
 func refused(agent, ref string) bool {
 	if pid, _, ok := strings.Cut(ref, "/"); ok && dryProviders[pid] {
 		return false
