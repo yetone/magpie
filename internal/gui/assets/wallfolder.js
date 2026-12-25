@@ -366,7 +366,13 @@ window.wallpaperFolderSheet = function (folder) {
   };
   addEventListener("keydown", back, true);
 
-  ed.append(head, where, about, tools, grid, none, err, bar);
+  // the folder and the tools hold still, and what went wrong is seen
+  // wherever the pictures are scrolled to
+  const top = el("div", "wf-top"), body = el("div", "ebody");
+  top.append(where, about, tools);
+  body.append(grid, none);
+  ed.append(head, top, body, err, bar);
+  ed.classList.add("framed");
   draw();
   confirmAsk = ed;
   openModal(ed);

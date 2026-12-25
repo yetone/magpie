@@ -4301,12 +4301,11 @@ body:not(.web) #gatewayKeys .acc .rename { flex-shrink: .0001; max-width: max(30
 #wallpaperRow .wall-dir { overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .wall-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; max-width: 100%; }
 /* how much of the picture shows (wallShow), at rest under Increase contrast */
-.wall-pick .wall-show { width: 138px; max-width: 100%; flex: none; }
+.wall-pick .wall-show { width: 138px; max-width: calc(100% - 42px); margin-left: 42px; flex: none; }
 .wall-pick .wall-show[aria-disabled] { opacity: .45; cursor: default; }
-/* percentage readout shown to the left of the slider only while dragging (chen on Discord) */
-.wall-pick .wall-show .wall-show-pct { display: none; position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1; color: var(--muted); white-space: nowrap; pointer-events: none; user-select: none; }
-.wall-pick .wall-show.drag .wall-show-pct { display: block; }
-.wall-pick .wall-show.drag.pct-above .wall-show-pct { right: auto; left: 0; top: auto; bottom: calc(100% + 4px); transform: none; }
+/* its percentage, always there, in the room kept left of the slider (chen on
+   Discord) */
+.wall-pick .wall-show .wall-show-pct { position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1; color: var(--muted); white-space: nowrap; pointer-events: none; user-select: none; }
 .wall-pick .wall-thumb-wrap { position: relative; display: inline-flex; width: 40px; height: 26px; border-radius: 5px; overflow: hidden; flex: none; cursor: default; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 .5px var(--line); transition: transform .12s var(--ease-out), box-shadow .15s ease; }
 .wall-pick .wall-thumb-wrap:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .wall-pick .wall-thumb-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -4321,8 +4320,15 @@ body:not(.web) #gatewayKeys .acc .rename { flex-shrink: .0001; max-width: max(30
    picked, and the pictures, in tiles all one size whatever their shape */
 /* a column, not .ebody's grid: WebKit gave the pictures' row a height they
    don't have, an empty strip over them */
-.modal .editor.framed.wall-folder > .ebody { display: flex; flex-direction: column; gap: 12px; }
+.modal .editor.framed.wall-folder > .ebody { display: flex; flex-direction: column; }
 .modal .editor.wall-folder > .ebody > * { flex: none; align-self: stretch; min-width: 0; margin: 0; }
+/* the folder and the tools stay while the pictures scroll under them (chen on
+   Discord). In a browser the pictures' scrollbar takes room of its own: the
+   same is kept here, by a bar with nothing to scroll, so the right edges meet */
+.wall-folder > .wf-top { align-self: stretch; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 12px; border-bottom: 1px solid var(--line-2); }
+.wall-folder > .wf-top > * { min-width: 0; margin: 0; }
+body.web .wall-folder > .wf-top { overflow-y: scroll; }
+@supports not selector(::-webkit-scrollbar) { body.web .wall-folder > .wf-top { scrollbar-color: transparent transparent; } }
 .wall-folder [hidden] { display: none !important; }
 .wall-folder .wf-where, .wall-folder .wf-tools, .wall-folder .wf-order { display: flex; align-items: center; gap: 8px; }
 .wall-folder .wf-where > input { flex: 1; min-width: 0; }
@@ -6402,6 +6408,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .warm-at input.at[type] { min-height: 0; height: 32px; }
   body.web .modal { padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
   body.web .modal .editor.framed > .ebody, body.web .editor { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; align-items: start; }
+  body.web .wall-folder > .wf-top { gap: 6px; padding: 12px; }
   body.web .editor label { text-align: left; }
   /* Advanced's rows as the form's above them: beside a name on one line, a
      box or a button was wider than what was left and ran off the side */

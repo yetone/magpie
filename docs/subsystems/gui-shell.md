@@ -659,7 +659,8 @@ with Shift, Command or Control, picks several. Rename and Delete are in the
 right-click menu, on F2 and Delete, and in the bar, since a phone has no
 right click. Import images copies pictures into the folder one after
 another, and Next image says whether the folder turns at random or by name
-(`WallpaperOrder`).
+(`WallpaperOrder`). The folder's path and these tools (`.wf-top`) stay put;
+only the pictures scroll.
 
 The routes are in
 [`wallpaperdir.go`](../../internal/gui/wallpaperdir.go), under

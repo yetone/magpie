@@ -335,6 +335,41 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
+  // chen on Discord: "内容往下滚动的时候 虚线以上的标题栏目别跟着往上被覆盖了"
+  test(`${engine}: the folder and the tools stay while the pictures scroll`, async (t) => {
+    const browser = await launch(t);
+    for (const [width, touch, web] of [[1000, false, true], [1000, false, false], [375, true, true]]) {
+      const it = start({ disk: Array.from({ length: 45 }, (_, i) => `picture ${i + 1}.jpg`) }), where = `${width} ${web ? "browser" : "window"}`;
+      it.st.wallpaperFile = "picture 1.jpg";
+      it.st.web = web;
+      const { page, dlg, errors } = await open(browser, it, { width, touch });
+      await until("pictures", () => dlg.locator(".wf-tile").count(), 45);
+      const at = () => dlg.evaluate((d) => [".ehead", ".wf-where", ".wf-tools", ".bar"].map((s) => Math.round(d.querySelector(s).getBoundingClientRect().top)));
+      const first = () => tile(dlg, "picture 1.jpg").evaluate((n) => Math.round(n.getBoundingClientRect().top));
+      // once the dialog has opened out
+      for (let same = 0, last = ""; same < 6;) {
+        const now = JSON.stringify(await at());
+        same = now === last ? same + 1 : 0;
+        last = now;
+        await page.waitForTimeout(50);
+      }
+      const was = await at(), top = await first();
+      const g = await dlg.locator(".ebody").boundingBox();
+      if (touch && engine === "webkit") await dlg.locator(".ebody").evaluate((b) => b.scrollBy(0, 400)); // no wheel or drag on its phones
+      else {
+        await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+        await page.mouse.wheel(0, 400);
+      }
+      await until(`${where}: the pictures scroll`, async () => (await first()) < top - 200, true);
+      assert.deepEqual(await at(), was, `${where}: the title, the folder, the tools and the bar stay`);
+      // and nothing of a picture shows over them
+      const over = await dlg.evaluate((d) => { const b = d.querySelector(".wf-tools").getBoundingClientRect(); return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).closest(".wf-tile"); });
+      assert.equal(over, false, where);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    }
+  });
+
   test(`${engine}: it fits a phone and every language`, async (t) => {
     const browser = await launch(t);
     for (const [lang, width, theme] of [["en", 375, "light"], ["zh", 375, "dark"], ["zh-TW", 1000, "dark"], ["ja", 375, "light"], ["de", 375, "light"], ["de", 1000, "dark"], ["ko", 375, "light"]]) {
@@ -352,12 +387,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return [...d.querySelectorAll("*")].filter((n) => n.getClientRects().length && !n.closest(".wf-name, svg, option")).filter((n) => { const b = n.getBoundingClientRect(); return b.width && (b.left < r.left - 1 || b.right > r.right + 1); }).map((n) => n.className || n.tagName);
       });
       assert.deepEqual(wide, [], `${lang} ${width}`);
-      // the path, the tools and the pictures fill the dialog's width
-      const slack = await dlg.locator(".ebody").evaluate((b) => { const c = getComputedStyle(b), w = b.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); return [...b.children].filter((n) => n.getClientRects().length).map((n) => Math.round(w - n.getBoundingClientRect().width)); });
-      assert.deepEqual(slack.filter(Boolean), [], `${lang} ${width}`);
-      // with the same space between them: WebKit once left a strip over the pictures
-      const gaps = await dlg.locator(".ebody").evaluate((b) => { const r = [...b.children].filter((n) => n.getClientRects().length).map((n) => n.getBoundingClientRect()); return r.slice(1).map((x, i) => Math.round(x.top - r[i].bottom)); });
-      assert.deepEqual(gaps, width < 500 ? [6, 6] : [12, 12], `${lang} ${width}`); // a phone's fields sit closer
+      // the path, the tools and the pictures fill the dialog's width, and
+      // the pictures start right under the tools' line, at their left edge
+      const lay = await dlg.evaluate((d) => {
+        const inner = (b) => { const c = getComputedStyle(b); return b.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); };
+        const shown = (b) => [...b.children].filter((n) => n.getClientRects().length), box = (n) => n.getBoundingClientRect();
+        const top = d.querySelector(".wf-top"), body = d.querySelector(".ebody"), rows = shown(top).map(box);
+        return {
+          slack: [top, body].flatMap((b) => shown(b).map((n) => Math.round(inner(b) - box(n).width))).filter(Boolean),
+          gaps: rows.slice(1).map((x, i) => Math.round(x.top - rows[i].bottom)),
+          under: Math.round(box(body).top - box(top).bottom),
+          left: Math.round(box(shown(body)[0]).left - rows[0].left), right: Math.round(box(shown(body)[0]).right - rows[0].right),
+        };
+      });
+      assert.deepEqual(lay, { slack: [], gaps: [width < 500 ? 6 : 12], under: 0, left: 0, right: 0 }, `${lang} ${width}`); // a phone's fields sit closer
       // the bar is one line, on a phone too
       const lines = await dlg.locator(".bar").evaluate((b) => new Set([...b.children].filter((n) => n.matches("button") && n.getClientRects().length).map((n) => Math.round(n.getBoundingClientRect().top))).size);
       assert.equal(lines, 1, `${lang} ${width}: the bar's lines`);
