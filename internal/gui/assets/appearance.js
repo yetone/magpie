@@ -67,7 +67,7 @@ function drawAccent(s, keep) {
     b.type = "button";
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(v === now));
-    b.title = name;
+    b.title = b._own = name;
     b.setAttribute("aria-label", name);
     b.dataset.accent = v;
     b.style.setProperty("--sw", color || v);

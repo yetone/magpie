@@ -37056,8 +37056,39 @@ function dateFmt(opts) {
 function t(s, vars) {
   let out = I18N[locale]?.[s] ?? s;
   if (vars) for (const k in vars) out = out.split("{" + k + "}").join(vars[k]);
+  tSaid = out;
+  tAsked = s;
+  if (!vars) tLate[tLate.n = tLate.n + 1 & 15] = out;
   return out;
 }
+
+// tLead says s before a value of the user's: "Automatic · DeepSeek"
+function tLead(s, rest) {
+  return (tSaid = t(s) + LEAD + rest);
+}
+
+// What an element was written with, for the accounts Hide accounts hides: a
+// provider named 备用, 测试 or Key, or an account called Work, is hidden where
+// the user's name stands, and not in what magpie itself says (0xBCD18E on X).
+// ownwords.js tells the two apart, loaded once accounts hide; what is kept
+// here has to be from the first element on. tSaid is what t() gave last
+// (tAsked, what for), and el() takes it (tookSaid) when it is the text it was
+// called with: _says, and the English t() was asked for, _asked. One of the
+// last sixteen t() gave with no value filled in (tLate) is taken too: _late.
+// Where a text or a tooltip is, or starts with, words of magpie's that t()
+// didn't give whole ("模型：gpt-5"), its writer says which: _own.
+let tSaid = null, tAsked = null;
+const tLate = Object.assign([], { n: 0 }), LEAD = " · ";
+function tookSaid(e, text) {
+  if (tSaid !== null && text === tSaid) {
+    e._says = text;
+    e._asked = tAsked;
+  }
+  if (tLate.includes(text)) e._late = text;
+  tSaid = null;
+}
+// tEl is el() for a text that is all magpie's, however it came by it.
+function tEl(tag, cls, s) { const e = el(tag, cls, s); e._own = s; return e; }
 
 // winWord is a window's name in the reader's language. A word with a
 // window's sense of its own is kept as "window: <word>": "Daily" is a

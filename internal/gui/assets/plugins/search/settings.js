@@ -652,7 +652,7 @@ function renderSearcher(s, keep, box) {
   else if (v && !s.searchUnused) b.append(icon(icOf(v) || "generic"), el("span", "", named(v)));
   else {
     if (s.searchAuto) b.append(icon(choices[0]?.icon || "generic"));
-    b.append(el("span", "", t("Automatic") + " · " + (s.searchAuto || t("no provider that searches"))));
+    b.append(el("span", "", tLead("Automatic", s.searchAuto || t("no provider that searches"))));
   }
   const options = [{ value: "", label: t("Automatic"), note: s.searchAuto || t("no provider that searches"), reset: true },
     { value: "off", label: t("Off"), note: t("Search APIs"), reset: true }];

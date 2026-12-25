@@ -27,7 +27,7 @@ window.renderImages = function renderImages(s, keep) {
   else if (v) b.append(icon(icOf(v) || "generic"), el("span", "", named(v)));
   else {
     if (s.visionAuto) b.append(icon(icOf(s.visionAuto) || "generic"));
-    b.append(el("span", "", s.visionAuto ? t("Automatic") + " · " + named(s.visionAuto) : t("Automatic") + " · " + t("no model that sees")));
+    b.append(el("span", "", tLead("Automatic", s.visionAuto ? named(s.visionAuto) : t("no model that sees"))));
   }
   if (gone) who.append(el("div", "sub err vision-missing", s.visionAuto
     ? t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, describes images in its place. Pick another model here.", { model: v, auto: named(s.visionAuto) })
@@ -96,7 +96,7 @@ function renderImageGen(s, keep, box) {
   else if (v) b.append(icon(icOf(shown) || "generic"), el("span", "", named(shown)));
   else {
     if (s.imageGenAuto) b.append(icon(icOf(s.imageGenAuto) || "generic"));
-    b.append(el("span", "", s.imageGenAuto ? t("Automatic") + " · " + named(s.imageGenAuto) : t("Automatic") + " · " + t("no model that draws")));
+    b.append(el("span", "", tLead("Automatic", s.imageGenAuto ? named(s.imageGenAuto) : t("no model that draws"))));
   }
   // a routing group (no provider of its own) goes with the others, as in
   // an agent's picker, not in a group of its own with its own rail button
@@ -170,7 +170,7 @@ function renderSpeech(s, keep) {
     else if (v) b.append(icon(icOf(v) || "generic"), el("span", "", named(v)));
     else {
       if (auto) b.append(icon(icOf(auto) || "generic"));
-      b.append(el("span", "", t("Automatic") + " · " + (auto ? named(auto) : none)));
+      b.append(el("span", "", tLead("Automatic", auto ? named(auto) : none)));
     }
     b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key, label: "model", value: v, options: [
       { value: "", label: t("Automatic"), note: auto ? named(auto) : none, reset: true },

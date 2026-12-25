@@ -34,7 +34,7 @@ window.videoGenFill = function (r, s, keep) {
   else if (v) b.append(icon(icOf(v) || "generic"), el("span", "", named(v)));
   else {
     if (s.videoGenAuto) b.append(icon(icOf(s.videoGenAuto) || "generic"));
-    b.append(el("span", "", s.videoGenAuto ? t("Automatic") + " · " + named(s.videoGenAuto) : t("Automatic") + " · " + t("no model that makes videos")));
+    b.append(el("span", "", tLead("Automatic", s.videoGenAuto ? named(s.videoGenAuto) : t("no model that makes videos"))));
   }
   b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "videoGen", label: "model", value: v, options: [
     { value: "", label: t("Automatic"), note: s.videoGenAuto ? named(s.videoGenAuto) : t("no model that makes videos"), reset: true },

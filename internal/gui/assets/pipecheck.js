@@ -57,7 +57,7 @@ window.pipeCheckFill = function () {
   for (const row of box.children) {
     const c = pipeChecks[row.dataset.pipe];
     const b = row.querySelector(".pipe-test"), line = row.querySelector(".pipe-said");
-    b.textContent = c?.busy ? t("Testing…") : t("Test");
+    b.textContent = b._own = c?.busy ? t("Testing…") : t("Test");
     b.disabled = !!c?.busy;
     const [text, bad] = pipeSaid(c);
     line.hidden = !text;

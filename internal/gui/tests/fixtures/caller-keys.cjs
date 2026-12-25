@@ -1,6 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const assets = path.resolve(__dirname, "../../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../../assets"));
 
 const sum = (rows) => ({
   calls: rows.length, errors: rows.filter((r) => r.status >= 400).length,

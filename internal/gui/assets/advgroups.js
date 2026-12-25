@@ -45,7 +45,7 @@ import "./acctfind.js";
     const heads = used.size > 1;
     for (const [i, [name]] of GROUPS.entries()) {
       if (!used.has(i)) continue;
-      if (heads) box.append(el("div", "adv-head", t(name)));
+      if (heads) box.append(tEl("div", "adv-head", t(name)));
       for (const r of rows) if (r.group === i) box.append(...r.nodes);
     }
   };

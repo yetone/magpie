@@ -53,7 +53,7 @@ window.translateFill = function (box, s, keep) {
   else if (asks) b.append(el("span", "", t("Ask first")));
   else {
     if (s.translateAuto) b.append(icon(icOf(s.translateAuto) || "generic"));
-    b.append(el("span", "", s.translateAuto ? t("Automatic") + " · " + named(s.translateAuto) : t("Automatic")));
+    b.append(el("span", "", s.translateAuto ? tLead("Automatic", named(s.translateAuto)) : t("Automatic")));
   }
   b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "translate", label: "model", value: asks ? null : v, options: [
     { value: "", label: t("Automatic"), note: s.translateAuto ? named(s.translateAuto) : "", reset: true },
@@ -96,7 +96,7 @@ function groupDraftRow(s, keep) {
   else if (v) b.append(icon(icOf(v) || "generic"), el("span", "", named(v)));
   else {
     if (auto) b.append(icon(icOf(auto) || "generic"));
-    b.append(el("span", "", auto ? t("Automatic") + " · " + named(auto) : t("Automatic")));
+    b.append(el("span", "", auto ? tLead("Automatic", named(auto)) : t("Automatic")));
   }
   b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "groupDraft", label: "model", value: v, options: [
     { value: "", label: t("Automatic"), note: auto ? named(auto) : "", reset: true },
