@@ -88,10 +88,12 @@ func SystemOneTakesImages(p provider.Provider, model string) bool {
 
 // takesAudio is whether the model takes a System One request's audio
 // (its "audio", data: URLs or URLs, beside "images"): Google's
-// gemini-decision-<n> do, as audio blocks of its input (#7790), and
-// another magpie passes it on. No other decision API has a place for it.
+// gemini-decision-<n> do, as audio blocks of its input (#7790), Clef Omni
+// on Workers AI does, as it is (data: URLs), and another magpie passes it
+// on. No other decision API has a place for it.
 func (t systemOneTarget) takesAudio() bool {
-	return t.p.IsRemoteMagpie() || t.p.DecideVia() == provider.ViaGoogle
+	return t.p.IsRemoteMagpie() || t.p.DecideVia() == provider.ViaGoogle ||
+		t.p.DecideVia() == provider.ViaCloudflare && t.model == provider.CloudflareClefOmni
 }
 
 // systemOneAudio says whether a System One request carries audio, and a
@@ -113,7 +115,7 @@ func systemOneAudio(body []byte) (bool, string) {
 // noAudioError is the 400 a System One request with audio gets from
 // magpie, sent nowhere, when the model it asked can't take audio.
 func noAudioError(asked string) string {
-	return fmt.Sprintf("%s can't take audio: magpie's System One carries \"audio\" only to Google's decision models (gemini-decision-2, gemini-decision-1) and to another magpie. Ask one of those, or send the request without audio", asked)
+	return fmt.Sprintf("%s can't take audio: magpie's System One carries \"audio\" only to Google's decision models (gemini-decision-2, gemini-decision-1), Cloudflare's Clef Omni and another magpie. Ask one of those, or send the request without audio", asked)
 }
 
 func (t systemOneTarget) String() string { return t.p.ID + "/" + t.model }

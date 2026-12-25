@@ -12,7 +12,7 @@ import (
 // A decision model's window and whether it takes images (ARNO on Discord):
 // read from a list that says them (OpenRouter's context_length and
 // architecture.input_modalities), else what its vendor's docs say — Jev
-// 32k and text, Clef 65,536 and images, Bailian's 65,536 and text — so
+// 32k and text, Clef 65,536 and Clef Flash 24,576 and images, Bailian's 65,536 and text — so
 // the Providers page and the Gateway list show them.
 func TestDecideModelsKnowWindowAndImages(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -60,7 +60,7 @@ func TestDecideModelsKnowWindowAndImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	cf.Decide = "https://api.cloudflare.com/client/v4/accounts/acc7/ai/run"
-	check("cloudflare", cf.Available(), map[string][2]any{CloudflareJev: {32000, false}, CloudflareClefModel: {65536, true}, CloudflareClefFlash: {65536, true}})
+	check("cloudflare", cf.Available(), map[string][2]any{CloudflareJev: {32000, false}, CloudflareClefModel: {65536, true}, CloudflareClefFlash: {24576, true}})
 	bl := Provider{ID: "bailian-s1", Decide: "https://ws-1.cn-beijing.maas.aliyuncs.com/api/v1"}
 	check("bailian", bl.Available(), map[string][2]any{BailianDecision: {268288, false}})
 	ts := Provider{ID: "typesafe", Decide: "https://api.typesafe.ai/v1"}

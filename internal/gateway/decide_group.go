@@ -122,7 +122,7 @@ func (s *Server) serveDecisionGroup(w http.ResponseWriter, r *http.Request, body
 	} else if audio {
 		ms = slices.DeleteFunc(slices.Clone(ms), func(m provider.Member) bool { return !(systemOneTarget{m.Provider, m.Model}).takesAudio() })
 		if len(ms) == 0 {
-			writeError(w, provider.Chat, http.StatusBadRequest, fmt.Sprintf("no decision model of the group %s can take audio: magpie's System One carries \"audio\" only to Google's decision models (gemini-decision-2, gemini-decision-1) and to another magpie. Add one to the group, or send the request without audio", g.Name))
+			writeError(w, provider.Chat, http.StatusBadRequest, fmt.Sprintf("no decision model of the group %s can take audio: magpie's System One carries \"audio\" only to Google's decision models (gemini-decision-2, gemini-decision-1), Cloudflare's Clef Omni and another magpie. Add one to the group, or send the request without audio", g.Name))
 			return
 		}
 	}

@@ -216,28 +216,23 @@ func (p Provider) cloudflarePage(ctx context.Context, u string) ([]cloudflareRow
 }
 
 // cloudflareModel is a listed model as magpie serves it, by the task
-// Cloudflare names on it: "Text Generation" is a chat model. A task whose
-// models magpie has no request for isn't offered. Cloudflare's own
+// Cloudflare names on it: "Text Generation" is a chat model, and the
+// embedding tasks' are served on /v1/embeddings. A task whose models
+// magpie has no request for isn't offered. Cloudflare's own
 // decision models (Clef) are listed under Text Generation too, and answer
 // no conversation, as its Clairic (it takes fields out of a text) doesn't:
 // they are told by their names.
 // https://developers.cloudflare.com/workers-ai/concepts/decision-models/
 func cloudflareModel(r cloudflareRow) (catalog.Model, bool) {
 	m := catalog.Model{ID: r.Name}
-	if r.Task.Name != "Text Generation" {
+	switch {
+	case r.Task.Name == "Text Embeddings" || r.Task.Name == "Multimodal Embeddings":
+		// each takes OpenAI's embeddings request, the multimodal one too
+		m.Serves = catalog.ServesEmbedding
+	case r.Task.Name != "Text Generation" || strings.HasPrefix(r.Name, "@cf/cloudflare/clairic"):
 		return m, false
-	}
-	own := strings.TrimPrefix(r.Name, "@cf/cloudflare/")
-	if own != r.Name && (strings.HasPrefix(own, "clef") || strings.HasPrefix(own, "clairic")) {
-		if !CloudflareClef(r.Name) {
-			return m, false
-		}
-		m.Decides = true
-		for _, d := range cloudflareDecideModels {
-			if d.ID == m.ID {
-				m.Name = d.Name
-			}
-		}
+	case CloudflareClef(r.Name):
+		m.Decides, m.Name = true, cloudflareClefName(r.Name)
 	}
 	if len(r.CreatedAt) >= len(time.DateOnly) {
 		if _, err := time.Parse(time.DateOnly, r.CreatedAt[:len(time.DateOnly)]); err == nil {
@@ -329,6 +324,12 @@ func (p Provider) cloudflareListPrice(own string) (catalog.Price, bool) {
 	}
 	for _, m := range p.liveByOwnID(own) {
 		if m.Price != nil {
+			return *m.Price, true
+		}
+	}
+	// an embedding model, kept apart from the chat ones
+	for _, m := range catalog.LiveServing(p.ID, "") {
+		if m.ID == own && m.Price != nil {
 			return *m.Price, true
 		}
 	}

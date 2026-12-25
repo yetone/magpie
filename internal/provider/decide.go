@@ -828,9 +828,27 @@ const (
 	CloudflareClefFlash = "@cf/cloudflare/clef-flash"
 )
 
-// CloudflareClef reports whether model is one of Cloudflare's Clef models.
+// CloudflareClefOmni is the Clef that hears: it takes "audio" beside
+// "images", as data: URLs.
+// https://developers.cloudflare.com/ai/models/@cf/cloudflare/clef-omni/
+const CloudflareClefOmni = "@cf/cloudflare/clef-omni"
+
+// CloudflareClef reports whether model is one of Cloudflare's Clef models,
+// each asked alike: Clef, Clef Flash, Clef 2, Clef Omni, and one its list
+// names after them.
 func CloudflareClef(model string) bool {
-	return model == CloudflareClefModel || model == CloudflareClefFlash
+	return model == CloudflareClefModel || strings.HasPrefix(model, CloudflareClefModel+"-")
+}
+
+// cloudflareClefName is how a Clef is called: "Clef 2", "Clef Omni".
+func cloudflareClefName(model string) string {
+	name := "Clef"
+	for _, w := range strings.Split(strings.TrimPrefix(model, CloudflareClefModel), "-") {
+		if w != "" {
+			name += " " + strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return name
 }
 
 // cloudflareDecideModels are the decision models Workers AI serves.
@@ -977,7 +995,8 @@ func (p Provider) decideModels() []catalog.Model {
 // docs give them where its list doesn't (ARNO on Discord: decision models
 // showed neither on the Gateway list): Jev holds 32k tokens of state and
 // reads text alone (TypeSafe's docs; OpenRouter's and Vercel's lists say
-// 32000 too), Cloudflare's Clef and Clef Flash 65,536 and up to 4 images,
+// 32000 too), Cloudflare's Clef and Clef 2 65,536, Clef Flash 24,576 and
+// Clef Omni 64,000, all with images (their model pages),
 // Bailian's decision model 268,288.
 type decideFact struct {
 	context int
@@ -990,8 +1009,12 @@ func decideFactOf(id string) (decideFact, bool) {
 	switch {
 	case jevID(id):
 		return decideFact{context: 32_000}, true
-	case last == "clef" || last == "clef-flash":
+	case last == "clef" || last == "clef-2":
 		return decideFact{context: 65_536, images: true}, true
+	case last == "clef-flash":
+		return decideFact{context: 24_576, images: true}, true
+	case last == "clef-omni":
+		return decideFact{context: 64_000, images: true}, true
 	case last == BailianDecision || last == bailianDecisionPreview:
 		// "上下文长度 268,288" (its model page, decision-model-stable);
 		// it reads images at the top of a request (image, images), which

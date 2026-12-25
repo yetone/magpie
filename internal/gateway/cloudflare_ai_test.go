@@ -35,12 +35,29 @@ func (u *cloudflareChatUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// as Cloudflare's docs have them
 		io.WriteString(w, `{"success":true,"errors":[],"messages":[],"result":[
 			{"name":"@cf/zai-org/glm-5.3","task":{"name":"Text Generation"},"created_at":"2026-08-14 00:00:00.000","properties":[{"property_id":"context_window","value":"1048576"},{"property_id":"reasoning","value":"true"},{"property_id":"reasoning_effort","value":{"supported_efforts":["max","high","low"],"default_effort":"high","mandatory":true}}]},
-			{"name":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","task":{"name":"Text Generation"},"created_at":"2024-12-06 00:00:00.000","properties":[{"property_id":"context_window","value":"24000"}]}]}`)
+			{"name":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","task":{"name":"Text Generation"},"created_at":"2024-12-06 00:00:00.000","properties":[{"property_id":"context_window","value":"24000"}]},
+			{"name":"@cf/cloudflare/clef-2","task":{"name":"Text Generation"},"created_at":"2026-12-11 00:00:00.000","properties":[{"property_id":"context_window","value":"65536"},{"property_id":"vision","value":"true"}]},
+			{"name":"@cf/cloudflare/clef-omni","task":{"name":"Text Generation"},"created_at":"2026-10-09 00:00:00.000","properties":[{"property_id":"context_window","value":"64000"},{"property_id":"vision","value":"true"}]},
+			{"name":"@cf/baai/bge-m3","task":{"name":"Text Embeddings"},"created_at":"2024-05-22 19:27:09.781","properties":[{"property_id":"context_window","value":"60000"}]},
+			{"name":"@cf/google/embeddinggemma-2","task":{"name":"Multimodal Embeddings"},"created_at":"2026-10-08 12:39:40.122","properties":[{"property_id":"context_window","value":"8192"}]}]}`)
 		return
 	}
 	u.mu.Lock()
 	u.paths, u.got = append(u.paths, r.URL.Path), append(u.got, q)
 	u.mu.Unlock()
+	if r.Header.Get("Authorization") == "Bearer k" {
+		switch r.URL.Path {
+		case "/client/v4/accounts/acc7/ai/v1/embeddings":
+			io.WriteString(w, `{"object":"list","data":[{"object":"embedding","embedding":[0.5,-0.25],"index":0}],"model":"@cf/baai/bge-m3","usage":{"prompt_tokens":3,"total_tokens":3}}`)
+			return
+		case "/client/v4/accounts/acc7/ai/run": // Jev's run, as #5732 has it
+			io.WriteString(w, `{"result":{"state":"Completed","result":{"model":"jev-1.13.0","answers":{"ok":{"type":"noul","noul":0.72}},"usage":{"input_tokens":278,"output_tokens":20}}},"success":true,"errors":[],"messages":[]}`)
+			return
+		case "/client/v4/accounts/acc7/ai/run/@cf/cloudflare/clef-2", "/client/v4/accounts/acc7/ai/run/@cf/cloudflare/clef-omni":
+			io.WriteString(w, `{"result":{"model":"clef","answers":{"ok":{"type":"noul","noul":0.9}},"usage":{"input_tokens":146,"output_tokens":0}},"success":true,"errors":[],"messages":[]}`)
+			return
+		}
+	}
 	if r.URL.Path != "/client/v4/accounts/acc7/ai/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer k" {
 		w.WriteHeader(404)
 		return
@@ -177,5 +194,75 @@ func TestCloudflareShortReplies(t *testing.T) {
 	body := []byte(`{"model":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","max_completion_tokens":301}`)
 	if got := deepseekTokenField(p, provider.Chat, body); string(got) != string(body) || shortByDefault(p, "@cf/meta/llama-3.3-70b-instruct-fp8-fast") {
 		t.Errorf("another vendor's request: %s", got)
+	}
+}
+
+// Clef 2 and Clef Omni answer on the same key as Clef (rigentei on X),
+// each at its own run and by its own name, and Jev's run comes out of the
+// wrapper Workers AI puts it in (#5732). Clef Omni hears; Clef 2 doesn't,
+// and is asked nothing.
+func TestCloudflareDeciders(t *testing.T) {
+	u, s := cloudflareAI(t)
+	ask := func(model, more string) (int, string, string, map[string]any) {
+		t.Helper()
+		u.mu.Lock()
+		u.paths, u.got = nil, nil
+		u.mu.Unlock()
+		code, out := sendTo(s, "/v1/systemone", `{"model":"cloudflare-jev/`+model+`","state":"a build log"`+more+`,"questions":{"ok":{"type":"noul","instructions":"Did it pass?"}}}`)
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if len(u.paths) == 0 {
+			return code, out, "", nil
+		}
+		return code, out, u.paths[0], u.got[0]
+	}
+	const sound = `,"audio":["data:audio/wav;base64,UklGRg=="]`
+	for _, c := range []struct{ model, more, path, named, want string }{
+		{"@cf/cloudflare/clef-2", "", "/client/v4/accounts/acc7/ai/run/@cf/cloudflare/clef-2", "clef-2", `"noul":0.9`},
+		{"@cf/cloudflare/clef-omni", sound, "/client/v4/accounts/acc7/ai/run/@cf/cloudflare/clef-omni", "clef-omni", `"noul":0.9`},
+		{"typesafe/jev", "", "/client/v4/accounts/acc7/ai/run", "typesafe/jev", `"noul":0.72`},
+	} {
+		code, out, path, q := ask(c.model, c.more)
+		if code != 200 || path != c.path || q["model"] != c.named || (c.more != "") != (q["audio"] != nil) {
+			t.Errorf("%s: %d, asked %s with %v", c.model, code, path, q)
+		}
+		var a struct {
+			Answers map[string]struct{ Type string }
+		}
+		if json.Unmarshal([]byte(out), &a) != nil || a.Answers["ok"].Type != "noul" || !strings.Contains(out, c.want) {
+			t.Errorf("%s answered %s", c.model, out)
+		}
+	}
+	if code, out, path, _ := ask("@cf/cloudflare/clef-2", sound); code != 400 || path != "" || !strings.Contains(out, "Clef Omni") {
+		t.Errorf("a Clef that can't hear was asked %s: %d %s", path, code, out)
+	}
+}
+
+// Workers AI's embedding models are served on /v1/embeddings and listed
+// there alone, no agent's chat models among them (rigentei on X).
+func TestCloudflareEmbeddings(t *testing.T) {
+	u, s := cloudflareAI(t)
+	code, out := sendTo(s, "/v1/embeddings", `{"model":"cloudflare-jev/@cf/baai/bge-m3","input":["hello"]}`)
+	if code != 200 || !strings.Contains(out, `"embedding":[0.5,-0.25]`) {
+		t.Fatalf("%d %s", code, out)
+	}
+	q := u.last(t)
+	u.mu.Lock()
+	path := u.paths[len(u.paths)-1]
+	u.mu.Unlock()
+	if path != "/client/v4/accounts/acc7/ai/v1/embeddings" || q["model"] != "@cf/baai/bge-m3" {
+		t.Errorf("asked %s with %v", path, q)
+	}
+	var ids []string
+	for _, m := range EmbeddingModelsFor("codex") {
+		ids = append(ids, m.ID)
+	}
+	if got := strings.Join(ids, " "); got != "cloudflare-jev/@cf/google/embeddinggemma-2 cloudflare-jev/@cf/baai/bge-m3" {
+		t.Errorf("embedding models: %s", got)
+	}
+	for _, e := range provider.Served() {
+		if strings.Contains(e.Model, "bge") || strings.Contains(e.Model, "embedding") {
+			t.Errorf("%s is offered to chat with", e.Model)
+		}
 	}
 }

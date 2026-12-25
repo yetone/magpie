@@ -123,9 +123,9 @@ const cloudflareThree = "typesafe/jev @cf/cloudflare/clef @cf/cloudflare/clef-fl
 // Workers AI served three decision models it had been told of and none of
 // the models on the account (rigentei on X). Its own list is read, every
 // page, the account found from the key: a Text Generation model is
-// chatted with, the newest first; Clef, listed as one too, decides; and
-// one magpie has no request for (an embedding, an image, Clairic) isn't
-// offered.
+// chatted with, the newest first; an embedding one is served on
+// /v1/embeddings; every Clef, listed as a chat model too, decides; and one
+// magpie has no request for (an image, a reranker, Clairic) isn't offered.
 func TestCloudflareModels(t *testing.T) {
 	azureHome(t)
 	up, api := cloudflareServer(t)
@@ -149,7 +149,7 @@ func TestCloudflareModels(t *testing.T) {
 	}
 	ms := cloudflareSavedNow(t).Available()
 	want := "@cf/deepseek-ai/deepseek-v4.1-flash-1214 "
-	if got := idLine(ms); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+cloudflareThree) {
+	if got := idLine(ms); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+cloudflareThree+" @cf/cloudflare/clef-2 @cf/cloudflare/clef-omni") {
 		t.Fatalf("listed: %s", got)
 	}
 	by := map[string]catalog.Model{}
@@ -159,10 +159,10 @@ func TestCloudflareModels(t *testing.T) {
 			t.Errorf("%s (%s) after %s (%s)", m.ID, m.Released, ms[i-1].ID, ms[i-1].Released)
 		}
 	}
-	if len(ms) != 7+3 {
+	if len(ms) != 7+5 {
 		t.Errorf("%d models: %s", len(ms), idLine(ms))
 	}
-	for _, id := range []string{"@cf/cloudflare/clairic", "@cf/baai/bge-m3", "@cf/black-forest-labs/flux-1-schnell", "@cf/filler/m1"} {
+	for _, id := range []string{"@cf/cloudflare/clairic", "@cf/baai/bge-reranker-base", "@cf/openai/whisper-large-v3-turbo", "@cf/black-forest-labs/flux-1-schnell", "@cf/filler/m1"} {
 		if _, ok := by[id]; ok {
 			t.Errorf("%s is offered", id)
 		}
@@ -181,9 +181,32 @@ func TestCloudflareModels(t *testing.T) {
 	if m := by["@cf/utter-project/eurollm-9b-it"]; m.Price != nil || m.Context != 32000 {
 		t.Errorf("eurollm: %+v", m)
 	}
-	for _, id := range strings.Fields(cloudflareThree) {
+	for _, id := range append(strings.Fields(cloudflareThree), "@cf/cloudflare/clef-2", CloudflareClefOmni) {
 		if !by[id].Decides {
 			t.Errorf("%s doesn't decide", id)
+		}
+	}
+	if a, b := by["@cf/cloudflare/clef-2"].Name, by[CloudflareClefOmni].Name; a != "Clef 2" || b != "Clef Omni" {
+		t.Errorf("the Clefs are called %q and %q", a, b)
+	}
+	// the embedding models are served on their own API, not chatted with
+	embeds := catalog.LiveServing(CloudflarePreset, catalog.ServesEmbedding)
+	if len(embeds) != 2 {
+		t.Errorf("embeds: %s", idLine(embeds))
+	}
+	for id, price := range map[string]float64{"@cf/baai/bge-m3": 0.0118, "@cf/google/embeddinggemma-2": 0.0017} {
+		var m catalog.Model
+		if i := slices.IndexFunc(embeds, func(m catalog.Model) bool { return m.ID == id }); i >= 0 {
+			m = embeds[i]
+		}
+		if _, ok := by[id]; ok {
+			t.Errorf("%s is a chat model", id)
+		}
+		if m.Serves != catalog.ServesEmbedding || m.Decides {
+			t.Errorf("%s: %+v", id, m)
+		}
+		if pr, ok := cloudflareSavedNow(t).cloudflareListPrice(id); !ok || pr.Input != price {
+			t.Errorf("%s's price: %+v %v", id, pr, ok)
 		}
 	}
 	// agents are given the chat models, not the decision ones
