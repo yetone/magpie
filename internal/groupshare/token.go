@@ -274,6 +274,7 @@ func Look(ctx context.Context, gid string) (Status, error) {
 	}
 	for _, u := range list {
 		if u.ID == m.ID {
+			seen(u)
 			if u.Version <= m.Version {
 				return Status{}, nil
 			}

@@ -25,6 +25,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -570,61 +571,91 @@ type Update struct {
 	ID      string `json:"id"`
 	Version int    `json:"version"`
 	Title   string `json:"title,omitempty"`
+	// Own: this computer manages the share (Mine), so the version is one
+	// another computer of the user's shared
+	Own bool `json:"own,omitempty"`
 }
 
-// updates is what Updates asked last, kept an hour: the Routing page asks
-// each time it opens.
+// updates is what Updates asked last, by the shares' ids, kept an hour:
+// the Routing page asks each time it opens.
 var updates struct {
 	sync.Mutex
 	at  time.Time
 	got map[string]Update
 }
 
-// Updates are the groups here whose source has a version newer than the
-// one imported, and than the one the user passed over, by id here.
+// Updates are the groups here whose shared group has a version newer than
+// the one here, by id here: of one imported, than the one the user passed
+// over too.
 func Updates(ctx context.Context) (map[string]Update, error) {
-	from := Sources()
-	updates.Lock()
-	fresh, got := time.Since(updates.at) < time.Hour && updates.got != nil, updates.got
-	updates.Unlock()
-	if fresh {
-		return keep(got, from), nil
+	kept := func() (map[string]Update, bool) {
+		updates.Lock()
+		defer updates.Unlock()
+		return updates.got, time.Since(updates.at) < time.Hour && updates.got != nil
 	}
-	out := map[string]Update{}
-	if Site() == "" || len(from) == 0 {
-		return out, nil
+	if got, fresh := kept(); fresh {
+		return newer(got), nil
+	}
+	// an update of this computer's on its way is no other computer's
+	talkMu.Lock()
+	defer talkMu.Unlock()
+	if got, fresh := kept(); fresh {
+		return newer(got), nil // asked while this one waited
 	}
 	var ids []string
-	for _, f := range from {
-		if !slices.Contains(ids, f.ID) && len(ids) < 50 {
-			ids = append(ids, f.ID)
-		}
+	for _, m := range Shared() {
+		ids = append(ids, m.ID)
+	}
+	for _, f := range Sources() {
+		ids = append(ids, f.ID)
 	}
 	slices.Sort(ids)
-	// asked with no lock held: Imported and PassOver never wait on the
-	// network
-	list, err := versions(ctx, ids)
-	if err != nil {
-		return nil, err
+	ids = slices.Compact(ids)
+	if Site() == "" || len(ids) == 0 {
+		return map[string]Update{}, nil
 	}
-	for gid, f := range from {
+	got := map[string]Update{}
+	// usemagpie.ai reads 50 at a time (site/groups.js), asked with no
+	// other lock held: Imported and PassOver never wait on the network
+	for some := range slices.Chunk(ids, 50) {
+		list, err := versions(ctx, some)
+		if err != nil {
+			return nil, err
+		}
 		for _, u := range list {
-			if u.ID == f.ID {
-				out[gid] = u
-			}
+			got[u.ID] = u
 		}
 	}
 	updates.Lock()
-	updates.at, updates.got = time.Now(), out
+	updates.at, updates.got = time.Now(), got
 	updates.Unlock()
-	return keep(out, from), nil
+	return newer(got), nil
 }
 
-// keep is got, past what each group was imported at and passed over.
-func keep(got map[string]Update, from map[string]From) map[string]Update {
+// seen puts a version asked for on its own (Look) into the answer Updates
+// keeps, so a group's row says what its share sheet just said.
+func seen(u Update) {
+	updates.Lock()
+	defer updates.Unlock()
+	if updates.got != nil {
+		updates.got = maps.Clone(updates.got) // the old one may be being read
+		updates.got[u.ID] = u
+	}
+}
+
+// newer is what got has newer than the groups here: those imported, past
+// what each was imported at and passed over, and those shared from here,
+// past the version each came from.
+func newer(got map[string]Update) map[string]Update {
 	out := map[string]Update{}
-	for gid, u := range got {
-		if f, ok := from[gid]; ok && f.ID == u.ID && u.Version > max(f.Version, f.Seen) {
+	for gid, f := range Sources() {
+		if u, ok := got[f.ID]; ok && u.Version > max(f.Version, f.Seen) {
+			out[gid] = u
+		}
+	}
+	for gid, m := range Shared() {
+		if u, ok := got[m.ID]; ok && u.Version > m.Version {
+			u.Own = true
 			out[gid] = u
 		}
 	}

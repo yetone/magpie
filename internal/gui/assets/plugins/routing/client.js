@@ -10992,6 +10992,8 @@ function routingPage(part) {
       let st;
       try { st = await api("groups/status", { id: g.id }); } catch { return; }
       if (confirmAsk !== ed) return; // closed meanwhile
+      const up = st.status.newer ? { id: mine.id, version: st.status.newer, own: true } : undefined;
+      if (up) gUpdates[g.id] = up; else delete gUpdates[g.id];
       if (st.status.gone) {
         groups = groupsFrom(st.groups);
         renderGroups();
@@ -10999,12 +11001,13 @@ function routingPage(part) {
         status(t("This group is no longer shared: its author stopped sharing it, or it was taken down"), "err");
         return shareSheet(g, { meta: meta() });
       }
-      newer.hidden = !st.status.newer;
+      drawGroupsFree(); // the group's row says it too
+      newer.hidden = !up;
       go.disabled = !newer.hidden;
       if (newer.hidden) return;
       const says = el("span");
       says.append(el("i", "dot"), t("A newer version was shared from another computer"));
-      const review = el("button", "text rt-gshare-review", t("Review"));
+      const review = el("button", "text rt-gshare-review", t("Take a look"));
       review.type = "button";
       review.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); openImport({ source: mine.id, into: g.id }); };
       const over = el("button", "text rt-gshare-over", t("Replace with mine"));
@@ -11019,6 +11022,7 @@ function routingPage(part) {
       go.classList.add("busy");
       try {
         const st = await api("groups/publish", { id: g.id, meta: meta(), ...(over ? { over } : {}) });
+        delete gUpdates[g.id];
         groups = groupsFrom(st);
         renderGroups();
         galAgain();
@@ -11047,6 +11051,7 @@ function routingPage(part) {
         stop.disabled = true;
         try {
           groups = groupsFrom(await api("groups/unpublish", { id: g.id }));
+          delete gUpdates[g.id];
           renderGroups();
           galAgain();
           status(t("{name} is no longer shared", { name: g.name }), "ok");
@@ -12250,7 +12255,7 @@ function routingPage(part) {
       else { body.text = pv.text; if (plan.replaces) body.replace = true; }
       if (at.into) body.into = at.into;
       groups = groupsFrom(await api("groups/import", body));
-      if (gUpdates && at.into) delete gUpdates[at.into];
+      if (at.into) delete gUpdates[at.into];
       gImport = { res: groups.imported };
       status(t(groups.imported.replaced ? "Replaced {name}" : "Added {name}", { name: groups.imported.name }), "ok");
     }));
@@ -12289,7 +12294,7 @@ function routingPage(part) {
   async function manageShare(at) {
     groups = groupsFrom(await api("groups/manage", { text: at.text, into: at.to, use: at.use || {} }));
     const added = groups.imported;
-    if (gUpdates && at.to) delete gUpdates[at.to];
+    if (at.to) delete gUpdates[at.to];
     gImport = added ? { res: added } : null;
     const name = added?.name || groups.groups.find((g) => g.id === at.to)?.name || at.to;
     status(t("{name} is shared", { name }), "ok");
@@ -13343,25 +13348,33 @@ function routingPage(part) {
   });
   // the window opened on it: shown before this script ran
   if (galView() && !galView().hidden) window.routingGalleryOpen();
-  // askUpdates: once a page load, which groups imported from usemagpie.ai
-  // have a newer version there (groupshare.Updates, kept an hour)
-  let gUpdates = null, gUpdatesAsked = false;
+  // askUpdates: which groups here have a newer version on usemagpie.ai,
+  // those imported from there and those shared from here that another
+  // computer of the user's updated (NG_shiyu on X). Asked as the groups
+  // are drawn, and again a minute past the hour magpie keeps the answer
+  // (groupshare.Updates): this page can stay open for days. The tray
+  // panel draws no cards, so never asks
+  let gUpdates = {}, gUpdatesAt = 0;
   async function askUpdates() {
-    if (gUpdatesAsked || !groups || !Object.keys(groups.from || {}).length) return;
-    gUpdatesAsked = true;
-    try { gUpdates = (await api("groups/updates", {})).updates || {}; } catch { return; }
-    if (Object.keys(gUpdates).length) renderGroups();
+    if (document.body.classList.contains("panel") || Date.now() - gUpdatesAt < 3660e3 || !Object.keys({ ...groups?.from, ...groups?.links }).length) return;
+    gUpdatesAt = Date.now();
+    let got;
+    try { got = (await api("groups/updates", {})).updates || {}; } catch { return; }
+    if (JSON.stringify(got) === JSON.stringify(gUpdates)) return;
+    gUpdates = got;
+    drawGroupsFree();
   }
-  // updateLine: under a group imported from usemagpie.ai whose author
-  // shared a newer version: Review previews it over this group, Not now
-  // leaves this version be
+  // updateLine: under a group with a newer version on usemagpie.ai:
+  // Take a look previews it over this group. One its author shared can be left
+  // with Not now; the user's own from another computer (up.own) stays
+  // told of until it is taken or replaced
   function updateLine(g, up) {
     const line = el("div", "mem rt-gupdate");
     // the dot rides in the words, so a line they wrap onto never starts bare
     const says = el("span");
-    says.append(el("i", "dot"), t("Its author shared a newer version"));
+    says.append(el("i", "dot"), t(up.own ? "A newer version was shared from another computer" : "Its author shared a newer version"));
     line.append(says);
-    const review = el("button", "text rt-gupdate-review", t("Review"));
+    const review = el("button", "text rt-gupdate-review", t("Take a look"));
     review.type = "button";
     review.onclick = (e) => { e.stopPropagation(); openImport({ source: up.id, into: g.id }); };
     const later = el("button", "text rt-gupdate-later", t("Not now"));
@@ -13376,7 +13389,8 @@ function routingPage(part) {
       } catch (err) { later.disabled = false; status(err.message, "err"); }
     };
     const acts = el("span", "acts");
-    acts.append(review, later);
+    acts.append(review);
+    if (!up.own) acts.append(later);
     line.append(acts);
     return line;
   }
@@ -13752,7 +13766,7 @@ function routingPage(part) {
       note.title = g.note;
       main.append(note);
     }
-    const up = gUpdates?.[g.id];
+    const up = gUpdates[g.id];
     if (up) main.append(updateLine(g, up));
     const manual = g.routing === "manual";
     const bars = g.decides ? [] : groupQuota(g);

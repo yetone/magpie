@@ -52,7 +52,7 @@ const KEYS = ["Share…", "Shared…", "Share {name}", "{name} is shared", "Titl
   "used by 1", "used by {n}", "Yours", "Imported", "No shared group matches", "No group is shared yet",
   "This group is no longer shared: its author stopped sharing it, or it was taken down", "Sharing isn't available in this magpie",
   "Couldn't reach usemagpie.ai: {error}", "None of its models is in your magpie: add a provider that serves one first",
-  "Its author shared a newer version", "Review", "Not now", "Found by magpie: change it first to make it yours"];
+  "Its author shared a newer version", "Take a look", "Not now", "Found by magpie: change it first to make it yours"];
 const SHARED = '{"magpie":"routing-group","version":1,"group":{"name":"One","members":["a/x","a/m"]}}';
 // a share's management token, as groups/token answers it: no one's
 const TOKEN = "mgs_abcdefghijkl_" + "page-canary-".repeat(4).slice(0, 43);
@@ -74,10 +74,10 @@ function serve(lang, posts, start = {}) {
     group("two", "Two", ["a/m"]),
     group("auto-x", "x", ["a/x", "b/x"], { auto: true }),
   ];
-  let links = {};
+  let links = start.links || {};
   // what another computer did to the share (groups/status), and what
   // stands in the way here: a test sets them
-  const look = posts.look = { status: {} };
+  const look = posts.look = { status: {}, updates: start.updates || { two: { id: "g7", version: 2, title: "Two" } } };
   let from = { two: { id: "g7", version: 1, title: "Two", at: "2026-11-20T00:00:00Z" } };
   const groups = () => ({ models, pools: [], deciders: [], found: true, groups: list, links, from });
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -130,7 +130,7 @@ function serve(lang, posts, start = {}) {
         case "unpublish": { const { [b.id]: _, ...rest } = links; links = rest; return json(groups()); }
         case "community": return json({ groups: [CARD, BARE], more: false });
         case "like": return json({ likes: b.on ? 3 : 2 });
-        case "updates": await start.held; return json({ updates: { two: { id: "g7", version: 2, title: "Two" } } });
+        case "updates": posts.asked = (posts.asked || 0) + 1; await start.held; return json({ updates: look.updates });
         case "passover": { from = { ...from, two: { ...from.two, seen: b.version } }; return json(groups()); }
         case "preview": case "import": {
           if (act === "preview" && String(b.text).startsWith("mgs_")) return json({ text: "", manage: true, source: { ...CARD, id: "abc" }, plan: plan(b.use), into: "two" });
@@ -570,6 +570,93 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await sheet.locator(".rt-gshare-stop").count(), 0);
       assert.deepEqual(posts.splice(0), []);
       assert.equal(await scrolled(), before, "a click moved the page");
+      assert.deepEqual(errors, []);
+    });
+
+    // the same is told on the group's own row, no sheet opened: a dot, the
+    // words and Take a look, which previews it over this group. It has no Not
+    // now, and goes once the version is replaced or the sheet finds none
+    test(`${engine} ${lang} ${width}: another computer's newer version on the group's row`, async (t) => {
+      const mine = { id: "abc", url: "https://usemagpie.ai/g/abc", version: 1, title: "One" };
+      const { page, errors, posts, say, status, scrolled, snap } = await open(t, engine, lang, "", width, {
+        links: { one: mine }, updates: { one: { id: "abc", version: 5, title: "One", own: true } },
+      });
+      const before = await scrolled(), look = posts.look;
+      const row = page.locator(".rt-group[data-id=one]"), up = row.locator(".rt-gupdate"), sheet = page.locator("#modal .rt-gshare");
+      await up.waitFor();
+      assert.equal(await page.locator(".rt-gupdate").count(), 1, "a mark on a group with nothing newer");
+      assert.equal((await up.locator("span").first().textContent()).trim(), await say("A newer version was shared from another computer"));
+      assert.deepEqual(await up.locator("button").allTextContents(), [await say("Take a look")], "the row's buttons");
+      await within(up, "the row's line", width);
+      await within(up.locator("button"), "Take a look", width);
+      // over nothing: under the row's own words, inside its card
+      const [card, line, name] = await Promise.all([row, up, row.locator(".nm").first()].map((l) => l.boundingBox()));
+      assert(line.y >= name.y + name.height && line.y + line.height <= card.y + card.height, "the line isn't under the group's name, in its card");
+      assert.equal(await up.evaluate((e) => getComputedStyle(e).backgroundImage + getComputedStyle(e).borderLeftWidth), "none0px");
+      await snap(`row-newer-${width}`, ".rt-group[data-id=one]");
+      await snap(`row-newer-page-${width}`);
+      assert.equal(posts.asked, 1, "asked again as the groups were drawn again");
+      posts.length = 0;
+      await up.locator("button").click();
+      await page.locator(".rt-gimp-hd").waitFor();
+      assert.deepEqual(posts.splice(0), [["preview", { use: {}, source: "abc", into: "one" }]]);
+      await page.locator(".rt-gimport").getByRole("button", { name: await say("Cancel"), exact: true }).click();
+      await up.waitFor(); // not taken: still told
+
+      // its sheet: Replace with mine, and the row says nothing more
+      const shareIt = async () => {
+        await row.locator(".main").click({ button: "right" });
+        await page.locator(".row-menu").getByRole("menuitem", { name: await say("Shared…"), exact: true }).click();
+        await sheet.waitFor();
+      };
+      look.status = { newer: 5 };
+      await shareIt();
+      await sheet.locator(".rt-gshare-over").click();
+      await status("{name} updated at {url}", { name: "One", url: mine.url });
+      await up.waitFor({ state: "detached" });
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      // what the sheet is told, the row says at once; and takes back
+      look.status = { newer: 9 };
+      await shareIt();
+      await sheet.locator(".rt-gshare-newer").waitFor();
+      await up.waitFor();
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      look.status = {};
+      await shareIt();
+      await up.waitFor({ state: "detached" });
+      await sheet.locator(".rt-gshare-stop").click();
+      await sheet.waitFor({ state: "detached" });
+      assert.equal(await up.count(), 0);
+      assert.equal(await scrolled(), before, "a click moved the page");
+      assert.deepEqual(errors, []);
+    });
+
+    // the page stays open for days: asked again once magpie's own answer
+    // is an hour old, as the groups are drawn, and no sooner
+    if (lang === "en") test(`${engine} ${lang}: newer versions are asked about again after an hour`, async (t) => {
+      const { page, errors, posts, say } = await open(t, engine, lang, "", width, {
+        links: { one: { id: "abc", url: "https://usemagpie.ai/g/abc", version: 1, title: "One" } }, updates: {},
+      });
+      const up = page.locator(".rt-group[data-id=one] .rt-gupdate");
+      assert.equal(await up.count(), 0);
+      posts.look.updates = { one: { id: "abc", version: 2, title: "One", own: true } };
+      const later = (min) => page.evaluate((ms) => { const at = Date.now() + ms; Date.now = () => at; }, min * 60e3);
+      // Import opened and put away draws the groups again
+      const redraw = async () => {
+        await page.locator(".rt-gimportbtn").click();
+        await page.locator(".rt-gimport").getByRole("button", { name: await say("Cancel"), exact: true }).click();
+        await page.locator(".rt-gimport").waitFor({ state: "detached" });
+        await page.waitForTimeout(200);
+      };
+      await later(50);
+      await redraw();
+      assert.equal(posts.asked, 1, "asked again within the hour");
+      await later(20);
+      await redraw();
+      await up.waitFor();
+      assert.equal(posts.asked, 2);
       assert.deepEqual(errors, []);
     });
 
