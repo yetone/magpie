@@ -38,6 +38,26 @@ func (server *Server) drawingModel(request *http.Request, id string) (provider.P
 	return provider.Provider{}, "", false
 }
 
+// codexImageTurn is the header Codex's image tool names its turn in (from
+// 2026-07-30 on, codex-rs ext/image-generation/src/backend.rs). An app that
+// runs Codex under a name of its own sends it too.
+const codexImageTurn = "x-codex-image-turn-id"
+
+// codexImageFormat is the response_format of a /v1/images request that
+// names none: b64_json for Codex's image tool, which reads nothing else and
+// told the model that drawing failed ("missing field `b64_json`") for an
+// image its vendor answered by URL (#7898). The tool is known by
+// codexImageTurn; one from before it, by Codex asking for a bare
+// gpt-image model, the only ones the tool names. "" for anyone else, who
+// gets what the vendor answers.
+func codexImageFormat(r *http.Request, model string) string {
+	if r.Header.Get(codexImageTurn) != "" ||
+		strings.HasPrefix(model, codexDrawerFamily) && !strings.Contains(model, "/") && agentOf(r) == "codex" {
+		return "b64_json"
+	}
+	return ""
+}
+
 func drawingTurnID(id string) string {
 	id = strings.TrimSpace(id)
 	if len(id) > 128 || strings.ContainsAny(id, "\r\n\t") {
@@ -50,7 +70,7 @@ func drawingTurnID(id string) string {
 // image tool call is of, and the routing group the turn asked for, if it
 // did.
 func (server *Server) codexDrawingProvider(request *http.Request) (string, string) {
-	rawTurn := strings.TrimSpace(request.Header.Get("x-codex-image-turn-id"))
+	rawTurn := strings.TrimSpace(request.Header.Get(codexImageTurn))
 	turn := drawingTurnID(rawTurn)
 	session := sessionOf(request.Header)
 	if rawTurn != "" && turn == "" || turn == "" && session == "" {

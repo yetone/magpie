@@ -2939,6 +2939,16 @@ vendor draws or films, and gets OpenAI's answers back
 same handlers in process (`s.images`, `s.videosCreate`, `s.videosGet`), so
 the MCP and an HTTP caller go through one translation and one set of holds.
 
+Codex's image tool (`image_gen`) asks `/v1/images` for a bare `gpt-image-*`
+with no `response_format` and reads `b64_json` alone, so a request of its own
+that names no format is answered with the image itself, a vendor's URL
+fetched through the provider's proxy (`codexImageFormat`, #7898; when the
+fetch fails, the URL). The tool is known by the header it names its turn in,
+`x-codex-image-turn-id`, also under the name of an app that runs Codex; one
+from before 2026-07-30, by Codex asking for a bare `gpt-image-*`. Any other
+caller that names no format, magpie's own tools among them, gets what the
+vendor answers (`TestCodexImageToolGetsTheImageItself`).
+
 | Route | Takes | Answers |
 | --- | --- | --- |
 | `POST /v1/images/generations` | JSON: `model`, `prompt`, `n`, `size`, `quality`, `background`, `output_format`, `response_format` | `{"created", "data": [{"b64_json"} or {"url"}]}` |

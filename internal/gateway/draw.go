@@ -828,9 +828,23 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 	return s.imagesWithDefaultFormat(edit, "")
 }
 
-// Codex decodes b64_json even when it omits response_format. Apply its
-// default after parsing so large edits need no extra copy of the body.
+// imagesAsked is images for /v1/images as a caller asks it over HTTP,
+// Codex's image tool among them (codexImageFormat). magpie's own image
+// tool asks images itself, and reads a URL.
+func (s *Server) imagesAsked(edit bool) http.HandlerFunc {
+	return s.imagesIn(edit, codexImageFormat)
+}
+
+// imagesWithDefaultFormat is images on a route that only Codex asks.
 func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerFunc {
+	return s.imagesIn(edit, func(*http.Request, string) string { return format })
+}
+
+// imagesIn draws, with the response_format a request that names none is
+// answered in. Codex decodes b64_json even when it omits response_format:
+// its default is applied after parsing, so large edits need no extra copy
+// of the body.
+func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		inputBody, admitted := s.requestBody(w, r, provider.Chat)
 		if !admitted {
@@ -849,7 +863,7 @@ func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerF
 			return
 		}
 		if d.Want == "" {
-			d.Want = format
+			d.Want = format(r, d.Model)
 		}
 		if edit && len(d.Images) == 0 {
 			writeError(w, provider.Chat, 400, "an edit needs the image to edit")
