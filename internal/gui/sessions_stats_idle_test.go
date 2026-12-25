@@ -33,7 +33,7 @@ func TestIdleStatsLetGo(t *testing.T) {
 
 	before, gen := statsForGen(0)
 	statsFor(30)
-	writeOverview(httptest.NewRecorder(), 0, "", "", "", "", "")
+	writeOverview(httptest.NewRecorder(), 0, "", "", "", "", "", true)
 	overviews.Lock()
 	had := len(overviews.m)
 	overviews.Unlock()

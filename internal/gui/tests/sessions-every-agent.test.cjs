@@ -124,7 +124,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await tabs.first().click();
     await view.locator(".sm-every").waitFor();
     assert.equal(await savedAs(page), "*");
-    assert.deepEqual(state.manage.at(-1), { agent: "*", limit: "500" });
+    assert.deepEqual(state.manage.at(-1), { agent: "*", limit: "500", effort: "0" });
     assert.deepEqual(await listed(page), every);
     assert.equal(await view.locator(".sm-folder").count(), 0);
     assert.equal(await view.locator(".sm-select").isVisible(), false, "no Select over agents that differ in what can be deleted");

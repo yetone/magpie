@@ -165,7 +165,7 @@ magpie.plugin("sessions", (ctx) => {
   let olderBusy = false;
   const askAll = (a) => !!query.trim() || (!!a && everyOf === a);
   const manageURL = (a, n, from) => "sessions/manage?agent=" + encodeURIComponent(a) +
-    (askAll(a) ? "" : "&limit=" + Math.max(SM_LOAD, n || 0) + (from ? "&offset=" + from : ""));
+    (askAll(a) ? "" : "&limit=" + Math.max(SM_LOAD, n || 0) + (from ? "&offset=" + from : "")) + "&effort=0";
   const sessionsOf = (d) => (d?.sessions || []).map((s) => ({ ...s, models: s.models || [] }));
   // The folders are drawn a page at a time too, under FOLDERS in drawnIn:
   // an app that runs Codex once per picture in a folder of its own left

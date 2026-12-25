@@ -77,7 +77,7 @@ func TestWarmUpOncePerBuildAndDay(t *testing.T) {
 			if warmed := *steps > 0; warmed != c.warms {
 				t.Fatalf("read the history: %v, want %v", warmed, c.warms)
 			}
-			// Codex's effort waits for it (codexEffortNow)
+			// the first build of Codex's effort waits for it (codexEffortNow)
 			if !coldTurns.over.Load() {
 				t.Fatal("the pages' first asks still take turns")
 			}

@@ -5656,7 +5656,7 @@ async function readSessions() {
   const signal = rangeSignal("sessions", range);
   let s, st, o;
   try {
-    [s, st, o] = await Promise.all([readOnce("sessions"), readOnce("sessions/stats?days=" + sessDays() + (label && "&label=" + encodeURIComponent(label)), signal), sessOverview(q, signal)]);
+    [s, st, o] = await Promise.all([readOnce("sessions?effort=0"), readOnce("sessions/stats?days=" + sessDays() + (label && "&label=" + encodeURIComponent(label)), signal), sessOverview(q, signal)]);
   } catch (e) {
     if (range !== sessRange || label !== sessLabel || ledAborted(e)) return;
     throw e;
@@ -5692,7 +5692,7 @@ function readOnce(path, signal) {
 // sessOverview reads a query's overview, once while a read of it is under
 // way: the page's reload, a filter's and a range's each asked for their
 // own (#2278)
-const sessOverview = (q, signal) => readOnce("sessions/overview?" + q, signal);
+const sessOverview = (q, signal) => readOnce("sessions/overview?" + q + "&effort=0", signal);
 
 // the overview's query: the range and the filters
 const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, [sessIsRepo(sessFolder) ? "repo" : "cwd"]: sessFolder, ...(sessLabel && { label: sessLabel }) }).toString();
@@ -6632,7 +6632,7 @@ function renderSessTop() {
       const had = sessFull.get(s.key);
       if (!open && (!had || had.error)) {
         sessFull.set(s.key, "…");
-        api("sessions/one?key=" + encodeURIComponent(s.key)).then((full) => sessFull.set(s.key, full), (e) => sessFull.set(s.key, { error: e.message }))
+        api("sessions/one?key=" + encodeURIComponent(s.key) + "&effort=0").then((full) => sessFull.set(s.key, full), (e) => sessFull.set(s.key, { error: e.message }))
           .then(() => { if (sessTopOpen === s.key && view === "usage" && usageTab === "sessions") renderSessTop(); });
       }
       renderSessTop();

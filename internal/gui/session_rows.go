@@ -36,8 +36,8 @@ type listRows struct {
 }
 
 // newListRows are the newest n rows of list and the gateway's sessions it
-// doesn't hold.
-func newListRows(list []sessions.Session, n int, agents map[string]agent.Look) *listRows {
+// doesn't hold, the Codex ones with their effort when wantsEffort.
+func newListRows(list []sessions.Session, n int, agents map[string]agent.Look, wantsEffort bool) *listRows {
 	l := &listRows{list: list, beside: usage.GatewayBeside(list, n), agents: agents, models: []sessions.Model{}, sum: make([]byte, 0, 6<<10)}
 	l.names = sessions.ExternalNames(l.beside.Len(), l.beside.Who)
 	l.order = sessions.MergedOrder(list, l.beside.Len(), l.beside.Last, n)
@@ -56,7 +56,7 @@ func newListRows(list []sessions.Session, n int, agents map[string]agent.Look) *
 			since = start
 		}
 	}
-	if codex {
+	if codex && wantsEffort {
 		l.effort = codexEffortNow(usage.All)
 	}
 	l.vias = usage.Vias(since.Add(-time.Minute))

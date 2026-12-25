@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -25,6 +26,13 @@ var effortFirsts struct {
 	m map[usage.Period]chan struct{}
 }
 
+// effortAsked is whether r's answer is to name each Codex thread's models
+// and effort (model_effort): not with ?effort=0, which magpie's own pages
+// say, as they draw none of it. Building it reads every call in the
+// request index, and its answer and the parts it reads were ~19 of the
+// ~99 MB the main process held while the Sessions page was open.
+func effortAsked(r *http.Request) bool { return r.URL.Query().Get("effort") != "0" }
+
 // codexEffortNow is p's Codex effort for a page's answer, or nil while
 // its first is built. That first is the ledger of all history: after an
 // update that re-keys the request index (rowSource), every call file is
@@ -32,9 +40,9 @@ var effortFirsts struct {
 // minutes for it (Norethcy on X). The page is answered without the
 // effort meanwhile, and a later ask has it (listTag.effort).
 //
-// While the warm-up isn't over its last step builds All's (warmSteps),
-// in turn with the pages' reads (coldTurns); another period's is begun
-// here once it is, and waited for at most effortFirstWait.
+// It isn't begun while the warm-up is under way, in turn with the pages'
+// reads (coldTurns); once that is over it is begun here, and waited for at
+// most effortFirstWait. magpie's own pages don't ask for it (effortAsked).
 func codexEffortNow(p usage.Period) map[string][]sessions.ModelEffort {
 	if codexEffortHas(p) {
 		return codexEffortOf(p)

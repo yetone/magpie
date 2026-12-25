@@ -92,6 +92,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		if n <= 0 {
 			n = sessions.All
 		}
+		wantsEffort := effortAsked(r)
 		agents := map[string]agent.Look{}
 		// what a row is named and drawn as, beside the list, for listTag
 		var drawn strings.Builder
@@ -111,7 +112,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		logV, logKnown := usage.LogVersion()
 		marked := sessionLabels()
 		drawn.WriteString("\x02" + marked.Stamp())
-		now := listTag{log: logV, drawn: drawn.String(), names: provider.UsageNamesKey() + sessions.HiddenStamp(), effort: codexEffortHas(usage.All)}
+		now := listTag{log: logV, drawn: drawn.String(), names: provider.UsageNamesKey() + sessions.HiddenStamp(), effort: wantsEffort && codexEffortHas(usage.All)}
 		made := -1
 		listTags.Lock()
 		if t, ok := listTags.m[n]; ok && logKnown && t.same(now) && r.Header.Get("X-Magpie-Had") == t.tag {
@@ -127,7 +128,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		}
 		// an uninstalled agent's rows that were taken off the list
 		list = sessions.ForgottenOut(list)
-		rows := newListRows(list, n, agents)
+		rows := newListRows(list, n, agents, wantsEffort)
 		rows.labels = marked
 		listsRowed.Add(1)
 		tag := writeJSONRows(rw, r, "sessions", rows, struct {
@@ -207,7 +208,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		defer sessions.ShareListing()()
 		q := r.URL.Query()
 		n, _ := strconv.Atoi(q.Get("days"))
-		writeOverview(rw, max(0, n), q.Get("agent"), q.Get("model"), q.Get("cwd"), q.Get("repo"), q.Get("label"))
+		writeOverview(rw, max(0, n), q.Get("agent"), q.Get("model"), q.Get("cwd"), q.Get("repo"), q.Get("label"), effortAsked(r))
 	}))
 	// progress is how far the reading of the session files has got, for
 	// the page to show while its first read takes a while.
@@ -234,7 +235,11 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		if s.Agent == "codex" {
-			addCodexModelEffort(&s, codexEffortNow(usage.All))
+			var effort map[string][]sessions.ModelEffort
+			if effortAsked(r) {
+				effort = codexEffortNow(usage.All)
+			}
+			addCodexModelEffort(&s, effort)
 		}
 		j := sessionJSON{Session: s, Name: s.Agent, Icon: "generic"}
 		for _, a := range looksAll() {
@@ -725,7 +730,7 @@ var overviewsMade atomic.Int64
 
 const overviewsKept = 8
 
-func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd, repo, label string) {
+func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd, repo, label string, wantsEffort bool) {
 	if model != "" {
 		if alias := provider.UsageAlias(); alias != nil {
 			model = alias(model)
@@ -756,7 +761,7 @@ func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd, repo, 
 		}
 	}
 	var effort map[string][]sessions.ModelEffort
-	if k.codex {
+	if k.codex && wantsEffort {
 		period := usage.All
 		if days > 0 {
 			if p, ok := usage.RangeOf(st.From, st.To); ok {
@@ -1104,8 +1109,7 @@ var warmAfter = 3 * time.Second
 
 // warmHistory is the warm-up, when the indexes may be far behind
 // (warmDue). When they aren't, a page's first ask reads what it needs of
-// them, with no turn to wait for, and begins Codex's effort itself
-// (codexEffortNow), as it does once a page has rested.
+// them, with no turn to wait for, as it does once a page has rested.
 func warmHistory() {
 	if !warmDue(time.Now()) {
 		coldTurns.over.Store(true)
@@ -1119,17 +1123,14 @@ func warmHistory() {
 }
 
 // warmSteps are the reads the warm-up makes before any page asks for them.
-// The last is Codex's per-thread effort, when there are Codex sessions: a
-// first Codex page after a start read it from the whole ledger while it
-// waited (#2776), and every later ask is answered from what it kept.
-//
-// Each is for a page the window shows: the stats and Codex's effort for
-// Sessions and Usage › Sessions, the requests for Usage. With both
-// built-ins off there is nothing to warm (royce on Discord: every
-// built-in off, ~500 MB). With a 250k-row ledger the warm-up for pages
-// nobody could open took magpie to a 374 MB peak footprint and held
-// 145 MB two minutes after the start; without it, 121 MB and 79 MB.
-// Turned on later, a page's first ask reads what it needs.
+// Each is for a page the window shows: the stats for Sessions and Usage ›
+// Sessions, the requests for Usage. Codex's effort, which no page draws,
+// isn't one of them (effortAsked). With both built-ins off there is
+// nothing to warm (royce on Discord: every built-in off, ~500 MB). With a
+// 250k-row ledger the warm-up for pages nobody could open took magpie to a
+// 374 MB peak footprint and held 145 MB two minutes after the start;
+// without it, 121 MB and 79 MB. Turned on later, a page's first ask reads
+// what it needs.
 func warmSteps() []func() {
 	sess, use := pageShown("sessions"), pageShown("usage")
 	var steps []func()
@@ -1138,13 +1139,6 @@ func warmSteps() []func() {
 	}
 	if use {
 		steps = append(steps, func() { underTightGC(func() { usage.QueryPage(usage.All, usage.Filter{}, 0, 50) }) })
-	}
-	if sess || use {
-		steps = append(steps, func() {
-			if slices.ContainsFunc(statsFor(0).Keys, func(k string) bool { return strings.HasPrefix(k, "codex:") }) {
-				underTightGC(warmCodexEffort)
-			}
-		})
 	}
 	return steps
 }
@@ -1156,9 +1150,6 @@ var pageShown = func(id string) bool {
 	rt := pluginrt.Running()
 	return rt == nil || rt.Active(id)
 }
-
-// warmCodexEffort reads what the Sessions page's Codex rows ask for.
-var warmCodexEffort = func() { usage.CodexModelEffort(usage.All) }
 
 // warmUp runs the warm-up's reads, then hands what they threw away back to
 // the system at once. Reading a long history allocates many times what it

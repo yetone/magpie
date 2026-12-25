@@ -2446,12 +2446,16 @@ call: after an update that re-keys the call cache (a change to
 history, since the list, the one session and the overview waited for it
 (Norethcy on X). They don't any more (`codexEffortNow` in
 `internal/gui/sessions_codex.go`): with no answer kept for the period
-(`usage.CodexModelEffortHas`), the warm-up's last step builds All's, and
-past the warm-up the ask begins one build in the background, waits for
-it up to 2 s and answers without `model_effort` after that. The list's
-tag names whether it had the effort, so the page's next ask (the timer or
-a return) is given the list with it, not "the same". Verification:
-`TestSessionsAnswerBeforeCodexEffort`. The answer is kept when usage.jsonl is
+(`usage.CodexModelEffortHas`), an ask past the warm-up begins one build in
+the background, waits for it up to 2 s and answers without `model_effort`
+after that. The list's tag names whether it had the effort, so the next ask
+(the timer or a return) is given the list with it, not "the same".
+Verification: `TestSessionsAnswerBeforeCodexEffort`. No page of magpie's
+draws the effort, so each asks with `effort=0` and nothing is built for it,
+neither by the page nor by the warm-up: it reads every call in the request
+index, and was ~19 of the ~99 MB in use while the Sessions page was open.
+Verification: `TestCodexEffortNotBuiltUnasked`,
+`TestPagesAskForNoCodexEffort`. The answer is kept when usage.jsonl is
 missing or grows during the build, and up to 8 periods are kept. The page
 asks for an overview it is already waiting for only once (`sessOverview`
 in `plugins/usage/page.js`). Before this, each ask during the gateway's
@@ -3101,7 +3105,8 @@ once.
 `/api/sessions/overview` adds the same field to its `tokens`, `cost` and `active`
 top summaries using the overview's matching local calendar range; `days=0` uses
 all history. The existing `models` field and session statistics keep their prior
-aggregation and meaning.
+aggregation and meaning. With `effort=0` the four answers leave `model_effort`
+out and are otherwise the same; a page that comes to draw it asks without.
 These are fields on the existing API responses; no endpoint or statistics
 structure is added.
 

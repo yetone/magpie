@@ -360,7 +360,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		view := sessions.Manage(sessions.ManageAsk{Native: of, Keeps: keeps, Pick: pick, Page: page})
 		if out.Agent != "" {
 			var modelEffort map[string][]sessions.ModelEffort
-			if out.Agent == "codex" || out.Agent == sessions.EveryAgent {
+			if effortAsked(r) && (out.Agent == "codex" || out.Agent == sessions.EveryAgent) {
 				modelEffort = codexEffortNow(usage.All)
 			}
 			since := time.Now()

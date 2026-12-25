@@ -418,7 +418,7 @@ func TestSessionsRowTurnsToClaudeMagpie(t *testing.T) {
 		list = append(list, sessions.Session{Agent: "claude", ID: id, Start: at, Last: at, Resume: "claude --resume " + id,
 			Carry: []sessions.Carry{{Agent: sessions.ClaudeMagpie, Command: "claude-magpie --resume " + id}}})
 	}
-	rows := newListRows(list, sessions.All, nil)
+	rows := newListRows(list, sessions.All, nil, true)
 	if rows.Len() != 2 {
 		t.Fatalf("%d rows, want 2", rows.Len())
 	}
