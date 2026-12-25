@@ -1,6 +1,7 @@
 package usageapi
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -69,6 +70,114 @@ func TestPageSummaryHeldWhileSourcesStand(t *testing.T) {
 		poll()
 		if got := calls.Load(); got != 5 {
 			t.Fatalf("unstamped summaries: %d calls, want 5", got)
+		}
+	})
+}
+
+// An open page with an agent at work finds a source changed at every poll.
+// The poll stamped the sources twice and then read them, each with a
+// listing of every session folder. It stamps them once, and one listing is
+// held from the stamp through the work; a summary that takes long holds
+// none, since the listing held is every reader's.
+func TestChangedPageListsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stubPageSummary(t, func() string { return "same" })
+		clearPageSummaries()
+		t.Cleanup(clearPageSummaries)
+		old := oneListing
+		t.Cleanup(func() { oneListing = old })
+		holds, held := 0, 0
+		oneListing = func() func() {
+			holds++
+			held++
+			return sync.OnceFunc(func() { held-- })
+		}
+		stamp, stamps := uint64(0), 0
+		var atStamp, atWork int
+		pageSources = func(usage.Period, *time.Location) (uint64, bool) {
+			stamps++
+			atStamp = held
+			return stamp, true
+		}
+		took := time.Duration(0)
+		works := 0
+		summarizePage = func(usage.Period, int, *time.Location) usage.Summary {
+			works++
+			atWork = held
+			time.Sleep(took)
+			return usage.Summary{Totals: usage.Totals{Calls: works}}
+		}
+		poll := func() int { return pageSummary(usage.Today, time.UTC).Calls }
+		// the first: nothing to say how long it takes, so no hold
+		if got := poll(); got != 1 || stamps != 1 || holds != 0 {
+			t.Fatalf("the first read: summary %d, %d stamps, %d holds; want 1, 1, 0", got, stamps, holds)
+		}
+		for i := 2; i <= 4; i++ {
+			stamp++
+			time.Sleep(usagePageSummaryTTL)
+			stamps, holds = 0, 0
+			if got := poll(); got != i || works != i {
+				t.Fatalf("poll %d with a source changed gave summary %d of %d", i, got, works)
+			}
+			if stamps != 1 || holds != 1 || atStamp != 1 || atWork != 1 {
+				t.Fatalf("poll %d: %d stamps, %d holds, held %d at the stamp and %d at the work; want 1 each", i, stamps, holds, atStamp, atWork)
+			}
+			if held != 0 {
+				t.Fatalf("poll %d left the listing held", i)
+			}
+		}
+		// nothing changed: one stamp, the hold let go
+		time.Sleep(usagePageSummaryTTL)
+		stamps, holds = 0, 0
+		if got := poll(); got != 4 || stamps != 1 || held != 0 {
+			t.Fatalf("an unchanged poll: summary %d, %d stamps, held %d; want 4, 1, 0", got, stamps, held)
+		}
+		// one that takes longer than quickPage: the next holds no listing
+		stamp++
+		took = quickPage + time.Second
+		time.Sleep(usagePageSummaryTTL)
+		poll()
+		stamp++
+		time.Sleep(standFor(took))
+		stamps, holds, works = 0, 0, 0
+		if poll(); works != 1 || stamps != 1 || holds != 0 {
+			t.Fatalf("after a slow summary: %d works, %d stamps, %d holds; want 1, 1, 0", works, stamps, holds)
+		}
+	})
+}
+
+// A source written while the summary is worked out must show at the next
+// read: the summary keeps the stamp taken before the work, never one of
+// after it.
+func TestChangedMeanwhileReadNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stubPageSummary(t, func() string { return "same" })
+		clearPageSummaries()
+		t.Cleanup(clearPageSummaries)
+		stamp := uint64(0)
+		pageSources = func(usage.Period, *time.Location) (uint64, bool) { return stamp, true }
+		works := 0
+		summarizePage = func(usage.Period, int, *time.Location) usage.Summary {
+			works++
+			if works == 2 {
+				stamp++ // written behind the listing
+			}
+			return usage.Summary{Totals: usage.Totals{Calls: works}}
+		}
+		poll := func() int {
+			time.Sleep(usagePageSummaryTTL)
+			return pageSummary(usage.Today, time.UTC).Calls
+		}
+		poll()
+		stamp++
+		if got := poll(); got != 2 {
+			t.Fatalf("a changed source gave summary %d, want 2", got)
+		}
+		if got := poll(); got != 3 {
+			t.Fatalf("what was written while the summary was worked out isn't in the next: %d, want 3", got)
+		}
+		if got := poll(); got != 3 {
+			t.Fatalf("nothing changed, and the summary was worked out again: %d, want 3", got)
 		}
 	})
 }

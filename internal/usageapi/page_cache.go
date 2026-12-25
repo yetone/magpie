@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -51,7 +52,20 @@ type usagePageSummaryEntry struct {
 	stamp   uint64
 	stamped bool
 	held    time.Time
+	// quick: worked out within quickPage, so a read that finds a source
+	// changed has the session folders listed once for the stamp and the
+	// summary together
+	quick bool
 }
+
+// quickPage is the most a summary took for the next to be worked out from
+// the listing its stamp was taken of. The listing is every reader's while
+// it is held (sessions.OneListing), so one is not held for the length of a
+// long history's cold summary.
+const quickPage = 2 * time.Second
+
+// oneListing is sessions.OneListing. A var for the tests.
+var oneListing = sessions.OneListing
 
 // pageHoldFor is how long a summary whose sources haven't changed stands
 // at most, past its own time (standFor). An open Usage page on Today
@@ -234,7 +248,16 @@ func pageSummaryWith(p usage.Period, zone *time.Location, direct bool) usage.Sum
 
 // get is the value for key: a kept one still in time, the one a reader
 // already working it out gets, or work's. work runs under no lock.
+//
+// An open page with an agent at work finds a source changed at every poll.
+// It listed the session folders three times for it: for the stamp that
+// said so, for the same stamp taken again before the work, and for the
+// work. Now the one stamp and the one listing serve all three.
 func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.Summary) (value usage.Summary) {
+	var stamp uint64
+	var stamped, asked bool // the stamp of this read, once asked for
+	listed := func() {}
+	defer func() { listed() }()
 	for {
 		now := time.Now()
 		c.Lock()
@@ -243,13 +266,17 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 				c.Unlock()
 				return entry.value
 			}
-			if entry.stamped && now.Before(entry.held) && c.flights[key] == nil {
+			if entry.stamped && now.Before(entry.held) && c.flights[key] == nil && !asked {
 				// the sources are stamped under no lock: it lists files
 				c.Unlock()
-				stamp, ok := pageSources(key.period, key.zone)
+				if entry.quick {
+					listed = oneListing()
+				}
+				stamp, stamped = pageSources(key.period, key.zone)
+				asked = true
 				c.Lock()
 				cur, still := c.entries[key]
-				if ok && still && cur.stamped && cur.stamp == stamp && cur.held.Equal(entry.held) {
+				if stamped && still && cur.stamped && cur.stamp == stamp && cur.held.Equal(entry.held) {
 					// as it was: asked again after the TTL, not at every read
 					cur.until = time.Now().Add(usagePageSummaryTTL)
 					if cur.until.After(cur.held) {
@@ -269,6 +296,7 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 		}
 		if flight := c.flights[key]; flight != nil {
 			c.Unlock()
+			listed() // the reader working it out has its own
 			<-flight.done
 			if flight.ok {
 				return flight.value
@@ -296,7 +324,9 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 		}()
 		// stamped before the work: what is written while it runs moves
 		// the stamp the next read takes
-		stamp, stamped := pageSources(key.period, key.zone)
+		if !asked {
+			stamp, stamped = pageSources(key.period, key.zone)
+		}
 		began := time.Now()
 		value = work()
 		panicked = false
@@ -307,9 +337,10 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 		if c.entries == nil || len(c.entries) >= usagePageSummaryEntries {
 			c.entries = map[usagePageSummaryKey]usagePageSummaryEntry{}
 		}
-		stand := standFor(now.Sub(began))
+		took := now.Sub(began)
+		stand := standFor(took)
 		c.entries[key] = usagePageSummaryEntry{value: value, until: now.Add(stand),
-			stamp: stamp, stamped: stamped, held: now.Add(max(stand, pageHoldFor))}
+			stamp: stamp, stamped: stamped, held: now.Add(max(stand, pageHoldFor)), quick: took <= quickPage}
 		if c.flights[key] == flight {
 			delete(c.flights, key)
 		}
