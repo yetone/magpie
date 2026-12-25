@@ -10915,7 +10915,9 @@ function drawEditor(p, presetID) {
     saveAccountModelsDraft(picked).then(() => self.saveGatewayKeys?.(p)).then(() => self.saveAgentAccounts?.(p)).then(() => providerAction("save", body, okMsg), (e) => { doneSaving(saveBtn); editorError(tRefusal(e.message || String(e))); });
   };
   saveBtn.onclick = save;
-  bar.append(cancel, saveBtn);
+  const ends = el("span", "ends");
+  ends.append(cancel, saveBtn);
+  bar.append(ends);
   ed.append(bar);
   setTimeout(() => (isNew ? (custom || another ? name : endpoint || vertexProject || key) : null)?.focus(), 0);
   return ed;

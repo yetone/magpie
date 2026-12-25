@@ -5185,6 +5185,7 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .editor.import .mchips .mchip { cursor: default; }
 .editor .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line-2); margin-top: 2px; }
 .editor .bar .danger { margin-left: -7px; }
+.editor .bar > .ends { display: flex; gap: 4px; } /* Cancel and Save, never on two lines */
 .editor .editor-error { grid-column: 1 / -1; font-size: 12px; line-height: 1.45; color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .editor .editor-error.warn { color: var(--amber); }
 .editor .hint.unmasked-away { color: var(--amber); }
@@ -6452,6 +6453,8 @@ body.panel .modal { padding: 16px 12px; }
   body.web .editor .proxy-row .proxy-at:has(> input.proxy-url:not(.off), > .proxy-saved:not([hidden])) { flex-basis: 100%; }
   body.web .editor .proxy-row .proxy-at > input.proxy-url { flex-basis: auto; }
   body.web .editor .bar { flex-wrap: wrap; }
+  /* what goes to a second line stays at the right (weixinzhuyi on Discord: Save alone at the left) */
+  body.web .editor .bar > .grow ~ :last-child { margin-left: auto; }
   body.web .pop { max-width: calc(100vw - 16px); max-height: calc(100% - 16px); }
   body.web .pop .picker-body { min-height: 0; }
   body.web .pop #list li { min-height: 44px; }
