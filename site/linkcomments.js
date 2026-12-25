@@ -103,8 +103,10 @@ export const COMMENTS_MARKUP = `<aside class="cmt-drawer" hidden><div class="cmt
 //   esc()        Escape was pressed
 //   named()      a name was given
 //   stay()       the page is about to load again
-// h is {id, lang, toFrame(msg), signIn(), tab}: tab.get(k) and tab.set(k, v)
-// keep a value where the browser won't
+// h is {id, lang, toFrame(msg), signIn(), tab, at}: tab.get(k) and
+// tab.set(k, v) keep a value where the browser won't; at is where the
+// comments are asked for, when that isn't the site (a page magpie shares on
+// the local network, internal/artifact/lanview.html)
 export function talk(h) {
   const WORDS = {
     en: { title: "Comments", add: "Add a comment", post: "Comment", reply: "Reply", resolve: "Resolve", reopen: "Reopen", resolved: "Resolved ({n})", others: "Other versions ({n})", version: "Version {n}", page: "The whole page", del: "Delete", all: "Delete everything from this visitor", cancel: "Cancel", close: "Close", visitor: "Visitor", owner: "Owner", one: "1 reply", many: "{n} replies", none: "No comments yet", pick: "Click the page to comment on a part of it", aim: "Pick a place", unaim: "Stop picking", name: "Add your name to comment", again: "Couldn't load the comments; try again", fail: "Couldn't post; try again", busy: "Too many this hour; try again later", full: "No more comments fit on this page", off: "Comments are closed" },
@@ -193,7 +195,7 @@ export function talk(h) {
   // -- the server ----------------------------------------------------------
   const ask = async (body) => {
     try {
-      const r = await fetch("/api/shares/" + h.id + "/rt/comments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ t: session.commentToken }, body)) });
+      const r = await fetch(h.at || "/api/shares/" + h.id + "/rt/comments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ t: session.commentToken }, body)) });
       const j = await r.json().catch(() => ({}));
       return { ok: r.ok, status: r.status, code: (j.error && j.error.code) || "", j };
     } catch {

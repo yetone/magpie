@@ -209,3 +209,57 @@ func TestArtifactsShareAPI(t *testing.T) {
 		t.Fatalf("still shared: %+v, link up %v", r, live)
 	}
 }
+
+// A page is shared on the local network from the list, and stopped there:
+// the list says so, and only a click in magpie's own window asks for it.
+func TestArtifactsLAN(t *testing.T) {
+	dir := t.TempDir()
+	was, contained := artifact.Dir, artifact.LANContained
+	artifact.Dir = func() string { return dir }
+	t.Cleanup(func() { artifact.CloseDBs(); artifact.Dir, artifact.LANContained = was, contained })
+	a, err := artifact.PublishPage(artifact.Publish{Page: []byte("<title>Report</title>one")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	ask := func(method, at, body string) (int, string) {
+		rw := httptest.NewRecorder()
+		srv.ServeHTTP(rw, httptest.NewRequest(method, at, strings.NewReader(body)))
+		return rw.Code, rw.Body.String()
+	}
+	state := func(more string) (st artifact.LANState) {
+		t.Helper()
+		n, b := ask("POST", "/api/artifacts/lan", `{"id":"`+a.ID+`"`+more+`}`)
+		if n != http.StatusOK || json.Unmarshal([]byte(b), &st) != nil {
+			t.Fatalf("%s: %d %s", more, n, b)
+		}
+		return st
+	}
+	artifact.LANContained = func() bool { return true }
+	if st := state(""); st.On || st.Cant != "container" {
+		t.Errorf("in a container: %+v", st)
+	}
+	if n, _ := ask("POST", "/api/artifacts/lan", `{"id":"`+a.ID+`","on":true}`); n == http.StatusOK {
+		t.Error("shared from a container")
+	}
+	artifact.LANContained = func() bool { return false }
+	if artifact.LANCant() != "" {
+		t.Skip("this computer has no address on a local network")
+	}
+	if st := state(`,"on":true`); !st.On {
+		t.Fatalf("shared: %+v", st)
+	}
+	l, _ := artifact.LANShared(a.ID)
+	if _, b := ask("GET", "/api/artifacts", ""); !strings.Contains(b, `"lan":true`) || l == nil || strings.Contains(b, l.Token) {
+		t.Errorf("the list doesn't say so, or tells the link: %.300s", b)
+	}
+	if st := state(`,"on":false`); st.On {
+		t.Errorf("stopped: %+v", st)
+	}
+	if _, b := ask("GET", "/api/artifacts", ""); strings.Contains(b, `"lan":true`) {
+		t.Errorf("stopped, the list: %.300s", b)
+	}
+	if n, _ := ask("POST", "/api/artifacts/lan", `{"id":"no-such-page","on":true}`); n == http.StatusOK {
+		t.Error("a page there isn't is shared")
+	}
+}

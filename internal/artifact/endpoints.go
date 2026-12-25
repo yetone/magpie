@@ -211,7 +211,7 @@ func endpointHandlers(caps Capabilities) []string {
 			names = append(names, cfg.Entry)
 		}
 	}
-	return append(names, "_endpoints.js", "endpoints.js", "server/endpoints.js", "api/endpoints.js")
+	return append(names, serverNames["endpoints"]...)
 }
 
 // EndpointHandlerFile locates the endpoint script file inside version n of

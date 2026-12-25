@@ -376,13 +376,18 @@ func applyServerTextOp(cur string, op *ServerTextOp) (string, error) {
 	return next, nil
 }
 
+// serverReducers is the files the server capability may run, the first that
+// is there: ServerConfig.Entry, then the usual names.
+func serverReducers(entry string) []string {
+	if entry == "" {
+		return serverNames["server"]
+	}
+	return append([]string{entry}, serverNames["server"]...)
+}
+
 func runServerReducer(ctx context.Context, a *Artifact, version int, entry string, state map[string]any, applied []ServerOp) (map[string]any, map[string]any, error) {
 	var scriptSrc string
-	candidates := []string{"_server.js", "server.js"}
-	if entry != "" {
-		candidates = append([]string{entry}, candidates...)
-	}
-	for _, c := range candidates {
+	for _, c := range serverReducers(entry) {
 		p, _, err := File(a.ID, version, c)
 		if err != nil {
 			continue

@@ -555,7 +555,10 @@ its button after Library's and gone with the Library off, a row per
 artifact newest first naming the agent and, with more than one, its
 versions; a click opens the newest, the menu copies its link, opens an
 earlier version from the app's menu (none with one version) and deletes it
-after asking, with no click opening the row twice. None says so, and a
+after asking, with no click opening the row twice. Its share sheet shares
+on the internet and on the local network, each stopped by itself, and says
+why where the network can't be used; on another network than the page was
+shared on, one click shares it there. None says so, and a
 find field shows from 8. Every language, both engines, a window at 1000
 and 560 and a browser at 420, with no sideways scroll and the API faked.
 

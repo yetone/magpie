@@ -156,6 +156,9 @@ body.vp-framed #page{left:50%;right:auto;transform:translateX(-50%);box-shadow:v
 .inv-ask{display:grid;gap:10px;padding:8px}
 .inv-ask .btn{justify-self:end}
 .inv-menu .run{margin:2px}
+.inv-menu .mlbl{padding:4px 8px 2px}
+.inv-menu .whynot{margin:0 8px 6px}
+.inv-menu .mi:disabled{opacity:.45;background:none}
 .menu .msep{height:.5px;background:var(--line);margin:4px 6px}
 .menu .mgrp{padding:4px 8px 6px;display:grid;gap:4px}
 .menu .mlbl{font-size:11px;font-weight:600;color:var(--mute)}

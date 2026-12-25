@@ -494,6 +494,24 @@ func (s *Server) artifactShellAction(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, artifact.LinkInvite(r.Context(), id))
 
+	case "lan", "lan-on", "lan-off":
+		var lerr error
+		switch c.Op {
+		case "lan-on":
+			lerr = artifact.ShareLAN(id)
+		case "lan-off":
+			lerr = artifact.UnshareLAN(id)
+		}
+		var st artifact.LANState
+		if lerr == nil {
+			st, lerr = artifact.LANStateOf(r.Context(), id)
+		}
+		if lerr != nil {
+			artifactLinkError(w, lerr)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+
 	default:
 		artifactAPIError(w, http.StatusBadRequest, "invalid", fmt.Sprintf("unknown shell op %q", c.Op))
 	}

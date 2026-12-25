@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -2162,37 +2161,4 @@ func viewerOrigin(r *http.Request) string {
 }
 
 // artifactType is the Content-Type a file is served with, by its name.
-func artifactType(name string) string {
-	ext := strings.ToLower(path.Ext(name))
-	switch ext {
-	case ".js", ".mjs", ".cjs":
-		return "text/javascript; charset=utf-8"
-	case ".html", ".htm":
-		return "text/html; charset=utf-8"
-	case ".css":
-		return "text/css; charset=utf-8"
-	case ".json", ".map":
-		return "application/json; charset=utf-8"
-	case ".svg":
-		return "image/svg+xml"
-	case ".md", ".txt", ".csv", ".tsv", "":
-		if ext == ".csv" {
-			return "text/csv; charset=utf-8"
-		}
-		return "text/plain; charset=utf-8"
-	case ".wasm":
-		return "application/wasm"
-	case ".woff2":
-		return "font/woff2"
-	case ".woff":
-		return "font/woff"
-	case ".ttf":
-		return "font/ttf"
-	case ".otf":
-		return "font/otf"
-	}
-	if ct := mime.TypeByExtension(ext); ct != "" {
-		return ct
-	}
-	return "application/octet-stream"
-}
+func artifactType(name string) string { return artifact.FileType(name) }

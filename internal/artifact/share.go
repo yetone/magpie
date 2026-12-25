@@ -306,14 +306,29 @@ func ShareLatest(ctx context.Context, id string) (*Share, error) {
 
 // UpdateLink gives the artifact's link version n, the newest, as its viewer
 // asks in the page's viewer: the one way there for a version a visitor asked
-// for. A newer one than they saw is not shared (ErrConflict).
+// for. A newer one than they saw is not shared (ErrConflict). Its link on
+// the local network takes it too; with only that one, the Share is nil.
 func UpdateLink(ctx context.Context, id string, n int) (*Share, error) {
 	shareMu.Lock()
 	defer shareMu.Unlock()
-	if s, err := Shared(id); err != nil {
+	s, err := Shared(id)
+	if err != nil {
 		return nil, err
-	} else if s == nil {
+	}
+	l, err := LANShared(id)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil && l == nil {
 		return nil, errors.New("it isn't shared")
+	}
+	if l != nil {
+		if err := updateLAN(id, n); err != nil {
+			return nil, err
+		}
+	}
+	if s == nil {
+		return nil, nil
 	}
 	return shareNewest(ctx, id, false, n)
 }
@@ -634,22 +649,58 @@ var (
 // sharedShimScripts is the scripts that the shims texts really import load:
 // one named by its path, or by a name an import map gives it.
 func sharedShimScripts(texts [][]byte) []string {
-	named := map[string][]string{} // a name imported -> the shims it may be
-	imported := map[string]bool{}
-	shims := map[string]bool{}
+	s := shimScan{}
 	for _, b := range texts {
-		for _, m := range sharedShimMapRe.FindAllSubmatch(b, -1) {
-			named[string(m[1])] = append(named[string(m[1])], string(m[2]))
-		}
-		for _, m := range sharedShimRefRe.FindAllSubmatch(sharedShimMapRe.ReplaceAll(b, nil), -1) {
-			shims[string(m[1])] = true
-		}
-		for _, m := range sharedImportingRe.FindAllSubmatch(b, -1) {
-			imported[string(m[1])] = true
-		}
+		s.add(b)
 	}
-	for name := range imported {
-		for _, shim := range named[name] {
+	return s.scripts()
+}
+
+// shimScan is sharedShimScripts for texts read one after another.
+type shimScan struct {
+	named    map[string]map[string]bool // a name imported -> the shims it may be
+	imported map[string]bool
+	shims    map[string]bool
+}
+
+func (s *shimScan) add(b []byte) {
+	if s.shims == nil {
+		s.named, s.imported, s.shims = map[string]map[string]bool{}, map[string]bool{}, map[string]bool{}
+	}
+	eachMatch(sharedShimMapRe, b, func(m []int) {
+		name := string(b[m[2]:m[3]])
+		if s.named[name] == nil {
+			s.named[name] = map[string]bool{}
+		}
+		s.named[name][string(b[m[4]:m[5]])] = true
+	})
+	bare := sharedShimMapRe.ReplaceAll(b, nil)
+	eachMatch(sharedShimRefRe, bare, func(m []int) { s.shims[string(bare[m[2]:m[3]])] = true })
+	eachMatch(sharedImportingRe, b, func(m []int) { s.imported[string(b[m[2]:m[3]])] = true })
+}
+
+// eachMatch gives fn each match of re in b, as FindAllSubmatchIndex has
+// them, without a list of them all.
+func eachMatch(re *lazyre.RE, b []byte, fn func(m []int)) {
+	for at := 0; ; {
+		m := re.FindSubmatchIndex(b[at:])
+		if m == nil {
+			return
+		}
+		for i := range m {
+			if m[i] >= 0 {
+				m[i] += at
+			}
+		}
+		fn(m)
+		at = m[1]
+	}
+}
+
+func (s *shimScan) scripts() []string {
+	shims := maps.Clone(s.shims)
+	for name := range s.imported {
+		for shim := range s.named[name] {
 			shims[shim] = true
 		}
 	}

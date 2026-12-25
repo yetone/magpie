@@ -4,8 +4,8 @@
 // for it (or, in a browser on another computer, at the page's own); its
 // menu pins, renames, moves to a folder, duplicates, opens an earlier
 // version, copies the link, installs it as an app (the page opens with
-// #install, which asks the browser), shares it on usemagpie.ai (or stops
-// sharing it), manages storage & data, archives, or deletes it with every
+// #install, which asks the browser), shares it on usemagpie.ai or on the
+// local network (or stops sharing it), manages storage & data, archives, or deletes it with every
 // version. The library plugin adds the page (client.js), since the library
 // is what gives agents the server; this file is loaded before it.
 function artifactsPage() {
@@ -236,9 +236,9 @@ function artifactsPage() {
     r.setAttribute("role", "link");
     r.title = a.description || a.title;
     const who = el("div", "who");
-    const sub = [by(v), ago(a.updated)];
+    // where it is shared first: a narrow row cuts the end
+    const sub = [a.shared && t("Shared"), a.lan && t("Shared on local network"), by(v), ago(a.updated)];
     if (a.versions.length > 1) sub.push(t("{n} versions", { n: a.versions.length }));
-    if (a.shared) sub.push(t("Shared"));
     const nameRow = el("div", "name", a.title);
     who.append(nameRow, el("div", "sub", sub.filter(Boolean).join(" · ")));
     const ic = el("span", "art-ic");
@@ -266,8 +266,9 @@ function artifactsPage() {
         { name: "Move to folder…", icon: FOLDER, run: () => moveFolder(a) },
         { name: "Duplicate", icon: COPY_ICON, run: () => duplicate(a) },
       );
-      if (a.shared) acts.push({ name: "Open shared page", icon: LINK, sep: true, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(titled(a, a.shared), t("Shared link")) }, { name: "Manage access…", icon: EDIT, run: () => openAccessDialog(a) }, { name: "Stop sharing", icon: UNLINK, run: () => unshare(a) });
-      else acts.push({ name: "Share…", icon: LINK, sep: true, run: () => share(a) });
+      acts.push({ name: "Share…", icon: LINK, sep: true, run: () => share(a) });
+      if (a.shared) acts.push({ name: "Open shared page", icon: LINK, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(titled(a, a.shared), t("Shared link")) }, { name: "Manage access…", icon: EDIT, run: () => openAccessDialog(a) }, { name: a.lan ? "Stop internet sharing" : "Stop sharing", icon: UNLINK, run: () => unshare(a).catch(statusErr) });
+      if (a.lan) acts.push({ name: a.shared ? "Stop local network sharing" : "Stop sharing", icon: UNLINK, run: () => unshareLAN(a).catch(statusErr) });
       acts.push(
         { name: "Storage & data…", icon: DB, sep: true, run: () => openStorageDialog(a) },
         { name: a.archived ? "Unarchive" : "Archive", icon: ARCHIVE, run: () => toggleArchive(a) },
@@ -289,23 +290,95 @@ function artifactsPage() {
     openProtoMenu(anchor, opts, "", (url) => open(url), "Versions", "art-versions");
   }
 
-  // anyone with the link opens it, on magpieusercontent.com; the agent's next
-  // versions show there too
+  // what changed of a: in the list as it is now too, which a reload may
+  // have made anew
+  function mark(a, now) {
+    Object.assign(a, now);
+    Object.assign(list.find((x) => x.id === a.id) || a, now);
+    draw();
+  }
+
+  // Where a page can be shared: on magpieusercontent.com, where anyone with
+  // the link opens it, and on the local network, from this computer
+  // (internal/artifact/lan.go). Each has a link and a stop of its own, and
+  // the agent's next versions show at both.
   async function share(a) {
-    const before = document.querySelector("dialog.action-confirm");
-    const asked = confirmAction(t("Share {name}?", { name: a.title }), t("Anyone with its link can open it, on magpieusercontent.com. Each new version shows there too, until you stop sharing."), t("Share"));
-    // sharing loses nothing, so its button isn't the red one; done here, as
-    // app.js has no room for a confirmAction that says so (core_budget_test)
-    const mine = document.querySelector("dialog.action-confirm");
-    if (mine !== before) mine?.querySelector(".danger-fill")?.classList.remove("danger-fill");
-    if (!await asked) return;
-    status(t("Sharing {name}…", { name: a.title }));
-    try {
-      const r = await api("artifacts/share", { id: a.id });
-      a.shared = r.url;
-      draw();
-      await copy(titled(a, r.url), t("Shared link"));
-    } catch (e) { statusErr(e); }
+    const dlg = el("dialog", "art-dialog art-share-dlg"), box = el("div", "art-dbox"), acts = el("div", "art-dacts");
+    const title = t("Share {name}", { name: a.title }), site = el("div", "art-shrow"), lan = el("div", "art-shrow");
+    const btn = (cls, name, run) => {
+      const b = el("button", cls, name);
+      b.type = "button";
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await run(); } catch (e) { statusErr(e); }
+        b.disabled = false;
+      };
+      return b;
+    };
+    // one place: its name and its button, then what sharing there means, or
+    // its links once it is shared
+    const place = (at, name, b, say, urls) => {
+      const top = el("div", "art-shtop"), had = at.contains(document.activeElement);
+      top.append(el("b", "", name), b);
+      at.replaceChildren(top);
+      for (const u of urls || []) {
+        const line = el("div", "art-shlink"), c = el("button", "copy");
+        c.type = "button";
+        c.title = t("Copy link");
+        c.setAttribute("aria-label", t("Copy link"));
+        c.append(svg(COPY_ICON, 14, 1.4));
+        c.onclick = () => copy(titled(a, u), t("Shared link"), c);
+        const text = el("span", "", u.replace(/^https?:\/\//, ""));
+        text.title = u;
+        line.append(text, c);
+        at.append(line);
+      }
+      if (say) at.append(el("p", "art-dhint", say));
+      if (had) b.focus(NO_SCROLL);
+    };
+    const drawSite = () => a.shared
+      ? place(site, t("Over the internet"), btn("text", t("Stop sharing"), async () => { if (await unshare(a)) drawSite(); }), "", [a.shared])
+      : place(site, t("Over the internet"), btn("art-qbtn", t("Share"), async () => {
+        status(t("Sharing {name}…", { name: a.title }));
+        const r = await api("artifacts/share", { id: a.id });
+        mark(a, { shared: r.url });
+        drawSite();
+        await copy(titled(a, r.url), t("Shared link"));
+      }), t("Anyone with its link can open it, on magpieusercontent.com. Each new version shows there too, until you stop sharing."));
+    const drawLAN = (st) => {
+      const name = t("Over the local network");
+      const share = async () => {
+        const r = await api("artifacts/lan", { id: a.id, on: true });
+        mark(a, { lan: r.on });
+        drawLAN(r);
+        if (r.urls) await copy(titled(a, r.urls[0]), t("Shared link"));
+      };
+      if (st.on) {
+        const say = st.cant ? cant(st) : st.away ? t("This computer is on another network now. The link opens again once it's back.") : st.down ? t("Its link can't be opened now. Check that magpie's gateway is running.")
+          : st.was ? t("Another program took the port its old link had. Send this link instead.")
+          : st.asks ? t("Others can't open it? Allow magpie in this computer's firewall.") : "";
+        place(lan, name, btn("text", t("Stop sharing"), async () => { const now = await unshareLAN(a); if (now) drawLAN(now); }), say, st.urls);
+        if (st.away && !st.cant) lan.append(btn("art-qbtn", t("Share on this network"), share));
+        return;
+      }
+      const b = btn("art-qbtn", t("Share"), share);
+      b.disabled = !!st.cant;
+      place(lan, name, b, st.cant ? cant(st) : t("Anyone on your network with its link can open it and comment, each new version too."));
+    };
+    const cant = (st) => st.cant === "container" ? t("magpie is in a container, which your network can't reach.") : t("This computer isn't on a local network now.");
+    drawSite();
+    drawLAN({ on: !!a.lan });
+    const done = () => { dlg.close(); dlg.remove(); };
+    dlg.oncancel = (e) => { e.preventDefault(); done(); };
+    dlg.setAttribute("aria-label", title);
+    const shut = btn("text", t("Close"), done);
+    shut.autofocus = true; // not Share: one Enter too many would share it
+    acts.append(shut);
+    box.append(el("h3", "", title), site, lan, acts);
+    dlg.append(box);
+    document.body.append(dlg);
+    dlg.showModal();
+    try { drawLAN(await api("artifacts/lan", { id: a.id })); } catch (e) { statusErr(e); }
   }
 
   async function openAccessDialog(a) {
@@ -505,18 +578,25 @@ function artifactsPage() {
     } catch (e) { statusErr(e); }
   }
 
+  // each says whether it was stopped; one shared at both says which it is
   async function unshare(a) {
-    if (!await confirmAction(t("Stop sharing {name}?", { name: a.title }), t("Its shared link stops working. It stays on this computer."), t("Stop sharing"))) return;
-    try {
-      await api("artifacts/unshare", { id: a.id });
-      a.shared = "";
-      draw();
-      status(t("{name} isn't shared any more", { name: a.title }), "ok");
-    } catch (e) { statusErr(e); }
+    if (!await confirmAction(t(a.lan ? "Stop sharing {name} on the internet?" : "Stop sharing {name}?", { name: a.title }), t("Its shared link stops working. It stays on this computer."), t("Stop sharing"))) return false;
+    await api("artifacts/unshare", { id: a.id });
+    mark(a, { shared: "" });
+    status(t("{name} isn't shared any more", { name: a.title }), "ok");
+    return true;
+  }
+
+  async function unshareLAN(a) {
+    if (!await confirmAction(t("Stop sharing {name} on the local network?", { name: a.title }), t("Its link there stops working. It stays on this computer."), t("Stop sharing"))) return null;
+    const st = await api("artifacts/lan", { id: a.id, on: false });
+    mark(a, { lan: false });
+    status(t("{name} isn't shared any more", { name: a.title }), "ok");
+    return st;
   }
 
   async function remove(a) {
-    const said = a.shared ? t("Its link and its shared link stop working, with every version it has.") : t("Its link stops working, with every version it has.");
+    const said = a.shared || a.lan ? t("Its link and its shared link stop working, with every version it has.") : t("Its link stops working, with every version it has.");
     if (!await confirmAction(t("Delete {name}?", { name: a.title }), said, t("Delete"))) return;
     try {
       await api("artifacts/delete", { id: a.id });
@@ -535,7 +615,7 @@ function artifactsPage() {
     bar.textContent = "";
     const tabs = [["all", t("All")]];
     if (list.some((a) => a.pinned && !a.archived)) tabs.push(["pinned", t("Pinned")]);
-    if (list.some((a) => a.shared && !a.archived)) tabs.push(["shared", t("Shared")]);
+    if (list.some((a) => (a.shared || a.lan) && !a.archived)) tabs.push(["shared", t("Shared")]);
     if (list.some((a) => a.archived)) tabs.push(["archived", t("Archived")]);
     const seg = el("div", "segs art-segs");
     for (const [k, label] of tabs) {
@@ -648,7 +728,7 @@ function artifactsPage() {
       if (filter === "archived") return !!a.archived;
       if (a.archived) return false;
       if (filter === "pinned" && !a.pinned) return false;
-      if (filter === "shared" && !a.shared) return false;
+      if (filter === "shared" && !a.shared && !a.lan) return false;
       if (folderFilter && a.folder !== folderFilter) return false;
       if (words && !(a.title + " " + (a.description || "") + " " + (a.folder || "")).toLocaleLowerCase().includes(words)) return false;
       return true;

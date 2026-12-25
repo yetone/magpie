@@ -355,6 +355,9 @@ func TestPageCarriedWaitsForUpdateLink(t *testing.T) {
 			if s, err := Shared(a.ID); err != nil || s == nil || s.Version != 2 {
 				t.Fatalf("the link shows %+v %v", s, err)
 			}
+			if v := mustGet(t, a.ID).Version(2); v.Title != "Plan" {
+				t.Errorf("the version on the link has the title %q", v.Title)
+			}
 			if s, err := UpdateLink(ctx, a.ID, 4); err != nil || s.Version != 4 || !strings.Contains(site.Sent(), "wanted") {
 				t.Fatalf("Update link: %+v %v", s, err)
 			}
@@ -652,7 +655,7 @@ func TestPageCarriesOnlyWhatIsNamed(t *testing.T) {
 			[]string{"archived", "created", "id", "pinned", "updated"}},
 		{"a version of meta.json", jsonKeys[Version](),
 			[]string{"agent", "asked", "at", "capabilities", "contract", "files", "label", "left", "n"},
-			[]string{"cwd", "filesDir", "size"}},
+			[]string{"cwd", "filesDir", "size", "title"}},
 		{"what a page is called on the server", jsonKeys[PageMeta](),
 			[]string{"description", "folder", "icon", "rev", "sessionContext", "title"}, nil},
 		{"a version on the server", jsonKeys[record](),
@@ -786,6 +789,15 @@ func TestPageAway(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"a link on the local network": func() { lanPut(t, a.ID, LANShare{ID: "l", Token: "lan", Upto: 1}, 0) },
+		"a visitor's comment, its link stopped": func() {
+			if err := changeVisitors(a.ID, func(f *visitorsFile) bool {
+				f.Threads = append(f.Threads, Thread{ID: "v", Link: "l", Comments: []Comment{{ID: "c", Author: "Ada", Text: "bigger"}}})
+				return true
+			}); err != nil {
+				t.Fatal(err)
+			}
+		},
 	} {
 		use(name)
 		srv.mustTake(t, a.ID, p, 1)
@@ -916,6 +928,9 @@ func fillPage(t *testing.T, id string) {
 	_, err = StartThread(id, NewThread{Text: "bigger", Author: "me", Version: a.Latest().N, Images: []string{img}})
 	must(err)
 	must(writeShare(id, &Share{ID: "s", URL: "https://magpieusercontent.com/s", Token: "t", Version: 1}))
+	me, err := lanComputer()
+	must(err)
+	must(writeLAN(id, LANShare{ID: "l", Token: "lan", Upto: 1, Computer: me}))
 	must(SetDesktopTier(id, DesktopTierFull))
 	app, err := DesktopAppDataDir(id)
 	must(err)
@@ -955,6 +970,8 @@ func kept(t *testing.T, id string) map[string]bool {
 	images, _ := os.ReadDir(filepath.Join(folder(id), commentImagesDir))
 	share, err := Shared(id)
 	must(err)
+	lan, err := LANShared(id)
+	must(err)
 	tier, err := GetDesktopTier(id)
 	must(err)
 	_, appErr := os.Stat(filepath.Join(folder(id), desktopAppDir, "saved.txt"))
@@ -973,7 +990,7 @@ func kept(t *testing.T, id string) map[string]bool {
 	_, runErr := os.Stat(filepath.Join(RunsDir(id), "notes.md"))
 	return map[string]bool{
 		"documents": docs == 1, "uploads": len(assets) == 1, "comments": len(threads) == 1, "comment images": len(images) == 1,
-		"shared link": share != nil && share.Token == "t", "desktop tier": tier == DesktopTierFull, "app data": appErr == nil,
+		"shared link": share != nil && share.Token == "t", "link on the local network": lan != nil && lan.Token == "lan", "desktop tier": tier == DesktopTierFull, "app data": appErr == nil,
 		"secrets": env["KEY"] == "secret", "schedule log": len(logs) == 1, "schedules' last runs": !last["daily"].IsZero(),
 		"visitors": visitors.Share == "s", "sessions": len(said) == 1, "watching": watch.Watching, "server state": serverBytes(id) > 0,
 		"its agents' runs": runErr == nil,
@@ -1154,7 +1171,7 @@ func TestPageStoresAreInItsFolder(t *testing.T) {
 	// what else is made from the store's folder, and isn't one page's
 	allowed := []string{
 		`return filepath.Join(Dir(), carryName)`, `return filepath.Join(Dir(), runsDir, id)`, `return filepath.Join(Dir(), id)`,
-		`return filepath.Join(Dir(), shareConfigName)`, `filepath.Join(Dir(), secretName)`, `filepath.Join(Dir(), ".lock")`,
+		`return filepath.Join(Dir(), shareConfigName)`, `return filepath.Join(Dir(), lanIndexName)`, `filepath.Join(Dir(), secretName)`, `filepath.Join(Dir(), ".lock")`,
 		`filepath.Join(Dir(), "_libs")`, `filepath.Join(Dir(), "_libs", name)`,
 		// the gateway's, in the page's folder
 		`filepath.Join(artifact.Dir(), artID, "desktop_install.json")`, `filepath.Join(artifact.Dir(), artID, "os-install")`,

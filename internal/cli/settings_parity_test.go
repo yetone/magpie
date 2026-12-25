@@ -243,6 +243,7 @@ var cliForRoute = map[string]string{
 	"POST /api/artifacts/delete":           "magpie artifacts delete",
 	"POST /api/artifacts/share":            "magpie artifacts share",
 	"POST /api/artifacts/unshare":          "magpie artifacts unshare",
+	"POST /api/artifacts/lan":              "magpie artifacts share",
 	"POST /api/artifacts/owner-link":       "magpie artifacts open-shared",
 	"POST /api/artifacts/new":              "magpie artifacts new",
 	"POST /api/artifacts/import":           "magpie artifacts import",

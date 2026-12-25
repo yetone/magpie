@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,8 @@ const artifactsUsage = `usage: magpie artifacts [--json]             the pages a
                                               and each new version shows there too
        magpie artifacts open-shared <id>      open its shared page as its owner
        magpie artifacts unshare <id>          take its shared link down
+       magpie artifacts share <id> --lan      share one on the local network, from this computer
+       magpie artifacts unshare <id> --lan    stop sharing it there
        magpie artifacts share-access <id>     inspect/update sharing ACL or create an invite link
        magpie artifacts share-site [url|--reset] view or configure a self-hosted share server URL
        magpie artifacts import <url>          import (remix) a shared artifact into local Magpie
@@ -250,6 +253,12 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 			return fmt.Errorf("clear takes \"db\" or \"assets\", got %q", args[2])
 		}
 	case "open", "share", "open-shared", "unshare", "delete", "rm", "remove", "pin", "unpin", "archive", "unarchive", "duplicate":
+		lan := false
+		if args[0] == "share" || args[0] == "unshare" {
+			some := len(args)
+			args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--lan" })
+			lan = len(args) != some
+		}
 		if len(args) != 2 {
 			return fmt.Errorf("%s takes one artifact\n%s", args[0], artifactsUsage)
 		}
@@ -277,6 +286,9 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 		}
 		if n != 0 {
 			return fmt.Errorf("%s takes the whole artifact, every version: give %s without @%d", args[0], id, n)
+		}
+		if lan {
+			return artifactLANTo(w, a, args[0] == "share")
 		}
 		switch args[0] {
 		case "pin", "unpin":
@@ -342,6 +354,9 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 				return err
 			}
 			if sh == nil {
+				if l, err := artifact.LANShared(id); err == nil && l != nil {
+					return fmt.Errorf("%s is shared on the local network only: magpie artifacts unshare %s --lan stops that", a.Title, id)
+				}
 				return fmt.Errorf("%s isn't shared", a.Title)
 			}
 			if err := artifact.Unshare(context.Background(), id); err != nil {
@@ -357,6 +372,50 @@ func artifactsTo(w io.Writer, args []string, now time.Time) error {
 		return nil
 	}
 	return fmt.Errorf("unknown argument %q\n%s", args[0], artifactsUsage)
+}
+
+// artifactLANTo shares a on the local network, or stops: what the window's
+// share sheet does (docs/subsystems/artifacts.md, "On the local network").
+// The magpie whose gateway serves opens the port.
+func artifactLANTo(w io.Writer, a *artifact.Artifact, on bool) error {
+	if !on {
+		l, err := artifact.LANShared(a.ID)
+		if err != nil {
+			return err
+		}
+		if l == nil {
+			return fmt.Errorf("%s isn't shared on the local network", a.Title)
+		}
+		if err := artifact.UnshareLAN(a.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "✓ %s isn't shared on the local network any more\n", a.Title)
+		return nil
+	}
+	was, err := artifact.LANStateOf(context.Background(), a.ID)
+	if err != nil {
+		return err
+	}
+	if err := artifact.ShareLAN(a.ID); err != nil {
+		return err
+	}
+	st, err := artifact.LANStateOf(context.Background(), a.ID)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "✓ shared %s on the local network: anyone there with its link opens it, and each new version shows there too\n", a.Title)
+	for _, u := range st.URLs {
+		fmt.Fprintln(w, u)
+	}
+	switch {
+	case was.Away:
+		fmt.Fprintln(w, "! it was shared on another network: links sent before don't open, send this one")
+	case st.Down:
+		fmt.Fprintln(w, "! its link can't be opened now: check that magpie's gateway is running")
+	case st.Was != 0:
+		fmt.Fprintf(w, "! another program took port %d: links sent before don't open, send this one\n", st.Was)
+	}
+	return nil
 }
 
 func artifactsListTo(w io.Writer, asJSON bool, now time.Time) error {
@@ -393,13 +452,18 @@ func artifactsListTo(w io.Writer, asJSON bool, now time.Time) error {
 			// Shared is its link on usemagpie.ai, at SharedVersion
 			Shared        string `json:"shared,omitempty"`
 			SharedVersion int    `json:"sharedVersion,omitempty"`
-			TotalBytes    int64  `json:"totalBytes,omitempty"`
+			// LAN is whether it is shared on the local network
+			LAN        bool  `json:"lan,omitempty"`
+			TotalBytes int64 `json:"totalBytes,omitempty"`
 		}
 		out := make([]row, 0, len(list))
 		for _, a := range list {
 			r := row{ID: a.ID, Title: a.Title, Description: a.Description, Folder: a.Folder, Pinned: a.Pinned, Archived: a.Archived, Updated: a.Updated, URL: artifactLink(a.ID, 0)}
 			if sh, err := artifact.Shared(a.ID); err == nil && sh != nil {
 				r.Shared, r.SharedVersion = sh.URL, sh.Version
+			}
+			if l, err := artifact.LANShared(a.ID); err == nil && l != nil {
+				r.LAN = true
 			}
 			if st, err := artifact.StorageStats(a.ID); err == nil {
 				r.TotalBytes = st.TotalBytes
@@ -431,6 +495,9 @@ func artifactsListTo(w io.Writer, asJSON bool, now time.Time) error {
 		fmt.Fprintf(w, "%s  %s\n  %s\n", a.Title, strings.Join(bits, " · "), artifactLink(a.ID, 0))
 		if sh, err := artifact.Shared(a.ID); err == nil && sh != nil {
 			fmt.Fprintf(w, "  shared: %s\n", sh.URL)
+		}
+		if l, err := artifact.LANShared(a.ID); err == nil && l != nil {
+			fmt.Fprintln(w, "  shared on the local network")
 		}
 	}
 	return nil

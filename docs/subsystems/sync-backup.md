@@ -228,7 +228,8 @@ clone a working tree or synchronize arbitrary files.
   - What goes is an allow-list: the versions, the page's title, description,
     icon, folder and session memo, and the capabilities a shared page may have
     (`carriedCaps`, `TestCarriedCapsAreNamed`). Its data, comments,
-    permissions, secrets, shared link and its agents' folders stay, and so does
+    permissions, secrets, shared link, its link on the local network and its
+    agents' folders stay, and so does
     any field or file nobody named there (`TestPageCarriesOnlyWhatIsNamed`,
     `TestSyncPagesOnlyWhatIsNamed`). A version that waits for Update link says
     so (`record.Asked`, `TestPageCarriedWaitsForUpdateLink`): a link of the
@@ -240,9 +241,9 @@ clone a working tree or synchronize arbitrary files.
     (`TestSyncPagesStoreLost`, `TestSyncPagesNewComputer`,
     `TestSyncPagesServerLost`). A computer whose store lost pages keeps them in
     its list until they have come in again (`awaited`), so the files stay on
-    the server. One with data, comments or a shared link where it arrives is
-    archived there instead, once. A version published after the one removed
-    brings the page back.
+    the server. One with data, comments or a shared link where it arrives, one
+    on the local network too, is archived there instead, once; the latter link
+    stops. A version published after the one removed brings the page back.
   - A list that can't be read says nothing: no page goes for it and no file
     leaves the server while there is one. A computer whose own list is gone
     from the server looks for each of its files there again and puts the ones

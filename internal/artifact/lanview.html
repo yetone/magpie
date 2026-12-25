@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1d1d1f;--mute:#6e6e73;--line:rgba(0,0,0,.1)}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f5f5f7;--mute:#98989d;--line:rgba(255,255,255,.12)}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
+body{display:flex;flex-direction:column;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+[hidden]{display:none}
+header{flex:none;display:flex;align-items:center;gap:12px;height:40px;padding:0 16px;border-bottom:1px solid var(--line)}
+h1{flex:1;min-width:0;margin:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me,.cmt-btn{flex:none;font:inherit;background:none;border:0;padding:0;color:var(--mute);cursor:pointer;white-space:nowrap;transition:color .15s ease}
+.me{max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+.me:hover,.cmt-btn:hover{color:var(--fg)}
+.say{flex:none;margin:0;padding:6px 16px;color:var(--mute);font-size:12px;border-bottom:1px solid var(--line)}
+.over{flex:1;display:grid;place-items:center;margin:0;padding:24px;text-align:center;color:var(--mute);font-size:15px}
+iframe{flex:1;width:100%;border:0;display:block}
+.sheet{position:fixed;top:44px;right:12px;z-index:4;display:flex;flex-wrap:wrap;gap:8px;width:240px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16);transform-origin:top right;transition:opacity .18s cubic-bezier(.23,1,.32,1),transform .18s cubic-bezier(.23,1,.32,1)}
+.sheet[hidden]{display:none}
+.sheet.in{opacity:0;transform:scale(.95)}
+.sheet input{flex:1 1 100%;min-width:0;font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
+.sheet button{font:inherit;padding:5px 12px;border-radius:6px;border:1px solid var(--fg);background:var(--fg);color:var(--bg);cursor:pointer;transition:transform .12s cubic-bezier(.23,1,.32,1)}
+.sheet button:active{transform:scale(.97)}
+@media (max-width:640px){.sheet input{font-size:16px}}
+@media (prefers-reduced-motion:reduce){.sheet{transition:opacity .18s ease}.sheet.in{transform:none}}
+</style>
+</head>
+<body>
+<header><h1 title="{{title}}">{{title}}</h1><button class="cmt-btn" type="button" hidden></button><button class="me" type="button" hidden></button></header>
+<p class="say" hidden></p>
+<div class="stage"><div class="view"><iframe title="{{title}}" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerpolicy="no-referrer"></iframe><div class="pins"></div></div></div>
+<form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" required><button type="submit"></button></form>
+<script nonce="{{nonce}}">
+{{talk}}
+</script>
+<script nonce="{{nonce}}">
+(function (cfg) {
+  "use strict";
+  // The view a guest has of a page shared on the local network
+  // (lanserve.go): the page in its frame and its comments beside it. What
+  // the page says, and what anyone typed, is only ever text here.
+  var TAG = "artifact-share", $ = function (s) { return document.querySelector(s); };
+  var WORDS = {
+    en: { name: "Name others see", join: "Join", save: "Save", fail: "Couldn't save the name; try again", part: "Some features of this page only work on the sharer's computer.", away: "The sharer's computer can't be reached right now.", over: "This page isn't shared any more." },
+    zh: { name: "别人看到的名字", join: "加入", save: "保存", fail: "名字没保存上，请重试", part: "这个页面有些功能只能在分享者的电脑上使用。", away: "暂时连不上分享者的电脑。", over: "这个页面已经停止分享。" },
+    "zh-tw": { name: "別人看到的名字", join: "加入", save: "儲存", fail: "名字沒存好，請再試一次", part: "這個頁面有些功能只能在分享者的電腦上使用。", away: "暫時連不上分享者的電腦。", over: "這個頁面已經停止分享。" },
+    ja: { name: "ほかの人に見える名前", join: "参加", save: "保存", fail: "名前を保存できませんでした。もう一度お試しください", part: "このページの一部の機能は、共有した人のコンピュータでのみ使えます。", away: "共有した人のコンピュータに接続できません。", over: "このページの共有は終了しました。" },
+    de: { name: "Name, den andere sehen", join: "Beitreten", save: "Speichern", fail: "Der Name konnte nicht gespeichert werden; versuch es noch einmal", part: "Einige Funktionen dieser Seite gehen nur auf dem Computer, der sie teilt.", away: "Der Computer, der die Seite teilt, ist gerade nicht erreichbar.", over: "Diese Seite wird nicht mehr geteilt." }
+  };
+  var LANG = String((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase();
+  var lang = /^zh-(tw|hk|mo|hant)/.test(LANG) ? "zh-tw" : WORDS[LANG.split("-")[0]] ? LANG.split("-")[0] : "en", W = WORDS[lang];
+  document.documentElement.lang = { zh: "zh-CN", "zh-tw": "zh-TW" }[lang] || lang;
+  document.head.appendChild(document.createElement("style")).textContent = COMMENTS_CSS;
+  $(".stage").insertAdjacentHTML("beforeend", COMMENTS_MARKUP);
+
+  var frame = $("iframe"), me = $(".me"), say = $(".say"), sheet = $(".sheet"), field = $(".nm");
+  var key = cfg.key, port = null, reopened = [], over = false, who = null, seen = null, away = false, gone = false;
+  field.placeholder = W.name;
+  field.setAttribute("aria-label", W.name);
+
+  // what the browser won't keep, kept in this history entry
+  var tab = {
+    get: function (k) { return (history.state && history.state.magpie && history.state.magpie[k]) || null; },
+    set: function (k, v) {
+      if (v == null && !tab.get(k)) return;
+      var all = Object.assign({}, history.state && history.state.magpie);
+      if (v == null) delete all[k]; else all[k] = v;
+      try { history.replaceState({ magpie: all }, ""); } catch (e) {}
+    }
+  };
+  function toFrame(m) { if (port) port.postMessage(Object.assign({ magpie: TAG }, m)); }
+  var comments = talk({ id: cfg.id, at: "comments", lang: lang, toFrame: toFrame, tab: tab, signIn: function () { show(true); } });
+
+  function line() {
+    say.textContent = away ? W.away : W.part;
+    say.hidden = !away && !cfg.part;
+  }
+  function enter(g) {
+    who = g || null;
+    me.textContent = who ? who.name : "";
+    me.hidden = !who;
+    comments.session({ commentToken: "", viewer: { id: who ? who.id : "" }, permissions: { canComment: !!who, canManageAccess: false }, defaultRole: "comment", version: cfg.version });
+  }
+
+  // -- the frame: only the document opened at the key is told anything
+  function drop() {
+    if (port) port.close();
+    port = null;
+    comments.bye();
+  }
+  function open() { frame.src = cfg.src + "#magpie-share=" + key; }
+  function reopen() {
+    var now = Date.now(), b = new Uint8Array(18);
+    reopened = reopened.filter(function (t) { return now - t < 60000; });
+    if (reopened.length >= 3) return;
+    reopened.push(now);
+    crypto.getRandomValues(b);
+    key = btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    open();
+  }
+  addEventListener("message", function (e) {
+    if (over || e.source !== frame.contentWindow || !e.data || e.data.magpie !== TAG || e.data.type !== "hello") return;
+    drop();
+    if (e.data.key !== key || !e.ports[0]) return reopen();
+    port = e.ports[0];
+    port.onmessage = function (p) {
+      var d = p.data;
+      if (!d || d.magpie !== TAG || p.target !== port) return;
+      if (d.type === "bye") return drop();
+      if (d.type !== "live") comments.framed(d);
+    };
+    comments.hello(!!e.data.picks);
+  });
+
+  // -- the name
+  function show(on) {
+    if (on === !sheet.hidden) return;
+    if (!on) { sheet.hidden = true; return; }
+    field.value = who ? who.name : "";
+    sheet.querySelector("button").textContent = who ? W.save : W.join;
+    sheet.classList.add("in");
+    sheet.hidden = false;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { sheet.classList.remove("in"); }); });
+    field.focus();
+  }
+  me.addEventListener("click", function () { show(sheet.hidden); });
+  addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.isComposing) return;
+    if (!sheet.hidden) show(false); else comments.esc();
+  });
+  addEventListener("pointerdown", function (e) { if (!sheet.hidden && !sheet.contains(e.target) && e.target !== me) show(false); });
+  field.addEventListener("input", function () { field.setCustomValidity(""); });
+  sheet.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = field.value.trim();
+    if (!name) return;
+    fetch("name", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name }) }).then(function (r) {
+      if (!r.ok) throw 0;
+      return r.json();
+    }).then(function (r) {
+      show(false);
+      comments.named();
+      enter(r.me);
+      comments.up();
+    }).catch(function () {
+      field.setCustomValidity(W.fail);
+      field.reportValidity();
+    });
+  });
+
+  // -- asked every few seconds: is it shared still, at which version, and
+  // did anyone write
+  var timer = 0;
+  function end() {
+    over = true;
+    drop();
+    comments.off();
+    show(false);
+    document.title = W.over;
+    var p = document.createElement("p");
+    p.className = "over";
+    p.textContent = W.over;
+    $(".stage").replaceWith(p);
+    $("header").remove();
+    say.remove();
+  }
+  function ask() {
+    clearTimeout(timer);
+    fetch("now", { cache: "no-store" }).then(function (r) {
+      // asked once more: the page may be on its way to another folder
+      if (r.status === 404) { if (gone) end(); gone = !over; return null; }
+      gone = false;
+      if (!r.ok) throw 0;
+      return r.json();
+    }).then(function (n) {
+      if (!n) return;
+      away = false;
+      line();
+      if (n.version !== cfg.version) { comments.stay(); location.reload(); return; }
+      var first = seen === null;
+      if (first || (n.me && n.me.id) !== (who && who.id) || n.me && n.me.name !== who.name) enter(n.me);
+      if (seen !== n.seen) comments.up();
+      seen = n.seen;
+    }).catch(function () {
+      if (over) return;
+      away = true;
+      line();
+    }).then(function () {
+      if (!over) timer = setTimeout(ask, gone ? 500 : document.hidden ? 20000 : 4000);
+    });
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && !over) ask(); });
+  line();
+  open();
+  ask();
+})({{cfg}});
+</script>
+</body>
+</html>

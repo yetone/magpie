@@ -7,8 +7,8 @@
 // has, and a click opens it at the gateway's address (in a browser on
 // another computer, at the page's own, which hands /a/ to the gateway:
 // Crazybiaobiao on X); its menu copies the
-// link, opens an earlier version, shares it on usemagpie.ai and stops
-// sharing it, and deletes it after asking. With none
+// link, opens an earlier version, shares it on usemagpie.ai or on the
+// local network and stops either, and deletes it after asking. With none
 // there it says what one is, offers asks to copy, and which agents can
 // make one. In every language, both engines, a window and a narrow
 // browser, with no sideways scroll. No backend: the API is faked here.
@@ -46,6 +46,16 @@ const words = {
     share: "Teilen …", shareGo: "Teilen", shared: "Geteilt", copyShared: "Geteilten Link kopieren", openShared: "Geteilte Seite öffnen", manageAccess: "Zugriff verwalten…", stop: "Nicht mehr teilen", ask: "Mach aus den Git-Commits dieser Woche einen einseitigen Bericht mit Diagramm", can: "Agents, die eines erstellen können: ", turnOn: "In der Bibliothek einschalten", manage: "Verwalten", many: "25 Agents können eines erstellen" },
 };
 const LINK = "https://magpieusercontent.com/a/abcdefghijklmnop";
+// the same page's links on the local network: one for each network this
+// computer is on
+const LAN = ["http://192.168.1.5:3428/tokentokentokentokentokentoken/", "http://10.0.0.7:3428/tokentokentokentokentokentoken/"];
+const lanWords = {
+  en: { on: "Shared on local network", site: "Over the internet", lan: "Over the local network", both: ["Stop internet sharing", "Stop local network sharing"], asks: ["on the internet?", "on the local network?"], cant: "in a container", none: "isn't on a local network", fire: "firewall", was: "took the port", down: "gateway", away: "on another network now", here: "Share on this network" },
+  zh: { on: "已分享到局域网", site: "互联网", lan: "局域网", both: ["停止互联网分享", "停止局域网分享"], asks: ["停止在互联网分享", "停止在局域网分享"], cant: "容器", none: "没有连接局域网", fire: "防火墙", was: "端口被其他程序占用", down: "网关", away: "换了网络", here: "分享到这个网络" },
+  "zh-TW": { on: "已分享到區域網", site: "網際網路", lan: "區域網", both: ["停止網際網路分享", "停止區域網分享"], asks: ["停止在網際網路分享", "停止在區域網分享"], cant: "容器", none: "沒有連接區域網", fire: "防火牆", was: "連接埠被其他程式佔用", down: "閘道", away: "換了網路", here: "分享到這個網路" },
+  ja: { on: "ローカルネットワークで共有中", site: "インターネット", lan: "ローカルネットワーク", both: ["インターネットでの共有を停止", "ローカルネットワークでの共有を停止"], asks: ["インターネットでの共有", "ローカルネットワークでの共有"], cant: "コンテナ", none: "接続していません", fire: "ファイアウォール", was: "ポート", down: "ゲートウェイ", away: "別のネットワークに接続", here: "このネットワークで共有" },
+  de: { on: "Im lokalen Netzwerk geteilt", site: "Im Internet", lan: "Im lokalen Netzwerk", both: ["Nicht mehr im Internet teilen", "Nicht mehr im lokalen Netzwerk teilen"], asks: ["im Internet teilen?", "im lokalen Netzwerk teilen?"], cant: "Container", none: "in keinem lokalen Netzwerk", fire: "Firewall", was: "Port", down: "Gateway", away: "in einem anderen Netzwerk", here: "In diesem Netzwerk teilen" },
+};
 // what a title is in front of the link it is sent with; none is no words
 const long = "长".repeat(199) + "…"; // as long as the store keeps one
 const TITLES = [[" Quarterly\n report,\r\n\tsecond\u2028draft ", "Quarterly report, second draft "], [long, long + " "], ["", ""], [" \n ", ""], ["Untitled", ""]];
@@ -63,6 +73,11 @@ function serve(lang, web, got, list, off, artifactWebBase) {
     if (url.pathname === "/api/library") return json({ dir: "/Users/me/.magpie/library", backups: "/Users/me/.magpie/backups", home: "/Users/me", agents: [], instructions: { agents: [], sets: [] }, servers: [], foundServers: [], projects: [], foundSkills: [], skills: [], problems: [], hooks: [] });
     if (url.pathname === "/api/artifacts/delete") { const { id } = req.postDataJSON(); got.deleted.push(id); list.items = list.items.filter((a) => a.id !== id); return json({ deleted: true }); }
     if (url.pathname === "/api/artifacts/share") { const { id } = req.postDataJSON(); got.shared.push(id); return json({ url: LINK, version: 2 }); }
+    if (url.pathname === "/api/artifacts/lan") {
+      const b = req.postDataJSON();
+      if ("on" in b) { got.lanOps.push(b); got.lan = { on: b.on, urls: b.on ? got.lanURLs : null, asks: true }; }
+      return json(got.lan);
+    }
     if (url.pathname === "/api/artifacts/owner-link") { got.owned.push(req.postDataJSON().id); return json({ url: LINK + "#owner=c0de" }); }
     if (url.pathname === "/api/artifacts/unshare") { got.unshared.push(req.postDataJSON().id); return json({ unshared: true }); }
     if (url.pathname === "/api/artifacts/share-access") {
@@ -109,7 +124,7 @@ async function openPage(browser, { lang, web, width, items, off = [], agents, ho
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" || /scroll not asked for/.test(m.text())) errors.push(m.text()); });
   const got = {
-    opened: [], copied: [], deleted: [], shared: [], unshared: [], owned: [], accessOps: [],
+    opened: [], copied: [], deleted: [], shared: [], unshared: [], owned: [], accessOps: [], lanOps: [], lanURLs: LAN, lan: { on: false, asks: true },
     accessState: {
       access: "anyone", defaultRole: "interact",
       acl: [{ subject: "email:ada@example.com", label: "ada@example.com", role: "comment" }],
@@ -142,8 +157,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await pick(words.en.copy);
       assert.deepEqual(await copied(1), [at(A)], `${said}: Copy link`);
       await pick(words.en.share);
-      await page.locator("dialog.action-confirm button.primary", { hasText: words.en.shareGo }).click();
+      const sheet = page.locator("dialog.art-share-dlg");
+      await sheet.locator(".art-shrow").nth(0).locator(".art-qbtn").click();
       assert.deepEqual((await copied(2)).slice(1), [front + LINK], `${said}: Share…`);
+      await sheet.locator(".art-shrow").nth(1).locator(".art-qbtn").click();
+      assert.deepEqual((await copied(3)).slice(2), [front + LAN[0]], `${said}: on the local network`);
+      await sheet.locator(".art-dacts button").click();
+      got.copied.splice(2);
       await pick(words.en.copyShared);
       assert.deepEqual((await copied(3)).slice(2), [front + LINK], `${said}: Copy shared link`);
       await pick(words.en.manageAccess);
@@ -285,24 +305,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.locator(".art-more").click();
         assert.equal(await item(w.copyShared).count(), 0, `${where}: a shared link to copy before sharing`);
         await item(w.share).click();
-        const dialog = page.locator("dialog.action-confirm");
-        await dialog.waitFor();
-        assert.ok((await dialog.locator("p").textContent()).includes("magpieusercontent.com"), `${where}: the ask names where it goes`);
+        const dialog = page.locator("dialog.action-confirm"), sheet = page.locator("dialog.art-share-dlg");
+        const place = sheet.locator(".art-shrow").nth(0), close = sheet.locator(".art-dacts button");
+        await sheet.waitFor();
+        assert.ok((await place.locator("p").textContent()).includes("magpieusercontent.com"), `${where}: the sheet names where it goes`);
         // sharing loses nothing: its button isn't the red one
-        assert.equal(await dialog.locator("button.danger-fill").count(), 0, `${where}: a red Share`);
-        // Cancel shares nothing
-        await dialog.locator("button.text:not(.primary)").click();
-        await dialog.waitFor({ state: "detached" });
-        assert.deepEqual(got.shared, [], `${where}: shared on Cancel`);
+        assert.equal(await sheet.locator("button.danger-fill").count(), 0, `${where}: a red Share`);
+        // Close shares nothing
+        await close.click();
+        await sheet.waitFor({ state: "detached" });
+        assert.deepEqual(got.shared, [], `${where}: shared on Close`);
         await row.locator(".art-more").click();
         await item(w.share).click();
-        await dialog.locator("button.primary", { hasText: w.shareGo }).click();
+        await place.locator("button", { hasText: w.shareGo }).click();
         await until(() => got.copied.length);
+        // the sheet has the link now, and its stop
+        assert.equal(await place.locator(".art-shlink span").textContent(), LINK.replace("https://", ""), where);
+        assert.equal(await place.locator("button", { hasText: w.stop }).count(), 1, where);
+        await close.click();
         assert.deepEqual(got.shared, [A], where);
         assert.deepEqual(got.copied, ["Quarterly report " + LINK], `${where}: the shared link is copied, the title in front`);
         assert.ok((await row.locator(".sub").textContent()).includes(w.shared), `${where}: the row says it is shared`);
         await row.locator(".art-more").click();
-        assert.equal(await item(w.share).count(), 0, `${where}: Share… on a shared one`);
         await item(w.copyShared).click();
         await until(() => got.copied.length >= 2);
         assert.deepEqual(got.copied, ["Quarterly report " + LINK, "Quarterly report " + LINK], where);
@@ -334,6 +358,133 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((s) => !document.querySelector("#view-artifacts .art-row .sub").textContent.includes(s), w.shared);
         assert.equal(got.opened.length, 1, `${where}: sharing opened the row`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where}: scrolls sideways`);
+        assert.deepEqual(errors, [], where);
+        await context.close();
+      }
+    });
+
+    test(`${engine} ${lang}: Artifacts shares one on the local network, apart from its link on the internet`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const l = lanWords[lang];
+      for (const [web, width] of [[false, 1000], [true, 420]]) {
+        const where = `${web ? "browser" : "window"} ${width}px`;
+        const { context, page, errors, got } = await openPage(browser, { lang, web, width, items: artifacts });
+        const row = page.locator("#view-artifacts .art-row").nth(0);
+        await row.waitFor();
+        const item = (name) => page.locator(".row-menu .rm-item", { hasText: name });
+        const sheet = page.locator("dialog.art-share-dlg"), dialog = page.locator("dialog.action-confirm");
+        const [site, lan] = [sheet.locator(".art-shrow").nth(0), sheet.locator(".art-shrow").nth(1)];
+        const open = async () => { await row.locator(".art-more").click(); await item(w.share).click(); await lan.waitFor(); };
+        const close = async () => { await sheet.locator(".art-dacts button").click(); await sheet.waitFor({ state: "detached" }); };
+        const says = (at, text) => at.locator(".art-dhint", { hasText: text }).waitFor();
+        const fits = async (what) => {
+          const over = await sheet.evaluate((d) => {
+            const at = d.getBoundingClientRect(), out = [];
+            for (const n of d.querySelectorAll("b, button, p, .art-shlink")) {
+              const r = n.getBoundingClientRect();
+              if (r.left < at.left || r.right > at.right || r.bottom > innerHeight) out.push(n.textContent.slice(0, 40));
+            }
+            if (d.scrollWidth > d.clientWidth) out.push("scrolls sideways");
+            if (Math.abs(at.left + at.right - innerWidth) > 2 || Math.abs(at.top + at.bottom - innerHeight) > 2) out.push("not in the middle");
+            return out;
+          });
+          assert.deepEqual(over, [], `${where}: ${what}: past the sheet's edge`);
+        };
+        // two choices, one sentence each
+        await open();
+        assert.deepEqual(await sheet.locator(".art-shrow b").allTextContents(), [l.site, l.lan], where);
+        assert.deepEqual([await site.locator("p").count(), await lan.locator("p").count()], [1, 1], where);
+        await fits("before sharing");
+        assert.ok(await sheet.locator(".art-dacts button").evaluate((b) => b === document.activeElement), `${where}: Enter would share it`);
+        await lan.locator("button", { hasText: w.shareGo }).click();
+        await until(() => got.copied.length);
+        assert.deepEqual(got.lanOps, [{ id: A, on: true }], where);
+        assert.deepEqual(got.shared, [], `${where}: shared on the internet too`);
+        assert.deepEqual(got.copied, ["Quarterly report " + LAN[0]], `${where}: the first address's link is copied`);
+        assert.deepEqual(await lan.locator(".art-shlink span").allTextContents(), LAN.map((u) => u.slice(7)), `${where}: a link an address`);
+        await says(lan, l.fire);
+        await fits("shared");
+        await lan.locator(".art-shlink .copy").nth(1).click();
+        await until(() => got.copied.length > 1);
+        assert.equal(got.copied[1], "Quarterly report " + LAN[1], where);
+        await close();
+        assert.ok((await row.locator(".sub").textContent()).startsWith(l.on), `${where}: the row says where, at its start`);
+        await row.locator(".art-more").click();
+        assert.equal(await item(w.copyShared).count(), 0, `${where}: the internet's link of one that has none`);
+        assert.equal(await item(w.stop).count(), 1, `${where}: one Stop sharing for the one link`);
+        await page.keyboard.press("Escape");
+
+        // at both: which is stopped is said, and the other one stays
+        await open();
+        await site.locator("button", { hasText: w.shareGo }).click();
+        await site.locator(".art-shlink").waitFor();
+        await fits("at both");
+        await close();
+        await row.locator(".art-more").click();
+        assert.deepEqual([await item(l.both[0]).count(), await item(l.both[1]).count()], [1, 1], where);
+        await item(l.both[0]).click();
+        await dialog.waitFor();
+        assert.ok((await dialog.locator("h2").textContent()).includes(l.asks[0]), `${where}: ${await dialog.locator("h2").textContent()}`);
+        await dialog.locator("button.danger-fill").click();
+        await until(() => got.unshared.length);
+        assert.deepEqual([got.unshared, got.lanOps.length], [[A], 1], `${where}: stopping one stops the other`);
+        await page.waitForFunction((s) => document.querySelector("#view-artifacts .art-row .sub").textContent.includes(s), l.on);
+        // from the sheet, cancelled and then done
+        await open();
+        await lan.locator("button", { hasText: w.stop }).click();
+        await dialog.waitFor();
+        assert.ok((await dialog.locator("h2").textContent()).includes(l.asks[1]), `${where}: ${await dialog.locator("h2").textContent()}`);
+        await dialog.locator("button.text:not(.danger-fill)").click();
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await lan.locator(".art-shlink").count(), 2, `${where}: Cancel stops it`);
+        await lan.locator("button", { hasText: w.stop }).click();
+        await dialog.locator("button.danger-fill").click();
+        await until(() => got.lanOps.length > 1);
+        assert.deepEqual(got.lanOps[1], { id: A, on: false }, where);
+        await lan.locator("button.art-qbtn").waitFor(); // "停止分享" has "分享" in it
+        assert.equal(await lan.locator(".art-shlink").count(), 0, where);
+        await close();
+        assert.ok(!(await row.locator(".sub").textContent()).includes(l.on), `${where}: stopped, the row`);
+
+        // where it can't be, one sentence says why and nothing is offered
+        for (const [cant, words] of [["container", l.cant], ["address", l.none]]) {
+          got.lan = { on: false, cant, asks: true };
+          await open();
+          await says(lan, words);
+          assert.ok(await lan.locator("button").isDisabled(), `${where}: ${cant}: offered`);
+          await fits(cant);
+          await close();
+        }
+        // and why a link that is there doesn't open
+        for (const [st, words] of [[{ urls: LAN.slice(0, 1), was: 3428, asks: true }, l.was], [{ down: true, asks: true }, l.down]]) {
+          got.lan = { on: true, ...st };
+          await open();
+          await says(lan, words);
+          assert.equal(await lan.locator("p").count(), 1, `${where}: more than one sentence`);
+          await fits(words);
+          await close();
+        }
+        // on another network, it is shared on this one instead with one click
+        got.lan = { on: true, away: true, asks: true };
+        await open();
+        await says(lan, l.away);
+        assert.equal(await lan.locator("p").count(), 1, `${where}: more than one sentence`);
+        assert.equal(await lan.locator(".art-shlink").count(), 0, `${where}: a link of another network`);
+        await fits(l.away);
+        const [ops, copies] = [got.lanOps.length, got.copied.length];
+        await lan.locator("button", { hasText: l.here }).click();
+        await lan.locator(".art-shlink").first().waitFor();
+        await until(() => got.copied.length > copies);
+        assert.deepEqual([got.lanOps.slice(ops), got.copied.slice(copies)], [[{ id: A, on: true }], ["Quarterly report " + LAN[0]]], where);
+        assert.equal(await lan.locator("button", { hasText: l.here }).count(), 0, where);
+        await close();
+        // a computer whose firewall doesn't ask says nothing of one
+        got.lan = { on: true, urls: LAN.slice(0, 1) };
+        await open();
+        await lan.locator(".art-shlink").waitFor();
+        assert.equal(await lan.locator("p").count(), 0, where);
+        await close();
         assert.deepEqual(errors, [], where);
         await context.close();
       }
@@ -485,4 +636,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await context.close();
     });
   }
+}
+
+// pictures for a review, not a check
+if (process.env.SHOTS) for (const lang of ["zh", "en"]) for (const width of [980, 420]) {
+  test(`pictures of sharing ${lang} ${width}`, async (t) => {
+    const browser = await chromium.launch({ channel: "chromium" });
+    t.after(() => browser.close());
+    const w = words[lang], l = lanWords[lang], items = structuredClone(artifacts);
+    if (lang === "zh") [items[0].title, items[1].title] = ["季度报告", "发布计划"];
+    const { context, page, got } = await openPage(browser, { lang, web: width < 500, width, items });
+    const shot = async (name) => { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/sheet-${name}-${lang}-${width}.png` }); };
+    const row = page.locator("#view-artifacts .art-row").nth(0), sheet = page.locator("dialog.art-share-dlg");
+    const [site, lan] = [sheet.locator(".art-shrow").nth(0), sheet.locator(".art-shrow").nth(1)];
+    const open = async () => { await row.locator(".art-more").click(); await page.locator(".row-menu .rm-item", { hasText: w.share }).click(); await lan.waitFor(); };
+    const close = async () => { await sheet.locator(".art-dacts button").click(); await sheet.waitFor({ state: "detached" }); };
+    await row.waitFor();
+    await open(); await shot("1-choose");
+    got.lanURLs = LAN.slice(0, 1);
+    await lan.locator("button", { hasText: w.shareGo }).click();
+    await lan.locator(".art-shlink").waitFor(); await shot("2-lan");
+    await site.locator("button", { hasText: w.shareGo }).click();
+    await site.locator(".art-shlink").waitFor(); await page.waitForTimeout(3000); await shot("3-both");
+    await lan.locator("button", { hasText: w.stop }).click();
+    await page.locator("dialog.action-confirm").waitFor(); await shot("4-stop");
+    await page.keyboard.press("Escape"); await page.locator("dialog.action-confirm").waitFor({ state: "detached" });
+    await close(); await shot("5-row");
+    await row.locator(".art-more").click(); await page.locator(".row-menu .rm-item", { hasText: l.both[1] }).waitFor(); await shot("6-menu");
+    await page.keyboard.press("Escape");
+    got.lan = { on: false, cant: "address", asks: true };
+    await open(); await shot("7-cant");
+    await close();
+    got.lan = { on: true, away: true, asks: true };
+    await open(); await shot("8-away");
+    await context.close();
+  });
 }

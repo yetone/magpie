@@ -49,9 +49,9 @@ const theirs = (id, name, text, more = {}) => ({
 });
 
 // can: the site takes comments; on: the link does; up: there is a link
-async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true, up = on, failed = false, at = now, theme, visitorAgent, held = 0, files = [], title = "Autumn plan" } = {}) {
+async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true, up = on, failed = false, at = now, theme, visitorAgent, held = 0, files = [], title = "Autumn plan", lan = null } = {}) {
   const streams = new Set(), calls = [];
-  const state = { threads, can, on, up, failed, at, refuse: "", visitorAgent, held, files, sum: "s1" };
+  const state = { threads, can, on, up, failed, at, refuse: "", visitorAgent, held, files, sum: "s1", lan };
   const link = "https://" + HOST + "/a/aaaaaaaaaaaaaaaa";
   const invite = () => ({ can: state.can, host: HOST, ...(state.up ? { url: link, on: state.on } : {}) });
   const server = http.createServer((req, res) => {
@@ -81,6 +81,11 @@ async function fakeMagpie(t, { lang = "en", threads = [], can = true, on = true,
       const c = JSON.parse(body), th = state.threads.find((x) => x.id === c.thread);
       calls.push(c);
       if (p.endsWith("/shell")) {
+        if (state.lan && c.op.startsWith("lan")) {
+          if (c.op !== "lan") state.lan = { ...state.lan, on: c.op === "lan-on" };
+          const { urls, ...rest } = state.lan;
+          return json(200, rest.on && urls ? { ...rest, urls } : rest);
+        }
         if (state.refuse && c.op !== "invite") return json(502, { error: { code: state.refuse, message: "raw words" } });
         if (c.op === "invite-on") state.up = state.on = true;
         else if (c.op === "invite-off") state.on = false;
@@ -285,6 +290,102 @@ for (const engine of ENGINES) {
     await b.click();
     await menu(page).waitFor();
     assert.deepEqual(await items(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`the owner shares on the local network, apart from the internet's link (${engine})`, async (t) => {
+    const at = ["http://192.168.1.5:3428/tok/", "http://10.0.0.7:3428/tok/"], asks = "If it doesn't open for others, allow magpie in this computer's firewall.";
+    const { site, page, errors } = await open(t, engine, { on: false, copies: true, lan: { on: false, urls: at, asks: true } });
+    const b = page.locator(".bar .inv"), row = (name) => page.locator(".inv-menu .mi", { hasText: name });
+    const copied = async (n) => { await page.waitForFunction((n) => window.__copied.length >= n, n); return page.evaluate(() => window.__copied); };
+    await b.click();
+    await menu(page).waitFor();
+    assert.deepEqual(await items(page), ["Share on local network"]);
+    assert.ok(!(await menu(page).textContent()).includes("firewall"), "a firewall before there is a link");
+    await row("Share on local network").click();
+    assert.deepEqual(await copied(1), ["Autumn plan " + at[0]]);
+    await page.waitForSelector(".bar .inv.live");
+    await page.waitForFunction(() => document.querySelectorAll(".inv-menu.in .mi").length === 3);
+    assert.deepEqual(await items(page), ["Copy link · 192.168.1.5", "Copy link · 10.0.0.7", "Stop sharing"]);
+    assert.ok((await menu(page).textContent()).endsWith(asks));
+    assert.equal(site.calls.filter((c) => c.op === "invite-on").length, 0, "on the internet too");
+    await row("10.0.0.7").click();
+    assert.equal((await copied(2))[1], "Autumn plan " + at[1]);
+
+    // on the internet as well: each has its own stop, which says which
+    site.state.lan.urls = at.slice(0, 1);
+    await page.keyboard.press("Escape");
+    await b.click();
+    await page.locator(".inv-ask .btn").click();
+    await page.waitForFunction(() => !document.querySelector(".inv-ask"));
+    await page.reload();
+    await page.waitForSelector(".bar .inv.live");
+    await b.click();
+    await menu(page).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll(".inv-menu.in .mlbl").length === 2 || !document.querySelector(".inv-menu"));
+    assert.deepEqual(await page.locator(".inv-menu .mlbl").allTextContents(), ["Internet", "Local network"]);
+    assert.deepEqual(await items(page), ["Copy link", "Stop comments", "Stop sharing", "Copy link", "Stop sharing"]);
+    await row("Stop sharing").nth(1).click();
+    await card(page).waitFor();
+    assert.match(await card(page).textContent(), /^Stop sharing on the local network\?The link stops working\./);
+    await card(page).getByRole("button", { name: "Stop sharing", exact: true }).click();
+    await closed(page);
+    assert.deepEqual([site.state.lan.on, site.state.up], [false, true]);
+    await b.click();
+    await menu(page).waitFor();
+    assert.deepEqual(await items(page), ["Copy link", "Stop comments", "Stop sharing", "Share on local network"]);
+    await row("Share on local network").click();
+    await page.waitForFunction(() => document.querySelectorAll(".inv-menu.in .mi").length === 5);
+    await row("Stop sharing").nth(0).click();
+    await card(page).waitFor();
+    assert.match(await card(page).textContent(), /^Stop sharing on the internet\?/);
+    await card(page).getByRole("button", { name: "Stop sharing", exact: true }).click();
+    await closed(page);
+    assert.deepEqual([site.state.lan.on, site.state.up], [true, false]);
+    assert.deepEqual(errors, []);
+  });
+
+  // one sentence says why it can't be shared there, or why its link doesn't
+  // open, and a site that takes no comments has no say in it
+  test(`what the local network's link needs is said in one line (${engine})`, async (t) => {
+    const url = ["http://192.168.1.5:3428/tok/"];
+    for (const [lan, words] of [
+      [{ on: false, cant: "container", asks: true }, "magpie runs in a container, which others on your network can't reach."],
+      [{ on: false, cant: "address", asks: true }, "This computer isn't on a local network, so it can't share there."],
+      [{ on: true, cant: "address" }, "This computer isn't on a local network, so it can't share there."],
+      [{ on: true, urls: url, was: 3428, asks: true }, "Another program took the port, so links sent before don't open. Send this one."],
+      [{ on: true, down: true, asks: true }, "The link can't be opened right now. Check that magpie's gateway is running."],
+      [{ on: true, away: true, asks: true }, "This computer is on another network now. The link opens again once it's back."],
+      [{ on: true, urls: url }, ""],
+    ]) {
+      const { page, errors } = await open(t, engine, { can: false, on: false, lan, width: 390 });
+      await page.locator(".bar .inv").click();
+      await menu(page).waitFor();
+      assert.equal(await page.locator(".bar .inv").getAttribute("aria-label"), "Share");
+      assert.deepEqual(await page.locator(".inv-menu .whynot").allTextContents(), words ? [words] : []);
+      if (!lan.on) assert.ok(await page.locator(".inv-menu .mi").isDisabled(), words);
+      assert.deepEqual((await items(page)).includes("Share on this network"), !!lan.away, words);
+      assert.deepEqual(await fits(page, ".inv-menu, .inv-menu *"), []);
+      assert.deepEqual(errors, []);
+      await page.context().browser().close();
+    }
+  });
+
+  // moved to another network: shared here instead, with a new link
+  test(`a page shared on another network is shared on this one with one click (${engine})`, async (t) => {
+    const { site, page, errors } = await open(t, engine, { on: false, copies: true, lan: { on: true, away: true, asks: true } });
+    await page.locator(".bar .inv").click();
+    await menu(page).waitFor();
+    assert.deepEqual(await items(page), ["Share on this network", "Stop sharing"]);
+    // why there is no link is read before what to do about it
+    assert.ok(await page.locator(".inv-menu").evaluate((m) => !!(m.querySelector(".whynot").compareDocumentPosition(m.querySelector(".mi")) & 4)));
+    site.state.lan = { on: true, urls: ["http://10.0.0.7:3428/new/"], asks: true };
+    await page.locator(".inv-menu .mi", { hasText: "Share on this network" }).click();
+    await page.waitForFunction(() => window.__copied.length);
+    assert.deepEqual(await page.evaluate(() => window.__copied), ["Autumn plan http://10.0.0.7:3428/new/"]);
+    assert.deepEqual(site.calls.filter((c) => /^lan-/.test(c.op)).map((c) => c.op), ["lan-on"]);
+    await page.waitForFunction(() => /Copy link/.test(document.querySelector(".inv-menu.in")?.textContent));
+    assert.deepEqual(await items(page), ["Copy link", "Stop sharing"]);
     assert.deepEqual(errors, []);
   });
 
@@ -749,6 +850,19 @@ if (process.env.SHOTS) for (const lang of ["zh", "en"]) for (const theme of ["li
     site.state.failed = true; site.tell();
     await openList(page);
     await page.locator(".drawer .run").waitFor(); await shot(page, "5-unread-" + tag);
+  });
+  test(`pictures of the local network ${lang} ${theme} ${width}`, async (t) => {
+    const tag = [lang, theme, width].join("-"), size = { lang, theme, width, height: width < 500 ? 780 : 720 };
+    const { page } = await open(t, "chromium", { ...size, on: false, copies: true, lan: { on: false, urls: ["http://192.168.1.5:3428/tok/"], asks: true } });
+    const b = page.locator(".bar .inv");
+    await b.click(); await menu(page).waitFor(); await shot(page, "9-lan-offer-" + tag);
+    await page.locator(".inv-menu .mi").last().click();
+    await page.waitForSelector(".bar .inv.live"); await page.waitForFunction(() => document.querySelectorAll(".inv-menu.in .mi").length === 2); await shot(page, "10-lan-on-" + tag);
+    await page.locator(".inv-menu .mi").last().click(); await card(page).waitFor(); await shot(page, "11-lan-stop-" + tag);
+    const both = await open(t, "chromium", { ...size, on: true, lan: { on: true, urls: ["http://192.168.1.5:3428/tok/"], asks: true } });
+    await both.page.locator(".bar .inv").click(); await menu(both.page).waitFor(); await shot(both.page, "12-lan-both-" + tag);
+    const away = await open(t, "chromium", { ...size, on: false, lan: { on: true, away: true, asks: true } });
+    await away.page.locator(".bar .inv").click(); await menu(away.page).waitFor(); await shot(away.page, "13-lan-away-" + tag);
   });
   test(`pictures of an agent's change ${lang} ${theme} ${width}`, async (t) => {
     const zh = lang === "zh", tag = [lang, theme, width].join("-");

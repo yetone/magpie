@@ -230,6 +230,7 @@ var sends = struct {
 
 // a run this process has no more reads as failed (artifact's atwork.go)
 func init() {
+	artifact.LANContained = InContainer
 	artifact.RunHere = func(id, tid string) bool {
 		if visitorRunOn(id, tid) {
 			return true

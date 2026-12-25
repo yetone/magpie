@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +197,76 @@ func TestArtifactsShareCommand(t *testing.T) {
 		t.Fatalf("unshare: %q %v", out, err)
 	}
 	if out, _ := run(); strings.Contains(out, "shared:") {
+		t.Fatalf("still listed as shared:\n%s", out)
+	}
+}
+
+// share --lan and unshare --lan are the window's share on the local
+// network, apart from the link on usemagpie.ai.
+func TestArtifactsLANCommand(t *testing.T) {
+	artifactsSandbox(t)
+	run := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := artifactsTo(&out, args, time.Now())
+		return out.String(), err
+	}
+	a, err := artifact.PublishPage(artifact.Publish{Title: "Plan", Page: []byte("<!doctype html><p>one")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("unshare", a.ID, "--lan"); err == nil {
+		t.Fatalf("stopped one that isn't shared: %q", out)
+	}
+	for _, args := range [][]string{{"share", "--lan"}, {"share", a.ID + "@1", "--lan"}, {"delete", a.ID, "--lan"}, {"share", a.ID, "--lna"}} {
+		if out, err := run(args...); err == nil {
+			t.Fatalf("%v: %q", args, out)
+		}
+	}
+	if l, err := artifact.LANShared(a.ID); err != nil || l != nil {
+		t.Fatal("shared by a command that was refused", l, err)
+	}
+	if why := artifact.LANCant(); why != "" {
+		if out, err := run("share", a.ID, "--lan"); err == nil {
+			t.Fatalf("shared where it can't be (%s): %q", why, out)
+		}
+		return
+	}
+	// no gateway serves in this test, and it says so
+	if out, err := run("share", a.ID, "--lan"); err != nil || !strings.Contains(out, "on the local network") || !strings.Contains(out, "gateway is running") {
+		t.Fatalf("share --lan: %q %v", out, err)
+	}
+	if sh, err := artifact.Shared(a.ID); err != nil || sh != nil {
+		t.Fatalf("share --lan shared it on usemagpie.ai: %+v %v", sh, err)
+	}
+	// shared on another network than the one it is on now, it has a new link
+	lan := filepath.Join(artifact.Dir(), a.ID, "lan.json")
+	b, err := os.ReadFile(lan)
+	there := regexp.MustCompile(`"nets": ?\[[^\]]*\]`).ReplaceAll(b, []byte(`"nets":["192.0.2.0/24"]`))
+	if err != nil || bytes.Equal(there, b) {
+		t.Fatalf("lan.json: %s %v", b, err)
+	}
+	if err := os.WriteFile(lan, there, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("share", a.ID, "--lan"); err != nil || !strings.Contains(out, "it was shared on another network") {
+		t.Fatalf("share --lan on another network: %q %v", out, err)
+	}
+	if out, err := run("share", a.ID, "--lan"); err != nil || strings.Contains(out, "another network") {
+		t.Fatalf("share --lan again: %q %v", out, err)
+	}
+	if out, _ := run(); !strings.Contains(out, "shared on the local network") {
+		t.Fatalf("list:\n%s", out)
+	}
+	if out, _ := run("--json"); !strings.Contains(out, `"lan": true`) {
+		t.Fatalf("--json:\n%s", out)
+	}
+	if out, err := run("unshare", a.ID); err == nil || !strings.Contains(err.Error(), "--lan") {
+		t.Fatalf("unshare of one on the local network only: %q %v", out, err)
+	}
+	if out, err := run("unshare", "--lan", a.ID); err != nil || !strings.Contains(out, "isn't shared on the local network any more") {
+		t.Fatalf("unshare --lan: %q %v", out, err)
+	}
+	if out, _ := run(); strings.Contains(out, "local network") {
 		t.Fatalf("still listed as shared:\n%s", out)
 	}
 }
