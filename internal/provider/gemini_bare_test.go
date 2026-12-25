@@ -10,7 +10,9 @@ import (
 // and an agent's bare gemini-3.5-flash was 404 "magpie knows no model",
 // though Google answers a model by its bare id. A bare id is the model a
 // Gemini API lists as models/<id>, when no provider lists the bare id
-// itself; an id none lists either way is still no model.
+// itself; with the provider's id before it, it goes on as the model listed
+// too (askedFor), so what is set for that model holds. An id none lists
+// either way is still no model.
 func TestGeminiBareChatID(t *testing.T) {
 	arkHome(t)
 	g, err := FromPreset("google")
@@ -33,7 +35,7 @@ func TestGeminiBareChatID(t *testing.T) {
 	for id, want := range map[string]string{
 		"gemini-3.5-flash":        "google models/gemini-3.5-flash",
 		"models/gemini-3.5-flash": "google models/gemini-3.5-flash",
-		"google/gemini-3.5-flash": "google gemini-3.5-flash",
+		"google/gemini-3.5-flash": "google models/gemini-3.5-flash",
 		"gemini-3.5-pro":          "relay gemini-3.5-pro", // listed bare by a provider: that one
 	} {
 		if p, m, ok := Resolve(id); !ok || p.ID+" "+m != want {
