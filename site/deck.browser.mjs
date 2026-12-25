@@ -194,6 +194,52 @@ const CHECK = () => {
   }
   return hits;
 };
+// Which two cards pass through each other however flat the angle: the four
+// corners of the one, clipped to the other's outline, lie on both sides of
+// its plane. CHECK leaves near parallel cards out, and those are the ones a
+// change of view tore into bands (chen, 12-26). The one drawn over the rest
+// (lifted) shows through none.
+const FLAT = () => {
+  const d = window.__deck, { P, Q, S, CW, CH } = d, up = d.lifted(), C = [];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (let i = 0; i < P.length; i++) {
+    if (S[i] <= 0.05 || i === up) continue;
+    const { x, y, z, w } = Q[i];
+    C.push({
+      i, c: P[i].toArray(), hu: (CW / 2) * S[i], hv: (CH / 2) * S[i], r: (Math.hypot(CW, CH) / 2) * S[i],
+      u: [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
+      v: [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+      n: [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)],
+    });
+  }
+  C.sort((a, b) => a.c[0] - b.c[0]);
+  const hits = [];
+  for (let a = 0; a < C.length; a++) {
+    const A = C[a];
+    for (let b = a + 1; b < C.length; b++) {
+      const B = C[b], dc = B.c.map((v, k) => v - A.c[k]);
+      if (dc[0] > A.r + B.r) break;
+      if (dot(dc, dc) > (A.r + B.r) ** 2) continue;
+      let poly = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([m, n]) => {
+        const w = dc.map((v, k) => v + B.u[k] * m * B.hu + B.v[k] * n * B.hv);
+        return [dot(w, A.u), dot(w, A.v), dot(w, A.n)];
+      });
+      for (const [ax, h] of [[0, A.hu], [0, -A.hu], [1, A.hv], [1, -A.hv]]) {
+        const inside = (q) => (h > 0 ? q[ax] <= h : q[ax] >= h), next = [];
+        poly.forEach((q, k) => {
+          const r = poly[(k + 1) % poly.length];
+          if (inside(q)) next.push(q);
+          if (inside(q) !== inside(r)) { const t = (h - q[ax]) / (r[ax] - q[ax]); next.push(q.map((v, j) => v + (r[j] - v) * t)); }
+        });
+        poly = next;
+      }
+      if (poly.length < 3) continue;
+      const deep = Math.min(-Math.min(...poly.map((q) => q[2])), Math.max(...poly.map((q) => q[2])));
+      if (deep > 0.0004) hits.push([A.i, B.i, +deep.toFixed(4)]);
+    }
+  }
+  return hits;
+};
 // the deck is still: wait on its own measure, not a duration
 const settle = (page, most = 0.01) => page.waitForFunction((m) => window.__deck.state.motion < m, most, { timeout: 30000, polling: 100 });
 // a frame drawn since: the deck's measures are taken once a frame, so read
@@ -497,6 +543,91 @@ for (const [ename, engine] of engines) {
     } catch (e) {
       fails++;
       console.log(`FAIL ${name}: ${e.message}`);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-FAIL.png` }).catch(() => {});
+    }
+    await ctx.close();
+  }
+  // From any view to any other no card passes through another, flat ones
+  // too, and the whole of it is over soon: 铺开 stood still, then tore its
+  // cards through each other for two seconds (chen, 12-26). So is one that
+  // is changed for another on its way, turned a page on its way, or made
+  // with a card in the hand. How long is the deck's own time, so a slow
+  // machine's frames don't count.
+  for (const width of [1280, 390]) {
+    const name = `${ename}-${width}-change-of-view`;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width, height: width > 600 ? 720 : 844 }, locale: "en", deviceScaleFactor: 1 });
+    await shut(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      await page.evaluate((src) => {
+        const flat = eval("(" + src + ")");
+        const w = (window.__view = { move: "", t0: 0, still: {}, hits: {} });
+        const f = () => {
+          const d = window.__deck;
+          if (w.move) {
+            const h = flat();
+            // a page turned in the spread goes in under the ones before it,
+            // at rest too, by up to a fifth of its thickness: not the
+            // change of view's
+            const cut = w.move.startsWith("spread, and") ? h.filter((x) => x[2] > 0.003) : h;
+            if (cut.length) (w.hits[w.move] ||= []).push([cut.length, ...cut[0]]);
+            // the last moment it was still on its way
+            if (d.state.motion > 0.01) w.still[w.move] = d.state.t - w.t0;
+          }
+          requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      }, FLAT.toString());
+      const go = (m) => page.evaluate((m) => window.__deck.setMode(m), m);
+      const views = ["book", "wheel", "spread", "sky"], late = [], moves = [];
+      const rest = (m) => settle(page, m === "sky" ? 0.25 : 0.01);
+      const move = async (what, to, fn) => {
+        // (and the page before it all the way in)
+        await page.waitForFunction(() => Math.abs(window.__deck.state.f - window.__deck.state.ft) < 0.001);
+        await page.evaluate((what) => { const w = window.__view; w.move = what; w.t0 = window.__deck.state.t; }, what);
+        await go(to);
+        await fn?.();
+        await aFrame(page);
+        await rest(to);
+        await page.evaluate(() => { window.__view.move = ""; });
+        moves.push(what);
+      };
+      for (const from of views) {
+        for (const to of views) {
+          if (from === to) continue;
+          await go(from); await aFrame(page); await rest(from);
+          await page.evaluate(() => window.__deck.jumpQuiet(40));
+          await aFrame(page); await rest(from);
+          await move(`${from} to ${to}`, to);
+        }
+      }
+      const timed = await page.evaluate(() => window.__view.still);
+      // (0.9 to 1.45s here; the deck before took 1.8s and more.) A galaxy never
+      // stands still: its cards are in their places by then
+      for (const [m, t] of Object.entries(timed)) if (!m.endsWith("sky") && t > 1.6) late.push(`${m}: ${t.toFixed(2)}s`);
+      for (const [a, b, ms] of [["wheel", "spread", 60], ["spread", "book", 200], ["sky", "spread", 350], ["book", "wheel", 500]]) {
+        await move(`${a}, then ${b} ${ms}ms later`, a, async () => { await page.waitForTimeout(ms); await go(b); });
+      }
+      for (const m of ["spread", "book", "wheel"]) await move(`${m}, and on a page`, m, async () => { await page.waitForTimeout(250); await page.keyboard.press("ArrowRight"); });
+      await page.evaluate(() => window.__deck.take(window.__deck.state.ft));
+      await aFrame(page); await settle(page);
+      await move("spread, a card in the hand", "spread");
+      await page.evaluate(() => { window.__view.move = "put back in spread"; window.__deck.drop(); });
+      await aFrame(page); await settle(page);
+      const hits = await page.evaluate(() => window.__view.hits);
+      const bad = Object.entries(hits).map(([m, h]) => `${m}: ${h.length} frames, up to ${Math.max(...h.map((x) => x[0]))} pairs, ${Math.max(...h.map((x) => x[3]))} deep, e.g. cards ${h[0][1]} and ${h[0][2]}`);
+      assert.deepEqual(bad, [], `cards pass through each other: ${bad.join("; ")}`);
+      assert.deepEqual(late, [], `still on its way after 1.6s: ${late.join("; ")}`);
+      assert.deepEqual(errors, []);
+      console.log(`ok ${name} (${moves.length} moves, the longest ${Math.max(...Object.entries(timed).filter(([m]) => !m.endsWith("sky")).map(([, t]) => t)).toFixed(2)}s)`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message.slice(0, 1500)}`);
       if (shots) await page.screenshot({ path: `${shots}/${name}-FAIL.png` }).catch(() => {});
     }
     await ctx.close();
