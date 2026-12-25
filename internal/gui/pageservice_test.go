@@ -19,6 +19,7 @@ import (
 
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // fakeService is a plugin's local service on 127.0.0.1, as the chat
@@ -344,6 +345,23 @@ func TestPluginPageServiceProxied(t *testing.T) {
 		// service's request (cancelled, and by what)
 		t.Errorf("the rest of the stream: %q (the client's read: %v; the service's request ended: %v)", got, readErr, cut)
 	}
+}
+
+// #6370: a chat page's stream goes on to its end when the service answers
+// before magpie web's transport has read the end of the page's request,
+// through the whole chain.
+func TestPluginPageServiceStreamOutlivesTheRequestsLastRead(t *testing.T) {
+	l := testenv.NewLateEnd(t)
+	svc := httptest.NewServer(l.Service())
+	t.Cleanup(svc.Close)
+	_, port, _ := net.SplitHostPort(svc.Listener.Addr().String())
+	servicePlugins(t, `{"port": `+port+`}`, nil)
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3425")
+	page := serviceMux(true)
+	p := listed(t, page)
+	srv := httptest.NewServer(l.Front(webHandler("3430", onePortWebKey, "", nil, page)))
+	t.Cleanup(srv.Close)
+	l.Check(srv.URL + strings.TrimSuffix(p.URL, "index.html") + pageServicePath + "api/chat")
 }
 
 // A service that isn't up yet (the plugin's host still starting) gets

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/duplex"
 	"github.com/yetone/magpie/internal/gateway"
 )
 
@@ -202,7 +203,7 @@ func servePageService(rw http.ResponseWriter, r *http.Request, p *pluginPage, to
 			http.Error(rw, "the plugin's service isn't answering", http.StatusBadGateway)
 		},
 	}
-	rp.ServeHTTP(rw, r)
+	duplex.Serve(rp, rw, r)
 }
 
 // serviceLocation is a redirect the service on port sent, made to go

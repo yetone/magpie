@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // serveOn starts s's ListenAndServe and waits for it to listen.
@@ -835,4 +836,28 @@ func shortSock(t *testing.T) string {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return filepath.Join(dir, "cb")
+}
+
+// The magpie before this one streams a tool call's answer: it goes on to
+// its end when it starts before the call's end has been read (#6370).
+func TestForwardedCallStreamOutlivesTheRequestsLastRead(t *testing.T) {
+	fresh(t)
+	sock := shortSock(t)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := testenv.NewLateEnd(t)
+	before := &http.Server{Handler: l.Service()}
+	go before.Serve(ln)
+	t.Cleanup(func() { before.Close() })
+	ForwardCallbacks(sock)
+	t.Cleanup(func() { ForwardCallbacks("") })
+	srv := httptest.NewServer(l.Front(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !forwardCallback(w, r) {
+			t.Error("the call wasn't passed on")
+		}
+	})))
+	t.Cleanup(srv.Close)
+	l.Check(srv.URL)
 }

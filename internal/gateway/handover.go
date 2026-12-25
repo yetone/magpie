@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yetone/magpie/internal/duplex"
 	"github.com/yetone/magpie/internal/netguard"
 )
 
@@ -386,7 +387,7 @@ func forwardCallback(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "unknown or expired Claude run", http.StatusNotFound)
 		},
 	}
-	p.ServeHTTP(w, r)
+	duplex.Serve(p, w, r)
 	return true
 }
 
