@@ -2368,7 +2368,12 @@ function connectPanel(a, { fields, fieldBtn }) {
     const said = (s, cmd) => { const [pre, post] = t(s, { agent: a.name }).split("{cmd}"); return line(pre, code(cmd), post || ""); };
     if (kindOf(a) === "claude") parts.push(said("New sessions take it; switch the tiers in {cmd}.", "/model"));
     // its own models still there beside magpie's (Codex on ChatGPT)
-    else if (a.joined) parts.push(said("Reopen {agent}: its own models stay in {cmd}, and magpie's join them.", at));
+    else if (a.joined) {
+      parts.push(said("Reopen {agent}: its own models stay in {cmd}, and magpie's join them.", at));
+      // the ChatGPT app reads that list in Codex; Chat and Work can show the
+      // server's own, which magpie can't add to (mymissbook on X; #6142, #8667)
+      if (a.id === "codex") parts.push(line(t("In the ChatGPT app, switch to Codex with the sidebar's menu; Chat and Work may list only ChatGPT's own models.")));
+    }
     else if (STARTS_WITH.has(kindOf(a))) parts.push(said("Reopen {agent}, then pick any model in {cmd}.", at));
     else parts.push(said("Pick any model in {agent}'s {cmd}.", at));
     if (staleNow(a)) {

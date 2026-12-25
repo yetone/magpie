@@ -234,6 +234,7 @@ magpie codex effort high</pre></div>
       <li><b>登录了 ChatGPT。</b>Codex 保留自己的 OpenAI 供应商和登录。magpie 只用 <code>openai_base_url</code> 把它指向网关；Codex 自带的模型仍然用你的账号发给 OpenAI，magpie 的模型加在旁边。</li>
       <li><b>没登录，或用 API Key 登录。</b>magpie 成为 Codex 的供应商，模型列表来自 magpie 写的目录文件 <code>magpie-models.json</code>，和 <code>config.toml</code> 放在一起。</li>
     </ul>
+    <p><b>在 ChatGPT 应用里，</b>magpie 的模型列在 Codex 中，请用侧边栏的菜单切换过去。聊天和工作可能只列出 ChatGPT 自带的模型，magpie 无法往那份列表里加模型。</p>
 
     <h2 id="config"><a class="anchor" href="#config">config.toml 里改了什么</a></h2>
     <p>magpie 只改 <code>~/.codex/config.toml</code> 里它需要的键，注释、顺序和你的其他设置都保留。</p>

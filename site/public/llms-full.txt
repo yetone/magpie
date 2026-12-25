@@ -553,6 +553,8 @@ How they get there depends on how Codex is signed in:
 - **Signed in to ChatGPT..** Codex keeps its own OpenAI provider and your sign-in. magpie points it at the gateway with `openai_base_url`; Codex’s own models still go to OpenAI on your account, and magpie’s models join them in `/model`.
 - **Not signed in, or signed in with an API key..** magpie becomes Codex’s provider, and the list comes from a catalog file magpie writes, `magpie-models.json` beside `config.toml`.
 
+**In the ChatGPT app,** magpie’s models are listed in Codex: switch to it with the menu in the sidebar. Chat and Work may list only ChatGPT’s own models, and magpie can’t add to that list.
+
 ## What changes in config.toml
 
 magpie changes only the keys it needs in `~/.codex/config.toml`. Comments, ordering and your other settings stay.
