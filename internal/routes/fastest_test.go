@@ -48,6 +48,20 @@ func TestFastestOrdersBySpeedLately(t *testing.T) {
 			want: []int{0, 1, 2, 3},
 		},
 		{
+			// cheez_ai on X: a answers sooner, but this request, with
+			// images in it, takes 10s more to go up to it
+			name:  "a slow upload goes behind for a large request",
+			seats: []Seat{{Key: "a", TTFT: 800, TPS: 100, Upload: 10000}, {Key: "b", TTFT: 2000, TPS: 50}, {Key: "c", TTFT: 9000, TPS: 50}},
+			want:  []int{1, 0, 2},
+		},
+		{
+			// the same seats, a request no bigger than those they were
+			// timed by: as without an upload
+			name:  "and stays ahead for a small one",
+			seats: []Seat{{Key: "a", TTFT: 800, TPS: 100}, {Key: "b", TTFT: 2000, TPS: 50}, {Key: "c", TTFT: 9000, TPS: 50}},
+			want:  []int{0, 1, 2},
+		},
+		{
 			name:  "none measured: their order",
 			seats: []Seat{{Key: "a"}, {Key: "b"}, {Key: "c"}},
 			want:  []int{0, 1, 2},

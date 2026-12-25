@@ -6,7 +6,8 @@
 // none isn't named. A try sent through a plugin's own fetch, or traced
 // before magpie measured it, has no network timing and no breakdown; the
 // plugin's says it sent the request itself, so the missing split doesn't
-// read as lost (Discord, lute). Both engines, a narrow window, every language; no
+// read as lost (Discord, lute). Sending says how fast the request went up,
+// where that was measured (cheez_ai on X: a slow upload looked like none). Both engines, a narrow window, every language; no
 // part runs out of the story, no left-border accent. The API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -22,11 +23,11 @@ const key = { id: "deepseek", provider: "deepseek", name: "DeepSeek", kind: "pro
 const plug = { id: "kiro", provider: "kiro", name: "Kiro", kind: "provider", model: "claude-sonnet-4.5" };
 // a new connection, queued 40 ms for a slot, the vendor 1.8 s before its
 // headers; reused connections spend no DNS, connect or TLS
-const net = { own: 2.4, asks: 1, dns: 3.1, connect: 21.5, tls: 48.2, send: 0.6, wait: 1800, head: 1916 };
+const net = { own: 2.4, asks: 1, dns: 3.1, connect: 21.5, tls: 48.2, send: 1200, up: 310e3, wait: 1800, head: 3116 };
 const routes = [
   { id: 101, seq: 101, time: at(0), agent: "codex", model: "deepseek/deepseek-chat", provider: "deepseek", order: [key],
-    tries: [{ id: key.id, model: "deepseek-chat", start: at(0), done: true, status: 200, ms: 4200, ttft: 2100, queued: 40, net }],
-    done: true, status: 200, ms: 4200, ttft: 2100, tokens: 900, served: "deepseek-chat" },
+    tries: [{ id: key.id, model: "deepseek-chat", start: at(0), done: true, status: 200, ms: 5400, ttft: 3300, queued: 40, net }],
+    done: true, status: 200, ms: 5400, ttft: 3300, tokens: 900, served: "deepseek-chat" },
   { id: 100, seq: 100, time: at(1), agent: "codex", model: "kiro/claude-sonnet-4.5", provider: "kiro", order: [plug],
     tries: [{ id: plug.id, model: "claude-sonnet-4.5", start: at(1), done: true, status: 200, ms: 3000, ttft: 1200, sentBy: "plugin" }],
     done: true, status: 200, ms: 3000, ttft: 1200, tokens: 900, served: "claude-sonnet-4.5" },
@@ -123,6 +124,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.match(seen.parts[0][2], /40/);
       assert.match(seen.parts[1][2], /2\.4/);
       assert.match(seen.parts[6][2], /1\.8/);
+      // the upload's own speed beside its time, and beside nothing else's
+      assert.match(seen.parts[5][2], /^1\.2 .+ \(310 KB\/s\)$/);
+      assert.equal(seen.parts.filter((p) => /B\/s/.test(p[2])).length, 1);
       assert.equal(seen.segs.length, 9);
       // the bar is to scale: the vendor's wait is the widest
       const widest = seen.segs.reduce((a, s) => (s.w > a.w ? s : a));

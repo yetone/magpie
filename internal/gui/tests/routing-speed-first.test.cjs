@@ -4,7 +4,9 @@
 // gateway's trace gives it (Weighed.lateTtft, lateTps): "answered fastest
 // lately — first token in 0.8s, 62 tokens a second". One not measured
 // lately that took a probe's turn says so, and with none measured the
-// listed first says it is measured by its answer. The mode line says what
+// listed first says it is measured by its answer. Where the upload of a
+// large request was counted (lateUp), "fastest lately" isn't why: it says
+// for a request this large (cheez_ai on X). The mode line says what
 // Speed first does. In both engines and every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -24,6 +26,10 @@ const scenes = {
   noPace: { order: [key("relay-a", { lateTtft: 1450 }), key("relay-b", { lateTtft: 3000 })] },
   // c not measured lately took the probe's turn ahead of the measured a
   probe: { order: [key("relay-c"), key("relay-a", { lateTtft: 900 })] },
+  // a answers sooner, but takes long to take a request this large
+  large: { order: [key("relay-b", { lateTtft: 1500, lateTps: 50 }), key("relay-a", { lateTtft: 800, lateTps: 60, lateUp: 310e3 })] },
+  // both uploads measured
+  largeBoth: { order: [key("relay-b", { lateTtft: 1500, lateTps: 50, lateUp: 4.2e6 }), key("relay-a", { lateTtft: 800, lateTps: 60, lateUp: 310e3 })] },
   // none measured: the list's first
   none: { order: [key("relay-a"), key("relay-b")] },
 };
@@ -96,6 +102,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await why(), await say("Speed first: {who} answered {model} fastest lately — {pace}.", { who: "Relay · relay-a", model: "deepseek-v4", pace }));
       assert.deepEqual(errors, []);
     });
+
+    for (const [scene, up] of [["large", ""], ["largeBoth", " · ↑ 4.2 MB/s"]]) {
+      test(`${engine} ${lang}: uploads counted, the fastest is so for a request this large (${scene})`, async (t) => {
+        const { errors, say, why } = await open(t, engine, lang, scene);
+        const pace = await say("first token in {s}s, {n} tokens a second", { s: "1.5", n: "50" }) + up;
+        const key = "Speed first: {who} is the fastest for a request this large, uploads counted — {pace}.";
+        if (lang !== "en") assert.notEqual(await say(key), key, `${lang} has it`);
+        assert.equal(await why(), await say(key, { who: "Relay · relay-b", pace }));
+        assert.deepEqual(errors, []);
+      });
+    }
 
     test(`${engine} ${lang}: one not measured lately took its turn to be measured`, async (t) => {
       const { errors, say, why } = await open(t, engine, lang, "probe");

@@ -60,6 +60,9 @@ type candidate struct {
 	// an image, a video, speech, a transcription, an embedding or a rerank,
 	// or a decision (weighRouted)
 	media, decides bool
+	// size is the request's body as the agent sent it, in bytes, for Speed
+	// first to count its upload (speed.go); 0 for one it doesn't
+	size int
 	// effort is the reasoning the group's member it is of is fixed at
 	// ("provider/model:low"); "" for one that follows the agent or the group
 	effort string
@@ -720,7 +723,7 @@ func (s *Server) planFor(p provider.Provider, model string, from provider.Protoc
 	add := func(q provider.Provider, m string, fallback bool) []candidate {
 		cs, aside, left, barred := perKeyBarred(q, m, from)
 		for i := range cs {
-			cs[i].media, cs[i].decides = pl.media, pl.decides
+			cs[i].media, cs[i].decides, cs[i].size = pl.media, pl.decides, pl.size
 		}
 		pl.left = append(pl.left, barredOf(barred, q, fallback, from, nil)...)
 		pl.held = append(pl.held, creditsHeld(barred)...)
@@ -1076,7 +1079,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				l[i].caps = caps
 				l[i].amounts = m.Amounts
 				l[i].rerouted = rerouted
-				l[i].media, l[i].decides = pl.media, pl.decides
+				l[i].media, l[i].decides, l[i].size = pl.media, pl.decides, pl.size
 				if len(m.Path) > 0 {
 					l[i].member = m.Path[0]
 				}
@@ -1131,7 +1134,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				for j < len(ms) && len(ms[j].Path) > depth+1 && ms[j].Path[depth] == m.Path[depth] {
 					j++
 				}
-				sub := planned{dry: pl.dry, media: pl.media, decides: pl.decides}
+				sub := planned{dry: pl.dry, media: pl.media, decides: pl.decides, size: pl.size}
 				cs := planLevel(root, m.Via[depth], ms[i:j], depth+1, from, &sub, asides, wAsides, hold)
 				cs, sub.order = sinkOwn(m.Via[depth], cs, sub.order, depth+1)
 				pl.left = append(pl.left, sub.left...)

@@ -12,7 +12,8 @@ import (
 
 // Speed lately, for Speed first (routes.Fastest): of each account or key
 // and model (restID), a decayed average of its streamed answers' time to
-// first token and of how fast they wrote. Kept in memory, a few numbers
+// first token, of how fast they wrote, and of how fast the requests went
+// up where one told (upPace). Kept in memory, a few numbers
 // each, written once as an answer ends (noteSpeed) and read with a map
 // lookup per candidate as a pool routed by speed is weighed: the usage
 // history is never read for it. A restart forgets them, and each is
@@ -27,6 +28,10 @@ const (
 	speedStale    = time.Hour
 )
 
+// uploadLeast: a request's longer upload counts, and is told, from this many
+// ms on. A few bytes more than usual are no larger request.
+const uploadLeast = 100
+
 // speedMost bounds the records: past it, those not measured lately go.
 const speedMost = 4096
 
@@ -34,6 +39,11 @@ type speedRec struct {
 	ttft, ttftW float64   // the average ms to the first token, and its samples' weight
 	tps, tpsW   float64   // the average output tokens a second, and its samples' weight
 	at, tpsAt   time.Time // the last sample of each
+	// size is the average bytes of the requests ttft is of, by the same
+	// weight: their upload is in it. up is how many bytes of a request, as
+	// the agent sent it, went up in a second.
+	size, up, upW float64
+	upAt          time.Time
 }
 
 var speeds = struct {
@@ -66,6 +76,9 @@ func noteSpeed(c candidate, ttft int64, tokens int, w int64, now time.Time) {
 	speeds.Lock()
 	defer speeds.Unlock()
 	r := speeds.m[id]
+	if c.size > 0 {
+		r.size, _ = fold(r.size, r.ttftW, now.Sub(r.at), float64(c.size))
+	}
 	r.ttft, r.ttftW = fold(r.ttft, r.ttftW, now.Sub(r.at), float64(ttft))
 	r.at = now
 	if tokens > 0 && w > 0 {
@@ -90,6 +103,55 @@ func noteTrySpeed(c candidate, t Try, out, reasoning int, now time.Time) {
 		tokens, w = usage.DecodeOf(out, reasoning, t.Millis, t.TTFT, t.FirstText, t.Flow, t.FirstReasoning)
 	}
 	noteSpeed(c, t.TTFT, tokens, w, now)
+	noteUpload(c, t, now)
+}
+
+// noteUpload records how fast the request of a try of c's that noteSpeed
+// has went up, when its body told (TryNet.Up). One the connection's
+// buffers took whole didn't, but it was up before the first token came:
+// where that alone is faster than the record, the way up is no longer as
+// slow as it was, and it counts. One that magpie didn't send itself
+// (Try.SentBy: a plugin, a CLI) has no Net and tells nothing, ever.
+func noteUpload(c candidate, t Try, now time.Time) {
+	if c.size <= 0 || t.TTFT <= 0 || t.Net == nil {
+		return
+	}
+	id := c.restID()
+	speeds.Lock()
+	defer speeds.Unlock()
+	r, ok := speeds.m[id]
+	if !ok {
+		return
+	}
+	var up float64
+	if t.Net.Up > 0 {
+		// by the agent's bytes, which the next request is weighed by: what
+		// goes up of them is less, translated or compressed (Codex's zstd)
+		up = float64(c.size) / (float64(t.Net.body) / t.Net.Up)
+	} else if up = float64(c.size) * 1000 / float64(t.TTFT); r.up == 0 || up <= r.up {
+		return
+	}
+	r.up, r.upW = fold(r.up, r.upW, now.Sub(r.upAt), up)
+	r.upAt = now
+	speeds.m[id] = r
+}
+
+// uploadOf is how many ms longer c's request takes to go up than those its
+// time to the first token is of, which has theirs in it, and the bytes a
+// second it is counted at: none for a request no bigger, or so little that
+// it takes under uploadLeast, and where the pace wasn't measured lately.
+func uploadOf(c candidate, now time.Time) (ms, up float64) {
+	speeds.Lock()
+	r := speeds.m[c.restID()]
+	speeds.Unlock()
+	more := float64(c.size) - r.size
+	if more <= 0 || r.up <= 0 || now.Sub(r.upAt) > speedStale || now.Sub(r.at) > speedStale {
+		return 0, 0
+	}
+	if ms = more / r.up * 1000; ms < uploadLeast {
+		return 0, 0
+	}
+	return ms, r.up
 }
 
 // speedOf is c's speed lately: its average ms to the first token and

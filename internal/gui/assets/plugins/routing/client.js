@@ -1378,6 +1378,13 @@ function routingPage(part) {
           const secs = (f.lateTtft / 1000).toFixed(1);
           const pace = f.lateTps ? t("first token in {s}s, {n} tokens a second", { s: secs, n: Math.round(f.lateTps) })
             : t("first token in {s}s", { s: secs });
+          // one whose upload was counted too (Weighed.lateUp): the first
+          // is the fastest for this request, not of the answers lately
+          if (r.order.some((x) => x.lateUp)) {
+            const all = f.lateUp ? pace + " · ↑ " + speedText(f.lateUp) : pace;
+            return restedTo(t("it is the fastest for a request this large, uploads counted — {pace}.", { pace: all }))
+              || t("Speed first: {who} is the fastest for a request this large, uploads counted — {pace}.", { who: w, pace: all });
+          }
           return restedTo(t("it answered fastest lately — {pace}.", { pace }))
             || t("Speed first: {who} answered {model} fastest lately — {pace}.", { who: w, model: f.model, pace });
         }
@@ -2062,7 +2069,7 @@ function routingPage(part) {
   // before magpie measured it, says nothing more than the time it took.
   const ms1 = (n) => n < 10 ? t("{n} ms", { n: (Math.round(n * 10) / 10).toString() }) : took(Math.round(n));
   function timeParts(tr) {
-    const n = tr.net, out = [], add = (who, label, v) => { if (v >= 0.1) out.push({ who, label, v }); };
+    const n = tr.net, out = [], add = (who, label, v, up) => { if (v >= 0.1) out.push({ who, label, v, up }); };
     // the request's masking, before its first try (Route.masking)
     add("magpie", "Masking", tr.masking || 0);
     // and the turn's classifiers, asked before it too (deciding)
@@ -2076,7 +2083,8 @@ function routingPage(part) {
     add("net", "DNS", n.dns || 0);
     add("net", "Connecting", n.connect || 0);
     add("net", "TLS", n.tls || 0);
-    add("net", "Sending", n.send || 0);
+    // with how fast the body went up, when it told (TryNet.Up)
+    add("net", "Sending", n.send || 0, n.up);
     add("vendor", "Vendor (first byte)", n.wait || 0);
     const head = n.head || 0;
     if (tr.ttft > 0) {
@@ -2114,6 +2122,7 @@ function routingPage(part) {
     const why = ENTRY_WHY[tr.entryWhy];
     return t("Claude Code ran this request as claude -p") + (why ? ": " + t(why) : "");
   }
+  const partTook = (p) => ms1(p.v) + (p.up > 0 ? " (" + speedText(p.up) + ")" : "");
   const WHO = { magpie: "magpie {ms}", net: "network {ms}", vendor: "vendor {ms}" };
   // why a try that went out some other way has no split (gateway.sentBy)
   const SENT_BY = {
@@ -2126,7 +2135,7 @@ function routingPage(part) {
     const sum = {};
     for (const p of parts) sum[p.who] = (sum[p.who] || 0) + p.v;
     const whose = Object.keys(WHO).filter((k) => sum[k] > 0).map((k) => t(WHO[k], { ms: ms1(sum[k]) }));
-    return [t("Where the time went"), whose.join(" · "), parts.map((p) => t(p.label) + " " + ms1(p.v)).join(" · ")].filter(Boolean).join(": ");
+    return [t("Where the time went"), whose.join(" · "), parts.map((p) => t(p.label) + " " + partTook(p)).join(" · ")].filter(Boolean).join(": ");
   }
   function timeElement(tr) {
     const parts = timeParts(tr), total = parts.reduce((a, p) => a + p.v, 0) || 1;
@@ -2141,10 +2150,10 @@ function routingPage(part) {
     for (const p of parts) {
       const seg = el("span", p.who);
       seg.style.flexGrow = String(p.v / total);
-      seg.title = t(p.label) + " " + ms1(p.v);
+      seg.title = t(p.label) + " " + partTook(p);
       bar.append(seg);
       const li = el("li", p.who);
-      li.append(el("span", "k", t(p.label)), el("span", "v", ms1(p.v)));
+      li.append(el("span", "k", t(p.label)), el("span", "v", partTook(p)));
       list.append(li);
     }
     box.append(head, bar, list);

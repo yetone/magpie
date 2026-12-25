@@ -85,7 +85,7 @@ func (g stallGuard) try(r *http.Request) (*http.Response, error) {
 	// Go's transports send a request again on another connection (a kept
 	// one found closed) with a body from GetBody, which must be watched as
 	// this one is, or a retried send is not bounded
-	st := &stallTry{}
+	st := &stallTry{pace: bodyPaceOf(r.Context())}
 	dropped := make(chan struct{})
 	var dropOnce sync.Once
 	st.onStall = func() {
@@ -152,6 +152,7 @@ func (c *cancelOnClose) Close() error {
 // may take a new one from GetBody, and over the connection it is on.
 type stallTry struct {
 	onStall func()
+	pace    *netTrace // follows each body's pace (upPace); nil for none
 
 	mu   sync.Mutex
 	cur  *stallBody
@@ -167,6 +168,7 @@ func (st *stallTry) watch(rc io.ReadCloser) *stallBody {
 	if old != nil {
 		old.halt()
 	}
+	st.pace.bodyFrom()
 	return b
 }
 
@@ -218,7 +220,13 @@ func (b *stallBody) Read(p []byte) (int, error) {
 	b.chunk++
 	chunk := b.chunk
 	b.mu.Unlock()
+	var pace *netTrace
+	if b.st != nil {
+		pace = b.st.pace
+	}
+	pace.bodyTook()
 	n, err := b.ReadCloser.Read(p)
+	pace.bodyHanded(n)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.done || (err != nil && err != io.EOF) {

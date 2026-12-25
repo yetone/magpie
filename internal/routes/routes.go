@@ -110,6 +110,10 @@ type Seat struct {
 	// TPS is how fast it wrote them, output tokens a second, 0 when not
 	// told (a reply let go in a burst tells none). Fastest goes by them.
 	TTFT, TPS float64
+	// Upload is how many ms longer than those answers' this request takes
+	// to go up to it, by the pace its big ones went up at lately: 0 when
+	// it is no bigger than they were, and when none told a pace.
+	Upload float64
 	// Untimed: its answers to such a request tell no speed (a picture, a
 	// clip of speech, an embedding, a decision), so Fastest spends no turn
 	// on measuring it.
@@ -156,7 +160,7 @@ type Strategy struct {
 	// ByPlan: it weighs by FreePlan, so the gateway reads each account's
 	// plan, and the routing trace then shows a free one as free.
 	ByPlan bool
-	// BySpeed: it weighs by TTFT and TPS, so the gateway reads each seat's
+	// BySpeed: it weighs by TTFT, TPS and Upload, so the gateway reads each seat's
 	// recent speed, and the routing trace then shows it.
 	BySpeed bool
 	// ByPrice: it weighs by Priced, Cost and CacheCost, so the gateway

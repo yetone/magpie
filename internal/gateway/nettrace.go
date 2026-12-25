@@ -36,8 +36,17 @@ type TryNet struct {
 	Connect float64 `json:"connect,omitempty"`
 	TLS     float64 `json:"tls,omitempty"`
 	Reused  bool    `json:"reused,omitempty"`
-	// Send: writing the request, headers and body, on the connection
+	// Send: writing the request, headers and body, on the connection,
+	// with what of the body the connection's buffers still held when it
+	// was written, where the body's pace tells (upPace)
 	Send float64 `json:"send,omitempty"`
+	// Up is how fast the body went up, in bytes a second (upPace): 0
+	// for one that didn't tell, small or taken by the buffers whole
+	Up float64 `json:"up,omitempty"`
+	// body is the bytes Up is of, and late the ms of Send past the
+	// request's writing, as the buffers went up
+	body int64
+	late float64
 	// Wait: the vendor's, from the request written to its reply's first
 	// byte (its headers)
 	Wait float64 `json:"wait,omitempty"`
@@ -51,6 +60,7 @@ type netCycle struct {
 	getConn, dnsStart, dnsDone, connStart, connDone time.Time
 	tlsStart, tlsDone, gotConn, wrote, firstByte    time.Time
 	reused                                          bool
+	body                                            upPace
 }
 
 // netTrace keeps a try's requests' times: its hooks run on the client's
@@ -183,8 +193,20 @@ func (n *netTrace) timing(began time.Time, queued int64) *TryNet {
 		t.Wait = span(c.wrote, c.firstByte)
 		t.Head = span(began, c.firstByte)
 	}
+	if t.Up = math.Round(c.body.rate(c.wrote)); t.Up > 0 {
+		t.body = c.body.n
+		// written isn't sent: what the buffers held of it went up in
+		// what looked like the vendor's wait
+		if whole := math.Round(float64(c.body.n)/t.Up*1e4) / 10; whole > t.Send {
+			t.late = min(whole-t.Send, t.Wait)
+			t.Send, t.Wait = tenths(t.Send+t.late), tenths(t.Wait-t.late)
+		}
+	}
 	return t
 }
+
+// tenths is ms to a tenth.
+func tenths(ms float64) float64 { return math.Round(ms*10) / 10 }
 
 // sentBy is what sends a request to p's vendor when magpie's own client
 // doesn't, which TryNet can't follow: "plugin", its plugin's fetch in the

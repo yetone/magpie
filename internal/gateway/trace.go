@@ -428,6 +428,7 @@ type Weighed struct {
 	Expires  *time.Time        `json:"expires,omitempty"`  // free quota by expiry: when a free one's quota is first lost (free, then cheapest: a paid one's too)
 	LateTTFT float64           `json:"lateTtft,omitempty"` // speed first: its ms to the first token lately, 0 if not measured (speed.go)
 	LateTPS  float64           `json:"lateTps,omitempty"`  // speed first: its tokens a second lately, 0 if not told
+	LateUp   float64           `json:"lateUp,omitempty"`   // speed first: its upload's bytes a second lately, where this request's size counted (uploadOf)
 	Price    *SeatPrice        `json:"price,omitempty"`    // cheapest first: what its model costs on it now, nil if not known
 	Context  int               `json:"context,omitempty"`  // small context first: its model's context window there, 0 if not known
 	Turn     bool              `json:"turn,omitempty"`     // in turn: it was this one's turn
@@ -793,8 +794,9 @@ type planned struct {
 	// dry: planned for a preview (PlanGroup), every pool's state left as
 	// it was
 	dry bool
-	// media, decides: what the request is, as each candidate has it
+	// media, decides, size: what the request is, as each candidate has it
 	media, decides bool
+	size           int
 }
 
 // shown is the account or key w is of as a message names it: an account
@@ -880,7 +882,7 @@ func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from 
 		w.Expires = &t
 	}
 	if sp, ok := wg.speed[c.restID()]; ok {
-		w.LateTTFT, w.LateTPS = math.Round(sp[0]), math.Round(sp[1]*10)/10
+		w.LateTTFT, w.LateTPS, w.LateUp = math.Round(sp[0]), math.Round(sp[1]*10)/10, math.Round(sp[2])
 	}
 	if pr, ok := wg.price[c.restID()]; ok {
 		w.Price = pr.tell()

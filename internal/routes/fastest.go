@@ -20,6 +20,13 @@ import (
 // listed order, so two channels a few milliseconds apart don't trade
 // places on every request.
 //
+// A request much bigger than those the seat was timed by takes longer to
+// go up, which its first token doesn't tell: a seat whose upload was seen
+// to be slow counts what this request adds to it (Seat.Upload), so for
+// one with images in it a slow way up goes behind (cheez_ai on X). One
+// whose upload told nothing adds none, and so does a request no bigger
+// than those timed.
+//
 // One not measured lately isn't starved: kept behind those measured, it
 // would never answer and never be measured, and one that got slower an
 // hour ago would never be found faster again. So one request in
@@ -162,7 +169,7 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 	}
 	est := make(map[int]float64, len(fast))
 	for _, i := range fast {
-		est[i] = Estimate(seats[i].TTFT, seats[i].TPS, mid)
+		est[i] = Estimate(seats[i].TTFT+seats[i].Upload, seats[i].TPS, mid)
 	}
 	sort.SliceStable(fast, func(a, b int) bool { return est[fast[a]] < est[fast[b]] })
 	// bands drawn from the fastest down, then each band in its listed

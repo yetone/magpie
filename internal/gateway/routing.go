@@ -4191,9 +4191,11 @@ type weighing struct {
 	expires map[string]time.Time
 
 	// speed is each seat's speed lately, by restID (a group's heads can
-	// be two models on one key): filled only when the routing weighs by
-	// it (routes.Strategy.BySpeed)
-	speed map[string][2]float64
+	// be two models on one key): its ms to the first token, its tokens a
+	// second, and its upload's bytes a second where this request's size
+	// counted (uploadOf). Filled only when the routing weighs by it
+	// (routes.Strategy.BySpeed)
+	speed map[string][3]float64
 
 	// price is what each seat's model costs at the request's time, by
 	// restID (a group's heads can be two models on one key): filled only
@@ -4557,7 +4559,7 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 	if st.BySpeed {
 		// a map lookup each (speed.go): what was measured as answers
 		// ended, never the usage history
-		wg.speed = map[string][2]float64{}
+		wg.speed = map[string][3]float64{}
 		for i, c := range cs {
 			if c.media || c.decides {
 				// no answer of these is timed, so no turn is spent on
@@ -4569,7 +4571,9 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 				}
 			}
 			seats[i].TTFT, seats[i].TPS = speedOf(c, now)
-			wg.speed[c.restID()] = [2]float64{seats[i].TTFT, seats[i].TPS}
+			var up float64
+			seats[i].Upload, up = uploadOf(c, now)
+			wg.speed[c.restID()] = [3]float64{seats[i].TTFT, seats[i].TPS, up}
 		}
 	}
 	if st.ByPrice {

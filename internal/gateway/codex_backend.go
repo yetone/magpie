@@ -1614,7 +1614,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			// a request asked again within the try (a reset spent, a
 			// dropped one, an item taken out) is its Before
 			var asking, asked, wrote atomic.Int64
-			traced := httptrace.WithClientTrace(attempt, nt.hooks(&asking, &asked, &wrote))
+			traced := withBodyPace(httptrace.WithClientTrace(attempt, nt.hooks(&asking, &asked, &wrote)), nt)
 			// through the model's own proxy, when the user gave it one
 			ctx := provider.ViaSignedInFor(traced, "codex", modelOf(body))
 			if on != nil {
