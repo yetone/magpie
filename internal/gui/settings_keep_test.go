@@ -335,6 +335,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.Tunnels = true                                // Network and sharing's Advanced › Answer tunnels on this computer, settings/tunnels
 	was.LocalKey = true                               // Network and sharing's Advanced › Require a key on this computer, settings/localkey
 	was.TimeZone = "Asia/Tokyo"                       // Settings > Usage's Advanced › Time zone, sent by its own row alone
+	was.ClaudeReads = "asked"                         // Settings > Usage's Advanced › Claude allowance, settings/quota-reads
 	was.QuotaEvery = 15                               // Settings > Usage's Advanced › Background refresh, settings/quota-every
 	// Privacy's Advanced › how long and how much recorded gateway
 	// conversations are kept, each sent by its own row alone (wangdepan on X)

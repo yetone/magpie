@@ -671,10 +671,19 @@ func claudeLookDue() bool {
 	claudeUsage.Unlock()
 	if claudeLimitHitAfter(e.tried) {
 		StaleAllowance("claude", active)
+		if ClaudeReadsAsked() {
+			// no run answers it: one look a refusal, then the full looks
+			hit := claudeLimitHit.Load()
+			return claudeHitLooked.Swap(hit) != hit
+		}
 		return true
 	}
 	return e.ws != nil && claudeNearOut(active, e.windows(time.Now()), time.Now())
 }
+
+// claudeHitLooked is the refusal (claudeLimitHit) claudeLookDue last had
+// the switch look for while Claude's allowance is read only when asked.
+var claudeHitLooked atomic.Int64
 
 // claudeOn is the account the switch last found Claude Code on, and since
 // when: a refusal Claude Code wrote before is another account's.

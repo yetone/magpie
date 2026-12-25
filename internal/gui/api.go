@@ -2422,17 +2422,24 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		writeJSON(rw, settingsState())
 	})
 	// when allowances are read: whenever magpie needs them, or only when
-	// the user asks (#1518)
+	// the user asks (#1518); claude is Claude's alone (WhiCCX on X). One
+	// left out stays as it is.
 	mux.HandleFunc("POST /api/settings/quota-reads", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Reads string `json:"reads"`
+			Reads  *string `json:"reads"`
+			Claude *string `json:"claude"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
 		s := settings.Load()
-		s.QuotaReads = in.Reads
+		if in.Reads != nil {
+			s.QuotaReads = *in.Reads
+		}
+		if in.Claude != nil {
+			s.ClaudeReads = *in.Claude
+		}
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return

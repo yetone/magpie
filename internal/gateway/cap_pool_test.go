@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // plugins#349: a pool of capped accounts that ends at its caps (CapStop)
@@ -275,5 +276,39 @@ func TestCapStopSkipsTheFallbacks(t *testing.T) {
 	code, body = post()
 	if tried, _ := b.seen(); code != 200 || tried != "acct-1" || len(fb.tried) != 0 {
 		t.Fatalf("room left: %d %s, codex tried %q, fallback %v", code, body, tried, fb.tried)
+	}
+}
+
+// With Claude's allowance read only when the user asks, a careful pool
+// goes by its last reading, however old: held for its age, the account
+// would answer nothing till the next refresh. One never read is held.
+// Another agent's, and Claude's at "Automatic", keep to the age.
+func TestCarefulGoesByClaudesLastReading(t *testing.T) {
+	r := standInReads(t)
+	now := time.Now()
+	r.set("a@example.com", now.Add(-3*time.Hour), true)
+	doubt := func(agent string, known bool) string {
+		return carefulDoubt(&provider.Account{Agent: agent, User: "a@example.com"}, provider.Allowance{}, known, "m", provider.WindowCaps{}, now)
+	}
+	set := func(v string) {
+		s := settings.Load()
+		s.ClaudeReads = v
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { set("") })
+	if doubt("claude", true) == "" {
+		t.Fatal("Automatic: a failed read three hours old isn't doubted")
+	}
+	set("asked")
+	if why := doubt("claude", true); why != "" {
+		t.Fatalf("read only when asked, Claude is held: %s", why)
+	}
+	if doubt("claude", false) == "" {
+		t.Fatal("never read, Claude isn't doubted")
+	}
+	if doubt("codex", true) == "" {
+		t.Fatal("Claude's choice frees Codex")
 	}
 }

@@ -43,6 +43,12 @@ var errNotAsked = errors.New("not read yet: magpie reads allowances only when yo
 // readsAsked is whether the user has allowances read only when asked.
 func readsAsked() bool { return settings.Shared().QuotaReads == "asked" }
 
+// ClaudeReadsAsked is whether the user has Claude's allowance read only when
+// asked, whatever the others are (settings.ClaudeReads, WhiCCX on X). Claude
+// Code's /usage is run in one place (claudeWindows), which keeps to it: no
+// caller of it has to know.
+func ClaudeReadsAsked() bool { return settings.Shared().ClaudeReads == "asked" }
+
 // heldRead is whether a read made with ctx is held back: the user has
 // allowances read only when asked, and ctx is not one they asked for.
 func heldRead(ctx context.Context) bool { return !wasAsked(ctx) && readsAsked() }

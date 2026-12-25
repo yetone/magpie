@@ -5807,7 +5807,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
 .row.pref.cors-origin .name { white-space: normal; overflow-wrap: anywhere; }
 /* Advanced › Answer tunnels on this computer (gateway key required): read
    whole in a narrow window, its control under it */
-.row.pref.tunnels-row .name { white-space: normal; }
+.row.pref.tunnels-row .name, #claudeReadsRow .name { white-space: normal; }
 /* a kind of personal data, under Mask personal data */
 .row.pref.redact-kind .who { padding-left: 14px; min-width: 0; }
 .row.pref.redact-kind .sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }

@@ -1402,6 +1402,14 @@ func markClaudeAsk(every bool) {
 	subscriptionUsageCache.Unlock()
 }
 
+// claudeAskOpen says the user asked to see Claude's usage after the ask
+// answered was, with asked the latest, and within claudeEveryFor: an account
+// moved to hours after the Usage page was opened isn't read for that.
+func claudeAskOpen(answered, asked uint64, now time.Time) bool {
+	at := claudeAsked.Load()
+	return at != 0 && asked > answered && now.Sub(time.Unix(0, at)) < claudeEveryFor
+}
+
 // AskClaudeUsage is the user asking to see Claude's usage — opening the
 // Usage page, refreshing it, `magpie quota` — so Claude Code's /usage is
 // run at once rather than when the next unasked reading is due
@@ -1491,6 +1499,11 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	// shortest window is read again as well (claudeStale), as what it
 	// said then tells nothing of the account now
 	spare := !active && spareRead(ctx) && (e.ws == nil || claudeStale(e.ws, e.at, now)) && (e.tried.IsZero() || now.Sub(e.tried) >= e.wait)
+	if ClaudeReadsAsked() {
+		// an ask not answered yet has it run, and nothing else: not its
+		// first reading, its wait, a refusal or the switch
+		due, spare = claudeAskOpen(e.asked, asked, now), false
+	}
 	// nor, with allowances read only when asked, one nobody asked for
 	// and the keep-alive's run on a saved account (renewClaude), an hour
 	// apart at the most, whose run is the renewal: not put off by the floor

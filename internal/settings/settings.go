@@ -1242,6 +1242,14 @@ type Settings struct {
 	// This computer's own (KeepOwn): magpie at login comes up before the
 	// proxy app, and its reads went out direct.
 	QuotaReads string `json:"quotaReads,omitempty"`
+	// ClaudeReads is QuotaReads for Claude's allowance alone, while the
+	// others are read whenever magpie needs them (WhiCCX on X): "" as they
+	// are, "asked" only when the user asks. Claude Code's /usage is then
+	// never run for the pages' timers, the menu bar, alerts, routing, the
+	// switch to an account with room or a window just started; each goes by
+	// the last reading, or by what Claude Code told as it answered. This
+	// computer's own (KeepOwn), as QuotaReads is.
+	ClaudeReads string `json:"claudeReads,omitempty"`
 	// QuotaEvery is how often, in minutes, magpie reads the allowances in
 	// the background (Axel Burks on Discord), one of QuotaEveries; 0 is
 	// off. The menu bar's number and the alerts share its reading: a read
@@ -2832,7 +2840,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.TrayNoActivity = cur.TrayNoActivity
 	s.GatewayMode = cur.GatewayMode
 	s.NoWSLAgents = cur.NoWSLAgents
-	s.QuotaReads, s.QuotaEvery = cur.QuotaReads, cur.QuotaEvery
+	s.QuotaReads, s.ClaudeReads, s.QuotaEvery = cur.QuotaReads, cur.ClaudeReads, cur.QuotaEvery
 	s.NoAccountDiscovery = cur.NoAccountDiscovery
 	s.LAN, s.AllowIPs, s.MTLS, s.HTTPS = cur.LAN, cur.AllowIPs, cur.MTLS, cur.HTTPS
 	s.Tunnels, s.LocalKey = cur.Tunnels, cur.LocalKey
@@ -4017,6 +4025,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	}
 	if s.QuotaReads != "" && s.QuotaReads != "asked" {
 		return fmt.Errorf(`allowances are read "" (whenever magpie needs them) or "asked" (only when asked), not %q`, s.QuotaReads)
+	}
+	if s.ClaudeReads != "" && s.ClaudeReads != "asked" {
+		return fmt.Errorf(`Claude's allowance is read "" (as the others are) or "asked" (only when asked), not %q`, s.ClaudeReads)
 	}
 	if err := CheckPort(s.Port); err != nil {
 		return err

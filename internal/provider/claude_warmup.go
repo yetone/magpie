@@ -177,7 +177,7 @@ func KeepClaudeWindowsWarm(ctx context.Context, send func(ctx context.Context, c
 // set in.
 func claudeWarmer(send func(ctx context.Context, configDir string) error) codexWarmer {
 	return codexWarmer{path: claudeWarmPath(), now: time.Now, usage: claudeWarmUsage, send: warmClaudeLogin(send),
-		expect: claudeWindowsExpected, warmed: claudeWarmedNow, held: claudeHeldFull, ownAt: claudeWarmAtOf,
+		expect: claudeWindowsExpected, warmed: claudeWarmedNow, unread: ClaudeReadsAsked, held: claudeHeldFull, ownAt: claudeWarmAtOf,
 		zone: warmZone(settings.ClockClaudeWarm, settings.ClockClaudeWarmOf), pause: warmSpacing}
 }
 

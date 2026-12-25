@@ -118,6 +118,11 @@ type codexWarmer struct {
 	// warmed, when set, is told of an account a request went to, so what
 	// it has left is read again rather than taken from before.
 	warmed func(user string)
+	// unread, when set, says no reading will tell what a request started
+	// (Claude's allowance read only when the user asks): each window it was
+	// for is taken as running its span from then, where the run didn't say
+	// when it renews, or the same week was started again every few hours.
+	unread func() bool
 	// ownAt, when set, is the accounts that have a time of day of their
 	// own, by name in lower case, "" for none: theirs in place of the ones
 	// warmNow is given (#957).
@@ -214,6 +219,7 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 		var due []string
 		onReset, days := map[string]bool{}, map[string]string{}
 		unstarted, long := map[string]bool{}, map[string]bool{}
+		spans := map[string]time.Duration{}
 		waitDay := false
 		for _, w := range withExpected(q.Windows, c.expect) {
 			// the weekly windows on their reset while it is on, the 5-hour
@@ -261,7 +267,7 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 				// any request now would start it, to run past the day's start
 				waitDay = true
 			}
-			long[w.Name] = !short
+			long[w.Name], spans[w.Name] = !short, w.Span
 			if reset || daily {
 				due = append(due, w.Name)
 				onReset[w.Name] = reset
@@ -314,6 +320,8 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 							r.Resets = map[string]time.Time{}
 						}
 						r.Resets[name] = at
+					} else if unstarted[name] && c.unread != nil && c.unread() {
+						n.ResetsAt, n.Told, started[name] = now.Add(spans[name]), true, true
 					}
 				case !onReset[name]:
 					// the day's start only: tried again while it is due
