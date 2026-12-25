@@ -1035,7 +1035,8 @@ func withGatewaySessions(st sessions.Stats, days int, nativeKeys map[string]bool
 // served, so the Sessions page opens on the kept index and not on a first
 // read of them all. Usage › Requests' whole history is read after it, not
 // beside it on the disk: a first All parsing 12k sessions kept that page a
-// skeleton for 40 s. Once a process: the app's page served to a browser
+// skeleton for 40 s. Only when the indexes on disk may be far behind
+// (warm_stamp.go). Once a process: the app's page served to a browser
 // (apppage.go) is a second Handler beside the window's.
 //
 // Not at start: a magpie started at login, by `magpie tray` or as `magpie
@@ -1072,11 +1073,27 @@ func warmStart() {
 		// a fresh install reads no agent's sessions until asked; one
 		// that read them before keeps reading them (decided once)
 		sessions.SettleReads()
-		time.Sleep(3 * time.Second)
-		// with few readers, as nobody waits on it yet: after an update
-		// that reads every file again, it held every core (#1665)
-		sessions.Warm(func() { warmUp(warmSteps()...) })
+		warmHistory()
 	}()
+}
+
+// warmAfter lets the window show its page before the history is read.
+var warmAfter = 3 * time.Second
+
+// warmHistory is the warm-up, when the indexes may be far behind
+// (warmDue). When they aren't, a page's first ask reads what it needs of
+// them, with no turn to wait for, and begins Codex's effort itself
+// (codexEffortNow), as it does once a page has rested.
+func warmHistory() {
+	if !warmDue(time.Now()) {
+		coldTurns.over.Store(true)
+		return
+	}
+	time.Sleep(warmAfter)
+	// with few readers, as nobody waits on it yet: after an update
+	// that reads every file again, it held every core (#1665)
+	sessions.Warm(func() { warmUp(append(warmSteps(), letWarmGo)...) })
+	stampWarm()
 }
 
 // warmSteps are the reads the warm-up makes before any page asks for them.
@@ -1175,6 +1192,7 @@ var coldTurnsTaken = !testing.Testing()
 // sessions.Ask).
 func coldTurn(h http.HandlerFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
+		historyAsked.Store(true)
 		if coldTurnsTaken && !coldTurns.over.Load() {
 			t := time.NewTimer(coldTurnMost)
 			select {

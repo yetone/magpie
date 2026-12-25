@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
-	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -130,16 +129,11 @@ func forgetAwayPage() {
 	completed := pageAway.completed
 	pageAway.t = nil
 	pageAway.Unlock()
-	pageReads.Lock()
-	asked := pageReads.n != 0 || pageReads.completed != completed
-	pageReads.Unlock()
-	if asked {
+	if pagesAsked(completed) {
 		return
 	}
-	stats := letGoStats()
-	parses := stats && sessions.ForgetParses()
 	files, info := letGoAssets(), plugin.ForgetInfo()
-	if usage.ForgetPages() || stats || parses || files || info {
+	if forgetHistory() || files || info {
 		usage.ReleaseScratch()
 		debug.FreeOSMemory()
 	}
