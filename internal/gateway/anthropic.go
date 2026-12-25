@@ -819,7 +819,29 @@ func anthropicReplaysThinking(host, model string) bool {
 // group that falls from Claude to DeepSeek sends both (#1611). Every other
 // message, and a body with nothing to change, goes byte for byte.
 func withThinkingOnToolTurns(body []byte) []byte {
-	if !bodyHas(body, `"tool_use"`) && !bodyHas(body, `"redacted_thinking"`) {
+	return thinkingAsRead(body, true, false)
+}
+
+// signedThinkingWanted is whether p's Messages API turns a request away
+// for a thinking block that doesn't say its signature: OpenRouter's, whose
+// request schema has it as a string for every model ("Invalid Anthropic
+// Messages API request"), empty being one. dsh keeps the thinking of a
+// model that signs none without the field (cxzlw on Discord: 209 of the
+// 223 blocks of one request). A Claude model checks what the signature
+// says, and is sent no unsigned thinking (withoutForeignThinking).
+func signedThinkingWanted(p provider.Provider, model string) bool {
+	return !anthropicModel.MatchString(model) &&
+		(p.VendorHost() == "openrouter.ai" || provider.HostOf(p.Base(provider.Anthropic)) == "openrouter.ai")
+}
+
+// thinkingAsRead is withThinkingOnToolTurns where the upstream replays a
+// turn's thinking, and, where it wants it signed (signedThinkingWanted),
+// gives each of the client's thinking blocks with no signature, or a null
+// one, an empty one. The rest goes byte for byte.
+func thinkingAsRead(body []byte, replays, signs bool) []byte {
+	replays = replays && (bodyHas(body, `"tool_use"`) || bodyHas(body, `"redacted_thinking"`))
+	signs = signs && thinkingTyped(body)
+	if !replays && !signs {
 		return body
 	}
 	// every decode shares body's bytes, and every write is marshalRaw's,
@@ -868,9 +890,17 @@ func withThinkingOnToolTurns(body []byte) []byte {
 			switch t.Type {
 			case "thinking":
 				thought = true
+				if signs {
+					if nb, ok := unsignedThinking(b); ok {
+						b, edited = nb, true
+					}
+				}
 			case "tool_use":
 				called = true
 			case "redacted_thinking":
+				if !replays {
+					break
+				}
 				edited = true
 				if thought {
 					continue
@@ -879,7 +909,7 @@ func withThinkingOnToolTurns(body []byte) []byte {
 			}
 			out = append(out, b)
 		}
-		if (called || after) && !thought {
+		if replays && (called || after) && !thought {
 			out = append([]json.RawMessage{space}, out...)
 			edited = true
 		}

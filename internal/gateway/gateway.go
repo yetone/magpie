@@ -10660,12 +10660,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// byte (#1600, billing_line.go)
 			body = withoutBillingLine(body)
 		}
-		if anthropicReplaysThinking(p.VendorHost(), model) || anthropicReplaysThinking(p.VendorHost(), upstream) {
-			// a tool_use turn with no thinking, or Claude's redacted
-			// thinking (a routing group's Claude turn), which DeepSeek
-			// turns the whole request away for (#1611)
-			body = withThinkingOnToolTurns(body)
-		}
+		// a tool_use turn with no thinking, or Claude's redacted thinking (a
+		// routing group's Claude turn), which DeepSeek turns the whole
+		// request away for (#1611), and an unsigned one, which OpenRouter does
+		replays := anthropicReplaysThinking(p.VendorHost(), model) || anthropicReplaysThinking(p.VendorHost(), upstream)
+		body = thinkingAsRead(body, replays, signedThinkingWanted(p, upstream))
 		if !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) {
 			var relThink func()
 			body, relThink = thinkingOffUnlessAskedHeld(body)
