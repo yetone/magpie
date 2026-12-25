@@ -35,7 +35,9 @@ type groupShareBody struct {
 	Sort string `json:"sort"`
 	Q    string `json:"q"`
 	Page int    `json:"page"`
-	// passover: the version of the source the user passed over
+	// passover: the version of the source the user passed over; restore:
+	// the version of the group's history it goes back to
+	// (provider.RestoreGroup)
 	Version int `json:"version"`
 }
 

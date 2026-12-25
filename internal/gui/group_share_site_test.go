@@ -146,6 +146,30 @@ func TestGroupSharedAtALink(t *testing.T) {
 	}
 }
 
+// "Not now" on an author's newer version is remembered: the version the
+// page passes over is the one kept, so it isn't offered again.
+func TestNewerVersionPassedOverIsKept(t *testing.T) {
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "APPDATA"} {
+		t.Setenv(k, t.TempDir())
+	}
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	newShareSite(t)
+	if err := provider.SaveGroup(provider.Group{ID: "duo", Name: "Duo", Members: []string{"a/m1", "a/m2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := groupshare.Imported("duo", groupshare.Page{ID: sharedID, Version: 1, Title: "Duo"}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	// as the page sends it (client.js, updateLine)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/passover", strings.NewReader(`{"id":"duo","version":3}`)))
+	if got := groupshare.Sources()["duo"]; w.Code != 200 || got.Seen != 3 {
+		t.Fatalf("version 3 passed over: %d, kept %+v", w.Code, got)
+	}
+}
+
 // magpie://group?id=… (its page's Open in magpie) opens the window on
 // the Routing view with that group's preview over it: the view routing's
 // client.js reads shared= on.

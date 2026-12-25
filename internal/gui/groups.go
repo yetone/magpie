@@ -909,10 +909,9 @@ func groupRoutes(mux *http.ServeMux) {
 			// Replace: the text's id, when it is a group of the user's,
 			// replaces that group (provider.ImportGroupOver)
 			Replace bool `json:"replace"`
-			// restore: the version of the group's history it goes back to
-			// (provider.RestoreGroup)
-			Version int `json:"version"`
-			// sharing on usemagpie.ai (groups_share.go)
+			// sharing on usemagpie.ai (groups_share.go), and Version, which
+			// restore reads too: a field of that name here would leave the
+			// sharing actions' own at 0
 			groupShareBody
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
