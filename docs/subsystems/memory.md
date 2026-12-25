@@ -354,7 +354,7 @@ further (`State.Since`), unless a range is picked.
   `TestStopEndsTheRun`). Before, every run read 10, and 400 took 40
   hours (RealZeroP27 on X).
 - An agent magpie learns to read after someone switched this on (`later`:
-  dsh, Cline) doesn't have all its old conversations sent on the update. It
+  dsh, Cline, Droid) doesn't have all its old conversations sent on the update. It
   starts as learning itself does when first switched on: the last seven
   days before the first run that could read it (`State.From`,
   `startLater`), whatever range was picked before, for the hourly run and
@@ -487,6 +487,12 @@ further (`State.Since`), unless a range is picked.
   `metadata` (`kind`, `displayRole`, `displayOnly`, `userRunSpan`) says
   which ones Cline wrote as the user, and a prompt's words stand in
   `<user_input>`, apart from the notices beside them (`clineTyped`).
+  Droid followed (`droidTranscript`, `TestDroidTranscript`): a message it
+  keeps from its own views (`visibility`, `isUserVisible`,
+  `hiddenFromUserViews`, a hook's) is context, as are the tags it puts in
+  a prompt (`droidTags`), and one from another session, `droid exec` or
+  an automation (`sender`, `userMessageSource`) is not the user's
+  (`droidBy`).
 - A turn counts by what the user said, a user `text` part. WorkBuddy
   (and WorkBuddy AI, CodeBuddy Code) writes each turn as one block, its
   `<system-reminder>` context and then the words in `<user_query>`, in

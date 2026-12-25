@@ -36,8 +36,7 @@ func listedAgents(t *testing.T) []string {
 // leaves this list when its reader is written, and may not be added to it
 // without one being filed.
 var noTranscriptYet = map[string]string{
-	"droid": "not read as a transcript",
-	"alma":  "database rows",
+	"alma": "database rows",
 }
 
 // Every agent the Sessions page lists is read by memory learning, or is

@@ -62,7 +62,7 @@ var ErrNoTranscript = errors.New("this agent's conversations can't be shown")
 // transcript.
 func HasTranscript(agent string) bool {
 	switch agent {
-	case "claude", "qoder", "qoder-cn", "codex", "pi", "raft", "cindy", "stepcode", "omp", "cursor", "opencode", "zcode", "kimi", "agy", "antigravity", "openmausbot", "catpaw", "dim", "liveagent", "kirocrew", "workbuddy", "workbuddy-ai", "codebuddy", "hermes", "devin", "grok", "minimax-code", "dsh", "cline":
+	case "claude", "qoder", "qoder-cn", "codex", "pi", "raft", "cindy", "stepcode", "omp", "cursor", "opencode", "zcode", "kimi", "agy", "antigravity", "openmausbot", "catpaw", "dim", "liveagent", "kirocrew", "workbuddy", "workbuddy-ai", "codebuddy", "hermes", "devin", "grok", "minimax-code", "dsh", "cline", "droid":
 		return true
 	}
 	return false
@@ -253,8 +253,8 @@ func readTranscript(s Session, add func(bool, Part) bool) error {
 }
 
 // readTranscriptOf is readTranscript decoding only the lines keep says yes
-// to, where a line stands alone (Claude's, Codex's, Kimi's, dsh's); Pi's lines are a tree,
-// read whole.
+// to, where a line stands alone (Claude's, Codex's, Kimi's, dsh's, Droid's);
+// Pi's lines are a tree, read whole.
 func readTranscriptOf(s Session, keep func([]byte) bool, add func(bool, Part) bool) error {
 	whole := Call{Agent: s.Agent, File: s.Path, To: math.MaxInt64}
 	switch s.Agent {
@@ -274,6 +274,8 @@ func readTranscriptOf(s Session, keep func([]byte) bool, add func(bool, Part) bo
 		return dshTranscript(s.Path, keep, add)
 	case "cline":
 		return clineTranscript(s.Path, add)
+	case "droid":
+		return droidTranscript(s.Path, keep, add)
 	case "agy":
 		return agyTranscript(s.Path, keep, add)
 	case "antigravity":
