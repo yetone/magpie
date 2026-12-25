@@ -62,6 +62,9 @@ func TestGroupTokenCLI(t *testing.T) {
 	t.Setenv("MAGPIE_SHARE_SITE", site.URL)
 	run := func(args ...string) (string, error) {
 		t.Helper()
+		if f := strayFlag(append([]string{"group"}, args...)); f != "" {
+			t.Fatalf("group %v: %s is refused as unknown", args, f)
+		}
 		out, err := stdoutOf(t, func() error { return groupCmd(append([]string{"group"}, args...)) })
 		if args[0] != "token" && (strings.Contains(out, secretPart) || err != nil && strings.Contains(err.Error(), secretPart)) {
 			t.Fatalf("%s repeats the token", args[0])
