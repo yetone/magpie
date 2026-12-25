@@ -515,8 +515,12 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 	// account away for its quota (StaleAllowance), which is read (#1518)
 	stale := false
 	if holding(ctx) {
-		if stale = isStaleRead(key); stale {
+		refused := false
+		if stale, refused = isStaleRead(key); stale {
 			ctx = unheld(ctx)
+			if !refused {
+				ctx = context.WithValue(ctx, takesHeardKey{}, true)
+			}
 		}
 	}
 	held := holding(ctx)

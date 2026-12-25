@@ -1514,7 +1514,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	// every allowance refreshed by hand since this saved account's last
 	// read (AskEveryClaudeUsage), as its own card's refresh would
 	every := !active && claudeEveryAsked.Load() > e.asked && now.Sub(time.Unix(0, claudeEveryAt.Load())) < claudeEveryFor
-	read := ((active || savedRefresh(ctx, user) || every) && due || spare || alive != nil) && (now.Sub(e.tried) >= claudeAskFloor || alive != nil) && !holding(ctx)
+	read := ((active || savedRefresh(ctx, user) || every) && due || spare || alive != nil) && (now.Sub(e.tried) >= claudeAskFloor || alive != nil) && !holding(ctx) && !takesHeard(ctx)
 	c.Lock()
 	// one reading an ask or a wait, its first caller's; the others keep
 	// to it

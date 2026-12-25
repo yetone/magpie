@@ -211,7 +211,7 @@ func noteClaudeLimits(user string, ls []ClaudeLimit, usingOverage *bool) bool {
 	e.err = nil                           // a new observation supersedes the failed reading
 	c.m[key] = e
 	c.Unlock()
-	StaleAllowance("claude", user)
+	allowanceHeard(user)
 	return len(heard) > 0
 }
 

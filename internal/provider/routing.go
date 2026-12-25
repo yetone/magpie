@@ -1884,10 +1884,18 @@ func forgetAllowance(agent, user string) {
 // allowance rather than trust what it last said, or what a reading out
 // now, asked before, comes back with: the account just answered that it
 // has run out.
-func StaleAllowance(agent, user string) {
+func StaleAllowance(agent, user string) { staleAllowance(agent, user, true) }
+
+// allowanceHeard is StaleAllowance for a Claude account a reply told
+// something of, or a warm-up just ran on: with allowances read only when
+// asked, what was heard is taken in and Claude Code's /usage isn't run for
+// it. Every reply's headers had it run each few minutes there.
+func allowanceHeard(user string) { staleAllowance("claude", user, false) }
+
+func staleAllowance(agent, user string, refused bool) {
 	key := agent + "/" + strings.ToLower(user)
 	if readsAsked() {
-		markStaleRead(agent, user) // read though allowances are read only when asked (#1518)
+		markStaleRead(agent, user, refused) // read though allowances are read only when asked (#1518)
 	}
 	loginUsageCache.Lock()
 	delete(loginUsageCache.m, key)

@@ -220,3 +220,60 @@ func TestKeyReadsOnlyWhenAsked(t *testing.T) {
 		t.Fatal("the user asked, and the key's balance wasn't read")
 	}
 }
+
+// With allowances read only when asked, what a Claude reply told, or a
+// warm-up, isn't a refusal: routing has it at once, and Claude Code's /usage
+// isn't run for it. Every reply had it run again each few minutes. The
+// vendor turning the account away still has it read, once.
+func TestClaudeHeardRunsNothingWhenAsked(t *testing.T) {
+	bg := context.Background()
+	for _, c := range []struct {
+		name string
+		do   func(user string)
+		runs int32
+	}{
+		{"a reply's headers", func(user string) {
+			NoteClaudeLimits(user, []ClaudeLimit{{Kind: "five_hour", Used: .61, ResetsAt: time.Now().Add(3 * time.Hour).Unix()}})
+		}, 0},
+		{"a warm-up", claudeWarmedNow, 0},
+		{"a refusal", func(user string) { StaleAllowance("claude", user) }, 1},
+		{"a refusal, then a reply", func(user string) {
+			StaleAllowance("claude", user)
+			claudeWarmedNow(user)
+		}, 1},
+	} {
+		for _, reads := range []string{"", "asked"} {
+			t.Run(c.name+"/"+reads, func(t *testing.T) {
+				_, _, age := claudeOutSoon(t, "40")
+				runs := countClaudeRuns(t)
+				user := claudeActive(t)
+				claudeAsked.Store(0)
+				LoginUsage(bg, "claude") // something kept to go by
+				setQuotaReads(t, reads)
+				staleReads.Lock()
+				staleReads.m = nil
+				staleReads.Unlock()
+				resetUsed(t)
+				age(5 * time.Hour)
+				claudeLimitHit.Store(time.Now().UnixNano())
+				runs.Store(0)
+				c.do(user)
+				u := LoginUsage(bg, "claude")[user]
+				LoginUsage(bg, "claude")
+				n := runs.Load()
+				if reads == "" {
+					if n == 0 {
+						t.Fatal("read by itself, it ran nothing: the case shows nothing")
+					}
+					return
+				}
+				if n != c.runs {
+					t.Fatalf("nobody asked, and Claude Code's /usage ran %d times, want %d", n, c.runs)
+				}
+				if c.name == "a reply's headers" && (len(u.Windows) == 0 || u.Windows[0].Used != 61) {
+					t.Fatalf("what the reply told isn't in the account's reading: %+v", u)
+				}
+			})
+		}
+	}
+}

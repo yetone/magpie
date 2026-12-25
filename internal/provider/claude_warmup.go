@@ -159,7 +159,7 @@ func claudeWarmedNow(user string) {
 		c.m[key] = e
 	}
 	c.Unlock()
-	StaleAllowance("claude", user)
+	allowanceHeard(user)
 }
 
 // ClaudeWarmed is when magpie last started a window of each Claude account,
@@ -177,9 +177,13 @@ func KeepClaudeWindowsWarm(ctx context.Context, send func(ctx context.Context, c
 // set in.
 func claudeWarmer(send func(ctx context.Context, configDir string) error) codexWarmer {
 	return codexWarmer{path: claudeWarmPath(), now: time.Now, usage: claudeWarmUsage, send: warmClaudeLogin(send),
-		expect: claudeWindowsExpected, warmed: claudeWarmedNow, unread: ClaudeReadsAsked, held: claudeHeldFull, ownAt: claudeWarmAtOf,
+		expect: claudeWindowsExpected, warmed: claudeWarmedNow, unread: claudeReadsHeld, held: claudeHeldFull, ownAt: claudeWarmAtOf,
 		zone: warmZone(settings.ClockClaudeWarm, settings.ClockClaudeWarmOf), pause: warmSpacing}
 }
+
+// claudeReadsHeld is whether no reading follows a warm-up by itself:
+// Claude's allowance, or every one, read only when the user asks.
+func claudeReadsHeld() bool { return ClaudeReadsAsked() || readsAsked() }
 
 // claudeWarmAtOf is the Claude accounts' own times of day (settings'
 // ClaudeWarmAtOf), "" for one that has none.
