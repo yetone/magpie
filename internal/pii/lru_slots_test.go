@@ -77,7 +77,7 @@ func TestCacheOrderAsAList(t *testing.T) {
 // A full cache is two objects to the GC, the slots and the map, besides
 // each entry's spans: a list gave every entry two of its own.
 func TestFullCacheObjects(t *testing.T) {
-	const n = 20000
+	const n = foundMax
 	var keys [][32]byte
 	for i := range n + n/2 {
 		keys = append(keys, sumOf(string(rune(i))+"text"))

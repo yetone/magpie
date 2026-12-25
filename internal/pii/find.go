@@ -1239,8 +1239,21 @@ func within(fs []redact.Found, a, b int) []redact.Found {
 	return out
 }
 
+// foundMax is how many texts, and pieces of long ones, each model's cache
+// holds the finds of. It has to hold every text of the conversations going
+// on at once: redact asks about all of them again every ten minutes
+// (cleanFor), one conversation after another, so once they don't fit, what
+// was dropped is what is asked for next. Eight agents near a million tokens
+// each (3.5 MB a request) are 27,000 entries, measured. With room for
+// 20,000, which this was, a conversation's whole history was unread again
+// from one such walk to the next: 27% of all the model read then was text
+// it had read before, and 64% where the user turned the model on, which
+// reads all of a request. 50,000 is fourteen such agents. Full, the cache
+// is 4.8 MB beside the finds (TestFullCacheObjects), 3.1 MB more.
+const foundMax = 50000
+
 // cache keeps what was found in the texts seen last, by their hashes.
-var cache = newLRU(20000)
+var cache = newLRU(foundMax)
 
 type lru struct {
 	mu  sync.Mutex

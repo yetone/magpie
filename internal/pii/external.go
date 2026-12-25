@@ -49,7 +49,7 @@ func newExternalModel(id, identity string, launch externalLaunch) *externalModel
 	path := filepath.Join(appdir.Cache(), "external-privacy", "found-"+identity+".bin")
 	m.backend = &backend{
 		turn: make(chan struct{}, 1), waiting: new(atomic.Int32),
-		cache: newLRU(20000), disk: new(diskState), chunk: guardChunk,
+		cache: newLRU(foundMax), disk: new(diskState), chunk: guardChunk,
 		path:     func() string { return path },
 		heldBack: func() error { return m.runner.heldBack() },
 	}

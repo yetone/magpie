@@ -188,7 +188,7 @@ var guardLoading sync.Mutex
 var guardBackend = &backend{
 	turn:     guardTurn,
 	waiting:  new(atomic.Int32),
-	cache:    newLRU(20000),
+	cache:    newLRU(foundMax),
 	disk:     new(diskState),
 	path:     func() string { return filepath.Join(guardRoot(), "found-"+guardRev[:12]+".bin") },
 	classify: guardClassify,
