@@ -14,7 +14,8 @@ import (
 // it gets to these templates (NOTICES and tNotice in i18n.js), and
 // TestEveryNoticeIsTranslated holds each to a translation in every
 // language the GUI has (#1508). A notice of several sentences is notices
-// joined with a space.
+// joined with a space, so each ends in its end mark, or in a slot (a command
+// to run, an error), in every language (TestEveryNoticeEnds, #11494).
 type notice string
 
 var notices []notice

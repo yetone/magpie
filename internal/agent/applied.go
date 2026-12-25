@@ -1462,7 +1462,7 @@ func unreadable(name, path string) string {
 // what Check says while the config names a model of magpie's and has no
 // entry for it (modelGone)
 var (
-	noticeModelGone = newNotice("{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie")
+	noticeModelGone = newNotice("{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie.")
 	noticeUnserved  = newNotice("magpie can't serve {model} any more. Pick another model for {agent}.")
 )
 

@@ -20,7 +20,7 @@ const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets")
 const languages = (process.env.LANGS || "en,zh,zh-TW,ja,de,ko").split(",");
 const MODEL = "relay/m1", KEY = "custom:magpie/relay/m1";
 const UNSERVED = "magpie can't serve {model} any more. Pick another model for {agent}.";
-const GONE = "{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie";
+const GONE = "{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie.";
 const fill = (en, vars) => en.replace(/\{(\w+)\}/g, (_, k) => vars[k]);
 const unserved = { model: MODEL, agent: "Droid" }, gone = { agent: "Droid", model: KEY, file: "settings.json" };
 const drifts = {

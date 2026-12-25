@@ -858,8 +858,8 @@ func antigravityTidy(path string) error {
 var (
 	noticeAntigravity      = newNotice("Antigravity reads its gateway at start-up — restart Antigravity to use magpie's models. On a gateway it uses no Google sign-in, so what Google turns on for your account (its experiments, and commands such as /boost, /teamwork, /plugin and /generative_ui) is gone while it's on magpie; turning it off here gives that back. agy reads the same file, so it goes through magpie too, without its Google sign-in.")
 	noticeAntigravityOwn   = newNotice("The models your own Google sign-in gives Antigravity leave its list too; install Antigravity (agy TUI) from Plugins and sign in with Google, and they come back beside magpie's, run by agy.")
-	noticeAntigravityAdmin = newNotice("Antigravity's {path} sets a gateway of its own, which wins over ~/.antigravity/settings.json, so it doesn't reach magpie")
-	noticeAntigravityEnv   = newNotice("AGY_LLM_GATEWAY_URL is set to {url}, which wins over ~/.antigravity/settings.json, so Antigravity started with it doesn't reach magpie")
+	noticeAntigravityAdmin = newNotice("Antigravity's {path} sets a gateway of its own, which wins over ~/.antigravity/settings.json, so it doesn't reach magpie.")
+	noticeAntigravityEnv   = newNotice("AGY_LLM_GATEWAY_URL is set to {url}, which wins over ~/.antigravity/settings.json, so Antigravity started with it doesn't reach magpie.")
 	// a sync leaves the file agy reads alone (antigravityIn's held)
 	noticeAntigravityHeld = newNotice("Antigravity 2.30 and later take their gateway from ~/.gemini/config/config.json, which agy reads too, so magpie hasn't written it: agy keeps its Google sign-in, and Antigravity 2.30 or later isn't on magpie. Pick a model on this row again to put both on magpie.")
 )

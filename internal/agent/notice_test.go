@@ -104,6 +104,25 @@ func TestEveryNoticeIsTranslated(t *testing.T) {
 	}
 }
 
+// Every notice ends in an end mark, or in a slot (a command to run, an
+// error), in English and in each translation: notices are joined with a
+// space, and Cursor Private Inference's, with no full stop, ran into the one
+// after it, which then read in English (#11494).
+func TestEveryNoticeEnds(t *testing.T) {
+	tables, _ := i18nTables(t)
+	ends := regexp.MustCompile(`([.!?。！？]|\{\w+\})$`)
+	for _, n := range Notices() {
+		if !ends.MatchString(n) {
+			t.Errorf("no end mark: %q", n)
+		}
+		for name, table := range tables {
+			if tr, ok := table[n]; ok && !ends.MatchString(tr) {
+				t.Errorf("%s has no end mark: %q", name, tr)
+			}
+		}
+	}
+}
+
 // A notice is written as a newNotice template, never as English in the
 // code that gives it, so a new agent's advice can't miss the translation
 // TestEveryNoticeIsTranslated asks for.

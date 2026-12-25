@@ -11,7 +11,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const LIMIT = "Cursor 3.35.4 and later no longer uses magpie's gateway; 3.34.23 still does";
+const LIMIT = "Cursor 3.35.4 and later no longer uses magpie's gateway; 3.34.23 still does.";
 const agent = (id, name) => ({ id, name, path: "/test/" + id, wired: true, fields: [{ key: "model", label: "model", value: "", options: [] }] });
 const cursorLocal = (on, limit) => ({
   id: "cursor-local", name: "Cursor Private Inference", icon: "cursor", path: "", launch: "CURSOR", wired: on, limit,
