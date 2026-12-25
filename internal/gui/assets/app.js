@@ -15535,7 +15535,7 @@ function openProtoMenu(anchor, opts, value, choose, head = "Protocol this key sp
     if (picked.length === value.length && picked.every((v) => value.includes(v))) return;
     choose(opts.map((o) => o.v).filter((v) => picked.includes(v)));
   } : null);
-  (typeFirst() && filter || items.find((b) => b.classList.contains("on")) || items[0]).focus(NO_SCROLL);
+  (typeFirst() && filter || items.find((b) => b.classList.contains("on")) || items[0] || filter).focus(NO_SCROLL);
 }
 
 // keyPill is a key provider's row badge: the key in use, or how many are.

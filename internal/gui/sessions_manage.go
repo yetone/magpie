@@ -18,6 +18,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/labels"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -43,6 +44,8 @@ type managedJSON struct {
 	// Keys: the gateway's other "agent|id" keys for it than its own
 	// (sessions.GatewayKeys), for the page to find its speed by
 	Keys []string `json:"keys,omitempty"`
+	// Labels are the user's own labels on it
+	Labels []string `json:"labels,omitempty"`
 }
 
 // otherKeys are s's gateway keys but its own agent|id.
@@ -203,11 +206,16 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			// first; More: there are rows after them
 			Total int  `json:"total"`
 			More  bool `json:"more,omitempty"`
+			// Labels are every label in use, whatever agent's session it
+			// is on, to put on another
+			Labels []labels.Count `json:"labels,omitempty"`
 		}{Reads: readsNow(), Agents: []manageAgentJSON{}, Sessions: []managedJSON{}, Terminal: runtime.GOOS == "darwin" && !isWeb(w),
 			Trash: trashJSON(looks), TrashDir: tilde(sessions.TrashDir()), Recorded: sessions.HasGatewayConversations()}
 		s := settings.Shared()
 		out.Recording, out.KeepDays, out.KeepMB = s.GatewayConversations, s.GatewayKeepDays, s.GatewayKeepMB
 		out.Home, _ = os.UserHomeDir()
+		marked := sessionLabels()
+		out.Labels = marked.Counts()
 		q := r.URL.Query()
 		want := q.Get("agent")
 		gateway := usage.EveryGatewaySession()
@@ -380,7 +388,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 					addCodexModelEffort(&gs, modelEffort)
 					// its size is the conversation text magpie recorded of it
 					m := sessions.Managed{Session: gs, Deletable: true, Size: records.Size(gs.Agent, gs.ID)}
-					out.Sessions = append(out.Sessions, managedJSON{Managed: m, Via: vias.Of(gs.Agent + "|" + gs.ID)})
+					out.Sessions = append(out.Sessions, managedJSON{Managed: m, Via: vias.Of(gs.Agent + "|" + gs.ID), Labels: labelsOf(marked, &gs)})
 					continue
 				}
 				s := &list[0]
@@ -390,7 +398,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 				via := viaOf(vias, s.Session)
 				// plain claude's or claude-magpie's, by where its last turn went
 				sessions.ClaudeSide(&s.Session, usage.LastVia(via))
-				out.Sessions = append(out.Sessions, managedJSON{Managed: *s, Via: via, Keys: otherKeys(s.Session)})
+				out.Sessions = append(out.Sessions, managedJSON{Managed: *s, Via: via, Keys: otherKeys(s.Session), Labels: labelsOf(marked, &s.Session)})
 			}
 		}
 		writeJSON(rw, out)

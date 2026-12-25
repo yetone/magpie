@@ -4521,3 +4521,15 @@ for the two TeleAgent plugins and the package's own for one that declares
 a risk; one that declares none has no mark. The Add sheet's tile and the
 first sign-in say the same words. Every language, 980 and 420 wide, both
 engines; `MAGPIE_ASSETS`, `BROWSER`, `LANGS` and `ARTIFACT_DIR` as above.
+
+# Labels on sessions
+
+`session-labels.test.cjs` checks the labels a user puts on sessions
+(cheez_ai on X): put on an opened session or on several selected, from one
+menu that finds a label or makes the one typed, in another case no second
+one; set once the menu closes; shown on the session's row, found by the
+page's search; what the server refuses is said and no chip shows it. Usage ›
+Sessions and Usage › Requests ask the server for a picked label alone, the
+heatmap too, and a late answer of a label no longer picked isn't drawn. With
+no label there is no chip and no filter. Every language, Chromium and
+WebKit, 980 and 420 wide; `BROWSER` and `MAGPIE_ASSETS` as above.

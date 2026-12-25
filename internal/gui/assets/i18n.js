@@ -4,6 +4,7 @@
 // works. {name} slots are filled by t(str, vars).
 const I18N = {
   zh: {
+    "Labels": "标签",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 是一个链接：magpie 只接管文件夹，链接保持不动",
     "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "资源库里已经有另一个叫 {name} 的技能：这次没有接管，两边都不会丢。把项目里的文件夹改个名，再接管",
@@ -4730,7 +4731,7 @@ const I18N = {
     "Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins": "资源库：指令、MCP 服务器、技能、Hooks、子代理和 Claude 插件",
     "Claude plugins": "Claude 插件",
     "Usage: this computer's calls, for the Usage page on the others": "用量：本机的请求，在其他电脑的用量页里显示",
-    "Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.": "用量每天一个文件：时间、token、模型、费用和所在的 Git 仓库，不含对话内容。每台要共享用量的电脑都需各自打开。",
+    "Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.": "用量每天一个文件：时间、token、模型、费用、所在的 Git 仓库和你给会话加的标签，不含对话内容。每台要共享用量的电脑都需各自打开。",
     "usage": "用量",
     "sign-ins": "登录信息",
     "Sign-ins: subscription accounts and plugin sign-ins": "登录信息：订阅账号和插件的登录",
@@ -7344,6 +7345,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "额外请求体中「{f}」的值不是 JSON",
   },
   "zh-TW": {
+    "Labels": "標籤",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 是一個連結：magpie 只接管資料夾，連結保持不動",
     "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "資源庫裡已經有另一個叫 {name} 的技能：這次沒有接管，兩邊都不會遺失。把專案裡的資料夾改個名，再接管",
@@ -12047,7 +12049,7 @@ const I18N = {
     "Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins": "資源庫：指令、MCP 伺服器、技能、Hooks、子代理和 Claude 外掛",
     "Claude plugins": "Claude 外掛",
     "Usage: this computer's calls, for the Usage page on the others": "用量：本機的請求，在其他電腦的用量頁裡顯示",
-    "Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.": "用量每天一個檔案：時間、token、模型、費用和所在的 Git 倉庫，不含對話內容。每臺要共享用量的電腦都需各自開啟。",
+    "Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.": "用量每天一個檔案：時間、token、模型、費用、所在的 Git 倉庫和你給會話加的標籤，不含對話內容。每臺要共享用量的電腦都需各自開啟。",
     "usage": "用量",
     "sign-ins": "登入資訊",
     "Sign-ins: subscription accounts and plugin sign-ins": "登入資訊：訂閱帳號和外掛的登入",
@@ -14668,6 +14670,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "額外請求體中「{f}」的值不是 JSON",
   },
   ja: {
+    "Labels": "ラベル",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} はリンクです。magpie が引き継ぐのはフォルダーだけで、リンクはそのままにします",
     "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "ライブラリには {name} という別のスキルがすでにあります。引き継がなかったので、どちらも失われません。プロジェクトのフォルダー名を変えてから引き継いでください",
@@ -19365,7 +19368,7 @@ const I18N = {
     "Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins": "ライブラリ：指示、MCP サーバー、スキル、フック、サブエージェント、Claude プラグイン",
     "Claude plugins": "Claude プラグイン",
     "Usage: this computer's calls, for the Usage page on the others": "使用量：このコンピューターの呼び出し（他のコンピューターの「使用量」ページ用）",
-    "Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.": "使用量は1日1ファイルで送られます：時刻、トークン、モデル、費用、Git リポジトリのみで、会話内容は含みません。自分の使用量を共有する各コンピューターでオンにしてください。",
+    "Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.": "使用量は1日1ファイルで送られます：時刻、トークン、モデル、費用、Git リポジトリ、セッションに付けたラベルのみで、会話内容は含みません。自分の使用量を共有する各コンピューターでオンにしてください。",
     "usage": "使用量",
     "sign-ins": "サインイン",
     "Sign-ins: subscription accounts and plugin sign-ins": "サインイン：サブスクリプションのアカウントとプラグインのサインイン",
@@ -21994,6 +21997,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "追加ボディの「{f}」が JSON ではありません",
   },
   de: {
+    "Labels": "Labels",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} ist ein Link: magpie übernimmt nur Ordner und lässt einen Link, wie er ist",
     "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "Die Bibliothek hat schon einen anderen Skill namens {name}: Nichts wurde übernommen, also geht keiner verloren. Benenne den Ordner im Projekt um und übernimm ihn dann",
@@ -26708,7 +26712,7 @@ const I18N = {
     "Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins": "Bibliothek: Anweisungen, MCP-Server, Skills, Hooks, Subagenten und Claude-Plugins",
     "Claude plugins": "Claude-Plugins",
     "Usage: this computer's calls, for the Usage page on the others": "Nutzung: Aufrufe dieses Computers, für die Seite „Nutzung“ auf den anderen",
-    "Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.": "Die Nutzung wird als eine Datei pro Tag übertragen: Zeiten, Token, Modelle, Kosten und das Git-Repository, nie die Inhalte. Auf jedem Computer einschalten, der seine eigene teilt.",
+    "Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.": "Die Nutzung wird als eine Datei pro Tag übertragen: Zeiten, Token, Modelle, Kosten, das Git-Repository und deine Sitzungs-Labels, nie die Inhalte. Auf jedem Computer einschalten, der seine eigene teilt.",
     "usage": "Nutzung",
     "sign-ins": "Anmeldungen",
     "Sign-ins: subscription accounts and plugin sign-ins": "Anmeldungen: Abo-Konten und Plugin-Anmeldungen",
@@ -29320,6 +29324,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "„{f}“ im zusätzlichen Body ist kein JSON",
   },
   ko: {
+    "Labels": "라벨",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 항목은 링크예요. magpie는 폴더만 넘겨받고 링크는 그대로 둬요",
     "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "라이브러리에 {name}(이)라는 다른 스킬이 이미 있어요. 넘겨받지 않았으니 어느 쪽도 잃지 않아요. 프로젝트의 폴더 이름을 바꾼 뒤 넘겨받으세요",
@@ -34033,7 +34038,7 @@ const I18N = {
     "Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins": "라이브러리: instructions, MCP 서버, skill, hook, subagent, Claude 플러그인",
     "Claude plugins": "Claude 플러그인",
     "Usage: this computer's calls, for the Usage page on the others": "사용량: 다른 컴퓨터의 사용량 페이지에 표시할 이 컴퓨터의 호출 기록",
-    "Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.": "사용량은 하루에 파일 하나로 보내요. 시간, 토큰, 모델, 비용, Git 저장소만 담고 대화 내용은 절대 담지 않아요. 자기 사용량을 공유할 컴퓨터마다 켜 주세요.",
+    "Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.": "사용량은 하루에 파일 하나로 보내요. 시간, 토큰, 모델, 비용, Git 저장소와 세션에 붙인 라벨만 담고 대화 내용은 절대 담지 않아요. 자기 사용량을 공유할 컴퓨터마다 켜 주세요.",
     "usage": "사용량",
     "sign-ins": "로그인 정보",
     "Sign-ins: subscription accounts and plugin sign-ins": "로그인 정보: 구독 계정과 플러그인 로그인",

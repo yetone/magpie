@@ -133,6 +133,19 @@ clone a working tree or synchronize arbitrary files.
   `held`, which no reader reads, and comes back when what counted it goes
   (`TestReportedCallCountedOnceAcrossComputers`,
   `TestReportedCopiesKeptBeforeSettledOnce`).
+  The labels put on sessions go the same way, in one sealed file a computer,
+  `usage/<computer>.magpie-labels` (`shareLabels`, cheez_ai on X): this
+  computer's whole `session-labels.json` as merged
+  ([package `labels`](gateway-sessions.md#session-labels)), put when it
+  changed, and the others' read when theirs did. Of two changes to one label
+  of a session the later stands, and a tie keeps the label on. A label taken
+  off stays in the file for a year as taken off, so a computer that was off
+  doesn't bring it back; a computer off for longer does. Turning usage off
+  stops both ways: this computer's file stays on the server, as its days
+  do, and the labels brought in are kept here. A labels file that can't be
+  read, here or another computer's, fails the labels alone, never the days or
+  the quota history. An older magpie doesn't list the file, so it neither
+  reads nor removes it (`TestSessionLabelsSharedBetweenComputers`).
   A call another magpie passed on here (a Remote magpie provider) is the
   agent's computer's: `usage.OwnDays` leaves this computer's row of it
   (`Via` set) out of the days it puts, and once the passing computer's days
@@ -901,7 +914,9 @@ the log's whole lines, its parts in `usage-archive/` and then usage.jsonl
 ([the log on disk](gateway-sessions.md#the-log-on-disk)), gzipped
 ([`LogBackup`](../../internal/usage/backup_log.go); a line still being
 written is left out, and a part that can't be read fails the backup), their count, and the gzipped quota
-history (`provider.QuotaHistoryData`). `Collect` never adds it, so a sync, a
+history (`provider.QuotaHistoryData`), and the gzipped labels on sessions
+(`labels.Data`; labels that can't be read fail the backup, as they would be
+missing from it unsaid). `Collect` never adds it, so a sync, a
 join and an automatic backup carry no usage: sync shares usage by day files
 (`usage.go`), and an automatic backup would hold the whole log every day.
 Routing history (debug data), `usage-others` (the other computers' days) and
@@ -914,7 +929,8 @@ the Import form's tick turn it off) merges, never replaces:
 this log doesn't have, compared byte for byte as a multiset, so a line here
 is passed over as often as it is here. Restoring the same file twice adds
 nothing; two calls the old log had as the same bytes both arrive; a line
-that isn't a JSON object is passed over. Most of the log is read before the
+that isn't a JSON object is passed over. The labels are merged as sync
+merges them (`labels.Merge`). Most of the log is read before the
 gateway's log lock is taken, the rest under it, and the new lines are
 appended with O_APPEND a few MB at a time after a newline if the log ends
 in an unfinished line. Rows keep `Computer == ""`: they are this computer's

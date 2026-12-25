@@ -201,6 +201,9 @@ magpie sessions --model <m> --folder <f> --json
 magpie sessions read              # which agents' history magpie may read</pre></div>
     <p>Agent 自己的会话文件，要你允许该 Agent 后 magpie 才会读取，默认一个都不读。允许后，没经过 magpie 的请求（比如 Claude Code 直接登录 claude.ai 时）也能从这些文件计入用量。</p>
     <p><span class="ui">用量</span> → <span class="ui">会话</span> 把一个 Git 仓库算作一个项目，不管会话在它的哪个克隆或 worktree 里；把鼠标放上去能看到是哪些文件夹。<a href="/docs/zh/sync">用同步共享用量</a>后，项目图也会算上其他电脑在每个仓库里的用量。</p>
+    <h2 id="labels"><a class="anchor" href="#labels">给会话加标签</a></h2>
+    <p>想按任务给会话分类，在 <span class="ui">会话</span> 页打开一个会话，点 <span class="ui">标签</span> 旁的 <span class="ui">添加</span>；或者选中几个会话，再点 <span class="ui">标签</span>。输入一个名字就能新建标签，这一页的搜索也能找到标签。有会话加了标签后，<span class="ui">用量</span> → <span class="ui">会话</span> 和 <span class="ui">用量</span> → <span class="ui">请求</span> 会多出标签筛选：选一个标签，合计、图表和列表就只算带这个标签的会话。没有会话在用的标签会自动从列表里消失。</p>
+    <p>标签存在这台电脑的 <code>~/.config/magpie/session-labels.json</code> 里。打开<a href="/zh/docs/sync">同步里的共享用量</a>后，标签会加密送到你的其他电脑，请求列表里其他电脑的调用也会显示所在会话的标签。选了标签时，项目图不算其他电脑的用量。</p>
     <h2 id="search-sessions"><a class="anchor" href="#search-sessions">搜索说过的话</a></h2>
     <p><span class="ui">会话</span> 页的搜索、<code>magpie sessions search</code> 和 Magpie Sessions MCP 服务器（资源库 → MCP）都能在所有 Agent 的会话里，找出提示词或回复里说过这些词的会话，最新的在前，每条带一段上下文。<code>magpie sessions show</code> 把一个会话以文本打印出来，从说到这些词的地方开始，Agent 自己就能查到之前的对话、决定或修复：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="use-said">复制</button><pre id="use-said">magpie sessions search login bug                 # every agent's sessions that said it

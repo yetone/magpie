@@ -2737,6 +2737,7 @@ async function bindQuotaCard(from, to) {
 
 let ledger = null; // the page shown: { rows, offset, total, agents, …totals }
 let ledgerWant = ""; // the ledParams it was read with
+let ledLabel = ""; // the label its session is under
 let ledOffset = 0, ledPurpose = "", ledAgent = "", ledProvider = "", ledAccount = "", ledCallerKey = "", ledFailed = false, ledRetried = false, ledQuery = "", ledModel = "", ledRoute = 0, ledComputer = "", ledDay = "", ledVia = "";
 
 const LED_PAGE = 100;
@@ -2775,11 +2776,11 @@ const ledOwn = (k) => ledLent.delete(k);
 
 let ledRouteInfo = null, ledBeforeRoute = null;
 window.openUsageRoute = (route) => {
-  if (!ledBeforeRoute) ledBeforeRoute = { period, ledOffset, ledPurpose, ledAgent, ledProvider, ledAccount, ledCallerKey, ledFailed, ledRetried, ledQuery, ledModel, ledComputer, ledDay, ledVia, lent: [...ledLent] };
+  if (!ledBeforeRoute) ledBeforeRoute = { period, ledOffset, ledLabel, ledPurpose, ledAgent, ledProvider, ledAccount, ledCallerKey, ledFailed, ledRetried, ledQuery, ledModel, ledComputer, ledDay, ledVia, lent: [...ledLent] };
   ledRoute = route.id;
   ledRouteInfo = route;
   ledReq = null;
-  ledOffset = 0; ledPurpose = ""; ledAgent = ""; ledProvider = ""; ledAccount = ""; ledCallerKey = ""; ledFailed = false; ledRetried = false; ledQuery = ""; ledModel = ""; ledComputer = ""; ledVia = "";
+  ledOffset = 0; ledLabel = ""; ledPurpose = ""; ledAgent = ""; ledProvider = ""; ledAccount = ""; ledCallerKey = ""; ledFailed = false; ledRetried = false; ledQuery = ""; ledModel = ""; ledComputer = ""; ledVia = "";
   ledDay = "";
   ledLent.clear();
   $("#ledQ").value = "";
@@ -2815,7 +2816,7 @@ window.openUsageMCP = (p) => {
 function ledRouteOff() {
   ledRoute = 0; ledRouteInfo = null;
   if (ledBeforeRoute) {
-    ({ period, ledOffset, ledPurpose = "", ledAgent, ledProvider, ledAccount = "", ledCallerKey, ledFailed, ledRetried = false, ledQuery, ledModel, ledComputer = "", ledDay = "", ledVia = "" } = ledBeforeRoute);
+    ({ period, ledOffset, ledLabel = "", ledPurpose = "", ledAgent, ledProvider, ledAccount = "", ledCallerKey, ledFailed, ledRetried = false, ledQuery, ledModel, ledComputer = "", ledDay = "", ledVia = "" } = ledBeforeRoute);
     ledLent.clear();
     for (const k of ledBeforeRoute.lent || []) ledLent.add(k);
   }
@@ -2849,6 +2850,7 @@ function ledParams(extra) {
   if (ledDay) q.set("day", ledDay);
   if (ledAgent) q.set("agent", ledAgent);
   if (ledPurpose) q.set("purpose", ledPurpose);
+  if (ledLabel) q.set("label", ledLabel);
   if (ledProvider) q.set("provider", ledProvider);
   if (ledAccount) q.set("account", ledAccount);
   if (ledComputer) q.set("computer", ledComputer);
@@ -3310,6 +3312,7 @@ function ledDetail(r) {
   add("Upstream stop reason", r.stop);
   // the provider an aggregator (OpenRouter …) said answered behind it
   add("Upstream provider", r.upstream);
+  add("Labels", (r.labels || []).join(" · "));
   add("Session ID", r.session);
   // a call that isn't a turn of the conversation says what it was for, as
   // the agent named it: a subagent's, a title, an approval check… — a
@@ -3376,7 +3379,7 @@ function ledDetail(r) {
   // brings none of what was said
   const cx = el("div", "led-cx");
   if (r.computer) {
-    cx.append(el("p", "cx-none", t("What was said stays on {computer}: sync shares the usage alone.", { computer: r.computerName || r.computer })));
+    cx.append(el("p", "cx-none", t("What was said stays on {computer}.", { computer: r.computerName || r.computer })));
   } else {
     cx.append(el("p", "cx-none", t("Loading…")));
     ledLoadContent(r).then((c) => {
@@ -4851,6 +4854,7 @@ function renderLedger() {
   sessPick($("#ledKey"), "All gateway keys", ledCallerKey, callers.map((k) => ({
     v: k.id, name: k.name, note: "",
   })).concat(noKey ? [{ v: "none", name: t("No gateway key"), note: "" }] : []), "Gateway keys", (v) => { ledCallerKey = v; ledOwn("callerKey"); ledOffset = 0; loadLedger().catch((e) => status(e.message, "err")); });
+  labelPick($("#ledLabel"), l.labels, ledLabel, (v) => { ledLabel = v; ledOffset = 0; loadLedger().catch((e) => status(e.message, "err")); });
   const seg = $("#ledStatus");
   seg.replaceChildren();
   // every request, those the agent got an error for, and those answered
@@ -4968,7 +4972,7 @@ function renderLedger() {
   const pager = $("#ledPager");
   if (!l.total) {
     wrap.classList.add("none");
-    const filtered = ledPurpose || ledDay || ledRoute || ledAgent || ledProvider || ledAccount || ledComputer || ledCallerKey || ledModel || ledVia || ledFailed || ledRetried || ledQuery.trim();
+    const filtered = ledLabel || ledPurpose || ledDay || ledRoute || ledAgent || ledProvider || ledAccount || ledComputer || ledCallerKey || ledModel || ledVia || ledFailed || ledRetried || ledQuery.trim();
     const none = noCallsIn(period);
     wrap.replaceChildren(el("div", "led-none", l.unread ? logUnread(l.unread) : filtered ? t("No requests match these filters.") : t(none, { n: periodHours(period) })));
     if (!filtered && !l.unread) readsNote(wrap.firstChild);
@@ -5486,6 +5490,7 @@ try {
 let sessStats = null; // { from, to, days: [{ date, usage, active }], agents } for sessRange
 let sessModel = ""; // "" for every model
 let sessFolder = ""; // "" for every folder; a folder's place (sessPlace)
+let sessLabel = ""; // "" for every session; a label of the user's own, which the server sums by
 // the repository (host/owner/name) each folder seen is in: a session counts
 // under it, whichever clone or worktree of it it ran in (cheez_ai on X). The
 // range's stats say it of the folders in them (st.repos).
@@ -5640,19 +5645,19 @@ function loadSessions() {
 async function readSessions() {
   const first = !sessions || !sessStats;
   if (first) renderSessionsLoading();
-  const range = sessRange, q = sessOverQ();
+  const range = sessRange, label = sessLabel, q = sessOverQ();
   const stop = first ? sessWatchIndex() : () => {};
   // the list is every range's; the stats and overview are this range's,
   // and a range picked meanwhile stops them (rangeSignal)
   const signal = rangeSignal("sessions", range);
   let s, st, o;
   try {
-    [s, st, o] = await Promise.all([readOnce("sessions"), readOnce("sessions/stats?days=" + sessDays(), signal), sessOverview(q, signal)]);
+    [s, st, o] = await Promise.all([readOnce("sessions"), readOnce("sessions/stats?days=" + sessDays() + (label && "&label=" + encodeURIComponent(label)), signal), sessOverview(q, signal)]);
   } catch (e) {
-    if (range !== sessRange || ledAborted(e)) return;
+    if (range !== sessRange || label !== sessLabel || ledAborted(e)) return;
     throw e;
   } finally { stop(); }
-  if (range !== sessRange) return; // another range was picked meanwhile; its load draws
+  if (range !== sessRange || label !== sessLabel) return; // another range or label was picked meanwhile; its load draws
   const fresh = q === sessOverQ(); // no filter changed meanwhile
   // an answer the same as the last is the object read then (api's sameReads)
   if (sessions && sessStats && sameRead(s, sessions) && sameRead(st, sessStats) &&
@@ -5686,7 +5691,7 @@ function readOnce(path, signal) {
 const sessOverview = (q, signal) => readOnce("sessions/overview?" + q, signal);
 
 // the overview's query: the range and the filters
-const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, [sessIsRepo(sessFolder) ? "repo" : "cwd"]: sessFolder }).toString();
+const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, [sessIsRepo(sessFolder) ? "repo" : "cwd"]: sessFolder, ...(sessLabel && { label: sessLabel }) }).toString();
 // loadSessOverview reads the overview again when a filter changes, and draws
 // the page once it is in; one read at a time for a query
 function loadSessOverview() {
@@ -5710,6 +5715,8 @@ function renderSessionsLoading() {
   $("#usageCost").replaceChildren(el("span", "skeleton sk-cost"));
   renderSessRange();
   $("#sessAgent").hidden = $("#sessModel").hidden = $("#sessFolder").hidden = true;
+  // a label's totals are a pass of their own: it can be let go of meanwhile
+  $("#sessLabel").hidden = !sessions?.labels?.length;
   $("#sessChart").hidden = true;
   $("#sessGrid").hidden = true;
   $("#sessListHead").hidden = true;
@@ -6002,6 +6009,14 @@ function fmtDur(sec) {
   return t("{h}h {m}m", { h: Math.floor(m / 60), m: m % 60 });
 }
 
+// labelPick: the filter by a label the user put on sessions, there once one
+// has any
+function labelPick(b, labels, value, choose) {
+  labels ||= [];
+  sessPick(b, "All labels", value, labels.map((l) => ({ v: l.name, name: l.name, note: t(l.n === 1 ? "{n} session" : "{n} sessions", { n: l.n }) })), "Labels", choose);
+  b.hidden = !labels.length && !value;
+}
+
 function renderSessions() {
   const view = $("#view-usage");
   view.classList.remove("loading");
@@ -6041,6 +6056,11 @@ function renderSessions() {
   sessPick($("#sessModel"), "All models", sessModel, models, "Model", (v) => { sessModel = v; renderSessions(); });
   sessPick($("#sessFolder"), "All folders", sessFolder, folders, "Folder", (v) => { sessFolder = v; renderSessions(); });
   if (sessFolder) $("#sessFolder").title = places.tip(sessFolder);
+  labelPick($("#sessLabel"), sessions?.labels, sessLabel, (v) => {
+    sessLabel = v;
+    sessStats = null;
+    loadSessions().catch((e) => status(e.message, "err"));
+  });
 
   // the list: the sessions at work in the range, under every filter. Which
   // ones were at work is the range's own answer (st.keys, the sessions
@@ -6051,10 +6071,10 @@ function renderSessions() {
   const inRange = st.keys ? new Set(st.keys) : null;
   const from = !inRange && sessDays() && st.from ? sessDate(st.from) : null;
   const q = sessQuery.trim().toLowerCase();
-  const list = sessConversations(all.filter((s) => byAgent(s) && byFolder(s) &&
+  const list = sessConversations(all.filter((s) => byAgent(s) && byFolder(s) && (!sessLabel || s.labels?.includes(sessLabel)) &&
     (!sessModel || s.models.some((m) => m.model === sessModel)) &&
     (inRange ? inRange.has(s.agent + ":" + s.id) : !from || new Date(s.last) >= from) &&
-    (!q || [s.title, s.cwd, s.id, s.name, ...s.models.map((m) => m.model)].some((x) => (x || "").toLowerCase().includes(q)))));
+    (!q || [s.title, s.cwd, s.id, s.name, ...s.models.map((m) => m.model), ...(s.labels || [])].some((x) => (x || "").toLowerCase().includes(q)))));
 
   // the range's totals, of every session under the filters
   const used = rows.filter((r) => byAgent(r) && byModel(r) && byFolder(r));
@@ -6093,9 +6113,9 @@ function renderSessions() {
   if (!used.length && !list.length) {
     stats.classList.remove("six");
     stats.classList.add("empty");
-    const filtered = sessAgent !== "all" || sessModel || sessFolder || q;
+    const filtered = sessAgent !== "all" || sessModel || sessFolder || sessLabel || q;
     stats.append(el("div", "none", !all.length && !rows.length ? t("No sessions yet. Claude Code's, Codex's, Hermes, OpenCode's and Pi's sessions on this computer show up here, with what each cost and the command that resumes it.") : filtered ? t("No session matches.") : t("Nothing in this range.")));
-    if (from && all.some((s) => byAgent(s) && byFolder(s) &&
+    if (from && all.some((s) => byAgent(s) && byFolder(s) && (!sessLabel || s.labels?.includes(sessLabel)) &&
       (!sessModel || s.models.some((m) => m.model === sessModel)) &&
       (!q || [s.title, s.cwd, s.id, s.name, ...s.models.map((m) => m.model)].some((x) => (x || "").toLowerCase().includes(q))))) {
       stats.firstChild.textContent = t("No sessions in this range");
@@ -6182,7 +6202,7 @@ function renderSessions() {
     box.hidden = !list.length && !q;
     // a page of the list, not all of it: the same filters keep the pages
     // opened, a changed one starts at the first (see sessListKey)
-    const key = [sessAgent, sessModel, sessFolder, sessRange, q].join("\0");
+    const key = [sessAgent, sessModel, sessFolder, sessLabel, sessRange, q].join("\0");
     if (key !== sessListKey) { sessListKey = key; sessShown = SESS_PAGE; }
     const page = list.slice(0, sessShown);
     sessDrawn = page.length;
@@ -6957,6 +6977,7 @@ function sessionItem(s) {
   const sub = el("div", "sub", [s.cwd ? baseName(s.cwd) : "", sessModelsText(s), ago(s.last)].filter(Boolean).join(" · "));
   sub.title = [s.cwd, ...(s.via || []).map(viaText)].filter(Boolean).join("\n");
   if (s.wsl) sub.prepend(wslBadge(s), " ");
+  for (const l of [...(s.labels || [])].reverse()) sub.prepend(el("span", "sm-label", l), " ");
   who.append(sub);
   r.append(who, ...sessSpent(s));
   const go = el("span", "sess-go");

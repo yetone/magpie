@@ -69,6 +69,7 @@ magpie.plugin("usage", (ctx) => {
       <button class="sess-pick" id="ledModel" type="button" hidden></button>
       <button class="sess-pick" id="ledAccount" type="button" hidden></button>
       <button class="sess-pick" id="ledKey" type="button" hidden></button>
+      <button class="sess-pick" id="ledLabel" type="button" hidden></button>
       <div class="segs" id="ledStatus"></div>
       <span id="ledRoute" hidden><span id="ledRouteLabel"></span><button class="text" id="ledRouteClear" type="button" data-tt="Clear filter" aria-label="Clear filter">×</button></span>
       <span class="grow"></span>
@@ -120,6 +121,7 @@ magpie.plugin("usage", (ctx) => {
       <button class="sess-pick" id="sessAgent" type="button" hidden></button>
       <button class="sess-pick" id="sessModel" type="button" hidden></button>
       <button class="sess-pick" id="sessFolder" type="button" hidden></button>
+      <button class="sess-pick" id="sessLabel" type="button" hidden></button>
     </div>
     <p class="usage-note" id="sessScope" data-t>The agents' own sessions, through magpie or not, and calls through magpie that carry a session ID.</p>
     <section class="stats" id="sessStats"></section>

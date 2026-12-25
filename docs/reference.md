@@ -5447,7 +5447,9 @@ below). The usage history comes
 along too (unless `--no-usage`): every call in `usage.jsonl`, gzipped, and
 the quota cards' history. Restoring merges it with the history there: a call
 already there is never added again, so restoring the same backup twice counts
-nothing twice (`magpie restore --no-usage` leaves it out). Piped
+nothing twice (`magpie restore --no-usage` leaves it out). The labels you put
+on sessions go with the usage history, and are merged the same way: of two
+changes to one label of a session, the later stands. Piped
 in, the passphrase is the first line of stdin.
 
 ### Keeping machines in sync
@@ -5966,6 +5968,9 @@ The gateway and usage:
   client, and the `client_metadata` of Codex's last Responses body, for a
   test asked as that client (from the CLI too)
 - `gateway-sessions-hidden.json` — gateway sessions you deleted
+- `session-labels.json` — the labels you put on sessions: each session's id,
+  its labels and when each was put on or taken off (0600). It goes to your
+  other computers with shared usage, and into a backup with its usage history
 - `kept-calls/` — what the calls of sessions you deleted, or whose files
   went, spent, numbers only, so Usage still counts them
 

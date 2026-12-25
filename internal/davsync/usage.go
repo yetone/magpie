@@ -6,7 +6,9 @@ package davsync
 // down for the Usage page. Beside its days, a computer puts what it read
 // of its accounts' windows over time (#651), at magpie/usage/<id>.magpie-quotas,
 // sealed alike, and merges the others' into its own (provider.MergeQuotaHistory)
-// for the quota cards' curves. A computer writes and deletes its own files
+// for the quota cards' curves. The labels the user put on sessions (package
+// labels) go the same way, at magpie/usage/<id>.magpie-labels. A computer
+// writes and deletes its own files
 // alone, so none is ever written over by another; nothing of them is in the
 // backup, nor in what is hashed to tell whether it changed. A magpie
 // before them never looks in the folder.
@@ -28,6 +30,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/labels"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
@@ -38,6 +41,7 @@ const (
 	usageFolder = "usage"
 	usageExt    = ".magpie-usage"
 	quotasExt   = ".magpie-quotas"
+	labelsExt   = ".magpie-labels"
 )
 
 // usageEvery is how often a sync shares usage; a sync asked for (SyncNow)
@@ -60,6 +64,9 @@ type usageState struct {
 	// Quotas the others' brought in, each at the version listed
 	QuotasSent string            `json:"quotasSent,omitempty"`
 	Quotas     map[string]string `json:"quotas,omitempty"`
+	// LabelsSent and Labels are the same of the session labels
+	LabelsSent string            `json:"labelsSent,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
 	// Served are the rids each day put said its gateway served through a
 	// plugin that lists its account's calls (usage.ServedDays), hashed: a
 	// day's that changed is made again, before yesterday too
@@ -126,7 +133,7 @@ func (s sub) has(name string) bool {
 	if s != "" {
 		return pageFile(name)
 	}
-	return strings.HasSuffix(name, usageExt) || strings.HasSuffix(name, quotasExt) || strings.HasSuffix(name, agentsExt) || pluginFile(name)
+	return strings.HasSuffix(name, usageExt) || strings.HasSuffix(name, quotasExt) || strings.HasSuffix(name, labelsExt) || strings.HasSuffix(name, agentsExt) || pluginFile(name)
 }
 
 // foldered is a remote whose files can be those of another folder.
@@ -332,10 +339,16 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	if err := shareQuotas(ctx, c, u, fs, listed, id); err != nil {
 		return err
 	}
+	// labels that can't be read here, or another computer's, keep back
+	// nothing but the labels
+	unlabelled := shareLabels(ctx, c, u, fs, listed, id)
 	if waits {
-		return nil
+		return unlabelled
 	}
-	return shareRepos(ctx, c, u, fs, listed, id, from)
+	if err := shareRepos(ctx, c, u, fs, listed, id, from); err != nil {
+		return err
+	}
+	return unlabelled
 }
 
 // shared notes that days, all from since on, were put with their
@@ -463,43 +476,60 @@ func shareRepos(ctx context.Context, c Config, u *usageState, fs files, listed m
 // (by account, window and when it was read), so what came from another and
 // goes up again with this one's is nothing twice.
 func shareQuotas(ctx context.Context, c Config, u *usageState, fs files, listed map[string]string, id string) error {
-	if u.Quotas == nil {
-		u.Quotas = map[string]string{}
+	return shareMerged(ctx, c, fs, listed, id, quotasExt, &u.Quotas, &u.QuotasSent,
+		func(b []byte) error { return provider.MergeQuotaHistory(b, time.Now()) },
+		func() ([]byte, error) { return provider.QuotaHistoryData(), nil })
+}
+
+// shareLabels does the same with the labels on sessions: of two changes to
+// one label of a session the later stands (labels.Merge).
+func shareLabels(ctx context.Context, c Config, u *usageState, fs files, listed map[string]string, id string) error {
+	return shareMerged(ctx, c, fs, listed, id, labelsExt, &u.Labels, &u.LabelsSent, labels.Merge, labels.Data)
+}
+
+// shareMerged brings in the other computers' files ending in ext that
+// changed since they were brought in, each merged into this computer's own,
+// then puts this one's up when that changed. brought is each file's version
+// as brought in, sent the hash of this one's as last put.
+func shareMerged(ctx context.Context, c Config, fs files, listed map[string]string, id, ext string, brought *map[string]string, sent *string, merge func([]byte) error, data func() ([]byte, error)) error {
+	if *brought == nil {
+		*brought = map[string]string{}
 	}
+	got := *brought
 	for f, ver := range listed {
-		who, ok := strings.CutSuffix(f, quotasExt)
+		who, ok := strings.CutSuffix(f, ext)
 		if !ok || who == id || !usage.ValidComputer(who) {
 			continue
 		}
-		if ver != "" && u.Quotas[f] == ver {
+		if ver != "" && got[f] == ver {
 			continue
 		}
 		plain, err := readSealed(ctx, fs, f, c.Passphrase)
 		if err != nil {
 			return err
 		}
-		if err := provider.MergeQuotaHistory(plain, time.Now()); err != nil {
+		if err := merge(plain); err != nil {
 			return fmt.Errorf("reading %s: %w", f, err)
 		}
-		u.Quotas[f] = ver
+		got[f] = ver
 	}
-	for f := range u.Quotas {
+	for f := range got {
 		if _, ok := listed[f]; !ok {
-			delete(u.Quotas, f)
+			delete(got, f)
 		}
 	}
-	plain := provider.QuotaHistoryData()
-	if len(plain) == 0 {
-		return nil
-	}
-	h := sum(plain)
-	if u.QuotasSent == h {
-		return nil
-	}
-	if err := writeSealed(ctx, fs, id+quotasExt, plain, c.Passphrase); err != nil {
+	plain, err := data()
+	if err != nil || len(plain) == 0 {
 		return err
 	}
-	u.QuotasSent = h
+	h := sum(plain)
+	if *sent == h {
+		return nil
+	}
+	if err := writeSealed(ctx, fs, id+ext, plain, c.Passphrase); err != nil {
+		return err
+	}
+	*sent = h
 	return nil
 }
 

@@ -293,10 +293,11 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		q := r.URL.Query()
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		l, err := usageapi.LedgerPageContext(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit)
+		l, err := usageapi.LedgerPageOf(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit, labelPick(q.Get("label")))
 		if usageUnread(rw, err) {
 			return
 		}
+		labelRequests(&l)
 		writeJSON(rw, l)
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server
@@ -315,7 +316,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// page's filters keep, read from the same index as the page, coalesced
 	// and kept briefly while the log is actively written (#10229)
 	mux.HandleFunc("GET /api/usage/heatmap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
-		h, err := usageapi.HeatmapContext(r.Context(), ledgerFilter(r))
+		h, err := usageapi.HeatmapIn(r.Context(), ledgerFilter(r), labelPick(r.URL.Query().Get("label")))
 		if usageUnread(rw, err) {
 			return
 		}
@@ -361,7 +362,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// reader's day
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.LedgerOfAt(p, f, now).Rows
+		rows := usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label")))
 		if err := usage.NotCounted(len(rows)); err != nil {
 			fail(rw, err) // an empty file says there were none
 			return
@@ -376,7 +377,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		p := periodOf(q.Get("period"))
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.LedgerOfAt(p, f, now).Rows
+		rows := usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label")))
 		if err := usage.NotCounted(len(rows)); err != nil {
 			fail(rw, err)
 			return

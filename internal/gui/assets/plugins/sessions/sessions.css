@@ -342,3 +342,8 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
   body.web .sm-head > .sm-filter { flex: 1 1 calc(100% - 40px); }
   body.web .sm-head > .sm-find-opts { order: 1; margin-left: 0; }
 }
+
+/* a session's labels, the user's own: on its row, and on the opened one with Add */
+.sm-label { display: inline-block; max-width: 160px; padding: 0 6px; border-radius: 4px; background: var(--pill); color: var(--fg-2); font-size: 10.5px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.sess-line .v.sm-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.sm-label-add { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }

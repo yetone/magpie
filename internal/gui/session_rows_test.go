@@ -42,7 +42,8 @@ func fullRow() sessionJSON {
 		Subagents: []sessions.Subagent{{ID: "s", Title: "st", Kind: "k", Parent: "sp", Start: at, Last: at, Path: "/p"}},
 		Whole:     &sessions.Whole{Tokens: tok, Cost: 2.5, Unpriced: 2, Models: []sessions.Model{{Model: "m", Tokens: tok}}, Subagents: 1},
 		WSL:       "Ubuntu",
-	}, Name: "Codex", Icon: "codex", Via: []usage.Via{{Provider: "p", Model: "m", Effort: "low", Calls: 7, Tokens: 8, Last: at, Credits: 1.5, Credited: 3}}}
+	}, Name: "Codex", Icon: "codex", Via: []usage.Via{{Provider: "p", Model: "m", Effort: "low", Calls: 7, Tokens: 8, Last: at, Credits: 1.5, Credited: 3}},
+		Labels: []string{"docs", "routing"}}
 }
 
 // TestRowSumSeesWhatJSONShows: a page is sent the rows whose sum changed,
@@ -53,7 +54,7 @@ func fullRow() sessionJSON {
 // of theirs turns this red until rowSum.session reads it.
 func TestRowSumSeesWhatJSONShows(t *testing.T) {
 	bare := sessionJSON{Session: sessions.Session{ModelEffort: make([]sessions.ModelEffort, 1), Models: make([]sessions.Model, 1), Carry: make([]sessions.Carry, 1),
-		Subagents: make([]sessions.Subagent, 1), Whole: &sessions.Whole{Models: make([]sessions.Model, 1)}}, Via: make([]usage.Via, 1)}
+		Subagents: make([]sessions.Subagent, 1), Whole: &sessions.Whole{Models: make([]sessions.Model, 1)}}, Via: make([]usage.Via, 1), Labels: make([]string, 1)}
 	for name, row := range map[string]sessionJSON{"full": fullRow(), "bare": bare, "none": {}} {
 		see := func() (string, uint64) {
 			t.Helper()

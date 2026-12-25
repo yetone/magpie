@@ -40,6 +40,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/labels"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/internal/plugin"
@@ -146,11 +147,13 @@ type Bundle struct {
 // Usage is the usage history a backup carries, so a restore on a new
 // computer has it (JasonLeeForOnly on Discord): usage.jsonl's lines,
 // gzipped (usage.LogBackup), and the quota cards' history as
-// provider.QuotaHistoryData keeps it, gzipped too.
+// provider.QuotaHistoryData keeps it, gzipped too, with the labels put on
+// sessions.
 type Usage struct {
 	Calls  int    `json:"calls"`            // how many lines Log has
 	Log    []byte `json:"log,omitempty"`    // gzipped usage.jsonl
 	Quotas []byte `json:"quotas,omitempty"` // gzipped quota-history.json
+	Labels []byte `json:"labels,omitempty"` // gzipped session-labels.json
 }
 
 // WithPluginsLeft names in b the plugins a file leaves out: those added
@@ -234,17 +237,45 @@ func WithUsage(b *Bundle) error {
 		return err
 	}
 	u := &Usage{Calls: n, Log: lines}
-	if q := provider.QuotaHistoryData(); len(q) > 0 {
-		var z bytes.Buffer
-		w, _ := gzip.NewWriterLevel(&z, gzip.BestCompression)
-		w.Write(q)
-		if err := w.Close(); err != nil {
-			return err
-		}
-		u.Quotas = z.Bytes()
+	if u.Quotas, err = zipped(provider.QuotaHistoryData()); err != nil {
+		return err
+	}
+	// labels that can't be read are said, never left out as none
+	ls, err := labels.Data()
+	if err != nil {
+		return err
+	}
+	if u.Labels, err = zipped(ls); err != nil {
+		return err
 	}
 	b.Usage = u
 	return nil
+}
+
+// zipped is b gzipped, nil for none.
+func zipped(b []byte) ([]byte, error) {
+	if len(b) == 0 {
+		return nil, nil
+	}
+	var z bytes.Buffer
+	w, _ := gzip.NewWriterLevel(&z, gzip.BestCompression)
+	w.Write(b)
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return z.Bytes(), nil
+}
+
+// unzipped is what zipped was given.
+func unzipped(b []byte) ([]byte, error) {
+	if len(b) == 0 {
+		return nil, nil
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(zr)
 }
 
 // restoreUsage merges u into this computer's usage history, and says how
@@ -254,16 +285,21 @@ func restoreUsage(u *Usage) (int, error) {
 	if err != nil {
 		return n, err
 	}
-	if len(u.Quotas) > 0 {
-		zr, err := gzip.NewReader(bytes.NewReader(u.Quotas))
-		if err != nil {
-			return n, err
-		}
-		q, err := io.ReadAll(zr)
-		if err != nil {
-			return n, err
-		}
+	q, err := unzipped(u.Quotas)
+	if err != nil {
+		return n, err
+	}
+	if len(q) > 0 {
 		if err := provider.MergeQuotaHistory(q, time.Now()); err != nil {
+			return n, err
+		}
+	}
+	ls, err := unzipped(u.Labels)
+	if err != nil {
+		return n, err
+	}
+	if len(ls) > 0 {
+		if err := labels.Merge(ls); err != nil {
 			return n, err
 		}
 	}

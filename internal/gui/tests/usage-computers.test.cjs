@@ -73,9 +73,9 @@ function server(lang, shared, asked, contents, posts) {
 }
 
 const L = {
-  en: { all: "All computers", here: "This computer", on: "Claude Code · on studio", key: "Computer", stays: "What was said stays on studio: sync shares the usage alone.",
+  en: { all: "All computers", here: "This computer", on: "Claude Code · on studio", key: "Computer", stays: "What was said stays on studio.",
     tick: "Usage: this computer's calls, for the Usage page on the others" },
-  zh: { all: "全部电脑", here: "本机", on: "Claude Code · 在 studio", key: "电脑", stays: "对话内容留在 studio 上：同步只共享用量。",
+  zh: { all: "全部电脑", here: "本机", on: "Claude Code · 在 studio", key: "电脑", stays: "对话内容留在 studio 上。",
     tick: "用量：本机的请求，在其他电脑的用量页里显示" },
 };
 

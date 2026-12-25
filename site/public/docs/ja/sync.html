@@ -207,7 +207,7 @@ magpie github                   # where it syncs to and how the last sync went</
     <h2 id="pick"><a class="anchor" href="#pick">同期するものを選ぶ・プレビュー・取り消し</a></h2>
     <p>同期フォームの <span class="ui">同期するもの</span> で、コンピュータごとに自分の値を保ちたいもののチェックを外します：プロバイダー、設定、エージェントのモデル、ライブラリ、メモリ（プロファイル・使用量・サインインは <span class="ui">詳細設定</span> にあります）。チェックのないものは送りも受け取りもしません。このコンピュータは自分の値を、サーバーはほかのコンピュータの値を保ちます。あとでチェックし直すと初回の同期のように加わり、このコンピュータの値は先に同期フォルダに保存されます。<span class="ui">同期をプレビュー</span> は、何も変えずに、こちらに来るものとサーバーへ行くものを項目ごとに示します。そこでの <span class="ui">今すぐ同期</span> は、その間に何も変わっていないときだけ同期します。<span class="ui">前回の同期を取り消す</span> は、前回の同期で入ってきたものをこのコンピュータでだけ元に戻します。</p>
     <p><span class="ui">Artifacts</span> にチェックすると、すべてのページが全バージョンごとほかのコンピュータに届きます。ページのデータ、コメント、権限、共有リンクはそれぞれのコンピュータに残り、新しいファイルが 32 MB を超えるバージョンも送りません。1 台で削除したページはほかのコンピュータでも削除されますが、そこにデータ、コメント、共有リンクがあるページはアーカイブされます。2 台が同期する前に同じページを変更したときは両方のページが残り、片方は新しいアドレスになります。</p>
-    <p>使用量を共有すると（<span class="ui">詳細設定</span> で、コンピュータごとにオンにします）、各コンピュータは直近 90 日分を 1 日 1 つの暗号化ファイルで置きます。入るのは、<span class="ui">リクエスト</span> の一覧に出る呼び出しごとの内容（時刻・エージェント・アカウント・モデル・トークン・費用・結果）と、それが行われた Git リポジトリです。リポジトリは <code>host/owner/name</code> の形で、リモートのアドレスからユーザー名とトークンを除いたものです。会話内容もフォルダーのパスも入りません。<span class="ui">使用量</span> → <span class="ui">セッション</span> のプロジェクトのグラフは、ほかのコンピュータの分も 1 リポジトリ 1 本で数えます。リポジトリが加わる版に更新すると、各コンピュータはこれまでに共有した日にもリポジトリを足します（使用量を共有するたびに 10 日ずつ）。リポジトリの外の呼び出しや、セッションファイルがもうない呼び出しにはリポジトリがなく、このグラフのほかのコンピュータの分には入りませんが、ほかの場所ではこれまでどおり数えます。</p>
+    <p>使用量を共有すると（<span class="ui">詳細設定</span> で、コンピュータごとにオンにします）、各コンピュータは直近 90 日分を 1 日 1 つの暗号化ファイルで置きます。入るのは、<span class="ui">リクエスト</span> の一覧に出る呼び出しごとの内容（時刻・エージェント・アカウント・モデル・トークン・費用・結果）と、それが行われた Git リポジトリです。リポジトリは <code>host/owner/name</code> の形で、リモートのアドレスからユーザー名とトークンを除いたものです。会話内容もフォルダーのパスも入りません。セッションに付けた<a href="/ja/docs/usage#labels">ラベル</a>は、セッションの ID と、付けた時刻・外した時刻とともに、隣の別の暗号化ファイルで送られ、どのコンピュータでも同じラベルが見えます。同じセッションの同じラベルを 2 か所で変えたときは、後の変更が残ります。<span class="ui">使用量</span> → <span class="ui">セッション</span> のプロジェクトのグラフは、ほかのコンピュータの分も 1 リポジトリ 1 本で数えます。リポジトリが加わる版に更新すると、各コンピュータはこれまでに共有した日にもリポジトリを足します（使用量を共有するたびに 10 日ずつ）。リポジトリの外の呼び出しや、セッションファイルがもうない呼び出しにはリポジトリがなく、このグラフのほかのコンピュータの分には入りませんが、ほかの場所ではこれまでどおり数えます。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="sy-pick">コピー</button><pre id="sy-pick">magpie webdav set providers=no settings=no agents=no   # ライブラリとメモリだけ同期
 magpie webdav preview                                 # いま同期すると何が変わるか
 magpie webdav undo-sync                               # 前回の同期で入ったものを戻す</pre></div>
@@ -215,7 +215,7 @@ magpie webdav undo-sync                               # 前回の同期で入っ
     <p>同期せず新しいコンピュータに移るだけなら、暗号化バックアップファイルを使います。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="sy-backup">コピー</button><pre id="sy-backup">magpie backup                               # writes magpie.magpie-backup, asks for a passphrase twice
 magpie backup --no-keys ~/b.magpie-backup   # no API keys in it
-magpie backup --no-usage                    # no usage history in it
+magpie backup --no-usage                    # no usage history or session labels in it
 magpie restore magpie.magpie-backup         # on the other machine
 magpie restore --no-agents b.magpie-backup  # agents left as they are
 magpie restore --plugins b.magpie-backup    # its plugins without asking; --no-plugins: none</pre></div>

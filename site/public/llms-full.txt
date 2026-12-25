@@ -9467,6 +9467,12 @@ An agent's own session files are read only once you allow that agent; none are r
 
 Usage → Sessions counts a Git repository as one project, whichever clone or worktree a session ran in; hover over it for the folders. With [usage shared by sync](https://usemagpie.ai/docs/sync), its Projects chart counts your other computers' part of each repository too.
 
+## Label your sessions
+
+To sort sessions by task, open one on the Sessions page and press Add beside Labels, or select several and press Labels; type a name to make a new one. The search there finds a label too. Once a session has one, Usage → Sessions and Usage → Requests have a label filter: pick a label and the totals, charts and list count only the sessions that have it. A label no session has any more is gone from the lists.
+
+Labels stay on this computer, in `~/.config/magpie/session-labels.json`. With [usage shared by sync](https://usemagpie.ai/docs/sync) they go to your other computers too, sealed, so another computer's calls in Requests show the labels of their session. While a label is picked, the Projects chart leaves out what your other computers used.
+
 ## Search what was said
 
 The Sessions page's search, `magpie sessions search` and the Magpie Sessions MCP server (Library → MCP) find the sessions of every agent whose prompts or replies say the words, newest first, each with a snippet. `magpie sessions show` prints one as text, from where the words were said, so an agent can look up an earlier conversation, decision or fix by itself:
@@ -10392,7 +10398,7 @@ Under What syncs in the sync's form, untick what each computer should keep as it
 
 With Artifacts ticked, every page goes to the other computers with all its versions. Its data, comments, permissions and shared link stay on their own computer, and so does a version with more than 32 MB of new files. A page deleted on one computer is deleted on the others; where it has data, comments or a shared link, it is archived instead. When two computers change the same page before they sync, both pages are kept, one of them at a new address.
 
-With usage shared (under Advanced, on each computer), a computer puts one sealed file a day, for the last 90 days: what the Requests list shows of each call (time, agent, account, model, tokens, cost, how it went), and the Git repository it was made in as `host/owner/name`, taken from the remote's address without the user name or token in it. What was said isn't in it, nor the folder. Usage → Sessions then counts the other computers in its Projects chart, one bar a repository. After the update that added the repository, each computer adds it to the days it had shared, ten days each time usage is shared. A call made outside a repository, or whose session files are gone, has none: it isn't in that chart's count of other computers, and counts everywhere else as before.
+With usage shared (under Advanced, on each computer), a computer puts one sealed file a day, for the last 90 days: what the Requests list shows of each call (time, agent, account, model, tokens, cost, how it went), and the Git repository it was made in as `host/owner/name`, taken from the remote's address without the user name or token in it. What was said isn't in it, nor the folder. The [labels](https://usemagpie.ai/docs/usage#labels) you put on sessions go beside it in a sealed file of their own, with the sessions' ids and when each label was put on or taken off, so all your computers show the same ones; of two changes to one label of a session, the later stands. Usage → Sessions then counts the other computers in its Projects chart, one bar a repository. After the update that added the repository, each computer adds it to the days it had shared, ten days each time usage is shared. A call made outside a repository, or whose session files are gone, has none: it isn't in that chart's count of other computers, and counts everywhere else as before.
 
 ```
 magpie webdav set providers=no settings=no agents=no   # only the library and memory sync
@@ -10407,7 +10413,7 @@ For a move to a new computer without sync, use an encrypted backup file:
 ```
 magpie backup                               # writes magpie.magpie-backup, asks for a passphrase twice
 magpie backup --no-keys ~/b.magpie-backup   # no API keys in it
-magpie backup --no-usage                    # no usage history in it
+magpie backup --no-usage                    # no usage history or session labels in it
 magpie restore magpie.magpie-backup         # on the other machine
 magpie restore --no-agents b.magpie-backup  # agents left as they are
 magpie restore --plugins b.magpie-backup    # its plugins without asking; --no-plugins: none

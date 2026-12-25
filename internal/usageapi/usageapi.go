@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/labels"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -402,6 +403,9 @@ type Row struct {
 	// when magpie's record of its switches names the account
 	// (SessionAccount) the call was made on (agySignedIn)
 	SignedIn *Named `json:"signed_in,omitempty"`
+	// Labels are the user's own labels on its session, which the page's
+	// server puts on (internal/labels)
+	Labels []string `json:"labels,omitempty"`
 }
 
 // ModelSpeed is a usage.ModelSpeed with the name the page shows the model by.
@@ -456,6 +460,8 @@ type Ledger struct {
 	Agents    []Named  `json:"agents"`
 	Providers []Named  `json:"providers"`
 	Purposes  []string `json:"purposes"`
+	// Labels are every label in use on a session, for the page's filter
+	Labels []labels.Count `json:"labels,omitempty"`
 	// Accounts: the subscription accounts that answered calls in the
 	// period, for the Account filter (#557)
 	Accounts []Account `json:"accounts"`

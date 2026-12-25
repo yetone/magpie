@@ -7,7 +7,8 @@ package usage
 // computer it was made on. What goes is what the ledger shows of a call —
 // times, tokens, models, providers, status — and the git repository its
 // session ran in (host/owner/repo, shared_repo.go), never a folder or a
-// request's content.
+// request's content. The labels the user put on sessions go in a file of
+// their own beside the days (package labels, davsync's shareLabels).
 
 import (
 	"crypto/rand"
