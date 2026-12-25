@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -365,6 +366,25 @@ func waitSaid(d time.Duration) string {
 		return "a minute"
 	}
 	return fmt.Sprintf("%d minutes", m)
+}
+
+// saidSessionsFull is a route's order with c's rows marked passed over for
+// its max conversations at once, free at freeAt (zero: not told), for the
+// log and the Routing page: before, the account stood first in the order
+// with nothing to say why the next one answered (FarSignalX on X). A new
+// slice, as the plan's own is shared.
+func saidSessionsFull(order []Weighed, c candidate, max int, freeAt time.Time) []Weighed {
+	order = slices.Clone(order)
+	for i, w := range order {
+		if w.ID != c.rest || w.Model != c.model {
+			continue
+		}
+		order[i].SessionsFull = max
+		if !freeAt.IsZero() {
+			order[i].SessionsFree = &freeAt
+		}
+	}
+	return order
 }
 
 // acctSessionsSaid is why a conversation new to an account isn't sent

@@ -137,8 +137,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       const missing = await page.evaluate(() => [
         "Sessions at once", "Sessions at once: a whole number from 0 to 1000",
-        "How many conversations each key or account serves at once; a new one past them goes to the next account, or is turned away when none has room. One ends after 30 minutes idle. 0 or empty is no limit",
-      ].flatMap((k) => ["zh", "zh-TW", "ja", "de"].filter((l) => !I18N[l][k]).map((l) => `${l}: ${k}`)));
+        "How many conversations each key or account serves at once; a new one past them goes to the next account, or is turned away when none has room. One ends after 30 minutes idle; a request without a session holds a place as long. 0 or empty is no limit",
+      ].flatMap((k) => ["zh", "zh-TW", "ja", "de", "ko"].filter((l) => !I18N[l][k]).map((l) => `${l}: ${k}`)));
       assert.deepEqual(missing, [], "every string has its translations");
       const stripes = await page.evaluate(() => [...document.querySelectorAll(".editor input.max-sessions, .editor input.max-sessions ~ *")].map((e) => getComputedStyle(e)).filter((s) => parseFloat(s.borderLeftWidth) > parseFloat(s.borderRightWidth) || (parseFloat(s.borderLeftWidth) > 0 && s.borderLeftColor !== s.borderRightColor)).length);
       assert.equal(stripes, 0, "no border stripes");

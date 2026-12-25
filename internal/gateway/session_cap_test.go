@@ -258,6 +258,66 @@ func TestAccountSessionsMoveOn(t *testing.T) {
 	from("s2", "k2")
 }
 
+// FarSignalX on X (0.1.7615): a request passed over an account full of
+// sessions had it first in its order with nothing on it to say why. Its row
+// says how many it serves at once and when a place is free, or no time
+// while each of them has a request out; an account asked says nothing.
+func TestAccountSessionsFullIsOnTheRecord(t *testing.T) {
+	fresh(t)
+	now := sessionClockHeld(t)
+	v := &atOnceVendor{}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Keys: []provider.KeyAccount{{Key: "k2"}}, Models: []string{"m"}, Chat: up.URL + "/v1",
+		Routing: provider.Ordered, MaxSessions: 1}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	h := lanGuard(s.Handler())
+	ask := func(opens string) Route {
+		t.Helper()
+		// a client that names no session, as the reporter's: each request
+		// opens in words of its own, so each is a conversation
+		keysCall(h, "POST", "/v1/chat/completions", fromHere, "", `{"model":"ses/m","messages":[{"role":"user","content":"`+opens+`"}]}`)
+		s.trace.mu.Lock()
+		defer s.trace.mu.Unlock()
+		return *s.trace.routes[len(s.trace.routes)-1]
+	}
+	began := now.get()
+	if r := ask("one"); len(r.Order) != 2 || r.Order[0].SessionsFull != 0 || r.Order[1].SessionsFull != 0 {
+		t.Fatalf("with room on both: %+v", r.Order)
+	}
+	now.on(5 * time.Minute)
+	r := ask("two")
+	if a, b := r.Order[0], r.Order[1]; a.SessionsFull != 1 || a.SessionsFree == nil || !a.SessionsFree.Equal(began.Add(sessionIdle)) || b.SessionsFull != 0 {
+		t.Fatalf("the first full: %+v; want its place free at %v", r.Order, began.Add(sessionIdle))
+	}
+	r = ask("three")
+	if a, b := r.Order[0], r.Order[1]; r.Status != http.StatusTooManyRequests || a.SessionsFull != 1 || b.SessionsFull != 1 || b.SessionsFree == nil || !b.SessionsFree.Equal(began.Add(5*time.Minute+sessionIdle)) {
+		t.Fatalf("both full: %d %+v", r.Status, r.Order)
+	}
+	// its one conversation with a request out: no time to tell
+	s = New()
+	h = lanGuard(s.Handler())
+	ask("four")
+	s.acctSessions.mu.Lock()
+	var first string
+	for owner := range s.acctSessions.by {
+		first = owner
+	}
+	s.acctSessions.mu.Unlock()
+	now.on(sessionIdle + time.Minute)
+	leave, full, _ := s.acctSessions.enter([]sessionCap{{first, 1}}, "held")
+	if full != nil {
+		t.Fatalf("no room for a conversation after the idle time")
+	}
+	defer leave(true)
+	r = ask("five")
+	if a, b := r.Order[0], r.Order[1]; a.SessionsFull != 1 || a.SessionsFree != nil || b.SessionsFull != 0 || r.Status != http.StatusOK {
+		t.Fatalf("the first full, its request out: %d %+v", r.Status, r.Order)
+	}
+}
+
 // A key's limit holds on every route a conversation reaches a model by,
 // not only the chat routes: System One, a native call and a Realtime
 // session each open one, and past the limit each is refused before a

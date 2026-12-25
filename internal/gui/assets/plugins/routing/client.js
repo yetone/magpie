@@ -671,6 +671,9 @@ function routingPage(part) {
     const hm = HM.format(d);
     return d.toDateString() === n.toDateString() ? hm : WD.format(d) + " " + hm;
   }
+  // when a place is free, to the next whole minute: cut to its own, it
+  // could stand before the very request it was not free for
+  const freeClock = (s) => clock(Math.ceil(at(s) / 60e3) * 60e3);
   // how long a reply took to begin, and how fast it wrote after (#196):
   // none for one whose window from its first content to its end is under
   // 100 ms or would have it write over 10,000 tok/s, as it came in one
@@ -1574,6 +1577,10 @@ function routingPage(part) {
     const f0 = r.order[0];
     // signed out as the request was planned, or found so as it waited
     for (const x of r.order.filter((x) => x.signedOut)) of(x, t("{who} is signed out: it is asked only when nothing else is left.", { who: who(x) }));
+    // as many conversations on it as Sessions at once lets it serve
+    for (const x of r.order.filter((x) => x.sessionsFull)) of(x, x.sessionsFree
+      ? t("{who} has no room for another session ({n} at once): a place is free at {time}.", { who: who(x), n: x.sessionsFull, time: freeClock(x.sessionsFree) })
+      : t("{who} has no room for another session ({n} at once): each has a request running.", { who: who(x), n: x.sessionsFull }));
     for (const x of r.order.slice(1).filter((x) => !x.signedOut)) {
       // behind the first by a group's weights or its order, which take
       // each member whole: not by what x has left (Creat.wu: a group in
@@ -4715,6 +4722,9 @@ function routingPage(part) {
       else if (resting) s = restSay(rest);
       else if (w.window) s = t("request longer than its {n} window · passed over", { n: ctxShort(w.window) });
       else if (!p && out) s = t("Sign-in required");
+      // passed over: as many conversations on it as Sessions at once lets
+      // it serve (saidSessionsFull), till one of them gives its place up
+      else if (!p && w.sessionsFull && !(at(w.sessionsFree) <= n)) s = w.sessionsFree ? t("sessions full · free at {time}", { time: freeClock(w.sessionsFree) }) : t("sessions full");
       // picked, it says its figure: what it tried before it answered is
       // the log's, the intent is on its line (p)
       else if (!p && gave.has(id)) s = t("{status} · {fail} · passed to {agent}", { status: gave.get(id).status, fail: failWord(gave.get(id).fail, gave.get(id).rest), agent: agentName(r.agent) });

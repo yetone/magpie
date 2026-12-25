@@ -566,6 +566,12 @@ type Weighed struct {
 	// SignedOut: an account its own code marks signed out
 	// (provider.SignedOut), tried after every other candidate (restLast)
 	SignedOut bool `json:"signedOut,omitempty"`
+	// SessionsFull: its provider's Sessions at once, when this request, new
+	// to it, was passed over as it served that many already; SessionsFree is
+	// when the first of them will have been idle long enough to give its
+	// place up, nil while each has a request out (saidSessionsFull)
+	SessionsFull int        `json:"sessionsFull,omitempty"`
+	SessionsFree *time.Time `json:"sessionsFree,omitempty"`
 	// Busy: the load its plugin reported for the model, a percent over
 	// the user's settings.BusyLoad, so it was tried after every ready
 	// candidate that isn't (restLast)
