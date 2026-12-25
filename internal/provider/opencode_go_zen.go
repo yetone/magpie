@@ -120,13 +120,21 @@ func RetryZenFreePublic(p Provider, proto Protocol, req *http.Request, res *http
 
 // withZenFree is ms with Zen's free models added on an OpenCode Go key
 // provider, after Go's own; ms itself for any other provider, or when the
-// user lists only the models they add by hand.
+// user lists only the models they add by hand. With an OpenCode Zen
+// provider beside it, which lists them itself, Go's list has only those the
+// user picked on Go (weixinzhuyi on Discord: each was listed under both).
+// One left out is still asked at Zen's free tier when an agent or a group
+// names it on Go: ZenFreeOnGo doesn't read this list.
 func (p Provider) withZenFree(ms []catalog.Model) []catalog.Model {
 	if p.openCodeCatalog() != "opencode-go" || p.ListsOff() {
 		return ms
 	}
+	pickedOnly := !p.wantsFree() && p.zenBeside()
 	var add []catalog.Model
 	for _, m := range catalog.ProviderShared("opencode") {
+		if pickedOnly && !p.picksOwn(m.ID) {
+			continue
+		}
 		if !zenFreeModel(m.ID) || catalog.Deprecated("opencode", m.ID) || !p.OpenCodeFree(m.ID) ||
 			len(m.OutputModalities) > 0 && !slices.Contains(m.OutputModalities, "text") ||
 			slices.ContainsFunc(ms, func(h catalog.Model) bool { return h.ID == m.ID }) {
@@ -139,4 +147,31 @@ func (p Provider) withZenFree(ms []catalog.Model) []catalog.Model {
 		return ms
 	}
 	return append(slices.Clip(ms), add...)
+}
+
+// wantsFree says the user asked this provider for models by a rule its
+// free ones may fall under: Free only, or patterns (Match). What the rule
+// finds is the user's choice, a Zen provider or not.
+func (p Provider) wantsFree() bool { return p.FreeOnly || len(p.Match) > 0 }
+
+// picksOwn says the user picked model, the vendor's id, on p.
+func (p Provider) picksOwn(model string) bool {
+	return slices.ContainsFunc(p.Models, func(id string) bool { return id == model || p.OwnModelID(id) == model })
+}
+
+// zenBeside says another of the user's providers is OpenCode Zen's, on and
+// listing its models. It reads the file's own providers (ownStored, parsed
+// once until the file changes), never All, whose build may read this list.
+func (p Provider) zenBeside() bool {
+	now := offClock()
+	return slices.ContainsFunc(ownStored().own, func(q Provider) bool {
+		if q.ID == p.ID || q.openCodeCatalog() != "opencode" || q.ListsOff() || q.ServesNone() {
+			return false
+		}
+		// one whose timed stop is over is on again (wakeProvidersDue)
+		if offDueAt(q.OffUntil, now) {
+			q.Off = false
+		}
+		return q.On()
+	})
 }

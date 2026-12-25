@@ -135,6 +135,119 @@ func TestOpenCodeGoListsZenFreeModels(t *testing.T) {
 	}
 }
 
+// weixinzhuyi on Discord: with an OpenCode Zen provider of their own, the
+// OpenCode Go provider still listed every one of Zen's free models, so each
+// was there twice. Go lists its own models then, and of Zen's only those
+// picked on it; one an agent or a group still names on Go is served as
+// before. Zen switched off, serving nothing or gone, Go lists them again,
+// and so it does under the user's own Free only or patterns.
+func TestOpenCodeGoLeavesFreeModelsToZenBesideIt(t *testing.T) {
+	autolistHome(t)
+	modelsDevZenFree(t)
+	goKey := Provider{ID: "go", Name: "OpenCode Go", Preset: "opencode-go", Catalog: "opencode-go", Key: "sk-go",
+		Chat: OpenCodeGoChat, Responses: OpenCodeGoChat, Anthropic: OpenCodeGoAnthropic}
+	zen := Provider{ID: "zen", Name: "OpenCode Zen", Preset: "opencode-zen", Catalog: "opencode",
+		Chat: "https://opencode.ai/zen/v1", Key: OpenCodeAnonymousKey}
+	goListed(t, "go", OpenCodeGoChat)
+	save := func(p Provider) {
+		t.Helper()
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(id string) []string {
+		t.Helper()
+		p, err := Find(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return availableIDs(*p)
+	}
+	free := []string{"hy4-flash-free", "deepseek-v4.1-flash-free", "big-pickle"}
+	want := func(when string, listed bool) {
+		t.Helper()
+		got := list("go")
+		for _, id := range free {
+			if slices.Contains(got, id) != listed {
+				t.Errorf("%s: %s listed on Go: %v, want %v", when, id, !listed, listed)
+			}
+		}
+		for _, id := range []string{"glm-5.3", "hy4-flash", "iceman-contributor-free"} {
+			if !slices.Contains(got, id) {
+				t.Errorf("%s: Go's own %s isn't listed: %v", when, id, got)
+			}
+		}
+	}
+
+	save(goKey)
+	want("no Zen provider", true)
+	second := goKey
+	second.ID, second.Key = "go-2", "sk-go-2"
+	save(second)
+	want("a second Go provider", true)
+
+	save(zen)
+	want("a Zen provider beside it", false)
+	for _, id := range free {
+		if !slices.Contains(list("zen"), id) {
+			t.Errorf("%s isn't on Zen's own list", id)
+		}
+		// an agent's setting or a group's member names it on Go
+		p, model, ok := Resolve("go/" + id)
+		if !ok || p.ID != "go" || model != id || !p.ZenFreeOnGo(model) {
+			t.Errorf("go/%s: %q %q %v, want it asked at Zen's free tier by Go", id, p.ID, model, ok)
+		}
+		// and its bare id is one provider's now, not both's
+		if p, _, ok := Resolve(id); !ok || p.ID != "zen" {
+			t.Errorf("%s: %q %v, want zen", id, p.ID, ok)
+		}
+	}
+
+	picked := goKey
+	picked.Models = []string{"glm-5.3", "hy4-flash-free"}
+	save(picked)
+	got := list("go")
+	if !slices.Contains(got, "hy4-flash-free") || slices.Contains(got, "big-pickle") {
+		t.Errorf("with hy4-flash-free picked on Go: %v", got)
+	}
+	p, err := Find("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ms := p.Exposed(); len(ms) != 2 || ms[1].ID != "hy4-flash-free" || !ms[1].Free {
+		t.Errorf("served with hy4-flash-free picked: %+v", ms)
+	}
+
+	rule := goKey
+	rule.FreeOnly = true
+	save(rule)
+	want("Free only on Go", true)
+	rule = goKey
+	rule.Match = []string{"*-free"}
+	save(rule)
+	want("patterns on Go", true)
+
+	save(goKey)
+	if err := SetOff("zen", true); err != nil {
+		t.Fatal(err)
+	}
+	want("Zen switched off", true)
+	if err := SetOff("zen", false); err != nil {
+		t.Fatal(err)
+	}
+	want("Zen on again", false)
+	none := zen
+	none.NoModels = true
+	save(none)
+	want("Zen serving no model", true)
+	save(zen)
+	want("Zen serving again", false)
+	if err := Delete("zen"); err != nil {
+		t.Fatal(err)
+	}
+	want("Zen removed", true)
+}
+
 // goModelTestAsk is a request a model test sent: where, and with which key.
 type goModelTestAsk struct{ url, auth, apiKey, model, enc string }
 
