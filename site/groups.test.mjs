@@ -204,6 +204,28 @@ test("groups: an update says the version it is of, and never goes over a newer o
   assert.equal(kept().version, 3);
 });
 
+test("groups: an update that only takes the names of the user's own providers off is no new version", async () => {
+  const s = setup();
+  const own = { ...GROUP.group, match: ["custom/*", "free:mine/*", "re:^mine/x"], weights: { "mine/a": 3, "openai/gpt-5.5": 1 }, off: ["mine/b"], rules: [{ use: "mine/a", tokens: 9 }] };
+  const group = (g) => ({ group: { ...GROUP, group: { ...own, ...g } } });
+  const got = await share(s, group());
+  const put = async (o) => (await api(req("PUT", `/api/groups/${got.id}`, { body: meta(o), token: got.token }), s.env, s.ctx, Date.now() + 60_000)).json();
+  const kept = () => ({ ...s.env.SHARES_DB.raw.prepare("SELECT version, title, body, updated FROM groups").get() });
+  const clean = { match: ["custom/*", "free:custom/*", "re:^custom/x"], weights: { "custom/a": 3, "openai/gpt-5.5": 1 }, off: ["custom/b"], rules: [{ use: "custom/a", tokens: 9 }] };
+  const was = kept();
+  assert.match(was.body, /mine\//);
+  assert.equal((await put({ base: 1, ...group(clean) })).version, 1);
+  assert.doesNotMatch(kept().body, /mine\//);
+  assert.deepEqual([kept().version, kept().updated], [1, was.updated]);
+  // anything else is a new version
+  assert.equal((await put({ base: 1, ...group({ ...clean, weights: { "custom/a": 2, "openai/gpt-5.5": 1 } }) })).version, 2);
+  assert.equal((await put({ base: 2, ...group(clean), title: "Another" })).version, 3);
+  assert.equal((await put({ base: 3, ...group({ ...clean, off: ["custom/b", "custom/c"] }), title: "Another" })).version, 4);
+  assert.equal((await put({ base: 4, ...group({ ...clean, weights: { "custom/a": 3, "custom/gpt-5.5": 1 }, off: ["openai/b"] }), title: "Another" })).version, 5);
+  // back to a name of the user's is no cleaning
+  assert.equal((await put({ base: 5, ...group({ weights: { "custom/a": 3, "custom/gpt-5.5": 1 }, off: ["openai/b"] }), title: "Another" })).version, 6);
+});
+
 test("groups: two updates of one version at once: one goes up, the other is told of it", async () => {
   const s = setup();
   const got = await share(s);

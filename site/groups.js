@@ -13,8 +13,10 @@
 //     group}. It answers {id, url, token, version}; the token is given
 //     this once, and kept here only hashed.
 //   - PUT /api/groups/<id>, with Authorization: Bearer <token>, puts a new
-//     version up in its place, at the same link. base, when the body has
-//     it, is the version the sender's group came from (0: it can't say):
+//     version up in its place, at the same link (the same version, when
+//     all it does is name the user's own providers "custom"). base, when
+//     the body has it, is the version the sender's group came from (0: it
+//     can't say):
 //     when that isn't the newest, another computer with the token updated
 //     it since, and the answer is 409 {error, version}, the newest one, with
 //     nothing changed. A magpie from before base sends none, and its update
@@ -254,6 +256,37 @@ async function read(req) {
   };
 }
 
+// custom is a model's or pattern's name with its provider one the user
+// added themselves (provider.publicMember)
+const custom = (s) => s.replace(/^((?:free:)?(?:re:\^)?)[^/]+\//, "$1custom/");
+// renamed is whether next is was with nothing changed but providers named
+// "custom" that was named as their user had
+function renamed(was, next) {
+  if (typeof was === "string") return next === was || next === custom(was);
+  if (!was || !next || typeof was !== "object" || typeof next !== "object") return was === next;
+  if (Array.isArray(was) !== Array.isArray(next)) return false;
+  const keys = Object.keys(was);
+  if (Object.keys(next).length !== keys.length) return false;
+  const seen = new Set();
+  return keys.every((k) => {
+    const to = Object.hasOwn(next, k) ? k : custom(k);
+    if (!Object.hasOwn(next, to) || seen.has(to)) return false;
+    seen.add(to);
+    return renamed(was[k], next[to]);
+  });
+}
+// onlyNames is whether update v of a shared group (row) does nothing but
+// take off it the names of the user's own providers that an older magpie
+// left there. Nobody who imported it has anything new to look at
+function onlyNames(row, v) {
+  if (v.body === row.body || v.title !== row.title || v.description !== row.description || v.author !== row.author || v.public !== row.public) return false;
+  try {
+    return renamed(JSON.parse(row.body), JSON.parse(v.body));
+  } catch {
+    return false;
+  }
+}
+
 // counted is each group's users this week and its likes
 const COUNTED = `(SELECT COUNT(*) FROM group_uses u WHERE u.gid = g.id AND u.day >= ?1) AS uses, (SELECT COUNT(*) FROM group_likes l WHERE l.gid = g.id) AS likes`;
 // popular is how many began to use a group or liked it in the week to
@@ -413,7 +446,7 @@ export async function api(req, env, ctx, now = Date.now()) {
     );
   }
   if (req.method !== "PUT" && req.method !== "DELETE") return refuse(405, "PUT updates a shared group, DELETE takes it down");
-  const row = await db.prepare("SELECT token, version FROM groups WHERE id = ?1").bind(id).first();
+  const row = await db.prepare("SELECT token, version, title, description, author, public, body, updated FROM groups WHERE id = ?1").bind(id).first();
   if (!row) return refuse(404, "no such shared group: it was taken down");
   if (!(await authorized(req, env, row))) return refuse(403, "that isn't this group's token");
   if (req.method === "DELETE") {
@@ -429,10 +462,10 @@ export async function api(req, env, ctx, now = Date.now()) {
   if (v.error) return refuse(v.status, v.error);
   const newer = (version) => json({ error: "a newer version of this group was shared since", version }, 409);
   if (v.base !== null && v.base !== row.version) return newer(row.version);
-  const n = row.version + 1;
+  const as = onlyNames(row, v), n = as ? row.version : row.version + 1;
   const done = await db
     .prepare("UPDATE groups SET version = ?1, title = ?2, description = ?3, author = ?4, public = ?5, body = ?6, models = ?7, updated = ?8 WHERE id = ?9 AND version = ?10")
-    .bind(n, v.title, v.description, v.author, v.public, v.body, v.models, now, id, row.version)
+    .bind(n, v.title, v.description, v.author, v.public, v.body, v.models, as ? row.updated : now, id, row.version)
     .run();
   if (!done.meta?.changes) {
     const at = v.base !== null && (await db.prepare("SELECT version FROM groups WHERE id = ?1").bind(id).first());
