@@ -435,9 +435,8 @@ var turnStarted = lazyre.New(`("turn_started_at_unix_ms"\s*:\s*)\d+`)
 func codexConversation(whole bool) *testConversation {
 	shape := clientShape(ClientCodex)
 	if shape == nil {
-		v := codexVersion()
-		shape = http.Header{"Version": {v}}
-		codexClientHeaders(shape, v)
+		shape = http.Header{}
+		shape.Set("Version", codexClientHeaders(shape, codexVersion()))
 	}
 	meta := codexMetadata()
 	install := shape.Get("X-Codex-Installation-Id")

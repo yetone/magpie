@@ -163,7 +163,7 @@ func TestCodexAppTurnSaysTheAppOnEveryAccount(t *testing.T) {
 	}
 	t.Cleanup(func() { provider.SetCodexClient(""); provider.ForgetCodexClientsForTest() })
 	const ahead = "9.180.0-alpha.5.1"
-	const aheadUA = "Codex Desktop/" + ahead + " (Windows 10.0.26300; x86_64) unknown (Codex Desktop; 26.1218.51556)"
+	const aheadUA = "Codex Desktop/" + ahead + " (Windows 10.0.26300; x86_64) unknown (Codex Desktop; 26.1218.51550)"
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-6.2-sol","stream":true,"input":"ping","prompt_cache_key":"t3"}`))
 	req.Header.Set("Authorization", "Bearer chatgpt-token")
@@ -183,5 +183,25 @@ func TestCodexAppTurnSaysTheAppOnEveryAccount(t *testing.T) {
 	}
 	if len(got) == 0 {
 		t.Error("the app's turn, the app chosen, went nowhere")
+	}
+
+	// and another agent's right after it says the same version and build
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"codex/gpt-6.2-sol","stream":true,"input":"ping"}`))
+	req.Header.Set("Authorization", "Bearer "+TokenFor("opencode"))
+	req.Header.Set("User-Agent", "opencode/1.0.0")
+	s.Handler().ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "pong") {
+		t.Fatalf("another agent's turn, the app chosen: %d %s", rec.Code, rec.Body)
+	}
+	got = taken()
+	for _, g := range got {
+		if f := strings.Split(g, " | "); f[1] != "Codex Desktop" || !strings.HasPrefix(f[2], "Codex Desktop/"+ahead+" (") ||
+			!strings.HasSuffix(f[2], " unknown (Codex Desktop; 26.1218.51550)") || f[3] != ahead {
+			t.Errorf("another agent's turn, the app chosen, went as %q", g)
+		}
+	}
+	if len(got) == 0 {
+		t.Error("another agent's turn, the app chosen, went nowhere")
 	}
 }
