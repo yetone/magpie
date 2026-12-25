@@ -483,6 +483,7 @@ func TestCursorLocalKeepsItsVarsForOwnConfig(t *testing.T) {
 		keeps        bool
 	}{
 		{"at magpie", mine + model(""), true},
+		{"with a byte order mark", "\ufeff" + mine, true},
 		{"lcssos's", "[models]\nauto_review_with_turn_model = true\n\n[features]\nweb_fetch = true\n\n[model_providers.magpie]\nbase_url = \"http://127.0.0.1:3591/v1\"\nenv_key = [\"CURSOR_LOCAL_AGENT_API_KEY\", \"ANTHROPIC_AUTH_TOKEN\"]\napi_backend = \"chat_completions\"\nshow_listed_models = true\n", true},
 		{"on localhost", strings.Replace(mine, "127.0.0.1", "localhost", 1), true},
 		{"a list of keys", strings.Replace(mine, `"CURSOR_LOCAL_AGENT_API_KEY"`, `["MY_KEY", "CURSOR_LOCAL_AGENT_API_KEY"]`, 1), true},

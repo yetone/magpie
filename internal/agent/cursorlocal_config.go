@@ -14,8 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
@@ -99,7 +98,7 @@ func cursorLocalOwn(ask bool) bool {
 		Providers map[string]cursorLocalEndpoint `toml:"model_providers"`
 		Models    map[string]cursorLocalEndpoint `toml:"model"`
 	}
-	if toml.Unmarshal(b, &c) != nil {
+	if edit.UnmarshalTOML(b, &c) != nil {
 		return false
 	}
 	var at []string
