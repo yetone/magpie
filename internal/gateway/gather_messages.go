@@ -78,7 +78,13 @@ func gatherMessages(rd io.Reader) ([]byte, int, error) {
 				if usage == nil {
 					usage = obj{}
 				}
-				maps.Copy(usage, e.Usage) // counts in a delta are cumulative
+				// counts in a delta are cumulative, and a null one says
+				// nothing over the count there is (null_usage.go)
+				for k, v := range e.Usage {
+					if _, ok := usage[k]; !ok || !isJSONNull(v) {
+						usage[k] = v
+					}
+				}
 			}
 		case "message_stop":
 			if message == nil || len(open) != 0 || str(message, "stop_reason") == "" {

@@ -31,7 +31,8 @@ var thinkingType = []byte(`"thinking"`)
 // came an empty signature where it has none: a stream's content_block_start
 // lines, or a whole reply's content. A line that names no thinking, or that
 // has a signature already (Anthropic's), passes as it came; a reply that
-// isn't a stream is held whole and gone through at the end.
+// isn't a stream is held whole and gone through at the end. A null token
+// count is made a number on the same pass (null_usage.go).
 type sigFieldTidy struct {
 	sse bool
 	buf stageBuf
@@ -53,7 +54,10 @@ func (t *sigFieldTidy) flush() []byte {
 	b := t.buf.take()
 	if !t.sse {
 		if out, ok := signedContent(b); ok {
-			return out
+			b = out
+		}
+		if out, ok := numberedReply(b); ok {
+			b = out
 		}
 		return b
 	}
@@ -61,15 +65,24 @@ func (t *sigFieldTidy) flush() []byte {
 }
 
 func (t *sigFieldTidy) lines(b []byte) []byte {
-	if !bodyHasBytes(b, thinkingType) {
+	thinks, nulls := bodyHasBytes(b, thinkingType), hasNullCount(b)
+	if !thinks && !nulls {
 		return b
 	}
 	var out lineEdits
 	for at := 0; at < len(b); {
 		line := nextLine(b[at:])
 		body := bytes.TrimRight(line, "\r\n")
-		if data, ok := bytes.CutPrefix(body, []byte("data:")); ok && bodyHasBytes(data, thinkingType) && bodyHas(data, "content_block_start") {
-			if nb, ok := signedStart(bytes.TrimSpace(data)); ok {
+		if data, ok := bytes.CutPrefix(body, []byte("data:")); ok {
+			data = bytes.TrimSpace(data)
+			var nb []byte
+			ok = false
+			if thinks && bodyHasBytes(data, thinkingType) && bodyHas(data, "content_block_start") {
+				nb, ok = signedStart(data)
+			} else if nulls && hasNullCount(data) {
+				nb, ok = numberedEvent(data)
+			}
+			if ok {
 				out.data(b, at, nb, line[len(body):])
 				at += len(line)
 				continue
