@@ -263,3 +263,64 @@ func TestCodexImagesInlineRelayURLs(t *testing.T) {
 		}
 	}
 }
+
+// A relay reached with a key is sent the call at its own API, so its answer
+// came back as it was: an image by URL alone, which Codex can't read
+// (xiaoxiaofeihh on X). It is fetched there too.
+func TestCodexImagesNativeRelayURLs(t *testing.T) {
+	var answer string
+	code := 200
+	s, px := relayed(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		io.WriteString(w, answer)
+	})
+	px.files["/bird.png"] = pngBytes
+	px.files["/page.html"] = []byte("<!doctype html><p>gone</p>")
+	setCodexImages(t, "relay/gpt-image-2.5-sunburst")
+	b64 := base64.StdEncoding.EncodeToString(pngBytes)
+	long := strings.Repeat("QUJD", 40<<10)
+	const ask, byURL = `{"model":"gpt-image-2","prompt":"a magpie"}`, `{"created":1,"data":[{"url":"http://files.test/bird.png"}]}`
+	for _, c := range []struct {
+		name, ask, answer string
+		code              int
+		want              []string // the images; nil: the answer as it came
+	}{
+		{"by URL", ask, byURL, 200, []string{b64}},
+		{"by URL, an empty b64_json beside it", ask, `{"created":1,"data":[{"b64_json":"","url":"http://files.test/bird.png"},{"b64_json":null,"url":"http://files.test/bird.png"}]}`, 200, []string{b64, b64}},
+		{"a data URL", ask, `{"created":1,"data":[{"url":"data:image/png;base64,` + long + `"}]}`, 200, []string{long}},
+		{"the image itself", ask, `{"created": 1, "data": [{"b64_json": "` + b64 + `"}]}`, 200, nil},
+		{"a long image itself", ask, `{"created": 1, "data": [{"b64_json": "` + long + `", "url": ""}]}`, 200, nil},
+		{"asked for a URL", `{"model":"gpt-image-2","prompt":"a magpie","response_format":"url"}`, byURL, 200, nil},
+		{"can't be fetched", ask, `{"created":1,"data":[{"url":"http://files.test/none.png"}]}`, 200, nil},
+		{"not an image", ask, `{"created":1,"data":[{"url":"http://files.test/page.html"}]}`, 200, nil},
+		{"a private address", ask, `{"created":1,"data":[{"url":"http://127.0.0.1:9/bird.png"}]}`, 200, nil},
+		{"refused", ask, `{"error":{"message":"no such size"}}`, 400, nil},
+	} {
+		for _, path := range []string{"/images/generations", "/images/edits"} {
+			t.Run(c.name+path, func(t *testing.T) {
+				answer, code = c.answer, c.code
+				w := codexBackendCall(t, s, path, c.ask)
+				if w.Code != c.code {
+					t.Fatalf("%d %.300s", w.Code, w.Body.String())
+				}
+				if c.want == nil {
+					if w.Body.String() != c.answer {
+						t.Fatalf("not as it came: %.300s", w.Body.String())
+					}
+					return
+				}
+				var a fetchedAnswer
+				if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || len(a.Data) != len(c.want) {
+					t.Fatalf("%v %.300s", err, w.Body.String())
+				}
+				for i, d := range a.Data {
+					if d.B64 != c.want[i] || d.URL != "" {
+						t.Fatalf("image %d: %.300s", i, w.Body.String())
+					}
+				}
+			})
+		}
+	}
+}
