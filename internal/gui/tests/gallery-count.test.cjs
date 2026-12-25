@@ -28,10 +28,10 @@ const CARDS = [
 // what each is here: a member served, one near it picked instead, one of a
 // provider that is off, and patterns by how many models they match
 const PLANS = {
-  g2: { patterns: [{ shared: "custom/*", models: 0 }] },
-  g4: { patterns: [{ shared: "*/glm-*", models: 3 }] },
+  g2: { patterns: [{ shared: "custom/*", here: "custom/*", models: 0, gone: true }] },
+  g4: { patterns: [{ shared: "*/glm-*", here: "*/glm-*", models: 3 }] },
   g5: { members: [{ shared: "a/x", here: "a/x", served: true }, { shared: "b/z", here: "a/x", near: "a/x" }, { shared: "c/w", here: "c/w" }],
-    patterns: [{ shared: "a/*", models: 1 }, { shared: "free:custom/*", models: 0 }] },
+    patterns: [{ shared: "a/*", here: "a/*", models: 1 }, { shared: "free:custom/*", here: "free:custom/*", models: 0, gone: true }] },
 };
 const models = [{ id: "a/x", name: "Ex", providerName: "A", icon: "generic" }];
 

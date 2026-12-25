@@ -28,6 +28,7 @@ type site struct {
 	groups map[string]map[string]any // by id: title, public, version, token, group
 	asked  []string                  // "METHOD path"
 	sorts  []string                  // each list's sort
+	named  []string                  // what the listed groups name beside their members
 	bodies map[string][]byte         // last body by "METHOD path"
 	next   int
 	seen   func(*http.Request) // each request, when set
@@ -124,7 +125,7 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 		var out []map[string]any
 		for id, g := range s.groups {
 			if g["public"] == true {
-				out = append(out, map[string]any{"id": id, "title": g["title"], "version": g["version"], "members": []string{"a/x"}, "match": []string{"custom/*", "*/x", "custom/*"}, "uses": 3})
+				out = append(out, map[string]any{"id": id, "title": g["title"], "version": g["version"], "members": []string{"a/x"}, "match": []string{"custom/*", "*/x", "custom/*"}, "named": s.named, "uses": 3})
 			}
 		}
 		send(200, map[string]any{"groups": out})

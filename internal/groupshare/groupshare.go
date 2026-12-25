@@ -113,6 +113,9 @@ type record struct {
 	Mine    map[string]Mine `json:"mine,omitempty"`
 	From    map[string]From `json:"from,omitempty"`
 	Retired []Retired       `json:"retired,omitempty"`
+	// Patterns is what each group here has for a pattern of its share whose
+	// provider isn't here (provider.WithPatterns), by group and pattern
+	Patterns map[string]map[string]string `json:"patterns,omitempty"`
 	// Ever: a group was imported from a link here once, so the daily
 	// report goes on, saying none is used when those were removed
 	Ever bool `json:"ever,omitempty"`
@@ -161,6 +164,10 @@ func move(ids map[string]string) {
 		if f, ok := r.From[from]; ok {
 			r.From[to], changed = f, true
 			delete(r.From, from)
+		}
+		if p, ok := r.Patterns[from]; ok {
+			r.Patterns[to], changed = p, true
+			delete(r.Patterns, from)
 		}
 	}
 	if err == nil && changed {
@@ -229,6 +236,10 @@ func forget(ids []string) {
 	for _, gid := range ids {
 		if _, ok := r.From[gid]; ok {
 			delete(r.From, gid)
+			changed = true
+		}
+		if _, ok := r.Patterns[gid]; ok {
+			delete(r.Patterns, gid)
 			changed = true
 		}
 		if m, ok := r.Mine[gid]; ok {
@@ -527,6 +538,10 @@ type Card struct {
 	Likes       int      `json:"likes,omitempty"`
 	// Match are its patterns
 	Match []string `json:"match,omitempty"`
+	// Named are the models it names of its patterns' providers other than
+	// as members (its weights, its rules): what a pattern's stand-in here
+	// is told by (provider.WithPatterns)
+	Named []string `json:"named,omitempty"`
 	// Here is how many of the Of models it names this magpie can serve
 	// and patterns match (provider.SharedHere)
 	Here int `json:"here"`
@@ -584,7 +599,6 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 			}
 		}
 		c.Match = match
-		c.Here, c.Of = provider.SharedHere(c.Members, c.Match)
 		c.Liked = slices.Contains(liked, c.ID)
 		for _, m := range mine {
 			c.Mine = c.Mine || m.ID == c.ID
@@ -594,6 +608,7 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 				c.Imported = gid
 			}
 		}
+		c.Here, c.Of = provider.SharedHere(provider.Group{ID: c.Imported, Members: c.Members, Match: c.Match, Placed: c.Named}, Patterns(c.Imported))
 	}
 	if g.Groups == nil {
 		g.Groups = []Card{}
@@ -621,6 +636,32 @@ func Imported(gid string, page Page) error {
 		}
 		r.From[gid] = From{ID: page.ID, Version: page.Version, Title: page.Title, At: time.Now().UTC()}
 		r.Ever = true
+	})
+}
+
+// Patterns is what the user took group gid's shared patterns as, when it
+// was imported (KeepPatterns).
+func Patterns(gid string) map[string]string {
+	mu.Lock()
+	defer mu.Unlock()
+	r, _ := read()
+	return r.Patterns[gid]
+}
+
+// KeepPatterns keeps what group gid, just imported, has for the patterns
+// of its share (provider.Imported.Patterns), so its next version has the
+// same and not the share's again.
+func KeepPatterns(gid string, use map[string]string) error {
+	if len(use) == 0 && len(Patterns(gid)) == 0 {
+		return nil
+	}
+	return change(func(r *record) {
+		if r.Patterns == nil {
+			r.Patterns = map[string]map[string]string{}
+		}
+		if r.Patterns[gid] = use; len(use) == 0 {
+			delete(r.Patterns, gid)
+		}
 	})
 }
 

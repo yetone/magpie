@@ -132,3 +132,38 @@ func mustMarshal(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// `magpie group import` says which provider a pattern was taken from, and
+// when none is clearly the one, that the pattern matches nothing and how to
+// have it match; imported again over the group, it keeps what is there.
+func TestGroupImportPatterns(t *testing.T) {
+	groupsHome(t)
+	if err := provider.Save(provider.Provider{ID: "work", Name: "Work", Key: "sk-k", Chat: "http://127.0.0.1:1/v1", Models: []string{"q1", "q2"}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(placed string, args ...string) (string, string) {
+		t.Helper()
+		text := `{"magpie":"routing-group","version":1,"group":{"id":"all","name":"All","match":["custom/*"],"placed":[` + placed + `]}}`
+		out, err := stdoutOf(t, func() error { return groupCmd(append([]string{"group", "import", text}, args...)) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, _, _ := provider.FindGroup("group/all")
+		return out, strings.Join(g.Match, " ")
+	}
+	if out, match := add(""); match != "custom/*" || !strings.Contains(out, "custom/* matches nothing") || !strings.Contains(out, "models+=<provider>/*") {
+		t.Errorf("none named: matches %q, says %q", match, out)
+	}
+	if err := groupCmd([]string{"group", "set", "all", "models+=work/*", "models-=custom/*"}); err != nil {
+		t.Fatal(err)
+	}
+	if out, match := add(`"custom/gone"`, "--over", "all"); match != "work/*" || !strings.Contains(out, "custom/* → work/*") {
+		t.Errorf("over it: matches %q, says %q", match, out)
+	}
+	if err := provider.DeleteGroup("all"); err != nil {
+		t.Fatal(err)
+	}
+	if out, match := add(`"custom/q1","custom/q2"`); match != "work/*" || !strings.Contains(out, "custom/* → work/*") {
+		t.Errorf("both served: matches %q, says %q", match, out)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,5 +69,63 @@ func TestGroupShareAndImport(t *testing.T) {
 	if code, _, body = post("import", map[string]string{"text": "a group, honest"}); code == 200 || !strings.Contains(body, "not a routing group shared from magpie") ||
 		!strings.Contains(body, `"share":"not_shared"`) {
 		t.Fatalf("bad text: %d %s", code, body)
+	}
+}
+
+// A shared group's "custom/*" is taken from the provider here that serves
+// the models it names, in the preview and in the import, and one the user
+// left as written stays so. A later version is imported over it with the
+// same, which the page doesn't have to say again.
+func TestImportTakesAPatternsProvider(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	for id, models := range map[string][]string{"work": {"a", "b", "c"}, "home": {"a"}} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "sk-k", Chat: "http://127.0.0.1:1/v1", Models: models}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	do := func(path string, body map[string]any, out any) {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(string(raw))))
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil || w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	const text = `{"magpie":"routing-group","version":1,"group":{"id":"all","name":"All","match":["custom/*"],"placed":["custom/b","custom/a"]}}`
+	var pv previewJSON
+	do("/api/groups/preview", map[string]any{"text": text}, &pv)
+	if p := pv.Plan.Patterns; len(p) != 1 || p[0].Here != "work/*" || p[0].Models != 3 || len(p[0].Picks) != 2 || pv.Plan.Members == nil {
+		t.Fatalf("preview: %+v", pv.Plan)
+	}
+	for pick, want := range map[string]string{"": "work/*", "home/*": "home/*", "custom/*": "custom/*"} {
+		body := map[string]any{"text": text}
+		if pick != "" {
+			body["use"] = map[string]string{"custom/*": pick}
+		}
+		var st groupsJSON
+		do("/api/groups/import", body, &st)
+		id := st.Imported.ID
+		match := func() []string {
+			g, _, _ := provider.FindGroup(provider.GroupPrefix + id)
+			return g.Match
+		}
+		if !slices.Equal(match(), []string{want}) {
+			t.Errorf("picked %q: matches %v, want %s", pick, match(), want)
+		}
+		next := strings.Replace(strings.Replace(text, `"id":"all"`, `"id":"`+id+`"`, 1), `"custom/a"`, `"custom/a","custom/c"`, 1)
+		do("/api/groups/import", map[string]any{"text": next, "replace": true}, &st)
+		if !st.Imported.Replaced || !slices.Equal(match(), []string{want}) {
+			t.Errorf("picked %q: the next version matches %v, want %s", pick, match(), want)
+		}
+		if err := provider.DeleteGroup(id); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

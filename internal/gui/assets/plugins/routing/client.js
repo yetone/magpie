@@ -12260,6 +12260,7 @@ function routingPage(part) {
     if (pv.manage && at.to) return [...out, importActs(t("Manage here"), false, () => manageShare(at))];
     const list = el("div", "rt-gimp-list");
     for (const m of plan.members) list.append(planMember(m, at, plan.replaces || ""));
+    for (const p of plan.patterns || []) if (p.gone) list.append(planPattern(p, at, plan.replaces));
     out.push(list);
     if (plan.asks) out.push(...planClassifier(pv, at));
     const lost = plan.members.filter((m) => !m.here).length;
@@ -12414,6 +12415,26 @@ function routingPage(part) {
       ]);
     };
     row.append(b);
+    return row;
+  }
+  // planPattern: a pattern of a provider that isn't here, and the same of
+  // one that is, with what it matches; as written it matches nothing
+  function planPattern(p, at, over) {
+    const own = p.here !== p.shared;
+    const row = el("div", "rt-gimp-m" + (p.models ? "" : " out"));
+    row.dataset.shared = p.shared;
+    const from = el("code", "from", p.shared);
+    from.title = p.shared;
+    const b = el("button", "text rt-gimp-pick", "");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "listbox");
+    b.append(el("span", "", own ? p.here + " · " + patternWords(p.models) : patternWords(p.models)), svg(CHEV, 11, 1.6));
+    row.append(el("i", "dot"), from, el("span", "to-arrow", "→"), b);
+    if (own && !over && !(at.use && p.shared in at.use)) row.append(el("span", "note", t("picked by magpie")));
+    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "pattern", label: "", placeholder: t("Filter…"), menu: true, value: p.here,
+      options: [...(p.picks || []).map((x) => ({ value: x.pattern, label: x.name || x.provider, note: x.pattern + " · " + patternWords(x.models), icon: x.icon })),
+        { value: p.shared, label: p.shared, note: patternWords(0) }],
+      onPick: (to) => previewImport({ ...at, use: { ...(at.use || {}), [p.shared]: to } }) }, b, ev);
     return row;
   }
   // planOptions: what a shared member none of whose model is here may be
@@ -13322,10 +13343,12 @@ function routingPage(part) {
       else if (!m.wait && m.here && !galHas(m)) row.append(el("span", "note", t("Unavailable")));
       list.append(row);
     }
-    for (const p of plan ? plan.patterns || [] : (c.match || []).map((shared) => ({ shared, wait: true }))) {
+    for (const p of plan ? plan.patterns || [] : (c.match || []).map((shared) => ({ shared, here: shared, wait: true }))) {
+      const own = p.here !== p.shared;
       const row = el("div", "rt-gimp-m" + (p.wait ? " wait" : galHas(p) ? "" : " out"));
       row.append(el("i", "dot"), el("code", "from", p.shared));
-      if (!p.wait) row.append(el("span", "to-arrow", "→"), el("span", "to" + (p.models ? "" : " none"), patternWords(p.models)));
+      if (!p.wait) row.append(el("span", "to-arrow", "→"), el("span", "to" + (p.models ? "" : " none"), (own ? p.here + " · " : "") + patternWords(p.models)));
+      if (own) row.append(el("span", "note", t("picked by magpie")));
       list.append(row);
     }
     if (flow || waitingFlow) {

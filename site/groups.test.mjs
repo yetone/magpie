@@ -172,7 +172,11 @@ test("groups: what isn't a routing group, or carries a link, is turned away", as
   assert.equal(r.status, 201);
   // the list says it, so magpie counts what of it is here, and so does the page
   const [c] = (await (await api(req("GET", "/api/groups?sort=new"), s.env, s.ctx)).json()).groups;
-  assert.deepEqual([c.members, c.match], [[], ["claude-*"]]);
+  assert.deepEqual([c.members, c.match, c.named], [[], ["claude-*"], []]);
+  // and the models it names of a pattern's provider beside its members
+  await share(s, { title: "Named", group: { ...GROUP, group: { id: "d", name: "custom/name", members: ["custom/a"], match: ["free:custom/*"], weights: { "custom/a": 3, "custom/b": 1, "openai/x": 1 }, off: ["custom/c"], rules: [{ use: "custom/d", tokens: 9 }] } } });
+  const d = (await (await api(req("GET", "/api/groups?sort=new&q=named"), s.env, s.ctx)).json()).groups[0];
+  assert.deepEqual([d.members, d.named], [["custom/a"], ["custom/b", "custom/c", "custom/d"]]);
   // control characters and the marks that turn text around go; a title
   // the app's words have is kept (a model's name with a dot is no link)
   const ok = await share(s, { title: "Opus‮ 4.6 first\u0007", description: "line\none" });

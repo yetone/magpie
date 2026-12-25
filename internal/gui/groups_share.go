@@ -61,6 +61,25 @@ type previewJSON struct {
 	Shared *provider.SharedGroup `json:"shared"`
 }
 
+// useFor is what shared group s is imported with: the user's picks (use),
+// the nearest model for a member that isn't here, and for a pattern whose
+// provider isn't, over, what the group it replaces has for it.
+func useFor(s provider.SharedGroup, use map[string]string, over bool) map[string]string {
+	var kept map[string]string
+	if over {
+		kept = groupshare.Patterns(s.Group.ID)
+	}
+	return provider.WithPatterns(s, provider.WithNear(s, use), kept, over)
+}
+
+func importShared(s provider.SharedGroup, use map[string]string, over bool) (provider.Imported, error) {
+	res, err := provider.ImportShared(s, useFor(s, use, over), over)
+	if err == nil {
+		err = groupshare.KeepPatterns(res.ID, res.Patterns)
+	}
+	return res, err
+}
+
 // sharedFrom is the shared group text names: a link to one on
 // usemagpie.ai, fetched, or the group as text.
 func sharedFrom(ctx context.Context, text string) (provider.SharedGroup, *groupshare.Page, error) {
@@ -140,7 +159,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 			if err != nil {
 				return "", err
 			}
-			res, err := provider.ImportShared(s, provider.WithNear(s, b.Use), false)
+			res, err := importShared(s, b.Use, false)
 			added = &res
 			return res.ID, err
 		})
@@ -164,7 +183,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 				return true
 			}
 			into, _ := groupshare.Belongs(p)
-			out := previewJSON{Manage: true, Source: &p, Plan: provider.PlanImport(s, provider.WithNear(s, b.Use), false), Into: into, Shared: &s}
+			out := previewJSON{Manage: true, Source: &p, Plan: provider.PlanImport(s, useFor(s, b.Use, false), false), Into: into, Shared: &s}
 			out.Source.Group = provider.SharedGroup{} // it is Shared
 			writeJSON(rw, out)
 			return true
@@ -181,7 +200,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		if b.Into != "" {
 			s.Group.ID, over = b.Into, true
 		}
-		out := previewJSON{Text: mustJSON(s), Source: page, Plan: provider.PlanImport(s, provider.WithNear(s, b.Use), over), Into: b.Into, Shared: &s}
+		out := previewJSON{Text: mustJSON(s), Source: page, Plan: provider.PlanImport(s, useFor(s, b.Use, over), over), Into: b.Into, Shared: &s}
 		if page != nil {
 			out.Source.Group = provider.SharedGroup{} // it is Shared
 		}
@@ -200,7 +219,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		if b.Into != "" {
 			s.Group.ID, over = b.Into, true
 		}
-		res, err := provider.ImportShared(s, provider.WithNear(s, b.Use), over)
+		res, err := importShared(s, b.Use, over)
 		if err != nil {
 			fail(rw, err)
 			return true

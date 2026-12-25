@@ -132,7 +132,7 @@ func TestPlanImportThenUse(t *testing.T) {
 	if plan.Members[0].Here != "" {
 		t.Errorf("a pick this magpie hasn't is %q, want left out", plan.Members[0].Here)
 	}
-	if here, of := SharedHere([]string{"a/x", "custom/y", "zz/none"}, nil); here != 2 || of != 3 {
+	if here, of := SharedHere(Group{Members: []string{"a/x", "custom/y", "zz/none"}}, nil); here != 2 || of != 3 {
 		t.Errorf("SharedHere = %d of %d, want 2 of 3", here, of)
 	}
 }
@@ -225,24 +225,30 @@ func TestSharedHereCountsWhatIsServed(t *testing.T) {
 	for _, c := range []struct {
 		members, match []string
 		here, of       int
+		named          []string // as in its weights
 	}{
-		{nil, nil, 0, 0},
-		{[]string{"a/x", "theirs/x", "off/x"}, nil, 3, 3},
-		{[]string{"a/gone", "off/z", "theirs/none"}, nil, 0, 3},
-		{[]string{"a/x"}, []string{"a/*", "free:custom/*"}, 2, 3}, // one pattern matches, one doesn't
-		{nil, []string{"custom/*"}, 0, 0},
-		{nil, []string{"re:custom/.*", "free:custom/*", "re:("}, 0, 0},
-		{nil, []string{"off/*"}, 0, 1}, // a provider here that serves none now
-		{nil, []string{"a/*"}, 1, 1},
-		{nil, []string{"custom/glm-*", "re:custom/glm.*", "custom/gpt-*", "*/glm-*", "*/gpt-*"}, 1, 5}, // the user's own provider isn't here
-		{nil, []string{"free:custom/glm-*"}, 0, 1},                                                     // none here is marked free
-		{[]string{"theirs/x", "*/glm-*"}, []string{"custom/*", "custom/*"}, 2, 3},                      // each pattern once
+		{nil, nil, 0, 0, nil},
+		{[]string{"a/x", "theirs/x", "off/x"}, nil, 3, 3, nil},
+		{[]string{"a/gone", "off/z", "theirs/none"}, nil, 0, 3, nil},
+		{[]string{"a/x"}, []string{"a/*", "free:custom/*"}, 2, 3, nil}, // one pattern matches, one doesn't
+		{nil, []string{"custom/*"}, 0, 0, nil},
+		{nil, []string{"re:custom/.*", "free:custom/*", "re:("}, 0, 0, nil},
+		{nil, []string{"off/*"}, 0, 1, nil}, // a provider here that serves none now
+		{nil, []string{"a/*"}, 1, 1, nil},
+		{nil, []string{"custom/glm-*", "re:custom/glm.*", "custom/gpt-*", "*/glm-*", "*/gpt-*"}, 1, 5, nil}, // the user's own provider isn't here
+		{nil, []string{"free:custom/glm-*"}, 0, 1, nil},                                                     // none here is marked free
+		{[]string{"theirs/x", "*/glm-*"}, []string{"custom/*", "custom/*"}, 2, 3, nil},                      // each pattern once
+		// a clear stand-in is what the import takes: a, for theirs
+		{[]string{"theirs/x", "theirs/glm-5"}, []string{"theirs/*", "free:theirs/*"}, 3, 4, nil},
+		{nil, []string{"theirs/*"}, 1, 1, []string{"theirs/x", "theirs/glm-5"}},
+		{nil, []string{"theirs/*"}, 0, 0, []string{"theirs/x", "theirs/none"}}, // half is no clear answer
 	} {
-		if here, of := SharedHere(c.members, c.match); here != c.here || of != c.of {
+		if here, of := SharedHere(Group{Members: c.members, Match: c.match, Placed: c.named}, nil); here != c.here || of != c.of {
 			t.Errorf("%v %v: %d of %d, want %d of %d", c.members, c.match, here, of, c.here, c.of)
 		}
 		// the group's page dots each row and counts them: the same count
-		plan := PlanImport(SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: Group{Name: "Shared", Members: c.members, Match: c.match}}, nil, false)
+		s := SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: Group{Name: "Shared", Members: c.members, Match: c.match, Placed: c.named}}
+		plan := PlanImport(s, WithPatterns(s, nil, nil, false), false)
 		here, of := 0, len(plan.Members)+len(plan.Patterns)
 		for _, m := range plan.Members {
 			if m.Served {

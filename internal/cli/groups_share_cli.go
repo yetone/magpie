@@ -249,7 +249,7 @@ func groupManage(tok, into string, add bool) error {
 	}
 	var res *provider.Imported
 	m, err := groupshare.Manage(ctx, tok, into, func(p groupshare.Page) (string, error) {
-		r, err := provider.ImportShared(p.Group, nil, false)
+		r, err := importShared(p.Group, false)
 		res = &r
 		return r.ID, err
 	})
@@ -360,7 +360,7 @@ func groupImportCmd(rest []string) error {
 		}
 		s.Group.ID, over = g.ID, true
 	}
-	res, err := provider.ImportShared(s, nil, over)
+	res, err := importShared(s, over)
 	if err != nil {
 		return err
 	}
@@ -377,6 +377,21 @@ func groupImportCmd(rest []string) error {
 	return showGroup(g)
 }
 
+// importShared imports s, its patterns of a provider that isn't here taken
+// from the one here that is clearly it (provider.WithPatterns), over, as
+// the group it replaces has them.
+func importShared(s provider.SharedGroup, over bool) (provider.Imported, error) {
+	var kept map[string]string
+	if over {
+		kept = groupshare.Patterns(s.Group.ID)
+	}
+	res, err := provider.ImportShared(s, provider.WithPatterns(s, nil, kept, over), over)
+	if err == nil {
+		err = groupshare.KeepPatterns(res.ID, res.Patterns)
+	}
+	return res, err
+}
+
 // saidImported says what importing a shared group made, and what of it
 // was left out.
 func saidImported(res provider.Imported) {
@@ -387,6 +402,9 @@ func saidImported(res provider.Imported) {
 	fmt.Println(green.Render("✓"), verb, bold.Render(res.Name), muted.Render("· agents pick it as group/"+res.ID))
 	for _, i := range res.Instead {
 		fmt.Println(muted.Render("  " + i))
+	}
+	for _, p := range res.NoMatch {
+		fmt.Println(amber.Render("!"), p, "matches nothing: its provider isn't in your magpie. For the same models of one that is, magpie group set", res.ID, "'models+="+provider.PatternOf(p, "<provider>")+"' 'models-="+p+"'")
 	}
 	if len(res.Missing) > 0 {
 		fmt.Println(amber.Render("!"), "left out, not in your magpie:", strings.Join(res.Missing, ", "))

@@ -315,6 +315,25 @@ function parsed(body) {
   }
 }
 
+// named are the models group g names of its patterns' providers, other than
+// as its members: in its weights, its rules and the like. magpie tells by
+// them which provider here such a pattern is taken from
+function named(g) {
+  const members = Array.isArray(g.members) ? g.members : [];
+  const own = new Set([g.match, members].flat().filter((p) => /^(free|re):|\*/.test(p)).map((p) => /^(?:free:)?(?:re:\^)?([^/*]+)\//.exec(p)?.[1]));
+  const out = new Set();
+  const walk = (v) => {
+    if (typeof v === "string") {
+      if (own.has(v.split("/")[0]) && MEMBER.test(v) && !v.includes("*")) out.add(v);
+    } else if (v && typeof v === "object") {
+      if (!Array.isArray(v)) Object.keys(v).forEach(walk);
+      Object.values(v).forEach(walk);
+    }
+  };
+  if (own.size) walk({ ...g, name: "" });
+  return [...out].filter((m) => !members.includes(m));
+}
+
 // listed is a page of the listed groups in sort's order (ORDER),
 // matching q if there is one
 export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = Date.now()) {
@@ -344,6 +363,7 @@ export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = 
         members: Array.isArray(g.members) ? g.members : [],
         // the patterns it takes models by: a group may have no other
         match: Array.isArray(g.match) ? g.match.filter((x) => typeof x === "string") : [],
+        named: named(g),
         routing: typeof g.routing === "string" ? g.routing : "",
         rules: Array.isArray(g.rules) ? g.rules.length : 0,
         uses: r.uses,
