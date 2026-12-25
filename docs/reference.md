@@ -5987,6 +5987,9 @@ The gateway and usage:
 - `session-labels.json` — the labels you put on sessions: each session's id,
   its labels and when each was put on or taken off (0600). It goes to your
   other computers with shared usage, and into a backup with its usage history
+- `session-titles.json` — with session titles shared by sync
+  (`session-titles=yes`), the masked titles this computer has put on the
+  server (0600). It goes once they are off the server again
 - `kept-calls/` — what the calls of sessions you deleted, or whose files
   went, spent, numbers only, so Usage still counts them
 

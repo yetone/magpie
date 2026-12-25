@@ -149,6 +149,11 @@ type Config struct {
 	// Usage is whether this computer shares its usage with the others
 	// syncing to the server, and sees theirs (#542)
 	Usage bool `json:"usage,omitempty"`
+	// SessionTitles is whether the titles of the sessions Usage shares the
+	// calls of go too, masked (titles_share.go): a title can quote what the
+	// user wrote. Off unless the user turns it on, and only with Usage. The
+	// choice is this computer's: the setup text doesn't carry it.
+	SessionTitles bool `json:"sessionTitles,omitempty"`
 	// SignIns is whether the subscription accounts and the plugins'
 	// sign-ins go too, with their credentials, inside the file sealed with
 	// Passphrase: off unless the user turns it on
@@ -349,6 +354,9 @@ type state struct {
 	Local  map[string]string `json:"local,omitempty"`
 	Remote map[string]string `json:"remote,omitempty"`
 	Usage  *usageState       `json:"usage,omitempty"`
+	// TitlesLeft is why the titles shared before are still on the server,
+	// after they were turned off (takeTitles)
+	TitlesLeft string `json:"titlesLeft,omitempty"`
 	// Agents is this computer's agents as put, and the others' brought in
 	// (agents.go)
 	Agents *agentsState `json:"agents,omitempty"`
@@ -683,6 +691,7 @@ func Configure(c Config) error {
 			}
 			return errors.New("the passphrase is the server's password: the server is sent the password, and could open the file with it. Pick a passphrase of its own")
 		}
+		c.SessionTitles = c.sharesTitles() // turned off with usage, not kept for its next time
 		b, err := json.MarshalIndent(c, "", "  ")
 		if err != nil {
 			return err
@@ -804,10 +813,11 @@ func Off() error {
 			os.Remove(path("sync-state.json"))
 			os.Remove(path(cacheName))
 		} else {
-			st.Error, st.Notice, st.Undo, st.Usage, st.Applied, st.Agents = "", nil, "", nil, nil, nil
+			st.Error, st.Notice, st.Undo, st.Usage, st.TitlesLeft, st.Applied, st.Agents = "", nil, "", nil, "", nil, nil
 			st.Pages = st.Pages.off()
 			saveState(st)
 		}
+		forgetTitles()
 		usage.DropAllShared()          // the others' usage came by sync: it goes with it (#542)
 		library.SetElsewhere(nil, nil) // and so did the others' agents (agents.go)
 		// the pages that came stay: they are this computer's as well
@@ -858,7 +868,9 @@ type View struct {
 	Settings  bool `json:"settings"`
 	Profiles  bool `json:"profiles"`
 	Usage     bool `json:"usage,omitempty"`
-	SignIns   bool `json:"signIns,omitempty"`
+	// SessionTitles is whether its sessions' titles go with Usage
+	SessionTitles bool `json:"sessionTitles,omitempty"`
+	SignIns       bool `json:"signIns,omitempty"`
 	// SignInsExcept are the subscriptions whose sign-ins stay out
 	// (Config.SignInsExcept)
 	SignInsExcept []string `json:"signInsExcept,omitempty"`
@@ -972,6 +984,9 @@ func Status() View {
 		if c.Usage && st.Usage != nil {
 			v.UsageError = st.Usage.Error
 		}
+		if v.UsageError == "" {
+			v.UsageError = st.TitlesLeft
+		}
 		if c.syncs("providers") && st.Locals != nil && !st.Locals.Say.none() {
 			v.Plugins = &st.Locals.Say
 		}
@@ -1001,6 +1016,7 @@ func Status() View {
 	}
 	v.Usage, v.SignIns, v.SignInsExcept, v.ProviderSettingsHere = c.Usage, c.SignIns, c.SignInsExcept, c.ProviderSettingsHere
 	v.AgentFiles, v.Pages, v.SignInsPark = c.AgentFiles, c.Pages, c.SignIns && c.SignInsPark
+	v.SessionTitles = c.sharesTitles()
 	if c.Agents {
 		v.Own = ownFields(st)
 	}
@@ -1226,6 +1242,10 @@ func syncRun(ctx context.Context, force bool, expect, take string) (*provider.Si
 	} else {
 		st.Last = time.Now()
 		shareUsage(ctx, c, &st, force)
+		st.TitlesLeft = ""
+		if err := takeTitles(ctx, c); err != nil {
+			st.TitlesLeft = err.Error()
+		}
 		shareAgents(ctx, c, &st, force)
 		shareLocals(ctx, c, &st, force)
 		sharePages(ctx, c, &st, force)

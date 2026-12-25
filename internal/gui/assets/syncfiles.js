@@ -184,6 +184,17 @@ window.davForm = function (v) {
   const [profL, prof] = tick(t("Profiles"), v.profiles !== false);
   // usage: off unless picked, each computer its own (#542)
   const [useL, use] = tick(t("Usage: this computer's calls, for the Usage page on the others"), !!v.usage);
+  // its sessions' titles with it: off unless picked, and what a title can
+  // hold is said while it is on (cheez_ai on X)
+  const [tiL, ti] = tick(t("With session titles"), !!v.sessionTitles);
+  tiL.classList.add("sync-sub-tick");
+  const tiSay = el("div", "hint sync-sub-tick sync-titles-say", "");
+  const tiShow = () => {
+    tiL.hidden = !use.checked;
+    tiSay.hidden = !use.checked || !ti.checked;
+    tiSay.textContent = t("A title can quote what you wrote; keys and personal data found in it are masked first. Once this is off, the titles already shared are deleted at the next sync.") + (kind === "github" ? " " + t("The repository's history on GitHub keeps them.") : "");
+  };
+  use.onchange = ti.onchange = tiShow;
   // sign-ins: off unless picked, sealed with the passphrase like the rest
   // (qianxunji, curtinp118 on Discord); what it lets in is said beside it
   const [siL, si] = tick(t("Sign-ins: subscription accounts and plugin sign-ins"), !!v.signIns);
@@ -245,7 +256,7 @@ window.davForm = function (v) {
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
   const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.artifacts || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] || !!bk.userAgent || !!dav.userAgent });
-  advIn.append(commitL, commitSay, azKeyL, gdFolderL, bkAgentL, davAgentL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, pgL, pgSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.")));
+  advIn.append(commitL, commitSay, azKeyL, gdFolderL, bkAgentL, davAgentL, ownL, profL, skL, mcpL, useL, tiL, tiSay, siL, exL, pkL, siSay, pgL, pgSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models, costs, the Git repository and your session labels, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -281,6 +292,7 @@ window.davForm = function (v) {
     bkAgentL.hidden = kind !== "s3";
     davAgentL.hidden = kind !== "webdav";
     commitL.hidden = commitSay.hidden = kind !== "github";
+    tiShow();
     where.textContent = !active ? ""
       : kind === active ? (other ? t("Syncing here now. The {other} settings are kept, not synced to: pick {other} to see them.", { other }) : t("Syncing here now."))
       : t("{active} is synced to now. Saving moves sync here; the {active} settings are kept for moving back.", { active: syncNames[active] });
@@ -347,7 +359,7 @@ window.davForm = function (v) {
       url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; davAgent.value = s.userAgent || "";
       if (davAgent.value) adv.open = true;
     }
-    keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles; pg.checked = !!s.artifacts;
+    keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; tiShow(); si.checked = !!s.signIns; af.checked = !!s.agentFiles; pg.checked = !!s.artifacts;
     // left out only when the setup says so: one from before the choice syncs them
     prov.checked = s.providers !== false; sets.checked = s.settings !== false; prof.checked = s.profiles !== false;
     keysShow();
@@ -419,7 +431,7 @@ window.davForm = function (v) {
     // so a setup from before the choice is saved as it was
     const outs = {};
     for (const [k, c] of [["providers", prov], ["settings", sets], ["profiles", prof]]) if (!c.checked || v[k] === false) outs[k] = c.checked;
-    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(pg.checked || v.artifacts ? { artifacts: pg.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}), ...(pk.checked && si.checked || v.signInsPark ? { signInsPark: pk.checked && si.checked } : {}) };
+    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(use.checked && ti.checked || v.sessionTitles ? { sessionTitles: use.checked && ti.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(pg.checked || v.artifacts ? { artifacts: pg.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}), ...(pk.checked && si.checked || v.signInsPark ? { signInsPark: pk.checked && si.checked } : {}) };
   };
   peek.onclick = async () => {
     if (!(await openPasted())) return;

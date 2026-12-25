@@ -406,6 +406,9 @@ type Row struct {
 	// Labels are the user's own labels on its session, which the page's
 	// server puts on (internal/labels)
 	Labels []string `json:"labels,omitempty"`
+	// Title is its session's, for a call made on another computer that
+	// shares its sessions' titles (usage.SharedTitlesOf), masked there
+	Title string `json:"title,omitempty"`
 }
 
 // ModelSpeed is a usage.ModelSpeed with the name the page shows the model by.

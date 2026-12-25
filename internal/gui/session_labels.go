@@ -58,6 +58,24 @@ func labelRequests(l *usageapi.Ledger) {
 	}
 }
 
+// titleRequests puts its session's title on each request made on another
+// computer that shares them.
+func titleRequests(l *usageapi.Ledger) {
+	of := map[string]map[string]string{}
+	for i := range l.Rows {
+		r := &l.Rows[i]
+		if r.Computer == "" || r.Session == "" {
+			continue
+		}
+		ts, ok := of[r.Computer]
+		if !ok {
+			ts = usage.SharedTitlesOf(r.Computer)
+			of[r.Computer] = ts
+		}
+		r.Title = ts[r.Agent+":"+r.Session]
+	}
+}
+
 // labelRoutes: a label is put on sessions, or taken off them, each given by
 // every key it goes by (managedJSON.Keys); every label in use is answered.
 func labelRoutes(mux *http.ServeMux) {

@@ -298,6 +298,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		labelRequests(&l)
+		titleRequests(&l)
 		writeJSON(rw, l)
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server

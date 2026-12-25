@@ -303,3 +303,47 @@ func TestWebdavCmdReportsRotatingSignInStay(t *testing.T) {
 		t.Fatal("the rotating sign-in was copied to the second computer")
 	}
 }
+
+// session-titles goes with the usage (cheez_ai on X): asked for without it,
+// it is refused and nothing is kept; with it, it is kept and said.
+func TestSessionTitlesGoWithTheUsage(t *testing.T) {
+	webdavHome(t)
+	srv := newDAVServer(t, "pw")
+	piped(t, "pw", "correct horse")
+	if err := webdavCmd([]string{"on", srv.url, "user=me", "session-titles=yes"}); err == nil || !strings.Contains(err.Error(), "usage=yes session-titles=yes") {
+		t.Fatalf("titles with no usage: %v", err)
+	}
+	if _, on := davsync.Load(); on {
+		t.Fatal("refused, and yet sync is on")
+	}
+	piped(t, "pw", "correct horse")
+	if err := webdavCmd([]string{"on", srv.url, "user=me", "usage=yes"}); err != nil {
+		t.Fatal(err)
+	}
+	said := func() string {
+		out, err := stdoutOf(t, func() error { return webdavCmd(nil) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if c, _ := davsync.Load(); c.SessionTitles || strings.Contains(said(), "session titles") {
+		t.Fatal("the titles went unasked")
+	}
+	if err := webdavCmd([]string{"set", "session-titles=yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := davsync.Load(); !c.SessionTitles || !strings.Contains(said(), "with session titles") {
+		t.Fatalf("not kept or not said:\n%s", said())
+	}
+	// off with the usage, and not on again when the usage is
+	if err := webdavCmd([]string{"set", "usage=no"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := webdavCmd([]string{"set", "usage=yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := davsync.Load(); !c.Usage || c.SessionTitles {
+		t.Fatalf("the usage on again brought the titles back: %+v", c)
+	}
+}

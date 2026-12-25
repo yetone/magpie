@@ -1426,6 +1426,25 @@ func Mask(s string, o Options) (string, int) {
 // user name its made-up name, an IP address its public-ip- name), which
 // isn't kept for Restore or as a value seen before (known.go).
 func Preview(s string, o Options) string {
+	out, _ := mask(s, withModel(o, []string{s}), o.previewPut(), false)
+	return out
+}
+
+// PreviewEach is Preview of each of ts, the model asked about them all at
+// once. seen is told of what is found in each.
+func PreviewEach(ts []string, o Options, seen func(i int, h Hit)) []string {
+	o = withModel(o, ts)
+	put := o.previewPut()
+	out := make([]string, len(ts))
+	for i, t := range ts {
+		o.Seen = func(h Hit) { seen(i, h) }
+		out[i], _ = mask(t, o, put, false)
+	}
+	return out
+}
+
+// previewPut names a value as Preview does.
+func (o Options) previewPut() func(kind, v string) string {
 	put := tag
 	if o.Shape {
 		put = func(kind, v string) string {
@@ -1448,8 +1467,7 @@ func Preview(s string, o Options) string {
 		}
 		return tagOrShape(kind, v)
 	}
-	out, _ := mask(s, withModel(o, []string{s}), put, false)
-	return out
+	return put
 }
 
 // mask swaps what o covers in s for what put makes of each value.

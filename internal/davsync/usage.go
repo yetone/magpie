@@ -7,7 +7,8 @@ package davsync
 // of its accounts' windows over time (#651), at magpie/usage/<id>.magpie-quotas,
 // sealed alike, and merges the others' into its own (provider.MergeQuotaHistory)
 // for the quota cards' curves. The labels the user put on sessions (package
-// labels) go the same way, at magpie/usage/<id>.magpie-labels. A computer
+// labels) go the same way, at magpie/usage/<id>.magpie-labels, and the
+// titles of its sessions where the user picked that (titles_share.go). A computer
 // writes and deletes its own files
 // alone, so none is ever written over by another; nothing of them is in the
 // backup, nor in what is hashed to tell whether it changed. A magpie
@@ -67,6 +68,9 @@ type usageState struct {
 	// LabelsSent and Labels are the same of the session labels
 	LabelsSent string            `json:"labelsSent,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
+	// TitlesSent and Titles are the same of the session titles
+	TitlesSent string            `json:"titlesSent,omitempty"`
+	Titles     map[string]string `json:"titles,omitempty"`
 	// Served are the rids each day put said its gateway served through a
 	// plugin that lists its account's calls (usage.ServedDays), hashed: a
 	// day's that changed is made again, before yesterday too
@@ -133,7 +137,7 @@ func (s sub) has(name string) bool {
 	if s != "" {
 		return pageFile(name)
 	}
-	return strings.HasSuffix(name, usageExt) || strings.HasSuffix(name, quotasExt) || strings.HasSuffix(name, labelsExt) || strings.HasSuffix(name, agentsExt) || pluginFile(name)
+	return strings.HasSuffix(name, usageExt) || strings.HasSuffix(name, quotasExt) || strings.HasSuffix(name, labelsExt) || strings.HasSuffix(name, titlesExt) || strings.HasSuffix(name, agentsExt) || pluginFile(name)
 }
 
 // foldered is a remote whose files can be those of another folder.
@@ -341,14 +345,16 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	}
 	// labels that can't be read here, or another computer's, keep back
 	// nothing but the labels
-	unlabelled := shareLabels(ctx, c, u, fs, listed, id)
+	partly := shareLabels(ctx, c, u, fs, listed, id)
+	// nor do titles that can't be masked
+	partly = errors.Join(partly, shareTitles(ctx, c, u, fs, listed, id, days, first, since))
 	if waits {
-		return unlabelled
+		return partly
 	}
 	if err := shareRepos(ctx, c, u, fs, listed, id, from); err != nil {
 		return err
 	}
-	return unlabelled
+	return partly
 }
 
 // shared notes that days, all from since on, were put with their

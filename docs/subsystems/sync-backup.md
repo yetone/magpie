@@ -146,6 +146,30 @@ clone a working tree or synchronize arbitrary files.
   read, here or another computer's, fails the labels alone, never the days or
   the quota history. An older magpie doesn't list the file, so it neither
   reads nor removes it (`TestSessionLabelsSharedBetweenComputers`).
+  Session titles go only when picked beside the usage (`Config.SessionTitles`,
+  `session-titles=yes`, off by default; cheez_ai on X): one more sealed file a
+  computer, `usage/<computer>.magpie-titles`
+  ([`titles_share.go`](../../internal/davsync/titles_share.go)), with the
+  titles of the sessions its shared calls are of, at most 160 characters each,
+  and nothing else of them. Every title is masked first by the user's own
+  masking kinds and model (`masking.Titles`), secrets even with masking off,
+  and a kind set to warn is masked in a title too. One holding what a kind
+  blocks isn't sent. A masking error, or a masking model that isn't ready,
+  sends none, and takes back the ones sent before until it works again: the
+  round says so as a usage error and the days go on. The
+  others' titles are brought in whether this computer shares its own or not,
+  kept in `shared/` and shown on their calls in Usage > Requests. Turned off
+  (or with the usage off), the next sync takes the file off the server, and
+  the following ones try again until the server no longer lists it; the
+  other computers drop the titles when they next sync, so one that is
+  switched off keeps them until then. Sync turned off, or moved to another
+  server, leaves the file on the old one. A store that keeps versions, a
+  GitHub repository's history first, still holds the sealed file as it was.
+  The setup text a user copies to another computer leaves the pick out, and
+  an older magpie doesn't list the file (`TestSessionTitlesShared`,
+  `TestSessionTitlesNotMaskedDontGo`, `TestSessionTitlesMaskingFails`,
+  `TestSessionTitlesMaskedAnew`, `TestSessionTitlesTakenOffUntilGone`,
+  `TestSetupTextLeavesTheTitlesOut`).
   A call another magpie passed on here (a Remote magpie provider) is the
   agent's computer's: `usage.OwnDays` leaves this computer's row of it
   (`Via` set) out of the days it puts, and once the passing computer's days

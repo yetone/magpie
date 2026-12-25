@@ -4533,3 +4533,9 @@ Sessions and Usage › Requests ask the server for a picked label alone, the
 heatmap too, and a late answer of a label no longer picked isn't drawn. With
 no label there is no chip and no filter. Every language, Chromium and
 WebKit, 980 and 420 wide; `BROWSER` and `MAGPIE_ASSETS` as above.
+
+`sync-session-titles.test.cjs` checks the tick that shares session titles by
+sync (cheez_ai on X): there only with the usage ticked, off unless picked,
+with what a title can hold said while it is on, and GitHub's history only for
+a GitHub sync. Saved, it is sent with the usage, and as off when the usage is
+turned off. Every language, Chromium and WebKit, 980 and 420 wide.
