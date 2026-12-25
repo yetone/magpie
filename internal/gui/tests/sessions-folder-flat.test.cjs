@@ -102,8 +102,6 @@ for (const engine of list(process.env.BROWSER) || ["chromium", "webkit"]) {
           await page.route("**/*", serve(lang, os, st));
           const view = page.locator("#view-sessions");
           const open = async () => {
-            // the page itself: opened from Providers, that list drawn late
-            // would close this one's menu
             await page.goto("http://magpie.test/?view=sessions");
             await view.locator(".sm-folders > .sm-group").first().waitFor();
           };

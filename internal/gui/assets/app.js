@@ -6508,7 +6508,9 @@ function renderProviders(quiet) {
   keepIcons($("#pvGroups") || $("#providers"), $("#offProviders"), $("#addSheet"), $("#excluded"));
   view.classList.remove("loading");
   view.removeAttribute("aria-busy");
-  closeProtoMenu();
+  // a menu on a row or in the editor goes with it. One on another page, or
+  // in an ask open over it, stays: this list may only now have come in
+  if (protoMenu?.anchor.closest("#view-providers, #modal") && !confirmAsk?.contains(protoMenu.anchor)) closeProtoMenu();
   syncURL();
   const onList = $("#providers"), offList = $("#offProviders");
   onList.replaceChildren();
@@ -6638,6 +6640,8 @@ function renderProviders(quiet) {
   // reader's to answer: a redraw closes only what Providers drew. Every
   // ask opens in #modal, which empties once shut, so connected is open
   if (dialog) openModal(dialog, quiet); else if (!confirmAsk?.isConnected) closeModal();
+  // nor does one stay whose ask or page this took the place of
+  if (protoMenu?.anchor.getClientRects().length === 0) closeProtoMenu();
   self.pvAddedSync?.();
   navSubs(); // the header's path names the editor or the sheet (pvSub)
 }
