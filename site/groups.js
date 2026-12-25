@@ -342,6 +342,8 @@ export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = 
         version: r.version,
         updated: r.updated,
         members: Array.isArray(g.members) ? g.members : [],
+        // the patterns it takes models by: a group may have no other
+        match: Array.isArray(g.match) ? g.match.filter((x) => typeof x === "string") : [],
         routing: typeof g.routing === "string" ? g.routing : "",
         rules: Array.isArray(g.rules) ? g.rules.length : 0,
         uses: r.uses,
@@ -1149,7 +1151,7 @@ export async function page(req, env, now = Date.now()) {
     const cards = got.groups
       .map((g) => {
         const counts = [fill(t.uses, g.uses), fill(t.likes, g.likes)].map(esc).join(" · ");
-        return `<a class="g" href="/g/${g.id}${keep ? "?" + keep : ""}"><b>${esc(g.title)}</b>${g.author ? `<span class="by">${esc(fill(t.by, g.author))}</span>` : ""}<div class="c">${chain(g.members, g.routing, 5)}</div><div class="n">${counts}</div></a>`;
+        return `<a class="g" href="/g/${g.id}${keep ? "?" + keep : ""}"><b>${esc(g.title)}</b>${g.author ? `<span class="by">${esc(fill(t.by, g.author))}</span>` : ""}<div class="c">${chain(g.members.length ? g.members : g.match, g.routing, 5)}</div><div class="n">${counts}</div></a>`;
       })
       .join("");
     const body = `<div class="stage"><div class="card wide">
