@@ -662,7 +662,7 @@ var Running = func(patterns ...string) bool {
 		return len(patterns) > 0
 	}
 	for _, pat := range patterns {
-		if _, err := proc.Ask(context.Background(), "pgrep", "-f", pat); err == nil {
+		if ps, err := proc.Matching(context.Background(), pat); err == nil && len(ps) > 0 {
 			return true
 		}
 	}

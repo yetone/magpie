@@ -59,6 +59,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -504,9 +505,9 @@ var liveAgentPIDs = func() string {
 	}
 	var ids []string
 	for _, pat := range liveAgentProc {
-		out, _ := proc.Ask(context.Background(), "pgrep", "-f", pat)
-		for _, f := range strings.Fields(string(out)) {
-			if !slices.Contains(ids, f) {
+		ps, _ := proc.Matching(context.Background(), pat)
+		for _, p := range ps {
+			if f := strconv.Itoa(p.PID); !slices.Contains(ids, f) {
 				ids = append(ids, f)
 			}
 		}

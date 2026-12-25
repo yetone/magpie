@@ -2746,7 +2746,10 @@ stuck no other is started (`TestTreeRSSHungListingHoldsNoCaller`). Every
 which returns when its time runs out whether or not the tool has ended,
 and answers the same question with an error while it hasn't
 (`TestAskReturnsPastAToolThatDoesntEnd`,
-`TestProcessToolsGoThroughAsk`). The whole
+`TestProcessToolsGoThroughAsk`). On Linux what runs is read from `/proc`
+instead (`proc.List`, `Family`, `Matching`): a container's image often has
+no `ps` or `pgrep`, magpie's own among them, and every listing failed there
+(hanzai on Discord; `TestListsProcessesWithoutPs`). The whole
 tree counts because an interactive run's command is `magpie
 claude-tui-helper`, with the claude that holds the memory under it: read
 alone, the helper's few MiB kept a bloated claude idle turn after turn.
