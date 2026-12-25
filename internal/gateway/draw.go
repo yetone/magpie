@@ -509,6 +509,10 @@ func drawersOf(p provider.Provider) []catalog.Model {
 			out = append(out, catalog.Model{ID: id, Provider: p.ID})
 		}
 	}
+	if p.IsCloudflareAI() {
+		// no model whose request magpie doesn't know, which a catalog may name
+		out = slices.DeleteFunc(out, func(m catalog.Model) bool { takes, _ := p.DrawsOnCloudflare(m.ID); return takes == "" })
+	}
 	// those the user said draw, whatever their list or name says, and
 	// none they said makes videos or speech (#1399)
 	for _, id := range p.KindModels(provider.KindImage) {
@@ -1407,6 +1411,9 @@ func viaFor(p provider.Provider, model string) drawVia {
 	case drawsMiniMax(p, model):
 		// MiniMax's image_generation, which drawImages asks (rocbomb123 on X)
 		return viaImages
+	case p.IsCloudflareAI():
+		// Workers AI's /ai/run, which drawImages asks: it draws on nothing else
+		return viaImages
 	case isGoogle(p) && strings.Contains(strings.ToLower(model), "gemini"):
 		return viaGemini
 	case vertexDrawsGemini(p, model):
@@ -1735,7 +1742,7 @@ func (s *Server) drawAsked(ctx context.Context, p provider.Provider, model strin
 	}
 	via := viaFor(p, model)
 	out, code, err := s.drawOn(ctx, p, model, d, via)
-	if err != nil && via != viaGemini && (((code == 404 || code == 405) && !(isOpenRouter(p) && via == viaImages)) || pointsAway(via, code, err)) {
+	if err != nil && via != viaGemini && (((code == 404 || code == 405) && !((isOpenRouter(p) || p.IsCloudflareAI()) && via == viaImages)) || pointsAway(via, code, err)) {
 		other := viaChat
 		if via == viaChat {
 			other = viaImages
@@ -1974,6 +1981,9 @@ func (s *Server) drawImages(ctx context.Context, p provider.Provider, model stri
 	}
 	if drawsMiniMax(p, model) {
 		return s.drawMiniMax(ctx, p, model, d)
+	}
+	if p.IsCloudflareAI() {
+		return s.drawCloudflare(ctx, p, model, d)
 	}
 	base := strings.TrimRight(p.Base(provider.Chat), "/")
 	if base == "" {

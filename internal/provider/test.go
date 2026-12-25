@@ -663,6 +663,10 @@ func (p Provider) drawsOnImages(model string) bool {
 	if p.Chat == "" {
 		return false
 	}
+	if p.IsCloudflareAI() {
+		takes, _ := p.DrawsOnCloudflare(model)
+		return takes != ""
+	}
 	if p.Account != nil {
 		return p.Account.Agent == "copilot" && slices.ContainsFunc(catalog.LiveDrawersShared(p.ID), func(m catalog.Model) bool { return m.ID == model })
 	}
@@ -680,6 +684,9 @@ func (p Provider) chatGPTDraws(model string) bool {
 // next to nothing, at the lowest quality gpt-image offers, at the size
 // the vendor draws by default (the smallest one takes differs by model).
 func tinyDrawing(q Provider, model string) (url, body string) {
+	if takes, url := q.DrawsOnCloudflare(model); takes != "" {
+		return url, tinyCloudflare(takes)
+	}
 	req := map[string]any{"model": model, "prompt": "a dot", "n": 1}
 	if m := strings.ToLower(model); strings.Contains(m, "gpt-image") || strings.Contains(m, "chatgpt-image") {
 		req["quality"] = "low"
@@ -961,7 +968,7 @@ func (p Provider) testOneOn(ctx context.Context, client, model string, acct Prov
 		// by is not one magpie sends them as
 		url, body := tinyDrawing(q, model)
 		r := probe(qctx, q, proto, url, []byte(body), model, drawWait)
-		if !r.OK && q.Account == nil && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
+		if !r.OK && q.Account == nil && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" && !q.IsCloudflareAI() || r.Status == 400 && catalog.PointsToChat(r.Error)) {
 			url, body := tiny(qctx, q, proto, model)
 			qctx, b := q.tested(qctx, model, url, body)
 			if c := probe(qctx, q, proto, url, b, model, testWait); c.OK {
@@ -1548,6 +1555,9 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		}
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if bytes.HasPrefix(body, []byte("--"+formBoundary)) {
+		req.Header.Set("Content-Type", "multipart/form-data; boundary="+formBoundary)
+	}
 	if proto == Anthropic {
 		req.Header.Set("anthropic-version", "2023-06-01")
 	}

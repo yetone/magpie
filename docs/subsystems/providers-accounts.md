@@ -712,7 +712,11 @@ added by the same address keeps what its user gave it.
 - The kind of a model is the vendor's own `task.name`: `Text Generation` is
   chatted with, `Text Embeddings` and `Multimodal Embeddings` are served on
   `/v1/embeddings` (the vendor's own OpenAI-compatible route) and kept out
-  of agents' chat models. A task magpie has no request for isn't offered.
+  of agents' chat models. A `Text-to-Image` model is picked for images when
+  magpie knows its request (`CloudflareDraws`: FLUX.1 schnell, FLUX.2,
+  Leonardo's Lucid Origin and Phoenix; #6937), drawn with as
+  [Gateway routing](gateway-routing.md) says. A task magpie has no request
+  for isn't offered.
   Clef is listed as Text Generation too and is told by its name
   (`CloudflareClef`: Clef, Clef Flash, Clef 2, Clef Omni and the next
   `clef-…`), as is Clairic (it takes fields out of a text), which isn't
@@ -744,8 +748,10 @@ added by the same address keeps what its user gave it.
 `TestCloudflareModels`, `TestCloudflareModelsUnread`,
 `TestCloudflareSavedBefore`, `TestCloudflareAccountInAddress`,
 `TestCloudflareChat`, `TestCloudflareShortReplies`,
-`TestCloudflareDeciders`, `TestCloudflareEmbeddings`; all against a fake
-server that answers as Cloudflare's docs say.
+`TestCloudflareDeciders`, `TestCloudflareEmbeddings`,
+`TestCloudflareDraws`, `TestCloudflareDrawingFromImages`,
+`TestCloudflareDrawingIsItsOwn`; all against a fake server that answers as
+Cloudflare's docs say.
 
 Perplexity's deciders, `pplx-decider-v1.3` and `pplx-decider-flash-v1.3`
 (`PerplexityDecision`, `PerplexityDecisionFlash`), are the decision-only

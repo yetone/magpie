@@ -162,7 +162,7 @@ func TestCloudflareModels(t *testing.T) {
 	if len(ms) != 7+5 {
 		t.Errorf("%d models: %s", len(ms), idLine(ms))
 	}
-	for _, id := range []string{"@cf/cloudflare/clairic", "@cf/baai/bge-reranker-base", "@cf/openai/whisper-large-v3-turbo", "@cf/black-forest-labs/flux-1-schnell", "@cf/filler/m1"} {
+	for _, id := range []string{"@cf/cloudflare/clairic", "@cf/baai/bge-reranker-base", "@cf/openai/whisper-large-v3-turbo", "@cf/black-forest-labs/flux-1-schnell", "@cf/black-forest-labs/flux-2-dev", "@cf/leonardo/lucid-origin", "@cf/filler/m1"} {
 		if _, ok := by[id]; ok {
 			t.Errorf("%s is offered", id)
 		}
@@ -208,6 +208,15 @@ func TestCloudflareModels(t *testing.T) {
 		if pr, ok := cloudflareSavedNow(t).cloudflareListPrice(id); !ok || pr.Input != price {
 			t.Errorf("%s's price: %+v %v", id, pr, ok)
 		}
+	}
+	// the image models are picked for images, FLUX.2 with images to draw from
+	var draws []string
+	for _, m := range catalog.LiveDrawersShared(CloudflarePreset) {
+		draws = append(draws, fmt.Sprintf("%s %v", m.ID, m.Images))
+	}
+	slices.Sort(draws)
+	if got := strings.Join(draws, ", "); got != "@cf/black-forest-labs/flux-1-schnell false, @cf/black-forest-labs/flux-2-dev true, @cf/leonardo/lucid-origin false, @cf/leonardo/phoenix-1.0 false" {
+		t.Errorf("drawn with: %s", got)
 	}
 	// agents are given the chat models, not the decision ones
 	var served []string

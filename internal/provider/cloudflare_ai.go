@@ -217,8 +217,9 @@ func (p Provider) cloudflarePage(ctx context.Context, u string) ([]cloudflareRow
 
 // cloudflareModel is a listed model as magpie serves it, by the task
 // Cloudflare names on it: "Text Generation" is a chat model, and the
-// embedding tasks' are served on /v1/embeddings. A task whose models
-// magpie has no request for isn't offered. Cloudflare's own
+// embedding tasks' are served on /v1/embeddings, and a "Text-to-Image" one
+// draws when magpie knows its request (CloudflareDraws). A task whose
+// models magpie has no request for isn't offered. Cloudflare's own
 // decision models (Clef) are listed under Text Generation too, and answer
 // no conversation, as its Clairic (it takes fields out of a text) doesn't:
 // they are told by their names.
@@ -229,6 +230,12 @@ func cloudflareModel(r cloudflareRow) (catalog.Model, bool) {
 	case r.Task.Name == "Text Embeddings" || r.Task.Name == "Multimodal Embeddings":
 		// each takes OpenAI's embeddings request, the multimodal one too
 		m.Serves = catalog.ServesEmbedding
+	case r.Task.Name == "Text-to-Image":
+		takes := CloudflareDraws(r.Name)
+		if takes == "" {
+			return m, false
+		}
+		m.Draws, m.OutputModalities, m.Images = true, []string{"image"}, takes == CloudflareFlux2
 	case r.Task.Name != "Text Generation" || strings.HasPrefix(r.Name, "@cf/cloudflare/clairic"):
 		return m, false
 	case CloudflareClef(r.Name):
@@ -357,4 +364,67 @@ var cloudflareShort = map[string]bool{
 // model that names no limit after a few hundred tokens.
 func (p Provider) CloudflareShort(model string) bool {
 	return p.IsCloudflareAI() && cloudflareShort[model]
+}
+
+// How an image model of Workers AI is asked, each on its own page of
+// Cloudflare's docs; every one is asked at /ai/run/<model>, since Workers
+// AI has no images API.
+const (
+	// CloudflareFlux1 takes a JSON prompt and steps, and no size.
+	// https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/
+	CloudflareFlux1 = "flux-1"
+	// CloudflareFlux2 takes a multipart form, for a prompt alone too, and up
+	// to four images to draw from.
+	// https://developers.cloudflare.com/workers-ai/models/flux-2-dev/
+	CloudflareFlux2 = "flux-2"
+	// CloudflareLeonardo takes a JSON prompt, a width and a height.
+	// https://developers.cloudflare.com/workers-ai/models/lucid-origin/
+	// https://developers.cloudflare.com/workers-ai/models/phoenix-1.0/
+	CloudflareLeonardo = "leonardo"
+)
+
+// CloudflareDraws is how Workers AI's image model own, by its own id, is
+// asked; "" for one whose request magpie doesn't know, which isn't offered.
+func CloudflareDraws(own string) string {
+	switch {
+	case own == "@cf/black-forest-labs/flux-1-schnell":
+		return CloudflareFlux1
+	case strings.HasPrefix(own, "@cf/black-forest-labs/flux-2-"):
+		return CloudflareFlux2
+	case own == "@cf/leonardo/lucid-origin", own == "@cf/leonardo/phoenix-1.0":
+		return CloudflareLeonardo
+	}
+	return ""
+}
+
+// DrawsOnCloudflare is how p, Workers AI, is asked to draw with model, and
+// the address that is asked at (its account put in by Sign); "" for any
+// other provider or model.
+func (p Provider) DrawsOnCloudflare(model string) (takes, url string) {
+	if !p.IsCloudflareAI() {
+		return "", ""
+	}
+	own := UpstreamName(p, model)
+	if takes = CloudflareDraws(own); takes == "" {
+		return "", ""
+	}
+	return takes, strings.TrimSuffix(strings.TrimRight(p.Base(Chat), "/"), "/v1") + "/run/" + own
+}
+
+// formBoundary parts the forms magpie writes itself for a test.
+const formBoundary = "magpie-form-boundary"
+
+// tinyCloudflare is the smallest drawing asked of a model that takes takes.
+func tinyCloudflare(takes string) string {
+	switch takes {
+	case CloudflareFlux1:
+		return `{"prompt":"a dot","steps":1}`
+	case CloudflareFlux2:
+		var b strings.Builder
+		for _, f := range [][2]string{{"prompt", "a dot"}, {"width", "256"}, {"height", "256"}} {
+			fmt.Fprintf(&b, "--%s\r\nContent-Disposition: form-data; name=%q\r\n\r\n%s\r\n", formBoundary, f[0], f[1])
+		}
+		return b.String() + "--" + formBoundary + "--\r\n"
+	}
+	return `{"prompt":"a dot","width":512,"height":512,"num_steps":1}`
 }
