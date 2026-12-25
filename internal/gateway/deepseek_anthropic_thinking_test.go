@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -303,8 +304,8 @@ func TestWithThinkingOnToolTurnsUnchanged(t *testing.T) {
 // Claude Code 2.1.302 puts on a {role: "system"} message, as a reasoning
 // configuration_update, and turns it away on DeepSeek and GLM with the
 // 400 #3696 quotes. magpie asks again without it (withoutTurnEffort), and
-// from then on sends OpenRouter none; the request's own effort and the
-// system message's text stay. On DeepSeek the tool turn's thinking says
+// from then on sends that model none; the request's own effort and the
+// system message's text stay, and OpenRouter's Claudes are sent theirs. On DeepSeek the tool turn's thinking says
 // its signature too (#2883), or the second try is refused for that.
 func TestOpenRouterTurnEffortLeftOut(t *testing.T) {
 	for _, model := range []string{"deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"} {
@@ -322,7 +323,7 @@ func TestOpenRouterTurnEffortLeftOut(t *testing.T) {
 				return openRouterRefuseAnthropic(body)
 			}}
 			up := setup(t, provider.Anthropic, f)
-			if err := provider.Save(provider.Provider{ID: "openrouter", Name: "OpenRouter", Key: "k", Models: []string{model}, Anthropic: up.URL}); err != nil {
+			if err := provider.Save(provider.Provider{ID: "openrouter", Name: "OpenRouter", Key: "k", Models: []string{model, "anthropic/claude-opus-5.5"}, Anthropic: up.URL}); err != nil {
 				t.Fatal(err)
 			}
 			srv := New()
@@ -356,6 +357,54 @@ func TestOpenRouterTurnEffortLeftOut(t *testing.T) {
 				t.Fatalf("%d after %d calls, want 200 on the first: %s", code, f.calls, out)
 			}
 			check()
+			// a Claude there takes it, and is sent it
+			f.refuse = nil
+			if code, out = postTo(t, srv, "/v1/messages", strings.Replace(body, model, "anthropic/claude-opus-5.5", 1)); code != 200 {
+				t.Fatalf("%d: %s", code, out)
+			}
+			if got := gjson.GetBytes(f.got, "messages.3.output_config.effort").String(); got != "medium" {
+				t.Errorf("a Claude's turn effort = %q, want it kept: %s", got, f.got)
+			}
 		})
+	}
+}
+
+// OpenRouter refuses Claude Code's deferred-tool blocks by the model, in
+// words of its own (cxzlw on Discord: every tool found mid-conversation
+// ended the turn on its DeepSeek): the turn is asked again with the tool
+// among the others, that model is sent none from then on, and a Claude
+// there has its blocks as written.
+func TestOpenRouterToolChangesLeftOut(t *testing.T) {
+	const model = "deepseek/deepseek-v4.1-flash"
+	f := &fake{t: t, ctype: "application/json", reply: anthropicWholeOK, refuse: func(body []byte) (int, string) {
+		if !strings.Contains(gjson.GetBytes(body, "model").String(), "claude") && (bytes.Contains(body, []byte(`"tool_addition"`)) || bytes.Contains(body, []byte(`"tool_removal"`))) {
+			return 400, `{"error":{"message":"Mid-conversation tool changes (tool_addition/tool_removal system blocks) are not supported on deepseek/deepseek-v4.1-flash-20261214. They are supported on Claude Opus 4.8 and newer, excluding Claude Sonnet 5.","type":"invalid_request_error"},"type":"error"}`
+		}
+		return 0, ""
+	}}
+	up := setup(t, provider.Anthropic, f)
+	if err := provider.Save(provider.Provider{ID: "openrouter", Name: "OpenRouter", Key: "k", Models: []string{model, "anthropic/claude-opus-5.5"}, Anthropic: up.URL}); err != nil {
+		t.Fatal(err)
+	}
+	srv := New()
+	body := `{"model":"openrouter/` + model + `","max_tokens":64,"stream":false,
+		"tools":[{"name":"Bash","input_schema":{"type":"object","properties":{}}},{"name":"WebFetch","defer_loading":true,"input_schema":{"type":"object","properties":{"url":{"type":"string"}}}}],
+		"messages":[
+		{"role":"user","content":"hi"},
+		{"role":"assistant","content":[{"type":"text","text":"ok"}]},
+		{"role":"user","content":"read the page"},
+		{"role":"system","content":[{"type":"tool_addition","tool":{"type":"tool_reference","tool_name":"WebFetch"}}]}]}`
+	for i, calls := range []int{2, 1} { // refused and mended once, then sent as it takes it
+		f.calls = 0
+		code, out := postTo(t, srv, "/v1/messages", body)
+		if code != 200 || f.calls != calls {
+			t.Fatalf("request %d: %d after %d calls, want 200 after %d: %s", i, code, f.calls, calls, out)
+		}
+		if bytes.Contains(f.got, []byte("tool_addition")) || !strings.Contains(gjson.GetBytes(f.got, "tools").Raw, "WebFetch") {
+			t.Errorf("request %d sent %s, want WebFetch among the tools and no tool_addition", i, f.got)
+		}
+	}
+	if code, out := postTo(t, srv, "/v1/messages", strings.Replace(body, model, "anthropic/claude-opus-5.5", 1)); code != 200 || !bytes.Contains(f.got, []byte(`"tool_addition"`)) {
+		t.Errorf("a Claude there: %d %s, sent %s; want its tool_addition kept", code, out, f.got)
 	}
 }

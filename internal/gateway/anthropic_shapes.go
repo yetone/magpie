@@ -24,7 +24,9 @@ import (
 //     not permitted". OpenRouter's Anthropic endpoint takes it as a
 //     configuration_update and refuses that on DeepSeek and GLM:
 //     "Mid-conversation reasoning effort (configuration_update) is not
-//     supported on z-ai/glm-5.3-flash-20260826" (#3696).
+//     supported on z-ai/glm-5.3-flash-20260826" (#3696). That is the
+//     model's refusal, not OpenRouter's: its Claudes are sent it still
+//     (shapeFor).
 //
 // Claude Code mends either after the 400, once per conversation, sending
 // the request again without it; every new conversation asks again, and a
@@ -148,7 +150,14 @@ var (
 	turnContentRefused = lazyre.New(`messages\.(\d+)\.content(?:$|[^.\[\w])`)
 	safeguardsRefused  = lazyre.New(`\bsafeguards:? Extra inputs are not permitted`)
 	deferredRefused    = lazyre.New("messages\\[\\d+\\]\\.content: unknown variant `(?:tool_addition|tool_removal|tool_definition|tool_reference)`")
-	refsOnlyRefused    = lazyre.New("missing field `content`")
+	// the same two refused for one model, by a gateway that serves others
+	// with them: OpenRouter's "Mid-conversation tool changes
+	// (tool_addition/tool_removal system blocks) are not supported on
+	// deepseek/deepseek-v4.1-flash-20261214. They are supported on Claude
+	// Opus 4.8 and newer" (cxzlw on Discord)
+	turnEffortModelRefused = lazyre.New(`Mid-conversation reasoning effort \(configuration_update\) is not supported on \S`)
+	deferredModelRefused   = lazyre.New(`Mid-conversation tool changes \(tool_addition[^)]*\) are not supported on \S`)
+	refsOnlyRefused        = lazyre.New("missing field `content`")
 	// a refusal of tool_reference in words, not in a request echoed back
 	// (no brace between); refsRefused leaves out one that names it as what
 	// was expected (DeepSeek's "expected `tool_reference`" is about a
@@ -175,6 +184,20 @@ func shapeDisableParallel(model string) string {
 		return "shape:tool_choice.disable_parallel_tool_use"
 	}
 	return "shape:tool_choice.disable_parallel_tool_use\x00" + strings.ToLower(model)
+}
+
+// shapeFor is the unfit key of a shape one model of a provider refuses,
+// the provider's others (OpenRouter's Claudes) being sent it as before.
+func shapeFor(shape, model string) string {
+	return shape + "\x00" + strings.ToLower(model)
+}
+
+// takesShape is whether p takes shape in a request for body's model: not
+// refused for the whole provider, nor for that model. The body is read
+// only once some model of p's refused it (shapeFor of none, marked too).
+func (s *Server) takesShape(p provider.Provider, shape string, body []byte) bool {
+	return s.fits(p.ID, shape, provider.Anthropic) && (s.fits(p.ID, shapeFor(shape, ""), provider.Anthropic) ||
+		s.fits(p.ID, shapeFor(shape, modelOf(body)), provider.Anthropic))
 }
 
 // knownDisplay is a thinking.display every Anthropic endpoint has taken.
@@ -215,7 +238,10 @@ func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 			}
 		}
 	}
-	if turnEffortRefused.Match(errBody) && hasTurnEffort(body) {
+	if turnEffortModelRefused.Match(errBody) && hasTurnEffort(body) {
+		mark(shapeFor(shapeTurnEffort, ""))
+		mark(shapeFor(shapeTurnEffort, modelOf(body)))
+	} else if turnEffortRefused.Match(errBody) && hasTurnEffort(body) {
 		mark(shapeTurnEffort)
 	}
 	if safeguardsRefused.Match(errBody) && topGet(body, "safeguards").Exists() {
@@ -224,7 +250,10 @@ func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 	if disableParallelRefused.Match(errBody) && hasDisableParallel(body) {
 		mark(shapeDisableParallel(modelOf(body)))
 	}
-	if deferredRefused.Match(errBody) && hasDeferredTools(body) {
+	if deferredModelRefused.Match(errBody) && hasDeferredTools(body) {
+		mark(shapeFor(shapeDeferred, ""))
+		mark(shapeFor(shapeDeferred, modelOf(body)))
+	} else if deferredRefused.Match(errBody) && hasDeferredTools(body) {
 		mark(shapeDeferred)
 	}
 	if refsOnlyRefused.Match(errBody) && hasRefsOnlyResult(body) {
@@ -352,7 +381,7 @@ func msgDeferred(m gjson.Result) bool {
 // withoutRefusedShapes is body as the provider takes it, leaving out what
 // it has refused before.
 func (s *Server) withoutRefusedShapes(p provider.Provider, body []byte) []byte {
-	if !s.fits(p.ID, shapeDeferred, provider.Anthropic) {
+	if !s.takesShape(p, shapeDeferred, body) {
 		body = withoutDeferredTools(body)
 	}
 	if !s.fits(p.ID, shapeRefs, provider.Anthropic) {
@@ -382,7 +411,7 @@ func (s *Server) withoutRefusedShapes(p provider.Provider, body []byte) []byte {
 			body = withDisplay(body, all)
 		}
 	}
-	if !s.fits(p.ID, shapeTurnEffort, provider.Anthropic) {
+	if !s.takesShape(p, shapeTurnEffort, body) {
 		body = withoutTurnEffort(body)
 	}
 	return body
