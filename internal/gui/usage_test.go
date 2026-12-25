@@ -492,7 +492,7 @@ func TestUsageRequestContentAgy(t *testing.T) {
 	for _, w := range []struct {
 		agent    string
 		sessions bool
-	}{{"kimi", true}, {"antigravity", true}, {"droid", false}} {
+	}{{"kimi", true}, {"antigravity", true}, {"droid", true}, {"no-such-agent", false}} {
 		c = get(url.Values{"agent": {w.agent}, "session": {"s"}, "from": {ts(step)}, "to": {ts(step)}})
 		if c.Found || c.Why != "agent" || c.Sessions != w.sessions || !slices.Contains(c.Readers, "Antigravity CLI") || !slices.Contains(c.Readers, "Codex") {
 			t.Errorf("%s: %+v", w.agent, c)
