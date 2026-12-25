@@ -188,7 +188,7 @@
       <li><b>在 Lody 里确认</b>Lody 弹出本机供应商的确认框，确认之前什么都不会添加。之后在 Lody 里给各个 Agent 选 Magpie 供应商的模型。</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="lody-cli">复制</button><pre id="lody-cli">magpie lody add      # 打开 Lody 添加 magpie，在其中确认</pre></div>
-    <p>这一行不会显示“已添加”：Lody 没有公开的状态接口，magpie 也不会凭一次点击、生成的文件或 Lody 的私有数据去猜。需要时可以再点一次。</p>
+    <p>这一行不会显示「已添加」：Lody 没有公开的状态接口，magpie 也不会凭一次点击、生成的文件或 Lody 的私有数据去猜。需要时可以再点一次。</p>
     <h2 id="link"><a class="anchor" href="#link">链接里有什么</a></h2>
     <p>链接的 <code>data</code> 是一段 base64url 编码的 JSON，解开后是这样：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="lody-link">复制</button><pre id="lody-link">lody://provider/import?v=1&data=<base64url of:>
@@ -209,7 +209,7 @@
     <h2 id="local"><a class="anchor" href="#local">只接受本机地址</a></h2>
     <p>Lody 只接受本机回环地址上的 HTTP（127.0.0.1、localhost 或 ::1），Key 也只能是它公开的归属令牌，不接受局域网 Key 或供应商的凭证。所以网关不在本机回环地址上时（例如你把 magpie 的地址改成了局域网地址），magpie 不会打开 Lody，而是直接说明原因。</p>
     <h2 id="linux"><a class="anchor" href="#linux">Linux 上的 Lody</a></h2>
-    <p>macOS 和 Windows 上，Lody 的应用包和安装程序会自己注册 <code>lody://</code>，magpie 直接打开链接。Linux 上 Lody 的 AppImage 只为自己频道的协议注册默认程序，<code>lody://</code> 交给桌面数据库，而没跑 update-desktop-database 时没人建它，所以 xdg-open 和浏览器会拒绝这个链接（“failed to open uri”）。因此在 Linux 上，magpie 按 Lody 的桌面入口（<code>ai.lody.desktop</code>、Nightly 和 OSS 版的入口）里的命令直接用链接启动 Lody；已经在运行的 Lody 会接过链接，第二个实例随即退出。找不到 Lody 的入口时，再交给系统打开。</p>
+    <p>macOS 和 Windows 上，Lody 的应用包和安装程序会自己注册 <code>lody://</code>，magpie 直接打开链接。Linux 上 Lody 的 AppImage 只为自己频道的协议注册默认程序，<code>lody://</code> 交给桌面数据库，而没跑 update-desktop-database 时没人建它，所以 xdg-open 和浏览器会拒绝这个链接（「failed to open uri」）。因此在 Linux 上，magpie 按 Lody 的桌面入口（<code>ai.lody.desktop</code>、Nightly 和 OSS 版的入口）里的命令直接用链接启动 Lody；已经在运行的 Lody 会接过链接，第二个实例随即退出。找不到 Lody 的入口时，再交给系统打开。</p>
     <h2 id="usage"><a class="anchor" href="#usage">用量与 Key</a></h2>
     <p>链接里的 Key 是 Lody 专用的，所以它的请求在 magpie 的用量里单独记为 Lody，和其他 Agent 分开。</p>
 

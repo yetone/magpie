@@ -276,7 +276,7 @@ magpie opencode ollama/qwen3</pre></div>
 magpie provider set ollama context.qwen3=128k</pre></div>
     <ul>
       <li><b><code>num_ctx</code>。</b>有些客户端会在 Chat Completions 字段旁边带上 Ollama 的单次请求选项，比如 <code>{"num_ctx": …}</code>。magpie 转发任何请求前都会去掉它们：没有哪个 Chat Completions 接口会读它们，Ollama 自己的 <code>/v1</code> 也不读。模型实际用多大的窗口由 Ollama 决定，在 magpie 里填同一个数即可。</li>
-      <li><b>超长。</b>对话超出窗口时，Ollama 会回 “exceeded max context length”。magpie 用工具能理解的方式转告它，即 <code>context_length_exceeded</code> 或 Anthropic 的 “prompt is too long”，工具就会压缩后重试。</li>
+      <li><b>超长。</b>对话超出窗口时，Ollama 会回「exceeded max context length」。magpie 用工具能理解的方式转告它，即 <code>context_length_exceeded</code> 或 Anthropic 的「prompt is too long」，工具就会压缩后重试。</li>
     </ul>
 
     <h2 id="reasoning"><a class="anchor" href="#reasoning">推理</a></h2>
@@ -296,7 +296,7 @@ magpie model efforts ollama/qwen3 off</pre></div>
     <ul>
       <li><b>云端模型。</b>Ollama 的云端模型不管地址是什么，都会把请求转给厂商，所以这由你决定。给非本地的供应商（比如 Ollama Cloud）打开时，编辑页会提醒你。</li>
       <li><b>工具参数。</b>Ollama 自己格式的请求里，工具调用的参数和其他接口一样，按工具参数脱敏。</li>
-      <li><b>匿名统计。</b>magpie 的每日统计只有在 models.dev 认识某个 Ollama 模型时才写出它的名字，其他一律记为 “other”。见 <a href="/docs/zh/privacy">隐私</a>。</li>
+      <li><b>匿名统计。</b>magpie 的每日统计只有在 models.dev 认识某个 Ollama 模型时才写出它的名字，其他一律记为「other」。见 <a href="/docs/zh/privacy">隐私</a>。</li>
     </ul>
 
     <h2 id="cost"><a class="anchor" href="#cost">用量与费用</a></h2>
@@ -324,7 +324,7 @@ magpie provider fallback ollama-cloud ollama/qwen3</pre></div>
     <ul>
       <li><b>拉取的模型不在列表里。</b>列表来自服务本身。点 <span class="ui">获取模型</span> 或运行 <code>magpie provider refresh ollama</code>，再在供应商的模型列表里勾选它。名字要和 Ollama 列出的一致，标签也算在内。</li>
       <li><b>Ollama 没在运行。</b><code>magpie provider test ollama</code> 会通过每个接口发一个很小的请求，也可以指定模型；加上 <code>--as codex</code> 或 <code>--as claude-code</code> 就按那个工具的方式发。启动 Ollama，或检查 <span class="ui">服务器地址</span>。<code>fallback</code> 可以指定它挂掉时请求去哪。</li>
-      <li><b>“exceeded max context length”。</b>对话超出了模型加载时的长度。在供应商上设好真实的 <span class="ui">上下文窗口</span>，工具会在到达之前压缩。</li>
+      <li><b>「exceeded max context length」。</b>对话超出了模型加载时的长度。在供应商上设好真实的 <span class="ui">上下文窗口</span>，工具会在到达之前压缩。</li>
       <li><b>连不上另一台电脑。</b>检查 <span class="ui">服务器地址</span> 里的地址和端口；自签名证书的 HTTPS 要打开 <span class="ui">不校验它的证书</span>。</li>
     </ul>
 

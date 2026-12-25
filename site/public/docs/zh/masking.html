@@ -188,7 +188,7 @@
       <span class="lang">厂商收到</span>
       <pre>Deploy {{TERM_5hmsrhdc}} with OPENAI_API_KEY={{API_KEY_srhjgvja}}, then mail {{EMAIL_eh5um6mb}} or call {{PHONE_uf7iy2qq}}.</pre>
     </div>
-    <p>模型回复 <em>“我已在 .env 里把 OPENAI_API_KEY 设为 {{API_KEY_srhjgvja}}”</em> 时，Agent 读到的是真实的 key，流式文本和工具调用参数里都一样，所以它写进文件的也是真 key。模型把占位符稍微改了样子（花括号里加了空格、大小写变了）也照样能换回来。</p>
+    <p>模型回复 <em>「我已在 .env 里把 OPENAI_API_KEY 设为 {{API_KEY_srhjgvja}}」</em> 时，Agent 读到的是真实的 key，流式文本和工具调用参数里都一样，所以它写进文件的也是真 key。模型把占位符稍微改了样子（花括号里加了空格、大小写变了）也照样能换回来。</p>
 
     <h2 id="agent"><a class="anchor" href="#agent">Agent 怎么看占位符</a></h2>
     <p>占位符不是引用，没有什么地方去解析它：真实的值留在 magpie 的内存里，在回复里换回来。模型并不知道这一点。Agent 在工具结果里原本是 token 的地方读到 <code>{{SECRET_…}}</code>，可能把它当成自己工具链里的变量，转而去找填它的地方：钥匙串、数据库、环境变量。2026-10-26 就有一个用 DeepSeek 模型的 Agent 这样做了：它从配置文件里读到占位符形式的 token，说它们「以引用方式存放」，26 轮里大半都在找这个存储，而没有直接用手上已有的 token。</p>
@@ -224,7 +224,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
     <ul>
       <li><span class="ui">脱敏</span>（默认）：换成占位符发出。</li>
       <li><span class="ui">提醒</span>：原样发出，徽标用琥珀色计数。</li>
-      <li><span class="ui">拦截</span>：请求被拦下，返回 400：<em>“magpie held this request back: Settings › Privacy &amp; Security blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> 消息里不会出现原值。</li>
+      <li><span class="ui">拦截</span>：请求被拦下，返回 400：<em>「magpie held this request back: Settings › Privacy &amp; Security blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.」</em> 消息里不会出现原值。</li>
     </ul>
     <p>任务必须原样使用的值（团队邮箱、测试用的 key）加进 <span class="ui">从不脱敏</span>：只要整段匹配，就原样发出。</p>
 

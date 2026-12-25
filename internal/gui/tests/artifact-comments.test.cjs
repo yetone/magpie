@@ -822,7 +822,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   // The menu's button and the picked agent in every language.
-  const CHOOSE = { en: ["Choose an agent", "Send to Pi"], zh: ["选择 agent", "发给 Pi"], "zh-TW": ["選擇 agent", "傳給 Pi"], ja: ["agent を選ぶ", "Pi に送る"], de: ["Agent wählen", "An Pi senden"], ko: ["에이전트 선택", "Pi에 보내기"] };
+  const CHOOSE = { en: ["Choose an agent", "Send to Pi"], zh: ["选择 Agent", "发给 Pi"], "zh-TW": ["選擇 Agent", "傳給 Pi"], ja: ["agent を選ぶ", "Pi に送る"], de: ["Agent wählen", "An Pi senden"], ko: ["에이전트 선택", "Pi에 보내기"] };
   for (const [lang, [choose, toPi]] of Object.entries(CHOOSE)) {
     test(`the agent picker speaks ${lang} (${engine})`, async (t) => {
       const { site, page, frame, errors } = await open(t, engine, { lang, agent: PICKS, viewport: { width: 360, height: 640 } });

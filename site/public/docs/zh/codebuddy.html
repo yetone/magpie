@@ -181,7 +181,7 @@
   <article>
     <p class="eyebrow" id="overview">文档 · 指南</p>
     <h1>让 CodeBuddy 用任意模型</h1>
-    <p class="lede">CodeBuddy 是腾讯的 AI 编程工具：命令行的 CodeBuddy Code（<code>codebuddy</code>、<code>cbc</code>），以及 CodeBuddy IDE。国际版（codebuddy.ai）和国内版（codebuddy.cn）都接受“自定义模型”。magpie 把你在 magpie 里的模型写进它的自定义模型列表，于是 CodeBuddy 能用 DeepSeek、GLM、Kimi、Qwen、OpenAI 或 Anthropic Key，或 ChatGPT、Copilot 订阅，而这些模型不需要登录 CodeBuddy 账号。</p>
+    <p class="lede">CodeBuddy 是腾讯的 AI 编程工具：命令行的 CodeBuddy Code（<code>codebuddy</code>、<code>cbc</code>），以及 CodeBuddy IDE。国际版（codebuddy.ai）和国内版（codebuddy.cn）都接受「自定义模型」。magpie 把你在 magpie 里的模型写进它的自定义模型列表，于是 CodeBuddy 能用 DeepSeek、GLM、Kimi、Qwen、OpenAI 或 Anthropic Key，或 ChatGPT、Copilot 订阅，而这些模型不需要登录 CodeBuddy 账号。</p>
     <p>CodeBuddy Code 是一个 npm 包 <code>@tencent-ai/codebuddy-code</code>，国际版和国内版共用；国内版用 <code>CODEBUDDY_INTERNET_ENVIRONMENT=internal</code> 区分。两者都从 <code>~/.codebuddy/models.json</code>（优先 <code>WORKBUDDY_CONFIG_DIR</code>，其次 <code>CODEBUDDY_CONFIG_DIR</code>）读取自定义模型，CodeBuddy CN IDE 5.0.0 也读同一个文件。所以 magpie 里只有一行 CodeBuddy，CLI 和 IDE 都靠它。</p>
     <h2 id="on"><a class="anchor" href="#on">接入 CodeBuddy</a></h2>
     <ol class="steps">

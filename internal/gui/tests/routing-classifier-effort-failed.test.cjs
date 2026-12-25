@@ -37,10 +37,10 @@ const routeOf = () => ({
 const words = {
   en: { intent: "c/cls was asked which of “complex” turn 2 is, and said “complex” (",
     effort: "c/cls was to rate how hard turn 2 is, but couldn't — it answered" },
-  zh: { intent: "c/cls 判断第 2 轮属于 “complex” 中的「complex」（", effort: "c/cls 未能评估第 2 轮的难度（it answered" },
-  "zh-TW": { intent: "c/cls 判斷第 2 輪屬於 “complex” 中的「complex」（", effort: "c/cls 未能評估第 2 輪的難度（it answered" },
-  ja: { intent: "c/cls にターン 2 が “complex” のどれかを尋ねたところ、「complex」と答えました（", effort: "c/cls はターン 2 の難しさを評価するはずでしたが、できませんでした（it answered" },
-  de: { intent: "c/cls wurde gefragt, welche von “complex” Runde 2 ist, und sagte „complex“ (", effort: "c/cls sollte einschätzen, wie schwer Runde 2 ist, konnte es aber nicht – it answered" },
+  zh: { intent: "c/cls 判断第 2 轮属于「complex」中的「complex」（", effort: "c/cls 未能评估第 2 轮的难度（it answered" },
+  "zh-TW": { intent: "c/cls 判斷第 2 輪屬於「complex」中的「complex」（", effort: "c/cls 未能評估第 2 輪的難度（it answered" },
+  ja: { intent: "c/cls にターン 2 が「complex」のどれかを尋ねたところ、「complex」と答えました（", effort: "c/cls はターン 2 の難しさを評価するはずでしたが、できませんでした（it answered" },
+  de: { intent: "c/cls wurde gefragt, welche von „complex“ Runde 2 ist, und sagte „complex“ (", effort: "c/cls sollte einschätzen, wie schwer Runde 2 ist, konnte es aber nicht – it answered" },
 };
 
 function serve(lang, route) {

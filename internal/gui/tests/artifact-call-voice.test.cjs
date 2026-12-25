@@ -42,8 +42,8 @@ const SAID = {
 const SERVER = ["the voice model answered with an error (out_of_credit)", "the voice model ended the call; Magpie's Usage says why", "Magpie ended the call: something in it may not be sent"];
 const SERVED = {
   en: SERVER,
-  zh: ["语音模型返回了错误 (out_of_credit)", "语音模型结束了通话，原因见 Magpie 的用量", "Magpie 断开了语音：里面有不允许发出的内容"],
-  "zh-TW": ["語音模型傳回了錯誤 (out_of_credit)", "語音模型結束了通話，原因見 Magpie 的用量", "Magpie 中斷了語音：裡面有不允許送出的內容"],
+  zh: ["语音模型返回了错误 (out_of_credit)", "语音模型结束了通话，原因见 magpie 的用量", "magpie 断开了语音：里面有不允许发出的内容"],
+  "zh-TW": ["語音模型傳回了錯誤 (out_of_credit)", "語音模型結束了通話，原因見 magpie 的用量", "magpie 中斷了語音：裡面有不允許送出的內容"],
   ja: ["音声モデルがエラーを返しました (out_of_credit)", "音声モデルが通話を終えました。理由は Magpie の使用量にあります", "Magpie が音声を切りました：送信できない内容がありました"],
   de: ["Das Sprachmodell hat mit einem Fehler geantwortet (out_of_credit)", "Das Sprachmodell hat den Anruf beendet; den Grund zeigt Magpie unter Nutzung", "Magpie hat die Sprachverbindung beendet: etwas darin darf nicht gesendet werden"],
   ko: ["음성 모델이 오류로 답했어요 (out_of_credit)", "음성 모델이 통화를 끝냈어요. 이유는 Magpie의 사용량에 있어요", "Magpie가 음성을 끊었어요: 보낼 수 없는 내용이 있었어요"],

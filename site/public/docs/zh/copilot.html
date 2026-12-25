@@ -117,7 +117,7 @@
      "name": "为什么我的列表里少了某个 Copilot 模型？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "magpie 列出的是 Copilot 的 /models 给这个账号的模型：只有对话模型，不含任何模型选择器都不提供的，也不含这个账号无法开启的。被 Copilot 用“The requested model is not supported.”拒绝的模型会被隐藏 6 小时，之后再试，以防你的套餐已经变了。"
+      "text": "magpie 列出的是 Copilot 的 /models 给这个账号的模型：只有对话模型，不含任何模型选择器都不提供的，也不含这个账号无法开启的。被 Copilot 用「The requested model is not supported.」拒绝的模型会被隐藏 6 小时，之后再试，以防你的套餐已经变了。"
      }
     }
    ]
@@ -224,7 +224,7 @@ magpie accounts copilot                            # 每个账号及其用量</p
       <li><b>magpie 自己登录的。</b>你在 magpie 里用验证码登录的每个账号，令牌保存在 magpie 自己的 <code>logins.json</code> 里。</li>
     </ul>
     <p>编辑器和 CLI 的登录 magpie 只读不写。两者都有时，先用编辑器的 github.com 登录，再用 CLI 的，最后是编辑器的 GHE.com 登录。如果 GitHub 拒绝了编辑器的令牌，magpie 会改用 CLI 里同一个账号的登录，绝不会换成别人的账号。</p>
-    <div class="callout"><b>GHE.com 上的 GitHub Enterprise。</b>使用数据驻留的企业要在自己的 <code>&lt;name&gt;.ghe.com</code> 登录，所以添加账号时加上 <code>--host</code>（或者在登录面板里回答“账号在 GHE.com 上？”）。magpie 只接受 github.com 或 <code>&lt;name&gt;.ghe.com</code> 地址，GitHub 令牌不会被发到你随手填的其他主机。这类账号走企业自己的 <code>copilot-api.&lt;name&gt;.ghe.com</code>。同一个用户名在 github.com 和 GHE.com 上算两个账号：<code>you</code> 和 <code>you@acme.ghe.com</code>。</div>
+    <div class="callout"><b>GHE.com 上的 GitHub Enterprise。</b>使用数据驻留的企业要在自己的 <code>&lt;name&gt;.ghe.com</code> 登录，所以添加账号时加上 <code>--host</code>（或者在登录面板里回答「账号在 GHE.com 上？」）。magpie 只接受 github.com 或 <code>&lt;name&gt;.ghe.com</code> 地址，GitHub 令牌不会被发到你随手填的其他主机。这类账号走企业自己的 <code>copilot-api.&lt;name&gt;.ghe.com</code>。同一个用户名在 github.com 和 GHE.com 上算两个账号：<code>you</code> 和 <code>you@acme.ghe.com</code>。</div>
 
     <h2 id="models"><a class="anchor" href="#models">你的席位能用哪些模型</a></h2>
     <p>magpie 会为每个账号请求 Copilot 的 <code>/models</code>，列出返回的模型，所以列表跟着你的套餐走，而不是一张写死的表。模型名是 <code>copilot/</code> 加上 Copilot 自己的 ID，比如 <code>copilot/claude-opus-5.5</code>、<code>copilot/gpt-5.4</code>、<code>copilot/gpt-5.3-codex</code>。<code>magpie models</code> 会全部列出来。</p>
@@ -257,7 +257,7 @@ magpie opencode copilot/claude-opus-5.5</pre></div>
     <ul>
       <li><b>接口不对。</b>Copilot 回复说这个模型不在当前接口上时，magpie 会把请求改写成下一个接口的格式重发，并记住哪个能用。</li>
       <li><b>自己指定。</b><code>magpie model api copilot/&lt;model&gt; chat</code>（或 <code>responses</code>、<code>anthropic</code>）让这个模型只走该接口；<code>auto</code> 交还给 magpie 来选。</li>
-      <li><b>Gemini 的工具定义。</b>Copilot 的 Gemini 模型曾用 400 “invalid request body” 拒绝 Codex 的部分工具定义。magpie 会改写其中能确定安全改写的部分，让这些工具能用。</li>
+      <li><b>Gemini 的工具定义。</b>Copilot 的 Gemini 模型曾用 400「invalid request body」拒绝 Codex 的部分工具定义。magpie 会改写其中能确定安全改写的部分，让这些工具能用。</li>
     </ul>
 
     <h2 id="auto"><a class="anchor" href="#auto">Copilot Auto</a></h2>
@@ -270,7 +270,7 @@ magpie opencode copilot/claude-opus-5.5</pre></div>
     </ul>
 
     <h2 id="usage"><a class="anchor" href="#usage">高级请求、用量与费用</a></h2>
-    <p>每个 Copilot 账号都有一张卡片，按 GitHub 给出的数据显示三项额度：<span class="ui">高级请求</span>、<span class="ui">聊天请求</span> 和 <span class="ui">代码补全</span>，格式是“已用 / 额度”。<code>magpie accounts copilot</code> 输出的也是这些。</p>
+    <p>每个 Copilot 账号都有一张卡片，按 GitHub 给出的数据显示三项额度：<span class="ui">高级请求</span>、<span class="ui">聊天请求</span> 和 <span class="ui">代码补全</span>，格式是「已用 / 额度」。<code>magpie accounts copilot</code> 输出的也是这些。</p>
     <ul>
       <li><b>按月。</b>额度每月在 GitHub 给出的日期重置。</li>
       <li><b>不限量</b>的显示为 <span class="ui">无限</span>。GitHub 没给出数字的那一项不显示，绝不当成无限。</li>
@@ -318,7 +318,7 @@ magpie opencode copilot/claude-opus-5.5</pre></div>
     <h3>Copilot Business、Enterprise 和 GHE.com 能用吗？</h3>
     <p>能。magpie 从 GitHub 读出套餐：Free、Pro、Pro+、Max、Education、Business 或 Enterprise。GHE.com 上的企业用 <code>magpie accounts add copilot --host &lt;name&gt;.ghe.com</code> 登录。Business 或 Enterprise 席位的额度用完后会被暂停，magpie 会把这个账号当作已用完，直到额度重置。</p>
     <h3>为什么我的列表里少了某个 Copilot 模型？</h3>
-    <p>magpie 列出的是 Copilot 的 <code>/models</code> 给这个账号的模型：只有对话模型，不含任何模型选择器都不提供的，也不含这个账号无法开启的。被 Copilot 用“The requested model is not supported.”拒绝的模型会被隐藏 6 小时，之后再试，以防你的套餐已经变了。</p>
+    <p>magpie 列出的是 Copilot 的 <code>/models</code> 给这个账号的模型：只有对话模型，不含任何模型选择器都不提供的，也不含这个账号无法开启的。被 Copilot 用「The requested model is not supported.」拒绝的模型会被隐藏 6 小时，之后再试，以防你的套餐已经变了。</p>
 
     <p style="margin-top:48px"><b>按供应商：</b><a href="/docs/zh/deepseek">DeepSeek</a> · <a href="/docs/zh/kimi">Kimi 与 Kimi Code</a> · <a href="/docs/zh/glm">GLM 编程套餐</a> · <a href="/docs/zh/qwen">通义千问</a> · <a href="/docs/zh/minimax">MiniMax</a> · <a href="/docs/zh/anthropic">Anthropic</a> · <a href="/docs/zh/openai">OpenAI</a> · <a href="/docs/zh/gemini">Gemini</a> · <a href="/docs/zh/grok">Grok</a> · <a href="/docs/zh/mistral">Mistral</a> · <a href="/docs/zh/openrouter">OpenRouter</a> · <a href="/docs/zh/ollama">Ollama</a></p>
     <p>各个工具的指南：<a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>、<a href="/docs/zh/codex-models">Codex 接入其他模型</a>、<a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>、<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>、<a href="/docs/zh/copilot-cli">让 Copilot CLI 用任意模型</a>。遇到问题可以在 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 提问。</p>

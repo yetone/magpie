@@ -257,7 +257,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
 
     <h2 id="reasoning"><a class="anchor" href="#reasoning">推理</a></h2>
     <ul>
-      <li><b>必须推理的模型。</b>OpenRouter 上有些模型不允许关闭推理（“reasoning is mandatory for this endpoint and cannot be disabled”）。工具要求关闭时，magpie 会去掉这个设置再问一次，推理强度交给模型自己决定。Chat Completions 和 Messages 都是这样处理。</li>
+      <li><b>必须推理的模型。</b>OpenRouter 上有些模型不允许关闭推理（「reasoning is mandatory for this endpoint and cannot be disabled」）。工具要求关闭时，magpie 会去掉这个设置再问一次，推理强度交给模型自己决定。Chat Completions 和 Messages 都是这样处理。</li>
       <li><b>对话中途的推理强度。</b>Claude Code 会在对话里带上每一轮的推理强度。OpenRouter 的 Anthropic 接口在 DeepSeek、GLM 等模型上会拒绝它。magpie 会立刻去掉它再问一次，并且在 magpie 重启前不再把它发给 OpenRouter。</li>
       <li><b>之前的思考内容。</b>OpenRouter 的 Anthropic 接口会拒绝没有签名的思考块，所以 magpie 总会带上签名。在 Chat Completions 上，工具传回的 OpenRouter <code>reasoning</code> 或 <code>reasoning_details</code> 字段会被当作模型之前的思考来读。</li>
     </ul>
@@ -290,8 +290,8 @@ magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude
     <h2 id="trouble"><a class="anchor" href="#trouble">常见报错</a></h2>
     <ul>
       <li><b>模型列表里全是 <code>anthropic/</code> 开头的 id，或者拉不下来。</b>只填了 <code>https://openrouter.ai/api</code> 的供应商，拿到的是 OpenRouter 挂在 <code>anthropic/</code> 下的目录，那些 id 它并不提供。给它加上 Chat Completions 地址 <code>https://openrouter.ai/api/v1</code>，或者直接用 OpenRouter 预设，两个地址都有。</li>
-      <li><b>“Mid-conversation reasoning effort (configuration_update) is not supported”。</b>这是 OpenRouter 在 DeepSeek、GLM 等模型上拒绝 Claude Code 每轮推理强度时的报错。magpie 会立刻去掉推理强度再问一次，工具照样拿到回复，并且在 magpie 重启前不再把它发给 OpenRouter。</li>
-      <li><b>402，提示 “can only afford” 或 “fewer max_tokens”。</b>OpenRouter 拒绝的是这次请求的大小或进行中请求的预算，不是余额用完了。magpie 让这个 Key 暂停半小时后再试；和真正没余额的 Key 不同，它的暂停时间不会越拒越长。</li>
+      <li><b>「Mid-conversation reasoning effort (configuration_update) is not supported」。</b>这是 OpenRouter 在 DeepSeek、GLM 等模型上拒绝 Claude Code 每轮推理强度时的报错。magpie 会立刻去掉推理强度再问一次，工具照样拿到回复，并且在 magpie 重启前不再把它发给 OpenRouter。</li>
+      <li><b>402，提示「can only afford」或「fewer max_tokens」。</b>OpenRouter 拒绝的是这次请求的大小或进行中请求的预算，不是余额用完了。magpie 让这个 Key 暂停半小时后再试；和真正没余额的 Key 不同，它的暂停时间不会越拒越长。</li>
       <li><b>联网搜索会不会用到没选的模型？</b>不会。由 OpenRouter 回答 magpie 的联网搜索时，magpie 只用你选过的 OpenRouter 模型，因为 OpenRouter 可能因为地区拒绝别的模型。搜索时 magpie 会打开 OpenRouter 自己的 <code>web</code> 插件，它的任何模型都能用。</li>
       <li><b>检查 Key。</b><code>magpie provider test openrouter</code> 会向每个接口发一个很小的请求，或者发给你指定的每个模型。加上 <code>--as codex</code> 或 <code>--as claude-code</code>，就按那个工具的方式发送。</li>
     </ul>

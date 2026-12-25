@@ -256,7 +256,7 @@ magpie opencode anthropic/claude-sonnet-5-5</pre></div>
     <ul>
       <li><b>推理强度。</b>Claude 4.6 及以后的模型是自适应思考。转换后的请求，推理强度放在 <code>output_config.effort</code> 里，思考设为自适应并要求显示摘要（<code>display: summarized</code>），因为 Opus 4.7 及以后不要求就不返回思考文本。Opus 和 Sonnet 4.6 没有 xhigh，所以 xhigh 按 max 请求。</li>
       <li><b>思考预算。</b>更早的 Claude 模型用思考预算：low 4,096 token，medium 10,000，high 24,000，xhigh 和 max 32,000，并且会控制在请求的 <code>max_tokens</code> 之内。</li>
-      <li><b>发给新模型的预算。</b>带思考预算的请求发给 4.6 及以后的模型时（Claude Opus 5.5 会以 “requires adaptive thinking” 拒绝），会改成自适应思考，预算换成最接近的推理强度。</li>
+      <li><b>发给新模型的预算。</b>带思考预算的请求发给 4.6 及以后的模型时（Claude Opus 5.5 会以「requires adaptive thinking」拒绝），会改成自适应思考，预算换成最接近的推理强度。</li>
       <li><b>关闭推理。</b>Codex 或 Chat 客户端把推理强度设为 none 时，思考会被关掉，而不是降成一个很低的预算。每个模型关闭的方式不同：Sonnet 5.5 发 <code>between_tools</code>，高于 high 的强度按 high 请求；Opus 5.5 和 Fable 5 总是在思考，所以不发 thinking；Opus 5 和 Haiku 5.5 在 xhigh 或 max 时改按 high 请求；更早的 Claude 原样接受。Claude Code 关掉思考的请求也按同样的方式处理。</li>
     </ul>
 
@@ -284,13 +284,13 @@ magpie provider add anthropic &lt;key&gt; id=anthropic-ws2 name="Anthropic WS2" 
 
     <h2 id="trouble"><a class="anchor" href="#trouble">常见报错</a></h2>
     <ul>
-      <li><b>“requires adaptive thinking”。</b>给 4.6 及以后的模型发了思考预算。magpie 会改成自适应思考，用最接近的推理强度，见 <a href="#reasoning">推理</a>。</li>
+      <li><b>「requires adaptive thinking」。</b>给 4.6 及以后的模型发了思考预算。magpie 会改成自适应思考，用最接近的推理强度，见 <a href="#reasoning">推理</a>。</li>
       <li><b>关闭思考时报 400。</b>Sonnet 5.5、Opus 5.5 和 Fable 5 都拒绝 <code>disabled</code>，Opus 5 和 Haiku 5.5 在 xhigh 和 max 时拒绝。magpie 按每个模型接受的方式关闭思考。</li>
-      <li><b>“<code>temperature</code> is deprecated for this model”。</b>对拒绝 <code>temperature</code>、<code>top_p</code> 和 <code>top_k</code> 的模型，magpie 不发送这几项。</li>
-      <li><b>“<code>tool_use</code> ids were found without <code>tool_result</code> blocks”。</b>被中断的一轮留下了没有回应的调用。在 magpie 转换的请求里，这个调用会补上一个说明结果不可用的回应。</li>
-      <li><b>“Invalid <code>signature</code> in <code>thinking</code> block”。</b>这段对话之前在其他厂商的模型上跑过。magpie 会把其他厂商签名的、或没有签名的思考，从发给 Claude 的内容里去掉。</li>
+      <li><b>「<code>temperature</code> is deprecated for this model」。</b>对拒绝 <code>temperature</code>、<code>top_p</code> 和 <code>top_k</code> 的模型，magpie 不发送这几项。</li>
+      <li><b>「<code>tool_use</code> ids were found without <code>tool_result</code> blocks」。</b>被中断的一轮留下了没有回应的调用。在 magpie 转换的请求里，这个调用会补上一个说明结果不可用的回应。</li>
+      <li><b>「Invalid <code>signature</code> in <code>thinking</code> block」。</b>这段对话之前在其他厂商的模型上跑过。magpie 会把其他厂商签名的、或没有签名的思考，从发给 Claude 的内容里去掉。</li>
       <li><b>关于 <code>cache_control</code> 和 <code>ttl</code> 的 400。</b>上游不接受 magpie 给 Codex 加的一小时标记。magpie 会改用五分钟的标记重新请求，之后对这个供应商一直这样。</li>
-      <li><b>“this is an Anthropic API key, not a setup-token”。</b>这个 Key 被填进了 Claude 订阅的登录里。请把它添加成 Anthropic 供应商。</li>
+      <li><b>「this is an Anthropic API key, not a setup-token」。</b>这个 Key 被填进了 Claude 订阅的登录里。请把它添加成 Anthropic 供应商。</li>
       <li><b>检查 Key。</b><code>magpie provider test anthropic</code> 会向每个接口发一个很小的请求，或者发给你指定的每个模型。加上 <code>--as codex</code> 或 <code>--as claude-code</code>，就按那个工具的方式发送。</li>
     </ul>
 

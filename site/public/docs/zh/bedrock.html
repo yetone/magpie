@@ -208,7 +208,7 @@ magpie provider test bedrock-mantle</pre></div>
     <h2 id="claude-switch"><a class="anchor" href="#claude-switch">Claude Code 的 CLAUDE_CODE_USE_BEDROCK</a></h2>
     <p>Claude Code 打开 <code>CLAUDE_CODE_USE_BEDROCK</code>（或 <code>_VERTEX</code>、<code>_MANTLE</code> 等）时，会直接连那家云的端点，不经过 magpie。magpie 接管 Claude Code 时，会把它写入的设置里打开的这类开关拿掉并保存原值，退出接管时按原样放回（除非你之后又改过）。<code>AWS_*</code> 这类云自己的变量不会动。开关写在 magpie 不写的地方（托管设置、<code>~/.claude.json</code> 的 env 或登录 shell 的环境变量）时，Agent 页的检查会指出是哪个变量、在哪里。</p>
     <h2 id="notes"><a class="anchor" href="#notes">几点说明</a></h2>
-    <ul><li>Claude Code 发出 Bedrock 不认的 <code>anthropic-beta</code> 时，Bedrock 会回 400 “Unexpected value(s) … for the anthropic-beta header”。magpie 会立刻去掉这些 beta 重发，之后对这个供应商也不再发。</li><li>Key 只放在 <code>x-api-key</code> 里发给 Claude 的接口，这是 Bedrock 的要求。</li><li>已经有运行时或 Mantle 地址的自定义供应商，magpie 也会认出来，按同样的规则处理。</li></ul>
+    <ul><li>Claude Code 发出 Bedrock 不认的 <code>anthropic-beta</code> 时，Bedrock 会回 400「Unexpected value(s) … for the anthropic-beta header」。magpie 会立刻去掉这些 beta 重发，之后对这个供应商也不再发。</li><li>Key 只放在 <code>x-api-key</code> 里发给 Claude 的接口，这是 Bedrock 的要求。</li><li>已经有运行时或 Mantle 地址的自定义供应商，magpie 也会认出来，按同样的规则处理。</li></ul>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>magpie 接 Bedrock 需要 AWS Access Key 吗？</h3>

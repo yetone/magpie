@@ -647,7 +647,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
   const MORE = {
     en: ["Let “Issues” use github, the artifact “Bank”?", "It can read all resources of github.", "It can get all prompts of github."],
-    zh: ["允许“Issues”使用 github, Artifact“Bank”？", "它能读取 github 的所有资源。", "它能获取 github 的所有提示词。"],
+    zh: ["允许「Issues」使用 github, Artifact「Bank」？", "它能读取 github 的所有资源。", "它能获取 github 的所有提示词。"],
     "zh-TW": ["允許「Issues」使用 github, Artifact「Bank」？", "它能讀取 github 的所有資源。", "它能取得 github 的所有提示詞。"],
     ja: ["「Issues」に github, アーティファクト「Bank」 の使用を許可しますか？", "github のすべてのリソースを読み取れます。", "github のすべてのプロンプトを取得できます。"],
     de: ["„Issues“ github, das Artifact „Bank“ verwenden lassen?", "Die Seite kann alle Ressourcen von github lesen.", "Die Seite kann alle Prompts von github abrufen."],
@@ -670,7 +670,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   const WORDS = {
-    zh: ["允许“Issues”使用 github？", "它能以你的身份运行 list_issues, create_issue。", "允许"],
+    zh: ["允许「Issues」使用 github？", "它能以你的身份运行 list_issues, create_issue。", "允许"],
     "zh-TW": ["允許「Issues」使用 github？", "它能以你的身分執行 list_issues, create_issue。", "允許"],
     ja: ["「Issues」に github の使用を許可しますか？", "あなたとして list_issues, create_issue を実行できます。", "許可"],
     de: ["„Issues“ github verwenden lassen?", "Die Seite kann list_issues, create_issue in deinem Namen ausführen.", "Erlauben"],

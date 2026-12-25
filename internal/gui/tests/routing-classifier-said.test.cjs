@@ -35,14 +35,14 @@ const routeOf = (said) => ({
 const words = {
   en: { answered: "c/cls was asked which of “complex” turn 2 is, and answered “none of these”, which is no rule's intent (",
     none: "c/cls was asked which of “complex” turn 2 is, and said none (" },
-  zh: { answered: "c/cls 被问到第 2 轮属于 “complex” 中的哪一个，回答了「none of these」，但这不是任何规则的意图（",
-    none: "c/cls 判断第 2 轮不属于 “complex” 中的任何一个（" },
-  "zh-TW": { answered: "c/cls 被問到第 2 輪屬於 “complex” 中的哪一個，回答了「none of these」，但這不是任何規則的意圖（",
-    none: "c/cls 判斷第 2 輪不屬於 “complex” 中的任何一個（" },
-  ja: { answered: "c/cls にターン 2 が “complex” のどれかを尋ねたところ「none of these」と答えましたが、これはどのルールのインテントでもありません（",
-    none: "c/cls にターン 2 が “complex” のどれかを尋ねたところ、どれでもないと答えました（" },
-  de: { answered: "c/cls wurde gefragt, welche von “complex” Runde 2 ist, und antwortete „none of these“, was die Absicht keiner Regel ist (",
-    none: "c/cls wurde gefragt, welche von “complex” Runde 2 ist, und sagte: keine (" },
+  zh: { answered: "c/cls 被问到第 2 轮属于「complex」中的哪一个，回答了「none of these」，但这不是任何规则的意图（",
+    none: "c/cls 判断第 2 轮不属于「complex」中的任何一个（" },
+  "zh-TW": { answered: "c/cls 被問到第 2 輪屬於「complex」中的哪一個，回答了「none of these」，但這不是任何規則的意圖（",
+    none: "c/cls 判斷第 2 輪不屬於「complex」中的任何一個（" },
+  ja: { answered: "c/cls にターン 2 が「complex」のどれかを尋ねたところ「none of these」と答えましたが、これはどのルールのインテントでもありません（",
+    none: "c/cls にターン 2 が「complex」のどれかを尋ねたところ、どれでもないと答えました（" },
+  de: { answered: "c/cls wurde gefragt, welche von „complex“ Runde 2 ist, und antwortete „none of these“, was die Absicht keiner Regel ist (",
+    none: "c/cls wurde gefragt, welche von „complex“ Runde 2 ist, und sagte: keine (" },
 };
 
 function serve(lang, route) {

@@ -187,7 +187,7 @@
     <p>这个版本从 <code>CURSOR_LOCAL_AGENT_BASE_URL</code> 和 <code>CURSOR_LOCAL_AGENT_API_KEY</code> 读取端点。magpie 为你的用户设置这两个变量，指向网关的 <code>/v1</code> 和一个专用 Key：Mac 上通过 launchctl，Windows 上写入注册表的 Environment，Linux 上写入 environment.d。所以从 Dock 或开始菜单打开时，应用也能读到。magpie 不写 Cursor 的任何文件，因为普通 Cursor 也共用它们，而这两个变量只有这个版本会读。magpie 通过 <code>product.json</code> 在你的应用文件夹里找到它，Linux 上则在你下载的位置找到它的 AppImage。</p>
 
     <h2 id="versions"><a class="anchor" href="#versions">支持的版本</a></h2>
-    <p>3.34.23 会使用 magpie 的网关。从 3.35.4 起，这个版本的 Cursor 不再从上面两个变量读取端点；如果你的团队没有开通这项功能，Cursor 自己的服务器会在对话时返回 “Private inference is not enabled for this team”。这项检查由 Cursor 决定，magpie 不会介入。对这些版本，magpie 不设置这两个变量，之前设置过的也会清除；除非你自己的 <code>private-inference.toml</code> 指向 magpie 的网关，并用 <code>CURSOR_LOCAL_AGENT_API_KEY</code> 作为 Key。想留在 3.34.23，请在它的 <code>settings.json</code> 里设置 <code>"update.mode": "none"</code>，它就不会自动更新。Cursor 自己的下载链接只提供最新的 Private Inference 版本，下载页上的 3.34 是普通 Cursor。</p>
+    <p>3.34.23 会使用 magpie 的网关。从 3.35.4 起，这个版本的 Cursor 不再从上面两个变量读取端点；如果你的团队没有开通这项功能，Cursor 自己的服务器会在对话时返回「Private inference is not enabled for this team」。这项检查由 Cursor 决定，magpie 不会介入。对这些版本，magpie 不设置这两个变量，之前设置过的也会清除；除非你自己的 <code>private-inference.toml</code> 指向 magpie 的网关，并用 <code>CURSOR_LOCAL_AGENT_API_KEY</code> 作为 Key。想留在 3.34.23，请在它的 <code>settings.json</code> 里设置 <code>"update.mode": "none"</code>，它就不会自动更新。Cursor 自己的下载链接只提供最新的 Private Inference 版本，下载页上的 3.34 是普通 Cursor。</p>
 
     <h2 id="on"><a class="anchor" href="#on">接入</a></h2>
     <ol class="steps">

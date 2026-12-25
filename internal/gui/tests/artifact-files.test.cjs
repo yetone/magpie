@@ -338,7 +338,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   const WORDS = {
-    zh: ["允许“Plan”读取 proj 里的文件？", "允许"],
+    zh: ["允许「Plan」读取 proj 里的文件？", "允许"],
     "zh-TW": ["允許「Plan」讀取 proj 裡的檔案？", "允許"],
     ja: ["「Plan」に proj のファイルの読み取りを許可しますか？", "許可"],
     de: ["„Plan“ die Dateien in proj lesen lassen?", "Erlauben"],

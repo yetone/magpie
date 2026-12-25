@@ -101,7 +101,7 @@
      "name": "Codex 对话中途从 GPT 换到 Grok 为什么报错？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "xAI 读不了别家加密的推理内容，会回 “Could not decrypt the provided encrypted_content”。magpie 会去掉这些条目重新请求，并在这段对话后面都不再带上。"
+      "text": "xAI 读不了别家加密的推理内容，会回「Could not decrypt the provided encrypted_content」。magpie 会去掉这些条目重新请求，并在这段对话后面都不再带上。"
      }
     },
     {
@@ -233,7 +233,7 @@ magpie gemini model xai/grok-4.7
 magpie opencode xai/grok-4.7</pre></div>
     <ul>
       <li><b>Claude Code</b> 说 Anthropic Messages，xAI 在 <code>https://api.x.ai</code> 也提供这个接口，所以它的请求原样发过去，只做下面列出的修正。<a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>。</li>
-      <li><b>Codex</b> 说 OpenAI Responses，xAI 在 <code>https://api.x.ai/v1</code> 提供这个接口，所以它的请求也原样发过去。如果 xAI 拒绝 Codex 的自定义工具（“unknown variant <code>custom</code>”），magpie 之后会把这个模型的 Codex 请求转换后再发，并把这些工具当作普通函数提供。<a href="/docs/zh/codex-models">Codex 接入其他模型</a>。</li>
+      <li><b>Codex</b> 说 OpenAI Responses，xAI 在 <code>https://api.x.ai/v1</code> 提供这个接口，所以它的请求也原样发过去。如果 xAI 拒绝 Codex 的自定义工具（「unknown variant <code>custom</code>」），magpie 之后会把这个模型的 Codex 请求转换后再发，并把这些工具当作普通函数提供。<a href="/docs/zh/codex-models">Codex 接入其他模型</a>。</li>
       <li><b>Gemini CLI</b> 说 Google 的 Gemini 接口，xAI 不提供。magpie 把每个请求转成 Chat Completions，再把回复转回来，流式输出和工具调用都包括在内。<a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>。</li>
       <li><b>OpenCode</b> 说 Chat Completions，所以它的请求原样发给 xAI。<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>。</li>
     </ul>
@@ -242,11 +242,11 @@ magpie opencode xai/grok-4.7</pre></div>
     <h2 id="shaping"><a class="anchor" href="#shaping">magpie 替你修正的请求</a></h2>
     <p>工具发出的有些内容，xAI 的接口不接受。magpie 会在转发途中改好，原样转发的请求和转换过的请求都一样，工具不会再碰到这些报错：</p>
     <ul>
-      <li><b>工具的正则。</b>xAI 用另一种正则引擎读工具的 <code>pattern</code>，像 Claude Code 在 Windows 上的 <code>^[^\s[\]]+$</code> 就会报 “Schema validation failed: … is not a "regex"”。magpie 会把它转义，让 xAI 按 JavaScript 的方式理解。</li>
-      <li><b>工具参数的根。</b>参数以 <code>anyOf</code>、<code>oneOf</code> 或 <code>allOf</code> 开头的工具，比如 Codex 桌面版的自动化工具，从第一个请求起就被包成一个 object。不然 xAI 会回 “tool parameter root must be an object type”。</li>
-      <li><b>空字段。</b>工具 schema 里的 <code>"required": null</code>，以及 Codex 推理条目上的 <code>"content": null</code>，都会被去掉。不然 xAI 会回 “/required: null is not of type "array"” 或 “Could not decode the compaction blob”。</li>
-      <li><b>对话中途的系统消息。</b>Claude Code 在对话中间插入的系统消息，会并入最前面的系统提示。不然 xAI 会回 “Invalid request content: Invalid message role.”</li>
-      <li><b>没有工具的 tool_choice。</b>设了 <code>tool_choice</code> 却没带任何工具的请求，比如 Codex 压缩上下文时的总结请求，会去掉这个字段再发。不然 xAI 会回 “A tool_choice was set on the request but no tools were specified”。</li>
+      <li><b>工具的正则。</b>xAI 用另一种正则引擎读工具的 <code>pattern</code>，像 Claude Code 在 Windows 上的 <code>^[^\s[\]]+$</code> 就会报「Schema validation failed: … is not a "regex"」。magpie 会把它转义，让 xAI 按 JavaScript 的方式理解。</li>
+      <li><b>工具参数的根。</b>参数以 <code>anyOf</code>、<code>oneOf</code> 或 <code>allOf</code> 开头的工具，比如 Codex 桌面版的自动化工具，从第一个请求起就被包成一个 object。不然 xAI 会回「tool parameter root must be an object type」。</li>
+      <li><b>空字段。</b>工具 schema 里的 <code>"required": null</code>，以及 Codex 推理条目上的 <code>"content": null</code>，都会被去掉。不然 xAI 会回「/required: null is not of type "array"」或「Could not decode the compaction blob」。</li>
+      <li><b>对话中途的系统消息。</b>Claude Code 在对话中间插入的系统消息，会并入最前面的系统提示。不然 xAI 会回「Invalid request content: Invalid message role.」</li>
+      <li><b>没有工具的 tool_choice。</b>设了 <code>tool_choice</code> 却没带任何工具的请求，比如 Codex 压缩上下文时的总结请求，会去掉这个字段再发。不然 xAI 会回「A tool_choice was set on the request but no tools were specified」。</li>
       <li><b>Codex 追加的工具。</b>xAI 的 Responses 接口不认识 Codex 的 <code>additional_tools</code> 条目，magpie 会把其中的工具放进请求的 <code>tools</code> 里。</li>
       <li><b>整数。</b>Grok 在工具调用参数里写整数时会带小数部分，比如 <code>2500.0</code>，Codex 要求整数的字段不接受。magpie 会改写成 <code>2500</code>，流式回复里也一样。</li>
     </ul>
@@ -255,7 +255,7 @@ magpie opencode xai/grok-4.7</pre></div>
     <ul>
       <li><b>推理强度。</b>工具要求的推理强度，会按目录里列出的档位，换成这个模型最接近的一档。不知道档位的模型，按工具的原始要求发送。</li>
       <li><b>关闭推理。</b>需要 magpie 转换请求的工具（比如 Gemini CLI）关掉推理时，如果模型的档位里有 <code>none</code>，magpie 就请求 none。</li>
-      <li><b>对话中途换模型。</b>xAI 只认它自己加密的推理内容。Codex 的对话从 GPT 或另一个账号换到 Grok 时，xAI 会回 “Could not decrypt the provided encrypted_content”。magpie 会立刻去掉这些条目重新请求，并在这段对话后面的请求里都不再带上。</li>
+      <li><b>对话中途换模型。</b>xAI 只认它自己加密的推理内容。Codex 的对话从 GPT 或另一个账号换到 Grok 时，xAI 会回「Could not decrypt the provided encrypted_content」。magpie 会立刻去掉这些条目重新请求，并在这段对话后面的请求里都不再带上。</li>
     </ul>
 
     <h2 id="search"><a class="anchor" href="#search">联网搜索</a></h2>
@@ -278,7 +278,7 @@ magpie opencode xai/grok-4.7</pre></div>
     <ul>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
       <li><b>备用模型。</b><code>fallback</code> 指定 xAI 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由分组。</li>
-      <li><b>xAI 读不懂的请求。</b>xAI 回 422 “Failed to deserialize the JSON body … unknown item type” 时，请求会交给路由分组里的下一个成员，这个 Key 不会因此暂停。</li>
+      <li><b>xAI 读不懂的请求。</b>xAI 回 422「Failed to deserialize the JSON body … unknown item type」时，请求会交给路由分组里的下一个成员，这个 Key 不会因此暂停。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider spend-cap xai &lt;key&gt; 20 month
 magpie provider key-balance xai &lt;key&gt; 25
@@ -286,9 +286,9 @@ magpie provider fallback xai deepseek/deepseek-v4-pro</pre></div>
 
     <h2 id="trouble"><a class="anchor" href="#trouble">常见报错</a></h2>
     <ul>
-      <li><b>“maximum prompt length is …”。</b>对话超出了模型能接受的长度。magpie 会用工具看得懂的方式告诉它，也就是 <code>context_length_exceeded</code> 或 Anthropic 的 “prompt is too long”，工具就会压缩上下文再试。</li>
-      <li><b>“Could not decrypt the provided encrypted_content”。</b>Codex 在对话中途换到了 Grok，对话里还带着别家的推理内容。magpie 会去掉它重新请求，见<a href="#reasoning">推理</a>。</li>
-      <li><b>“unknown variant <code>custom</code>”。</b>xAI 拒绝了 Codex 的自定义工具。之后 magpie 会转换这个模型的 Codex 请求，这个报错只会出现一次。</li>
+      <li><b>「maximum prompt length is …」。</b>对话超出了模型能接受的长度。magpie 会用工具看得懂的方式告诉它，也就是 <code>context_length_exceeded</code> 或 Anthropic 的「prompt is too long」，工具就会压缩上下文再试。</li>
+      <li><b>「Could not decrypt the provided encrypted_content」。</b>Codex 在对话中途换到了 Grok，对话里还带着别家的推理内容。magpie 会去掉它重新请求，见<a href="#reasoning">推理</a>。</li>
+      <li><b>「unknown variant <code>custom</code>」。</b>xAI 拒绝了 Codex 的自定义工具。之后 magpie 会转换这个模型的 Codex 请求，这个报错只会出现一次。</li>
       <li><b>检查 Key。</b><code>magpie provider test xai</code> 会向每个接口发一个很小的请求，或者发给你指定的每个模型。加上 <code>--as codex</code> 或 <code>--as claude-code</code>，就按那个工具的方式发送。</li>
     </ul>
 
@@ -302,7 +302,7 @@ magpie provider fallback xai deepseek/deepseek-v4-pro</pre></div>
     <h3>用 Grok 能联网搜索吗？</h3>
     <p>能。Codex 的联网搜索由 xAI 在自己的 Responses 接口上完成。Claude Code、Gemini CLI 和 OpenCode 则由 magpie 给模型提供自己的搜索工具，由设置里指定的搜索服务回答，或者由 magpie 自己挑一个。</p>
     <h3>Codex 对话中途从 GPT 换到 Grok 为什么报错？</h3>
-    <p>xAI 读不了别家加密的推理内容，会回 “Could not decrypt the provided encrypted_content”。magpie 会去掉这些条目重新请求，并在这段对话后面都不再带上。</p>
+    <p>xAI 读不了别家加密的推理内容，会回「Could not decrypt the provided encrypted_content」。magpie 会去掉这些条目重新请求，并在这段对话后面都不再带上。</p>
     <h3>magpie 能显示 xAI 的余额吗？</h3>
     <p>不能。用量页会统计每次 Grok 调用的 token、缓存和费用，按 models.dev 的价格计价，但 magpie 不会从 xAI 读取余额。你可以用 <code>magpie provider key-balance</code> 自己填上余额，用量页会显示它减去 magpie 此后算出的费用。</p>
 

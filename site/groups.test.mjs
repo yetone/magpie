@@ -723,12 +723,12 @@ test("groups: rules with where conditions are shown as conditions, never Always,
 
   const zh = await (await page(req("GET", `/g/${got.id}`, { lang: "zh-CN" }), s.env)).text();
   assert.equal(zh.includes('data-k="always"'), false, "no rule without conditions should be marked always");
-  assert.ok(zh.includes('<li data-k="when" data-turn="消息匹配“^/review”" data-m="gpt-5.5"><i class="no">1</i><b>消息匹配“^/review”</b>'));
-  assert.ok(zh.includes('data-k="when" data-turn="带图片 · 系统提示词包含“title”"'));
+  assert.ok(zh.includes('<li data-k="when" data-turn="消息匹配「^/review」" data-m="gpt-5.5"><i class="no">1</i><b>消息匹配「^/review」</b>'));
+  assert.ok(zh.includes('data-k="when" data-turn="带图片 · 系统提示词包含「title」"'));
   // long regex is folded in the headline/data-turn and expanded in <small>, escaped
-  assert.equal(zh.includes(`data-turn="最后一条用户消息匹配“${longRe}`), false);
-  assert.ok(zh.includes(`最后一条用户消息匹配“${longRe.slice(0, 48)}…”`));
-  assert.ok(zh.includes("$&amp;&lt;tag&gt;”"));
+  assert.equal(zh.includes(`data-turn="最后一条用户消息匹配「${longRe}`), false);
+  assert.ok(zh.includes(`最后一条用户消息匹配「${longRe.slice(0, 48)}…」`));
+  assert.ok(zh.includes("$&amp;&lt;tag&gt;」"));
   assert.ok(zh.includes("&lt; 20,000 tokens"));
   assert.ok(zh.includes("推理开启"));
   assert.ok(zh.includes("不是 codex / claude"));

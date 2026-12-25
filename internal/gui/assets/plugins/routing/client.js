@@ -1836,7 +1836,7 @@ function routingPage(part) {
     // asked on System One, said beside its name; a chat model's is the
     // plain name it always was (#10832)
     const by = !c.by ? t("the classifier") : c.via === "systemone" ? t("{by} on System One", { by: c.by }) : c.by;
-    const kinds = (c.intents || []).map((x) => `“${x}”`).join(", ");
+    const kinds = (c.intents || []).map((x) => t("“{x}”", { x })).join(", ");
     // a group above picked the turn's reasoning, so this one's classifier
     // wasn't asked for it (#4358): the turn reasons at that pick
     const above = c.above ? t("{by} wasn't asked how hard turn {turn} is: the group above picked {level} reasoning for it.", { by, turn: r.rule.turn, level: c.above }) : "";

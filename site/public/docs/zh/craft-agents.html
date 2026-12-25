@@ -180,7 +180,7 @@
   <article>
     <p class="eyebrow" id="overview">文档 · 指南</p>
     <h1>让 Craft Agents 用任意模型</h1>
-    <p class="lede">Craft Agents（lukilabs/craft-agents-oss）是一个 Electron 应用，运行 Claude 和 Pi 会话。它的模型来自“连接”，自定义端点也是一种连接。magpie 加一个名为 magpie 的连接，并把它设为新会话的默认连接，于是 Craft Agents 能用你在 magpie 里的任何模型：DeepSeek、GLM、Kimi、Qwen、OpenAI 或 Anthropic Key，或 ChatGPT、Copilot 订阅。</p>
+    <p class="lede">Craft Agents（lukilabs/craft-agents-oss）是一个 Electron 应用，运行 Claude 和 Pi 会话。它的模型来自「连接」，自定义端点也是一种连接。magpie 加一个名为 magpie 的连接，并把它设为新会话的默认连接，于是 Craft Agents 能用你在 magpie 里的任何模型：DeepSeek、GLM、Kimi、Qwen、OpenAI 或 Anthropic Key，或 ChatGPT、Copilot 订阅。</p>
     <h2 id="on"><a class="anchor" href="#on">接入 Craft Agents</a></h2>
     <ol class="steps">
       <li><b>先打开一次 Craft Agents</b>Craft Agents 不会加载没有工作区的 config.json，所以 magpie 从不自己新建这个文件。第一次运行 Craft Agents 后它才会有。</li>
@@ -202,7 +202,7 @@
 "defaultLlmConnection": "magpie"</pre></div>
     <p>Craft Agents 会把不在 <code>models</code> 里的 <code>defaultModel</code> 改成列表里的第一个，所以 magpie 总把你选的模型放进列表。你在 Craft Agents 里给这个连接改的名字和其他字段，magpie 同步时会保留。</p>
     <h2 id="key"><a class="anchor" href="#key">不用填 Key</a></h2>
-    <p>Craft Agents 的 Key 不在 config.json 里，而是加密存在 <code>credentials.enc</code>，magpie 不会打开它。magpie 的连接用 <code>authType: none</code>，这正是 Craft Agents 自己为本机无 Key 端点（“Local Model”）保存的写法；它的 Pi 服务会发一个占位 Key，网关接受来自本机的这种请求。Craft Agents 的请求没有自己的 User-Agent，所以地址里的 <code>/agent/craft-agents</code> 告诉网关请求来自哪个 Agent。</p>
+    <p>Craft Agents 的 Key 不在 config.json 里，而是加密存在 <code>credentials.enc</code>，magpie 不会打开它。magpie 的连接用 <code>authType: none</code>，这正是 Craft Agents 自己为本机无 Key 端点（「Local Model」）保存的写法；它的 Pi 服务会发一个占位 Key，网关接受来自本机的这种请求。Craft Agents 的请求没有自己的 User-Agent，所以地址里的 <code>/agent/craft-agents</code> 告诉网关请求来自哪个 Agent。</p>
     <h2 id="sessions"><a class="anchor" href="#sessions">新会话和已开的会话</a></h2>
     <p>新会话从 <code>defaultLlmConnection</code> 指定的连接开始；工作区自己设了默认连接时，以工作区的为准。已经打开的会话一直用它开始时的连接，所以换到 magpie 后要开一个新会话。magpie 在 Craft Agents 运行时也会提示这一点。</p>
     <h2 id="own"><a class="anchor" href="#own">你自己的连接</a></h2>

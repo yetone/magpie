@@ -45,13 +45,13 @@ const words = {
   en: { edit: "Edit", save: "Save", add: "Add a model asked if this one fails", rm: "Remove mimo · OpenCode Go from the classifiers",
     tried: `c/mimo couldn't answer — ${err} — so d/haiku was asked.`, said: "d/haiku was asked which of “complex” turn 2 is, and said “complex” (" },
   zh: { edit: "编辑", save: "保存", add: "添加一个备用模型：前一个失败时询问它", rm: "从意图判断模型中移除 mimo · OpenCode Go",
-    tried: `c/mimo 没能回答（${err}），于是改问 d/haiku。`, said: "d/haiku 判断第 2 轮属于 “complex” 中的「complex」（" },
+    tried: `c/mimo 没能回答（${err}），于是改问 d/haiku。`, said: "d/haiku 判断第 2 轮属于「complex」中的「complex」（" },
   "zh-TW": { edit: "編輯", save: "儲存", add: "新增一個備用模型：前一個失敗時詢問它", rm: "從意圖判斷模型中移除 mimo · OpenCode Go",
-    tried: `c/mimo 沒能回答（${err}），於是改問 d/haiku。`, said: "d/haiku 判斷第 2 輪屬於 “complex” 中的「complex」（" },
+    tried: `c/mimo 沒能回答（${err}），於是改問 d/haiku。`, said: "d/haiku 判斷第 2 輪屬於「complex」中的「complex」（" },
   ja: { edit: "編集", save: "保存", add: "失敗したときに尋ねるモデルを追加", rm: "意図判定モデルから mimo · OpenCode Go を外す",
-    tried: `c/mimo は答えられなかったため（${err}）、d/haiku に尋ねました。`, said: "d/haiku にターン 2 が “complex” のどれかを尋ねたところ、「complex」と答えました（" },
+    tried: `c/mimo は答えられなかったため（${err}）、d/haiku に尋ねました。`, said: "d/haiku にターン 2 が「complex」のどれかを尋ねたところ、「complex」と答えました（" },
   de: { edit: "Bearbeiten", save: "Speichern", add: "Ein Modell hinzufügen, das gefragt wird, wenn dieses ausfällt", rm: "mimo · OpenCode Go aus den Klassifikatoren entfernen",
-    tried: `c/mimo konnte nicht antworten (${err}), also wurde d/haiku gefragt.`, said: "d/haiku wurde gefragt, welche von “complex” Runde 2 ist, und sagte „complex“ (" },
+    tried: `c/mimo konnte nicht antworten (${err}), also wurde d/haiku gefragt.`, said: "d/haiku wurde gefragt, welche von „complex“ Runde 2 ist, und sagte „complex“ (" },
 };
 
 function serve(lang, posts) {

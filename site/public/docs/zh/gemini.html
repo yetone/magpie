@@ -98,7 +98,7 @@
     },
     {
      "@type": "Question",
-     "name": "Gemini 为什么返回 429 并提示 “Please retry in 33s”？",
+     "name": "Gemini 为什么返回 429 并提示「Please retry in 33s」？",
      "acceptedAnswer": {
       "@type": "Answer",
       "text": "这是每分钟的限额，不是额度用完。magpie 把它当作限流，让 Key 短暂暂停。运行 magpie provider rpm google 10（换成你自己的限额），magpie 就会把请求压在这个速度以内。"
@@ -260,9 +260,9 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
 
     <h2 id="signatures"><a class="anchor" href="#signatures">思维签名与工具</a></h2>
     <ul>
-      <li><b>思维签名。</b>Gemini 3 会给每一步的第一个函数调用签名；签名丢了，下一个请求就会失败，报 400 “Function call is missing a thought_signature in functionCall parts”。工具本身不会保存签名，magpie 把它放进交给工具的调用 id 里（一个指向 magpie 目录中某个文件的简短引用），发往 Gemini 时再放回去。签名保留 90 天。</li>
+      <li><b>思维签名。</b>Gemini 3 会给每一步的第一个函数调用签名；签名丢了，下一个请求就会失败，报 400「Function call is missing a thought_signature in functionCall parts」。工具本身不会保存签名，magpie 把它放进交给工具的调用 id 里（一个指向 magpie 目录中某个文件的简短引用），发往 Gemini 时再放回去。签名保留 90 天。</li>
       <li><b>Gemini 没签名的调用。</b>对话前面其他模型发出的调用，或者 id 被工具截短的调用，会带上 Google 文档里写明的 <code>skip_thought_signature_validator</code> 发送，所以对话中途换成 Gemini 也没问题。</li>
-      <li><b>签名只回到原供应商。</b>签名只会发回给出它的那个供应商。在同时有 Vertex AI 和 Gemini API 的路由分组里，另一个供应商收到的是不带签名的历史调用，而不会报 “Corrupted thought signature”。</li>
+      <li><b>签名只回到原供应商。</b>签名只会发回给出它的那个供应商。在同时有 Vertex AI 和 Gemini API 的路由分组里，另一个供应商收到的是不带签名的历史调用，而不会报「Corrupted thought signature」。</li>
       <li><b>工具的 schema。</b>magpie 会给工具里没写类型的 schema 补上类型（Vertex AI 要求必须有），并去掉布尔型 schema 和 <code>x-</code> 开头的关键字，比如 MCP 的 <code>x-mcp-header</code>。不需要处理的工具原样发送。</li>
       <li><b>流的结尾。</b>Gemini 的 OpenAI 兼容接口会把整个函数调用放在一个 chunk 里，<code>finish_reason</code> 放在下一个。如果用量已经收到而这个结束原因丢了，magpie 会补上；连用量都没收到，就把回复报告为被截断，而不是当作完整的交出去。</li>
     </ul>
@@ -278,7 +278,7 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
     <h2 id="keys"><a class="anchor" href="#keys">多个 Key 与限流</a></h2>
     <p>一个 Google Gemini 供应商可以放多个 Key：在它下面点 <span class="ui">添加另一个密钥</span>，也可以一次粘贴好几个。请求先走第一个开着的 Key，它用完或被限流时由下一个接替。也可以把供应商的路由方式改成轮流、按权重或用完一个再换下一个。</p>
     <ul>
-      <li><b>每分钟限流的 429。</b>Gemini 因每分钟限额返回的 429 “You exceeded your current quota … Please retry in 33s”，magpie 视为限流而不是额度用完；Vertex AI 的 <code>requests_per_minute_per_project</code> 也一样。Key 先暂停一分钟，之后每次翻倍，最长到 <code>rest-cap</code>。</li>
+      <li><b>每分钟限流的 429。</b>Gemini 因每分钟限额返回的 429「You exceeded your current quota … Please retry in 33s」，magpie 视为限流而不是额度用完；Vertex AI 的 <code>requests_per_minute_per_project</code> 也一样。Key 先暂停一分钟，之后每次翻倍，最长到 <code>rest-cap</code>。</li>
       <li><b>控制速度。</b><code>rpm</code> 给每个 Key 限定每分钟的请求数：超出的请求排队等空位，最多等 2 分钟，再等不到就返回 429。</li>
       <li><b>额度用完。</b><code>quota-rest</code> 设定额度用完后 Key 暂停多久：默认 15 分钟，最长 8 天，也可以暂停到某个时刻。</li>
       <li><b>花费上限与备用模型。</b><code>spend-cap</code> 给 Key 设一个每天、每月或总计的美元上限；<code>fallback</code> 指定 Gemini 额度用完或挂掉时请求去哪。</li>
@@ -308,12 +308,12 @@ magpie claude google-vertex/gemini-3.1-pro-preview</pre></div>
 
     <h2 id="trouble"><a class="anchor" href="#trouble">常见报错</a></h2>
     <ul>
-      <li><b>“Thinking level MINIMAL is not supported for this model”。</b>这个模型没有 minimal 档位。magpie 会换成它最接近的档位再问一次，工具照样拿到回复，并在 magpie 重启前记住这个档位。只有在没有档位可换时，报错才会原样交给工具。</li>
-      <li><b>“Function call is missing a thought_signature in functionCall parts”。</b>某个 Gemini 3 调用丢了签名。经过 magpie 时，签名放在调用 id 里并会被放回去，没有签名的调用会带上 <code>skip_thought_signature_validator</code>。</li>
-      <li><b>“Corrupted thought signature”。</b>签名不完整，或者来自另一个供应商。magpie 只把签名发回给出它的供应商。</li>
-      <li><b>429，提示 “Please retry in 33s”。</b>这是每分钟的限额，不是额度用完。Key 会短暂暂停；用 <code>rpm</code> 可以让之后的请求保持在限额以内。</li>
-      <li><b>Vertex AI 报 schema “didn’t specify the schema type field”。</b>magpie 发给 Gemini 的每个工具 schema 都会补上类型，这个报错不应再传到工具那里。</li>
-      <li><b>Vertex AI 保存不了。</b>提示 “Google Vertex AI needs the id of your Google Cloud project” 时，加上 <code>project=</code>。凭据文件必须写完整路径。</li>
+      <li><b>「Thinking level MINIMAL is not supported for this model」。</b>这个模型没有 minimal 档位。magpie 会换成它最接近的档位再问一次，工具照样拿到回复，并在 magpie 重启前记住这个档位。只有在没有档位可换时，报错才会原样交给工具。</li>
+      <li><b>「Function call is missing a thought_signature in functionCall parts」。</b>某个 Gemini 3 调用丢了签名。经过 magpie 时，签名放在调用 id 里并会被放回去，没有签名的调用会带上 <code>skip_thought_signature_validator</code>。</li>
+      <li><b>「Corrupted thought signature」。</b>签名不完整，或者来自另一个供应商。magpie 只把签名发回给出它的供应商。</li>
+      <li><b>429，提示「Please retry in 33s」。</b>这是每分钟的限额，不是额度用完。Key 会短暂暂停；用 <code>rpm</code> 可以让之后的请求保持在限额以内。</li>
+      <li><b>Vertex AI 报 schema「didn’t specify the schema type field」。</b>magpie 发给 Gemini 的每个工具 schema 都会补上类型，这个报错不应再传到工具那里。</li>
+      <li><b>Vertex AI 保存不了。</b>提示「Google Vertex AI needs the id of your Google Cloud project」时，加上 <code>project=</code>。凭据文件必须写完整路径。</li>
       <li><b>检查 Key。</b><code>magpie provider test google</code> 会向每个接口发一个很小的请求，或者发给你指定的每个模型。加上 <code>--as codex</code> 或 <code>--as claude-code</code>，就按那个工具的方式发送。</li>
     </ul>
 
@@ -328,7 +328,7 @@ magpie claude google-vertex/gemini-3.1-pro-preview</pre></div>
     <p>不会。Gemini 3 会给函数调用签名，下一个请求缺了签名就会被拒。magpie 把每个签名放进交给工具的调用 id 里，发往 Gemini 时再放回去，所以工具循环能一直进行；其他模型发出的调用会按无签名发送。</p>
     <h3>Gemini CLI 和 OpenCode 能通过 magpie 用我的 Gemini Key 吗？</h3>
     <p>能。Gemini CLI 的请求按原样发给 Gemini API，Google 搜索也一样。OpenCode 说 Chat Completions，请求原样发给 Gemini 的 OpenAI 兼容接口。</p>
-    <h3>Gemini 为什么返回 429 并提示 “Please retry in 33s”？</h3>
+    <h3>Gemini 为什么返回 429 并提示「Please retry in 33s」？</h3>
     <p>这是每分钟的限额，不是额度用完。magpie 把它当作限流，让 Key 短暂暂停。运行 <code>magpie provider rpm google 10</code>（换成你自己的限额），magpie 就会把请求压在这个速度以内。</p>
     <h3>不用 API Key，能通过 Vertex AI 用 Gemini 吗？</h3>
     <p>能。用项目 id 添加 Google Vertex AI 预设，比如 <code>magpie provider add google-vertex project=my-project</code>。magpie 用 gcloud 的应用默认凭据或凭据文件签名，费用记在你的项目上。</p>

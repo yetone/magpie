@@ -75,7 +75,7 @@
   const lang = (document.documentElement.lang || "en").slice(0, 2);
   const L = {
     en: { search: "Search", ph: "Search the docs", none: "Nothing found for “{q}”", fail: "The search couldn't load. Check your connection and try again." },
-    zh: { search: "搜索", ph: "搜索文档", none: "没有找到与“{q}”相关的内容", fail: "搜索没能加载，请检查网络后重试。" },
+    zh: { search: "搜索", ph: "搜索文档", none: "没有找到与「{q}」相关的内容", fail: "搜索没能加载，请检查网络后重试。" },
     ja: { search: "検索", ph: "ドキュメントを検索", none: "「{q}」に一致する内容はありません", fail: "検索を読み込めませんでした。接続を確かめて、もう一度お試しください。" },
   }[lang] || null;
   const words = L || { search: "Search", ph: "Search the docs", none: "Nothing found for “{q}”", fail: "The search couldn't load." };

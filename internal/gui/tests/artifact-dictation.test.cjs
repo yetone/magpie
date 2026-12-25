@@ -364,7 +364,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   const WORDS = {
-    zh: ["允许“Dictate”听写？", "允许", "正在听", "停止"],
+    zh: ["允许「Dictate」听写？", "允许", "正在听", "停止"],
     "zh-TW": ["允許「Dictate」聽寫？", "允許", "正在聽", "停止"],
     ja: ["「Dictate」に音声入力を許可しますか？", "許可", "聞き取り中", "停止"],
     de: ["„Dictate“ Diktieren erlauben?", "Erlauben", "Hört zu", "Stoppen"],

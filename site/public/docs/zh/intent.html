@@ -150,8 +150,8 @@
     <p class="lede">按用户想做什么来选模型：写测试交给强模型，随口一问交给又快又便宜的模型。你用几个词描述每一类请求，每一轮开始时，由你指定的一个小模型判断这条消息属于哪一类。</p>
 
     <figure class="figure">
-      <img class="for-light" src="/img/intent-rules-zh-light.png" width="2060" height="1590" alt="路由组编辑页：三条规则，其中两条带意图（意图是“a quick question”、意图是“writing or fixing tests”），意图判断模型为 Groq 上的 llama-3.1-8b-instant">
-      <img class="for-dark" src="/img/intent-rules-zh-dark.png" width="2060" height="1590" alt="路由组编辑页：三条规则，其中两条带意图（意图是“a quick question”、意图是“writing or fixing tests”），意图判断模型为 Groq 上的 llama-3.1-8b-instant">
+      <img class="for-light" src="/img/intent-rules-zh-light.png" width="2060" height="1590" alt="路由组编辑页：三条规则，其中两条带意图（意图是「a quick question」、意图是「writing or fixing tests」），意图判断模型为 Groq 上的 llama-3.1-8b-instant">
+      <img class="for-dark" src="/img/intent-rules-zh-dark.png" width="2060" height="1590" alt="路由组编辑页：三条规则，其中两条带意图（意图是「a quick question」、意图是「writing or fixing tests」），意图判断模型为 Groq 上的 llama-3.1-8b-instant">
       <figcaption>Coder 分组：长对话交给 Kimi，简单提问交给 DeepSeek Flash，写测试交给 DeepSeek Pro；由 Groq 上的 Llama 3.1 8B 判断意图。</figcaption>
     </figure>
 
@@ -201,21 +201,21 @@ magpie group rule rm coder 2</pre>
     <div class="table-wrap"><table>
       <tr><th>#</th><th>条件</th><th>先发给</th></tr>
       <tr><td>1</td><td>≥ 128000 tokens</td><td>kimi/kimi-k2.5</td></tr>
-      <tr><td>2</td><td>意图是“a quick question”</td><td>deepseek/deepseek-v4-flash</td></tr>
-      <tr><td>3</td><td>意图是“writing or fixing tests”</td><td>deepseek/deepseek-v4-pro</td></tr>
+      <tr><td>2</td><td>意图是「a quick question」</td><td>deepseek/deepseek-v4-flash</td></tr>
+      <tr><td>3</td><td>意图是「writing or fixing tests」</td><td>deepseek/deepseek-v4-pro</td></tr>
     </table></div>
     <ul>
-      <li>2 万 tokens 的一轮：规则 1 不成立，两个意图都是候选，判断模型在“a quick question”和“writing or fixing tests”之间选。</li>
+      <li>2 万 tokens 的一轮：规则 1 不成立，两个意图都是候选，判断模型在「a quick question」和「writing or fixing tests」之间选。</li>
       <li>15 万 tokens 的一轮：规则 1 不带意图且成立，收集到这里就停止。不询问判断模型，这一轮直接发给 Kimi。</li>
       <li>判断模型回答 <code>0</code>（都不是）：没有规则命中，按分组的路由方式走（这里是「按顺序」，deepseek-v4-pro 排第一）。</li>
     </ul>
 
     <h3>在界面里看</h3>
-    <p>一个真实请求：分组里有两条带意图的规则（“a quick question or explanation, with no code to write or change”和“writing or fixing tests”），从 Claude Code 发出一条消息，要它给 cache.go 里的 LRU 缓存加单元测试，覆盖淘汰和并发读写。<span class="ui">路由</span>页实时显示它的去向。</p>
+    <p>一个真实请求：分组里有两条带意图的规则（「a quick question or explanation, with no code to write or change」和「writing or fixing tests」），从 Claude Code 发出一条消息，要它给 cache.go 里的 LRU 缓存加单元测试，覆盖淘汰和并发读写。<span class="ui">路由</span>页实时显示它的去向。</p>
     <figure class="figure">
-      <img class="for-light" src="/img/intent-routing-hit-zh-light.png" width="2080" height="1116" loading="lazy" alt="路由页：Claude Code 经 magpie 到 aihubmix/glm-5.3 并由它回答；记录里写着命中规则 2（意图是“writing or fixing tests”），deepseek-flash 用时 964 毫秒作出判断">
-      <img class="for-dark" src="/img/intent-routing-hit-zh-dark.png" width="2080" height="1116" loading="lazy" alt="路由页：Claude Code 经 magpie 到 aihubmix/glm-5.3 并由它回答；记录里写着命中规则 2（意图是“writing or fixing tests”），deepseek-flash 用时 964 毫秒作出判断">
-      <figcaption>判断模型 deepseek-flash 用 964 毫秒判断为“writing or fixing tests”，于是规则 2 把 glm-5.3 排到分组原本的第一个模型前面，5.6 秒完成回答。</figcaption>
+      <img class="for-light" src="/img/intent-routing-hit-zh-light.png" width="2080" height="1116" loading="lazy" alt="路由页：Claude Code 经 magpie 到 aihubmix/glm-5.3 并由它回答；记录里写着命中规则 2（意图是「writing or fixing tests」），deepseek-flash 用时 964 毫秒作出判断">
+      <img class="for-dark" src="/img/intent-routing-hit-zh-dark.png" width="2080" height="1116" loading="lazy" alt="路由页：Claude Code 经 magpie 到 aihubmix/glm-5.3 并由它回答；记录里写着命中规则 2（意图是「writing or fixing tests」），deepseek-flash 用时 964 毫秒作出判断">
+      <figcaption>判断模型 deepseek-flash 用 964 毫秒判断为「writing or fixing tests」，于是规则 2 把 glm-5.3 排到分组原本的第一个模型前面，5.6 秒完成回答。</figcaption>
     </figure>
 
     <h2 id="prompt"><a class="anchor" href="#prompt">意图判断模型看到什么</a></h2>
@@ -263,7 +263,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <tr><td>设定的超时时间内没有回答</td><td>算失败：意图都不命中，这一轮立即继续</td></tr>
       <tr><td>报错（额度用完、5xx、Key 无效）</td><td>先在设定的超时时间内尝试它所属供应商自己的故障转移，仍然失败则意图都不命中</td></tr>
       <tr><td>回答不是 0 到 n 之间的数字</td><td>这一轮意图都不命中。判断模型确实回答了，所以不冷却，下一轮照常询问</td></tr>
-      <tr><td>报错或超时</td><td>这个判断模型会冷却 30 秒：这段时间里的轮次不再等它，路由记录里会写 “not asked again for now”。之后第一次答对就解除</td></tr>
+      <tr><td>报错或超时</td><td>这个判断模型会冷却 30 秒：这段时间里的轮次不再等它，路由记录里会写「not asked again for now」。之后第一次答对就解除</td></tr>
       <tr><td>消息里没有文字</td><td>不询问，意图都不命中</td></tr>
     </table></div>
     <p>每种情况都会连同原因写进这一轮的路由记录。所以带意图的规则可能让这一轮去了你没想到的模型，但不会让它失败。</p>
@@ -284,16 +284,16 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <figure class="figure">
       <img class="for-light" src="/img/intent-trace-zh-light.png" width="2064" height="898" loading="lazy" alt="一次请求后的路由页：Claude Code 经 magpie 到 DeepSeek deepseek-v4-pro，记录里写着命中了规则 3 以及判断模型的回答">
       <img class="for-dark" src="/img/intent-trace-zh-dark.png" width="2064" height="898" loading="lazy" alt="一次请求后的路由页：Claude Code 经 magpie 到 DeepSeek deepseek-v4-pro，记录里写着命中了规则 3 以及判断模型的回答">
-      <figcaption>一条要求写测试的消息：判断模型 323 毫秒后说是“writing or fixing tests”，于是规则 3 把 deepseek-v4-pro 排到第一。</figcaption>
+      <figcaption>一条要求写测试的消息：判断模型 323 毫秒后说是「writing or fixing tests」，于是规则 3 把 deepseek-v4-pro 排到第一。</figcaption>
     </figure>
     <p>与意图相关的几种记录：</p>
     <div class="table-wrap"><table class="loose">
       <tr><th>记录里写的</th><th>含义</th></tr>
-      <tr><td>问 … 第 1 轮属于 “A”, “B” 中的哪一个，它说是“B”（用时 323 毫秒）。</td><td>询问了判断模型，候选是这几个，它选了 B</td></tr>
+      <tr><td>问 … 第 1 轮属于「A」, 「B」中的哪一个，它说是「B」（用时 323 毫秒）。</td><td>询问了判断模型，候选是这几个，它选了 B</td></tr>
       <tr><td>… 它说都不是（…）。</td><td>它回答了 0</td></tr>
       <tr><td>…（同一条消息之前已判断过）。</td><td>回答来自 10 分钟缓存，这次没有发出调用</td></tr>
       <tr><td>… 本应判断 … 但没能给出答案（<em>原因</em>），所以带意图的规则都不命中。</td><td>判断失败；原因是报错、超时、它的原始回答，或者它还在失败后的冷却期</td></tr>
-      <tr><td>第 N 轮开始，命中规则 R（意图是“B”），所以 M 排第一 …</td><td>生效的规则，以及被排到第一的模型</td></tr>
+      <tr><td>第 N 轮开始，命中规则 R（意图是「B」），所以 M 排第一 …</td><td>生效的规则，以及被排到第一的模型</td></tr>
       <tr><td>规则 R 命中，但 M 没有能接这次请求的账号或 Key，按组原本的顺序路由。</td><td>规则指定的模型没有能接这次请求的账号或 Key</td></tr>
       <tr><td>第 N 轮开始时命中规则 R（…），发给了 M；这一轮一直留在那里。</td><td>这一轮里的工具往返请求，沿用开始时的决定</td></tr>
       <tr><td>第 N 轮开始时没有命中规则，本轮不再判断。</td><td>这一轮里的工具往返请求，开始时没有命中规则</td></tr>
@@ -314,7 +314,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <li><b>类别之间要分得开。</b>两个意图有重叠（「提问」和「关于代码的提问」）时，小模型会在两者之间随机摇摆。要么合并，要么把区别写清楚。</li>
       <li><b>少而宽，胜过多而窄。</b>2 到 5 个意图对 8B 级别的模型很轻松。每个意图最多 200 个字符，但通常几个词就够了。</li>
       <li><b>顺序依然重要。</b>只有第一条命中的规则生效，所以必须优先的规则（例如长上下文规则）要放在带意图的规则上面。它成立时，连判断模型都不用问。</li>
-      <li><b>“都不是”也是有效回答。</b>不属于任何意图的轮次按分组平常的顺序走，所以把你的默认模型放在这个顺序的第一位。</li>
+      <li><b>「都不是」也是有效回答。</b>不属于任何意图的轮次按分组平常的顺序走，所以把你的默认模型放在这个顺序的第一位。</li>
       <li><b>中文英文都行。</b>意图和消息可以用判断模型能理解的任何语言书写。固定的提示词是英文的，小模型处理中英混合没有问题。</li>
       <li><b>怎么选判断模型。</b>选小而快、不带推理的模型：Groq 上的 Llama 3.1 8B、各家的 Flash-Lite / nano / mini 系列、Claude Haiku、DeepSeek 的非推理对话模型，或者本地模型。推理模型更慢；magpie 会要它最低的推理强度并留 2048 个 token，但慢的模型仍可能超过设定的超时时间。先观察几轮路由记录，判断不准时，先改意图的措辞，再考虑换模型。</li>
     </ul>
@@ -383,7 +383,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <h3>准确率怎么样？</h3>
     <p>取决于判断模型，也取决于你的意图之间区分得是否清楚。几个明显不同的类别，小模型能判断得很好；有重叠的类别，它有时会猜错。判断错或没判断出来，影响的只是由哪个模型回答，所以建议先写两三个宽泛的意图，看一天路由记录，再调整措辞。</p>
     <h3>用真实模型测过吗？</h3>
-    <p>测过。我们把 20 条真实的编程消息（中英文都有：简单提问、写测试/修测试、普通编码任务，还有 “Fix the bug in parseTokens and add a test for it” 这种混合的）发给一个带两条意图规则的分组。DeepSeek V4 Flash、GLM-5.3 Flash、MiMo v2.6 Flash 作为判断模型都是 20/20 全对，判断耗时中位数分别是 0.75 秒、1.3 秒、1.9 秒。某家中转上的 Gemini 3.8 Flash 即使用 <code>low</code> 推理强度也要 11 秒，每一轮都超时，于是都按没有意图规则的方式路由，路由记录每次都写明了原因。这也说明：判断模型选得不好，损失的只是路由效果，不会让这一轮失败。</p>
+    <p>测过。我们把 20 条真实的编程消息（中英文都有：简单提问、写测试/修测试、普通编码任务，还有「Fix the bug in parseTokens and add a test for it」这种混合的）发给一个带两条意图规则的分组。DeepSeek V4 Flash、GLM-5.3 Flash、MiMo v2.6 Flash 作为判断模型都是 20/20 全对，判断耗时中位数分别是 0.75 秒、1.3 秒、1.9 秒。某家中转上的 Gemini 3.8 Flash 即使用 <code>low</code> 推理强度也要 11 秒，每一轮都超时，于是都按没有意图规则的方式路由，路由记录每次都写明了原因。这也说明：判断模型选得不好，损失的只是路由效果，不会让这一轮失败。</p>
 
     <p style="margin-top:48px">有问题，或者有值得分享的配置？欢迎到 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 交流。路由组的基础用法见<a href="/docs/zh/start#routing">快速上手</a>。</p>
   </article>

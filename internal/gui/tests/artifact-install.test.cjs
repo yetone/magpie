@@ -247,7 +247,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   const words = {
-    zh: ["安装“Export”？", "它在自己的窗口里打开，总是最新版本。", "安装为应用"],
+    zh: ["安装「Export」？", "它在自己的窗口里打开，总是最新版本。", "安装为应用"],
     "zh-TW": ["安裝「Export」？", "它在自己的視窗裡開啟，永遠是最新版本。", "安裝為應用程式"],
     ja: ["「Export」をインストールしますか？", "専用のウインドウで、常に最新のバージョンで開きます。", "アプリとしてインストール"],
     de: ["„Export“ installieren?", "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Als App installieren"]

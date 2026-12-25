@@ -33,7 +33,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const langs = {
   en: { dir: "/docs/", q: "download source mirror", none: "Nothing found for “zzqqxx”", ph: "Search the docs" },
-  zh: { dir: "/docs/zh/", q: "下载源 镜像", none: "没有找到与“zzqqxx”相关的内容", ph: "搜索文档" },
+  zh: { dir: "/docs/zh/", q: "下载源 镜像", none: "没有找到与「zzqqxx」相关的内容", ph: "搜索文档" },
   ja: { dir: "/docs/ja/", q: "ダウンロード元 ミラー", none: "「zzqqxx」に一致する内容はありません", ph: "ドキュメントを検索" },
 };
 let fails = 0, runs = 0;

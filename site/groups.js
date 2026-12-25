@@ -653,7 +653,7 @@ const T = {
     when: "当", otherwise: "总是", tokens: "≥ {} tokens", images: "带图片", effort: "推理 ≥ {}", anyEffort: "任意推理", compact: "压缩对话时",
     tokensOp: "{op} {n} tokens", effortLte: "推理 ≤ {}", effortOn: "推理开启", effortOff: "推理关闭", effortIs: "推理是 {}", effortNot: "推理不是 {}",
     notAgent: "不是 {}", subagent: "子代理发出", notSubagent: "不是子代理发出", inFolders: "在 {} 中", notInFolders: "不在 {} 中",
-    textCond: { message: "消息{op}“{text}”", system: "系统提示词{op}“{text}”", last: "最后一条用户消息{op}“{text}”" },
+    textCond: { message: "消息{op}「{text}」", system: "系统提示词{op}「{text}」", last: "最后一条用户消息{op}「{text}」" },
     textOps: { contains: "包含", excludes: "不包含", starts: "开头是", matches: "匹配" },
     uses: "{} 人在用", likes: "{} 赞", text: "复制为文字", copy: "复制", copied: "已复制", report: "举报", like: "赞",
     fine: "magpie 会先列出要添加的内容，以及其中哪些模型你已经有了，再添加。",

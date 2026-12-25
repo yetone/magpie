@@ -255,7 +255,7 @@ magpie opencode openai/gpt-6.1-sol</pre></div>
     <ul>
       <li><b>提示缓存 Key。</b>转换后发给 OpenAI 的请求如果没有 <code>prompt_cache_key</code>，magpie 会补上一个：取工具指明的会话，没有就取第一条用户消息，再做哈希，所以它不透露工具的任何信息。Codex 自己发的会原样保留，你自己设置的优先。如果 OpenAI 因为这个字段回 400，magpie 去掉它重新请求。</li>
       <li><b>工具在加载的位置发送。</b>Claude Code 的工具搜索在对话中途加载的工具，会作为一个 <code>additional_tools</code> 条目放在加载的位置发给 OpenAI 的 Responses 接口，而不是加进工具列表，这样缓存的前缀保持不变。<code>additional-tools=off</code> 会把它和其他工具放在一起。</li>
-      <li><b>来自别处的加密推理。</b>OpenAI 只认它自己加密的推理（<code>encrypted_content</code>）。用另一个 Key、组织或账号加密的条目会被拒绝（“could not be verified”）；magpie 去掉这些条目重新请求，并在这段对话里记住。Codex 在 Claude 模型上跑过一轮后，会把 Claude 的思考放在推理条目里带着，这部分在请求到达 OpenAI 之前会被去掉。</li>
+      <li><b>来自别处的加密推理。</b>OpenAI 只认它自己加密的推理（<code>encrypted_content</code>）。用另一个 Key、组织或账号加密的条目会被拒绝（「could not be verified」）；magpie 去掉这些条目重新请求，并在这段对话里记住。Codex 在 Claude 模型上跑过一轮后，会把 Claude 的思考放在推理条目里带着，这部分在请求到达 OpenAI 之前会被去掉。</li>
       <li><b>之前的回复。</b>Responses 客户端可以只发这一轮的新输入，并指明它接着哪个回复（<code>previous_response_id</code>）。magpie 把给这类客户端的每个回复保存在内存里，按调用方的网关 Key 分开。OpenAI 自己也保存回复，所以当被指明的那个回复是同一个 Key 回答的，发给 OpenAI 的就只有它自己的 id 之后的新输入。走 HTTP 的 Codex 会说 <code>store</code> false，不会指明之前的回复。</li>
       <li><b>Codex 自己的压缩。</b>设成 <code>compaction=native</code> 后，Codex 的压缩请求按 Codex 发出的样子交给 OpenAI，加密的压缩条目再原样还给 Codex。只有加密它的那个 Key 能读，所以之后带着它的请求只发到那里。默认的 <code>compaction=magpie</code> 由 magpie 来总结。</li>
     </ul>
@@ -294,7 +294,7 @@ magpie provider fallback openai deepseek/deepseek-v4-pro</pre></div>
 
     <h2 id="trouble"><a class="anchor" href="#trouble">常见报错</a></h2>
     <ul>
-      <li><b>“The encrypted content for item rs_… could not be verified”。</b>对话里带着用另一个 Key、组织或账号加密的推理。magpie 会去掉这些条目重新请求，见 <a href="#shaping">magpie 为 OpenAI 做的事</a>。</li>
+      <li><b>「The encrypted content for item rs_… could not be verified」。</b>对话里带着用另一个 Key、组织或账号加密的推理。magpie 会去掉这些条目重新请求，见 <a href="#shaping">magpie 为 OpenAI 做的事</a>。</li>
       <li><b>只在 <code>/v1/responses</code> 上回答的模型。</b>magpie 会把它改到 Responses 并记住。<code>magpie model apis openai</code> 会列出每个模型走哪个接口。</li>
       <li><b>因 <code>prompt_cache_key</code> 回 400。</b>magpie 会去掉它补上的这个字段重新请求。</li>
       <li><b>检查 Key。</b><code>magpie provider test openai</code> 会向每个接口发一个很小的请求，或者发给你指定的每个模型。加上 <code>--as codex</code> 或 <code>--as claude-code</code>，就按那个工具的方式发送。</li>

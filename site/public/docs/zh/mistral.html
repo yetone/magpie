@@ -109,7 +109,7 @@
      "name": "magpie 能显示 Le Chat 套餐的 Vibe 额度吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。Le Chat 套餐（Pro、Student 或 Team）的 Vibe Key 会显示本月 Vibe 额度用了多少、按 Mistral 计费的币种计、什么时候重置，以及套餐名称。在控制台创建的 Studio Key 则显示组织的 API 额度，名为 “API · Month”。"
+      "text": "能。Le Chat 套餐（Pro、Student 或 Team）的 Vibe Key 会显示本月 Vibe 额度用了多少、按 Mistral 计费的币种计、什么时候重置，以及套餐名称。在控制台创建的 Studio Key 则显示组织的 API 额度，名为「API · Month」。"
      }
     }
    ]
@@ -211,7 +211,7 @@
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-add">复制</button><pre id="ex-add">magpie provider add mistral &lt;key&gt;
 magpie provider test mistral</pre></div>
     <p>magpie 里的模型 id 是 <code>供应商/模型</code>，所以 Mistral 的模型写作 <code>mistral/mistral-large-4</code>：前面是供应商，后面是 Mistral 自己的 id。Key 保存在 magpie 的设置里，magpie 不会从 shell 里读取它。</p>
-    <p>已经在 OpenCode 或 Alma 里配好了 Mistral？magpie 从这些应用导入时，会把它变成 Mistral 供应商。有的应用一个 Key 存一条（“Mistral #0001”“Mistral #0002”……），导入后会合并成一个 Mistral 供应商，里面放着同样多的 Key，在每个工具的模型选择器里只出现一次。</p>
+    <p>已经在 OpenCode 或 Alma 里配好了 Mistral？magpie 从这些应用导入时，会把它变成 Mistral 供应商。有的应用一个 Key 存一条（「Mistral #0001」「Mistral #0002」……），导入后会合并成一个 Mistral 供应商，里面放着同样多的 Key，在每个工具的模型选择器里只出现一次。</p>
 
     <h2 id="endpoints"><a class="anchor" href="#endpoints">接口地址</a></h2>
     <div class="table-wrap"><table>
@@ -241,7 +241,7 @@ magpie opencode mistral/mistral-large-4</pre></div>
     <h2 id="shaping"><a class="anchor" href="#shaping">magpie 替你修正的请求</a></h2>
     <p>Mistral 的接口对收到的内容很严格，推理模型的思考也用它自己的格式返回。magpie 在路上把两边都调整好，原样转发的请求和转换过的请求都一样：</p>
     <ul>
-      <li><b>分段的思考内容。</b>Mistral 把推理模型的思考放进 <code>content</code>，写成带类型的分段，思考和正文有时还挤在同一个 chunk 里，而 Chat 接口约定这里是字符串。OpenCode 收到第一个这样的 chunk 就报错（“Invalid … stream event”）。magpie 把思考移到 <code>reasoning_content</code>，正文改成普通字符串，流式和非流式回复都一样。</li>
+      <li><b>分段的思考内容。</b>Mistral 把推理模型的思考放进 <code>content</code>，写成带类型的分段，思考和正文有时还挤在同一个 chunk 里，而 Chat 接口约定这里是字符串。OpenCode 收到第一个这样的 chunk 就报错（「Invalid … stream event」）。magpie 把思考移到 <code>reasoning_content</code>，正文改成普通字符串，流式和非流式回复都一样。</li>
       <li><b>回传的思考。</b>OpenCode 会把上一轮的思考放在 <code>reasoning_content</code> 里传回去，Mistral 对此回 422 <code>extra_forbidden</code>。magpie 把它改成 Mistral 自己返回时用的思考片段，放在这一轮正文前面，思考就还留在上下文里。转换过的请求也这样处理，所以在 Mistral 上跑 DeepSeek 模型时，Codex 的工具调用循环能一直走下去。</li>
       <li><b>Mistral 不认识的字段。</b>OpenCode 的 <code>store</code> 和 Kimi Code 的思考开关都会换来 422 <code>extra_forbidden</code>。magpie 去掉 Mistral 点名的可选字段重新请求，成功之后就不再给它发这些字段。</li>
       <li><b>Ollama 参数。</b>有的工具把网关当成了 Ollama 服务器（比如 Hermes Agent），会在 Chat 字段旁边带上 Ollama 的 <code>options</code>（其中的 <code>num_ctx</code>）。magpie 会把它们去掉，Mistral 根本看不到。</li>
@@ -260,7 +260,7 @@ magpie opencode mistral/mistral-large-4</pre></div>
     <h2 id="cost"><a class="anchor" href="#cost">Vibe、费用与用量</a></h2>
     <ul>
       <li><b>Vibe 月度额度。</b>Le Chat 套餐（Pro、Student 或 Team）附带一个月的 Mistral Vibe。它的 Vibe Key 那一行会显示本月额度用了多少（按 Mistral 计费的币种）、什么时候重置，以及套餐名称。从 12 月 1 日起，Mistral 只把通过 Mistral 自己的 Vibe 发出的使用计入 Vibe 月度额度，所以这一行也会显示组织的 API 月度额度：magpie 直接用这个 Key 发出的请求计入它。想用 Vibe 月度额度，请在插件页安装 Mistral Vibe 插件，它通过 Vibe 本身来用你的套餐。</li>
-      <li><b>API 月度额度。</b>在控制台创建的 Studio Key 显示组织的 API 额度，名为 “API · Month”，和 Vibe 的额度分开。额度是整个组织的，所以同一个组织的每个 Key 显示的数字都一样。没有额度的 Key 不显示卡片。</li>
+      <li><b>API 月度额度。</b>在控制台创建的 Studio Key 显示组织的 API 额度，名为「API · Month」，和 Vibe 的额度分开。额度是整个组织的，所以同一个组织的每个 Key 显示的数字都一样。没有额度的 Key 不显示卡片。</li>
       <li><b>按量付费。</b>开了按量付费时，超出额度的部分照常计费而不会被停掉，所以用完当月额度也不会让这个 Key 的模型停用。</li>
       <li><b>缓存 token。</b>回复里报告了缓存命中的提示 token 时，<span class="ui">用量</span> 页会把它们和其余的提示分开统计。</li>
       <li><b>保住缓存。</b>有多个 Key 时，只要一段对话的缓存值得保留（1,024 个 token 以上），而且还热着（五分钟内读过），它就一直用同一个 Key。</li>
@@ -279,8 +279,8 @@ magpie provider fallback mistral deepseek/deepseek-v4-pro</pre></div>
 
     <h2 id="trouble"><a class="anchor" href="#trouble">常见报错</a></h2>
     <ul>
-      <li><b>422 <code>extra_forbidden</code>，“Extra inputs are not permitted”。</b>Mistral 拒绝了它不认识的字段。工具常发的那些 magpie 已经处理好了；遇到 Mistral 点名的可选字段，magpie 会去掉它重新请求，见 <a href="#shaping">magpie 替你修正的请求</a>。</li>
-      <li><b>OpenCode 里出现 “Invalid … stream event”。</b>这是 Mistral 分段返回的思考内容造成的。magpie 会把思考放进 <code>reasoning_content</code>、正文改成字符串再交给 OpenCode。</li>
+      <li><b>422 <code>extra_forbidden</code>，「Extra inputs are not permitted」。</b>Mistral 拒绝了它不认识的字段。工具常发的那些 magpie 已经处理好了；遇到 Mistral 点名的可选字段，magpie 会去掉它重新请求，见 <a href="#shaping">magpie 替你修正的请求</a>。</li>
+      <li><b>OpenCode 里出现「Invalid … stream event」。</b>这是 Mistral 分段返回的思考内容造成的。magpie 会把思考放进 <code>reasoning_content</code>、正文改成字符串再交给 OpenCode。</li>
       <li><b>没有 Vibe 卡片。</b>只有 Mistral 认定为 Vibe Key 或 Studio Key、并且额度大于零的 Key，magpie 才显示当月额度。</li>
       <li><b>检查 Key。</b><code>magpie provider test mistral</code> 会向每个接口发一个很小的请求，或者发给你指定的每个模型。加上 <code>--as codex</code> 或 <code>--as claude-code</code>，就按那个工具的方式发送。</li>
     </ul>
@@ -299,7 +299,7 @@ magpie provider fallback mistral deepseek/deepseek-v4-pro</pre></div>
     <h3>Mistral 为什么回 422 extra_forbidden？</h3>
     <p>Mistral 会拒绝它不认识的任何字段。magpie 会把上一轮的思考改成 Mistral 接受的思考片段，去掉部分工具附带的 Ollama 参数；遇到 Mistral 点名的可选字段（比如 OpenCode 的 <code>store</code>），就去掉它重新请求，之后也不再发送。</p>
     <h3>magpie 能显示 Le Chat 套餐的 Vibe 额度吗？</h3>
-    <p>能。Le Chat 套餐（Pro、Student 或 Team）的 Vibe Key 会显示本月 Vibe 额度用了多少、按 Mistral 计费的币种计、什么时候重置，以及套餐名称。在控制台创建的 Studio Key 则显示组织的 API 额度，名为 “API · Month”。</p>
+    <p>能。Le Chat 套餐（Pro、Student 或 Team）的 Vibe Key 会显示本月 Vibe 额度用了多少、按 Mistral 计费的币种计、什么时候重置，以及套餐名称。在控制台创建的 Studio Key 则显示组织的 API 额度，名为「API · Month」。</p>
 
     <p><b>按供应商：</b><a href="/docs/zh/deepseek">DeepSeek</a> · <a href="/docs/zh/kimi">Kimi 与 Kimi Code</a> · <a href="/docs/zh/glm">GLM 编程套餐</a> · <a href="/docs/zh/volcengine">火山方舟</a> · <a href="/docs/zh/tencent-cloud">腾讯云</a> · <a href="/docs/zh/baidu-qianfan">百度千帆</a> · <a href="/docs/zh/siliconflow">硅基流动</a> · <a href="/docs/zh/modelscope">魔搭</a> · <a href="/docs/zh/huaweicloud">华为云 MaaS</a> · <a href="/docs/zh/xiaomi-mimo">小米 MiMo</a> · <a href="/docs/zh/stepfun">阶跃星辰</a> · <a href="/docs/zh/longcat">LongCat</a> · <a href="/docs/zh/qwen">通义千问</a> · <a href="/docs/zh/minimax">MiniMax</a> · <a href="/docs/zh/anthropic">Anthropic</a> · <a href="/docs/zh/openai">OpenAI</a> · <a href="/docs/zh/gemini">Gemini</a> · <a href="/docs/zh/grok">Grok</a> · <a href="/docs/zh/openrouter">OpenRouter</a> · <a href="/docs/zh/copilot">GitHub Copilot</a> · <a href="/docs/zh/ollama">Ollama</a></p>
     <p style="margin-top:48px">各个工具的指南：<a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>、<a href="/docs/zh/codex-models">Codex 接入其他模型</a>、<a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>、<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>。遇到问题可以在 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 提问。</p>

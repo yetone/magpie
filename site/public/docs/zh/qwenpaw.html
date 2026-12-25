@@ -193,7 +193,7 @@ magpie qwenpaw#writer deepseek/deepseek-v4-flash  # 名为 writer 的 Agent
 magpie qwenpaw effort high                        # thinking_level</pre></div>
     <h2 id="files"><a class="anchor" href="#files">写了哪些文件</a></h2>
     <p>QwenPaw 的工作目录是 <code>QWENPAW_WORKING_DIR</code>；没设时如果有旧的 <code>~/.copaw</code> 就用它，否则是 <code>~/.qwenpaw</code>。它的密钥目录是 <code>QWENPAW_SECRET_DIR</code>（也可以写在工作目录的 <code>.env</code> 里），否则是 <code>&lt;工作目录&gt;.secret</code>，例如 <code>~/.qwenpaw.secret</code>。</p>
-    <p>magpie 写 <code>&lt;密钥目录&gt;/providers/custom/magpie.json</code>，格式和 QwenPaw 控制台里“添加供应商”保存的一样：OpenAI Chat Completions（<code>OpenAIChatModel</code>），指向网关的 <code>/v1</code>，带一个标明 QwenPaw 的 Key，<code>extra_models</code> 里是 magpie 的每个模型。然后把 Agent 的 <code>agent.json</code> 里的 <code>active_model</code> 设为 provider magpie 和你选的模型；推理强度写在 <code>thinking_level</code>（minimal、low、medium、high、xhigh、max，留空就是 inherit，用模型自己的）。</p>
+    <p>magpie 写 <code>&lt;密钥目录&gt;/providers/custom/magpie.json</code>，格式和 QwenPaw 控制台里「添加供应商」保存的一样：OpenAI Chat Completions（<code>OpenAIChatModel</code>），指向网关的 <code>/v1</code>，带一个标明 QwenPaw 的 Key，<code>extra_models</code> 里是 magpie 的每个模型。然后把 Agent 的 <code>agent.json</code> 里的 <code>active_model</code> 设为 provider magpie 和你选的模型；推理强度写在 <code>thinking_level</code>（minimal、low、medium、high、xhigh、max，留空就是 inherit，用模型自己的）。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="paw-json">复制</button><pre id="paw-json">// ~/.qwenpaw.secret/providers/custom/magpie.json
 {"id": "magpie", "name": "magpie", "base_url": "http://127.0.0.1:3425/v1",
  "api_key": "…", "chat_model": "OpenAIChatModel", "is_custom": true,
