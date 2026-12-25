@@ -5,7 +5,8 @@
 // Speed first by the listed order, as nothing times them, not "its answer
 // measures it"; Cheapest first and Free, then cheapest by the price of an
 // image, a second and the like, and by the listed order when the prices
-// aren't of one unit. A chat's lines are as before.
+// aren't of one unit. A Skydive session's accounts go by their plans. A
+// chat's lines are as before.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -44,6 +45,7 @@ const scenes = {
   freeCheapSoon: two("free-cheap", { ...image(.04), expires: ahead(5) }, text(5, 40), media),
   freeCheapUnknown: unknown(two("free-cheap", image(.04), image(.08), media), "free-cheap"),
   freeCheapUnits: two("free-cheap", image(.04), text(5, 40), media),
+  skydive: { skydive: true, order: [seat("codex", { kind: "account", agent: "codex", who: "me@example.com" }), seat("codex@b", { provider: "codex", kind: "account", agent: "codex", who: "b@example.com" })] },
 };
 
 function serve(lang, scene) {
@@ -121,6 +123,7 @@ const wants = {
   freeCheapTie: async (say) => say("Free, then cheapest: no free one has quota left; {model} costs least on {who} now — {price} — and of those that cost as much its quota is lost soonest, in {d}.", { who: A, model: "m-1", price: await say("{p} an image", { p: "$0.040" }), d: await h(say, 5) }),
   freeCheapSoon: async (say) => say("Free, then cheapest: no free one has quota left and the prices are in different units, so {who}, whose quota is lost soonest, in {d}, is next.", { who: A, d: await h(say, 5) }),
   freeCheapUnits: (say) => say("Free, then cheapest: no free one has quota left and the prices are in different units, so they keep the listed order: {who} first.", { who: A }),
+  skydive: (say) => say("{who} goes first: a Skydive session asks the accounts whose plan has Skydive first, Pro before Business and Enterprise, then by routing.", { who: "me@example.com" }),
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -134,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   // every language has the new lines, and they fit a narrow window
   for (const lang of ["zh", "zh-TW", "ja", "de", "ko"]) {
     test(`${engine} ${lang} 440px: the new lines are translated`, async (t) => {
-      for (const scene of ["usage", "fast", "cheapUnits", "freeCheapSoon", "freeCheapUnits"]) {
+      for (const scene of ["usage", "fast", "cheapUnits", "freeCheapSoon", "freeCheapUnits", "skydive"]) {
         const { page, errors, say, why } = await open(t, engine, lang, scene, 440);
         const want = (await wants[scene](say)).trim();
         assert.equal((await why()).trim(), want);

@@ -135,9 +135,12 @@ type Route struct {
 	// Media: an image, a video, an embedding, a rerank or a recording,
 	// weighed as those are (candidate.media): by the requests answered,
 	// not the tokens, and by no speed, as nothing times them
-	Media bool      `json:"media,omitempty"`
-	Left  []Weighed `json:"left,omitempty"`
-	Tries []Try     `json:"tries"`
+	Media bool `json:"media,omitempty"`
+	// Skydive: a session's offer, its accounts asked by their plans first
+	// (skydiveOrder), whatever routing Order's rows say
+	Skydive bool      `json:"skydive,omitempty"`
+	Left    []Weighed `json:"left,omitempty"`
+	Tries   []Try     `json:"tries"`
 	// Masked: what masking swapped in the request before it went, nil
 	// for nothing (noteMasked)
 	Masked *Masked `json:"masked,omitempty"`

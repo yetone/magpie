@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -330,6 +332,37 @@ func TestSkydivePlanFirst(t *testing.T) {
 		}
 		if got := skydiveAsks(1, seen); got != want {
 			t.Errorf("asked %s, want %s", got, want)
+		}
+	}
+}
+
+// A session's route holds every account that was on, in the order they are
+// asked and then those left resting, and says it is Skydive's: it held the
+// one asked, and the Routing page said no other was on.
+func TestSkydiveRouteHoldsEveryAccount(t *testing.T) {
+	skydivePlans(t, "plus", "team", "pro")
+	skydiveUp(t, nil)
+	skydiveOn(t)
+	s := New()
+	for _, want := range []string{"3 2 1", "2 1 3"} {
+		if want == "2 1 3" { // of the two resting, 2 is back sooner
+			skydiveRests("2@example.com")
+			skydiveRests("3@example.com")
+		}
+		r := httptest.NewRequest("POST", "/realtime/sd", strings.NewReader(skydiveAsk))
+		r.RemoteAddr = "127.0.0.1:50123"
+		s.Handler().ServeHTTP(httptest.NewRecorder(), r)
+		routes := s.Trace(context.Background(), 0, 0).Routes
+		tr := slices.MaxFunc(routes, func(a, b Route) int { return cmp.Compare(a.ID, b.ID) })
+		var who []string
+		for _, w := range tr.Order {
+			who = append(who, strings.TrimSuffix(w.Who, "@example.com"))
+		}
+		if got := strings.Join(who, " "); got != want || !tr.Skydive || tr.Media {
+			t.Errorf("order %s, want %s; Skydive %v, media %v", got, want, tr.Skydive, tr.Media)
+		}
+		if len(tr.Tries) != 1 || tr.Tries[0].ID != tr.Order[0].ID {
+			t.Errorf("tries %+v, want the first of the order", tr.Tries)
 		}
 	}
 }
