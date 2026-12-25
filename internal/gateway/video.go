@@ -1273,6 +1273,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if !unmaskedMembers(tries) {
 		var unmask func()
 		w, f.Prompt, unmask, hits, err = redactedPromptHits(r.Context(), w, f.Prompt)
+		keepURLs(w)
 		defer unmask()
 		// the fields passed on as they came are masked as the prompt is: a
 		// negative_prompt is the user's text all the same
@@ -1307,6 +1308,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if n > 0 && f.Prompt == prompt { // the prompt's mask wraps w already
 		var done func()
 		w, done = restoring(w)
+		keepURLs(w)
 		defer done()
 	}
 	ctx, cancel := drawWithin(withSide(r.Context(), side), videoTimeout)
@@ -1671,6 +1673,7 @@ func (s *Server) openAIVideo(ctx context.Context, p provider.Provider, vendorID,
 func (s *Server) videosGet(w http.ResponseWriter, r *http.Request) {
 	// A later poll can echo the prompt masked when the video was created.
 	w, done := restoring(w)
+	keepURLs(w)
 	defer done()
 	id := r.PathValue("id")
 	p, vendorID, started, err := videoMaker(id)

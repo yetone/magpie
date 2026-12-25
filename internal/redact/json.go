@@ -2310,11 +2310,11 @@ func typeOf(data []byte) string {
 }
 
 // RestoreJSON puts the values back in a response body.
-func RestoreJSON(body []byte) []byte { return restoreJSON(nil, body, nil, nil) }
+func RestoreJSON(body []byte) []byte { return restoreJSON(nil, body, false, nil, nil) }
 
 // restoreJSON is RestoreJSON, with g, put and unresolved as restore has
-// them.
-func restoreJSON(g *given, body []byte, put map[string]int, unresolved *int) []byte {
+// them, and each URL left without a value when urls is set (Writer.KeepURLs).
+func restoreJSON(g *given, body []byte, urls bool, put map[string]int, unresolved *int) []byte {
 	// an answer with no "{{" has no placeholder to count, so it is never
 	// walked for the count alone
 	if !heldIn(g, body) && !hasShapes(viewOf(body)) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
@@ -2322,6 +2322,9 @@ func restoreJSON(g *given, body []byte, put map[string]int, unresolved *int) []b
 	}
 	typ := typeOf(body)
 	out, ok := walk(body, func(path, key, s string) string {
+		if urls && urlValue(key, s) {
+			return valueless(g, s)
+		}
 		return restore(g, s, asJSON(key, typ), put, unresolved)
 	})
 	if !ok {

@@ -295,6 +295,16 @@ func restoring(w http.ResponseWriter) (http.ResponseWriter, func()) {
 	return w, func() {}
 }
 
+// keepURLs leaves the URLs in the answer w restores without the values
+// masked before (redact.Writer.KeepURLs): for an answer of images or
+// videos, whose URLs are the vendor's own and are opened by whoever reads
+// it, magpie's generate_image too.
+func keepURLs(w http.ResponseWriter) {
+	if k, ok := w.(interface{ KeepURLs() }); ok {
+		k.KeepURLs()
+	}
+}
+
 // maskedAsKey holds, on a request masked here or by the magpie that
 // passed it on, what it was masked by (ownMaskedAs).
 type maskedAsKey struct{}

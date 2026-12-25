@@ -63,9 +63,7 @@ func (s *Server) codexDrawsWhereSet(w http.ResponseWriter, r *http.Request, rest
 	if nativeKeyed(p) && !nativeHeld(access.Caller(r.Context())) {
 		if raw, ok := codexImagesNativePath(p, rest); ok {
 			if !strings.EqualFold(topGet(body, "response_format").String(), "url") {
-				reply := &codexImageReply{w: w}
-				defer reply.finish(p.Via(provider.WithModel(r.Context(), p.ID, model)), p)
-				w = reply
+				r = r.WithContext(context.WithValue(r.Context(), nativeAnswerKey{}, codexImageAnswer(r, p, model)))
 			}
 			at := NativePath + p.ID + "/" + raw
 			set := func(r2 *http.Request) {
@@ -95,80 +93,47 @@ func (s *Server) codexDrawsWhereSet(w http.ResponseWriter, r *http.Request, rest
 	return true
 }
 
-// codexImageReply is the reply writer of Codex's image call sent to a
-// provider's own API as it came. Codex names no response_format and reads
-// b64_json alone, so an image answered by URL was a failed drawing to it
-// ("missing field `b64_json`"): it is fetched and answered as the image
-// itself, as magpie's images API does for Codex (inlineImages). An answer
-// is held until all of it has come (finish), one that holds the image
-// already only until that is seen; a refusal goes on as it comes.
-type codexImageReply struct {
-	w      http.ResponseWriter
-	code   int
-	held   *bytes.Buffer
-	looked bool
-}
-
 // answeredB64 is an images answer that holds the image itself.
 var answeredB64 = lazyre.New(`"b64_json"\s*:\s*"[^"]`)
 
-func (c *codexImageReply) Header() http.Header { return c.w.Header() }
-
-func (c *codexImageReply) WriteHeader(code int) {
-	if c.code != 0 {
-		return
-	}
-	c.code = code
-	if h := c.w.Header(); code == http.StatusOK && h.Get("Content-Encoding") == "" && !strings.HasPrefix(h.Get("Content-Type"), "text/event-stream") {
-		c.held = &bytes.Buffer{}
-		return
-	}
-	c.w.WriteHeader(code)
-}
-
-func (c *codexImageReply) Write(b []byte) (int, error) {
-	if c.code == 0 {
-		c.WriteHeader(http.StatusOK)
-	}
-	if c.held == nil {
-		return c.w.Write(b)
-	}
-	c.held.Write(b)
-	if n := c.held.Len(); !c.looked && n > 64<<10 || n > 256<<20 {
-		c.looked = true
-		if n > 256<<20 || answeredB64.Match(c.held.Bytes()) {
-			return len(b), c.release(c.held.Bytes())
+// codexImageAnswer is what the answer to Codex's image call r goes through
+// where the call went to p's own API as it came. Codex names no
+// response_format and reads b64_json alone, so an image answered by URL
+// was a failed drawing to it ("missing field `b64_json`"): it is fetched
+// and answered as the image itself, as magpie's images API does for Codex
+// (inlineImages). An answer is held until all of it has come, one that
+// holds the image already only until that is seen; a refusal goes on as it
+// comes.
+//
+// It reads the answer as p wrote it (nativeAnswerKey), never as Codex gets
+// it: there the values masked in the prompt are put back, and a URL p had
+// written one's placeholder into was asked for with the value itself.
+func codexImageAnswer(r *http.Request, p provider.Provider, model string) func(*http.Response) {
+	return func(res *http.Response) {
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Encoding") != "" && !res.Uncompressed || strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+			return
 		}
+		from := res.Body
+		var held bytes.Buffer
+		more := func(n int64) bool { // whether there is still more after n
+			got, _ := io.CopyN(&held, from, n)
+			return got == n
+		}
+		rest := more(64 << 10)
+		if rest && !answeredB64.Match(held.Bytes()) {
+			rest = more(256<<20 - int64(held.Len()))
+		}
+		if !rest {
+			if in, ok := inlineImages(p.Via(provider.WithModel(r.Context(), p.ID, model)), p, held.Bytes()); ok {
+				held = *bytes.NewBuffer(in)
+				res.Header.Del("Content-Length")
+			}
+		}
+		res.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(&held, from), from}
 	}
-	return len(b), nil
-}
-
-// Flush flushes an answer that goes on, never one held.
-func (c *codexImageReply) Flush() {
-	if c.code != 0 && c.held == nil {
-		http.NewResponseController(c.w).Flush()
-	}
-}
-
-func (c *codexImageReply) release(b []byte) error {
-	c.held = nil
-	c.w.WriteHeader(c.code)
-	_, err := c.w.Write(b)
-	return err
-}
-
-// finish answers what was held, its images fetched with ctx, the
-// provider's own way out (Via).
-func (c *codexImageReply) finish(ctx context.Context, p provider.Provider) {
-	if c.held == nil {
-		return
-	}
-	b := c.held.Bytes()
-	if in, ok := inlineImages(ctx, p, b); ok {
-		b = in
-		c.w.Header().Del("Content-Length")
-	}
-	c.release(b)
 }
 
 // inlineImages is an images API's answer with each image p gave by URL

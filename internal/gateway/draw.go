@@ -956,6 +956,7 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 		if !unmaskedMembers(tries) {
 			var unmask func()
 			w, d.Prompt, unmask, hits, err = redactedPromptHits(r.Context(), w, d.Prompt)
+			keepURLs(w)
 			defer unmask()
 			// the fields passed on as they came are masked as the prompt is,
 			// as a video's are
