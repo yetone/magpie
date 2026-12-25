@@ -53,6 +53,19 @@ type LibEntry struct {
 	Description string `json:"description,omitempty"`
 }
 
+// The two three.js: a page keeps the one it was made with, since what r188
+// draws isn't all what r170 drew. A page made before r188 came names
+// three.js, in a tag or by the import map stored in it, so that address stays
+// r170; a new page names three-188.js.
+const (
+	three170 = "three.js"
+	three188 = "three-188.js"
+)
+
+// newImportMap is the import map a new page takes; importmap.json is asked
+// for by older pages too, and gives them r170.
+const newImportMap = "importmap-three-188.json"
+
 var bundledLibMeta = map[string]struct{ version, global, desc string }{
 	"chart.js":            {"4.5.0", "Chart / MagpieChart", "Full Chart.js 4.5.0 UMD (bar, line, pie, doughnut, radar, polarArea, scatter, bubble)"},
 	"d3.js":               {"7.9.0", "d3", "Full D3 7.9.0 data visualization library (scales, shapes, layouts, transitions, SVG)"},
@@ -71,7 +84,8 @@ var bundledLibMeta = map[string]struct{ version, global, desc string }{
 	"react-dom.js":        {"18.3.1", "ReactDOM", "ReactDOM 18.3.1 production UMD (createRoot / render)"},
 	"recharts.js":         {"2.15.1", "Recharts", "Full Recharts 2.15.1 React declarative charts UMD (with bundled PropTypes 15.8.1)"},
 	"tailwind.js":         {"1.0.8", "twind", "Twind 1.0.8 live Tailwind CSS v3 utility compiler (zero CDN)"},
-	"three.js":            {"0.170.0", "THREE", "Full Three.js r170 WebGL 3D graphics engine"},
+	three170:              {"0.170.0", "THREE", "Full Three.js r170 WebGL 3D graphics engine, for the pages made with it"},
+	three188:              {"0.188.0", "THREE", "Full Three.js r188 WebGL 3D graphics engine"},
 	"fonts.css":           {"1.0", "", "Offline @font-face declarations for Inter, DM Sans, and Space Grotesk"},
 	"inter.woff2":         {"4.0", "", "Inter variable webfont (SIL OFL 1.1)"},
 	"dm-sans.woff2":       {"4.0", "", "DM Sans variable webfont (SIL OFL 1.1)"},
@@ -207,6 +221,10 @@ func LibManifest(prefix string, mine bool) []LibEntry {
 			Description: prev.Description,
 		}
 	}
+	if own, e := byName[three170], byName[three188]; own.Source == "local" && e.Source != "local" {
+		e.Source, e.Size = own.Source, own.Size // as ReadLib serves it
+		byName[three188] = e
+	}
 	out := make([]LibEntry, 0, len(byName))
 	for _, e := range byName {
 		out = append(out, e)
@@ -228,19 +246,28 @@ func ReadLib(name, prefix string, mine bool) (data []byte, contentType string, b
 		return b, "application/json; charset=utf-8", false, merr
 	}
 	if clean == "importmap.json" {
+		return []byte(importMapJSON(prefix, three170)), "application/json; charset=utf-8", true, nil
+	}
+	if clean == newImportMap {
 		return []byte(ImportMapJSON(prefix)), "application/json; charset=utf-8", true, nil
 	}
 	if esmBytes, ok := readVirtualESMLib(clean); ok {
 		return esmBytes, "text/javascript; charset=utf-8", true, nil
 	}
 	// Check local user overrides in ~/.magpie/artifacts/_libs/<name> first.
-	localPath := filepath.Join(Dir(), "_libs", clean)
-	if fi, serr := os.Stat(localPath); serr == nil && fi.Mode().IsRegular() && fi.Size() <= MaxPage {
-		b, rerr := os.ReadFile(localPath)
-		if rerr != nil {
-			return nil, "", false, rerr
+	own := []string{clean}
+	if clean == three188 {
+		own = append(own, three170) // the user's three.js is for new pages too
+	}
+	for _, name := range own {
+		localPath := filepath.Join(Dir(), "_libs", name)
+		if fi, serr := os.Stat(localPath); serr == nil && fi.Mode().IsRegular() && fi.Size() <= MaxPage {
+			b, rerr := os.ReadFile(localPath)
+			if rerr != nil {
+				return nil, "", false, rerr
+			}
+			return b, libContentType(clean), false, nil
 		}
-		return b, libContentType(clean), false, nil
 	}
 	// Fall back to embedded bundled library or font.
 	b, rerr := readBundledLibBytes(clean)
@@ -283,7 +310,8 @@ var offlineESMLibs = []esmLibSpec{
 	{esmFile: "esm-papaparse.mjs", umdFile: "papaparse.js", global: "Papa", exports: []string{"parse", "unparse"}},
 	{esmFile: "esm-lodash.mjs", umdFile: "lodash.js", global: "_", exports: []string{"debounce", "throttle", "groupBy", "sortBy", "orderBy", "cloneDeep", "merge", "uniq", "uniqBy", "chunk", "flatten", "flattenDeep", "sumBy", "meanBy", "minBy", "maxBy", "pick", "omit", "get", "set", "isEqual", "keyBy", "mapValues", "partition", "range", "clamp"}},
 	{esmFile: "esm-d3.mjs", umdFile: "d3.js", global: "d3", exports: []string{"select", "selectAll", "scaleLinear", "scaleBand", "scaleOrdinal", "scaleTime", "axisBottom", "axisLeft", "line", "area", "arc", "pie", "extent", "min", "max", "sum", "mean", "group", "rollup", "schemeCategory10", "interpolateBlues", "format", "timeFormat", "csvParse"}},
-	{esmFile: "esm-three.mjs", umdFile: "three.js", global: "THREE", exports: threeNames},
+	{esmFile: "esm-three.mjs", umdFile: three170, global: "THREE", exports: three170Names},
+	{esmFile: "esm-three-188.mjs", umdFile: three188, global: "THREE", exports: three188Names},
 	{esmFile: "esm-katex.mjs", umdFile: "katex.js", global: "katex", exports: []string{"render", "renderToString"}},
 	{esmFile: "esm-chart.mjs", umdFile: "chart.js", global: "Chart", exports: []string{"Chart", "registerables"}},
 	{esmFile: "esm-mermaid.mjs", umdFile: "mermaid.js", global: "mermaid", exports: []string{"initialize", "render", "run", "parse"}},
@@ -294,7 +322,10 @@ var offlineESMLibs = []esmLibSpec{
 // ImportMapJSON returns a standard browser <script type="importmap"> JSON
 // document mapping bare module specifiers (react, recharts, papaparse, lodash,
 // d3, three, katex, etc.) to Magpie's offline ESM shims under prefix.
-func ImportMapJSON(prefix string) string {
+func ImportMapJSON(prefix string) string { return importMapJSON(prefix, three188) }
+
+// importMapJSON is ImportMapJSON with three170 or three188 as "three".
+func importMapJSON(prefix, three string) string {
 	if prefix == "" {
 		prefix = "/a/_libs/"
 	}
@@ -310,7 +341,7 @@ func ImportMapJSON(prefix string) string {
 		"papaparse":        prefix + "esm-papaparse.mjs",
 		"lodash":           prefix + "esm-lodash.mjs",
 		"d3":               prefix + "esm-d3.mjs",
-		"three":            prefix + "esm-three.mjs",
+		"three":            prefix + "esm-" + strings.TrimSuffix(three, ".js") + ".mjs",
 		"katex":            prefix + "esm-katex.mjs",
 		"chart.js":         prefix + "esm-chart.mjs",
 		"chart.js/auto":    prefix + "esm-chart.mjs",

@@ -42,7 +42,7 @@ export default function App() {
   const grp = _.chunk(rows, 1);
   return <LineChart width={300} height={200} data={grp}><Line dataKey="b" /></LineChart>;
 }`
-	htmlBytes, err := WrapStandaloneJSX(context.Background(), "Chart.tsx", tsx, "Charts")
+	htmlBytes, err := WrapStandaloneJSX(context.Background(), "Chart.tsx", tsx, "Charts", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

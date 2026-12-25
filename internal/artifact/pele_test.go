@@ -90,7 +90,7 @@ func TestPeleImportsInJSX(t *testing.T) {
 import { render } from "pele";
 export default function App() {
   return <div dangerouslySetInnerHTML={{ __html: render("flowchart LR\n A-->B").svg }} />;
-}`, "Flow")
+}`, "Flow", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

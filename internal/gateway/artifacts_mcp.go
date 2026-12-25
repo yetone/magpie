@@ -1124,8 +1124,19 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 			}
 			ext := strings.ToLower(filepath.Ext(where))
 			if ext == ".jsx" || ext == ".tsx" {
+				var before []byte
+				if p.ID != "" {
+					page, _, err := artifact.File(p.ID, 0, "")
+					if err == nil {
+						before, err = os.ReadFile(page)
+					}
+					// one that isn't there is PublishPage's to say
+					if err != nil && !errors.Is(err, artifact.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+						return "", err
+					}
+				}
 				base := filepath.Base(where)
-				wrapped, werr := artifact.WrapStandaloneJSX(context.Background(), base, string(b), a.Title)
+				wrapped, werr := artifact.WrapStandaloneJSX(context.Background(), base, string(b), a.Title, before)
 				if werr != nil {
 					return "", werr
 				}

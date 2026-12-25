@@ -33,6 +33,7 @@ func TestPhase15OfflineFrontendEcosystemLibs(t *testing.T) {
 		{"lucide.js", 200_000, "text/javascript", "Sparkles", "0.469.0"},
 		{"d3.js", 200_000, "text/javascript", "selectAll", "7.9.0"},
 		{"three.js", 500_000, "text/javascript", "WebGLRenderer", "0.170.0"},
+		{"three-188.js", 500_000, "text/javascript", "WebGLRenderer", "0.188.0"},
 		{"katex.js", 200_000, "text/javascript", "renderToString", "0.16.21"},
 		{"katex.css", 10_000, "text/css", ".katex", "0.16.21"},
 	}
@@ -64,7 +65,7 @@ func TestPhase15OfflineFrontendEcosystemLibs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"React & ReactDOM v18.3.1", "Sucrase v3.35.0", "Twind CDN v1.0.8", "Lucide v0.469.0", "D3 v7.9.0", "Three.js r170", "KaTeX v0.16.21"} {
+	for _, needle := range []string{"React & ReactDOM v18.3.1", "Sucrase v3.35.0", "Twind CDN v1.0.8", "Lucide v0.469.0", "D3 v7.9.0", "Three.js r170 (three.js)", "Three.js r188 (three-188.js)", "KaTeX v0.16.21"} {
 		if !strings.Contains(string(b), needle) {
 			t.Errorf("THIRD_PARTY_LICENSES.txt missing attribution %q", needle)
 		}
@@ -115,7 +116,7 @@ export default function Counter({ initial = 1 }: Props) {
 	}
 
 	// WrapStandaloneJSX produces complete offline HTML with auto-detected d3.js + React + Tailwind + Lucide.
-	wrapped, err := WrapStandaloneJSX(t.Context(), "Counter.tsx", src, "My Counter <Demo>")
+	wrapped, err := WrapStandaloneJSX(t.Context(), "Counter.tsx", src, "My Counter <Demo>", nil)
 	if err != nil {
 		t.Fatalf("WrapStandaloneJSX failed: %v", err)
 	}

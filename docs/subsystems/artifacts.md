@@ -1865,10 +1865,19 @@ usemagpie.ai, so its visitors use it together
     page passes `images: false`. It declares its global with a top-level
     `var`, so an import of that name is compiled to `var`, not `const`
     (`offlineImportWord`).
-  - `esm-three.mjs`, the module a page gets for `"three"`, exports every name
-    the library has (`internal/artifact/three_names.go`): a name a module
-    lacks is a syntax error, and a page's own OrbitControls or GLTFLoader
-    module imports dozens.
+  - Three.js is there twice, since r188 draws some things differently and a
+    page keeps the one it was made with. `three.js`, `esm-three.mjs` and
+    `importmap.json` are r170 for good: older pages name them, in a tag or in
+    the import map stored in the page. New pages name `three-188.js` and
+    `esm-three-188.mjs`, by the guide or by the page `WrapStandaloneJSX`
+    writes for a component, and `importmap-three-188.json` is their map. A
+    component published over a page that has r170 keeps r170 until its author
+    changes the address, in the page or as a comment in the component
+    (`// /a/_libs/three-188.js`). A `three.js` of the user's own in `_libs/`
+    is served at both addresses, unless there is a `three-188.js` beside it.
+  - Both shims export every name their library has
+    (`internal/artifact/three_names.go`): a name a module lacks is a syntax
+    error, and a page's own OrbitControls or GLTFLoader module imports dozens.
   - It is guarded as an artifact's files are: this computer's browser at
     its own name, or one elsewhere while magpie is on the network, and
     served under the page's sandbox CSP, so a file opened in its own tab
@@ -1938,7 +1947,7 @@ usemagpie.ai, so its visitors use it together
     `whiteboard`, and `3d` — each with recommended capabilities, real upstream gzip-embedded
     offline libraries (`React 18.3.1`, `ReactDOM 18.3.1`, `Sucrase 3.35.0` JSX/TSX
     compiler + `<script type="text/tsx">` runner + `LucideReact` proxy,
-    `Twind 1.0.8` Tailwind CSS v3, `Lucide 0.469.0`, `D3 7.9.0`, `Three.js r170`,
+    `Twind 1.0.8` Tailwind CSS v3, `Lucide 0.469.0`, `D3 7.9.0`, `Three.js r188` and `r170`,
     `KaTeX 0.16.21`, `Chart.js 4.5.0`, `Grid.js 5.0.2 + CSS`, `Mermaid 11.17.2`,
     `Pele 1.13.0`, `Marked 15.0.12`) and SIL OFL fonts (`Inter`, `DM Sans`, `Space Grotesk`),
     design conventions, and working zero-CDN interactive starter studios.
@@ -2167,7 +2176,7 @@ usemagpie.ai, so its visitors use it together
       `.url`) with `desktop.install.uninstall()`.
     - Offline frontend libs & advanced endpoints (`libs.go`, `jsx.go`,
       `endpoints.go`, `endpoints_schedule.go`, `artifacts_endpoints_mcp.go`):
-      offline `recharts.js`, `papaparse.js`, `lodash.js`, `/a/_libs/importmap.json`,
+      offline `recharts.js`, `papaparse.js`, `lodash.js`, `/a/_libs/importmap*.json`,
       and virtual `/a/_libs/esm-*.mjs` shims; endpoints binary (`isBase64`/
       `bodyBase64`), SSE (`chunks` -> `ReadableStream`), `FormData` uploads,
       and declarative `endpoints.schedules` (`list_schedules`/`run_schedule`).

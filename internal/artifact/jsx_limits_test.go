@@ -92,7 +92,7 @@ func TestCompiledCacheIsBounded(t *testing.T) {
 func TestWrappedComponentStaysInItsScript(t *testing.T) {
 	src := `const said = ["</ScRiPt ><img src=x onerror=alert(1)>", "</script\n>", "<!-- <script>", '</SCRIPT/x>'];
 export default function App() { return <p>{said.join("")}</p>; }`
-	page, err := WrapStandaloneJSX(t.Context(), "App.tsx", src, "Said")
+	page, err := WrapStandaloneJSX(t.Context(), "App.tsx", src, "Said", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

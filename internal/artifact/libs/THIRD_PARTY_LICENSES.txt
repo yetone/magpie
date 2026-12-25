@@ -461,6 +461,10 @@ Three.js r170 (three.js)
 https://threejs.org/
 License: MIT (Copyright © 2010-2024 three.js authors)
 
+Three.js r188 (three-188.js)
+https://threejs.org/
+License: MIT (Copyright © 2010-2026 three.js authors)
+
 KaTeX v0.16.21 (katex.js, katex.css)
 https://katex.org/
 License: MIT (Copyright (c) 2013-2024 Khan Academy and other contributors)

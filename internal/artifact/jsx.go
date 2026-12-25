@@ -12,6 +12,7 @@ import (
 	"html"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -284,10 +285,18 @@ func compileJSX(ctx context.Context, filename, src string, transforms []string) 
 	return compiled, false, nil
 }
 
+// loadsThree170 reports whether page has three.js r170, by a tag or by an
+// import: a component's page has the shim in its import map with no three.js.
+func loadsThree170(page []byte) bool {
+	return bytes.Contains(page, []byte("/a/_libs/"+three170)) || slices.Contains(sharedShimScripts([][]byte{page}), three170)
+}
+
 // WrapStandaloneJSX compiles a standalone React .jsx or .tsx component into a
 // complete offline HTML5 artifact page wired with React 18, ReactDOM, Twind
 // (Tailwind CSS), Lucide icons, and any additional offline libs imported by src.
-func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte, error) {
+// before is the page it takes the place of, nil for a new artifact: one that
+// loads three.js r170 keeps it.
+func WrapStandaloneJSX(ctx context.Context, filename, src, title string, before []byte) ([]byte, error) {
 	// Capture default export into globalThis.__MagpieApp and strip remaining named exports
 	// so the compiled component runs cleanly inside a classic <script> with zero CDN.
 	adapted := jsxExportDefaultRe.ReplaceAllString(src, "globalThis.__MagpieApp = ")
@@ -309,13 +318,20 @@ func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte
 		title = "React Artifact"
 	}
 
+	// the address in the component is its author's word; without one, the
+	// page's stays
+	three := three188
+	if !strings.Contains(src, "/a/_libs/"+three188) && (strings.Contains(src, "/a/_libs/"+three170) || loadsThree170(before)) {
+		three = three170
+	}
+
 	var extraHead strings.Builder
 	low := strings.ToLower(src)
 	if strings.Contains(low, `"d3"`) || strings.Contains(low, `'d3'`) || strings.Contains(src, "d3.") {
 		extraHead.WriteString(`  <script src="/a/_libs/d3.js"></script>` + "\n")
 	}
 	if strings.Contains(low, `"three"`) || strings.Contains(low, `'three'`) || strings.Contains(src, "THREE.") {
-		extraHead.WriteString(`  <script src="/a/_libs/three.js"></script>` + "\n")
+		extraHead.WriteString(`  <script src="/a/_libs/` + three + `"></script>` + "\n")
 	}
 	if strings.Contains(low, `"chart.js`) || strings.Contains(low, `'chart.js`) || strings.Contains(src, "new Chart(") {
 		extraHead.WriteString(`  <script src="/a/_libs/chart.js"></script>` + "\n")
@@ -394,7 +410,7 @@ func WrapStandaloneJSX(ctx context.Context, filename, src, title string) ([]byte
   </script>
 </body>
 </html>
-`, html.EscapeString(title), ImportMapJSON("/a/_libs/"), extraHead.String(), safeJS)
+`, html.EscapeString(title), importMapJSON("/a/_libs/", three), extraHead.String(), safeJS)
 
 	return []byte(page), nil
 }

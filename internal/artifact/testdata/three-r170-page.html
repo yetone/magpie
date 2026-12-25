@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>App</title>
+  <script type="importmap">{
+  "imports": {
+    "chart.js": "/a/_libs/esm-chart.mjs",
+    "chart.js/auto": "/a/_libs/esm-chart.mjs",
+    "d3": "/a/_libs/esm-d3.mjs",
+    "katex": "/a/_libs/esm-katex.mjs",
+    "lodash": "/a/_libs/esm-lodash.mjs",
+    "lucide-react": "/a/_libs/esm-lucide-react.mjs",
+    "marked": "/a/_libs/esm-marked.mjs",
+    "mermaid": "/a/_libs/esm-mermaid.mjs",
+    "papaparse": "/a/_libs/esm-papaparse.mjs",
+    "pele": "/a/_libs/esm-pele.mjs",
+    "react": "/a/_libs/esm-react.mjs",
+    "react-dom": "/a/_libs/esm-react-dom.mjs",
+    "react-dom/client": "/a/_libs/esm-react-dom.mjs",
+    "recharts": "/a/_libs/esm-recharts.mjs",
+    "three": "/a/_libs/esm-three.mjs"
+  }
+}</script>
+  <link rel="stylesheet" href="/a/_libs/fonts.css">
+  <script src="/a/_libs/tailwind.js"></script>
+  <script src="/a/_libs/react.js"></script>
+  <script src="/a/_libs/react-dom.js"></script>
+  <script src="/a/_libs/lucide.js"></script>
+  <script src="/a/_libs/jsx.js"></script>
+  <script src="/a/_libs/three.js"></script>
+  <style>
+    html, body { margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    [data-theme="dark"] body { background: #0f172a; color: #f1f5f9; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+  ;(function () {
+const THREE = (globalThis.THREE || {});
+globalThis.__MagpieApp = function App() { return React.createElement('p', null, THREE.REVISION); }
+
+  })();
+  ;(function () {
+    var R = window.React, RD = window.ReactDOM;
+    var App = window.__MagpieApp || (typeof App !== "undefined" ? App : null);
+    var rootEl = document.getElementById("root");
+    if (!R || !RD || !rootEl) return;
+    if (!App) {
+      rootEl.innerHTML = '<pre style="padding:16px;color:#b91c1c">No default React component exported.</pre>';
+      return;
+    }
+    class ErrorBoundary extends R.Component {
+      constructor(p) { super(p); this.state = { err: null }; }
+      static getDerivedStateFromError(err) { return { err: err }; }
+      render() {
+        if (this.state.err) {
+          return R.createElement("pre", { style: { padding: "16px", color: "#b91c1c", whiteSpace: "pre-wrap" } }, String(this.state.err && this.state.err.stack || this.state.err));
+        }
+        return this.props.children;
+      }
+    }
+    var root = RD.createRoot ? RD.createRoot(rootEl) : null;
+    var el = R.createElement(ErrorBoundary, null, R.createElement(App, null));
+    if (root) root.render(el);
+    else if (RD.render) RD.render(el, rootEl);
+  })();
+  </script>
+</body>
+</html>
