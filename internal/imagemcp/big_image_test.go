@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	pngenc "image/png"
@@ -255,5 +256,36 @@ func TestVendorImageAtPrivateAddressNotFetched(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, "city.png")); err == nil {
 		t.Fatal("something was saved")
+	}
+}
+
+// An answer names as many images as the vendor likes: 16 are downloaded,
+// and the answer says where the rest are.
+func TestOneAnswersDownloadsAreBounded(t *testing.T) {
+	shorterWaits(t, 10*time.Second)
+	fetchLocal(t)
+	var mu sync.Mutex
+	hits := 0
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.Write([]byte("\x89PNG\r\n\x1a\n a bird"))
+	}))
+	t.Cleanup(files.Close)
+	g := &urlGateway{}
+	for i := range 20 {
+		g.urls = append(g.urls, fmt.Sprintf("%s/%d.png", files.URL, i))
+	}
+	project := t.TempDir()
+	c := initialized(t, g, project)
+	r, out := c.await(map[string]any{"prompt": "a bird", "path": "bird.png"})
+	if r["isError"] == true || strings.Contains(out, files.URL+"/15.png ") || !strings.Contains(out, files.URL+"/16.png ") || !strings.Contains(out, files.URL+"/19.png ") {
+		t.Fatalf("%v: %s", r["isError"], out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if saved, _ := filepath.Glob(filepath.Join(project, "*.png")); hits != 16 || len(saved) != 16 {
+		t.Fatalf("%d images were downloaded, %d saved", hits, len(saved))
 	}
 }

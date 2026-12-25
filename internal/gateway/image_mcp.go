@@ -402,6 +402,7 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 	var content []any
 	var urls, lost, revised, pixels []string
 	var files []MadeFile
+	var fetched AnswerImages
 	for i, d := range out.Data {
 		var img []byte
 		mt := d.Mime
@@ -415,7 +416,7 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 			out.Data[i].B64 = "" // each image's base64 goes as it is decoded
 		case d.URL != "":
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			img, mt, err = FetchImage(ctx, PublicClient(), d.URL)
+			img, mt, err = fetched.Fetch(ctx, PublicClient(), d.URL)
 			cancel()
 			if err != nil {
 				lost = append(lost, fmt.Sprintf("image %d was drawn but couldn't be downloaded (%v); the vendor keeps it at %s for a while: download it from there", i+1, err, d.URL))

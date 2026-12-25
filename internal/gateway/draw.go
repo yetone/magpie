@@ -1052,9 +1052,10 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 		// that can't be fetched is answered by its URL all the same, never
 		// dropped: it is drawn, and paid for.
 		data := make([]map[string]any, 0, len(out.Images))
+		var fetched AnswerImages
 		for _, im := range out.Images {
 			if im.URL != "" && inline(d.Want) {
-				if b, mt, err := FetchImage(p.Via(provider.WithModel(r.Context(), p.ID, model)), vendorClient(p), im.URL); err == nil {
+				if b, mt, err := fetched.Fetch(p.Via(provider.WithModel(r.Context(), p.ID, model)), vendorClient(p), im.URL); err == nil {
 					im = picture{Mime: mt, Data: b}
 				} else if s.debug {
 					log.Printf("images: %s's image at %s is answered by its URL: %v", p.ID, im.URL, err)
@@ -2429,6 +2430,33 @@ func FetchImage(ctx context.Context, c *http.Client, url string) ([]byte, string
 		mt = sniffed
 	}
 	return b, mt, nil
+}
+
+// maxAnswerImages is how many images one answer of a vendor has fetched
+// from the URLs in it, and maxAnswerBytes the most they are together: the
+// vendor writes the list, and all of them are held at once to be answered
+// inline. The images APIs draw 10 a call at most, Seedream's sequences 15.
+const maxAnswerImages = 16
+
+var maxAnswerBytes = 256 << 20
+
+// AnswerImages fetches the images one answer names by URL, within
+// maxAnswerImages and maxAnswerBytes. One past them is an error, and is
+// answered as any that can't be fetched is: by its URL, never dropped.
+type AnswerImages struct{ asked, bytes int }
+
+// Fetch is FetchImage for the answer's next image.
+func (a *AnswerImages) Fetch(ctx context.Context, c *http.Client, url string) ([]byte, string, error) {
+	if a.asked >= maxAnswerImages {
+		return nil, "", fmt.Errorf("only %d images of one answer are downloaded", maxAnswerImages)
+	}
+	if a.bytes >= maxAnswerBytes {
+		return nil, "", fmt.Errorf("the answer's images before it are %s already", mb(a.bytes))
+	}
+	a.asked++
+	b, mt, err := FetchImage(ctx, c, url)
+	a.bytes += len(b)
+	return b, mt, err
 }
 
 // mb is n bytes as people read it.

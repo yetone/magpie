@@ -147,6 +147,7 @@ func inlineImages(ctx context.Context, p provider.Provider, answer []byte) ([]by
 		return nil, false
 	}
 	changed := false
+	var fetched AnswerImages
 	for _, e := range data {
 		var b64, src string
 		json.Unmarshal(e["b64_json"], &b64)
@@ -156,7 +157,7 @@ func inlineImages(ctx context.Context, p provider.Provider, answer []byte) ([]by
 		}
 		im, err := pictureOf(src)
 		if err == nil && im.URL != "" {
-			im.Data, im.Mime, err = FetchImage(ctx, vendorClient(p), im.URL)
+			im.Data, im.Mime, err = fetched.Fetch(ctx, vendorClient(p), im.URL)
 			if err == nil && !strings.HasPrefix(im.Mime, "image/") {
 				err = fmt.Errorf("it isn't an image (it reads as %s)", im.Mime)
 			}

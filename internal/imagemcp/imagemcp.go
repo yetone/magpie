@@ -619,6 +619,7 @@ func (s *server) generate(raw json.RawMessage, used *string, c caller) (string, 
 	// that can't be had is answered by where the vendor keeps it, beside
 	// those saved (#1576)
 	var saved, revised, lost, pixels []string
+	var fetched gateway.AnswerImages
 	for i, d := range out.Data {
 		img, mt := []byte(nil), d.Mime
 		switch {
@@ -629,7 +630,7 @@ func (s *server) generate(raw json.RawMessage, used *string, c caller) (string, 
 			}
 			out.Data[i].B64 = ""
 		case d.URL != "":
-			if img, mt, err = gateway.FetchImage(context.Background(), gateway.PublicClient(), d.URL); err != nil {
+			if img, mt, err = fetched.Fetch(context.Background(), gateway.PublicClient(), d.URL); err != nil {
 				lost = append(lost, fmt.Sprintf("image %d was drawn but couldn't be downloaded (%v); the vendor keeps it at %s for a while: download it from there", i+1, err, d.URL))
 				continue
 			}
