@@ -1732,6 +1732,18 @@ card's "Show … accounts" button keeps its room but is hidden and inert, so
 the strip stays where it was. A menu bar cell asking for one of the
 accounts unfolds them (`focusQuotaCard`). See `usage-all-fold.test.cjs`.
 
+`#usageFoldAll` in the allowances' head folds every card, or opens every
+one when all are folded (`drawFoldAll`; lyj1115 on X), as Routing's sessions
+have (`.rt-fold-all`). It keeps nothing of its own: it turns the folds the
+cards have, `usageAllFolded` for a card with All N accounts and each
+account's own for the rest, so a card opened by hand afterwards opens alone
+and a reload keeps it. Opened, a card's accounts are as they come, the last
+to answer in full. It is there with two cards that fold and not over the
+table. With none open the cards stand in rows of one height (`usageShut`),
+one with nothing to fold too; in one column each is as tall as what it
+holds. See
+`usage-fold-all.test.cjs`.
+
 The Usage page's allowances are cards, or a table when the reader picks
 Table in the Allowances head (`#quotaView`; zysicyj on X: a dozen-plus
 accounts were hard to scan as cards). The pick is kept in localStorage

@@ -6,8 +6,9 @@
 // Folded cards are one width and one height, in rows that line up: a
 // provider's accounts folded under "All N accounts" are a row too, and
 // accounts each in brief (no All N accounts: their plans differ) take
-// whole rows. A card left open is as tall as what it holds, never cut and
-// never stretched (jen_celeus on X). Unfolding gives the card back as it was.
+// whole rows; in one column, with nothing beside it to line up with, each is
+// as tall as what it holds. So is a card left open, never cut and never
+// stretched (jen_celeus on X). Unfolding gives the card back as it was.
 // Chromium and WebKit, at 1400, 900 and 400px, in every language; no
 // backend, the API is faked here.
 const assert = require("node:assert/strict");
@@ -201,8 +202,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const width of [900, 400]) {
         await page.setViewportSize({ width, height: 900 });
         await settle(page);
-        const cards = await sameSize(`${width}px`);
-        if (width === 400) assert.ok(cards.every((c) => c.x === cards[0].x), `400px: one column: ${JSON.stringify(cards)}`);
+        if (width === 900) await sameSize("900px");
+        else {
+          const cards = await boxes(page);
+          apart(cards, "400px");
+          assert.ok(cards.every((c) => c.folded && c.x === cards[0].x && c.w === cards[0].w), `400px: folded, in one column: ${JSON.stringify(cards)}`);
+          for (const c of cards) assert.ok(c.bottom - c.inner <= 16, `400px: ${c.key} ends where what it holds does: ${JSON.stringify(c)}`);
+        }
         const sideways = await page.evaluate(() => document.scrollingElement.scrollWidth - innerWidth);
         assert.ok(sideways <= 0, `${width}px: no sideways scroll (${sideways})`);
       }

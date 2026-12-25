@@ -1868,6 +1868,7 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 #quotaOff .wb-checkin { margin-top: 3px; }
 #quotaOff .ci-acct { flex: none; margin-right: -4px; }
 .quota-head .us-ciall { font-variant-numeric: tabular-nums; }
+.us-fold-all { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; padding: 0; }
 .quota-head .us-ciall:disabled { color: var(--muted); }
 .row.stat.hid > :not(.us-unhide) { opacity: .55; }
 /* a Usage list's bars start at one place and are one width, as a bar
@@ -6331,6 +6332,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .segs .opt::after { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
   body.web :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs, .ctx-contents-head .segs, .editor.importapps .approw .segs) { overflow-y: hidden; }
   body.web .text { padding: calc(8px + var(--trim, 0px)) 10px; }
+  body.web :is(.us-fold-all, .rt-fold-all, .rt-purpose-clear) { padding: 0; } /* a sign alone: the padding left 4px of it */
   body.web .usage-clear button.text { margin-left: -6px; } /* its words under the note's (Guanran928 on X) */
   body.web .copy { min-width: 44px; }
   body.web .fields { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 124px); }

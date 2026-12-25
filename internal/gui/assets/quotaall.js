@@ -345,10 +345,11 @@ let allFolded;
 const allFolds = () => (allFolded ||= new Set(kept("usageAllFolded", [])));
 globalThis.addEventListener?.("storage", (e) => { if (e.key === "magpie.usageAllFolded") { allFolded = null; renderQuotas(); } });
 const quotaAllFolded = (p) => allFolds().has(p);
-// setQuotaAllFolded: true when it changed
+// setQuotaAllFolded: one provider's, or several's; true when any changed
 function setQuotaAllFolded(p, fold) {
-  if (fold === allFolds().has(p)) return false;
-  if (fold) allFolded.add(p); else allFolded.delete(p);
+  const ps = [p].flat().filter((x) => fold !== allFolds().has(x));
+  if (!ps.length) return false;
+  for (const x of ps) if (fold) allFolded.add(x); else allFolded.delete(x);
   keep("usageAllFolded", [...allFolded]);
   renderQuotas();
   return true;

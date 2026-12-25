@@ -103,6 +103,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await fold.getAttribute("aria-label"), w["Collapse all"]);
         assert.equal(await fold.getAttribute("title"), w["Collapse all"]);
         assert.equal((await fold.textContent()).trim(), "", "the button has words beside its icon");
+        assert.equal(await fold.locator("svg").evaluate((g) => g.getBoundingClientRect().width), 13, "its icon is squeezed");
         const box = await fold.boundingBox(), head = await view.locator(".rt-req-head").boundingBox();
         assert(box.x >= head.x - 1 && box.x + box.width <= head.x + head.width + 1, "the button is out of the head row");
         await reach(page, fold);
