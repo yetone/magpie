@@ -9520,6 +9520,8 @@ GET /v1/magpie/usage
 GET /v1/magpie/usage/requests?period=today&limit=1
 ```
 
+To find one request, read its reply’s headers: `X-Magpie-Provider` and `X-Magpie-Model` name the provider and the model that answered, a routing group’s member too, and `X-Magpie-Route` is its id. Once the reply is over, `GET /v1/magpie/usage/requests?period=last:24h&route=<id>` has a row for each try, with its tokens and its `cost` in US dollars; `priced` is `false` when magpie knows no price for the model. A stream carries the same headers. A request with a gateway key, or from another computer, isn’t told them.
+
 From another computer they need a gateway key. A key held to a budget, models or accounts is refused the summary and gets only its own requests in the list.
 
 ## FAQ

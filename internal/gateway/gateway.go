@@ -5942,6 +5942,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// another account asked a native compaction it didn't seal:
 			// its refusal isn't passed on as it came (#7384)
 			checkpoint != nil && !c.sameVendor(checkpoint.Who, checkpoint.Model)))
+		if tr != nil {
+			// the route the request is in, which its usage row and the
+			// Routing page have by id (remote_route.go)
+			hw.note(routeHeader, strconv.FormatInt(tr.ID, 10))
+		}
 		// a compaction's summary is held to its end, for a cut or an
 		// error halfway to go to the next candidate (#2274)
 		hw.wantWhole = (wantWhole || reviewed) && !pass
@@ -6537,11 +6542,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// one sent (stampTier)
 				p := c.p
 				hw.tierStamp = func(h http.Header) { stampTier(h, p, at.tier) }
-				if tr != nil {
-					// and the route it is in here, which its Routing
-					// page asks for by id (remote_route.go)
-					hw.note(routeHeader, strconv.FormatInt(tr.ID, 10))
-				}
 			}
 			if sentBy(c.p) == "claude" {
 				// the entry point its Claude Code run takes, for the

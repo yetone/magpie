@@ -7,7 +7,7 @@ package gateway
 //
 // That magpie's reply already names the member that answered
 // (X-Magpie-Model, noteMember), and now its own route's id too
-// (routeHeader), told only to another magpie (magpieAsks). The magpie that
+// (routeHeader). The magpie that
 // asked keeps both on the try (Try.Remote), with the fingerprint of the
 // gateway key it asked with, and its Routing page asks that magpie for the
 // route by id with the same key, when the reader opens it
@@ -25,8 +25,12 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// routeHeader is the id of the route a reply's request is in, on a reply
-// to another magpie: what that magpie asks GET /v1/magpie/route?id= for.
+// routeHeader is the id of the route a reply's request is in: what another
+// magpie asks GET /v1/magpie/route?id= for, and what an agent on this
+// computer looks its request up by, once the reply is over: what it cost is
+// known only then, and is in GET /v1/magpie/usage/requests?route=
+// (FremontDango on Discord asked which member of a group answered and what
+// it cost). A caller the gateway is shared with isn't told (routingUntold).
 const routeHeader = "X-Magpie-Route"
 
 // RemoteRoute is what a Remote magpie's reply said of its own routing.

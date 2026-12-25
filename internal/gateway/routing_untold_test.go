@@ -28,7 +28,7 @@ func TestSharedCallerToldNoRouting(t *testing.T) {
 	}
 	t.Cleanup(func() { settings.Save(settings.Settings{}) })
 	told := func(res *http.Response) bool {
-		return res.Header.Get(providerHeader) != "" || res.Header.Get(modelHeader) != ""
+		return res.Header.Get(providerHeader) != "" || res.Header.Get(modelHeader) != "" || res.Header.Get(routeHeader) != ""
 	}
 	owner := func(res *http.Response) []string {
 		var got []string
@@ -64,7 +64,7 @@ func TestSharedCallerToldNoRouting(t *testing.T) {
 				continue
 			}
 			if told(res) {
-				t.Errorf("%s %s: told %s=%q %s=%q", name, c.path, providerHeader, res.Header.Get(providerHeader), modelHeader, res.Header.Get(modelHeader))
+				t.Errorf("%s %s: told %s=%q %s=%q %s=%q", name, c.path, providerHeader, res.Header.Get(providerHeader), modelHeader, res.Header.Get(modelHeader), routeHeader, res.Header.Get(routeHeader))
 			}
 			if o := owner(res); len(o) > 0 {
 				t.Errorf("%s %s: told the owner in %v", name, c.path, o)

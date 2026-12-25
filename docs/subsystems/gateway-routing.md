@@ -1986,11 +1986,14 @@ request as it arrives.
 
 `GET /v1/magpie/route?id=<route>[&at=<unix seconds>]` answers one route
 by its id, for the Routing page of a magpie that sent this one the request
-(enocxzlw on X: show the routing behind a Remote magpie). A reply to
-another magpie (`magpieAsks`) says its route's id in `X-Magpie-Route`
+(enocxzlw on X: show the routing behind a Remote magpie). A reply says its
+route's id in `X-Magpie-Route`
 (`routeHeader` in [`remote_route.go`](../../internal/gateway/remote_route.go)),
-beside `X-Magpie-Model`; `routingUntold` takes it off a reply to any other
-shared caller. The asking magpie's Remote magpie try keeps the member, the
+beside `X-Magpie-Model`; `routingUntold` takes it off a reply to a
+shared caller that isn't another magpie (`magpieAsks`). An agent on this
+computer finds the request's rows by it, `cost` among them, in
+`GET /v1/magpie/usage/requests?route=<id>` (FremontDango on Discord): the
+cost is known only once the reply is over, so no header can say it. The asking magpie's Remote magpie try keeps the member, the
 id and the fingerprint of the key it went with (`Try.Remote`, `heardThere`,
 `provider.KeyID`; never the secret), and its Routing page's "Routing there"
 asks through `GET /api/gateway/remote-route?provider=&key=&route=&at=`
@@ -2015,7 +2018,7 @@ A failed read is never an empty routing. A magpie before route ids sends
 no `X-Magpie-Route`, and the page shows the member it named alone, with no
 fold. Only conversation tries carry it: embeddings, images, video and
 decision requests don't. `TestRemoteMagpieRouteThere`,
-`TestRouteHeaderOnlyToMagpie`, `TestRemoteMagpieRouteOlder` and
+`TestRouteHeaderFindsTheRequest`, `TestRemoteMagpieRouteOlder` and
 `TestAskRemoteRoute`; `routing-remote-there.test.cjs`.
 
 The same answer says why a request went where it did (#10922, Arobotmaster;

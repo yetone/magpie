@@ -230,6 +230,7 @@ magpie model prices                                       # every model you pric
     <p><code>GET /v1/magpie/usage</code> is the gateway's summary: calls that went through magpie only. <code>GET /v1/magpie/usage/requests</code> is every call, those read from the agents' own session files too; its totals and splits count every match, and <code>limit=1</code> keeps only the list to one row. Both are read-only and carry no conversation text.</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="use-api">Copy</button><pre id="use-api">GET /v1/magpie/usage
 GET /v1/magpie/usage/requests?period=today&amp;limit=1</pre></div>
+    <p>To find one request, read its reply’s headers: <code>X-Magpie-Provider</code> and <code>X-Magpie-Model</code> name the provider and the model that answered, a routing group’s member too, and <code>X-Magpie-Route</code> is its id. Once the reply is over, <code>GET /v1/magpie/usage/requests?period=last:24h&amp;route=&lt;id&gt;</code> has a row for each try, with its tokens and its <code>cost</code> in US dollars; <code>priced</code> is <code>false</code> when magpie knows no price for the model. A stream carries the same headers. A request with a gateway key, or from another computer, isn’t told them.</p>
     <p>From another computer they need a gateway key. A key held to a budget, models or accounts is refused the summary and gets only its own requests in the list.</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">FAQ</a></h2>

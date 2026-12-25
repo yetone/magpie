@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // The Routing page of a magpie that asked another (a Remote magpie) shows
@@ -76,9 +78,6 @@ func TestRemoteMagpieRouteThere(t *testing.T) {
 		if rec.Code != 200 {
 			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body)
 		}
-		if got := rec.Header().Get(routeHeader); got != "" {
-			t.Errorf("the agent was told the route %q: only another magpie is", got)
-		}
 		routes := s.Trace(context.Background(), 0, 0).Routes
 		for i := range routes {
 			if r := routes[i]; r.Provider == "office" && len(r.Tries) > 0 && (here == nil || r.ID > here.ID) {
@@ -87,6 +86,9 @@ func TestRemoteMagpieRouteThere(t *testing.T) {
 		}
 		if here == nil {
 			t.Fatal("no route here in the trace")
+		}
+		if got := rec.Header().Get(routeHeader); got != strconv.FormatInt(here.ID, 10) {
+			t.Errorf("the agent was told the route %q; want this magpie's own, %d", got, here.ID)
 		}
 		tr := here.Tries[len(here.Tries)-1]
 		if tr.Remote == nil || tr.Remote.Key != provider.KeyID(secrets[0]) {
@@ -196,34 +198,114 @@ func TestRemoteMagpieRouteThere(t *testing.T) {
 	}
 }
 
-// A reply tells its route only to another magpie: an agent's request,
-// shared or not, never hears this magpie's route ids (routingUntold).
-func TestRouteHeaderOnlyToMagpie(t *testing.T) {
+// A reply tells an agent on this computer the route it is in, whole or
+// streamed and refused too, and that id finds the request's row in the usage
+// log, with what it cost (FremontDango on Discord). A caller the gateway is
+// shared with isn't told, unless it is another magpie.
+func TestRouteHeaderFindsTheRequest(t *testing.T) {
 	fresh(t)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer k-bad" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"message":"no such thing"}}`)
+			return
+		}
+		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), `"stream":true`) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, `data: {"id":"ok","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1000,"completion_tokens":100}}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"ok","model":"m","choices":[{"message":{"role":"assistant","content":"hi"}}]}`)
+		io.WriteString(w, `{"id":"ok","model":"m","choices":[{"message":{"role":"assistant","content":"hi"}}],"usage":{"prompt_tokens":1000,"completion_tokens":100}}`)
 	}))
 	t.Cleanup(up.Close)
-	if err := provider.Save(provider.Provider{ID: "ra", Name: "RA", Key: "k", Models: []string{"m"}, Chat: up.URL + "/v1"}); err != nil {
+	for _, p := range []provider.Provider{
+		{ID: "ra", Name: "RA", Key: "k", Models: []string{"m"}, Chat: up.URL + "/v1"},
+		{ID: "rb", Name: "RB", Key: "k-bad", Models: []string{"m"}, Chat: up.URL + "/v1"},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := func(v float64) *float64 { return &v }
+	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{"ra/m": {Input: f(1), Output: f(2), CacheRead: f(0), CacheWrite: f(0)}}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"ra/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	_, secrets := newCaller(t, "someone")
 	h := New().Handler()
-	for _, ua := range []string{"", "opencode/1.0", "magpie/0.1.1"} {
+	ask := func(ua, key, model string, stream bool) *httptest.ResponseRecorder {
+		t.Helper()
+		body := `{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]}`
+		if stream {
+			body = strings.Replace(body, "{", `{"stream":true,`, 1)
+		}
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"ra/m","messages":[{"role":"user","content":"hi"}]}`))
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:5000"
 		if ua != "" {
 			req.Header.Set("User-Agent", ua)
 		}
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 		h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d %s", ua, rec.Code, rec.Body)
+		return rec
+	}
+	for _, c := range []struct {
+		ua, model string
+		stream    bool
+		status    int
+	}{
+		{"", "ra/m", false, 200},
+		{"opencode/1.0", "group/g", false, 200},
+		{"opencode/1.0", "group/g", true, 200},
+		{"magpie/0.1.1", "ra/m", false, 200},
+		{"opencode/1.0", "rb/m", false, 400},
+	} {
+		rec := ask(c.ua, "", c.model, c.stream)
+		if rec.Code != c.status {
+			t.Fatalf("%+v: %d %s", c, rec.Code, rec.Body)
 		}
 		got := rec.Header().Get(routeHeader)
-		if id, err := strconv.ParseInt(got, 10, 64); strings.HasPrefix(ua, "magpie/") != (err == nil && id > 0) {
-			t.Errorf("User-Agent %q was told the route %q", ua, got)
+		if id, err := strconv.ParseInt(got, 10, 64); err != nil || id <= 0 {
+			t.Errorf("%+v was told the route %q", c, got)
+			continue
 		}
+		// what it cost, by that id
+		log := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/v1/magpie/usage/requests?period=today&route="+got, nil)
+		req.RemoteAddr = "127.0.0.1:5000"
+		h.ServeHTTP(log, req)
+		var said struct {
+			Rows []struct {
+				Provider string  `json:"provider"`
+				Model    string  `json:"model"`
+				Status   int     `json:"status"`
+				Cost     float64 `json:"cost"`
+				Priced   bool    `json:"priced"`
+			} `json:"rows"`
+		}
+		if err := json.Unmarshal(log.Body.Bytes(), &said); err != nil || len(said.Rows) != 1 {
+			t.Errorf("%+v: the usage log of route %s: %v %s", c, got, err, log.Body)
+			continue
+		}
+		row := said.Rows[0]
+		if row.Status != c.status || row.Model != "m" || row.Provider+"/m" != rec.Header().Get(modelHeader) {
+			t.Errorf("%+v: the row %+v; the reply named %s", c, row, rec.Header().Get(modelHeader))
+		}
+		if c.status == 200 && (!row.Priced || math.Abs(row.Cost-0.0012) > 1e-9) {
+			t.Errorf("%+v: the row costs %v (priced %v); want $0.0012", c, row.Cost, row.Priced)
+		}
+	}
+	if got := ask("opencode/1.0", secrets[0], "ra/m", false); got.Code != 200 || got.Header().Get(routeHeader) != "" {
+		t.Errorf("a gateway key's caller: %d, told the route %q", got.Code, got.Header().Get(routeHeader))
+	}
+	if got := ask("magpie/0.1.1", secrets[0], "ra/m", false); got.Code != 200 || got.Header().Get(routeHeader) == "" {
+		t.Errorf("another magpie: %d, told no route", got.Code)
 	}
 }
 
