@@ -580,7 +580,7 @@ func (d *dav) list(ctx context.Context) (map[string]string, error) {
 			h = u.Path
 		}
 		name := pathpkg.Base(strings.TrimRight(h, "/"))
-		if r.Collected != nil || !strings.HasSuffix(name, usageExt) && !strings.HasSuffix(name, quotasExt) && !strings.HasSuffix(name, agentsExt) {
+		if r.Collected != nil || !strings.HasSuffix(name, usageExt) && !strings.HasSuffix(name, quotasExt) && !strings.HasSuffix(name, agentsExt) && !pluginFile(name) {
 			continue
 		}
 		v := r.ETag

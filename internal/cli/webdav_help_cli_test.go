@@ -35,7 +35,7 @@ func TestWebdavCmdHelpDoesNothing(t *testing.T) {
 			t.Error("the server's file changed")
 		}
 	}
-	all := []string{"show", "on", "set", "now", "auto", "follow", "restore", "undo", "preview", "undo-sync", "upload", "dismiss", "take", "off"}
+	all := []string{"show", "on", "set", "now", "auto", "follow", "restore", "undo", "preview", "undo-sync", "upload", "dismiss", "take", "update-plugin", "off"}
 	for _, cmd := range all {
 		for _, flag := range []string{"--help", "-h"} {
 			t.Run(cmd+" "+flag, func(t *testing.T) {

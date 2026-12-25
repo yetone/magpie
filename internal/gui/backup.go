@@ -378,6 +378,11 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 					took = &res
 				}
 			}
+		case "update-plugin": // a plugin changed here takes its newer version, the changed files kept (cheez_ai on X)
+			var in struct{ ID string }
+			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
+				err = busy(davsync.TakePlugin(ctx, in.ID))
+			}
 		case "restore": // the server's setup over this computer's, which is kept
 			brought, err = davsync.Restore(ctx)
 		case "undo":

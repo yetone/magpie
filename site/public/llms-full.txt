@@ -10339,7 +10339,7 @@ With a computer at work and one at home, or a new one, there is no need to set u
 - Providers, with their keys, and the pictures picked for them.
 - Settings, profiles and every agent's model.
 - The library: instruction sets, MCP servers, skills and their files.
-- Plugins added from npm or git, installed on the other computer; a plugin's sign-in is not carried.
+- Plugins. One added from npm or git is installed on the other computer. One added from a folder or a file goes there with its files, as a copy; your folder is only read. Its dependencies (`node_modules`), `.git` and other dot folders, logs, databases and files that hold secrets, such as `.env`, are left out, and the dependencies are installed again there. A plugin's sign-in is not carried.
 - Gateway keys, sealed with the settings.
 
 Subscriptions (Claude, ChatGPT and other accounts) are not in it: sign in to them on each computer. Their model picks and settings come along and show once signed in, and the sync status names the ones still to sign in to.

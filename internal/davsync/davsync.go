@@ -348,6 +348,9 @@ type state struct {
 	// Agents is this computer's agents as put, and the others' brought in
 	// (agents.go)
 	Agents *agentsState `json:"agents,omitempty"`
+	// Locals is the plugins added from a folder or a file as put, and the
+	// other computers' brought in (locals.go)
+	Locals *localsState `json:"locals,omitempty"`
 	// Undo is the file the last Restore kept this computer's setup in, from
 	// just before it: Undo brings it back
 	Undo string `json:"undo,omitempty"`
@@ -857,10 +860,12 @@ type View struct {
 	// this computer (Config.ProviderSettingsHere)
 	ProviderSettingsHere bool `json:"providerSettingsHere,omitempty"`
 	// UsageError is why usage couldn't be shared the last time it was tried
-	UsageError string    `json:"usageError,omitempty"`
-	Last       time.Time `json:"last,omitzero"`
-	Error      string    `json:"error,omitempty"`
-	Notice     *Notice   `json:"notice,omitempty"`
+	UsageError string `json:"usageError,omitempty"`
+	// Plugins is what is said of the plugins added from a folder or a file
+	Plugins *LocalPlugins `json:"plugins,omitempty"`
+	Last    time.Time     `json:"last,omitzero"`
+	Error   string        `json:"error,omitempty"`
+	Notice  *Notice       `json:"notice,omitempty"`
 	// Other is the other kind's server, kept for moving back to: not
 	// synced to
 	Other   *OtherView           `json:"other,omitempty"`
@@ -948,6 +953,9 @@ func Status() View {
 		}
 		if c.Usage && st.Usage != nil {
 			v.UsageError = st.Usage.Error
+		}
+		if c.syncs("providers") && st.Locals != nil && !st.Locals.Say.none() {
+			v.Plugins = &st.Locals.Say
 		}
 		if c.library() {
 			// one settled since (Update fetched the skill) isn't said
@@ -1198,6 +1206,7 @@ func syncRun(ctx context.Context, force bool, expect, take string) (*provider.Si
 		st.Last = time.Now()
 		shareUsage(ctx, c, &st, force)
 		shareAgents(ctx, c, &st, force)
+		shareLocals(ctx, c, &st, force)
 	}
 	saveState(st)
 	return took, err

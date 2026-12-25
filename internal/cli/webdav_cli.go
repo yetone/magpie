@@ -13,8 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/davsync"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -47,6 +49,8 @@ const webdavUsage = `usage:
   magpie webdav take <computer>           take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie webdav update-plugin <name>      take the newer version of a plugin that came from another computer and
+                                          was changed on this one; the changed files are kept in the sync folder
   magpie webdav off                       turn it off; the file on the server stays
 
   passphrase  the same on every computer: the file is sealed with it on this one, and the server only
@@ -130,6 +134,8 @@ const s3Usage = `usage:
   magpie s3 take <computer>               take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie s3 update-plugin <name>          take the newer version of a plugin that came from another computer and
+                                          was changed on this one; the changed files are kept in the sync folder
   magpie s3 off                           turn it off; the file in the bucket stays
 
   endpoint    the server, https://…; none is AWS. R2: https://<account>.r2.cloudflarestorage.com
@@ -210,6 +216,8 @@ const azureUsage = `usage:
   magpie azure take <computer>            take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie azure update-plugin <name>       take the newer version of a plugin that came from another computer and
+                                          was changed on this one; the changed files are kept in the sync folder
   magpie azure off                        turn it off; the file in the container stays
 
   address     the container's URL, as the Azure portal gives it (Storage account › Containers › the
@@ -259,6 +267,8 @@ const driveUsage = `usage:
   magpie drive take <computer>            take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie drive update-plugin <name>       take the newer version of a plugin that came from another computer and
+                                          was changed on this one; the changed files are kept in the sync folder
   magpie drive off                        turn it off; the file in Google Drive stays
 
   folder      a folder in My Drive, made when it isn't there (a/b for one in another); none: My Drive
@@ -300,6 +310,8 @@ const githubUsage = `usage:
   magpie github take <computer>           take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie github update-plugin <name>      take the newer version of a plugin that came from another computer and
+                                          was changed on this one; the changed files are kept in the sync folder
   magpie github off                       turn it off; the encrypted file and its commit history stay
 
   token      asked for, unechoed, and saved only for this repository. It needs
@@ -553,6 +565,32 @@ func syncRun(k syncKind, args []string) error {
 			return err
 		}
 		fmt.Printf("signed in here: %d added, %d renewed, %d kept as they were\n", res.Added, res.Updated, res.Kept)
+		return syncShow(k)
+	case "update-plugin": // one changed here with a newer version waiting (cheez_ai on X)
+		if len(args) != 2 {
+			return fmt.Errorf("magpie %s update-plugin <name>: the plugin, as magpie %s shows it", k.cmd, k.cmd)
+		}
+		if _, ok := davsync.Load(); !ok {
+			return fmt.Errorf("%s sync is off: %s", k.name, k.turnOn())
+		}
+		var ids []string
+		if p := davsync.Status().Plugins; p != nil {
+			for _, e := range p.Edited {
+				if e.ID == args[1] || e.Name == args[1] {
+					ids = append(ids, e.ID)
+				}
+			}
+		}
+		switch len(ids) {
+		case 0:
+			return fmt.Errorf("no newer version of a plugin %q is waiting: magpie %s shows the ones that are", args[1], k.cmd)
+		case 1:
+		default:
+			return fmt.Errorf("more than one plugin is named %q: give its id (%s)", args[1], strings.Join(ids, ", "))
+		}
+		if err := davsync.TakePlugin(context.Background(), ids[0]); err != nil {
+			return err
+		}
 		return syncShow(k)
 	case "off":
 		// the other's is turned off by its own command, not by a slip
@@ -1081,6 +1119,9 @@ func syncShow(k syncKind) error {
 	if v.UsageError != "" {
 		fmt.Println("  couldn't share usage:", v.UsageError+userAgentHow(v.UsageError))
 	}
+	if v.Plugins != nil {
+		pluginLines(*v.Plugins, k)
+	}
 	if len(v.SignIn) > 0 {
 		fmt.Println("  synced settings use these, not signed in on this computer (sync carries settings, not sign-ins, unless sign-ins=yes; to use one here: magpie accounts add <id>):", strings.Join(v.SignIn, ", "))
 	}
@@ -1224,4 +1265,32 @@ func partNames(ps []string) string {
 		}
 	}
 	return strings.Join(out, ", ")
+}
+
+// pluginLines says of the plugins added from a folder what Sync couldn't
+// take, and which changed copy has a newer version waiting.
+func pluginLines(p davsync.LocalPlugins, k syncKind) {
+	shown := func(names ...string) string { return strings.Join(backup.ShownNames(names), ", ") }
+	if p.Error != "" {
+		fmt.Println("  couldn't sync plugins:", p.Error+userAgentHow(p.Error))
+	}
+	for _, f := range p.Failed {
+		what := "plugin " + shown(f.Name)
+		if f.Name == "" { // its file was never read
+			what = "a plugin"
+		}
+		fmt.Println("  couldn't sync " + what + ": " + f.Why)
+	}
+	if len(p.TooBig) > 0 {
+		fmt.Println("  plugins too big to sync, on this computer only:", shown(p.TooBig...))
+	}
+	for _, f := range p.Stays {
+		fmt.Println(muted.Render("  files of plugin " + shown(f.Name) + " that stay on this computer: " + shown(f.Files...)))
+	}
+	if len(p.Off) > 0 {
+		fmt.Println(muted.Render("  plugins switched off here, as this computer has another of the same name: " + shown(p.Off...)))
+	}
+	for _, e := range p.Edited {
+		fmt.Printf("  plugin %s was changed on this computer, so it wasn't updated: magpie %s update-plugin %s takes the newer version and keeps the changed files in %s\n", shown(e.Name), k.cmd, e.ID, tilde(plugin.LocalsKept()))
+	}
 }

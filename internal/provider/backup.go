@@ -233,12 +233,19 @@ func Carried(keys bool) ([]plugin.Entry, error) {
 		if plugin.IsPath(e.Spec) {
 			continue
 		}
-		if !keys {
-			e.Options = withoutSecretOptions(e.Options)
-		}
+		e.Options = CarriedOptions(e.Options, keys)
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// CarriedOptions is a plugin's options as another computer gets them:
+// without keys, those whose names look like one are left out.
+func CarriedOptions(opts map[string]any, keys bool) map[string]any {
+	if keys {
+		return opts
+	}
+	return withoutSecretOptions(opts)
 }
 
 // withoutSecretOptions is opts without the values whose names look like a

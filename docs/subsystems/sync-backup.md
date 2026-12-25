@@ -168,6 +168,49 @@ clone a working tree or synchronize arbitrary files.
   again at once. The record is no part of the backup, nor of a
   sync's hash: a tick for another computer's agent goes in the library as
   any tick does (`TestAgentOnAnotherComputerThroughSync`).
+- [`locals.go`](../../internal/davsync/locals.go) carries the plugins added
+  from a folder or a file, which no registry has (cheez_ai on X), whenever
+  the providers part is synced: one gzipped, sealed file a plugin,
+  `usage/<id>.magpie-plugin`, written only by the computer it comes from
+  (`plugin.Local`: its files, switch and options, through
+  `provider.CarriedOptions`). The id is made of that computer, the path there
+  and when it was added. The others keep a copy in `plugins/synced`
+  ([`plugin/locals.go`](../../internal/plugin/locals.go), `PutLocal`, which
+  installs its dependencies again); the author's folder is only ever read.
+  It is no part of the backup, a sync's hash, `Preview` or Undo, and an older
+  magpie passes the files by.
+  - A removal, of one's own or of a copy, writes
+    `usage/<id>.magpie-plugin-gone`, which wins over the record and stays. So
+    a record, a list or a gone file that is missing or can't be read is
+    unknown and takes nothing away (`TestSyncLocalPluginUnknown`). The
+    author's computer takes a plugin removed elsewhere off its list and
+    leaves the folder. A computer that follows the server puts nothing and
+    remembers what was removed on it (`NotHere`); so does any computer for a
+    copy that came switched off beside its own of the name, as telling of it
+    would take the plugin from the computer that uses it
+    (`TestSyncLocalPluginSameNameRemoved`).
+  - A copy whose code was changed isn't written over (`plugin.ErrEdited`);
+    the status says so, and `TakePlugin` (Update; `update-plugin` in the CLI)
+    takes the newer version, with the changed files kept in `sync/plugins`.
+    One whose plugin is removed elsewhere stays, no sync's any more
+    (`LetGoLocal`).
+  - The same name with other code comes switched off (`Twin`); the same code as
+    a plugin of this computer's own makes no copy.
+  - `node_modules`, dot folders, logs and databases are left out without a
+    word; files that look like secrets, over 16 MiB (or the biggest past
+    32 MiB in all), or that another system can't have are named
+    (`LocalPlugins.Stays`). When a file too big is code, or there are more than
+    5,000 files, the plugin isn't put, and the status says so (`TooBig`).
+  - What a copy's package.json needs is installed in its folder. When that
+    fails, the status has one line for it (`inOneLine`): the last one in which
+    Bun says why, "timed out" or "no network", and Bun's exit status only when
+    it printed nothing. The log has the rest
+    (`TestPutLocalInstallSaid`, with what Bun 1.5.0 printed). It is tried
+    again after an hour, or on a forced sync
+    (`TestSyncLocalPluginInstallRetried`).
+  - It is looked at every 15 minutes (`localsEvery`), and at once on a forced
+    sync or after plugins.json's path entries changed. Its failure is
+    the status's own line and never the sync's.
 - [`restore.go`](../../internal/davsync/restore.go) replaces local parts from
   the remote bundle, first keeping the local setup for Undo.
 - [`backup.go`](../../internal/gui/backup.go), the Settings form in
@@ -743,7 +786,8 @@ clock.
   touched (`plugin.KeepHere`, `TestKeepHere`). A name is shown on one line, as
   text: one with a character other than printable ASCII is quoted
   (`shownSpec`, `ShownNames`).
-  A plugin added from a folder or a file isn't in a file (`Carried`):
+  A plugin added from a folder or a file isn't in a file (`Carried`; a sync
+  carries it beside the backup, see `locals.go` above):
   `WithPluginsLeft` names those in one the user makes
   (`Bundle.PluginsLeft`, names only, never a path; not in a sync's or an
   automatic backup's), so making it and restoring it both say so

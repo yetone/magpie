@@ -897,6 +897,19 @@ window.askPreviewRows = function (at, v, sub) {
   // the library's files too big to sync, and skills a sync couldn't fetch
   // from their source here: said, never a silent success (#5715)
   const lib = [v.libraryLeft?.length && t("Files too big to sync stay on this computer only, in: {names}", { names: v.libraryLeft.join(t(", ")) }), ...v.libraryProblems || []].filter(Boolean);
+  // plugins added from a folder (cheez_ai on X): what didn't go or come,
+  // and what goes without some of its files
+  const own = v.plugins || {}, say = [];
+  if (own.error) lib.push(t("Couldn't sync plugins: {error}", { error: own.error }));
+  for (const f of own.failed || []) lib.push(f.name ? t("Couldn't sync plugin {name}: {error}", { name: f.name, error: t(f.why) }) : t("Couldn't sync plugins: {error}", { error: t(f.why) }));
+  if (own.tooBig) say.push(t("Plugins too big to sync, on this computer only: {names}", { names: own.tooBig.join(t(", ")) }));
+  for (const f of own.stays || []) say.push(t("Files of plugin {name} that stay on this computer: {files}", { name: f.name, files: f.files.slice(0, 5).join(t(", ")) + (f.files.length > 5 ? "…" : "") }));
+  if (own.off) say.push(t("Plugins switched off here, as this computer has another of the same name: {names}", { names: own.off.join(t(", ")) }));
+  if (!v.error && say.length) {
+    const d = el("div", "sub say wraps sync-plugins-say");
+    for (const l of say) d.append(el("div", "", l));
+    sub.after(d);
+  }
   if (!v.error && lib.length) {
     const d = el("div", "sub bad wraps sync-lib");
     for (const l of lib) d.append(el("div", "", l));
@@ -904,11 +917,20 @@ window.askPreviewRows = function (at, v, sub) {
   }
   const row = (name, sub, b, cls) => {
     const r = el("div", "row pref wraps " + cls), who = el("div", "who"), val = el("div", "val");
-    who.append(el("div", "name", name), el("div", "sub", sub));
+    who.append(el("div", "name", name), el("div", "sub" + (cls === "sync-plugin-row" ? " say" : ""), sub));
     val.append(b);
     r.append(who, val);
     at.append(r);
   };
+  for (const p of (!v.error && own.edited) || []) {
+    const take = el("button", "text", t("Update"));
+    take.onclick = async () => {
+      take.classList.add("busy");
+      renderSync(await api("davsync/update-plugin", { id: p.id }).catch((x) => ({ ...v, error: x.message })));
+      refreshAfterSync();
+    };
+    row(t("Newer version of plugin {name}", { name: p.name }), t("It was changed on this computer, so it wasn't updated. Update keeps the changed files in the sync folder."), take, "sync-plugin-row");
+  }
   const peek = el("button", "text", t("Preview…"));
   peek.onclick = async () => {
     peek.classList.add("busy");
