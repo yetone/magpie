@@ -55,14 +55,15 @@ func TestParamsLineAsMarshal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := callLine(42, "gatewayRequest", lp)
+		gotLine, err := callLine(42, "gatewayRequest", lp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := callLine(42, "gatewayRequest", map[string]any{"operation": "begin", "body": json.RawMessage(body), "context": info})
+		wantLine, err := callLine(42, "gatewayRequest", map[string]any{"operation": "begin", "body": json.RawMessage(body), "context": info})
 		if err != nil {
 			t.Fatal(err)
 		}
+		got, want := lineOf(t, gotLine), lineOf(t, wantLine)
 		var g, w any
 		if err := json.Unmarshal(got, &g); err != nil {
 			t.Fatalf("%v: %q", err, got)
@@ -82,12 +83,14 @@ func TestParamsLineAsMarshal(t *testing.T) {
 	}
 	p.raw("reply", nil)
 	lp, _ := p.with(map[string]any{"success": false})
-	line, _ := callLine(7, "gatewayRequest", lp)
+	req, _ := callLine(7, "gatewayRequest", lp)
+	line := lineOf(t, req)
 	if string(line) != `{"id":7,"method":"gatewayRequest","params":{"reply":null,"success":false}}`+"\n" {
 		t.Fatalf("line %q", line)
 	}
 	lp, _ = newParams(0).with(map[string]any{})
-	if line, _ = callLine(8, "m", lp); string(line) != `{"id":8,"method":"m","params":{}}`+"\n" {
+	req, _ = callLine(8, "m", lp)
+	if line = lineOf(t, req); string(line) != `{"id":8,"method":"m","params":{}}`+"\n" {
 		t.Fatalf("empty params line %q", line)
 	}
 }
@@ -129,6 +132,28 @@ func BenchmarkGatewayBeginLine(b *testing.B) {
 		for b.Loop() {
 			p := newParams(len(body))
 			p.raw("body", body)
+			lp, _ := p.with(map[string]any{"operation": "begin", "context": info})
+			callLine(1, "gatewayRequest", lp)
+		}
+	})
+	talk := talkBody(len(body), "")
+	b.Run("shared", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !shareable(talk) {
+				b.Fatal("copied")
+			}
+			p := newParams(0)
+			p.share("body", talk)
+			lp, _ := p.with(map[string]any{"operation": "begin", "context": info})
+			callLine(1, "gatewayRequest", lp)
+		}
+	})
+	b.Run("copied", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			p := newParams(len(talk))
+			p.raw("body", talk)
 			lp, _ := p.with(map[string]any{"operation": "begin", "context": info})
 			callLine(1, "gatewayRequest", lp)
 		}

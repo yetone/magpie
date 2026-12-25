@@ -732,8 +732,22 @@ type ctrl struct {
 // writeReq is one message for the writer: its result goes to done, when the
 // sender needs it (a control abort, whose slot comes back once it is written).
 type writeReq struct {
-	b    []byte
+	b []byte
+	// rest is what of the line comes after b, nil for a line that is all in
+	// b: a long value of the caller's own, and the line's end (hostLine)
+	rest [2][]byte
 	done chan error
+}
+
+// writeTo writes the line to w, a piece at a time.
+func (r writeReq) writeTo(w io.Writer) error {
+	_, err := w.Write(r.b)
+	for _, b := range r.rest {
+		if err == nil && len(b) > 0 {
+			_, err = w.Write(b)
+		}
+	}
+	return err
 }
 
 // Loaded is how a plugin fared when the host loaded it.
@@ -2163,7 +2177,7 @@ func (h *host) enqueueOwned(ctx context.Context, v any, done chan error, c *call
 	if err != nil {
 		return err
 	}
-	return h.enqueueLine(ctx, append(b, '\n'), done, c, state)
+	return h.enqueueLine(ctx, writeReq{b: append(b, '\n'), done: done}, c, state)
 }
 
 // creditLine is the credit of n bytes to call id, as the line the host
@@ -2207,26 +2221,34 @@ func fetchLine(id int64, r FetchRequest) ([]byte, error) {
 // callLine is the line of call id: params marshalled with it, or, when
 // they were built as a line's already (paramsBuf), the call's head
 // written into the room left before them, the body not copied again.
-func callLine(id int64, method string, params any) ([]byte, error) {
+func callLine(id int64, method string, params any) (writeReq, error) {
 	p, ok := params.(lineParams)
 	if !ok {
 		b, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
-		return append(b, '\n'), err
+		return writeReq{b: append(b, '\n')}, err
 	}
 	m, err := json.Marshal(method)
 	if err != nil {
-		return nil, err
+		return writeReq{}, err
 	}
 	var at [lineHead]byte
 	head := strconv.AppendInt(append(at[:0], `{"id":`...), id, 10)
 	head = append(append(head, `,"method":`...), m...)
 	head = append(head, `,"params":`...)
+	req := writeReq{b: p.b}
+	if p.shared == nil {
+		req.b = append(req.b, "}\n"...)
+	} else {
+		req.rest = [2][]byte{p.shared, append(p.end, "}\n"...)}
+	}
 	if len(head) > lineHead {
-		return slices.Concat(head, p.b[lineHead:], []byte("}\n")), nil
+		req.b = slices.Concat(head, req.b[lineHead:])
+		return req, nil
 	}
 	start := lineHead - len(head)
-	copy(p.b[start:], head)
-	return append(p.b, "}\n"...)[start:], nil
+	copy(req.b[start:], head)
+	req.b = req.b[start:]
+	return req, nil
 }
 
 // lineHead is the room a paramsBuf leaves before its params for a call's
@@ -2234,15 +2256,21 @@ func callLine(id int64, method string, params any) ([]byte, error) {
 const lineHead = 64
 
 // lineParams is a call's params object as JSON, compacted, after
-// lineHead bytes of room for the head of the line it goes in.
-type lineParams struct{ b []byte }
+// lineHead bytes of room for the head of the line it goes in. With shared
+// set, b ends where that value goes and end is what comes after it.
+type lineParams struct{ b, shared, end []byte }
 
 // paramsBuf builds a call's params with raw JSON values written straight
 // into the line they go in, compacted: json.Marshal took a RawMessage
 // through a buffer grown to it twice over, copied it out, and once more
 // for the line's newline, so a hook's request and reply were some five
-// times their size on every request a gateway hook saw.
-type paramsBuf struct{ b []byte }
+// times their size on every request a gateway hook saw. One value may be
+// left where it is (shared).
+type paramsBuf struct{ b, shared, end []byte }
+
+// shareMin is the shortest value left where it is: a shorter one costs less
+// to copy than to write on its own.
+const shareMin = 32 << 10
 
 // newParams is a paramsBuf with room for size bytes of raw values.
 func newParams(size int) *paramsBuf {
@@ -2258,15 +2286,47 @@ func (p *paramsBuf) raw(key string, v []byte) bool {
 	if v == nil {
 		v = []byte("null")
 	}
-	mark := len(p.b)
-	p.b = append(append(append(p.b, '"'), key...), `":`...)
-	buf := bytes.NewBuffer(p.b)
+	b := p.last()
+	mark := len(*b)
+	*b = append(append(append(*b, '"'), key...), `":`...)
+	buf := bytes.NewBuffer(*b)
 	if json.Compact(buf, v) != nil {
-		p.b = p.b[:mark]
+		*b = (*b)[:mark]
 		return false
 	}
-	p.b = append(escapeSeps(buf.Bytes(), mark), ',')
+	*b = append(escapeSeps(buf.Bytes(), mark), ',')
 	return true
+}
+
+// last is the piece of the line the next value goes in.
+func (p *paramsBuf) last() *[]byte {
+	if p.shared != nil {
+		return &p.end
+	}
+	return &p.b
+}
+
+// share puts key's value v in, after the raw ones, without a copy: the
+// line's writer writes v itself, so v must not change until it has. An
+// agent's request is its whole conversation, ~1 MB on every turn, and was
+// checked and copied for the hooks before it went out and again with its
+// reply. One value of a line can be, one the caller knows to be valid JSON
+// (another would spoil the line, and with it the host every plugin shares)
+// and shareable.
+func (p *paramsBuf) share(key string, v []byte) {
+	p.b = append(append(append(p.b, '"'), key...), `":`...)
+	p.shared, p.end = v, append(make([]byte, 0, 512), ',')
+}
+
+// shareable reports a JSON value worth leaving where it is that can go in a
+// line as it stands.
+func shareable(v []byte) bool { return len(v) >= shareMin && !endsLine(v) }
+
+// endsLine reports a character in b that ends a line, to some reader. In
+// JSON the first two are only ever between values, which raw closes up.
+func endsLine(b []byte) bool {
+	return bytes.IndexByte(b, '\n') >= 0 || bytes.IndexByte(b, '\r') >= 0 ||
+		bytes.Contains(b, lineSep) || bytes.Contains(b, paraSep)
 }
 
 // escapeSeps writes each U+2028 and U+2029 in b[from:] as \u2028 and
@@ -2312,18 +2372,17 @@ func (p *paramsBuf) with(small map[string]any) (lineParams, error) {
 	if err != nil {
 		return lineParams{}, err
 	}
+	b := p.last()
 	if len(rest) == 2 { // {}
-		if p.b[len(p.b)-1] == ',' {
-			p.b = p.b[:len(p.b)-1]
-		}
-		return lineParams{append(p.b, '}')}, nil
+		*b = append(bytes.TrimSuffix(*b, []byte(",")), '}')
+	} else {
+		*b = append(*b, rest[1:]...)
 	}
-	return lineParams{append(p.b, rest[1:]...)}, nil
+	return lineParams{p.b, p.shared, p.end}, nil
 }
 
 // enqueueLine is enqueueOwned for a call already a line.
-func (h *host) enqueueLine(ctx context.Context, line []byte, done chan error, c *call, state callState) error {
-	req := writeReq{b: line, done: done}
+func (h *host) enqueueLine(ctx context.Context, req writeReq, c *call, state callState) error {
 	for {
 		h.mu.Lock()
 		if !h.alive() {
@@ -2393,7 +2452,7 @@ func (h *host) writerLoop() {
 				}
 				return
 			}
-			_, err := h.in.Write(req.b)
+			err := req.writeTo(h.in)
 			if err != nil && h.isStopping() {
 				// stop closed its input: it isn't gone yet, it may be saving a
 				// sign-in, and its output says when it is
@@ -2532,7 +2591,7 @@ func (h *host) pumpCtrl() {
 			ct.c.transition(callAbortWritten, nil, nil)
 		}
 		if ct.credit > 0 {
-			_ = h.enqueueLine(h.ctx, creditLine(ct.c.id, ct.credit), nil, ct.c, callActive)
+			_ = h.enqueueLine(h.ctx, writeReq{b: creditLine(ct.c.id, ct.credit)}, ct.c, callActive)
 		}
 	}
 }
@@ -2709,7 +2768,7 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 	c.mu.Unlock()
 	line, err := callLine(id, method, params)
 	if err == nil {
-		err = h.enqueueLine(ctx, line, nil, c, callSending)
+		err = h.enqueueLine(ctx, line, c, callSending)
 	}
 	if err != nil {
 		c.settle(err)
@@ -3068,7 +3127,7 @@ func Fetch(ctx context.Context, r FetchRequest) (*http.Response, error) {
 		return nil, err
 	}
 	c.watchCtx(ctx)
-	err = h.enqueueLine(ctx, line, nil, c, callSending)
+	err = h.enqueueLine(ctx, writeReq{b: line}, c, callSending)
 	if err != nil {
 		c.settle(err)
 		return nil, err

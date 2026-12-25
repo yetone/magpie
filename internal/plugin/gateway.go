@@ -115,6 +115,9 @@ type GatewayContext struct {
 	// absent from ctx, for a request with no key (plugins#1772: a plugin
 	// that leaves one key's requests alone).
 	Key *GatewayKey `json:"key,omitempty"`
+	// Valid says the caller has checked the body it hands GatewayBegin and
+	// found it valid JSON, so it isn't checked again. No hook is told.
+	Valid bool `json:"-"`
 }
 
 // GatewayKey names a gateway key to a hook: its id and its name, never its
@@ -416,6 +419,8 @@ type GatewayRun struct {
 	// the run.
 	Quiet bool
 
+	// begun is Body as the run began with it, which is valid JSON
+	begun []byte
 	h     *host
 	id    string
 	token string
@@ -428,7 +433,10 @@ type GatewayRun struct {
 }
 
 // GatewayBegin bounds startup and the entire request-hook chain. Failure or an
-// absent hook returns nil so the gateway can keep the original request.
+// absent hook returns nil so the gateway can keep the original request. A long
+// body is written to the host from where it is, by then maybe after this has
+// given up on the answer: nothing may change its bytes any more. The same holds
+// for the request given to Finish.
 func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *GatewayRun {
 	if !HasGateway() {
 		return nil
@@ -452,8 +460,11 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		Quiet     bool            `json:"quiet"`
 		Body      json.RawMessage `json:"body"`
 	}
-	params := newParams(len(body))
-	if !params.raw("body", body) {
+	var params *paramsBuf
+	if info.Valid && shareable(body) {
+		params = newParams(0)
+		params.share("body", body)
+	} else if params = newParams(len(body)); !params.raw("body", body) {
 		return nil
 	}
 	line, err := params.with(map[string]any{"operation": "begin", "context": info})
@@ -476,7 +487,7 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		// run's identity only (#5699): the body is the caller's own bytes, as
 		// with no hook at all, and a request too big for one line of the
 		// host's no longer kills the host every plugin shares
-		return &GatewayRun{Body: body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
+		return &GatewayRun{Body: body, begun: body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
 	}
 	if len(out.Body) == 0 || out.Body[0] != '{' || !json.Valid(out.Body) {
 		return nil
@@ -484,7 +495,12 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 	// the run ends when its owner finishes or closes it, never when the
 	// client goes: Codex hangs up on response.completed, and the reply it
 	// got is still the exchange to observe
-	return &GatewayRun{Body: out.Body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
+	return &GatewayRun{Body: out.Body, begun: out.Body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
+}
+
+// isOwn reports that body is the very bytes the run began with.
+func (r *GatewayRun) isOwn(body []byte) bool {
+	return len(body) != 0 && len(body) == len(r.begun) && &body[0] == &r.begun[0]
 }
 
 // Finish schedules a bounded completion notification without waiting for it.
@@ -515,19 +531,27 @@ func (r *GatewayRun) Finish(ctx context.Context, reply json.RawMessage, success 
 		}()
 		return
 	}
-	// the reply and request are compacted into the call's params here,
-	// which is the copy the call needs of the caller's bytes
-	size := len(reply)
+	// the reply is compacted into the call's params here, which is the copy
+	// the call needs of the caller's bytes, and so is the request, unless it
+	// is the run's own and goes as it is
+	var asked json.RawMessage
 	if len(request) != 0 {
-		size += len(request[0])
+		asked = request[0]
+	}
+	size := len(reply)
+	own := r.isOwn(asked) && shareable(asked)
+	if !own {
+		size += len(asked)
 	}
 	b := newParams(size)
 	if len(reply) == 0 || !b.raw("reply", reply) {
 		b.raw("reply", []byte("null"))
 		success = false
 	}
-	if len(request) != 0 && len(request[0]) != 0 {
-		b.raw("request", request[0])
+	if own {
+		b.share("request", asked)
+	} else if len(asked) != 0 {
+		b.raw("request", asked)
 	}
 	params, err := b.with(map[string]any{"operation": "finish", "id": r.id, "token": r.token, "success": success})
 	if err != nil {
