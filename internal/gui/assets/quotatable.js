@@ -159,13 +159,16 @@ function quotaTable(subs) {
   // it, and the cell says how many have no data for it, as the cards'
   // strip does (mergeQuotas; ywxzm03 on X, #10123): they are never counted
   // as none left nor as full. One whose card has no figure of it ("?")
-  // has no data for it either. unread is how many such accounts there are
+  // has no data for it either, nor has one whose reading told nothing at
+  // all (blank), whatever the column. unread is how many such accounts
+  // there are
+  const blank = (r) => quotaSilent(r.sub) && !r.sub.modelsOffWindows?.length;
   const unread = (g, key) => {
-    const rs = g.rows.filter((r) => !r.sub.off && !r.sub.error && r.ws.length);
+    const rs = g.rows.filter((r) => !r.sub.off && !r.sub.error && (r.ws.length || quotaSilent(r.sub)));
     const models = new Set(), plans = new Set();
     for (const r of rs) for (const w of inCol(r.ws, key)) for (const x of w.forModels || []) { models.add(String(x).toLowerCase()); plans.add(r.sub.plan || ""); }
-    return models.size === 0 ? 0 : rs.filter((r) => !inCol(r.ws, key).some((w) => !w.text) && !inCol(r.sub.modelsOffWindows || [], key).length && plans.has(r.sub.plan || "")
-      && (!r.sub.models?.length || r.sub.models.some((x) => models.has(String(x).toLowerCase())))).length;
+    return rs.filter((r) => !inCol(r.ws, key).some((w) => !w.text) && !inCol(r.sub.modelsOffWindows || [], key).length && (blank(r) || models.size && plans.has(r.sub.plan || ""))
+      && (!models.size || !r.sub.models?.length || r.sub.models.some((x) => models.has(String(x).toLowerCase())))).length;
   };
   // a column's share over a provider's accounts: their mean, -1 when none
   // has one; an account with none of it (unread) is none of the mean
@@ -296,8 +299,10 @@ function quotaTable(subs) {
         e.title = sub.error;
         tr.append(e);
       } else {
-        if (bare({ sub, ws })) {
-          const b = el("td", "qt-msg", sub.spend ? spendText(sub) : t("{n} left", { n: sub.balance }));
+        // a balance or a spend alone, or nothing to show (besideShown, page.js)
+        const lone = bare({ sub, ws }) || quotaSilent(sub);
+        if (lone) {
+          const b = el("td", "qt-msg", sub.spend ? spendText(sub) : sub.balance ? t("{n} left", { n: sub.balance }) : t("No allowance reported"));
           b.colSpan = cols;
           tr.append(b);
         } else for (const n of names) {
@@ -308,7 +313,7 @@ function quotaTable(subs) {
           for (const w of here) c.append(windowCell(w, label(w)));
           tr.append(c);
         }
-        if (more && !bare({ sub, ws })) {
+        if (more && !lone) {
           const o = el("td", "qt-w qt-other");
           for (const w of extra({ ws })) o.append(windowCell(w, w.name));
           if (sub.balance) o.append(el("div", "qt-fig", t("{n} left", { n: sub.balance })));

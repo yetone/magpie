@@ -39,7 +39,8 @@
 // accounts of its plans serve those models without reporting is the
 // figure of those that report it, and says how many have no data for it
 // (without, which see): they are left out, never counted as none left or
-// as full (#10123). One window the vendor's card names two ways, a
+// as full (#10123). So is an account whose reading told nothing at all,
+// in each window's: read, so none of the unknown (BKDL888 on X). One window the vendor's card names two ways, a
 // refusal on some accounts and an estimate on others, is one (sameWindow).
 //
 // quotaAll: the strip of them under a Usage card's or the tray panel's
@@ -60,11 +61,15 @@ function windowSpan(name) {
 }
 const ONE_BALANCE = /^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)(\D*)$/;
 function mergeQuotas(subs, now = Date.now()) {
-  const read = sameWindow(subs.filter((q) => !q.error && (q.windows?.length || q.balance)));
+  // an account with only windows it serves none of the models of has them
+  // in common, off, and no figure (told); one with none at all is blank
+  const told = (q) => q.windows?.length || q.balance, good = subs.filter((q) => !q.error);
+  const named = sameWindow(good.filter((q) => told(q) || q.modelsOffWindows?.length));
+  const read = named.filter(told), blank = good.filter((q) => !told(q) && !q.modelsOffWindows?.length);
   // not asked yet isn't a reading that failed: magpie reads agy's usage
   // only when the user refreshes the account (agy_asked.go)
   const unread = subs.filter((q) => /^not read yet: magpie reads allowances only when you ask/.test(q.error || "")).length;
-  const unknown = subs.length - read.length - unread;
+  const unknown = subs.length - good.length - unread;
   const plans = new Set(read.map((q) => q.plan || ""));
   const by = new Map();
   // the window whatever its kind: who reports a figure of it (has)
@@ -84,7 +89,7 @@ function mergeQuotas(subs, now = Date.now()) {
     for (const x of w.forModels || []) m.models.add(String(x).toLowerCase());
     return m;
   };
-  for (const q of read) {
+  for (const q of named) {
     // an account with a figure of it: a text row says none
     for (const w of [...(q.windows || []), ...(q.modelsOffWindows || [])].filter((w) => !w.text)) {
       const k = idOf(w);
@@ -170,12 +175,13 @@ function mergeQuotas(subs, now = Date.now()) {
   // as none left, which took the row to 0% (ywxzm03 on X, #10123: "0%
   // left" over eight accounts while one still had 99,952,114 of
   // 100,000,000), nor as full. An account whose models are listed (models)
-  // and serve none of its models is none of them.
+  // and serve none of its models is none of them. A blank account, its plan
+  // often not told either, is one of any window's its plan can have.
   const without = (m) => {
-    if (!m.models.size) return 0;
-    const holders = has.get(m.id);
-    return read.filter((q) => !holders.has(q) && (m.kind[0] === "p" ? (q.plan || "") === m.plan : m.plans.has(q.plan || ""))
-      && (!q.models?.length || q.models.some((x) => m.models.has(String(x).toLowerCase())))).length;
+    const holders = has.get(m.id), share = m.kind[0] === "p";
+    const serves = (q) => !m.models.size || !q.models?.length || q.models.some((x) => m.models.has(String(x).toLowerCase()));
+    return (m.models.size ? named.filter((q) => !holders.has(q) && (share ? (q.plan || "") === m.plan : m.plans.has(q.plan || "")) && serves(q)).length : 0)
+      + blank.filter((q) => (!share || !q.plan || q.plan === m.plan) && serves(q)).length;
   };
   // each window's plans side by side, in the order first read
   const rows = new Map();
@@ -183,7 +189,7 @@ function mergeQuotas(subs, now = Date.now()) {
     // one account's is already below, unless others have it and serve
     // none of its models, or another plan's of it is in the strip
     if (m.n < 1 || !shared.has(m.g)) continue;
-    if (m.kind === "u" && m.n + m.off < read.length) continue;
+    if (m.kind === "u" && m.n + m.off < named.length) continue;
     const { w } = m;
     const out = { name: w.name, family: w.family, pool: w.pool, unit: w.unit, accounts: m.n, unknown: m.stale, held: m.held, how: m.kind[0] };
     if (m.off) out.off = m.off;

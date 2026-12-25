@@ -17501,7 +17501,9 @@ function renderPanelQuota(lazy) {
   for (const part of parts) {
     if (part.bals) { panelFrom(box, part.bals[0]).append(panelBalances(part.bals)); continue; }
     const { name, qs } = part;
-    if (qs.every((q) => zero.has(q)) && (atZero += qs.length) && !panelZeroOpen) continue;
+    // one with nothing to show keeps no used up vendor in sight
+    const none = qs.filter((q) => zero.has(q)).length;
+    if (none && qs.every((q) => zero.has(q) || quotaSilent(q)) && (atZero += none) && !panelZeroOpen) continue;
     const g = el("div", "pq-group");
     g.dataset.provider = qs[0].provider;
     const head = el("div", "pq-gh");
@@ -17699,6 +17701,12 @@ function panelQuotaCard(q, first = false) {
     const l = pqLine(quotaError(q.error, q), q, " err", q.error);
     card.append(l);
     quotaFixAt(q, l.firstChild);
+    return card;
+  }
+  // nothing told, or only windows left out (besideShown, page.js)
+  if (quotaSilent(q)) {
+    card.classList.add("norings");
+    card.append(pqLine(t("No allowance reported"), q));
     return card;
   }
   if (q.asOf) card.classList.add("stale");
@@ -18634,6 +18642,14 @@ function quotaWindows(sub) {
     return box;
   }
   if (sub.error) return failed();
+  // read, and nothing told, or only windows of models it doesn't serve
+  // (besideShown, page.js): said, as in the provider's row; not over the
+  // figures of a provider shown inside this card (drawBound)
+  if (!sub.windows?.length && !sub.made && !sub.bound) {
+    const e = el("div", "subscription-error", t("No allowance reported"));
+    e.append(quotaRefresh(sub));
+    return e;
+  }
   const windows = el("div", "quota-windows");
   for (const w of sub.windows) {
     const quota = el("div", "quota");

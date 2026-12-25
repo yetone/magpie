@@ -131,6 +131,11 @@ function compactCard(q, first) {
     quotaFixAt(q, e);
     return card;
   }
+  // nothing told, or only windows left out (besideShown, page.js)
+  if (quotaSilent(q)) {
+    card.append(el("span", "pq-sub pc-wide", t("No allowance reported")));
+    return card;
+  }
   if (q.asOf) card.classList.add("stale");
   // every window the account has, a pool's as one (its models share it),
   // a family's each on its own line

@@ -2086,12 +2086,13 @@ function redrawSpendCards() {
 }
 // overviewCards: the cards the Overview draws (withSpendCards), a
 // provider's keys sharing one balance already one card (sharedBalances),
-// the hidden left out
+// the hidden left out, then the accounts left with no window that stand
+// beside no other of their provider (besideShown)
 function overviewCards(list) {
   const hid = hiddenCards();
-  list = sharedBalances(list.filter((q) => !modelsAllOff(q)));
+  list = sharedBalances(list);
   list = hid.size ? list.filter((q) => !hid.has(cardHideKey(q)) || cardPeeked(q)) : list;
-  return list.map(withoutHiddenRows);
+  return besideShown(list, modelsAllOff, (q) => !quotaSilent(q)).map(withoutHiddenRows);
 }
 // A provider's cards can be shown inside another's on the Overview
 // (FrankYa25198244 on X: a relay's own quota source, a custom provider
@@ -2302,13 +2303,29 @@ function withoutHiddenRows(q) {
 // withoutModelsOff: q less the windows that count only models its account
 // was set not to serve (modelsOff, provider.WithModelsOff; Axel Burks on
 // Discord), on the Overview and in the tray panel alone. Unlike a row the
-// user hid, these go even when none is left, and a card left with no row
-// and no balance goes with them (modelsAllOff): the account serves none of
-// what they count. Never a provider's every card: the server leaves those
-// unmarked (keepEachProvider). The windows gone stay with it
-// (modelsOffWindows), for a provider's accounts together to know who else
-// has them (mergeQuotas).
-const modelsAllOff = (q) => !q.error && !q.balance && q.windows?.length > 0 && q.windows.every((w) => w.modelsOff);
+// user hid, these go even when none is left (modelsAllOff): the account
+// serves none of what they count, and its card says No allowance reported
+// beside its provider's others (besideShown). Never a provider's every
+// card: the server leaves those unmarked (keepEachProvider). The windows
+// gone stay with it (modelsOffWindows), for a provider's accounts together
+// to know who else has them (mergeQuotas).
+const modelsAllOff = (q) => quotaSilent(q) && q.windows?.length > 0;
+// quotaSilent: an account with no figure to draw and no error: its reading
+// told no window and no balance, or only windows left out (modelsOff)
+const quotaSilent = (q) => !q.error && !q.balance && !q.spend && (q.windows || []).every((w) => w.modelsOff);
+// besideShown: list less its silent accounts with no other account of
+// their provider in it that is told. Beside one, every account keeps its
+// line, one with nothing to show too (BKDL888 on X: three WorkBuddy AI
+// accounts, two on the Overview, the third gone with its Credits, which
+// count none of the free models he picked, while the others had the free
+// model's own window; nothing said so, and refreshing brought nothing
+// back). Alone, or beside accounts the user hid, it brings no card. A key
+// whose balance is a card of its own has its line there.
+function besideShown(list, silent, told) {
+  const same = (q, x) => x.provider === q.provider;
+  const own = (q, x) => x.balance && (q.key && x.key ? q.key === x.key : q.user === x.user);
+  return list.filter((q) => !silent(q) || list.some((x) => same(q, x) && told(x)) && !list.some((x) => same(q, x) && own(q, x)));
+}
 function withoutModelsOff(q) {
   if (!q.windows?.some((w) => w.modelsOff)) return q;
   const ws = q.windows.filter((w) => !w.modelsOff);
@@ -7184,15 +7201,18 @@ if (mode === "window" && params.get("view") === "usage") {
 // panel's Arrange calls hidden, for list as read or as keyCards puts it
 // (never one it has no card of);
 // away is the vendors the panel leaves out, those and the ones its own
-// Arrange hid (hidden). Here, not in the core, as page.js is in every
-// window.
+// Arrange hid (hidden). An account with nothing to show (quotaSilent) is a
+// card only beside another of its provider that the tab draws as one: not
+// a balance, drawn as a line, nor one turned off. Here, not in the core,
+// as page.js is in every window.
 function panelPageCut(list, peek = () => false, hidden = new Set()) {
   const hid = hiddenCards();
-  list = sharedBalances((list || []).filter((q) => !modelsAllOff(q))).filter((q) => q.balance || q.error || q.windows?.length);
+  const every = sharedBalances(list || []);
+  list = every.filter((q) => !quotaSilent(q));
   // only what this page hid: a vendor left with no card for another reason
   // isn't, as Show could bring nothing back (FakeshadowzZ on X)
   const gone = (p) => list.some((q) => q.provider === p) && list.every((q) => q.provider !== p || cardHideKeys(q).every((k) => hid.has(k)));
-  const kept = list.filter((q) => !hid.has(cardHideKey(q)) || peek(q));
+  const kept = besideShown(every.filter((q) => !hid.has(cardHideKey(q)) || peek(q)), quotaSilent, (q) => !q.off && (q.windows?.some((w) => !w.modelsOff) || q.error && !q.balance));
   // a row hidden first: a balance it repeated is the card's to tell then
   const cards = byUsageOrder(keyCards(kept.map(withoutHiddenRows))).sort(remoteLast);
   const peeked = (p) => list.some((q) => q.provider === p && peek(q));
