@@ -2032,7 +2032,17 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-group .mem.rt-gupdate > .acts { flex: none; min-width: 0; display: flex; gap: 4px; }
 .rt-gupdate .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
 .rt-gupdate button { padding: 0 4px; font-size: 12px; white-space: nowrap; flex: none; }
-/* Share…: its link, and what goes out */
+/* Share…: its link, and what goes out; over its buttons, that another
+   computer shared a newer version */
+.rt-gshare-newer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 10px; font-size: 12px; }
+.rt-gshare-newer[hidden] { display: none; }
+.rt-gshare-newer > span:first-child { flex: 0 1 auto; min-width: min(12em, 100%); }
+.rt-gshare-newer > .acts { flex: none; display: flex; gap: 4px; }
+.rt-gshare-newer .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
+.rt-gshare-newer button { padding: 0 4px; font-size: 12px; white-space: nowrap; }
+/* one under the other: beside the text over it the JSON was cut off */
+.rt-gshare details.advanced .inner > * { grid-column: 1 / -1; }
+.rt-gshare-copies { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .rt-gshare-link { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rt-gshare-link code { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
 .rt-gshare-json { max-height: 220px; margin: 6px 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 11px; line-height: 1.4; white-space: pre; }

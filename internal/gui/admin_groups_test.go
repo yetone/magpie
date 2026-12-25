@@ -114,7 +114,7 @@ func TestAdminAPIRoutingGroups(t *testing.T) {
 	adminGroupsOf(t, adminDo(t, "POST", "/routing-groups/switch", `{"id":"combo","on":false}`))
 	adminGroupsOf(t, adminDo(t, "POST", "/routing-groups/arrange", `{"order":["combo","crew"]}`))
 	// what isn't served: the found groups' switches, and anything unknown
-	for _, a := range []string{"found", "skip", "nope"} {
+	for _, a := range []string{"token", "manage", "status", "found", "skip", "nope"} {
 		if w := adminDo(t, "POST", "/routing-groups/"+a, `{"on":false}`); w.Code != 404 {
 			t.Errorf("%s: %d, want 404", a, w.Code)
 		}

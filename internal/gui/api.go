@@ -5344,8 +5344,11 @@ func fail(rw http.ResponseWriter, err error) {
 	}
 	// a shared group usemagpie.ai took down, or no site to share on: an
 	// i18n.js key (said)
-	if code, said := groupGone(err); code != "" {
+	if code, said, group := groupGone(err); code != "" {
 		out["code"], out["said"] = code, said
+		if group != "" {
+			out["group"] = group
+		}
 	}
 	if code, said := libGone(err); code != "" {
 		out["code"], out["said"] = code, said

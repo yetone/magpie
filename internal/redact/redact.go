@@ -265,6 +265,9 @@ var rules = append([]rule{
 	// A client sometimes prints its client secret after the token, with a
 	// colon.
 	{kind: "TOKEN", re: lazyre.New(`ao[ar]A{4}[A-Za-z0-9_-]{40,}(?::[A-Za-z0-9+/=]{20,})?`), markers: []string{"aoaAAAA", "aorAAAA"}, bound: tokenCh},
+	// the management token of a share on usemagpie.ai, as magpie hands it
+	// out (groupshare.Token): whoever has it can change or stop the share
+	{kind: "TOKEN", re: lazyre.New(`mgs_[a-z2-7]{12}_[A-Za-z0-9_-]{20,}`), markers: []string{"mgs_"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`xox[abposr]-[0-9A-Za-z-]{10,}`), markers: []string{"xox"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`(?:sk|rk)_live_[0-9A-Za-z]{20,}`), markers: []string{"_live_"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`(?:AKIA|ASIA)[0-9A-Z]{16}`), markers: []string{"AKIA", "ASIA"}, bound: alnum},

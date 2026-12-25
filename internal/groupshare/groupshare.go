@@ -12,7 +12,8 @@
 // shared-groups.json, in magpie's folder and readable by the user alone,
 // keeps the link of each group the user shared and the token that updates
 // it or takes it down (usemagpie.ai keeps the token only hashed), and the
-// link each imported group came from.
+// link each imported group came from. The user can carry that token to
+// another computer of theirs (token.go).
 package groupshare
 
 import (
@@ -72,9 +73,11 @@ type Meta struct {
 // Mine is a group the user shared, by its id here.
 type Mine struct {
 	Meta
-	ID      string    `json:"id"` // on usemagpie.ai
-	URL     string    `json:"url"`
-	Token   string    `json:"token,omitempty"`
+	ID    string `json:"id"` // on usemagpie.ai
+	URL   string `json:"url"`
+	Token string `json:"token,omitempty"`
+	// Version is the one the group here came from: 0 when this computer
+	// was given the token and can't say (Manage)
 	Version int       `json:"version"`
 	At      time.Time `json:"at"`
 }
@@ -239,8 +242,16 @@ func groupIDs() map[string]bool {
 
 // Publish shares group gid on usemagpie.ai as provider.PublicGroup has
 // it, with meta: at a new link, or, shared already, at its link, as its
-// next version.
+// next version. When another computer put a newer version up there since
+// the one the group here came from, nothing goes up: NewerError.
 func Publish(ctx context.Context, gid string, meta Meta) (Mine, error) {
+	return PublishOver(ctx, gid, meta, 0)
+}
+
+// PublishOver is Publish over version over of the link, which another
+// computer put up and the user was told of (NewerError) and chose to
+// replace; one newer still is told of too.
+func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, error) {
 	site := Site()
 	if site == "" {
 		return Mine{}, ErrOff
@@ -261,14 +272,18 @@ func Publish(ctx context.Context, gid string, meta Meta) (Mine, error) {
 		return Mine{}, err
 	}
 	old, had := r.Mine[gid]
-	body, _ := json.Marshal(map[string]any{
-		"title": meta.Title, "description": strings.TrimSpace(meta.Description),
-		"author": strings.TrimSpace(meta.Author), "public": meta.Public, "group": s,
-	})
+	meta.Description, meta.Author = strings.TrimSpace(meta.Description), strings.TrimSpace(meta.Author)
+	send := map[string]any{
+		"title": meta.Title, "description": meta.Description, "author": meta.Author, "public": meta.Public, "group": s,
+	}
 	method, u, token := http.MethodPost, site+"/api/groups", ""
 	if had {
 		method, u, token = http.MethodPut, site+"/api/groups/"+old.ID, old.Token
+		if send["base"] = old.Version; over > 0 {
+			send["base"] = over
+		}
 	}
+	body, _ := json.Marshal(send)
 	var got struct {
 		ID      string `json:"id"`
 		URL     string `json:"url"`
@@ -283,6 +298,16 @@ func Publish(ctx context.Context, gid string, meta Meta) (Mine, error) {
 		}
 		return Mine{}, ErrGone
 	}
+	var no *siteError
+	if had && status == http.StatusConflict && errors.As(err, &no) && no.Version > 0 {
+		// an update of this computer's whose answer was lost on its way
+		// is there already, and is no other computer's
+		p, _, ferr := fetch(ctx, old.ID, old.Token)
+		if ferr != nil || p.Version != no.Version || metaOf(p) != meta || !sameGroup(s, p.Group) {
+			return Mine{}, &NewerError{URL: old.URL, Version: no.Version}
+		}
+		got.Version, err = p.Version, nil
+	}
 	if err != nil {
 		return Mine{}, err
 	}
@@ -291,7 +316,8 @@ func Publish(ctx context.Context, gid string, meta Meta) (Mine, error) {
 		m.ID, m.URL, m.Token = old.ID, old.URL, old.Token
 	}
 	if !ValidID(m.ID) || !strings.HasPrefix(m.URL, "https://") && !strings.HasPrefix(m.URL, site) || m.Token == "" || m.Version < 1 {
-		return Mine{}, fmt.Errorf("usemagpie.ai's answer doesn't read: %+v", got)
+		// never the token it gave
+		return Mine{}, fmt.Errorf("usemagpie.ai's answer doesn't read: link %q, version %d", m.URL, m.Version)
 	}
 	err = change(func(r *record) {
 		if r.Mine == nil {
@@ -384,25 +410,35 @@ type Page struct {
 
 // Fetch is shared group id.
 func Fetch(ctx context.Context, id string) (Page, error) {
-	var p Page
+	p, _, err := fetch(ctx, id, "")
+	return p, err
+}
+
+// fetch is shared group id, asked with token when there is one: yours is
+// then whether it is the group's, nil when the answer doesn't say.
+func fetch(ctx context.Context, id, token string) (p Page, yours *bool, err error) {
 	site := Site()
 	if site == "" {
-		return p, ErrOff
+		return p, nil, ErrOff
 	}
 	if !ValidID(id) {
-		return p, fmt.Errorf("%q is not a shared group's id", id)
+		return p, nil, fmt.Errorf("%q is not a shared group's id", id)
 	}
-	status, err := ask(ctx, http.MethodGet, site+"/api/groups/"+id, "", nil, &p)
+	var got struct {
+		Page
+		Yours *bool `json:"yours"`
+	}
+	status, err := ask(ctx, http.MethodGet, site+"/api/groups/"+id, token, nil, &got)
 	if status == http.StatusNotFound {
-		return p, ErrGone
+		return p, nil, ErrGone
 	}
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
-	if p.ID != id || p.Group.Magpie != provider.ShareMark {
-		return p, fmt.Errorf("usemagpie.ai's answer for %s doesn't read", id)
+	if got.ID != id || got.Group.Magpie != provider.ShareMark {
+		return p, nil, fmt.Errorf("usemagpie.ai's answer for %s doesn't read", id)
 	}
-	return p, nil
+	return got.Page, got.Yours, nil
 }
 
 // Card is a group in the gallery.
@@ -484,12 +520,19 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 }
 
 // Imported records that group gid here was imported from page, for
-// Updates to tell the user of the author's newer versions.
+// Updates to tell the user of the author's newer versions; one that is
+// shared there by this computer (Mine) took a version another computer
+// put up, and its next update is of that one.
 func Imported(gid string, page Page) error {
 	updates.Lock()
 	updates.at = time.Time{}
 	updates.Unlock()
 	return change(func(r *record) {
+		if m, ok := r.Mine[gid]; ok && m.ID == page.ID {
+			m.Meta, m.Version, m.At = metaOf(page), page.Version, time.Now().UTC()
+			r.Mine[gid] = m
+			return
+		}
 		if r.From == nil {
 			r.From = map[string]From{}
 		}
@@ -534,8 +577,7 @@ func Updates(ctx context.Context) (map[string]Update, error) {
 		return keep(got, from), nil
 	}
 	out := map[string]Update{}
-	site := Site()
-	if site == "" || len(from) == 0 {
+	if Site() == "" || len(from) == 0 {
 		return out, nil
 	}
 	var ids []string
@@ -547,14 +589,12 @@ func Updates(ctx context.Context) (map[string]Update, error) {
 	slices.Sort(ids)
 	// asked with no lock held: Imported and PassOver never wait on the
 	// network
-	var list struct {
-		Groups []Update `json:"groups"`
-	}
-	if _, err := ask(ctx, http.MethodGet, site+"/api/groups?ids="+strings.Join(ids, ","), "", nil, &list); err != nil {
+	list, err := versions(ctx, ids)
+	if err != nil {
 		return nil, err
 	}
 	for gid, f := range from {
-		for _, u := range list.Groups {
+		for _, u := range list {
 			if u.ID == f.ID {
 				out[gid] = u
 			}
@@ -682,9 +722,18 @@ func LinkID(text string) string {
 	return ""
 }
 
+// siteError is an answer of usemagpie.ai's that isn't 2xx: what it said,
+// and the version it named beside it, the newest of a share (409).
+type siteError struct {
+	Said    string
+	Version int
+}
+
+func (e *siteError) Error() string { return "usemagpie.ai: " + e.Said }
+
 // ask sends one request to usemagpie.ai, with token as its bearer when
 // there is one, and reads its JSON answer into out: the status, and an
-// error for one not 2xx, saying what the site said.
+// error for one not 2xx, saying what the site said (siteError).
 func ask(ctx context.Context, method, u, token string, body []byte, out any) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -701,6 +750,8 @@ func ask(ctx context.Context, method, u, token string, body []byte, out any) (in
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+		// what a proxy keeps for anyone doesn't say whose the token is
+		req.Header.Set("Cache-Control", "no-cache")
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -713,12 +764,13 @@ func ask(ctx context.Context, method, u, token string, body []byte, out any) (in
 	}
 	if res.StatusCode/100 != 2 {
 		var e struct {
-			Error string `json:"error"`
+			Error   string `json:"error"`
+			Version int    `json:"version"`
 		}
 		if json.Unmarshal(b, &e) == nil && e.Error != "" {
-			return res.StatusCode, fmt.Errorf("usemagpie.ai: %s", e.Error)
+			return res.StatusCode, &siteError{Said: e.Error, Version: e.Version}
 		}
-		return res.StatusCode, fmt.Errorf("usemagpie.ai: %s", res.Status)
+		return res.StatusCode, &siteError{Said: res.Status}
 	}
 	if out != nil {
 		if err := json.Unmarshal(b, out); err != nil {

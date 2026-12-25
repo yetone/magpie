@@ -96,3 +96,23 @@ func TestOAuthTokenLookalikesKept(t *testing.T) {
 		}
 	}
 }
+
+// A share's management token (groupshare.Token), pasted into a chat, goes
+// to no vendor; its head alone, or a share's id, is no secret.
+func TestShareManagementTokenMasked(t *testing.T) {
+	t.Cleanup(Forget)
+	const token = "mgs_abcdefghijkl_gH7jK9lM2nP4qR6sT8uV0wX2yZ4aB6cD8eF0gH-_jKl"
+	for _, in := range []string{token, "manage it with " + token + ", please", `{"content":"` + token + `\n"}`} {
+		Forget()
+		out, n := Mask(in, Options{Secrets: true})
+		if n != 1 || strings.Contains(out, "gH7jK9") || !strings.Contains(out, "{{TOKEN_") {
+			t.Errorf("not masked (%d): %q", n, out)
+		}
+	}
+	for _, in := range []string{"a token begins mgs_", "mgs_abcdefghijkl_id", "usemagpie.ai/g/abcdefghijkl", "x" + token} {
+		Forget()
+		if out, n := Mask(in, Options{Secrets: true}); n != 0 || out != in {
+			t.Errorf("masked a lookalike: %q -> %q", in, out)
+		}
+	}
+}

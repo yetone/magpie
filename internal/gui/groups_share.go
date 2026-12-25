@@ -39,13 +39,21 @@ type groupShareBody struct {
 	// the version of the group's history it goes back to
 	// (provider.RestoreGroup)
 	Version int `json:"version"`
+	// publish: the version another computer shared, put over with the
+	// group as it is here (groupshare.NewerError); 0 never goes over one
+	Over int `json:"over"`
 }
 
 // previewJSON is preview's answer: the shared group read (Text, as
 // import takes it), where it came from, and what importing it would make
 // here.
+//
+// Manage: the text is the management token of the share in Source
+// (groupshare.Check), and Into the group here it looks to belong to. The
+// token itself isn't in the answer.
 type previewJSON struct {
 	Text   string                `json:"text"`
+	Manage bool                  `json:"manage,omitempty"`
 	Source *groupshare.Page      `json:"source,omitempty"`
 	Plan   provider.ImportPlan   `json:"plan"`
 	Into   string                `json:"into,omitempty"`
@@ -55,6 +63,9 @@ type previewJSON struct {
 // sharedFrom is the shared group text names: a link to one on
 // usemagpie.ai, fetched, or the group as text.
 func sharedFrom(ctx context.Context, text string) (provider.SharedGroup, *groupshare.Page, error) {
+	if groupshare.IsToken(text) {
+		return provider.SharedGroup{}, nil, groupshare.ErrIsToken
+	}
 	if id := groupshare.LinkID(text); id != "" {
 		p, err := groupshare.Fetch(ctx, id)
 		if err != nil {
@@ -77,7 +88,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 	ctx := r.Context()
 	switch action {
 	case "publish":
-		m, err := groupshare.Publish(ctx, gid, b.Meta)
+		m, err := groupshare.PublishOver(ctx, gid, b.Meta, b.Over)
 		if err != nil {
 			fail(rw, err)
 			return true
@@ -99,7 +110,64 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 			return true
 		}
 		writeJSON(rw, map[string]any{"shared": s})
+	case "token":
+		// the share's management token, for the user to carry to another
+		// computer: a secret, answered to this alone and kept nowhere
+		tok, err := groupshare.Token(gid)
+		if err != nil {
+			fail(rw, err)
+			return true
+		}
+		rw.Header().Set("Cache-Control", "no-store")
+		writeJSON(rw, map[string]string{"token": tok})
+	case "status":
+		// whether another computer updated or stopped the group's share
+		was, err := groupshare.Look(ctx, gid)
+		if err != nil {
+			fail(rw, err)
+			return true
+		}
+		out := map[string]any{"status": was}
+		if was.Gone {
+			out["groups"] = groupsState()
+		}
+		writeJSON(rw, out)
+	case "manage":
+		var added *provider.Imported
+		m, err := groupshare.Manage(ctx, text, b.Into, func(p groupshare.Page) (string, error) {
+			s, err := provider.ReadShared(mustJSON(p.Group))
+			if err != nil {
+				return "", err
+			}
+			res, err := provider.ImportShared(s, provider.WithNear(s, b.Use), false)
+			added = &res
+			return res.ID, err
+		})
+		if err != nil {
+			fail(rw, err)
+			return true
+		}
+		st := groupsState()
+		st.Published, st.Imported = &m, added
+		writeJSON(rw, st)
 	case "preview":
+		if groupshare.IsToken(text) && b.Source == "" {
+			p, err := groupshare.Check(ctx, text)
+			if err != nil {
+				fail(rw, err)
+				return true
+			}
+			s, err := provider.ReadShared(mustJSON(p.Group))
+			if err != nil {
+				fail(rw, err)
+				return true
+			}
+			into, _ := groupshare.Belongs(p)
+			out := previewJSON{Manage: true, Source: &p, Plan: provider.PlanImport(s, provider.WithNear(s, b.Use), false), Into: into, Shared: &s}
+			out.Source.Group = provider.SharedGroup{} // it is Shared
+			writeJSON(rw, out)
+			return true
+		}
 		s, page, err := sharedFrom(ctx, text)
 		if b.Source != "" && page == nil {
 			s, page, err = sharedFrom(ctx, b.Source)
@@ -183,15 +251,30 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 	return true
 }
 
-// groupGone is a shared group usemagpie.ai doesn't have, or sharing off
-// here, as fail says it: a code, and the words the page says it in, an
-// i18n.js key.
-func groupGone(err error) (code, said string) {
+// groupGone is a shared group usemagpie.ai doesn't have, sharing off here,
+// or a management token refused, as fail says it: a code, and the words
+// the page says it in, an i18n.js key, which may name the group.
+func groupGone(err error) (code, said, group string) {
+	var here *groupshare.HereError
+	var taken *groupshare.TakenError
+	var newer *groupshare.NewerError
 	switch {
+	case errors.As(err, &here):
+		return "share_here", "This computer manages this share already, with {group}", here.Group
+	case errors.As(err, &taken):
+		return "share_taken", "{group} is shared at a link of its own already", taken.Group
+	case errors.As(err, &newer):
+		return "share_newer", "A newer version was shared from another computer", ""
+	case errors.Is(err, groupshare.ErrToken):
+		return "share_token", "This management token is cut off or mistyped: copy it again", ""
+	case errors.Is(err, groupshare.ErrNotItsToken):
+		return "share_token", "This isn't the management token of the share it names: copy it again", ""
+	case errors.Is(err, groupshare.ErrUnchecked):
+		return "share_unchecked", "usemagpie.ai couldn't check this management token: try again later", ""
 	case errors.Is(err, groupshare.ErrGone):
-		return "group_gone", "This group is no longer shared: its author stopped sharing it, or it was taken down"
+		return "group_gone", "This group is no longer shared: its author stopped sharing it, or it was taken down", ""
 	case errors.Is(err, groupshare.ErrOff):
-		return "share_off", "Sharing isn't available in this magpie"
+		return "share_off", "Sharing isn't available in this magpie", ""
 	}
-	return "", ""
+	return "", "", ""
 }

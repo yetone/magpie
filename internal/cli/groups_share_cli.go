@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/yetone/magpie/internal/groupshare"
@@ -13,12 +14,13 @@ import (
 )
 
 // groupShareCmd: `magpie group share <id> [--title …] [--about …] [--by …]
-// [--unlisted] | --stop | --text`, the Routing page's Share… sheet.
+// [--unlisted] [--replace] | --stop | --text`, the Routing page's Share…
+// sheet. --replace puts it over a version another computer shared.
 func groupShareCmd(rest []string) error {
-	usage := "magpie group share <id> [--title <title>] [--about <text>] [--by <name>] [--unlisted] | --stop | --text\n       magpie group share <link> --stop   (a link a removed group was shared at)"
+	usage := "magpie group share <id> [--title <title>] [--about <text>] [--by <name>] [--unlisted] [--replace] | --stop | --text\n       magpie group share <link> --stop   (a link a removed group was shared at)"
 	var id string
 	meta := groupshare.Meta{Public: true}
-	stop, text := false, false
+	stop, text, replace := false, false, false
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		val := func() (string, error) {
@@ -42,6 +44,8 @@ func groupShareCmd(rest []string) error {
 			stop = true
 		case "--text":
 			text = true
+		case "--replace":
+			replace = true
 		case "-h", "--help":
 			fmt.Println(usage)
 			return nil
@@ -94,6 +98,13 @@ func groupShareCmd(rest []string) error {
 		meta.Title = g.Name
 	}
 	m, err := groupshare.Publish(context.Background(), g.ID, meta)
+	var newer *groupshare.NewerError
+	if errors.As(err, &newer) {
+		if !replace {
+			return fmt.Errorf("%w: nothing was sent. Take it with magpie group import %s --over %s, or put yours over it with magpie group share %s --replace", err, newer.URL, g.ID, g.ID)
+		}
+		m, err = groupshare.PublishOver(context.Background(), g.ID, meta, newer.Version)
+	}
 	if err != nil {
 		return err
 	}
@@ -134,14 +145,129 @@ func mergeMeta(old, now groupshare.Meta, args []string) groupshare.Meta {
 	return now
 }
 
+// groupTokenCmd: `magpie group token <id> [--out <file>]`: the management
+// token of the link group <id> is shared at, for another computer of the
+// user's (groupManage), the Routing page's Copy management token. It goes
+// to stdout alone, or to a new file only the user reads; what it can do is
+// said on stderr.
+func groupTokenCmd(rest []string) error {
+	usage := "magpie group token <id> [--out <file>]"
+	var id, out string
+	for i := 0; i < len(rest); i++ {
+		switch a := rest[i]; a {
+		case "--out":
+			if i+1 >= len(rest) {
+				return errors.New(usage)
+			}
+			i++
+			out = rest[i]
+		case "-h", "--help":
+			fmt.Println(usage)
+			return nil
+		default:
+			if strings.HasPrefix(a, "-") || id != "" {
+				return fmt.Errorf("magpie group token has no %q\n%s", a, usage)
+			}
+			id = a
+		}
+	}
+	if id == "" {
+		return errors.New(usage)
+	}
+	g, err := findGroup(id)
+	if err != nil {
+		return err
+	}
+	tok, err := groupshare.Token(g.ID)
+	if err != nil {
+		return err
+	}
+	from := ""
+	if out == "" {
+		fmt.Println(tok)
+	} else {
+		// never over a file there: another's mode would stay, and so may
+		// who else reads it
+		f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(tok + "\n")
+		if err = errors.Join(err, f.Close()); err != nil {
+			_ = os.Remove(out)
+			return err
+		}
+		from = " < " + filepath.Base(out)
+	}
+	fmt.Fprintln(os.Stderr, muted.Render("  anyone who has it can change or take down the share. On the other computer: magpie group import -"+from))
+	return nil
+}
+
+// groupManage has this computer manage the share tok is the management
+// token of: with group into, with a group added from the share (add), or,
+// told neither, with the group it belongs to here, when there is no doubt
+// which that is.
+func groupManage(tok, into string, add bool) error {
+	ctx := context.Background()
+	switch {
+	case into != "":
+		g, err := findGroup(into)
+		if err != nil {
+			return err
+		}
+		into = g.ID
+	case !add:
+		p, err := groupshare.Check(ctx, tok)
+		if err != nil {
+			return err
+		}
+		gid, sure := groupshare.Belongs(p)
+		if gid != "" && !sure {
+			return fmt.Errorf("group %s here has the share's id and not its content, so say which it is: --to %s keeps yours as the group of this share, --add adds the share's as another", gid, gid)
+		}
+		into = gid
+	}
+	var res *provider.Imported
+	m, err := groupshare.Manage(ctx, tok, into, func(p groupshare.Page) (string, error) {
+		r, err := provider.ImportShared(p.Group, nil, false)
+		res = &r
+		return r.ID, err
+	})
+	if err != nil {
+		return err
+	}
+	if res != nil {
+		saidImported(*res)
+		into = res.ID
+	}
+	g, err := findGroup(into)
+	if err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), "this computer manages", bold.Render(m.URL), "with", bold.Render(g.Name), muted.Render("· magpie group share "+g.ID+" updates it, --stop takes it down"))
+	return nil
+}
+
 // groupImportCmd: `magpie group import <link|text|-> [--over <id>]`: a
 // group shared on usemagpie.ai, or as text, added as a group of the
 // user's; --over replaces group <id> with it (the author's newer version).
+// Given a share's management token (groupTokenCmd), this computer manages
+// that share, with group --to or one added (--add); the token is read from
+// stdin, or asked for unseen, and refused as an argument.
 func groupImportCmd(rest []string) error {
-	usage := "magpie group import <usemagpie.ai/g/… link | shared text | -> [--over <id>]"
-	var src, into string
+	usage := "magpie group import <usemagpie.ai/g/… link | shared text | -> [--over <id>]\n       magpie group import [-] --to <id> | --add   (a share's management token, from stdin)"
+	var src, into, to string
+	add := false
 	for i := 0; i < len(rest); i++ {
 		switch a := rest[i]; a {
+		case "--to":
+			if i+1 >= len(rest) {
+				return errors.New(usage)
+			}
+			i++
+			to = rest[i]
+		case "--add":
+			add = true
 		case "--over":
 			if i+1 >= len(rest) {
 				return errors.New(usage)
@@ -162,15 +288,34 @@ func groupImportCmd(rest []string) error {
 			src += a
 		}
 	}
-	if src == "-" {
+	if groupshare.IsToken(src) {
+		return errors.New("a management token is a secret, and the shell keeps what is typed in its history: give it on stdin (magpie group import - < file), or leave it out with --to <id> or --add and magpie asks for it")
+	}
+	manage := to != "" || add
+	switch {
+	case src == "" && manage:
+		var err error
+		if src, err = secret("management token", "Management token: ", false); err != nil {
+			return err
+		}
+	case src == "-":
 		b, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 		if err != nil {
 			return err
 		}
 		src = string(b)
 	}
-	if strings.TrimSpace(src) == "" {
+	if strings.TrimSpace(src) == "" || to != "" && add || manage && into != "" {
 		return errors.New(usage)
+	}
+	if groupshare.IsToken(src) {
+		if into != "" {
+			return errors.New("--over replaces a group with a shared one; a management token goes with --to <id>, or --add")
+		}
+		return groupManage(src, to, add)
+	}
+	if manage {
+		return errors.New("--to and --add go with a share's management token (magpie group token <id> on the computer that shared it), and this isn't one")
 	}
 	ctx := context.Background()
 	var page *groupshare.Page
@@ -204,6 +349,17 @@ func groupImportCmd(rest []string) error {
 			return err
 		}
 	}
+	saidImported(res)
+	g, err := findGroup(res.ID)
+	if err != nil {
+		return err
+	}
+	return showGroup(g)
+}
+
+// saidImported says what importing a shared group made, and what of it
+// was left out.
+func saidImported(res provider.Imported) {
 	verb := "added"
 	if res.Replaced {
 		verb = "replaced"
@@ -221,9 +377,4 @@ func groupImportCmd(rest []string) error {
 	if res.Classifier != "" {
 		fmt.Println(amber.Render("!"), "classifies with", res.Classifier+": magpie picked it, as you can't ask the one the group names. Change it with magpie group set "+res.ID+" classifier=<model>")
 	}
-	g, err := findGroup(res.ID)
-	if err != nil {
-		return err
-	}
-	return showGroup(g)
 }

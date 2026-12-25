@@ -30,7 +30,14 @@ type site struct {
 	sorts  []string                  // each list's sort
 	bodies map[string][]byte         // last body by "METHOD path"
 	next   int
+	seen   func(*http.Request) // each request, when set
+	lost   bool                // the next update is kept, and its answer lost
+	mute   bool                // answers no `yours`, as the site before it did
 }
+
+// tokenOf is the token s gives the share id: 43 characters, as
+// site/groups.js's are.
+func tokenOf(id string) string { return strings.Repeat(id, 4)[:43] }
 
 func newSite(t *testing.T) *site {
 	t.Helper()
@@ -45,6 +52,9 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, _ := io.ReadAll(r.Body)
+	if s.seen != nil {
+		s.seen(r)
+	}
 	key := r.Method + " " + r.URL.Path
 	s.asked = append(s.asked, key)
 	s.bodies[key] = b
@@ -64,9 +74,9 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 		s.next++
 		id := fmt.Sprintf("abcdefghij%02d", s.next)
 		id = strings.NewReplacer("0", "a", "1", "b", "8", "c", "9", "d").Replace(id)
-		in["version"], in["token"] = 1, "tok-"+id
+		in["version"], in["token"] = 1, tokenOf(id)
 		s.groups[id] = in
-		send(201, map[string]any{"id": id, "url": s.URL + "/g/" + id, "token": "tok-" + id, "version": 1})
+		send(201, map[string]any{"id": id, "url": s.URL + "/g/" + id, "token": tokenOf(id), "version": 1})
 	case r.Method == http.MethodPut:
 		g, ok := s.groups[id]
 		if !ok {
@@ -79,18 +89,31 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var in map[string]any
 		_ = json.Unmarshal(b, &in)
+		if base, ok := in["base"].(float64); ok && int(base) != g["version"].(int) {
+			send(409, map[string]any{"error": "a newer version of this group was shared since", "version": g["version"]})
+			return
+		}
 		in["version"], in["token"] = g["version"].(int)+1, g["token"]
 		s.groups[id] = in
+		if s.lost {
+			s.lost = false
+			panic(http.ErrAbortHandler)
+		}
 		send(200, map[string]any{"id": id, "url": s.URL + "/g/" + id, "version": in["version"]})
 	case r.Method == http.MethodDelete:
-		if _, ok := s.groups[id]; !ok {
+		g, ok := s.groups[id]
+		if !ok {
 			send(404, map[string]any{"error": "gone"})
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+g["token"].(string) {
+			send(403, map[string]any{"error": "not yours"})
 			return
 		}
 		delete(s.groups, id)
 		send(200, map[string]any{"deleted": true})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/groups" && r.URL.Query().Has("ids"):
-		var out []map[string]any
+		out := []map[string]any{}
 		for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
 			if g, ok := s.groups[id]; ok {
 				out = append(out, map[string]any{"id": id, "version": g["version"], "title": g["title"]})
@@ -111,7 +134,11 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 			send(404, map[string]any{"error": "gone"})
 			return
 		}
-		send(200, map[string]any{"id": id, "url": s.URL + "/g/" + id, "title": g["title"], "public": g["public"], "version": g["version"], "group": g["group"]})
+		page := map[string]any{"id": id, "url": s.URL + "/g/" + id, "title": g["title"], "description": g["description"], "author": g["author"], "public": g["public"], "version": g["version"], "group": g["group"]}
+		if auth := r.Header.Get("Authorization"); auth != "" && !s.mute {
+			page["yours"] = auth == "Bearer "+g["token"].(string)
+		}
+		send(200, page)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/groups/like":
 		send(200, map[string]any{"likes": 1})
 	case r.Method == http.MethodPost && r.URL.Path == "/api/groups/report":
@@ -174,7 +201,7 @@ func TestPublishThenUpdate(t *testing.T) {
 		t.Errorf("the user's own provider goes as custom: %s", sent)
 	}
 	raw, _ := os.ReadFile(path())
-	if !strings.Contains(string(raw), "tok-"+m.ID) {
+	if !strings.Contains(string(raw), tokenOf(m.ID)) {
 		t.Fatalf("the token isn't kept here: %s", raw)
 	}
 	if info, _ := os.Stat(path()); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 { // Windows has no such bits
