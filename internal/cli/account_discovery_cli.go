@@ -1,10 +1,9 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // accountsDiscoveryCmd is `magpie accounts discovery [on|off]` (#1535):

@@ -29,6 +29,16 @@ func Text(s string) string {
 	return b.String()
 }
 
+// Line is s as one line of text, for a name or an id from outside: what
+// Text drops is dropped, and a line break or a tab is a space, so it can't
+// write a line of its own under magpie's.
+func Line(s string) string {
+	if !strings.ContainsFunc(s, unicode.IsControl) {
+		return strings.TrimSpace(s)
+	}
+	return strings.Join(strings.Fields(Text(s)), " ")
+}
+
 // Frame is a whole screen as magpie drew it, kept to what Text keeps plus
 // the colour and style sequences (SGR, ESC [ … m) its styles write. Any
 // other sequence, from text drawn into it, loses its ESC.

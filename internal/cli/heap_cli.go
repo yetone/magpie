@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/ramuse"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const heapUsage = `usage: magpie heap [<file>]

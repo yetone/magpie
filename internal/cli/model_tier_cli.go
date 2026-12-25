@@ -1,12 +1,12 @@
 package cli
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // magpie model tier: a model's own speed (kdajenks on X).

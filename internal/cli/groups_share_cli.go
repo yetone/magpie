@@ -3,13 +3,13 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/yetone/magpie/internal/groupshare"
 	"github.com/yetone/magpie/internal/provider"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // groupShareCmd: `magpie group share <id> [--title …] [--about …] [--by …]

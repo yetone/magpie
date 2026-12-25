@@ -1,12 +1,12 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const keysUsage = "magpie provider keys <id> [add [key… | -]]"

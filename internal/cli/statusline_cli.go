@@ -13,7 +13,6 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -24,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/termsafe"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const statuslineUsage = `usage: magpie statusline [<provider|account>…]

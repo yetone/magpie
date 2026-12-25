@@ -8,7 +8,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	pr "github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/termsafe"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const routeUsage = `usage: magpie route <route id> [--json] [--accounts]

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/proc"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const artifactsUsage = `usage: magpie artifacts [--json]             the pages agents published (Magpie Artifacts), newest first

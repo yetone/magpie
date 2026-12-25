@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const claudeCodeUsage = "usage: magpie claude-code                  which Claude Code the Claude subscription runs\n" +
@@ -407,7 +407,7 @@ func installClaudeCode(yes bool) error {
 			return
 		}
 		last = time.Now()
-		fmt.Printf("\r  %s of %s", mb(done), mb(r.Size))
+		io.WriteString(os.Stdout, "\r  "+mb(done)+" of "+mb(r.Size))
 	})
 	if tty {
 		fmt.Println()

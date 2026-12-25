@@ -2,12 +2,12 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/yetone/magpie/internal/library"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // projectExportCmd is magpie library project export <dir> [file] (#7278).

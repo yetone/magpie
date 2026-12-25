@@ -2,12 +2,12 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/library"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // projectPiCmd is magpie library project pi …: the packages of a project's

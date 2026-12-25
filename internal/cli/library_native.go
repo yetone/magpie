@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/yetone/magpie/internal/library"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // libraryNativeCmd is magpie library native: what the plugins Codex and

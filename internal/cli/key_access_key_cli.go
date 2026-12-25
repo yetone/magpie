@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const keyAccessKeyUsage = "magpie provider key-access-key <id> <key> <access-key-id> <secret|-> | <id> <key> off"

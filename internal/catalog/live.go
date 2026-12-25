@@ -19,10 +19,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/termsafe"
 	"github.com/yetone/magpie/internal/urlmemo"
 )
 
@@ -1291,7 +1293,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 				id = r.Slug // Codex's catalog names a model by its slug alone
 			}
 		}
-		if id == "" {
+		// an id with a control character in it is no model's: a terminal's
+		// sequence, or a line of its own, for wherever the list is printed
+		if id == "" || strings.ContainsFunc(id, unicode.IsControl) {
 			continue
 		}
 		// one that goes from here and comes back (magpie_via.go)
@@ -1501,6 +1505,12 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		}
 		if p := EndpointAPIs([]string{r.Prefers}); len(p) == 1 {
 			m.Prefers = p[0]
+		}
+		for _, s := range []*string{&m.Name, &m.Plain, &m.Shown, &m.By, &m.ByShown} {
+			*s = termsafe.Line(*s)
+		}
+		if m.Name == "" {
+			m.Name = id
 		}
 		out = append(out, m)
 	}

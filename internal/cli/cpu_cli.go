@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const cpuUsage = `usage: magpie cpu [<file>] [--seconds N]

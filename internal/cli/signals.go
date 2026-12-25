@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/signal"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // endProbesOnSignal: the probes magpie asks a CLI with lead a session of

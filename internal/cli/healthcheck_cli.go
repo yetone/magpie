@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // healthcheck: magpie healthcheck [--addr host:port] — exits 0 when a

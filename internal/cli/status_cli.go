@@ -2,10 +2,10 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 
 	"github.com/yetone/magpie/internal/gateway"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // status is what `magpie status` tells of the magpie serving the gateway.

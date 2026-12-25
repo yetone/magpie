@@ -1,12 +1,12 @@
 package cli
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/magpie/internal/agent"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // helpAsked is whether args ask for help rather than for the command to

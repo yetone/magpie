@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 
 	"github.com/yetone/magpie/internal/provider"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const keyRateUsage = "magpie provider key-rate <id> [key [rate|default | factor <f>|default]]"

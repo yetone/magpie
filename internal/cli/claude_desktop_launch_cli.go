@@ -2,11 +2,11 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 
 	"github.com/yetone/magpie/internal/agent"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // `magpie claude-desktop launcher [add|remove]` is the isolated Claude

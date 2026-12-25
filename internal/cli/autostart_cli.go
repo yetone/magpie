@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"runtime"
 
 	"github.com/yetone/magpie/internal/autostart"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // magpie autostart [on|off]: whether magpie opens at login, in the tray.

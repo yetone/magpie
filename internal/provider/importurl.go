@@ -5,7 +5,10 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 // Import links let a vendor or a relay hand its users a ready-made provider:
@@ -71,6 +74,10 @@ func ParseImport(link string) (Provider, error) {
 func importFromQuery(q url.Values) (Provider, error) {
 	var err error
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
+	// shown over the question whether to add it, where a name with a
+	// terminal's sequences or lines of its own could hide the address its
+	// key goes to
+	name := termsafe.Line(q.Get("name"))
 
 	var p Provider
 	if id := get("preset"); id != "" {
@@ -99,11 +106,11 @@ func importFromQuery(q url.Values) (Provider, error) {
 				return Provider{}, errorf("%s has no region %q", p.Name, r)
 			}
 		}
-		if n := get("name"); n != "" {
-			p.Name = n
+		if name != "" {
+			p.Name = name
 		}
 	} else {
-		p = Provider{Name: get("name"), Catalog: strings.ToLower(get("catalog"))}
+		p = Provider{Name: name, Catalog: strings.ToLower(get("catalog"))}
 		if p.Name == "" {
 			return Provider{}, errors.New("the link names no provider: it needs preset= or name=")
 		}
@@ -170,6 +177,9 @@ func importFromQuery(q url.Values) (Provider, error) {
 	}
 	for _, m := range strings.Split(q.Get("models"), ",") {
 		if m = strings.TrimSpace(m); m != "" && len(p.Models) < 200 {
+			if strings.ContainsFunc(m, unicode.IsControl) {
+				return Provider{}, errorf("the link's models= names what is no model id: %q", m)
+			}
 			p.Models = append(p.Models, m)
 		}
 	}

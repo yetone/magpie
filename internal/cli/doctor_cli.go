@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 	pr "github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/termsafe"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const doctorUsage = `usage: magpie doctor [--json] [--accounts] [--addr host:port]

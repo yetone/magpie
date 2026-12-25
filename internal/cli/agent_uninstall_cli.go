@@ -3,13 +3,13 @@ package cli
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gui"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // agentUninstallUsage is `magpie agents uninstall --help`.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 // A routing group shared as text (laincatx on X): one group's routing,
@@ -171,6 +172,7 @@ func ReadShared(text string) (SharedGroup, error) {
 		return s, &ShareError{Why: "unreadable", Err: err}
 	}
 	s.Magpie, s.Version = probe.Magpie, probe.Version
+	s.Group.Name, s.Group.Note = termsafe.Line(s.Group.Name), termsafe.Text(s.Group.Note)
 	return s, nil
 }
 

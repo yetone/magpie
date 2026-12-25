@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/pluginrt"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // builtinCmd: `magpie plugin builtin [on|off <id>]` — magpie's built-in

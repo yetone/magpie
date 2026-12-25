@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"reflect"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 const settingsUsage = `  magpie settings [list] [--json]          every setting the window's Settings saves: its value now and its default

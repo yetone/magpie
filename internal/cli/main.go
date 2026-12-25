@@ -5,8 +5,8 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"github.com/yetone/magpie/internal/coderun"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 	"log"
 	"os"
 	"runtime"

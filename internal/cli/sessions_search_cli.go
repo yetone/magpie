@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
 // `magpie sessions search` and `magpie sessions show` (yansheng1003 on
@@ -189,13 +189,13 @@ func sessionsSearchTo(w io.Writer, args []string) error {
 		shown := false
 		progress = func(n, of int) {
 			if n < of {
-				fmt.Fprintf(os.Stderr, "\rIndexing %d of %d sessions…", n, of)
+				io.WriteString(os.Stderr, "\r"+fmt.Sprintf("Indexing %d of %d sessions…", n, of))
 				shown = true
 			}
 		}
 		defer func() {
 			if shown {
-				fmt.Fprint(os.Stderr, "\r\033[K")
+				io.WriteString(os.Stderr, "\r\033[K")
 			}
 		}()
 	}

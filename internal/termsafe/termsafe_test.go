@@ -33,3 +33,17 @@ func TestFrameKeepsOnlyStyle(t *testing.T) {
 		t.Fatalf("a non-style ESC is left: %q", got)
 	}
 }
+
+func TestLineIsOneLine(t *testing.T) {
+	for in, want := range map[string]string{
+		" My  Relay ":                       "My  Relay",
+		"Relay\n  chat  https://x.example":  "Relay chat https://x.example",
+		"a\tb\r\nc":                         "a b c",
+		"\x1b]8;;https://x\x1b\\name\u009b": "]8;;https://x\\name",
+		"\x01\x1b":                          "",
+	} {
+		if got := Line(in); got != want {
+			t.Errorf("Line(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

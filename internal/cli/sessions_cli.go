@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/sessions"
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 	stats "github.com/yetone/magpie/internal/usage"
 )
 

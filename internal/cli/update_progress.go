@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"golang.org/x/term"
 
+	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -151,7 +151,7 @@ func (p *dlProgress) draw(now time.Time) {
 	}
 	// \r and spaces, not an escape sequence: a Windows console that
 	// isn't taking them prints them as they are
-	fmt.Fprint(p.w, "\r"+s+pad)
+	io.WriteString(p.w, "\r"+s+pad)
 	p.open, p.width, p.drawn = true, len(s), now
 }
 
