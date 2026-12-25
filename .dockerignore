@@ -2,7 +2,10 @@
 .git
 .github
 dist
-site
+# The binary embeds these two; the rest is the website.
+site/*
+!site/embed.go
+!site/linkcomments.js
 build
 magpie.app
 /*.md
