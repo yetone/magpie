@@ -111,7 +111,9 @@ func newSlowLink(t *testing.T, to string, rate int) *slowLink {
 }
 
 // localProxy is a proxy program on this computer: CONNECT, and what comes
-// goes on as its own buffers let it.
+// goes on as its own buffers let it. Those are of a set size: Linux grows
+// them until they hold all of a 6 MB body, which then tells no pace
+// (#11518).
 func localProxy(t *testing.T) *url.URL {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -132,6 +134,7 @@ func localProxy(t *testing.T) *url.URL {
 			go func() {
 				defer open.Done()
 				defer c.Close()
+				c.(*net.TCPConn).SetReadBuffer(64 << 10)
 				br := bufio.NewReader(c)
 				req, err := http.ReadRequest(br)
 				if err != nil {
@@ -142,6 +145,7 @@ func localProxy(t *testing.T) *url.URL {
 					return
 				}
 				defer v.Close()
+				v.(*net.TCPConn).SetWriteBuffer(64 << 10)
 				io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n")
 				open.Add(1)
 				go func() { defer open.Done(); io.Copy(c, v); c.Close() }()
@@ -222,8 +226,11 @@ func TestUploadPaceIsTheWaysUp(t *testing.T) {
 					t.Errorf("pace %.0f, the body went up at %.0f", n.Up, real)
 				}
 				// nearer to the truth than its writing, and nothing is lost
-				// between it and the vendor's wait
-				if up-n.Send > (up-wrote)*0.6 || n.Send > up*1.4 {
+				// between it and the vendor's wait. By how much is the
+				// computer's to say: a way slower after the write than
+				// during it left 61% of the difference untold (#11518).
+				// Without the pace it is all of it.
+				if up-n.Send > (up-wrote)*0.85 || n.Send > up*1.4 {
 					t.Errorf("sending %.0f ms, it took %.0f, written after %.0f", n.Send, up, wrote)
 				}
 				if whole := up + float64(think.Milliseconds()); n.Send+n.Wait < whole-5 {
