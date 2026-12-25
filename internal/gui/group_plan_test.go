@@ -238,3 +238,30 @@ func TestGroupPatternsRoute(t *testing.T) {
 		}
 	}
 }
+
+// A pattern magpie gave up on, as it backtracks without end, is said to be
+// one it can't read, not one that matches nothing.
+func TestGroupPatternsRouteSaysWhatIsGivenUpOn(t *testing.T) {
+	sandboxHome(t)
+	models := make([]string, 8)
+	for i := range models {
+		models[i] = fmt.Sprintf("some-models-long-name-%d", i)
+	}
+	if err := provider.Save(provider.Provider{ID: "acme", Name: "Acme", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: models}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/patterns", strings.NewReader(`{"patterns":["re:acme/(?!y)(.*)*(.*)*(.*)*!","re:acme/(?!y).*-7"]}`)))
+	var got struct{ Patterns []patternSaid }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Patterns) != 2 {
+		t.Fatalf("%v %s", err, w.Body)
+	}
+	if s := got.Patterns[0]; s.Refused != "regexp" || s.Error == "" || s.Clean != "" || len(s.Models) != 0 {
+		t.Errorf("the endless one is said to be %+v", s)
+	}
+	if s := got.Patterns[1]; s.Refused != "" || fmt.Sprint(s.Models) != "[acme/some-models-long-name-7]" {
+		t.Errorf("the lookahead is said to be %+v", s)
+	}
+}

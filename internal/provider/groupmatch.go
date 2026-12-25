@@ -64,12 +64,33 @@ type matcher interface{ MatchString(string) bool }
 // takes longer matches nothing rather than holding the catalog's read.
 const patternTimeout = 100 * time.Millisecond
 
-// backtracking is a pattern Go's regexp can't read, read by regexp2.
-type backtracking struct{ x *regexp2.Regexp }
+// backtracking is a pattern Go's regexp can't read, read by regexp2 (match).
+// tail is what its cost is kept under (patternTail).
+type backtracking struct {
+	match func(string) (bool, error)
+	tail  string
+}
 
 func (b backtracking) MatchString(s string) bool {
-	ok, err := b.x.MatchString(s)
-	return err == nil && ok
+	if patternGivenUp(b.tail, time.Now()) {
+		return false
+	}
+	ok, took := b.timed(s)
+	if took < patternSlow {
+		return ok
+	}
+	// a computer that is busy or was asleep makes any match look slow: only
+	// one slow twice over is the pattern's doing
+	if ok, took = b.timed(s); took >= patternSlow {
+		patternTook(b.tail, took, time.Now())
+	}
+	return ok
+}
+
+func (b backtracking) timed(s string) (bool, time.Duration) {
+	at := time.Now()
+	ok, err := b.match(s)
+	return err == nil && ok, time.Since(at)
 }
 
 // asciiStarMatcher matches an ASCII glob pattern ("*" only, never crossing
@@ -162,7 +183,7 @@ func compilePattern(p string) (matcher, error) {
 			return nil, fmt.Errorf("%q is not a regular expression magpie can read: %v", p, err)
 		}
 		y.MatchTimeout = patternTimeout
-		return backtracking{y}, nil
+		return backtracking{match: y.MatchString, tail: patternTail(re)}, nil
 	}
 	if isASCIIString(p) {
 		return asciiStarMatcher(p), nil

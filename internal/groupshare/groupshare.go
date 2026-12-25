@@ -569,6 +569,11 @@ func sortOf(sort string) string {
 	return "top"
 }
 
+// countFor is how long a page of the gallery is counted for: what others
+// put there doesn't hold up the page, and a group past it shows no count,
+// as one that names no model.
+var countFor = 5 * time.Second
+
 // List is a page of the gallery: sort "top" (most used), "hot" (most
 // popular this week), "liked" (most liked) or "new", any other top; q
 // what the user searches for.
@@ -589,6 +594,7 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 		return g, err
 	}
 	mine, from, liked := Shared(), Sources(), Liked()
+	at := time.Now()
 	for i := range g.Groups {
 		c := &g.Groups[i]
 		// two of the sharer's own providers are both "custom/*"
@@ -608,7 +614,9 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 				c.Imported = gid
 			}
 		}
-		c.Here, c.Of = provider.SharedHere(provider.Group{ID: c.Imported, Members: c.Members, Match: c.Match, Placed: c.Named}, Patterns(c.Imported))
+		if time.Since(at) < countFor {
+			c.Here, c.Of = provider.SharedHere(provider.Group{ID: c.Imported, Members: c.Members, Match: c.Match, Placed: c.Named}, Patterns(c.Imported))
+		}
 	}
 	if g.Groups == nil {
 		g.Groups = []Card{}

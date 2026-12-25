@@ -499,3 +499,24 @@ func TestListAsksTheSortsTheSiteKnows(t *testing.T) {
 		t.Fatalf("asked %v, want %v", s.sorts, want)
 	}
 }
+
+// Counting a page's cards is cut short: groups others shared don't hold up
+// the page, and those not reached show no count.
+func TestListCountsForAWhileOnly(t *testing.T) {
+	home(t)
+	newSite(t)
+	ctx := context.Background()
+	if _, err := Publish(ctx, "mine", Meta{Title: "My group", Public: true}); err != nil {
+		t.Fatal(err)
+	}
+	was := countFor
+	countFor = 0
+	t.Cleanup(func() { countFor = was })
+	g, err := List(ctx, "top", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Groups) != 1 || g.Groups[0].Here != 0 || g.Groups[0].Of != 0 || len(g.Groups[0].Match) != 2 {
+		t.Fatalf("the market's cards: %+v", g.Groups)
+	}
+}

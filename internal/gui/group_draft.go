@@ -266,6 +266,9 @@ func groupPatternsRoute(mux *http.ServeMux) {
 				} else {
 					s.Meant, s.MeantModels = provider.PatternMeant(clean)
 				}
+				if provider.PatternTooSlow(clean) {
+					s = patternSaid{Pattern: p, Models: []string{}, Refused: "regexp", Error: "it takes too long to match: magpie gave up on it"}
+				}
 			}
 			out = append(out, s)
 		}

@@ -186,6 +186,9 @@ func ReadShared(text string) (SharedGroup, error) {
 	if err := json.Unmarshal(probe.Group, &s.Group); err != nil {
 		return s, &ShareError{Why: "unreadable", Err: err}
 	}
+	if err := sharedWork(s.Group); err != nil {
+		return s, &ShareError{Why: "unreadable", Err: err}
+	}
 	s.Magpie, s.Version = probe.Magpie, probe.Version
 	s.Group.Name, s.Group.Note = termsafe.Line(s.Group.Name), termsafe.Text(s.Group.Note)
 	return s, nil
@@ -738,10 +741,15 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 // for none, and kept what its patterns were taken as), so a full count
 // hides none that matches nothing. of is 0 for a
 // group with nothing here that names no model, only whose ("custom/*" of a
-// provider this magpie hasn't; NG_shiyu on X, told of 0/0 models).
+// provider this magpie hasn't; NG_shiyu on X, told of 0/0 models), and for
+// one whose patterns could take long to match: nobody asked for it yet, a
+// look at the gallery is enough.
 func SharedHere(g Group, kept map[string]string) (here, of int) {
-	entries, all, off := providerEntries(), Groups(), disabledNow()
 	members, match := sharedModels(g)
+	if sharedWork(g) != nil || slices.ContainsFunc(match, onlyBacktracking) {
+		return 0, 0
+	}
+	entries, all, off := providerEntries(), Groups(), disabledNow()
 	for _, m := range members {
 		if servedHere(entries, all, off, m) {
 			here++

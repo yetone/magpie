@@ -9,11 +9,13 @@ package provider
 
 import (
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Cond is one condition of a rule's Where.
@@ -63,18 +65,60 @@ const MaxCondText = 500
 
 // condRes are the message patterns read so far, each compiled once: a
 // rule is looked at on every turn.
-var condRes sync.Map // pattern → *regexp.Regexp
+var condRes sync.Map // pattern → *condPattern
 
-func condRe(p string) (*regexp.Regexp, error) {
+func condRe(p string) (*condPattern, error) {
 	if re, ok := condRes.Load(p); ok {
-		return re.(*regexp.Regexp), nil
+		return re.(*condPattern), nil
 	}
 	re, err := regexp.Compile("(?i)" + p)
 	if err != nil {
 		return nil, err
 	}
-	condRes.Store(p, re)
-	return re, nil
+	work, _ := regexpWork(p)
+	x := &condPattern{re: re, work: work}
+	condRes.Store(p, x)
+	return x, nil
+}
+
+// condSteps is how much a message pattern is matched without a watch on the
+// time, in its program's instructions times the text's bytes: about a
+// second. Past it the match has condLongest, and one not done by then
+// doesn't hold: Go's regexp never backtracks, but a pattern of 500
+// characters can be a program of a hundred thousand instructions, and that
+// over an agent's system prompt held each request for minutes.
+const condSteps = 100_000_000
+
+var condLongest = 2 * time.Second
+
+// condPattern is a message pattern compiled, with its regexpWork.
+type condPattern struct {
+	re   *regexp.Regexp
+	work int
+}
+
+func (x *condPattern) MatchString(s string) bool {
+	if x.work*len(s) <= condSteps {
+		return x.re.MatchString(s)
+	}
+	r := &readUntil{Reader: strings.NewReader(s), end: time.Now().Add(condLongest)}
+	return x.re.MatchReader(r) && !r.cut
+}
+
+// readUntil reads a text until a time, and is cut when it wasn't done.
+type readUntil struct {
+	*strings.Reader
+	end time.Time
+	n   int
+	cut bool
+}
+
+func (r *readUntil) ReadRune() (rune, int, error) {
+	if r.n++; r.n%64 == 0 && !time.Now().Before(r.end) {
+		r.cut = true
+		return 0, 0, io.EOF
+	}
+	return r.Reader.ReadRune()
 }
 
 // clean checks a condition and puts it the one way.
@@ -225,7 +269,7 @@ func (c Cond) Holds(q RuleRequest) bool {
 // (starts with, matches) the words, and for excludes when none has them.
 func (c Cond) holdsIn(texts []string) bool {
 	v := strings.ToLower(c.Value)
-	var re *regexp.Regexp
+	var re *condPattern
 	if c.Op == "matches" {
 		var err error
 		if re, err = condRe(c.Value); err != nil {
