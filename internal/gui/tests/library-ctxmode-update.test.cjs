@@ -62,7 +62,7 @@ function server(lang, calls, hold) {
 
 const words = {
   en: { out: "v2.2.17 is out", up: "Upgrade", busy: "Upgrading…", codex: "context-mode is updated for Codex — restart it, then trust its new hooks: “Trust all and continue”, or /hooks", oc: "context-mode is updated for OpenCode — restart it to use it" },
-  zh: { out: "v2.2.17 可升级", up: "升级", busy: "升级中…", codex: "Codex 的 context-mode 已升级 — 重启后信任新的 hooks：选“Trust all and continue”，或输入 /hooks", oc: "OpenCode 的 context-mode 已升级 — 重启后生效" },
+  zh: { out: "v2.2.17 可升级", up: "升级", busy: "升级中…", codex: "Codex 的 context-mode 已升级 — 重启后信任新的 hooks：选「Trust all and continue」，或输入 /hooks", oc: "OpenCode 的 context-mode 已升级 — 重启后生效" },
   "zh-TW": { out: "v2.2.17 可升級", up: "升級", busy: "升級中…", codex: "Codex 的 context-mode 已升級 — 重啟後信任新的 hooks：選「Trust all and continue」，或輸入 /hooks", oc: "OpenCode 的 context-mode 已升級 — 重啟後生效" },
   ja: { out: "v2.2.17 公開済み", up: "アップグレード", busy: "アップグレード中…", codex: "Codex の context-mode をアップグレードしました — 再起動して新しいフックを信頼してください（「Trust all and continue」か /hooks）", oc: "OpenCode の context-mode をアップグレードしました — 再起動すると使えます" },
   de: { out: "v2.2.17 ist da", up: "Aktualisieren", busy: "Wird aktualisiert…", codex: "context-mode ist für Codex aktualisiert — starte ihn neu und vertraue den neuen Hooks: „Trust all and continue“ oder /hooks", oc: "context-mode ist für OpenCode aktualisiert — starte ihn neu, um es zu nutzen" },

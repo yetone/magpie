@@ -56,8 +56,8 @@ function server(lang) {
 
 const L = {
   en: { installed: "Installed", tools: "Tools for every agent: weather-tools_now, weather-tools_week", nothing: "Signs in to nothing", provider: "Provider", given: "Tools for agents: video_make", hidden: "Tools, hidden from agents: video_make", hide: "Hide from agents", give: "Give to agents" },
-  zh: { installed: "已安装", tools: "给每个智能体的工具：weather-tools_now、weather-tools_week", nothing: "不能登录", provider: "供应商", given: "给智能体的工具：video_make", hidden: "工具，已对智能体隐藏：video_make", hide: "对智能体隐藏", give: "交给智能体" },
-  "zh-TW": { installed: "已安裝", tools: /^給每個代理的工具：weather-tools_now/, given: "給代理的工具：video_make", hidden: "工具，已對代理隱藏：video_make", hide: "對代理隱藏", give: "交給代理" },
+  zh: { installed: "已安装", tools: "给每个 Agent 的工具：weather-tools_now、weather-tools_week", nothing: "不能登录", provider: "供应商", given: "给 Agent 的工具：video_make", hidden: "工具，已对 Agent 隐藏：video_make", hide: "对 Agent 隐藏", give: "交给 Agent" },
+  "zh-TW": { installed: "已安裝", tools: /^給每個 Agent 的工具：weather-tools_now/, given: "給 Agent 的工具：video_make", hidden: "工具，已對 Agent 隱藏：video_make", hide: "對 Agent 隱藏", give: "交給 Agent" },
   ja: { installed: "インストール済み", tools: /^すべてのエージェントのツール：weather-tools_now/, given: "エージェントのツール：video_make", hidden: "ツール（エージェントには非表示）：video_make", hide: "エージェントに隠す", give: "エージェントに渡す" },
   de: { installed: "Installiert", tools: /^Werkzeuge für jeden Agenten: weather-tools_now/, given: "Werkzeuge für Agenten: video_make", hidden: "Werkzeuge, vor Agenten verborgen: video_make", hide: "Vor Agenten verbergen", give: "Agenten geben" },
 };

@@ -46,7 +46,7 @@ const NOTES = {
   en: ["Replies from {models} arrive all at once: Anthropic serves {it} only to Claude Code {version} and later, and magpie can't read those versions' replies as they are written.",
     "Auto mode requests run as claude -p, so your agent gets Anthropic's check. The plan counts a -p request at about twice the interactive mode's."],
   zh: ["{models} 的回复会等写完才一次显示：Anthropic 要求用 Claude Code {version} 或更新的版本，而 magpie 还不能边写边读这些版本的回复。",
-    "自动模式的请求以 claude -p 运行，这样你的 agent 才能收到 Anthropic 的检查结果。套餐对 -p 请求的计量约为交互模式的两倍。"],
+    "自动模式的请求以 claude -p 运行，这样你的 Agent 才能收到 Anthropic 的检查结果。套餐对 -p 请求的计量约为交互模式的两倍。"],
 };
 
 // each language's words, as the i18n table has them

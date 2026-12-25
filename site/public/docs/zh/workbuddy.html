@@ -85,7 +85,7 @@
      "name": "magpie 会改掉我在 WorkBuddy 里的设置吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "不会。关掉的模型、指向 NAS 的模型、你填的回复上限和默认思考强度都保持不变。"
+      "text": "不会。关掉的模型、指向 NAS 的模型、你填的回复上限和默认推理强度都保持不变。"
      }
     },
     {
@@ -214,7 +214,7 @@
      <li>在 WorkBuddy 里关掉的模型保持关闭。</li>
      <li>指向另一台机器（比如 NAS）上的 magpie 的模型，保留那个地址和 Key。</li>
      <li>你自己填的回复上限保持不变。</li>
-     <li>在 WorkBuddy 模型设置里选的默认思考强度（包括 Auto），只要模型还支持就保持不变。</li>
+     <li>在 WorkBuddy 模型设置里选的默认推理强度（包括 Auto），只要模型还支持就保持不变。</li>
     </ul>
     <h2 id="intl"><a class="anchor" href="#intl">WorkBuddy AI 国际版</a></h2>
     <p>国际版 WorkBuddy AI（www.workbuddy.ai，com.workbuddy.workbuddy-ai）是同一个应用，数据在 <code>~/.workbuddy-ai</code>。magpie 把它当成一个单独的 Agent，用它自己的 Key 接入。在 Mac 上 magpie 按应用本身识别它，而不是按这个文件夹。WSL 里的 WorkBuddy 也能接入，magpie 写入从 WSL 能访问到的网关地址。</p>
@@ -227,7 +227,7 @@
     <h3>为什么 WorkBuddy 里看不到 magpie 的模型？</h3>
     <p>WorkBuddy 可能没注意到文件被重写。重启 WorkBuddy，magpie 的 Agent 页会提供重启。</p>
     <h3>magpie 会改掉我在 WorkBuddy 里的设置吗？</h3>
-    <p>不会。关掉的模型、指向 NAS 的模型、你填的回复上限和默认思考强度都保持不变。</p>
+    <p>不会。关掉的模型、指向 NAS 的模型、你填的回复上限和默认推理强度都保持不变。</p>
     <h3>国际版 WorkBuddy AI 能用吗？</h3>
     <p>能。它的数据在 ~/.workbuddy-ai，magpie 把它当成单独的 Agent 接入。</p>
 

@@ -15,8 +15,8 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { edit: "Edit", free: "free", zero: "free: listed at $0 on this provider", plan: "free: it doesn't use the plan's credits" },
-  zh: { edit: "编辑", free: "免费", zero: "免费：此服务商标价为 $0", plan: "免费：不消耗套餐积分" },
-  "zh-TW": { edit: "編輯", free: "免費", zero: "免費：此服務商標價為 $0", plan: "免費：不消耗套餐積分" },
+  zh: { edit: "编辑", free: "免费", zero: "免费：此供应商标价为 $0", plan: "免费：不消耗套餐积分" },
+  "zh-TW": { edit: "編輯", free: "免費", zero: "免費：此供應商標價為 $0", plan: "免費：不消耗套餐積分" },
   ja: { edit: "編集", free: "無料", zero: "無料：このプロバイダーでの価格は $0 です", plan: "無料：プランのクレジットを消費しません" },
   de: { edit: "Bearbeiten", free: "kostenlos", zero: "kostenlos: bei diesem Anbieter mit $0 gelistet", plan: "kostenlos: verbraucht keine Credits des Tarifs" },
 };

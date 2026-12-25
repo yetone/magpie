@@ -52,7 +52,7 @@ function serve(lang, asked) {
 
 const words = {
   en: { add: "＋ Add it yourself…", byName: "None of these is at", none: "Nothing listed is at", nothing: "Nothing matches “zzz”.", cancel: "Cancel" },
-  zh: { add: "＋ 自己添加…", byName: "以下都不在", none: "没有列出位于", nothing: "没有与“zzz”匹配的结果。", cancel: "取消" },
+  zh: { add: "＋ 自己添加…", byName: "以下都不在", none: "没有列出位于", nothing: "没有与「zzz」匹配的结果。", cancel: "取消" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

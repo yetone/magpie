@@ -20,7 +20,7 @@ const vendors = [
 ];
 const words = {
   en: { add: "Add", signs: "Signs in with SeekCo", on: "Signed in to SeekCo · accounts on: 2", out: "Not signed in to OutCo: sign in to it on Providers", none: "No account of NoneCo is on" },
-  zh: { add: "添加", signs: "以 SeekCo 登录", on: "已登录 SeekCo · 开启的账号：2", out: "未登录 OutCo：请在“供应商”中登录", none: "NoneCo 没有开启的账号" },
+  zh: { add: "添加", signs: "以 SeekCo 登录", on: "已登录 SeekCo · 开启的账号：2", out: "未登录 OutCo：请在「供应商」中登录", none: "NoneCo 没有开启的账号" },
   "zh-TW": { add: "新增", signs: "以 SeekCo 登入", on: "已登入 SeekCo · 開啟的帳號：2", out: "未登入 OutCo：請在「供應商」中登入", none: "NoneCo 沒有開啟的帳號" },
   ja: { add: "追加", signs: "SeekCo でサインイン", on: "SeekCo にサインイン済み · オンのアカウント：2", out: "OutCo にサインインしていません：「プロバイダ」でサインインしてください", none: "NoneCo のオンのアカウントがありません" },
   de: { add: "Hinzufügen", signs: "Meldet sich mit SeekCo an", on: "Bei SeekCo angemeldet · Konten an: 2", out: "Nicht bei OutCo angemeldet: unter Anbieter anmelden", none: "Kein Konto von NoneCo ist an" },

@@ -62,8 +62,8 @@ function serve(lang) {
 const name = { en: "Scripts", zh: "脚本", "zh-TW": "腳本", ja: "スクリプト", de: "Skripte" };
 const why = {
   en: "Requests whose User-Agent names only an HTTP library or an SDK, not an agent: python-httpx, Bun, curl, OpenAI",
-  zh: "请求的 User-Agent 只写了 HTTP 库或 SDK、没有写是哪个 agent：python-httpx, Bun, curl, OpenAI",
-  "zh-TW": "請求的 User-Agent 只寫了 HTTP 函式庫或 SDK、沒有寫是哪個 agent：python-httpx, Bun, curl, OpenAI",
+  zh: "请求的 User-Agent 只写了 HTTP 库或 SDK、没有写是哪个 Agent：python-httpx, Bun, curl, OpenAI",
+  "zh-TW": "請求的 User-Agent 只寫了 HTTP 函式庫或 SDK、沒有寫是哪個 Agent：python-httpx, Bun, curl, OpenAI",
   ja: "User-Agent に HTTP ライブラリか SDK の名前しかなく、エージェントを名乗らないリクエスト：python-httpx, Bun, curl, OpenAI",
   de: "Anfragen, deren User-Agent nur eine HTTP-Bibliothek oder ein SDK nennt, keinen Agenten: python-httpx, Bun, curl, OpenAI",
 };

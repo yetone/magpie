@@ -149,7 +149,7 @@
     <a href="#publish">发布与上架</a>
     <a href="#gateway-request">异步网关请求钩子</a>
     <a href="#middleware">网关中间件</a>
-    <a href="#tools">给每个智能体的工具</a>
+    <a href="#tools">给每个 Agent 的工具</a>
     <a href="#agents">Agent 插件</a>
     <a href="#pages">窗口里的页面</a>
     <a href="#pi">pi 扩展包</a>
@@ -356,7 +356,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
         tool_call: true,
         modalities: { input: [<span class="s">"text"</span>, <span class="s">"image"</span>] },
         cost: { input: 3, output: 15, cache_read: 0.3 }, <span class="c">// 每百万 token 的美元价格；套餐可不填</span>
-        variants: { low: {}, medium: {}, high: {} },        <span class="c">// 推理档位</span>
+        variants: { low: {}, medium: {}, high: {} },        <span class="c">// 推理强度</span>
       },
     },
   }
@@ -365,16 +365,16 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>模型还可以写 <code>provider: { npm, api }</code>，使用和供应商不同的 API 或地址；也可以写 <code>headers</code>、<code>options</code>，以及用 <code>disabled: true</code> 隐藏它。</p>
 
         <h3 id="vendor">转发 magpie 认识的厂商</h3>
-    <p>如果提供商的 <code>api</code> 是 magpie 有预设的厂商 API（<code>https://api.mistral.ai/v1</code>、<code>https://api.deepseek.com/v1</code>、<code>https://openrouter.ai/api/v1</code> 等），magpie 会像对待该厂商一样处理发给你的提供商的请求，再交给你的 <code>fetch</code>：Mistral 的 thinking 片段代替 <code>reasoning_content</code>、DeepSeek 和 xAI 的 schema 规则、OpenRouter 的免费池等。无需额外配置，读的就是你已经给出的 base URL，即使 loader 的 <code>baseURL</code> 指向别处。不在任何预设主机上、在 <code>localhost</code> 或局域网上的地址不会套用任何厂商的处理。</p>
+    <p>如果供应商的 <code>api</code> 是 magpie 有预设的厂商 API（<code>https://api.mistral.ai/v1</code>、<code>https://api.deepseek.com/v1</code>、<code>https://openrouter.ai/api/v1</code> 等），magpie 会像对待该厂商一样处理发给你的供应商的请求，再交给你的 <code>fetch</code>：Mistral 的 thinking 片段代替 <code>reasoning_content</code>、DeepSeek 和 xAI 的 schema 规则、OpenRouter 的免费池等。无需额外配置，读的就是你已经给出的 base URL，即使 loader 的 <code>baseURL</code> 指向别处。不在任何预设主机上、在 <code>localhost</code> 或局域网上的地址不会套用任何厂商的处理。</p>
 
         <h3 id="searches">自己能联网搜索的上游</h3>
-    <p>如果插件转发的是 Anthropic 或 OpenAI 官方 API（它们自己执行托管的联网搜索工具），在 <code>config</code> 钩子里给提供商设 <code>searches: true</code>。之后客户端的联网搜索（Claude Code 的 WebSearch、Codex 的 <code>web_search</code>）会原样发到你的 <code>fetch</code>，只作用于该提供商走 Anthropic 或 Responses 的模型，不再经过 magpie 自己的代搜；Chat 模型不受影响。magpie 不会自动用它替其他模型搜索，但可以在设置里手动指定它为搜索模型。</p>
+    <p>如果插件转发的是 Anthropic 或 OpenAI 官方 API（它们自己执行托管的联网搜索工具），在 <code>config</code> 钩子里给供应商设 <code>searches: true</code>。之后客户端的联网搜索（Claude Code 的 WebSearch、Codex 的 <code>web_search</code>）会原样发到你的 <code>fetch</code>，只作用于该供应商走 Anthropic 或 Responses 的模型，不再经过 magpie 自己的代搜；Chat 模型不受影响。magpie 不会自动用它替其他模型搜索，但可以在设置里手动指定它为搜索模型。</p>
     <p>如果只有部分模型能执行联网搜索工具，就只标这些模型：在模型上设 <code>searchTool: true</code>（写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行）。发给标记模型的联网搜索会原样发到你的 <code>fetch</code>，走该模型的 Anthropic 或 Responses API（它的 <code>npm</code> 或 <code>also</code>）；其他模型以及 Chat 接口仍由 magpie 代搜。magpie 也可以用标记的模型替其他模型搜索。</p>
 
         <h3 id="passthrough">要求按 agent 原样发送的上游</h3>
-    <p>如果插件转发到的服务会检查 agent 发出的内容（Claude Code 的请求头、<code>?beta=true</code>、body 的原始字节），在 <code>config</code> 钩子里给提供商设 <code>passthrough: true</code>：</p>
+    <p>如果插件转发到的服务会检查 agent 发出的内容（Claude Code 的请求头、<code>?beta=true</code>、body 的原始字节），在 <code>config</code> 钩子里给供应商设 <code>passthrough: true</code>：</p>
       <pre>cfg.provider[<span class="s">"acme"</span>] = { ...cfg.provider[<span class="s">"acme"</span>], passthrough: <span class="k">true</span> }</pre>
-    <p>之后，以 agent 自己的 API 发给该提供商的请求（Claude Code 的 Messages 发给你的 Anthropic 模型，Codex 的 Responses 发给你的 Responses 模型），会按 agent 发出的原样交给你的 <code>fetch</code>：</p>
+    <p>之后，以 agent 自己的 API 发给该供应商的请求（Claude Code 的 Messages 发给你的 Anthropic 模型，Codex 的 Responses 发给你的 Responses 模型），会按 agent 发出的原样交给你的 <code>fetch</code>：</p>
     <ul>
       <li>body 是原始字节，只把 <code>model</code> 换成你的模型名：不重排字段，不增不删；</li>
       <li>保留 agent 的 query，包括 <code>?beta=true</code>；</li>
@@ -384,8 +384,8 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>回复按你的 <code>fetch</code> 返回的原样交回 agent，magpie 只读取用量。magpie 必须改动的请求仍按平常方式发送：被脱敏改过的、被 gateway 钩子或 middleware 改过的、与 agent 不是同一种 API 的，以及 Gemini 的请求。</p>
 
         <h3 id="decide">决策 API（System One）</h3>
-    <p>插件可以为自己的提供商提供 TypeSafe 的 System One API，这样它的模型就能当<a href="/docs/zh/intent">路由组的分类器</a>。在 <code>config</code> 钩子里给提供商设 <code>decide: true</code>，并给每个只回答问题、不用来对话的模型设 <code>decides: true</code>（写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行）。之后 magpie 会把每个问题以 <code>POST {baseURL}/systemone</code> 发给 loader 的 <code>fetch</code>，带上账号的登录信息，和其他请求一样。请求体是 <code>{"model", "questions", "state"}</code>；回答 <code>{"model", "answers": {"&lt;问题&gt;": {"choice", "score", "confidence"}}}</code>。</p>
-    <p>标了 <code>decides</code> 的模型，以及名为 <code>jev-*</code> 的模型，会作为分类器提供，并对智能体隐藏：发给它的对话请求会被拒绝。提供商没有 <code>decide: true</code> 时，<code>decides</code> 不起作用，所有模型照常用于对话；<code>/v1/systemone</code> 和 <code>/v1/decisions</code> 收到标了 <code>decides</code> 的模型会回 400，说明缺了 <code>decide: true</code>。决策模型可以声明不输出文本（<code>output: {text: false}</code>）：有 <code>decide</code> 时它照样是决策模型。</p>
+    <p>插件可以为自己的供应商提供 TypeSafe 的 System One API，这样它的模型就能当<a href="/docs/zh/intent">路由组的分类器</a>。在 <code>config</code> 钩子里给供应商设 <code>decide: true</code>，并给每个只回答问题、不用来对话的模型设 <code>decides: true</code>（写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行）。之后 magpie 会把每个问题以 <code>POST {baseURL}/systemone</code> 发给 loader 的 <code>fetch</code>，带上账号的登录信息，和其他请求一样。请求体是 <code>{"model", "questions", "state"}</code>；回答 <code>{"model", "answers": {"&lt;问题&gt;": {"choice", "score", "confidence"}}}</code>。</p>
+    <p>标了 <code>decides</code> 的模型，以及名为 <code>jev-*</code> 的模型，会作为分类器提供，并对 Agent 隐藏：发给它的对话请求会被拒绝。供应商没有 <code>decide: true</code> 时，<code>decides</code> 不起作用，所有模型照常用于对话；<code>/v1/systemone</code> 和 <code>/v1/decisions</code> 收到标了 <code>decides</code> 的模型会回 400，说明缺了 <code>decide: true</code>。决策模型可以声明不输出文本（<code>output: {text: false}</code>）：有 <code>decide</code> 时它照样是决策模型。</p>
 
     <h3 id="apis">模型使用的 API</h3>
     <p>模型或供应商上 <code>npm</code> 指定的 AI SDK 包决定了 API，也就决定了你的 <code>fetch</code> 收到的请求格式。无论 agent 发来的是什么，magpie 的网关都已经转换好了：</p>
@@ -440,7 +440,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
         </ul>
         模型选择器会显示它们。</li>
       <li><code>serviceTiers</code>（在 <code>models</code> 钩子返回的模型上）：厂商为该模型提供的服务档位，写成 id，例如 <code>["priority", "ultrafast"]</code>。magpie 会把它们写进 Codex 的模型列表（<code>priority</code> 显示为 Fast）；Chat 或 Responses 请求选了其中一档时，会带着 <code>service_tier</code> 到达你的 <code>fetch</code>。在 magpie 转换协议的请求里，模型没列出的档位不会发出。</li>
-      <li>模型支持推理时，<code>variants</code> 的键会成为它的推理档位。</li>
+      <li>模型支持推理时，<code>variants</code> 的键会成为它的推理强度。</li>
     </ul>
     <h3>连不上厂商时</h3>
     <p>钩子出现以下任一情况，magpie 都会保留原有的列表，和内置订阅拉取列表失败时一样：</p>
@@ -589,7 +589,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
 }</pre>
     </div>
     <h3 id="caller">发起请求的 agent</h3>
-    <p><code>input.caller</code> 是请求来自哪个 agent：它的 id、大家熟知的名字，以及 <code>via</code>：请求由另一台 magpie 通过「远程 magpie」提供商转来时经过的电脑，agent 所在的电脑排第一。agent 就在本机时 <code>via</code> 为空。转来的请求写的是第一台电脑上的 agent，而不是中间的 magpie。<code>input.agent</code> 仍是 <code>"build"</code>，与 OpenCode 一致；OpenCode 不会设置 <code>caller</code>，所以用之前先判断它在不在。</p>
+    <p><code>input.caller</code> 是请求来自哪个 agent：它的 id、大家熟知的名字，以及 <code>via</code>：请求由另一台 magpie 通过「远程 magpie」供应商转来时经过的电脑，agent 所在的电脑排第一。agent 就在本机时 <code>via</code> 为空。转来的请求写的是第一台电脑上的 agent，而不是中间的 magpie。<code>input.agent</code> 仍是 <code>"build"</code>，与 OpenCode 一致；OpenCode 不会设置 <code>caller</code>，所以用之前先判断它在不在。</p>
     <div class="code">
       <span class="lang">input.caller</span>
       <pre>{ agent: <span class="s">"claude"</span>, name: <span class="s">"Claude Code"</span>, via: [<span class="s">"MacBook-Pro"</span>] }</pre>
@@ -902,7 +902,7 @@ m plugin logout acme</pre>
 magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}'</pre>
     </div>
     <h3 id="middleware-options"><a class="anchor" href="#middleware-options">选项</a></h3>
-    <p>中间件从 <code>ctx.options</code> 读取设置，也就是 <code>plugins.json</code> 里它那一项的 <code>options</code>。可以在<span class="ui">插件 → 已安装</span>里点中间件的<span class="ui">选项</span>按钮，在它那一行里以 JSON 编辑；也可以用 <code>magpie plugin options &lt;名字&gt; '&lt;json&gt;'</code>（<code>off</code> 清除）。名字可以是包名、spec 或短名：<code>@magpie-community/middleware-model-map</code> 的短名是 <code>model-map</code>。从下一个请求起生效。包可以在 <code>package.json</code> 里用 <code>"magpie": { "options": { … } }</code> 给出建议的选项：没有设置时编辑框以它为起点，但在你保存之前，中间件运行时没有选项。提供方插件声明的开关（编辑页里的<span class="ui">插件选项</span>，比如 Cursor 的 <code>wire_trace</code>）会按开关保存：<code>magpie plugin options cursor '&lbrace;"wire_trace": true&rbrace;'</code> 打开它，<code>off</code> 把所有开关恢复为插件的默认值。</p>
+    <p>中间件从 <code>ctx.options</code> 读取设置，也就是 <code>plugins.json</code> 里它那一项的 <code>options</code>。可以在<span class="ui">插件 → 已安装</span>里点中间件的<span class="ui">选项</span>按钮，在它那一行里以 JSON 编辑；也可以用 <code>magpie plugin options &lt;名字&gt; '&lt;json&gt;'</code>（<code>off</code> 清除）。名字可以是包名、spec 或短名：<code>@magpie-community/middleware-model-map</code> 的短名是 <code>model-map</code>。从下一个请求起生效。包可以在 <code>package.json</code> 里用 <code>"magpie": { "options": { … } }</code> 给出建议的选项：没有设置时编辑框以它为起点，但在你保存之前，中间件运行时没有选项。供应商插件声明的开关（编辑页里的<span class="ui">插件选项</span>，比如 Cursor 的 <code>wire_trace</code>）会按开关保存：<code>magpie plugin options cursor '&lbrace;"wire_trace": true&rbrace;'</code> 打开它，<code>off</code> 把所有开关恢复为插件的默认值。</p>
     <h3>运行方式</h3>
     <p>中间件不在 Bun 里运行，而是在网关自己的进程里，用 Go 写的 JavaScript 引擎 <a href="https://github.com/MoeForge/moejs">moejs</a> 运行。原因是一个回复会流式传输成千上万个事件，每个事件都要等它处理完。在一个事件上调用一次钩子大约耗时 1 微秒，而和 Bun 往返一次要几十微秒。每个中间件只编译一次，每个请求有自己的运行时，所以请求之间可以并行，同一个请求的各个钩子共享 <code>ctx.state</code>。</p>
     <ul>
@@ -916,7 +916,7 @@ magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}
     <div class="table-wrap"><table>
       <tr><th>钩子</th><th>拿到的内容</th><th>返回</th></tr>
       <tr><td><code>onRequest(body, ctx)</code></td><td>路由之前的请求体：改了 <code>model</code>，请求就会路由到别处。</td><td>请求体，或者不返回。<code>ctx.reject(status, message)</code> 会拒绝这个请求，并用 agent 的 API 格式返回这个错误（不给状态码时是 403）。</td></tr>
-      <tr><td><code>onAccount(account, ctx)</code></td><td>一次尝试即将发往的订阅账号，此时还什么都没发：<code>account</code> 有 <code>ref</code>、<code>provider</code>、<code>name</code>、<code>kind</code>（比如 <code>codex</code> 或 <code>claude</code>）和 <code>model</code>。<code>ref</code> 代表这个账号但不透露它：32 个十六进制字符，每次请求、magpie 重启后都一样，每个中间件拿到的都不同，所以中间件能记住一个账号，却永远拿不到它的邮箱或 id。换了套餐，账号的 <code>ref</code> 也会变。API 密钥不调用它。这次尝试后面的钩子里，<code>ctx.account</code> 是同一个对象。</td><td>返回 <code>{skip: true}</code> 就在这次请求里跳过这个账号：改试下一个账号或密钥，这个账号不会被休息，也不记它的错。全部被跳过时，智能体收到平常那个“没有可用的”错误，什么都不会发出去。返回别的或不返回，就用这个账号。</td></tr>
+      <tr><td><code>onAccount(account, ctx)</code></td><td>一次尝试即将发往的订阅账号，此时还什么都没发：<code>account</code> 有 <code>ref</code>、<code>provider</code>、<code>name</code>、<code>kind</code>（比如 <code>codex</code> 或 <code>claude</code>）和 <code>model</code>。<code>ref</code> 代表这个账号但不透露它：32 个十六进制字符，每次请求、magpie 重启后都一样，每个中间件拿到的都不同，所以中间件能记住一个账号，却永远拿不到它的邮箱或 id。换了套餐，账号的 <code>ref</code> 也会变。API 密钥不调用它。这次尝试后面的钩子里，<code>ctx.account</code> 是同一个对象。</td><td>返回 <code>{skip: true}</code> 就在这次请求里跳过这个账号：改试下一个账号或密钥，这个账号不会被休息，也不记它的错。全部被跳过时，Agent 收到平常那个“没有可用的”错误，什么都不会发出去。返回别的或不返回，就用这个账号。</td></tr>
       <tr><td><code>onProvider(body, ctx)</code></td><td>请求即将发给某个供应商时的请求体；<code>ctx.provider</code> 有它的 <code>id</code>、<code>name</code>、<code>account</code>（订阅的种类，比如 <code>claude</code> 或 <code>antigravity</code>；API 密钥没有这一项）、<code>model</code> 和 <code>origin</code>，即请求发往的 <code>scheme://host[:port]</code>（插件的供应商，或各接口不在同一主机上的供应商，没有这一项）。请求每换一个供应商尝试就再调用一次，每次拿到的都是 <code>onRequest</code> 处理后的请求体，所以为一个供应商做的改动不会带到别的供应商。</td><td>请求体，或者不返回。这时请求已经路由好了：不能再拒绝，也不能改发别处。</td></tr>
       <tr><td><code>onEvent(event, ctx)</code></td><td>流式回复里的每个事件：它的 <code>data:</code> JSON。</td><td>事件、不返回，或者 <code>null</code> 表示丢掉这个事件。</td></tr>
       <tr><td><code>onResponse(body, ctx)</code></td><td>非流式的完整回复；<code>ctx.status</code> 是它的状态码。</td><td>回复体，或者不返回。</td></tr>
@@ -966,8 +966,8 @@ magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}
 magpie group set fast routing=spread/fewest-tokens</pre>
     </div>
 
-    <h2 id="tools"><a class="anchor" href="#tools">给每个智能体的工具</a></h2>
-    <p>插件可以用 OpenCode 的 <code>tool</code> 钩子提供工具，magpie 把它们提供给每个智能体，不只是 OpenCode：它们组成 magpie 自己的一个 MCP 服务器，地址是 <code>/mcp/magpie/tools</code>（Streamable HTTP）。把这个地址加到任何支持 MCP 服务器的智能体里，它的模型就能调用你已开启的插件提供的每个工具。每个工具名为 <code>&lt;插件&gt;_&lt;工具&gt;</code>，插件的短名在前，例如下面的 <code>weather-tools_now</code>。</p>
+    <h2 id="tools"><a class="anchor" href="#tools">给每个 Agent 的工具</a></h2>
+    <p>插件可以用 OpenCode 的 <code>tool</code> 钩子提供工具，magpie 把它们提供给每个 Agent，不只是 OpenCode：它们组成 magpie 自己的一个 MCP 服务器，地址是 <code>/mcp/magpie/tools</code>（Streamable HTTP）。把这个地址加到任何支持 MCP 服务器的 Agent 里，它的模型就能调用你已开启的插件提供的每个工具。每个工具名为 <code>&lt;插件&gt;_&lt;工具&gt;</code>，插件的短名在前，例如下面的 <code>weather-tools_now</code>。</p>
     <div class="code">
       <span class="lang">index.js</span>
       <button class="copy" data-copy="tools-ex">复制</button>
@@ -990,13 +990,13 @@ magpie group set fast routing=spread/fewest-tokens</pre>
       <span class="lang">shell</span>
       <button class="copy" data-copy="tools-cli">复制</button>
       <pre id="tools-cli">magpie plugin add ./weather-tools
-claude mcp add --transport http magpie-tools http://127.0.0.1:3425/mcp/magpie/tools   <span class="c"># Claude Code；其他智能体填同一个地址</span></pre>
+claude mcp add --transport http magpie-tools http://127.0.0.1:3425/mcp/magpie/tools   <span class="c"># Claude Code；其他 Agent 填同一个地址</span></pre>
     </div>
-    <p>设置 → 插件里会按这些名字列出每个插件的工具，并能复制服务器地址。<code>args</code> 可以是 zod 字段表（<code>tool.schema</code> 就是 zod）、zod 对象或 JSON Schema 对象。智能体会看到它，magpie 在 <code>execute</code> 运行前按它检查调用的参数；参数不对时回一个写明是哪个参数的错误。<code>ctx</code> 与 OpenCode 的相同，<code>agent</code> 是发起调用的智能体。每个工具最多运行十分钟，到时或智能体不再等待时 <code>ctx.abort</code> 触发。要把图片（比如截图）交给智能体，返回 <code>{output, content: [{type: "image", data, mimeType}]}</code>，即 MCP 的内容块，<code>data</code> 为 base64；也可以用 OpenCode 的 <code>attachments</code>，写 <code>data:</code> URL。</p>
-    <p>工具可以读取调用它的智能体在资源库里的技能。在 package.json 的 <code>magpie.permissions</code> 里写上 <code>"skills:read"</code>，<code>ctx.skills</code> 就是 <code>[{name, description, source, manual}]</code>，即这个智能体被分配的技能（在项目里按项目的分配），<code>await ctx.readSkill(name)</code> 返回其中一个技能的 SKILL.md。两者都不写任何文件。资源库读不了时，<code>ctx.skills</code> 为 <code>null</code>，<code>ctx.skillsError</code> 说明原因。没有声明的插件两者都没有。<a href="https://www.npmjs.com/package/@magpie-community/tools-skills">@magpie-community/tools-skills</a> 用它从资源库和 skills.sh 搜索、读取技能。</p>
-    <p>这个服务器由内置插件 <span class="ui">插件工具</span> 提供。只要有已开启的插件提供工具，它就保持开启；关闭时不列出任何工具，调用会说明它已关闭。用网关密钥发起的调用计入该密钥的限额。工具和提供方插件一样，以你的权限在插件宿主里运行，结果只回给调用它的智能体。</p>
-    <p>每个提供工具的插件也会在资料库的 MCP 页里成为一个独立的服务器，以插件的短名命名（如 <code>search1api</code>），不用再手动添加地址。开启 <a href="mcp-router.html">MCP 路由</a>时，它的工具会出现在每个接入路由的智能体里，名为 <code>search1api__search</code>；和资料库里其他服务器一样，可以按智能体开关，或单独关掉某个工具。删掉后，只有把插件移除再重新添加才会再出现。</p>
-    <p>想保留插件的供应商、却不把它的工具给任何智能体：在<span class="ui">插件</span> › <span class="ui">已安装</span>里，点它工具那一行的<span class="ui">对智能体隐藏</span>。之后它的服务器不会给任何智能体，也不会给连到路由地址的应用；插件更新、关了再开、重启都保持不变。点<span class="ui">交给智能体</span>，就还给原来那些智能体。</p>
+    <p>设置 → 插件里会按这些名字列出每个插件的工具，并能复制服务器地址。<code>args</code> 可以是 zod 字段表（<code>tool.schema</code> 就是 zod）、zod 对象或 JSON Schema 对象。Agent 会看到它，magpie 在 <code>execute</code> 运行前按它检查调用的参数；参数不对时回一个写明是哪个参数的错误。<code>ctx</code> 与 OpenCode 的相同，<code>agent</code> 是发起调用的 Agent。每个工具最多运行十分钟，到时或 Agent 不再等待时 <code>ctx.abort</code> 触发。要把图片（比如截图）交给 Agent，返回 <code>{output, content: [{type: "image", data, mimeType}]}</code>，即 MCP 的内容块，<code>data</code> 为 base64；也可以用 OpenCode 的 <code>attachments</code>，写 <code>data:</code> URL。</p>
+    <p>工具可以读取调用它的 Agent 在资源库里的技能。在 package.json 的 <code>magpie.permissions</code> 里写上 <code>"skills:read"</code>，<code>ctx.skills</code> 就是 <code>[{name, description, source, manual}]</code>，即这个 Agent 被分配的技能（在项目里按项目的分配），<code>await ctx.readSkill(name)</code> 返回其中一个技能的 SKILL.md。两者都不写任何文件。资源库读不了时，<code>ctx.skills</code> 为 <code>null</code>，<code>ctx.skillsError</code> 说明原因。没有声明的插件两者都没有。<a href="https://www.npmjs.com/package/@magpie-community/tools-skills">@magpie-community/tools-skills</a> 用它从资源库和 skills.sh 搜索、读取技能。</p>
+    <p>这个服务器由内置插件 <span class="ui">插件工具</span> 提供。只要有已开启的插件提供工具，它就保持开启；关闭时不列出任何工具，调用会说明它已关闭。用网关密钥发起的调用计入该密钥的限额。工具和供应商插件一样，以你的权限在插件宿主里运行，结果只回给调用它的 Agent。</p>
+    <p>每个提供工具的插件也会在资源库的 MCP 页里成为一个独立的服务器，以插件的短名命名（如 <code>search1api</code>），不用再手动添加地址。开启 <a href="mcp-router.html">MCP 路由</a>时，它的工具会出现在每个接入路由的 Agent 里，名为 <code>search1api__search</code>；和资源库里其他服务器一样，可以按 Agent 开关，或单独关掉某个工具。删掉后，只有把插件移除再重新添加才会再出现。</p>
+    <p>想保留插件的供应商、却不把它的工具给任何 Agent：在<span class="ui">插件</span> › <span class="ui">已安装</span>里，点它工具那一行的<span class="ui">对 Agent 隐藏</span>。之后它的服务器不会给任何 Agent，也不会给连到路由地址的应用；插件更新、关了再开、重启都保持不变。点<span class="ui">交给 Agent</span>，就还给原来那些 Agent。</p>
 
     <h2 id="agents"><a class="anchor" href="#agents">Agent 插件</a></h2>
     <p>插件还可以添加一个 <em>Agent</em>：magpie 没有内置接入的那种。它说明这个 Agent 把模型写在哪里，以及还要写些什么才能让 Agent 走 magpie 的网关。这样它就和 magpie 内置的 Agent 一样出现在 <span class="ui">Agent</span> 页：在它那一行选一个 magpie 的模型，magpie 就把模型连同网关地址和这个 Agent 自己的 key 写进它的配置；关掉开关，一切恢复成用户原来的样子。下面的例子添加 <a href="https://aider.chat">Aider</a>。</p>

@@ -68,7 +68,7 @@ function server(lang, posted) {
 // a key renamed in one place and not the other turns this red
 const L = {
   en: { installed: "Installed", auto: "Automatic updates", on: "Updates by itself within the hour", off: "Waits for you to update it", still: "still gets the version it needs", close: "Close", comes: "magpie updates it by itself within the hour", offNow: "Off for now: updates by itself within the hour once it is switched on" },
-  zh: { installed: "已安装", auto: "自动更新", on: "一小时内自动更新", off: "等你手动更新", still: "仍会更新到它需要的版本", close: "关闭", comes: "一小时内自动更新；点“更新”立即更新", offNow: "停用中，启用后一小时内自动更新" },
+  zh: { installed: "已安装", auto: "自动更新", on: "一小时内自动更新", off: "等你手动更新", still: "仍会更新到它需要的版本", close: "关闭", comes: "一小时内自动更新；点「更新」立即更新", offNow: "停用中，启用后一小时内自动更新" },
   "zh-TW": { installed: "已安裝", auto: "自動更新", on: "一小時內自動更新", off: "等你手動更新", still: "仍會更新到它需要的版本", close: "關閉", comes: "一小時內自動更新；點「更新」立即更新", offNow: "停用中，啟用後一小時內自動更新" },
   ja: { installed: "インストール済み", auto: "自動アップデート", on: "1時間以内に自動でアップデート", off: "手動でアップデートするまで待ちます", still: "に必要なバージョンにはアップデートされます", close: "閉じる", comes: "magpie が1時間以内に自動でアップデートします", offNow: "オフの間はアップデートしません。オンにすると1時間以内に自動でアップデート" },
   de: { installed: "Installiert", auto: "Automatische Updates", on: "Aktualisiert sich innerhalb einer Stunde selbst", off: "Wartet, bis du es aktualisierst", still: "bekommt trotzdem die Version, die es braucht", close: "Schließen", comes: "magpie aktualisiert es innerhalb einer Stunde selbst", offNow: "Gerade aus: aktualisiert sich innerhalb einer Stunde selbst, sobald es eingeschaltet ist" },

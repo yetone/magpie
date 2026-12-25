@@ -199,7 +199,7 @@ magpie agy deepseek/deepseek-v4-pro            # agy 用 DeepSeek</pre></div>
     <p>选择器列出网关的模型，即应用的 Key 能看到的那些，名称来自 magpie 的目录。应用自己会给不认识的模型一律设 200K 窗口。magpie 把它的 <code>models.listSource</code> 指向网关的目录，为每个模型给出真实的上下文窗口，长会话会在该压缩时压缩。</p>
 
     <h2 id="effort"><a class="anchor" href="#effort">推理强度</a></h2>
-    <p>目录按每个推理档位列出模型，所以应用自己的选择器能选档位，选中的档位随请求发出。magpie 那一行的强度是应用启动时的档位，也是选择器里没有档位的模型所用的强度。保持默认时，请求按应用发出的原样转发。</p>
+    <p>目录按每个推理强度列出模型，所以应用自己的选择器能选档位，选中的档位随请求发出。magpie 那一行的强度是应用启动时的档位，也是选择器里没有档位的模型所用的强度。保持默认时，请求按应用发出的原样转发。</p>
 
     <h2 id="google"><a class="anchor" href="#google">你的 Google 登录</a></h2>
     <p>走网关时，Antigravity 不使用 Google 登录，它的后端也不再请求 Google。Google 为你的账号开启的功能，包括实验功能和 <code>/boost</code>、<code>/teamwork</code>、<code>/plugin</code>、<code>/generative_ui</code> 等命令，在接入 magpie 期间不可用。把那一行从 magpie 取消即可恢复。</p>

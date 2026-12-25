@@ -241,7 +241,7 @@ magpie provider set ollama address=     # 恢复默认地址</pre></div>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-cloud">复制</button><pre id="ex-cloud">magpie provider add ollama-cloud &lt;key&gt;
 magpie claude ollama-cloud/deepseek-v4-pro</pre></div>
-    <p>模型名称、推理档位和价格来自 models.dev 的 <code>ollama-cloud</code> 目录。Key 保存在 magpie 的设置里。</p>
+    <p>模型名称、推理强度和价格来自 models.dev 的 <code>ollama-cloud</code> 目录。Key 保存在 magpie 的设置里。</p>
 
     <h2 id="endpoints"><a class="anchor" href="#endpoints">接口地址</a></h2>
     <div class="table-wrap"><table>
@@ -281,7 +281,7 @@ magpie provider set ollama context.qwen3=128k</pre></div>
 
     <h2 id="reasoning"><a class="anchor" href="#reasoning">推理</a></h2>
     <ul>
-      <li><b>思考强度。</b>工具要求的强度会对到模型已有档位里最接近的一档，档位以目录为准。magpie 不知道档位的模型，就按工具的原样请求。</li>
+      <li><b>推理强度。</b>工具要求的强度会对到模型已有档位里最接近的一档，档位以目录为准。magpie 不知道档位的模型，就按工具的原样请求。</li>
       <li><b>关闭推理。</b>由 magpie 翻译请求的工具（比如 Codex、Gemini CLI）关闭推理，而模型的档位里有 <code>none</code> 时，magpie 会请求 none。</li>
       <li><b>自己定档位。</b><code>magpie model efforts</code> 可以只开放你指定的档位，或者完全不给模型发推理字段。</li>
     </ul>

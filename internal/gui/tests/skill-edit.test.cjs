@@ -100,8 +100,8 @@ const layout = (page) => page.evaluate(() => {
 
 const words = {
   en: { edit: "Edit", save: "Save", cancel: "Cancel", saved: "SKILL.md saved", reaches: "Saved in the library: every agent given writer gets it" },
-  zh: { edit: "编辑", save: "保存", cancel: "取消", saved: "已保存 SKILL.md", reaches: "保存在资料库里：每个装了 writer 的 Agent 都会拿到" },
-  "zh-TW": { edit: "編輯", save: "儲存", cancel: "取消", saved: "已儲存 SKILL.md", reaches: "儲存在資料庫裡：每個裝了 writer 的 Agent 都會拿到" },
+  zh: { edit: "编辑", save: "保存", cancel: "取消", saved: "已保存 SKILL.md", reaches: "保存在资源库里：每个装了 writer 的 Agent 都会拿到" },
+  "zh-TW": { edit: "編輯", save: "儲存", cancel: "取消", saved: "已儲存 SKILL.md", reaches: "儲存在資源庫裡：每個裝了 writer 的 Agent 都會拿到" },
   ja: { edit: "編集", save: "保存", cancel: "キャンセル", saved: "SKILL.md を保存しました", reaches: "ライブラリに保存：writer を渡したすべてのエージェントに届きます" },
   de: { edit: "Bearbeiten", save: "Speichern", cancel: "Abbrechen", saved: "SKILL.md gespeichert", reaches: "In der Bibliothek gespeichert: jeder Agent mit writer bekommt es" },
 };

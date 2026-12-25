@@ -203,7 +203,7 @@ magpie provider refresh office   <span class="c"># 重新获取列表</span></pr
       <pre id="ex-keys">curl -s -X POST http://127.0.0.1:3425/v1/magpie/keys \
   -d '{"name":"sandbox-1","ttl":"1h","models":["office/codex/gpt-5"],"tokens":200000}'
 <span class="c"># {"id":"k…","name":"sandbox-1","key":"sk-magpie-…","expires":"…","models":[…],"limit":{…}}</span>
-curl -s http://127.0.0.1:3425/v1/magpie/keys              <span class="c"># 你签发的密钥（已遮盖）</span>
+curl -s http://127.0.0.1:3425/v1/magpie/keys              <span class="c"># 你签发的密钥（已脱敏）</span>
 curl -s -X DELETE http://127.0.0.1:3425/v1/magpie/keys/k…  <span class="c"># 提前吊销</span></pre>
     </div>
     <p>本机上的程序不带密钥即可调用；浏览器里的网页不行。其他电脑、容器或 CI 要带一把你允许签发的网关密钥来调用，它签发的每把密钥都受它约束：用不了它不能用的模型和账号，不会比它晚过期，花费也计入它的限额。关掉或删掉它，它签发的密钥立刻失效。命令行里也一样，只输出密钥本身：</p>
@@ -247,7 +247,7 @@ steps:
     <p>换到的密钥由规则里的网关密钥签发，和其他签发的密钥一样受它约束，有效期不超过规则所写，名字是仓库、分支和运行编号。其他仓库或分支的 token、过期的 token、已经换过的 token 会收到 <code>401</code> 和原因。只有 magpie 共享时其他电脑才能调用这个接口，被拒的 token 计入失败认证次数。没有规则就什么都换不到。</p>
 
     <h2 id="admin"><a class="anchor" href="#admin">管理 API</a></h2>
-    <p>提供商、账号、网关密钥、账号组和路由组都可以不改任何配置文件来管理，用你允许的密钥即可。在应用里该密钥的菜单 → 高级中允许，或在命令行里允许（不能通过 API：密钥给不了别的密钥比自己更多的权限）：</p>
+    <p>供应商、账号、网关密钥、账号组和路由组都可以不改任何配置文件来管理，用你允许的密钥即可。在应用里该密钥的菜单 → 高级中允许，或在命令行里允许（不能通过 API：密钥给不了别的密钥比自己更多的权限）：</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-admin">Copy</button>
@@ -258,7 +258,7 @@ curl -s http://127.0.0.1:3425/v1/magpie/admin/providers -H "Authorization: Beare
 curl -s -X POST http://127.0.0.1:3425/v1/magpie/admin/gateway-keys/add-key \
   -H "Authorization: Bearer $KEY" -d '{"name":"ci"}'</pre>
     </div>
-    <p>它和应用自己的页面答得一样，路径在 <code>/v1/magpie/admin/</code> 下：<code>GET providers</code>、<code>POST provider/{save,delete,on,off,name,…}</code>、<code>POST keys/…</code>（提供商的密钥）、<code>GET</code>/<code>POST gateway-keys[/{add-key,rename-key,limit-key,models-key,remove-key,…}]</code>、<code>GET</code>/<code>POST account-groups[/…]</code>、<code>GET routing-groups[/{id}]</code> 和 <code>POST routing-groups/{create,update,delete,switch,…}</code>（路由页的路由组和组合，校验和应用里一样；<code>update</code> 只改你发送的字段），以及 <code>POST signin</code>（<code>{"agent":…}</code>），它返回厂商的网页和要输入的代码，从不收密码；请在有浏览器的电脑上打开。已保存的密钥和网关密钥的明文不会再被告知，会改动这台电脑上其他应用的操作也不提供。登录不会被导出：那会交出每个账号的密钥。</p>
+    <p>它和应用自己的页面答得一样，路径在 <code>/v1/magpie/admin/</code> 下：<code>GET providers</code>、<code>POST provider/{save,delete,on,off,name,…}</code>、<code>POST keys/…</code>（供应商的密钥）、<code>GET</code>/<code>POST gateway-keys[/{add-key,rename-key,limit-key,models-key,remove-key,…}]</code>、<code>GET</code>/<code>POST account-groups[/…]</code>、<code>GET routing-groups[/{id}]</code> 和 <code>POST routing-groups/{create,update,delete,switch,…}</code>（路由页的路由组和组合，校验和应用里一样；<code>update</code> 只改你发送的字段），以及 <code>POST signin</code>（<code>{"agent":…}</code>），它返回厂商的网页和要输入的代码，从不收密码；请在有浏览器的电脑上打开。已保存的密钥和网关密钥的明文不会再被告知，会改动这台电脑上其他应用的操作也不提供。登录不会被导出：那会交出每个账号的密钥。</p>
     <p>只读密钥、浏览器扩展的密钥、签发的或短期的密钥以及共享密钥，都不能拥有它。网页不能调用它，带不带密钥都一样（带 <code>Origin</code> 或 <code>Sec-Fetch-*</code> 的请求一律拒绝），用别的名字指向本机的请求也不行。通过网络共享时，只有设为 <code>any</code> 的密钥能进来。</p>
 
     <p>也可以只允许一个密钥写入资源库的指令（交给 Agent 的系统提示词）和技能，别的都不行，不用 Git 同步：在 App 里该密钥的菜单 › 高级 › 资源库 API，或在命令行里。它和管理 API 是分开的：这样的密钥访问其他路径一律 <code>403</code>，能管理 magpie 的密钥访问这些路径也是 <code>403</code>。</p>
@@ -289,8 +289,8 @@ magpie gateway-key memory &lt;id&gt; on</pre>
     <h2 id="api"><a class="anchor" href="#api">统计 API</a></h2>
     <p>用量页上的内容也以 JSON 提供给本机；共享 magpie 时，也提供给带网关密钥的请求。受预算、模型或账号限制的密钥只能看到自己的请求和限额；主人为它打开<span class="ui">额度</span>后（<code>magpie gateway-key quotas &lt;id&gt; on</code>），还能看到它可用部分的额度。</p>
     <ul>
-      <li><code>/v1/magpie/usage?period=today|7d|30d|all|last:24h|2026-12-01..2026-12-20</code>：网关流量摘要，包含总量，以及按模型、agent、提供商、账号和网关密钥的分项，不包含从 Agent 会话文件读取的直连请求。可以用 <code>agent</code>、<code>callerKey</code>、<code>model</code>、<code>provider</code> 和 <code>account</code> 筛选，几个一起用时同时生效：所有主机都以同一个 Agent 名上报时，<code>?agent=infinitary&amp;callerKey=k…</code> 就是其中一台主机的请求；<code>agent=a&amp;agent=b</code> 两个都保留。</li>
-      <li>两者都带 <code>cache_hit_rate</code>，即提示词从缓存读取的比例，0 到 1：<code>cache_read / (input + cache_read + cache_write - cache_unknown)</code>，整个回复和摘要的每个分项都有。<code>input</code> 是既没从缓存读取、也没写入缓存的提示词 token，所以三者加起来就是整个提示词；<code>cache_unknown</code> 是提供商没说明缓存情况的请求的提示词。没有任何请求的提供商统计了提示词时，不带这个字段。</li>
+      <li><code>/v1/magpie/usage?period=today|7d|30d|all|last:24h|2026-12-01..2026-12-20</code>：网关流量摘要，包含总量，以及按模型、agent、供应商、账号和网关密钥的分项，不包含从 Agent 会话文件读取的直连请求。可以用 <code>agent</code>、<code>callerKey</code>、<code>model</code>、<code>provider</code> 和 <code>account</code> 筛选，几个一起用时同时生效：所有主机都以同一个 Agent 名上报时，<code>?agent=infinitary&amp;callerKey=k…</code> 就是其中一台主机的请求；<code>agent=a&amp;agent=b</code> 两个都保留。</li>
+      <li>两者都带 <code>cache_hit_rate</code>，即提示词从缓存读取的比例，0 到 1：<code>cache_read / (input + cache_read + cache_write - cache_unknown)</code>，整个回复和摘要的每个分项都有。<code>input</code> 是既没从缓存读取、也没写入缓存的提示词 token，所以三者加起来就是整个提示词；<code>cache_unknown</code> 是供应商没说明缓存情况的请求的提示词。没有任何请求的供应商统计了提示词时，不带这个字段。</li>
       <li><code>/v1/magpie/usage/requests</code>：完整请求记录，包含会话文件里的请求，支持 <code>period</code>、<code>day</code>、<code>offset</code>、<code>limit</code>，以及筛选 <code>model</code>、<code>agent</code>、<code>provider</code>、<code>account</code>、<code>callerKey</code>、<code>failed=1</code>、<code>retried=1</code>、<code>q</code> 和 <code>via</code>。即使 <code>limit=1</code>，总量、<code>through</code>、<code>direct</code> 和 <code>by</code> 仍覆盖全部匹配请求。</li>
       <li>magpie 不认识的参数或读不懂的值（<code>period=1d</code>、<code>last=24h</code>）会返回 400，<code>error.param</code> 写明是哪个参数，<code>error.message</code> 说明正确写法，不会悄悄按默认的 30 天返回。滚动窗口写作 <code>period=last:24h</code>。</li>
       <li><code>/v1/magpie/usage/requests?cursor=start</code>：把同样的请求当作变更来读，便于自己维护账本：按稳定的 <code>id</code> 更新的 <code>rows</code>（含 <code>original_ids</code>）、<code>deleted</code>、<code>next_cursor</code> 和 <code>has_more</code>；<code>cursor=now</code> 只读之后的新数据，无法续读的游标会返回带 <code>code</code> 的错误，不会悄悄漏数据。</li>
@@ -319,7 +319,7 @@ curl -s http://127.0.0.1:3425/v1/magpie/concurrency</pre>
       <tr><td>“remote magpie didn’t take this key”（401）</td><td>用它的一个已启用的网关密钥：那边的 <span class="ui">网关</span> → <span class="ui">网关密钥</span></td></tr>
       <tr><td>某个模型 403</td><td>这个密钥可能只能用部分模型：在那台电脑上用 <code>magpie gateway-key models &lt;id&gt;</code> 查看或修改。只写 <code>office</code> 会请求 System One 的第一个决策模型，不管密钥允许什么；请用完整的 <code>office/provider/model</code> id</td></tr>
       <tr><td>“couldn’t reach the remote magpie”</td><td>检查地址、那边的 magpie 是否在运行并打开了共享、防火墙是否放行该端口</td></tr>
-      <tr><td>“dial tcp …: connection refused” 或 “nothing on … takes connections on port …”</td><td>那台电脑有回应，但没有程序接受这个端口：那边的 magpie 没在运行，或没打开 <span class="ui">局域网共享</span>（关闭时 magpie 只在那台电脑本机监听），或这个服务商地址里的端口不对</td></tr>
+      <tr><td>“dial tcp …: connection refused” 或 “nothing on … takes connections on port …”</td><td>那台电脑有回应，但没有程序接受这个端口：那边的 magpie 没在运行，或没打开 <span class="ui">局域网共享</span>（关闭时 magpie 只在那台电脑本机监听），或这个供应商地址里的端口不对</td></tr>
       <tr><td>“dial tcp …: i/o timeout” 或 “… didn’t answer on port …”</td><td>完全没有回应：那台电脑关机或休眠了、换了地址（那边 <span class="ui">局域网共享</span> 下的 <span class="ui">地址</span> 一行显示当前地址）、在另一个网络里，或者防火墙拦掉了这个端口。Windows 上请允许 magpie 通过“专用网络”，并把网络设为“专用”；macOS 上请在防火墙选项里允许 magpie 接受传入连接。那边也必须打开 <span class="ui">局域网共享</span></td></tr>
       <tr><td>没有 System One 模型，或 “doesn’t share its quotas”</td><td>更新那台电脑上的 magpie，再在本机刷新列表</td></tr>
     </table></div>

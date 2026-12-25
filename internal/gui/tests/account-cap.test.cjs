@@ -274,8 +274,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // requests go. Not connected, it still warns. Every language.
 const fellBack = {
   en: "With no other account on, requests go to this provider's fallbacks until then",
-  zh: "没有其他启用的账号时，在此之前请求会改由本提供商的备用模型接手",
-  "zh-TW": "沒有其他啟用的帳號時，在此之前請求會改由此提供者的備用模型接手",
+  zh: "没有其他启用的账号时，在此之前请求会改由本供应商的备用模型接手",
+  "zh-TW": "沒有其他啟用的帳號時，在此之前請求會改由此供應商的備用模型接手",
   ja: "他に有効なアカウントがない場合、それまでリクエストはこのプロバイダーのフォールバックに回ります",
   de: "Ohne weiteres aktives Konto gehen Anfragen bis dahin an die Fallbacks dieses Anbieters",
 };

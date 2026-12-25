@@ -507,7 +507,7 @@ for (const [engine, runtime] of engines) {
       assert.equal(await typed.locator(".pm-note").textContent(), lang === "zh" ? "这个浏览器找不到这款字体" : "This browser can't find this font");
       await q.fill(real);
       assert.equal(await typed.isDisabled(), false);
-      assert.equal(await typed.locator(".pm-name").textContent(), lang === "zh" ? `使用“${real}”` : `Use “${real}”`);
+      assert.equal(await typed.locator(".pm-name").textContent(), lang === "zh" ? `使用「${real}」` : `Use “${real}”`);
       await q.press("Enter");
       await page.locator(".font-menu").waitFor({ state: "detached" });
       assert.match((await css(page, "body")).family, new RegExp("^\"?" + real));

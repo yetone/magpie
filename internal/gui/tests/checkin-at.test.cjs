@@ -57,8 +57,8 @@ function serve(lang, saved, at, zones = []) {
 
 const words = {
   en: { name: "Check-in time for every vendor", segs: ["Day start", "Set time"], off: "As soon as each vendor's day starts", on: "From 21:30 each day, for every vendor's check-in", card: "Not checked in yet today · checks in from 21:30" },
-  zh: { name: "所有服务商的签到时间", segs: ["新一天开始", "指定时间"], off: "每个服务商的新一天一开始就签到", on: "每天 21:30 起签到，所有服务商的签到都按这个时间", card: "今日尚未签到 · 21:30 起签到" },
-  "zh-TW": { name: "所有服務商的簽到時間", segs: ["新一天開始", "指定時間"], off: "每個服務商的新一天一開始就簽到", on: "每天 21:30 起簽到，所有服務商的簽到都按這個時間", card: "今日尚未簽到 · 21:30 起簽到" },
+  zh: { name: "所有供应商的签到时间", segs: ["新一天开始", "指定时间"], off: "每个供应商的新一天一开始就签到", on: "每天 21:30 起签到，所有供应商的签到都按这个时间", card: "今日尚未签到 · 21:30 起签到" },
+  "zh-TW": { name: "所有供應商的簽到時間", segs: ["新一天開始", "指定時間"], off: "每個供應商的新一天一開始就簽到", on: "每天 21:30 起簽到，所有供應商的簽到都按這個時間", card: "今日尚未簽到 · 21:30 起簽到" },
   ja: { name: "すべてのサービスのチェックイン時刻", segs: ["日付が変わったら", "時刻を指定"], off: "各サービスの日付が変わったらすぐにチェックイン", on: "毎日 21:30 からチェックイン（すべてのサービスのチェックインに共通）", card: "今日はまだチェックインしていません · 21:30 からチェックイン" },
   de: { name: "Check-in-Zeit für alle Anbieter", segs: ["Tagesbeginn", "Feste Zeit"], off: "Sobald der Tag des jeweiligen Anbieters beginnt", on: "Täglich ab 21:30, für den Check-in jedes Anbieters", card: "Heute noch nicht eingecheckt · Check-in ab 21:30" },
 };

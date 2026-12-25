@@ -259,7 +259,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       else assert.notEqual(title, "What do you want to do with magpie?", "said in " + lang);
       if (lang === "zh") {
         assert.equal(title, "你想用 magpie 做什么？");
-        assert.equal(await page.locator('.uf-goal[data-goal="own"] b').innerText(), "数据归你，不绑定 agent");
+        assert.equal(await page.locator('.uf-goal[data-goal="own"] b').innerText(), "数据归你，不绑定 Agent");
       }
       // the line and the buttons, to someone new
       if (SHOWS[lang]) assert.deepEqual((await sheetSays(page)).slice(1), [SHOWS[lang][1], ...{ en: ["Show everything, I'll look around", "Start using magpie"], zh: ["全部显示，我自己看看", "开始使用"] }[lang]]);

@@ -190,8 +190,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(`${engine}: a tidy the model ran out of room for says what may help`, async (t) => {
     const says = {
       en: "Couldn't tidy: the model ran out of room or time before it answered. Another model or a lower thinking level may help.",
-      zh: "未能整理：模型还没给出结果，输出长度或时间就用完了。换个模型，或调低思考强度，可能会好。",
-      "zh-TW": "未能整理：模型還沒給出結果，輸出長度或時間就用完了。換個模型，或調低思考強度，可能會好。",
+      zh: "未能整理：模型还没给出结果，输出长度或时间就用完了。换个模型，或调低推理强度，可能会好。",
+      "zh-TW": "未能整理：模型還沒給出結果，輸出長度或時間就用完了。換個模型，或調低推理強度，可能會好。",
       ja: "整理できませんでした：モデルが答えを出す前に、出力の上限か時間を使い切りました。別のモデルか、低めの思考レベルを試してください。",
       de: "Aufräumen fehlgeschlagen: Dem Modell gingen vor der Antwort Platz oder Zeit aus. Ein anderes Modell oder ein niedrigeres Thinking-Level kann helfen.",
       ko: "정리하지 못했어요: 모델이 답하기 전에 출력 한도나 시간을 다 썼어요. 다른 모델이나 더 낮은 thinking 수준이 도움이 될 수 있어요.",

@@ -57,7 +57,7 @@ function serve(lang, posts) {
 const HINT = "A conversation stays with the account or key that answered it and never moves to another, even past its usage cap: when that one is rate limited or out of quota, the error goes to the agent. New conversations are routed as usual.";
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
 // what the hint says, in each language: the error goes to the agent
-const SAYS = { en: /the error goes to the agent/, zh: /错误直接交给智能体/, "zh-TW": /錯誤直接交給智能體/, ja: /エラーはそのままエージェントに渡ります/, de: /geht der Fehler an den Agenten/ };
+const SAYS = { en: /the error goes to the agent/, zh: /错误直接交给 Agent/, "zh-TW": /錯誤直接交給 Agent/, ja: /エラーはそのままエージェントに渡ります/, de: /geht der Fehler an den Agenten/ };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   const launch = () => engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" });

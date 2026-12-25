@@ -200,7 +200,7 @@
 "configuredModels": [{"providerId": "magpie", "info": {"id": "deepseek/deepseek-v4-pro", …}}, …],
 "backends": {"chat": {"enabledModels": […]}},
 "defaultModelKey": "…"</pre></div>
-    <p>每个模型带上 magpie 模型目录里的上下文长度、输出上限、是否支持图片和思考强度。新加到 magpie 的模型在对话里默认启用；你在 Copilot 里关掉的 magpie 模型保持关闭；从 magpie 删掉的模型从每个后端里一起拿掉。你自己在 Copilot 里加的模型和供应商不受影响。第一次接入时，Copilot 的默认模型换成 magpie 的第一个模型，原来的默认模型会记下来，切回时放回去。</p>
+    <p>每个模型带上 magpie 模型目录里的上下文长度、输出上限、是否支持图片和推理强度。新加到 magpie 的模型在对话里默认启用；你在 Copilot 里关掉的 magpie 模型保持关闭；从 magpie 删掉的模型从每个后端里一起拿掉。你自己在 Copilot 里加的模型和供应商不受影响。第一次接入时，Copilot 的默认模型换成 magpie 的第一个模型，原来的默认模型会记下来，切回时放回去。</p>
     <h2 id="key"><a class="anchor" href="#key">不用填 Key</a></h2>
     <p>Copilot 的 API Key 存在 Obsidian 的钥匙串里，magpie 不往那里写。所以 magpie 的供应商设为不需要 Key（<code>requiresApiKey: false</code>），请求不带 Authorization，网关接受本机发来的无 Key 请求。Copilot 从 Obsidian 窗口里用 fetch 调用，回复会流式显示；网关也处理了这个窗口的 CORS。地址里的 <code>/agent/obsidian</code> 让 magpie 认出是 Obsidian，因为这个窗口的 User-Agent 和浏览器一样。</p>
     <h2 id="reload"><a class="anchor" href="#reload">重新加载 Copilot</a></h2>

@@ -93,7 +93,7 @@
      "name": "每个 Agent 能用不同的模型吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。default Agent 是 magpie 里的 qwenpaw 一行，其他 Agent 是 qwenpaw#<id>，各自选模型和思考强度。"
+      "text": "能。default Agent 是 magpie 里的 qwenpaw 一行，其他 Agent 是 qwenpaw#<id>，各自选模型和推理强度。"
      }
     }
    ]
@@ -185,7 +185,7 @@
     <ol class="steps">
       <li><b>先启动一次 QwenPaw</b>运行 <code>qwenpaw app</code>，让它写出 Agent 的设置（<code>agent.json</code>）。</li>
       <li><b>在 magpie 里添加供应商</b>在 <span class="ui">供应商</span> 页添加 API Key，或登录一个订阅。</li>
-      <li><b>在 QwenPaw 那一行选模型</b>在 <span class="ui">Agent</span> 页给 QwenPaw 选一个 magpie 模型，需要时再选思考强度。</li>
+      <li><b>在 QwenPaw 那一行选模型</b>在 <span class="ui">Agent</span> 页给 QwenPaw 选一个 magpie 模型，需要时再选推理强度。</li>
       <li><b>第一次接入后重启 QwenPaw</b>QwenPaw 只在启动时读供应商文件，重启一次之后就能用。</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="paw-on">复制</button><pre id="paw-on">magpie qwenpaw deepseek/deepseek-v4-pro          # 默认 Agent
@@ -193,7 +193,7 @@ magpie qwenpaw#writer deepseek/deepseek-v4-flash  # 名为 writer 的 Agent
 magpie qwenpaw effort high                        # thinking_level</pre></div>
     <h2 id="files"><a class="anchor" href="#files">写了哪些文件</a></h2>
     <p>QwenPaw 的工作目录是 <code>QWENPAW_WORKING_DIR</code>；没设时如果有旧的 <code>~/.copaw</code> 就用它，否则是 <code>~/.qwenpaw</code>。它的密钥目录是 <code>QWENPAW_SECRET_DIR</code>（也可以写在工作目录的 <code>.env</code> 里），否则是 <code>&lt;工作目录&gt;.secret</code>，例如 <code>~/.qwenpaw.secret</code>。</p>
-    <p>magpie 写 <code>&lt;密钥目录&gt;/providers/custom/magpie.json</code>，格式和 QwenPaw 控制台里“添加供应商”保存的一样：OpenAI Chat Completions（<code>OpenAIChatModel</code>），指向网关的 <code>/v1</code>，带一个标明 QwenPaw 的 Key，<code>extra_models</code> 里是 magpie 的每个模型。然后把 Agent 的 <code>agent.json</code> 里的 <code>active_model</code> 设为 provider magpie 和你选的模型；思考强度写在 <code>thinking_level</code>（minimal、low、medium、high、xhigh、max，留空就是 inherit，用模型自己的）。</p>
+    <p>magpie 写 <code>&lt;密钥目录&gt;/providers/custom/magpie.json</code>，格式和 QwenPaw 控制台里“添加供应商”保存的一样：OpenAI Chat Completions（<code>OpenAIChatModel</code>），指向网关的 <code>/v1</code>，带一个标明 QwenPaw 的 Key，<code>extra_models</code> 里是 magpie 的每个模型。然后把 Agent 的 <code>agent.json</code> 里的 <code>active_model</code> 设为 provider magpie 和你选的模型；推理强度写在 <code>thinking_level</code>（minimal、low、medium、high、xhigh、max，留空就是 inherit，用模型自己的）。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="paw-json">复制</button><pre id="paw-json">// ~/.qwenpaw.secret/providers/custom/magpie.json
 {"id": "magpie", "name": "magpie", "base_url": "http://127.0.0.1:3425/v1",
  "api_key": "…", "chat_model": "OpenAIChatModel", "is_custom": true,
@@ -221,7 +221,7 @@ magpie qwenpaw effort high                        # thinking_level</pre></div>
     <h3>CoPaw 也能用吗？</h3>
     <p>能。QwenPaw 原名 CoPaw；有旧的 ~/.copaw 时，magpie 和 QwenPaw 一样用它作为工作目录。</p>
     <h3>每个 Agent 能用不同的模型吗？</h3>
-    <p>能。default Agent 是 magpie 里的 qwenpaw 一行，其他 Agent 是 qwenpaw#<id>，各自选模型和思考强度。</p>
+    <p>能。default Agent 是 magpie 里的 qwenpaw 一行，其他 Agent 是 qwenpaw#<id>，各自选模型和推理强度。</p>
 
     <p style="margin-top:48px">更多 Agent 用同样的模型：<a href="/docs/zh/astrbot">让 AstrBot 用任意模型</a>、<a href="/docs/zh/nanobot">让 nanobot 用任意模型</a>、<a href="/docs/zh/openclaw">让 OpenClaw 用任意模型</a>。遇到报错？见 <a href="/docs/zh/troubleshooting">常见错误排查</a>，或到 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 提问。</p>
   </article>

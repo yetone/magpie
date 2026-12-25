@@ -111,7 +111,7 @@ function server(lang, calls, saved) {
 const words = {
   en: { signIn: "Sign in", signOut: "Sign out", signed: "Signed in", label: "Sign-in", done: "Signed in to neon — the agents given it use magpie's sign-in", out: "Signed out of neon — the agents are given the server's own address again", exaDone: "Signed in to exa — the agents given it use magpie's sign-in", noSignIn: "already works without signing in", refused: "admits only the apps Figma lists", desktop: "add Figma Desktop from Discover", turnedAway: "a firewall in front of this server", saveSignIn: "Save and sign in",
     direct: "magpie got no answer from mcp.notion.com, going direct with no proxy, so the sign-in couldn't start. The server's sign-in isn't the problem", viaProxy: "magpie got no answer from mcp.linear.app through the proxy http://127.0.0.1:7890, so the sign-in couldn't start" },
-  zh: { signIn: "登录", signOut: "退出登录", signed: "已登录", label: "登录", done: "已登录 neon，分配到它的 agent 共用 magpie 的登录", out: "已退出 neon，agent 改回使用服务器自身的地址", exaDone: "已登录 exa，分配到它的 agent 共用 magpie 的登录", noSignIn: "无需登录即可使用", refused: "只接受 Figma 列出的应用", desktop: "在「发现」里添加 Figma Desktop", turnedAway: "服务器前面的防火墙拦下了", saveSignIn: "保存并登录",
+  zh: { signIn: "登录", signOut: "退出登录", signed: "已登录", label: "登录", done: "已登录 neon，分配到它的 Agent 共用 magpie 的登录", out: "已退出 neon，Agent 改回使用服务器自身的地址", exaDone: "已登录 exa，分配到它的 Agent 共用 magpie 的登录", noSignIn: "无需登录即可使用", refused: "只接受 Figma 列出的应用", desktop: "在「发现」里添加 Figma Desktop", turnedAway: "服务器前面的防火墙拦下了", saveSignIn: "保存并登录",
     direct: "magpie 直连（未用代理）mcp.notion.com 没有得到回应，所以登录没能开始。问题不在服务器的登录", viaProxy: "magpie 通过代理 http://127.0.0.1:7890 访问 mcp.linear.app 没有得到回应" },
 };
 

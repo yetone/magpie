@@ -208,7 +208,7 @@ unit = "usd_per_mtok"
 cache_read = …
 cache_write = …
 output = …</pre></div>
-    <p>模型是供应商加 model_id 的一对，自己没写地址和 Key 的模型用所在供应商的。magpie 用 <code>openai-responses</code> 客户端：请求发到 base_url 加 <code>/responses</code>，思考强度作为 reasoning.effort 带上，openai-chat 客户端不带这个。你自己的供应商和模型原样保留。文件不存在时 magpie 新建一个，权限只给你自己（里面有 Key），和 PenguinHarness 自己建的一样。WSL 发行版里的 PenguinHarness 也一样设置，数据目录是那边的 <code>~/.penguin/data</code>。</p>
+    <p>模型是供应商加 model_id 的一对，自己没写地址和 Key 的模型用所在供应商的。magpie 用 <code>openai-responses</code> 客户端：请求发到 base_url 加 <code>/responses</code>，推理强度作为 reasoning.effort 带上，openai-chat 客户端不带这个。你自己的供应商和模型原样保留。文件不存在时 magpie 新建一个，权限只给你自己（里面有 Key），和 PenguinHarness 自己建的一样。WSL 发行版里的 PenguinHarness 也一样设置，数据目录是那边的 <code>~/.penguin/data</code>。</p>
     <h2 id="models"><a class="anchor" href="#models">模型列表</a></h2>
     <p>magpie 的每个模型都写成一条 <code>[[models]]</code>，带上 PenguinHarness 自己的模型页会记录的信息：显示名、上下文窗口、单次回复上限、能不能读图片，以及按每百万 token 计的价格。<code>vision</code> 总是写明，因为 PenguinHarness 默认认为模型能读图片。PenguinHarness 不接受指向不存在条目的 default_model，所以 magpie 先写模型再设默认，切回时先改默认再删模型。</p>
     <h2 id="reload"><a class="anchor" href="#reload">不用重启</a></h2>

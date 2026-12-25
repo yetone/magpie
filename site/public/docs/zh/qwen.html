@@ -231,7 +231,7 @@ magpie opencode qwen-cn/qwen3.8-max</pre></div>
       <li><b>Claude Code</b> 说的是 Anthropic Messages，千问 的 Anthropic 接口也说这种协议，所以请求原样转过去。opus、sonnet、haiku 三档默认都用你选的模型，也可以给某一档单独指定。<a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>。</li>
       <li><b>Codex</b> 只说 OpenAI Responses。DashScope 提供 Chat Completions 和 Anthropic Messages，不提供 Responses，所以 magpie 会转换请求和回复，流式输出和工具调用都保留。模型会出现在 Codex 的 <code>/model</code> 里，带着推理强度。<a href="/docs/zh/codex-models">Codex 接入其他模型</a>。</li>
       <li><b>Gemini CLI</b> 说 Gemini 的 API。magpie 把它指向本地网关并做转换。<a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>。</li>
-      <li><b>OpenCode</b>：magpie 把模型写进 <code>opencode.json</code>，带上推理档位和价格。<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>。</li>
+      <li><b>OpenCode</b>：magpie 把模型写进 <code>opencode.json</code>，带上推理强度和价格。<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>。</li>
     </ul>
     <p>Qwen Code 也是 magpie 支持的工具：它那一行可以选千问的模型，也可以选其他厂商的。</p>
 

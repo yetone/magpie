@@ -46,8 +46,8 @@ function serve(lang, { sessions }) {
 
 const words = {
   en: { empty: "The sessions of agents on other computers that use this gateway show up here, by the folder they ran in.", head: "Agents' session history", share: "Sharing" },
-  zh: { empty: "其他电脑上通过此网关的智能体会话按运行目录列在这里。", head: "智能体的会话历史" },
-  "zh-TW": { empty: "其他電腦上透過此閘道的智慧體會話按執行目錄列在這裡。", head: "智慧體的會話歷史" },
+  zh: { empty: "其他电脑上通过此网关的 Agent 会话按运行目录列在这里。", head: "Agent 的会话历史" },
+  "zh-TW": { empty: "其他電腦上透過此閘道的 Agent 會話按執行目錄列在這裡。", head: "Agent 的會話歷史" },
   ja: { empty: "このゲートウェイを使う他のコンピュータのエージェントのセッションが、実行されたフォルダごとにここに表示されます。", head: "エージェントのセッション履歴" },
   de: { empty: "Sitzungen der Agenten auf anderen Computern, die diesen Zugangspunkt nutzen, erscheinen hier, gruppiert nach dem Ordner, in dem sie liefen.", head: "Sitzungsverlauf der Agenten" },
 };

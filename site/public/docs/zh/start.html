@@ -200,14 +200,14 @@
     <ul>
       <li><b>点模型</b>打开选择列表。模型分组显示：Agent 自带的、你的路由组、再是你添加的每个供应商。输入可以筛选，也可以直接输入列表里没有的模型 ID。</li>
       <li><b>推理强度</b>：Agent 有这个选项时（Codex 的 <em>推理强度</em>、Pi 的 <em>思考</em>），列表下方会出现滑块。</li>
-      <li><b>快速模式</b>：有快速模式的模型，在列表里那一行的星标旁有一个闪电按钮，选中的那一行和鼠标指着的那一行会显示。包括 ChatGPT（Codex）账号的 GPT 模型、OpenAI Key 的 GPT 和 o 系列模型、有快速版本的 Cursor 模型、Anthropic Key 的 Claude Opus，以及插件或另一个 magpie 说明支持 priority 的模型。点一下，这个 Agent 发给这个模型的每个请求都会用服务商的快速模式，更快，价格更高：不管 Agent 用哪种 API，都加上 <code>service_tier: "priority"</code>（和 Codex 自己的 <code>/fast</code> 发的一样），Claude 则是 <code>speed: "fast"</code>。ChatGPT 账号在这个模型上提供 Ultrafast 时，再点一下是 Ultrafast，再点一下恢复普通速度。每个 Agent 分开设置，这个模型的备用模型照常发送。路由组里每个成员那一行也有同样的开关。</li>
+      <li><b>快速模式</b>：有快速模式的模型，在列表里那一行的星标旁有一个闪电按钮，选中的那一行和鼠标指着的那一行会显示。包括 ChatGPT（Codex）账号的 GPT 模型、OpenAI Key 的 GPT 和 o 系列模型、有快速版本的 Cursor 模型、Anthropic Key 的 Claude Opus，以及插件或另一个 magpie 说明支持 priority 的模型。点一下，这个 Agent 发给这个模型的每个请求都会用供应商的快速模式，更快，价格更高：不管 Agent 用哪种 API，都加上 <code>service_tier: "priority"</code>（和 Codex 自己的 <code>/fast</code> 发的一样），Claude 则是 <code>speed: "fast"</code>。ChatGPT 账号在这个模型上提供 Ultrafast 时，再点一下是 Ultrafast，再点一下恢复普通速度。每个 Agent 分开设置，这个模型的备用模型照常发送。路由组里每个成员那一行也有同样的开关。</li>
       <li><b>Claude Code 通过 magpie 使用模型时</b>，opus、sonnet、haiku 各档还可以单独指定模型；默认跟随主模型。</li>
     </ul>
     <p>选好的模型会写进 Agent 自己的配置文件。只改 magpie 需要的那几个键；注释、顺序、缩进都保留，写入是原子的。</p>
     <div class="table-wrap"><table>
       <tr><th>Agent</th><th>通过 magpie 选模型时写入什么</th></tr>
       <tr><td>Claude Code</td><td><code>~/.claude/settings.json</code>：<code>env</code> 里的 <code>ANTHROPIC_BASE_URL</code>、<code>ANTHROPIC_AUTH_TOKEN</code> 和模型变量</td></tr>
-      <tr><td>cc-haha</td><td><code>~/.claude/cc-haha/providers.json</code>：一个它自带 Magpie 预设的服务商，带模型及其上限，并设为当前使用</td></tr>
+      <tr><td>cc-haha</td><td><code>~/.claude/cc-haha/providers.json</code>：一个它自带 Magpie 预设的供应商，带模型及其上限，并设为当前使用</td></tr>
       <tr><td>Codex</td><td><code>~/.codex/config.toml</code>：一个 <code>[model_providers.magpie]</code> 表和模型，模型列表写在 <code>magpie-models.json</code>。你的 ChatGPT 登录不受影响</td></tr>
       <tr><td>OpenCode、MiMo Code、DevEco Code、Pi、Crush</td><td>一个 <code>magpie</code> 供应商条目，以及 <code>magpie/provider/model</code></td></tr>
       <tr><td>oi</td><td><code>~/.config/oi/config.json</code>：一个带模型列表的 <code>magpie</code> 供应商，<code>model</code> 设为 <code>magpie/供应商/模型</code></td></tr>
@@ -216,7 +216,7 @@
       <tr><td>Kigi</td><td><code>~/.kigi/config.toml</code>：每个模型一个 <code>[model."magpie/…"]</code> 表，选中的设为默认</td></tr>
       <tr><td>AtomCode</td><td><code>~/.atomcode/config.toml</code>：一个 <code>magpie</code> 供应商账号，以及目录中每个模型各自的条目</td></tr>
       <tr><td>Snow CLI</td><td><code>~/.snow/profiles/magpie.json</code>：一个 <code>magpie</code> 配置文件，并设为当前配置（Snow App 用“同步 Snow CLI API 配置”导入）</td></tr>
-      <tr><td>QwenPaw</td><td><code>~/.qwenpaw.secret/providers/custom/magpie.json</code> 中的 <code>magpie</code> 提供商，以及每个智能体 <code>agent.json</code> 里的 <code>active_model</code>。首次连接后需重启 QwenPaw</td></tr>
+      <tr><td>QwenPaw</td><td><code>~/.qwenpaw.secret/providers/custom/magpie.json</code> 中的 <code>magpie</code> 供应商，以及每个 Agent <code>agent.json</code> 里的 <code>active_model</code>。首次连接后需重启 QwenPaw</td></tr>
       <tr><td>Gemini CLI</td><td><code>GOOGLE_GEMINI_BASE_URL</code> 指向网关、API 密钥认证，以及模型</td></tr>
     </table></div>
     <p><b>已在运行的会话保持它启动时的模型。</b>Agent 启动时读取配置，所以改动从下一个会话生效。Codex 也在启动时生成模型列表：切换后请重启 Codex 应用和已打开的 <code>codex</code> 会话。</p>
@@ -247,10 +247,10 @@
       <tr><td>到期前逐个用完 <code>pace-drain</code></td><td>按“到期前用完”的方式选出剩余额度 ÷ 距作废小时数最高的账号，由它处理所有请求，直到用完或出错；再按同样的方式选下一个。选中的账号在用的过程中，即使排名被别的账号超过，或别的账号额度恢复了，也不会切走。</td></tr>
       <tr><td>轮流 <code>rotate</code></td><td>你每发一条消息，就交给下一个成员的账号或 Key；Agent 为这条消息做的工具调用留在同一个上。会话保持选「自动」时，DeepSeek API 上的会话在缓存还在时留在同一个上；选「整个会话」时，改为整个会话固定在一个上。</td></tr>
       <tr><td>用量少的优先 <code>usage</code></td><td>剩余额度最多的账号或 Key 排第一。</td></tr>
-      <tr><td>到期前用完 <code>pace</code></td><td>每周剩余额度除以距重置的小时数，最高的账号排第一——重置时损失最多的那个——少让成员的周额度到重置时作废；只有 5 小时额度、没有周额度的账号（如 Claude Enterprise）按 5 小时窗口的剩余额度除以距它重置的小时数算，所以几乎总排第一。有周额度的账号还要看 5 小时额度：它在重置前最多只能用掉自己剩下的部分，折成周额度的比例再除以距它重置的小时数，比周额度的低就按它排，所以 5 小时额度快用完的账号排在 5 小时额度还新的后面。一周默认按 7 个 5 小时算，服务商给出两者的额度或 magpie 自己的调用测得比例时按实际的算。账号里有比重置更早过期的积分时（如 WorkBuddy 签到得的积分），按最先过期的那部分除以距过期的小时数算，比周额度的更高就按它排。用到 90% 以上的等其他账号都答不了时才用。Key 按最近发给它的 token 数排。</td></tr>
-      <tr><td>按权重 <code>weight</code></td><td>每个模型按群组编辑器里它旁边设的权重（1 到 1000，不设为 1）分得请求：权重 3 的模型每拿三个，权重 1 的拿一个，均匀穿插而不是成批。每个模型按它自己提供方的路由用自己的账号或 Key，群组里的群组算一个成员。失败后歇着的那个退出这一轮；一个失败时，下一个模型接上。</td></tr>
+      <tr><td>到期前用完 <code>pace</code></td><td>每周剩余额度除以距重置的小时数，最高的账号排第一——重置时损失最多的那个——少让成员的周额度到重置时作废；只有 5 小时额度、没有周额度的账号（如 Claude Enterprise）按 5 小时窗口的剩余额度除以距它重置的小时数算，所以几乎总排第一。有周额度的账号还要看 5 小时额度：它在重置前最多只能用掉自己剩下的部分，折成周额度的比例再除以距它重置的小时数，比周额度的低就按它排，所以 5 小时额度快用完的账号排在 5 小时额度还新的后面。一周默认按 7 个 5 小时算，供应商给出两者的额度或 magpie 自己的调用测得比例时按实际的算。账号里有比重置更早过期的积分时（如 WorkBuddy 签到得的积分），按最先过期的那部分除以距过期的小时数算，比周额度的更高就按它排。用到 90% 以上的等其他账号都答不了时才用。Key 按最近发给它的 token 数排。</td></tr>
+      <tr><td>按权重 <code>weight</code></td><td>每个模型按群组编辑器里它旁边设的权重（1 到 1000，不设为 1）分得请求：权重 3 的模型每拿三个，权重 1 的拿一个，均匀穿插而不是成批。每个模型按它自己供应商的路由用自己的账号或 Key，群组里的群组算一个成员。失败后歇着的那个退出这一轮；一个失败时，下一个模型接上。</td></tr>
       <tr><td>速度优先 <code>fast</code></td><td>最近回答这个模型最快的成员、账号或 Key 先用：看首字时间和输出速度，越新的回答算得越重；请求比平时大得多时（比如带图片），测到过上传速度的还会算上上传要多花的时间。相差不到一成的保持原来的顺序。一小时内没测过的每五个请求分到一个，慢过一次的渠道还会再试；失败后歇着的排最后。只测流式回复，重启后重新测。上传速度只有大请求才测得出（在 Mac 上直连约 1 到 1.5 MB 起，走本机代理约 2 到 5 MB 起；在 Linux 上，本机代理可能一次收下几 MB 的整个请求，这时就测不到）：一小时内还没有这样的请求时，顺序和不算上传时一样；由插件或 CLI 自己发出的请求测不到上传速度。</td></tr>
-      <tr><td>最便宜优先 <code>cheap</code></td><td>仅限路由组。此刻模型最便宜的成员先用，按 Usage 计费的方式算这个时段每百万输入、输出 token 的价格：你自己设的价格，否则用标价，再乘以提供方的价格倍率和分时倍率。DeepSeek 官方 API、Command Code 和 OpenCode Go 的 DeepSeek 模型在高峰时段（工作日 UTC 01:00–04:00 和 06:00–10:00）双倍计价，Ollama Cloud 的 DeepSeek V4.1 Flash 和 V4 Pro 则按它自己的高峰时段（工作日 UTC 12:00–18:00，其余时间半价），所以同一个 DeepSeek 模型挂在两个提供方上时，会交给这个时段更便宜的那个。价格相同的保持原来的顺序；不知道价格的排最后。</td></tr>
+      <tr><td>最便宜优先 <code>cheap</code></td><td>仅限路由组。此刻模型最便宜的成员先用，按 Usage 计费的方式算这个时段每百万输入、输出 token 的价格：你自己设的价格，否则用标价，再乘以供应商的价格倍率和分时倍率。DeepSeek 官方 API、Command Code 和 OpenCode Go 的 DeepSeek 模型在高峰时段（工作日 UTC 01:00–04:00 和 06:00–10:00）双倍计价，Ollama Cloud 的 DeepSeek V4.1 Flash 和 V4 Pro 则按它自己的高峰时段（工作日 UTC 12:00–18:00，其余时间半价），所以同一个 DeepSeek 模型挂在两个供应商上时，会交给这个时段更便宜的那个。价格相同的保持原来的顺序；不知道价格的排最后。</td></tr>
       <tr><td>免费额度先到期先用 <code>expiring</code></td><td>仅限路由组。免费套餐的账号，或模型在那里不花钱的，先用，其中免费额度最先失效的最先：在下次重置时，或其额度包更早过期时。同时有每周或每月额度的账号，不看 5 小时窗口的重置时间。所有免费的都没有额度了，才用付费的，付费的按额度优先的顺序。</td></tr>
       <tr><td>先免费，再最便宜 <code>free-cheap</code></td><td>仅限路由组。免费套餐的账号，或模型在那里不花钱的，先用，其中免费额度最先失效的最先，算法同“免费额度先到期先用”。所有免费的都没有额度了，再用此刻模型最便宜的成员，价格按最便宜优先的方式算；价格相同的，额度最先重置或过期的先用。不知道价格的排在有价格的后面，用完了的排最后。</td></tr>
       <tr><td>小上下文优先 <code>fit</code></td><td>仅限路由组。每个请求交给能装下它、上下文窗口最小的成员，大窗口的留给长请求。窗口比请求短的成员不参与，和其他路由方式一样。窗口一样大的按额度优先的顺序，窗口未知的排最后。</td></tr>
@@ -281,7 +281,7 @@
     <ul>
       <li><b>不会无限递归。</b>一个组不能包含它自己，无论是直接包含，还是经由它里面的组间接包含。Coder 已经包含 Fast 时，再把 Coder 放进 Fast 会被拒绝，选择器里也不会列出这样的组。最多嵌套 8 层。一个组被别的组包含时不能删除，要先从那个组里移除它。</li>
       <li><b>每一层按自己的路由。</b>外层组不管用什么路由，都不会伸进它里面的组：额度优先、轮流、用量少的优先、到期前用完都把子组当作一个成员，拿子组自己会先用的那个账号或 Key 来比；排到它时，子组按自己的顺序整体尝试。Coder 设为额度优先、里面放 Claude（按顺序）和 GPT（按顺序）两个组时，比较的是 Claude 组的第一个和 GPT 组的第一个，不会把两组的账号混在一起排。</li>
-      <li><b>服务商自己的路由也一样。</b>一个模型的服务商把账号或 Key 设为按顺序、轮流、用量少的优先、到期前用完或按权重时，在任何路由组里都保持这个路由：组拿它会先用的那个账号或 Key 来比，排到它时按它自己的顺序整体尝试。保持默认“额度优先”的服务商，它的账号和组里其他账号放在一起排，额度最先重置的排第一，不管属于哪个服务商。</li>
+      <li><b>供应商自己的路由也一样。</b>一个模型的供应商把账号或 Key 设为按顺序、轮流、用量少的优先、到期前用完或按权重时，在任何路由组里都保持这个路由：组拿它会先用的那个账号或 Key 来比，排到它时按它自己的顺序整体尝试。保持默认“额度优先”的供应商，它的账号和组里其他账号放在一起排，额度最先重置的排第一，不管属于哪个供应商。</li>
       <li><b>故障转移照常。</b>子组里的模型全部失败时，由外层组的下一个成员接手，和其他成员一样。</li>
       <li>同一个模型出现两次（单独一次，子组里一次）时只问一次，按它第一次出现的位置。</li>
     </ul>
@@ -322,7 +322,7 @@ magpie claude group/opus-anywhere    <span class="c"># 使用它</span></pre>
       <img class="for-dark" src="/img/usage-zh-dark.png" width="2080" height="842" loading="lazy" alt="用量页：剩余余额、token 与费用汇总，以及 30 天趋势图">
       <figcaption>经过网关的每次调用的余额、token、缓存命中和费用。</figcaption>
     </figure>
-    <p><b>上下文。</b><span class="ui">用量</span> 里的 <span class="ui">上下文</span> 标签页显示每个 Agent 的提示词里装了什么，在请求经过网关时读出：系统提示词、工具定义（一个 MCP 服务器的工具算作一项）、指令文件与 skills、工具读入的文件、工具的其他输出和对话，各占模型上下文窗口的多少。每个 Agent 有一个百分制得分——缓存读到了多少提示词、起步多轻、上下文涨得多快、失败多不多——以及「起步轻」「MCP 偏重」之类的标签，说明得分从何而来。打开一个会话，可以一格一格地看它最近一次请求的窗口；在 <span class="ui">路由</span> 页点选任意请求也能看到。点一个部分、一格或一项，可以看到 Agent 发给 magpie 的原文，开着遮盖时是遮盖后的；magpie 或插件为供应商所做的改动（比如给模型设的系统提示词）不在其中。原文只为最近 10 次请求留在内存里，magpie 退出就没了；存下来的只有名称，不保存提示词的文字，也不会发往任何地方。</p>
+    <p><b>上下文。</b><span class="ui">用量</span> 里的 <span class="ui">上下文</span> 标签页显示每个 Agent 的提示词里装了什么，在请求经过网关时读出：系统提示词、工具定义（一个 MCP 服务器的工具算作一项）、指令文件与 skills、工具读入的文件、工具的其他输出和对话，各占模型上下文窗口的多少。每个 Agent 有一个百分制得分——缓存读到了多少提示词、起步多轻、上下文涨得多快、失败多不多——以及「起步轻」「MCP 偏重」之类的标签，说明得分从何而来。打开一个会话，可以一格一格地看它最近一次请求的窗口；在 <span class="ui">路由</span> 页点选任意请求也能看到。点一个部分、一格或一项，可以看到 Agent 发给 magpie 的原文，开启脱敏时为脱敏后的内容；magpie 或插件为供应商所做的改动（比如给模型设的系统提示词）不在其中。原文只为最近 10 次请求留在内存里，magpie 退出就没了；存下来的只有名称，不保存提示词的文字，也不会发往任何地方。</p>
     <p><b>方案。</b>在 <span class="ui">Agent</span> 标签页底部点 <span class="ui">＋ 保存当前</span>，把所有 Agent 的设置存成一个方案；之后点这个方案就能一键全部切回。正在使用的方案带 ✓，托盘面板的 <span class="ui">方案</span> 按钮也显示它的名字；之后手动改过设置，✓ 就会消失。</p>
 
     <h2 id="cli"><a class="anchor" href="#cli">命令行</a></h2>
@@ -334,7 +334,7 @@ magpie claude group/opus-anywhere    <span class="c"># 使用它</span></pre>
       <tr><td><code>magpie provider add deepseek sk-…</code></td><td>用密钥添加一个预设</td></tr>
       <tr><td><code>magpie accounts add codex</code></td><td>再登录一个 Claude 或 ChatGPT 订阅</td></tr>
       <tr><td><code>magpie accounts switch claude next</code></td><td>把 Claude Code（或 <code>codex</code>）切到下一个还有额度的账号；都已过切换线时，切到剩得最多的那个</td></tr>
-      <tr><td><code>magpie accounts discovery off</code></td><td>不读取智能体的登录信息（Claude Code 和 Codex 的文件、钥匙串）；<code>on</code> 重新读取</td></tr>
+      <tr><td><code>magpie accounts discovery off</code></td><td>不读取 Agent 的登录信息（Claude Code 和 Codex 的文件、钥匙串）；<code>on</code> 重新读取</td></tr>
       <tr><td><code>magpie providers</code></td><td>你的供应商：地址、密钥、模型、谁在用</td></tr>
       <tr><td><code>magpie models</code></td><td>Agent 能选的所有模型，写作 <code>provider/model</code></td></tr>
       <tr><td><code>magpie claude codex/gpt-5.5</code></td><td>设置 Agent 的模型</td></tr>
@@ -380,7 +380,7 @@ magpie claude group/opus-anywhere    <span class="c"># 使用它</span></pre>
     <p>想把所有东西都放在那块磁盘上，就用便携模式：把 <code>magpie.exe</code> 放进那里的一个文件夹，旁边建一个名为 <code>data</code> 的空文件夹（<code>D:\magpie\magpie.exe</code> 和 <code>D:\magpie\data</code>）。这样 magpie 的一切，包括缓存和日志，都放在 <code>data</code> 里，不在你的用户文件夹里写任何自己的文件；<span class="ui">设置</span> → <span class="ui">关于</span> → <span class="ui">配置目录</span> 会显示便携模式。打开它，按上面的方法恢复一个备份。重装系统后，再打开 <code>D:\magpie\magpie.exe</code> 即可。各 Agent 自己的配置（<code>~/.claude</code>、<code>~/.codex</code>…）仍留在各自读取的位置。</p>
 
     <h3 id="log">magpie 的日志在哪里？</h3>
-    <p>应用（窗口、菜单栏或托盘图标、快捷面板，不论怎样打开）写入 <code>app.log</code>：macOS 上是 <code>~/Library/Logs/magpie/app.log</code>，Windows 上是 <code>%LOCALAPPDATA%\magpie\logs\app.log</code>，Linux 上是 <code>~/.local/state/magpie/app.log</code>（设置了 <code>$XDG_STATE_HOME</code> 时是 <code>$XDG_STATE_HOME/magpie</code>），便携版则在数据文件夹的 <code>logs</code> 里。<span class="ui">设置</span> → <span class="ui">关于</span> → <span class="ui">日志</span>里有它的路径，<span class="ui">打开</span>会显示它所在的文件夹；<code>magpie log</code> 打印路径，<code>magpie log -f</code> 持续跟随。满 5 MiB 后它变成旁边的 <code>app.old.log</code>，最多保留两个文件。它记的是 magpie 做了什么、遇到了哪些错误（服务商拒绝请求、重试、插件没能启动），不含你的密钥、提示词或回复；看起来像密钥或令牌的内容也会被遮掉。作为服务运行的 <code>magpie serve</code> 日志在别处：macOS 上是 <code>~/Library/Logs/magpie/serve.log</code>，Linux 上是 <code>journalctl --user -u magpie</code>；<code>magpie log</code> 也会列出它。</p>
+    <p>应用（窗口、菜单栏或托盘图标、快捷面板，不论怎样打开）写入 <code>app.log</code>：macOS 上是 <code>~/Library/Logs/magpie/app.log</code>，Windows 上是 <code>%LOCALAPPDATA%\magpie\logs\app.log</code>，Linux 上是 <code>~/.local/state/magpie/app.log</code>（设置了 <code>$XDG_STATE_HOME</code> 时是 <code>$XDG_STATE_HOME/magpie</code>），便携版则在数据文件夹的 <code>logs</code> 里。<span class="ui">设置</span> → <span class="ui">关于</span> → <span class="ui">日志</span>里有它的路径，<span class="ui">打开</span>会显示它所在的文件夹；<code>magpie log</code> 打印路径，<code>magpie log -f</code> 持续跟随。满 5 MiB 后它变成旁边的 <code>app.old.log</code>，最多保留两个文件。它记的是 magpie 做了什么、遇到了哪些错误（供应商拒绝请求、重试、插件没能启动），不含你的密钥、提示词或回复；看起来像密钥或令牌的内容也会脱敏。作为服务运行的 <code>magpie serve</code> 日志在别处：macOS 上是 <code>~/Library/Logs/magpie/serve.log</code>，Linux 上是 <code>journalctl --user -u magpie</code>；<code>magpie log</code> 也会列出它。</p>
 
     <h3 id="privacy">magpie 会发送我的哪些信息？</h3>
     <p>你的提示词、回复、密钥和账号只发给你用的供应商，中间没有 magpie 自己的服务器。正式发布的 magpie 每天告诉我们一次它在用，好让我们知道有多少人在用、该先照顾哪些：本机随机生成的 ID、magpie 版本和系统，以及用了哪些 agent、供应商和模型，只用 magpie 自己的 ID（<code>claude</code>、<code>deepseek</code>、<code>deepseek/deepseek-v4</code>）和各自的数量。你自己添加的供应商及其上的模型只记作 <code>custom</code>。添加供应商页里排在最前的合作伙伴，每天被展示、打开和添加的次数也一并发送，只有次数。不发送名称、Base URL、账号、密钥、提示词和用量。<span class="ui">设置</span> → <span class="ui">隐私与安全</span> → <span class="ui">分享我用的 agent、provider、模型和插件</span> 可以去掉 agent、供应商、模型、合作伙伴次数，以及装了 Discover 里哪些插件、用了资源库市场里哪些 MCP 服务器、导入了 usemagpie.ai 上分享的哪些路由组（只用分享 ID；用于统计在用人数和点赞）这部分；<span class="ui">计入用户数</span>、<code>DO_NOT_TRACK=1</code> 或 <code>MAGPIE_NO_STATS=1</code> 全部关闭。从源码构建的版本从不发送。合作伙伴的官网和「获取 Key」链接经 <code>usemagpie.ai/go/…</code> 跳转，跳转前记一次点击（哪个合作伙伴、哪个链接、哪个国家），usemagpie.ai 也会统计合作伙伴列表被拉取的次数。这部分是服务器本身看到的，和任何网站统计访问一样，不受上面的设置影响；不记录 ID、IP 和账号。插件、导入链接和库里的图标经 <code>usemagpie.ai/api/icon</code> 获取，图标所在的服务器只看到 Cloudflare 的地址，看不到你的 IP；这台服务器只转发图片，不计数也不记录。你分享的路由组会发到 usemagpie.ai，之后的每个版本也会，直到你停止分享；其中你自己添加的供应商只记作 <code>custom</code>，不含任何密钥。<a href="/docs/zh/privacy">隐私页</a>列出了 magpie 自己发出的所有内容，附每日计数的示例、它在本机留下的文件和每个开关。</p>

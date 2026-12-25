@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>T3 Code 接入 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：通过 magpie 让 T3 Code 的 Claude Code 和 Codex 用任意模型 · magpie</title>
-<meta name="description" content="通过 magpie 让 T3 Code（pingdotgg/t3code）用上 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：settings.json 里的 magpie 和 magpie · Codex 两个供应商实例、在 Claude Code 或 Codex 上运行、思考强度和 Thinking 开关、你自己的实例和设置不变，以及如何切回。">
+<meta name="description" content="通过 magpie 让 T3 Code（pingdotgg/t3code）用上 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：settings.json 里的 magpie 和 magpie · Codex 两个供应商实例、在 Claude Code 或 Codex 上运行、推理强度和 Thinking 开关、你自己的实例和设置不变，以及如何切回。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 T3 Code 用任意模型">
-<meta property="og:description" content="通过 magpie 让 T3 Code（pingdotgg/t3code）用上 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：settings.json 里的 magpie 和 magpie · Codex 两个供应商实例、在 Claude Code 或 Codex 上运行、思考强度和 Thinking 开关、你自己的实例和设置不变，以及如何切回。">
+<meta property="og:description" content="通过 magpie 让 T3 Code（pingdotgg/t3code）用上 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：settings.json 里的 magpie 和 magpie · Codex 两个供应商实例、在 Claude Code 或 Codex 上运行、推理强度和 Thinking 开关、你自己的实例和设置不变，以及如何切回。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/t3-code">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 T3 Code 用任意模型",
-   "description": "通过 magpie 让 T3 Code（pingdotgg/t3code）用上 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：settings.json 里的 magpie 和 magpie · Codex 两个供应商实例、在 Claude Code 或 Codex 上运行、思考强度和 Thinking 开关、你自己的实例和设置不变，以及如何切回。",
+   "description": "通过 magpie 让 T3 Code（pingdotgg/t3code）用上 DeepSeek、GLM、Kimi、Qwen、GPT、Claude 或 ChatGPT 订阅：settings.json 里的 magpie 和 magpie · Codex 两个供应商实例、在 Claude Code 或 Codex 上运行、推理强度和 Thinking 开关、你自己的实例和设置不变，以及如何切回。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/t3-code",
    "about": {
@@ -172,7 +172,7 @@
     <a href="#on">接入 T3 Code</a>
     <a href="#claude">magpie：在 Claude Code 上</a>
     <a href="#codex">magpie · Codex：在 Codex 上</a>
-    <a href="#effort">思考强度</a>
+    <a href="#effort">推理强度</a>
     <a href="#own">你自己的设置</a>
     <a href="#routed">Claude Code 自己的路由</a>
     <a href="#limits">用量限额</a>
@@ -203,8 +203,8 @@
     <p>magpie 实例是一个 <code>claudeAgent</code> 实例：T3 Code 用 Anthropic 的 Agent SDK 运行 Claude Code，读取你的 <code>~/.claude</code> 设置，再加上实例的环境变量。magpie 在这里设 <code>ANTHROPIC_BASE_URL</code> 指向网关，以及 Claude Code 走 magpie 时用的 token，所以这些请求就是 Claude Code 发给网关的请求。每个 magpie 模型都是它的一个自定义模型，上下文为 1M 的模型标上 <code>[1m]</code>，和 magpie 给 Claude Code 的标法一样。如果你给 T3 自带的 Claude 设过可执行文件路径或 Claude 主目录，magpie 实例沿用它们，跑的是同一个 Claude Code。</p>
     <h2 id="codex"><a class="anchor" href="#codex">magpie · Codex：在 Codex 上</a></h2>
     <p>T3 Code 用模型所属实例的 harness 运行线程。只有 Claude Code 实例时，所有 magpie 模型都只能在 Claude Code 上跑，所以 magpie 还加了一个 <code>codex</code> 实例 magpie · Codex。它的 <code>launchArgs</code> 是 Codex 自己的 <code>-c</code> 覆盖参数，T3 会传给 <code>codex app-server</code> 和 <code>codex exec</code>：把 magpie 设为模型供应商，并把 settings.json 旁边的 <code>magpie-codex-models.json</code> 设为模型目录，于是 T3 从 Codex 的模型列表里列出每个 magpie 模型。你的 <code>~/.codex/config.toml</code> 不会被改，T3 自带的 Codex 也照旧。如果你在 T3 里删了这个实例，同步不会把它加回来，只有在 magpie 里重新打开 T3 Code 那一行才会。</p>
-    <h2 id="effort"><a class="anchor" href="#effort">思考强度</a></h2>
-    <p>没有能力描述时，T3 Code 不显示任何选项，也不发思考强度。所以 magpie 给每个自定义模型加上 Reasoning 选择，列出这个模型支持的 Claude Code 强度，默认 medium（没有 medium 就用最低的），T3 把选中的强度原样交给 Claude Code。会思考的模型还有一个 Thinking 开关，默认打开；T3 用它设置 Claude Code 的 <code>alwaysThinkingEnabled</code>，关掉时请求不带思考。</p>
+    <h2 id="effort"><a class="anchor" href="#effort">推理强度</a></h2>
+    <p>没有能力描述时，T3 Code 不显示任何选项，也不发推理强度。所以 magpie 给每个自定义模型加上 Reasoning 选择，列出这个模型支持的 Claude Code 强度，默认 medium（没有 medium 就用最低的），T3 把选中的强度原样交给 Claude Code。会思考的模型还有一个 Thinking 开关，默认打开；T3 用它设置 Claude Code 的 <code>alwaysThinkingEnabled</code>，关掉时请求不带思考。</p>
     <h2 id="own"><a class="anchor" href="#own">你自己的设置</a></h2>
     <p>两个实例的名字、是否启用，以及 magpie 不写的键（如 <code>autoCompactWindow</code>、<code>accentColor</code>）都归你，你在 T3 Code 里改过的不会被改回去。magpie 实例上你自己加的环境变量也保留。你自己的实例、它们的自定义模型和 T3 的其他设置都不受影响。属于 magpie 的只有：自定义模型、网关的环境变量，以及 Codex 实例的启动参数和模型目录。</p>
     <h2 id="routed"><a class="anchor" href="#routed">Claude Code 自己的路由</a></h2>

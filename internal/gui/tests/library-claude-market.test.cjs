@@ -76,7 +76,7 @@ const words = {
   zh: {
     tab: "Claude 插件", none: "资源库里还没有 Claude 插件", note: "Claude Code 官方市场",
     find: "在 Claude Code 官方市场搜索插件 — GitHub、Figma、测试…", install: "安装", installed: "已安装", done: "已安装 1 个插件",
-    nothing: "没有与“zzz”匹配的结果。",
+    nothing: "没有与「zzz」匹配的结果。",
   },
   "zh-TW": {
     tab: "Claude 外掛", none: "資源庫裡還沒有 Claude 外掛", note: "Claude Code 官方市場",

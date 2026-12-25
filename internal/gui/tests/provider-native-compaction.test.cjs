@@ -74,8 +74,8 @@ const pooled = {
 const strings = ["Compaction", "Codex compacts on this provider", own.expl, own.lead, pooled.expl, pooled.lead];
 const words = {
   en: { tick: "Codex compacts on this provider", save: "Save" },
-  zh: { tick: "Codex 在此服务商上原生压缩", save: "保存" },
-  "zh-TW": { tick: "Codex 在此服務商上原生壓縮", save: "儲存" },
+  zh: { tick: "Codex 在此供应商上原生压缩", save: "保存" },
+  "zh-TW": { tick: "Codex 在此供應商上原生壓縮", save: "儲存" },
   ja: { tick: "Codex のコンパクションをこのプロバイダーで行う", save: "保存" },
   de: { tick: "Codex kompaktiert bei diesem Anbieter", save: "Speichern" },
   ko: { tick: "Codex 컴팩션을 이 provider에서 처리", save: "저장" },

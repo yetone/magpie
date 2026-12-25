@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mistral Vibe 接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 配置 ~/.vibe/config.toml · magpie</title>
-<meta name="description" content="通过 magpie 让 Mistral Vibe（vibe 命令行和 Vibe Desktop）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：config.toml 里的 magpie 供应商和模型，/model 选择器，active_model，思考强度，不往环境变量写 Key，你自己的设置保持不变，以及切回。">
+<meta name="description" content="通过 magpie 让 Mistral Vibe（vibe 命令行和 Vibe Desktop）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：config.toml 里的 magpie 供应商和模型，/model 选择器，active_model，推理强度，不往环境变量写 Key，你自己的设置保持不变，以及切回。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Mistral Vibe 用任意模型">
-<meta property="og:description" content="通过 magpie 让 Mistral Vibe（vibe 命令行和 Vibe Desktop）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：config.toml 里的 magpie 供应商和模型，/model 选择器，active_model，思考强度，不往环境变量写 Key，你自己的设置保持不变，以及切回。">
+<meta property="og:description" content="通过 magpie 让 Mistral Vibe（vibe 命令行和 Vibe Desktop）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：config.toml 里的 magpie 供应商和模型，/model 选择器，active_model，推理强度，不往环境变量写 Key，你自己的设置保持不变，以及切回。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/mistral-vibe">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Mistral Vibe 用任意模型",
-   "description": "通过 magpie 让 Mistral Vibe（vibe 命令行和 Vibe Desktop）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：config.toml 里的 magpie 供应商和模型，/model 选择器，active_model，思考强度，不往环境变量写 Key，你自己的设置保持不变，以及切回。",
+   "description": "通过 magpie 让 Mistral Vibe（vibe 命令行和 Vibe Desktop）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：config.toml 里的 magpie 供应商和模型，/model 选择器，active_model，推理强度，不往环境变量写 Key，你自己的设置保持不变，以及切回。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/mistral-vibe",
    "about": {
@@ -173,7 +173,7 @@
     <a href="#desktop">Vibe Desktop</a>
     <a href="#file">config.toml</a>
     <a href="#key">Key 放在哪里</a>
-    <a href="#models">模型和思考强度</a>
+    <a href="#models">模型和推理强度</a>
     <a href="#yours">你的设置保持不变</a>
     <a href="#off">切回</a>
   </aside>
@@ -211,8 +211,8 @@ supports_images = …
 max_context_length = …</pre></div>
     <h2 id="key"><a class="anchor" href="#key">Key 放在哪里</a></h2>
     <p>Vibe 只从 api_key_env_var 指定的环境变量（或系统钥匙串）读供应商的 Key，从不从 config.toml 读。没有 Key 的供应商会原样发送 extra_headers，所以 magpie 把 Vibe 的 Key 作为 Authorization 头放在那里。magpie 不往你的环境变量或 <code>~/.vibe/.env</code> 里写任何东西。Vibe 的请求带着 Mistral-Vibe/&lt;版本&gt; 的 User-Agent，网关能认出它。</p>
-    <h2 id="models"><a class="anchor" href="#models">模型和思考强度</a></h2>
-    <p>有思考强度的模型，thinking_levels 列出 off 和它支持的各档；没有的只列 off。你在 Vibe 里给 magpie 某个模型选的思考强度，只要模型还支持就保持不变。magpie 不知道上下文大小的模型写 128K，否则 Vibe 会用默认窗口并给出警告。</p>
+    <h2 id="models"><a class="anchor" href="#models">模型和推理强度</a></h2>
+    <p>有推理强度的模型，thinking_levels 列出 off 和它支持的各档；没有的只列 off。你在 Vibe 里给 magpie 某个模型选的推理强度，只要模型还支持就保持不变。magpie 不知道上下文大小的模型写 128K，否则 Vibe 会用默认窗口并给出警告。</p>
     <h2 id="yours"><a class="anchor" href="#yours">你的设置保持不变</a></h2>
     <p>文件里其他的键和条目都是你的，保持原样。magpie 只在模型有变化时才重写自己的条目。命令名同样是 vibe 的 Avibe 不会被当成 Mistral Vibe。Vibe 的技能和 AGENTS.md 在 <code>~/.vibe/skills</code> 和 <code>~/.vibe/AGENTS.md</code>，由 magpie 的<a href="/docs/zh/library">资源库</a>管理。</p>
     <h2 id="off"><a class="anchor" href="#off">切回</a></h2>

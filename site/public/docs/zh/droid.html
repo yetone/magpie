@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Factory Droid 接入 DeepSeek、Kimi、GLM、GPT 或 ChatGPT 订阅：通过 magpie 添加自定义模型 · magpie</title>
-<meta name="description" content="通过 magpie 让 Factory 的 Droid CLI 用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 在 settings.json 里添加的自定义模型、/model 选择器、思考强度、你自己的 BYOK 模型、重启 droid，以及如何切回。">
+<meta name="description" content="通过 magpie 让 Factory 的 Droid CLI 用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 在 settings.json 里添加的自定义模型、/model 选择器、推理强度、你自己的 BYOK 模型、重启 droid，以及如何切回。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Droid 用任意模型">
-<meta property="og:description" content="通过 magpie 让 Factory 的 Droid CLI 用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 在 settings.json 里添加的自定义模型、/model 选择器、思考强度、你自己的 BYOK 模型、重启 droid，以及如何切回。">
+<meta property="og:description" content="通过 magpie 让 Factory 的 Droid CLI 用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 在 settings.json 里添加的自定义模型、/model 选择器、推理强度、你自己的 BYOK 模型、重启 droid，以及如何切回。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/droid">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Droid 用任意模型",
-   "description": "通过 magpie 让 Factory 的 Droid CLI 用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 在 settings.json 里添加的自定义模型、/model 选择器、思考强度、你自己的 BYOK 模型、重启 droid，以及如何切回。",
+   "description": "通过 magpie 让 Factory 的 Droid CLI 用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 在 settings.json 里添加的自定义模型、/model 选择器、推理强度、你自己的 BYOK 模型、重启 droid，以及如何切回。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/droid",
    "about": {
@@ -82,7 +82,7 @@
     },
     {
      "@type": "Question",
-     "name": "为什么 /model 里某个模型没有思考档位？",
+     "name": "为什么 /model 里某个模型没有推理强度？",
      "acceptedAnswer": {
       "@type": "Answer",
       "text": "这个模型不推理。会推理的模型，magpie 会给它起始强度，droid 就会给出档位。"
@@ -170,7 +170,7 @@
     <p>Droid</p>
     <a href="#overview">工作原理</a>
     <a href="#on">接入 Droid</a>
-    <a href="#models">模型和思考强度</a>
+    <a href="#models">模型和推理强度</a>
     <a href="#own">你自己的模型</a>
     <a href="#off">切回</a>
     <a href="#faq">常见问题</a>
@@ -192,7 +192,7 @@
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="dr-on">复制</button><pre id="dr-on">magpie droid deepseek/deepseek-v4-pro    # Droid 用 DeepSeek
 magpie droid                             # 查看 Droid 当前的模型</pre></div>
 
-    <h2 id="models"><a class="anchor" href="#models">模型和思考强度</a></h2>
+    <h2 id="models"><a class="anchor" href="#models">模型和推理强度</a></h2>
     <p>magpie 的模型也在 droid 的 <code>/model</code> 选择器里，位于 Custom models 下，可以在会话中切换。会推理的模型会带上起始强度，于是选择器会给出它的档位（off、low、medium、high）；如果它就是 Droid 内置的某个模型，则用 Droid 自己的档位和默认值。名字被 Droid 认作 OpenAI 或 Claude 的模型，会写在 Droid 期望的 API 上，这样每次会话开始时 Droid 不会发出警告。</p>
 
     <h2 id="own"><a class="anchor" href="#own">你自己的模型</a></h2>
@@ -206,7 +206,7 @@ magpie droid                             # 查看 Droid 当前的模型</pre></d
     <p>能。在 magpie 里登录 ChatGPT，在 Droid 那一行选一个 GPT 模型。droid 把请求发给 magpie，由 magpie 使用订阅。</p>
     <h3>改了模型，droid 还在用旧的。</h3>
     <p>Droid 在启动时读取设置。重启 droid，或在会话里用 /model 切换。</p>
-    <h3>为什么 /model 里某个模型没有思考档位？</h3>
+    <h3>为什么 /model 里某个模型没有推理强度？</h3>
     <p>这个模型不推理。会推理的模型，magpie 会给它起始强度，droid 就会给出档位。</p>
     <h3>magpie 会动我自己的 BYOK 模型吗？</h3>
     <p>不会。你的自定义模型保持原样，排在 magpie 的前面。</p>

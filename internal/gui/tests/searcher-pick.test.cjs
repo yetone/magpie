@@ -114,7 +114,7 @@ function serve(lang, posted, st) {
 const failedWords = {
   en: { notSearched: /^GPT Five Five · OpenAI didn't search .+: it answered without searching the web, so its account or plan may not offer web search\. No other provider searched in its place; pick Automatic or another provider, or add a Search API\.$/,
     error: /^GPT Five Five · OpenAI didn't search .+: 400 search quota used up\. No other provider/ },
-  zh: { notSearched: /^GPT Five Five · OpenAI .+没能搜索：它没有联网搜索就直接回答了，它的账号或套餐可能不支持联网搜索。没有换用其他供应商代搜；可改选“自动”或其他供应商，或添加搜索 API。$/,
+  zh: { notSearched: /^GPT Five Five · OpenAI .+没能搜索：它没有联网搜索就直接回答了，它的账号或套餐可能不支持联网搜索。没有换用其他供应商代搜；可改选「自动」或其他供应商，或添加搜索 API。$/,
     error: /^GPT Five Five · OpenAI .+没能搜索：400 search quota used up。/ },
   "zh-TW": { notSearched: /^GPT Five Five · OpenAI .+沒能搜尋：它沒有聯網搜尋就直接回答了，它的帳號或方案可能不支援聯網搜尋。沒有換用其他供應商代搜；可改選「自動」或其他供應商，或新增搜尋 API。$/,
     error: /^GPT Five Five · OpenAI .+沒能搜尋：400 search quota used up。/ },
@@ -334,7 +334,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row.locator(".searcher-own, .searcher-unused, .searcher-relays, .searcher-left-out").count(), 0);
       assert.equal(await page.locator("#searchFirstRow").count(), 0);
       assert.equal(await row.locator(".sub").innerText(), lang === "zh"
-        ? "关闭供应商代搜后，仅使用已配置的搜索 API；未配置时，Magpie 不添加搜索工具。供应商自带的联网搜索不受影响。"
+        ? "关闭供应商代搜后，仅使用已配置的搜索 API；未配置时，magpie 不添加搜索工具。供应商自带的联网搜索不受影响。"
         : "When provider search is off, only configured Search APIs are used. Without a Search API, magpie does not add a search tool. Providers' native web search is unchanged.");
 
       // back to Automatic

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>多台电脑同步 magpie 配置：坚果云 WebDAV、S3、Azure Blob、GitHub 同步与加密备份 · magpie</title>
-<meta name="description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
+<meta name="description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资源库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub">
-<meta property="og:description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
+<meta property="og:description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资源库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/sync">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub",
-   "description": "magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。",
+   "description": "magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资源库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/sync",
    "about": {
@@ -182,7 +182,7 @@
     <h1>多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub</h1>
     <p class="lede">在公司和家里各有一台电脑，或者换了新电脑时，不用把供应商、Key 和每个 Agent 的模型再配一遍。magpie 把它们存成一个加密文件，放在你自己的 WebDAV、S3、Azure Blob 或私有 GitHub 仓库里，每台电脑都跟它保持一致。</p>
     <h2 id="what"><a class="anchor" href="#what">同步哪些内容</a></h2>
-    <ul><li>供应商（连同 Key）和给它们选的图标。</li><li>设置、配置档、每个 Agent 的模型。</li><li>资料库：指令集、MCP 服务器、技能和它们的文件。</li><li>插件。从 npm 或 git 加的，会在另一台电脑上装好；从文件夹或文件加的，会连同文件复制过去，你自己的文件夹只读取、不改动。依赖（<code>node_modules</code>）、<code>.git</code> 等点开头的文件夹、日志、数据库，以及 <code>.env</code> 这类存有密钥的文件不会带过去；依赖会在另一台电脑上重新安装。插件的登录不会带过去。</li><li>Artifacts 页面：在需要的每台电脑上勾选 <span class="ui">Artifacts</span> 后才同步。</li><li>网关密钥，加密后和设置一起同步。</li></ul>
+    <ul><li>供应商（连同 Key）和给它们选的图标。</li><li>设置、配置档、每个 Agent 的模型。</li><li>资源库：指令集、MCP 服务器、技能和它们的文件。</li><li>插件。从 npm 或 git 加的，会在另一台电脑上装好；从文件夹或文件加的，会连同文件复制过去，你自己的文件夹只读取、不改动。依赖（<code>node_modules</code>）、<code>.git</code> 等点开头的文件夹、日志、数据库，以及 <code>.env</code> 这类存有密钥的文件不会带过去；依赖会在另一台电脑上重新安装。插件的登录不会带过去。</li><li>Artifacts 页面：在需要的每台电脑上勾选 <span class="ui">Artifacts</span> 后才同步。</li><li>网关密钥，加密后和设置一起同步。</li></ul>
     <p>订阅（Claude、ChatGPT 等账号）不在里面，要在每台电脑上各自登录；它们的模型选择和设置会同步过来，登录后就能看到。同步状态会列出还没登录的订阅。</p>
     <h2 id="setup"><a class="anchor" href="#setup">开启同步</a></h2>
     <ol class="steps">

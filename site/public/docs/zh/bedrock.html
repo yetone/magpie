@@ -69,7 +69,7 @@
      "name": "magpie 接 Bedrock 需要 AWS Access Key 吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "不需要。一个 Bedrock API Key 就够了，在 AWS 控制台的 Bedrock 页面创建即可。也可以用 AWS 访问密钥代替：在提供商的「高级」里填访问密钥 ID、私有访问密钥，临时密钥再填会话令牌，magpie 会用 SigV4 为每个请求签名。"
+      "text": "不需要。一个 Bedrock API Key 就够了，在 AWS 控制台的 Bedrock 页面创建即可。也可以用 AWS 访问密钥代替：在供应商的「高级」里填访问密钥 ID、私有访问密钥，临时密钥再填会话令牌，magpie 会用 SigV4 为每个请求签名。"
      }
     },
     {
@@ -212,7 +212,7 @@ magpie provider test bedrock-mantle</pre></div>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>magpie 接 Bedrock 需要 AWS Access Key 吗？</h3>
-    <p>不需要。一个 Bedrock API Key 就够了，在 AWS 控制台的 Bedrock 页面创建即可。也可以用 AWS 访问密钥代替：在提供商的「高级」里填访问密钥 ID、私有访问密钥，临时密钥再填会话令牌，magpie 会用 SigV4 为每个请求签名。</p>
+    <p>不需要。一个 Bedrock API Key 就够了，在 AWS 控制台的 Bedrock 页面创建即可。也可以用 AWS 访问密钥代替：在供应商的「高级」里填访问密钥 ID、私有访问密钥，临时密钥再填会话令牌，magpie 会用 SigV4 为每个请求签名。</p>
     <h3>Claude Code 能通过 magpie 用 Bedrock 上的 Claude 吗？</h3>
     <p>能。选 bedrock/global.anthropic.claude-sonnet-5-5 这样的模型即可。不要再打开 CLAUDE_CODE_USE_BEDROCK，否则 Claude Code 会绕过 magpie；magpie 接管时会把它写入的设置里的这个开关拿掉。</p>
     <h3>为什么有的模型在我的区域用不了？</h3>

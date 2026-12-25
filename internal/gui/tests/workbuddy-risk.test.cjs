@@ -42,7 +42,7 @@ function server(lang, asked, moved) {
 
 const L = {
   en: { cn: "WorkBuddy (CodeBuddy)", intl: "WorkBuddy AI (international)", title: (n) => n + " accounts can be suspended", note: /^Tencent may suspend a WorkBuddy account it sees used outside WorkBuddy\. .*changing an agent's prompt doesn't prevent it/, anyway: "Sign in anyway", cancel: "Cancel" },
-  zh: { cn: "WorkBuddy (CodeBuddy)", intl: "WorkBuddy 国际版 (WorkBuddy AI)", title: (n) => n + " 账号可能被封禁", note: /^腾讯可能封禁在 WorkBuddy 之外使用的 WorkBuddy 账号。.*改智能体的提示词也无法避免/, anyway: "仍然登录", cancel: "取消" },
+  zh: { cn: "WorkBuddy (CodeBuddy)", intl: "WorkBuddy 国际版 (WorkBuddy AI)", title: (n) => n + " 账号可能被封禁", note: /^腾讯可能封禁在 WorkBuddy 之外使用的 WorkBuddy 账号。.*改 Agent 的提示词也无法避免/, anyway: "仍然登录", cancel: "取消" },
 };
 
 test("the window says what the CLI says", async () => {

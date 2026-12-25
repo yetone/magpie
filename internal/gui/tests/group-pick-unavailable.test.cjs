@@ -16,7 +16,7 @@ const models = [
 ];
 const words = {
   en: { unavailable: "no provider serves it now", reason: "No provider serves", selected: "Every request goes to" },
-  zh: { unavailable: "当前没有提供商可用", reason: "现在没有供应商提供", selected: "所有请求都发给" },
+  zh: { unavailable: "当前没有供应商可用", reason: "现在没有供应商提供", selected: "所有请求都发给" },
   "zh-TW": { unavailable: "目前沒有供應商可用", reason: "現在沒有供應商提供", selected: "所有請求都發給" },
   ja: { unavailable: "現在使えるプロバイダーなし", reason: "提供しているプロバイダはない", selected: "すべてのリクエストを" },
   de: { unavailable: "derzeit von keinem Anbieter bedient", reason: "Derzeit stellt kein Anbieter", selected: "Jede Anfrage geht an" },

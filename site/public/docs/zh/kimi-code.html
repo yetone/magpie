@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kimi Code CLI 接入 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：通过 magpie 让 kimi 用任意模型 · magpie</title>
-<meta name="description" content="通过 magpie 让月之暗面的 kimi CLI（Kimi Code）用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.kimi-code/config.toml 里添加的供应商和模型表、思考档位、图片和工具、旧版 kimi-cli、保留你自己的默认模型，以及如何切回。">
+<meta name="description" content="通过 magpie 让月之暗面的 kimi CLI（Kimi Code）用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.kimi-code/config.toml 里添加的供应商和模型表、推理强度、图片和工具、旧版 kimi-cli、保留你自己的默认模型，以及如何切回。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Kimi Code 用任意模型">
-<meta property="og:description" content="通过 magpie 让月之暗面的 kimi CLI（Kimi Code）用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.kimi-code/config.toml 里添加的供应商和模型表、思考档位、图片和工具、旧版 kimi-cli、保留你自己的默认模型，以及如何切回。">
+<meta property="og:description" content="通过 magpie 让月之暗面的 kimi CLI（Kimi Code）用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.kimi-code/config.toml 里添加的供应商和模型表、推理强度、图片和工具、旧版 kimi-cli、保留你自己的默认模型，以及如何切回。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/kimi-code">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Kimi Code 用任意模型",
-   "description": "通过 magpie 让月之暗面的 kimi CLI（Kimi Code）用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.kimi-code/config.toml 里添加的供应商和模型表、思考档位、图片和工具、旧版 kimi-cli、保留你自己的默认模型，以及如何切回。",
+   "description": "通过 magpie 让月之暗面的 kimi CLI（Kimi Code）用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.kimi-code/config.toml 里添加的供应商和模型表、推理强度、图片和工具、旧版 kimi-cli、保留你自己的默认模型，以及如何切回。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/kimi-code",
    "about": {
@@ -196,7 +196,7 @@ magpie kimi                             # 查看 Kimi Code 当前的模型</pre>
     <h2 id="models"><a class="anchor" href="#models">每个模型写了什么</a></h2>
     <ul>
       <li><b>名称和上下文</b>kimi 选择器和状态栏显示的名称，以及 <code>max_context_size</code>，让 kimi 及时压缩上下文。</li>
-      <li><b>思考档位</b>有档位的模型写入 <code>thinking</code>，并带上 <code>support_efforts</code> 和 <code>default_effort</code>，供 Kimi Code 的思考选择器使用。总在思考的模型写入 <code>always_thinking</code>。</li>
+      <li><b>推理强度</b>有档位的模型写入 <code>thinking</code>，并带上 <code>support_efforts</code> 和 <code>default_effort</code>，供 Kimi Code 的思考选择器使用。总在思考的模型写入 <code>always_thinking</code>。</li>
       <li><b>图片和工具</b>支持图片的模型写入 <code>image_in</code>，Kimi Code 上写入 <code>tool_use</code>，magpie 知道回复上限的模型写入 <code>max_output_size</code>。</li>
     </ul>
     <p>你在 magpie 的模型表里亲手设的值，比如 <code>default_effort</code>，下次同步时会保留。</p>

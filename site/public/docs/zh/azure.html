@@ -192,7 +192,7 @@ magpie provider test azure</pre></div>
     <h2 id="models"><a class="anchor" href="#models">部署就是模型</a></h2>
     <p>添加后，magpie 用这把 Key 向资源要部署列表，部署的名字就是模型 id。数据面不给列表时，就用 v1 接口列出的模型，这只有在每个部署都以模型命名时才对得上。两个都拿不到时，错误会提示你手动填部署名：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="az-mod">复制</button><pre id="az-mod">magpie provider models azure my-gpt-5-5 my-gpt-6-sol</pre></div>
-    <p>Azure 上也有其他厂商的模型，它们在 models.dev 里没有推理档位，所以 magpie 不把这个列表当作厂商自己的说法。</p>
+    <p>Azure 上也有其他厂商的模型，它们在 models.dev 里没有推理强度，所以 magpie 不把这个列表当作厂商自己的说法。</p>
     <h2 id="agents"><a class="anchor" href="#agents">给 Agent 用</a></h2>
     <p>Codex 走 Responses，Claude Code 等说 Anthropic 协议的 Agent 由 magpie 转换成 Azure 的接口：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="az-use">复制</button><pre id="az-use">magpie codex azure/my-gpt-5-5

@@ -68,8 +68,8 @@ function serve(lang, store, posts) {
 
 const words = {
   en: { nav: "Sessions", title: "Show your agents' sessions?", some: "Allow selected", all: "Allow all", head: "Agents' session history", later: "Agents found later", on: "On", off: "Off", laterTitle: "Show these agents' sessions too?", keepOff: "Keep off", allow: "Show their sessions" },
-  zh: { nav: "会话", title: "显示智能体的会话吗？", some: "允许所选", all: "全部允许", head: "智能体的会话历史", later: "之后发现的智能体", on: "开启", off: "关闭", laterTitle: "还要显示这些智能体的会话吗？", keepOff: "保持关闭", allow: "显示会话" },
-  "zh-TW": { nav: "會話", title: "顯示智慧體的會話嗎？", some: "允許所選", all: "全部允許", head: "智慧體的會話歷史", later: "之後發現的智慧體", on: "開啟", off: "關閉", laterTitle: "也要顯示這些智慧體的會話嗎？", keepOff: "保持關閉", allow: "顯示會話" },
+  zh: { nav: "会话", title: "显示 Agent 的会话吗？", some: "允许所选", all: "全部允许", head: "Agent 的会话历史", later: "之后发现的 Agent", on: "开启", off: "关闭", laterTitle: "还要显示这些 Agent 的会话吗？", keepOff: "保持关闭", allow: "显示会话" },
+  "zh-TW": { nav: "會話", title: "顯示 Agent 的會話嗎？", some: "允許所選", all: "全部允許", head: "Agent 的會話歷史", later: "之後發現的 Agent", on: "開啟", off: "關閉", laterTitle: "也要顯示這些 Agent 的會話嗎？", keepOff: "保持關閉", allow: "顯示會話" },
   ja: { nav: "セッション", title: "エージェントのセッションを表示しますか？", some: "選択したものを許可", all: "すべて許可", head: "エージェントのセッション履歴", later: "あとで見つかったエージェント", on: "オン", off: "オフ", laterTitle: "これらのエージェントのセッションも表示しますか？", keepOff: "オフのままにする", allow: "セッションを表示" },
   de: { nav: "Sitzungen", title: "Sitzungen deiner Agenten anzeigen?", some: "Ausgewählte erlauben", all: "Alle erlauben", head: "Sitzungsverlauf der Agenten", later: "Später gefundene Agenten", on: "An", off: "Aus", laterTitle: "Auch die Sitzungen dieser Agenten anzeigen?", keepOff: "Aus lassen", allow: "Sitzungen anzeigen" },
 };

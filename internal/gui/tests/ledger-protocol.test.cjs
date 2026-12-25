@@ -63,7 +63,7 @@ function serve(lang) {
 
 const want = {
   en: { proto: "Protocol", stop: "Upstream stop reason", translated: /The agent spoke Chat; sent upstream as Anthropic/ },
-  zh: { proto: "协议", stop: "上游结束原因", translated: /agent 用 Chat 协议请求；以 Anthropic 协议发往上游/ },
+  zh: { proto: "协议", stop: "上游结束原因", translated: /Agent 用 Chat 协议请求；以 Anthropic 协议发往上游/ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

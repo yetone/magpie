@@ -239,10 +239,10 @@ The number of the kind that fits it best (0 only if none does):</pre>
     </div>
     <ul>
       <li><b>只发你最新的一条消息。</b>magpie 只发送最后一条用户消息里的文字部分：不含之前的轮次、系统提示词、工具定义或文件。</li>
-      <li><b>图片只报张数，不发送。</b>消息带图时，只告诉判断模型有几张：只有图片的消息没有文字可判断，所有意图都不命中。想按图片路由，请用规则的<span class="ui">带图片</span>条件。想让判断模型看图，把<span class="ui">高级 › 图像</span>设为<span class="ui">附一张小图</span>，或运行 <code>magpie group set &lt;group&gt; classify-image=yes</code>：能看图的判断模型还会看到消息的第一张图，长边缩到 384 px，以低细节 JPEG 发给它的服务商。不能看图的模型、以链接发送的图片和决策模型（Jev）仍只知道张数。默认关闭，别人分享给你的分组里也是关闭的。</li>
+      <li><b>图片只报张数，不发送。</b>消息带图时，只告诉判断模型有几张：只有图片的消息没有文字可判断，所有意图都不命中。想按图片路由，请用规则的<span class="ui">带图片</span>条件。想让判断模型看图，把<span class="ui">高级 › 图像</span>设为<span class="ui">附一张小图</span>，或运行 <code>magpie group set &lt;group&gt; classify-image=yes</code>：能看图的判断模型还会看到消息的第一张图，长边缩到 384 px，以低细节 JPEG 发给它的供应商。不能看图的模型、以链接发送的图片和决策模型（Jev）仍只知道张数。默认关闭，别人分享给你的分组里也是关闭的。</li>
       <li><b>去掉 Agent 插入的提醒。</b>Claude Code 附加在消息里的 <code>&lt;system-reminder&gt;…&lt;/system-reminder&gt;</code> 会被去掉；Agent 放在同一条消息里的其他文字会保留。</li>
       <li><b>长消息会截短。</b>超过 4000 个字符时，保留前 3000 个和后 1000 个，中间用 <code>…</code> 连接。请求想做什么，一般在开头和结尾都能看出来。</li>
-      <li><b>请求参数。</b>OpenAI 格式的 chat completion，不流式，<code>temperature 0</code>，<code>max_tokens 2048</code>，User-Agent 为 <code>magpie-router/1</code>。magpie 知道判断模型支持哪些推理档位时，会要最低的一档：支持 <code>none</code> 就用 <code>none</code>，否则用它最低的档位（比如 <code>low</code>）；不知道档位时不传，由厂商默认。magpie 会像处理其他请求一样把它转换成判断模型所属供应商的协议，所以 Anthropic、Gemini 等模型也能用。</li>
+      <li><b>请求参数。</b>OpenAI 格式的 chat completion，不流式，<code>temperature 0</code>，<code>max_tokens 2048</code>，User-Agent 为 <code>magpie-router/1</code>。magpie 知道判断模型支持哪些推理强度时，会要最低的一档：支持 <code>none</code> 就用 <code>none</code>，否则用它最低的档位（比如 <code>low</code>）；不知道档位时不传，由厂商默认。magpie 会像处理其他请求一样把它转换成判断模型所属供应商的协议，所以 Anthropic、Gemini 等模型也能用。</li>
     </ul>
 
     <h3 id="own">用自己的提示词</h3>
@@ -316,7 +316,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <li><b>顺序依然重要。</b>只有第一条命中的规则生效，所以必须优先的规则（例如长上下文规则）要放在带意图的规则上面。它成立时，连判断模型都不用问。</li>
       <li><b>“都不是”也是有效回答。</b>不属于任何意图的轮次按分组平常的顺序走，所以把你的默认模型放在这个顺序的第一位。</li>
       <li><b>中文英文都行。</b>意图和消息可以用判断模型能理解的任何语言书写。固定的提示词是英文的，小模型处理中英混合没有问题。</li>
-      <li><b>怎么选判断模型。</b>选小而快、不带推理的模型：Groq 上的 Llama 3.1 8B、各家的 Flash-Lite / nano / mini 系列、Claude Haiku、DeepSeek 的非推理对话模型，或者本地模型。推理模型更慢；magpie 会要它最低的推理档位并留 2048 个 token，但慢的模型仍可能超过设定的超时时间。先观察几轮路由记录，判断不准时，先改意图的措辞，再考虑换模型。</li>
+      <li><b>怎么选判断模型。</b>选小而快、不带推理的模型：Groq 上的 Llama 3.1 8B、各家的 Flash-Lite / nano / mini 系列、Claude Haiku、DeepSeek 的非推理对话模型，或者本地模型。推理模型更慢；magpie 会要它最低的推理强度并留 2048 个 token，但慢的模型仍可能超过设定的超时时间。先观察几轮路由记录，判断不准时，先改意图的措辞，再考虑换模型。</li>
     </ul>
 
     <h2 id="limits"><a class="anchor" href="#limits">数值一览</a></h2>
@@ -327,7 +327,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
       <tr><td>回答缓存</td><td>10 分钟，按判断模型 + 意图 + 消息；仅内存</td></tr>
       <tr><td>轮次决定保留</td><td>会话最后一个请求之后 30 天；重启后仍在</td></tr>
       <tr><td>发送的消息长度</td><td>最多 4000 字符；更长时取前 3000 + 后 1000</td></tr>
-      <tr><td>判断请求参数</td><td>temperature 0，max_tokens 2048，模型最低的推理档位，不流式</td></tr>
+      <tr><td>判断请求参数</td><td>temperature 0，max_tokens 2048，模型最低的推理强度，不流式</td></tr>
       <tr><td>意图长度</td><td>最多 200 字符；多余空白会合并，比较时不区分大小写</td></tr>
       <tr><td>超出上下文</td><td>达到当前模型上下文的 95% 时，只换到上下文更大的模型</td></tr>
     </table></div>
@@ -369,7 +369,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <p>可以。填 <code>provider/model</code> 选一个模型，组里的成员也行；填 <code>group/&lt;id&gt;</code> 选另一个路由组，它须已存在、没有隐藏也没有停用，聊天组也可以拿纯决策组当分类器。组不能给自己分类。</p>
 
     <h3>可以用推理模型吗？</h3>
-    <p>可以，只要它能在设定的超时时间内回答（默认 15 秒）。magpie 会要它最低的推理档位（有 <code>none</code> 用 <code>none</code>，否则用最低一档），并留 2048 个 token，思考不会挤掉答案。不过小而快的模型仍是更好的选择：更便宜，而且每一轮都要等它。</p>
+    <p>可以，只要它能在设定的超时时间内回答（默认 15 秒）。magpie 会要它最低的推理强度（有 <code>none</code> 用 <code>none</code>，否则用最低一档），并留 2048 个 token，思考不会挤掉答案。不过小而快的模型仍是更好的选择：更便宜，而且每一轮都要等它。</p>
 
     <h3>重试同一条消息，会再问一次吗？</h3>
     <p>10 分钟内不会：同一条消息、同一组意图、同一个判断模型，直接用缓存的回答，路由记录里写「同一条消息之前已判断过」。改了意图或者换了判断模型，就会重新询问。</p>
@@ -383,7 +383,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <h3>准确率怎么样？</h3>
     <p>取决于判断模型，也取决于你的意图之间区分得是否清楚。几个明显不同的类别，小模型能判断得很好；有重叠的类别，它有时会猜错。判断错或没判断出来，影响的只是由哪个模型回答，所以建议先写两三个宽泛的意图，看一天路由记录，再调整措辞。</p>
     <h3>用真实模型测过吗？</h3>
-    <p>测过。我们把 20 条真实的编程消息（中英文都有：简单提问、写测试/修测试、普通编码任务，还有 “Fix the bug in parseTokens and add a test for it” 这种混合的）发给一个带两条意图规则的分组。DeepSeek V4 Flash、GLM-5.3 Flash、MiMo v2.6 Flash 作为判断模型都是 20/20 全对，判断耗时中位数分别是 0.75 秒、1.3 秒、1.9 秒。某家中转上的 Gemini 3.8 Flash 即使用 <code>low</code> 推理档位也要 11 秒，每一轮都超时，于是都按没有意图规则的方式路由，路由记录每次都写明了原因。这也说明：判断模型选得不好，损失的只是路由效果，不会让这一轮失败。</p>
+    <p>测过。我们把 20 条真实的编程消息（中英文都有：简单提问、写测试/修测试、普通编码任务，还有 “Fix the bug in parseTokens and add a test for it” 这种混合的）发给一个带两条意图规则的分组。DeepSeek V4 Flash、GLM-5.3 Flash、MiMo v2.6 Flash 作为判断模型都是 20/20 全对，判断耗时中位数分别是 0.75 秒、1.3 秒、1.9 秒。某家中转上的 Gemini 3.8 Flash 即使用 <code>low</code> 推理强度也要 11 秒，每一轮都超时，于是都按没有意图规则的方式路由，路由记录每次都写明了原因。这也说明：判断模型选得不好，损失的只是路由效果，不会让这一轮失败。</p>
 
     <p style="margin-top:48px">有问题，或者有值得分享的配置？欢迎到 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 交流。路由组的基础用法见<a href="/docs/zh/start#routing">快速上手</a>。</p>
   </article>

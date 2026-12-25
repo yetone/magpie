@@ -55,8 +55,8 @@ function serve(lang) {
 
 const want = {
   en: { story: "Its provider's Errors is set to Pass through, so Claude Code gets the error as it came", old: "wouldn't fix" },
-  zh: { story: "其提供商的「错误」设为「原样转发」，错误原样交给 Claude Code：不换账号，也不休息。", old: "换账号也无法解决" },
-  "zh-TW": { story: "其提供者的「錯誤」設為「原樣轉發」，錯誤原樣交給 Claude Code：不換帳號，也不休息。", old: "換帳號也無法解決" },
+  zh: { story: "其供应商的「错误」设为「原样转发」，错误原样交给 Claude Code：不换账号，也不休息。", old: "换账号也无法解决" },
+  "zh-TW": { story: "其供應商的「錯誤」設為「原樣轉發」，錯誤原樣交給 Claude Code：不換帳號，也不休息。", old: "換帳號也無法解決" },
   ja: { story: "プロバイダの「エラー」が「そのまま渡す」に設定されているため", old: "別のアカウントでも解決しない" },
   de: { story: "„Fehler“ steht bei seinem Anbieter auf „Durchreichen“", old: "nicht beheben würde" },
 };

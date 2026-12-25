@@ -103,8 +103,8 @@ const gone = { model: "external/plugin/0123456789abcdef/v2", name: "Old detector
 
 const scoreWords = {
   en: { name: "Confidence threshold", def: "Default (0.8)", most: "Masks the most" },
-  zh: { name: "置信度阈值", def: "默认（0.8）", most: "遮得最多" },
-  "zh-TW": { name: "信賴度門檻", def: "預設（0.8）", most: "遮得最多" },
+  zh: { name: "置信度阈值", def: "默认（0.8）", most: "脱敏最多" },
+  "zh-TW": { name: "信賴度門檻", def: "預設（0.8）", most: "脫敏最多" },
   ja: { name: "信頼度のしきい値", def: "デフォルト（0.8）", most: "最も多くマスク" },
   de: { name: "Konfidenzschwelle", def: "Standard (0.8)", most: "Maskiert am meisten" },
 };

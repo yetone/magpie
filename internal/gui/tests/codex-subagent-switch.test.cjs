@@ -76,8 +76,8 @@ function server(lang, posts) {
 const W = {
   en: { set: "Every subagent runs on this model, even when the lead names another. Lead's pick lets the lead choose again.",
     needs: "A GPT lead's subagents run on it only with “Codex subagents on any model” on.", on: "On" },
-  zh: { set: "所有子代理都用这个模型，主代理指定了别的也一样。选“由主代理自选”就让主代理重新选择。",
-    needs: "GPT 主代理的子代理要打开“Codex 子代理可用任意模型”才会用这个模型。", on: "开启" },
+  zh: { set: "所有子代理都用这个模型，主代理指定了别的也一样。选「由主代理自选」就让主代理重新选择。",
+    needs: "GPT 主代理的子代理要打开「Codex 子代理可用任意模型」才会用这个模型。", on: "开启" },
   "zh-TW": { set: "所有子代理都用這個模型，主代理指定了別的也一樣。選「由主代理自選」就讓主代理重新選擇。",
     needs: "GPT 主代理的子代理要開啟「Codex 子代理可用任意模型」才會用這個模型。", on: "開啟" },
   ja: { set: "リードが別のモデルを指定しても、すべてのサブエージェントがこのモデルで動きます。「リードが選ぶ」を選ぶと、選択をリードに戻します。",

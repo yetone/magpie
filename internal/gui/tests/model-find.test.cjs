@@ -16,7 +16,7 @@ const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { names: "Model settings", expand: "Expand the list", collapse: "Collapse the list", none: "No model matches “zzz”" },
-  zh: { names: "模型设置", expand: "展开列表", collapse: "收起列表", none: "没有匹配“zzz”的模型" },
+  zh: { names: "模型设置", expand: "展开列表", collapse: "收起列表", none: "没有匹配「zzz」的模型" },
   ja: { names: "モデル設定", expand: "リストを広げる", collapse: "リストを畳む", none: "「zzz」に一致するモデルはありません" },
   de: { names: "Modelleinstellungen", expand: "Liste aufklappen", collapse: "Liste einklappen", none: "Kein Modell passt zu „zzz“" },
 };

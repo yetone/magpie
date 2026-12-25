@@ -69,8 +69,8 @@ function serve(lang) {
 const name = { en: "Magpie's own requests", zh: "magpie 自身的请求", "zh-TW": "magpie 自身的請求", ja: "magpie 自身のリクエスト", de: "Magpies eigene Anfragen" };
 const why = {
   en: /^Requests magpie made by itself, not an agent: a routing group's classifier, a web search, an image description, or the Plugins page's and the Library's listings translated\./,
-  zh: /^magpie 自身发出的请求，而非智能体发出的：路由组的分类器、网页搜索、图片描述，或翻译插件页和资源库里的列表介绍。/,
-  "zh-TW": /^magpie 自身發出的請求，而非代理發出的：路由群組的分類器、網頁搜尋、圖片描述，或翻譯外掛頁和資源庫裡的列表介紹。/,
+  zh: /^magpie 自身发出的请求，而非 Agent 发出的：路由组的分类器、网页搜索、图片描述，或翻译插件页和资源库里的列表介绍。/,
+  "zh-TW": /^magpie 自身發出的請求，而非 Agent 發出的：路由群組的分類器、網頁搜尋、圖片描述，或翻譯外掛頁和資源庫裡的列表介紹。/,
   ja: /^エージェントではなく magpie 自身が送ったリクエストです：ルーティンググループの分類器、Web 検索、画像の説明、プラグインページとライブラリの一覧の翻訳。/,
   de: /^Anfragen, die magpie selbst gestellt hat, nicht ein Agent: der Klassifikator einer Routing-Gruppe, eine Websuche, eine Bildbeschreibung oder die übersetzten Einträge der Erweiterungsseite und der Bibliothek\./,
 };

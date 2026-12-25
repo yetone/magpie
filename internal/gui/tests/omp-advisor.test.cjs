@@ -66,8 +66,8 @@ function server(lang, sets, review) {
 // the words as i18n.js has them
 const W = {
   en: { names: ["Advisor", "Waits for its review", "Calls a finished agent back on"], review: ["Off", "Every turn", "At the end"], wait: ["Don't wait", "Up to 30s", "Until done"], wake: ["Any note", "Concern", "Blocker"], off: "off", role: "advisor" },
-  zh: { names: ["顾问", "等它审完", "叫回已结束的 agent"], review: ["关闭", "每轮", "结束时"], wait: ["不等", "最多 30 秒", "等到审完"], wake: ["任何建议", "问题", "阻断"], off: "关闭", role: "顾问" },
-  "zh-TW": { names: ["顧問", "等它審完", "叫回已結束的 agent"], review: ["關閉", "每輪", "結束時"], wait: ["不等", "最多 30 秒", "等到審完"], wake: ["任何建議", "問題", "阻斷"], off: "關閉", role: "顧問" },
+  zh: { names: ["顾问", "等它审完", "叫回已结束的 Agent"], review: ["关闭", "每轮", "结束时"], wait: ["不等", "最多 30 秒", "等到审完"], wake: ["任何建议", "问题", "阻断"], off: "关闭", role: "顾问" },
+  "zh-TW": { names: ["顧問", "等它審完", "叫回已結束的 Agent"], review: ["關閉", "每輪", "結束時"], wait: ["不等", "最多 30 秒", "等到審完"], wake: ["任何建議", "問題", "阻斷"], off: "關閉", role: "顧問" },
   ja: { names: ["アドバイザー", "レビューを待つ", "終了した agent を呼び戻す"], review: ["オフ", "毎ターン", "終了時"], wait: ["待たない", "最大 30 秒", "完了まで"], wake: ["すべての指摘", "懸念", "ブロッカー"], off: "オフ", role: "アドバイザー" },
   de: { names: ["Berater", "Wartet auf seine Prüfung", "Holt einen fertigen Agenten zurück bei"], review: ["Aus", "Jede Runde", "Am Ende"], wait: ["Nicht warten", "Bis zu 30 s", "Bis fertig"], wake: ["Jedem Hinweis", "Bedenken", "Blocker"], off: "aus", role: "Berater" },
 };

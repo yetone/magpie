@@ -75,12 +75,12 @@ const probed = {
   ja: "バックグラウンドで自動確認し、応答すれば復帰",
   de: "wird im Hintergrund geprüft, zurück sobald erreichbar",
 };
-const suspended = { en: "suspended by the vendor", zh: "被服务商停用", "zh-TW": "被服務商停用", ja: "ベンダーが停止中", de: "vom Anbieter ausgesetzt" };
+const suspended = { en: "suspended by the vendor", zh: "被供应商停用", "zh-TW": "被供應商停用", ja: "ベンダーが停止中", de: "vom Anbieter ausgesetzt" };
 const failed = { en: "failed", zh: "失败", "zh-TW": "失敗", ja: "失敗", de: "fehlgeschlagen" };
 const likely = {
   en: "the vendor has most likely suspended it",
-  zh: "多半是服务商停用了它",
-  "zh-TW": "多半是服務商停用了它",
+  zh: "多半是供应商停用了它",
+  "zh-TW": "多半是供應商停用了它",
   ja: "ベンダーが停止した可能性が高いです",
   de: "hat der Anbieter ihn wohl ausgesetzt",
 };

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gemini 接入 Claude Code、Codex、Gemini CLI 和 OpenCode · magpie</title>
-<meta name="description" content="用 magpie 在 Claude Code、Codex、Gemini CLI 和 OpenCode 里使用 Google 的 Gemini 模型：Gemini API Key 或 Vertex AI 项目只添加一次，每个工具各选一个 Gemini 模型，magpie 负责协议转换、Gemini 3 的思考档位和思维签名，还能在多个 Key 之间分配请求。">
+<meta name="description" content="用 magpie 在 Claude Code、Codex、Gemini CLI 和 OpenCode 里使用 Google 的 Gemini 模型：Gemini API Key 或 Vertex AI 项目只添加一次，每个工具各选一个 Gemini 模型，magpie 负责协议转换、Gemini 3 的推理强度和思维签名，还能在多个 Key 之间分配请求。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="Gemini 接入 Claude Code、Codex、Gemini CLI 和 OpenCode">
-<meta property="og:description" content="用 magpie 在 Claude Code、Codex、Gemini CLI 和 OpenCode 里使用 Google 的 Gemini 模型：Gemini API Key 或 Vertex AI 项目只添加一次，每个工具各选一个 Gemini 模型，magpie 负责协议转换、Gemini 3 的思考档位和思维签名，还能在多个 Key 之间分配请求。">
+<meta property="og:description" content="用 magpie 在 Claude Code、Codex、Gemini CLI 和 OpenCode 里使用 Google 的 Gemini 模型：Gemini API Key 或 Vertex AI 项目只添加一次，每个工具各选一个 Gemini 模型，magpie 负责协议转换、Gemini 3 的推理强度和思维签名，还能在多个 Key 之间分配请求。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/gemini">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "Gemini 接入 Claude Code、Codex、Gemini CLI 和 OpenCode",
-   "description": "用 magpie 在 Claude Code、Codex、Gemini CLI 和 OpenCode 里使用 Google 的 Gemini 模型：Gemini API Key 或 Vertex AI 项目只添加一次，每个工具各选一个 Gemini 模型，magpie 负责协议转换、Gemini 3 的思考档位和思维签名，还能在多个 Key 之间分配请求。",
+   "description": "用 magpie 在 Claude Code、Codex、Gemini CLI 和 OpenCode 里使用 Google 的 Gemini 模型：Gemini API Key 或 Vertex AI 项目只添加一次，每个工具各选一个 Gemini 模型，magpie 负责协议转换、Gemini 3 的推理强度和思维签名，还能在多个 Key 之间分配请求。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/gemini",
    "about": {
@@ -231,7 +231,7 @@ magpie provider test google</pre></div>
 
     <h2 id="models"><a class="anchor" href="#models">模型列表</a></h2>
     <ul>
-      <li><b>列表从哪来。</b>magpie 只向 OpenAI 兼容接口拉一次列表，这份列表同样适用于 Gemini API，不用再拉第二次。模型名、推理档位和价格来自 models.dev 上的 <code>google</code> 目录。</li>
+      <li><b>列表从哪来。</b>magpie 只向 OpenAI 兼容接口拉一次列表，这份列表同样适用于 Gemini API，不用再拉第二次。模型名、推理强度和价格来自 models.dev 上的 <code>google</code> 目录。</li>
       <li><b>图像模型。</b>在 Google 这里，Gemini 的图像模型通过 Gemini API 出图。在 <span class="ui">设置 → 模型 → 图像</span> 里选用。</li>
     </ul>
 
@@ -251,7 +251,7 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
     <h2 id="thinking"><a class="anchor" href="#thinking">思考</a></h2>
     <ul>
       <li><b>显示思考过程。</b>Gemini 的 OpenAI 兼容接口只有在 <code>thinking_config</code> 里明确要求时才返回模型的思考内容。工具要求显示推理时，magpie 会带上 <code>include_thoughts</code> 去要，这样长时间的思考会显示成思考中，而不是迟迟等不到第一个字。</li>
-      <li><b>档位与预算。</b>Gemini 3 及之后的模型收到的是思考档位；Gemini 2 系列收到的是预算：minimal 和 low 为 1024 个 token，medium 为 8192，high 为 24576。xhigh 和 max 按 high 发送；没有对应档位的强度交给模型自己决定。</li>
+      <li><b>档位与预算。</b>Gemini 3 及之后的模型收到的是推理强度；Gemini 2 系列收到的是预算：minimal 和 low 为 1024 个 token，medium 为 8192，high 为 24576。xhigh 和 max 按 high 发送；没有对应档位的强度交给模型自己决定。</li>
       <li><b>关闭推理。</b>Gemini 3 没法完全不思考。工具关闭推理时，magpie 改为要求该模型最低的档位。</li>
       <li><b>模型没有的档位。</b>不是每个 Gemini 3 都有全部档位，比如 <code>gemini-3.8-flash</code> 就没有 minimal。Google 用 400 拒绝某个档位时，magpie 会换成该模型最接近的档位再问一次，并在 magpie 重启前一直记住。</li>
       <li><b><code>thinking_config</code> 被拒。</b>这是另一种 400：挡在 Gemini 前面的服务不认这个字段本身。magpie 会只带 <code>reasoning_effort</code> 再问一次，之后不再向它发送 <code>thinking_config</code>。</li>

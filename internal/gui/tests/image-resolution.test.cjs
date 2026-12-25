@@ -16,8 +16,8 @@ const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { name: "Image resolution", auto: "Automatic", sub: "when the agent names no size" },
-  zh: { name: "生图分辨率", auto: "自动", sub: "智能体没指定尺寸时" },
-  "zh-TW": { name: "生圖解析度", auto: "自動", sub: "代理沒指定尺寸時" },
+  zh: { name: "生图分辨率", auto: "自动", sub: "Agent 没指定尺寸时" },
+  "zh-TW": { name: "生圖解析度", auto: "自動", sub: "Agent 沒指定尺寸時" },
   ja: { name: "画像の解像度", auto: "自動", sub: "サイズを指定しないとき" },
   de: { name: "Bildauflösung", auto: "Automatisch", sub: "keine Größe nennt" },
 };

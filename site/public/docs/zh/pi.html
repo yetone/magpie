@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pi 编程 Agent 接入 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：通过 magpie 让 pi 用任意模型 · magpie</title>
-<meta name="description" content="通过 magpie 让 pi 编程 Agent 用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.pi/agent/models.json 里添加的供应商、settings.json 里的默认模型、思考档位、Ctrl+P 模型列表、决策和图片模型、还原你的文件，以及如何切回。">
+<meta name="description" content="通过 magpie 让 pi 编程 Agent 用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.pi/agent/models.json 里添加的供应商、settings.json 里的默认模型、推理强度、Ctrl+P 模型列表、决策和图片模型、还原你的文件，以及如何切回。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Pi 用任意模型">
-<meta property="og:description" content="通过 magpie 让 pi 编程 Agent 用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.pi/agent/models.json 里添加的供应商、settings.json 里的默认模型、思考档位、Ctrl+P 模型列表、决策和图片模型、还原你的文件，以及如何切回。">
+<meta property="og:description" content="通过 magpie 让 pi 编程 Agent 用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.pi/agent/models.json 里添加的供应商、settings.json 里的默认模型、推理强度、Ctrl+P 模型列表、决策和图片模型、还原你的文件，以及如何切回。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/pi">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Pi 用任意模型",
-   "description": "通过 magpie 让 pi 编程 Agent 用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.pi/agent/models.json 里添加的供应商、settings.json 里的默认模型、思考档位、Ctrl+P 模型列表、决策和图片模型、还原你的文件，以及如何切回。",
+   "description": "通过 magpie 让 pi 编程 Agent 用上 DeepSeek、GLM、Qwen、GPT、Claude 或 ChatGPT 订阅：magpie 在 ~/.pi/agent/models.json 里添加的供应商、settings.json 里的默认模型、推理强度、Ctrl+P 模型列表、决策和图片模型、还原你的文件，以及如何切回。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/pi",
    "about": {
@@ -198,7 +198,7 @@ magpie pi                             # 查看 Pi 当前的模型</pre></div>
     <ul>
       <li><b>它自己的 API</b>每个模型走它供应商的原生 API：GPT 和 ChatGPT 模型走 Responses，Claude 走 Messages，Copilot 在 Google Interactions API 上提供的模型走 <code>google-interactions</code>（pi 1.9.0 及以上，且这台电脑上没有同样读取 pi 文件夹的 Raft），其余走 Chat Completions。只支持自适应思考的 Claude 模型写入 <code>forceAdaptiveThinking</code>。</li>
       <li><b>名称、上下文和回复</b>pi 显示的名称、会思考的模型写入 <code>reasoning</code>、<code>contextWindow</code>、支持图片的模型写入图片输入，以及 <code>maxTokens</code>。你亲手填的 <code>maxTokens</code> 会保留。</li>
-      <li><b>思考档位</b>你在 magpie 里选的档位写入 <code>defaultThinkingLevel</code>，限定在 Pi 提供的档位内。</li>
+      <li><b>推理强度</b>你在 magpie 里选的档位写入 <code>defaultThinkingLevel</code>，限定在 Pi 提供的档位内。</li>
     </ul>
     <p>Pi 的每个请求都带上它的会话（<code>sendSessionAffinityHeaders</code>），所以 magpie 的用量能按 pi 会话显示，<span class="ui">记录网关对话</span> 也能记下它们。你自己设过的值会保留。</p>
 

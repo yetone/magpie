@@ -55,7 +55,7 @@ function serve(lang, n, posts) {
 
 const words = {
   en: { all: "Copy all 3 keys", another: "Add another key", note: "3 keys copied, one a line — paste them into Paste several in another magpie" },
-  zh: { all: "全部复制（3 个密钥）", another: "添加另一个密钥", note: "已复制 3 个密钥，每行一个 — 在另一台 magpie 的“批量粘贴”里粘贴即可" },
+  zh: { all: "全部复制（3 个密钥）", another: "添加另一个密钥", note: "已复制 3 个密钥，每行一个 — 在另一台 magpie 的「批量粘贴」里粘贴即可" },
   "zh-TW": { all: "全部複製（3 個金鑰）", another: "新增另一個金鑰", note: "已複製 3 個金鑰，每行一個 — 在另一台 magpie 的「批次貼上」裡貼上即可" },
   ja: { all: "3 個のキーをすべてコピー", another: "別のキーを追加", note: "3 個のキーを 1 行に 1 つずつコピーしました — 別の magpie の「まとめて貼り付け」に貼り付けてください" },
   de: { all: "Alle 3 Schlüssel kopieren", another: "Weiteren Schlüssel hinzufügen", note: "3 Schlüssel kopiert, einer pro Zeile — in einem anderen magpie unter „Mehrere einfügen“ einfügen" },

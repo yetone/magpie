@@ -65,8 +65,8 @@ function server(lang) {
 
 const words = {
   en: { signed: "signed in in Claude Code (Ubuntu)", needs: "needs sign-in", checked: "Checked in: ", failed: "Failed in: ", down: "WSL Arch not running", downTip: "magpie can't check it: the agents given it run in WSL Arch, which isn't running, and a check doesn't start it" },
-  zh: { signed: "已在 Claude Code (Ubuntu) 登录", needs: "需要登录", checked: "检查位置：", failed: "失败位置：", down: "WSL Arch 未运行", downTip: "magpie 无法检查：用它的智能体运行在 WSL Arch 里，而它没有在运行，检查不会去启动它" },
-  "zh-TW": { signed: "已在 Claude Code (Ubuntu) 登入", needs: "需要登入", checked: "檢查位置：", failed: "失敗位置：", down: "WSL Arch 未執行", downTip: "magpie 無法檢查：使用它的智慧體執行在 WSL Arch 裡，而它沒有在執行，檢查不會去啟動它" },
+  zh: { signed: "已在 Claude Code (Ubuntu) 登录", needs: "需要登录", checked: "检查位置：", failed: "失败位置：", down: "WSL Arch 未运行", downTip: "magpie 无法检查：用它的 Agent 运行在 WSL Arch 里，而它没有在运行，检查不会去启动它" },
+  "zh-TW": { signed: "已在 Claude Code (Ubuntu) 登入", needs: "需要登入", checked: "檢查位置：", failed: "失敗位置：", down: "WSL Arch 未執行", downTip: "magpie 無法檢查：使用它的 Agent 執行在 WSL Arch 裡，而它沒有在執行，檢查不會去啟動它" },
   ja: { signed: "Claude Code (Ubuntu) でサインイン済み", needs: "サインインが必要", checked: "チェックした場所: ", failed: "失敗した場所: ", down: "WSL Arch は停止中", downTip: "magpie はチェックできません: これを使うエージェントが動く WSL Arch は起動しておらず、チェックのために起動はしません" },
   de: { signed: "in Claude Code (Ubuntu) angemeldet", needs: "Anmeldung nötig", checked: "Geprüft in: ", failed: "Fehlgeschlagen in: ", down: "WSL Arch läuft nicht", downTip: "magpie kann ihn nicht prüfen: Die Agenten, die ihn bekommen, laufen in WSL Arch, das nicht läuft, und eine Prüfung startet es nicht" },
 };

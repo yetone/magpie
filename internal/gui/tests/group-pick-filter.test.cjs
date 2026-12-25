@@ -28,7 +28,7 @@ const models = [
 
 const words = {
   en: { edit: "Edit", save: "Save", add: "Add another model", in: "in Other, Fast lane", filter: "Filter groups and models", none: "No group or model matches “zzz”" },
-  zh: { edit: "编辑", save: "保存", add: "再添加一个模型", in: "已在 Other, Fast lane", filter: "筛选路由组和模型", none: "没有路由组或模型匹配“zzz”" },
+  zh: { edit: "编辑", save: "保存", add: "再添加一个模型", in: "已在 Other, Fast lane", filter: "筛选路由组和模型", none: "没有路由组或模型匹配「zzz」" },
 };
 
 function serve(lang, posts) {

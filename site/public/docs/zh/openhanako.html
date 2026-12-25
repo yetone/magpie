@@ -193,7 +193,7 @@
                                  api openai-completions，magpie 的 Key 和模型
   provider-plugins/magpie/...    OpenHanako 挪过去后的同一个供应商
   agents/<id>/config.yaml        models.chat: {id, provider: magpie}</pre></div>
-    <p>magpie 是 OpenHanako 里的一个供应商，id 为 <code>magpie</code>，以 Chat Completions（<code>openai-completions</code>）连到网关的 <code>/v1</code>，模型就是 magpie 的模型目录，带上上下文长度、最大输出、是否能看图和是否会思考。OpenHanako 基于 Pi 的 SDK，思考强度以 <code>reasoning_effort</code> 发出。</p>
+    <p>magpie 是 OpenHanako 里的一个供应商，id 为 <code>magpie</code>，以 Chat Completions（<code>openai-completions</code>）连到网关的 <code>/v1</code>，模型就是 magpie 的模型目录，带上上下文长度、最大输出、是否能看图和是否会思考。OpenHanako 基于 Pi 的 SDK，推理强度以 <code>reasoning_effort</code> 发出。</p>
     <p>magpie 设置的是主 Agent 的 <code>models.chat</code>：<code>user/preferences.json</code> 里的 <code>primaryAgent</code>；没有的话，就是第一个有配置的 Agent，和 OpenHanako 启动时挑的一样。</p>
     <h2 id="live"><a class="anchor" href="#live">运行中立即生效</a></h2>
     <p>OpenHanako 在运行时，magpie 通过它的本地 API 加供应商、换聊天模型，OpenHanako 保存后立刻重新加载模型，不用重启。没在运行时，magpie 直接写文件，OpenHanako 下次启动时读取。</p>

@@ -56,7 +56,7 @@ function serve(lang, agents = AGENTS, late) {
 
 const WORDS = {
   en: ["Search agents…", "No agent matches “zz”"],
-  zh: ["搜索 Agent…", "没有和“zz”匹配的 Agent"],
+  zh: ["搜索 Agent…", "没有和「zz」匹配的 Agent"],
   "zh-TW": ["搜尋 Agent…", "沒有和「zz」匹配的 Agent"],
   ja: ["エージェントを検索…", "「zz」に一致するエージェントはありません"],
   de: ["Agents suchen…", "Kein Agent passt zu „zz“"],

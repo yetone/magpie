@@ -83,7 +83,7 @@ function serve(lang, seen) {
 
 const want = {
   en: { name: "Show request content", sub: "kept in memory only", note: "Show request content is off", go: "Settings › Privacy & Security", open: "Request and response" },
-  zh: { name: "显示请求内容", sub: "仅保存在内存中", note: "“显示请求内容”已关闭", go: "设置 › 隐私与安全", open: "请求与响应" },
+  zh: { name: "显示请求内容", sub: "仅保存在内存中", note: "「显示请求内容」已关闭", go: "设置 › 隐私与安全", open: "请求与响应" },
   "zh-TW": { name: "顯示請求內容", sub: "僅保存在記憶體中", note: "「顯示請求內容」已關閉", go: "設定 › 隱私與安全", open: "請求與回應" },
   ja: { name: "リクエスト内容を表示", sub: "メモリ内にのみ保持", note: "「リクエスト内容を表示」がオフ", go: "設定 › プライバシーと安全", open: "リクエストとレスポンス" },
   de: { name: "Anfrageinhalte anzeigen", sub: "nur im Arbeitsspeicher", note: "„Anfrageinhalte anzeigen“ ist in Einstellungen › Datenschutz & Sicherheit aus", go: "Einstellungen › Datenschutz & Sicherheit", open: "Anfrage und Antwort" },

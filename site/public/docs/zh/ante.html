@@ -203,7 +203,7 @@
     }
   }
 }</pre></div>
-    <p>条目里没有 auth：网关只在本机监听，本机的请求不用 Key，而 Ante 把没有 auth 块的供应商当作已认证。写 bearer env_key 的话，就得往 Ante 的环境变量里放 Key，那应该由你自己决定。你在 magpie 条目里自己加的 auth、http_headers、extra_body 等都会保留，局域网共享网关或从 WSL 访问时就靠它们带 Key。你自己的供应商和 models 部分，magpie 不动。magpie 也不写 support_vision：Ante 默认认为模型能看图，写 false 会让 Ante 在请求到网关之前就把图片丢掉；而网关能先把图片描述给看不了图的模型。路由组不写思考强度，因为每轮由哪个成员回答、它支持什么，是组自己决定的。</p>
+    <p>条目里没有 auth：网关只在本机监听，本机的请求不用 Key，而 Ante 把没有 auth 块的供应商当作已认证。写 bearer env_key 的话，就得往 Ante 的环境变量里放 Key，那应该由你自己决定。你在 magpie 条目里自己加的 auth、http_headers、extra_body 等都会保留，局域网共享网关或从 WSL 访问时就靠它们带 Key。你自己的供应商和 models 部分，magpie 不动。magpie 也不写 support_vision：Ante 默认认为模型能看图，写 false 会让 Ante 在请求到网关之前就把图片丢掉；而网关能先把图片描述给看不了图的模型。路由组不写推理强度，因为每轮由哪个成员回答、它支持什么，是组自己决定的。</p>
     <h2 id="settings"><a class="anchor" href="#settings">settings.json</a></h2>
     <p>只在 catalog 里还不够。会话从哪个供应商开始，看 <code>~/.ante/settings.json</code> 里的 <code>provider</code> 和 <code>model</code>；两者都没设时，Ante 用 catalog 顺序里第一个已认证的供应商，而自带的排在前面。所以 magpie 把这两项也写上，并记下原来的值。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ante-settings">复制</button><pre id="ante-settings">// ~/.ante/settings.json

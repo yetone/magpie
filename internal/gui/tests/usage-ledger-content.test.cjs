@@ -97,7 +97,7 @@ const L = {
     src: "Read from the agent's session file; magpie keeps no copy", sessions: "This agent's conversations are on the Sessions page", sid: "Session ID" },
   zh: { loading: "加载中…", input: "输入", output: "输出", roles: ["你", "上下文"], out: ["思考", "助手", "工具调用", "助手"], tool: "工具结果", more: "展开全部", less: "收起", cut: "……还有 250 个字符未显示", whole: "内容太多，这里只显示了一部分",
     why: ["此请求未带会话 ID，找不到其会话文件", "magpie 从 Claude Code、Claude Desktop、Codex、Qoder、Qoder CN 和 Antigravity CLI 的会话文件中读取请求的输入和输出", "Agent 会话文件中没有此请求：文件可能已删除、移走或尚未写入"],
-    src: "读自 Agent 的会话文件，magpie 不保存副本", sessions: "此 agent 的完整会话可在“会话”页查看", sid: "会话 ID" },
+    src: "读自 Agent 的会话文件，magpie 不保存副本", sessions: "此 Agent 的完整会话可在「会话」页查看", sid: "会话 ID" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

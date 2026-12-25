@@ -195,7 +195,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await t.test("magpie web on a phone", async () => {
       const page = await open("zh", [], { width: 390, height: 760, web: true });
       await type(page, "可访问性");
-      assert.equal(await line(page), "near: 与“可访问性”相关的设置");
+      assert.equal(await line(page), "near: 与「可访问性」相关的设置");
       assert.deepEqual(await overflow(page), []);
       shots.push(["web-phone", await page.screenshot()]);
       assert.deepEqual(page.errors, []);

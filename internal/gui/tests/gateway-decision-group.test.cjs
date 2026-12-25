@@ -59,7 +59,7 @@ function serve(lang) {
 
 const words = {
   en: { group: "routing group · Jev", tip: "Decision group: System One and routing groups ask it, agents never see it", inGroups: "Turn off the 1 in routing groups" },
-  zh: { group: "路由组 · Jev", tip: "决策组：System One 和路由组会问它，agent 看不到它", inGroups: "关闭路由组里的 1 个" },
+  zh: { group: "路由组 · Jev", tip: "决策组：System One 和路由组会问它，Agent 看不到它", inGroups: "关闭路由组里的 1 个" },
 };
 const rowOf = (page, id) => page.locator("#gwModels .row.model").filter({ has: page.locator(".name", { hasText: new RegExp("^" + id.replace(/[./@]/g, "\\$&") + "$") }) });
 

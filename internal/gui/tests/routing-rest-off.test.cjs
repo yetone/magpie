@@ -63,15 +63,15 @@ function serve(lang, lifted, routes) {
 
 const never = {
   en: "It doesn't rest: its provider is set to ask it again after an error like this",
-  zh: "它不休息：它的提供方设为遇到这类错误后照常再问它",
-  "zh-TW": "它不休息：它的提供方設為遇到這類錯誤後照常再問它",
+  zh: "它不休息：它的供应商设为遇到这类错误后照常再问它",
+  "zh-TW": "它不休息：它的供應商設為遇到這類錯誤後照常再問它",
   ja: "休止しません：このプロバイダーは、この種のエラーの後も次にそのまま尋ねる設定です",
   de: "Es pausiert nicht: Sein Anbieter ist so eingestellt, dass es nach einem solchen Fehler wieder gefragt wird",
 };
 const onlySpent = {
   en: "It doesn't rest: it was rate limited with no sign of a used-up quota, and its provider rests only for that",
-  zh: "它不休息：它被限流，但看不出额度已用完，它的提供方设为仅额度用完时才休息",
-  "zh-TW": "它不休息：它被限流，但看不出額度已用完，它的提供方設為僅額度用完時才休息",
+  zh: "它不休息：它被限流，但看不出额度已用完，它的供应商设为仅额度用完时才休息",
+  "zh-TW": "它不休息：它被限流，但看不出額度已用完，它的供應商設為僅額度用完時才休息",
   ja: "休止しません：レート制限されましたが、クォータ切れの様子はなく、このプロバイダーはクォータ切れのときだけ休止する設定です",
   de: "Es pausiert nicht: Es war ein Ratenlimit ohne Anzeichen für ein leeres Kontingent, und sein Anbieter pausiert nur dann",
 };

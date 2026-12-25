@@ -70,8 +70,8 @@ function server(lang, checks) {
 
 const words = {
   en: { not: "not checked", none: "No agent has it, so it isn't checked on its own", unshown: "No agent shown here has it on, so it isn't checked on its own", click: "Click to check it", ok: "3 tools" },
-  zh: { not: "未检查", none: "没有 agent 在用它，所以不会自动检查", unshown: "这里显示的 agent 都没有开着它，所以不会自动检查", click: "点击检查", ok: "3 个工具" },
-  "zh-TW": { not: "未檢查", none: "沒有 agent 在用它，所以不會自動檢查", unshown: "這裡顯示的 agent 都沒有開著它，所以不會自動檢查", click: "點選檢查", ok: "3 個工具" },
+  zh: { not: "未检查", none: "没有 Agent 在用它，所以不会自动检查", unshown: "这里显示的 Agent 都没有开着它，所以不会自动检查", click: "点击检查", ok: "3 个工具" },
+  "zh-TW": { not: "未檢查", none: "沒有 Agent 在用它，所以不會自動檢查", unshown: "這裡顯示的 Agent 都沒有開著它，所以不會自動檢查", click: "點選檢查", ok: "3 個工具" },
   ja: { not: "未確認", none: "どのエージェントも使っていないため、自動では確認しません", unshown: "ここに表示されているエージェントはどれも使っていないため、自動では確認しません", click: "クリックして確認", ok: "3 個のツール" },
   de: { not: "nicht geprüft", none: "Kein Agent nutzt ihn, daher wird er nicht von selbst geprüft", unshown: "Kein hier angezeigter Agent nutzt ihn, daher wird er nicht von selbst geprüft", click: "Zum Prüfen klicken", ok: "3 Tools" },
 };

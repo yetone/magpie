@@ -225,7 +225,7 @@ magpie opencode deepseek/deepseek-v4-pro</pre></div>
       <li><b>Claude Code</b> 说的是 Anthropic Messages，DeepSeek 的 Anthropic 接口也说这种协议，所以请求原样转过去。opus、sonnet、haiku 三档默认都用你选的模型，也可以给某一档单独指定。<a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>。</li>
       <li><b>Codex</b> 只说 OpenAI Responses。DeepSeek 自己就提供 Responses 接口，所以 Codex 的请求原样转过去。模型会出现在 Codex 的 <code>/model</code> 里，带着推理强度。<a href="/docs/zh/codex-models">Codex 接入其他模型</a>。</li>
       <li><b>Gemini CLI</b> 说 Gemini 的 API。magpie 把它指向本地网关并做转换。<a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>。</li>
-      <li><b>OpenCode</b>：magpie 把模型写进 <code>opencode.json</code>，带上推理档位和价格。<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>。</li>
+      <li><b>OpenCode</b>：magpie 把模型写进 <code>opencode.json</code>，带上推理强度和价格。<a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>。</li>
     </ul>
 
     <h2 id="thinking"><a class="anchor" href="#thinking">思考、推理强度和缓存</a></h2>

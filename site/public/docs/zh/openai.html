@@ -235,7 +235,7 @@ magpie model apis openai</pre></div>
     <p><b>Azure OpenAI</b> 是单独的供应商 <span class="ui">Azure OpenAI</span>。填上你的资源地址 <code>https://&lt;resource&gt;.openai.azure.com</code> 和它的 Key。magpie 通过 <code>/openai/v1</code> 下的 v1 接口使用 Chat Completions 和 Responses，Key 放在 <code>api-key</code> 请求头里，并把资源里的部署列为模型。按模型命名的部署（比如 <code>gpt-5-codex</code>）同样先走 Responses。</p>
 
     <h2 id="models"><a class="anchor" href="#models">模型列表</a></h2>
-    <p>magpie 从 OpenAI 的 <code>https://api.openai.com/v1/models</code> 拉取列表，所以工具里看到的就是这个 Key 能用的模型。名称、上下文长度、推理档位和价格来自 models.dev 的 <code>openai</code> 目录。OpenAI 刚上架、档位还不清楚的推理模型，会沿用同系列最新推理模型的档位：<code>gpt-6.1-sol</code> 用的就是 <code>gpt-6-sol</code> 的。工具能看到哪些模型，可以在供应商的模型列表里挑，也可以在终端里设置：</p>
+    <p>magpie 从 OpenAI 的 <code>https://api.openai.com/v1/models</code> 拉取列表，所以工具里看到的就是这个 Key 能用的模型。名称、上下文长度、推理强度和价格来自 models.dev 的 <code>openai</code> 目录。OpenAI 刚上架、档位还不清楚的推理模型，会沿用同系列最新推理模型的档位：<code>gpt-6.1-sol</code> 用的就是 <code>gpt-6-sol</code> 的。工具能看到哪些模型，可以在供应商的模型列表里挑，也可以在终端里设置：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-models">复制</button><pre id="ex-models">magpie provider models openai +gpt-6.1-sol +gpt-6-luna +gpt-5.5
 magpie provider refresh-every openai 1d</pre></div>
 

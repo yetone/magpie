@@ -77,7 +77,7 @@
      "name": "jcode 的 /model 里能切换 magpie 的模型吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。magpie 的每个模型都写在 magpie 配置的 models 里，/model 能看到并切换；有思考档位的模型在 /effort 里能选档位。"
+      "text": "能。magpie 的每个模型都写在 magpie 配置的 models 里，/model 能看到并切换；有推理强度的模型在 /effort 里能选档位。"
      }
     },
     {
@@ -206,7 +206,7 @@ models = [
   …
 ]</pre></div>
     <h2 id="models"><a class="anchor" href="#models">/model 和 /effort</a></h2>
-    <p>magpie 的每个模型都是 <code>models</code> 里的一项，所以 jcode 的 <code>/model</code> 选择器里能看到并切换所有模型。每项写上上下文窗口（magpie 不知道时写 128K，否则 jcode 会按 200K 算）、是否支持图片；有思考强度档位的模型写 <code>reasoning = true</code>，jcode 的 <code>/effort</code> 就会给出这些档位。你给某个 magpie 模型设的 <code>reasoning_effort</code> 只要模型还有这一档就会保留。magpie 的模型列表变了，magpie 会更新这个列表。</p>
+    <p>magpie 的每个模型都是 <code>models</code> 里的一项，所以 jcode 的 <code>/model</code> 选择器里能看到并切换所有模型。每项写上上下文窗口（magpie 不知道时写 128K，否则 jcode 会按 200K 算）、是否支持图片；有推理强度的模型写 <code>reasoning = true</code>，jcode 的 <code>/effort</code> 就会给出这些档位。你给某个 magpie 模型设的 <code>reasoning_effort</code> 只要模型还有这一档就会保留。magpie 的模型列表变了，magpie 会更新这个列表。</p>
     <h2 id="restart"><a class="anchor" href="#restart">什么时候生效</a></h2>
     <p>jcode 只在启动时读设置，所以开着的 jcode 会话要重启才会用到新模型或新列表；有 jcode 在运行时，magpie 会提示这一点。</p>
     <h2 id="own"><a class="anchor" href="#own">你自己的设置</a></h2>
@@ -219,7 +219,7 @@ models = [
     <h3>jcode 能用 DeepSeek、GLM、Kimi 或 Qwen 吗？</h3>
     <p>能。magpie 在 jcode 的 config.toml 里写一个 openai-compatible 的 [providers.magpie] 配置，指向本机网关，并让 jcode 从你选的模型启动。</p>
     <h3>jcode 的 /model 里能切换 magpie 的模型吗？</h3>
-    <p>能。magpie 的每个模型都写在 magpie 配置的 models 里，/model 能看到并切换；有思考档位的模型在 /effort 里能选档位。</p>
+    <p>能。magpie 的每个模型都写在 magpie 配置的 models 里，/model 能看到并切换；有推理强度的模型在 /effort 里能选档位。</p>
     <h3>为什么选了模型 jcode 没变？</h3>
     <p>jcode 只在启动时读设置。重启开着的 jcode 会话即可。</p>
     <h3>切回后我的设置还在吗？</h3>

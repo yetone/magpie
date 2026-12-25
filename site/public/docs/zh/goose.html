@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goose 接入 DeepSeek、Kimi、GLM、GPT 或 ChatGPT 订阅：Block goose 的 CLI 和桌面版通过 magpie 配置 · magpie</title>
-<meta name="description" content="通过 magpie 让 Block 的 Goose（CLI 和桌面版）用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 添加的自定义供应商、如何选模型和思考强度、重启 Goose，以及如何切回。">
+<meta name="description" content="通过 magpie 让 Block 的 Goose（CLI 和桌面版）用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 添加的自定义供应商、如何选模型和推理强度、重启 Goose，以及如何切回。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Goose 用任意模型">
-<meta property="og:description" content="通过 magpie 让 Block 的 Goose（CLI 和桌面版）用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 添加的自定义供应商、如何选模型和思考强度、重启 Goose，以及如何切回。">
+<meta property="og:description" content="通过 magpie 让 Block 的 Goose（CLI 和桌面版）用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 添加的自定义供应商、如何选模型和推理强度、重启 Goose，以及如何切回。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/goose">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Goose 用任意模型",
-   "description": "通过 magpie 让 Block 的 Goose（CLI 和桌面版）用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 添加的自定义供应商、如何选模型和思考强度、重启 Goose，以及如何切回。",
+   "description": "通过 magpie 让 Block 的 Goose（CLI 和桌面版）用上 DeepSeek、Kimi、GLM、Qwen、GPT 或 ChatGPT 订阅：magpie 添加的自定义供应商、如何选模型和推理强度、重启 Goose，以及如何切回。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/goose",
    "about": {
@@ -170,7 +170,7 @@
     <p>Goose</p>
     <a href="#overview">工作原理</a>
     <a href="#on">接入 Goose</a>
-    <a href="#models">模型和思考强度</a>
+    <a href="#models">模型和推理强度</a>
     <a href="#files">magpie 写了什么</a>
     <a href="#off">切回</a>
     <a href="#faq">常见问题</a>
@@ -192,8 +192,8 @@
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="go-on">复制</button><pre id="go-on">magpie goose deepseek/deepseek-v4-pro    # Goose 用 DeepSeek
 magpie goose                             # 查看 Goose 当前的模型</pre></div>
 
-    <h2 id="models"><a class="anchor" href="#models">模型和思考强度</a></h2>
-    <p>magpie 为 Goose 列出的每个模型都带上了上下文窗口，Goose 不必去猜，也标明了能否接受思考强度。这一行还能设置 <code>GOOSE_THINKING_EFFORT</code>，即 Goose 对会思考的模型请求的强度：off、low、medium、high 或 max。</p>
+    <h2 id="models"><a class="anchor" href="#models">模型和推理强度</a></h2>
+    <p>magpie 为 Goose 列出的每个模型都带上了上下文窗口，Goose 不必去猜，也标明了能否接受推理强度。这一行还能设置 <code>GOOSE_THINKING_EFFORT</code>，即 Goose 对会思考的模型请求的强度：off、low、medium、high 或 max。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="go-effort">复制</button><pre id="go-effort">magpie goose effort high
 magpie goose effort default    # 恢复 Goose 的默认</pre></div>
 

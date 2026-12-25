@@ -101,7 +101,7 @@
      "name": "OpenRouter 的免费模型为什么返回 429？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "OpenRouter 的免费模型每分钟只接受 20 个请求。运行 magpie provider rpm openrouter 20，magpie 就会把请求压在这个速度以内。如果 429 来自某个免费模型背后服务商的共享池，magpie 只让这个模型暂停，其他免费模型照常使用。"
+      "text": "OpenRouter 的免费模型每分钟只接受 20 个请求。运行 magpie provider rpm openrouter 20，magpie 就会把请求压在这个速度以内。如果 429 来自某个免费模型背后供应商的共享池，magpie 只让这个模型暂停，其他免费模型照常使用。"
      }
     },
     {
@@ -230,7 +230,7 @@ magpie provider test openrouter</pre></div>
 
     <h2 id="models"><a class="anchor" href="#models">模型列表</a></h2>
     <ul>
-      <li><b>列表从哪来。</b>magpie 从 <code>https://openrouter.ai/api/v1/models</code> 拉取列表，里面有每个模型的上下文长度。模型名、推理档位和价格来自 models.dev 上的 <code>openrouter</code> 目录。</li>
+      <li><b>列表从哪来。</b>magpie 从 <code>https://openrouter.ai/api/v1/models</code> 拉取列表，里面有每个模型的上下文长度。模型名、推理强度和价格来自 models.dev 上的 <code>openrouter</code> 目录。</li>
       <li><b>工具能看到哪些模型。</b>OpenRouter 列出的模型有几百个。你没挑选时，magpie 给工具展示 OpenRouter 列表里的前 24 个（它按从新到旧排）。其余的可以在供应商的模型列表里勾选，也可以打开 <span class="ui">每系最新</span>，每个系列只留最新的一个。</li>
       <li><b>新模型。</b><code>auto-include</code> 规则会立刻加入匹配的模型，以后拉取列表时新出现的匹配模型也会自动加入；<code>refresh-every</code> 让 magpie 定期自己重新拉取列表。</li>
       <li><b>图像模型。</b>OpenRouter 的 <code>/models</code> 只列文本模型，所以 magpie 从 <code>/api/v1/models?output_modalities=image</code> 读取 FLUX、Seedream、Riverflow、Recraft、GPT Image 等图像模型及其免费版本。在 <span class="ui">设置 → 模型 → 图像</span> 里选用。</li>
@@ -257,7 +257,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
 
     <h2 id="reasoning"><a class="anchor" href="#reasoning">推理</a></h2>
     <ul>
-      <li><b>必须推理的模型。</b>OpenRouter 上有些模型不允许关闭推理（“reasoning is mandatory for this endpoint and cannot be disabled”）。工具要求关闭时，magpie 会去掉这个设置再问一次，推理档位交给模型自己决定。Chat Completions 和 Messages 都是这样处理。</li>
+      <li><b>必须推理的模型。</b>OpenRouter 上有些模型不允许关闭推理（“reasoning is mandatory for this endpoint and cannot be disabled”）。工具要求关闭时，magpie 会去掉这个设置再问一次，推理强度交给模型自己决定。Chat Completions 和 Messages 都是这样处理。</li>
       <li><b>对话中途的推理强度。</b>Claude Code 会在对话里带上每一轮的推理强度。OpenRouter 的 Anthropic 接口在 DeepSeek、GLM 等模型上会拒绝它。magpie 会立刻去掉它再问一次，并且在 magpie 重启前不再把它发给 OpenRouter。</li>
       <li><b>之前的思考内容。</b>OpenRouter 的 Anthropic 接口会拒绝没有签名的思考块，所以 magpie 总会带上签名。在 Chat Completions 上，工具传回的 OpenRouter <code>reasoning</code> 或 <code>reasoning_details</code> 字段会被当作模型之前的思考来读。</li>
     </ul>
@@ -267,7 +267,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>Claude 的提示缓存。</b>同时提供两种接口的中转，在 Chat Completions 上会丢掉 <code>cache_control</code>，每一轮都按未缓存计费。所以不管哪个工具，magpie 都把 Claude 模型的请求发到 OpenRouter 的 Messages 接口，带上转换时加的缓存断点。</li>
       <li><b>缓存 token。</b>magpie 从每个回复里读取缓存读取量和 OpenRouter 的 <code>cache_write_tokens</code>，<span class="ui">用量</span> 页会把缓存命中和缓存写入单独统计。</li>
       <li><b>费用。</b>用量页按 models.dev 上 OpenRouter 的价格给每次调用计价；目录里没有的，按模型厂商的官方价格算。标价为 0 美元的模型，比如以 <code>:free</code> 结尾的，在 magpie 的模型选择器里会标上 <span class="ui">免费</span>。</li>
-      <li><b>是哪家回答的。</b>OpenRouter 会说明每个回复由哪家服务商提供。magpie 会记下来，用量页里调用详情的 <span class="ui">上游</span> 就是它。</li>
+      <li><b>是哪家回答的。</b>OpenRouter 会说明每个回复由哪家供应商提供。magpie 会记下来，用量页里调用详情的 <span class="ui">上游</span> 就是它。</li>
       <li><b>余额。</b>OpenRouter 那一行会以美元显示购买的额度还剩多少，即购买总额减去总用量，读自 <code>/api/v1/credits</code>。OpenRouter 的 API 不提供赠送额度，所以账号获赠的额度不在这个数字里，卡片上也会注明。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。</li>
       <li><b>每日免费模型请求。</b>余额旁边有一个<span class="ui">免费模型</span>窗口，显示今天对 ID 以 <code>:free</code> 结尾的模型发出的请求数和账号的每日上限（每天 50 次，购买满 10 个额度后为 1,000 次），读自 <code>/api/v1/key</code>。它在 UTC 时间 0 点重新计数。OpenRouter 没有返回时，只显示余额。</li>
     </ul>
@@ -278,7 +278,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
       <li><b>备用模型。</b><code>fallback</code> 指定 OpenRouter 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由分组。</li>
       <li><b>免费模型。</b>OpenRouter 的免费模型每分钟只接受 20 个请求。<code>rpm</code> 给每个 Key 限速：超出的请求排队等空位，最多等 2 分钟，再等不到就返回带 <code>Retry-After</code> 的 429。</li>
-      <li><b>免费模型的 429。</b>如果免费模型是被背后服务商的共享池拒绝的，magpie 只让这一个模型暂停，其他免费模型照常使用。免费模型的其他 429 是 OpenRouter 整个账号的免费额度到了，这时 Key 会暂停。</li>
+      <li><b>免费模型的 429。</b>如果免费模型是被背后供应商的共享池拒绝的，magpie 只让这一个模型暂停，其他免费模型照常使用。免费模型的其他 429 是 OpenRouter 整个账号的免费额度到了，这时 Key 会暂停。</li>
       <li><b>免费模型池。</b>路由分组可以用 <code>openrouter/*:free</code> 这个模式包含 OpenRouter 列出的所有免费模型，现在的和以后新上的都算。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider rpm openrouter 20
@@ -310,7 +310,7 @@ magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude
     <h3>怎么只用 OpenRouter 的免费模型？</h3>
     <p>用 <code>openrouter/*:free</code> 这个模式建一个路由分组，比如 <code>magpie group add my-free-pool models='openrouter/*:free' routing=order</code>。它会包含 OpenRouter 列出的所有免费模型，以后新上的也算。标价为 0 美元的模型在 magpie 的模型选择器里会标上 <span class="ui">免费</span>。</p>
     <h3>OpenRouter 的免费模型为什么返回 429？</h3>
-    <p>OpenRouter 的免费模型每分钟只接受 20 个请求。运行 <code>magpie provider rpm openrouter 20</code>，magpie 就会把请求压在这个速度以内。如果 429 来自某个免费模型背后服务商的共享池，magpie 只让这个模型暂停，其他免费模型照常使用。</p>
+    <p>OpenRouter 的免费模型每分钟只接受 20 个请求。运行 <code>magpie provider rpm openrouter 20</code>，magpie 就会把请求压在这个速度以内。如果 429 来自某个免费模型背后供应商的共享池，magpie 只让这个模型暂停，其他免费模型照常使用。</p>
     <h3>magpie 能显示 OpenRouter 的余额吗？</h3>
     <p>能。magpie 读取 OpenRouter 的 credits 接口，以美元显示购买的额度还剩多少，也就是购买总额减去总用量。OpenRouter 的 API 不提供赠送额度，所以不计入。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。旁边还会显示今天免费模型已用的请求数和每日上限，UTC 时间 0 点重新计数。</p>
     <h3>为什么 magpie 从 /api/v1 拉取 OpenRouter 的模型列表？</h3>

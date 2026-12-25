@@ -141,8 +141,8 @@ async function wheelTo(page, l) {
 
 const words = {
   en: { tools: "Tools", files: "Files", close: "Close", sys: "System prompt", all: "All of", reply: "Reply", archive: "request archive", unsent: "the agent sent it.*changes magpie or a plugin makes for the provider aren't shown" },
-  zh: { tools: "工具", files: "文件", close: "关闭", sys: "系统提示词", all: "全部", reply: "回复", archive: "请求存档", unsent: "agent 发给 magpie.*不含 magpie 或插件为供应商所做的改动" },
-  "zh-TW": { tools: "工具", files: "檔案", close: "關閉", sys: "系統提示詞", all: "全部", reply: "回覆", archive: "請求存檔", unsent: "agent 傳給 magpie.*不含 magpie 或外掛為供應商所做的變更" },
+  zh: { tools: "工具", files: "文件", close: "关闭", sys: "系统提示词", all: "全部", reply: "回复", archive: "请求存档", unsent: "Agent 发给 magpie.*不含 magpie 或插件为供应商所做的改动" },
+  "zh-TW": { tools: "工具", files: "檔案", close: "關閉", sys: "系統提示詞", all: "全部", reply: "回覆", archive: "請求存檔", unsent: "Agent 傳給 magpie.*不含 magpie 或外掛為供應商所做的變更" },
   ja: { tools: "ツール", files: "ファイル", close: "閉じる", sys: "システムプロンプト", all: "すべて", reply: "返信", archive: "リクエストアーカイブ", unsent: "エージェントが magpie に送った.*magpie やプラグインがプロバイダ向けに加えた変更は含みません" },
   de: { tools: "Tools", files: "Dateien", close: "Schließen", sys: "Systemprompt", all: "Alle", reply: "Antwort", archive: "Anfragearchiv", unsent: "wie der Agent sie an magpie sendete.*Änderungen, die magpie oder eine Erweiterung für den Anbieter vornimmt, sind nicht zu sehen" },
 };

@@ -51,7 +51,7 @@ function server(lang, sets) {
 // the line as i18n.js has it
 const MAX = {
   en: "Max is fixed in Claude Code's environment, so /effort can't change it. Pick another level to get /effort back.",
-  zh: "“最高”写在 Claude Code 的环境变量里，/effort 改不了它。选其他强度即可恢复 /effort。",
+  zh: "「最高」写在 Claude Code 的环境变量里，/effort 改不了它。选其他强度即可恢复 /effort。",
   "zh-TW": "「最高」寫在 Claude Code 的環境變數裡，/effort 改不了它。選其他強度即可恢復 /effort。",
   ja: "「最大」は Claude Code の環境変数で固定されるため、/effort では変更できません。別のレベルを選ぶと /effort が使えるようになります。",
   de: "Maximal ist in der Umgebung von Claude Code festgelegt, /effort kann es nicht ändern. Wähle eine andere Stufe, um /effort wieder zu nutzen.",

@@ -43,8 +43,8 @@ function server(lang, read) {
 
 const names = {
   en: ["Every agent", "One agent", "magpie"],
-  zh: ["所有智能体", "特定智能体", "magpie"],
-  "zh-TW": ["所有智慧體", "特定智慧體", "magpie"],
+  zh: ["所有 Agent", "特定 Agent", "magpie"],
+  "zh-TW": ["所有 Agent", "特定 Agent", "magpie"],
   ja: ["すべてのエージェント", "特定のエージェント", "magpie"],
   de: ["Jeder Agent", "Ein Agent", "magpie"],
 };

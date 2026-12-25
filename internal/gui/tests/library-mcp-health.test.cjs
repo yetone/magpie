@@ -90,7 +90,7 @@ const words = {
     github: ["已退出（1）", "列出工具前就退出了，退出码 1\nError: GITHUB_PERSONAL_ACCESS_TOKEN is not set"],
     slow: ["tools/list 无响应", "等了 60 秒，tools/list 仍没有响应"],
     again: "点击重新检查", signin: "点击登录", fresh: "13 个工具", skills: "技能",
-    idle: ["未检查", "没有 agent 在用它，所以不会自动检查\n点击检查"], idleOk: "2 个工具",
+    idle: ["未检查", "没有 Agent 在用它，所以不会自动检查\n点击检查"], idleOk: "2 个工具",
   },
 };
 

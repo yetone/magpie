@@ -49,7 +49,7 @@ function serve(lang, state) {
 
 const words = {
   en: { empty: "the file on the server is empty (0 bytes)", cut: "cut short (5.4 KB)", upload: "Upload…", go: "Upload this computer's setup", page: "web page (“Nextcloud”)", synced: "Synced" },
-  zh: { empty: "服务器上的文件是空的（0 字节）", cut: "不完整的 magpie 备份（5.4 KB）", upload: "上传…", go: "上传本机的配置", page: "网页（“Nextcloud”）", synced: "已同步" },
+  zh: { empty: "服务器上的文件是空的（0 字节）", cut: "不完整的 magpie 备份（5.4 KB）", upload: "上传…", go: "上传本机的配置", page: "网页（「Nextcloud」）", synced: "已同步" },
   "zh-TW": { empty: "伺服器上的檔案是空的（0 位元組）", cut: "不完整的 magpie 備份（5.4 KB）", upload: "上傳…", go: "上傳本機的設定", page: "網頁（「Nextcloud」）", synced: null },
   ja: { empty: "サーバー上のファイルが空です（0 バイト）", cut: "途中で切れた magpie バックアップです（5.4 KB）", upload: "アップロード…", go: "このコンピューターの設定をアップロード", page: "Web ページ（「Nextcloud」）", synced: null },
   de: { empty: "die Datei auf dem Server ist leer (0 Byte)", cut: "abgeschnittenes magpie-Backup (5.4 KB)", upload: "Hochladen…", go: "Einrichtung dieses Computers hochladen", page: "Webseite („Nextcloud“)", synced: null },

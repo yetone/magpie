@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MothX（开源中国 oschina/mothx，原 vibecoding）接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 配置 settings.json · magpie</title>
-<meta name="description" content="通过 magpie 让 MothX（oschina/mothx，Go 写的终端编程 Agent，原名 vibecoding）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：magpie 在 ~/.mothx/settings.json 里写的 defaultProvider、defaultModel 和 providers.magpie，思考强度和 thinkingFormat，重启，以及切回原来的设置。">
+<meta name="description" content="通过 magpie 让 MothX（oschina/mothx，Go 写的终端编程 Agent，原名 vibecoding）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：magpie 在 ~/.mothx/settings.json 里写的 defaultProvider、defaultModel 和 providers.magpie，推理强度和 thinkingFormat，重启，以及切回原来的设置。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 MothX 用任意模型">
-<meta property="og:description" content="通过 magpie 让 MothX（oschina/mothx，Go 写的终端编程 Agent，原名 vibecoding）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：magpie 在 ~/.mothx/settings.json 里写的 defaultProvider、defaultModel 和 providers.magpie，思考强度和 thinkingFormat，重启，以及切回原来的设置。">
+<meta property="og:description" content="通过 magpie 让 MothX（oschina/mothx，Go 写的终端编程 Agent，原名 vibecoding）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：magpie 在 ~/.mothx/settings.json 里写的 defaultProvider、defaultModel 和 providers.magpie，推理强度和 thinkingFormat，重启，以及切回原来的设置。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/mothx">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 MothX 用任意模型",
-   "description": "通过 magpie 让 MothX（oschina/mothx，Go 写的终端编程 Agent，原名 vibecoding）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：magpie 在 ~/.mothx/settings.json 里写的 defaultProvider、defaultModel 和 providers.magpie，思考强度和 thinkingFormat，重启，以及切回原来的设置。",
+   "description": "通过 magpie 让 MothX（oschina/mothx，Go 写的终端编程 Agent，原名 vibecoding）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：magpie 在 ~/.mothx/settings.json 里写的 defaultProvider、defaultModel 和 providers.magpie，推理强度和 thinkingFormat，重启，以及切回原来的设置。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/mothx",
    "about": {
@@ -82,7 +82,7 @@
     },
     {
      "@type": "Question",
-     "name": "思考强度是怎么传给模型的？",
+     "name": "推理强度是怎么传给模型的？",
      "acceptedAnswer": {
       "@type": "Answer",
       "text": "magpie 设 thinkingFormat 为 openai，MothX 用 reasoning_effort 发送，网关再转成各厂商自己的格式。"
@@ -171,7 +171,7 @@
     <a href="#overview">工作原理</a>
     <a href="#on">接入 MothX</a>
     <a href="#file">settings.json</a>
-    <a href="#thinking">思考强度</a>
+    <a href="#thinking">推理强度</a>
     <a href="#restart">重启 MothX</a>
     <a href="#off">切回</a>
   </aside>
@@ -183,7 +183,7 @@
     <h2 id="on"><a class="anchor" href="#on">接入 MothX</a></h2>
     <ol class="steps">
       <li><b>在 magpie 里添加供应商</b>在 <span class="ui">供应商</span> 页添加 API Key，或登录一个订阅。</li>
-      <li><b>在 <span class="ui">Agent</span> 页给 MothX 选模型</b>选一个 via magpie 的模型，需要的话再选思考强度。</li>
+      <li><b>在 <span class="ui">Agent</span> 页给 MothX 选模型</b>选一个 via magpie 的模型，需要的话再选推理强度。</li>
       <li><b>重启 MothX</b>MothX 只在启动时读设置，正在运行的会话要重新启动才换模型。</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="mothx-on">复制</button><pre id="mothx-on">magpie mothx deepseek/deepseek-v4-pro</pre></div>
@@ -208,8 +208,8 @@
   }
 }</pre></div>
     <p>MothX 用默认供应商的接口去请求默认模型：<code>openai-chat</code> 就是 baseUrl 加 <code>/chat/completions</code>，带上 Bearer apiKey。magpie 的每个模型都写成一条，带上能不能读图片、上下文窗口、单次回复上限和每百万 token 的价格；没有这些值时，MothX 会用它自己的默认窗口和回复上限，也算不出每轮的花费。你在 magpie 供应商里自己加的 headers、httpProxy 会保留，你自己的供应商不动。WSL 发行版里的 MothX 也一样设置，目录是那边的 <code>~/.mothx</code>。</p>
-    <h2 id="thinking"><a class="anchor" href="#thinking">思考强度</a></h2>
-    <p><code>defaultThinkingLevel</code> 是会话开始时的思考强度，可选 off、minimal、low、medium、high、xhigh、max；对 magpie 知道支持哪些强度的模型，只列出那些。只有条目里 <code>reasoning</code> 为 true 的模型，MothX 才会发送思考强度。magpie 写 <code>thinkingFormat: "openai"</code>，让 MothX 对每个模型都用 reasoning_effort，再由网关转成各厂商自己的格式。不写的话，MothX 会按模型名和地址猜厂商：名字以 qwen 开头的模型会收到 Qwen 的 enable_thinking，deepseek 的只收到 thinking:{type:enabled}，不管实际是谁在服务。你自己已经写了 thinkingFormat 的，magpie 不改。</p>
+    <h2 id="thinking"><a class="anchor" href="#thinking">推理强度</a></h2>
+    <p><code>defaultThinkingLevel</code> 是会话开始时的推理强度，可选 off、minimal、low、medium、high、xhigh、max；对 magpie 知道支持哪些强度的模型，只列出那些。只有条目里 <code>reasoning</code> 为 true 的模型，MothX 才会发送推理强度。magpie 写 <code>thinkingFormat: "openai"</code>，让 MothX 对每个模型都用 reasoning_effort，再由网关转成各厂商自己的格式。不写的话，MothX 会按模型名和地址猜厂商：名字以 qwen 开头的模型会收到 Qwen 的 enable_thinking，deepseek 的只收到 thinking:{type:enabled}，不管实际是谁在服务。你自己已经写了 thinkingFormat 的，magpie 不改。</p>
     <h2 id="restart"><a class="anchor" href="#restart">重启 MothX</a></h2>
     <p>MothX 在启动时读 settings.json，所以正在运行的 MothX 要重启；magpie 发现 mothx 或 vibecoding 进程在运行时会提醒你。MothX 自己的 /model 和 /auth 对话框会把整个文件写回去，magpie 的设置不会因此丢失。MothX 的请求带着 <code>Vibecoding Client/&lt;版本&gt;</code> 的 User-Agent，用量页会把它认作 MothX。</p>
     <h2 id="off"><a class="anchor" href="#off">切回</a></h2>
@@ -221,7 +221,7 @@
     <p>能。在 magpie 的 Agent 页给 MothX 选一个 via magpie 的模型，然后重启 MothX。</p>
     <h3>vibecoding 也能这样接吗？</h3>
     <p>能。vibecoding 是 MothX 以前的名字，magpie 把它当作 MothX，用同一个 settings.json。</p>
-    <h3>思考强度是怎么传给模型的？</h3>
+    <h3>推理强度是怎么传给模型的？</h3>
     <p>magpie 设 thinkingFormat 为 openai，MothX 用 reasoning_effort 发送，网关再转成各厂商自己的格式。</p>
     <h3>切回后原来的设置会恢复吗？</h3>
     <p>会。magpie 删掉它加的默认和供应商；文件和 magpie 写入前一样时，原文件原样放回。</p>

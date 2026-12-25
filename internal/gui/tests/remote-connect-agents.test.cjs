@@ -49,16 +49,16 @@ function server(lang, state, saves) {
 const SWITCHES = [
   ["connectAgents", ".connect-agents", {
     en: "Connect new agents to this remote",
-    zh: "自动接入新 agent",
-    "zh-TW": "自動接入新 agent",
+    zh: "自动接入新 Agent",
+    "zh-TW": "自動接入新 Agent",
     ja: "新しいエージェントを自動で接続する",
     de: "Neue Agenten automatisch verbinden",
     ko: "새 에이전트를 이 원격 magpie에 연결",
   }],
   ["reportAgents", ".report-agents", {
     en: "List this computer's agents on this remote",
-    zh: "在对方的 Agent 页列出本机的 agent",
-    "zh-TW": "在對方的 Agent 頁列出本機的 agent",
+    zh: "在对方的 Agent 页列出本机的 Agent",
+    "zh-TW": "在對方的 Agent 頁列出本機的 Agent",
     ja: "このコンピューターのエージェントを相手のエージェントページに表示する",
     de: "Die Agenten dieses Computers auf der Agenten-Seite dort zeigen",
     ko: "이 컴퓨터의 에이전트를 원격 magpie의 에이전트 페이지에 표시",

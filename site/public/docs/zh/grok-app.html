@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grok App 接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 添加自定义供应商，在模型选择器里选模型和思考强度 · magpie</title>
-<meta name="description" content="通过 magpie 让 Grok App（RongleCat/grok-app，grok CLI 的桌面前端）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：agent-home/config.toml 里的 [model.magpie] 自定义供应商、app_models 模型列表和思考强度、为什么 magpie 不改 [models] default 路由、在设置里按 Use 切换，以及断开后恢复原来的路由。">
+<title>Grok App 接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 添加自定义供应商，在模型选择器里选模型和推理强度 · magpie</title>
+<meta name="description" content="通过 magpie 让 Grok App（RongleCat/grok-app，grok CLI 的桌面前端）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：agent-home/config.toml 里的 [model.magpie] 自定义供应商、app_models 模型列表和推理强度、为什么 magpie 不改 [models] default 路由、在设置里按 Use 切换，以及断开后恢复原来的路由。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Grok App 用任意模型">
-<meta property="og:description" content="通过 magpie 让 Grok App（RongleCat/grok-app，grok CLI 的桌面前端）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：agent-home/config.toml 里的 [model.magpie] 自定义供应商、app_models 模型列表和思考强度、为什么 magpie 不改 [models] default 路由、在设置里按 Use 切换，以及断开后恢复原来的路由。">
+<meta property="og:description" content="通过 magpie 让 Grok App（RongleCat/grok-app，grok CLI 的桌面前端）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：agent-home/config.toml 里的 [model.magpie] 自定义供应商、app_models 模型列表和推理强度、为什么 magpie 不改 [models] default 路由、在设置里按 Use 切换，以及断开后恢复原来的路由。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/grok-app">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Grok App 用任意模型",
-   "description": "通过 magpie 让 Grok App（RongleCat/grok-app，grok CLI 的桌面前端）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：agent-home/config.toml 里的 [model.magpie] 自定义供应商、app_models 模型列表和思考强度、为什么 magpie 不改 [models] default 路由、在设置里按 Use 切换，以及断开后恢复原来的路由。",
+   "description": "通过 magpie 让 Grok App（RongleCat/grok-app，grok CLI 的桌面前端）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：agent-home/config.toml 里的 [model.magpie] 自定义供应商、app_models 模型列表和推理强度、为什么 magpie 不改 [models] default 路由、在设置里按 Use 切换，以及断开后恢复原来的路由。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/grok-app",
    "about": {
@@ -82,10 +82,10 @@
     },
     {
      "@type": "Question",
-     "name": "Grok App 里能选思考强度吗？",
+     "name": "Grok App 里能选推理强度吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。每个 magpie 模型带着自己的思考强度档位，默认是你标的那一档，否则是 medium。"
+      "text": "能。每个 magpie 模型带着自己的推理强度，默认是你标的那一档，否则是 medium。"
      }
     },
     {
@@ -172,7 +172,7 @@
     <a href="#on">接入 Grok App</a>
     <a href="#channel">magpie 这个自定义供应商</a>
     <a href="#route">路由由你在 Grok App 里切换</a>
-    <a href="#efforts">模型和思考强度</a>
+    <a href="#efforts">模型和推理强度</a>
     <a href="#folder">数据文件夹</a>
     <a href="#off">断开</a>
   </aside>
@@ -189,7 +189,7 @@
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="grokapp-on">复制</button><pre id="grokapp-on">magpie grok-app deepseek/deepseek-v4-pro</pre></div>
     <h2 id="channel"><a class="anchor" href="#channel">magpie 这个自定义供应商</a></h2>
-    <p>magpie 按 Grok App 自己写通道的方式，在数据文件夹的 <code>agent-home/config.toml</code> 里写 <code>[model.magpie]</code>：base_url 是网关的 <code>/v1</code>，api_key 是 magpie 给 Grok App 的专用 Key，接口是 chat completions。<code>app_models</code> 是 magpie 模型的 JSON 列表，每个都带上下文长度、是否支持图片和思考强度，所以设置里的自定义供应商会列出 magpie，模型选择器也能列出这些模型和它们的思考强度。</p>
+    <p>magpie 按 Grok App 自己写通道的方式，在数据文件夹的 <code>agent-home/config.toml</code> 里写 <code>[model.magpie]</code>：base_url 是网关的 <code>/v1</code>，api_key 是 magpie 给 Grok App 的专用 Key，接口是 chat completions。<code>app_models</code> 是 magpie 模型的 JSON 列表，每个都带上下文长度、是否支持图片和推理强度，所以设置里的自定义供应商会列出 magpie，模型选择器也能列出这些模型和它们的推理强度。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="grokapp-toml">复制</button><pre id="grokapp-toml"># <Grok App's data folder>/agent-home/config.toml
 [model.magpie]
 model = "deepseek/deepseek-v4-pro"
@@ -202,12 +202,12 @@ app_models = "[…]"
 app_efforts = "[…]"
 supports_reasoning_effort = …
 context_window = …</pre></div>
-    <p>通道里的上下文长度、图片和思考强度跟着当前选的模型。magpie 不再有的模型被选着时，通道换到列表里的第一个。</p>
+    <p>通道里的上下文长度、图片和推理强度跟着当前选的模型。magpie 不再有的模型被选着时，通道换到列表里的第一个。</p>
     <h2 id="route"><a class="anchor" href="#route">路由由你在 Grok App 里切换</a></h2>
     <p><code>[models] default</code> 是 Grok App 启动时走的路由。magpie 不写它：把它设成 magpie 会接管 Grok App，它就会丢掉自己的登录，会话也跑不起来。所以路由保持 Grok App 原来的值，要切到 magpie，就在 Grok App 的设置里按 Use，这是 Grok App 自己的选择。旧版 magpie 曾把路由设成 magpie，新版会在下次同步或接入时把原来的路由放回去一次；之后你自己按的 Use 会一直保留。你后来在 Grok App 的模型选择器里选的模型也是你的，同步时不会被改掉。</p>
     <p>切到 magpie 后，Grok App 用 agent-home 作为 GROK_HOME 启动 CLI，也就是它的独立模式；默认的共享模式和 Grok Build 共用 <code>~/.grok</code>。</p>
-    <h2 id="efforts"><a class="anchor" href="#efforts">模型和思考强度</a></h2>
-    <p>Grok Build 的通道没有 none 这一档，所以思考强度是模型的其他档位。模型选择器一开始用的档位，是你在 Grok App 的供应商页给这个模型标的默认档（模型还有这一档时），否则是 medium；没有 medium 时取中间那一档。</p>
+    <h2 id="efforts"><a class="anchor" href="#efforts">模型和推理强度</a></h2>
+    <p>Grok Build 的通道没有 none 这一档，所以推理强度是模型的其他档位。模型选择器一开始用的档位，是你在 Grok App 的供应商页给这个模型标的默认档（模型还有这一档时），否则是 medium；没有 medium 时取中间那一档。</p>
     <h2 id="folder"><a class="anchor" href="#folder">数据文件夹</a></h2>
     <p>magpie 找 Grok App 的数据文件夹：设了 <code>$GROK_APP_HOME</code> 就用它，否则按系统找，第一个存在的为准。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="grokapp-dirs">复制</button><pre id="grokapp-dirs">macOS    ~/Library/Application Support/com.grokapp.grok-app
@@ -222,8 +222,8 @@ Linux    $XDG_DATA_HOME/grok-app (~/.local/share/grok-app)
     <p>能。magpie 把自己加成 Grok App 的自定义供应商，模型选择器里就能选 magpie 的模型；在设置里对 magpie 按 Use 即可切过去。</p>
     <h3>为什么接入后 Grok App 还没切到 magpie？</h3>
     <p>magpie 不改 Grok App 的路由，因为接管路由会让它丢掉自己的登录。在 Grok App 的设置 › Account 里对 magpie 按 Use 就行。</p>
-    <h3>Grok App 里能选思考强度吗？</h3>
-    <p>能。每个 magpie 模型带着自己的思考强度档位，默认是你标的那一档，否则是 medium。</p>
+    <h3>Grok App 里能选推理强度吗？</h3>
+    <p>能。每个 magpie 模型带着自己的推理强度，默认是你标的那一档，否则是 medium。</p>
     <h3>断开后 Grok App 会恢复原来的路由吗？</h3>
     <p>会。路由还指向 magpie 时，magpie 放回原来的路由；其他路由不动。</p>
 

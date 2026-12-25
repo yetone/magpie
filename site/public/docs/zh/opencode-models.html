@@ -93,7 +93,7 @@
      "name": "OpenCode 能用 ChatGPT Plus/Pro 订阅吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。在 magpie 里登录 ChatGPT（magpie accounts add codex），选一个 codex/… 模型，比如 codex/gpt-5.5。它的推理档位会显示为 OpenCode 里的模型变体。"
+      "text": "能。在 magpie 里登录 ChatGPT（magpie accounts add codex），选一个 codex/… 模型，比如 codex/gpt-5.5。它的推理强度会显示为 OpenCode 里的模型变体。"
      }
     },
     {
@@ -188,7 +188,7 @@
     <a href="#setup">配置步骤</a>
     <a href="#subs">订阅</a>
     <a href="#config">opencode.json 里改了什么</a>
-    <a href="#variants">推理档位与费用</a>
+    <a href="#variants">推理强度与费用</a>
     <a href="#narrow">精简模型列表</a>
     <a href="#back">恢复原样</a>
     <a href="#faq">常见问题</a>
@@ -242,11 +242,11 @@ magpie opencode small deepseek/deepseek-v4-flash # 它的 small_model</pre></div
       <tr><td><code>provider.magpie.options.apiKey</code></td><td>网关的 Key</td></tr>
       <tr><td><code>provider.magpie.models</code></td><td>magpie 给 OpenCode 列出的所有模型</td></tr>
     </table></div>
-    <p>每个模型都带上下文窗口和输出上限（OpenCode 据此判断何时压缩），是否支持图片、推理档位和价格。你添加供应商或账号后，magpie 会同步更新这份列表。装的是 OpenCode 2 时，magpie 改用 OpenCode 2 自己的键：供应商写在 <code>providers.magpie</code>，small 模型写成 <code>agents.title.model</code>。Windows 上 WSL 发行版里的 OpenCode 也同样配置，写在该发行版的 <code>~/.config/opencode</code>。</p>
+    <p>每个模型都带上下文窗口和输出上限（OpenCode 据此判断何时压缩），是否支持图片、推理强度和价格。你添加供应商或账号后，magpie 会同步更新这份列表。装的是 OpenCode 2 时，magpie 改用 OpenCode 2 自己的键：供应商写在 <code>providers.magpie</code>，small 模型写成 <code>agents.title.model</code>。Windows 上 WSL 发行版里的 OpenCode 也同样配置，写在该发行版的 <code>~/.config/opencode</code>。</p>
 
-    <h2 id="variants"><a class="anchor" href="#variants">推理档位与费用</a></h2>
+    <h2 id="variants"><a class="anchor" href="#variants">推理强度与费用</a></h2>
     <ul>
-      <li><b>推理档位。</b>模型支持的推理强度会写成它在 OpenCode 里的变体（variant），每个变体请求对应的 <code>reasoningEffort</code>。支持快速处理的模型（比如 ChatGPT 订阅里的 GPT 模型）每个档位还会多一个 <code>fast</code> 变体。</li>
+      <li><b>推理强度。</b>模型支持的推理强度会写成它在 OpenCode 里的变体（variant），每个变体请求对应的 <code>reasoningEffort</code>。支持快速处理的模型（比如 ChatGPT 订阅里的 GPT 模型）每个档位还会多一个 <code>fast</code> 变体。</li>
       <li><b>费用。</b>magpie 会写入每个模型每百万 Token 的价格（输入、输出、缓存读取、缓存写入），OpenCode 的会话费用才能算出来；不写的话所有模型都显示 0。</li>
       <li><b>提示缓存。</b>magpie 会为它的供应商打开 OpenCode 的 prompt cache key，按这个键做缓存的供应商就能在多轮对话间命中缓存。</li>
     </ul>
@@ -274,7 +274,7 @@ magpie visible opencode all               # 恢复显示全部</pre></div>
     <h3>OpenCode 能用 Claude Pro/Max 订阅吗？</h3>
     <p>能。在 magpie 里登录 Claude（magpie accounts add claude），给 OpenCode 选一个 claude/… 模型。Claude 订阅的请求经由你电脑上安装的 Claude Code 发出，请保留它。</p>
     <h3>OpenCode 能用 ChatGPT Plus/Pro 订阅吗？</h3>
-    <p>能。在 magpie 里登录 ChatGPT（magpie accounts add codex），选一个 codex/… 模型，比如 codex/gpt-5.5。它的推理档位会显示为 OpenCode 里的模型变体。</p>
+    <p>能。在 magpie 里登录 ChatGPT（magpie accounts add codex），选一个 codex/… 模型，比如 codex/gpt-5.5。它的推理强度会显示为 OpenCode 里的模型变体。</p>
     <h3>magpie 改的是哪个文件？</h3>
     <p>OpenCode 在 ~/.config/opencode（或 $OPENCODE_CONFIG_DIR）下的配置：<code>opencode.json</code>c、<code>opencode.json</code>、config.json 中第一个存在的，都没有就新建 <code>opencode.json</code>。它设置 model 和 <code>small_model</code>，加上 provider.magpie，其他设置不动。</p>
     <h3>怎么换回 OpenCode 自己的模型？</h3>

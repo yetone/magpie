@@ -60,8 +60,8 @@ function serve(lang, asked) {
 // the mark, and magpie's own words for a plain true, in each language
 const L = {
   en: { mark: "Ban risk", generic: "This plugin's author warns that its vendor may suspend or ban an account it sees used outside the vendor's own apps. Use an account you can afford to lose." },
-  zh: { mark: "有封号风险", generic: "该插件的作者提醒：其服务商可能封禁在官方应用之外使用的账号。请用丢了也不心疼的账号。" },
-  "zh-TW": { mark: "有封號風險", generic: "該外掛的作者提醒：其服務商可能停權在官方應用之外使用的帳號。請用丟了也不心疼的帳號。" },
+  zh: { mark: "有封号风险", generic: "该插件的作者提醒：其供应商可能封禁在官方应用之外使用的账号。请用丢了也不心疼的账号。" },
+  "zh-TW": { mark: "有封號風險", generic: "該外掛的作者提醒：其供應商可能停權在官方應用之外使用的帳號。請用丟了也不心疼的帳號。" },
   ja: { mark: "停止の恐れ", generic: "このプラグインの作者によると、提供元は公式アプリ以外から使われているアカウントを停止またはBANすることがあります。失っても困らないアカウントを使ってください。" },
   de: { mark: "Sperre möglich", generic: "Der Autor dieser Erweiterung warnt: Der Anbieter kann ein Konto sperren, wenn es außerhalb seiner eigenen Apps verwendet wird. Verwenden Sie ein Konto, auf das Sie verzichten können." },
 };

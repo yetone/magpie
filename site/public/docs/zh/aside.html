@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aside 接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 配置默认模型、fast/standard/deep/visual 分类和生图模型 · magpie</title>
-<meta name="description" content="通过 magpie 让 Aside（aside 命令）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：每个账号 ~/.aside/u/<id> 里 models.json 的 providers.magpie，magpie 通过 aside repl 设置的 defaultModel、思考强度、fast、standard、deep、visual 分类和 imageGenerationModel，多账号怎么选，以及切回原来的设置。">
+<meta name="description" content="通过 magpie 让 Aside（aside 命令）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：每个账号 ~/.aside/u/<id> 里 models.json 的 providers.magpie，magpie 通过 aside repl 设置的 defaultModel、推理强度、fast、standard、deep、visual 分类和 imageGenerationModel，多账号怎么选，以及切回原来的设置。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Aside 用任意模型">
-<meta property="og:description" content="通过 magpie 让 Aside（aside 命令）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：每个账号 ~/.aside/u/<id> 里 models.json 的 providers.magpie，magpie 通过 aside repl 设置的 defaultModel、思考强度、fast、standard、deep、visual 分类和 imageGenerationModel，多账号怎么选，以及切回原来的设置。">
+<meta property="og:description" content="通过 magpie 让 Aside（aside 命令）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：每个账号 ~/.aside/u/<id> 里 models.json 的 providers.magpie，magpie 通过 aside repl 设置的 defaultModel、推理强度、fast、standard、deep、visual 分类和 imageGenerationModel，多账号怎么选，以及切回原来的设置。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/aside">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Aside 用任意模型",
-   "description": "通过 magpie 让 Aside（aside 命令）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：每个账号 ~/.aside/u/<id> 里 models.json 的 providers.magpie，magpie 通过 aside repl 设置的 defaultModel、思考强度、fast、standard、deep、visual 分类和 imageGenerationModel，多账号怎么选，以及切回原来的设置。",
+   "description": "通过 magpie 让 Aside（aside 命令）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：每个账号 ~/.aside/u/<id> 里 models.json 的 providers.magpie，magpie 通过 aside repl 设置的 defaultModel、推理强度、fast、standard、deep、visual 分类和 imageGenerationModel，多账号怎么选，以及切回原来的设置。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/aside",
    "about": {
@@ -184,7 +184,7 @@
     <h2 id="on"><a class="anchor" href="#on">接入 Aside</a></h2>
     <ol class="steps">
       <li><b>在 magpie 里添加供应商</b>在 <span class="ui">供应商</span> 页添加 API Key，或登录一个订阅。</li>
-      <li><b>在 <span class="ui">Agent</span> 页给 Aside 选模型</b>选一个 via magpie 的默认模型，需要的话再选思考强度、各个分类和生图模型。</li>
+      <li><b>在 <span class="ui">Agent</span> 页给 Aside 选模型</b>选一个 via magpie 的默认模型，需要的话再选推理强度、各个分类和生图模型。</li>
       <li><b>在 Aside 里接着用</b>magpie 让 Aside 自己改设置，并读回来确认已经生效。</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="aside-on">复制</button><pre id="aside-on">magpie aside deepseek/deepseek-v4-pro</pre></div>
@@ -203,7 +203,7 @@
 }</pre></div>
     <p>magpie 只改它自己的条目。已有的 magpie 条目没有 Key、用的是别的 Key，magpie 都不会覆盖；条目指向另一个网关时，要你明确重新接入才改。</p>
     <h2 id="settings"><a class="anchor" href="#settings">Aside 自己的设置</a></h2>
-    <p>默认模型这类设置，magpie 不直接改 settings.json，而是用 <code>aside repl --account &lt;id&gt; --host local</code> 让 Aside 自己去设，设完再读回来。读回来的值不一样，magpie 会直接报错，不会假装成功。默认模型写成 provider 加 modelId，magpie 的模型就是 provider 为 magpie 的那些。思考强度跟着默认模型，只列出这个模型支持的级别。</p>
+    <p>默认模型这类设置，magpie 不直接改 settings.json，而是用 <code>aside repl --account &lt;id&gt; --host local</code> 让 Aside 自己去设，设完再读回来。读回来的值不一样，magpie 会直接报错，不会假装成功。默认模型写成 provider 加 modelId，magpie 的模型就是 provider 为 magpie 的那些。推理强度跟着默认模型，只列出这个模型支持的级别。</p>
     <h2 id="roles"><a class="anchor" href="#roles">分类和生图模型</a></h2>
     <p>Aside 的 <code>modelCategories</code> 有 fast、standard、deep、visual 四个分类，每个都可以单独选模型；不选时跟着默认模型。<code>imageGenerationModel</code> 是生图用的模型，可以选 magpie 的图片模型；在供应商编辑页取消勾选的不会列出，但已经选上的照常能用。</p>
     <h2 id="accounts"><a class="anchor" href="#accounts">多个账号</a></h2>

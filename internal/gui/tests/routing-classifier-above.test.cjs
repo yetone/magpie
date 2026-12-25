@@ -45,7 +45,7 @@ const words = {
 };
 // what it said before: that it couldn't, and the turn reasons as asked
 const before = {
-  en: "reasons as the agent asked", zh: "按 agent 要求的推理强度", "zh-TW": "按 agent 要求的推理強度",
+  en: "reasons as the agent asked", zh: "按 Agent 要求的推理强度", "zh-TW": "按 Agent 要求的推理強度",
   ja: "エージェントの指定どおりに推論します", de: "vom Agenten verlangte Reasoning",
 };
 

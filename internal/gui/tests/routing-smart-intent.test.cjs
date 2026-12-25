@@ -53,7 +53,7 @@ const routeOf = (how) => ({
 
 const words = {
   en: { picked: "picked for “complex”", answered: "answered this request" },
-  zh: { picked: "按意图“complex”选中", answered: "回答了这个请求" },
+  zh: { picked: "按意图「complex」选中", answered: "回答了这个请求" },
   "zh-TW": { picked: "按意圖「complex」選中", answered: "回答了這個請求" },
   ja: { picked: "インテント「complex」で選択", answered: "このリクエストに応答" },
   de: { picked: "für „complex“ gewählt", answered: "hat diese Anfrage beantwortet" },

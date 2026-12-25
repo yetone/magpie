@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mister Morph（morph）接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 配置 ~/.morph/config.yaml 的 llm 模型和思考强度 · magpie</title>
-<meta name="description" content="通过 magpie 让 Mister Morph（morph）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：~/.morph/config.yaml（或 MISTER_MORPH_CONFIG）里 llm 下的 inference_provider、endpoint、api_key、model 和 context_window_tokens，OpenAI Responses 接口，reasoning_effort 思考强度，llm.profiles 和 llm.routes 保持不动，以及切回原来的设置。">
+<title>Mister Morph（morph）接入 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：通过 magpie 配置 ~/.morph/config.yaml 的 llm 模型和推理强度 · magpie</title>
+<meta name="description" content="通过 magpie 让 Mister Morph（morph）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：~/.morph/config.yaml（或 MISTER_MORPH_CONFIG）里 llm 下的 inference_provider、endpoint、api_key、model 和 context_window_tokens，OpenAI Responses 接口，reasoning_effort 推理强度，llm.profiles 和 llm.routes 保持不动，以及切回原来的设置。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="让 Mister Morph 用任意模型">
-<meta property="og:description" content="通过 magpie 让 Mister Morph（morph）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：~/.morph/config.yaml（或 MISTER_MORPH_CONFIG）里 llm 下的 inference_provider、endpoint、api_key、model 和 context_window_tokens，OpenAI Responses 接口，reasoning_effort 思考强度，llm.profiles 和 llm.routes 保持不动，以及切回原来的设置。">
+<meta property="og:description" content="通过 magpie 让 Mister Morph（morph）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：~/.morph/config.yaml（或 MISTER_MORPH_CONFIG）里 llm 下的 inference_provider、endpoint、api_key、model 和 context_window_tokens，OpenAI Responses 接口，reasoning_effort 推理强度，llm.profiles 和 llm.routes 保持不动，以及切回原来的设置。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/mister-morph">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "让 Mister Morph 用任意模型",
-   "description": "通过 magpie 让 Mister Morph（morph）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：~/.morph/config.yaml（或 MISTER_MORPH_CONFIG）里 llm 下的 inference_provider、endpoint、api_key、model 和 context_window_tokens，OpenAI Responses 接口，reasoning_effort 思考强度，llm.profiles 和 llm.routes 保持不动，以及切回原来的设置。",
+   "description": "通过 magpie 让 Mister Morph（morph）用上 DeepSeek、GLM、Kimi、Qwen、Claude 或 ChatGPT 订阅：~/.morph/config.yaml（或 MISTER_MORPH_CONFIG）里 llm 下的 inference_provider、endpoint、api_key、model 和 context_window_tokens，OpenAI Responses 接口，reasoning_effort 推理强度，llm.profiles 和 llm.routes 保持不动，以及切回原来的设置。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/mister-morph",
    "about": {
@@ -172,7 +172,7 @@
     <a href="#on">接入 Mister Morph</a>
     <a href="#config">config.yaml</a>
     <a href="#window">上下文长度</a>
-    <a href="#effort">思考强度</a>
+    <a href="#effort">推理强度</a>
     <a href="#profiles">profiles 和 routes</a>
     <a href="#off">切回</a>
   </aside>
@@ -184,7 +184,7 @@
     <h2 id="on"><a class="anchor" href="#on">接入 Mister Morph</a></h2>
     <ol class="steps">
       <li><b>在 magpie 里添加供应商</b>在 <span class="ui">供应商</span> 页添加 API Key，或登录一个订阅。</li>
-      <li><b>在 <span class="ui">Agent</span> 页给 Mister Morph 选模型</b>选一个 via magpie 的模型，需要的话再选思考强度。magpie 通过 <code>~/.morph</code> 文件夹认出它，不看 <code>morph</code> 命令，因为别的工具也叫这个名字；这个文件夹在第一次运行、<code>morph install</code> 或桌面应用的设置时创建。</li>
+      <li><b>在 <span class="ui">Agent</span> 页给 Mister Morph 选模型</b>选一个 via magpie 的模型，需要的话再选推理强度。magpie 通过 <code>~/.morph</code> 文件夹认出它，不看 <code>morph</code> 命令，因为别的工具也叫这个名字；这个文件夹在第一次运行、<code>morph install</code> 或桌面应用的设置时创建。</li>
       <li><b>开始新任务</b>Mister Morph 的 Console 新任务直接用新模型；打开着的 morph 对话要重启。</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="morph-on">复制</button><pre id="morph-on">magpie morph deepseek/deepseek-v4-pro</pre></div>
@@ -203,8 +203,8 @@ llm:
     <p><code>llm.provider</code> 不动，Mister Morph 会从 inference_provider 推出它。在 WSL 里装的 Mister Morph 也一样接入，只是那里不读 MISTER_MORPH_CONFIG，用的是 <code>~/.morph/config.yaml</code>。</p>
     <h2 id="window"><a class="anchor" href="#window">上下文长度</a></h2>
     <p>Mister Morph 只从自带的列表里知道模型的上下文长度，按 ID 最后一个斜杠后面的部分查。所以 magpie 把它知道的上下文长度写进 <code>llm.context_window_tokens</code>；magpie 也不知道时就删掉这一项。</p>
-    <h2 id="effort"><a class="anchor" href="#effort">思考强度</a></h2>
-    <p>思考强度写在 <code>llm.reasoning_effort</code>，可选 none、minimal、low、medium、high、xhigh 和 max；不设时 Mister Morph 不发送思考强度。</p>
+    <h2 id="effort"><a class="anchor" href="#effort">推理强度</a></h2>
+    <p>推理强度写在 <code>llm.reasoning_effort</code>，可选 none、minimal、low、medium、high、xhigh 和 max；不设时 Mister Morph 不发送推理强度。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="morph-effort">复制</button><pre id="morph-effort">magpie morph effort high</pre></div>
     <h2 id="profiles"><a class="anchor" href="#profiles">profiles 和 routes</a></h2>
     <p><code>llm.profiles</code> 和 <code>llm.routes</code> 是你的，magpie 不碰。如果某条 route 把主循环发到另一个 profile，它照样生效。</p>

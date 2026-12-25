@@ -62,17 +62,17 @@ const L = {
     direct: "not through magpie",
   },
   zh: {
-    usage: "统计经过 magpie 和由应用上报的调用；agent 自己发出的调用在 请求 › 不经过 magpie 里。本地拒绝的请求不计入汇总。",
+    usage: "统计经过 magpie 和由应用上报的调用；Agent 自己发出的调用在 请求 › 不经过 magpie 里。本地拒绝的请求不计入汇总。",
     link: "请求 › 不经过 magpie",
     requests: "统计经过与不经过 magpie 的调用；本地拒绝的请求不计入汇总。",
-    sessions: "统计各 agent 自己的会话（经过或不经过 magpie），以及经过 magpie、带有会话 ID 的调用。",
+    sessions: "统计各 Agent 自己的会话（经过或不经过 magpie），以及经过 magpie、带有会话 ID 的调用。",
     direct: "不经过 magpie",
   },
   "zh-TW": {
-    usage: "統計經過 magpie 和由應用程式回報的呼叫；agent 自己發出的呼叫在 請求 › 不經過 magpie 裡。本地拒絕的請求不計入彙總。",
+    usage: "統計經過 magpie 和由應用程式回報的呼叫；Agent 自己發出的呼叫在 請求 › 不經過 magpie 裡。本地拒絕的請求不計入彙總。",
     link: "請求 › 不經過 magpie",
     requests: "統計經過與不經過 magpie 的呼叫；本地拒絕的請求不計入彙總。",
-    sessions: "統計各 agent 自己的會話（經過或不經過 magpie），以及經過 magpie、帶有會話 ID 的呼叫。",
+    sessions: "統計各 Agent 自己的會話（經過或不經過 magpie），以及經過 magpie、帶有會話 ID 的呼叫。",
     direct: "不經過 magpie",
   },
   ja: {

@@ -50,8 +50,8 @@ function serve(lang, logins, posts) {
 
 const W = {
   en: { required: "Sign-in required", again: "Sign in again", remove: "Remove", out: "Signed out", reason: "The vendor revoked this sign-in; sign in again" },
-  zh: { required: "需要重新登录", again: "重新登录", remove: "移除", out: "已退出登录", reason: "服务商已撤销这个登录，请重新登录" },
-  "zh-TW": { required: "需要重新登入", again: "重新登入", remove: "移除", out: "已退出登入", reason: "服務商已撤銷這個登入，請重新登入" },
+  zh: { required: "需要重新登录", again: "重新登录", remove: "移除", out: "已退出登录", reason: "供应商已撤销这个登录，请重新登录" },
+  "zh-TW": { required: "需要重新登入", again: "重新登入", remove: "移除", out: "已退出登入", reason: "供應商已撤銷這個登入，請重新登入" },
   ja: { required: "サインインが必要です", again: "再度サインイン", remove: "削除", out: "サインアウトしました", reason: "ベンダーがこのサインインを取り消しました。再度サインインしてください" },
   de: { required: "Anmeldung erforderlich", again: "Erneut anmelden", remove: "Entfernen", out: "Abgemeldet", reason: "Der Anbieter hat diese Anmeldung widerrufen; bitte erneut anmelden" },
 };

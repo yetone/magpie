@@ -66,7 +66,7 @@ function serve(lang) {
 // rerank kind's to search by
 const words = {
   en: { all: "All", chat: "Chat models", heads: ["Image models", "Video models", "Embedding models", "Rerank models", "Speech to text", "Text to speech", "Decisions models"], rerank: "rerank models", none: "No models match “zzz”" },
-  zh: { all: "全部", chat: "对话模型", heads: ["图像模型", "视频模型", "嵌入模型", "重排序模型", "语音转文字", "文字转语音", "Decisions 模型"], rerank: "重排序", none: "没有和“zzz”匹配的模型" },
+  zh: { all: "全部", chat: "对话模型", heads: ["图像模型", "视频模型", "嵌入模型", "重排序模型", "语音转文字", "文字转语音", "Decisions 模型"], rerank: "重排序", none: "没有和「zzz」匹配的模型" },
   "zh-TW": { all: "全部", chat: "對話模型", heads: ["影像模型", "影片模型", "嵌入模型", "重排序模型", "語音轉文字", "文字轉語音", "Decisions 模型"], rerank: "重排序", none: "沒有和「zzz」匹配的模型" },
   ja: { all: "すべて", chat: "チャットモデル", heads: ["画像モデル", "動画モデル", "埋め込みモデル", "リランクモデル", "音声からテキスト", "テキストから音声", "Decisions モデル"], rerank: "リランク", none: "「zzz」に一致するモデルはありません" },
   de: { all: "Alle", chat: "Chat-Modelle", heads: ["Bildmodelle", "Videomodelle", "Embedding-Modelle", "Rerank-Modelle", "Sprache zu Text", "Text zu Sprache", "Decisions-Modelle"], rerank: "rerank-modelle", none: "Keine Modelle passen zu „zzz“" },

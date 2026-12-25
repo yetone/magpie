@@ -93,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // off, nothing changed by anything: the description of the whole lot
       assert.equal(await first.locator(".name").textContent(), zh ? "WebDAV / S3 / GitHub / Azure 同步" : "WebDAV, S3, GitHub or Azure sync");
       assert.equal(await first.locator(".sub").textContent(), zh
-        ? "让每台电脑上的供应商（含 API Key）、设置、Profile、agent 的模型、资源库、记忆保持一致"
+        ? "让每台电脑上的供应商（含 API Key）、设置、Profile、Agent 的模型、资源库、记忆保持一致"
         : "Keeps providers with their API keys, settings, profiles, agents' models, library, memory the same on every computer");
 
       // an open form is someone typing: a focus while one is open must not
@@ -120,7 +120,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await settle(async () => (await first.locator(".sub.say").textContent()) === (zh ? "尚未同步 · dav.example.com" : "Not synced yet · dav.example.com")), true,
         "the row must say what the CLI left, not what the page first read");
       // and the parts it left out, under it (#6428)
-      assert.equal(await first.locator(".sync-left").textContent(), zh ? "每台电脑各自保留：agent 的模型、资源库" : "Stays as it is on each computer: agents' models, library");
+      assert.equal(await first.locator(".sync-left").textContent(), zh ? "每台电脑各自保留：Agent 的模型、资源库" : "Stays as it is on each computer: agents' models, library");
       assert.equal(await first.locator(".name").textContent(), zh ? "WebDAV 同步" : "WebDAV sync");
 
       // the form's ticks come from that fresh view
@@ -128,7 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await form.waitFor({ state: "visible" });
       const tick = (word) => form.locator("label.tick", { hasText: word }).locator("input");
       assert.equal(await tick(zh ? "连同它们的 API Key" : "With their API keys").isChecked(), true);
-      assert.equal(await tick(zh ? "各 agent 选的模型" : "Agents' models").isChecked(), false, "agents' models must be unticked, as the CLI left it");
+      assert.equal(await tick(zh ? "各 Agent 选的模型" : "Agents' models").isChecked(), false, "agents' models must be unticked, as the CLI left it");
       assert.equal(await tick(zh ? "资源库" : "Library").isChecked(), false, "the library must be unticked, as the CLI left it");
       await first.locator(".val button", { hasText: zh ? "关闭" : "Close" }).click();
       await form.waitFor({ state: "detached" });
@@ -156,7 +156,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       sync.value = { on: false };
       await focus();
       assert.equal(await settle(async () => (await first.locator(".sub").textContent()) === (zh
-        ? "让每台电脑上的供应商（含 API Key）、设置、Profile、agent 的模型、资源库、记忆保持一致"
+        ? "让每台电脑上的供应商（含 API Key）、设置、Profile、Agent 的模型、资源库、记忆保持一致"
         : "Keeps providers with their API keys, settings, profiles, agents' models, library, memory the same on every computer")), true,
         "a view with no toggles must read as the defaults");
 

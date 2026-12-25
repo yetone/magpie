@@ -63,8 +63,8 @@ function serve(lang, lifted) {
 
 const want = {
   en: { label: "account restricted by the vendor", why: "only the vendor lifting the restriction brings it back. Appeal with the vendor", hint, lift: "The restriction is lifted — try it again" },
-  zh: { label: "账号被服务商限制", why: "只有服务商解除限制才能让它恢复。请向服务商申诉", hint: "GitHub 依据其服务条款（对自动化和大量使用的限制）拒绝了这个账号的 Copilot 请求，并不是登录失效，重新登录也没有用；这个账号会暂停使用，改用其他账号或供应商。如果一直这样，请查看 GitHub 发来的关于该账号的邮件，或联系 GitHub Support", lift: "限制已解除，重新使用" },
-  "zh-TW": { label: "帳號被服務商限制", why: "只有服務商解除限制才能讓它恢復。請向服務商申訴", hint: "GitHub 依據其服務條款（對自動化和大量使用的限制）拒絕了這個帳號的 Copilot 請求，並不是登入失效，重新登入也沒有用；這個帳號會暫停使用，改用其他帳號或供應商。如果一直這樣，請查看 GitHub 寄來的關於該帳號的郵件，或聯絡 GitHub Support", lift: "限制已解除，重新使用" },
+  zh: { label: "账号被供应商限制", why: "只有供应商解除限制才能让它恢复。请向供应商申诉", hint: "GitHub 依据其服务条款（对自动化和大量使用的限制）拒绝了这个账号的 Copilot 请求，并不是登录失效，重新登录也没有用；这个账号会暂停使用，改用其他账号或供应商。如果一直这样，请查看 GitHub 发来的关于该账号的邮件，或联系 GitHub Support", lift: "限制已解除，重新使用" },
+  "zh-TW": { label: "帳號被供應商限制", why: "只有供應商解除限制才能讓它恢復。請向供應商申訴", hint: "GitHub 依據其服務條款（對自動化和大量使用的限制）拒絕了這個帳號的 Copilot 請求，並不是登入失效，重新登入也沒有用；這個帳號會暫停使用，改用其他帳號或供應商。如果一直這樣，請查看 GitHub 寄來的關於該帳號的郵件，或聯絡 GitHub Support", lift: "限制已解除，重新使用" },
   ja: { label: "ベンダーがアカウントを制限", why: "制限を解除できるのはベンダーだけなので", hint: "GitHub が利用規約（自動化された大量の利用への制限）に基づいて、このアカウントの Copilot リクエストを拒否しました。サインインの問題ではないので、サインインし直しても解決しません。このアカウントは休止し、他のアカウントやプロバイダが使われます。続く場合は、このアカウントについて GitHub からのメールを確認するか、GitHub Support に問い合わせてください", lift: "制限が解除された — もう一度試す" },
   de: { label: "Konto vom Anbieter gesperrt", why: "denn nur die Aufhebung der Sperre durch den Anbieter bringt es zurück. Legen Sie beim Anbieter Einspruch ein", hint: "GitHub hat die Copilot-Anfragen dieses Kontos nach seinen Nutzungsbedingungen (seinen Grenzen für automatisierte und intensive Nutzung) abgewiesen, nicht wegen der Anmeldung, daher hilft erneutes Anmelden nicht; das Konto pausiert, und andere Konten und Anbieter werden genutzt. Hält es an, suchen Sie nach einer E-Mail von GitHub zu dem Konto oder wenden Sie sich an den GitHub Support", lift: "Die Sperre ist aufgehoben – erneut versuchen" },
 };
