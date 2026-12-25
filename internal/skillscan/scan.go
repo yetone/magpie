@@ -269,6 +269,7 @@ func textFindings(rel, ext, text string, md, plugin bool) []Finding {
 		r.anyText()
 	}
 	r.browserKey()
+	r.commands(md)
 	return r.out
 }
 
