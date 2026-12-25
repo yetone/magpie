@@ -3976,6 +3976,20 @@ func routedThere(header http.Header) bool {
 	return header.Get(answeredThereHeader) != ""
 }
 
+// askedInFull says a failure came of a try that asked all it could: another
+// magpie's after its own routing (routedThere), or a Claude account's after
+// both the interactive mode and claude -p, in the stream its client waits
+// on (askedTwiceHeader). Neither is asked again; other members still are.
+func askedInFull(header http.Header) bool {
+	return routedThere(header) || header.Get(askedTwiceHeader) != ""
+}
+
+// askedTwiceHeader carries, from the Claude bridge to the routing loop,
+// that a turn's message the interactive mode didn't take was told to claude
+// -p in the same stream already (relayFailing): its failure there, a 502
+// that passes by its words, had the account asked again all the same.
+const askedTwiceHeader = "X-Magpie-Asked-Twice"
+
 // answeredThereHeader carries, from keepRetry to restAfter, the provider
 // another magpie named on its refusal (providerHeader): the refusal is
 // that magpie's model's (remoteModelRest).

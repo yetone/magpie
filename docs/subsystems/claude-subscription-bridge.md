@@ -1014,7 +1014,8 @@ let the run go for a new interactive run told the whole conversation,
 and wrote all of it to the cache again: 268k and 313k tokens on the
 reporter's conversation (#7556, lshen1120;
 `TestClaudeUnpastedPrintRunKeepsItsConversation`). A new conversation
-still starts in the interactive mode, and a `-p` run from before the
+still starts in the interactive mode, but for one that holds a message of
+words it didn't take (below), and a `-p` run from before the
 interactive mode was turned on is still let go at its next turn. A
 branch of such a run's session for tool results another request
 answered first (`branch`), and a turn sent again while the run is busy
@@ -1026,6 +1027,36 @@ told the whole conversation, which pasted the message again (#7616;
 `TestClaudeForkBranchesOffTheLeadsSession/unpasted`). When the redo can't
 run (Off meanwhile, the client gone) the failure is a 400, not a 502
 (`bridgeFailed`), so neither the client nor the fallback asks it again.
+
+A long message's refusal can come after `bridgeHeardAfter`, when a
+streaming client has had the reply's start and keepalives
+(`keepBridgeHeard`). It went into that stream then, where it read as a
+502 that passes: the same account was asked again, and the message pasted
+again each time, four times in 374 seconds for one of 372,795 characters,
+its client gone at 300 (ccdcn on X). Now a turn with nothing in its
+stream but that start and those keepalives is handed back as
+`redoAsPrint` there too, and `-p`'s reply goes on in the stream the
+client has (`Request.begun`, `begunReply`); with any words, thinking or
+tool call of the reply sent, it is not, and the refusal is noted as the
+400 it is (`noteSaidStatus`). A third-party refusal in a begun stream is
+still told. If `-p` fails in that stream, the client is told that once:
+the try is marked `askedTwiceHeader`, which `askedInFull` reads as
+gateway-routing's `routedThere`, so the same account isn't asked again
+while another member still is.
+
+The bridge keeps which message of words was refused
+(`claude_refused.go`, `refusedMessages`), for 12 hours (`unpastedFor`)
+and 256 messages at most, the oldest let go: the fingerprint of the
+conversation up to it (`hashMessages`), one of the message itself to the
+letter, and the Claude Code that refused it, never its words. A request
+whose conversation holds it starts as `-p`, told again after its client
+left as well, and a waiting interactive run isn't told it (`resume`,
+`Request.refusedThrough`). An edited or shortened message is another and
+is pasted, as is the same one where another Claude Code would run it. It
+is kept by the Claude Code and not by the account: what doesn't fit one's
+prompt doesn't fit it on the next account either.
+`claude_tui_long_test.go` holds each case.
+
 An account Anthropic turned off (its organization disabled, a 400 or
 403; on hold, which Claude Code says with no status and `bridgeFailed`
 gives a 403; subscription sign-in turned off for the organization; a

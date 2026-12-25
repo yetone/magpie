@@ -129,7 +129,7 @@ func (r retryRules) asksAgain(status int, header http.Header, body []byte, again
 		// (emptyRetries): once, as magpie does
 		return 0, false
 	}
-	if routedThere(header) {
+	if askedInFull(header) {
 		return 0, false
 	}
 	wait := min(retryPause<<min(again, 16), longestPause)

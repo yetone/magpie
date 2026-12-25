@@ -4311,7 +4311,10 @@ run, the run's events gain an empty `KStart`, which begins the reply
 quiet, for up to `translatedQuietLongest`. The client gets the protocol's
 own pings, held like any frames-only stream (`holdLead`). The run's own
 start, later, adds its usage. A failure in the first minute is still a
-status. The gain is bounded: Claude Code 2.1.316 turns every 10s with
+status. One after it is told in the stream, but for a message of words the
+interactive mode didn't take: that is asked again as `claude -p` in the
+same stream, once
+([Claude subscription bridge](claude-subscription-bridge.md)). The gain is bounded: Claude Code 2.1.316 turns every 10s with
 bytes into a ping of its own and counts 30 pings in a row, so a stream of
 pings and comments alone ends 600s after its last other event. The
 reply's start goes out when the hold lets it go, about 4 minutes in, and
@@ -7328,7 +7331,11 @@ text already masked.
   `keepRetry`; a magpie is told it where a shared caller isn't,
   `routingUntold`). `passing` doesn't retry it on the same remote, and
   patience doesn't put it in its next round (`routedThere`): the remote's
-  own retries and patience had their turn. This magpie's other members
+  own retries and patience had their turn. A Claude subscription's try
+  that was asked again as `claude -p` in the client's open stream, and
+  failed there too, is left out the same way (`askedInFull`, which is
+  either of the two; `askedTwiceHeader` never leaves this magpie). This
+  magpie's other members
   are still asked, and a remote that can't be reached, or refuses before
   routing, can still be asked again unless it sends `X-Should-Retry: false`.
   A remote key at its session cap (#10166) refuses a new conversation this
