@@ -1040,6 +1040,12 @@ type Provider struct {
 	// it serves only through the routing groups it is in, and by its
 	// "provider/model" ids.
 	Unlisted bool `json:"unlisted,omitempty"`
+	// HideGrouped is the choice between that and every model listed: a model
+	// leaves an agent's list only while a routing group in that same list
+	// goes to it, and comes back when none does (T_t__biu on X: A and B in
+	// groups over several providers, C, which one provider has, still
+	// picked by itself). See grouped.go. Unlisted wins over it.
+	HideGrouped bool `json:"hideGrouped,omitempty"`
 	// HiddenDrawers are the provider's image models the user unticked in
 	// its editor (321sssrt on X: an OpenAI key lists a dozen): left out of
 	// every list one is picked from (Settings › Models › Images, another magpie's
@@ -1645,7 +1651,7 @@ func withPicks(a, pk Provider) Provider {
 func accountSettings(a, pk Provider) Provider {
 	a.DisplayName = pk.DisplayName
 	a.PickedFrom, a.Delisted, a.DelistedAt, a.ByHand = pk.PickedFrom, pk.Delisted, pk.DelistedAt, pk.ByHand
-	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
+	a.Models, a.Unlisted, a.HideGrouped, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.HideGrouped, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
 	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
 	a.PiAutoSwitch, a.PiPool = pk.PiAutoSwitch, slices.Clone(pk.PiPool)
@@ -2381,7 +2387,8 @@ func AddCopy(p Provider, from string) (string, error) {
 	// "Only through routing groups" (Unlisted) is not from's: the copy is
 	// in none of the user's routing groups, so kept for them no agent's
 	// list had it (Sec_211 on X: "0-onaiproxy 副本" was missing
-	// from Codex's list with its original). Its own editor ticks it again.
+	// from Codex's list with its original). Nor is HideGrouped, so a copy
+	// starts with every model listed. Its own editor sets it again.
 	if p.HiddenDrawers == nil {
 		p.HiddenDrawers = slices.Clone(src.HiddenDrawers)
 	}

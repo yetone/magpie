@@ -216,12 +216,15 @@ func (m model) updateProviders(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.openAsk(quotaGroupAsk(quotaGroupEditor{providerID: p.ID, step: quotaGroupNameStep}))
 		return m, nil
 	case "u":
-		on := !p.Unlisted
+		// listed, then all but those in a group, then groups only
+		only, hide := p.HideGrouped && !p.Unlisted, !p.HideGrouped && !p.Unlisted
 		what := tr("its models are listed")
-		if on {
+		if only {
 			what = tr("serves only through routing groups")
+		} else if hide {
+			what = tr("lists its models but for those a listed routing group has")
 		}
-		return m, saveProvider(p.ID, func(p *provider.Provider) { p.Unlisted = on }, p.Name+" "+what)
+		return m, saveProvider(p.ID, func(p *provider.Provider) { p.Unlisted, p.HideGrouped = only, hide }, p.Name+" "+what)
 	case "l":
 		m.openLimitRests(p)
 	case "o":
@@ -1183,6 +1186,8 @@ func (m model) viewProviders() string {
 		}
 		if p.Unlisted {
 			notes = append(notes, tr("groups only"))
+		} else if p.HideGrouped {
+			notes = append(notes, tr("grouped ones hidden"))
 		}
 		if v := p.LimitRests(); v != provider.LimitRestBoth {
 			notes = append(notes, trf("rests: %s", limitRestName(v)))

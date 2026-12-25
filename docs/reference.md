@@ -404,6 +404,7 @@ magpie provider rm deepseek
 magpie provider budget deepseek day 5    # past $5 a day (week, month; ¥140 in yuan; off) routing passes it over
 magpie provider budget deepseek day 100m tokens  # past 100M tokens a day, from any agent or key (--cache-reads; tokens off)
 magpie provider agents claude claude    # only these agents may use it (claude,codex; all: every agent)
+magpie provider listed deepseek ungrouped  # agents list its models but for those in a routing group (yes: all; no: none, only its groups)
 magpie models                           # the catalog agents see
 magpie models infinitary                # what one agent is shown, and the address magpie writes it
 magpie claude deepseek/deepseek-chat    # use it
@@ -2624,8 +2625,21 @@ Gateway page's key picker offers each one.
 They are still served: the group routes over them, and a request naming one
 as `provider/model` is answered. A group in it keeps its own setting, and a
 group switched off keeps nothing out. `listed=yes` lists them again. To keep
-a whole provider for groups, use its **Only through routing groups** switch
-instead.
+a whole provider for groups, set its **In agents' lists** (under its models)
+to **Only through routing groups** instead.
+
+**In agents' lists** has a third choice, **Hide those in a routing group**
+(`magpie provider listed <id> ungrouped`; `u` on the provider in the TUI):
+the provider's models in a routing group are listed only as that group, and
+the rest stay listed by themselves. So with A and B on two providers, each
+listed as the group magpie found of it (`auto/A`, `auto/B`), and C on one,
+an agent's list has `auto/A`, `auto/B` and `one/C`; C leaves the list once
+it is put in a group, and is back once it is taken out. A model leaves a
+list only for a group in that same list: one whose only group is switched
+off, or hidden from that agent, stays, and so does a member of a manual
+group that isn't the one it uses. A gateway key that may use none of its
+groups is listed the model itself. Only lists change: a request naming the
+model as `provider/model` is answered as before.
 
 A group can also be of decision models alone (Jev and the like: TypeSafe's,
 Bailian's `decision-model`, a plugin's marked models) — never mixed

@@ -773,7 +773,12 @@ type providerJSON struct {
 	// said there, and a chip's right-click starts from it (iceloon on X)
 	MediaKinds map[string]string `json:"mediaKinds,omitempty"`
 	Unlisted   bool              `json:"unlisted"` // its models serve only through routing groups
-	NoModels   bool              `json:"noModels"` // Select none: none of its models served (#1818)
+	// HideGrouped: one in a routing group is listed only through it
+	// (provider.Provider.HideGrouped), LeftTo those now, by model id, with
+	// the groups' names
+	HideGrouped bool            `json:"hideGrouped,omitempty"`
+	LeftTo      byKey[[]string] `json:"leftTo,omitempty"`
+	NoModels    bool            `json:"noModels"` // Select none: none of its models served (#1818)
 	// PicksAway are the picks it serves none without, its list having left
 	// them out for now (provider.PicksAway): the row and the editor say so
 	PicksAway []string `json:"picksAway,omitempty"`
@@ -1499,8 +1504,19 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 // ~1,360 allocations.
 type infoSets struct {
 	exposed, newest, seen map[string]bool
+	// left is provider.LeftToGroups, read by leftToGroups
+	left func() map[string][]string
 	// rows is where a poll's model rows are made, when it has one
 	rows *modelRows
+}
+
+// leftToGroups is provider.LeftToGroups for no agent in particular, read
+// once for the providers that share s.
+func (s *infoSets) leftToGroups() map[string][]string {
+	if s.left == nil {
+		s.left = sync.OnceValue(func() map[string][]string { return provider.LeftToGroups("") })
+	}
+	return s.left()
 }
 
 // modelRows is a Providers poll's model rows, made in what the poll
@@ -1568,7 +1584,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		Catalog: p.Catalog, Website: p.Website, KeysURL: p.KeysURL,
 		Proxy: p.Proxy, AccountProxies: p.AccountProxies, AccountModels: p.AccountModels, AccountAdded: p.AccountAdded, AccountCaps: accountCaps, AccountWindowCaps: windowCaps, AccountWindowAmounts: p.AccountWindowAmounts, AccountWindowPaces: p.AccountWindowPaces, AccountNames: p.AccountNames, Headers: p.Headers, ExtraBody: p.ExtraBody, ReplyHeaders: p.ReplyHeaders, PassHeaders: p.PassHeaders, Searches: p.Searches, Cline: p.ClinePinnable(), PinUpstream: p.PinUpstream, Unredacted: p.Unredacted, ReplayReasoning: p.ReplayReasoning, CountFree: p.CountFree, Billing: p.Billing, BillingKind: p.BillingKind(), InsecureTLS: p.InsecureTLS, TakesInsecureTLS: p.TakesInsecureTLS(), HTTP1: p.HTTP1, TakesHTTP1: p.TakesHTTP1(), ClientCert: tilde(p.ClientCert), ClientKey: tilde(p.ClientKey), ServerCA: tilde(p.ServerCA), TakesClientCert: p.TakesClientCert(), ServerPin: p.ServerPin, TakesServerPin: p.TakesServerPin(), Resolve: p.Resolve, TakesResolve: p.TakesResolve(), Addresses: p.Addresses, TakesAddresses: p.TakesAddresses(), Socket: p.Socket, TakesSocket: p.TakesSocket(), SocketDefault: p.SocketByDefault(), SocketFallback: socketFallbackFor(p), LimitRestOff: p.LimitRestOff, RateRestOff: p.RateRestOff, TakesLimitRestOff: p.TakesLimitRestOff(), LimitRestCap: p.LimitRestCap, RetryInPlaceOff: p.RetryInPlaceOff, RetryCount: p.RetryCount, RetryCodes: p.RetryCodes, PassCodes: p.PassCodes, UpstreamProviders: p.UpstreamProviders, ImageFilesOff: p.ImageFilesOff, TakesImageFiles: p.TakesImageFiles(), NativeFetch: p.NativeFetch, TakesNativeFetch: p.TakesNativeFetch(), Flex: p.Flex, TakesFlex: p.TakesFlex(), TakesCheckin: provider.RelayCheckinTakes(p), NativeCompaction: p.NativeCompaction, CarriesCompaction: p.CarriesCompaction(), PassUserAgent: !p.MagpieUserAgent, OwnClient: p.OwnClient(), PassErrors: p.PassErrors, TakesPassErrors: p.TakesPassErrors(), StreamOff: p.StreamOff, StreamOnly: p.StreamOnly, AuthHeader: p.AuthHeader, BothAuth: p.BothAuth(), BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod, BalanceEvery: p.BalanceEvery, QuotaGroups: p.QuotaGroups, NoBalanceProbe: p.NoBalanceProbe, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI, ListOff: p.ListsOff(), TakesListOff: p.Account == nil && !p.IsPlugin() && !p.DecideOnly(), TakesModelHeaders: p.Account == nil, PicksUpstream: p.PicksUpstream(), DecideAPIKind: p.DecideAPIKind(),
 		Ready: p.Ready(), Chosen: p.PicksOf(avail), Agents: make([]providerAgent, 0, len(agents)),
-		Fallback: p.Fallback, Routing: p.Routing, Sink: p.Sink, UseFirst: p.UseFirst, NoStandIn: p.NoStandIn, Affinity: p.Affinity, KeepLogin: p.KeepLogin, KeepLoginAs: p.KeepLoginAs, SwitchOnly: p.SwitchOnly, Isolated: p.Isolated, RestartApp: p.RestartApp, AutoSwitch: p.AutoSwitchOn(), PiAutoSwitch: p.PiAutoSwitch, PiPool: p.PiPool, CodexContinue: p.CodexContinue, Self: p.SelfAnswered(), KeepSelf: p.KeepSelf, ThisDevice: p.OnThisDevice(), CapStop: p.CapStop, CapCareful: p.CapCareful, Unlisted: p.Unlisted, NoModels: p.ServesNone(), PicksAway: p.PicksAway(), BestInFamily: p.BestInFamily && !p.Picking() && !p.NoModels, FreeOnly: p.FreeOnly && !p.Picking() && !p.NoModels, Off: p.Off, OffUntil: p.OffUntilAt(), Contexts: p.Contexts,
+		Fallback: p.Fallback, Routing: p.Routing, Sink: p.Sink, UseFirst: p.UseFirst, NoStandIn: p.NoStandIn, Affinity: p.Affinity, KeepLogin: p.KeepLogin, KeepLoginAs: p.KeepLoginAs, SwitchOnly: p.SwitchOnly, Isolated: p.Isolated, RestartApp: p.RestartApp, AutoSwitch: p.AutoSwitchOn(), PiAutoSwitch: p.PiAutoSwitch, PiPool: p.PiPool, CodexContinue: p.CodexContinue, Self: p.SelfAnswered(), KeepSelf: p.KeepSelf, ThisDevice: p.OnThisDevice(), CapStop: p.CapStop, CapCareful: p.CapCareful, Unlisted: p.Unlisted, HideGrouped: p.HideGrouped, NoModels: p.ServesNone(), PicksAway: p.PicksAway(), BestInFamily: p.BestInFamily && !p.Picking() && !p.NoModels, FreeOnly: p.FreeOnly && !p.Picking() && !p.NoModels, Off: p.Off, OffUntil: p.OffUntilAt(), Contexts: p.Contexts,
 		MaxConcurrency: p.MaxConcurrency, PluginConcurrency: p.PluginConcurrency(), MaxAccounts: p.MaxAccounts, PluginAccounts: p.PluginAtOnce(), PriceRate: p.PriceRate, KeyPriceRates: p.KeyPriceRates, TopUpRate: p.TopUpRate, RateReadHours: p.RateReadHours, KeyGroupRates: keyGroupRatesOf(p), KeyRateFactors: p.KeyRateFactors, EndpointPriceRates: p.EndpointPriceRates, RateEndpoints: rateEndpointsOf(p), AgentAccounts: p.AgentAccounts,
 		RateWindows: p.RateWindows, RateNow: rateNowOf(p, time.Now()),
 		AccountConcurrency: p.AccountConcurrency, AccountWeights: p.AccountWeightsShown(), QueueLimit: p.QueueLimit, QueueWait: p.QueueWait, NoQueue: p.NoQueue, FirstToken: p.FirstToken, MaxRPM: p.MaxRPM, MaxSessions: p.MaxSessions, MaxImages: p.MaxImages, ImageSide: p.ImageSide,
@@ -1792,6 +1808,16 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 				out.KeptBy = map[string][]string{}
 			}
 			out.KeptBy[m] = gs
+		}
+	}
+	if p.HideGrouped && !p.Unlisted {
+		for id, gs := range sets.leftToGroups() {
+			if m, ok := strings.CutPrefix(id, p.ID+"/"); ok {
+				if out.LeftTo == nil {
+					out.LeftTo = map[string][]string{}
+				}
+				out.LeftTo[m] = gs
+			}
 		}
 	}
 	if a := p.Account; a != nil {
@@ -3417,12 +3443,12 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				pr.Decisions = in.Decisions
 				// and what its editor sets beside them: how requests spread
 				// over its keys, how long a conversation stays, the one
-				// rate limited to the back, Unlisted and each key's proxy.
+				// rate limited to the back, which models are listed and each key's proxy.
 				// A decision-only preset (TypeSafe Jev) has no chat URL, so
 				// every save of its editor came here, and In order went
 				// back to Smart (fflake33 on Discord)
 				pr.Routing, pr.Affinity, pr.Sink = in.Routing, in.Affinity, in.Sink
-				pr.Unlisted = in.Unlisted
+				pr.Unlisted, pr.HideGrouped = in.Unlisted, in.HideGrouped
 				// the models unticked in its editor; a body that leaves a
 				// kind out (its editor drew without modelorder.js, whose
 				// mediaHidden sends them) keeps it, and [] clears it

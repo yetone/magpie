@@ -108,7 +108,7 @@ func codexSignedInSandbox(t *testing.T) []string {
 	return ids
 }
 
-// The codex provider "Only through routing groups" (只通过路由分组使用), or a
+// The codex provider "Only through routing groups" (只通过路由组使用), or a
 // group that lists itself alone, keeps the ChatGPT account's models out of
 // other agents' lists but in Codex's own (士奇 on Discord, 10-28: "开启路由组以后，agent 设置页面，模型列表里就是丢失 codex 供应商和对应模型，在下拉
 // 选项中虽然能显示 codex 模型但是实际codex 应用中是没有的"). Codex's list

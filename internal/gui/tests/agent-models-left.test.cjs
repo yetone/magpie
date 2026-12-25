@@ -29,6 +29,8 @@ function fixture(lang) {
     { id: "0-onaiproxy", name: "0-onaiproxy", models: ms, unlisted: true, via: ["Onai", ...ms] },
     { id: "lone", name: "Lone", models: ["lone-1"], unlisted: true, via: [] },
     { id: "kept", name: "Kept", models: ["kept-a", "kept-b"], by: ["S2"], via: ["S2"] },
+    // #2105: it hides those in a routing group, and all of its are in one
+    { id: "grp", name: "Grp", models: ["a", "b"], grouped: true, by: ["Pair", "a"] },
     { id: "off", name: "Relay A", models: [], reason: "off" },
     { id: "usage", name: "Relay B", models: [], reason: "usage" },
   ];
@@ -105,9 +107,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // every one after the providers, with why, in the reader's language
         await secs.first().waitFor();
-        assert.deepEqual(await secs.evaluateAll((es) => es.map((e) => e.dataset.id)), ["0-onaiproxy", "lone", "kept", "off", "usage"]);
+        assert.deepEqual(await secs.evaluateAll((es) => es.map((e) => e.dataset.id)), ["0-onaiproxy", "lone", "kept", "grp", "off", "usage"]);
         assert.equal(await box.locator(".am-disabled").textContent(), await tr("Model exclusion rules in Settings › Models: {n}", { n: 2 }));
-        for (const [i, reason] of [[3, "Switched off"], [4, "Usage only"]]) {
+        for (const [i, reason] of [[4, "Switched off"], [5, "Usage only"]]) {
           assert.equal(await secs.nth(i).locator(".am-lo-d > span").textContent(), await tr(reason));
           assert.equal(await secs.nth(i).locator(".am-gh .c").count(), 0, "no guessed model count");
           assert.equal(await secs.nth(i).locator(".am-lo-d button").count(), 1);
@@ -122,6 +124,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // its own setting is one click from its editor; a group's isn't the provider's
         assert.equal(await onai.locator(".am-lo-d button").textContent(), await tr("Open {name} in Providers", { name: "0-onaiproxy" }));
         assert.equal(await kept.locator(".am-lo-d button").count(), 0);
+        assert.equal(await secs.nth(3).locator(".am-lo-d > span").textContent(), await tr("All its models are in routing groups: {agent} reaches them by picking {groups}.", { agent: "ZCode", groups: "Pair, a" }));
+        assert.equal(await secs.nth(3).locator(".am-lo-d button").textContent(), await tr("Open {name} in Providers", { name: "Grp" }));
         // nothing to tick: no checkbox in them
         assert.equal(await secs.locator('[role="checkbox"]').count(), 0);
         // the note wraps inside the list, never wider than it
@@ -133,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await box.locator(".am-rail").count(), railed ? 1 : 0);
         if (railed) {
           const lo = box.locator(".am-rail .am-rr.am-lo .am-ri");
-          assert.deepEqual(await lo.locator(".rn").allTextContents(), ["0-onaiproxy", "Lone", "Kept", "Relay A", "Relay B"]);
+          assert.deepEqual(await lo.locator(".rn").allTextContents(), ["0-onaiproxy", "Lone", "Kept", "Grp", "Relay A", "Relay B"]);
           assert.match(await lo.first().getAttribute("title"), /^0-onaiproxy\n/);
           await lo.nth(1).click();
           await page.waitForFunction(() => [...document.querySelectorAll(".am-pop:not(.leaving) .am-list section")].map((s) => s.dataset.id).join() === "lone");
@@ -152,7 +156,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await q.fill("Relay B");
         assert.deepEqual(await secs.locator(".gn").allTextContents(), ["Relay B"]);
         await q.fill("");
-        await page.waitForFunction(() => document.querySelectorAll(".am-pop:not(.leaving) .am-list section.am-lo").length === 5);
+        await page.waitForFunction(() => document.querySelectorAll(".am-pop:not(.leaving) .am-list section.am-lo").length === 6);
 
         if (process.env.ARTIFACT_DIR) await box.locator(".am-list").evaluate((l) => { l.scrollTop = l.scrollHeight; });
         if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${where}-agent-models-left-list.png`) });

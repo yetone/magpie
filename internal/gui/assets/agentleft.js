@@ -12,6 +12,7 @@ const amLeftSay = (l, agent) => {
   if (l.reason === "off") return t("Switched off");
   if (l.reason === "usage") return t("Usage only");
   if (l.reason === "kept") return t("Kept to other agents");
+  if (l.grouped) return t("All its models are in routing groups: {agent} reaches them by picking {groups}.", { agent, groups: amLeftNames(l.by) });
   if (!l.unlisted) return t("Listed only as {groups}: that routing group keeps its members out of agents' lists.", { groups: amLeftNames(l.by) });
   return l.via.length ? t("Only through routing groups: {agent} reaches its models by picking {groups}.", { agent, groups: amLeftNames(l.via) })
     : t("Only through routing groups, and no group has its models, so no agent can use them.");
@@ -40,8 +41,8 @@ window.amLeft = (left, agent, to, disabledRules) => ({
     }
   },
   // a section each after the providers, for All, its own row, or a search
-  // that finds its name or a model's: why, and, for its own "Only through
-  // routing groups", switched off, or Usage only, its editor
+  // that finds its name or a model's: why, and, for its own choice of
+  // which are listed, switched off, or Usage only, its editor
   list(list, pick, words) {
     if (disabledRules && !pick && !words) {
       list.prepend(el("div", "am-disabled", t("Model exclusion rules in Settings › Models: {n}", { n: disabledRules })));
@@ -55,7 +56,7 @@ window.amLeft = (left, agent, to, disabledRules) => ({
       if (!l.reason) gh.append(el("span", "c", t(l.models.length === 1 ? "{n} model" : "{n} models", { n: l.models.length })));
       const d = el("div", "am-lo-d");
       d.append(el("span", "", amLeftSay(l, agent)));
-      if (l.unlisted || l.reason) {
+      if (l.unlisted || l.grouped || l.reason) {
         const go = el("button", "text action", t("Open {name} in Providers", { name: l.name }));
         go.type = "button";
         go.onclick = () => {

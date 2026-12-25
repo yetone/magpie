@@ -5,7 +5,7 @@
 // such a model, says why it isn't offered: in a group, that group is, and
 // "Pick Mine" picks it; in none, nothing can use it, and "Make a routing
 // group of it" opens the Routing page on a new group of it, saved as one.
-// The provider's editor names its models in no group under the tick, each
+// The provider's editor names its models in no group under the choice, each
 // a click from a group of its own; the tray panel opens the window on the
 // new group. Nothing scrolls the page; no left-border accent. In English
 // and Chinese, Chromium and WebKit.
@@ -33,14 +33,14 @@ const hunyuan = {
 
 const words = {
   en: {
-    none: "Hunyuan is used only through routing groups, and hy4 is in none, so no agent can use it. Make a group of it, or untick “Only through routing groups” in Hunyuan's models.",
+    none: "Hunyuan is used only through routing groups, and hy4 is in none, so no agent can use it. Make a group of it, or change “Only through routing groups” in Hunyuan's models.",
     via: "Hunyuan is used only through routing groups: agents reach hy3 by picking Mine.",
     make: "Make a routing group of it", pick: "Pick Mine", save: "Add",
     lost: "In no routing group, so no agent can use them now: hy4.", makeOf: "Make a routing group of hy4",
   },
   zh: {
-    none: "Hunyuan 设为只通过路由分组使用，而 hy4 不在任何分组中，没有 Agent 能用它。可为它建分组，或在 Hunyuan 的模型中取消勾选「只通过路由分组使用」。",
-    via: "Hunyuan 设为只通过路由分组使用：选 Mine 即可用到 hy3。",
+    none: "Hunyuan 设为只通过路由组使用，而 hy4 不在任何路由组中，因此 Agent 无法使用。可为它建路由组，或在 Hunyuan 的模型中改掉「只通过路由组使用」。",
+    via: "Hunyuan 设为只通过路由组使用：选 Mine 使用 hy3。",
     make: "用它建路由分组", pick: "选 Mine", save: "添加",
     lost: "不在任何路由分组中，暂无 Agent 能用：hy4。", makeOf: "用 hy4 建路由分组",
   },
@@ -137,17 +137,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(saved.fast, [], "a model shortcut starts at standard speed");
       assert.equal(saved.id, "hy4");
 
-      // the provider's editor names the model in no group under the tick
+      // the provider's editor names the model in no group under the choice
       page = await open("http://magpie.test/?view=providers", posts);
       await page.locator(".row.provider", { hasText: "Hunyuan" }).click();
       const lost = page.locator(".editor .model-hint.warn");
       await lost.waitFor();
       assert((await lost.textContent()).startsWith(w.lost), await lost.textContent());
       assert.equal(await lost.getByRole("button").count(), 1);
-      // unticked, nothing is lost
-      await page.locator(".editor label", { hasText: lang === "zh" ? "只通过路由分组使用" : "Only through routing groups" }).locator("input").uncheck();
+      // all of them listed, nothing is lost
+      const listAs = async (en, zh) => {
+        const lp = page.locator(".editor .lists-as .sess-pick");
+        // Playwright's own scroll to it ends first: a scroll closes the menu
+        await lp.scrollIntoViewIfNeeded();
+        await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await lp.click();
+        await page.locator(".proto-menu:not(.leaving) .pm-item", { hasText: lang === "zh" ? zh : en }).click();
+      };
+      await listAs("All models", "全部模型");
       assert(await lost.isHidden(), "said only while kept for groups");
-      await page.locator(".editor label", { hasText: lang === "zh" ? "只通过路由分组使用" : "Only through routing groups" }).locator("input").check();
+      await listAs("Only through routing groups", "只通过路由组使用");
       await lost.getByRole("button", { name: w.makeOf }).click();
       const ed2 = page.locator("#view-groups:not([hidden]) .rt-gedit");
       await ed2.waitFor();
@@ -172,7 +180,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "In no routing group, so no agent can use them now: {models}.", "Once saved, make a group of them in Routing groups.",
         "Make a routing group of {model}", "Make a routing group of it", "Pick {group}",
         "{provider} is used only through routing groups: agents reach {model} by picking {group}.",
-        "{provider} is used only through routing groups, and {model} is in none, so no agent can use it. Make a group of it, or untick “Only through routing groups” in {provider}'s models.",
+        "{provider} is used only through routing groups, and {model} is in none, so no agent can use it. Make a group of it, or change “Only through routing groups” in {provider}'s models.",
       ]);
       assert.deepEqual(missing, [], "every string has its Chinese");
       assert.deepEqual(errors, []);

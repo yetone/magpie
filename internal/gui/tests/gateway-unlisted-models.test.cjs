@@ -4,7 +4,8 @@
 // model is kept out of standalone lists by a routing group listing alone
 // (Group.Unlists, p.keptBy). Those models are not exposed standalone by
 // /v1/models, so the Gateway page omits them while keeping the group and any
-// listed models.
+// listed models. A provider that hides the ones in a routing group (#2105,
+// p.leftTo) keeps the rest.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -23,9 +24,13 @@ const providers = {
       id: "hiddenprov", name: "HiddenProv", icon: "generic", agents: [], unlisted: true,
       models: ["u1"].map((id) => ({ id, name: id, on: true, efforts: [], images: false, context: 128000 })),
     },
+    {
+      id: "half", name: "Half", icon: "generic", agents: [], hideGrouped: true, leftTo: { h1: ["Solo"] },
+      models: ["h1", "h2"].map((id) => ({ id, name: id, on: true, efforts: [], images: false, context: 128000 })),
+    },
   ],
   gateway: {
-    running: true, window: true, mine: true, url: "http://127.0.0.1:3999", models: 2, calls: [],
+    running: true, window: true, mine: true, url: "http://127.0.0.1:3999", models: 3, calls: [],
     groups: [{ id: "group/solo", name: "Solo", icons: ["generic"], providers: ["Relay"], members: ["relay/m2", "relay/m3"] }],
   },
 };
@@ -67,8 +72,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#gwModels .row.model").first().waitFor();
 
       const ids = await page.locator("#gwModels .row.model .name").evaluateAll((els) => els.map((e) => e.textContent.trim()));
-      assert.deepEqual(ids, ["group/solo", "relay/m1"]);
-      assert.equal((await page.locator("#modelsCount").textContent()).trim(), "2");
+      assert.deepEqual(ids, ["group/solo", "relay/m1", "half/h2"]);
+      assert.equal((await page.locator("#modelsCount").textContent()).trim(), "3");
       assert.deepEqual(errors, []);
     });
   }

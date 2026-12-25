@@ -3150,15 +3150,24 @@ rule is saved as `time: {from, to, days}`. English and Chinese, Chromium and
 WebKit, with `/api/plugins` faked.
 
 `unlisted-models.test.cjs` checks a provider set to "Only through routing
-groups" (只通过路由分组使用; 悠悠哥 on Discord: hy4 vanished from the pickers).
+groups" (只通过路由组使用; 悠悠哥 on Discord: hy4 vanished from the pickers).
 The model picker's filter, finding such a model, says why it isn't offered:
 hy3, in the group Mine, is reached by picking Mine ("Pick Mine" sets it);
 hy4, in no group, can't be used, and "Make a routing group of it" opens the
 Routing groups page on a new group of it, added with `members: ["hunyuan/hy4"]`.
-The provider's editor names its models in no group under the tick (not once
-unticked), each a click from a group; `?view=groups&newgroup=` opens the
+The provider's editor names its models in no group under the menu (not once
+it is All models), each a click from a group; `?view=groups&newgroup=` opens the
 window on one, and the tray panel asks `window/main` for it. The page doesn't
 move, no left-border accent; English and Chinese, Chromium and WebKit.
+
+`lists-as-menu.test.cjs` picks each of the three ways a provider's models are
+in agents' lists (T_t__biu on X, #2105) from the menu in its editor: All
+models, Hide those in a routing group, Only through routing groups. Each is
+saved as picked and shown when the editor opens on it, for a preset and a
+provider of one's own; a model left to a group names it in its chip's tooltip
+and one in no group doesn't. The menu is the app's own, a pick doesn't move
+the page, and the row fits. Every language, 980 and 420 wide, Chromium and
+WebKit.
 
 `request-archive.test.cjs` turns the request archive on and off from its
 switch at the top right of the Usage page's request list (Jorben on Discord):

@@ -69,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return page;
         };
         let page = await open(relay);
-        const w = await page.evaluate(([keys, lang]) => Object.fromEntries(keys.map((k) => [k, lang === "en" ? k : I18N[lang][k]])), [[LINE, CHIP, PICKED, "Only through routing groups"], lang]);
+        const w = await page.evaluate(([keys, lang]) => Object.fromEntries(keys.map((k) => [k, lang === "en" ? k : I18N[lang][k]])), [[LINE, CHIP, PICKED, "Only through routing groups", "All models"], lang]);
         assert.deepEqual(Object.entries(w).filter(([, v]) => !v).map(([k]) => k), [], "every string has its words");
 
         const hid = page.locator(".editor .agent-hides");
@@ -85,15 +85,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // kept for routing groups: no agent lists them, so no agent's list
         // is named, and a picked chip says the groups use it
-        const tick = page.locator(".editor label", { hasText: w["Only through routing groups"] }).locator("input");
+        const listAs = async (k) => {
+          const lp = page.locator(".editor .lists-as .sess-pick");
+          // Playwright's own scroll to it ends first: a scroll closes the menu
+          await lp.scrollIntoViewIfNeeded();
+          await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await lp.click();
+          await page.locator(".proto-menu:not(.leaving) .pm-item", { has: page.locator(".pm-name").getByText(w[k], { exact: true }) }).click();
+        };
+        await page.locator(".editor .lists-as .sess-pick").scrollIntoViewIfNeeded();
         const y = await page.evaluate(() => document.scrollingElement.scrollTop);
-        await tick.check();
+        await listAs("Only through routing groups");
         assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), y, "a click never scrolls the page");
         assert.ok(await hid.isHidden(), "not said while no agent lists them");
         assert.ok((await chip("beta").getAttribute("title")).includes(w[PICKED]));
         assert.ok(!(await chip("beta").getAttribute("title")).includes(fill(w[CHIP], { agents: "Codex" })));
-        await tick.uncheck();
-        assert.ok(await hid.isVisible(), "said again when unticked");
+        await listAs("All models");
+        assert.ok(await hid.isVisible(), "said again when all are listed");
 
         // saved as kept for routing groups, it opens that way
         page = await open({ ...relay, unlisted: true });

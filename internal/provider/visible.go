@@ -190,7 +190,7 @@ func answeredEntry(agent, id string) (Entry, bool) {
 }
 
 // catalogEntry is the entry id of catalogOf(agent), found without a copy
-// of the catalog (catalogKeeping).
+// of the catalog.
 func catalogEntry(agent, id string) (Entry, bool) {
 	entries := providerEntries()
 	for _, e := range groupEntries(entries) {
@@ -198,22 +198,18 @@ func catalogEntry(agent, id string) (Entry, bool) {
 			return e, true
 		}
 	}
-	var keep func(Entry) bool
-	if strings.EqualFold(agent, "codex") {
-		keep = CodexOwn
-	}
-	var kept map[string][]string
-	for _, e := range entries {
-		if e.ID != id {
+	var l *listing
+	for i := range entries {
+		if entries[i].ID != id {
 			continue
 		}
-		if kept == nil {
-			// what the groups that list alone keep out, asked only once
-			// the model is found
-			kept = unlistedByGroups(entries)
+		if l == nil {
+			// what the lists leave out, asked only once the model is found
+			of := listingFor(agent, entries)
+			l = &of
 		}
-		if !e.Provider.Unlisted && len(kept[e.ID]) == 0 || keep != nil && keep(e) {
-			return e, true
+		if l.has(&entries[i]) {
+			return entries[i], true
 		}
 	}
 	return Entry{}, false

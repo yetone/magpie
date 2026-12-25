@@ -5229,13 +5229,17 @@ type Entry struct {
 }
 
 // Catalog lists the routing groups, then every exposed model of every ready
-// provider not kept unlisted. A provider switched off has none in it.
-func Catalog() []Entry { return catalogKeeping(nil) }
+// provider that agents are listed (listingFor), for no agent in particular.
+// A provider switched off has none in it.
+func Catalog() []Entry { return catalogOf("") }
 
-// catalogOf is the catalog agent's lists start from: Catalog, and for
+// catalogOf is the catalog agent's lists start from: Catalog, with the
+// models left to a routing group (Provider.HideGrouped) by the groups that
+// agent is listed, and for
 // Codex the ChatGPT accounts' own models as well when they are kept out
 // of the lists, the codex provider used only through routing groups
-// (Provider.Unlisted) or a group listing alone (Group.Unlists). Codex
+// (Provider.Unlisted), its models in a group left to it, or a group
+// listing alone (Group.Unlists). Codex
 // reaches those on its own sign-in, its app lists them from the ChatGPT
 // backend, and keeping them for routing groups is about magpie's offer to
 // the other agents and /v1/models: Codex's list kept no Codex section, so
@@ -5249,33 +5253,25 @@ func Catalog() []Entry { return catalogKeeping(nil) }
 // subscription models, as most are, listing the group alone changed nothing
 // an agent was listed (shaoyang. on Discord, 11-03).
 func catalogOf(agent string) []Entry {
-	if !strings.EqualFold(agent, "codex") {
-		return Catalog()
-	}
-	return catalogKeeping(CodexOwn)
-}
-
-// CatalogOf is the catalog agent's lists start from, before its
-// visibility and picks narrow it (CatalogFor): every model that agent may
-// be given by name.
-func CatalogOf(agent string) []Entry { return catalogOf(agent) }
-
-// catalogKeeping is Catalog with the unlisted models keep says, too.
-func catalogKeeping(keep func(Entry) bool) []Entry {
 	entries := providerEntries()
 	groups := groupEntries(entries) // held: copied into the caller's own
 	// made once with room for every entry: cloned at the groups' size and
 	// grown by append for the providers' models, it was 29 MB of what forty
 	// polls of the Providers page allocated with real accounts
 	out := append(make([]Entry, 0, len(groups)+len(entries)), groups...)
-	kept := unlistedByGroups(entries)
-	for _, e := range entries {
-		if !e.Provider.Unlisted && len(kept[e.ID]) == 0 || keep != nil && keep(e) {
-			out = append(out, e)
+	l := listingFor(agent, entries)
+	for i := range entries {
+		if l.has(&entries[i]) {
+			out = append(out, entries[i])
 		}
 	}
 	return out
 }
+
+// CatalogOf is the catalog agent's lists start from, before its
+// visibility and picks narrow it (CatalogFor): every model that agent may
+// be given by name.
+func CatalogOf(agent string) []Entry { return catalogOf(agent) }
 
 // CatalogGroups is Catalog's routing groups, the caller's own, and how
 // many entries Catalog has, without copying the providers' models: the
@@ -5285,9 +5281,9 @@ func CatalogGroups() ([]Entry, int) {
 	entries := providerEntries()
 	groups := slices.Clone(groupEntries(entries))
 	n := len(groups)
-	kept := unlistedByGroups(entries)
-	for _, e := range entries {
-		if !e.Provider.Unlisted && len(kept[e.ID]) == 0 {
+	l := listingFor("", entries)
+	for i := range entries {
+		if l.has(&entries[i]) {
 			n++
 		}
 	}
@@ -5353,35 +5349,49 @@ func groupsKeeping(entries []Entry) map[string][]Group {
 }
 
 // GroupStandIn is a model a routing group listing alone (Group.Unlists)
-// keeps out of the lists, with the catalog ids ("group/<id>") of the
+// keeps out of the lists, or its provider leaves to the groups that have
+// it (Provider.HideGrouped), with the catalog ids ("group/<id>") of the
 // groups that stand in for it there.
 type GroupStandIn struct {
 	Entry  Entry
 	Groups []string
 }
 
-// GroupStandIns are the models groups listing alone keep out of the
-// lists, in the catalog's order: a caller the groups are not given (a
+// GroupStandIns are the models groups listing alone keep out of agent's
+// lists, and those left to the groups in its list (Provider.HideGrouped),
+// in the catalog's order: a caller the groups are not given (a
 // gateway key that doesn't name them) is listed these in their place,
 // those it may use, as no group stands in for them for it (luckymanjc on
 // Discord: a key held to every Codex model was listed only the one no
 // group of his listed alone). A provider kept for routing groups alone
 // (Provider.Unlisted) is not among them: the user kept all of it out.
-func GroupStandIns() []GroupStandIn {
+func GroupStandIns(agent string) []GroupStandIn {
 	entries := providerEntries()
-	by := groupsKeeping(entries)
-	if len(by) == 0 {
+	by, l := groupsKeeping(entries), listingFor(agent, entries)
+	if len(by) == 0 && len(l.grouped) == 0 {
 		return nil
 	}
+	names, narrowed := VisibleTo(agent)
 	var out []GroupStandIn
 	for _, e := range entries {
-		gs := by[e.ID]
-		if len(gs) == 0 || e.Provider.Unlisted {
+		if e.Provider.Unlisted {
 			continue
 		}
-		ids := make([]string, len(gs))
-		for i, g := range gs {
-			ids[i] = GroupPrefix + g.ID
+		ids := make([]string, 0, 2)
+		for _, g := range by[e.ID] {
+			ids = append(ids, GroupPrefix+g.ID)
+		}
+		// left to a group by its provider, unless agent isn't shown the
+		// model anyway
+		if len(ids) > 0 || !narrowed || Shows(names, e) {
+			for _, g := range l.groupsOf(e.ID) {
+				if id := GroupPrefix + g.Group; !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+		if len(ids) == 0 {
+			continue
 		}
 		out = append(out, GroupStandIn{Entry: e, Groups: ids})
 	}
@@ -5423,15 +5433,21 @@ func Served() []Entry {
 }
 
 // Unlisted are the models Served has and agents aren't offered: those of
-// the providers kept for routing groups (Provider.Unlisted), and those a
-// group keeps out of the lists (Group.Unlists).
-func Unlisted() []Entry {
+// the providers kept for routing groups (Provider.Unlisted), those a
+// group keeps out of the lists (Group.Unlists), and those their provider
+// leaves to a group that has them (Provider.HideGrouped).
+func Unlisted() []Entry { return UnlistedFor("") }
+
+// UnlistedFor is Unlisted for agent's list, whose groups decide which
+// models are left to them. Codex's own models are among them, though its
+// list keeps those (catalogOf).
+func UnlistedFor(agent string) []Entry {
 	var out []Entry
 	entries := providerEntries()
-	kept := unlistedByGroups(entries)
-	for _, e := range entries {
-		if e.Provider.Unlisted || len(kept[e.ID]) > 0 {
-			out = append(out, e)
+	l := listingFor(agent, entries)
+	for i := range entries {
+		if l.leaves(&entries[i]) {
+			out = append(out, entries[i])
 		}
 	}
 	return out

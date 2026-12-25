@@ -3,8 +3,12 @@
 // app.js imports this the first time a model picker is filtered (its
 // keptNotes), so it weighs nothing on the core.
 
-// keptNote: a model of a provider set to "Only through routing groups",
-// found by the picker's filter. It isn't offered: in a group, that group
+// keptVia: the groups this picker offers that have m
+const keptVia = (m) => m.groups.map((g) => pick.options.find((o) => o.ref === g && o.group === ROUTING_GROUPS)).filter(Boolean);
+
+// keptNote: a model of a provider set to "Only through routing groups", or
+// one in a group of a provider that hides those (m.grouped), found by the
+// picker's filter. It isn't offered: in a group, that group
 // is, picked here at a click; in none, nothing uses it, and a click makes
 // a group of it.
 function keptNote(m) {
@@ -13,14 +17,14 @@ function keptNote(m) {
   const words = el("span", "kept-words");
   const model = m.name || m.id;
   words.append(el("b", "", model));
-  const via = m.groups.map((g) => pick.options.find((o) => o.ref === g && o.group === ROUTING_GROUPS)).filter(Boolean);
+  const via = keptVia(m);
   const act = el("button", "text action");
   if (via.length) {
-    words.append(el("span", "", t("{provider} is used only through routing groups: agents reach {model} by picking {group}.", { provider: m.provider, model, group: via.map((o) => o.label || o.value).join(", ") })));
+    words.append(el("span", "", t(m.grouped ? "{provider} lists {model} only through its routing groups: agents reach it by picking {group}." : "{provider} is used only through routing groups: agents reach {model} by picking {group}.", { provider: m.provider, model, group: via.map((o) => o.label || o.value).join(", ") })));
     act.textContent = t("Pick {group}", { group: via[0].label || via[0].value });
     act.onclick = (ev) => { ev.stopPropagation(); commit(via[0].value); };
   } else {
-    words.append(el("span", "", t("{provider} is used only through routing groups, and {model} is in none, so no agent can use it. Make a group of it, or untick “Only through routing groups” in {provider}'s models.", { provider: m.provider, model })));
+    words.append(el("span", "", t("{provider} is used only through routing groups, and {model} is in none, so no agent can use it. Make a group of it, or change “Only through routing groups” in {provider}'s models.", { provider: m.provider, model })));
     act.textContent = t("Make a routing group of it");
     act.dataset.feature = "routing groups";
     act.onclick = (ev) => {
@@ -63,7 +67,7 @@ function keptAgentNote(k) {
 window.pickNotes = (q) => {
   // each of q's words, as the picker finds a model (#9274)
   const has = (...s) => hasWords(s.join(" "), q);
-  const notes = (state?.unlisted || []).filter((m) => has(m.id, m.name)).slice(0, 3).map(keptNote);
+  const notes = (state?.unlisted || []).filter((m) => has(m.id, m.name) && (!m.grouped || keptVia(m).length)).slice(0, 3).map(keptNote);
   const own = [pick?.agent?.id, pick?.agent?.name];
   const seen = new Set();
   for (const k of state?.keptToAgent || []) {

@@ -1,9 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // hayden4608 on Discord: with a provider's "Only through routing groups"
-// switched off, its models were still missing from the Agents page, while
+// not chosen, its models were still missing from the Agents page, while
 // the editor said agents see them. A routing group whose Model lists is
 // "The group alone" keeps its members out of every agent's list, this
-// switch off or on, so the editor names that group under the models and on
+// choice made or not, so the editor names that group under the models and on
 // each chip, and says where to change it.
 // Chromium and WebKit, wide and narrow, in every language.
 const assert = require("node:assert/strict");
@@ -68,7 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return page;
         };
         let page = await open(relay);
-        const w = await page.evaluate(([keys, lang]) => Object.fromEntries(keys.map((k) => [k, lang === "en" ? k : I18N[lang][k]])), [[LINE, CHIP, "Only through routing groups"], lang]);
+        const w = await page.evaluate(([keys, lang]) => Object.fromEntries(keys.map((k) => [k, lang === "en" ? k : I18N[lang][k]])), [[LINE, CHIP, "Only through routing groups", "All models"], lang]);
         assert.deepEqual(Object.entries(w).filter(([, v]) => !v).map(([k]) => k), [], "every string has its words");
 
         const hid = page.locator(".editor .agent-hides");
@@ -86,12 +86,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(parseFloat(await hid.evaluate((e) => getComputedStyle(e).borderLeftWidth)), 0, "no left-border accent");
 
         // kept for routing groups: no agent lists them anyway
-        const tick = page.locator(".editor label", { hasText: w["Only through routing groups"] }).locator("input");
-        await tick.check();
+        const listAs = async (k) => {
+          const lp = page.locator(".editor .lists-as .sess-pick");
+          // Playwright's own scroll to it ends first: a scroll closes the menu
+          await lp.scrollIntoViewIfNeeded();
+          await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await lp.click();
+          await page.locator(".proto-menu:not(.leaving) .pm-item", { has: page.locator(".pm-name").getByText(w[k], { exact: true }) }).click();
+        };
+        await listAs("Only through routing groups");
         assert.ok(await hid.isHidden(), "not said while no agent lists them");
         assert.ok(!(await chip("beta").getAttribute("title")).includes(fill(w[CHIP], { groups: "Alone" })));
-        await tick.uncheck();
-        assert.ok(await hid.isVisible(), "said again when unticked");
+        await listAs("All models");
+        assert.ok(await hid.isVisible(), "said again when all are listed");
 
         // no group keeps them out: nothing said
         page = await open({ ...relay, keptBy: undefined });

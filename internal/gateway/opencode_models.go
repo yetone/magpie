@@ -59,7 +59,7 @@ func openCodeModels(w http.ResponseWriter, r *http.Request, two bool) {
 	}
 	shown, _ := provider.CatalogFor(agent)
 	may := map[string][]string{} // each model the key may use, and its levels
-	for _, e := range keyListed(r, shown, provider.ModelOff(agent)) {
+	for _, e := range keyListed(r, agent, shown, provider.ModelOff(agent)) {
 		may[e.ID] = e.Efforts
 	}
 	held := !access.Caller(r.Context()).Efforts.Open()

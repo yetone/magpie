@@ -23,7 +23,7 @@ import (
 var settingFields = []string{
 	// models
 	"ListOff", "Models", "Match", "NoModels", "BestInFamily", "FreeOnly", "PickedFrom", "Delisted", "DelistedAt", "ByHand",
-	"RefreshEvery", "AutoInclude", "Unlisted", "HiddenDrawers", "HiddenVideomakers", "HiddenAPIModels", "DecisionIDs", "Contexts", "Family",
+	"RefreshEvery", "AutoInclude", "Unlisted", "HideGrouped", "HiddenDrawers", "HiddenVideomakers", "HiddenAPIModels", "DecisionIDs", "Contexts", "Family",
 	"AccountModels", "AccountModelsAll", "AccountModelsSeen", "AccountAdded",
 	// on or off
 	"Off", "OffUntil",

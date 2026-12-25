@@ -519,6 +519,9 @@ type unlistedJSON struct {
 	Provider string   `json:"provider"`
 	Icon     string   `json:"icon,omitempty"`
 	Groups   []string `json:"groups"`
+	// Grouped: its provider lists the models in no group, and this one is
+	// left to those that have it (provider.LeftToGroups)
+	Grouped bool `json:"grouped,omitempty"`
 }
 
 // unlistedModels lists provider.Unlisted for the page.
@@ -527,7 +530,7 @@ func unlistedModels() []unlistedJSON {
 	if len(es) == 0 {
 		return nil
 	}
-	in := provider.MemberGroups()
+	in, left := provider.MemberGroups(), provider.LeftToGroups("")
 	out := make([]unlistedJSON, 0, len(es))
 	set := settings.Shared() // Model IDs as names, read once for the list
 	for _, e := range es {
@@ -535,7 +538,7 @@ func unlistedModels() []unlistedJSON {
 		if gs == nil {
 			gs = []string{}
 		}
-		out = append(out, unlistedJSON{ID: e.ID, Name: e.Shown(set), Provider: e.Provider.Shown(), Icon: e.Provider.Icon, Groups: gs})
+		out = append(out, unlistedJSON{ID: e.ID, Name: e.Shown(set), Provider: e.Provider.Shown(), Icon: e.Provider.Icon, Groups: gs, Grouped: len(left[e.ID]) > 0})
 	}
 	return out
 }
