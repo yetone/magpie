@@ -9435,9 +9435,35 @@ function routingPage(part) {
   const isPattern = (s) => s.startsWith("re:") || s.startsWith("free:") || s.includes("*");
   function patternRe(p) {
     try {
-      if (p.startsWith("re:")) return goRe(p.slice(3));
-      return new RegExp("^" + p.split("*").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
+      return p.startsWith("re:") ? goRe(p.slice(3)) : globRe(p);
     } catch { return null; }
+  }
+  // a glob's parts, each found after the one before. Not a RegExp with a
+  // .* for each star: that tries every way to place them, and a pattern of
+  // twenty in a group somebody shared held the window for good
+  function globRe(p) {
+    const parts = p.toLowerCase().split("*"), first = parts.shift(), last = parts.pop();
+    return { test(id) {
+      id = id.toLowerCase();
+      if (last === undefined) return id === first;
+      const end = id.length - last.length;
+      let at = first.length;
+      if (at > end || !id.startsWith(first) || !id.endsWith(last)) return false;
+      for (const part of parts) {
+        const i = id.indexOf(part, at);
+        if (i < 0 || i + part.length > end) return false;
+        at = i + part.length;
+      }
+      return true;
+    } };
+  }
+  // runsLong: a regexp JS could take long over, as it tries each way its
+  // repeats and alternatives can go and has no time limit. One is left to
+  // the gateway, as one JS can't read is
+  function runsLong(src) {
+    const s = src.replace(/\\./g, "a").replace(/\[[^\]]*\]/g, "a").replace(/\(\?/g, "(").replace(/([*+?}])\?/g, "$1");
+    const count = (re) => (s.match(re) || []).length;
+    return /\)[*+{]/.test(s) || 100 ** count(/[*+?{]/g) * 2 ** count(/\|/g) > 2e5;
   }
   // cleanPattern is a pattern as provider.CleanPattern keeps it: trimmed,
   // a "magpie/" an agent lists the id under taken off
@@ -9482,8 +9508,8 @@ function routingPage(part) {
   }
   // goRe is a re: pattern's regexp as Go reads it, in any case: Go's
   // leading flag group, "(?-i)" to make case matter, is JS's flags (U,
-  // ungreedy, changes no whole-id match). null when it has none or JS
-  // can't read it.
+  // ungreedy, changes no whole-id match). null when it has none, JS
+  // can't read it or could take long over it.
   function goRe(src) {
     if (!src.trim()) return null;
     const flags = new Set(["i"]);
@@ -9494,6 +9520,7 @@ function routingPage(part) {
       for (const f of lead[2] || "") flags.delete(f);
       src = src.slice(lead[0].length);
     }
+    if (runsLong(src)) return null;
     return new RegExp("^(?:" + src + ")$", [...flags].join(""));
   }
   // the models served now the patterns match, but those the group names
