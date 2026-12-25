@@ -179,3 +179,14 @@ type packedInfo struct {
 }
 
 func (i packedInfo) ModTime() time.Time { return time.Time{} }
+
+// letGoAssets lets the small files kept unpacked go, and says whether there
+// were any: the page that asked them has gone, and keeps its own. One the
+// tray draws is unpacked again when it next does.
+func letGoAssets() bool {
+	assets.mu.Lock()
+	defer assets.mu.Unlock()
+	n := len(assets.files)
+	assets.files = nil
+	return n > 0
+}

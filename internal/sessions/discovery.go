@@ -76,8 +76,9 @@ func readDirectory(path string) []os.DirEntry {
 
 // keptEntry is a kept listing's entry. A listing is kept as long as its
 // folder doesn't change, ~16k of them across a long Claude Code history, so
-// they sit in one array its entries point into: os.ReadDir gives each its
-// own allocation, and the slice it returns room to grow (#2278).
+// they sit in one array its entries point into, their names in one string:
+// os.ReadDir gives each its own allocation, and the slice it returns room to
+// grow (#2278).
 type keptEntry struct {
 	dir, name string
 	typ       fs.FileMode
@@ -97,8 +98,16 @@ func compactEntries(dir string, entries []os.DirEntry) []os.DirEntry {
 	}
 	all := make([]keptEntry, len(entries))
 	out := make([]os.DirEntry, len(entries))
+	n := 0
+	for _, e := range entries {
+		n += len(e.Name())
+	}
+	var names strings.Builder
+	names.Grow(n)
 	for i, e := range entries {
-		all[i] = keptEntry{dir, e.Name(), e.Type()}
+		at := names.Len()
+		names.WriteString(e.Name())
+		all[i] = keptEntry{dir, names.String()[at:], e.Type()}
 		out[i] = &all[i]
 	}
 	return out

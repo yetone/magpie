@@ -111,7 +111,44 @@ func parseQuotaHist(b []byte) (quotaHist, error) {
 	}
 	h.monthStarts()
 	h.withoutBlips()
+	h.shareTimes()
 	return h, nil
+}
+
+// shareTimes has the points of a window that tell the same start or reset
+// tell it with one time, and those times side by side. The file gives each
+// point two of its own, 24 bytes apiece kept for as long as magpie runs,
+// and most of a cycle's say the same.
+func (h quotaHist) shareTimes() {
+	var room keptTimes
+	for _, ws := range h {
+		for _, pts := range ws {
+			var start, resets *time.Time
+			for i := range pts {
+				start = room.keep(pts[i].Start, start)
+				resets = room.keep(pts[i].ResetsAt, resets)
+				pts[i].Start, pts[i].ResetsAt = start, resets
+			}
+		}
+	}
+}
+
+// keptTimes is times kept in blocks.
+type keptTimes struct{ room []time.Time }
+
+// keep is t, as last when that is the same time told the same way.
+func (k *keptTimes) keep(t, last *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	if last != nil && *t == *last {
+		return last
+	}
+	if len(k.room) == cap(k.room) {
+		k.room = make([]time.Time, 0, min(max(2*cap(k.room), 16), 256))
+	}
+	k.room = append(k.room, *t)
+	return &k.room[len(k.room)-1]
 }
 
 // withoutBlips leaves out each window's blips, kept before addPoint left

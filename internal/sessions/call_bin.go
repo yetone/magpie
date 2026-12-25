@@ -722,6 +722,18 @@ func (r *binReader) str() string {
 	return s
 }
 
+// strIn is str as a part of whole, a copy of bytes that end where r's do.
+func (r *binReader) strIn(whole string) string {
+	n := r.uvar()
+	if !r.ok || n > uint64(len(r.b)) {
+		r.ok = false
+		return ""
+	}
+	at := len(whole) - len(r.b)
+	r.b = r.b[n:]
+	return whole[at : at+int(n)]
+}
+
 func (r *binReader) bytesOpt() []byte {
 	raw := r.uvar()
 	if !r.ok || raw == 0 {
@@ -1301,9 +1313,13 @@ func decodePackIndexBin(data []byte) ([]packEntry, bool) {
 		return nil, len(r.b) == 0
 	}
 	es := make([]packEntry, n)
+	// The entries are kept for as long as the pack is (packsFor), thousands
+	// of them: their paths are parts of one copy of the index, which is
+	// little else, and not a string each among what else was being read.
+	whole := string(r.b)
 	for i := range n {
 		es[i] = packEntry{
-			Path: r.str(),
+			Path: r.strIn(whole),
 			Off:  r.svar(),
 			N:    r.svar(),
 		}

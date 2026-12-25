@@ -3,8 +3,10 @@ package catalog
 import (
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"sync"
 	"testing"
+	"unsafe"
 )
 
 // TestSameModelHeldAsWorkedOut: an id SameModel answers from what it
@@ -104,22 +106,33 @@ func TestSameModelLargeWorkingSetNoThrash(t *testing.T) {
 			t.Fatalf("warm %q: got %q, want %q", id, k, want[i])
 		}
 	}
-	// Every entry in the 6,000-model working set should remain cached (zero allocs on hits)
+	// Every entry in the 6,000-model working set should remain cached. The
+	// cache is asked itself: testing.AllocsPerRun counts every goroutine's
+	// allocations, and on a busy machine another's read as a miss here.
+	misses := 0
+	for i, id := range ids {
+		s := &sameShards[sameShardIndex(id)]
+		s.mu.RLock()
+		e, ok := s.of[id]
+		s.mu.RUnlock()
+		if !ok || e.k != want[i] {
+			misses++
+		}
+	}
+	// 6000/64 ≈ 94 a shard, well under its cap: none is put out
+	if misses > 0 {
+		t.Fatalf("working set of %d models had %d cache misses after warming", workingSet, misses)
+	}
+	// and a hit allocates nothing: a miss anywhere is thousands over a round
 	if !raceOn {
-		misses := 0
-		for i, id := range ids {
-			if n := testing.AllocsPerRun(5, func() {
+		if n := testing.AllocsPerRun(3, func() {
+			for i, id := range ids {
 				if k := SameModel(id); k != want[i] {
 					t.Fatalf("hit %q: got %q, want %q", id, k, want[i])
 				}
-			}); n != 0 {
-				misses++
 			}
-		}
-		// Allow at most a tiny number of hash-collision evictions if a single shard > 256,
-		// though with 6000/64 ≈ 94 per shard this should be 0.
-		if misses > 0 {
-			t.Fatalf("working set of %d models had %d cache misses after warming", workingSet, misses)
+		}); n > workingSet/10 {
+			t.Errorf("a round of %d hits allocated %.0f times", workingSet, n)
 		}
 	}
 	// Concurrent miss storm well past sameMemoCap (24,000 unique IDs across 16 goroutines)
@@ -163,4 +176,57 @@ func BenchmarkSameModelLargeWorkingSetParallel(b *testing.B) {
 			i++
 		}
 	})
+}
+
+// The memo takes room as ids come: each shard made room for all it may
+// hold with its first id, 1.6 MB for the few hundred a magpie asks. An
+// id kept is one string, its answer's two in it.
+func TestSameModelMemoGrowsWithItsIds(t *testing.T) {
+	if raceOn {
+		t.Skip("the race detector allocates")
+	}
+	for i := range sameShards {
+		s := &sameShards[i]
+		s.mu.Lock()
+		s.of, s.ring, s.hand = nil, [sameShardCap]string{}, 0
+		s.mu.Unlock()
+	}
+	ids := make([]string, 400)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("Model-%d.%d-2026%02d%02d", i, i%7, 1+i%12, 1+i%28)
+	}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.GC() // what the first one's pools and finalizers held
+	runtime.ReadMemStats(&before)
+	for _, id := range ids {
+		sameModelDated(id)
+	}
+	runtime.GC()
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	kept, objects := int64(after.HeapAlloc)-int64(before.HeapAlloc), int64(after.HeapObjects)-int64(before.HeapObjects)
+	t.Logf("%d ids kept in %d bytes, %d objects", sameMemoLen(), kept, objects)
+	if n := sameMemoLen(); n != len(ids) {
+		t.Fatalf("%d ids kept, want %d", n, len(ids))
+	}
+	if kept < 10<<10 || kept > 256<<10 {
+		t.Errorf("%d bytes kept, want 10 to 256 KB", kept)
+	}
+	for _, id := range ids {
+		k, d := sameModelDated(id)
+		wk, wd := sameModelOf(id)
+		if k != wk || d != wd || d == "" {
+			t.Fatalf("%s is %q %q, want %q %q", id, k, d, wk, wd)
+		}
+		// side by side after the id they are of, in one string
+		s := &sameShards[sameShardIndex(id)]
+		s.mu.RLock()
+		for key, e := range s.of {
+			if key == id && (unsafe.Add(unsafe.Pointer(unsafe.StringData(key)), len(key)) != unsafe.Pointer(unsafe.StringData(e.k)) || unsafe.Add(unsafe.Pointer(unsafe.StringData(e.k)), len(e.k)) != unsafe.Pointer(unsafe.StringData(e.date))) {
+				t.Fatalf("%s and its answer are strings apart", id)
+			}
+		}
+		s.mu.RUnlock()
+	}
 }

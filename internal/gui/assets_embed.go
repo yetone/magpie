@@ -9,3 +9,6 @@ import "embed"
 //
 //go:embed assets
 var assets embed.FS
+
+// letGoAssets has nothing to let go: the files are the binary's own.
+func letGoAssets() bool { return false }

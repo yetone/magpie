@@ -372,3 +372,38 @@ func TestNPMInfoLetGoWhenUnused(t *testing.T) {
 		t.Fatal("unused and saved, still held")
 	}
 }
+
+// The app's pages gone, what npm said goes at once (ForgetInfo), unless
+// the file doesn't hold it, and is read back on the next ask.
+func TestNPMInfoForgotten(t *testing.T) {
+	fakeNPM(t, npmAnswer)
+	ask := func() string { return InfoCached([]string{"opencode-x-auth"})["opencode-x-auth"].Version }
+	if ForgetInfo() {
+		t.Fatal("something let go before anything was asked")
+	}
+	Info(context.Background(), []string{"opencode-x-auth"})
+	if v := ask(); v != "1.2.3" {
+		t.Fatalf("asked: %q", v)
+	}
+	npmMu.Lock()
+	npmSaved = false
+	npmMu.Unlock()
+	if ForgetInfo() {
+		t.Fatal("let go what the file doesn't hold")
+	}
+	npmMu.Lock()
+	npmSaved = true
+	npmMu.Unlock()
+	if !ForgetInfo() {
+		t.Fatal("nothing let go")
+	}
+	npmMu.Lock()
+	held := npmCache != nil
+	npmMu.Unlock()
+	if held {
+		t.Fatal("still held")
+	}
+	if v := ask(); v != "1.2.3" {
+		t.Fatalf("read back: %q", v)
+	}
+}

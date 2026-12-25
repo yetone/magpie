@@ -215,6 +215,19 @@ func dropNPM() {
 	}
 }
 
+// ForgetInfo lets what npm said go from memory, as dropNPM does once it has
+// gone unused for a while: the app's pages, which ask it, have gone. It says
+// whether there was anything to let go.
+func ForgetInfo() bool {
+	npmMu.Lock()
+	defer npmMu.Unlock()
+	if npmCache == nil || !npmSaved {
+		return false
+	}
+	npmCache = nil
+	return true
+}
+
 // ReloadInfo forgets what npm said, as kept in memory: the next ask reads
 // it from disk again, as a magpie just started does.
 func ReloadInfo() {

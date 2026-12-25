@@ -55,16 +55,19 @@ func sameModelDated(id string) (string, string) {
 	// answer immediately instead of queuing behind Lock() and blocking RLock().
 	if s.mu.TryLock() {
 		if s.of == nil {
-			s.of = make(map[string]sameModelMemo, sameShardCap)
+			// room for sameShardCap at once was 25 KB a shard, most of it
+			// for ids no catalog has
+			s.of = map[string]sameModelMemo{}
 		}
 		if _, exists := s.of[id]; !exists {
 			if len(s.of) >= sameShardCap {
 				delete(s.of, s.ring[s.hand])
 			}
-			key := strings.Clone(id)
+			kept := id + k + date // one string kept, not three
+			key, rest := kept[:len(id)], kept[len(id):]
 			s.ring[s.hand] = key
 			s.hand = (s.hand + 1) % sameShardCap
-			s.of[key] = sameModelMemo{k, date}
+			s.of[key] = sameModelMemo{rest[:len(k)], rest[len(k):]}
 		}
 		s.mu.Unlock()
 	}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -21,9 +22,53 @@ type dayAgg struct {
 	vals      map[string]*valAgg
 	agents    map[string]map[string]int // agent → placeholder → places
 	providers map[string]map[string]int
+	words     dayWords
+	room      []valAgg // for the values to come
+}
+
+// dayWords keeps a day's strings side by side in blocks. A day is kept for
+// as long as magpie runs, and its strings came one by one out of the lines
+// they were read in: thousands of placeholders of 24 bytes, each on a page
+// of its own among what those lines left, held 4 MB of memory for 0.1 MB.
+type dayWords struct {
+	block strings.Builder
+	names map[string]string // the few said again and again, each kept once
+}
+
+const dayWordsBlock = 8 << 10
+
+func (w *dayWords) keep(s string) string {
+	if len(s) > dayWordsBlock/4 {
+		return strings.Clone(s)
+	}
+	if w.block.Cap()-w.block.Len() < len(s) {
+		// what was kept in the block before keeps it
+		n := min(max(2*w.block.Cap(), 512), dayWordsBlock)
+		w.block = strings.Builder{}
+		w.block.Grow(max(n, len(s)))
+	}
+	at := w.block.Len()
+	w.block.WriteString(s)
+	return w.block.String()[at:]
+}
+
+func (w *dayWords) name(s string) string {
+	if s == "" {
+		return ""
+	}
+	k, ok := w.names[s]
+	if !ok {
+		if w.names == nil {
+			w.names = map[string]string{}
+		}
+		k = w.keep(s)
+		w.names[k] = k
+	}
+	return k
 }
 
 type valAgg struct {
+	place          string // its placeholder, as kept
 	kind, by, head string
 	len            int
 	n, requests    int
@@ -50,32 +95,45 @@ func (a *dayAgg) add(r Record) {
 			a.unread += v.N
 			continue
 		}
-		a.kinds[v.Kind] += v.N
 		x := a.vals[v.Placeholder]
 		if x == nil {
-			x = &valAgg{kind: v.Kind, by: v.By, head: v.Head, len: v.Len}
-			a.vals[v.Placeholder] = x
+			x = a.newVal()
+			*x = valAgg{place: a.words.keep(v.Placeholder), kind: a.words.name(v.Kind), by: a.words.name(v.By), head: a.words.name(v.Head), len: v.Len}
+			a.vals[x.place] = x
 		} else if x.by == "known" && v.By != "known" {
-			x.by = v.By
+			x.by = a.words.name(v.By)
 		}
+		// a map takes the key it is written with, so each is a kept one
+		a.kinds[a.words.name(v.Kind)] += v.N
 		x.n += v.N
 		x.requests++
 		if r.Time.After(x.last) {
 			x.last = r.Time
 		}
-		addTo(a.agents, r.Agent, v)
-		addTo(a.providers, r.Provider, v)
+		addTo(a.agents, a.words.name(r.Agent), x.place, v.N)
+		addTo(a.providers, a.words.name(r.Provider), x.place, v.N)
 	}
 }
 
-func addTo(m map[string]map[string]int, name string, v Value) {
+// newVal is the next of the day's values, which sit side by side too.
+func (a *dayAgg) newVal() *valAgg {
+	if len(a.room) == 0 {
+		a.room = make([]valAgg, min(max(len(a.vals), 4), 64))
+	}
+	x := &a.room[0]
+	a.room = a.room[1:]
+	return x
+}
+
+// addTo counts n places of place under name; both are kept strings.
+func addTo(m map[string]map[string]int, name, place string, n int) {
 	if name == "" {
 		return
 	}
 	if m[name] == nil {
 		m[name] = map[string]int{}
 	}
-	m[name][v.Placeholder] += v.N
+	m[name][place] += n
 }
 
 // day is the sum of path, read again only when it has changed size.

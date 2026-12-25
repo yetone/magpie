@@ -77,6 +77,9 @@ func dropDerived() int {
 	n += len(heatBefores.by)
 	heatBefores.by = nil
 	heatBefores.Unlock()
+	if restVias() {
+		n++
+	}
 	n += dropEffortPeriods()
 	n += dropDigestTurns()
 	return n

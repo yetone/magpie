@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/jsascii"
 	"github.com/yetone/magpie/internal/zipzstd"
@@ -160,4 +161,34 @@ func packedGet(h http.Handler, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 	return w
+}
+
+// The app's page gone, the small files kept unpacked for it go too, and
+// each is unpacked again, the same, when it is next asked.
+func TestPackedAssetsLetGoWithThePage(t *testing.T) {
+	const small = "assets/icons/ai21.svg"
+	want, err := assets.ReadFile(small)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() bool {
+		assets.mu.Lock()
+		defer assets.mu.Unlock()
+		return len(assets.files) > 0
+	}
+	if !kept() {
+		t.Fatal("no small file kept")
+	}
+	old := pageAwayFor
+	pageAwayFor = 20 * time.Millisecond
+	t.Cleanup(func() { pageAwayFor = old })
+	awayPage()
+	for deadline := time.Now().Add(10 * time.Second); kept(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("small files still kept after the page went away")
+		}
+	}
+	if got, err := assets.ReadFile(small); err != nil || !bytes.Equal(got, want) || !kept() {
+		t.Fatalf("read again: %d bytes, %v", len(got), err)
+	}
 }

@@ -70,9 +70,20 @@ func heldQuotaMisses() map[string][]QuotaMiss {
 		if c.m == nil {
 			c.m = map[string][]QuotaMiss{}
 		}
+		// a vendor says the same few things again and again: each is kept
+		// once, and not once for every stretch it was said in
+		whys, room := map[string]string{}, keptTimes{}
 		for key, ms := range c.m {
 			if n := len(ms); n > 0 {
 				c.saved[key] = ms[n-1].To
+			}
+			for i := range ms {
+				why, ok := whys[ms[i].Why]
+				if !ok {
+					why = ms[i].Why
+					whys[why] = why
+				}
+				ms[i].Why, ms[i].Held = why, room.keep(ms[i].Held, nil)
 			}
 		}
 	}

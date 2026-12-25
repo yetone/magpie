@@ -147,3 +147,37 @@ func TestPageAwayLetsStatsGo(t *testing.T) {
 		}
 	}
 }
+
+// A read still being answered when the page goes is the page's own: it
+// ends, and what the page had kept goes. Counted as a read made after, it
+// kept all of it for the minutes the idle timers take, and a page closed
+// while one of its polls ran is most of them.
+func TestPageAwayDuringItsOwnRead(t *testing.T) {
+	forgetStats()
+	t.Cleanup(forgetStats)
+	old := pageAwayFor
+	pageAwayFor = 50 * time.Millisecond
+	t.Cleanup(func() {
+		pageAwayFor = old
+		pageReads.Lock()
+		if pageReads.due != nil {
+			pageReads.due.Stop()
+			pageReads.due = nil
+		}
+		pageReads.Unlock()
+	})
+	kept := func() bool {
+		statsMemo.Lock()
+		defer statsMemo.Unlock()
+		return statsMemo.m[0] != nil
+	}
+	statsFor(0)
+	done := readingPage()
+	awayPage()
+	done()
+	for deadline := time.Now().Add(10 * time.Second); kept(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("stats still kept after the page went away in the middle of a read")
+		}
+	}
+}
