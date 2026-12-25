@@ -143,8 +143,11 @@ const backlogCap = guardChunk
 type sentSet struct {
 	mu        sync.Mutex
 	cur, prev map[[32]byte]bool
-	// added says a hash was added since the set was last written
-	added bool
+	// fresh are the hashes added since the set was last written, sentKept
+	// at most: past that, and after a write that failed, lost says the
+	// whole set is to be written
+	fresh [][32]byte
+	lost  bool
 }
 
 const sentMax = 50000
@@ -160,8 +163,12 @@ func (s *sentSet) mark(us []unit) map[[32]byte]bool {
 		}
 	}
 	for _, u := range us {
-		if !was[u.k] {
-			s.added = true
+		if !was[u.k] && !s.cur[u.k] && !s.lost {
+			if len(s.fresh) < sentKept {
+				s.fresh = append(s.fresh, u.k)
+			} else {
+				s.fresh, s.lost = nil, true
+			}
 		}
 		s.add(u.k)
 	}
@@ -185,19 +192,26 @@ func (s *sentSet) keep(ks [][32]byte) {
 	}
 }
 
-// take is the set's hashes but those drop says to leave out, the newest
-// generation first and max at most, when any were added since the last
-// take or all is set (ok). The caller holds what drop reads.
-func (s *sentSet) take(drop func([32]byte) bool, max int, all bool) (ks [][32]byte, ok bool) {
+// takeFresh is the hashes added since the set was last written but those
+// drop says to leave out, or whole when the whole set is to be written.
+// The caller holds what drop reads.
+func (s *sentSet) takeFresh(drop func([32]byte) bool) (ks [][32]byte, whole bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.added && !all {
-		return nil, false
-	}
-	s.added = false
+	ks, s.fresh = slices.DeleteFunc(s.fresh, drop), nil
+	return ks, s.lost
+}
+
+// take is the set's hashes but those drop says to leave out, the newest
+// generation first and max at most, for a write of the whole set. The
+// caller holds what drop reads.
+func (s *sentSet) take(drop func([32]byte) bool, max int) (ks [][32]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fresh, s.lost = nil, false
 	for k := range s.cur {
 		if len(ks) >= max {
-			return ks, true
+			return ks
 		}
 		if !drop(k) {
 			ks = append(ks, k)
@@ -205,19 +219,19 @@ func (s *sentSet) take(drop func([32]byte) bool, max int, all bool) (ks [][32]by
 	}
 	for k := range s.prev {
 		if len(ks) >= max {
-			return ks, true
+			return ks
 		}
 		if !s.cur[k] && !drop(k) {
 			ks = append(ks, k)
 		}
 	}
-	return ks, true
+	return ks
 }
 
 // again says the set wasn't written after all: the next take writes it.
 func (s *sentSet) again() {
 	s.mu.Lock()
-	s.added = true
+	s.fresh, s.lost = nil, true
 	s.mu.Unlock()
 }
 
