@@ -37,6 +37,14 @@ func TestCardHideKept(t *testing.T) {
 	if s = Load(); !slices.Equal(s.CardHide, []string{"whole", "resets"}) {
 		t.Fatalf("saved: %v", s.CardHide)
 	}
+	// and the Use credits line (Yi_timeL once more), last on the card
+	s.CardHide = []string{"credits", "credit", "resets"}
+	if err := Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if s = Load(); !slices.Equal(s.CardHide, []string{"resets", "credits"}) {
+		t.Fatalf("saved: %v", s.CardHide)
+	}
 	s.CardHide = []string{"reset"}
 	if err := Save(s); err != nil {
 		t.Fatal(err)

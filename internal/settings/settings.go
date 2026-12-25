@@ -232,7 +232,10 @@ type Settings struct {
 	// is shown (the Usage page, the tray panel, Providers' account meters,
 	// the TUI) and changes nothing magpie does: Auto-use resets is still set
 	// in the provider's editor, and the expiry notice (ResetReminder) still
-	// comes. The reset time always stays. Empty, every one is shown.
+	// comes. "credits" is a ChatGPT account's Use credits line on its cards
+	// (Yi_timeL again): the switch stays under the account's ⋯ in the
+	// provider's editor, and credits are spent as set. The reset time always
+	// stays. Empty, every one is shown.
 	CardHide []string `json:"cardHide,omitempty"`
 	// DayStart is the hour a day starts at in usage: 0 is midnight, and 1 to
 	// 6 count the small hours before it with the day before (ssharpcc on X,
@@ -4516,7 +4519,7 @@ func ids(in []string) []string {
 
 // CardParts are what CardHide can leave off an allowance card, in the order
 // the card shows them.
-var CardParts = []string{"pace", "whole", "cost", "resets"}
+var CardParts = []string{"pace", "whole", "cost", "resets", "credits"}
 
 // cardHide is CardHide as kept: the parts it knows, once each, in the
 // card's order; nil when none, as every part is shown.
