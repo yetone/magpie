@@ -516,7 +516,9 @@ diagrams fix themselves (white, `#444`), whose `#444` lines take the
 window's line colour on a dark card, and a git graph's branch names and a
 mindmap's root are written in `--fg`. A pie's slices, an xychart's bars and
 lines and a radar's curves are `--c1` to `--c7`, the colours magpie's own
-charts use, unless the diagram names a theme or colours of its own. Nothing
+charts use, unless the diagram names a theme or colours of its own. The
+words of a mindmap's round, boxed and six-sided nodes are centred after the
+drawing: Mermaid starts them at the middle, where they run out. Nothing
 about a diagram's size, layout or fonts depends on either. A wide one fits the README down to 60% of its
 size and scrolls inside its own box past that. A block Mermaid can't read
 keeps its source; a literal text keeps every block as written. Mermaid 13

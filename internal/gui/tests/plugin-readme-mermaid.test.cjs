@@ -329,7 +329,7 @@ const charts = {
 // those in both themes. What a word lies on is a colour (C4's are fixed), or
 // "mark": the fill the drawing itself gives the branch or the root.
 const kinds = {
-  "a mindmap": ["mindmap\n  root((Stock))\n    Books\n    Games", { Stock: "mark" }],
+  "a mindmap": ["mindmap\n  root((Stock))\n    Books\n    Games[Boxed]\n    id1(Rounded<br>twice)\n    id2{{Hexed}}\n    id3)Cloudy(\n    id4))Banged((", { Stock: "mark" }],
   "a git graph": ["gitGraph\n  commit id: \"one\"\n  branch dev\n  commit id: \"two\"\n  branch docs\n  commit id: \"three\"\n  checkout main\n  merge dev", { main: "mark", dev: "mark", docs: "mark" }],
   "C4": ["C4Container\n  title Shop map\n  Person(ann, \"Ann\")\n  System_Ext(bank, \"Bank\")\n  Container_Boundary(shop, \"Shopfront\") {\n    Container(web, \"Web\")\n    Component(cart, \"Cart\")\n  }\n  Rel(ann, web, \"Browses\")\n  Rel(cart, bank, \"Pays\")",
     { Ann: "#08427b", Bank: "#999999", Web: "#438dd5", Cart: "#85bbf0", Browses: "card", Pays: "card", Shopfront: "card" }],
@@ -362,21 +362,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const total = [boxes, authors, kinds, authorsKinds, charts].reduce((sum, set) => sum + Object.keys(set).length, 0);
       await page.waitForFunction((n) => document.querySelectorAll("#modal .pm-readme .pm-diagram img").length === n, total, { timeout: 90000 });
       const { drawn, vars } = await page.locator("#modal .pm-readme .pm-md").evaluate((root) => {
-        const host = document.body.appendChild(document.createElement("div")), out = [];
+        // in a page of its own: an <img> takes none of the window's styles
+        // (app.css's .label is upper case, and would widen a node's words)
+        const bare = document.body.appendChild(document.createElement("iframe")), host = bare.contentDocument.body, out = [];
+        bare.width = bare.height = 2000;
         const look = (e) => { const c = getComputedStyle(e); return { fill: c.fill, stroke: c.stroke, opacity: c.opacity }; };
         for (const img of root.querySelectorAll(".pm-diagram img")) {
           const src = img.getAttribute("src");
-          host.replaceChildren(document.importNode(new DOMParser().parseFromString(decodeURIComponent(src.slice(src.indexOf(",") + 1)), "image/svg+xml").documentElement, true));
+          host.replaceChildren(bare.contentDocument.importNode(new DOMParser().parseFromString(decodeURIComponent(src.slice(src.indexOf(",") + 1)), "image/svg+xml").documentElement, true));
           out.push({
             words: [...host.querySelectorAll("text")].map((e) => [e.textContent.trim(), look([...e.querySelectorAll("tspan")].at(-1) || e).fill]),
             marks: [...host.querySelectorAll(".branchLabelBkg, .section-root :is(circle, rect, path)")].map((e) => look(e).fill),
+            // a mindmap's nodes: how far their words are from the middle, and
+            // how much of the shape is left at each end of them
+            nodes: [...host.querySelectorAll(".mindmap-node")].map((e) => {
+              const w = e.querySelector("text").getBoundingClientRect(), o = e.querySelector(":scope > :is(circle, rect, path, polygon)").getBoundingClientRect();
+              return { name: e.textContent.trim(), off: (w.left + w.right - o.left - o.right) / 2, room: Math.min(w.left - o.left, o.right - w.right) };
+            }),
             arrows: [...host.querySelectorAll("line[marker-end], path[marker-end]")].map((e) => look(e).stroke),
             slices: [...host.querySelectorAll("path.pieCircle")].map(look),
             bars: [...host.querySelectorAll(".plot rect")].map(look), lines: [...host.querySelectorAll(".plot path")].map(look),
             curves: [...host.querySelectorAll("[class^='radarCurve']")].map(look),
           });
         }
-        host.remove();
+        bare.remove();
         const probe = root.appendChild(document.createElement("i")), vars = {};
         for (const name of ["--card", "--fg", ...[1, 2, 3, 4, 5, 6, 7].map((i) => "--c" + i)]) { probe.style.color = `var(${name})`; vars[name] = getComputedStyle(probe).color; }
         probe.remove();
@@ -407,9 +416,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const under = on === "mark" ? d.marks[i] : on === "card" ? vars["--card"] : on, fill = word(d, name), got = fill && under && contrast(fill, under);
           if (!(got >= 4.5)) wrong.push(`${how}: ${name} is ${fill} on ${under}, ${got?.toFixed(2)}`);
         }
+        if (how === "a mindmap") {
+          assert.equal(d.nodes.length, 7, "one node of each shape");
+          // a bang's outline is itself 2 to 3 px lopsided
+          for (const n of d.nodes) if (!(Math.abs(n.off) < 4 && n.room > 0)) wrong.push(`${how}: ${n.name} is ${n.off.toFixed(1)} px off its node's middle, ${n.room.toFixed(1)} left beside it`);
+        }
         if (how === "C4") for (const line of d.arrows) if (!(contrast(line, vars["--card"]) >= 3)) wrong.push(`${how}: a line is ${line} on the card`);
       }
-      assert.deepEqual(wrong, [], "words Mermaid coloured that can't be read");
+      assert.deepEqual(wrong, [], "words Mermaid coloured that can't be read, or put out of their node");
       for (const [how, [, words]] of Object.entries(authorsKinds)) {
         const d = drawn[at++];
         for (const [name, want] of Object.entries(words)) assert.equal(word(d, name), plain(want), `${how}: the author's colour of ${name}`);

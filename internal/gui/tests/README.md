@@ -3541,7 +3541,8 @@ author coloured without a text colour can be read (4.5:1 against the fill
 the block names) in both themes, one block for each way a fill is set, and
 a text colour the author gave is kept; so can the words Mermaid colours
 itself in a mindmap's root, a git graph's branch names and a C4 diagram,
-whose lines show on the card; a pie's slices, a chart's bars and
+whose lines show on the card; a mindmap's words are inside their nodes and
+centred, whatever the node's shape; a pie's slices, a chart's bars and
 lines and a radar's curves are `--c1` to `--c7`, and a diagram's own theme
 or colours stay. All five
 languages at 980px (light) and 420px (dark), Chromium and WebKit; the API

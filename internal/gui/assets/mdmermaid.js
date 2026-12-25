@@ -125,6 +125,10 @@ const C4 = { "#444444": /#444(444)?\b/i, "#ffffff": /#fff(fff)?\b|\bwhite\b/i, "
 function readable(s, vars, text) {
   const c4 = s.getAttribute("aria-roledescription") === "c4" ? Object.keys(C4).filter((c) => !C4[c].test(text)) : [];
   const win = s.ownerDocument.defaultView, own = new Set([vars.primaryTextColor, vars.lineColor, ...c4].map((c) => String(rgb(c))));
+  // Mermaid puts the words of a mindmap's round, boxed or six-sided node at
+  // its middle, and without HTML labels leaves them to start there, running
+  // out of the shape. Its default node, cloud and bang move them themselves.
+  for (const e of s.querySelectorAll(".mindmap-node > .label[transform^='translate(0,'] text")) e.style.textAnchor = "middle";
   const shapes = [];
   for (const e of s.querySelectorAll("rect, circle, ellipse, polygon, path, text")) {
     if (e.closest("defs, marker, clipPath, mask, pattern, symbol")) continue;
