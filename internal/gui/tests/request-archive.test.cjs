@@ -207,8 +207,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "Keeps each call’s headers and bodies, secrets taken out, in {where}, up to {size}",
         "Keeps each call’s headers and bodies, secrets taken out, on this computer in {where}, the oldest removed past {size}",
         "Not in the archive on this computer: it is saved just after the call, the oldest are removed past the archive's size, or the save failed (magpie's log says why)",
-      ].flatMap((k) => ["zh", "zh-TW", "ja", "de"].filter((l) => !I18N[l][k]).map((l) => l + " " + k)));
-      assert.deepEqual(missing, [], "every string has its Chinese, Japanese and German");
+        "Not saved yet: the calls before it are being saved. Try again in a moment.",
+        "Not in the archive: too many calls were waiting to be saved at once.",
+        "Not in the archive: saving it failed (magpie's log says why).",
+      ].flatMap((k) => ["zh", "zh-TW", "ja", "de", "ko"].filter((l) => !I18N[l][k]).map((l) => l + " " + k)));
+      assert.deepEqual(missing, [], "every string is in all five languages");
       assert.deepEqual(errors, []);
     });
   }

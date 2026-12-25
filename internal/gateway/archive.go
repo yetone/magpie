@@ -49,10 +49,17 @@ var ArchiveBucket func() (Putter, bool)
 // ArchiveHeader carries a call's archive id on its response.
 const ArchiveHeader = "X-Magpie-Archive-Id"
 
-// archiveQueue is how many calls wait for their upload at most: their
-// bodies wait in files, so only their headers are held, however fast calls
-// come.
-const archiveQueue = 16
+// archiveQueue is how many calls wait for their upload at most, and
+// archiveQueueBytes how much their bodies come to together. The bodies wait
+// in files, closed until their turn, so a call waiting holds its headers
+// and up to 32 KB. 16 calls were too few: calls are saved one after
+// another, a third of a second for a request of 1 MB, so most of a burst of
+// refusals or canceled requests was dropped with a line in the log (cxzlw
+// on Discord).
+const (
+	archiveQueue      = 512
+	archiveQueueBytes = 1 << 30
+)
 
 // archiveLimit is how much of each body the archive keeps, in bytes:
 // settings' RequestArchiveMaxMB, 32 MiB unless set, at most a GiB. A body
@@ -218,8 +225,14 @@ type archiveJob struct {
 }
 
 var (
-	archiveOnce sync.Once
-	archiveJobs chan archiveJob
+	// archiveQ guards the queue: the calls waiting, oldest first, the
+	// bytes of their bodies, the call being saved ("" when none is, and
+	// no goroutine runs), and what became of the last ones not kept
+	archiveQ     sync.Mutex
+	archiveJobs  []archiveJob
+	archiveBytes int64
+	archiveNow   string
+	archiveLost  []lostArchive
 	// archivePending counts the uploads queued and under way, for a test
 	// to wait for
 	archivePending sync.WaitGroup
@@ -244,29 +257,97 @@ func archive(c Call) {
 	queueArchive(archiveJob{c: c, w: w, resHead: w.res.Header().Clone(), req: req, res: res})
 }
 
+// lostArchive is a call the archive was to keep and doesn't.
+type lostArchive struct {
+	name    string
+	dropped bool // the queue was full; else its upload failed
+}
+
+// archiveLostKept is how many of the last calls not kept are remembered,
+// for the page to say why.
+const archiveLostKept = 512
+
+// bytes is what j's bodies take on the disk while it waits.
+func (j *archiveJob) bytes() int64 { return j.req.kept + j.res.kept }
+
 // queueArchive puts j in the upload queue, or drops it when the queue is
 // full.
 func queueArchive(j archiveJob) {
-	w := j.w
-	archiveOnce.Do(func() {
-		archiveJobs = make(chan archiveJob, archiveQueue)
-		go func() {
-			for j := range archiveJobs {
-				upload(j)
-				archivePending.Done()
-			}
-		}()
-	})
-	req, res := j.req, j.res
-	archivePending.Add(1)
-	select {
-	case archiveJobs <- j:
-	default:
-		archivePending.Done()
-		req.discard()
-		res.discard()
-		log.Printf("request archive: %s dropped: %d uploads already waiting", w.name, archiveQueue)
+	n := j.bytes()
+	j.req.park()
+	j.res.park()
+	archiveQ.Lock()
+	waiting, held := len(archiveJobs), archiveBytes
+	if full := waiting >= archiveQueue || waiting > 0 && held+n > archiveQueueBytes; full {
+		loseArchive(j.w.name, true)
+		archiveQ.Unlock()
+		j.req.discard()
+		j.res.discard()
+		log.Printf("request archive: %s dropped: %d calls (%d MB) already waiting to be saved", j.w.name, waiting, held>>20)
+		return
 	}
+	archivePending.Add(1)
+	archiveJobs = append(archiveJobs, j)
+	archiveBytes += n
+	idle := archiveNow == ""
+	if idle {
+		archiveNow = j.w.name
+	}
+	archiveQ.Unlock()
+	if idle {
+		go uploadQueued()
+	}
+}
+
+// uploadQueued saves the calls waiting, one after another, until none is.
+func uploadQueued() {
+	for {
+		archiveQ.Lock()
+		if len(archiveJobs) == 0 {
+			archiveJobs, archiveNow = nil, ""
+			archiveQ.Unlock()
+			return
+		}
+		j := archiveJobs[0]
+		archiveJobs[0] = archiveJob{}
+		archiveJobs = archiveJobs[1:]
+		archiveBytes -= j.bytes()
+		archiveNow = j.w.name
+		archiveQ.Unlock()
+		upload(j)
+		archivePending.Done()
+	}
+}
+
+// loseArchive remembers that name isn't kept; archiveQ is held.
+func loseArchive(name string, dropped bool) {
+	if len(archiveLost) >= archiveLostKept {
+		archiveLost = append(archiveLost[:0], archiveLost[1:]...)
+	}
+	archiveLost = append(archiveLost, lostArchive{name, dropped})
+}
+
+// ArchiveMissing says why the call "<date>/<id>" isn't in the archive, as
+// far as this run of magpie knows: it still waits to be saved, it was
+// dropped because too many did, or saving it failed. None of them: it was
+// removed for the archive's size, or an earlier run lost it.
+func ArchiveMissing(name string) (waiting, dropped, failed bool) {
+	archiveQ.Lock()
+	defer archiveQ.Unlock()
+	if name == archiveNow {
+		return true, false, false
+	}
+	for i := range archiveJobs {
+		if archiveJobs[i].w.name == name {
+			return true, false, false
+		}
+	}
+	for _, l := range archiveLost {
+		if l.name == name {
+			return false, l.dropped, !l.dropped
+		}
+	}
+	return false, false, false
 }
 
 func upload(j archiveJob) {
@@ -320,6 +401,9 @@ func upload(j archiveJob) {
 }
 
 func archiveFailed(name string, err error) {
+	archiveQ.Lock()
+	loseArchive(name, false)
+	archiveQ.Unlock()
 	archiveMu.Lock()
 	defer archiveMu.Unlock()
 	archiveErr, archiveErrAt = err.Error(), time.Now()

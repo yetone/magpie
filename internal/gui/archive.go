@@ -85,11 +85,20 @@ func openArchive(r *http.Request) (io.ReadCloser, int64, string, error) {
 		}
 		return body, size, date + "-" + id, nil
 	}
+	// one this run of magpie knows it has yet to save, or lost, says so,
+	// not everything that could have been
+	why := archiveMissing(date + "/" + id)
 	b, ok := archiveBucket()
+	if !ok && why != nil {
+		return nil, 0, "", why
+	}
 	if !ok {
 		return nil, 0, "", errors.New("Not in the archive on this computer: it is saved just after the call, the oldest are removed past the archive's size, or the save failed (magpie's log says why)")
 	}
 	body, size, err := b.Open(r.Context(), name)
+	if errors.Is(err, davsync.ErrNoObject) && why != nil {
+		return nil, 0, "", why
+	}
 	if errors.Is(err, davsync.ErrNoObject) {
 		return nil, 0, "", errors.New("Not in the archive yet: it is uploaded just after the call, or the upload failed (magpie's log says why)")
 	}
@@ -97,6 +106,20 @@ func openArchive(r *http.Request) (io.ReadCloser, int64, string, error) {
 		return nil, 0, "", err
 	}
 	return body, size, date + "-" + id, nil
+}
+
+// archiveMissing is why the call "<date>/<id>" isn't in the archive, nil
+// when this run of magpie doesn't know.
+func archiveMissing(name string) error {
+	switch waiting, dropped, failed := gateway.ArchiveMissing(name); {
+	case waiting:
+		return errors.New("Not saved yet: the calls before it are being saved. Try again in a moment.")
+	case dropped:
+		return errors.New("Not in the archive: too many calls were waiting to be saved at once.")
+	case failed:
+		return errors.New("Not in the archive: saving it failed (magpie's log says why).")
+	}
+	return nil
 }
 
 // archiveRoutes are the request archive: its switch on the Usage page, a

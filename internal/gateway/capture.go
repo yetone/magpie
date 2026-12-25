@@ -218,6 +218,7 @@ type spool struct {
 	pattern string // empty uses the request archive
 
 	f           *os.File
+	parked      string  // f's name while it is closed (park)
 	buf         *[]byte // what is kept and not in f yet, nil before the first byte
 	limit, kept int64   // kept is written and what buf holds
 	written     int64   // what f holds of what is kept
@@ -306,8 +307,26 @@ func (s *spool) free() {
 // cut is whether less than the whole body was kept.
 func (s *spool) cut() bool { return s.kept < s.size }
 
+// park closes the file until read opens it again: a body waiting its turn
+// to be archived holds no descriptor, however many wait.
+func (s *spool) park() {
+	if s.f != nil {
+		s.parked = s.f.Name()
+		s.f.Close()
+		s.f = nil
+	}
+}
+
 // read is what was kept, the file gone after.
 func (s *spool) read() ([]byte, error) {
+	if s.parked != "" {
+		f, err := os.Open(s.parked)
+		if err != nil {
+			s.discard()
+			return nil, err
+		}
+		s.f, s.parked = f, ""
+	}
 	if s.f == nil && s.buf == nil {
 		return nil, nil
 	}
@@ -355,6 +374,10 @@ func (s *spool) discard() {
 		s.f.Close()
 		os.Remove(s.f.Name())
 		s.f = nil
+	}
+	if s.parked != "" {
+		os.Remove(s.parked)
+		s.parked = ""
 	}
 	s.free()
 }
