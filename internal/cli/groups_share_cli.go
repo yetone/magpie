@@ -254,7 +254,11 @@ func groupManage(tok, into string, add bool) error {
 	}
 	var res *provider.Imported
 	m, err := groupshare.Manage(ctx, tok, into, func(p groupshare.Page) (string, error) {
-		s, _ := groupshare.Worded(p.Group, &p, false)
+		s, err := p.Shared()
+		if err != nil {
+			return "", err
+		}
+		s, _ = groupshare.Worded(s, &p, false)
 		r, err := importShared(s, false)
 		res = &r
 		return r.ID, err
@@ -351,7 +355,10 @@ func groupImportCmd(rest []string) error {
 		if err != nil {
 			return err
 		}
-		page, s = &p, p.Group
+		if s, err = p.Shared(); err != nil {
+			return err
+		}
+		page = &p
 	} else {
 		var err error
 		if s, err = provider.ReadShared(src); err != nil {

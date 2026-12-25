@@ -127,6 +127,11 @@ func TestSharedGroupWithEndlessWork(t *testing.T) {
 		if !errors.As(err, &se) || se.Why != "unreadable" {
 			t.Errorf("%s: %v", name, err)
 		}
+		// nor is it saved for a caller that read it some other way
+		se = nil
+		if _, err := ImportShared(SharedGroup{Magpie: ShareMark, Version: 1, Group: g}, nil, false); !errors.As(err, &se) || se.Why != "unreadable" {
+			t.Errorf("%s, imported: %v", name, err)
+		}
 		if here, of := SharedHere(g, nil); here != 0 || of != 0 {
 			t.Errorf("%s: counted %d of %d", name, here, of)
 		}

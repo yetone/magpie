@@ -240,6 +240,11 @@ func importGroup(text string, over bool) (Imported, error) {
 // sent to one of this magpie's instead, or left out (""), in place of
 // what memberHere finds.
 func ImportShared(s SharedGroup, use map[string]string, over bool) (Imported, error) {
+	// ReadShared refused it already; a caller that read it another way is
+	// held to the same
+	if err := sharedWork(s.Group); err != nil {
+		return Imported{}, &ShareError{Why: "unreadable", Err: err}
+	}
 	g, res, err := planShared(s, use, over)
 	if err != nil {
 		return res, err

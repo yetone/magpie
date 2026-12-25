@@ -2,9 +2,12 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -215,6 +218,71 @@ func TestGroupImportSuggestsOneArgument(t *testing.T) {
 	for _, want := range []string{`'models+=<provider>/*'\''; touch pwned; '\'''`, `'models-=custom/*'\''; touch pwned; '\'''`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %s in %q", want, out)
+		}
+	}
+}
+
+// A group at a link, or added with its management token, is read as one
+// pasted is: refused where its rules or patterns would hold up every
+// request, or where a newer magpie wrote it. The command took the site's
+// answer as it came.
+func TestGroupImportChecksALinksGroup(t *testing.T) {
+	const id = "abcdefghijkl"
+	var group string
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"`+id+`","title":"Slow","version":1,"yours":true,"group":`+group+`}`)
+	}))
+	t.Cleanup(site.Close)
+	t.Setenv("MAGPIE_SHARE_SITE", site.URL)
+	groupsHome(t)
+	rule := `{"where":[{"field":"message","op":"matches","value":".{0,999}"}],"use":"a/m"}`
+	shared := func(version, more string) string {
+		return `{"magpie":"routing-group","version":` + version + `,"group":{"id":"slow","name":"Slow","members":["a/m","a/only-a"]` + more + `}}`
+	}
+	ways := map[string]func() error{
+		"a link": func() error { return groupCmd([]string{"group", "import", site.URL + "/g/" + id}) },
+		"a token": func() error {
+			f := filepath.Join(t.TempDir(), "in")
+			if err := os.WriteFile(f, []byte("mgs_"+id+"_"+strings.Repeat("cli-canary-", 4)[:43]), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			in, err := os.Open(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			old, buf := os.Stdin, stdinBuf
+			os.Stdin, stdinBuf = in, nil
+			defer func() { os.Stdin, stdinBuf = old, buf }()
+			return groupCmd([]string{"group", "import", "-", "--add"})
+		},
+	}
+	for what, g := range map[string]string{
+		"slow rules":     shared("1", `,"rules":[`+strings.Repeat(rule+",", 59)+rule+`]`),
+		"slow patterns":  shared("1", `,"match":["re:.{0,999}a","re:.{0,999}b","re:.{0,999}c"]`),
+		"a newer format": shared("99", ""),
+	} {
+		group = g
+		for way, add := range ways {
+			_, err := stdoutOf(t, add)
+			var se *provider.ShareError
+			if !errors.As(err, &se) {
+				t.Errorf("%s by %s: %v", what, way, err)
+			}
+			if _, _, ok := provider.FindGroup("group/slow"); ok {
+				t.Errorf("%s by %s was added", what, way)
+				_ = provider.DeleteGroup("slow")
+			}
+			if len(groupshare.Shared()) != 0 {
+				t.Errorf("%s by %s is kept as shared from here", what, way)
+			}
+		}
+	}
+	// one that is neither still comes in both ways
+	group = shared("1", "")
+	for way, add := range ways {
+		if _, err := stdoutOf(t, add); err != nil {
+			t.Errorf("a plain group by %s: %v", way, err)
 		}
 	}
 }

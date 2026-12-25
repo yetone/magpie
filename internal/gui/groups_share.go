@@ -91,7 +91,7 @@ func sharedFrom(ctx context.Context, text string) (provider.SharedGroup, *groups
 		if err != nil {
 			return provider.SharedGroup{}, nil, err
 		}
-		s, err := provider.ReadShared(mustJSON(p.Group))
+		s, err := p.Shared()
 		return s, &p, err
 	}
 	s, err := provider.ReadShared(text)
@@ -155,7 +155,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 	case "manage":
 		var added *provider.Imported
 		m, err := groupshare.Manage(ctx, text, b.Into, func(p groupshare.Page) (string, error) {
-			s, err := provider.ReadShared(mustJSON(p.Group))
+			s, err := p.Shared()
 			if err != nil {
 				return "", err
 			}
@@ -178,7 +178,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 				fail(rw, err)
 				return true
 			}
-			s, err := provider.ReadShared(mustJSON(p.Group))
+			s, err := p.Shared()
 			if err != nil {
 				fail(rw, err)
 				return true

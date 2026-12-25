@@ -496,6 +496,17 @@ type Page struct {
 	Likes       int                  `json:"likes,omitempty"`
 }
 
+// Shared is the page's group read as one pasted from a chat is
+// (provider.ReadShared): the site's word for it is no more than its
+// author's, so it is imported from this and never from Group.
+func (p Page) Shared() (provider.SharedGroup, error) {
+	b, err := json.Marshal(p.Group)
+	if err != nil {
+		return provider.SharedGroup{}, err
+	}
+	return provider.ReadShared(string(b))
+}
+
 // Fetch is shared group id.
 func Fetch(ctx context.Context, id string) (Page, error) {
 	p, _, err := fetch(ctx, id, "")
