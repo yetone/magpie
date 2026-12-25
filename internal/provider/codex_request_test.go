@@ -749,7 +749,7 @@ func TestCodexClientSetting(t *testing.T) {
 // app's turns went out as codex_cli_rs through four ChatGPT accounts),
 // its version made the one the version header says; an app running Codex
 // under its own name, or a User-Agent that isn't its originator's, gets
-// magpie's own. A client set in Settings is said instead, as the user
+// magpie's own. Another client set in Settings is said instead, as the user
 // chose.
 func TestCodexSignKeepsTheClientsName(t *testing.T) {
 	signIn(t)
@@ -798,6 +798,75 @@ func TestCodexSignKeepsTheClientsName(t *testing.T) {
 	t.Cleanup(func() { SetCodexClient("") })
 	if h := sign("codex_cli_rs", "codex_cli_rs/0.166.0 (Mac OS 26.6.0; arm64) kitty"); h.Get("originator") != "Codex Desktop" || !strings.HasPrefix(h.Get("User-Agent"), "Codex Desktop/") {
 		t.Fatalf("the app set in Settings, a CLI's turn: %v", h)
+	}
+}
+
+// The Codex app says its own version whole, a pre-release's tag with it, and
+// its own build, whether or not it is the client chosen in Settings (feng on
+// Discord: with the app chosen, its turns went upstream as 0.180.0 of the
+// build 26.1026.10807). Chosen, it is what another agent's turn and an
+// account call say too, of the newest build an app here said it was.
+func TestCodexAppSaysItsOwnVersion(t *testing.T) {
+	signIn(t)
+	exe := codexExecutable
+	codexExecutable = func() string { return "" }
+	ForgetCodexClientsForTest()
+	t.Cleanup(func() { codexExecutable = exe; ForgetCodexClientsForTest(); SetCodexClient("") })
+	p, _ := find(All(), "codex")
+	sign := func(originator, ua, ver string) http.Header {
+		t.Helper()
+		req, _ := http.NewRequest("POST", p.Responses+"/responses", nil)
+		if originator != "" {
+			req.Header.Set("originator", originator)
+		}
+		req.Header.Set("User-Agent", ua)
+		if ver != "" {
+			req.Header.Set("version", ver)
+		}
+		if err := p.Sign(context.Background(), req, Responses, []byte(`{"model":"gpt-6.2-sol","prompt_cache_key":"t1"}`)); err != nil {
+			t.Fatal(err)
+		}
+		return req.Header
+	}
+	const app = "Codex Desktop"
+	const ver = "0.180.0-alpha.5.1"
+	const windows = " (Windows 10.0.26300; x86_64) unknown (Codex Desktop; 26.1218.51556)"
+	for _, chosen := range []string{"desktop", ""} {
+		if err := SetCodexClient(chosen); err != nil {
+			t.Fatal(err)
+		}
+		h := sign(app, app+"/"+ver+windows, ver)
+		if h.Get("originator") != app || h.Get("User-Agent") != app+"/"+ver+windows || h.Get("version") != ver {
+			t.Errorf("%q chosen, the app's turn: %v", chosen, h)
+		}
+		// a User-Agent of an older version than the header says
+		if h := sign(app, app+"/0.166.0-alpha.2"+windows, ver); h.Get("User-Agent") != app+"/0.180.0"+windows || h.Get("version") != "0.180.0" {
+			t.Errorf("%q chosen, two versions said: %v", chosen, h)
+		}
+		// what is no version isn't handed on as one
+		if h := sign(app, app+"/0.180.0;x=1"+windows, "0.180.0"); h.Get("User-Agent") != app+"/0.180.0"+windows || h.Get("version") != "0.180.0" {
+			t.Errorf("%q chosen, no version said: %v", chosen, h)
+		}
+	}
+
+	if err := SetCodexClient("desktop"); err != nil {
+		t.Fatal(err)
+	}
+	build := func(ua string) string {
+		_, b, _ := strings.Cut(ua, "unknown (")
+		return "(" + b
+	}
+	if got := build(sign("", "opencode/1.0.0", "").Get("User-Agent")); got != "(Codex Desktop; "+codexDesktopBuild+")" {
+		t.Errorf("another agent's turn, no app seen: %s", got)
+	}
+	for _, b := range []string{"99.1218.51556", "99.1220.1", "26.1.1"} {
+		SawCodexClient(http.Header{"Originator": {app}, "Version": {ver}, "User-Agent": {app + "/" + ver + " (Mac OS 26.6.0; arm64) unknown (Codex Desktop; " + b + ")"}})
+	}
+	if got := build(sign("", "opencode/1.0.0", "").Get("User-Agent")); got != "(Codex Desktop; 99.1220.1)" {
+		t.Errorf("another agent's turn: %s", got)
+	}
+	if got := build(codexAccountHeaders("acct-1")["User-Agent"]); got != "(Codex Desktop; 99.1220.1)" {
+		t.Errorf("an account call: %s", got)
 	}
 }
 

@@ -321,11 +321,15 @@ func (s *seenVersion) saw(v string) {
 // SawCodexClient notes the version a Codex client's request says it is —
 // its `version` header, else the one in its User-Agent (codex_cli_rs/0.159.0,
 // Codex Desktop/0.159.0) — when the request is Codex's (it names an
-// originator, or its User-Agent is codex_…).
+// originator, or its User-Agent is codex_…), and the Codex app's own
+// version beside it (codexBuildSeen).
 func SawCodexClient(h http.Header) {
 	ua := h.Get("User-Agent")
 	if h.Get("originator") == "" && !strings.HasPrefix(strings.ToLower(ua), "codex") {
 		return
+	}
+	if m := codexBuildRe.FindStringSubmatch(ua); m != nil {
+		codexBuildSeen.saw(m[1])
 	}
 	v := claudeSemverRE.FindString(h.Get("version"))
 	if v == "" {
@@ -341,7 +345,7 @@ func SawCodexClient(h http.Header) {
 	codexSeen.saw(v)
 }
 
-// ForgetCodexClientsForTest forgets the Codex version the gateway saw a
+// ForgetCodexClientsForTest forgets the Codex versions the gateway saw a
 // client say it was and the one it found installed, for a test that asks
 // what the pool says it is: both are kept for the process's life (the
 // installed one for ten minutes, read in whichever test's HOME asked
@@ -351,6 +355,9 @@ func ForgetCodexClientsForTest() {
 	codexSeen.Lock()
 	codexSeen.v = ""
 	codexSeen.Unlock()
+	codexBuildSeen.Lock()
+	codexBuildSeen.v = ""
+	codexBuildSeen.Unlock()
 	codexVersionCache.Lock()
 	codexVersionCache.v, codexVersionCache.at = "", time.Time{}
 	codexVersionCache.Unlock()
