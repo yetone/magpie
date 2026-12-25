@@ -157,6 +157,10 @@ var (
 	// Opus 4.8 and newer" (cxzlw on Discord)
 	turnEffortModelRefused = lazyre.New(`Mid-conversation reasoning effort \(configuration_update\) is not supported on \S`)
 	deferredModelRefused   = lazyre.New(`Mid-conversation tool changes \(tool_addition[^)]*\) are not supported on \S`)
+	// Bailian's whole answer to a deferred-tool block, which names nothing
+	// (#7776); Bailian itself is sent none (deferredOutUpFront), a relay
+	// that passes on to it is asked again without them
+	deferredBailianRefused = lazyre.New(`(?i)\bRequest body format invalid\b`)
 	refsOnlyRefused        = lazyre.New("missing field `content`")
 	// a refusal of tool_reference in words, not in a request echoed back
 	// (no brace between); refsRefused leaves out one that names it as what
@@ -250,7 +254,7 @@ func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 	if disableParallelRefused.Match(errBody) && hasDisableParallel(body) {
 		mark(shapeDisableParallel(modelOf(body)))
 	}
-	if deferredModelRefused.Match(errBody) && hasDeferredTools(body) {
+	if (deferredModelRefused.Match(errBody) || deferredBailianRefused.Match(errBody)) && hasDeferredTools(body) {
 		mark(shapeFor(shapeDeferred, ""))
 		mark(shapeFor(shapeDeferred, modelOf(body)))
 	} else if deferredRefused.Match(errBody) && hasDeferredTools(body) {
@@ -1242,11 +1246,13 @@ func withToolsDeclared(body []byte) []byte {
 // deferredOutUpFront is a provider sent no deferred-tool block from the
 // first ask (withoutDeferredTools), as forwardOnce sends it: Kimi's
 // Anthropic endpoint turns the whole request away with a 400 that names
-// nothing to learn from (#2042), DeepSeek's own takes a tool_addition at
-// no position (#5404), and OpenCode's DeepSeek route hides the refusal
-// behind a 422 "Endpoint is unavailable.".
+// nothing to learn from (#2042), Alibaba Cloud's DashScope / Bailian
+// Anthropic endpoints answer with a generic 400 "Request body format
+// invalid" (#7776), DeepSeek's own takes a tool_addition at no position
+// (#5404), and OpenCode's DeepSeek route hides the refusal behind a 422
+// "Endpoint is unavailable.".
 func deferredOutUpFront(p provider.Provider, to provider.Protocol, body []byte) bool {
-	return isKimi(p, to) || isDeepSeekAnthropic(p, to) || p.IsOpenCode() && strings.Contains(strings.ToLower(modelOf(body)), "deepseek")
+	return isKimi(p, to) || dashScope(p) && to == provider.Anthropic || isDeepSeekAnthropic(p, to) || p.IsOpenCode() && strings.Contains(strings.ToLower(modelOf(body)), "deepseek")
 }
 
 // hasDisableParallel reports whether body's top-level tool_choice carries
