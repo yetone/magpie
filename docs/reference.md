@@ -3465,7 +3465,12 @@ models are named `provider/model`.
   goes as sent. A Gemini model on Google's own API or Vertex AI is asked
   there instead: `voice` is one of Gemini's (an OpenAI voice becomes the
   nearest), `instructions` say how to speak, `speed` is left out, and the
-  answer is a WAV, or its samples alone for `pcm`. Any other answer
+  answer is a WAV, or its samples alone for `pcm`. Xiaomi MiMo's
+  `mimo-v2.5-tts` takes MiMo's own voices (`冰糖`, `Mia`; an OpenAI voice
+  becomes `mimo_default`), `instructions`, and `mp3`, `wav` or `pcm`;
+  `mimo-v2.5-tts-voicedesign` needs `instructions` that describe the voice,
+  and `mimo-v2.5-tts-voiceclone` a recording of it as `voice`
+  (`data:audio/wav;base64,…`). Any other answer
   is passed on as it comes, in the vendor's own type: audio (`mp3`,
   `opus`, `aac`, `flac`, `wav`, `pcm`), SSE for `stream_format: "sse"`,
   or the vendor's own JSON (Mistral answers `{"audio_data": base64}`).

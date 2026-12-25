@@ -98,7 +98,8 @@ var servingLists atomic.Int64
 func ServingLists() int64 { return servingLists.Load() }
 
 // servingEach calls fn with each model of kind's API a provider that is
-// on lists, in FirstServing's order, until fn says to stop.
+// on lists, in FirstServing's order, until fn says to stop. A speech model
+// that needs a voice made for it first is none of them (needsVoiceMade).
 func servingEach(kind string, fn func(ref string) bool) {
 	servingLists.Add(1)
 	off := provider.DisabledModels()
@@ -143,6 +144,9 @@ func servingEach(kind string, fn func(ref string) bool) {
 			ids = append(ids, p.ListedModelID(provider.CodexTranscriber))
 		}
 		for _, id := range ids {
+			if kind == catalog.ServesSpeech && needsVoiceMade(p, id) {
+				continue
+			}
 			if !slices.ContainsFunc(off, func(pat string) bool { return provider.DisabledBy(pat, p.ID, id) }) {
 				if !fn(p.ID + "/" + id) {
 					return

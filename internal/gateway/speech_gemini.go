@@ -115,7 +115,8 @@ func geminiVoice(v string) string {
 }
 
 // nativeAt asks a DashScope plan's qwen-audio TTS model on its own API
-// (speech_dashscope.go), and a Gemini TTS model on generateContent: the input to read,
+// (speech_dashscope.go), Xiaomi MiMo's on its Chat Completions
+// (speech_xiaomi.go), and a Gemini TTS model on generateContent: the input to read,
 // the instructions on how beside it or before it (geminiSpeechStyled), in
 // one prebuilt voice, answered with audio alone. speed
 // has no Gemini field and is left out. The answer is 24 kHz PCM, given back
@@ -131,7 +132,7 @@ func (sp *speechRequest) nativeAt(p provider.Provider, model string) (*vendorAsk
 	if res := volcSpeechResource(p, model, catalog.ServesSpeech); res != "" {
 		return sp.volcSpeech(p, res)
 	}
-	if model == "mimo-v2.5-tts" && xiaomiProvider(p) && p.Base(provider.Chat) != "" {
+	if xiaomiSpeaks(p, model) {
 		return sp.xiaomiSpeech(p, model)
 	}
 	base := strings.TrimRight(geminiSpeechBase(p, model), "/")

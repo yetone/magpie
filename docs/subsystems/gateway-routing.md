@@ -3305,7 +3305,7 @@ served by the realtime route as other DashScope hosts are. Covered by
 `TestTokenPlanTranscribes`, `TestTokenPlanMakesVideos` and
 `TestDashScopeVideoBody`.
 
-Xiaomi MiMo's `mimo-v2.5-tts` reads aloud on
+Xiaomi MiMo's text to speech (`mimo-…-tts`) reads aloud on
 [Chat Completions](https://mimo.mi.com/docs/zh-CN/api/audio/tts-post)
 at the provider's own Chat base, including a Token Plan region's
 ([`speech_xiaomi.go`](../../internal/gateway/speech_xiaomi.go), `xiaomiSpeech`,
@@ -3313,7 +3313,14 @@ at the provider's own Chat base, including a Token Plan region's
 message, any instructions before it in a user message. An OpenAI voice
 or none takes `mimo_default`; other names go as given. The whole answer's
 `choices[0].message.audio.data` is decoded as mp3 by default, wav or raw
-PCM16 (the chat page's `pcm`). Other formats and SSE are refused locally.
+PCM16 (the chat page's `pcm`). Other formats and SSE are refused locally,
+and `speed`, which MiMo has no field for, is left out. The `-voicedesign`
+model makes its voice from `instructions` and `-voiceclone` copies the
+recording sent as `voice` (`data:audio/wav;base64,…`); a request without
+one is refused locally. The pages send neither, so `servingEach` and
+`audioServes` don't offer the two for reading aloud (`needsVoiceMade`,
+`TestXiaomiMiMoMadeVoicesNotOffered`), while `/v1/models?kind=speech`
+lists them.
 
 Volcengine Ark's Agent Plan (the `volcengine` preset's `agent` region)
 names its speech models the same way: `doubao-seed-tts-2.0` in

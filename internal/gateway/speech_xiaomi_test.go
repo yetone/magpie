@@ -8,9 +8,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -217,5 +219,173 @@ func TestXiaomiMiMoReadAloud(t *testing.T) {
 				t.Fatalf("usage %+v", r)
 			}
 		})
+	}
+}
+
+// mimoVoice is MiMo as its docs say it answers, asked at base.
+type mimoVoice struct {
+	status int
+	answer string
+	urls   []string
+	sent   map[string]any
+}
+
+func (m *mimoVoice) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	m.urls = append(m.urls, r.URL.String())
+	m.sent = nil
+	json.NewDecoder(r.Body).Decode(&m.sent)
+	return &http.Response{StatusCode: m.status, Status: http.StatusText(m.status), Request: r,
+		Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(m.answer))}, nil
+}
+
+func mimoUp(t *testing.T, base string) (*Server, *mimoVoice) {
+	t.Helper()
+	fresh(t)
+	if err := provider.Save(provider.Provider{ID: "xiaomi", Name: "Xiaomi", Preset: "xiaomi", Chat: base, Key: "fixture",
+		Models: []string{"mimo-v2.5-tts-voicedesign", "mimo-v2.5-tts-voiceclone", "mimo-v2.5-tts", "mimo-v2.6-flash"}}); err != nil {
+		t.Fatal(err)
+	}
+	m := &mimoVoice{status: 200, answer: `{"id":"x","object":"chat.completion","model":"mimo-v2.5-tts","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"","audio":{"id":"a","data":"AP+AAg==","expires_at":null,"transcript":null}}}],"usage":null}`}
+	s := New()
+	s.client = &http.Client{Transport: m}
+	return s, m
+}
+
+// Every plan's address is kept, a request with no format is answered in
+// mp3 as OpenAI's is, and an OpenAI voice's name is never sent: MiMo
+// refuses the ones it doesn't know (liliexuan, #9553).
+func TestXiaomiMiMoSpeechOnEveryPlan(t *testing.T) {
+	for _, host := range []string{"token-plan-cn", "token-plan-sgp", "token-plan-ams", "api"} {
+		base := "https://" + host + ".xiaomimimo.com/v1"
+		s, m := mimoUp(t, base)
+		for format, want := range map[string][2]string{
+			"":      {"mp3", "audio/mpeg"},
+			"mp3":   {"mp3", "audio/mpeg"},
+			"wav":   {"wav", "audio/wav"},
+			"pcm":   {"pcm16", "audio/pcm"},
+			"pcm16": {"pcm16", "audio/pcm"},
+		} {
+			body, _ := json.Marshal(map[string]any{"model": "xiaomi/mimo-v2.5-tts", "input": "Hi.", "voice": "nova", "speed": 1.5, "response_format": format})
+			code, h, got := postSpeech(t, s, "/audio/speech", string(body))
+			if code != 200 || h.Get("Content-Type") != want[1] || !bytes.Equal(got, []byte{0, 255, 128, 2}) {
+				t.Fatalf("%s %q: %d %q %q", host, format, code, h.Get("Content-Type"), got)
+			}
+			if u := m.urls[len(m.urls)-1]; u != base+"/chat/completions" {
+				t.Fatalf("%s: asked at %s", host, u)
+			}
+			audio, _ := m.sent["audio"].(map[string]any)
+			if audio["format"] != want[0] || audio["voice"] != "mimo_default" || m.sent["speed"] != nil {
+				t.Fatalf("%s %q: sent %v", host, format, m.sent)
+			}
+		}
+		asked := len(m.urls)
+		for _, format := range []string{"opus", "aac", "flac"} {
+			code, _, got := postSpeech(t, s, "/v1/audio/speech", `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","response_format":"`+format+`"}`)
+			if code != 400 || !strings.Contains(string(got), format) || !strings.Contains(string(got), "mp3") || len(m.urls) != asked {
+				t.Fatalf("%s: %d %s", format, code, got)
+			}
+		}
+	}
+}
+
+// voicedesign makes its voice from the instructions and takes no voice;
+// voiceclone copies the recording given as the voice. Without those MiMo
+// can't read, which the answer says before MiMo is asked.
+func TestXiaomiMiMoMadeVoices(t *testing.T) {
+	s, m := mimoUp(t, "https://api.xiaomimimo.com/v1")
+	ask := func(body string) (int, string) {
+		code, _, got := postSpeech(t, s, "/v1/audio/speech", body)
+		return code, string(got)
+	}
+	if code, got := ask(`{"model":"xiaomi/mimo-v2.5-tts-voicedesign","input":"Hi.","voice":"nova"}`); code != 400 || !strings.Contains(got, "instructions") || len(m.urls) != 0 {
+		t.Fatalf("voicedesign with no description: %d %s", code, got)
+	}
+	if code, got := ask(`{"model":"xiaomi/mimo-v2.5-tts-voiceclone","input":"Hi.","voice":"nova"}`); code != 400 || !strings.Contains(got, "data:audio/wav;base64") || len(m.urls) != 0 {
+		t.Fatalf("voiceclone with no recording: %d %s", code, got)
+	}
+	if code, got := ask(`{"model":"xiaomi/mimo-v2.5-tts-voicedesign","input":"Hi.","voice":"nova","instructions":"An old sailor."}`); code != 200 {
+		t.Fatalf("voicedesign: %d %s", code, got)
+	}
+	audio, _ := m.sent["audio"].(map[string]any)
+	if _, has := audio["voice"]; has || m.sent["model"] != "mimo-v2.5-tts-voicedesign" {
+		t.Fatalf("voicedesign takes no voice: %v", m.sent)
+	}
+	if b, _ := json.Marshal(m.sent["messages"]); string(b) != `[{"content":"An old sailor.","role":"user"},{"content":"Hi.","role":"assistant"}]` {
+		t.Fatalf("voicedesign: %s", b)
+	}
+	if code, got := ask(`{"model":"xiaomi/mimo-v2.5-tts-voiceclone","input":"Hi.","voice":"data:audio/wav;base64,UklGRg=="}`); code != 200 {
+		t.Fatalf("voiceclone: %d %s", code, got)
+	}
+	if audio, _ := m.sent["audio"].(map[string]any); audio["voice"] != "data:audio/wav;base64,UklGRg==" {
+		t.Fatalf("voiceclone's recording: %v", m.sent)
+	}
+}
+
+// What the pages read aloud with is offered in Settings and taken by
+// Automatic: not the two models that need a voice made first, though they
+// come first on the list and /v1/models lists them for a request that
+// names them. A pick of one kept from before gives way to Automatic.
+func TestXiaomiMiMoMadeVoicesNotOffered(t *testing.T) {
+	s, m := mimoUp(t, "https://api.xiaomimimo.com/v1")
+	const plain = "xiaomi/mimo-v2.5-tts"
+	if got := ServingAll(catalog.ServesSpeech); !slices.Equal(got, []string{plain}) {
+		t.Fatalf("offered to read aloud: %v", got)
+	}
+	if got := FirstServing(catalog.ServesSpeech); got != plain {
+		t.Fatalf("Automatic: %q", got)
+	}
+	pickSpeech(t, "", plain+"-voicedesign")
+	if got := AudioMissing(catalog.ServesSpeech); got != plain+"-voicedesign" {
+		t.Fatalf("missing: %q", got)
+	}
+	if w := chatSpeak(s); w.Code != 200 || m.sent["model"] != "mimo-v2.5-tts" {
+		t.Fatalf("read aloud: %d %s, sent %v", w.Code, w.Body, m.sent)
+	}
+	g := provider.Group{ID: "voices", Name: "Voices", Members: []string{plain + "-voicedesign", plain + "-voiceclone"}}
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if AudioGroup(catalog.ServesSpeech, "group/voices") || AudioGroupsIn(catalog.ServesSpeech, ServingAll(catalog.ServesSpeech))("group/voices") {
+		t.Fatal("a group of the two alone is offered to read aloud")
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/models?kind=speech", nil))
+	for _, id := range []string{plain, plain + "-voicedesign", plain + "-voiceclone"} {
+		if !strings.Contains(rec.Body.String(), `"`+id+`"`) {
+			t.Fatalf("/v1/models?kind=speech lacks %s: %s", id, rec.Body)
+		}
+	}
+	// a model of that name elsewhere is that vendor's own matter
+	other := provider.Provider{ID: "other", Chat: "https://api.example.com/v1"}
+	if needsVoiceMade(other, "mimo-v2.5-tts-voicedesign") || xiaomiSpeaks(other, "mimo-v2.5-tts") || xiaomiSpeaks(provider.Provider{ID: "x", Preset: "xiaomi", Chat: "https://api.xiaomimimo.com/v1"}, "mimo-v2.6-flash") {
+		t.Fatal("judged as MiMo's speech at Xiaomi")
+	}
+}
+
+// What MiMo refuses is told as MiMo says it, in JSON, and an answer with no
+// sound is an error that says why, never an empty recording.
+func TestXiaomiMiMoSpeechErrors(t *testing.T) {
+	s, m := mimoUp(t, "https://token-plan-cn.xiaomimimo.com/v1")
+	for _, c := range []struct {
+		status int
+		answer string
+		code   int
+		says   string
+	}{
+		{400, `{"error":{"code":"400","message":"Unknown voice: x. Available voices: ['mimo_default']","param":"","type":""}}`, 400, "Available voices"},
+		{200, `{"choices":[{"finish_reason":"content_filter","message":{"role":"assistant","content":"","audio":null}}],"usage":{"prompt_tokens":3,"completion_tokens":0}}`, 502, "without audio (finish_reason content_filter)"},
+		{200, `{"choices":[]}`, 502, "without audio"},
+		{200, `<html>busy</html>`, 502, "busy"},
+	} {
+		m.status, m.answer = c.status, c.answer
+		code, h, got := postSpeech(t, s, "/v1/audio/speech", `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","voice":"x"}`)
+		var e struct{ Error struct{ Message string } }
+		if json.Unmarshal(got, &e) != nil || code != c.code || !strings.HasPrefix(h.Get("Content-Type"), "application/json") || !strings.Contains(e.Error.Message, c.says) {
+			t.Fatalf("%s: %d %q %s", c.answer, code, h.Get("Content-Type"), got)
+		}
+		if audio, _ := m.sent["audio"].(map[string]any); audio["voice"] != "x" {
+			t.Fatalf("a name that may be a voice of MiMo's: %v", m.sent)
+		}
 	}
 }

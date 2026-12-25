@@ -39,12 +39,16 @@ func xiaomiProvider(p provider.Provider) bool {
 	return h == "xiaomimimo.com" || strings.HasSuffix(h, ".xiaomimimo.com")
 }
 
-func isMiMoASR(model string) bool {
+func isMiMoASR(model string) bool { return isMiMo(model, "-asr") }
+
+// isMiMo is whether model is one of MiMo's of a kind: "-asr" or "-tts",
+// with what follows it ("mimo-v2.5-tts-voicedesign").
+func isMiMo(model, kind string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if i := strings.LastIndexByte(m, '/'); i >= 0 {
 		m = m[i+1:]
 	}
-	return strings.HasPrefix(m, "mimo-") && (strings.HasSuffix(m, "-asr") || strings.Contains(m, "-asr-"))
+	return strings.HasPrefix(m, "mimo-") && (strings.HasSuffix(m, kind) || strings.Contains(m, kind+"-"))
 }
 
 // xiaomiTranscribes is whether p is asked for model via Xiaomi MiMo's
@@ -168,9 +172,39 @@ func (a *audioForm) xiaomiTranscription(p provider.Provider, model string) (*ven
 	}, ""
 }
 
+// xiaomiSpeaks is whether p is asked for model as MiMo's text to speech is:
+// on Chat Completions, since MiMo has no /audio/speech.
+func xiaomiSpeaks(p provider.Provider, model string) bool {
+	return xiaomiProvider(p) && p.Base(provider.Chat) != "" && isMiMo(model, "-tts")
+}
+
+// MiMo's two models that read in no voice of its own: one makes the voice
+// from a description, the other copies a recording.
+func isMiMoVoiceDesign(model string) bool {
+	return isMiMo(model, "-tts") && strings.Contains(strings.ToLower(model), "voicedesign")
+}
+
+func isMiMoVoiceClone(model string) bool {
+	return isMiMo(model, "-tts") && strings.Contains(strings.ToLower(model), "voiceclone")
+}
+
+// needsVoiceMade is whether p's speech model, by the id p lists it by,
+// reads nothing until the request describes or records a voice. The chat
+// page, artifacts and calls send a text and a voice's name, so such a model
+// isn't offered for them (servingEach, audioServes); a request that names it
+// is served as it asks. Another magpie's MiMo is served by this code there.
+func needsVoiceMade(p provider.Provider, model string) bool {
+	if !xiaomiProvider(p) && !p.IsRemoteMagpie() {
+		return false
+	}
+	own := p.OwnModelID(model)
+	return isMiMoVoiceDesign(own) || isMiMoVoiceClone(own)
+}
+
 // MiMo reads the assistant's message, not the user's. The latter is
-// optional direction. Like ASR this goes to the configured Chat base,
-// including a Token Plan's region (#11495, #9553).
+// direction: optional, but for voicedesign, whose voice it describes.
+// Like ASR this goes to the configured Chat base, including a Token
+// Plan's region (#11495, #9553). speed has no field there and is left out.
 // https://mimo.mi.com/docs/zh-CN/api/audio/tts-post
 func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendorAsk, string) {
 	text := str(sp.req, "input")
@@ -194,19 +228,33 @@ func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendo
 	}
 	var voice string
 	if v := sp.req["voice"]; v != nil && json.Unmarshal(v, &voice) != nil {
-		return nil, "Xiaomi MiMo takes a voice name"
+		return nil, `Xiaomi MiMo takes "voice" as a name, such as mimo_default`
 	}
+	how := strings.TrimSpace(str(sp.req, "instructions"))
+	audio := map[string]string{"format": format}
 	// The chat page and artifacts send OpenAI names (nova, onyx…).
 	// Leave MiMo names, including ones added later, to the vendor.
-	if _, openai := openAIVoices[strings.ToLower(voice)]; voice == "" || openai {
-		voice = "mimo_default"
+	switch _, openai := openAIVoices[strings.ToLower(strings.TrimSpace(voice))]; {
+	case isMiMoVoiceDesign(model):
+		if how == "" {
+			return nil, model + ` makes a voice from its description: say how it sounds in "instructions"`
+		}
+	case isMiMoVoiceClone(model):
+		if !strings.HasPrefix(voice, "data:") {
+			return nil, model + ` copies a recorded voice: send an mp3 or wav of it in "voice", as data:audio/wav;base64,…`
+		}
+		audio["voice"] = voice
+	case strings.TrimSpace(voice) == "" || openai:
+		audio["voice"] = "mimo_default"
+	default:
+		audio["voice"] = voice
 	}
 	var messages []map[string]string
-	if how := strings.TrimSpace(str(sp.req, "instructions")); how != "" {
+	if how != "" {
 		messages = append(messages, map[string]string{"role": "user", "content": how})
 	}
 	messages = append(messages, map[string]string{"role": "assistant", "content": text})
-	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "audio": map[string]string{"format": format, "voice": voice}, "stream": false})
+	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "audio": audio, "stream": false})
 	url := strings.TrimRight(p.Base(provider.Chat), "/") + "/chat/completions"
 	return &vendorAsk{url: url, body: body, proto: provider.Chat,
 		answer: func(_ context.Context, b []byte) ([]byte, string, int, int, error) {
@@ -215,6 +263,7 @@ func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendo
 					Message struct {
 						Audio struct{ Data []byte }
 					}
+					FinishReason string `json:"finish_reason"`
 				}
 				Usage struct {
 					PromptTokens     int `json:"prompt_tokens"`
@@ -223,13 +272,17 @@ func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendo
 				Error *struct{ Message string }
 			}
 			if json.Unmarshal(b, &res) != nil {
-				return nil, "", 0, 0, errors.New("invalid Xiaomi MiMo speech or base64 audio")
+				return nil, "", 0, 0, fmt.Errorf("the answer isn't Xiaomi MiMo's speech: %.200s", b)
 			}
 			if res.Error != nil && res.Error.Message != "" {
 				return nil, "", 0, 0, errors.New(res.Error.Message)
 			}
 			if len(res.Choices) == 0 || len(res.Choices[0].Message.Audio.Data) == 0 {
-				return nil, "", 0, 0, errors.New("Xiaomi MiMo answered without audio")
+				why := ""
+				if len(res.Choices) > 0 && res.Choices[0].FinishReason != "" {
+					why = " (finish_reason " + res.Choices[0].FinishReason + ")"
+				}
+				return nil, "", 0, 0, errors.New("Xiaomi MiMo answered without audio" + why)
 			}
 			return res.Choices[0].Message.Audio.Data, mimeType, res.Usage.PromptTokens, res.Usage.CompletionTokens, nil
 		},

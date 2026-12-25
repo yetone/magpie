@@ -380,7 +380,7 @@ func AudioGroupsIn(kind string, serving []string) func(ref string) bool {
 			}
 			if m.Provider.ServesNone() {
 				if serves == nil {
-					serves = servesKind(kind)
+					serves = audioServes(kind)
 				}
 				if serves(m.Provider, m.Model) {
 					return true
@@ -391,10 +391,20 @@ func AudioGroupsIn(kind string, serving []string) func(ref string) bool {
 	}
 }
 
-// audioMember is whether one of ms serves kind's API: listed in serving
-// (ServingAll), or served as servesKind judges it.
-func audioMember(kind string, ms []provider.Member, serving []string) bool {
+// audioServes is servesKind for what Settings › Models › Speech offers: a
+// speech model that needs a voice made for it first reads nothing for the
+// pages (needsVoiceMade).
+func audioServes(kind string) func(p provider.Provider, model string) bool {
 	serves := servesKind(kind)
+	return func(p provider.Provider, model string) bool {
+		return serves(p, model) && (kind != catalog.ServesSpeech || !needsVoiceMade(p, model))
+	}
+}
+
+// audioMember is whether one of ms serves kind's API: listed in serving
+// (ServingAll), or served as audioServes judges it.
+func audioMember(kind string, ms []provider.Member, serving []string) bool {
+	serves := audioServes(kind)
 	return slices.ContainsFunc(ms, func(m provider.Member) bool {
 		return slices.Contains(serving, m.Provider.ID+"/"+m.Model) || serves(m.Provider, m.Model)
 	})
