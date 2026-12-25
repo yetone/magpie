@@ -16,7 +16,12 @@ package agent
 // Windows, environment.d on Linux), so an app opened from the Dock or the
 // Start menu has them, and the row is connected like any other agent's;
 // the command that starts it with them (Agent.Launch) stays for a start
-// from a shell. The gateway's /models tells it, for each model, the APIs
+// from a shell. From 3.35.4 the build takes its endpoint from a
+// private-inference.toml instead, so magpie sets neither variable for it,
+// and clears what it set, unless the user's own config sends it to the
+// gateway with that key (cursorlocal_config.go). The row stays as the user
+// set it, and an older build put back has its variables again
+// (cursorLocalCheck). The gateway's /models tells it, for each model, the APIs
 // it is served on (api_types) and its limits (capabilities), which it
 // reads to pick Anthropic Messages, Responses or Chat and its context.
 
@@ -278,17 +283,69 @@ func cursorLocalEnv(gw string) map[string]string {
 	return map[string]string{cursorLocalVars[0]: gw + "/v1", cursorLocalVars[1]: agentKeyAt(CursorLocalID, gw)}
 }
 
-// cursorLocalMark is magpie's own note that the variables are set for the
-// user, which the row reads as connected: the Mac forgets launchctl's at a
-// restart, and magpie sets them again when it starts (KeepCursorLocalEnv).
+// cursorLocalUses says whether the build installed uses the gateway when
+// magpie sets the variables: by its version, or by the user's own config
+// (cursorLocalOwn, which takes ask). known is false when its version can't
+// be read, and when it isn't installed.
+func cursorLocalUses(ask bool) (uses, known bool) {
+	app := cursorLocalApp()
+	if app == "" {
+		return false, false
+	}
+	takes, known := cursorLocalTakes(cursorLocalVersion(app))
+	return takes || cursorLocalOwn(ask), known
+}
+
+// cursorLocalMark is magpie's own note that the row is on, with the values
+// it set for the user: the Mac forgets launchctl's at a restart, and magpie
+// sets them again when it starts (KeepCursorLocalEnv). It is empty while
+// the build installed doesn't use them, and none are set.
 func cursorLocalMark() string { return filepath.Join(appdir.Config(), "cursor-local.env") }
 
 func cursorLocalWired() bool { return isFile(cursorLocalMark()) }
 
-// cursorLocalUserEnv sets the variables for the user's apps started from
-// now on (nil clears them). The system's own (cursorlocal_env_*.go), a var
-// so tests set nothing outside their folder.
+// cursorLocalNoted is what the note says magpie set; on is whether there
+// is one.
+func cursorLocalNoted() (set map[string]string, on bool, err error) {
+	b, err := os.ReadFile(cursorLocalMark())
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	set = map[string]string{}
+	for l := range strings.Lines(string(b)) {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), "="); ok && v != "" && slices.Contains(cursorLocalVars, k) {
+			set[k] = v
+		}
+	}
+	return set, true, nil
+}
+
+// cursorLocalNote writes the note.
+func cursorLocalNote(set map[string]string) error {
+	var b strings.Builder
+	for _, k := range cursorLocalVars {
+		if v := set[k]; v != "" {
+			b.WriteString(k + "=" + v + "\n")
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(cursorLocalMark()), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(cursorLocalMark(), []byte(b.String()), 0o600)
+}
+
+// cursorLocalUserEnv sets the variables given a value for the user's apps
+// started from now on, clears those given an empty one, and leaves one it
+// isn't given. The system's own (cursorlocal_env_*.go), a var so tests set
+// nothing outside their folder.
 var cursorLocalUserEnv = setUserEnv
+
+// cursorLocalUserHas is what the user's apps are given for the variables
+// now, one that isn't set left out; a var as cursorLocalUserEnv is.
+var cursorLocalUserHas = userEnvNow
 
 // cursorLocalSetEnv is cursorLocalUserEnv, but for the disconnect
 // preview's process: the user's own session (launchd's, the registry's)
@@ -300,11 +357,23 @@ func cursorLocalSetEnv(env map[string]string) error {
 	return cursorLocalUserEnv(env)
 }
 
-// cursorLocalOn sets the variables for the gateway, and notes it; off
-// clears them.
+// cursorLocalMu is held while the variables and the note change together.
+var cursorLocalMu sync.Mutex
+
+// cursorLocalFailed is when cursorLocalCheck last couldn't change them,
+// tried again after a minute; under cursorLocalMu.
+var cursorLocalFailed time.Time
+
+// cursorLocalOn turns the row on or off. On, it sets the variables for the
+// gateway and notes them, or, for a build that doesn't use them, clears
+// what magpie set; with a version that can't be read (its app halfway
+// through an update) they are left cleared if they were. Off clears what
+// magpie set.
 func cursorLocalOn(on bool) error {
+	cursorLocalMu.Lock()
+	defer cursorLocalMu.Unlock()
 	if !on {
-		if err := cursorLocalSetEnv(nil); err != nil {
+		if err := cursorLocalClear(); err != nil {
 			return err
 		}
 		if err := os.Remove(cursorLocalMark()); err != nil && !os.IsNotExist(err) {
@@ -312,25 +381,116 @@ func cursorLocalOn(on bool) error {
 		}
 		return nil
 	}
+	if uses, known := cursorLocalUses(true); !uses {
+		if known {
+			return cursorLocalOff()
+		}
+		if set, was, err := cursorLocalNoted(); err == nil && was && len(set) == 0 {
+			return nil
+		}
+	}
+	return cursorLocalSet()
+}
+
+// cursorLocalSet sets the variables and notes them; cursorLocalOff clears
+// them and leaves the row on. Both under cursorLocalMu.
+func cursorLocalSet() error {
 	env := cursorLocalEnv(gateway.URL())
 	if err := cursorLocalSetEnv(env); err != nil {
 		return err
 	}
-	var b strings.Builder
-	for _, k := range cursorLocalVars {
-		b.WriteString(k + "=" + env[k] + "\n")
-	}
-	if err := os.MkdirAll(filepath.Dir(cursorLocalMark()), 0o700); err != nil {
+	return cursorLocalNote(env)
+}
+
+func cursorLocalOff() error {
+	if err := cursorLocalClear(); err != nil {
 		return err
 	}
-	return os.WriteFile(cursorLocalMark(), []byte(b.String()), 0o600)
+	return cursorLocalNote(nil)
 }
+
+// cursorLocalClear clears the variables that still have the value magpie
+// set, by its note: one the user has changed since is theirs. When what is
+// set can't be read nothing is cleared, and the note is kept to go by the
+// next time.
+func cursorLocalClear() error {
+	if disconnectDryRun.Load() {
+		return nil
+	}
+	set, _, err := cursorLocalNoted()
+	if err != nil {
+		return err
+	}
+	env := map[string]string{}
+	if len(set) > 0 {
+		has, err := cursorLocalUserHas()
+		if err != nil {
+			return err
+		}
+		for k, v := range set {
+			if has[k] == v {
+				env[k] = ""
+			}
+		}
+	}
+	return cursorLocalSetEnv(env)
+}
+
+// cursorLocalCheck has the variables follow the build installed while the
+// row is on: the app updates itself, and an older one may be put back. It
+// changes them only as the build goes from using them to not, or back, so
+// it is cheap to ask on every read of the row, which passes it by while
+// another change is being made.
+func cursorLocalCheck() {
+	if disconnectDryRun.Load() || !cursorLocalWired() || !cursorLocalMu.TryLock() {
+		return
+	}
+	defer cursorLocalMu.Unlock()
+	if time.Since(cursorLocalFailed) < time.Minute {
+		return
+	}
+	set, on, err := cursorLocalNoted()
+	uses, known := cursorLocalUses(false)
+	if err != nil || !on || !uses && !known || uses == (len(set) > 0) {
+		return
+	}
+	if uses {
+		err = cursorLocalSet()
+	} else if uses, _ = cursorLocalUses(true); !uses {
+		err = cursorLocalOff()
+	}
+	if err != nil {
+		cursorLocalFailed = time.Now()
+		log.Printf("%s: having its variables follow its version: %v", cursorLocalName, err)
+	}
+}
+
+// cursorLocalEvery is how often the build installed is looked at while the
+// gateway is served; a var for the tests.
+var cursorLocalEvery = time.Minute
 
 // KeepCursorLocalEnv sets the variables again when the gateway is served,
 // with its address now, while Cursor Private Inference is connected: the
 // Mac's launchctl ones are gone after a restart, and the port may have
-// changed. The app takes them when it is next opened.
-func KeepCursorLocalEnv(context.Context) {
+// changed. The app takes them when it is next opened. Until ctx ends it
+// has them follow the build installed (cursorLocalCheck).
+func KeepCursorLocalEnv(ctx context.Context) {
+	cursorLocalAgain()
+	t := time.NewTicker(cursorLocalEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			cursorLocalCheck()
+		}
+	}
+}
+
+// cursorLocalAgain sets the variables anew while the row is on, for the
+// gateway's address and key now.
+func cursorLocalAgain() {
 	if !cursorLocalWired() {
 		return
 	}
@@ -347,10 +507,14 @@ func cursorLocal() *Agent {
 		ListsModels: true,
 		detect:      func() bool { return cursorLocalApp() != "" },
 		Launch: func() string {
-			if app := cursorLocalApp(); app != "" {
-				return CursorLocalLaunch(app, gateway.URL())
+			app := cursorLocalApp()
+			if app == "" {
+				return ""
 			}
-			return ""
+			if uses, known := cursorLocalUses(false); known && !uses {
+				return "" // nothing to start it with: it uses neither
+			}
+			return CursorLocalLaunch(app, gateway.URL())
 		},
 		Fields: []Field{{
 			Key: "provider", Label: "provider",
@@ -362,8 +526,11 @@ func cursorLocal() *Agent {
 			},
 			Set: func(v string) error { return cursorLocalOn(v != "") },
 			Options: func(map[string]string) []Option {
-				return []Option{{Value: magpieID, Label: "magpie", Icon: "magpie",
-					Note: "CURSOR_LOCAL_AGENT_BASE_URL and _API_KEY set for your user, which only this build reads (quit it and open it again)"}}
+				o := Option{Value: magpieID, Label: "magpie", Icon: "magpie"}
+				if uses, known := cursorLocalUses(false); uses || !known {
+					o.Note = "CURSOR_LOCAL_AGENT_BASE_URL and _API_KEY set for your user, which only this build reads (quit it and open it again)"
+				}
+				return []Option{o}
 			},
 		}, {
 			// how hard its models reason, which neither its environment nor,
@@ -383,19 +550,21 @@ func cursorLocal() *Agent {
 		// away an account whose team has no Private Inference of Cursor's:
 		// said on the row, connected or not, never worked round (#10521,
 		// CyberBenQG on X). A version that can't be read is told it too,
-		// since the words name the versions they are about.
+		// since the words name the versions they are about; one the user's
+		// own config sends to the gateway isn't. The row being read is when
+		// an app that updated itself is seen first (cursorLocalCheck).
 		Limit: func() string {
-			app := cursorLocalApp()
-			if app == "" {
+			if cursorLocalApp() == "" {
 				return ""
 			}
-			if takes, _ := cursorLocalTakes(cursorLocalVersion(app)); takes {
+			cursorLocalCheck()
+			if uses, _ := cursorLocalUses(false); uses {
 				return ""
 			}
 			return string(noticeCursorLocalLimit)
 		},
 		Notice: func() string {
-			if takes, known := cursorLocalTakes(cursorLocalVersion(cursorLocalApp())); known && !takes {
+			if uses, known := cursorLocalUses(false); known && !uses {
 				return string(noticeCursorLocalLimit)
 			}
 			return noticeCursorLocal.say("agent", cursorLocalName, "url", gateway.URL()+"/v1", "key", agentKey(CursorLocalID))

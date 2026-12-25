@@ -756,7 +756,8 @@ func run(args []string) error {
 		provider.KeepTimedOffWoken(ctx, agent.SyncCatalogSoon)
 	})
 	// and Cursor Private Inference's variables, which the Mac's launchd
-	// forgets at a restart, for the gateway's address now
+	// forgets at a restart, for the gateway's address now, set only while
+	// the version installed uses them
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepCursorLocalEnv)
 	// and magpie's models in OpenMausBot's engine, which OpenMausBot
 	// writes back as it held them when an engine is changed in it

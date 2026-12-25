@@ -187,7 +187,7 @@
     <p>The build takes its endpoint from <code>CURSOR_LOCAL_AGENT_BASE_URL</code> and <code>CURSOR_LOCAL_AGENT_API_KEY</code>. magpie sets the two for your user, to the gateway’s <code>/v1</code> and a key of its own: through launchctl on the Mac, the registry’s Environment on Windows and environment.d on Linux. So the app has them when you open it from the Dock or the Start menu. magpie writes none of Cursor’s files, since regular Cursor shares them, and only this build reads the two variables. magpie finds the build by its <code>product.json</code>, in your apps folders, and on Linux as its AppImage where you downloaded it.</p>
 
     <h2 id="versions"><a class="anchor" href="#versions">Which versions work</a></h2>
-    <p>Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes its endpoint from the two variables, and Cursor’s own server answers a chat with “Private inference is not enabled for this team” when your team doesn’t have that feature. The check is Cursor’s, and magpie leaves it to Cursor. To stay on 3.34.23, set <code>"update.mode": "none"</code> in the build’s <code>settings.json</code>, so it doesn’t update itself. Cursor’s own download link gives only the newest Private Inference build, and the 3.34 on its downloads page is regular Cursor.</p>
+    <p>Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes its endpoint from the two variables, and Cursor’s own server answers a chat with “Private inference is not enabled for this team” when your team doesn’t have that feature. The check is Cursor’s, and magpie leaves it to Cursor. For these versions magpie doesn’t set the two variables, and clears the ones it had set, unless a <code>private-inference.toml</code> of your own points at magpie’s gateway and names <code>CURSOR_LOCAL_AGENT_API_KEY</code> as its key. To stay on 3.34.23, set <code>"update.mode": "none"</code> in the build’s <code>settings.json</code>, so it doesn’t update itself. Cursor’s own download link gives only the newest Private Inference build, and the 3.34 on its downloads page is regular Cursor.</p>
 
     <h2 id="on"><a class="anchor" href="#on">Connect it</a></h2>
     <ol class="steps">
@@ -195,7 +195,7 @@
       <li><b>Pick magpie on its row</b>In the <span class="ui">Agents</span> tab, set Cursor Private Inference’s provider to magpie.</li>
       <li><b>Quit it and open it again</b>Quit the app, not only its window, then open it. magpie’s models are in its model picker.</li>
     </ol>
-    <p>To start it from a shell instead, the row gives the command that starts it with both variables set.</p>
+    <p>To start it from a shell instead, the row gives the command that starts it with both variables set, for a version that uses them.</p>
 
     <h2 id="models"><a class="anchor" href="#models">Its models</a></h2>
     <p>Its model picker lists the gateway’s models, the ones its key is shown. The row’s <span class="ui">Models</span> button picks which. For each model the gateway also says which APIs it is served on and its limits, so the build asks Claude on Anthropic Messages, GPT on Responses and the rest on Chat, with the right context.</p>
@@ -204,13 +204,13 @@
     <p>Neither the build’s environment nor, for most models, its app says how hard a model should reason. Pick the effort on the row instead, among the levels its models have, and the gateway asks each request for it. Left on the default, requests go as the app sends them.</p>
 
     <h2 id="reload"><a class="anchor" href="#reload">When it takes effect</a></h2>
-    <p>The build keeps the model list it was first given until it quits, so quit it and open it again after a change. On the Mac, launchctl’s variables are gone after a restart: magpie sets them again when it starts, with the gateway’s address then, and the app takes them the next time it opens.</p>
+    <p>The build keeps the model list it was first given until it quits, so quit it and open it again after a change. On the Mac, launchctl’s variables are gone after a restart: magpie sets them again when it starts, with the gateway’s address then, and the app takes them the next time it opens. When the app updates itself or you put another version in its place, magpie sets or clears the variables within a couple of minutes, and the row stays as you set it.</p>
 
     <h2 id="first"><a class="anchor" href="#first">Settings that come first</a></h2>
     <p>A base URL or API key set in the build’s <span class="ui">Open configuration</span> dialog, or in a model’s own settings, comes before the variables. Leave both empty, or set them to the gateway’s <code>/v1</code> address and the key the row shows.</p>
 
     <h2 id="off"><a class="anchor" href="#off">Switch back</a></h2>
-    <p>Take the row off magpie. magpie clears both variables for your user. Quit the app and open it again.</p>
+    <p>Take the row off magpie. magpie clears the variables it set for your user, and leaves a value you have put there yourself. Quit the app and open it again.</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">FAQ</a></h2>
     <h3>Can Cursor’s agent run on DeepSeek or GLM?</h3>

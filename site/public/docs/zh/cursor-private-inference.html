@@ -187,7 +187,7 @@
     <p>这个版本从 <code>CURSOR_LOCAL_AGENT_BASE_URL</code> 和 <code>CURSOR_LOCAL_AGENT_API_KEY</code> 读取端点。magpie 为你的用户设置这两个变量，指向网关的 <code>/v1</code> 和一个专用 Key：Mac 上通过 launchctl，Windows 上写入注册表的 Environment，Linux 上写入 environment.d。所以从 Dock 或开始菜单打开时，应用也能读到。magpie 不写 Cursor 的任何文件，因为普通 Cursor 也共用它们，而这两个变量只有这个版本会读。magpie 通过 <code>product.json</code> 在你的应用文件夹里找到它，Linux 上则在你下载的位置找到它的 AppImage。</p>
 
     <h2 id="versions"><a class="anchor" href="#versions">支持的版本</a></h2>
-    <p>3.34.23 会使用 magpie 的网关。从 3.35.4 起，这个版本的 Cursor 不再从上面两个变量读取端点；如果你的团队没有开通这项功能，Cursor 自己的服务器会在对话时返回 “Private inference is not enabled for this team”。这项检查由 Cursor 决定，magpie 不会介入。想留在 3.34.23，请在它的 <code>settings.json</code> 里设置 <code>"update.mode": "none"</code>，它就不会自动更新。Cursor 自己的下载链接只提供最新的 Private Inference 版本，下载页上的 3.34 是普通 Cursor。</p>
+    <p>3.34.23 会使用 magpie 的网关。从 3.35.4 起，这个版本的 Cursor 不再从上面两个变量读取端点；如果你的团队没有开通这项功能，Cursor 自己的服务器会在对话时返回 “Private inference is not enabled for this team”。这项检查由 Cursor 决定，magpie 不会介入。对这些版本，magpie 不设置这两个变量，之前设置过的也会清除；除非你自己的 <code>private-inference.toml</code> 指向 magpie 的网关，并用 <code>CURSOR_LOCAL_AGENT_API_KEY</code> 作为 Key。想留在 3.34.23，请在它的 <code>settings.json</code> 里设置 <code>"update.mode": "none"</code>，它就不会自动更新。Cursor 自己的下载链接只提供最新的 Private Inference 版本，下载页上的 3.34 是普通 Cursor。</p>
 
     <h2 id="on"><a class="anchor" href="#on">接入</a></h2>
     <ol class="steps">
@@ -195,7 +195,7 @@
       <li><b>在它那一行选 magpie</b>在 <span class="ui">Agent</span> 页，把 Cursor Private Inference 的供应商设为 magpie。</li>
       <li><b>退出并重新打开</b>退出整个应用，不只是关窗口，然后再打开。magpie 的模型就在它的模型选择器里。</li>
     </ol>
-    <p>想从终端启动，那一行会给出带好这两个变量的启动命令。</p>
+    <p>想从终端启动，那一行会给出带好这两个变量的启动命令（限会用到它们的版本）。</p>
 
     <h2 id="models"><a class="anchor" href="#models">它的模型</a></h2>
     <p>它的模型选择器列出网关的模型，即它的 Key 能看到的那些，由那一行的 <span class="ui">模型</span> 按钮选择。网关还会告诉它每个模型走哪些 API、上限是多少，所以 Claude 走 Anthropic Messages，GPT 走 Responses，其余走 Chat，上下文也正确。</p>
@@ -204,13 +204,13 @@
     <p>这个版本的环境变量说不了推理强度，它的应用对大多数模型也说不了。改在那一行选强度，范围是它的模型具备的档位，网关会在每个请求里按此设置。保持默认时，请求按应用发出的原样转发。</p>
 
     <h2 id="reload"><a class="anchor" href="#reload">何时生效</a></h2>
-    <p>这个版本在退出前一直使用它最初拿到的模型列表，所以改动后要退出再打开。Mac 重启后 launchctl 的变量会丢失：magpie 启动时会用当时的网关地址重新设置，应用下次打开时读到。</p>
+    <p>这个版本在退出前一直使用它最初拿到的模型列表，所以改动后要退出再打开。Mac 重启后 launchctl 的变量会丢失：magpie 启动时会用当时的网关地址重新设置，应用下次打开时读到。应用自动更新，或你换了另一个版本后，magpie 会在一两分钟内设置或清除这两个变量，那一行的选择不变。</p>
 
     <h2 id="first"><a class="anchor" href="#first">优先的设置</a></h2>
     <p>在它的 <span class="ui">Open configuration</span> 对话框或某个模型自己的设置里填过的 Base URL 或 API Key，优先于这两个变量。把两者留空，或填成网关的 <code>/v1</code> 地址和那一行显示的 Key。</p>
 
     <h2 id="off"><a class="anchor" href="#off">切回</a></h2>
-    <p>把那一行从 magpie 取消，magpie 会为你的用户清除这两个变量。然后退出应用再打开。</p>
+    <p>把那一行从 magpie 取消，magpie 会清除它为你的用户设置的变量，你自己改过的值会保留。然后退出应用再打开。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>Cursor 的 Agent 能用 DeepSeek 或 GLM 吗？</h3>

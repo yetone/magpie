@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,21 +28,28 @@ func cursorLocalEnvD() string {
 
 // setUserEnv writes the variables to environment.d, for the sessions from
 // the next login on, and gives them to the user's systemd now (for apps it
-// starts from now on, where it is there to); nil removes them.
+// starts from now on, where it is there to). With no value given the file,
+// which is magpie's alone, is removed, and systemd's lose the variables
+// given an empty one.
 func setUserEnv(env map[string]string) error {
 	p := cursorLocalEnvD()
-	if env == nil {
+	var b strings.Builder
+	var unset []string
+	for _, k := range cursorLocalVars {
+		if v, given := env[k]; v != "" {
+			b.WriteString(k + "=" + v + "\n")
+		} else if given {
+			unset = append(unset, k)
+		}
+	}
+	if b.Len() == 0 {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		if !testing.Testing() {
-			proc.Command("systemctl", append([]string{"--user", "unset-environment"}, cursorLocalVars...)...).Run()
+		if len(unset) > 0 && !testing.Testing() {
+			proc.Command("systemctl", append([]string{"--user", "unset-environment"}, unset...)...).Run()
 		}
 		return nil
-	}
-	var b strings.Builder
-	for _, k := range cursorLocalVars {
-		b.WriteString(k + "=" + env[k] + "\n")
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -65,4 +73,29 @@ func importUserEnv(env map[string]string) *exec.Cmd {
 		cmd.Env = append(cmd.Env, k+"="+env[k])
 	}
 	return cmd
+}
+
+// userEnvNow is what the user's systemd has for the variables; none when
+// it isn't there to say, and the file is all magpie set.
+func userEnvNow() (map[string]string, error) {
+	if testing.Testing() {
+		return nil, nil
+	}
+	out, err := proc.Command("systemctl", "--user", "show-environment").Output()
+	if err != nil {
+		return nil, nil
+	}
+	return systemdEnv(string(out)), nil
+}
+
+// systemdEnv is the variables in what show-environment prints, a NAME=value
+// on each line.
+func systemdEnv(out string) map[string]string {
+	has := map[string]string{}
+	for l := range strings.Lines(out) {
+		if k, v, ok := strings.Cut(strings.TrimSuffix(l, "\n"), "="); ok && slices.Contains(cursorLocalVars, k) {
+			has[k] = v
+		}
+	}
+	return has
 }

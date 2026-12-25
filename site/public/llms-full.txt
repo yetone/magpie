@@ -4683,7 +4683,7 @@ The build takes its endpoint from `CURSOR_LOCAL_AGENT_BASE_URL` and `CURSOR_LOCA
 
 ## Which versions work
 
-Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes its endpoint from the two variables, and Cursor’s own server answers a chat with “Private inference is not enabled for this team” when your team doesn’t have that feature. The check is Cursor’s, and magpie leaves it to Cursor. To stay on 3.34.23, set `"update.mode": "none"` in the build’s `settings.json`, so it doesn’t update itself. Cursor’s own download link gives only the newest Private Inference build, and the 3.34 on its downloads page is regular Cursor.
+Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes its endpoint from the two variables, and Cursor’s own server answers a chat with “Private inference is not enabled for this team” when your team doesn’t have that feature. The check is Cursor’s, and magpie leaves it to Cursor. For these versions magpie doesn’t set the two variables, and clears the ones it had set, unless a `private-inference.toml` of your own points at magpie’s gateway and names `CURSOR_LOCAL_AGENT_API_KEY` as its key. To stay on 3.34.23, set `"update.mode": "none"` in the build’s `settings.json`, so it doesn’t update itself. Cursor’s own download link gives only the newest Private Inference build, and the 3.34 on its downloads page is regular Cursor.
 
 ## Connect it
 
@@ -4691,7 +4691,7 @@ Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes i
 2. **Pick magpie on its row.** In the Agents tab, set Cursor Private Inference’s provider to magpie.
 3. **Quit it and open it again.** Quit the app, not only its window, then open it. magpie’s models are in its model picker.
 
-To start it from a shell instead, the row gives the command that starts it with both variables set.
+To start it from a shell instead, the row gives the command that starts it with both variables set, for a version that uses them.
 
 ## Its models
 
@@ -4703,7 +4703,7 @@ Neither the build’s environment nor, for most models, its app says how hard a 
 
 ## When it takes effect
 
-The build keeps the model list it was first given until it quits, so quit it and open it again after a change. On the Mac, launchctl’s variables are gone after a restart: magpie sets them again when it starts, with the gateway’s address then, and the app takes them the next time it opens.
+The build keeps the model list it was first given until it quits, so quit it and open it again after a change. On the Mac, launchctl’s variables are gone after a restart: magpie sets them again when it starts, with the gateway’s address then, and the app takes them the next time it opens. When the app updates itself or you put another version in its place, magpie sets or clears the variables within a couple of minutes, and the row stays as you set it.
 
 ## Settings that come first
 
@@ -4711,7 +4711,7 @@ A base URL or API key set in the build’s Open configuration dialog, or in a mo
 
 ## Switch back
 
-Take the row off magpie. magpie clears both variables for your user. Quit the app and open it again.
+Take the row off magpie. magpie clears the variables it set for your user, and leaves a value you have put there yourself. Quit the app and open it again.
 
 ## FAQ
 

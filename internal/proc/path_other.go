@@ -189,11 +189,11 @@ var GeminiKeyVars = []string{"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"}
 // shellVars are the variables shellProbe asks for, in its order. Claude
 // Code's provider switches (agentenv.ClaudeProviders) are only read, as the
 // proxy variables are.
-var shellVars = slices.Concat(agentenv.Vars, ProxyVars, agentenv.ClaudeProviders, RegistryVars, GeminiKeyVars)
+var shellVars = slices.Concat(agentenv.Vars, ProxyVars, agentenv.ClaudeProviders, RegistryVars, GeminiKeyVars, []string{CursorConfigVar})
 
 // LoginEnv is the value a terminal opened now has for k, one of
-// agentenv.Vars, ProxyVars, agentenv.ClaudeProviders, RegistryVars or
-// GeminiKeyVars: the login shell's, asked as LoginPath asks and with it;
+// agentenv.Vars, ProxyVars, agentenv.ClaudeProviders, RegistryVars,
+// GeminiKeyVars or CursorConfigVar: the login shell's, asked as LoginPath asks and with it;
 // "" when the shell has none for it or doesn't say.
 func LoginEnv(k string) string {
 	LoginPath()

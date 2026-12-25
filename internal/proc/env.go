@@ -71,3 +71,8 @@ func parseEnviron(b []byte, names []string) map[string]string {
 	}
 	return out
 }
+
+// CursorConfigVar names the config file Cursor Private Inference reads in
+// place of the computer's (3.35.4 on). Only read (LoginEnv, LoginVars),
+// never set in magpie's environment.
+const CursorConfigVar = "CURSOR_PRIVATE_INFERENCE_CONFIG"

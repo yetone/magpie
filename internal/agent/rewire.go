@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -49,7 +48,7 @@ func Rewire(as []*Agent) (moved []string, err error) {
 		}
 	}
 	moved, errs := setAgain(off)
-	KeepCursorLocalEnv(context.Background())
+	cursorLocalAgain()
 	if trouble := dshWiredOnce(); trouble != "" {
 		errs = append(errs, fmt.Errorf("%s", trouble))
 	}
@@ -103,7 +102,7 @@ func SetKeyHere(on bool) (rekeyed, err error) {
 // didn't change, and setting it again writes the same.
 func RekeyHere(as []*Agent) (moved []string, err error) {
 	moved, errs := setAgain(as)
-	KeepCursorLocalEnv(context.Background())
+	cursorLocalAgain()
 	if trouble := dshWiredOnce(); trouble != "" {
 		errs = append(errs, fmt.Errorf("%s", trouble))
 	}

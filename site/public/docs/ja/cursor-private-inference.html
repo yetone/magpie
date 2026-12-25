@@ -187,7 +187,7 @@
     <p>このビルドは <code>CURSOR_LOCAL_AGENT_BASE_URL</code> と <code>CURSOR_LOCAL_AGENT_API_KEY</code> からエンドポイントを読みます。magpie はこの 2 つをユーザーに対して設定し、ゲートウェイの <code>/v1</code> と専用のキーを指させます：Mac では launchctl、Windows ではレジストリの Environment、Linux では environment.d。そのため Dock やスタートメニューから開いてもアプリが読み取れます。通常の Cursor と共有しているため、magpie は Cursor のファイルを一切書きません。2 つの変数を読むのはこのビルドだけです。magpie は <code>product.json</code> でアプリフォルダからビルドを見つけ、Linux ではダウンロードした場所の AppImage を見つけます。</p>
 
     <h2 id="versions"><a class="anchor" href="#versions">対応バージョン</a></h2>
-    <p>3.34.23 は magpie のゲートウェイを使います。3.35.4 からは、このビルドは 2 つの変数からエンドポイントを読まなくなり、チームでこの機能が有効になっていない場合、Cursor のサーバーがチャットに「Private inference is not enabled for this team」と返します。この確認は Cursor が行うもので、magpie は関与しません。3.34.23 を使い続けるには、このビルドの <code>settings.json</code> で <code>"update.mode": "none"</code> を設定し、自動更新を止めてください。Cursor のダウンロードリンクで手に入るのは最新の Private Inference ビルドだけで、ダウンロードページにある 3.34 は通常の Cursor です。</p>
+    <p>3.34.23 は magpie のゲートウェイを使います。3.35.4 からは、このビルドは 2 つの変数からエンドポイントを読まなくなり、チームでこの機能が有効になっていない場合、Cursor のサーバーがチャットに「Private inference is not enabled for this team」と返します。この確認は Cursor が行うもので、magpie は関与しません。これらのバージョンでは、magpie は 2 つの変数を設定せず、以前に設定したものは消します。ただし、自分の <code>private-inference.toml</code> が magpie のゲートウェイを指し、キーに <code>CURSOR_LOCAL_AGENT_API_KEY</code> を使っている場合は残します。3.34.23 を使い続けるには、このビルドの <code>settings.json</code> で <code>"update.mode": "none"</code> を設定し、自動更新を止めてください。Cursor のダウンロードリンクで手に入るのは最新の Private Inference ビルドだけで、ダウンロードページにある 3.34 は通常の Cursor です。</p>
 
     <h2 id="on"><a class="anchor" href="#on">つなぐ</a></h2>
     <ol class="steps">
@@ -195,7 +195,7 @@
       <li><b>行で magpie を選ぶ</b><span class="ui">エージェント</span> タブで Cursor Private Inference のプロバイダを magpie にします。</li>
       <li><b>終了してもう一度開く</b>ウィンドウだけでなくアプリを終了し、開き直します。magpie のモデルがモデルピッカーに並びます。</li>
     </ol>
-    <p>シェルから起動したい場合は、2 つの変数を付けて起動するコマンドが行に表示されます。</p>
+    <p>シェルから起動したい場合は、2 つの変数を使うバージョンなら、それを付けて起動するコマンドが行に表示されます。</p>
 
     <h2 id="models"><a class="anchor" href="#models">モデル</a></h2>
     <p>モデルピッカーにはゲートウェイのモデルのうち、このキーに見せるものが並び、行の <span class="ui">モデル</span> ボタンで選びます。ゲートウェイはモデルごとに提供している API と上限も伝えるので、Claude は Anthropic Messages、GPT は Responses、それ以外は Chat で、正しいコンテキストで呼ばれます。</p>
@@ -204,13 +204,13 @@
     <p>このビルドの環境変数でも、ほとんどのモデルではアプリでも、推論の強さは指定できません。代わりに行で、モデルが持つレベルの中から選ぶと、ゲートウェイが各リクエストにそれを付けます。既定のままなら、アプリが送ったとおりに届きます。</p>
 
     <h2 id="reload"><a class="anchor" href="#reload">反映のタイミング</a></h2>
-    <p>このビルドは終了するまで最初に受け取ったモデル一覧を使うので、変更後は終了して開き直してください。Mac では再起動すると launchctl の変数が消えます。magpie は起動時にその時点のゲートウェイのアドレスで設定し直し、アプリは次に開いたときにそれを読みます。</p>
+    <p>このビルドは終了するまで最初に受け取ったモデル一覧を使うので、変更後は終了して開き直してください。Mac では再起動すると launchctl の変数が消えます。magpie は起動時にその時点のゲートウェイのアドレスで設定し直し、アプリは次に開いたときにそれを読みます。アプリが自動更新されたり、別のバージョンに入れ替えたりすると、magpie は 1〜2 分以内に変数を設定または削除します。行の選択はそのままです。</p>
 
     <h2 id="first"><a class="anchor" href="#first">優先される設定</a></h2>
     <p>ビルドの <span class="ui">Open configuration</span> ダイアログや、モデル自身の設定に入れた Base URL や API キーは、変数より優先されます。どちらも空にするか、ゲートウェイの <code>/v1</code> のアドレスと行に表示されるキーにしてください。</p>
 
     <h2 id="off"><a class="anchor" href="#off">元に戻す</a></h2>
-    <p>行を magpie から外すと、magpie はユーザーの 2 つの変数を消します。アプリを終了して開き直してください。</p>
+    <p>行を magpie から外すと、magpie は自分が設定した変数を消し、自分で変えた値は残します。アプリを終了して開き直してください。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">よくある質問</a></h2>
     <h3>Cursor のエージェントで DeepSeek や GLM は使えますか？</h3>

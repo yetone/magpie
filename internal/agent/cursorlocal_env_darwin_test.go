@@ -2,6 +2,8 @@ package agent
 
 import (
 	"errors"
+	"maps"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -56,7 +58,42 @@ func TestCursorLocalKeyOnNoCommandLine(t *testing.T) {
 	if err := set(env); err == nil || strings.Contains(err.Error(), k) {
 		t.Fatalf("a failure says the key: %v", err)
 	}
-	if err := set(nil); err == nil || len(ran) != 1 || ran[0][0] != "unsetenv" {
+	if err := set(map[string]string{url: "", name: ""}); err == nil || len(ran) != 1 || ran[0][0] != "unsetenv" {
 		t.Fatalf("unset: %v, launchctl %v", err, ran)
+	}
+	// one it isn't given is left
+	fail = nil
+	if err := set(map[string]string{url: ""}); err != nil || !slices.EqualFunc(ran, [][]string{{"unsetenv", url}}, slices.Equal[[]string]) || len(quiet) != 0 {
+		t.Fatalf("one unset: %v, launchctl %v", err, ran)
+	}
+	if err := set(nil); err != nil || len(ran) != 0 {
+		t.Fatalf("given none: %v, launchctl %v", err, ran)
+	}
+}
+
+// What launchd has for the variables: one that isn't set is none, whether
+// launchctl fails for it or prints nothing, and any other failure is a
+// session magpie doesn't know.
+func TestCursorLocalSessionRead(t *testing.T) {
+	url, name := cursorLocalVars[0], cursorLocalVars[1]
+	run := func(script string) ([]byte, error) { return exec.Command("/bin/sh", "-c", script).Output() }
+	for _, c := range []struct {
+		name string // what is run for the key's
+		want map[string]string
+	}{
+		{"echo magpie-key", map[string]string{url: "http://127.0.0.1:3591/v1", name: "magpie-key"}},
+		{"exit 1", map[string]string{url: "http://127.0.0.1:3591/v1"}},
+		{"exit 0", map[string]string{url: "http://127.0.0.1:3591/v1"}},
+		{"echo could not reach launchd >&2; exit 1", nil},
+	} {
+		has, err := sessionEnvNow(func(k string) ([]byte, error) {
+			if k == name {
+				return run(c.name)
+			}
+			return run("echo http://127.0.0.1:3591/v1")
+		})
+		if (err == nil) != (c.want != nil) || !maps.Equal(has, c.want) {
+			t.Errorf("%s: %v, %v", c.name, has, err)
+		}
 	}
 }

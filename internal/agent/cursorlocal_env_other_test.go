@@ -50,4 +50,21 @@ func TestCursorLocalKeyOnNoCommandLine(t *testing.T) {
 	if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("%s is %v (%v)", p, st.Mode().Perm(), err)
 	}
+	// cleared: the file is magpie's alone and goes, whichever are given
+	for _, env := range []map[string]string{{cursorLocalVars[0]: "", cursorLocalVars[1]: ""}, {}} {
+		if err := setUserEnv(env); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is still there (%v)", p, err)
+		}
+	}
+}
+
+// What systemd says it has for the variables, among the rest.
+func TestCursorLocalSessionRead(t *testing.T) {
+	has := systemdEnv("HOME=/home/u\nCURSOR_LOCAL_AGENT_BASE_URL=http://127.0.0.1:3591/v1\nCURSOR_LOCAL_AGENT_API_KEY_OLD=x\n")
+	if len(has) != 1 || has[cursorLocalVars[0]] != "http://127.0.0.1:3591/v1" {
+		t.Errorf("read %v", has)
+	}
 }
