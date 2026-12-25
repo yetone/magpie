@@ -534,7 +534,7 @@ func ListAll(a *Artifact, n int) (list []ListedThread, link *LinkState, err erro
 	if err != nil {
 		return nil, nil, err
 	}
-	f, err := readVisitors(a.ID)
+	f, err := visitorsNow(a.ID)
 	s, serr := Shared(a.ID)
 	if err != nil || serr != nil {
 		return ListThreads(a, ts, n), &LinkState{Failed: true}, nil
@@ -544,7 +544,7 @@ func ListAll(a *Artifact, n int) (list []ListedThread, link *LinkState, err erro
 		if threadAt(ts, v.ID) >= 0 {
 			continue // never over one of the viewer's own
 		}
-		on[v.ID], drafts[v.ID] = s != nil && s.ID == v.Link, f.listed(a.ID, &v)
+		on[v.ID], drafts[v.ID] = s != nil && s.ID == v.Link, f.listed(&v)
 		ts = append(ts, v)
 	}
 	slices.SortStableFunc(ts, func(a, b Thread) int { return a.Created.Compare(b.Created) })

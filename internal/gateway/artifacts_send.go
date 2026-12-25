@@ -223,7 +223,10 @@ var sends = struct {
 	busy   map[string]bool
 	queue  map[string][]sendJob
 	cancel map[string]context.CancelCauseFunc // by artifact\x00thread
-}{busy: map[string]bool{}, queue: map[string][]sendJob{}, cancel: map[string]context.CancelCauseFunc{}}
+	// off are those just taken off the queue, by the same, until their
+	// thread is saved so
+	off map[string]int
+}{busy: map[string]bool{}, queue: map[string][]sendJob{}, cancel: map[string]context.CancelCauseFunc{}, off: map[string]int{}}
 
 // a run this process has no more reads as failed (artifact's atwork.go)
 func init() {
@@ -233,7 +236,7 @@ func init() {
 		}
 		sends.Lock()
 		defer sends.Unlock()
-		return sends.cancel[id+"\x00"+tid] != nil || slices.ContainsFunc(sends.queue[id], func(q sendJob) bool { return q.thread == tid })
+		return sends.cancel[id+"\x00"+tid] != nil || sends.off[id+"\x00"+tid] > 0 || slices.ContainsFunc(sends.queue[id], func(q sendJob) bool { return q.thread == tid })
 	}
 }
 
@@ -294,20 +297,30 @@ func (s *Server) sendThread(a *artifact.Artifact, tid, ag string) error {
 
 // stopThread stops thread tid's run, and takes it off the queue.
 func (s *Server) stopThread(id, tid string) error {
+	key := id + "\x00" + tid
 	sends.Lock()
 	n := len(sends.queue[id])
 	sends.queue[id] = slices.DeleteFunc(sends.queue[id], func(q sendJob) bool { return q.thread == tid })
 	waited := len(sends.queue[id]) < n
-	cancel := sends.cancel[id+"\x00"+tid]
+	cancel := sends.cancel[key]
+	if waited && cancel == nil {
+		sends.off[key]++
+	}
 	sends.Unlock()
 	if cancel != nil {
 		cancel(nil) // its run says the end
 		return nil
 	}
-	if waited {
-		return artifact.SetRun(id, tid, nil)
+	if !waited {
+		return nil
 	}
-	return nil
+	err := artifact.SetRun(id, tid, nil)
+	sends.Lock()
+	if sends.off[key]--; sends.off[key] == 0 {
+		delete(sends.off, key)
+	}
+	sends.Unlock()
+	return err
 }
 
 func (s *Server) sendQueue(id string) {

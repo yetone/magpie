@@ -42,13 +42,29 @@ type Draft struct {
 // that the page has moved on from.
 var ErrDraftOld = errors.New("the page changed since the change was made")
 
+// visitorsNow is readVisitors with each run whose magpie is gone ended.
+func visitorsNow(id string) (visitorsFile, error) {
+	f, gone, err := sure(func() (visitorsFile, error) { return readVisitors(id) }, func(f visitorsFile) (gone map[string]string) {
+		for tid, r := range f.Runs {
+			if r != nil {
+				gone = r.left(gone, id, tid)
+			}
+		}
+		return gone
+	})
+	for tid := range gone {
+		f.Runs[tid].Run = *f.Runs[tid].quit()
+	}
+	return f, err
+}
+
 // listed puts f's run on thread t into the viewer's list.
-func (f *visitorsFile) listed(id string, t *Thread) *Draft {
+func (f *visitorsFile) listed(t *Thread) *Draft {
 	r := f.Runs[t.ID]
 	if r == nil {
 		return nil
 	}
-	t.Run = r.Run.now(id, t.ID).shown()
+	t.Run = r.Run.shown()
 	if t.Run.State != "done" || r.Version > 0 {
 		return nil
 	}

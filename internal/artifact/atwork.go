@@ -33,6 +33,10 @@ var me = sync.OnceValue(func() string {
 // and one that waited longer for its turn says so again as it starts.
 const unsaidFor = 25 * time.Minute
 
+// startedAt is when the process pid started; a var so tests can have one
+// quit while what it wrote is read.
+var startedAt = proc.Started
+
 // atWork is whether the magpie by, which began something at at, still runs.
 func atWork(by string, at time.Time) bool {
 	if by == me() {
@@ -46,7 +50,7 @@ func atWork(by string, at time.Time) bool {
 	if pid == os.Getpid() {
 		return false
 	}
-	began, err := proc.Started(pid)
+	began, err := startedAt(pid)
 	if errors.Is(err, proc.ErrNoStart) {
 		return time.Since(at) < unsaidFor
 	}
@@ -66,6 +70,55 @@ func (r *Run) lost(id, tid string) bool {
 		return false
 	}
 	return !atWork(r.By, r.At) || r.By == me() && RunHere != nil && !RunHere(id, tid)
+}
+
+// left puts r, thread tid's, into gone when it is lost, by that id.
+func (r *Run) left(gone map[string]string, id, tid string) map[string]string {
+	if !r.lost(id, tid) {
+		return gone
+	}
+	return leftOut(gone, tid, r.By, r.At)
+}
+
+// leftOut puts what by began at at into gone by its id, as what tells it from
+// a later one there.
+func leftOut(gone map[string]string, id, by string, at time.Time) map[string]string {
+	if gone == nil {
+		gone = map[string]string{}
+	}
+	gone[id] = by + " " + at.Format(time.RFC3339Nano)
+	return gone
+}
+
+// quit is r as it reads once it is lost.
+func (r *Run) quit() *Run {
+	return &Run{Agent: r.Agent, State: "failed", Error: QuitEarly, At: r.At}
+}
+
+// sure is what read reads, and what in it is lost, as the function lost
+// finds it. A run lets go only once its end is saved. But one that ended
+// between the read and the look for it looked lost too, and its thread said
+// for a moment that its agent had quit (#11343). So what looks lost is read
+// again: it is when it still reads as it did, and what began or ended
+// meanwhile is looked at anew.
+func sure[F any](read func() (F, error), lost func(F) map[string]string) (F, map[string]string, error) {
+	var before map[string]string
+	for {
+		f, err := read()
+		if err != nil {
+			return f, nil, err
+		}
+		gone, again := lost(f), false
+		for id, which := range gone {
+			if before[id] != which {
+				again = true
+			}
+		}
+		if !again {
+			return f, gone, nil
+		}
+		before = gone
+	}
 }
 
 // TellRuns has artifact id's viewers read its threads again, for a run that

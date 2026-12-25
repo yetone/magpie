@@ -885,7 +885,12 @@ Sending to the agent:
   failed (`atWork` in atwork.go). So does one this magpie wrote and has no
   more, as when its end couldn't be saved on a full disk (`RunHere`). A run
   an older magpie wrote says no owner, and is believed for 25 minutes, a
-  little longer than a run may take.
+  little longer than a run may take. A run saves its end before its magpie
+  lets go of it, so one that ended between a read of the file and the look
+  for it isn't lost (#11343): what looks lost is read again, and only what
+  still reads the same is (`sure`, for threads, visitors' threads and
+  sessions alike). A waiting thread that is stopped is still had until its
+  file says so (`sends.off`).
 - Not on usemagpie.ai: a shared copy has no shell and `comments`
   resolves null, whether or not its link takes comments ([Comments on a
   link](#comments-on-a-link)).

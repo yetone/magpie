@@ -82,7 +82,27 @@ func notifySession(id string) {
 	sessionWatchMu.Unlock()
 }
 
+// readSessionMessages is the artifact's sessions, a turn whose magpie is
+// gone stopped.
 func readSessionMessages(id string) ([]SessionMessage, error) {
+	ms, gone, err := sure(func() ([]SessionMessage, error) { return savedSessionMessages(id) }, func(ms []SessionMessage) (gone map[string]string) {
+		for _, m := range ms {
+			if m.Status == "streaming" && !atWork(m.By, m.At) {
+				gone = leftOut(gone, m.ID, m.By, m.At)
+			}
+		}
+		return gone
+	})
+	for i, m := range ms {
+		if _, ok := gone[m.ID]; ok {
+			ms[i].Status = "stopped"
+		}
+	}
+	return ms, err
+}
+
+// savedSessionMessages is the sessions as their file has them.
+func savedSessionMessages(id string) ([]SessionMessage, error) {
 	if !ValidID(id) {
 		return nil, ErrNotFound
 	}
@@ -101,11 +121,6 @@ func readSessionMessages(id string) ([]SessionMessage, error) {
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", sessionsPath(id), err)
-	}
-	for i, m := range f.Messages {
-		if m.Status == "streaming" && !atWork(m.By, m.At) {
-			f.Messages[i].Status = "stopped"
-		}
 	}
 	return f.Messages, nil
 }

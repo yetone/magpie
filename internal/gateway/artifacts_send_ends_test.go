@@ -14,10 +14,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -594,6 +596,115 @@ func TestRunWhoseEndCannotBeSaved(t *testing.T) {
 	said(t, h, id, shell, map[string]any{"op": "send", "thread": tid})
 	next().answer <- "Done now."
 	runOf(t, id, tid, isDone)
+	sendsIdle(t)
+}
+
+// A thread read just as its run ends reads as it ended, to its viewer and to
+// an agent, not as one whose magpie quit (#11343).
+func TestRunReadAsItEnds(t *testing.T) {
+	var look atomic.Pointer[func()]
+	here, every := artifact.RunHere, goneLook
+	t.Cleanup(func() { artifact.RunHere, goneLook = here, every })
+	artifact.RunHere = func(id, tid string) bool {
+		if f := look.Swap(nil); f != nil {
+			(*f)()
+		}
+		return here(id, tid)
+	}
+	goneLook = time.Hour // only what is read below looks for the run
+	h := artifacts(t)
+	id, shell, next := fakeAgent(t, h)
+	for who, read := range map[string]func() []byte{
+		"its viewer": func() []byte {
+			code, out := commentCall(h, id, map[string]any{"t": shell, "op": "list"})
+			if code != http.StatusOK {
+				t.Fatalf("list: %d %v", code, out)
+			}
+			b, _ := json.Marshal(out)
+			return b
+		},
+		"an agent": func() []byte {
+			said, isErr := artifactsCall(t, h, artifactCommentsTool, map[string]any{"id": id, "action": "read"})
+			if isErr {
+				t.Fatal(said)
+			}
+			return []byte(said)
+		},
+	} {
+		tid, _ := said(t, h, id, shell, map[string]any{"op": "create", "text": "Bigger title", "send": true})
+		r := next()
+		ends := func() {
+			r.answer <- "It is bigger."
+			sendsIdle(t)
+		}
+		look.Store(&ends)
+		var got struct {
+			Threads []struct {
+				ID  string
+				Run *artifact.Run
+			}
+		}
+		if err := json.Unmarshal(read(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if look.Load() != nil {
+			t.Fatalf("%s: nothing looked for the run", who)
+		}
+		found := false
+		for _, th := range got.Threads {
+			if th.ID == tid {
+				if found = true; !isDone(th.Run) {
+					t.Errorf("%s reads %+v, want done", who, th.Run)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: the thread isn't there: %+v", who, got.Threads)
+		}
+		said(t, h, id, shell, map[string]any{"op": "delete", "thread": tid})
+	}
+}
+
+// A waiting thread that is stopped waits until its file says it doesn't: it
+// is off the queue before, and read as failed meanwhile.
+func TestStoppedWhileItWaits(t *testing.T) {
+	h := artifacts(t)
+	id, shell, next := fakeAgent(t, h)
+	said(t, h, id, shell, map[string]any{"op": "create", "text": "First", "send": true})
+	r := next()
+	tid, _ := said(t, h, id, shell, map[string]any{"op": "create", "text": "Second", "send": true})
+	unlock, held := filelock.Lock(filepath.Join(artifact.Dir(), ".lock"), filelock.Wait)
+	if !held {
+		t.Fatal("the store's lock is taken")
+	}
+	stopped := make(chan int, 1)
+	go func() {
+		code, _ := commentCall(h, id, map[string]any{"t": shell, "op": "stop", "thread": tid})
+		stopped <- code
+	}()
+	soon(t, "the thread off the queue", func() bool {
+		sends.Lock()
+		defer sends.Unlock()
+		return len(sends.queue[id]) == 0
+	})
+	th, err := artifact.GetThread(id, tid)
+	unlock()
+	if err != nil || th.Run != nil && th.Run.State != "waiting" {
+		t.Errorf("%v, as it is stopped its run is %+v, want waiting", err, th.Run)
+	}
+	if code := <-stopped; code != http.StatusOK {
+		t.Errorf("stop: %d", code)
+	}
+	if th, err := artifact.GetThread(id, tid); err != nil || th.Run != nil {
+		t.Errorf("%v, stopped, its run is %+v, want none", err, th.Run)
+	}
+	sends.Lock()
+	n := len(sends.off)
+	sends.Unlock()
+	if n != 0 {
+		t.Errorf("%d threads are still kept as stopping", n)
+	}
+	r.answer <- "Done."
 	sendsIdle(t)
 }
 

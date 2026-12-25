@@ -99,14 +99,6 @@ func (r *Run) unended() bool {
 	return r != nil && (r.State == "waiting" || r.State == "working")
 }
 
-// now is r, thread tid's, with one whose magpie is gone ended.
-func (r *Run) now(id, tid string) *Run {
-	if !r.lost(id, tid) {
-		return r
-	}
-	return &Run{Agent: r.Agent, State: "failed", Error: QuitEarly, At: r.At}
-}
-
 // shown is r as a reader gets it: which process has it is the store's own.
 func (r *Run) shown() *Run {
 	if r == nil || r.By == "" {
@@ -329,8 +321,25 @@ func ShellTokenOK(id, t string) bool {
 
 func commentsPath(id string) string { return filepath.Join(folder(id), commentsName) }
 
-// readThreads is the artifact's threads; none when it has no file yet.
+// readThreads is the artifact's threads, a run whose magpie is gone ended;
+// none when it has no file yet.
 func readThreads(id string) ([]Thread, error) {
+	ts, gone, err := sure(func() ([]Thread, error) { return savedThreads(id) }, func(ts []Thread) (gone map[string]string) {
+		for _, t := range ts {
+			gone = t.Run.left(gone, id, t.ID)
+		}
+		return gone
+	})
+	for i, t := range ts {
+		if _, ok := gone[t.ID]; ok {
+			ts[i].Run = t.Run.quit()
+		}
+	}
+	return ts, err
+}
+
+// savedThreads is the threads as their file has them.
+func savedThreads(id string) ([]Thread, error) {
 	if !ValidID(id) {
 		return nil, ErrNotFound
 	}
@@ -350,9 +359,6 @@ func readThreads(id string) ([]Thread, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		// unknown, not empty: a write over it would lose every thread
 		return nil, fmt.Errorf("%s: %w", commentsPath(id), err)
-	}
-	for i, t := range f.Threads {
-		f.Threads[i].Run = t.Run.now(id, t.ID)
 	}
 	return f.Threads, nil
 }
