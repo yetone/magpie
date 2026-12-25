@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
-const { strings } = require("./strings.cjs");
+const { strings, marks } = require("./strings.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -17,7 +17,6 @@ test("ja has every zh string, with its placeholders and tags", async () => {
   const zh = Object.keys(I18N.zh), ja = I18N.ja;
   assert.deepEqual(zh.filter((k) => !(k in ja)), [], "missing in ja");
   assert.deepEqual(Object.keys(ja).filter((k) => !(k in I18N.zh)), [], "ja only");
-  const marks = (s) => [...s.matchAll(/\{\w+\}|<\/?\w+[^>]*>/g)].map((m) => m[0]).sort();
   for (const k of zh) {
     assert.equal(typeof ja[k], "string", k);
     assert.deepEqual(marks(ja[k]), marks(k), `ja for ${JSON.stringify(k)}`);

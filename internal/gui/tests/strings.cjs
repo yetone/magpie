@@ -31,4 +31,10 @@ function strings() {
   return { I18N, files, twice };
 }
 
-module.exports = { strings };
+// marks is what a translation has to keep: each placeholder t() fills in and
+// each tag of the page's. Once each: a sentence may name {agent} twice where
+// English says "it" (#9139, #5943). `<model>` stands for what the reader
+// writes there, so it is translated like any other word (#11471).
+const marks = (s) => [...new Set(s.match(/\{\w+\}|<\/?(?:a|b|i|u|em|br|kbd|code|span|small|strong)(?: [^>]*)?>/g))].sort();
+
+module.exports = { strings, marks };

@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
-const { strings } = require("./strings.cjs");
+const { strings, marks } = require("./strings.cjs");
 const { chromium, webkit } = require("playwright");
 const { reach } = require("./reader.cjs");
 
@@ -20,7 +20,6 @@ test("zh-TW has every zh string, with its placeholders and tags, in Traditional"
   const zh = Object.keys(I18N.zh), tw = I18N["zh-TW"];
   assert.deepEqual(zh.filter((k) => !(k in tw)), [], "missing in zh-TW");
   assert.deepEqual(Object.keys(tw).filter((k) => !(k in I18N.zh)), [], "zh-TW only");
-  const marks = (s) => [...s.matchAll(/\{\w+\}|<\/?\w+[^>]*>/g)].map((m) => m[0]).sort();
   // characters only Simplified writes; a value with one wasn't converted
   const simplified = /[设账号务认户录络软数据择错误删储图标页时间们这说过还应关开语简设议]/;
   for (const k of zh) {
