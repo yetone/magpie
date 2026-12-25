@@ -56,14 +56,14 @@ const KEYS = ["Share…", "Shared…", "Share {name}", "{name} is shared", "Titl
 const SHARED = '{"magpie":"routing-group","version":1,"group":{"name":"One","members":["a/x","a/m"]}}';
 // a share's management token, as groups/token answers it: no one's
 const TOKEN = "mgs_abcdefghijkl_" + "page-canary-".repeat(4).slice(0, 43);
-const CARD = { id: "g9", url: "https://usemagpie.ai/g/g9", title: "Cheap first", description: "deepseek, then x", author: "ann", version: 1, members: ["deepseek/deepseek-v4", "a/x"], routing: "order", rules: 2, uses: 3, likes: 2, here: 1, updated: Date.now() - 2 * 86400e3 };
+const CARD = { id: "g9", url: "https://usemagpie.ai/g/g9", title: "Cheap first", description: "deepseek, then x", author: "ann", version: 1, members: ["deepseek/deepseek-v4", "a/x"], routing: "order", rules: 2, uses: 3, likes: 2, here: 1, of: 2, updated: Date.now() - 2 * 86400e3 };
 // a card with less to say beside it: its foot level with CARD's all the same
-const BARE = { id: "g8", url: "https://usemagpie.ai/g/g8", title: "Bare", version: 1, members: ["a/x"], likes: 0, here: 1 };
+const BARE = { id: "g8", url: "https://usemagpie.ai/g/g8", title: "Bare", version: 1, members: ["a/x"], likes: 0, here: 1, of: 1 };
 
 // plan is the preview of a shared group here: a/x is here, with b/x the
 // same model; custom/y isn't; a pick in use goes with it
 function plan(use) {
-  const m = [{ shared: "a/x", here: "a/x", same: ["b/x"] }, { shared: "custom/y", here: "" }];
+  const m = [{ shared: "a/x", here: "a/x", served: true, same: ["b/x"] }, { shared: "custom/y", here: "" }];
   if (use && "a/x" in use) m[0].here = use["a/x"];
   return { name: "One", routing: "order", members: m, rules: 1, dropped: 1, empty: !m[0].here };
 }
@@ -370,6 +370,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await det.locator("h2").textContent(), "Cheap first");
       assert.deepEqual(posts.splice(0), [["preview", { source: "g9", into: "", use: {} }]]);
       assert.equal(await det.locator(".rt-gimp-m .to").nth(1).textContent(), await say("Not in your magpie"));
+      assert((await det.locator(".rt-gal-facts").textContent()).includes(await say("{here} of {n} models in your magpie", { here: 1, n: 2 })), "its page counts as its card");
       assert.deepEqual(await det.locator(".rt-gal-how dd").allTextContents(), [await say("In order"), await say("{n} rules", { n: 2 })]);
       await within(det, "the group");
       await snap("gallery-group", "#view-gallery .rt-gal");

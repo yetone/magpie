@@ -29,11 +29,11 @@ const SPREAD = card("g2", "Spread", ["a/x", "b/z", "custom/y"], {});
 const RULES = [{ intent: "Writes or changes code. Anything else is not this.", use: "custom/y" }, { images: true, use: "a/x" }];
 const PREVIEW = {
   g1: {
-    plan: { name: "Ruled", routing: "order", members: [{ shared: "custom/y", here: "" }, { shared: "a/x", here: "a/x" }], rules: 2 },
+    plan: { name: "Ruled", routing: "order", members: [{ shared: "custom/y", here: "" }, { shared: "a/x", here: "a/x", served: true }], rules: 2 },
     group: { name: "Ruled", members: ["custom/y", "a/x"], routing: "order", classifier: "a/x", rules: RULES },
   },
   g2: {
-    plan: { name: "Spread", routing: "order", members: [{ shared: "a/x", here: "a/x" }, { shared: "b/z", here: "b/z" }, { shared: "custom/y", here: "" }] },
+    plan: { name: "Spread", routing: "order", members: [{ shared: "a/x", here: "a/x", served: true }, { shared: "b/z", here: "b/z", served: true }, { shared: "custom/y", here: "" }] },
     group: { name: "Spread", members: ["a/x", "b/z", "custom/y"], routing: "order" },
   },
 };

@@ -16,7 +16,7 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
-const card = (i) => ({ id: "g" + String(i).padStart(11, "0"), url: `https://usemagpie.ai/g/${i}`, title: `Group ${i}`, author: "ZYY", description: "x first, then y", version: 1, members: ["a/x", "b/y"], routing: "order", rules: 2, likes: 0, here: 1 });
+const card = (i) => ({ id: "g" + String(i).padStart(11, "0"), url: `https://usemagpie.ai/g/${i}`, title: `Group ${i}`, author: "ZYY", description: "x first, then y", version: 1, members: ["a/x", "b/y"], routing: "order", rules: 2, likes: 0, here: 1, of: 2 });
 const GROUPS = Array.from({ length: 6 }, (_, i) => card(i));
 
 function serve(lang, theme, hold) {

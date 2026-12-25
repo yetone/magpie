@@ -31,7 +31,7 @@ const card = (id, title, more) => ({ id, url: `https://usemagpie.ai/g/${id}`, ti
 const RULES = [{ use: "a/m", intent: "A quick question." }, { use: "a/x", intent: "Hard work." }];
 const SMART = { magpie: "routing-group", version: 1, group: { id: "smart", name: "Smart", members: ["a/m", "a/x"], routing: "order", classifier: "offp/judge", rules: RULES } };
 const PLAIN = { magpie: "routing-group", version: 1, group: { id: "plain", name: "Plain", members: ["a/m", "a/x"], routing: "order" } };
-const members = [{ shared: "a/m", here: "a/m" }, { shared: "a/x", here: "a/x" }];
+const members = [{ shared: "a/m", here: "a/m", served: true }, { shared: "a/x", here: "a/x", served: true }];
 
 function serve(lang, posts) {
   const groups = () => ({ models, pools: [], deciders, found: true, links: {}, from: {}, groups: [{ id: "mine", name: "Mine", members: ["a/m"], ready: true, memberInfo: [{ id: "a/m", ready: true }] }] });

@@ -231,6 +231,8 @@ type ImportPlan struct {
 	Routing string       `json:"routing,omitempty"`
 	Match   []string     `json:"match,omitempty"`
 	Members []PlanMember `json:"members"`
+	// Patterns are the group's own patterns, and what each matches here
+	Patterns []PlanPattern `json:"patterns,omitempty"`
 	// Rules are the group's rules, and Dropped how many of them are left
 	// out (Imported.Rules).
 	Rules   int `json:"rules,omitempty"`
@@ -263,6 +265,17 @@ type PlanMember struct {
 	// sends the member to it unless the user picks another or leaves it
 	// out (WithNear). "" when nothing here is near, or the member is here.
 	Near string `json:"near,omitempty"`
+	// Served is whether this magpie serves the member now, as SharedHere
+	// counts it: not Here alone, which may be a model of a provider that is
+	// off, or another one in its stead.
+	Served bool `json:"served,omitempty"`
+}
+
+// PlanPattern is a pattern of a shared group, and how many models here it
+// matches as it would be imported.
+type PlanPattern struct {
+	Shared string `json:"shared"`
+	Models int    `json:"models"`
 }
 
 // PlanImport is ImportShared's ImportPlan, saving nothing.
@@ -282,11 +295,14 @@ func PlanImport(s SharedGroup, use map[string]string, over bool) ImportPlan {
 		plan.Empty = true
 		plan.Name = strings.TrimSpace(s.Group.Name)
 	}
-	entries, all := providerEntries(), Groups()
-	members, _ := ownMembers(s.Group)
+	entries, all, off := providerEntries(), Groups(), disabledNow()
+	members, match := sharedModels(s.Group)
+	for _, p := range match {
+		plan.Patterns = append(plan.Patterns, PlanPattern{Shared: p, Models: patternTakes(entries, p)})
+	}
 	for _, m := range members {
 		m = strings.TrimSpace(m)
-		pm := PlanMember{Shared: m, Here: memberHere(entries, all, m)}
+		pm := PlanMember{Shared: m, Here: memberHere(entries, all, m), Served: servedHere(entries, all, off, m)}
 		if pm.Here == "" {
 			pm.Near = nearHere(entries, m)
 		}
@@ -691,18 +707,91 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	return g, res, nil
 }
 
-// MembersHere is how many of a shared group's members this magpie has,
-// itself or as another provider's same model (memberHere): what the
-// gallery shows of each group.
-func MembersHere(members []string) int {
-	entries, all := providerEntries(), Groups()
-	n := 0
+// SharedHere is how many of a shared group's models this magpie can serve
+// now, and of how many: what the gallery shows of each group. A member is
+// here when its provider serves it, or another one the same model. A
+// pattern counts as one, here when it matches a model as it would be
+// imported, so a full count hides none that matches nothing. of is 0 for a
+// group with nothing here that names no model, only whose ("custom/*" of a
+// provider this magpie hasn't; NG_shiyu on X, told of 0/0 models).
+func SharedHere(members, match []string) (here, of int) {
+	entries, all, off := providerEntries(), Groups(), disabledNow()
+	members, match = sharedModels(Group{Members: members, Match: match})
 	for _, m := range members {
-		if !IsPattern(m) && memberHere(entries, all, m) != "" {
+		if servedHere(entries, all, off, m) {
+			here++
+		}
+	}
+	names := len(members) > 0
+	for _, p := range match {
+		if patternTakes(entries, p) > 0 {
+			here++
+		}
+		names = names || patternNames(p)
+	}
+	if here == 0 && !names {
+		return 0, 0
+	}
+	return here, len(members) + len(match)
+}
+
+// servedHere is whether shared member m, or the same model of another
+// provider, can be asked here now: memberHere has a member of a provider
+// that is off, or that lists no such model, as it is.
+func servedHere(entries []Entry, all []Group, off func(pid, model string) bool, m string) bool {
+	to := memberHere(entries, all, m)
+	if to == "" {
+		return false
+	}
+	model, _ := memberEffortIn(entries, to)
+	if strings.HasPrefix(model, GroupPrefix) || slices.ContainsFunc(entries, func(e Entry) bool { return e.ID == model }) {
+		return true
+	}
+	// one it serves and doesn't list
+	if pid, id, ok := strings.Cut(model, "/"); ok && !off(pid, id) {
+		if p, err := Find(pid); err == nil && p.On() && isModel(entries, model) {
+			return true
+		}
+	}
+	return len(sameHere(entries, m)) > 0
+}
+
+// sharedModels are the members and patterns of shared group g, each pattern
+// once: two of the sharer's own providers are both "custom/*".
+func sharedModels(g Group) (members, match []string) {
+	members, match = ownMembers(g)
+	return members, cleanList(match)
+}
+
+// patternTakes is how many models here pattern p matches.
+func patternTakes(entries []Entry, p string) int {
+	r, err := compileRule(p)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if r.takes(e) {
 			n++
 		}
 	}
 	return n
+}
+
+// patternNames is whether a shared group's pattern says which models it is
+// for: not when it is every one of a provider that isn't here, or can't be
+// read.
+func patternNames(p string) bool {
+	r, err := compileRule(p)
+	if err != nil {
+		return false
+	}
+	pid, _, ok := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(p, FreePrefix)), RegexpPrefix), "^"), "/")
+	if !ok || Slug(pid) != pid || !r.takes(Entry{ID: pid + "/\x00", Free: true}) {
+		return true
+	}
+	_, err = Find(pid)
+	return err == nil
 }
 
 // memberHere is what member m of a shared group is in this magpie: m

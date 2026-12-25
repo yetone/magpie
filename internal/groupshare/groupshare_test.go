@@ -124,7 +124,7 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 		var out []map[string]any
 		for id, g := range s.groups {
 			if g["public"] == true {
-				out = append(out, map[string]any{"id": id, "title": g["title"], "version": g["version"], "members": []string{"a/x"}, "uses": 3})
+				out = append(out, map[string]any{"id": id, "title": g["title"], "version": g["version"], "members": []string{"a/x"}, "match": []string{"custom/*", "*/x", "custom/*"}, "uses": 3})
 			}
 		}
 		send(200, map[string]any{"groups": out})
@@ -461,6 +461,24 @@ func TestRemovedGroupForgetsWhereItCameFrom(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A card counts the models this magpie can serve, patterns too: here
+// a/x is myrelay's x, "*/x" takes it, and "custom/*", shared twice, takes nothing.
+func TestListCountsPatterns(t *testing.T) {
+	home(t)
+	newSite(t)
+	ctx := context.Background()
+	if _, err := Publish(ctx, "mine", Meta{Title: "My group", Public: true}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := List(ctx, "top", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Groups) != 1 || g.Groups[0].Here != 2 || g.Groups[0].Of != 3 || len(g.Groups[0].Match) != 2 {
+		t.Fatalf("the market's cards: %+v", g.Groups)
 	}
 }
 

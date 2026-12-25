@@ -12679,19 +12679,28 @@ function routingPage(part) {
   // a member as the group shared it: its model, the provider's id quiet
   const sharedModel = (m) => m.split("/").slice(1).join("/") || m;
   // galFacts: who shared it and how many use it, one quiet line
-  function galFacts(c) {
+  // galHas: whether a member or a pattern of the plan is here now: its dot
+  // on the group's page, and what the count there is of, so the two never
+  // tell different things
+  const galHas = (x) => !!(x.served || x.models);
+  function galFacts(c, plan) {
     const line = el("div", "rt-gal-facts");
-    const n = c.members?.length || 0;
-    const here = el("span", "here" + (c.here ? c.here === n ? " all" : " some" : ""));
-    here.append(el("i", "dot"), t("{here} of {n} models in your magpie", { here: c.here || 0, n }));
-    line.append(here);
+    const own = plan && [...plan.members, ...(plan.patterns || [])];
+    const has = own ? own.filter(galHas).length : c.here || 0, of = c.of && own ? own.length : c.of;
+    // none counted when nothing here is of it and it names no model, only
+    // whose ("custom/*")
+    if (of) {
+      const here = el("span", "here" + (has ? has === of ? " all" : " some" : ""));
+      here.append(el("i", "dot"), t("{here} of {n} models in your magpie", { here: has, n: of }));
+      line.append(here);
+    }
     if (c.uses) line.append(el("span", "", t(c.uses === 1 ? "used by 1" : "used by {n}", { n: c.uses })));
     if (c.mine) line.append(el("span", "tag", t("Yours")));
     else if (c.imported) line.append(el("span", "tag", t("Imported")));
     return line;
   }
   function galleryCard(c) {
-    const card = el("div", "rt-gal-card" + (c.here ? "" : " none"));
+    const card = el("div", "rt-gal-card" + (c.of && !c.here ? " none" : ""));
     card.dataset.id = c.id;
     card.tabIndex = 0;
     card.setAttribute("role", "button");
@@ -12700,7 +12709,7 @@ function routingPage(part) {
     card.append(hd);
     if (c.author) card.append(el("div", "by", t("by {name}", { name: c.author })));
     if (c.description) card.append(el("div", "about", c.description));
-    card.append(el("div", "mem", (c.members || []).map(sharedModel).join(memberJoin(c))));
+    card.append(el("div", "mem", [...(c.members || []).map(sharedModel), ...(c.match || [])].join(memberJoin(c))));
     card.append(galFacts(c));
     card.onclick = () => openShared(c, card);
     card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openShared(c, card); } };
@@ -13237,7 +13246,8 @@ function routingPage(part) {
     if (c.updated) who.push(t("Updated {when}", { when: ago(c.updated) }));
     if (who.length) card.append(el("div", "by", who.join(" · ")));
     if (c.description) card.append(el("div", "about", c.description));
-    card.append(galFacts(c));
+    const plan = galPlan?.members ? galPlan : null;
+    card.append(galFacts(c, plan));
     // how it routes, and its rules, which aren't brought along
     const how = el("dl", "rt-gal-how");
     const route = GROUP_ROUTE_OPTS.find(([id]) => id === (c.routing || ""));
@@ -13245,7 +13255,6 @@ function routingPage(part) {
     // its rules counted; once the group is read, each is played below
     // (ApocalypseYun on X: seen only on its page before)
     if (c.rules) how.append(el("dt", "", t("Rules")), el("dd", "", t(c.rules === 1 ? "1 rule" : "{n} rules", { n: c.rules })));
-    const plan = galPlan?.members ? galPlan : null;
     // the model that tells a turn's intent, as importing makes it here,
     // picked again before Import takes it along
     if (plan?.asks) {
@@ -13274,10 +13283,17 @@ function routingPage(part) {
     // stage, which shows them, folded
     const list = el("div", "rt-gimp-list rt-gal-models");
     for (const m of plan ? plan.members : (c.members || []).map((shared) => ({ shared, wait: true }))) {
-      const row = el("div", "rt-gimp-m" + (m.wait ? " wait" : m.here ? "" : " out"));
+      const row = el("div", "rt-gimp-m" + (m.wait ? " wait" : galHas(m) ? "" : " out"));
       row.append(el("i", "dot"), el("code", "from", m.shared));
       if (!m.wait) row.append(el("span", "to-arrow", "→"), el("span", "to" + (m.here ? "" : " none"), m.here ? memberLabel(planGroup, m.here) : t("Not in your magpie")));
       if (!m.wait && m.near && m.here === m.near) row.append(el("span", "note", t("picked by magpie")));
+      else if (!m.wait && m.here && !galHas(m)) row.append(el("span", "note", t("Unavailable")));
+      list.append(row);
+    }
+    for (const p of plan ? plan.patterns || [] : (c.match || []).map((shared) => ({ shared, wait: true }))) {
+      const row = el("div", "rt-gimp-m" + (p.wait ? " wait" : galHas(p) ? "" : " out"));
+      row.append(el("i", "dot"), el("code", "from", p.shared));
+      if (!p.wait) row.append(el("span", "to-arrow", "→"), el("span", "to" + (p.models ? "" : " none"), patternWords(p.models)));
       list.append(row);
     }
     if (flow || waitingFlow) {

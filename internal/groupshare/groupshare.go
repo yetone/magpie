@@ -457,8 +457,12 @@ type Card struct {
 	Rules       int      `json:"rules,omitempty"`
 	Uses        int      `json:"uses,omitempty"`
 	Likes       int      `json:"likes,omitempty"`
-	// Here is how many of its members this magpie has (provider.MembersHere)
+	// Match are its patterns
+	Match []string `json:"match,omitempty"`
+	// Here is how many of the Of models it names this magpie can serve
+	// and patterns match (provider.SharedHere)
 	Here int `json:"here"`
+	Of   int `json:"of"`
 	// Mine: one the user shared; Imported: the id of the group here
 	// imported from it
 	Mine     bool   `json:"mine,omitempty"`
@@ -504,7 +508,15 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 	mine, from, liked := Shared(), Sources(), Liked()
 	for i := range g.Groups {
 		c := &g.Groups[i]
-		c.Here = provider.MembersHere(c.Members)
+		// two of the sharer's own providers are both "custom/*"
+		var match []string
+		for _, p := range c.Match {
+			if !slices.Contains(match, p) {
+				match = append(match, p)
+			}
+		}
+		c.Match = match
+		c.Here, c.Of = provider.SharedHere(c.Members, c.Match)
 		c.Liked = slices.Contains(liked, c.ID)
 		for _, m := range mine {
 			c.Mine = c.Mine || m.ID == c.ID
