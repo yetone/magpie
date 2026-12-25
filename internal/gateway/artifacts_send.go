@@ -45,12 +45,13 @@ var sendAgentNames = map[string]string{"claude": "Claude Code", "codex": "Codex"
 // sendFor is the longest a run may take.
 const sendFor = 20 * time.Minute
 
-// sendLook says where an agent's command is, as an absolute path; a var
-// so tests can fake it. Claude Desktop's claude.exe isn't Claude Code's
-// (proc.ClaudeDesktop), and proc's lookups pass over it.
+// sendLook says where an agent's command is, as an absolute path, on PATH or
+// where the Agents page finds one (proc.FindTool); a var so tests can fake
+// it. Claude Desktop's claude.exe isn't Claude Code's (proc.ClaudeDesktop),
+// and proc's lookups pass over it.
 var sendLook = func(agent string) string {
-	p, err := proc.LookPath(agent)
-	if err != nil || !filepath.IsAbs(p) {
+	p := proc.FindTool(agent)
+	if !filepath.IsAbs(p) {
 		return ""
 	}
 	return p

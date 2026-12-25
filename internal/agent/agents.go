@@ -62,6 +62,7 @@ func init() {
 		}
 		return ""
 	}
+	sessions.WSLPi = wslPiOffPath
 	// a comment sent to agy starts it as `magpie agy run` does: on
 	// magpie's gateway, with its settings and model
 	gateway.SendStart = func(id string) (env, args []string) {

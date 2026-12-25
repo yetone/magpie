@@ -3459,7 +3459,7 @@ func resumeCommand(distro, agent, id, cwd, path string) string {
 	case "opencode":
 		run = "opencode --session " + id
 	case "pi":
-		run = "pi --session " + id
+		run = piStart(distro) + " --session " + id
 	case "stepcode":
 		run = "step --session " + id
 	case "cline":
@@ -3515,6 +3515,39 @@ func resumeCommand(distro, agent, id, cwd, path string) string {
 		return "Set-Location -LiteralPath '" + strings.ReplaceAll(cwd, "'", "''") + "'; " + run
 	}
 	return "cd " + shellQuote(cwd) + " && " + run
+}
+
+// WSLPi, when set (package agent sets it), is the pi of a WSL distro that
+// a terminal there may not have on its PATH, by its path; "" otherwise.
+var WSLPi func(distro string) string
+
+// plainPath is a Linux path no shell needs quoted.
+var plainPath = lazyre.New(`^/[A-Za-z0-9._/@+-]+$`)
+
+// piStart is what a terminal starts Pi with, here or in distro: its command,
+// or its path when it is in the bin folder of Pi's own install script
+// alone, which adds that to a shell's PATH only when told to
+// (proc.PiOffPath; huoxin on X).
+func piStart(distro string) string {
+	if distro != "" {
+		if WSLPi != nil {
+			// inside wslResume's quotes, so not one that needs its own
+			if p := WSLPi(distro); plainPath.MatchString(p) {
+				return p
+			}
+		}
+		return "pi"
+	}
+	switch p := proc.PiOffPath(); {
+	case p == "":
+		return "pi"
+	case runtime.GOOS == "windows":
+		return "& '" + strings.ReplaceAll(p, "'", "''") + "'"
+	case plainPath.MatchString(p):
+		return p
+	default:
+		return shellQuote(p)
+	}
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

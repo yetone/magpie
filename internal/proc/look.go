@@ -178,7 +178,7 @@ func lookStamp() (string, bool) {
 	b.WriteByte(0)
 	b.WriteString(os.Getenv("PATHEXT"))
 	dirs := filepath.SplitList(os.Getenv("PATH"))
-	dirs = append(dirs, findDirs()...)
+	dirs = append(dirs, findDirsFor("pi")...)
 	hung := hungDirs(dirs)
 	for _, d := range dirs {
 		if d == "" {
@@ -207,6 +207,19 @@ func findDirs() []string {
 	dirs := UserBinDirs()
 	if runtime.GOOS == "windows" {
 		dirs = append(dirs, SystemDirs(LoginPath()...)...)
+	}
+	return dirs
+}
+
+// findDirsFor are findDirs for the tool name: for pi, Pi's own bin folder
+// after them (piBin).
+func findDirsFor(name string) []string {
+	dirs := findDirs()
+	if name == "pi" {
+		home, _ := os.UserHomeDir()
+		if d := piBin(home); d != "" {
+			dirs = append(dirs, d)
+		}
 	}
 	return dirs
 }

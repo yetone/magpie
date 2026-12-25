@@ -21,13 +21,14 @@ import (
 
 // nodeModulesOf is where a CLI installed from one of pkgs resolves its
 // packages: its own package's node_modules, then the node_modules it sits
-// in (npm, bun and Homebrew's npm link the command into it). nil when the
-// command isn't on PATH or wasn't installed from npm. A var for tests.
+// in (npm, bun and Homebrew's npm link the command into it; Pi's install
+// script starts it from a release's of its own). nil when the command isn't
+// found (proc.FindTool) or wasn't installed from npm. A var for tests.
 var nodeModulesOf = findNodeModules
 
 func findNodeModules(bin string, pkgs []string) []string {
-	path, err := proc.LookPath(bin)
-	if err != nil {
+	path := proc.FindTool(bin)
+	if path == "" {
 		return nil
 	}
 	real, err := filepath.EvalSymlinks(path)
@@ -41,6 +42,8 @@ func findNodeModules(bin string, pkgs []string) []string {
 			modules = filepath.FromSlash(slash[:i] + "/node_modules")
 		} else if d := filepath.Join(filepath.Dir(path), "node_modules"); isDir(filepath.Join(d, filepath.FromSlash(pkg))) {
 			modules = d // npm's shim on Windows sits beside its node_modules
+		} else if d := proc.PiManagedModules(real); d != "" && isDir(filepath.Join(d, filepath.FromSlash(pkg))) {
+			modules = d
 		}
 		if modules != "" {
 			return []string{filepath.Join(modules, filepath.FromSlash(pkg), "node_modules"), modules}

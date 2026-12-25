@@ -26,6 +26,15 @@ const wslCLIScript = `for c in "$@"; do case "$c" in /*) ;; *) c=$(command -v "$
 echo "bin:$b"
 r=$(readlink -f "$b" 2>/dev/null || echo "$b")
 echo "real:$r"
+` + wslPiManaged + `
+if m=$(pimv "$b"); then
+echo "managed:$m"
+echo "code:0"
+echo "ver:$m"
+` + wslFinder + `
+n=$(wslcmd npm) && echo "npm:${n%/*}"
+exit 0
+fi
 # wsl.exe -e has no login PATH: a node CLI finds its node beside it, in its
 # npm prefix, or where a user's tools are
 PATH="$(dirname "$b"):${r%%/lib/node_modules/*}/bin:$HOME/.local/bin:$HOME/.bun/bin:$PATH"
@@ -37,6 +46,10 @@ echo "ver:$(printf %s "$o" | head -n 3 | tr '\n' ' ')"`
 type wslCLI struct {
 	bin, real, out string
 	code           int
+	// managed: a Pi of Pi's own install script; npm is then the folder of
+	// the distro's npm, "" when none was found
+	managed bool
+	npm     string
 }
 
 func (w wslCLI) version() string { return parseVersion(w.out) }
@@ -102,6 +115,10 @@ func askWSLCLI(d distro, kind string, spec cliSpec) (wslCLI, bool) {
 			fmt.Sscan(v, &w.code)
 		case "ver":
 			w.out = v
+		case "managed":
+			w.managed = true
+		case "npm":
+			w.npm = v
 		}
 	}
 	return w, w.bin != ""
@@ -113,10 +130,14 @@ var wslTest = func(d distro, flag, p string) bool {
 	return err == nil
 }
 
-// wslHowInstalled says how the CLI at bin (real: where its links lead) was
-// installed in the distro, from where it is; nil when that says nothing
-// sure. cliupdate.go's howInstalled, on a Linux path asked of the distro.
-func wslHowInstalled(d distro, spec cliSpec, bin, real string) *updater {
+// wslHowInstalled says how the CLI the distro spoke of was installed there,
+// from where it is; nil when that says nothing sure. cliupdate.go's
+// howInstalled, on a Linux path asked of the distro.
+func wslHowInstalled(d distro, spec cliSpec, w wslCLI) *updater {
+	bin, real := w.bin, w.real
+	if w.managed {
+		return &updater{via: "self", pkg: spec.npm[0], cmd: piUpdate(bin), latest: spec.latest, path: w.npm, wsl: d.Name}
+	}
 	if spec.self != nil {
 		if c := spec.self(bin, real); c != nil {
 			pkg := ""
@@ -235,7 +256,7 @@ func (a *Agent) wslCLIInfo() (c CLI, ok bool) {
 	if kind == "omp" && c.Version != "" {
 		c.OmpOld = a.ompOld(ompFound{path: c.Path, version: c.Version})
 	}
-	u := wslHowInstalled(d, spec, w.bin, w.real)
+	u := wslHowInstalled(d, spec, w)
 	if u == nil {
 		return c, true
 	}
@@ -256,7 +277,7 @@ func (a *Agent) updateWSL() (CLI, error) {
 	if !ok {
 		return CLI{}, fmt.Errorf("magpie can't find %s's CLI in %s", a.Name, a.WSL)
 	}
-	u := wslHowInstalled(d, spec, w.bin, w.real)
+	u := wslHowInstalled(d, spec, w)
 	if u == nil {
 		return CLI{}, fmt.Errorf("magpie can't tell how %s was installed at %s in %s — update it the way you installed it", a.Name, w.bin, a.WSL)
 	}

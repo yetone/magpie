@@ -11,7 +11,9 @@ import (
 
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // copyTree copies the fixtures somewhere the test may change them.
@@ -236,6 +238,67 @@ func TestResumeCommand(t *testing.T) {
 	}
 	if ResumeCommand("goose", "abc", "/tmp") != "" {
 		t.Fatal("unknown agent")
+	}
+}
+
+// A Pi that is in the bin folder of Pi's own install script alone is
+// resumed by its path (huoxin on X): no terminal need have it on its PATH.
+func TestResumePiInstallers(t *testing.T) {
+	setup(t)
+	home, _ := os.UserHomeDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	proc.Forget()
+	t.Cleanup(proc.Forget)
+	if got := ResumeCommand("pi", "abc", ""); got != "pi --session abc" {
+		t.Fatalf("no pi found: %q", got)
+	}
+	quoted := func(bin string) string {
+		if runtime.GOOS == "windows" {
+			return "& '" + bin + "'"
+		}
+		return "'" + bin + "'"
+	}
+	bin := testenv.LayPi(t, filepath.Join(home, ".pi", "agent"), "1.11.0", "#!/bin/sh\n")
+	proc.Forget()
+	want := bin
+	if runtime.GOOS == "windows" {
+		want = quoted(bin)
+	}
+	if got := ResumeCommand("pi", "abc", ""); got != want+" --session abc" {
+		t.Errorf("got  %s\nwant %s --session abc", got, want)
+	}
+	spaced := filepath.Join(home, "my pi")
+	bin = testenv.LayPi(t, spaced, "1.11.0", "#!/bin/sh\n")
+	t.Setenv("PI_CODING_AGENT_DIR", spaced)
+	proc.Forget()
+	if got := ResumeCommand("pi", "abc", ""); got != quoted(bin)+" --session abc" {
+		t.Errorf("a folder with a space\ngot  %s\nwant %s --session abc", got, quoted(bin))
+	}
+	t.Setenv("PATH", filepath.Dir(bin))
+	proc.Forget()
+	if got := ResumeCommand("pi", "abc", ""); got != "pi --session abc" {
+		t.Errorf("on PATH: %q", got)
+	}
+
+	// in a WSL distro, by what its probe found
+	was := WSLPi
+	t.Cleanup(func() { WSLPi = was })
+	for at, run := range map[string]string{
+		"/home/me/.pi/agent/bin/pi":      "/home/me/.pi/agent/bin/pi",
+		"":                               "pi",
+		"/home/it's me/.pi/agent/bin/pi": "pi",
+	} {
+		WSLPi = func(distro string) string {
+			if distro != "Ubuntu" {
+				t.Errorf("asked of %q", distro)
+			}
+			return at
+		}
+		want := `wsl.exe -d 'Ubuntu' --cd '/work/app' -e sh -lc 'exec ${SHELL:-sh} -lic ''` + run + ` --session abc'''`
+		if got := resumeCommand("Ubuntu", "pi", "abc", "/work/app", ""); got != want {
+			t.Errorf("found at %q\ngot  %s\nwant %s", at, got, want)
+		}
 	}
 }
 
