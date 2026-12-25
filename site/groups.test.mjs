@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { api, page, prune, RATE, ASK_RATE, MAX_FORMAT, MAX_MEMBERS, PER_PAGE } from "./groups.js";
+import { readFileSync } from "node:fs";
+import { api, page, prune, ROUTING, RATE, ASK_RATE, MAX_FORMAT, MAX_MEMBERS, PER_PAGE } from "./groups.js";
 import worker from "./worker.js";
 
 // d1 is the part of D1's API groups.js uses
@@ -410,9 +411,9 @@ test("groups: a group's page shows its models, routing and rules, escaped, with 
   assert.ok(html.includes('<div class="rt-node rt-hub"><img class="bird" src="/img/magpie-small.svg" alt=""><b>magpie</b><i>Rules</i></div>'));
   assert.ok(html.includes('<li data-k="intent" data-turn="a quick question" data-m="deepseek-v4"><i class="no">1</i><b>a quick question</b><em><span class="mc" title="deepseek/deepseek-v4">'));
   assert.ok(html.includes('<b>≥ 200,000 tokens</b>'));
-  assert.ok(html.includes('<li data-k="rest" data-turn="Anything else" data-m="Smart">'));
-  assert.ok(html.includes('<span class="mn">Smart</span><span class="eff">3 models</span>'));
-  assert.ok(html.includes("No rule matches, so “Smart” picks from all 3 models."));
+  assert.ok(html.includes('<li data-k="rest" data-turn="Anything else" data-m="Quota first">'));
+  assert.ok(html.includes('<span class="mn">Quota first</span><span class="eff">3 models</span>'));
+  assert.ok(html.includes("No rule matches, so “Quota first” picks from all 3 models."));
   // the stage's script runs under the page's nonce
   assert.ok(html.includes('document.getElementById("demo")'));
   // a like button, with the count, that the page's script may send
@@ -454,12 +455,68 @@ test("groups: a group without rules shows its routing at work on its first model
   assert.ok(b.includes('data-turn="&lt;img src=x onerror=alert(1)&gt;"'));
 });
 
+// The page names a group's routing as the app does: the ways are the app's
+// own list for a group (GROUP_ROUTE_OPTS), each by the app's own string,
+// so a way added or renamed there without this page goes red here.
+test("groups: every routing a group can have is taken as it is, and named as the app names it", async () => {
+  const read = (f) => readFileSync(new URL("../internal/gui/assets/" + f, import.meta.url), "utf8");
+  const src = read("plugins/routing/client.js");
+  const list = (name) => {
+    const m = new RegExp(`^  const ${name} = \\[(?:\\.\\.\\.ROUTE_OPTS, )?(.*)\\];$`, "m").exec(src);
+    assert.ok(m, `${name} not found in the routing plugin`);
+    return JSON.parse(`[${m[1]}]`);
+  };
+  const ways = [...list("ROUTE_OPTS"), ...list("GROUP_ROUTE_OPTS")];
+  assert.ok(ways.length >= 15, `${ways.length} ways`);
+  const app = read("i18n.js") + read("plugins/routing/i18n.js");
+  const names = (lang, en) => {
+    if (lang === "en") return en;
+    // both files' tables of the language, "  zh: {" to the next one
+    const tables = [...app.matchAll(new RegExp(`^  "?${lang}"?: \\{\\n([^]*?)^  \\},?$`, "gm"))].map((m) => m[1]).join("");
+    const at = tables.indexOf(`\n    ${JSON.stringify(en)}: "`);
+    assert.ok(at >= 0, `the app has no ${lang} for ${en}`);
+    return JSON.parse(/: (".*"),?$/.exec(tables.slice(at + 1).split("\n", 1)[0])[1]);
+  };
+  const s = setup();
+  for (const [i, [way]] of ways.entries()) {
+    const got = await share(s, { group: { ...GROUP, group: { ...GROUP.group, rules: [], routing: way } } }, `198.51.100.${i + 20}`);
+    const back = await (await api(req("GET", `/api/groups/${got.id}`), s.env, s.ctx)).json();
+    assert.equal(back.group.group.routing, way, "a way comes back as it was shared");
+    for (const lang of ["en", "zh", "ja"]) {
+      const want = names(lang, ways[i][1]);
+      const html = await (await page(req("GET", `/g/${got.id}?lang=${lang}`), s.env)).text();
+      assert.equal(/<dt>[^<]*<\/dt><dd>([^<]*)<\/dd>/.exec(html)[1], want, `${way || "the default"} in ${lang}`);
+      // the stage says what it does, too
+      const said = JSON.parse(/ data-t="([^"]*)"/.exec(html)[1].replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
+      assert.ok(said.intro.length > said.introSim.length, `${way || "the default"} says nothing in ${lang}`);
+    }
+  }
+  for (const lang of ["en", "zh", "ja"]) assert.deepEqual(Object.keys(ROUTING[lang]).sort(), ways.map(([w]) => w).sort(), `${lang}'s ways are the app's`);
+});
+
+test("groups: a routing the page doesn't know is said in words, never by its id or as another", async () => {
+  const s = setup();
+  const known = new Set(Object.values(ROUTING).flatMap(Object.values));
+  for (const [i, [way, want]] of Object.entries({ "someplugin/by-mood": ["Plugin routing", "插件路由", "プラグインのルーティング"], "next-year": ["Another way", "其他方式", "その他の方式"], constructor: ["Another way", "其他方式", "その他の方式"] }).entries())
+    for (const rules of [[], GROUP.group.rules]) {
+      const got = await share(s, { group: { ...GROUP, group: { ...GROUP.group, rules, routing: way } } }, `198.51.100.${2 * i + (rules.length ? 1 : 0) + 60}`);
+      for (const [j, lang] of ["en", "zh", "ja"].entries()) {
+        const html = await (await page(req("GET", `/g/${got.id}?lang=${lang}`), s.env)).text();
+        assert.equal(/<dt>[^<]*<\/dt><dd>([^<]*)<\/dd>/.exec(html)[1], want[j]);
+        assert.equal(known.has(want[j]), false);
+        // the group's own text, behind "as text", is the one place with the id
+        const seen = html.slice(html.indexOf("<h1>"), html.indexOf("<details>")).replace(/ data-routing="[^"]*"/, "");
+        assert.equal(seen.includes(way), false, `${way} shown in ${lang}`);
+      }
+    }
+});
+
 test("groups: an unlisted group's page isn't indexed; the page speaks the browser's language", async () => {
   const s = setup();
   const got = await share(s, { public: false, group: { ...GROUP, group: { ...GROUP.group, routing: "rotate", affinity: "turn" } } });
   const html = await (await page(req("GET", `/g/${got.id}`), s.env)).text();
   assert.match(html, /<meta name="robots" content="noindex">/);
-  assert.match(html, /<dt>Routing<\/dt><dd>Each in turn<\/dd>/);
+  assert.match(html, /<dt>Routing<\/dt><dd>In turn<\/dd>/);
   // what stays, in words: a turn's tool rounds stay on its model
   assert.match(html, /<dt>Stays<\/dt><dd>Within a turn<\/dd>/);
   // in turn, the models have no order to number
