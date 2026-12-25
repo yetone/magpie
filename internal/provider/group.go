@@ -3432,6 +3432,18 @@ func DeleteGroup(id string) error {
 // taken as the one that was shared or imported (#7883).
 var GroupsGone func(ids []string)
 
+// GroupRenamed, when set, is told a group of the user's goes by another id
+// now, once that is stored: renamed here (RenameGroup), or on another
+// computer and taken in by a sync. groupshare sets it, so the link the
+// group is shared at goes with it.
+var GroupRenamed func(from, to string)
+
+func groupRenamed(from, to string) {
+	if f := GroupRenamed; f != nil {
+		f(from, to)
+	}
+}
+
 func groupsGone(ids []string) {
 	if f := GroupsGone; f != nil && len(ids) > 0 {
 		f(ids)
@@ -3785,6 +3797,7 @@ func RenameGroup(from, to string) error {
 	if err := store(f); err != nil {
 		return err
 	}
+	groupRenamed(from, to)
 	// the lists name it as the catalog does: by its listed name, which
 	// stays the group's, or else its new id
 	return renameGroupPicks(from, refs, ListedRef(to, g.ListedAs))

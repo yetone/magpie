@@ -84,9 +84,7 @@ func readToken(text string) (id, token string, err error) {
 // Token is the management token of the link group gid is shared at, for
 // the user to carry to another computer.
 func Token(gid string) (string, error) {
-	mu.Lock()
-	r, err := read()
-	mu.Unlock()
+	r, _, err := current()
 	if err != nil {
 		return "", err
 	}
@@ -121,9 +119,7 @@ func check(ctx context.Context, text string) (p Page, token string, err error) {
 	if err != nil {
 		return p, "", err
 	}
-	mu.Lock()
-	r, err := read()
-	mu.Unlock()
+	r, _, err := current()
 	if err != nil {
 		return p, "", err
 	}
@@ -185,9 +181,7 @@ func Manage(ctx context.Context, text, gid string, add func(Page) (string, error
 		if !groupIDs()[gid] {
 			return Mine{}, fmt.Errorf("no group %q", gid)
 		}
-		mu.Lock()
-		r, err := read()
-		mu.Unlock()
+		r, _, err := current()
 		if err != nil {
 			return Mine{}, err
 		}

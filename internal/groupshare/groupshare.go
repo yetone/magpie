@@ -139,7 +139,78 @@ func change(f func(r *record)) error {
 
 func path() string { return filepath.Join(settings.Dir(), "shared-groups.json") }
 
-func init() { provider.GroupsGone = forget }
+func init() { provider.GroupsGone, provider.GroupRenamed = forget, renamed }
+
+// renamed has what is kept of group from be kept of to, the id it goes by
+// now: the link it is shared at stays its link, its followers with it.
+func renamed(from, to string) { move(map[string]string{from: to}) }
+
+func move(ids map[string]string) {
+	mu.Lock()
+	defer mu.Unlock()
+	r, err := read()
+	changed := false
+	for from, to := range ids {
+		if m, ok := r.Mine[from]; ok {
+			if was, ok := r.Mine[to]; ok { // of a group that had the id before
+				r.Retired = append(r.Retired, Retired{Mine: was, Group: to, Gone: time.Now().UTC()})
+			}
+			r.Mine[to], changed = m, true
+			delete(r.Mine, from)
+		}
+		if f, ok := r.From[from]; ok {
+			r.From[to], changed = f, true
+			delete(r.From, from)
+		}
+	}
+	if err == nil && changed {
+		err = write(r)
+	}
+	if err != nil {
+		log.Printf("groups: %v: renamed groups %v lost their shared links", err, ids)
+	}
+}
+
+// current is shared-groups.json and the ids of the user's groups here. A
+// group renamed by a magpie that left its record behind gets it back: a
+// record of a group that isn't here is of the one that went by its id
+// before (Group.Former), when nothing else is kept of that one.
+func current() (record, map[string]bool, error) {
+	mu.Lock()
+	r, err := read()
+	mu.Unlock()
+	if err != nil || len(r.Mine)+len(r.From) == 0 {
+		return r, nil, err
+	}
+	here, former := map[string]bool{}, map[string]string{}
+	for _, g := range provider.Groups() {
+		if g.Auto || g.Hidden {
+			continue
+		}
+		here[g.ID] = true
+		_, mine := r.Mine[g.ID]
+		_, from := r.From[g.ID]
+		for _, was := range g.Former {
+			if !mine && !from {
+				former[was] = g.ID
+			}
+		}
+	}
+	back := map[string]string{}
+	for _, gid := range slices.Concat(slices.Collect(maps.Keys(r.Mine)), slices.Collect(maps.Keys(r.From))) {
+		if to := former[gid]; to != "" && !here[gid] {
+			back[gid] = to
+		}
+	}
+	if len(back) == 0 {
+		return r, here, nil
+	}
+	move(back)
+	mu.Lock()
+	defer mu.Unlock()
+	r, err = read()
+	return r, here, err
+}
 
 // forget is what a removed group leaves behind: where it was imported
 // from is dropped, and the link it was shared at is set aside (Retired),
@@ -208,10 +279,7 @@ func write(r record) error {
 // Shared is each group the user shared, by its id here, with no token:
 // what the GUI shows. Groups no longer here are left out.
 func Shared() map[string]Mine {
-	mu.Lock()
-	r, _ := read()
-	mu.Unlock()
-	here := groupIDs()
+	r, here, _ := current()
 	out := map[string]Mine{}
 	for gid, m := range r.Mine {
 		if here[gid] {
@@ -224,10 +292,7 @@ func Shared() map[string]Mine {
 
 // Sources are the shared groups the groups here came from, by id here.
 func Sources() map[string]From {
-	mu.Lock()
-	r, _ := read()
-	mu.Unlock()
-	here := groupIDs()
+	r, here, _ := current()
 	out := map[string]From{}
 	for gid, f := range r.From {
 		if here[gid] {
@@ -272,9 +337,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 	}
 	talkMu.Lock()
 	defer talkMu.Unlock()
-	mu.Lock()
-	r, err := read()
-	mu.Unlock()
+	r, _, err := current()
 	if err != nil {
 		return Mine{}, err
 	}
@@ -346,9 +409,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 func Unpublish(ctx context.Context, gid string) error {
 	talkMu.Lock()
 	defer talkMu.Unlock()
-	mu.Lock()
-	r, err := read()
-	mu.Unlock()
+	r, _, err := current()
 	if err != nil {
 		return err
 	}
