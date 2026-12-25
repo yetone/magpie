@@ -47,6 +47,14 @@ func TestHideWordsAreTheUsersOwn(t *testing.T) {
 		// a Docker service's name is a word, not an address (chen in #help)
 		{"a server by its Docker service name", provider.Provider{ID: "oc", Name: "OC", Chat: "http://opencode:4000/v1", Anthropic: "http://new-api/v1"},
 			[]string{"OC", "oc", "http://opencode:4000/v1", "opencode:4000", "http://new-api/v1"}},
+		// vendors by their Chinese names (0xBCD18E on X), alone, run together
+		// and with a number; with a word of the user's they hide as before
+		{"a preset by the name the page gives it in Chinese", provider.Provider{ID: "volcengine", Name: "火山方舟", Preset: "volcengine", Chat: "https://ark.cn-beijing.volces.com/api/v3"}, nil},
+		{"a vendor's Chinese name and its model's", provider.Provider{ID: "zhipu", Name: "智谱GLM 2", Preset: "zhipu", Chat: "https://open.bigmodel.cn/api/paas/v4"}, nil},
+		{"two Chinese names run together", provider.Provider{ID: "bailian-token-plan", Name: "阿里云百炼", Preset: "bailian-token-plan"}, nil},
+		{"a vendor's Chinese name and the user's word", provider.Provider{ID: "zhipu", Name: "智谱王明", Preset: "zhipu"}, []string{"智谱王明"}},
+		{"a vendor's Chinese name and what it is for", provider.Provider{ID: "zhipu-2", Name: "智谱 备用", Preset: "zhipu"}, []string{"智谱 备用"}},
+		{"a word that may be a nickname", provider.Provider{ID: "xiaomi", Name: "小米", Preset: "xiaomi"}, []string{"小米"}},
 		{"a sign-in's provider", provider.Provider{ID: "codex", Name: "Codex · alice", Account: &provider.Account{}}, nil},
 	}
 	for _, c := range cases {

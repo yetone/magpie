@@ -29,6 +29,17 @@ var (
 	vendorCache *vendorTables
 )
 
+// vendorsInChinese are what vendors of presets are called in Chinese: a
+// provider named 火山方舟 (Volcengine Ark as the page names it) or 智谱 GLM
+// says whose it is as "Zhipu GLM" does, and was hidden (0xBCD18E on X). A
+// word that is a person's name too (小米, 阿里, 千帆) isn't here alone: in
+// doubt a name hides. Longer ones first: 阿里云 before a word in it.
+var vendorsInChinese = []string{
+	"通义千问", "通義千問", "硅基流动", "矽基流動", "月之暗面", "深度求索", "阶跃星辰", "階躍星辰", "火山方舟", "火山引擎",
+	"阿里云", "阿里雲", "腾讯云", "騰訊雲", "华为云", "華為雲",
+	"智谱", "智譜", "千问", "千問", "通义", "通義", "百炼", "百煉", "百度千帆", "百度", "腾讯", "騰訊", "混元", "华为", "華為", "魔搭",
+}
+
 func presetURLs(pr provider.PresetDef) []string {
 	out := []string{pr.Chat, pr.Responses, pr.Anthropic, pr.Decide, pr.Website, pr.KeysURL, pr.SiteHost}
 	for _, r := range pr.Regions {
@@ -102,17 +113,46 @@ func nameWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
+// vendorsOnly says whether a word is vendors' names in Chinese and
+// nothing else but words known(): 阿里云百炼, and 智谱glm, which Chinese
+// writes with no space between.
+func vendorsOnly(w string, known func(string) bool) bool {
+	cut := false
+	for _, v := range vendorsInChinese {
+		if strings.Contains(w, v) {
+			w, cut = strings.ReplaceAll(w, v, " "), true
+		}
+	}
+	if !cut {
+		return false
+	}
+	for _, left := range strings.Fields(w) {
+		if !known(left) {
+			return false
+		}
+	}
+	return true
+}
+
+// usersOwn says whether a name has a word that is neither known() to be a
+// vendor's nor a number.
+func usersOwn(s string, known func(string) bool) bool {
+	says := func(w string) bool { return known(w) || strings.TrimFunc(w, unicode.IsDigit) == "" }
+	for _, w := range nameWords(s) {
+		if !says(w) && !vendorsOnly(w, says) {
+			return true
+		}
+	}
+	return false
+}
+
 // ownName says whether a name or id has a word of the user's own in it:
 // one that is no vendor's and no number. Such a name is hidden whole;
 // one of vendors' words and numbers alone ("DeepSeek 2", "Opencode",
 // "custom-2") says whose provider it is and nothing of the user.
 func ownName(s string) bool {
-	for _, w := range nameWords(s) {
-		if !vendorWords()[w] && strings.TrimFunc(w, unicode.IsDigit) != "" {
-			return true
-		}
-	}
-	return false
+	words := vendorWords()
+	return usersOwn(s, func(w string) bool { return words[w] })
 }
 
 // hideWords are the words of p that Hide accounts hides: its name and the
@@ -153,12 +193,7 @@ func hideWords(p provider.Provider) []string {
 		addPresetVendor(*pr, public, prWords)
 	}
 	isOwn := func(s string) bool {
-		for _, w := range nameWords(s) {
-			if !vt.words[w] && !prWords[w] && strings.TrimFunc(w, unicode.IsDigit) != "" {
-				return true
-			}
-		}
-		return false
+		return usersOwn(s, func(w string) bool { return vt.words[w] || prWords[w] })
 	}
 	if isOwn(p.Name) {
 		add(p.Name)
