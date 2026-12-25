@@ -586,7 +586,8 @@ repository and `magpie github upload`, rather than WebDAV's recovery path.
 
 A WebDAV write over a whole backup never goes straight to the real name
 when the server can help it (`dav.put`). The sealed backup goes up as
-`magpie.magpie-backup.<head>.part`, named by its head so no other write
+`magpie.magpie-backup.<head>.tmp` (`.part` in older versions, a name Nextcloud
+refuses with 400, #8863), named by its head so no other write
 shares it, is checked whole there, and is moved over the real file (`MOVE`,
 `Overwrite: T`). A write cut off on the way leaves the last whole backup in
 place, and the writer's next sync removes the temporary file
@@ -598,9 +599,11 @@ straight write; with none, the next sync reads the file in full. When the
 version isn't the one read, the write goes straight with `If-Match`, and a
 412 is another computer's write as before. A first write (no version read)
 goes straight, as there is no backup to keep. A server that answers MOVE as
-not allowed or not done, or that tells no version, is written straight from
-then on; `version.NoMove` keeps that, so later writes go up once
-(`TestCutUploadKeepsTheLastBackup`, `TestNoMoveServerIsWrittenStraight`).
+not allowed or not done, that refuses the temporary file's name
+(`nameRefused`), or that tells no version, is written straight from then on; `version.NoMove` keeps that, so later writes go up once
+(`TestCutUploadKeepsTheLastBackup`, `TestNoMoveServerIsWrittenStraight`,
+`TestNextcloudTakesTheTemporaryName`,
+`TestRefusedTemporaryNameIsWrittenStraight`).
 
 A file cut short under the real name (a server written straight, or one
 written by a magpie before the move) is rebuilt, without a stop, by the

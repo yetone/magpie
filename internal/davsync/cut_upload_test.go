@@ -53,7 +53,7 @@ func partsOn(fake *fakeDAV) []string {
 	defer fake.mu.Unlock()
 	var out []string
 	for p := range fake.files {
-		if strings.HasSuffix(p, ".part") {
+		if strings.HasSuffix(p, tempExt) || strings.HasSuffix(p, oldTempExt) {
 			out = append(out, p)
 		}
 	}
@@ -342,5 +342,116 @@ func TestNoMoveServerIsWrittenStraight(t *testing.T) {
 	}
 	if _, err := backup.Open(onServer(fake, backupFile), "horse"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Nextcloud answers a PUT of any name ending in .part with 400, and that
+// can't be turned off there (Mez0's #8863; fadelldan on X): every write over
+// a backup failed on the temporary file. The temporary file's name is one it
+// takes, so the write still goes up beside the backup and is moved over it.
+func TestNextcloudTakesTheTemporaryName(t *testing.T) {
+	fake := &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}, move: true,
+		refuse: ".part", refuseCode: http.StatusBadRequest}
+	m := &methods{Handler: fake}
+	hs := httptest.NewServer(m)
+	defer hs.Close()
+	twoComputers(t, hs)
+	moves := m.count("MOVE")
+	if err := Now(context.Background()); err != nil {
+		t.Fatalf("a write over the backup on Nextcloud: %v", err)
+	}
+	if m.count("MOVE") != moves+1 {
+		t.Fatalf("%d MOVEs for one write, want 1", m.count("MOVE")-moves)
+	}
+	if p := partsOn(fake); len(p) != 0 {
+		t.Fatalf("temporary files left on the server: %v", p)
+	}
+	if got := providerIDs(opened(t, onServer(fake, backupFile))); strings.Join(got, ",") != "deepseek,zhipu" {
+		t.Fatalf("the server's file holds %v", got)
+	}
+}
+
+// A server that won't take the temporary file's name at all is written
+// straight, as one that can't move a file is, and is remembered as such.
+// A server that is full isn't: that says nothing of the name.
+func TestRefusedTemporaryNameIsWrittenStraight(t *testing.T) {
+	for code, straight := range map[int]bool{
+		http.StatusBadRequest: true, http.StatusForbidden: true, http.StatusMethodNotAllowed: true,
+		http.StatusUnsupportedMediaType: true, http.StatusUnprocessableEntity: true,
+		http.StatusInsufficientStorage: false,
+	} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			fake := &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}, move: true}
+			m := &methods{Handler: fake}
+			hs := httptest.NewServer(m)
+			defer hs.Close()
+			bg := context.Background()
+			twoComputers(t, hs)
+			fake.mu.Lock()
+			fake.refuse, fake.refuseCode = tempExt, code
+			fake.mu.Unlock()
+			last, moves := onServer(fake, backupFile), m.count("MOVE")
+			err := Now(bg)
+			if !straight {
+				if err == nil || string(onServer(fake, backupFile)) != string(last) {
+					t.Fatalf("a full server: err %v, backup changed %v", err, string(onServer(fake, backupFile)) != string(last))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider.Save(provider.Provider{ID: "kimi", Name: "Kimi", Chat: "https://example.com/v1", Key: "k"})
+			puts, asked := fake.puts, m.count("PUT")
+			if err := Now(bg); err != nil {
+				t.Fatal(err)
+			}
+			if m.count("MOVE") != moves || fake.puts != puts+1 || m.count("PUT") != asked+1 {
+				t.Fatalf("%d MOVEs, %d writes of the backup, %d PUTs; want 0, 1, 1", m.count("MOVE")-moves, fake.puts-puts, m.count("PUT")-asked)
+			}
+			if st, _ := os.ReadFile(path("sync-state.json")); !strings.Contains(string(st), `"noMove": true`) {
+				t.Fatalf("the server's refusal wasn't kept: %s", st)
+			}
+			if got := providerIDs(opened(t, onServer(fake, backupFile))); strings.Join(got, ",") != "deepseek,kimi,zhipu" {
+				t.Fatalf("the server's file holds %v", got)
+			}
+		})
+	}
+}
+
+// The temporary file a write left when magpie was killed in the middle of it,
+// before the update, under the name it had then: the first sync after the
+// update removes it. (A magpie that quits removes its own as it goes.)
+func TestOldTemporaryFileIsRemoved(t *testing.T) {
+	fake := &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}, move: true}
+	srv := &cutPUT{fakeDAV: fake}
+	hs := httptest.NewServer(srv)
+	defer hs.Close()
+	bg := context.Background()
+	twoComputers(t, hs)
+	stateFile := path("sync-state.json")
+	var atCut []byte
+	ctx, quit := context.WithCancel(bg)
+	defer quit()
+	srv.arm(quit, func() { atCut, _ = os.ReadFile(stateFile) })
+	if err := Now(ctx); err == nil {
+		t.Fatal("a write cut off was told as done")
+	}
+	if !strings.HasSuffix(srv.cutAt, tempExt) || !strings.Contains(string(atCut), `"sending"`) {
+		t.Fatalf("the write was cut at %s, with the state %s", srv.cutAt, atCut)
+	}
+	// as a kill leaves it: the state saved as the write began, and the file
+	if err := os.WriteFile(stateFile, atCut, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := strings.TrimSuffix(srv.cutAt, tempExt) + oldTempExt
+	fake.mu.Lock()
+	fake.files[old], fake.etags[old] = srv.cutKept, `"old"`
+	fake.mu.Unlock()
+	if err := Now(bg); err != nil {
+		t.Fatal(err)
+	}
+	if p := partsOn(fake); len(p) != 0 {
+		t.Fatalf("temporary files left on the server: %v", p)
 	}
 }

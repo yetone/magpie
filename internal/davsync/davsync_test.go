@@ -55,6 +55,10 @@ type fakeDAV struct {
 	// the file they went to (a temporary file's PUT is none)
 	move, noMove bool
 	moves        int
+	// refuse: a PUT of a name with this ending is answered refuseCode, as
+	// Nextcloud answers .part with 400 (#8863)
+	refuse     string
+	refuseCode int
 }
 
 func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -107,13 +111,17 @@ func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
+		if f.refuse != "" && strings.HasSuffix(r.URL.Path, f.refuse) {
+			w.WriteHeader(f.refuseCode)
+			return
+		}
 		if m := r.Header.Get("If-Match"); m != "" && m != f.etags[r.URL.Path] {
 			w.WriteHeader(http.StatusPreconditionFailed)
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
 		f.n++
-		if !strings.HasSuffix(r.URL.Path, ".part") {
+		if !strings.HasSuffix(r.URL.Path, tempExt) {
 			f.puts++
 		}
 		f.files[r.URL.Path], f.etags[r.URL.Path] = b, fmt.Sprintf(`"%d"`, f.n)
