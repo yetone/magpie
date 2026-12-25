@@ -137,6 +137,9 @@ func UpdateCtxMode(id string) (*CtxModeView, error) {
 	if err := lane.update(a); err != nil {
 		return nil, err
 	}
+	if _, err := ctxRunsOn(a); err != nil {
+		return nil, err
+	}
 	v := ReadCtxMode()
 	v.Restart, v.Backup = []string{id}, b.dir
 	if b.dir != "" {
@@ -156,23 +159,32 @@ func ctxVersionOf(a *agent.Agent) string {
 
 // ---- each agent's ----
 
-func ctxClaudeVersion(a *agent.Agent) string {
+// ctxClaudeInstall is an install of context-mode Claude Code has written
+// down: the user's own, or a project's.
+type ctxClaudeInstall struct {
+	Scope       string `json:"scope"`
+	Version     string `json:"version"`
+	InstallPath string `json:"installPath"`
+}
+
+func ctxClaudeInstalls(a *agent.Agent) []ctxClaudeInstall {
 	raw, err := readClaudeJSON(filepath.Join(ctxClaudeDir(a), "plugins", "installed_plugins.json"))
 	if err != nil || raw == nil {
-		return ""
+		return nil
 	}
 	var inst struct {
-		Plugins map[string][]struct {
-			Scope   string `json:"scope"`
-			Version string `json:"version"`
-		} `json:"plugins"`
+		Plugins map[string][]ctxClaudeInstall `json:"plugins"`
 	}
 	if json.Unmarshal(raw, &inst) != nil {
-		return ""
+		return nil
 	}
+	return inst.Plugins[ctxPlugin]
+}
+
+func ctxClaudeVersion(a *agent.Agent) string {
 	// the user's own install is the one the switch made; a project's
 	// install of another version is that project's
-	rs := inst.Plugins[ctxPlugin]
+	rs := ctxClaudeInstalls(a)
 	for _, r := range rs {
 		if r.Scope == "user" {
 			return r.Version

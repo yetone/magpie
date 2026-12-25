@@ -35,6 +35,7 @@ func ctxHome(t *testing.T, node string, fake func(name string, args []string) (s
 	}
 	write(t, filepath.Join(h, ".copilot", "settings.json"), "{}\n")
 	zcodeAppHere(t, h)
+	testenv.LoginShell(t, h, []string{filepath.Join(h, "bin")}, nil)
 	n := ctxNode
 	ctxNode = func() (string, string) { return filepath.Join(h, "bin", "node"), node }
 	r := ctxRun

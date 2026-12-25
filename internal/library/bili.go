@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -240,7 +241,7 @@ func biliRunEnv(bin string, tools []string, timeout time.Duration, env []string,
 	defer cancel()
 	cmd := proc.CommandContext(ctx, bin, args...)
 	cmd.Stdin = nil
-	cmd.Env = append(append(os.Environ(), env...), "PATH="+biliPATH(bin, tools, os.Getenv("PATH")))
+	cmd.Env = append(append(os.Environ(), env...), "PATH="+ctxNodePath(biliPATH(bin, tools, os.Getenv("PATH")), biliNode))
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {
@@ -254,6 +255,10 @@ func biliRunEnv(bin string, tools []string, timeout time.Duration, env []string,
 	}
 	return text, nil
 }
+
+// biliNode is biliNodeMajor as a version. bili's installer gives the
+// agents' MCP servers the Node.js it runs on itself.
+var biliNode = strconv.Itoa(biliNodeMajor)
 
 // biliPATH is the PATH bili runs with: a bili in ~/.local/bin is a node
 // script, so its folder goes first, and node is found where the user's

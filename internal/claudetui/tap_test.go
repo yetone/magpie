@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // testTap is a tap in a folder of the test's, telling l, and a func that
@@ -236,7 +238,7 @@ func TestTapEnv(t *testing.T) {
 	defer tp.drop()
 	js := filepath.Join(tp.dir, "tap.js")
 	if runtime.GOOS == "windows" {
-		js = filepath.ToSlash(shortPath(js))
+		js = filepath.ToSlash(proc.ShortPath(js))
 	}
 	if want := []string{"BUN_OPTIONS=--smol --preload " + js, tapEnv + "=" + filepath.Join(tp.dir, "tap.jsonl")}; !slices.Equal(env, want) {
 		t.Fatalf("env %q, want %q", env, want)

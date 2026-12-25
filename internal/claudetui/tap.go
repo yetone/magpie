@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // The transcript has a message only once it ends, so on its own the
@@ -128,7 +130,7 @@ func newTap(path func(string) string) (*tap, []string) {
 	t.rd = bufio.NewReaderSize(t.f, 1<<20)
 	// BUN_OPTIONS is split at whitespace, with no quoting: a path with a
 	// space in it takes its short name, or there is no tap
-	preload := path(shortPath(js))
+	preload := path(proc.ShortPath(js))
 	if runtime.GOOS == "windows" && !strings.HasPrefix(preload, "/") {
 		preload = filepath.ToSlash(preload)
 	}

@@ -62,8 +62,7 @@ func UserPath() {
 		if p != "" {
 			addPath(filepath.SplitList(p))
 			login.Lock()
-			login.dirs, login.vars, login.at = filepath.SplitList(p), vars, time.Now()
-			loginSaid.Store(&vars)
+			loginSays(p, vars)
 			login.Unlock()
 		}
 	}()
@@ -92,6 +91,7 @@ var login struct {
 	dirs []string
 	vars map[string]string
 	at   time.Time
+	of   string // loginOf
 }
 
 // LoginPath is the PATH a terminal opened now has — the login shell's — for
@@ -101,16 +101,63 @@ var login struct {
 func LoginPath() []string {
 	login.Lock()
 	defer login.Unlock()
-	if login.dirs != nil && time.Since(login.at) < time.Minute {
+	if login.dirs != nil && time.Since(login.at) < time.Minute && login.of == loginOf() {
 		return login.dirs
 	}
 	p, vars := shellEnv()
 	if p == "" {
 		return nil
 	}
-	login.dirs, login.vars, login.at = filepath.SplitList(p), vars, time.Now()
-	loginSaid.Store(&vars)
+	loginSays(p, vars)
 	return login.dirs
+}
+
+// loginSays keeps the login shell's answer; login is held.
+func loginSays(path string, vars map[string]string) {
+	login.dirs, login.vars, login.at, login.of = filepath.SplitList(path), vars, time.Now(), loginOf()
+	loginSaid.Store(&vars)
+	loginDirsSaid.Store(&loginDirs{login.of, login.dirs})
+}
+
+// loginOf is whose answer the login shell's is: the shell and the home it
+// reads its profile from. A test has its own of both.
+func loginOf() string { return os.Getenv("SHELL") + "\x00" + os.Getenv("HOME") }
+
+type loginDirs struct {
+	of   string
+	dirs []string
+}
+
+// loginDirsSaid is login.dirs as last stored, for loginPathSaid.
+var loginDirsSaid atomic.Pointer[loginDirs]
+
+// loginPathSaid is LoginPath as the login shell last said it, however long
+// ago, without asking it or waiting for one who does; nil when it hasn't.
+func loginPathSaid() []string {
+	if d := loginDirsSaid.Load(); d != nil && d.of == loginOf() {
+		return d.dirs
+	}
+	return nil
+}
+
+// HookPath is the PATH a command gets that a program started in a terminal
+// hands to the login shell ($SHELL -lc, as Codex runs its hooks): the
+// profile is read again, without .zshrc, over the terminal's PATH. macOS's
+// /etc/zprofile (path_helper) then puts /usr/local/bin before what .zshrc
+// added, so `node` there can be another one than the terminal's. nil when
+// the shell doesn't say.
+func HookPath() []string {
+	dirs := LoginPath()
+	if dirs == nil {
+		return nil
+	}
+	sh := loginShell()
+	path := "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
+	p, _ := parseShellEnv(askShellRaw(sh, "-lc", shellProbe(sh), path), shellMark)
+	if p == "" {
+		return nil
+	}
+	return filepath.SplitList(p)
 }
 
 // ProxyVars are the proxy variables the login shell is asked for beside
@@ -442,14 +489,14 @@ func askShellAs(sh, flags string) (string, map[string]string) {
 }
 
 // askShellRaw is what sh run with flags and the command probe prints, as
-// askShell runs it: a probe of its own, MAGPIE_SHELL_PROBE=1, shellAsk
-// at most.
-func askShellRaw(sh, flags, probe string) string {
+// askShell runs it: a probe of its own, MAGPIE_SHELL_PROBE=1 and env added
+// to magpie's environment, shellAsk at most.
+func askShellRaw(sh, flags, probe string, env ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), shellAsk)
 	defer cancel()
 	cmd := ProbeContext(ctx, sh, flags, probe)
 	cmd.Stdin = nil
-	cmd.Env = append(os.Environ(), "MAGPIE_SHELL_PROBE=1")
+	cmd.Env = append(append(os.Environ(), "MAGPIE_SHELL_PROBE=1"), env...)
 	out, _ := OutputOf(cmd)
 	return string(out)
 }

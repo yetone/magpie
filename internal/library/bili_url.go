@@ -229,7 +229,7 @@ var biliServe = func(bin string) error {
 	cmd := proc.CommandContext(ctx, bin, "start", "--port", "8787")
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = out, out
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+ctxNodePath(biliPATH(bin, nil, os.Getenv("PATH")), biliNode))
 	if err := cmd.Start(); err != nil {
 		cancel()
 		out.Close()

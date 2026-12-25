@@ -44,6 +44,17 @@ picked as one animation of its own, not a style write each frame
 `MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS`
 and `WIDTHS` narrow a run.
 
+# context-mode and old Node.js
+
+`library-ctxmode-node.test.cjs` checks what context-mode's tab says about
+Node.js (999gml269557 on X: several installed, and only "too old" said).
+With none new enough, the ones that are here are named with where they are
+and nothing can be switched on; with one that is, only an agent that runs
+context-mode on the terminal's own old one (Pi) says so, and it can be
+switched off but not on. In five languages at 980px and 380px, Chromium and
+WebKit; `MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`
+narrows a run.
+
 # Dropdown browser regression
 
 `library-bring-in-pinned.test.cjs` checks that Bring in stays at the foot

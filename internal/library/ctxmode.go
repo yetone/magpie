@@ -68,7 +68,9 @@ import (
 //
 // Each route runs context-mode's server and hooks with node, which must be
 // CtxModeNode or newer: with an older one the server refuses to start
-// (NODE_TOO_OLD), so nothing is switched on until node is new enough.
+// (NODE_TOO_OLD), so nothing is switched on until one here is new enough.
+// Where that isn't the one a terminal runs, the agent is pointed at it
+// (ctxmode_node.go).
 
 // CtxModeNode is the oldest node context-mode runs on (its NODE_MIN).
 const CtxModeNode = "24.15.0"
@@ -85,13 +87,16 @@ const (
 
 // CtxModeView is context-mode for each agent here that can have it.
 type CtxModeView struct {
-	// Node is the version of the node agents find, "" when there is none
+	// Node is the version of the node context-mode runs on (ctxNode), ""
+	// when there is none
 	Node    string `json:"node,omitempty"`
 	NodeMin string `json:"nodeMin"`
 	// NodeOK: Node is NodeMin or newer
-	NodeOK bool           `json:"nodeOK"`
-	URL    string         `json:"url"`
-	Agents []CtxModeAgent `json:"agents"`
+	NodeOK bool `json:"nodeOK"`
+	// Nodes are those found here, the terminal's first, when none will do
+	Nodes  []CtxModeNodeAt `json:"nodes,omitempty"`
+	URL    string          `json:"url"`
+	Agents []CtxModeAgent  `json:"agents"`
 	// Restart are the agents just switched, to restart
 	Restart []string `json:"restart,omitempty"`
 	// Backup is where the files a switch could change were kept first
@@ -124,6 +129,10 @@ type CtxModeAgent struct {
 	// Get: Claude Code with no claude command here; switching it on
 	// downloads Anthropic's build for magpie first (ctxGetClaude)
 	Get bool `json:"get,omitempty"`
+	// OldNode is the version of the terminal's Node.js where the agent
+	// runs context-mode on that one, whatever else is here, and it is too
+	// old (Pi)
+	OldNode string `json:"oldNode,omitempty"`
 	// Version is the agent's context-mode's, "" when it is off or its
 	// version can't be read (ZCode's and OpenCode's are their command's)
 	Version string `json:"version,omitempty"`
@@ -189,7 +198,7 @@ func ctxExec(bin string, env []string, stdin string, args ...string) (string, er
 	}
 	cmd.Dir = home()
 	node, _ := ctxNode()
-	cmd.Env = append(os.Environ(), "PATH="+biliPATH(bin, []string{node}, os.Getenv("PATH")))
+	cmd.Env = append(os.Environ(), "PATH="+ctxNodePath(biliPATH(bin, []string{node}, os.Getenv("PATH")), CtxModeNode))
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
@@ -206,20 +215,13 @@ func ctxExec(bin string, env []string, stdin string, args ...string) (string, er
 	return text, nil
 }
 
-// ctxNode is the node agents find and its version ("24.15.0"), "" for
-// either when there is none or it doesn't answer. A var for tests.
+// ctxNode is the node context-mode runs on and its version ("24.15.0"):
+// the one a terminal runs when it is new enough, else the newest here that
+// is, else the terminal's (proc.NodeFor). "" for either when there is none
+// or it doesn't answer. A var for tests.
 var ctxNode = func() (path, version string) {
-	path = proc.FindTool("node")
-	if path == "" {
-		return "", ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := proc.OutputOf(proc.CommandContext(ctx, path, "--version"))
-	if err != nil {
-		return path, ""
-	}
-	return path, strings.TrimPrefix(strings.TrimSpace(string(out)), "v")
+	n, _ := proc.NodeFor(CtxModeNode)
+	return n.Path, n.Version
 }
 
 // ctxAgents are the agents here with a lane: those that can't take
@@ -296,6 +298,9 @@ func ctxBin(a *agent.Agent) string {
 func ReadCtxMode() *CtxModeView {
 	_, v := ctxNode()
 	view := &CtxModeView{Node: v, NodeMin: CtxModeNode, NodeOK: v != "" && !agent.Newer(CtxModeNode, v), URL: CtxModeURL, Agents: []CtxModeAgent{}}
+	if !view.NodeOK {
+		view.Nodes = ctxNodesFound()
+	}
 	for _, a := range ctxAgents() {
 		x := CtxModeAgent{ID: a.ID, Name: a.Name, Icon: a.Icon}
 		if x.WSL, x.NoCLI = ctxCant(a); x.WSL != "" || x.NoCLI {
@@ -310,6 +315,9 @@ func ReadCtxMode() *CtxModeView {
 			x.Err = err.Error()
 		}
 		x.On = on
+		if view.NodeOK {
+			x.OldNode = ctxOldNode(a)
+		}
 		if on {
 			x.Version = ctxVersionOf(a)
 		}
@@ -350,6 +358,9 @@ func SetCtxMode(id string, on bool) (*CtxModeView, error) {
 		if err := ctxNodeErr(); err != nil {
 			return nil, err
 		}
+		if v := ctxOldNode(a); v != "" {
+			return nil, fmt.Errorf("%s runs context-mode itself, on the Node.js your terminal runs, v%s: context-mode needs %s or newer there", a.Name, v, CtxModeNode)
+		}
 	}
 	now, err := lane.on(a)
 	if err != nil {
@@ -378,6 +389,11 @@ func SetCtxMode(id string, on bool) (*CtxModeView, error) {
 			return nil, fmt.Errorf("%s's command ran, but context-mode isn't %s there", a.Name, did)
 		}
 	}
+	if on {
+		if _, err := ctxRunsOn(a); err != nil {
+			return nil, err
+		}
+	}
 	v := ReadCtxMode()
 	v.Restart, v.Backup = []string{id}, b.dir
 	if b.dir != "" {
@@ -386,13 +402,20 @@ func SetCtxMode(id string, on bool) (*CtxModeView, error) {
 	return v, nil
 }
 
-// ctxNodeErr says why the node agents find can't run context-mode, nil
-// when it can.
+// ctxNodeErr says why no node here can run context-mode, naming those
+// that were found; nil when one can.
 func ctxNodeErr() error {
 	if _, v := ctxNode(); v == "" || agent.Newer(CtxModeNode, v) {
 		had := "no Node.js was found"
 		if v != "" {
 			had = "Node.js is v" + v
+		}
+		if ns := ctxNodesFound(); len(ns) > 0 {
+			var at []string
+			for _, n := range ns {
+				at = append(at, fmt.Sprintf("v%s (%s)", n.Version, n.Path))
+			}
+			had = "this computer has " + strings.Join(at, ", ")
 		}
 		return fmt.Errorf("context-mode needs Node.js %s or newer, and %s: install a newer Node.js first", CtxModeNode, had)
 	}

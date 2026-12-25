@@ -1562,6 +1562,9 @@ func KeepLinked(ctx context.Context, interval time.Duration) {
 		// rtk's folder in Codex's sandbox, for a Codex RTK was switched
 		// on for before magpie gave it one (rtk_codex_roots.go)
 		keepCodexRTKRoot()
+		// the Node.js context-mode runs on, once an agent updated it or
+		// that Node is gone (ctxmode_node.go)
+		keepCtxNode()
 		// bili start, while an agent goes through its /bili/ prefix
 		keepBiliServe(ctx)
 		// the skills and prompts of a Remote magpie's Library, when

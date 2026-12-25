@@ -101,6 +101,19 @@ func LoginPath() []string {
 	return dirs
 }
 
+// loginPathSaid is LoginPath on Windows: the registry is read at once.
+func loginPathSaid() []string { return LoginPath() }
+
+// HookPath is LoginPath on Windows: cmd takes the registry's PATH as a
+// terminal does.
+func HookPath() []string { return LoginPath() }
+
+// nodeDirs are the folders this user's Nodes are in (winNodeDirs).
+func nodeDirs() []string {
+	home, _ := os.UserHomeDir()
+	return winNodeDirs(home, appdir.Getenv)
+}
+
 // LoginEnv is "" on Windows: an app started from the Start menu gets the
 // user's variables from the registry, as a terminal does, so magpie's own
 // environment has them.

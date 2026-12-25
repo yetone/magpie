@@ -69,9 +69,15 @@ var biliWSLRun = wslrun.Run
 // added after it (nvm and fnm put node there from ~/.bashrc), and
 // ~/.local/bin, where billion-context's documented install puts bili,
 // first. A folder on a Windows drive (/mnt/c/…) is left out: a node,
-// npm or bili there is Windows', not the distro's.
+// npm or bili there is Windows', not the distro's. Where the node that
+// gives is older than bili runs on, the newest one a version manager keeps
+// in the distro goes before it, when that will do (as ctxNodePath here).
 const biliWSLPath = `ip=$(bash -ic 'printf "\nMAGPIE_PATH=%s\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^MAGPIE_PATH=//p' | tail -n1); ` +
-	`PATH=$(printf '%s' "$HOME/.local/bin:$PATH:$ip" | tr ':' '\n' | grep -v '^/mnt/' | grep . | awk '!s[$0]++' | paste -sd: -); export PATH; `
+	`PATH=$(printf '%s' "$HOME/.local/bin:$PATH:$ip" | tr ':' '\n' | grep -v '^/mnt/' | grep . | awk '!s[$0]++' | paste -sd: -); export PATH; ` +
+	`v=$(node --version 2>/dev/null </dev/null); v=${v#v}; if [ "${v%%.*}" -lt 20 ] 2>/dev/null || [ -z "$v" ]; then ` +
+	`n=$(for d in "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/fnm/node-versions/*/installation/bin "$HOME"/.local/share/mise/installs/node/*/bin "$HOME"/.asdf/installs/nodejs/*/bin "$HOME"/.volta/tools/image/node/*/bin "$HOME"/.nodenv/versions/*/bin; do ` +
+	`v=$("$d/node" --version 2>/dev/null </dev/null) && echo "${v#v} $d"; done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1); ` +
+	`if [ "${n%%.*}" -ge 20 ] 2>/dev/null; then PATH="${n#* }:$PATH"; fi; fi; `
 
 // biliWSLProbe says the distro's node, npm and bili, bili's version and
 // what bili plugin list says, in one run.
