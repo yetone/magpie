@@ -263,7 +263,6 @@ func TestSkydiveVoiceTaken(t *testing.T) {
 			t.Errorf("%s: %d, takes the voice %v, want %v", name, w.Code, !want, want)
 		}
 		c.pc.Close()
-		skydiveEnds(t, s, 0)
 	}
 	by := func(secret string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+secret) }
@@ -278,4 +277,6 @@ func TestSkydiveVoiceTaken(t *testing.T) {
 	takes("a key that may not", false, by(secrets[1]))
 	pickSpeech(t, "off", "")
 	takes("turned off", false, nil)
+	// a viewer that is gone is noticed after ~25s: all five at once
+	skydiveEnds(t, s, 0)
 }
