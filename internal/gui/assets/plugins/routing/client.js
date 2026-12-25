@@ -1667,6 +1667,8 @@ function routingPage(part) {
       case "measured": return t("{who} answered the last turn as Speed first's try of it, and is measured now, so turn {n} goes back to the fastest, {first}.", { who: last, first: who(r.order[0]), n: a.turn });
       // By weight: the one kept for its cache ran past its share
       case "share": return t("{who} answered this conversation last, but it has taken more than its share by weight, so turn {n} goes to {first}, which is sent the conversation afresh.", { who: last, first: who(r.order[0]), n: a.turn });
+      // Stays: Auto, at the first request after a compaction
+      case "compaction": return t("{who} answered this conversation last, but its agent compacted it since, so little of it is cached there now, and routing decides afresh: it goes to {first}.", { who: last, first: who(r.order[0]) });
       case "refused": return t("{who} answered this conversation last, but refused it since, so the conversation goes to {first}.", { who: last, first: who(r.order[0]) });
       case "hours": return t("{who} answered this conversation last, by rule {rule}, but the rule's hours are over, so turn {n} goes where the group routes it.", { who: last, rule: r.rule?.ended, n: a.turn });
       case "no-cache": return t("{who} answered this conversation last, but the vendor then read only {r} tokens of it from its cache and wrote {w} — not worth staying for.", { who: last, r: tokens(a.cacheRead || 0), w: tokens(a.cacheWrite || 0) });

@@ -163,8 +163,12 @@ type Affinity struct {
 	// than weightSlack requests further over its share than the round's
 	// pick, at a new turn: weightedAhead), "compacted" (it goes on from a
 	// plain summary, and stays on the ChatGPT account it is on where
-	// routing would have put another first: stayCompacted).
+	// routing would have put another first: stayCompacted), "compaction"
+	// (its agent compacted it since it was last answered, and routing puts
+	// another first now: resummed).
 	Why string `json:"why"`
+	// summed is which compaction the conversation goes on from (summedOf)
+	summed uint64
 	// compacted: it goes on from a plain summary on the ChatGPT account
 	// put first, whatever Why it is there for (stayCompacted)
 	compacted bool
@@ -220,6 +224,16 @@ type stick struct {
 	// Strict the member pinned to another since is that account gone,
 	// not the same one (Anifalak on Discord). Kept on disk too
 	pin string
+	// summed is which compaction's summary the conversation went on from
+	// when it was answered (summedOf): notSummed for none yet, 0 where it
+	// isn't known. Kept on disk too
+	summed uint64
+}
+
+// resummed says whether the agent compacted the conversation since st
+// answered it: summed, the compaction it goes on from now, is another one.
+func (st stick) resummed(summed uint64) bool {
+	return st.summed != 0 && summed != 0 && summed != st.summed
 }
 
 // placed is when routing last had a say in where the conversation goes:
@@ -405,6 +419,10 @@ type savedStick struct {
 	// TurnFor is its turnFor, in nanoseconds, absent from a file written
 	// before it was kept: such a stick was placed as it was answered
 	TurnFor time.Duration `json:"turnFor,omitempty"`
+	// Summed is its summed, absent from a file written before it was
+	// kept: whether such a stick's conversation was compacted since isn't
+	// known, and it is kept as it was
+	Summed uint64 `json:"summed,omitempty,string"`
 }
 
 func sticksPath() string { return filepath.Join(filepath.Dir(provider.Path()), "affinity.json") }
@@ -438,7 +456,7 @@ func stickOf(key string) (stick, bool) {
 			continue
 		}
 		sticks.m[k] = stick{rest: v.Rest, who: v.Who, model: v.Model, effort: v.Effort, turn: v.Turn, at: v.At, cacheRead: v.CacheRead, cacheWrite: v.CacheWrite,
-			hour: hourCache{tokens: v.CacheHour, at: v.CacheHourAt}, stoodIn: v.StoodIn, pin: v.Pin, probed: v.Probed, turnFor: v.TurnFor}
+			hour: hourCache{tokens: v.CacheHour, at: v.CacheHourAt}, stoodIn: v.StoodIn, pin: v.Pin, probed: v.Probed, turnFor: v.TurnFor, summed: v.Summed}
 	}
 	// read before the trim: the file's may be the oldest of them all, and
 	// it is what this request asked for
@@ -632,6 +650,11 @@ func appendSavedStick(b []byte, st *stick) ([]byte, error) {
 	if st.turnFor != 0 {
 		b = append(b, `,"turnFor":`...)
 		b = strconv.AppendInt(b, int64(st.turnFor), 10)
+	}
+	if st.summed != 0 {
+		b = append(b, `,"summed":"`...)
+		b = strconv.AppendUint(b, st.summed, 10)
+		b = append(b, '"')
 	}
 	return append(b, '}'), nil
 }
@@ -1184,7 +1207,8 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 // affineAt is affine of the conversation stickKey names key.
 func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, in http.Header, from provider.Protocol, written []byte, cs []candidate, pl planned) ([]candidate, planned, *Affinity, string) {
 	a := &Affinity{Mode: mode}
-	a.Turn, a.Within = turnOf(from, written)
+	facts := factsOf(from, written)
+	a.Turn, a.Within, a.summed = facts.turn, facts.within, facts.summed
 	var st stick
 	var had bool
 	if mode == provider.AffinityStrict {
@@ -1347,6 +1371,17 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// a turn it stays; Stays: Session or Strict, the user's own,
 		// keep it where it is
 		a.Why = "share"
+	case !rotate && mode == "" && at > 0 && st.resummed(a.summed) && pl.order[0].Rest == nil && !pl.order[0].Aside:
+		// its agent compacted the conversation since: of what the vendor
+		// cached only the tools and the system prompt are of use still, so
+		// moving costs little here, within a turn too. An agent left to work by itself
+		// is one turn for hours: in a group whose first model has the
+		// smaller context, the conversation went to the larger one when it
+		// outgrew the first and never came back, its allowance unused
+		// until it expired (Goodwu on Discord). Among ChatGPT accounts it
+		// stays on the one it is on (stayCompacted); Stays: Within a turn,
+		// Session or Strict, the user's own, keep it where it is
+		a.Why = "compaction"
 	case mode == provider.AffinitySession:
 		a.Why = "session"
 	case a.Within:
@@ -1872,15 +1907,17 @@ func after(cs []candidate, pl planned, at int) ([]candidate, planned) {
 // building it afresh elsewhere. A reply that reports no usage at all
 // (Input 0) counts as no cache, as it did.
 func answered(key string, c candidate, turn int, u Usage) {
-	answeredStanding(key, c, turn, u, false, false, time.Now())
+	answeredStanding(key, c, turn, u, false, false, time.Now(), 0)
 }
 
 // answeredStanding is answered, with whether c stood in for a member
 // listed ahead of its own (standsInFor), whether the request was within a
 // turn (Affinity.Within), which a probe's mark lasts through, and when it
 // was asked: the turn's beginning (stick.placed), unless within one c has
-// answered already.
-func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn, within bool, asked time.Time) {
+// answered already, and which compaction it goes on from (summedOf), 0 for
+// none: a side question that holds none of the conversation leaves what it
+// was as it was.
+func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn, within bool, asked time.Time, summed uint64) {
 	probed := probeLead(c)
 	cacheRead, cacheWrite := u.CacheRead, u.CacheWrite
 	if cacheRead == 0 && cacheWrite == 0 {
@@ -1889,7 +1926,14 @@ func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn, withi
 	now := time.Now()
 	sticks.Lock()
 	var hour hourCache
-	if st, ok := sticks.m[key]; ok && st.who == c.who() && st.model == c.model {
+	st, had := sticks.m[key]
+	if summed == 0 {
+		summed = notSummed
+		if had {
+			summed = st.summed
+		}
+	}
+	if had && st.who == c.who() && st.model == c.model {
 		hour = st.hour // a cache is the account's, of the model
 		// a stand-in that answers the conversation on is a stand-in
 		// still: the member it stood in for, back and put behind it
@@ -1902,7 +1946,7 @@ func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn, withi
 		}
 	}
 	hour = hour.after(u, now)
-	keepStick(key, stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn, probed: probed, pin: pinOf(c.p), turnFor: max(now.Sub(asked), 0)}, now)
+	keepStick(key, stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn, probed: probed, pin: pinOf(c.p), turnFor: max(now.Sub(asked), 0), summed: summed}, now)
 	delete(sticks.opening, key)
 	sticks.Unlock()
 	noteSticks()

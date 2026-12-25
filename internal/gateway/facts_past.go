@@ -43,6 +43,7 @@ type factsRead struct {
 	within   bool
 	dir, git string // of the messages alone; the system prompt's is read again
 	summary  bool
+	summed   uint64 // which one, the last (summedOf)
 	// lead is where in the list the system's messages before the first
 	// reply are: the system prompt is made of them too.
 	lead [][2]int
@@ -344,8 +345,8 @@ func (t *factsTalk) readOn(past *factsRead, els [][]byte, end int) *factsRead {
 		msgs = msgs[1:]
 	}
 	now.read(msgs, past != nil)
-	if summary, _ := compactedAt(&Request{Messages: msgs}); summary {
-		now.summary = true
+	if summed := summedOf(&Request{Messages: msgs}); summed != 0 {
+		now.summary, now.summed = true, summed
 	}
 	if len(now.dir)+len(now.git) > factsWords {
 		return whole
@@ -419,9 +420,9 @@ func (t *factsTalk) last(past *factsRead, el []byte) (bodyFacts, bool) {
 		now.dir, now.git = place.dir, place.git
 	}
 	now.read(msgs, true)
-	f := bodyFacts{turn: now.turn, within: now.within, dir: strings.Clone(now.dir), git: strings.Clone(now.git), compact: compacting(req), title: titling(req), summary: now.summary}
-	if !f.summary {
-		f.summary, _ = compactedAt(req)
+	f := bodyFacts{turn: now.turn, within: now.within, dir: strings.Clone(now.dir), git: strings.Clone(now.git), compact: compacting(req), title: titling(req), summary: now.summary, summed: now.summed}
+	if summed := summedOf(req); summed != 0 {
+		f.summary, f.summed = true, summed
 	}
 	return f, true
 }

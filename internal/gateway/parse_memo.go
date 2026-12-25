@@ -25,6 +25,7 @@ type bodyFacts struct {
 	compact  bool
 	title    bool
 	summary  bool
+	summed   uint64 // which one (summedOf)
 }
 
 // factsOf is bodyFacts of body, read in protocol proto. Each of its
@@ -135,7 +136,8 @@ func wholeFacts(proto provider.Protocol, body []byte) bodyFacts {
 	f.git = strings.Clone(f.git)
 	f.compact = compacting(req)
 	f.title = titling(req)
-	f.summary, _ = compactedAt(req)
+	f.summed = summedOf(req)
+	f.summary = f.summed != 0
 	return f
 }
 
