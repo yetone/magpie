@@ -264,7 +264,13 @@ file (#3493). A Codex rollout's summary window goes in
 taken away once the cache drops that window, and its calls' window
 (`cxRun`) in the shard's `.rev` file. Each names the parser and window
 versions it was written by, the size, offset and content hash of its read,
-and is taken only when all match. Before this, the first line a 100 MB
+and is taken only when all match. The `.rev` file is written once its
+session has gained no line for a minute (`revRest`), and when the index is
+saved on the way out, not at every poll while the agent works; until then
+the window waits in memory (`revisions_rest.go`), at most 32 of them, past
+which one is written at once. Reads take the waiting window as they would
+the file. After a crash such a session is read once from its first line.
+Before the windows were kept, the first line a 100 MB
 rollout gained after a restart had it read whole twice, 2.2 s of the
 Sessions list on an M5 and over ten seconds on a slower Windows PC
 (shangyuan0818 on X). See

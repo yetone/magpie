@@ -37,7 +37,14 @@ func callRevisionsPath(path string) string {
 // writeCallRevisions keeps st's window beside its shard, or takes away a
 // window kept before when st has none.
 func writeCallRevisions(st *callFile) {
-	path := callRevisionsPath(st.Path)
+	revWrites.Lock()
+	defer revWrites.Unlock()
+	dropResting(st.Path) // of an older read
+	putCallRevisions(st, callRevisionsPath(st.Path))
+}
+
+// putCallRevisions writes st's window at path; revWrites is held.
+func putCallRevisions(st *callFile, path string) {
 	r := callRevisions{Off: st.Off, ContentHash: st.ContentHash.String(), CompactMs: st.CompactMs}
 	switch {
 	case st.Claude != nil:
@@ -78,6 +85,11 @@ func withCallRevisions(old *callFile) *callFile {
 	codex := old.Agent == "codex" && (old.CX == nil || old.CX.Usage == nil)
 	if !codex && (old.Claude != nil || !ccCallAgent(old.Agent)) {
 		return old
+	}
+	if w := restingFor(old); w != nil {
+		c := *old
+		c.Claude, c.CX, c.CompactMs = w.Claude, w.CX, w.CompactMs
+		return &c
 	}
 	data, err := os.ReadFile(callRevisionsPath(old.Path))
 	if err != nil {
