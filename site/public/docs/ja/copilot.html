@@ -285,7 +285,7 @@ magpie opencode copilot/claude-opus-5.5</pre></div>
     <ul>
       <li><b>アカウントを追加する。</b>Copilot のタイルをもう一度クリックするか、<code>magpie accounts add copilot</code> をもう一度実行します。使用中のアカウントが先頭に、残りは追加した順に並びます。</li>
       <li><b>どれを先に使うか決める。</b><code>magpie accounts switch copilot &lt;login&gt;</code> で切り替え、<code>magpie accounts forget copilot &lt;login&gt;</code> で削除します。同じログイン名が github.com と GHE.com の両方にあるときは、フルネーム（<code>you@acme.ghe.com</code>）で指定するか <code>--host</code> を付けます。</li>
-      <li><b>リクエストを分散する。</b>Copilot の行で使うアカウントにチェックを入れます。<span class="ui">ルーティング</span> で分散方法を決め、既定は <span class="ui">スマート</span> です。プロバイダの <span class="ui">フォールバック</span> には、すべてのアカウントがクォータ切れ、レート制限、障害のときに使うモデルを並べます。<a href="/docs/ja/subscriptions#accounts">サブスクを任意のエージェントで</a>を参照してください。</li>
+      <li><b>リクエストを分散する。</b>Copilot の行で使うアカウントにチェックを入れます。<span class="ui">ルーティング</span> で分散方法を決め、既定は <span class="ui">枠優先</span> です。プロバイダの <span class="ui">フォールバック</span> には、すべてのアカウントがクォータ切れ、レート制限、障害のときに使うモデルを並べます。<a href="/docs/ja/subscriptions#accounts">サブスクを任意のエージェントで</a>を参照してください。</li>
       <li><b>2 つのサブスクリプションで同じモデル。</b>Claude サブスクリプションの Claude Opus と Copilot の Claude Opus は、自動で 1 つのグループ <code>auto/&lt;model&gt;</code> になります。順番を自分で決めるなら <code>magpie group add "Opus anywhere" models=claude/claude-opus-5-5,copilot/claude-opus-5.5 routing=order</code> です。</li>
       <li><b>エディタのサインインが切れたとき。</b>Copilot のエディタが持つトークンを GitHub が拒否しても、同じログイン名で magpie にサインインしたアカウントは残り、そのまま使われます。</li>
     </ul>

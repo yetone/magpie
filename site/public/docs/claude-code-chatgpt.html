@@ -246,7 +246,7 @@ magpie claude haiku ""         # back to the main model</pre></div>
     <h2 id="accounts"><a class="anchor" href="#accounts">Several accounts and failover</a></h2>
     <ul>
       <li><b>Add another account.</b> Click the ChatGPT tile again, or run <code>magpie accounts add codex</code> again. Each account is listed under the provider.</li>
-      <li><b>Spread requests over them.</b> Open the provider’s row and tick every account to use. <span class="ui">Smart</span> routing, the default, sends requests to the account with quota to spare whose allowance renews soonest.</li>
+      <li><b>Spread requests over them.</b> Open the provider’s row and tick every account to use. <span class="ui">Quota first</span> routing, the default, sends requests to the account with quota to spare whose allowance renews soonest.</li>
       <li><b>Fall back to another model.</b> The provider’s <span class="ui">Fallback</span> lists models to use when every account is out, rate limited or down, a model from another subscription or an API key included.</li>
     </ul>
     <p>The routing modes are in <a href="/docs/start#routing">Get started</a>.</p>

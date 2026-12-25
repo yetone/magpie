@@ -285,7 +285,7 @@ magpie opencode copilot/claude-opus-5.5</pre></div>
     <ul>
       <li><b>再加一个账号。</b>再点一次 Copilot 卡片，或再运行一次 <code>magpie accounts add copilot</code>。正在用的账号排第一，其余按添加顺序排列。</li>
       <li><b>指定先用哪个。</b><code>magpie accounts switch copilot &lt;login&gt;</code>；<code>magpie accounts forget copilot &lt;login&gt;</code> 删除一个。同一个用户名在 github.com 和 GHE.com 上都有时，写全名（<code>you@acme.ghe.com</code>）或加上 <code>--host</code>。</li>
-      <li><b>把请求分给多个账号。</b>在 Copilot 那一行勾选要用的账号。<span class="ui">路由</span> 决定请求怎么分，默认是 <span class="ui">智能</span>；供应商的 <span class="ui">备用</span> 列出所有账号额度用完、被限流或不可用时改用的模型。详见 <a href="/docs/zh/subscriptions#accounts">订阅用于任意 Agent</a>。</li>
+      <li><b>把请求分给多个账号。</b>在 Copilot 那一行勾选要用的账号。<span class="ui">路由</span> 决定请求怎么分，默认是 <span class="ui">额度优先</span>；供应商的 <span class="ui">备用</span> 列出所有账号额度用完、被限流或不可用时改用的模型。详见 <a href="/docs/zh/subscriptions#accounts">订阅用于任意 Agent</a>。</li>
       <li><b>两个订阅里的同一个模型。</b>Claude 订阅和 Copilot 里的 Claude Opus 会自动合成一个组 <code>auto/&lt;model&gt;</code>。想自己定顺序：<code>magpie group add "Opus anywhere" models=claude/claude-opus-5-5,copilot/claude-opus-5.5 routing=order</code>。</li>
       <li><b>编辑器登录失效。</b>GitHub 拒绝了 Copilot 编辑器保存的令牌时，你在 magpie 里用同一个用户名登录的账号会保留下来继续用。</li>
     </ul>

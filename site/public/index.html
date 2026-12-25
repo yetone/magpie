@@ -702,17 +702,17 @@ footer a:hover { color: var(--ink); }
       <div class="rt-top">
         <div class="rt-tabs" role="tablist" aria-label="Routing">
           <button role="tab" data-mode="intent" aria-selected="true" data-i18n="rt.intent">By intent</button>
-          <button role="tab" data-mode="smart" aria-selected="false" data-i18n="rt.smart">Smart</button>
+          <button role="tab" data-mode="smart" aria-selected="false" data-i18n="rt.smart">Quota first</button>
           <button role="tab" data-mode="order" aria-selected="false" data-i18n="rt.order">In order</button>
           <button role="tab" data-mode="turn" aria-selected="false" data-i18n="rt.turn">In turn</button>
           <button role="tab" data-mode="least" aria-selected="false" data-i18n="rt.least">Least used first</button>
         </div>
-        <p class="rt-mode" data-i18n="rt.mode.smart">Smart, the default: the account that resets soonest goes first, so no allowance is left to go to waste; any that can't answer are passed over. (Here each request stands for an hour.)</p>
+        <p class="rt-mode" data-i18n="rt.mode.smart">Quota first, the default: the account that resets soonest goes first, so no allowance is left to go to waste; any that can't answer are passed over. (Here each request stands for an hour.)</p>
       </div>
       <div class="rt-stage">
         <svg class="rt-wires" aria-hidden="true"></svg>
         <div class="rt-node rt-src"><img src="/icons/claudecode-color.svg" alt=""><b>Claude Code</b><small data-i18n="rt.agent">your agent</small></div>
-        <div class="rt-node rt-hub"><img class="bird" src="/img/magpie-small.svg" alt=""><b>magpie</b><small>localhost:3425</small><i data-i18n="rt.smart">Smart</i></div>
+        <div class="rt-node rt-hub"><img class="bird" src="/img/magpie-small.svg" alt=""><b>magpie</b><small>localhost:3425</small><i data-i18n="rt.smart">Quota first</i></div>
         <ol class="rt-accts">
           <li class="on"><i class="dot"></i><b><img src="/icons/claude-color.svg" alt="">me@work.dev <span>Claude Max</span></b><em>serving</em><div class="bar"><i style="width:72%"></i></div><span class="tag"></span></li>
           <li><i class="dot"></i><b><img src="/icons/claude-color.svg" alt="">me@home.dev <span>Claude Pro</span></b><em>38% used · resets in 2 d</em><div class="bar"><i style="width:38%"></i></div><span class="tag"></span></li>
@@ -978,11 +978,11 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
       ],
     },
     smart: {
-      name: T("Smart", "智能", "スマート", "Smart", "智慧"), n: 30,
-      desc: T("Smart, the default: the account that resets soonest goes first, so no allowance is left to go to waste; any that can't answer are passed over. (Here each request stands for an hour.)",
-        "智能（默认）：最先重置的账号先用，额度一点不浪费；答不了的账号直接跳过。（演示里每个请求代表一小时。）",
-        "スマート（既定）：リセットが最も早いアカウントから使うので、枠を無駄にしません。応答できないアカウントは飛ばします。（デモでは1リクエストを1時間とします。）",
-        "Smart, die Voreinstellung: Das Konto, das als Erstes zurückgesetzt wird, kommt zuerst, damit kein Kontingent verfällt; Konten, die nicht antworten können, werden übersprungen. (Hier steht jede Anfrage für eine Stunde.)", "智慧（預設）：最先重置的帳號先用，額度一點不浪費；答不了的帳號直接跳過。（示範裡每個請求代表一小時。）"),
+      name: T("Quota first", "额度优先", "枠優先", "Kontingent zuerst", "額度優先"), n: 30,
+      desc: T("Quota first, the default: the account that resets soonest goes first, so no allowance is left to go to waste; any that can't answer are passed over. (Here each request stands for an hour.)",
+        "额度优先（默认）：最先重置的账号先用，额度一点不浪费；答不了的账号直接跳过。（演示里每个请求代表一小时。）",
+        "枠優先（既定）：リセットが最も早いアカウントから使うので、枠を無駄にしません。応答できないアカウントは飛ばします。（デモでは1リクエストを1時間とします。）",
+        "Kontingent zuerst, die Voreinstellung: Das Konto, das als Erstes zurückgesetzt wird, kommt zuerst, damit kein Kontingent verfällt; Konten, die nicht antworten können, werden übersprungen. (Hier steht jede Anfrage für eine Stunde.)", "額度優先（預設）：最先重置的帳號先用，額度一點不浪費；答不了的帳號直接跳過。（示範裡每個請求代表一小時。）"),
       first: (a) => T(`${a.name} resets in ${fmt(left(a))} — soonest, so it goes first: what it has left is used, not lost at the reset.`,
         `${a.name} ${fmt(left(a))}后重置，最早，所以先用它：剩下的额度会被用掉，而不是在重置时作废。`,
         `${a.name} は ${fmt(left(a))}後にリセット。最も早いので先に使います。残りの枠はリセットで消えずに使い切られます。`,
@@ -996,20 +996,20 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
       ],
     },
     order: {
-      name: T("In order", "按顺序", "優先順", "Der Reihe nach", "按順序"), n: 18,
-      desc: T("In order: the first answers everything until it can't; then the next takes over.", "按顺序：第一个账号包揽所有请求，直到它答不了，再由下一个接手。", "優先順：最初のアカウントが応答できなくなるまですべてを担当し、その後は次が引き継ぎます。", "Der Reihe nach: Das erste Konto beantwortet alles, bis es nicht mehr kann; dann übernimmt das nächste.", "按順序：第一個帳號包攬所有請求，直到它答不了，再由下一個接手。"),
+      name: T("In order", "按顺序", "順番", "Der Reihe nach", "按順序"), n: 18,
+      desc: T("In order: the first answers everything until it can't; then the next takes over.", "按顺序：第一个账号包揽所有请求，直到它答不了，再由下一个接手。", "順番：最初のアカウントが応答できなくなるまですべてを担当し、その後は次が引き継ぎます。", "Der Reihe nach: Das erste Konto beantwortet alles, bis es nicht mehr kann; dann übernimmt das nächste.", "按順序：第一個帳號包攬所有請求，直到它答不了，再由下一個接手。"),
       first: (a) => T(`${a.name} answers everything, for as long as it can.`, `${a.name} 只要还能答，就全由它来答。`, `応答できる限り、${a.name} がすべてを担当します。`, `${a.name} beantwortet alles, solange es geht.`, `${a.name} 只要還能答，就全由它來答。`),
       accts: () => [A("claude", 76, 3), A("claude2", 44, 3), A("gpt", 30, 3), A("or", 0, 0, { key: 1 }), A("gh", 24, 2)],
     },
     turn: {
-      name: T("In turn", "轮流", "持ち回り", "Reihum", "輪流"), n: 16,
-      desc: T("In turn: each request goes to the next account, so the load is spread evenly.", "轮流：每个请求交给下一个账号，负载均匀分摊。", "持ち回り：リクエストごとに次のアカウントへ回し、負荷を均等に分散します。", "Reihum: Jede Anfrage geht an das nächste Konto, so verteilt sich die Last gleichmäßig.", "輪流：每個請求交給下一個帳號，負載均勻分攤。"),
+      name: T("In turn", "轮流", "交互", "Abwechselnd", "輪流"), n: 16,
+      desc: T("In turn: each request goes to the next account, so the load is spread evenly.", "轮流：每个请求交给下一个账号，负载均匀分摊。", "交互：リクエストごとに次のアカウントへ回し、負荷を均等に分散します。", "Abwechselnd: Jede Anfrage geht an das nächste Konto, so verteilt sich die Last gleichmäßig.", "輪流：每個請求交給下一個帳號，負載均勻分攤。"),
       first: () => T("Each request goes to the next account in turn.", "每个请求依次交给下一个账号。", "リクエストを順番に次のアカウントへ回します。", "Jede Anfrage geht reihum an das nächste Konto.", "每個請求依次交給下一個帳號。"),
       accts: () => [A("claude", 30, 2), A("claude2", 40, 2), A("gpt", 52, 2), A("or", 0, 0, { key: 1 }), A("gh", 18, 2)],
     },
     least: {
-      name: T("Least used", "用量少的优先", "使用量の少ない順", "Geringste Nutzung", "用量少的優先"), n: 18,
-      desc: T("Least used first: each request goes to the account with the most allowance left; a key by the tokens magpie sent it lately.", "用量少的优先：每个请求交给剩余额度最多的账号；密钥按 magpie 最近发给它的 token 数算。", "使用量の少ない順：各リクエストを残り枠が最も多いアカウントへ送ります。キーは magpie が最近送ったトークン数で比べます。", "Geringste Nutzung zuerst: Jede Anfrage geht an das Konto mit dem meisten verbleibenden Kontingent; ein Schlüssel nach den Tokens, die magpie ihm zuletzt geschickt hat.", "用量少的優先：每個請求交給剩餘額度最多的帳號；金鑰按 magpie 最近發給它的 token 數算。"),
+      name: T("Least used first", "用量少的优先", "使用量が最少のものを優先", "Am wenigsten genutzte zuerst", "用量少的優先"), n: 18,
+      desc: T("Least used first: each request goes to the account with the most allowance left; a key by the tokens magpie sent it lately.", "用量少的优先：每个请求交给剩余额度最多的账号；密钥按 magpie 最近发给它的 token 数算。", "使用量が最少のものを優先：各リクエストを残り枠が最も多いアカウントへ送ります。キーは magpie が最近送ったトークン数で比べます。", "Am wenigsten genutzte zuerst: Jede Anfrage geht an das Konto mit dem meisten verbleibenden Kontingent; ein Schlüssel nach den Tokens, die magpie ihm zuletzt geschickt hat.", "用量少的優先：每個請求交給剩餘額度最多的帳號；金鑰按 magpie 最近發給它的 token 數算。"),
       first: () => T("Each request goes to whichever has the most left — watch the bars even out.", "每个请求交给剩得最多的账号——看进度条慢慢拉平。", "各リクエストは残りが最も多いアカウントへ。バーが揃っていく様子をご覧ください。", "Jede Anfrage geht an das Konto mit dem meisten Rest – sehen Sie zu, wie sich die Balken angleichen.", "每個請求交給剩得最多的帳號——看進度條慢慢拉平。"),
       accts: () => [A("claude", 64, 6), A("claude2", 30, 6), A("gpt", 22, 6), A("or", 40, 6, { key: 1, bar: 1 }), A("gh", 46, 6)],
     },

@@ -112,7 +112,7 @@ With one account per provider you can skip this. It matters once you have severa
 
 ### Several accounts or keys in one provider
 
-Open the provider’s row and tick every account or key to use. Routing says how requests spread over them: Smart (the default), In order, Until used up, staying on the next once one is used up even after the first renews, In turn, Least used first, Use before expiry, By weight, each account or key taking its share by the weight set beside it (a Max account 5, a Pro one 1), or Speed first, the key that answered fastest lately first. Fallback lists models to use instead when the provider is out of quota, rate limited or down.
+Open the provider’s row and tick every account or key to use. Routing says how requests spread over them: Quota first (the default), In order, Until used up, staying on the next once one is used up even after the first renews, In turn, Least used first, Use before expiry, By weight, each account or key taking its share by the weight set beside it (a Max account 5, a Pro one 1), or Speed first, the key that answered fastest lately first. Fallback lists models to use instead when the provider is out of quota, rate limited or down.
 
 ### One model over several providers
 
@@ -124,24 +124,24 @@ A group is several models, from one provider or many, that an agent picks as one
 
 | Routing | What goes first |
 | --- | --- |
-| Smart `smart` | The default. Over the members’ accounts and keys together (a group in the group as one, see below): of the subscriptions with quota to spare, the one whose allowance renews soonest. The week decides; an account with five hours and no week (Claude Enterprise) goes by its five hours, so ahead of every week renewing later. Credits with no reset (WorkBuddy’s packages, each ending on its own day) count as renewing when the soonest of those left run out, so the WorkBuddy account whose credits end first goes first; accounts renewing together (free ones at the month’s end) go by whose credits left end first after that. One resting after a failure goes last. |
+| Quota first `smart` | The default. Over the members’ accounts and keys together (a group in the group as one, see below): of the subscriptions with quota to spare, the one whose allowance renews soonest. The week decides; an account with five hours and no week (Claude Enterprise) goes by its five hours, so ahead of every week renewing later. Credits with no reset (WorkBuddy’s packages, each ending on its own day) count as renewing when the soonest of those left run out, so the WorkBuddy account whose credits end first goes first; accounts renewing together (free ones at the month’s end) go by whose credits left end first after that. One resting after a failure goes last. |
 | In order `order` | The first model until it can’t answer, then the next. |
 | Until used up `drain` | One account or key until it is used up, then the next, which keeps the requests: one before it that renews meanwhile doesn’t take them back. One rate limited or failing is passed over only while it rests. |
 | Before expiry, one by one `pace-drain` | The account with the most of its allowance left per hour until it is lost, as Use before expiry picks it, takes every request until it is used up or fails; then the next is picked the same way. One picked keeps the requests while its pace falls below another’s, and one that renews meanwhile doesn’t take them back. |
 | In turn `rotate` | Each message you send goes to the next member’s account or key; the agent’s tool calls for it stay on the same one. With Stays on Auto, a conversation on DeepSeek’s API stays on one while DeepSeek still has it cached; with Stays on Session, a whole conversation stays on one instead. |
-| Least used `usage` | The account or key with the most of its allowance left. |
+| Least used first `usage` | The account or key with the most of its allowance left. |
 | Use before expiry `pace` | The account with the most of its week left per hour until it renews — the one with the most to lose at its reset — so less of each member’s week is lost at its reset; an account with five hours and no week (Claude Enterprise) by what its five hours have left per hour until they renew, so almost always first. Beside a week, the five hours cap what of the week can be spent before they renew: what they have left, as a share of the week, per hour until they renew, counts when it is the lower, so an account nearly out of its five hours waits behind one with fresh ones. A week is taken to hold seven five hours unless the vendor’s counts or magpie’s own calls tell otherwise. Credits in an account that expire before it resets count too: those that expire first, per hour until they do, when that is the more (WorkBuddy’s check-in credits). One at 90% or more waits until the others can’t answer. A key by the tokens sent it lately. |
 | By weight `weight` | Each model takes its share of the requests by the weight set beside it in the group editor (1 to 1000, 1 if unset): one weighing 3 takes three for every one a model weighing 1 takes, spread out rather than in bursts. Each model is tried whole over its own accounts or keys, as its provider routes them, and a group in the group counts as one. One resting after a failure leaves the round; the next model is the fallback when one fails. |
 | Speed first `fast` | The member, account or key that answered this model fastest lately: the time to its first token and how fast it writes, newer answers counting more. Those within a tenth of each other keep their order. One not measured in the last hour gets one request in five, so a channel that was slow once is tried again; one resting after a failure goes last. Only streamed replies are measured, and a restart measures again from scratch. |
 | Cheapest first `cheap` | Groups only. The member whose model costs least now, by its price a million tokens in and out at this hour as Usage counts it: your own price for it, else its list price, at the provider’s price rate and rate windows. DeepSeek’s own API, Command Code’s and OpenCode Go’s DeepSeek models cost double in their peak hours (weekdays 01:00–04:00 and 06:00–10:00 UTC), and Ollama Cloud’s DeepSeek V4.1 Flash and V4 Pro in its own (weekdays 12:00–18:00 UTC, half price the rest of the time), so a DeepSeek model listed on two providers goes to the one cheaper at that hour. Members that cost the same keep their order; one with no known price goes last. |
-| Free quota by expiry `expiring` | Groups only. The accounts on a free plan, or whose model costs nothing there, first, the one whose free quota is lost soonest first: at its next reset, or when its credits expire if sooner. For an account that also has weekly or monthly quota, its 5-hour reset doesn’t count. A paid one is used only when no free one has quota left, the paid in Smart’s order. |
+| Free quota by expiry `expiring` | Groups only. The accounts on a free plan, or whose model costs nothing there, first, the one whose free quota is lost soonest first: at its next reset, or when its credits expire if sooner. For an account that also has weekly or monthly quota, its 5-hour reset doesn’t count. A paid one is used only when no free one has quota left, the paid in Quota first’s order. |
 | Free, then cheapest `free-cheap` | Groups only. The accounts on a free plan, or whose model costs nothing there, first, the one whose free quota is lost soonest first, as Free quota by expiry tells it. Once no free one has quota left, the member whose model costs least now, priced as Cheapest first prices it; of those that cost the same, the one whose allowance renews or expires soonest. One with no known price goes after the priced ones, and a used-up one last. |
-| Small context first `fit` | Groups only. Each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests. A member whose window the request is longer than is left out, as under every routing. Members of one size go as Smart orders them, and one whose window isn’t known goes last. |
+| Small context first `fit` | Groups only. Each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests. A member whose window the request is longer than is left out, as under every routing. Members of one size go as Quota first orders them, and one whose window isn’t known goes last. |
 
 | Stays | How long a conversation stays with the account or key that answered it |
 | --- | --- |
 | Auto `auto` | The default. Within a turn always, across turns while what the vendor cached of it is worth keeping. |
-| Session `session` | The whole session, while it can answer. With Smart, Least used first or Use before expiry, a new session goes to the account or key the fewest other sessions are on, so sessions side by side each keep one of their own. |
+| Session `session` | The whole session, while it can answer. With Quota first, Least used first or Use before expiry, a new session goes to the account or key the fewest other sessions are on, so sessions side by side each keep one of their own. |
 | Within a turn `turn` | While the agent sends tool results back; when you speak again, routing decides afresh. |
 | Off `off` | Every request is routed afresh. |
 | Strict `strict` | Never moves to another account or key, even past its usage cap: when that one is rate limited or out of quota, the error goes to the agent. New conversations are spread as with Session. |
@@ -165,8 +165,8 @@ A group’s Rules send a turn to one of its models when the turn is of a kind yo
 A group’s models can include another group: pick it under *Routing groups* in Add a model, or `models+=group/<id>` from a terminal. The group in it takes its place in the order and routes among its own models by its own routing and rules. So Coder can be `deepseek-v4-pro` then *Fast*, and Fast its own order of cheap models. A Coder rule can send a turn to `group/fast`, and Fast’s own rules then pick which of its models goes first.
 
 - **No loops..** A group can’t be in itself, directly or through the groups in it. Saving Fast with Coder in it, while Coder has Fast, is refused, and the picker doesn’t offer such a group. Groups go at most 8 deep. A group can’t be removed while another has it: take it out there first.
-- **Each group routes by its own routing..** Whatever the outer group’s routing, it never reaches inside a group in it: Smart, In turn, Least used or Use before expiry weighs the inner group as one member, by the account or key the inner group would try first, and where it lands the inner group is tried whole, in its own order. Coder on Smart with Claude (In order) and GPT (In order) in it compares Claude’s first with GPT’s first, not all of their accounts together.
-- **So does a provider routed its own way..** A model whose provider routes its accounts or keys In order, In turn, by Least used, Use before expiry or Weight keeps that inside any group, weighed as one by the account or key it would try first and tried whole in its own order. One left on Smart, the default, has its accounts weighed with the group’s others as one pool, so the one whose allowance renews soonest goes first whichever provider it is of.
+- **Each group routes by its own routing..** Whatever the outer group’s routing, it never reaches inside a group in it: Quota first, In turn, Least used first or Use before expiry weighs the inner group as one member, by the account or key the inner group would try first, and where it lands the inner group is tried whole, in its own order. Coder on Quota first with Claude (In order) and GPT (In order) in it compares Claude’s first with GPT’s first, not all of their accounts together.
+- **So does a provider routed its own way..** A model whose provider routes its accounts or keys In order, In turn, Least used first, Use before expiry or By weight keeps that inside any group, weighed as one by the account or key it would try first and tried whole in its own order. One left on Quota first, the default, has its accounts weighed with the group’s others as one pool, so the one whose allowance renews soonest goes first whichever provider it is of.
 - **Failover goes through..** If every model in the inner group fails, the outer group’s next member answers, as with any member.
 - A model that appears twice (on its own and in a group in it) is asked once, at its first place.
 
@@ -804,7 +804,7 @@ A subscription’s models are in every agent’s picker in magpie. A few pairs p
 ## Several accounts and failover
 
 - **Add another account..** Click the Claude or ChatGPT tile again, or run `magpie accounts add` again. Each account is listed under the provider.
-- **Spread requests over them..** Open the provider’s row and tick every account to use. Routing says how requests spread: Smart, the default, sends them to the account with quota to spare whose allowance renews soonest; In order, Until used up, In turn, Least used first, Use before expiry, By weight (a Max account 5, a Pro one 1) and Speed first are the others.
+- **Spread requests over them..** Open the provider’s row and tick every account to use. Routing says how requests spread: Quota first, the default, sends them to the account with quota to spare whose allowance renews soonest; In order, Until used up, In turn, Least used first, Use before expiry, By weight (a Max account 5, a Pro one 1) and Speed first are the others.
 - **Fall back when they run out..** The provider’s Fallback lists models to use when it is out of quota, rate limited or down.
 - **One model on two subscriptions..** Claude Opus from your Claude subscription and from Copilot become one group by themselves, `auto/<model>`. Pick it to use both.
 - **See what’s left..** `magpie accounts` lists each account and how much of its allowance is used.
@@ -837,7 +837,7 @@ No. magpie signs in on the vendor’s own page and the agent gets the gateway’
 
 ### Can I use several Claude or ChatGPT accounts and switch when one hits its limit?
 
-Yes. Add each account in magpie and tick them on the provider’s row. Smart routing, the default, uses an account with quota to spare, and moves on when one is out or rate limited. `magpie accounts` shows what each has left.
+Yes. Add each account in magpie and tick them on the provider’s row. Quota first routing, the default, uses an account with quota to spare, and moves on when one is out or rate limited. `magpie accounts` shows what each has left.
 
 ### Do my requests go through a magpie server?
 
@@ -919,7 +919,7 @@ Requests are served on your ChatGPT account, so they count toward your plan’s 
 ## Several accounts and failover
 
 - **Add another account..** Click the ChatGPT tile again, or run `magpie accounts add codex` again. Each account is listed under the provider.
-- **Spread requests over them..** Open the provider’s row and tick every account to use. Smart routing, the default, sends requests to the account with quota to spare whose allowance renews soonest.
+- **Spread requests over them..** Open the provider’s row and tick every account to use. Quota first routing, the default, sends requests to the account with quota to spare whose allowance renews soonest.
 - **Fall back to another model..** The provider’s Fallback lists models to use when every account is out, rate limited or down, a model from another subscription or an API key included.
 
 The routing modes are in [Get started](https://usemagpie.ai/docs/start#routing).
@@ -2549,7 +2549,7 @@ The Usage tab counts tokens, cache hits and cost for each agent and model that w
 
 - **Add another..** Click the Copilot tile again, or run `magpie accounts add copilot` again. The one in use is listed first, then the rest in the order you added them.
 - **Choose which goes first..** `magpie accounts switch copilot <login>`; `magpie accounts forget copilot <login>` removes one. With the same login on github.com and GHE.com, name it in full (`you@acme.ghe.com`) or add `--host`.
-- **Spread requests..** Tick the accounts to use on Copilot’s row. Routing sets how requests spread over them, Smart by default; the provider’s Fallback lists models to use when every account is out, rate limited or down. See [Subscriptions in any agent](https://usemagpie.ai/docs/subscriptions#accounts).
+- **Spread requests..** Tick the accounts to use on Copilot’s row. Routing sets how requests spread over them, Quota first by default; the provider’s Fallback lists models to use when every account is out, rate limited or down. See [Subscriptions in any agent](https://usemagpie.ai/docs/subscriptions#accounts).
 - **One model from two subscriptions..** Claude Opus from your Claude subscription and from Copilot become one group by themselves, `auto/<model>`. To set the order yourself: `magpie group add "Opus anywhere" models=claude/claude-opus-5-5,copilot/claude-opus-5.5 routing=order`.
 - **A stale editor sign-in..** When GitHub refuses the token Copilot’s editors keep, an account you signed in to magpie with the same login is kept and used.
 
@@ -9162,7 +9162,7 @@ You can also choose what one rate limited (429) while it still has quota does: K
 - **In order.** : requests go to the first; the next takes over when the one before runs out of quota, hits a rate limit or fails.
 - **In turn.** : each message you send goes to the next one, round the list; the agent’s tool calls for it stay on the same one. A move costs some prompt cache, so with Stays on Auto a conversation on DeepSeek’s API stays on one while DeepSeek still has it cached; with Session, a whole conversation stays on one instead.
 - **Least used first.** : a subscription by the share of its allowance used, a key by the tokens it served in the last hours.
-- **Weekly pace.** : the subscription with the most of its week left per hour until it renews, so less of each week is lost at its reset; one at 90% or more waits until the others can't answer.
+- **Use before expiry.** : the subscription with the most of its week left per hour until it renews, so less of each week is lost at its reset; one at 90% or more waits until the others can't answer.
 - **By weight.** : by the weight beside each key; a key weighing 3 takes three requests for every one a key weighing 1 takes. Keys only, not accounts.
 - **Free first.** : what costs nothing first, and only when those can't answer one that spends.
 

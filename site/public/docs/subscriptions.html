@@ -101,7 +101,7 @@
      "name": "Can I use several Claude or ChatGPT accounts and switch when one hits its limit?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes. Add each account in magpie and tick them on the provider’s row. Smart routing, the default, uses an account with quota to spare, and moves on when one is out or rate limited. magpie accounts shows what each has left."
+      "text": "Yes. Add each account in magpie and tick them on the provider’s row. Quota first routing, the default, uses an account with quota to spare, and moves on when one is out or rate limited. magpie accounts shows what each has left."
      }
     },
     {
@@ -246,7 +246,7 @@
     <h2 id="accounts"><a class="anchor" href="#accounts">Several accounts and failover</a></h2>
     <ul>
       <li><b>Add another account.</b> Click the Claude or ChatGPT tile again, or run <code>magpie accounts add</code> again. Each account is listed under the provider.</li>
-      <li><b>Spread requests over them.</b> Open the provider’s row and tick every account to use. <span class="ui">Routing</span> says how requests spread: <span class="ui">Smart</span>, the default, sends them to the account with quota to spare whose allowance renews soonest; <span class="ui">In order</span>, <span class="ui">Until used up</span>, <span class="ui">In turn</span>, <span class="ui">Least used first</span>, <span class="ui">Use before expiry</span>, <span class="ui">By weight</span> (a Max account 5, a Pro one 1) and <span class="ui">Speed first</span> are the others.</li>
+      <li><b>Spread requests over them.</b> Open the provider’s row and tick every account to use. <span class="ui">Routing</span> says how requests spread: <span class="ui">Quota first</span>, the default, sends them to the account with quota to spare whose allowance renews soonest; <span class="ui">In order</span>, <span class="ui">Until used up</span>, <span class="ui">In turn</span>, <span class="ui">Least used first</span>, <span class="ui">Use before expiry</span>, <span class="ui">By weight</span> (a Max account 5, a Pro one 1) and <span class="ui">Speed first</span> are the others.</li>
       <li><b>Fall back when they run out.</b> The provider’s <span class="ui">Fallback</span> lists models to use when it is out of quota, rate limited or down.</li>
       <li><b>One model on two subscriptions.</b> Claude Opus from your Claude subscription and from Copilot become one group by themselves, <code>auto/&lt;model&gt;</code>. Pick it to use both.</li>
       <li><b>See what’s left.</b> <code>magpie accounts</code> lists each account and how much of its allowance is used.</li>
@@ -268,7 +268,7 @@
     <h3>Do I need an API key to use a subscription in another agent?</h3>
     <p>No. magpie signs in on the vendor’s own page and the agent gets the gateway’s key. Your sign-in stays in magpie.</p>
     <h3>Can I use several Claude or ChatGPT accounts and switch when one hits its limit?</h3>
-    <p>Yes. Add each account in magpie and tick them on the provider’s row. Smart routing, the default, uses an account with quota to spare, and moves on when one is out or rate limited. <code>magpie accounts</code> shows what each has left.</p>
+    <p>Yes. Add each account in magpie and tick them on the provider’s row. Quota first routing, the default, uses an account with quota to spare, and moves on when one is out or rate limited. <code>magpie accounts</code> shows what each has left.</p>
     <h3>Do my requests go through a magpie server?</h3>
     <p>No. The gateway runs on your computer. Your prompts, replies, keys and accounts go only to the providers you use; magpie has no server of its own in that path.</p>
     <h3>Does each agent have to be signed in to the subscription?</h3>
