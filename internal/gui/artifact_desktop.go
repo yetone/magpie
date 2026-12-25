@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -646,6 +647,12 @@ func (h *host) installArtifactDesktopHost() {
 
 	var mu sync.Mutex
 	wins := map[string]*wailsArtifactWindow{}
+	// a page open in its own window gets another address once that is closed
+	artifact.OnMovePage(func(id string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return wins[id] != nil && wins[id].win() != nil
+	}, func(string, string) {})
 	gateway.SetDesktopWindowOpener(func(id, title, url string, width, height int) (gateway.DesktopWindowController, error) {
 		mu.Lock()
 		existing := wins[id]

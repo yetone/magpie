@@ -41,7 +41,7 @@ func resolveReadsTarget(a *artifact.Artifact, n int, alias string) (string, int,
 	if targetID == "" {
 		return "", http.StatusForbidden, "not_granted", fmt.Sprintf("reads alias %q is not declared or does not resolve to an artifact", alias)
 	}
-	target, err := artifact.Get(targetID)
+	target, err := artifact.Get(artifact.OwnTarget(a, n, targetID))
 	if err != nil {
 		if errors.Is(err, artifact.ErrNotFound) {
 			return "", http.StatusNotFound, "unavailable", "the target artifact does not exist"
@@ -169,6 +169,9 @@ func (s *Server) artifactReadsEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			tell = append(tell, payload)
 		case <-poll.C:
+			if now, _, _, _ := resolveReadsTarget(a, n, alias); now != "" && now != targetID {
+				return // the target moved (artifact.MovePage): the page asks again
+			}
 			if _, err := artifact.Get(targetID); errors.Is(err, artifact.ErrNotFound) {
 				p.send(map[string]any{"alias": alias, "error": map[string]string{"code": "unavailable", "message": "the target artifact was deleted"}})
 				return

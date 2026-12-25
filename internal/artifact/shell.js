@@ -4551,6 +4551,8 @@
   }
   function listen() {
     stream("/shell", function (d) {
+      // Sync gave the page another address, and this one is another page's
+      if (d.moved) return location.replace(location.href.replace(C.id, d.moved));
       if (d.link && !C.pinned) loadInvite();
       if (newer(d.version) || d.comments || d.link) load();
     }, function (again) {

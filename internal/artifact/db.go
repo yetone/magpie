@@ -192,15 +192,28 @@ func DBRules(a *Artifact, n int) *DBConfig {
 
 var (
 	handlesMu sync.Mutex
-	handles   = map[string]*sql.DB{}
+	handles   = map[string]*dbHandle{}
 )
+
+// dbHandle is an open data.db, and the file it was when it was opened: the
+// page's folder can be moved or deleted by another magpie, and the next page
+// at the id has its own (MovePage).
+type dbHandle struct {
+	*sql.DB
+	file os.FileInfo
+}
 
 // handle is the artifact's open data.db; create makes it when there is none.
 func handle(id string, create bool) (*sql.DB, error) {
 	handlesMu.Lock()
 	defer handlesMu.Unlock()
 	if h := handles[id]; h != nil {
-		return h, nil
+		if fi, err := os.Stat(filepath.Join(folder(id), dataName)); err == nil && os.SameFile(fi, h.file) {
+			return h.DB, nil
+		}
+		h.Close()
+		delete(handles, id)
+		delete(docFieldIdx, id)
 	}
 	// a store is never made, or opened again, for an artifact gone
 	if _, err := os.Stat(filepath.Join(folder(id), metaName)); err != nil {
@@ -242,7 +255,12 @@ func handle(id string, create bool) (*sql.DB, error) {
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
 	os.Chmod(p, 0o600)
-	handles[id] = h
+	fi, err := os.Stat(p)
+	if err != nil {
+		h.Close()
+		return nil, err
+	}
+	handles[id] = &dbHandle{h, fi}
 	return h, nil
 }
 
@@ -1885,8 +1903,12 @@ func PageToken(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	at, err := addressOf(id)
+	if err != nil {
+		return "", err
+	}
 	m := hmac.New(sha256.New, k)
-	m.Write([]byte("artifact-page\x00" + id))
+	m.Write([]byte("artifact-page\x00" + at))
 	return hex.EncodeToString(m.Sum(nil)), nil
 }
 

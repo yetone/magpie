@@ -754,16 +754,28 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			return nil, map[string]any{"code": -32602, "message": "invalid params: " + err.Error()}
 		}
+		c := newArtifactCaller(r, p.Meta)
+		var moved string
+		p.Arguments, moved = c.ownPages(p.Arguments)
+		answer := func(text string, failed bool) map[string]any {
+			res := toolResult(text, failed)
+			if moved != "" {
+				res["content"] = append(res["content"].([]any), map[string]any{"type": "text", "text": moved})
+			}
+			return res
+		}
 		var a artifactArgs
 		if len(p.Arguments) > 0 {
 			if err := json.Unmarshal(p.Arguments, &a); err != nil {
-				return toolResult("the arguments don't read: "+err.Error(), true), nil
+				return answer("the arguments don't read: "+err.Error(), true), nil
 			}
 		}
 		if a.ID == "" {
 			a.ID = a.URL
 		}
-		c := newArtifactCaller(r, p.Meta)
+		if err := c.unreadMoved(p.Name, a); err != nil {
+			return answer(err.Error(), true), nil
+		}
 		var said string
 		var err error
 		switch p.Name {
@@ -798,9 +810,14 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactEndpointsTool, artifactReplTool, artifactShareTool, artifactDeleteTool}, ", ")}
 		}
 		if err != nil {
-			return toolResult(err.Error(), true), nil
+			return answer(err.Error(), true), nil
 		}
-		return toolResult(said, false), nil
+		if id, _, ok := ArtifactRef(a.ID); ok && p.Name == artifactReadTool {
+			if err := artifact.ReadMoved(id, c.agent); err != nil {
+				return answer(err.Error(), true), nil
+			}
+		}
+		return answer(said, false), nil
 	}
 	return nil, map[string]any{"code": -32601, "message": "method not found: " + m.Method}
 }

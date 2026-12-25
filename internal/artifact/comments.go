@@ -308,8 +308,12 @@ func ShellToken(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	at, err := addressOf(id)
+	if err != nil {
+		return "", err
+	}
 	m := hmac.New(sha256.New, k)
-	m.Write([]byte("artifact-shell\x00" + id))
+	m.Write([]byte("artifact-shell\x00" + at))
 	return hex.EncodeToString(m.Sum(nil)), nil
 }
 

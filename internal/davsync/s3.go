@@ -29,6 +29,7 @@ type s3 struct {
 	sig         sigv4.Signer
 	client      *http.Client
 	now         func() time.Time
+	sub         sub
 }
 
 // defaultRegion is the region for an endpoint given none: R2 signs with

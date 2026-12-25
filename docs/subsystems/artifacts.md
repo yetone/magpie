@@ -76,6 +76,21 @@ Rules:
   instant (two processes, or artifacts published before this) go by id.
 - `Delete` takes the shared link down first ([Sharing](#sharing)), then
   the folder with every version.
+- With Sync's Artifacts on, a page is on several computers
+  ([`carry.go`](../../internal/artifact/carry.go),
+  [Sync and backup](sync-backup.md)). `<id>/sync.json` is its line of
+  versions, `<id>/sync/<print>.json` what each is, and `.carry.json` what is
+  known of the pages removed and of the addresses given up.
+- An address can then become another computer's page: two computers published
+  the same page without seeing each other, and theirs keeps it (`MovePage`).
+  This computer's page gets another address, whole: its folder is renamed, so
+  all that is kept for a page has to be in it, or go along through
+  `OnMovePage`. It waits while an agent works for the page or someone is on a
+  call with it. A tab open at the old address reaches nothing of the page that
+  came (`addressOf` is in its token), and an agent that had published there is
+  told once where its page is, and has to read the one there now before it
+  publishes over it
+  ([`artifacts_moved.go`](../../internal/gateway/artifacts_moved.go)).
 
 ## The MCP server
 

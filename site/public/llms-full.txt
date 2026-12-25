@@ -10344,6 +10344,7 @@ With a computer at work and one at home, or a new one, there is no need to set u
 - Settings, profiles and every agent's model.
 - The library: instruction sets, MCP servers, skills and their files.
 - Plugins. One added from npm or git is installed on the other computer. One added from a folder or a file goes there with its files, as a copy; your folder is only read. Its dependencies (`node_modules`), `.git` and other dot folders, logs, databases and files that hold secrets, such as `.env`, are left out, and the dependencies are installed again there. A plugin's sign-in is not carried.
+- Artifacts pages, once you tick Artifacts on each computer that should have them.
 - Gateway keys, sealed with the settings.
 
 Subscriptions (Claude, ChatGPT and other accounts) are not in it: sign in to them on each computer. Their model picks and settings come along and show once signed in, and the sync status names the ones still to sign in to.
@@ -10369,7 +10370,7 @@ magpie github                   # where it syncs to and how the last sync went
 - **S3**: AWS S3, Cloudflare R2, Backblaze B2, MinIO, Garage, a NAS or any S3-compatible server. The bucket must exist; MinIO and most servers you run yourself need `path-style=yes`. A server without conditional writes works too (Aliyun OSS): when two computers write at once, the later one merges its change back in at its next sync.
 - A WebDAV or S3 server that takes a password or key only from the app it was made for (中科院数据胶囊, `cstcloud.cn`) needs that app’s name in User-Agent, under Advanced, or as `user-agent=rclone/v1.71.0` on the command line for a key made for Rclone.
 - **Azure Blob**: a container in an Azure Storage account. Paste the container's SAS URL (Shared access tokens, with Read, Add, Create, Write, Delete and List), or give the account key under Advanced; the CLI asks for either, never in a command line. The container must exist, and the request archive goes there as it would to an S3 bucket.
-- **GitHub**: an existing **private** repository, with a fine-grained token that has Contents read and write. A public one is refused, since its history would give anyone every sealed version. Each update is a commit, so the history is the encrypted backup's.
+- **GitHub**: an existing **private** repository, with a fine-grained token that has Contents read and write. A public one is refused, since its history would give anyone every sealed version. Each update is a commit, so the history is the encrypted backup's. With Artifacts ticked, it keeps every page ever synced, deleted ones too.
 
 ```
 magpie s3 on s3://backups endpoint=http://nas.local:9000 path-style=yes access-key-id=…
@@ -10386,6 +10387,8 @@ Each computer can also keep its own provider settings, so only the providers' li
 ## Pick what syncs, preview, undo
 
 Under What syncs in the sync's form, untick what each computer should keep as its own: providers, settings, agents' models, the library or memory (profiles, usage and sign-ins are under Advanced). A part not ticked is neither sent nor taken: this computer keeps its own, and the server keeps the others'. Ticked again later, it is joined like a first sync, with this computer's copy kept in the sync folder first. Preview a sync lists what would come here and what would go to the server, item by item, before anything changes; Sync now there runs that sync only if nothing changed since. Undo the last sync puts back what the last sync brought in, on this computer only.
+
+With Artifacts ticked, every page goes to the other computers with all its versions. Its data, comments, permissions and shared link stay on their own computer, and so does a version with more than 32 MB of new files. A page deleted on one computer is deleted on the others; where it has data, comments or a shared link, it is archived instead. When two computers change the same page before they sync, both pages are kept, one of them at a new address.
 
 With usage shared (under Advanced, on each computer), a computer puts one sealed file a day, for the last 90 days: what the Requests list shows of each call (time, agent, account, model, tokens, cost, how it went), and the Git repository it was made in as `host/owner/name`, taken from the remote's address without the user name or token in it. What was said isn't in it, nor the folder. Usage → Sessions then counts the other computers in its Projects chart, one bar a repository. After the update that added the repository, each computer adds it to the days it had shared, ten days each time usage is shared. A call made outside a repository, or whose session files are gone, has none: it isn't in that chart's count of other computers, and counts everywhere else as before.
 

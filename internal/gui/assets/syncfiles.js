@@ -217,6 +217,13 @@ window.davForm = function (v) {
   const afShow = () => { afSay.hidden = !af.checked; };
   afShow();
   af.onchange = afShow;
+  // the Artifacts pages, with what stays behind said beside them (cheez_ai,
+  // Sn0wl3r0ker on X)
+  const [pgL, pg] = tick(t("Artifacts"), !!v.artifacts);
+  const pgSay = el("div", "hint sync-artifacts-say", t("Every page and all its versions. A page deleted here goes from the other computers too. Data, comments, permissions and shared links stay on each computer."));
+  const pgShow = () => { pgSay.hidden = !pg.checked; };
+  pgShow();
+  pg.onchange = pgShow;
   // GitHub's: who the commits are by (IceCodeNew, #4579). GitHub Actions'
   // bot unless another is named, so no sync counts in the token owner's
   // contributions; a GitHub App's bot can go here. Sent only when it isn't
@@ -237,8 +244,8 @@ window.davForm = function (v) {
   asDefault.onclick = () => { gitName.value = def.name || ""; gitEmail.value = def.email || ""; defShow(); };
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
-  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] || !!bk.userAgent || !!dav.userAgent });
-  advIn.append(commitL, commitSay, azKeyL, gdFolderL, bkAgentL, davAgentL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.")));
+  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.artifacts || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] || !!bk.userAgent || !!dav.userAgent });
+  advIn.append(commitL, commitSay, azKeyL, gdFolderL, bkAgentL, davAgentL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, pgL, pgSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models, costs and the Git repository, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -340,14 +347,15 @@ window.davForm = function (v) {
       url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; davAgent.value = s.userAgent || "";
       if (davAgent.value) adv.open = true;
     }
-    keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles;
+    keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles; pg.checked = !!s.artifacts;
     // left out only when the setup says so: one from before the choice syncs them
     prov.checked = s.providers !== false; sets.checked = s.settings !== false; prof.checked = s.profiles !== false;
     keysShow();
     libShow();
-    if (!prof.checked || use.checked || si.checked || af.checked) adv.open = true;
+    if (!prof.checked || use.checked || si.checked || af.checked || pg.checked) adv.open = true;
     siShow();
     afShow();
+    pgShow();
     // the kind picked as a click on it would, its thumb moved too
     to[1].querySelector(`.segs [data-seg="${kind}"]`)?.click();
     show();
@@ -411,7 +419,7 @@ window.davForm = function (v) {
     // so a setup from before the choice is saved as it was
     const outs = {};
     for (const [k, c] of [["providers", prov], ["settings", sets], ["profiles", prof]]) if (!c.checked || v[k] === false) outs[k] = c.checked;
-    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}), ...(pk.checked && si.checked || v.signInsPark ? { signInsPark: pk.checked && si.checked } : {}) };
+    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(pg.checked || v.artifacts ? { artifacts: pg.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}), ...(pk.checked && si.checked || v.signInsPark ? { signInsPark: pk.checked && si.checked } : {}) };
   };
   peek.onclick = async () => {
     if (!(await openPasted())) return;
@@ -904,6 +912,12 @@ window.askPreviewRows = function (at, v, sub) {
   for (const f of own.failed || []) lib.push(f.name ? t("Couldn't sync plugin {name}: {error}", { name: f.name, error: t(f.why) }) : t("Couldn't sync plugins: {error}", { error: t(f.why) }));
   if (own.tooBig) say.push(t("Plugins too big to sync, on this computer only: {names}", { names: own.tooBig.join(t(", ")) }));
   for (const f of own.stays || []) say.push(t("Files of plugin {name} that stay on this computer: {files}", { name: f.name, files: f.files.slice(0, 5).join(t(", ")) + (f.files.length > 5 ? "…" : "") }));
+  // the Artifacts pages that didn't go or come
+  const pages = v.artifactsSaid || {};
+  if (pages.error) lib.push(t("Couldn't sync Artifacts: {error}", { error: t(pages.error) }));
+  for (const f of pages.failed || []) lib.push(f.title ? t("Couldn't sync the page {name}: {error}", { name: f.title, error: t(f.why) }) : t("Couldn't sync Artifacts: {error}", { error: t(f.why) }));
+  if (pages.tooBig) say.push(t("Pages whose newest version is too big to sync: {names}", { names: pages.tooBig.join(t(", ")) }));
+  if (pages.left) say.push(t("Pages still to sync: {n}", { n: pages.left }));
   if (own.off) say.push(t("Plugins switched off here, as this computer has another of the same name: {names}", { names: own.off.join(t(", ")) }));
   if (!v.error && say.length) {
     const d = el("div", "sub say wraps sync-plugins-say");

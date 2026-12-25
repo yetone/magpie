@@ -218,7 +218,8 @@ func (s *Server) artifactDB(w http.ResponseWriter, r *http.Request) {
 // magpie's) within artifactPollEvery. It ends when the page goes, the
 // artifact does, or the gateway stops serving (streamsEnding).
 func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
-	a, n, ok := artifactAPIOpen(w, r, r.URL.Query().Get("t"), "db", "artifact", "self")
+	token := r.URL.Query().Get("t")
+	a, n, ok := artifactAPIOpen(w, r, token, "db", "artifact", "self")
 	if !ok {
 		return
 	}
@@ -255,6 +256,9 @@ func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
 		case <-s.streamsEnding():
 			return
 		case c := <-changes:
+			if !artifact.PageTokenOK(id, token) {
+				return // moved (artifact.MovePage)
+			}
 			switch {
 			case c.Version > 0:
 				if !versions || c.Version <= newest {
@@ -277,7 +281,7 @@ func (s *Server) artifactEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-poll.C:
 			a, err := artifact.Get(id)
-			if errors.Is(err, artifact.ErrNotFound) {
+			if errors.Is(err, artifact.ErrNotFound) || !artifact.PageTokenOK(id, token) {
 				return
 			}
 			// PRAGMA data_version moves for another connection's writes:

@@ -5501,6 +5501,25 @@ again. Your folder is only read, on the machine you added it on:
 - What sync did to these plugins isn't in the preview before the first sync,
   and undoing a sync leaves them as they are.
 
+The Artifacts pages go too when **Artifacts** is ticked in the sync's form
+(`magpie webdav set artifacts=yes`, the same for `s3`, `azure`, `drive` and
+`github`), on each machine that should have them. It is off by default. Every
+page goes with all its versions, sealed with the passphrase:
+
+- A page's data, comments, permissions and shared link stay on their own
+  machine, and so does a version with more than 32 MiB of new files. The
+  status names the pages whose newest version is one of those.
+- A page deleted on one machine is deleted on the others. Where it has data,
+  comments or a shared link, it is archived instead.
+- When two machines change the same page before they sync, both pages are kept:
+  one at the page's address, the other at a new one.
+- Turned off on a machine, its pages stay there and leave the server, except
+  those another machine still syncs.
+- A GitHub repository keeps everything that was ever synced in its history,
+  deleted pages too (sealed, as all of it is), and grows with every version.
+- What this did isn't in the preview before the first sync, and undoing a sync
+  leaves the pages as they are.
+
 ```sh
 magpie webdav on https://dav.jianguoyun.com/dav/ user=me@example.com
 magpie s3 on s3://my-bucket/magpie endpoint=https://<account>.r2.cloudflarestorage.com access-key-id=…

@@ -40,6 +40,7 @@ type azure struct {
 	sharedKey []byte // the account key, decoded; none with a SAS token
 	client    *http.Client
 	now       func() time.Time
+	sub       sub
 }
 
 // azureVersion is the Blob service's API version every request asks for:
@@ -528,7 +529,7 @@ func (a *azure) open(ctx context.Context, name string) (io.ReadCloser, int64, er
 // Usage files, at <prefix>/magpie/usage/<name> (usage.go)
 
 func (a *azure) usageKey(name string) string {
-	return strings.TrimSuffix(a.key, file) + usageFolder + "/" + name
+	return strings.TrimSuffix(a.key, file) + a.sub.dir() + "/" + name
 }
 
 func (a *azure) list(ctx context.Context) (map[string]string, error) {

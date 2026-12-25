@@ -417,7 +417,8 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _, ok := ArtifactRef(r.PathValue("ref"))
-	if !ok || strings.Contains(r.PathValue("ref"), "/") || !artifact.ShellTokenOK(id, r.URL.Query().Get("t")) {
+	token := r.URL.Query().Get("t")
+	if !ok || strings.Contains(r.PathValue("ref"), "/") || !artifact.ShellTokenOK(id, token) {
 		artifactAPIError(w, http.StatusForbidden, "not_granted", "this isn't the artifact's viewer")
 		return
 	}
@@ -454,6 +455,9 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 		case <-s.streamsEnding():
 			return
 		case c := <-changes:
+			if artifactLeft(p, id, token) {
+				return
+			}
 			switch {
 			case c.Comments:
 				stamp = artifact.CommentsStamp(id)
@@ -473,6 +477,9 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		case <-poll.C:
+			if artifactLeft(p, id, token) {
+				return
+			}
 			a, err := artifact.Get(id)
 			if errors.Is(err, artifact.ErrNotFound) {
 				return

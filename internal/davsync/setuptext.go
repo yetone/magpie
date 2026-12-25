@@ -41,6 +41,7 @@ type Setup struct {
 	Usage      bool  `json:"usage,omitempty"`
 	SignIns    bool  `json:"signIns,omitempty"`
 	AgentFiles bool  `json:"agentFiles,omitempty"`
+	Pages      bool  `json:"artifacts,omitempty"`
 }
 
 // ErrSetupOff is SetupText with sync off: there is nothing to copy.
@@ -69,7 +70,7 @@ func SetupText() (string, error) {
 	}
 	b, err := json.Marshal(Setup{URL: c.URL, User: c.User, Password: pass, Endpoint: c.Endpoint, Region: c.Region,
 		PathStyle: c.PathStyle, UserAgent: c.UserAgent, Branch: c.Branch, GitName: c.GitName, GitEmail: c.GitEmail, Keys: c.Keys, Agents: c.Agents, Library: c.library(), Memory: c.memoryOn(),
-		Usage: c.Usage, SignIns: c.SignIns, AgentFiles: c.AgentFiles, Providers: offOnly(c.Providers), Settings: offOnly(c.Settings), Profiles: offOnly(c.Profiles)})
+		Usage: c.Usage, SignIns: c.SignIns, AgentFiles: c.AgentFiles, Pages: c.Pages, Providers: offOnly(c.Providers), Settings: offOnly(c.Settings), Profiles: offOnly(c.Profiles)})
 	if err != nil {
 		return "", err
 	}

@@ -169,6 +169,7 @@ type dav struct {
 	noMove bool
 	// userAgent is Config.UserAgent, "" for Go's own
 	userAgent string
+	sub       sub
 }
 
 func newDAV(c Config) (*dav, error) {

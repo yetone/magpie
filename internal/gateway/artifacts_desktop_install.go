@@ -206,16 +206,24 @@ func installDesktopOSShortcut(goos, artID, title, rawURL string) (*DesktopInstal
 	return rec, nil
 }
 
+// removeDesktopEntry takes away a page's launcher at path, when it is inside
+// the artifact install root.
+func removeDesktopEntry(goos, artID, path string) {
+	if path == "" {
+		return
+	}
+	if root, err := resolveDesktopInstallRoot(goos, artID); err == nil {
+		rel, rerr := filepath.Rel(root, path)
+		if rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			_ = os.RemoveAll(path)
+		}
+	}
+}
+
 func uninstallDesktopOSShortcut(artID string) error {
 	rec, ok := readDesktopInstallRecord(artID)
-	if ok && rec.EntryPath != "" {
-		// Only remove entries inside the expected artifact install root.
-		if root, err := resolveDesktopInstallRoot(rec.OS, artID); err == nil {
-			rel, rerr := filepath.Rel(root, rec.EntryPath)
-			if rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-				_ = os.RemoveAll(rec.EntryPath)
-			}
-		}
+	if ok {
+		removeDesktopEntry(rec.OS, artID, rec.EntryPath)
 	}
 	if err := os.Remove(desktopInstallMetaPath(artID)); err != nil && !os.IsNotExist(err) {
 		return err

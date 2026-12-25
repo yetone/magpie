@@ -109,6 +109,35 @@ type files interface {
 	remove(ctx context.Context, name string) error
 }
 
+// sub is which of magpie's folders on the server a remote's files are in:
+// the usage's unless said (in), "artifacts/a" and the like for the Artifacts pages.
+type sub string
+
+func (s sub) dir() string {
+	if s == "" {
+		return usageFolder
+	}
+	return string(s)
+}
+
+// has is whether name is a file magpie puts there: a WebDAV server or a
+// repository can hold others.
+func (s sub) has(name string) bool {
+	if s != "" {
+		return pageFile(name)
+	}
+	return strings.HasSuffix(name, usageExt) || strings.HasSuffix(name, quotasExt) || strings.HasSuffix(name, agentsExt) || pluginFile(name)
+}
+
+// foldered is a remote whose files can be those of another folder.
+type foldered interface{ in(sub) files }
+
+func (d *dav) in(s sub) files    { c := *d; c.sub = s; return &c }
+func (s *s3) in(f sub) files     { c := *s; c.sub = f; return &c }
+func (a *azure) in(s sub) files  { c := *a; c.sub = s; return &c }
+func (g *github) in(s sub) files { c := *g; c.sub = s; return &c }
+func (g *gdrive) in(s sub) files { c := *g; c.sub, c.usage = s, nil; return &c }
+
 // shareUsage puts this computer's days on the server and brings the others'
 // in. Its failure is kept apart from the sync's: the setup synced all the same.
 func shareUsage(ctx context.Context, c Config, st *state, force bool) {
@@ -531,10 +560,15 @@ func writeSealed(ctx context.Context, fs files, f string, plain []byte, pass str
 }
 
 func openSealed(sealed []byte, f, pass string) ([]byte, error) {
-	z, err := backup.OpenData(sealed, pass)
+	b, err := unseal(sealed, pass)
 	if errors.Is(err, backup.ErrPassphrase) {
 		return nil, fmt.Errorf("the passphrase doesn't open %s: another computer shares its usage sealed with another one", f)
 	}
+	return b, err
+}
+
+func unseal(sealed []byte, pass string) ([]byte, error) {
+	z, err := backup.OpenData(sealed, pass)
 	if err != nil {
 		return nil, err
 	}
@@ -547,7 +581,7 @@ func openSealed(sealed []byte, f, pass string) ([]byte, error) {
 
 // WebDAV
 
-func (d *dav) usageURL(name string) string { return d.url(folder, usageFolder, name) }
+func (d *dav) usageURL(name string) string { return d.url(folder, d.sub.dir(), name) }
 
 func (d *dav) list(ctx context.Context) (map[string]string, error) {
 	res, err := d.do(ctx, "PROPFIND", d.usageURL(""), nil, map[string]string{"Depth": "1"})
@@ -559,7 +593,7 @@ func (d *dav) list(ctx context.Context) (map[string]string, error) {
 		return map[string]string{}, nil
 	}
 	if res.StatusCode != http.StatusMultiStatus {
-		return nil, fmt.Errorf("listing %s/%s on the WebDAV server: HTTP %d", folder, usageFolder, res.StatusCode)
+		return nil, fmt.Errorf("listing %s/%s on the WebDAV server: HTTP %d", folder, d.sub.dir(), res.StatusCode)
 	}
 	var ms struct {
 		Responses []struct {
@@ -571,7 +605,7 @@ func (d *dav) list(ctx context.Context) (map[string]string, error) {
 		} `xml:"response"`
 	}
 	if err := xml.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&ms); err != nil {
-		return nil, fmt.Errorf("listing %s/%s on the WebDAV server: %w", folder, usageFolder, err)
+		return nil, fmt.Errorf("listing %s/%s on the WebDAV server: %w", folder, d.sub.dir(), err)
 	}
 	out := map[string]string{}
 	for _, r := range ms.Responses {
@@ -580,7 +614,7 @@ func (d *dav) list(ctx context.Context) (map[string]string, error) {
 			h = u.Path
 		}
 		name := pathpkg.Base(strings.TrimRight(h, "/"))
-		if r.Collected != nil || !strings.HasSuffix(name, usageExt) && !strings.HasSuffix(name, quotasExt) && !strings.HasSuffix(name, agentsExt) && !pluginFile(name) {
+		if r.Collected != nil || !d.sub.has(name) {
 			continue
 		}
 		v := r.ETag
@@ -622,15 +656,19 @@ func (d *dav) write(ctx context.Context, name string, data []byte) error {
 			}
 			return nil
 		case try == 0 && (res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusConflict || res.StatusCode == http.StatusForbidden):
-			// the folder isn't there yet: magpie's, then usage in it
+			// the folder isn't there yet: magpie's, then the one in it
 			if err := d.mkcol(ctx); err != nil {
 				return err
 			}
-			mk, err := d.do(ctx, "MKCOL", d.url(folder, usageFolder)+"/", nil, nil)
-			if err != nil {
-				return err
+			at := folder
+			for _, part := range strings.Split(d.sub.dir(), "/") {
+				at += "/" + part
+				mk, err := d.do(ctx, "MKCOL", d.url(at)+"/", nil, nil)
+				if err != nil {
+					return err
+				}
+				mk.Body.Close()
 			}
-			mk.Body.Close()
 			continue
 		}
 		return fmt.Errorf("writing %s to the WebDAV server: HTTP %d", name, res.StatusCode)
@@ -649,7 +687,7 @@ func (d *dav) remove(ctx context.Context, name string) error {
 // S3
 
 func (s *s3) usageKey(name string) string {
-	return strings.TrimSuffix(s.key, file) + usageFolder + "/" + name
+	return strings.TrimSuffix(s.key, file) + s.sub.dir() + "/" + name
 }
 
 func (s *s3) list(ctx context.Context) (map[string]string, error) {

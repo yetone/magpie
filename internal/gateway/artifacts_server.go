@@ -102,7 +102,8 @@ func (s *Server) artifactServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) artifactServerEvents(w http.ResponseWriter, r *http.Request) {
-	a, n, ok := artifactAPIOpen(w, r, r.URL.Query().Get("t"), "server")
+	token := r.URL.Query().Get("t")
+	a, n, ok := artifactAPIOpen(w, r, token, "server")
 	if !ok {
 		return
 	}
@@ -127,7 +128,7 @@ func (s *Server) artifactServerEvents(w http.ResponseWriter, r *http.Request) {
 		case <-s.streamsEnding():
 			return
 		case seq := <-ch:
-			if !p.send(map[string]any{"seq": seq}) {
+			if !artifact.PageTokenOK(a.ID, token) || !p.send(map[string]any{"seq": seq}) {
 				return
 			}
 		case <-beat.C:

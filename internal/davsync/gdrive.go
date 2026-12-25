@@ -55,7 +55,8 @@ type gdrive struct {
 	client  *http.Client
 	// the folders' ids as found or made by this one
 	folders map[string]string
-	usage   map[string]gdFile // usage files by name, as list found them
+	usage   map[string]gdFile // sub's files by name, as list found them
+	sub     sub
 }
 
 // gdriveClientID and gdriveClientSecret are magpie's own Google OAuth
@@ -707,7 +708,7 @@ func (g *gdrive) put(ctx context.Context, data []byte, etag string) (version, er
 
 // ---- usage files, in <prefix>/magpie/usage (usage.go) ----------------------------
 
-func (g *gdrive) usagePath() []string { return append(slices.Clone(g.path), usageFolder) }
+func (g *gdrive) usagePath() []string { return slices.Concat(g.path, strings.Split(g.sub.dir(), "/")) }
 
 func (g *gdrive) list(ctx context.Context) (map[string]string, error) {
 	dir, err := g.folder(ctx, g.usagePath(), false)

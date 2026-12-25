@@ -116,6 +116,9 @@ type Version struct {
 	// Asked: a visitor's comment asked for it, so a shared link stays at
 	// the version before until the user updates it (UpdateLink)
 	Asked bool `json:"asked,omitempty"`
+	// Left are the capabilities, or settings of one, that the version was
+	// published with on another computer and doesn't have here (carry.go)
+	Left []string `json:"left,omitempty"`
 }
 
 // Latest is the newest version.
@@ -357,9 +360,16 @@ func Delete(id string) error {
 		return fmt.Errorf("its shared link couldn't be taken down, so it is kept: %w", err)
 	}
 	defer lock()()
-	if _, err := readMeta(id); err != nil {
+	a, err := readMeta(id)
+	if err != nil {
 		return err
 	}
+	noteDelete(a)
+	return removePage(id)
+}
+
+// removePage takes the artifact's folder away; the store is locked.
+func removePage(id string) error {
 	// meta.json goes first: a delete cut short leaves no artifact listed
 	if err := os.Remove(filepath.Join(folder(id), metaName)); err != nil {
 		return err
@@ -557,8 +567,9 @@ func PublishPage(p Publish) (*Artifact, error) {
 		n = prev.N + 1
 	}
 	caps := p.Capabilities
+	var left []string
 	if caps == nil && prev != nil {
-		caps = prev.Capabilities
+		caps, left = prev.Capabilities, prev.Left
 	}
 	if len(caps) == 0 {
 		caps = nil
@@ -725,7 +736,7 @@ func PublishPage(p Publish) (*Artifact, error) {
 		a.Pinned = *p.Pin
 	}
 	a.Updated = now
-	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, Contract: contract, FilesDir: filesDir, Asked: p.Asked})
+	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, Contract: contract, FilesDir: filesDir, Asked: p.Asked, Left: left})
 	if err := writeMeta(a); err != nil {
 		os.RemoveAll(versionDir(a.ID, n))
 		return nil, err

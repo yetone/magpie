@@ -211,6 +211,54 @@ clone a working tree or synchronize arbitrary files.
   - It is looked at every 15 minutes (`localsEvery`), and at once on a forced
     sync or after plugins.json's path entries changed. Its failure is
     the status's own line and never the sync's.
+- [`pages.go`](../../internal/davsync/pages.go) carries the Artifacts pages
+  (cheez_ai and Sn0wl3r0ker on X), when `Config.Pages` is on: off unless the
+  user turns it on, on each computer. Under `artifacts/`, all sealed:
+  `lists/<computer>.magpie-pages`, a computer's own list, which it alone
+  writes, and `<letter>/<print>.magpie-page`, one version, written once,
+  before a list names it, and never changed. What a page is comes from all the
+  lists together ([`artifact/lines.go`](../../internal/artifact/lines.go),
+  `PlanLines`), what it holds from
+  [`artifact/carry.go`](../../internal/artifact/carry.go).
+  - A version is named by its print, a hash of all it holds and of the version
+    it was made of. So two computers publishing one page without seeing each
+    other make two lines of it: both are kept, one at the page's address and
+    one at an address worked out from the version, the same on every computer
+    in whatever order they sync (`TestPlanLinesAnyOrder`). No clock decides.
+  - What goes is an allow-list: the versions, the page's title, description,
+    icon, folder and session memo, and the capabilities a shared page may have
+    (`carriedCaps`, `TestCarriedCapsAreNamed`). Its data, comments,
+    permissions, secrets, shared link and its agents' folders stay, and so does
+    any field or file nobody named there (`TestPageCarriesOnlyWhatIsNamed`,
+    `TestSyncPagesOnlyWhatIsNamed`). A version that waits for Update link says
+    so (`record.Asked`, `TestPageCarriedWaitsForUpdateLink`): a link of the
+    page from another computer waits too. A new store
+    beside a page has to be in its folder, or it is left behind when the page
+    moves (`TestPageStoresAreInItsFolder`).
+  - A page removed is said to be, by a line in every list from then on; one
+    that is only missing, from a list or from a disk, is removed nowhere
+    (`TestSyncPagesStoreLost`, `TestSyncPagesNewComputer`,
+    `TestSyncPagesServerLost`). A computer whose store lost pages keeps them in
+    its list until they have come in again (`awaited`), so the files stay on
+    the server. One with data, comments or a shared link where it arrives is
+    archived there instead, once. A version published after the one removed
+    brings the page back.
+  - A list that can't be read says nothing: no page goes for it and no file
+    leaves the server while there is one. A computer whose own list is gone
+    from the server looks for each of its files there again and puts the ones
+    that are missing (`TestSyncPagesServerEmptied`); one lost by itself is put
+    by the look-through every 12 hours (`sweep`).
+  - A version with more than 32 MiB of files that no version before it had
+    (`MaxCarried`) stays on its computer; its place in the line is known, and
+    the next version holds what only that one had.
+  - A file that no list needs is taken off a day after it was first seen so.
+    Turned off, a computer's list goes at once, with the files no other list
+    needs. On GitHub both are commits: the history keeps what was there.
+  - It is no part of the backup, a sync's hash, `Preview` or Undo. Its failure
+    is the status's own line (`Pages`) and never the sync's.
+  - It is looked at every 15 minutes (`pagesEvery`), and at once on a forced
+    sync or after a page changed here. A round begins no other version after a
+    minute; the next sync goes on, and the status says how many are left.
 - [`restore.go`](../../internal/davsync/restore.go) replaces local parts from
   the remote bundle, first keeping the local setup for Undo.
 - [`backup.go`](../../internal/gui/backup.go), the Settings form in

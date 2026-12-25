@@ -134,6 +134,7 @@ type github struct {
 	// hash a blob's name is made with; empty until a write needs it
 	// (objectFormat).
 	format string
+	sub    sub
 }
 
 // newGitHub accepts github://owner/repo/prefix. Only GitHub's API receives
@@ -816,7 +817,7 @@ func (g *github) list(ctx context.Context) (map[string]string, error) {
 	if err := g.prepare(ctx); err != nil {
 		return nil, err
 	}
-	res, err := g.send(ctx, http.MethodGet, "contents/"+g.at(usageFolder), nil, "application/vnd.github+json", g.branch)
+	res, err := g.send(ctx, http.MethodGet, "contents/"+g.at(g.sub.dir()), nil, "application/vnd.github+json", g.branch)
 	if err != nil {
 		return nil, err
 	}
@@ -832,12 +833,11 @@ func (g *github) list(ctx context.Context) (map[string]string, error) {
 		return nil, err
 	}
 	if len(entries) >= 1000 {
-		return nil, errors.New("the GitHub usage folder reached the Contents API's 1,000-file listing limit")
+		return nil, fmt.Errorf("the GitHub %s folder reached the Contents API's 1,000-file listing limit", g.sub.dir())
 	}
 	out := map[string]string{}
 	for _, e := range entries {
-		if e.Type == "file" && pathpkg.Base(e.Name) == e.Name &&
-			(strings.HasSuffix(e.Name, usageExt) || strings.HasSuffix(e.Name, quotasExt) || strings.HasSuffix(e.Name, agentsExt) || pluginFile(e.Name)) {
+		if e.Type == "file" && pathpkg.Base(e.Name) == e.Name && g.sub.has(e.Name) {
 			if e.SHA == "" {
 				return nil, errors.New("GitHub returned a usage file without its version")
 			}
@@ -848,18 +848,18 @@ func (g *github) list(ctx context.Context) (map[string]string, error) {
 }
 
 func (g *github) read(ctx context.Context, name string) ([]byte, error) {
-	c, err := g.content(ctx, pathpkg.Join(usageFolder, name))
+	c, err := g.content(ctx, pathpkg.Join(g.sub.dir(), name))
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("the GitHub usage file %s is missing", name)
+		return nil, fmt.Errorf("the GitHub %s file %s is missing", g.sub.dir(), name)
 	}
 	return g.bytes(ctx, c)
 }
 
 func (g *github) write(ctx context.Context, name string, data []byte) error {
-	at := pathpkg.Join(usageFolder, name)
+	at := pathpkg.Join(g.sub.dir(), name)
 	c, err := g.content(ctx, at)
 	if err != nil {
 		return err
@@ -873,7 +873,7 @@ func (g *github) write(ctx context.Context, name string, data []byte) error {
 }
 
 func (g *github) remove(ctx context.Context, name string) error {
-	at := pathpkg.Join(usageFolder, name)
+	at := pathpkg.Join(g.sub.dir(), name)
 	c, err := g.content(ctx, at)
 	if err != nil || c == nil {
 		return err
