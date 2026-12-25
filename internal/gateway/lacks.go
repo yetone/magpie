@@ -129,14 +129,20 @@ func alikeLeft(cs []candidate, pl planned, now time.Time) ([]candidate, planned)
 // (refusedAlike), and ws, their rows, less theirs: rows that don't pair
 // with cs are kept as they are.
 func withoutAlike(cs []candidate, ws []Weighed, by candidate, now time.Time) ([]candidate, []Weighed) {
-	if !slices.ContainsFunc(cs, func(c candidate) bool { return refusedAlike(by, c, now) }) {
+	return dropCands(cs, ws, func(c candidate) bool { return refusedAlike(by, c, now) })
+}
+
+// dropCands is cs less those drop names, with the weights ws beside them
+// kept paired; weights that don't pair with the list are kept as they are.
+func dropCands(cs []candidate, ws []Weighed, drop func(candidate) bool) ([]candidate, []Weighed) {
+	if !slices.ContainsFunc(cs, drop) {
 		return cs, ws
 	}
 	paired := len(ws) == len(cs)
 	var out []candidate
 	var outW []Weighed
 	for i, c := range cs {
-		if refusedAlike(by, c, now) {
+		if drop(c) {
 			continue
 		}
 		out = append(out, c)

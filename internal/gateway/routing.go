@@ -1184,6 +1184,9 @@ func failureOf(c candidate, status int, body []byte) string {
 	if restrictedRefused(c.p, status, raw) {
 		return failRestricted
 	}
+	if wbQueued(c.p, status, raw) {
+		return failOther // the model's queue, not the account's limit
+	}
 	if dashScopeRate(c.p, status, raw) {
 		return failRate
 	}
@@ -1504,7 +1507,8 @@ func wbModelState(p provider.Provider, status int, body []byte) bool {
 }
 
 // modelMoment is the rest of a failure that is the model's moment, not the
-// account's (WorkBuddy's 400 11133, wbModelState, #8096): the account is
+// account's (WorkBuddy's 400 11133, wbModelState, #8096; its queue,
+// wbQueued, #11492): the account is
 // as good as it was, so none is set aside and the failure counts nowhere.
 func modelMoment(why string, status int, now time.Time) Rest {
 	return Rest{Why: why, Status: status, By: "off", Until: now}
@@ -2545,7 +2549,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// refused on every account alike (mimi001234); none is set aside
 		return Rest{Why: why, Status: status, By: "off", Until: now}
 	}
-	if wbModelState(c.p, status, body) {
+	if wbModelState(c.p, status, body) || wbQueued(c.p, status, body) {
 		return modelMoment(why, status, now)
 	}
 	if sessionIDRequired(status, body) {

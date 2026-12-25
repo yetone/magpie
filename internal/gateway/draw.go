@@ -1513,9 +1513,13 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 	var out drawn
 	var code int
 	var err error
+	var queued []candidate // told to wait in the model's queue (wbQueued)
 	asker := &backAsker{}
 	defer asker.let()
 	for i, c := range cs {
+		if slices.ContainsFunc(queued, func(q candidate) bool { return sameQueue(q, c) }) {
+			continue // its queue is the one the drawing was just told of
+		}
 		if asker.take(c) != nil && i+1 < len(cs) {
 			// another request is asking whether it is back (back_ask.go)
 			continue
@@ -1534,6 +1538,9 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 			// nothing rests for it, whatever its words read as
 			restDrawer(c, code, err.Error())
 			s.restSuspendedSide(c, code, err.Error())
+			if wbQueuedDraw(c.p, code, err) {
+				queued = append(queued, c)
+			}
 		}
 		// another account at the same vendor meets the same moderation
 		if err == nil || ctx.Err() != nil || i+1 == len(cs) || mediaRefused(code, err) || !accountRefusedDrawing(code) && !keyRefused(code, []byte(err.Error())) && !keyLacksModel(code, err) && !arkAccountOut(c.p, code, []byte(err.Error())) {

@@ -58,6 +58,11 @@ func passingFor(c candidate, status int, header http.Header, body []byte, again 
 
 // passingOwn is passingFor as magpie has it, before the user's rules.
 func passingOwn(c candidate, status int, header http.Header, body []byte, again int) (time.Duration, bool) {
+	if wbQueued(c.p, status, body) {
+		// a queue doesn't clear in a second or two: the patience's rounds
+		// ask again, with their longer pauses
+		return 0, false
+	}
 	if !qwenPlanBusy(c.p, status, body) || routedThere(header) {
 		return passing(status, header, body, again)
 	}

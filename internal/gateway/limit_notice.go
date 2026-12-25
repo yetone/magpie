@@ -256,7 +256,7 @@ func loadNoticesLocked(path string) {
 		if _, ok := limitNotices.m[k]; ok || n.At.After(now) || !n.live(now) {
 			continue
 		}
-		if oldRule[k] {
+		if oldRule[k] || queueNotice(k, n) {
 			noticesDropped.Store(true)
 			continue
 		}
