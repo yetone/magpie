@@ -389,12 +389,26 @@ func CloudflareDraws(own string) string {
 	switch {
 	case own == "@cf/black-forest-labs/flux-1-schnell":
 		return CloudflareFlux1
-	case strings.HasPrefix(own, "@cf/black-forest-labs/flux-2-"):
+	case cloudflareNamed(own, "@cf/black-forest-labs/flux-2-"):
 		return CloudflareFlux2
 	case own == "@cf/leonardo/lucid-origin", own == "@cf/leonardo/phoenix-1.0":
 		return CloudflareLeonardo
 	}
 	return ""
+}
+
+// cloudflareNamed reports whether model is prefix and a name after it, for a
+// model of a family magpie knows, newer than it. The model is part of the
+// address it is run at (…/ai/run/<model>: DrawsOnCloudflare,
+// DecideModelURL), and a caller types it: past the prefix it is letters,
+// digits, - . and _ alone. A / there would go on to another part of
+// Cloudflare's API (flux-2-x/../../…) with the provider's token, past the
+// models a gateway key is held to.
+func cloudflareNamed(model, prefix string) bool {
+	rest, ok := strings.CutPrefix(model, prefix)
+	return ok && rest != "" && !strings.ContainsFunc(rest, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_')
+	})
 }
 
 // DrawsOnCloudflare is how p, Workers AI, is asked to draw with model, and

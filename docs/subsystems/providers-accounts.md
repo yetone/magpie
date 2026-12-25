@@ -717,6 +717,11 @@ added by the same address keeps what its user gave it.
   Leonardo's Lucid Origin and Phoenix; #6937), drawn with as
   [Gateway routing](gateway-routing.md) says. A task magpie has no request
   for isn't offered.
+  FLUX.2 and Clef models newer than magpie are known by the start of their
+  name, and the model is part of the address it is run at, so what follows
+  that start is letters, digits, `-`, `.` and `_` alone (`cloudflareNamed`):
+  a caller's `flux-2-x/../../…` would reach another part of Cloudflare's API
+  with the user's token.
   Clef is listed as Text Generation too and is told by its name
   (`CloudflareClef`: Clef, Clef Flash, Clef 2, Clef Omni and the next
   `clef-…`), as is Clairic (it takes fields out of a text), which isn't

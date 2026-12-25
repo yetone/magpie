@@ -238,6 +238,44 @@ func TestCloudflareDeciders(t *testing.T) {
 	}
 }
 
+// A Clef's name is part of the address it is asked at, and System One's
+// request goes there as the caller wrote it: a name that goes on past a
+// Clef's, to another part of Cloudflare's API, is asked nowhere.
+func TestCloudflareClefStaysAtItsRun(t *testing.T) {
+	u, s := cloudflareAI(t)
+	p, err := provider.Find("cloudflare-jev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const clef = provider.CloudflareClefModel
+	for _, model := range []string{
+		clef + "-x/../../../../../workers/scripts/mine",
+		clef + "-x/%2e%2e/%2e%2e/@cf/openai/gpt-oss-120b",
+		clef + "-2?to=1",
+		clef + "-2#part",
+		clef + `-2\..\..`,
+		clef + "-2/more",
+		clef + "-",
+	} {
+		u.mu.Lock()
+		u.paths, u.got = nil, nil
+		u.mu.Unlock()
+		for _, id := range []string{"cloudflare-jev/" + model, model} {
+			b, _ := json.Marshal(map[string]any{"model": id, "state": "a build log",
+				"questions": map[string]any{"ok": map[string]any{"type": "noul", "instructions": "Did it pass?"}}})
+			code, out := sendTo(s, "/v1/systemone", string(b))
+			u.mu.Lock()
+			if code < 400 || code >= 500 || len(u.paths) != 0 {
+				t.Errorf("%s: %d %s, asked %v", id, code, out, u.paths)
+			}
+			u.mu.Unlock()
+		}
+		if at, err := p.DecideModelURL(context.Background(), model); err != nil || !strings.HasSuffix(at, "/accounts/acc7/ai/run") {
+			t.Errorf("%s is asked at %s %v", model, at, err)
+		}
+	}
+}
+
 // Workers AI's embedding models are served on /v1/embeddings and listed
 // there alone, no agent's chat models among them (rigentei on X).
 func TestCloudflareEmbeddings(t *testing.T) {

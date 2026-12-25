@@ -837,7 +837,7 @@ const CloudflareClefOmni = "@cf/cloudflare/clef-omni"
 // each asked alike: Clef, Clef Flash, Clef 2, Clef Omni, and one its list
 // names after them.
 func CloudflareClef(model string) bool {
-	return model == CloudflareClefModel || strings.HasPrefix(model, CloudflareClefModel+"-")
+	return model == CloudflareClefModel || cloudflareNamed(model, CloudflareClefModel+"-")
 }
 
 // cloudflareClefName is how a Clef is called: "Clef 2", "Clef Omni".

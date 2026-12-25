@@ -247,3 +247,37 @@ func TestCloudflareDrawingIsItsOwn(t *testing.T) {
 		t.Errorf("another vendor's image models: %v", drawersOf(m))
 	}
 }
+
+// A model's name is part of the address Workers AI is asked at, and the
+// caller types it: one that goes on past a FLUX.2 model's name, to another
+// part of Cloudflare's API, is asked nowhere, whatever the key asking is
+// held to.
+func TestCloudflareDrawingStaysAtItsModel(t *testing.T) {
+	s, u, p := cloudflareDrawing(t)
+	const flux = "@cf/black-forest-labs/flux-2-"
+	for _, model := range []string{
+		flux + "x/../../../../../../../../zones",
+		flux + "x/%2e%2e/%2e%2e/@cf/openai/gpt-oss-120b",
+		flux + "x%2f..%2f..",
+		flux + "dev?to=1",
+		flux + "dev#part",
+		flux + `dev\..\..`,
+		flux + "dev/more",
+		flux,
+	} {
+		b, _ := json.Marshal(map[string]any{"model": p.ID + "/" + model, "prompt": "a cat"})
+		code, _, raw := postImages(t, s, "/v1/images/generations", "application/json", string(b))
+		if asked := u.asked(); code < 400 || code >= 500 || len(asked) != 0 {
+			t.Errorf("%s: %d %s, asked %v", model, code, raw, asked)
+		}
+		if takes, url := p.DrawsOnCloudflare(model); takes != "" || url != "" {
+			t.Errorf("%s is asked as %s at %s", model, takes, url)
+		}
+	}
+	// one newer than magpie knows is still asked
+	b, _ := json.Marshal(map[string]any{"model": p.ID + "/" + flux + "pro_1.1", "prompt": "a cat"})
+	code, _, raw := postImages(t, s, "/v1/images/generations", "application/json", string(b))
+	if asked := u.asked(); code != 200 || len(asked) != 1 || !strings.HasPrefix(asked[0], flux+"pro_1.1 ") {
+		t.Errorf("a newer FLUX.2: %d %s, asked %v", code, raw, asked)
+	}
+}
