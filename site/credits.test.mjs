@@ -6,7 +6,7 @@ import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks,
 import { titleOf } from "./cards.js";
 import { authors, commitLogins, excluded, same, xAccounts, profiles, aliases, toLookUp, honoured, discordJoins, xOfLink, discordOfLink } from "./credits-cli.mjs";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, mkdirSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -1041,13 +1041,74 @@ test("a plugin's commit is credited in the first published version made from it 
     const people = wall(got.commits, { issueAuthors: { "magpie-community/plugins#5": "ann", "magpie-community/plugins#7": "kim", "yetone/magpie#7": "nobody" }, times: got.times });
     assert.deepEqual(people.map((p) => p.github || p.name).sort(), ["Fay", "ann", "bob", "dee", "kim"]);
     // npm can't be read for zcode: catpaw is still read
-    const half = await cli.pluginCommits(clone, { versions: async (name) => { if (name.includes("zcode")) throw new Error("HTTP 503"); return []; }, dist });
+    let asked = 0;
+    const noZcode = async (name) => { if (name.includes("zcode")) { asked++; throw new Error("HTTP 503"); } return []; };
+    const half = await cli.pluginCommits(clone, { versions: noZcode, dist, pause: 1 });
     assert.deepEqual(half.commits.map((c) => c.v), ["catpaw@0.2.1", "catpaw@0.2.2", "catpaw@0.2.2"]);
-    // a repository that can't be cloned is no clone: magpie's own list still goes out
+    // it was asked again before it was left out, and is named
+    assert.equal(asked, 3);
+    assert.deepEqual(half.missed, ["@magpie-community/opencode-zcode-auth"]);
+    // a repository that can't be cloned is no clone
     assert.equal(cli.pluginsClone(join(clone, "..", "none.git"), join(dir, "missing")), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(dirname(clone), { recursive: true, force: true });
+  }
+});
+
+// The wall of 12-26 00:51 went out with none of the plugins' commits: the
+// clone it read had lost objects, and 466 people were gone from the page,
+// a contributor's count down from over 150 to 130 (chen on Discord).
+test("a plugins clone that lost objects is cloned again", async () => {
+  const cli = await import("./credits-cli.mjs");
+  const { dir, sha } = pluginsRepo();
+  const tmp = mkdtempSync(join(tmpdir(), "credits-lost-"));
+  const clone = join(tmp, "plugins.git");
+  const git = (at, ...a) => execFileSync("git", ["--git-dir", at, ...a], { encoding: "utf8" }).trim();
+  const versions = async (name) => (name.includes("zcode") ? [{ v: "0.1.1", t: 1100, head: sha.c1 }, { v: "0.1.2", t: 4500, head: "" }] : []);
+  const dist = async () => ({ packages: { "@magpie-community/opencode-catpaw-auth": { versions: { "0.2.1": { time: new Date(2100e3).toISOString() }, "0.2.2": { time: new Date(4100e3).toISOString() } } } } });
+  const opts = { src: dir, versions, dist, pause: 1 };
+  try {
+    const whole = await cli.readPlugins(clone, opts);
+    assert.equal(whole.commits.length, 4);
+    // main's clone is a whole one, before and after it is fetched again
+    await cli.readPlugins(clone, opts);
+    assert.doesNotMatch(readFileSync(join(clone, "config"), "utf8"), /promisor|partialclonefilter/i);
+    // the objects go, the refs stay
+    for (const at of [clone, join(tmp, "plugins-dist.git")]) {
+      rmSync(join(at, "objects"), { recursive: true, force: true });
+      mkdirSync(join(at, "objects"));
+      assert.deepEqual((await cli.readPlugins(clone, opts)).commits, whole.commits);
+    }
+    // a clone from before, partial for dist's sake, is made whole
+    git(clone, "config", "remote.x.partialclonefilter", "tree:0");
+    await cli.readPlugins(clone, opts);
+    assert.doesNotMatch(readFileSync(join(clone, "config"), "utf8"), /partialclonefilter/i);
+    await assert.rejects(cli.readPlugins(clone, { ...opts, versions: async () => { throw new Error("HTTP 503"); } }), (e) => e.stop && /no versions of @magpie-community/.test(e.message));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a wall build that can't read the plugins' repository fails, which stops the deploy, and leaves the last list", async () => {
+  const { PLUGINS_GIT } = await import("./credits-cli.mjs");
+  const tmp = mkdtempSync(join(tmpdir(), "credits-stop-"));
+  try {
+    const site = join(tmp, "site");
+    mkdirSync(site);
+    for (const f of ["credits-cli.mjs", "credits.mjs", "entry.mjs", "cards.js", "groups.js", "package.json"]) writeFileSync(join(site, f), readFileSync(new URL(f, import.meta.url)));
+    const env = { ...process.env, GH_TOKEN: "none", GITHUB_TOKEN: "none", HTTPS_PROXY: "http://127.0.0.1:9", GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.com",
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${join(tmp, "missing")}.insteadOf`, GIT_CONFIG_VALUE_0: PLUGINS_GIT };
+    for (const a of [["init", "-q", "-b", "main"], ["add", "."], ["commit", "-q", "-m", "gateway: a fix"], ["tag", "v0.1.1"]]) execFileSync("git", a, { cwd: site, env });
+    const out = join(tmp, "contributors.json");
+    writeFileSync(out, "{}");
+    const ran = spawnSync(process.execPath, [join(site, "credits-cli.mjs"), "wall", out], { cwd: site, env, encoding: "utf8" });
+    assert.equal(ran.status, 1, ran.stderr);
+    assert.equal(readFileSync(out, "utf8"), "{}");
+    assert.match(ran.stderr, /magpie-community\/plugins not read \(no clone\); no list is written/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });
 

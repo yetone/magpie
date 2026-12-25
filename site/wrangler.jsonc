@@ -7,7 +7,8 @@
   // @cloudflare/puppeteer (the card's link preview, cards.js) needs it
   "compatibility_flags": ["nodejs_compat"],
   // the contributors page's list, from git history (credits-cli.mjs); a
-  // build that can't read git or GitHub keeps the last list, or none;
+  // build that can't read git or GitHub keeps the last list, or none, and
+  // one that can't read the plugins' repository stops the deploy;
   // then package.json's @cloudflare/puppeteer
   "build": { "command": "npm ci --no-audit --no-fund --silent && node credits-cli.mjs wall" },
   "assets": {
