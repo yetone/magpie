@@ -3,8 +3,11 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"math"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,13 +36,22 @@ func Gateway(target string) string {
 		}
 		return ""
 	}
+	b, err := readAt(target, filepath.Join(target, "package.json"))
+	if err != nil {
+		return ""
+	}
+	return hooksIn(target, b)
+}
+
+// hooksIn is the request-hook entry b names, the package.json of the
+// package at target.
+func hooksIn(target string, b []byte) string {
 	var pkg struct {
 		Magpie struct {
 			Hooks string `json:"hooks"`
 		} `json:"magpie"`
 	}
-	b, err := readAt(target, filepath.Join(target, "package.json"))
-	if err != nil || json.Unmarshal(b, &pkg) != nil || strings.TrimSpace(pkg.Magpie.Hooks) == "" {
+	if json.Unmarshal(b, &pkg) != nil || strings.TrimSpace(pkg.Magpie.Hooks) == "" {
 		return ""
 	}
 	return filepath.Join(target, filepath.FromSlash(strings.TrimSpace(pkg.Magpie.Hooks)))
@@ -213,6 +225,57 @@ type gatewaySeen struct {
 	on     bool
 	budget time.Duration
 	until  int64
+	// packages are the package.json it went by, by plugin: the next look
+	// reads only those that changed since.
+	packages map[string]hookPackage
+}
+
+// hookPackage is what a look takes from a plugin's package.json: its hook
+// entry, and the options it declares when it has one. st is the file as it
+// was before it was read.
+type hookPackage struct {
+	st      fs.FileInfo
+	hooks   string
+	options map[string]any
+}
+
+// packageSettled is how old a package.json's time must be when it is read
+// for any later write to stamp a later one: one written since is read again.
+const packageSettled = 2 * time.Second
+
+// is says st is the package.json p was read from, unchanged. A package
+// npm unpacks may have the time of every other, so on a system that tells
+// it without opening the file, a replaced one is told by its identity too;
+// one this magpie replaced is told by its change number (gatewayAsk).
+func (p hookPackage) is(st fs.FileInfo) bool {
+	return p.st.Size() == st.Size() && p.st.ModTime().Equal(st.ModTime()) &&
+		(runtime.GOOS == "windows" || os.SameFile(p.st, st))
+}
+
+// hookPackageOf is the plugin at target, as kept has it while its
+// package.json is unchanged, or read now. keep says the next look may go by
+// it: a read that failed is no answer to keep, and a file written just now
+// may be written again with the same time.
+func hookPackageOf(target string, kept map[string]hookPackage) (p hookPackage, keep bool) {
+	file := filepath.Join(target, "package.json")
+	st, err := statAt(target, file)
+	if err != nil { // a hook file added by its path, or nothing there
+		p.hooks = Gateway(target)
+		return p, false
+	}
+	if p, ok := kept[target]; ok && p.is(st) {
+		return p, true
+	}
+	now := time.Now()
+	b, err := readAt(target, file)
+	if err != nil {
+		return p, false
+	}
+	p.st, p.hooks = st, hooksIn(target, b)
+	if p.hooks != "" {
+		p.options = optionsIn(b)
+	}
+	return p, now.Sub(st.ModTime()) > packageSettled
 }
 
 // gatewayWay is a look under way: seen is what it found, once done is
@@ -243,13 +306,26 @@ func (w *gatewayWay) look() *gatewaySeen {
 		close(w.done)
 	}()
 	beforeGatewayLook()
+	var last map[string]hookPackage
+	if c := hasGateway.Load(); c != nil && c.gatewayAsk == w.gatewayAsk {
+		last = c.packages
+	}
 	var each []time.Duration
-	for _, e := range Load().Plugins {
-		if t := Target(e.Spec); !e.Off && Gateway(t) != "" {
-			each = append(each, gatewayTimeout(e.Options, OptionsExample(t)))
+	read := map[string]hookPackage{}
+	for _, e := range list().Plugins {
+		if e.Off {
+			continue
+		}
+		t := Target(e.Spec)
+		p, keep := hookPackageOf(t, last)
+		if keep {
+			read[t] = p
+		}
+		if p.hooks != "" {
+			each = append(each, gatewayTimeout(e.Options, p.options))
 		}
 	}
-	c := &gatewaySeen{gatewayAsk: w.gatewayAsk, on: len(each) > 0, budget: gatewayBudget(each)}
+	c := &gatewaySeen{gatewayAsk: w.gatewayAsk, on: len(each) > 0, budget: gatewayBudget(each), packages: read}
 	c.until = time.Now().Add(lookFor).UnixNano()
 	w.seen = c
 	return c
@@ -340,9 +416,12 @@ type GatewayRun struct {
 	// the run.
 	Quiet bool
 
-	h        *host
-	id       string
-	token    string
+	h     *host
+	id    string
+	token string
+	// wait bounds Finish's RPC: the hooks' budget as the request found it,
+	// which is the one the host that began the run goes by.
+	wait     time.Duration
 	mu       sync.Mutex
 	closed   bool
 	finished bool
@@ -382,9 +461,10 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		return nil
 	}
 	var h *host
+	var wait time.Duration
 	err = onHost(func() (*host, error) { return gatewayHost(start) }, func(got *host) error {
-		h = got
-		total, cancel := context.WithTimeout(ctx, gatewayWait())
+		h, wait = got, gatewayWait()
+		total, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
 		return h.call(total, "gatewayRequest", line, &out)
 	})
@@ -396,7 +476,7 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		// run's identity only (#5699): the body is the caller's own bytes, as
 		// with no hook at all, and a request too big for one line of the
 		// host's no longer kills the host every plugin shares
-		return &GatewayRun{Body: body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token}
+		return &GatewayRun{Body: body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
 	}
 	if len(out.Body) == 0 || out.Body[0] != '{' || !json.Valid(out.Body) {
 		return nil
@@ -404,7 +484,7 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 	// the run ends when its owner finishes or closes it, never when the
 	// client goes: Codex hangs up on response.completed, and the reply it
 	// got is still the exchange to observe
-	return &GatewayRun{Body: out.Body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token}
+	return &GatewayRun{Body: out.Body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
 }
 
 // Finish schedules a bounded completion notification without waiting for it.
@@ -421,7 +501,9 @@ func (r *GatewayRun) Finish(ctx context.Context, reply json.RawMessage, success 
 	}
 	r.finished, r.closed = true, true
 	r.mu.Unlock()
-	wait := gatewayWait()
+	// not looked up again: a reply ends seconds after its request began,
+	// and each looked at every plugin once more for this alone
+	wait := r.wait
 	if r.Quiet {
 		// no hook reads the reply: the run is only closed, without the
 		// reply and request compacted into a line the host would parse

@@ -66,6 +66,11 @@ func OptionsExample(target string) map[string]any {
 	if err != nil {
 		return nil
 	}
+	return optionsIn(b)
+}
+
+// optionsIn is the options b suggests, a package's package.json.
+func optionsIn(b []byte) map[string]any {
 	var pkg struct {
 		Magpie struct {
 			Options map[string]any `json:"options"`
