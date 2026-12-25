@@ -182,7 +182,7 @@
     <h1>サブスクリプションとキーの残り枠を見る</h1>
     <p class="lede">Claude の 5 時間枠はあとどれだけ？Codex の週の枠はいつリセット？DeepSeek の残高は足りる？magpie は各ベンダーに問い合わせ、すべてのサブスクリプションとプランの各枠の使用量と再開時刻を、各キーの残高と並べます。<span class="ui">使用量</span> タブで見られ、CLI とローカル API でも読めます。</p>
     <h2 id="cli"><a class="anchor" href="#cli">magpie quota</a></h2>
-    <p><code>magpie quota</code> は、magpie にあるすべてのサブスクリプション、プラン、キーの残りを一覧します。各枠の使用量と再開時刻、各キーの残高を、その場で（または 1 分以内に）ベンダーへ問い合わせます。プロバイダー名を付けるとそれだけを表示します。アプリでは、<span class="ui">設定 › 使用量 › 詳細設定 › 利用枠カードの列数</span> で使用量タブのカードを 1〜4 列に固定できます。自動はウィンドウの幅に合わせます。</p>
+    <p><code>magpie quota</code> は、magpie にあるすべてのサブスクリプション、プラン、キーの残りを一覧します。各枠の使用量と再開時刻、各キーの残高を、その場で（または 1 分以内に）ベンダーへ問い合わせます。プロバイダー名を付けるとそれだけを表示します。アプリでは、<span class="ui">設定 › 利用枠 › 詳細設定 › 利用枠カードの列数</span> で使用量タブのカードを 1〜4 列に固定できます。自動はウィンドウの幅に合わせます。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="q-cli">コピー</button><pre id="q-cli">magpie quota                       # every subscription, plan and key
 magpie quota codex claude --json   # for scripts and agents
 magpie quota refresh claude        # read one card again

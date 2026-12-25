@@ -182,7 +182,7 @@
     <h1>Quota left on every subscription and key</h1>
     <p class="lede">How much of Claude's five hours is left? When does Codex's week reset? Is the DeepSeek balance enough? magpie asks the vendors and puts each window of every subscription and plan, its use and when it starts again, beside each key's balance. It is on the <span class="ui">Usage</span> page, and the CLI and a local API read it too.</p>
     <h2 id="cli"><a class="anchor" href="#cli">magpie quota</a></h2>
-    <p><code>magpie quota</code> lists what is left of every subscription, plan and key magpie has: each window's use and when it starts again, and each key's balance, asked of the vendors now (or less than a minute ago). Name providers to see only those. In the app, <span class="ui">Settings › Usage › Advanced › Allowance card columns</span> keeps 1 to 4 cards side by side on the Usage page; Automatic shows as many as the window has room for.</p>
+    <p><code>magpie quota</code> lists what is left of every subscription, plan and key magpie has: each window's use and when it starts again, and each key's balance, asked of the vendors now (or less than a minute ago). Name providers to see only those. In the app, <span class="ui">Settings › Allowances › Advanced › Allowance card columns</span> keeps 1 to 4 cards side by side on the Usage page; Automatic shows as many as the window has room for.</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="q-cli">Copy</button><pre id="q-cli">magpie quota                       # every subscription, plan and key
 magpie quota codex claude --json   # for scripts and agents
 magpie quota refresh claude        # read one card again
