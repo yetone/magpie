@@ -10943,12 +10943,14 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			s.markUnfit(p.ID, customToolRefused(model), proto)
 			return res.StatusCode, providerError(p, res.Status, b), false
 		}
-		if proto == provider.Responses && !inCompaction(r.Context()) && inputKindWords.Match(b) && hasOtherItem(body) {
+		if proto == provider.Responses && !inCompaction(r.Context()) && (inputKindWords.Match(b) && hasOtherItem(body) || unnamedInput(b) && hasAgentMessage(body) && !isPredictionKind(requestCallKind(r.Header, requestSessionMetadata(r.Header, body)))) {
 			// an input item it has no type for turned away (a local
-			// Qwen server's "Unsupported input item: agent_message",
-			// input_kinds.go): translated on the same API, and so from
+			// Qwen server's "Unsupported input item: agent_message", or
+			// Command Code's refusal of a subagent's input that names no
+			// item, input_kinds.go): translated on the same API, and so from
 			// then on. A compaction's summary ask has its own way on, the
-			// conversation as text (inputKindRefused)
+			// conversation as text (inputKindRefused), and so has a
+			// prediction of the next message (predictionInputRefused)
 			res.Body.Close()
 			s.markUnfit(p.ID, inputKindsRefused(model), proto)
 			return res.StatusCode, providerError(p, res.Status, b), false
