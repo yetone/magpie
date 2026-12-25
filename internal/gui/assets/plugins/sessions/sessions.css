@@ -340,7 +340,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
    stays beside it */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .sm-head > .sm-filter { flex: 1 1 calc(100% - 40px); }
-  body.web .sm-head > .sm-find-opts { order: 1; margin-left: 0; }
+  body.web .sm-head > .sm-find-opts { order: 1; margin-left: 0; padding: 0; }
 }
 
 /* a session's labels, the user's own: on its row, and on the opened one with Add */

@@ -62,7 +62,7 @@ function serve(lang, log) {
   };
 }
 
-const KEYS = ["Search options", "Only what I typed", "Search sessions"];
+const KEYS = ["Options", "Only what I typed", "Search sessions"];
 const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
 const WIDTHS = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : [1100, 560, 420];
 
@@ -96,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await filter.fill("parser");
         await row("ses_02").locator(".sm-hit mark").waitFor();
         assert.deepEqual(log.search.at(-1), { q: "parser", only: "" });
-        assert.equal(await opts.getAttribute("aria-label"), await tr("Search options"));
+        assert.equal(await opts.getAttribute("aria-label"), await tr("Options"));
         assert.equal(await opts.evaluate((b) => b.classList.contains("on")), false);
 
         // the button sits beside the field, inside the head, nothing over it
@@ -113,12 +113,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // its menu ticks Only what I typed, and the search asks again
         await opts.click();
-        const item = page.locator(".proto-menu .pm-item");
+        const item = page.locator('.proto-menu .pm-item[role="menuitemcheckbox"]');
         assert.equal(await item.count(), 1);
         assert.equal(await item.getAttribute("role"), "menuitemcheckbox");
         assert.equal(await item.getAttribute("aria-checked"), "false");
         assert.equal(await item.locator(".pm-name").textContent(), await tr("Only what I typed"));
-        assert.equal(await page.locator(".proto-menu .pm-head").textContent(), await tr("Search sessions"));
+        assert.equal(await page.locator(".proto-menu .pm-head").first().textContent(), await tr("Search sessions"));
         await item.click();
         await row("ses_01").locator(".sm-hit mark").waitFor();
         assert.deepEqual(log.search.at(-1), { q: "parser", only: "typed" });

@@ -1549,7 +1549,8 @@ what the user typed in each turn is searched (choco9527 on Discord: a team's
 sent again with every request, held). The page's search field has a menu
 button beside it whose "Only what I typed" turns it on; the choice is kept in
 `localStorage` (`magpie.sessionsOwnWords`) and the button is marked while it
-is on. In a native file it is the user messages' text parts and the commands
+is on. (The same menu lists the folders as a tree or as a list: gui-shell.md.)
+In a native file it is the user messages' text parts and the commands
 they ran (`<command-name>` as `/name args`), each read as routing reads the
 user's words (`sessions.UserWords`, set to the gateway's `userWords`: system
 reminders, `<environment_context>` and other text the agent puts in are

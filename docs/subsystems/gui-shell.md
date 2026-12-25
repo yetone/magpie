@@ -1845,6 +1845,18 @@ from elsewhere, a relocation, through `openTo`) opens every folder over
 it. A fold toggled from the keyboard keeps the focus. See
 `sessions-folder-tree.test.cjs`.
 
+The reader can have the folders as a flat list instead (`folderFlat`;
+nuzar_0 on X): As a tree or As a list, under Folder in the menu beside the search
+(`.sm-find-opts`), kept in `localStorage` (`magpie.sessionsFolders`,
+`flat`; the tree is the default and keeps nothing). Each folder that holds
+sessions is then a row at the top, newest first, with its own sessions
+alone, so its box, its Delete and their counts leave out the folders under
+it. Of several folders of one name each is named by as much of its path's
+end as tells it from the others (`web/api`, `app/api`), the home folder as
+`~`: the name itself, as a phone's width shows no path beside it. A session
+opened to its details stays in sight when the choice changes. See
+`sessions-folder-flat.test.cjs`.
+
 The list reads in three levels without a card for each (zty012x on X: the
 levels were hard to tell apart). A project's header is a section header:
 a ground a shade toward the text, its name 14px and semibold over a

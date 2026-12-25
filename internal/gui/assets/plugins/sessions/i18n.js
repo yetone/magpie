@@ -130,7 +130,8 @@ magpie.strings({
     "Show the rest": "显示其余部分",
     "Messages only": "仅对话消息",
     "Only what the user and the agent said, without thinking or tool calls": "只含用户和 Agent 说的话，不含思考和工具调用",
-    "Search options": "搜索选项",
+    "As a tree": "按层级",
+    "As a list": "平铺",
     "Only what I typed": "只搜我输入的内容",
   },
   "zh-TW": {
@@ -262,7 +263,8 @@ magpie.strings({
     "Show the rest": "顯示其餘部分",
     "Messages only": "僅對話訊息",
     "Only what the user and the agent said, without thinking or tool calls": "只含使用者和 Agent 說的話，不含思考和工具呼叫",
-    "Search options": "搜尋選項",
+    "As a tree": "依層級",
+    "As a list": "平鋪",
     "Only what I typed": "只搜尋我輸入的內容",
   },
   ja: {
@@ -394,7 +396,8 @@ magpie.strings({
     "Show the rest": "残りを表示",
     "Messages only": "メッセージのみ",
     "Only what the user and the agent said, without thinking or tool calls": "ユーザーとエージェントの発言のみ。思考とツール呼び出しは含めません",
-    "Search options": "検索オプション",
+    "As a tree": "ツリー",
+    "As a list": "リスト",
     "Only what I typed": "自分が入力した内容のみ",
   },
   de: {
@@ -526,7 +529,8 @@ magpie.strings({
     "Show the rest": "Rest anzeigen",
     "Messages only": "Nur Nachrichten",
     "Only what the user and the agent said, without thinking or tool calls": "Nur was Nutzer und Agent gesagt haben, ohne Denken und Tool-Aufrufe",
-    "Search options": "Suchoptionen",
+    "As a tree": "Als Baum",
+    "As a list": "Als Liste",
     "Only what I typed": "Nur was ich eingegeben habe",
   },
   ko: {
@@ -658,7 +662,8 @@ magpie.strings({
     "Show the rest": "나머지 표시",
     "Messages only": "메시지만",
     "Only what the user and the agent said, without thinking or tool calls": "thinking과 툴콜 없이 사용자와 에이전트가 한 말만",
-    "Search options": "검색 옵션",
+    "As a tree": "트리",
+    "As a list": "목록",
     "Only what I typed": "내가 입력한 내용만",
   },
 });
