@@ -244,7 +244,8 @@ var Elsewhere func(req *http.Request) (res *http.Response, ok bool, err error)
 // host alone (uncheckTLS), and one made with a provider's own TLS
 // identity (WithClientCert) through a clone kept for it (clientTLS). A host whose IPv6 is taken but goes nowhere
 // is dialed over IPv4 (v4Fallback), and one on the user's own network
-// is given lanDial to connect (lanDialCap).
+// is given lanDial to connect (lanDialCap). Large bodies going up at once
+// to one host go on connections of their own (lane).
 func Dispatch(base *http.Transport) http.RoundTripper {
 	held(base)
 	lanDialCap(base)
@@ -256,6 +257,8 @@ type dispatch struct {
 	base *http.Transport
 	mu   sync.Mutex
 	own  map[route]*http.Transport
+	// up is the large bodies going up on each of a host's lanes (lane)
+	up map[laneKey][]int
 	// moved is whether the global proxy moved since the dispatch's last
 	// request: a move drops the idle connections, which would carry the
 	// requests after a switch through the old proxy (#4523).
@@ -264,7 +267,7 @@ type dispatch struct {
 
 // route is what a request needs of its transport other than base: a
 // provider's own proxy, HTTP/1.1 only, the host:port whose certificate is
-// not checked, or any of them together.
+// not checked, a connection no other upload is on, or any of them together.
 type route struct {
 	choice    string
 	h1        bool
@@ -272,6 +275,7 @@ type route struct {
 	unchecked string
 	client    string // clientRoute
 	resolve   string // resolveRoute
+	lane      int    // which of the host's connections for uploads (lane)
 }
 
 func (d *dispatch) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -310,6 +314,14 @@ func (d *dispatch) send(req *http.Request) (*http.Response, error) {
 		one := d.oneShot(t, r)
 		res, err := d.sendOn(one, r, req)
 		return dropAfter(one, res, err)
+	}
+	r, sent := d.lane(r, req)
+	if r.lane > 0 {
+		t = d.transport(r)
+	}
+	if sent != nil {
+		defer sent()
+		req = tellSent(req, sent)
 	}
 	return d.sendOn(t, r, req)
 }
@@ -373,9 +385,10 @@ func (d *dispatch) transport(r route) *http.Transport {
 	if t, ok := d.own[r]; ok {
 		return t
 	}
-	if len(d.own) >= 32 { // choices come and go as they are edited
+	if len(d.own) >= 4*laneMost { // choices come and go as they are edited
 		for k, t := range d.own {
 			t.CloseIdleConnections()
+			calmed.Delete(t)
 			delete(d.own, k)
 		}
 	}

@@ -237,6 +237,25 @@ leave (#10548). The watch covers that chunk until the transport reports
 a successful write or closes the body. Waiting for response headers then
 uses the separate header timeout (TestStallFinalChunk, TestStallAfterWrite).
 
+Large uploads to one HTTPS host don't share an HTTP/2 connection
+([`lanes.go`](../../internal/netproxy/lanes.go)). A connection's flow-control
+window is shared by every request on it, and the transport puts a request on
+the first connection that takes one more, so dozens of long conversations
+at once went up over a single window: cxzlw on Discord had 38s of sending
+in a 40s first word at OpenRouter (medians), over a third of the tries
+ending in 504, and the same request on a connection of its own done in
+8.5s. A body of
+64KB or more (`laneBody`), or of unknown length, goes on a lane no other
+large one is going up on: lane 0 is the route's transport as before, each
+further one a clone of it with its own connections, at most 64 a route and
+host (`laneMost`), past which the least taken is shared. The lane is free
+again once the body is written (`WroteRequest`), or the try is over, so
+uploads one after another reuse the connection, and replies being read hold
+no lane. A small body goes where nothing large is going up. HTTP/1.1 and
+plain HTTP have no lanes: a request there has its connection to itself
+(`TestUploadsDontShareAConnection`, `TestUploadsInTurnReuseTheConnection`,
+`TestUploadsShareLanesPastTheMost`, `TestLaneOfARequestThatFails`).
+
 OpenAI Images API requests use a dedicated HTTP/2 transport
 (`drawsApart` in [`upstream_transport.go`](../../internal/gateway/upstream_transport.go)).
 It sends repeat health pings every 25 seconds while the connection is silent.
