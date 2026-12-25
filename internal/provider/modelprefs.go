@@ -238,8 +238,8 @@ var Levels = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"
 // SetModelEfforts keeps only these of a provider's model's reasoning
 // levels in the lists magpie hands out; none, or all it has, offers them
 // all again. They must be levels the model has — or, for a model whose
-// levels aren't known, any of Levels, which it is given; none takes them
-// away.
+// levels aren't known, any of Levels, which it is given, and Persistent
+// where p can say it (HandLevels); none takes them away.
 func SetModelEfforts(ref string, efforts []string) error {
 	_, err := ChangeModelEfforts(ref, efforts)
 	return err
@@ -303,8 +303,8 @@ func keptEfforts(p *Provider, model string, efforts []string) ([]string, error) 
 		if e == "" {
 			continue
 		}
-		if len(all) == 0 && !slices.Contains(Levels, e) {
-			return nil, fmt.Errorf("%q is not a reasoning level (they are %s)", e, strings.Join(Levels, ", "))
+		if len(all) == 0 && !slices.Contains(p.HandLevels(model), e) {
+			return nil, p.notHandLevel(model, e)
 		}
 		if len(all) > 0 && !slices.Contains(all, e) {
 			return nil, fmt.Errorf("%s/%s has no reasoning level %q (it has %s)", p.ID, model, e, strings.Join(all, ", "))
@@ -388,7 +388,7 @@ func effortsKept(all, kept []string) []string {
 		return all
 	}
 	if len(all) == 0 {
-		return slices.DeleteFunc(slices.Clone(Levels), func(e string) bool { return !slices.Contains(kept, e) })
+		return slices.DeleteFunc(slices.Clone(anyLevels), func(e string) bool { return !slices.Contains(kept, e) })
 	}
 	out := slices.DeleteFunc(slices.Clone(all), func(e string) bool { return !slices.Contains(kept, e) })
 	if len(out) == 0 {
@@ -693,7 +693,25 @@ func SetModelPrefs(pid string, prefs map[string]ModelPref) error {
 	err := func() error {
 		for _, model := range slices.Sorted(maps.Keys(prefs)) {
 			m, ref := prefs[model], pid+"/"+model
-			// the levels it takes first: those it keeps are of them
+			// the API it is asked on first, which says whether it can be
+			// given Persistent (CanSayPersistent)
+			if m.API != nil {
+				if err := set(setModelAPI(ref, *m.API)); err != nil {
+					return err
+				}
+			}
+			// a tick of Persistent beside an API with no word for it goes
+			// without saying, as a level kept from before does: the page
+			// greys it once that API is picked
+			for _, l := range []**[]string{&m.Override, &m.Efforts} {
+				if *l == nil || !slices.Contains(**l, PersistentEffort) {
+					continue
+				}
+				if p, id, err := splitRef(ref); err == nil {
+					*l = new(p.Sayable(id, **l))
+				}
+			}
+			// then the levels it takes: those it keeps are of them
 			if m.Override != nil {
 				if err := set(setModelEffortOverride(ref, *m.Override)); err != nil {
 					return err
@@ -725,11 +743,6 @@ func SetModelPrefs(pid string, prefs map[string]ModelPref) error {
 					images = nil
 				}
 				if err := set(setModelImage(ref, images)); err != nil {
-					return err
-				}
-			}
-			if m.API != nil {
-				if err := set(setModelAPI(ref, *m.API)); err != nil {
 					return err
 				}
 			}

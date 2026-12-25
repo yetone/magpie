@@ -38,6 +38,10 @@ import (
 // The providers page: the vendors the user added, the presets they can add
 // with one key, the gateway that fronts them, and who is routed where.
 
+// givenPersistent are the levels a model whose own aren't known can be
+// given where Persistent is one of them (provider.HandLevels).
+var givenPersistent = append(slices.Clone(provider.Levels), provider.PersistentEffort)
+
 type modelJSON struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`              // the user's name for it, if they gave one
@@ -549,7 +553,10 @@ type providerJSON struct {
 	// Speaks: the APIs a provider of keys has a URL for, which a model's
 	// own API set in the editor is checked against (NoAPI); none for a
 	// sign-in, whose models are never left out for it
-	Speaks   []string `json:"speaks,omitempty"`
+	Speaks []string `json:"speaks,omitempty"`
+	// Persists: its models may be given Codex's Persistent by hand
+	// (provider.SetsPersistent), on Responses
+	Persists bool     `json:"persists,omitempty"`
 	Fallback []string `json:"fallback"` // where requests go when this one can't take them
 	Routing  string   `json:"routing"`  // how requests spread over its keys or accounts
 	Affinity string   `json:"affinity"` // how long a conversation stays with who answered it
@@ -1617,6 +1624,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			}
 		}
 	}
+	out.Persists = p.SetsPersistent()
 	if out.Chosen == nil {
 		out.Chosen = []string{}
 	}
@@ -1870,6 +1878,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	for i, id := range onKeys {
 		keyAt[id] = i
 	}
+	hasResponses := slices.Contains(out.Speaks, string(provider.Responses))
 	// each model's load over the accounts, the accounts read once
 	loadSpan := p.ModelLoadSpans(time.Now())
 	if loadSpan == nil {
@@ -1908,7 +1917,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		output, listedOutput := p.ReplyLimitsIn(m, set)
 		j := modelJSON{ID: m.ID, Name: m.Name, Efforts: p.ListedEfforts(m), On: on, Context: window, Output: provider.OutputWithin(window, output), Listed: listedWindow, ListedOutput: provider.OutputWithin(listedWindow, listedOutput), Max: m.MaxContext, Free: m.Free, Rate: m.Rate, RateWas: m.RateWas, Tag: m.Tag, Images: images, ImageSet: imageSet, Own: own, Best: newest[m.ID], Inputs: mediaInputs(provider.InputsOf(m))}
 		j.Maker, j.Released = modelMaker(m.ID, m.Name), cmp.Or(m.Released, catalog.ReleasedOf(m.ID))
-		if levels := held.ModelEffortOverrides[ref]; len(levels) > 0 {
+		if levels := p.Sayable(m.ID, held.ModelEffortOverrides[ref]); len(levels) > 0 {
 			j.ListedEfforts, j.Efforts, j.Override = j.Efforts, slices.Clone(levels), true
 		}
 		j.FastOffered, j.Offers = held.ModelFastOffered[ref], offers
@@ -2040,8 +2049,15 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		}
 		if len(j.Efforts) == 0 {
 			j.Efforts, j.Given = provider.Levels, true
+			// Persistent beside them where the provider has a Responses URL
+			// to say it on, or the model is one that has it: the page greys
+			// it while the model is asked on another API
+			if out.Persists && (hasResponses || provider.OffersPersistent(m.ID)) {
+				j.Efforts = givenPersistent
+			}
 		}
 		if k, ok := kept[m.ID]; ok {
+			k = p.Sayable(m.ID, k)
 			j.Kept = slices.DeleteFunc(slices.Clone(j.Efforts), func(e string) bool { return !slices.Contains(k, e) })
 		}
 		if provider.Reasonless(p.ID, m.ID) {

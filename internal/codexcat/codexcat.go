@@ -875,7 +875,13 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 func Levels(m catalog.Model) []string {
 	levels := m.Efforts
 	if ultraHere(m) {
-		levels = append(slices.Clone(levels), "ultra")
+		// before Persistent, given to it by hand (provider.HandLevels),
+		// which goes last
+		at := slices.Index(levels, "persistent")
+		if at < 0 {
+			at = len(levels)
+		}
+		levels = slices.Insert(slices.Clone(levels), at, "ultra")
 	}
 	if persistentHere(m) {
 		levels = append(slices.Clone(levels), "persistent")

@@ -346,7 +346,7 @@ func modelEfforts(args []string) error {
 			return nil
 		}
 		if len(all) == 0 {
-			fmt.Println(muted.Render(id+" has no reasoning levels known"), faint.Render("· give it some of "+strings.Join(provider.Levels, ", ")))
+			fmt.Println(muted.Render(id+" has no reasoning levels known"), faint.Render("· give it some of "+strings.Join(p.HandLevels(model), ", ")))
 			return nil
 		}
 		if given {

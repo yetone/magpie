@@ -1,12 +1,16 @@
 package gateway
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -231,6 +235,160 @@ func TestPersistentOnOtherVendorsModels(t *testing.T) {
 		u, sent := up.last(t)
 		if got := gjson.GetBytes(sent, c.field).String(); !strings.HasSuffix(u, c.at) || got != c.want || strings.Contains(string(sent), `"disabled"`) {
 			t.Errorf("%s: %s sent %s %q, want %q at %s: %s", c.name, u, c.field, got, c.want, c.at, sent)
+		}
+	}
+}
+
+// MiPoNianYou on X: a custom provider's Astra under the relay's own name
+// was sent max for Codex's Persistent. Given it by hand (Model settings,
+// --reasoning-override), it is sent as Codex sends it on Responses; asked
+// on Chat after, which has no word for it, its strongest level goes, and a
+// model nobody gave it goes as before. A vendor that turns it away is
+// asked again at the strongest level it names, and from then on.
+func TestPersistentGivenByHandIsSent(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	levels := []string{"low", "medium", "high", "xhigh", "max"}
+	var mu sync.Mutex
+	var refused []string
+	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		e := gjson.GetBytes(b, "reasoning.effort").String()
+		mu.Lock()
+		refused = append(refused, e)
+		mu.Unlock()
+		if e == "disabled" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":{"message":"Invalid value: 'disabled'. Supported values are: 'low', 'medium', 'high', and 'xhigh'.","type":"invalid_request_error","param":"reasoning.effort","code":"invalid_value"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, sse(`event: response.completed`+"\n"+`data: {"type":"response.completed","response":{"id":"r1","model":"m","status":"completed","output":[],"usage":{"input_tokens":2,"output_tokens":1}}}`))
+	}))
+	defer vendor.Close()
+	for _, p := range []provider.Provider{
+		{ID: "relay", Name: "Relay", Key: "k", Chat: "https://relay.test/v1", Responses: "https://relay.test/v1", Models: []string{"house-day", "house-other"}},
+		{ID: "strict", Name: "Strict", Key: "k", Responses: vendor.URL + "/v1", Models: []string{"house-day"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+		var ms []catalog.Model
+		for _, m := range p.Models {
+			ms = append(ms, catalog.Model{ID: m, Efforts: levels})
+		}
+		if err := catalog.SaveLive(p.ID, p.Base(p.Speaks()[0]), ms); err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.SetModelPrefs(p.ID, map[string]provider.ModelPref{"house-day": {Override: new(append(slices.Clone(levels), "persistent"))}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	up := &programsUpstream{}
+	s := New()
+	s.client = &http.Client{Transport: up}
+	ask := func(s *Server, model string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"`+model+`","input":"Keep going.","stream":true,"reasoning":{"effort":"disabled"}}`))
+		req.Header.Set("User-Agent", "codex_cli_rs/0.177.3 (Mac OS 26.2.0; arm64)")
+		req.Header.Set("Originator", "codex_cli_rs")
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body)
+		}
+	}
+	for _, c := range []struct{ model, api, path, field, want string }{
+		{"relay/house-day", "", "/responses", "reasoning.effort", "disabled"},
+		{"relay/house-other", "", "/responses", "reasoning.effort", "max"},
+		{"relay/house-day", "chat", "/chat/completions", "reasoning_effort", "max"},
+		{"relay/house-day", "responses", "/responses", "reasoning.effort", "disabled"},
+	} {
+		if err := provider.SetModelAPI(c.model, c.api); err != nil {
+			t.Fatal(err)
+		}
+		ask(s, c.model)
+		u, sent := up.last(t)
+		if got := gjson.GetBytes(sent, c.field).String(); !strings.HasSuffix(u, c.path) || got != c.want {
+			t.Errorf("%s on %q: %s sent %q, want %q at %s", c.model, c.api, u, got, c.want, c.path)
+		}
+	}
+	real := New()
+	ask(real, "strict/house-day")
+	ask(real, "strict/house-day")
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(refused, []string{"disabled", "xhigh", "xhigh"}) {
+		t.Errorf("a vendor that refuses it was asked %v", refused)
+	}
+}
+
+// A model given Persistent by hand, its API on Auto at a provider with
+// Chat and Responses addresses both, asked by a Chat client: it goes out
+// on Chat, which has no word for Persistent, so neither of the words is
+// ever sent, however the level got there (the model itself, a group, a
+// name on the calling key), only the model's strongest level, or the
+// strongest the group's named levels leave.
+func TestPersistentGivenByHandNeverGoesOutOnChat(t *testing.T) {
+	fresh(t)
+	levels := []string{"low", "medium", "high", "xhigh", "max"}
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "https://relay.test/v1",
+		Responses: "https://relay.test/v1", Models: []string{"house-day", "house-only"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("relay", p.Base(p.Speaks()[0]), []catalog.Model{{ID: "house-day", Efforts: levels}, {ID: "house-only", Efforts: levels}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelPrefs("relay", map[string]provider.ModelPref{
+		"house-day":  {Override: new(append(slices.Clone(levels), "persistent"))},
+		"house-only": {Override: new([]string{"persistent"})}, // no other ticked
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = provider.Find("relay"); err != nil || !p.HasPersistent("house-day") || !p.HasPersistent("house-only") {
+		t.Fatalf("not given: %v, %v", p.Efforts("house-day"), err)
+	}
+	for _, g := range []provider.Group{
+		{Name: "Day", Members: []string{"relay/house-day"}, Routing: provider.Ordered},
+		{Name: "Day Named", Members: []string{"relay/house-day"}, Routing: provider.Ordered, Levels: []string{"low", "high"}},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, secrets := newCaller(t, "Named")
+	if _, err := access.Update("aliases-key", access.Change{Key: keys[0].ID, Aliases: map[string]string{"my-day": "relay/house-day", "my-group": "group/day"}}); err != nil {
+		t.Fatal(err)
+	}
+	up := &programsUpstream{}
+	s := New()
+	s.client = &http.Client{Transport: up}
+	h := s.Handler()
+	for _, c := range []struct{ model, want string }{
+		{"relay/house-day", "max"},
+		{"relay/house-only", "max"},
+		{"group/day", "max"},
+		{"group/day-named", "high"},
+		{"my-day", "max"},
+		{"my-group", "max"},
+	} {
+		// as Chat says a level, and as OpenRouter does
+		for _, effort := range []string{`"reasoning_effort":"persistent"`, `"reasoning":{"effort":"persistent"}`} {
+			w := keyDo(h, secrets[0], "POST", "/v1/chat/completions", `{"model":"`+c.model+`","messages":[{"role":"user","content":"Keep going."}],"stream":true,`+effort+`}`)
+			if w.Code != 200 {
+				t.Errorf("%s %s: %d %s", c.model, effort, w.Code, w.Body)
+				continue
+			}
+			u, sent := up.last(t)
+			if got := bodyEffort(provider.Chat, sent); !strings.HasSuffix(u, "relay.test/v1/chat/completions") || got != c.want ||
+				strings.Contains(string(sent), `"persistent"`) || strings.Contains(string(sent), `"disabled"`) {
+				t.Errorf("%s %s: %s sent %q, want %q on Chat: %s", c.model, effort, u, got, c.want, sent)
+			}
 		}
 	}
 }

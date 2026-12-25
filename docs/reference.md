@@ -2394,9 +2394,18 @@ existing reasoning selection still narrows the levels offered. `none` is a
 level that explicitly asks for thinking off. The override survives catalog
 refreshes and restarts. Clear it with `--reasoning-override auto`.
 
+Codex's Persistent can be one of the levels, on a provider you added by its
+key that asks the model on the Responses API, whatever the model is called:
+`--reasoning-override low-persistent`. Codex offers it on that model and it is
+sent as Codex sends it, not lowered to `max`; other agents aren't offered it.
+On a model asked on another API it is refused, and one given before the API
+was changed is left out until it is Responses again. If the vendor turns it
+away, the request goes again at the strongest level the vendor names.
+
 In the app the same override is in a model's settings, under "Not in its
 list": the levels ticked replace the list's, and none ticked is the list's
-again. Beside it, "Serves Fast" (`modelFastOffered`) says a model on a
+again. Persistent is among them where the provider has a Responses URL, greyed
+while the model is asked on another API. Beside it, "Serves Fast" (`modelFastOffered`) says a model on a
 provider you added by its address serves Codex's Fast though its list
 offers no service tier: Codex is offered Fast on it and the `priority` an
 agent asks for is sent. It never makes Fast the default. If the upstream

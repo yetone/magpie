@@ -555,6 +555,8 @@ How they get there depends on how Codex is signed in:
 
 **In the ChatGPT app,** magpie’s models are listed in Codex: switch to it with the menu in the sidebar. Chat and Work may list only ChatGPT’s own models, and magpie can’t add to that list.
 
+**Persistent on a provider’s model.** Codex’s day-long mode shows on a model of a custom provider or a relay once you tick it: open the provider, then Model settings, and tick Persistent among the model’s levels or under Not in its list. It works where the model is asked on the Responses API.
+
 ## What changes in config.toml
 
 magpie changes only the keys it needs in `~/.codex/config.toml`. Comments, ordering and your other settings stay.

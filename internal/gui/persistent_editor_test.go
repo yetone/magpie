@@ -86,3 +86,81 @@ func TestProviderEditorOffersPersistentOnResponses(t *testing.T) {
 		t.Errorf("unticked, the agents' levels still: %v", e)
 	}
 }
+
+// MiPoNianYou on X: a custom provider's Astra had no Persistent and there
+// was nowhere to give it one. The page is told a key's provider may be
+// given it (persists), a model whose levels aren't known offers it beside
+// them where the provider has a Responses URL, and one the user set shows
+// with the rest, until the model is asked on Chat, which can't say it.
+func TestProviderEditorGivesPersistentByHand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	levels := []string{"low", "medium", "high", "xhigh", "max"}
+	given := append(slices.Clone(levels), "persistent")
+	for _, p := range []provider.Provider{
+		{ID: "relay", Name: "Relay", Key: "k", Responses: "https://relay.invalid/v1", Chat: "https://relay.invalid/v1", Models: []string{"house-day", "house-plain"}},
+		{ID: "chatrelay", Name: "Chat relay", Key: "k", Chat: "https://chat.invalid/v1", Models: []string{"house-plain"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive(p.ID, p.Base(p.Speaks()[0]), []catalog.Model{{ID: "house-day", Efforts: levels}, {ID: "house-plain"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	editor := func() (map[string]modelJSON, map[string]bool) {
+		t.Helper()
+		mux := http.NewServeMux()
+		providerRoutes(mux, nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/providers", nil))
+		var state providersJSON
+		if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil {
+			t.Fatal(err)
+		}
+		out, persists := map[string]modelJSON{}, map[string]bool{}
+		for _, p := range state.Providers {
+			persists[p.ID] = p.Persists
+			for _, m := range p.Models {
+				out[p.ID+"/"+m.ID] = m
+			}
+		}
+		return out, persists
+	}
+	got, persists := editor()
+	if !persists["relay"] || !persists["chatrelay"] {
+		t.Errorf("persists: %v", persists)
+	}
+	if m := got["relay/house-day"]; !slices.Equal(m.Efforts, levels) || m.Override {
+		t.Errorf("with nobody's word: %v, override %v", m.Efforts, m.Override)
+	}
+	if m := got["relay/house-plain"]; !m.Given || !slices.Contains(m.Efforts, "persistent") || len(m.Kept) != 0 {
+		t.Errorf("a model whose levels aren't known: %v, given %v, kept %v", m.Efforts, m.Given, m.Kept)
+	}
+	if m := got["chatrelay/house-plain"]; !m.Given || slices.Contains(m.Efforts, "persistent") {
+		t.Errorf("one at a provider with a Chat URL alone: %v, given %v", m.Efforts, m.Given)
+	}
+	if err := provider.SetModelPrefs("relay", map[string]provider.ModelPref{"house-day": {Override: &given}, "house-plain": {Efforts: &[]string{"high", "persistent"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		api       string
+		day, kept []string
+	}{{"", given, []string{"high", "persistent"}}, {"chat", levels, []string{"high"}}} {
+		for _, m := range []string{"house-day", "house-plain"} {
+			if err := provider.SetModelAPI("relay/"+m, c.api); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, _ = editor()
+		if m := got["relay/house-day"]; !slices.Equal(m.Efforts, c.day) || !m.Override || !slices.Equal(m.ListedEfforts, levels) {
+			t.Errorf("asked on %q: %v over the list's %v, override %v", c.api, m.Efforts, m.ListedEfforts, m.Override)
+		}
+		if m := got["relay/house-plain"]; !slices.Equal(m.Kept, c.kept) {
+			t.Errorf("asked on %q: %v kept, want %v", c.api, m.Kept, c.kept)
+		}
+	}
+}

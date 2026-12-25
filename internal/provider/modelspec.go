@@ -62,13 +62,13 @@ func ParseVision(v string) (*bool, error) {
 // ParseLevels is a typed reasoning answer for p's model: the levels to keep
 // in their order, and off for no reasoning ask. "auto" is no levels and not
 // off. Levels are the model's own when its list gives them, else any of
-// Levels; a range runs from one to the other in that order, both
-// included.
+// Levels, and Persistent where p can say it (HandLevels); a range runs from
+// one to the other in that order, both included.
 func (p Provider) ParseLevels(model, v string) (levels []string, off bool, err error) {
-	return parseLevels(p.Known(model), p.ID+"/"+model, v)
+	return p.parseLevels(p.Known(model), model, v)
 }
 
-func parseLevels(known []string, ref, v string) (levels []string, off bool, err error) {
+func (p Provider) parseLevels(known []string, model, v string) (levels []string, off bool, err error) {
 	v = strings.ToLower(strings.TrimSpace(v))
 	switch v {
 	case "off", "no", "false":
@@ -80,13 +80,13 @@ func parseLevels(known []string, ref, v string) (levels []string, off bool, err 
 	}
 	order := known
 	if len(order) == 0 {
-		order = Levels
+		order = p.HandLevels(model)
 	}
 	notLevel := func(l string) error {
 		if len(known) > 0 {
-			return fmt.Errorf("%s has no reasoning level %q (it has %s)", ref, l, strings.Join(order, ", "))
+			return fmt.Errorf("%s/%s has no reasoning level %q (it has %s)", p.ID, model, l, strings.Join(order, ", "))
 		}
-		return fmt.Errorf("%q is not a reasoning level (they are %s)", l, strings.Join(order, ", "))
+		return p.notHandLevel(model, l)
 	}
 	for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '/' }) {
 		from, to, isRange := strings.Cut(strings.ReplaceAll(part, "–", "-"), "-")
@@ -196,7 +196,7 @@ func setModelSpec(ref string, c SpecChange, did *bool) error {
 		}
 	}
 	if c.ReasoningOverride != nil {
-		levels, off, err = parseLevels(nil, key, *c.ReasoningOverride)
+		levels, off, err = p.parseLevels(nil, model, *c.ReasoningOverride)
 		if err != nil {
 			return err
 		}
@@ -269,7 +269,8 @@ func isAuto(v string) bool {
 
 // setModelEffortOverride gives a provider's model, spelt "provider/model",
 // the reasoning levels it takes in place of its vendor's list's (#8107),
-// each one of Levels; none takes the override away.
+// each one of Levels, or Persistent where p can say it (HandLevels); none
+// takes the override away.
 func setModelEffortOverride(ref string, levels []string) (bool, error) {
 	p, model, err := splitRef(ref)
 	if err != nil {
@@ -278,8 +279,8 @@ func setModelEffortOverride(ref string, levels []string) (bool, error) {
 	key := p.ID + "/" + model
 	for i, l := range levels {
 		levels[i] = strings.ToLower(strings.TrimSpace(l))
-		if !slices.Contains(Levels, levels[i]) {
-			return false, fmt.Errorf("%q is not a reasoning level (they are %s)", l, strings.Join(Levels, ", "))
+		if !slices.Contains(p.HandLevels(model), levels[i]) {
+			return false, p.notHandLevel(model, l)
 		}
 	}
 	if len(levels) > 0 && !p.serves(model) {

@@ -12150,7 +12150,7 @@ function renderModels(p) {
         if (m.api && !items.some(([k]) => k === m.api)) items.push([m.api, (PROTOS.find(([k]) => k === m.api) || [])[1] || m.api]);
         apiSeg = segs(items, apiNow(), (v) => {
           if (v === (m.api || "")) delete pref().api; else pref().api = v;
-          drawReset();
+          limitsAgain();
         });
         apiSeg.classList.add("mapi");
         apiSeg.title = t("The API {id} is asked on. Auto: as the vendor's list says, else each URL the provider has; pick one when the vendor serves it on that one only", { id: m.id });
@@ -12268,7 +12268,7 @@ function renderModels(p) {
         hrows[id] = [];
         if (p.takesModelHeaders) drawHeaders();
         for (const x of limits) if (x.own()) { x.i.value = ""; x.i.onchange(); }
-        drawReset();
+        limitsAgain();
       };
       const drawReset = () => {
         const x = prefs[id];
@@ -12281,7 +12281,7 @@ function renderModels(p) {
         reset.hidden = !custom;
       };
       row.append(unsaved, reset);
-      drawReset();
+      limitsAgain();
       names.append(row);
     }
     sheetFind(names, head, ids);
