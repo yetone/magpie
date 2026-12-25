@@ -185,3 +185,41 @@ func TestPiManagedVersion(t *testing.T) {
 		}
 	}
 }
+
+// The other agents whose install script puts the command in a folder of its
+// own, which a magpie started before the install, or by a service, has on
+// no PATH: each is found there, for its own command only, after one the
+// user put elsewhere.
+func TestInstallersOwnFolders(t *testing.T) {
+	home, _ := piHome(t)
+	exe := ""
+	if runtime.GOOS == "windows" {
+		exe = ".exe"
+	}
+	for name, dir := range map[string]string{"opencode": ".opencode", "mimo": ".mimocode", "kimi": ".kimi-code", "ante": ".ante"} {
+		at := filepath.Join(home, dir, "bin", name+exe)
+		if got := FindTool(name); got != "" {
+			t.Fatalf("%s before it is installed: %q", name, got)
+		}
+		testenv.Program(t, at, "#!/bin/sh\n")
+		other := filepath.Join(filepath.Dir(at), "other-"+name+exe)
+		testenv.Program(t, other, "#!/bin/sh\n")
+		Forget()
+		if got := FindTool(name); got != at {
+			t.Errorf("FindTool(%s) = %q, want its installer's %q", name, got, at)
+		}
+		if got := FindTool("other-" + name); got != "" {
+			t.Errorf("another command was looked for in %s's folder: %q", name, got)
+		}
+		UserPath()
+		if slices.Contains(filepath.SplitList(os.Getenv("PATH")), filepath.Dir(at)) {
+			t.Errorf("%s's folder was put on magpie's PATH", name)
+		}
+		mine := filepath.Join(home, ".bun", "bin", name+exe)
+		testenv.Program(t, mine, "#!/bin/sh\n")
+		Forget()
+		if got := FindTool(name); got != mine {
+			t.Errorf("FindTool(%s) = %q, want the user's own %q", name, got, mine)
+		}
+	}
+}

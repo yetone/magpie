@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,7 +179,7 @@ func lookStamp() (string, bool) {
 	b.WriteByte(0)
 	b.WriteString(os.Getenv("PATHEXT"))
 	dirs := filepath.SplitList(os.Getenv("PATH"))
-	dirs = append(dirs, findDirsFor("pi")...)
+	dirs = append(append(dirs, findDirs()...), ownDirs("")...)
 	hung := hungDirs(dirs)
 	for _, d := range dirs {
 		if d == "" {
@@ -211,15 +212,41 @@ func findDirs() []string {
 	return dirs
 }
 
-// findDirsFor are findDirs for the tool name: for pi, Pi's own bin folder
-// after them (piBin).
-func findDirsFor(name string) []string {
-	dirs := findDirs()
-	if name == "pi" {
-		home, _ := os.UserHomeDir()
+// findDirsFor are findDirs for the tool name, and after them the folder its
+// own installer puts it in (ownDirs).
+func findDirsFor(name string) []string { return append(findDirs(), ownDirs(name)...) }
+
+// ownBins are the folders under the home that an agent's own install script
+// puts its command in, and no other (read on 2026-12-25: opencode.ai/install,
+// mimo.xiaomi.com/install, code.kimi.com/kimi-code/install.sh and
+// ante.run/install.sh). The script adds the folder to PATH in ~/.bashrc,
+// ~/.zshrc or the like, for the terminals opened later: a magpie started
+// before that, or whose shell doesn't say its PATH, hasn't it. An agent
+// whose script puts or links its command in ~/.local/bin isn't here.
+var ownBins = map[string]string{
+	"opencode": ".opencode/bin",
+	"mimo":     ".mimocode/bin",
+	"kimi":     ".kimi-code/bin",
+	"ante":     ".ante/bin",
+}
+
+// ownDirs are the folders only the tool name is looked for in, and never put
+// on a PATH: ownBins' and Pi's own (piBin). For "" those of every such tool.
+func ownDirs(name string) []string {
+	home, _ := os.UserHomeDir()
+	var dirs []string
+	if home != "" {
+		for tool, d := range ownBins {
+			if name == tool || name == "" {
+				dirs = append(dirs, filepath.Join(home, d))
+			}
+		}
+	}
+	if name == "pi" || name == "" {
 		if d := piBin(home); d != "" {
 			dirs = append(dirs, d)
 		}
 	}
+	slices.Sort(dirs) // a map's order isn't one: lookStamp names them
 	return dirs
 }

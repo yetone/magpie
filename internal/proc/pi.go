@@ -24,7 +24,7 @@ import (
 // piBin is Pi's bin folder under home, where its install script puts pi;
 // "" when PI_CODING_AGENT_DIR is relative, which is Pi's working folder's.
 // The folder also holds the fd and rg Pi downloads for itself, so it is
-// only looked in for pi (findDirsFor) and never put on a PATH.
+// only looked in for pi (ownDirs) and never put on a PATH.
 func piBin(home string) string {
 	d := appdir.Getenv("PI_CODING_AGENT_DIR")
 	switch {

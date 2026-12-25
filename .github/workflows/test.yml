@@ -247,9 +247,10 @@ jobs:
 
       # Pi's install.ps1 puts pi.cmd in Pi's own folder, laid out in temporary
       # homes: it is found there, and updated by pi update only (huoxin on X).
+      # OpenCode's, MiMo Code's, Kimi Code's and Ante's are found in theirs.
       - name: Windows Pi
         if: runner.os == 'Windows'
-        run: go test -v -count=1 ./internal/proc ./internal/agent -run '^TestPi(Installers(Found|Folder|Update|Models)|OffPath|Managed)'
+        run: go test -v -count=1 ./internal/proc ./internal/agent -run '^Test(Pi(Installers(Found|Folder|Update|Models)|OffPath|Managed)|InstallersOwnFolders)'
 
       # The Installed apps entry is written in HKCU under test-only keys,
       # and the shortcut in a temporary folder. Run them on Windows: the

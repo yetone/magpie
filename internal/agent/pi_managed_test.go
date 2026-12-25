@@ -113,6 +113,63 @@ func TestWSLProbeFindsPiInstallers(t *testing.T) {
 	}
 }
 
+// The agents whose install script puts the command in a folder of its own,
+// on PATH from ~/.bashrc alone, are found in a WSL distro too: OpenCode with
+// its version, which its config goes by, and each after one the user put
+// elsewhere.
+func TestWSLProbeFindsInstallersOwnFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the probe runs in a Linux distro")
+	}
+	for _, sh := range []string{"/bin/sh", "/bin/dash"} {
+		if _, err := os.Stat(sh); err != nil {
+			continue
+		}
+		t.Run(filepath.Base(sh), func(t *testing.T) {
+			home, _ := filepath.EvalSymlinks(t.TempDir())
+			probe := func() *distro {
+				t.Helper()
+				cmd := exec.Command(sh, "-c", wslProbeScript())
+				cmd.Env = []string{"HOME=" + home, "PATH=" + probeTimeout(t) + ":/usr/bin:/bin"}
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+				d := parseProbe("U", string(out))
+				if d == nil {
+					t.Fatalf("not read:\n%s", out)
+				}
+				return d
+			}
+			kinds := map[string]string{"opencode": ".opencode", "mimo": ".mimocode", "kimi": ".kimi-code"}
+			at := map[string]string{}
+			for name, dir := range kinds {
+				at[name] = filepath.Join(home, dir, "bin", name)
+				testenv.Program(t, at[name], "#!/bin/sh\necho 2.4.4\n")
+			}
+			d := probe()
+			for name := range kinds {
+				if d.Paths[name] != at[name] || !d.Has["bin:"+name] {
+					t.Errorf("%s found at %q, want its installer's %q", name, d.Paths[name], at[name])
+				}
+			}
+			if d.Versions["opencode"] != "2.4.4" {
+				t.Errorf("OpenCode's version read as %q, want 2.4.4", d.Versions["opencode"])
+			}
+			for name := range kinds {
+				at[name] = filepath.Join(home, ".bun", "bin", name)
+				testenv.Program(t, at[name], "#!/bin/sh\necho 1.18.32\n")
+			}
+			d = probe()
+			for name := range kinds {
+				if d.Paths[name] != at[name] {
+					t.Errorf("%s found at %q, want the user's own %q", name, d.Paths[name], at[name])
+				}
+			}
+		})
+	}
+}
+
 // piReleased serves v as the newest Pi of pi.dev, and has npm's registry
 // say another, which an update of Pi's install script's Pi isn't to.
 func piReleased(t *testing.T, v string) {

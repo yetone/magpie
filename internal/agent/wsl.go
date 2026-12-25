@@ -2213,7 +2213,7 @@ const wslFinder = `nv="${NVM_DIR:-$HOME/.nvm}"; nd=; [ -s "$nv/nvm.sh" ] && comm
 	`for v in $nd $(ls "$nv/versions/node" 2>/dev/null | sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do d="$nv/versions/node/$v/bin"; [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; ` +
 	`if [ -n "$fr" ]; then for d in "$fr/aliases/default/bin" $(vs "$fr/node-versions" | sed "s|.*|$fr/node-versions/&/installation/bin|"); do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; fi; ` +
 	`for d in $(vs "$HOME/.local/share/mise/installs/node" | sed "s|.*|$HOME/.local/share/mise/installs/node/&/bin|"); do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; ` +
-	`for d in "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" "$HOME/.npm/bin" ${np:+"$np/bin"} "$HOME/.cargo/bin" "$HOME/.deno/bin" /home/linuxbrew/.linuxbrew/bin "$HOME/.linuxbrew/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/tern/omp/bin"; do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; ` +
+	`for d in "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" "$HOME/.npm/bin" ${np:+"$np/bin"} "$HOME/.cargo/bin" "$HOME/.deno/bin" /home/linuxbrew/.linuxbrew/bin "$HOME/.linuxbrew/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/tern/omp/bin" "$HOME/.opencode/bin" "$HOME/.mimocode/bin" "$HOME/.kimi-code/bin"; do [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; ` +
 	// Pi's own bin folder also holds the fd and rg it keeps for itself
 	`if [ "$1" = pi ]; then d=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}; case "$d" in "~") d=$HOME;; "~/"*) d="$HOME/${d#??}";; esac; ` +
 	`case "$d" in /*) [ -x "$d/bin/pi" ] && ! wslwin "$(readlink -f "$d/bin/pi" 2>/dev/null)" && { echo "$d/bin/pi"; return 0; };; esac; fi; return 1; }; ` +
@@ -2248,7 +2248,9 @@ const wslPiManaged = `pimv() { l=$(readlink -f "$1" 2>/dev/null) || l=$1; case "
 //
 // The folders are those of proc.UserBinDirs: fnm's default and then its
 // versions, mise's installs, ~/.npmrc's prefix, Homebrew's and the omp
-// Tern installs (TomXPRIME on #11351) among them
+// Tern installs (TomXPRIME on #11351) among them, then those that
+// OpenCode's, MiMo Code's and Kimi Code's install scripts put their own
+// command in (proc's ownBins), on PATH from ~/.bashrc too
 // (千里不再 on Discord: a WSL Pi from fnm, not run yet so with no ~/.pi,
 // wasn't found). The shell isn't asked interactively for the PATH ~/.bashrc
 // builds: under timeout(1) an interactive bash stops itself on the
