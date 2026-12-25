@@ -817,12 +817,6 @@ body.panel .rt-found { border-radius: 10px; }
 .rt-act:not(.act) > .fix { height: 18px; align-items: center; }
 /* what the reader has to do has a line of its own, its words in full */
 .rt-act.act > .fix { grid-column: 1 / -1; grid-row: auto; flex-wrap: wrap; white-space: normal; }
-@media (max-width: 599px) {
-  /* on a phone the red words say why in full too, on the next line if
-     they must: they were cut at the column's edge */
-  .rt-act.act .tally { flex-wrap: wrap; white-space: normal; }
-  .rt-act.act .tally > span { flex: 0 1 auto; min-width: 0; }
-}
 .rt-act .nm { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rt-act .nm b { font-weight: calc(560 + var(--ui-shift, 0)); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .rt-act .nm span { color: var(--muted); white-space: nowrap; }
@@ -869,9 +863,10 @@ body.panel .rt-found { border-radius: 10px; }
 /* rows too narrow for a bar beside what is used (slim, set by
    client.js): the figures alone */
 .rt-acts:where(.slim) .wq .b { display: none; }
-.rt-act .tally { display: flex; gap: 0 10px; min-width: 0; overflow: var(--line-clip, hidden); white-space: nowrap; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.rt-act .tally > span { flex: none; }
-.rt-act .tally > span:last-child { flex: 0 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+/* in full, on the next line if it must: why requests failed was cut at the
+   column's edge, with no way to read the rest (cxzlw on Discord) */
+.rt-act .tally { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rt-act .tally > span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; word-break: keep-all; } /* 限流 stays one word */
 /* with a line of its own, how it fares is on hover; one to fix says it */
 .rt-act.said > .tally { display: none; }
 .rt-act.act .tally .bad { color: var(--red); }
