@@ -52,7 +52,11 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 			masked := how == "masked"
 			t.Run(string(c.proto)+" "+how, func(t *testing.T) {
 				fresh(t)
-				said, release := make(chan struct{}, n), make(chan struct{})
+				// said: the first words of every reply were read. A reader
+				// letting whichever reply go on let one whose first words
+				// were still on their way, which then came with the second
+				// as one piece: its reader waited for the second for good
+				said, release := make(chan struct{}), make(chan struct{})
 				up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					b, _ := io.ReadAll(r.Body)
 					if got := bytes.Contains(b, []byte("{{API_KEY_")); got != masked {
@@ -108,7 +112,6 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 					pr, pw := io.Pipe()
 					go func() {
 						saw(t, pr, "first words", first)
-						said <- struct{}{}
 						saw(t, pr, "second words", second)
 						io.Copy(io.Discard, pr)
 					}()
@@ -139,6 +142,9 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				}
 				for range n {
 					<-first
+				}
+				close(said)
+				for range n {
 					<-second
 				}
 				held := heap() - before
