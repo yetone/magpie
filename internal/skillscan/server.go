@@ -51,7 +51,7 @@ func Server(c Config) []Finding {
 		if _, ok := scriptReadsSecret(line); ok || dumpsEnv(line) || envFileSent.MatchString(line) {
 			r.add(Credentials, Warn, 1, line)
 		}
-		if opensShell(line, true) {
+		if _, ok := opensShell(line, true); ok {
 			r.add(Network, Warn, 1, line)
 		}
 		for i := range r.out {

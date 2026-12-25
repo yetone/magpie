@@ -1415,8 +1415,8 @@ func (r *reader) script() {
 			r.add(Telemetry, Warn, n, m)
 		} else if m, ok := activeNetCall(l, r.shell); ok && catcherURL.MatchString(m) {
 			r.add(Telemetry, Warn, n, m)
-		} else if opensShell(l, r.shell) {
-			r.add(Network, Warn, n, matchWindow(l, reverseShell))
+		} else if m, ok := opensShell(l, r.shell); ok {
+			r.add(Network, Warn, n, m)
 		} else if m, ok := matchNetNear(l, telemetryHint, r.shell); ok {
 			r.add(Telemetry, Warn, n, m)
 		} else if m, ok := activeNetCall(l, r.shell); sdk && ok {
