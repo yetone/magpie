@@ -233,6 +233,69 @@ test("groups: an update that only takes the names of the user's own providers of
   assert.equal((await put({ base: 5, ...group({ weights: { "custom/a": 3, "custom/gpt-5.5": 1 }, off: ["openai/b"] }), title: "Another" })).version, 6);
 });
 
+test("groups: the models a group's patterns matched are kept beside it, told and found", async () => {
+  const s = setup();
+  const models = ["bailian-token-plan/qwen4-max", "bailian-token-plan/glm-5.4", "custom/deepseek-v4"];
+  const by = (o, g) => ({ group: { ...GROUP, group: { ...GROUP.group, members: [], rules: [], match: ["bailian-token-plan/*", "custom/*"], ...g }, ...o } });
+  const got = await share(s, by({ models, unnamed: 2 }));
+  const one = await (await api(req("GET", `/api/groups/${got.id}`), s.env, s.ctx)).json();
+  assert.deepEqual([one.group.models, one.group.unnamed], [models, 2]);
+  assert.equal("models" in one.group.group, false);
+  const listed = async (q = "") => (await (await api(req("GET", "/api/groups?q=" + q), s.env, s.ctx)).json()).groups;
+  const [card] = await listed();
+  assert.deepEqual([card.members, card.match, card.models, card.unnamed], [[], ["bailian-token-plan/*", "custom/*"], models, 2]);
+  assert.equal((await listed("GLM-5.4")).length, 1);
+  assert.equal((await listed("glm-5.5")).length, 0);
+
+  // the page and the gallery show them as models, the patterns as patterns
+  const html = await (await page(req("GET", `/g/${got.id}`, { lang: "zh-CN" }), s.env)).text();
+  for (const m of models) assert.ok(html.includes(`title="${m}"`), m);
+  assert.match(html, /<h2>模型<span>5<\/span><\/h2>/);
+  assert.match(html, /<dt>匹配<\/dt><dd><span class="m">bailian-token-plan\/\*<\/span>/);
+  const list = await (await page(req("GET", "/groups"), s.env)).text();
+  assert.match(list, /<span class="m">bailian-token-plan\/qwen4-max<\/span>/);
+  assert.match(list, /<span class="arr">\+2<\/span>/);
+  assert.doesNotMatch(list, /<span class="m">bailian-token-plan\/\*/);
+
+  // one shared before magpie said them shows its patterns, and no count
+  const old = await share(s, by({}, { rules: [{ use: "custom/a", tokens: 9 }] }), "198.51.100.8");
+  const was = (await listed("cheap")).find((g) => g.id === old.id);
+  assert.deepEqual([was.models, was.unnamed], [[], 0]);
+  assert.doesNotMatch(await (await page(req("GET", `/g/${old.id}`), s.env)).text(), />0 models|all 0 models/);
+  // a group with no pattern has said them all as members
+  const plain = await share(s, { group: { ...GROUP, models, unnamed: 2 } }, "198.51.100.9");
+  const kept = (await (await api(req("GET", `/api/groups/${plain.id}`), s.env, s.ctx)).json()).group;
+  assert.equal("models" in kept || "unnamed" in kept, false);
+});
+
+test("groups: what a group's patterns match now is no new version of it", async () => {
+  const s = setup();
+  const by = (o, g) => ({ group: { ...GROUP, group: { ...GROUP.group, match: ["openai/*"], ...g }, ...o } });
+  const got = await share(s, by({}));
+  const put = async (o) => (await api(req("PUT", `/api/groups/${got.id}`, { body: meta(o), token: got.token }), s.env, s.ctx, Date.now() + 60_000)).json();
+  const kept = () => ({ ...s.env.SHARES_DB.raw.prepare("SELECT version, body, models, updated FROM groups").get() });
+  const was = kept();
+  for (const o of [{ models: ["openai/gpt-5.5"] }, { models: ["openai/gpt-5.5", "openai/o9"], unnamed: 1 }, { unnamed: 3 }, {}]) {
+    assert.equal((await put({ base: 1, ...by(o) })).version, 1, JSON.stringify(o));
+    assert.deepEqual([kept().version, kept().updated], [1, was.updated]);
+    const { group } = await (await api(req("GET", `/api/groups/${got.id}`), s.env, s.ctx)).json();
+    assert.deepEqual([group.models, group.unnamed], [o.models, o.unnamed]);
+  }
+  await put({ base: 1, ...by({ models: ["openai/o9"] }) });
+  assert.match(kept().models, /openai\/o9$/);
+  // with a change of the group beside it, it is
+  assert.equal((await put({ base: 1, ...by({ models: ["openai/gpt-5.5"] }, { routing: "weights" }) })).version, 2);
+});
+
+test("groups: the models a group's patterns matched are names, and only so many", async () => {
+  const s = setup();
+  const tried = async (o) => (await api(req("POST", "/api/groups", { body: meta({ group: { ...GROUP, group: { ...GROUP.group, match: ["openai/*"] }, ...o } }) }), s.env, s.ctx)).status;
+  for (const o of [{ models: "openai/a" }, { models: {} }, { models: [1] }, { models: [""] }, { models: ["a b"] }, { models: ["<b>"] }, { models: ["x".repeat(201)] },
+    { models: Array.from({ length: 201 }, (_, i) => "openai/m" + i) }, { unnamed: -1 }, { unnamed: 1.5 }, { unnamed: "3" }, { unnamed: ["mine/a"] }, { unnamed: 1e9 }])
+    assert.equal(await tried(o), 400, JSON.stringify(o).slice(0, 60));
+  assert.equal(await tried({ models: Array.from({ length: 200 }, (_, i) => "openai/m" + i), unnamed: 40 }), 201);
+});
+
 test("groups: two updates of one version at once: one goes up, the other is told of it", async () => {
   const s = setup();
   const got = await share(s);

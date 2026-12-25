@@ -9,6 +9,13 @@
 // account or a provider's address, which the app leaves out before it
 // sends, and which this side drops again if they come.
 //
+// A group that takes its models by pattern names none of them, so beside
+// group the app may say which its patterns matched when it was shared:
+// {..., models: ["provider/model", ...], unnamed: 3}, written as members
+// are. unnamed is how many more it matched whose names stayed with the
+// sharer, a bare number. Both are for showing alone: what a pattern matches
+// moves by itself, so an update that changes nothing else is no new version.
+//
 //   - POST /api/groups shares one: {title, description, author, public,
 //     group}. It answers {id, url, token, version}; the token is given
 //     this once, and kept here only hashed.
@@ -52,6 +59,9 @@ export const MARK = "routing-group";
 export const MAX_FORMAT = 2; // the newest SharedGroup version this side knows
 export const MAX_BODY = 64 << 10;
 export const MAX_MEMBERS = 64;
+// MAX_MODELS is how many models a group's patterns may say they matched
+export const MAX_MODELS = 200;
+const MAX_UNNAMED = 1e5;
 export const RATE = 20; // shares and updates an address makes in an hour
 export const ASK_RATE = 60; // reports and likes an address makes in an hour
 export const PER_PAGE = 24;
@@ -266,11 +276,18 @@ async function read(req) {
   const match = g.match ?? [];
   if (!Array.isArray(match) || match.length > MAX_PATTERNS) return bad(`a group has at most ${MAX_PATTERNS} patterns`);
   for (const p of match) if (typeof p !== "string" || !p || [...p].length > MAX_PATTERN) return bad(`a pattern is text of at most ${MAX_PATTERN} characters`);
+  const models = s.models ?? [], unnamed = s.unnamed ?? 0;
+  if (!Array.isArray(models) || models.length > MAX_MODELS) return bad(`a group's patterns name at most ${MAX_MODELS} models`);
+  for (const m of models)
+    if (typeof m !== "string" || !m || m.length > MAX_MEMBER || !MEMBER.test(m)) return bad("a model is named \"provider/model\"");
+  if (!Number.isInteger(unnamed) || unnamed < 0 || unnamed > MAX_UNNAMED) return bad("unnamed is how many models aren't named");
   if (deeper(g, MAX_DEPTH)) return bad("a group isn't nested so deep");
   if (!members.length && !match.length) return bad("a shared group has a member, or a pattern it matches");
   const group = { ...g };
   for (const k of PRIVATE) delete group[k];
-  const body = JSON.stringify({ magpie: MARK, version: s.version, group });
+  // a group with no pattern has said all its models as members
+  const matched = match.length ? { ...(models.length && { models }), ...(unnamed && { unnamed }) } : {};
+  const body = JSON.stringify({ magpie: MARK, version: s.version, group, ...matched });
   if (b.base != null && (!Number.isInteger(b.base) || b.base < 0)) return bad("base is the version the update is of, 0 for one it can't say");
   return {
     base: b.base ?? null,
@@ -279,7 +296,7 @@ async function read(req) {
     author: author.s,
     public: b.public === true ? 1 : 0,
     body,
-    models: members.join(" ").toLowerCase(),
+    models: [...members, ...(matched.models || [])].join(" ").toLowerCase(),
   };
 }
 
@@ -302,13 +319,16 @@ function renamed(was, next) {
     return renamed(was[k], next[to]);
   });
 }
+// bare is a shared group without what its patterns matched
+const bare = ({ models, unnamed, ...s }) => s;
 // onlyNames is whether update v of a shared group (row) does nothing but
 // take off it the names of the user's own providers that an older magpie
-// left there. Nobody who imported it has anything new to look at
+// left there, or say anew which models its patterns match. Nobody who
+// imported it has anything new to look at
 function onlyNames(row, v) {
   if (v.body === row.body || v.title !== row.title || v.description !== row.description || v.author !== row.author || v.public !== row.public) return false;
   try {
-    return renamed(JSON.parse(row.body), JSON.parse(v.body));
+    return renamed(bare(JSON.parse(row.body)), bare(JSON.parse(v.body)));
   } catch {
     return false;
   }
@@ -344,6 +364,13 @@ function parsed(body) {
 
 // texts are the texts of list v, none when it isn't a list
 const texts = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === "string") : []);
+
+// taken are the models shared group s says its patterns matched, and how
+// many more it matched that it doesn't name. One shared before magpie said
+// so has neither
+function taken(s) {
+  return { models: texts(s.models), unnamed: Number.isInteger(s.unnamed) && s.unnamed > 0 ? s.unnamed : 0 };
+}
 
 // named are the models group g names of its patterns' providers, other than
 // as its members: in its weights, its rules and the like. magpie tells by
@@ -391,7 +418,7 @@ export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = 
   const more = results.length > PER_PAGE;
   return {
     groups: results.slice(0, PER_PAGE).map((r) => {
-      const g = parsed(r.body).group || {};
+      const s = parsed(r.body), g = s.group || {};
       return {
         id: r.id,
         url: groupURL(r.id),
@@ -403,6 +430,8 @@ export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = 
         members: texts(g.members),
         // the patterns it takes models by: a group may have no other
         match: texts(g.match),
+        // the models those matched when it was shared
+        ...taken(s),
         named: named(g),
         routing: typeof g.routing === "string" ? g.routing : "",
         rules: Array.isArray(g.rules) ? g.rules.length : 0,
@@ -728,12 +757,14 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 const fill = (s, v) => s.replace("{}", () => String(v));
 
 // chain is the members in order, with arrows when the group goes down them
-// in order, or dots when it spreads over them
-function chain(members, routing, most = Infinity) {
+// in order, or dots when it spreads over them; more is how many it has
+// besides, not named
+function chain(members, routing, most = Infinity, more = 0) {
   const arrow = !routing || routing === "order" || routing === "drain";
   const shown = members.slice(0, most);
   const out = shown.map((m) => `<span class="m">${esc(m)}</span>`).join(arrow ? `<span class="arr">→</span>` : `<span class="arr">·</span>`);
-  return out + (members.length > shown.length ? `<span class="arr">+${members.length - shown.length}</span>` : "");
+  const rest = members.length - shown.length + more;
+  return out + (rest ? `<span class="arr">+${rest}</span>` : "");
 }
 
 const STAYS = {
@@ -1211,7 +1242,7 @@ export async function page(req, env, now = Date.now()) {
     const cards = got.groups
       .map((g) => {
         const counts = [fill(t.uses, g.uses), fill(t.likes, g.likes)].map(esc).join(" · ");
-        return `<a class="g" href="/g/${g.id}${keep ? "?" + keep : ""}"><b>${esc(g.title)}</b>${g.author ? `<span class="by">${esc(fill(t.by, g.author))}</span>` : ""}<div class="c">${chain(g.members.length ? g.members : g.match, g.routing, 5)}</div><div class="n">${counts}</div></a>`;
+        return `<a class="g" href="/g/${g.id}${keep ? "?" + keep : ""}"><b>${esc(g.title)}</b>${g.author ? `<span class="by">${esc(fill(t.by, g.author))}</span>` : ""}<div class="c">${chain(g.members.length + g.models.length ? [...g.members, ...g.models] : g.match, g.routing, 5, g.unnamed)}</div><div class="n">${counts}</div></a>`;
       })
       .join("");
     const body = `<div class="stage"><div class="card wide">
@@ -1232,8 +1263,10 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   if (!r) return gone(lang);
   const shared = parsed(r.body);
   const g = shared.group || {};
-  const members = Array.isArray(g.members) ? g.members.filter((x) => typeof x === "string") : [];
   const match = texts(g.match);
+  // its models: those it names, then those its patterns matched
+  const { models: matched, unnamed } = taken(shared);
+  const members = [...texts(g.members), ...matched], count = members.length + unnamed;
   const routing = typeof g.routing === "string" ? g.routing : "";
   // a pause sends no turn anywhere: on the stage it would read as one that
   // goes to the very model it leaves out
@@ -1255,10 +1288,10 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
     const made = rules.map((x, i) => row(x, i + 1, t));
     const rows = made.map((x) => x.html);
     if (!made.some((x) => x.always))
-      rows.push(`<li data-k="rest" data-turn="${esc(t.rest)}" data-m="${esc(how)}"><i class="no">·</i><b>${esc(t.rest)}</b><em><span class="mc"><span class="mn">${esc(how)}</span><span class="eff">${esc(fill(t.nModels, members.length))}</span></span></em><span class="tag"></span></li>`);
+      rows.push(`<li data-k="rest" data-turn="${esc(t.rest)}" data-m="${esc(how)}"><i class="no">·</i><b>${esc(t.rest)}</b><em><span class="mc"><span class="mn">${esc(how)}</span>${count ? `<span class="eff">${esc(fill(t.nModels, count))}</span>` : ""}</span></em><span class="tag"></span></li>`);
     const cls = typeof g.classifier === "string" && g.classifier && rules.some((x) => typeof x.intent === "string" && x.intent) ? " data-cls" : "";
     const stays = g.affinity !== "off" ? " data-stays" : "";
-    const said = { ...say, rest: say.rest.replace("{mode}", how).replace("{count}", String(members.length)) };
+    const said = { ...say, rest: count ? say.rest.replace("{mode}", how).replace("{count}", String(count)) : how };
     flow = stage("", cls + stays, "", t.rules, rows, said);
   } else if (shownSim > 1) {
     const obj = (v) => v && typeof v === "object" ? v : {}, weights = obj(g.weights), tenths = obj(g.weightTenths);
@@ -1273,8 +1306,8 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
     const said = { ...say, intro: [say.introSim, Object.hasOwn(MODES[lang], routing) ? MODES[lang][routing] : ""].filter(Boolean).join(" ") };
     flow = stage(" sim", ` data-routing="${esc(routing)}"`, how, how, rows, said);
   }
-  const models = members.length > shownSim
-    ? `<section class="sec"><h2>${esc(t.models)}<span>${members.length}</span></h2><div class="models${members.length > 8 ? "" : " all"}" id="models">${members.map((m, i) => chip(m, "", numbered ? i + 1 : 0)).join("")}</div>${members.length > 8 ? `<button class="more" id="more" type="button">${esc(fill(t.all, members.length))}</button>` : ""}</section>`
+  const models = count > shownSim
+    ? `<section class="sec"><h2>${esc(t.models)}<span>${count}</span></h2><div class="models${members.length > 8 ? "" : " all"}" id="models">${members.map((m, i) => chip(m, "", numbered ? i + 1 : 0)).join("")}${unnamed ? `<span class="arr">+${unnamed}</span>` : ""}</div>${members.length > 8 ? `<button class="more" id="more" type="button">${esc(fill(t.all, count))}</button>` : ""}</section>`
     : "";
   const rows = [];
   if (match.length) rows.push(`<div><dt>${esc(t.matches)}</dt><dd>${match.map((p) => `<span class="m">${esc(p)}</span>`).join(" ")}</dd></div>`);
