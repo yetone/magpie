@@ -2423,12 +2423,17 @@ opens the intended plugin. `plugin-market.test.cjs` holds the search response
 between pointerdown and pointerup to check this in Chromium and WebKit.
 
 A kind or an origin picked on Discover (`pluginglide.js`) with the strip
-held at the top leaves the page where it is: the new list starts right
-under the strip in the same frame, and only a view scrolled past that
-comes back to it (chen, 12-24, `plugin-kind-steady.test.cjs`, which reads
-every frame). Three things keep it so. `room` puts a view's height at the
-end before the body is drawn again, so a short list can't pull the page
-up; `land` sets the scroll once it is drawn; and the browser's own scroll
+held at the top leaves the strip where it is: the new list starts right
+under it in the same frame, and only a view scrolled past that comes back
+to it (chen, 12-24, `plugin-kind-steady.test.cjs`, which reads every
+frame). It is the strip that stays, not the page's scroll: Partners, above
+it, is drawn under All and the partners' own kind only, so what is above
+the strip grows and shrinks with the pick, and a view put back at the
+scroll it had showed the strip Partners' height too low until the glide
+took it up (chen again, 12-25). Three things keep it so. `room` reads where
+the strip is on screen and puts a view's height at the end before the body
+is drawn again, so a short list can't pull the page up; `land` puts the
+strip back there once it is drawn; and the browser's own scroll
 anchoring is off for two frames, since it runs after the frame's callbacks
 and would follow the install bar down as a long list came in above it.
 Installed's strip has only the page's head above it, so a pick there never

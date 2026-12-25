@@ -5,9 +5,13 @@
 // a short one after a long one, All, or an origin with few plugins, the strip
 // stays where it is in every frame and the new list starts right under it:
 // the page never jumps down to the install bar, never falls to its top, and
-// never keeps a shelf of the kind just left. Picks close together too. Every
-// frame's scroll and strip are read; both engines, wide and narrow, with and
-// without reduced motion. The API is faked.
+// never keeps a shelf of the kind just left. Picks close together too. And
+// Partners, first in the page under All and the partner's own kind only: as
+// it came in above the strip, the strip was pushed its height down for the
+// length of the glide (chen, A002: 瞬间页面内容整体会往下跑一段距离后, 按钮这排
+// 才复原到顶部), so what is held is the strip, not the page's scroll. Every
+// frame's strip and list are read, before it is painted and after; both
+// engines, wide and narrow, with and without reduced motion. The API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -26,6 +30,9 @@ for (const [kind, n] of Object.entries(N)) for (let i = 0; i < n; i++) {
   npm[p] = { version: "0.1." + i, weekly: (n - i) * 100 };
   counts[p] = { users: (n - i) * 10, likes: n - i };
 }
+// a sponsor whose plugin is a subscription: Partners is first in Discover
+// under All and Subscriptions, and gone under every other kind
+const pluginPartners = [{ id: "acme", name: "Acme", website: "https://acme.test", siteHost: "acme.test", plugin: "opencode-plan-9", notes: { en: "Acme's plan, in magpie" } }];
 const state = { bun: true, bunVersion: "1.5.0", plugins: [] };
 
 async function serve(route) {
@@ -34,7 +41,7 @@ async function serve(route) {
   if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"zh",theme:"dark",web:true};` });
   if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
   if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang: "zh", theme: "dark" } });
-  if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+  if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [], pluginPartners });
   if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
   if (url.pathname === "/api/plugins") return json(state);
   if (url.pathname === "/api/plugins/listings") return json({ listings });
@@ -90,8 +97,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           o.closest(".pm-kinds")?.scrollTo({ left: Math.max(0, o.offsetLeft - 8) });
           const r = o.getBoundingClientRect(), y0 = v.querySelector(".pm-bar").getBoundingClientRect().top;
           const film = window.film = [];
+          const shot = () => {
+            const bar = v.querySelector(".pm-bar").getBoundingClientRect(), first = v.querySelector(".pm-sec[data-kind]");
+            film.push([Math.round(v.scrollTop), Math.round(bar.top - y0), v.querySelector(".pm-kinds .opt.on")?.dataset.seg, first && Math.round(first.getBoundingClientRect().top - bar.bottom)]);
+          };
+          // read before the frame is painted, and again once it is: what
+          // the browser itself moves (its scroll anchoring) comes between
+          const painted = new MessageChannel();
+          painted.port1.onmessage = () => shot();
           const tick = () => {
-            film.push([Math.round(v.scrollTop), Math.round(v.querySelector(".pm-bar").getBoundingClientRect().top - y0)]);
+            shot();
+            painted.port2.postMessage(0);
             if (film === window.film) requestAnimationFrame(tick);
           };
           requestAnimationFrame(tick);
@@ -100,26 +116,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.mouse.click(p.x, p.y);
         await page.waitForTimeout(wait);
         const got = await view.evaluate((v) => {
-          const film = window.film, bar = v.querySelector(".pm-bar").getBoundingClientRect(), first = v.querySelector(".pm-sec[data-kind]");
-          return { film, gap: first ? Math.round(first.getBoundingClientRect().top - bar.bottom) : null, on: v.querySelector(".pm-kinds .opt.on")?.dataset.seg };
+          const film = window.film;
+          return { film, on: v.querySelector(".pm-kinds .opt.on")?.dataset.seg };
         });
         got.off = [...new Set(got.film.map((f) => f[1]))].filter((y) => Math.abs(y) > 1);
         got.path = [...new Set(got.film.map((f) => f[0]))];
+        // the new list's start against the strip, in every frame it is drawn in
+        got.gaps = [...new Set(got.film.filter((f) => f[2] === got.on).map((f) => f[3]))];
         return got;
       };
+      const under = (got) => got.gaps.length > 0 && got.gaps.every((g) => g >= 0 && g < 80) && Math.max(...got.gaps) - Math.min(...got.gaps) <= 1;
       const name = `${width}${motion === "reduce" ? " reduced motion" : ""}`;
       const kind = (k) => `#view-plugins .pm-kinds .opt[data-seg="${k}"]`;
 
       for (const [how, wait] of [["one after another", 700], ["close together", 60]]) await t.test(`${name}: kinds ${how}`, async (t) => {
         const { page, view } = await open(t);
         await press(page, view, kind("tl"), 700); // to the list's start
-        const start = await view.evaluate((v) => v.scrollTop);
         for (const k of ["pm", "tl", "", "pm", "", "ag", "pm", "mw", "tl", "pv", ""]) {
           const got = await press(page, view, kind(k), wait);
           assert.equal(got.on, k);
           assert.deepEqual(got.off, [], `to ${k || "All"}: the strip moved by ${got.off}`);
-          assert(got.path.every((y) => Math.abs(y - start) <= 1), `to ${k || "All"}: the page went ${got.path}, from ${start}`);
-          assert(got.gap !== null && got.gap >= 0 && got.gap < 80, `to ${k || "All"}: the list starts ${got.gap}px under the strip`);
+          assert(under(got), `to ${k || "All"}: the list starts ${got.gaps}px under the strip`);
         }
         assert.deepEqual(page.errors, []);
       });
@@ -137,8 +154,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(deep > start + 500, `scrolled down to ${deep}`);
           const got = await press(page, view, kind(k), 700);
           assert.deepEqual(got.off, [], `to ${k || "All"}: the strip moved by ${got.off}`);
-          assert(got.path.every((y) => Math.abs(y - deep) <= 1 || Math.abs(y - start) <= 1), `to ${k || "All"}: the page went ${got.path}, from ${deep} to ${start}`);
-          assert(Math.abs(got.path.at(-1) - start) <= 1, `to ${k || "All"}: ended at ${got.path.at(-1)}`);
+          assert(under(got), `to ${k || "All"}: the list starts ${got.gaps}px under the strip`);
         }
         assert.deepEqual(page.errors, []);
       });
@@ -146,12 +162,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${name}: an origin with few plugins, and All origins again`, async (t) => {
         const { page, view } = await open(t);
         await press(page, view, kind("pv"), 700);
-        const start = await view.evaluate((v) => v.scrollTop);
         for (const origin of ["ours", ""]) {
           await page.mouse.move(width - 160, 600);
           for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 300);
           await page.waitForTimeout(300);
-          const from = await view.evaluate((v) => v.scrollTop);
           const btn = view.locator(".pm-bar button", { hasText: "来源" }).first();
           const b = await btn.boundingBox();
           await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
@@ -162,7 +176,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.evaluate((n) => document.querySelectorAll(".pm-srcmenu .pm-item")[n - 1].id = "origin-pick", nth);
           const got = await press(page, view, "#origin-pick", 700);
           assert.deepEqual(got.off, [], `origin ${origin || "All"}: the strip moved by ${got.off}`);
-          assert(got.path.every((y) => Math.abs(y - from) <= 1 || Math.abs(y - start) <= 1), `origin ${origin || "All"}: the page went ${got.path}, from ${from} to ${start}`);
+        }
+        assert.deepEqual(page.errors, []);
+      });
+
+      // the strip still on its way up: picked there, it goes on up to the
+      // top, and Partners coming in above it never pushes it down first
+      await t.test(`${name}: a kind picked with the strip lower down`, async (t) => {
+        const { page, view } = await open(t);
+        await press(page, view, kind("pv"), 700);
+        for (const k of ["tl", "", "pm", "pv", "ag", ""]) {
+          await page.mouse.move(width - 160, 600);
+          for (let i = 0; i < 40 && await view.evaluate((v) => v.classList.contains("pm-barheld")); i++) {
+            await page.mouse.wheel(0, -60);
+            await page.waitForTimeout(40);
+          }
+          await page.mouse.wheel(0, -120);
+          await page.waitForTimeout(300);
+          const got = await press(page, view, kind(k), 700);
+          assert.equal(got.on, k);
+          assert(got.off.every((y) => y < 0), `to ${k || "All"}: the strip was pushed ${got.off} down`);
+          assert(got.film.every((f, i) => !i || f[1] - got.film[i - 1][1] <= 1), `to ${k || "All"}: the strip went ${got.off}`);
+          assert(await view.evaluate((v) => v.classList.contains("pm-barheld")), `to ${k || "All"}: the strip is at the top`);
         }
         assert.deepEqual(page.errors, []);
       });

@@ -24,12 +24,16 @@
 // What moved it: the room taken away before the new list was in the page
 // (the view fell to its top), the browser keeping the install bar where it
 // was as a long list came in above it (1,100px down), and the draw keeping a
-// shelf of the kind just left.
+// shelf of the kind just left. And Partners, above the strip: under All and
+// the partner's own kind only, so it comes and goes with the pick, and the
+// view put back at the scroll it had left the strip Partners' height down
+// (115px) until the glide took it up again (chen, A002). So it is the strip
+// that is put back where it was on screen, not the scroll.
 (() => {
   const box = el("div", "pm-room");
   box.setAttribute("aria-hidden", "true");
   box.hidden = true;
-  let roomH = 0, roomKind = "", picked = "\n", from = -1, busy = false, heard = null;
+  let roomH = 0, roomKind = "", picked = "\n", from = null, busy = false, heard = null;
   const set = (h) => {
     roomH = Math.max(0, Math.ceil(h));
     box.hidden = !roomH;
@@ -87,7 +91,10 @@
       }
       const pick = kind + "\n" + origin;
       if (pick !== picked && page) {
-        from = page.scrollTop;
+        // the strip about to be drawn again: where it is on screen, and
+        // whether it is held at the top
+        const bar = page.querySelector(".pm-bar");
+        from = { scroll: page.scrollTop, at: bar?.getClientRects().length ? bar.getBoundingClientRect().top : null, held: !!bar && page.scrollTop >= barTop(page, bar), kind: picked.split("\n")[0] !== kind };
         set(Math.max(roomH, page.clientHeight));
         // the browser's own scroll anchoring sits this draw out: it runs
         // after the frame's callbacks, so it is let back in at the next one
@@ -101,13 +108,20 @@
       if (roomH && page) requestAnimationFrame(() => fit(page));
       return box;
     },
-    // the body drawn: after a pick the view is where it was, or, deeper
-    // than the strip's held place, at that place: the new list's start
+    // the body drawn: after a pick the strip is where it was on screen,
+    // whatever came or went above it; one held at the top is at that place,
+    // the new list's start under it. A view at its top stays there for an
+    // origin: no glide follows, and what came in above is to be seen.
     land(page) {
-      if (from < 0) return false;
+      if (!from) return false;
       const bar = page.querySelector(".pm-bar"), was = from;
-      from = -1;
-      const at = bar ? Math.min(was, Math.max(0, barTop(page, bar))) : was;
+      from = null;
+      let at = was.scroll;
+      if (bar && was.at !== null) {
+        const top = Math.max(0, barTop(page, bar));
+        if (was.held) at = top;
+        else if (at >= 1 || was.kind) at = Math.max(0, Math.min(top, page.scrollTop + bar.getBoundingClientRect().top - was.at));
+      }
       if (Math.abs(page.scrollTop - at) >= 1) page.scrollTop = at;
       arrived(page);
       return true;
