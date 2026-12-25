@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/jsascii"
+	"github.com/yetone/magpie/internal/jsslim"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
 // The packed UI must be the tree's: every file, byte for byte but for the
-// scripts written in ASCII (internal/jsascii), and no other.
+// scripts without their comments (internal/jsslim) and in ASCII
+// (internal/jsascii), and no other.
 // Run after `go run ./build/assetpack internal/gui/assets internal/gui/assets.zip`.
 func TestPackedAssetsAreTheTree(t *testing.T) {
 	tree := os.DirFS("assets")
@@ -51,8 +53,14 @@ func TestPackedAssetsAreTheTree(t *testing.T) {
 		if got[i] != n {
 			t.Fatalf("file %d: packed %q, tree %q", i, got[i], n)
 		}
-		a, _ := fs.ReadFile(tree, n)
+		a, err := fs.ReadFile(tree, n)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if jsascii.Of(n) {
+			if a, err = jsslim.Slim(n, a); err != nil {
+				t.Fatal(err)
+			}
 			a = jsascii.Escape(a)
 		}
 		b, err := assets.ReadFile("assets/" + n)

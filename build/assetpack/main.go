@@ -8,7 +8,12 @@
 // deflate made 3.7MB. The packed reader registers its decoder
 // (internal/gui/assets_packed.go).
 //
-// The page's scripts but its words are written in ASCII (internal/jsascii):
+// The page's scripts but its words go in without their comments and their
+// indentation (internal/jsslim), more than a quarter of them, which WebKit
+// would keep for as long as a window is open. A script that wouldn't read as
+// the same one stops the build.
+//
+// They are written in ASCII too (internal/jsascii):
 // WebKit then keeps each as the bytes it downloaded, where one … in a script
 // made it keep the whole at two bytes a character for as long as a window is
 // open.
@@ -30,6 +35,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/jsascii"
+	"github.com/yetone/magpie/internal/jsslim"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
@@ -91,6 +97,10 @@ func pack(dir, out string) error {
 			return err
 		}
 		if jsascii.Of(n) {
+			if b, err = jsslim.Slim(n, b); err != nil {
+				f.Close()
+				return err
+			}
 			b = jsascii.Escape(b)
 		}
 		sum := sha256.Sum256(b)

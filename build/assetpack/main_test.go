@@ -18,15 +18,15 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 
 // A tree packs to the same bytes twice; its text is Zstandard (method 93),
 // what is compressed already is stored, names a go:embed leaves out are
-// left out, and each file unpacks to the tree's bytes, a script's as ASCII
-// (the words' and a vendored library's as they are).
+// left out, and each file unpacks to the tree's bytes, a script's without its
+// comments and as ASCII (the words' and a vendored library's as they are).
 func TestPackZstdRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string][]byte{
-		"app.js":         bytes.Repeat([]byte("const a = 'magpie';\n"), 4000),
+		"app.js":         bytes.Repeat([]byte("a = 'magpie';\n"), 4000),
 		"i18n.js":        []byte(strings.Repeat("{\"en\":\"Hello\",\"zh\":\"你好\"},", 3000)),
-		"plugins/p.js":   []byte("t(\"a → 你\")"),
-		"vendor/v.js":    []byte("t(\"a → 你\")"),
+		"plugins/p.js":   []byte("{ // b → c\n  t(\"a → 你\") /* d */\n}"),
+		"vendor/v.js":    []byte("  t(\"a → 你\") // e"),
 		"icons/x.svg":    []byte(`<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1z"/></svg>`),
 		"icons/x.png":    {0x89, 'P', 'N', 'G', 1, 2, 3},
 		"plugins/v.webm": bytes.Repeat([]byte{0x1a, 0x45, 0xdf, 0xa3}, 100),
@@ -71,7 +71,7 @@ func TestPackZstdRoundTrip(t *testing.T) {
 		}
 		seen++
 		if n == "plugins/p.js" {
-			want = []byte(`t("a \u2192 \u4f60")`)
+			want = []byte("{\nt(\"a \\u2192 \\u4f60\")\n}")
 		}
 		wantMethod := uint16(zipzstd.Method)
 		if stored[strings.ToLower(filepath.Ext(n))] {

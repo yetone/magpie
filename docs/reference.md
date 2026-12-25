@@ -4774,14 +4774,17 @@ make release-linux    # dist/: the Linux app for this machine's arch
 The release targets and `make app` pack the UI's files into one zip first
 (`make assets-pack`, `build/assetpack`; embedded by `-tags packedassets`),
 which takes about 6 MB off each binary. Each file's SHA-256 goes in as its
-entry's comment, so a page load names its scripts without unpacking them.
-`make assets-pack` also writes the page's scripts in ASCII (`internal/jsascii`:
-WebKit keeps a script with one character past Latin-1 at two bytes a character
-for as long as a window is open). `build/datapack` gzips the JSON snapshots the
-library's market and Codex's catalog ship with, about 0.9 MB more. The chat
-page's zip goes in with its text as Zstandard and without the KaTeX .woff and
-.ttf fonts no browser loads beside their .woff2 (`build/chatpack`), about 0.6
-MB more. `make build`, `make cli` and the tests embed the tree as it is.
+entry's comment, so a page load names its scripts without unpacking them. `make
+assets-pack` also writes the page's scripts without their comments and
+indentation, every statement on its own line still (`internal/jsslim`, which
+reads what it wrote again and stops the build when it isn't the same script),
+and in ASCII (`internal/jsascii`: WebKit keeps a script with one character past
+Latin-1 at two bytes a character for as long as a window is open).
+`build/datapack` gzips the JSON snapshots the library's market and Codex's
+catalog ship with, about 0.9 MB more. The chat page's zip goes in with its text
+as Zstandard and without the KaTeX .woff and .ttf fonts no browser loads beside
+their .woff2 (`build/chatpack`), about 0.6 MB more. `make build`, `make cli`
+and the tests embed the tree as it is.
 
 Linux needs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` for the app build
 (the Makefile adds the `gtk3` tag; with plain `go build`, pass `-tags gtk3`);
