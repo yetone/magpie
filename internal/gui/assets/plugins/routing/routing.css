@@ -1473,6 +1473,7 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
 }
 .rt-cond:hover { color: var(--fg); border-color: var(--muted); }
 .rt-cond.on { border-style: solid; color: var(--fg); background: var(--card-2); }
+.rt-cond.none { border-style: dashed; color: var(--muted); background: transparent; }
 /* a chip in a Settings row too, where .row .ic makes icons 18–22px (duanckham on X) */
 .rt-cond .ic, .row .rt-cond .ic, body.window .row .rt-cond .ic { width: 14px; height: 14px; flex: none; }
 .rt-cond > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
@@ -1705,8 +1706,8 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gimport-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .rt-gimport .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .rt-gimport-done { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
-.rt-gimport-missing, .rt-gimport-note { font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
-.rt-gimport-missing { color: var(--danger, #d66); }
+.rt-gimport-missing, .rt-gimport-empty, .rt-gimport-note { font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.rt-gimport-empty { color: var(--danger, #d66); }
 /* smart create (smartBox): words in, a draft played, then Allow and create */
 .rt-gsmart { gap: 10px; position: relative; }
 .rt-gsmart-text { font-family: inherit; font-size: 13px; min-height: 64px; transition: opacity .2s ease; }
@@ -1842,6 +1843,9 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gimp-m .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
 .rt-gimp-m.out .dot { background: var(--faint); }
 .rt-gimp-m .from { flex-shrink: 4; min-width: 0; max-width: 45%; color: var(--muted); font-family: var(--code-font, var(--code)); font-size: 11.5px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.rt-gimp-list .rt-ghist-row:first-child { border-top: 0; }
+.rt-gimp-list .rt-ghist-row .minus { color: var(--muted); text-decoration-color: currentColor; }
+.rt-gimp-list .rt-ghist-row .plus { color: var(--fg); }
 .rt-gimp-m .to-arrow { color: var(--muted); flex: none; }
 .rt-gimp-m .to.none, .rt-gimp-m.out .rt-gimp-pick { color: var(--muted); }
 .rt-gimp-pick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; }

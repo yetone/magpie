@@ -92,12 +92,9 @@ func namedUnder(entries []Entry, g Group, pid string) []string {
 // replacedPatterns are the patterns of the user's group that importing g
 // over it replaces, none when it isn't over one.
 func replacedPatterns(g Group, over bool) []string {
-	if over {
-		for _, o := range Groups() {
-			if o.ID == g.ID && !o.Auto && !o.Hidden {
-				return o.Match
-			}
-		}
+	all := Groups()
+	if i := replacedAt(all, g.ID, over); i >= 0 {
+		return all[i].Match
 	}
 	return nil
 }

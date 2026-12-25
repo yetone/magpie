@@ -9637,6 +9637,8 @@ function routingPage(part) {
   // that lists none. Struck by its missing from those lists, an embedding
   // model that answered its group read as unavailable (小八 on Discord)
   const keptOf = (id) => subOf(id) || modelOf(id) ? undefined : groupIndexOf().kept.get(id) || groupIndexOf().kept.get(splitMember(id)[0]);
+  // notHere: a model no provider of the user's has
+  const notHere = (id) => !subOf(id) && !modelOf(id) && !keptOf(id) && !offOf(id);
   const offShort = (i) => i.offWhy === "kept" ? t("only switching {agent}'s sign-in", { agent: i.keptTo })
     : i.offWhy === "unready" ? t("setup isn't finished") : i.offWhy === "self" ? t("it is this same magpie") : t("switched off");
   const offWords = (i) => i.offWhy === "kept" ? t("{name} only switches {agent}'s sign-in, so no request goes to it through magpie and the group skips it. To use it here, untick Only switch {agent}'s sign-in under its accounts in Providers", { name: i.name, agent: i.keptTo })
@@ -11195,6 +11197,17 @@ function routingPage(part) {
     }
     return out;
   }
+  // histRow: a field and what is said of it; histSays: how it changed
+  const histRow = (label, says) => {
+    const row = el("div", "rt-ghist-row"), val = el("div", "val");
+    val.append(...says);
+    row.append(el("span", "k", label), val);
+    return row;
+  };
+  const histOrder = (r) => r?.moved ? [el("div", "moved", t("Order: {list}", { list: r.moved.join(t(", ")) }))] : [];
+  const histGone = (r) => (r?.removed || []).map((x) => el("div", "minus", "− " + x));
+  const histSays = (r) => r.added ? [...histGone(r), ...r.added.map((x) => el("div", "plus", "+ " + x)), ...histOrder(r)]
+    : [el("span", "minus", r.before || t("not set")), el("span", "arrow", " → "), el("span", "plus", r.after || t("not set"))];
   const histKind = (v) => t(HIST_KIND[v.kind] || v.kind, { n: v.from });
   function historySheet(g, vs, pick, against) {
     const ed = el("div", "editor rt-ghist wide");
@@ -11263,20 +11276,7 @@ function routingPage(part) {
       const rows = o < 0 ? [] : histDiff(vs[o].group, vs[at].group);
       if (o < 0) pane.append(el("div", "hint", t("The first version kept")));
       else if (!rows.length) pane.append(el("div", "hint", t("The same as {v}", { v: vName(o) })));
-      for (const r of rows) {
-        const row = el("div", "rt-ghist-row");
-        row.append(el("span", "k", r.label));
-        const val = el("div", "val");
-        if (r.added) {
-          for (const x of r.removed) val.append(el("div", "minus", "− " + x));
-          for (const x of r.added) val.append(el("div", "plus", "+ " + x));
-          if (r.moved) val.append(el("div", "moved", t("Order: {list}", { list: r.moved.join(t(", ")) })));
-        } else {
-          val.append(el("span", "minus", r.before || t("not set")), el("span", "arrow", " → "), el("span", "plus", r.after || t("not set")));
-        }
-        row.append(val);
-        pane.append(row);
-      }
+      for (const r of rows) pane.append(histRow(r.label, histSays(r)));
       restore.textContent = at === newest ? t("Restore") : t("Restore {v}", { v: vName(at) });
       restore.disabled = at === newest;
       restore.title = at === newest ? t("This is {name} now", { name: g.name }) : t("{name} goes back to {v}, saved as a new version you can undo", { name: g.name, v: vName(at) });
@@ -12263,7 +12263,10 @@ function routingPage(part) {
       if (res.missing?.length) parts.push(el("div", "rt-gimport-missing", t("Not in your magpie, left out: {models}", { models: res.missing.join(", ") })));
       if (res.instead?.length) parts.push(el("div", "rt-gimport-note", t("The same model from your own provider: {models}", { models: res.instead.join(", ") })));
       if (res.other?.length) parts.push(el("div", "rt-gimport-note", t("Sent to another of your models: {models}", { models: res.other.join(", ") })));
+      if (res.noMatch?.length) parts.push(el("div", "rt-gimport-note rt-gimport-idle", t("Matches nothing here yet: {patterns}", { patterns: res.noMatch.join(", ") })));
       if (res.rules) parts.push(el("div", "rt-gimport-note", t(res.rules === 1 ? "1 rule left out with them" : "{n} rules left out with them", { n: res.rules })));
+      const g = (res.missing?.length || res.noMatch?.length) && groups.groups.find((x) => x.id === res.id);
+      if (g) acts.append(button("Add a provider", "", () => window.addProviderFromAgents()), button("Edit", "", () => { closeImport(); openGroupEditor(g); }));
       acts.append(button("Done", "", closeImport));
       parts.push(acts);
     } else if (pv) {
@@ -12301,16 +12304,13 @@ function routingPage(part) {
     if (pv.manage) out.push(manageInto(at));
     // a group of the user's own stays as it is
     if (pv.manage && at.to) return [...out, importActs(t("Manage here"), false, () => manageShare(at))];
-    const list = el("div", "rt-gimp-list");
-    for (const m of plan.members) list.append(planMember(m, at, plan.replaces || ""));
-    for (const p of plan.patterns || []) if (p.gone) list.append(planPattern(p, at, plan.replaces));
-    out.push(list);
+    const over = plan.replaces && groups.groups.find((g) => g.id === plan.replaces);
+    out.push(planParts(plan, at, over));
     if (plan.asks) out.push(...planClassifier(pv, at));
     const lost = plan.members.filter((m) => !m.here).length;
     if (plan.dropped) out.push(el("div", "rt-gimport-note", t(plan.dropped === 1 ? "1 rule left out with them" : "{n} rules left out with them", { n: plan.dropped })));
-    const over = plan.replaces && groups.groups.find((g) => g.id === plan.replaces);
-    if (over) out.push(el("div", "rt-gimport-note rt-gimport-over", t("{name} has the same id: its models, routing and rules are replaced by this group's; its accounts and folder rules stay", { name: over.name })));
-    if (plan.empty) out.push(el("div", "rt-gimport-missing", t("None of its models is in your magpie: add a provider that serves one first")));
+    if (over && !at.into) out.push(el("div", "rt-gimport-note rt-gimport-over", t("{name} has the same id: its models, routing and rules are replaced by this group's; its accounts and folder rules stay", { name: over.name })));
+    if (plan.empty) out.push(el("div", "rt-gimport-empty", t("None of its models is in your magpie: add a provider that serves one first")));
     else if (lost) out.push(el("div", "rt-gimport-note", t(lost === 1 ? "1 model left out: not in your magpie" : "{n} models left out: not in your magpie", { n: lost })));
     if (pv.manage) return [...out, importActs(t("Manage here"), plan.empty, () => manageShare(at))];
     out.push(importActs(over ? t("Replace {name}", { name: over.name }) : t("Import"), plan.empty, async () => {
@@ -12325,18 +12325,58 @@ function routingPage(part) {
     }));
     return out;
   }
+  // planParts: a shared group's models and its patterns, each part said to
+  // be what it is, with what each is here. Of one that replaces a group
+  // here (over) what changes in it, as its history tells two versions
+  // apart, and with it every one that isn't here, changed or not
+  // (NG_shiyu on X: a newer version's look listed one pattern, and nothing
+  // of what was new)
+  function planParts(plan, at, over) {
+    const was = over && plan.was, to = was && plan.to, pats = plan.patterns || [];
+    const list = el("div", "rt-gimp-list");
+    const diff = to ? histDiff(was, to) : [];
+    // the order the models were put in, those of a pattern too, if it is
+    // another one
+    const [had, has] = [was, to].map((g) => (g?.placed || []).map((id) => memberLabel({}, id)));
+    const placed = has.filter((x) => had.includes(x)).join() === had.filter((x) => has.includes(x)).join() ? [] : histOrder({ moved: has });
+    const part = (k, label, all, old, row) => {
+      const stays = (x) => !!was && !!x.here && x.models !== 0 && !(at.use && x.shared in at.use) && (old || []).includes(x.here);
+      const r = diff.find((d) => d.k === k), n = all.filter(stays).length;
+      const says = [...all.filter((x) => !stays(x)).map(row), ...histGone(r), ...(r?.moved || k !== "members" ? histOrder(r) : placed)];
+      if (!says.length) return;
+      if (n) says.push(el("div", "moved", t("{n} unchanged", { n })));
+      if (was || pats.length) list.append(histRow(t(label), says));
+      else list.append(...says);
+    };
+    for (const r of diff) if (["name", "note", "listedAs"].includes(r.k)) list.append(histRow(r.label, histSays(r)));
+    part("members", "Models", plan.members, was?.members, (m) => planMember(m, at, plan.replaces || ""));
+    part("match", "Patterns", pats, was?.match, (p) => planPattern(p, at, plan.replaces));
+    for (const r of diff) if (!["name", "note", "listedAs", "members", "match"].includes(r.k)) list.append(histRow(r.label, histSays(r)));
+    if (was && !list.children.length) {
+      // what the history doesn't tell apart may still be new: then it is
+      // shown whole
+      if (!to || ["placed", "pick", "standard", "speed", "output", "intentSure"].some((k) => JSON.stringify(was[k]) !== JSON.stringify(to[k]))) return planParts(plan, at);
+      list.append(el("div", "rt-gimport-note", t("The same as {v}", { v: over.name })));
+    }
+    return list;
+  }
   // importActs: the preview's button, which does run, Back and Cancel
   function importActs(name, off, run) {
     const acts = el("div", "acts");
     const go = el("button", "text primary rt-gimport-go", name);
     go.type = "button";
     go.disabled = !!off || !!gImport.busy;
-    go.onclick = async () => {
+    go.onclick = async (e) => {
       go.disabled = true;
+      const asked = window.scrollOnPurpose?.(e, 3000);
       try {
         await run();
         gImportText.value = "";
         renderGroups();
+        // what it says of the import is at the top; the button of a long
+        // preview is a scroll below it
+        const v = gImportBox.closest(".view"), bar = gList.closest(".rt-gsec")?.querySelector(":scope > .row-head");
+        if (asked && v?.scrollTop && gImportBox.getBoundingClientRect().top < Math.max(v.getBoundingClientRect().top, bar?.getBoundingClientRect().bottom || 0)) v.scrollTo({ top: 0, behavior: "smooth" });
         load(); // the gateway's model list, the agents' pickers
       } catch (e) { go.disabled = false; status(e.message, "err"); }
     };
@@ -12460,14 +12500,19 @@ function routingPage(part) {
     row.append(b);
     return row;
   }
-  // planPattern: a pattern of a provider that isn't here, and the same of
-  // one that is, with what it matches; as written it matches nothing
+  // planPattern: a pattern and how many models here it matches; of a
+  // provider that isn't here, the same pattern of one that is, for the
+  // user to pick: as written it matches nothing
   function planPattern(p, at, over) {
     const own = p.here !== p.shared;
     const row = el("div", "rt-gimp-m" + (p.models ? "" : " out"));
     row.dataset.shared = p.shared;
     const from = el("code", "from", p.shared);
     from.title = p.shared;
+    if (!p.gone) {
+      row.append(el("i", "dot"), from, el("span", "to-arrow", "→"), el("span", "to" + (p.models ? "" : " none"), patternWords(p.models)));
+      return row;
+    }
     const b = el("button", "text rt-gimp-pick", "");
     b.type = "button";
     b.setAttribute("aria-haspopup", "listbox");
@@ -16150,8 +16195,13 @@ function routingPage(part) {
           uses.forEach((u, k) => {
             const b = el("button", "rt-cond on rt-model");
             b.type = "button";
-            const note = memberNote(u);
-            b.append(memberIcon(u), el("span", "", note ? `${memberName(u)} · ${note}` : u));
+            const note = memberNote(u), none = notHere(u);
+            // one magpie knows nothing of is a place still to be filled
+            // (NG_shiyu on X: a shared group's, of a provider that isn't
+            // here, read as any other)
+            b.classList.toggle("none", none);
+            if (none) b.title = t("Not in your magpie: click to pick another");
+            b.append(...(none ? [] : [memberIcon(u)]), el("span", "", note ? `${memberName(u)} · ${note}` : u));
             // another of the group's in its place, none the rule names
             // twice; a drag let go is not a pick
             b.onclick = (ev) => {
@@ -16165,7 +16215,7 @@ function routingPage(part) {
             // Alt+arrows from the keyboard (imwritingbugs on X: reordered
             // only by removing them and adding them again), as its rules
             // are by their numbers; the grip shows on hover
-            b.title = t("Drag to reorder · Alt+arrow keys to move");
+            b.title = (none ? b.title + "\n" : "") + t("Drag to reorder · Alt+arrow keys to move");
             b.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown");
             b.onkeydown = (e) => {
               const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];

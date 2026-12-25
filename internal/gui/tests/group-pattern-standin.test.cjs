@@ -98,7 +98,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = (shared) => page.locator(`.rt-gimp-m[data-shared="${shared}"]`);
       const said = (shared) => row(shared).locator(".rt-gimp-pick").textContent();
       await row("custom/*").waitFor();
-      assert.equal(await row("*/x").count(), 0, "a pattern of any provider asks for one");
+      assert.equal(await row("*/x").locator(".rt-gimp-pick").count(), 0, "a pattern of any provider asks for one");
+      assert.equal(await row("*/x").locator(".to").textContent(), await say("{n} models", { n: 2 }));
       const two = await say("{n} models", { n: 2 }), none = await say("matches nothing now"), by = await say("picked by magpie");
       assert.equal(await said("custom/*"), "office/* · " + two);
       assert.equal(await row("custom/*").locator(".note").textContent(), by);
