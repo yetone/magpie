@@ -35,10 +35,13 @@ var keep [][]byte
 
 // What magpie allocates counts for the package that allocated it, scaled
 // up from the samples as pprof scales them: 48 MiB held here reads as
-// this package's, near 48 MiB.
+// this package's, near 48 MiB. A heap is read from samples, one in 512 KiB:
+// of 48 blocks of 1 MiB, 41 are met on average and one run in 280
+// read under 40 MiB. These 384 of 128 KiB keep it within ~5 MiB of 48,
+// and the bounds are five times that.
 func TestHeapByPackage(t *testing.T) {
-	for range 48 {
-		b := make([]byte, 1<<20)
+	for range 384 {
+		b := make([]byte, 128<<10)
 		b[0] = 1
 		keep = append(keep, b)
 	}
@@ -53,7 +56,7 @@ func TestHeapByPackage(t *testing.T) {
 			mine = p.Bytes
 		}
 	}
-	if mine < 40<<20 || mine > 64<<20 {
+	if mine < 24<<20 || mine > 72<<20 {
 		t.Fatalf("48 MiB held here read as %d MiB: %+v", mine>>20, uses)
 	}
 	if len(uses) > shownPackages+1 {
