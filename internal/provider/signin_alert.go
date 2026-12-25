@@ -19,6 +19,8 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"os"
@@ -29,6 +31,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/plugin"
 )
 
 // SignInAlert is a sign-in to tell the user of. Kind is "lapsed" for an
@@ -40,6 +43,51 @@ type SignInAlert struct {
 	User     string
 	Kind     string
 	EndsAt   *time.Time
+	num      string // the plugin's own number for the account (workBuddyNumber), "" for none
+}
+
+// logged is the alert as magpie's log says it. A WorkBuddy account goes by
+// the number its plugin's own log lines give it: the account's name there
+// is often the user's phone number, and a user hands these lines to others
+// when they report a sign-out (plugins#2156).
+func (a SignInAlert) logged() string {
+	who := " " + a.User
+	if a.Provider == "workbuddy" || a.Provider == WorkBuddyAIID {
+		who = ""
+		if a.num != "" {
+			who = " sign-in " + a.num
+		}
+	}
+	return "sign-in alert: " + a.Kind + " " + a.Name + who
+}
+
+// workBuddyNumber is what the WorkBuddy plugin's log lines call the account
+// of auth, one of its saved sign-ins: the first eight digits of a hash of
+// its id and enterprise (invalidKey and whose, in the plugin's index.mjs).
+// "" for one the plugin names by no number either: a key, WorkBuddy.app's
+// sign-in, or one with no account id.
+func workBuddyNumber(auth map[string]any) string {
+	uid := str(auth["uid"])
+	if src := str(auth["source"]); src == "desktop" || src == "key" || uid == "" || strings.HasPrefix(uid, "anonymous_") {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("sign-in\n" + uid + "\n" + strings.TrimSpace(str(auth["enterpriseId"]))))
+	return hex.EncodeToString(sum[:4])
+}
+
+// workBuddyLoginNumber is workBuddyNumber of the account called user of the
+// plugin's provider id, "" when it isn't listed.
+func workBuddyLoginNumber(id, user string) string {
+	pp, ok := PluginOf(id)
+	if !ok {
+		return ""
+	}
+	for _, l := range pluginLogins(pp) {
+		if l.User == user {
+			return workBuddyNumber(plugin.Auths(pp.ID)[l.acct.Key])
+		}
+	}
+	return ""
 }
 
 // needsSignIn says an account of agent marked lapsed has to be signed in
@@ -186,6 +234,7 @@ type signInState struct {
 	Provider, Name, User string
 	Gone                 bool
 	EndsAt               *time.Time
+	num                  string // SignInAlert.num
 }
 
 // signInStates is every account in use of every subscription switched on:
@@ -225,6 +274,9 @@ func signInStates() []signInState {
 			s := signInState{Provider: p.ID, Name: p.Name, User: l.User, Gone: needsSignIn(a.Agent, isPlugin, l.Lapsed)}
 			if at, ok := ends[strings.ToLower(l.User)]; ok && agent == "claude" && !s.Gone {
 				s.EndsAt = &at
+			}
+			if s.Gone && (agent == "workbuddy" || agent == WorkBuddyAIID) {
+				s.num = workBuddyLoginNumber(p.ID, l.User)
 			}
 			out = append(out, s)
 		}
@@ -280,7 +332,7 @@ func dueSignIns(ss []signInState, marks map[string]alertMark, now time.Time) []S
 		switch {
 		case s.Gone && !told:
 			marks[gone] = alertMark{At: now}
-			out = append(out, SignInAlert{Provider: s.Provider, Name: s.Name, User: s.User, Kind: "lapsed"})
+			out = append(out, SignInAlert{Provider: s.Provider, Name: s.Name, User: s.User, Kind: "lapsed", num: s.num})
 		case s.Gone && m.Usable != nil:
 			m.Usable = nil // gone again before it settled: the same sign-out
 			marks[gone] = m
@@ -368,7 +420,7 @@ func WatchSignIns(ctx context.Context, send func(SignInAlert)) {
 		case <-t.C:
 		}
 		for _, a := range checkSignIns(signInAlertPath(), signInStates(), time.Now()) {
-			log.Printf("sign-in alert: %s %s %s", a.Kind, a.Name, a.User)
+			log.Print(a.logged())
 			send(a)
 		}
 		t.Reset(signInAlertEvery)
