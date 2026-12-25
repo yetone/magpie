@@ -1436,7 +1436,16 @@ func revalidated(next http.Handler) http.Handler {
 			name = "index.html"
 		}
 		servedAs(rw, name)
-		sum, page, ok := staticSum(name, r.URL.Path == "/")
+		if serveWords(rw, r, name) {
+			return
+		}
+		lang := ""
+		if r.URL.Path == "/" {
+			// the page names its words by the language it will read in
+			lang = readsIn(r)
+			rw.Header().Add("Vary", "Accept-Language")
+		}
+		sum, page, ok := staticSum(name, lang)
 		if !ok {
 			next.ServeHTTP(rw, r)
 			return
@@ -1471,16 +1480,17 @@ var pageFile = lazyre.New(`(src|href)="([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(?
 // browser may answer that reload from its memory cache with the boot.js of
 // the version before, whose pageVersion then never matches and reloads for
 // ever. The version in its address makes the reload ask for a new one.
-// staticSum is the sha256 of a static file, or with root of the page as
-// versionedPage names its files, and that page: made once in a build,
+// staticSum is the sha256 of a static file, or with lang of the page as
+// servedPage names its files, its words in lang alone (spokenPage), and
+// that page: made once in a build,
 // whose files never change (staticFixed). Each load read every file
 // whole and hashed it again, the page's scripts twice, ~17 MB of a page
 // load with app.js alone over a megabyte (#2278). ok is false for a file
 // that can't be read, which isn't kept.
-func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
+func staticSum(name, lang string) (sum [32]byte, page []byte, ok bool) {
 	key := name
-	if root {
-		key = "/"
+	if lang != "" {
+		key = "/" + lang
 	}
 	if staticFixed {
 		if v, hit := staticSums.Load(key); hit {
@@ -1488,12 +1498,12 @@ func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
 			return a.sum, a.page, true
 		}
 	}
-	if root {
+	if lang != "" {
 		b, err := fs.ReadFile(staticFS(), name)
 		if err != nil {
 			return sum, nil, false
 		}
-		page = servedPage(b)
+		page = servedPage(spokenPage(b, lang))
 		sum = sha256.Sum256(page)
 	} else {
 		// hashed as it is read: ReadFile copied each file whole, ~10 MB
@@ -1516,7 +1526,7 @@ func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
 	return sum, page, true
 }
 
-// staticSums are staticSum's answers by name ("/" for the page).
+// staticSums are staticSum's answers by name ("/ja" for the page in ja).
 var staticSums sync.Map
 
 type staticFile struct {
@@ -1551,7 +1561,7 @@ func moduleMap() []byte {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") {
 			return nil
 		}
-		if sum, _, ok := staticSum(p, false); ok {
+		if sum, _, ok := staticSum(p, ""); ok {
 			imports["./"+p] = "./" + p + "?v=" + hex.EncodeToString(sum[:6])
 		}
 		return nil
@@ -1572,7 +1582,7 @@ func versionedPage(page []byte) []byte {
 		if string(g[2]) == "boot.js" {
 			return []byte(fmt.Sprintf(`%s="boot.js?v=%s"`, g[1], url.QueryEscape(Version)))
 		}
-		sum, _, ok := staticSum(string(g[2]), false)
+		sum, _, ok := staticSum(string(g[2]), "")
 		if !ok {
 			return m
 		}

@@ -36058,6 +36058,35 @@ const I18N = {
   },
 };
 
+// wordsHere are the languages this page was given the words of: the app
+// serves it the one it reads in alone (internal/gui/onelang.go), as the
+// others were 30 MB of the window's memory no one read. A file served whole
+// gives them all.
+const wordsHere = new Set(["en", ...Object.keys(I18N)]);
+// takeWords adds a language's words of every file, as words.js?l= gives
+// them; a plugin's own said under the same English don't change magpie's.
+function takeWords(lang, words) {
+  Object.assign((I18N[lang] ||= {}), words);
+  wordsHere.add(lang);
+}
+// wordsFor asks for the words of the language pref names, if the page has
+// not got them: null when it has, else a promise of whether they came.
+const wordsAsked = {};
+function wordsFor(pref) {
+  const lang = localeOf(pref);
+  if (!LANG_TAGS[lang] || wordsHere.has(lang)) return null;
+  return wordsAsked[lang] ??= new Promise((done) => {
+    const s = document.createElement("script");
+    s.src = "words.js?l=" + lang;
+    s.onload = s.onerror = () => {
+      s.remove();
+      delete wordsAsked[lang];
+      done(wordsHere.has(lang));
+    };
+    document.head.append(s);
+  });
+}
+
 // Every notice magpie's agents give after a change (Notices in
 // internal/agent/notice.go), as tNotice matches them; each has its
 // translation above. TestEveryNoticeIsTranslated keeps the two the same.
@@ -36262,14 +36291,26 @@ const NOTICES = [
 // preference, then the system.
 let locale = "en";
 function setLocale(pref) {
-  const p = params.get("locale") || pref || "system";
-  const sys = (navigator.language || "").toLowerCase();
-  locale = p === "system" ? sysLocale(sys) : p;
+  // a language set elsewhere, whose words this page hasn't got: it reads as
+  // it did until they are in, then everything is drawn again in it
+  const words = wordsFor(pref);
+  if (words) {
+    words.drawn ??= words.then((came) => { if (came) self.load?.(true); });
+    return;
+  }
+  locale = localeOf(pref);
   // set only when it changes: settings come back on every refresh, and a
   // view that redraws for a new language shouldn't redraw for the same one
   const lang = LANG_TAGS[locale] || "en";
   if (document.documentElement.lang !== lang) document.documentElement.lang = lang;
   translateStatic();
+}
+
+// localeOf is the language the setting pref reads in here: the address's
+// ?locale= over it, and the system's for "system" or none.
+function localeOf(pref) {
+  const p = new URLSearchParams(location.search).get("locale") || pref || "system";
+  return p === "system" ? sysLocale((navigator.language || "").toLowerCase()) : p;
 }
 
 // sysLocale is the language a system tag reads in: Traditional Chinese for
@@ -36598,4 +36639,13 @@ function translateStatic() {
   // another language makes the tabs wider in the header as it was fitted, and
   // they ran under the magpie and the window's buttons (kiwiflysky on X)
   window.fitTop?.();
+}
+
+// The app served the words of the language it took this page to read in. Read
+// in another after all (a webview in another language than its system), the
+// page has that one's before the next script runs, so nothing is drawn in
+// the wrong one.
+if (wordsHere.size <= Object.keys(LANG_TAGS).length && document.readyState === "loading") {
+  const lang = localeOf(window.bootPrefs?.lang);
+  if (LANG_TAGS[lang] && !wordsHere.has(lang)) document.write(`<script src="words.js?l=${lang}"><\/script>`);
 }

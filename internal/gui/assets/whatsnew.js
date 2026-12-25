@@ -405,12 +405,15 @@ const NOTE_ORDER = ["Features", "Improvements", "Performance Improvements", "Bug
 // GUI's own words (site/notes.mjs AREAS, which has the same keys in the
 // same order); a line with none goes under Other, last.
 const NOTE_AREAS = ["Routing", "Agents", "Providers", "Plugins", "Usage", "Sessions", "Library", "Masking", "Artifacts", "Settings", "Interface", "Other"];
-let noteAreaKeys;
-// noteArea is the area key a heading's text names, in any language the GUI
-// has, or ""
+// NOTE_AREAS_ZH are their names in the notes' Chinese, which a page in
+// Traditional Chinese reads too and has no Simplified words for.
+const NOTE_AREAS_ZH = ["路由", "Agent", "供应商", "插件", "用量", "会话", "资源库", "脱敏", "Artifacts", "设置", "界面", "其他"];
+// noteArea is the area key a heading's text names, in the notes' languages
+// or the page's own, or ""
 function noteArea(s) {
-  noteAreaKeys ??= new Map(NOTE_AREAS.flatMap((k) => [k, ...Object.values(I18N).map((d) => d[k])].filter(Boolean).map((w) => [w.toLowerCase(), k])));
-  return noteAreaKeys.get(String(s).trim().replace(/[:：]$/, "").replace(/\s+/g, " ").toLowerCase()) || "";
+  const said = String(s).trim().replace(/[:：]$/, "").replace(/\s+/g, " ").toLowerCase();
+  const words = Object.values(I18N);
+  return NOTE_AREAS.find((k, i) => [k, NOTE_AREAS_ZH[i], ...words.map((d) => d[k])].some((w) => w?.toLowerCase() === said)) || "";
 }
 
 // mergedNotes draws many releases' notes as one (the owner: nine releases

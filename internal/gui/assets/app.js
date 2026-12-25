@@ -21625,6 +21625,7 @@ function savePrefs(body) {
       // reads a check-in at 09:00 in UTC+8 at 09:00 there (plugins#1346)
       prefs = await api("settings", { ...prefsKeep(prefs), ...change, clockZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (state) state.settings = prefs;
+      await wordsFor(prefs.lang); // a language just picked
     } catch (e) {
       failed = true;
       statusErr(e);

@@ -52,7 +52,7 @@ func TestWebCompresses(t *testing.T) {
 		}
 		path := "/" + f
 		if f == "index.html" {
-			path, want = "/", servedPage(want)
+			path, want = "/", servedPage(spokenPage(want, readsIn(httptest.NewRequest("GET", "/", nil))))
 		}
 		rec := get(path, browser, "")
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
@@ -121,7 +121,8 @@ func TestVersionedFilesKept(t *testing.T) {
 		return rec
 	}
 	page := get("/").Body.String()
-	for _, f := range []string{"app.js", "plugins/routing/client.js", "i18n.js", "app.css"} {
+	// The words files are named in a language: TestPageNamesItsLanguagesWords.
+	for _, f := range []string{"app.js", "plugins/routing/client.js", "plugins.js", "app.css"} {
 		b, err := fs.ReadFile(staticFS(), f)
 		if err != nil {
 			t.Fatal(err)
