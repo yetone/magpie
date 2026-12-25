@@ -242,7 +242,7 @@ func foundHook(l *Library, id string, sp *hookSpec, ev string, e json.RawMessage
 		typ, _ := h["type"].(string)
 		cmd, _ := h["command"].(string)
 		if (typ == "" || typ == "command") && cmd != "" {
-			f.Commands = append(f.Commands, cmd)
+			f.Commands = append(f.Commands, hookText(h))
 		} else {
 			if typ == "" {
 				typ = "?"

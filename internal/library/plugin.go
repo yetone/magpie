@@ -134,6 +134,7 @@ type plLoaded struct {
 	extensions                 []string // a Pi package's, relative to its folder
 	commands                   []PluginCommand
 	left                       []PluginLeft
+	hookArgs                   []argHook // the hooks with args (plugin_hook_args.go)
 }
 
 func (p *plLoaded) parts() int {
@@ -491,9 +492,9 @@ func readPlugin(dir, hint, force string, over map[string]any) (*plLoaded, error)
 			hookDocs = append(hookDocs, x)
 		}
 	}
-	n := 0
+	read := &hookRead{}
 	for _, doc := range hookDocs {
-		hooks, left := plHooksOf(doc, name, root, sub, &n)
+		hooks, left := plHooksOf(doc, name, root, sub, read)
 		p.hooks = append(p.hooks, hooks...)
 		p.left = append(p.left, left...)
 	}
@@ -526,19 +527,20 @@ func readPlugin(dir, hint, force string, over map[string]any) (*plLoaded, error)
 		if doc == nil {
 			continue
 		}
-		hooks, left := plHooksOfAgent(doc, name, root, sub, &n, "codex")
+		hooks, left := plHooksOfAgent(doc, name, root, sub, read, "codex")
 		p.hooks = append(p.hooks, hooks...)
 		p.left = append(p.left, left...)
 	}
 	if ag != nil || agyHooked(dir) {
 		if m, err := readJSONFile(filepath.Join(dir, "hooks.json")); err == nil {
-			hooks, left := agyPluginHooks(m, name, root, sub, &n)
+			hooks, left := agyPluginHooks(m, name, root, sub, read)
 			p.hooks = append(p.hooks, hooks...)
 			p.left = append(p.left, left...)
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			leave("hooks.json", err.Error())
 		}
 	}
+	p.hookArgs = read.args
 
 	// slash commands, Claude Code's alone (plugin_commands.go), named
 	// under the manifest's name as Claude Code names them
@@ -787,15 +789,15 @@ func toolKind(m string) (string, bool) {
 // A hook whose event and matcher are another agent's the same moment too
 // is the portable one; any other is given to Claude Code alone, as
 // written.
-func plHooksOf(doc map[string]any, bundle, root string, sub func(string) string, n *int) ([]*Hook, []PluginLeft) {
-	return plHooksOfAgent(doc, bundle, root, sub, n, "")
+func plHooksOf(doc map[string]any, bundle, root string, sub func(string) string, r *hookRead) ([]*Hook, []PluginLeft) {
+	return plHooksOfAgent(doc, bundle, root, sub, r, "")
 }
 
 // plHooksOfAgent is plHooksOf for a hooks file one agent's own manifest
 // names: agent is that agent ("codex"), and each hook keeps its event and
 // matcher as the file wrote them, as that agent's own event, which no other
 // agent is given. "" is the portable reading.
-func plHooksOfAgent(doc map[string]any, bundle, root string, sub func(string) string, n *int, agent string) ([]*Hook, []PluginLeft) {
+func plHooksOfAgent(doc map[string]any, bundle, root string, sub func(string) string, r *hookRead, agent string) ([]*Hook, []PluginLeft) {
 	m, _ := doc["hooks"].(map[string]any)
 	if m == nil {
 		m = doc
@@ -836,15 +838,15 @@ func plHooksOfAgent(doc map[string]any, bundle, root string, sub func(string) st
 				if cmd == "" {
 					continue
 				}
-				*n++
-				x := &Hook{Name: hookName(bundle, *n), Description: "From plugin " + bundle, Command: cmd, Agents: []string{}}
+				r.n++
+				x := &Hook{Name: hookName(bundle, r.n), Description: "From plugin " + bundle, Command: cmd, Agents: []string{}}
 				if t, ok := hm["timeout"].(float64); ok && t > 0 && t <= 86400 {
 					x.Timeout = int(t)
 				}
 				if agent == "codex" {
 					if !slices.Contains(codexHookSpec("").native, ev) {
 						left = append(left, PluginLeft{What: ev + " hook", Why: "Codex has no event called " + ev})
-						*n--
+						r.n--
 						continue
 					}
 					x.Event, x.Matcher = "codex:"+ev, matcher
@@ -859,14 +861,20 @@ func plHooksOfAgent(doc map[string]any, bundle, root string, sub func(string) st
 				if x.Event == "" && agent == "" {
 					if !slices.Contains(claudeHookEvents, ev) {
 						left = append(left, PluginLeft{What: ev + " hook", Why: "Claude Code has no event called " + ev})
-						*n--
+						r.n--
 						continue
 					}
 					x.Event, x.Matcher = "claude:"+ev, matcher
 				}
 				if err := x.check(); err != nil {
 					left = append(left, PluginLeft{What: ev + " hook", Why: err.Error()})
-					*n--
+					r.n--
+					continue
+				}
+				if why, ok := r.hookArgs(x, hm, raw, bundle, nil); !ok {
+					// its number stays its own: the hooks after it
+					// keep their names
+					left = append(left, PluginLeft{What: ev + " hook", Why: why})
 					continue
 				}
 				out = append(out, x)
@@ -886,7 +894,7 @@ func plHooksOfAgent(doc map[string]any, bundle, root string, sub func(string) st
 // (agyOwnHooks) are given. Its command ran in the plugin's folder, so it is
 // run there: a workspace's hooks run in .agents. A named hook turned off is
 // left out.
-func agyPluginHooks(doc map[string]any, bundle, root string, sub func(string) string, n *int) ([]*Hook, []PluginLeft) {
+func agyPluginHooks(doc map[string]any, bundle, root string, sub func(string) string, r *hookRead) ([]*Hook, []PluginLeft) {
 	native := agyHookSpec("").native
 	var out []*Hook
 	var left []PluginLeft
@@ -903,15 +911,20 @@ func agyPluginHooks(doc map[string]any, bundle, root string, sub func(string) st
 		if cmd == "" {
 			return
 		}
-		*n++
-		x := &Hook{Name: hookName(bundle, *n), Description: "From plugin " + bundle, Event: "agy:" + ev, Matcher: matcher,
-			Command: agyPluginCmd(cmd, root, pluginData(bundle)), Agents: []string{}}
+		run := func(cmd string) string { return agyPluginCmd(cmd, root, pluginData(bundle)) }
+		r.n++
+		x := &Hook{Name: hookName(bundle, r.n), Description: "From plugin " + bundle, Event: "agy:" + ev, Matcher: matcher,
+			Command: run(cmd), Agents: []string{}}
 		if t, ok := hm["timeout"].(float64); ok && t > 0 && t <= 86400 {
 			x.Timeout = int(t)
 		}
 		if err := x.check(); err != nil {
 			left = append(left, PluginLeft{What: ev + " hook", Why: err.Error()})
-			*n--
+			r.n--
+			return
+		}
+		if why, ok := r.hookArgs(x, hm, plStr(hm["command"]), bundle, run); !ok {
+			left = append(left, PluginLeft{What: ev + " hook", Why: why})
 			return
 		}
 		out = append(out, x)

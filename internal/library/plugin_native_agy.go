@@ -128,7 +128,7 @@ func agyLane(a *agent.Agent, bin string) *nativeLane {
 
 // agyStaged is how agyStage makes a copy. It changes when agyStage does,
 // so that the copies made before are replaced (laneToken).
-const agyStaged = "2"
+const agyStaged = "3"
 
 // agyManifest is the manifest the plugin at dir has for Antigravity itself,
 // and where: .antigravity-plugin/plugin.json, or a plugin.json at its root
@@ -507,8 +507,14 @@ func agyHooks(name, dst string, man map[string]any) error {
 				hooks, _ := g["hooks"].([]any)
 				hooks = slices.DeleteFunc(hooks, func(h any) bool {
 					m, _ := h.(map[string]any)
-					t := plStr(m["type"])
-					return t != "" && t != "command" // left out of the library too
+					if t := plStr(m["type"]); t != "" && t != "command" {
+						return true // left out of the library too
+					}
+					if _, ok := m["args"]; ok && plStr(m["command"]) != "" {
+						_, why := hookLine(m, plStr(m["command"]), name)
+						return why != "" // and so is this one
+					}
+					return false
 				})
 				if len(hooks) > 0 {
 					g["hooks"] = hooks
@@ -518,7 +524,12 @@ func agyHooks(name, dst string, man map[string]any) error {
 				for _, h := range hooks {
 					if h, _ := h.(map[string]any); h != nil {
 						if cmd := plStr(h["command"]); cmd != "" {
-							h["command"] = codexPluginHookEnv(sub(quoteRoot(pluginEnvRefs(cmd, name), root)), name)
+							line := sub(quoteRoot(pluginEnvRefs(cmd, name), root))
+							if _, ok := h["args"]; ok {
+								line, _ = hookLine(h, cmd, name)
+								delete(h, "args") // agy reads none
+							}
+							h["command"] = codexPluginHookEnv(line, name)
 						}
 					}
 				}

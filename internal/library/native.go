@@ -858,7 +858,7 @@ func nativeHooks(doc map[string]any) []NativePart {
 				if mt := plStr(gm["matcher"]); mt != "" {
 					name += " · " + mt
 				}
-				detail := plStr(hm["command"])
+				detail := strings.TrimSpace(hookText(hm))
 				if detail == "" {
 					detail = plStr(hm["type"])
 					if s, t := plStr(hm["server"]), plStr(hm["tool"]); s != "" {

@@ -235,22 +235,16 @@ func sameEntry(a, b json.RawMessage) bool {
 // ownHookCommands are the commands an entry runs: its own, or those of the
 // group it holds (Claude Code's { matcher, hooks: [...] }).
 func ownHookCommands(raw json.RawMessage) []string {
-	var e struct {
-		Command string `json:"command"`
-		Hooks   []struct {
-			Command string `json:"command"`
-		} `json:"hooks"`
-	}
+	var e map[string]any
 	if json.Unmarshal(raw, &e) != nil {
 		return nil
 	}
 	var out []string
-	if e.Command != "" {
-		out = append(out, e.Command)
-	}
-	for _, h := range e.Hooks {
-		if h.Command != "" {
-			out = append(out, h.Command)
+	hooks, _ := e["hooks"].([]any)
+	for _, h := range append([]any{e}, hooks...) {
+		hm, _ := h.(map[string]any)
+		if cmd := hookText(hm); cmd != "" {
+			out = append(out, cmd)
 		}
 	}
 	return out

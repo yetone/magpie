@@ -41,6 +41,8 @@ import (
 //   - Codex, the same marketplace through `codex plugin marketplace add`
 //     and `codex plugin add` (its loader reads .claude-plugin/plugin.json,
 //     codex-rs core-plugins 0.172; config.toml [plugins."p@magpie-library"]).
+//     It reads no hook's args, so a plugin whose hooks have them goes to it
+//     in parts (plugin_hook_args.go).
 //   - Claude Desktop's Cowork, in each account's cowork_plugins, the way
 //     its own "Upload plugin" puts one there (2.7032's LocalPluginsWriter):
 //     a copy in marketplaces/local-desktop-app-uploads/<name>, listed in
@@ -305,7 +307,7 @@ func (l *Library) nativeWants(lanes []*nativeLane) (map[string]map[string]*Plugi
 func (l *Library) nativeFor(id string) []*Plugin {
 	var out []*Plugin
 	for _, b := range l.Plugins {
-		if !b.Off && b.nativeTo(id) && l.nativeWhole(b) {
+		if !b.Off && b.nativeTo(id) && l.nativeWhole(b) && b.wholeTo(id) {
 			out = append(out, b)
 		}
 	}

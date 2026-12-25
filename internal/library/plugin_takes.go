@@ -36,7 +36,7 @@ func (v *View) PluginTakes(b PluginView) []PluginTake {
 	out := []PluginTake{}
 	for _, a := range b.Agents {
 		t := PluginTake{Agent: a}
-		if slices.Contains(b.Native, a) || a == "claude" && b.ClaudeNative != "" || b.whole && (nativeAgent(a) || agyTakes(a)) {
+		if slices.Contains(b.Native, a) || a == "claude" && b.ClaudeNative != "" || b.whole && (nativeAgent(a) && b.wholeTo(a) || agyTakes(a)) {
 			t.Any = true // it has the plugin itself, whole
 			out = append(out, t)
 			continue
