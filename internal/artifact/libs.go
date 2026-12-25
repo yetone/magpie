@@ -283,7 +283,7 @@ var offlineESMLibs = []esmLibSpec{
 	{esmFile: "esm-papaparse.mjs", umdFile: "papaparse.js", global: "Papa", exports: []string{"parse", "unparse"}},
 	{esmFile: "esm-lodash.mjs", umdFile: "lodash.js", global: "_", exports: []string{"debounce", "throttle", "groupBy", "sortBy", "orderBy", "cloneDeep", "merge", "uniq", "uniqBy", "chunk", "flatten", "flattenDeep", "sumBy", "meanBy", "minBy", "maxBy", "pick", "omit", "get", "set", "isEqual", "keyBy", "mapValues", "partition", "range", "clamp"}},
 	{esmFile: "esm-d3.mjs", umdFile: "d3.js", global: "d3", exports: []string{"select", "selectAll", "scaleLinear", "scaleBand", "scaleOrdinal", "scaleTime", "axisBottom", "axisLeft", "line", "area", "arc", "pie", "extent", "min", "max", "sum", "mean", "group", "rollup", "schemeCategory10", "interpolateBlues", "format", "timeFormat", "csvParse"}},
-	{esmFile: "esm-three.mjs", umdFile: "three.js", global: "THREE", exports: []string{"Scene", "PerspectiveCamera", "OrthographicCamera", "WebGLRenderer", "BoxGeometry", "SphereGeometry", "PlaneGeometry", "CylinderGeometry", "Mesh", "MeshStandardMaterial", "MeshBasicMaterial", "MeshPhongMaterial", "AmbientLight", "DirectionalLight", "PointLight", "Color", "Vector2", "Vector3", "Group", "Clock", "Raycaster", "TextureLoader"}},
+	{esmFile: "esm-three.mjs", umdFile: "three.js", global: "THREE", exports: threeNames},
 	{esmFile: "esm-katex.mjs", umdFile: "katex.js", global: "katex", exports: []string{"render", "renderToString"}},
 	{esmFile: "esm-chart.mjs", umdFile: "chart.js", global: "Chart", exports: []string{"Chart", "registerables"}},
 	{esmFile: "esm-mermaid.mjs", umdFile: "mermaid.js", global: "mermaid", exports: []string{"initialize", "render", "run", "parse"}},

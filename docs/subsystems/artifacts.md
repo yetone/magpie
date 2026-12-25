@@ -1864,6 +1864,10 @@ usemagpie.ai, so its visitors use it together
     page passes `images: false`. It declares its global with a top-level
     `var`, so an import of that name is compiled to `var`, not `const`
     (`offlineImportWord`).
+  - `esm-three.mjs`, the module a page gets for `"three"`, exports every name
+    the library has (`internal/artifact/three_names.go`): a name a module
+    lacks is a syntax error, and a page's own OrbitControls or GLTFLoader
+    module imports dozens.
   - It is guarded as an artifact's files are: this computer's browser at
     its own name, or one elsewhere while magpie is on the network, and
     served under the page's sandbox CSP, so a file opened in its own tab
