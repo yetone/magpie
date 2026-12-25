@@ -950,9 +950,15 @@ moves what the buffers still held from `Wait` to `Send`, at most all of
 `Wait`, and `sentMs` moves the request's `sent_ms` with it. Under 256 KB or
 50 ms between those two waits there is no `Up`, and `Send` is as it was. A
 plugin's or a CLI's try has no timing of ours, so no `Up`: not measured,
-never 0. The pace errs to the fast side.
-`TestUploadPaceIsTheWaysUp` (HTTP/1.1 and HTTP/2, direct and proxied, with
-buffers of a set size: the system's own differ), `TestUploadPaceOfABody`.
+never 0. The pace errs to the fast side: a buffer that grows between those
+two waits took bytes that haven't gone up. On ubuntu CI a 6 MB HTTP/1.1 body
+read 3.1 MB/s where 1.7 went up, sent directly and by a local proxy alike,
+with about 3 MB still held when it was written. The likely cause is Linux
+growing the connection's send buffer, which nobody has watched yet; how often
+it happens to a real vendor wasn't measured (#11523, open).
+`TestUploadPaceIsTheWaysUp` (HTTP/1.1 and HTTP/2, direct and proxied) sets
+the size of every buffer on the way, so it doesn't cover that;
+`TestUploadPaceOfABody`.
 
 ## Constraints and failure behavior
 

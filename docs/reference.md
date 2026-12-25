@@ -2863,12 +2863,15 @@ each of these groups ordered by the share used.
   whole. On a Mac that is from about 1 to 1.5 MB sent directly, 2 to 5 MB
   through a proxy on your computer. On Linux such a proxy can take a
   request of several MB at once (6 MB over HTTP/1.1, seen in magpie's own
-  tests), and then nothing is measured. From what size other ways tell on
-  Linux, and any on Windows, wasn't measured. Until one such request has
-  gone there in the last hour, the order is as it is without it, and
-  requests a plugin or a CLI sends itself are never measured. The Routing
-  page says how fast a try's request went up beside the time it took
-  ("Sending 3.2 s (310 KB/s)").
+  tests), and then nothing is measured. From what size other ways tell
+  on Linux, and any on Windows, wasn't measured. Where it is measured
+  on Linux, the upload speed can read higher than it is, so a provider
+  with a slow upload may not be put behind (seen in magpie's own tests;
+  how often on a real connection wasn't measured). Until one such
+  request has gone there in the last hour, the order is as it is
+  without it, and requests a plugin or a CLI sends itself are never
+  measured. The Routing page says how fast a try's request went up
+  beside the time it took ("Sending 3.2 s (310 KB/s)").
   Those within a tenth of each other count as alike and keep their order.
   One with no answer in the last hour isn't measured: one request in five
   goes to such a one, so a channel that was slow once is tried again, and
