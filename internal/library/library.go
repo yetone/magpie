@@ -189,6 +189,8 @@ type Library struct {
 	// raw holds the bytes read from from, so save skips rewriting the file
 	// when a step left library.json byte-for-byte unchanged
 	raw []byte
+	// renamed is the servers this change gave a new name, old to new
+	renamed map[string]string
 	// bg marks a background KeepLinked sync so project scans use fewer workers
 	bg bool
 	// cacheMu guards hashes and specNames consistently across serial and
@@ -306,6 +308,10 @@ type Applied struct {
 	// entry, in the entry's unit (callKeys): one there other than this is
 	// the user's
 	Calls map[string]float64 `json:"calls,omitempty"`
+	// Own is, for each server whose entry magpie took out of the agent's
+	// file, what the user had added to it, given back with the entry when
+	// the server is on again (own_fields.go)
+	Own map[string]map[string]any `json:"own,omitempty"`
 	// Picked are the skills magpie picked in the agent's own list of
 	// those it uses (LiveAgent's skills-settings.json, liveagent.go): one
 	// the user unpicked since stays unpicked
@@ -332,7 +338,7 @@ type Applied struct {
 func (a *Applied) empty() bool {
 	return !a.Instructions && a.InstrHash == "" && len(a.MCP) == 0 && len(a.Managed) == 0 && len(a.Skills) == 0 &&
 		len(a.ToolsOff) == 0 && len(a.ToolRules) == 0 && !a.ArtifactOwn && len(a.Hooks) == 0 && len(a.Env) == 0 &&
-		len(a.Subagents) == 0 && len(a.Commands) == 0 && len(a.Rules) == 0 && len(a.InstrFiles) == 0 && len(a.Startup) == 0 && len(a.Calls) == 0 && len(a.Picked) == 0 && !a.Router && len(a.RouterRules) == 0 && len(a.RouterCommands) == 0
+		len(a.Subagents) == 0 && len(a.Commands) == 0 && len(a.Rules) == 0 && len(a.InstrFiles) == 0 && len(a.Startup) == 0 && len(a.Calls) == 0 && len(a.Own) == 0 && len(a.Picked) == 0 && !a.Router && len(a.RouterRules) == 0 && len(a.RouterCommands) == 0
 }
 
 var mu lock // one change at a time, from the page or the CLI's process
@@ -463,6 +469,7 @@ func (l *Library) save() error {
 	// behind, one per agent, and the write its save brought into a file
 	// otherwise unchanged was caught red by a test of the CLI's (#4247)
 	for id, a := range l.Applied {
+		a.dropOwn(l, nil)
 		if a.empty() {
 			delete(l.Applied, id)
 			continue
