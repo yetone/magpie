@@ -23,6 +23,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -158,6 +159,7 @@ func cursorLocalAppImage(name string) bool {
 
 type cursorProduct struct {
 	NameShort       string `json:"nameShort"`
+	Version         string `json:"version"`
 	ApplicationName string `json:"applicationName"`
 }
 
@@ -191,6 +193,54 @@ func cursorLocalProduct(res string) (cursorProduct, bool) {
 		return p, false
 	}
 	return p, strings.EqualFold(strings.TrimSpace(p.NameShort), cursorLocalName)
+}
+
+// cursorLocalVersion is the version of the build whose program is exe, as
+// its product.json says it, or its AppImage's name; "" when neither can be
+// read. The file is read again only once it changed: every /api/state asks.
+func cursorLocalVersion(exe string) string {
+	if exe == "" {
+		return ""
+	}
+	if name := filepath.Base(exe); cursorLocalAppImage(name) {
+		return cursorVersionRe.FindString(name)
+	}
+	dir := filepath.Dir(exe)
+	res := filepath.Join(dir, "resources", "app")
+	if filepath.Base(dir) == "MacOS" {
+		res = filepath.Join(filepath.Dir(dir), "Resources", "app")
+	}
+	st, err := os.Stat(filepath.Join(res, "product.json"))
+	if err != nil {
+		return ""
+	}
+	cursorLocalRead.Lock()
+	defer cursorLocalRead.Unlock()
+	if cursorLocalRead.res != res || !cursorLocalRead.mod.Equal(st.ModTime()) {
+		p, _ := cursorLocalProduct(res)
+		cursorLocalRead.res, cursorLocalRead.mod, cursorLocalRead.version = res, st.ModTime(), p.Version
+	}
+	return cursorLocalRead.version
+}
+
+// cursorLocalRead is the version last read, of which product.json.
+var cursorLocalRead struct {
+	sync.Mutex
+	res, version string
+	mod          time.Time
+}
+
+var cursorVersionRe = lazyre.New(`\d+\.\d+\.\d+`)
+
+// cursorLocalTakes says whether a version of the build takes its endpoint
+// from cursorLocalVars: 3.34.23 does, 3.35.4 and later don't (read in both
+// builds' own files; #10521). known is false for a version that isn't one.
+func cursorLocalTakes(version string) (takes, known bool) {
+	var a, b, c int
+	if n, _ := fmt.Sscanf(version, "%d.%d.%d", &a, &b, &c); n != 3 {
+		return false, false
+	}
+	return slices.Compare([]int{a, b, c}, []int{3, 35, 4}) < 0, true
 }
 
 var plistExeRe = lazyre.New(`<key>CFBundleExecutable</key>\s*<string>([^<]+)</string>`)
@@ -329,7 +379,25 @@ func cursorLocal() *Agent {
 				return pickedEfforts(CursorLocalID)
 			},
 		}},
+		// 3.35.4 and later take no endpoint from them, and Cursor's server turns
+		// away an account whose team has no Private Inference of Cursor's:
+		// said on the row, connected or not, never worked round (#10521,
+		// CyberBenQG on X). A version that can't be read is told it too,
+		// since the words name the versions they are about.
+		Limit: func() string {
+			app := cursorLocalApp()
+			if app == "" {
+				return ""
+			}
+			if takes, _ := cursorLocalTakes(cursorLocalVersion(app)); takes {
+				return ""
+			}
+			return string(noticeCursorLocalLimit)
+		},
 		Notice: func() string {
+			if takes, known := cursorLocalTakes(cursorLocalVersion(cursorLocalApp())); known && !takes {
+				return string(noticeCursorLocalLimit)
+			}
 			return noticeCursorLocal.say("agent", cursorLocalName, "url", gateway.URL()+"/v1", "key", agentKey(CursorLocalID))
 		},
 	}
@@ -361,3 +429,6 @@ func pickedEfforts(agent string) []Option {
 
 // what Cursor Private Inference says after a change (notice.go)
 var noticeCursorLocal = newNotice("{agent} reads magpie's gateway from CURSOR_LOCAL_AGENT_BASE_URL and CURSOR_LOCAL_AGENT_API_KEY, now set for your user: quit it (the app, not only its window) and open it again, as it keeps the model list it was first given until it quits. A base URL or API key set in its Open configuration or a model's settings comes first, so leave both empty (or set the base URL to {url} and the key to {key}).")
+
+// what its row says of a version that takes no endpoint from the variables
+var noticeCursorLocalLimit = newNotice("Cursor 3.35.4 and later no longer uses magpie's gateway; 3.34.23 still does")

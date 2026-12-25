@@ -309,6 +309,8 @@ type agentJSON struct {
 	// StaleCopies: those copies, each with what it is and when it
 	// started, for the opened row to say which is left to reopen and how
 	StaleCopies []agent.StaleCopy `json:"staleCopies,omitempty"`
+	// Limit: what the installed version can't do with magpie (agent.Limit)
+	Limit string `json:"limit,omitempty"`
 	// AppRestart: its desktop app (Claude Desktop, WorkBuddy) running on
 	// what it read before magpie's last change, for the row's Restart
 	// (agent.AppBehind)
@@ -4754,6 +4756,9 @@ func state() stateJSON {
 		aj.NoNames = a.NoNames
 		aj.Drift = a.Drift()
 		aj.Wired = a.Wired()
+		if a.Limit != nil {
+			aj.Limit = a.Limit()
+		}
 		if aj.Wired {
 			aj.StaleCopies = a.StaleCopies()
 			aj.Stale = len(aj.StaleCopies)

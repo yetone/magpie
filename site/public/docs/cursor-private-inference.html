@@ -169,6 +169,7 @@
   <aside class="toc">
     <p>Cursor Private Inference</p>
     <a href="#overview">How it works</a>
+    <a href="#versions">Which versions work</a>
     <a href="#on">Connect it</a>
     <a href="#models">Its models</a>
     <a href="#effort">Effort</a>
@@ -184,6 +185,9 @@
     <p class="lede">Cursor Private Inference is a build of Cursor whose agent runs on your own machine and asks a model endpoint of yours instead of Cursor’s backend. magpie is such an endpoint, so its agent can run on any model you have in magpie: DeepSeek, GLM, Qwen, an OpenAI or Anthropic key, or a ChatGPT or Copilot subscription.</p>
 
     <p>The build takes its endpoint from <code>CURSOR_LOCAL_AGENT_BASE_URL</code> and <code>CURSOR_LOCAL_AGENT_API_KEY</code>. magpie sets the two for your user, to the gateway’s <code>/v1</code> and a key of its own: through launchctl on the Mac, the registry’s Environment on Windows and environment.d on Linux. So the app has them when you open it from the Dock or the Start menu. magpie writes none of Cursor’s files, since regular Cursor shares them, and only this build reads the two variables. magpie finds the build by its <code>product.json</code>, in your apps folders, and on Linux as its AppImage where you downloaded it.</p>
+
+    <h2 id="versions"><a class="anchor" href="#versions">Which versions work</a></h2>
+    <p>Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes its endpoint from the two variables, and Cursor’s own server answers a chat with “Private inference is not enabled for this team” when your team doesn’t have that feature. The check is Cursor’s, and magpie leaves it to Cursor. To stay on 3.34.23, set <code>"update.mode": "none"</code> in the build’s <code>settings.json</code>, so it doesn’t update itself. Cursor’s own download link gives only the newest Private Inference build, and the 3.34 on its downloads page is regular Cursor.</p>
 
     <h2 id="on"><a class="anchor" href="#on">Connect it</a></h2>
     <ol class="steps">

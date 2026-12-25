@@ -4681,6 +4681,10 @@ Cursor Private Inference is a build of Cursor whose agent runs on your own machi
 
 The build takes its endpoint from `CURSOR_LOCAL_AGENT_BASE_URL` and `CURSOR_LOCAL_AGENT_API_KEY`. magpie sets the two for your user, to the gateway’s `/v1` and a key of its own: through launchctl on the Mac, the registry’s Environment on Windows and environment.d on Linux. So the app has them when you open it from the Dock or the Start menu. magpie writes none of Cursor’s files, since regular Cursor shares them, and only this build reads the two variables. magpie finds the build by its `product.json`, in your apps folders, and on Linux as its AppImage where you downloaded it.
 
+## Which versions work
+
+Version 3.34.23 uses magpie’s gateway. From 3.35.4 the build no longer takes its endpoint from the two variables, and Cursor’s own server answers a chat with “Private inference is not enabled for this team” when your team doesn’t have that feature. The check is Cursor’s, and magpie leaves it to Cursor. To stay on 3.34.23, set `"update.mode": "none"` in the build’s `settings.json`, so it doesn’t update itself. Cursor’s own download link gives only the newest Private Inference build, and the 3.34 on its downloads page is regular Cursor.
+
 ## Connect it
 
 1. **Add providers in magpie.** In the Providers tab, add an API key or sign in to a subscription.

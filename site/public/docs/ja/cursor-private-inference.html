@@ -169,6 +169,7 @@
   <aside class="toc">
     <p>Cursor Private Inference</p>
     <a href="#overview">仕組み</a>
+    <a href="#versions">対応バージョン</a>
     <a href="#on">つなぐ</a>
     <a href="#models">モデル</a>
     <a href="#effort">推論の強さ</a>
@@ -184,6 +185,9 @@
     <p class="lede">Cursor Private Inference は Cursor のビルドの 1 つで、エージェントが自分のマシンで動き、Cursor のバックエンドではなく自分のモデルエンドポイントに問い合わせます。magpie はそのエンドポイントになれるので、エージェントは magpie にある任意のモデルで動きます：DeepSeek、GLM、Qwen、OpenAI や Anthropic のキー、ChatGPT や Copilot のサブスクリプション。</p>
 
     <p>このビルドは <code>CURSOR_LOCAL_AGENT_BASE_URL</code> と <code>CURSOR_LOCAL_AGENT_API_KEY</code> からエンドポイントを読みます。magpie はこの 2 つをユーザーに対して設定し、ゲートウェイの <code>/v1</code> と専用のキーを指させます：Mac では launchctl、Windows ではレジストリの Environment、Linux では environment.d。そのため Dock やスタートメニューから開いてもアプリが読み取れます。通常の Cursor と共有しているため、magpie は Cursor のファイルを一切書きません。2 つの変数を読むのはこのビルドだけです。magpie は <code>product.json</code> でアプリフォルダからビルドを見つけ、Linux ではダウンロードした場所の AppImage を見つけます。</p>
+
+    <h2 id="versions"><a class="anchor" href="#versions">対応バージョン</a></h2>
+    <p>3.34.23 は magpie のゲートウェイを使います。3.35.4 からは、このビルドは 2 つの変数からエンドポイントを読まなくなり、チームでこの機能が有効になっていない場合、Cursor のサーバーがチャットに「Private inference is not enabled for this team」と返します。この確認は Cursor が行うもので、magpie は関与しません。3.34.23 を使い続けるには、このビルドの <code>settings.json</code> で <code>"update.mode": "none"</code> を設定し、自動更新を止めてください。Cursor のダウンロードリンクで手に入るのは最新の Private Inference ビルドだけで、ダウンロードページにある 3.34 は通常の Cursor です。</p>
 
     <h2 id="on"><a class="anchor" href="#on">つなぐ</a></h2>
     <ol class="steps">
