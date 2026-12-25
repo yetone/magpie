@@ -22079,6 +22079,19 @@ for (const v of document.querySelectorAll(".view")) {
 addEventListener("scroll", () => import("./scrollends.js"), { capture: true, passive: true, once: true });
 
 let settingsLoad = Promise.resolve(); // show()'s read of Settings, for openSettingsAt
+// WebKit keeps the style of every element of a page each time the page is
+// shown, and lets none go until a style sheet changes: 1 to 2 MB a switch,
+// for as long as the window lives. A rule nothing matches, put in and taken
+// out once the page rests after some switches, lets them go (~13 ms). What
+// moves on it goes on.
+let switches = 0, stylesRest, spareSheet;
+function letStylesGo() {
+  switches = 0;
+  spareSheet ||= document.head.appendChild(document.createElement("style")).sheet;
+  spareSheet.insertRule("magpie-none{}", 0);
+  spareSheet.deleteRule(0);
+  document.body.offsetWidth; // now: a page out of sight never draws
+}
 async function show(v) {
   const jump = jumpNext;
   jumpNext = false;
@@ -22130,6 +22143,8 @@ async function show(v) {
   if (v === "settings") $("#prefs").setAttribute("aria-current", "page"); else $("#prefs").removeAttribute("aria-current");
   navSubs();
   for (const id of ["agents", "providers", "plugins", "settings", ...magpie.pages()]) $("#view-" + id).hidden = v !== id;
+  clearTimeout(stylesRest);
+  if (++switches >= 8) stylesRest = setTimeout(letStylesGo, 2e3);
   // the room in the title bar, on the page's head too (app.js tools)
   if (mode === "window" && sideNav()) self.sideTools?.();
   // back to where the reader was in it, and again once it has what it loads

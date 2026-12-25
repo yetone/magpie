@@ -104,6 +104,19 @@ again. The value is centred in the row and moves inside it as the field
 opens, so holding the value itself scrolled a Settings page that was
 already scrolled (#6739; `update-mirror.test.cjs`).
 
+### Styles kept of pages shown before
+
+Every page stays in the document and is shown by its `hidden` attribute.
+WebKit works out each element's style again when a page is shown, keeps the
+result (about one a shown element), and lets none of it go until a style
+sheet changes: 1 to 2 MB a switch, for as long as the window lives.
+`letStylesGo` (app.js) puts a rule nothing matches in a sheet of its own and
+takes it out, about 13 ms of work, when the page has rested for two seconds
+after eight or more switches (`show` counts them). Animations and transitions
+go on through it. Adding a rule or an empty sheet alone lets nothing go. A
+window going out of sight needs none of this: the `magpie-out-of-sight` class
+on the root lets most of it go already.
+
 ### The window asked for a page while it is up
 
 The panel's Settings and Manage accounts, Add a provider, a tray card and
