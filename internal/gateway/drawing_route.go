@@ -10,7 +10,17 @@ import (
 
 func (server *Server) drawingModel(request *http.Request, id string) (provider.Provider, string, bool) {
 	if agentOf(request) != "codex" || strings.Contains(id, "/") {
-		return resolveDrawing(id, barredFor(heldAs(request))...)
+		barred := barredFor(heldAs(request))
+		p, model, ok := resolveDrawing(id, barred...)
+		if !ok && request.Header.Get(codexImageTurn) != "" && !strings.Contains(id, "/") {
+			// Codex under the name of the app that runs it (Lody): its
+			// image tool names a gpt-image model whatever the user has, so
+			// Settings' image model draws, as below (#6346)
+			if selected, on := drawer(); on {
+				return resolveDrawing(selected, barred...)
+			}
+		}
+		return p, model, ok
 	}
 	preferred, group := server.codexDrawingProvider(request)
 	if group != "" && GroupDraws(group) {

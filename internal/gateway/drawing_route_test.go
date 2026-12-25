@@ -390,3 +390,56 @@ func TestCodexDrawingTakesItsGroupsImageMember(t *testing.T) {
 		t.Fatalf("asked chat %v, other %v, cpa %v", chat.got("/v1/images/generations"), other.got("/v1/images/generations"), cpa.got("/v1/images/generations"))
 	}
 }
+
+// An app that runs Codex under a name of its own (Lody) isn't counted as
+// Codex, and its image tool's gpt-image-2 with no provider to draw it was a
+// 404 where Codex's own is drawn on Settings' image model (#6346).
+func TestCodexDrawingUnderAnotherAppsName(t *testing.T) {
+	fresh(t)
+	drawingRelay(t, "fallback", "seedream-9")
+	drawingRelay(t, "text-only")
+	st := settings.Load()
+	st.ImageGen = "fallback/seedream-9"
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	ask := func(model, turn string) (int, imagesAnswer, string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"`+model+`","prompt":"a magpie"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("User-Agent", "Lody/1.0")
+		r.Header.Set("Authorization", "Bearer magpie")
+		if turn != "" {
+			r.Header.Set("x-codex-image-turn-id", turn)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		var a imagesAnswer
+		json.Unmarshal(w.Body.Bytes(), &a)
+		return w.Code, a, w.Body.String()
+	}
+	if code, a, raw := ask("gpt-image-2", "turn"); code != 200 || a.Model != st.ImageGen {
+		t.Fatalf("Settings' image model: %d %s", code, raw)
+	}
+	// a request that isn't the tool's, and a model named with its
+	// provider, are still told that magpie has no such model
+	if code, _, raw := ask("gpt-image-2", ""); code != 404 {
+		t.Fatalf("not Codex's image tool: %d %s", code, raw)
+	}
+	if code, _, raw := ask("gone/gpt-image-2", "turn"); code != 404 {
+		t.Fatalf("a provider's model: %d %s", code, raw)
+	}
+	st.ImageGen = "off"
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, raw := ask("gpt-image-2", "turn"); code != 400 || !strings.Contains(raw, "Settings") {
+		t.Fatalf("no image model: %d %s", code, raw)
+	}
+	// one a provider has is drawn there, as before
+	drawingRelay(t, "gpt", "gpt-image-2")
+	if code, a, raw := ask("gpt-image-2", "turn"); code != 200 || a.Model != "gpt/gpt-image-2" {
+		t.Fatalf("a provider that draws it: %d %s", code, raw)
+	}
+}

@@ -2949,6 +2949,10 @@ from before 2026-07-30, by Codex asking for a bare `gpt-image-*`. Any other
 caller that names no format, magpie's own tools among them, gets what the
 vendor answers (`TestCodexImageToolGetsTheImageItself`).
 
+A bare model the tool names and no provider draws is drawn on Settings'
+image model, for Codex under another app's name too (`drawingModel`, #6346,
+`TestCodexDrawingUnderAnotherAppsName`).
+
 | Route | Takes | Answers |
 | --- | --- | --- |
 | `POST /v1/images/generations` | JSON: `model`, `prompt`, `n`, `size`, `quality`, `background`, `output_format`, `response_format` | `{"created", "data": [{"b64_json"} or {"url"}]}` |
