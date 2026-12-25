@@ -174,6 +174,7 @@ func socketOn(t *testing.T) {
 		clear(codexShun)
 		clear(codexTooBig)
 		clear(codexNoDelta)
+		clear(codexTwice)
 		codexShunMu.Unlock()
 	})
 }

@@ -51,7 +51,9 @@ import (
 // turn was a 502. Codex's own client sends a turn on a kept socket as a
 // delta after previous_response_id, so its messages stay small; magpie
 // does too (codex_socket_keep.go). A message as big as one refused 1009
-// goes straight over HTTP to that host for codexSocketShun (codexTooBig).
+// goes straight over HTTP to that host for codexSocketShun (codexTooBig),
+// and a host that keeps ending turns HTTP then answers is left to HTTP as
+// long (codexSentTwice).
 
 // codexSocketOff turns the socket off: the gateway's tests' fakes of the
 // ChatGPT backend speak HTTP, so TestMain sets it, and codex_socket_test
@@ -366,6 +368,7 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 	if codexMessageTooBig(req.URL.Host, len(msg)) {
 		return viaHTTP()
 	}
+	began := time.Now()
 	res, err := t.socket(req, msg, key, shape, shun, relay, copilot)
 	if errors.Is(err, errCodexSocketRelayError) {
 		// a relay's socket answered a new turn with an error: HTTP
@@ -378,7 +381,12 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 		return res, err
 	}
 	if errors.Is(err, errCodexSocketFallBack) {
-		return viaHTTP()
+		twice := shun && errors.Is(err, errCodexSocketTwice)
+		res, err := viaHTTP()
+		if twice && err == nil && res.StatusCode < 400 {
+			codexSentTwice(req.URL.Host, len(msg), began)
+		}
+		return res, err
 	}
 	return res, err
 }
@@ -412,6 +420,9 @@ func codexContinues(body []byte) bool {
 var (
 	// errCodexSocketFallBack says the turn goes over HTTP after all.
 	errCodexSocketFallBack = errors.New("codex: over HTTP")
+	// errCodexSocketTwice is errCodexSocketFallBack for a turn that had
+	// gone up on a new socket already (codexSentTwice).
+	errCodexSocketTwice = fmt.Errorf("%w, uploaded twice", errCodexSocketFallBack)
 	// errCodexSocketAgain says a kept socket failed before the reply was
 	// handed on, and the turn goes whole on a new one.
 	errCodexSocketAgain = errors.New("codex: on a new socket")
@@ -754,7 +765,7 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 			if res, fall := codexSocketError(req, header, frame, k.copilot); fall || res != nil {
 				body.Close()
 				if fall {
-					return nil, errCodexSocketFallBack
+					return nil, errCodexSocketTwice
 				}
 				return res, nil
 			}
@@ -773,6 +784,7 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 			break
 		}
 	}
+	codexSocketAnswered(k.host, len(msg))
 	return &http.Response{
 		Status:        "200 OK",
 		StatusCode:    http.StatusOK,
@@ -819,12 +831,14 @@ func socketTrace(req *http.Request, reused bool) *httptrace.ClientTrace {
 // connection, a normal close with no reply), nothing has reached the
 // caller and the backend has begun no reply, so the same body is asked
 // over HTTP, which answers as the route does. A 1009 is remembered for
-// that host (refusedTooBig).
+// that host (refusedTooBig), and any other end counts to its socket being
+// left alone (codexSentTwice).
 func codexSocketEnded(host string, size int, err error) error {
 	if websocket.CloseStatus(err) == websocket.StatusMessageTooBig {
 		refusedTooBig(host, size)
+		return errCodexSocketFallBack
 	}
-	return errCodexSocketFallBack
+	return errCodexSocketTwice
 }
 
 // codexSocketError is the HTTP reply an error frame that comes ahead of
