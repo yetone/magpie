@@ -213,6 +213,19 @@ func TestUploadPaceIsTheWaysUp(t *testing.T) {
 					tr.Proxy = http.ProxyURL(localProxy(t))
 				}
 				tr.TLSClientConfig = &tls.Config{RootCAs: pool, ServerName: "127.0.0.1"}
+				// The client's own send buffer has a set size too. NOT
+				// covered by a green run: a real one on Linux can grow while
+				// the body goes out, what it grew by counts as gone up, and
+				// the pace reads too high (#11523: 3.1 MB/s told where 1.7
+				// went, on ubuntu CI). The gateway sets no size.
+				tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+					if err != nil {
+						return nil, err
+					}
+					c.(*net.TCPConn).SetWriteBuffer(64 << 10)
+					return c, nil
+				}
 				t.Cleanup(tr.CloseIdleConnections)
 				rt := stallGuard{tr}
 				addr := way.ln.Addr().String()
