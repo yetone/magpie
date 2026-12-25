@@ -12624,7 +12624,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			n := askedOutput(p, model)
 			if to != provider.Anthropic {
 				// the window holds the prompt and the reply together
-				n = roomedOutput(n, contextOf(p, model), estimate(req))
+				n = ownOutput(p, model, estimate(req))
 			}
 			if n > 0 {
 				r := *req

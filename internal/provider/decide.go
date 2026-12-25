@@ -1207,17 +1207,31 @@ func (p Provider) DecideModelURL(ctx context.Context, model string) (string, err
 // for Workers AI alone may not list /accounts, so a base with an account
 // in it, /ai/run after it or not, is asked there as it is. A placeholder
 // left in ($CLOUDFLARE_ACCOUNT_ID, {account_id}, <id>, :id) names none.
+//
+// The account may be named in the chat address instead (cloudflare_ai.go).
 func (p Provider) cloudflareBase() (api, account string) {
-	base := strings.TrimRight(p.Decide, "/")
-	i := strings.Index(base, "/accounts")
-	if i < 0 {
-		return base, ""
+	split := func(base string) (string, string) {
+		base = strings.TrimRight(base, "/")
+		i := strings.Index(base, "/accounts")
+		if i < 0 {
+			return base, ""
+		}
+		rest := strings.TrimPrefix(strings.TrimPrefix(base[i:], "/accounts"), "/")
+		account, _, _ := strings.Cut(rest, "/")
+		if noAccountNamed(account) {
+			account = ""
+		}
+		return base[:i], account
 	}
-	api = base[:i]
-	rest := strings.TrimPrefix(strings.TrimPrefix(base[i:], "/accounts"), "/")
-	account, _, _ = strings.Cut(rest, "/")
-	if account == "" || strings.ContainsAny(account[:1], "$:{<") {
-		return api, ""
+	api, account = split(p.Decide)
+	if p.IsCloudflareAI() && p.Chat != "" && (api == "" || account == "") {
+		chatAPI, named := split(p.Chat)
+		if api == "" {
+			api = chatAPI
+		}
+		if api == chatAPI {
+			account = cmp.Or(account, named)
+		}
 	}
 	return api, account
 }
@@ -1234,15 +1248,15 @@ const cfNoAccount = "put your account ID in the endpoint: https://api.cloudflare
 // cloudflareAccount is the account p's API token works in: the first it
 // can see, which for a token made for one account is that one.
 func (p Provider) cloudflareAccount(ctx context.Context) (string, error) {
+	api, _ := p.cloudflareBase()
 	cfAccounts.Lock()
-	id, ok := cfAccounts.m[p.Decide+"\x00"+p.Key]
+	id, ok := cfAccounts.m[api+"\x00"+p.Key]
 	cfAccounts.Unlock()
 	if ok {
 		return id, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	api, _ := p.cloudflareBase()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/accounts", nil)
 	if err != nil {
 		return "", err
@@ -1273,7 +1287,7 @@ func (p Provider) cloudflareAccount(ctx context.Context) (string, error) {
 	}
 	id = out.Result[0].ID
 	cfAccounts.Lock()
-	cfAccounts.m[p.Decide+"\x00"+p.Key] = id
+	cfAccounts.m[api+"\x00"+p.Key] = id
 	cfAccounts.Unlock()
 	return id, nil
 }
@@ -1573,7 +1587,8 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 	// of its /models, which the provider's test took for the key's fault
 	// (decide ✗ under a key that answers there). The models its list marks
 	// are the ones, the first asked the smallest question, as a plugin's is
-	if !p.DecideOnly() && !p.listsDecisions() && p.liveMarksDecisions() {
+	// (Workers AI's key is checked at no cost, below)
+	if !p.DecideOnly() && !p.listsDecisions() && !p.IsCloudflareAI() && p.liveMarksDecisions() {
 		if ms := p.decideModels(); len(ms) > 0 {
 			if err := p.AskSystemOne(ctx, ms[0].ID); err != nil {
 				return nil, err

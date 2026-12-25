@@ -282,6 +282,13 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
 	}
+	if p.IsCloudflareAI() {
+		// Workers AI is asked under an account, which its preset's address
+		// leaves to be found (cloudflare_ai.go)
+		if err := p.cloudflareAt(ctx, req); err != nil {
+			return err
+		}
+	}
 	for k, v := range AuthHeaders(p, proto) {
 		req.Header.Set(k, v)
 	}

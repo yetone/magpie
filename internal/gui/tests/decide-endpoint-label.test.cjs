@@ -8,8 +8,8 @@
 // added or edited, in every language. Such a provider's Add form lists
 // its conversation endpoints beside System One's, as its editor does once
 // saved (jjiabdhhdhjiann on X: Vercel AI Gateway's Add showed System One's
-// alone, read as the only way it is added); Jev's own list none. The API
-// is faked.
+// alone, read as the only way it is added); a preset that serves nothing
+// but Jev lists none. The API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -32,9 +32,9 @@ const presets = [
   { id: "mlx-serve", name: "MLX-Serve", icon: "mlx-serve", kind: "local", noKey: true, chat: "http://localhost:11234/v1", responses: "http://localhost:11234/v1", anthropic: "http://localhost:11234", decide: "http://localhost:11234/v1", added: false },
   { id: "typesafe", name: "TypeSafe Jev", icon: "typesafe", kind: "vendor", decide: "https://api.typesafe.ai/v1", note: "routes groups · picks model and effort", added: false },
   { id: "vercel-jev", name: "Jev · Vercel AI Gateway", icon: "vercel", kind: "relay", decide: "https://ai-gateway.vercel.sh/typesafe", note: "routes groups · picks model and effort", added: false },
-  { id: "cloudflare-jev", name: "Cloudflare Workers AI · Jev, Clef", icon: "cloudflare-color", kind: "relay", decide: "https://api.cloudflare.com/client/v4", note: "routes groups · picks model and effort", added: false },
+  { id: "cloudflare-jev", name: "Cloudflare Workers AI", icon: "cloudflare-color", kind: "relay", chat: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1", decide: "https://api.cloudflare.com/client/v4", added: false },
 ];
-const jevs = ["TypeSafe Jev", "Jev · Vercel AI Gateway", "Cloudflare Workers AI · Jev, Clef"];
+const jevs = ["TypeSafe Jev", "Jev · Vercel AI Gateway", "Cloudflare Workers AI"];
 
 const providers = [{ id: "openrouter", name: "OpenRouter", icon: "openrouter", preset: "openrouter",
   chat: "https://openrouter.ai/api/v1", anthropic: "https://openrouter.ai/api", decide: "https://openrouter.ai/api/v1",
@@ -106,7 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.doesNotMatch(got.hint, /Cloudflare|Jev/, name);
           }
           // the endpoints it is added with, each protocol it serves
-          const want = [["chat", "OpenAI"], ["responses", "Responses"], ["anthropic", "Anthropic"], ["decide", "System One"]].filter(([k]) => pr[k] && !jevs.includes(name));
+          const want = [["chat", "OpenAI"], ["responses", "Responses"], ["anthropic", "Anthropic"], ["decide", "System One"]].filter(([k]) => pr[k] && pr.chat);
           assert.deepEqual(await ed.locator(".eps .ep .pl").allTextContents(), want.map(([, l]) => l), name);
           assert.deepEqual(await ed.locator(".eps .ep code").allTextContents(), want.map(([k]) => pr[k]), name);
         }

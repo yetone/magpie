@@ -137,7 +137,7 @@ func (p Provider) listed() []catalog.Model {
 		// a relay's ids of one model at each effort as that model, with
 		// those efforts (effort_variants.go)
 		out := catalog.Decorate(live, known)
-		if p.synthetic() {
+		if p.synthetic() || p.IsCloudflareAI() {
 			catalog.KeepListedLevels(out, live)
 		}
 		// out is Decorate's own, and foldEffortVariants gives it or a
@@ -148,6 +148,11 @@ func (p Provider) listed() []catalog.Model {
 		// an Azure resource serves its deployments alone, named as the
 		// user likes: the catalog only names the ones its list gave
 		return nil
+	}
+	if p.IsCloudflareAI() {
+		// what it serves is its own list's to say; one that was never read
+		// is not known, and the decision models it always has are offered
+		return slices.Clone(cloudflareDecideModels)
 	}
 	if signedIn {
 		if p.ID == "devin" { // with the variants the user picked
@@ -1101,6 +1106,15 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 	if p.IsAzure() && (p.Chat != "" || p.Responses != "") {
 		// its deployments, asked with the key in api-key
 		ms, base, err := p.azureModels(ctx)
+		if err != nil {
+			return fetched{}, err
+		}
+		return fetched{ms, base, nil, nil}, nil
+	}
+	if p.IsCloudflareAI() {
+		// Workers AI's own list, which names every model's task: its
+		// OpenAI-compatible address has none
+		ms, base, err := p.cloudflareModels(ctx)
 		if err != nil {
 			return fetched{}, err
 		}
@@ -3395,6 +3409,9 @@ func (p Provider) listPriceBase(c priceCats, model, own string) (catalog.Price, 
 		return pr, true, pricedOwn
 	}
 	if pr, ok := p.copilotListPrice(own); ok {
+		return pr, true, pricedOwn
+	}
+	if pr, ok := p.cloudflareListPrice(own); ok {
 		return pr, true, pricedOwn
 	}
 	if c.cline && p.clineFree(own) || c.kilo && p.kiloFree(own) || p.codexReviewFree(model) {

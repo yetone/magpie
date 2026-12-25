@@ -180,7 +180,7 @@ func keyRefused(rs []Result) bool {
 
 func (p Provider) test(ctx context.Context) []Result {
 	ctx = withUnreached(p.ownRequests(p.Via(ctx), probelog.KindTest))
-	if p.DecideOnly() {
+	if p.DecideOnly() || p.decidesAlone() {
 		return p.testDecide(ctx)
 	}
 	lctx := ctx

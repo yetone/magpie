@@ -1,0 +1,181 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// cloudflareChatUp is Workers AI's account "acc7": its model list, and its
+// OpenAI-compatible chat, which answers with a tool call and what the
+// request used.
+type cloudflareChatUp struct {
+	mu    sync.Mutex
+	paths []string
+	got   []map[string]any
+}
+
+func (u *cloudflareChatUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	var q map[string]any
+	json.Unmarshal(b, &q)
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/client/v4/accounts":
+		io.WriteString(w, `{"success":true,"result":[{"id":"acc7","name":"me"}]}`)
+		return
+	case "/client/v4/accounts/acc7/ai/models/search":
+		// as Cloudflare's docs have them
+		io.WriteString(w, `{"success":true,"errors":[],"messages":[],"result":[
+			{"name":"@cf/zai-org/glm-5.3","task":{"name":"Text Generation"},"created_at":"2026-08-14 00:00:00.000","properties":[{"property_id":"context_window","value":"1048576"},{"property_id":"reasoning","value":"true"},{"property_id":"reasoning_effort","value":{"supported_efforts":["max","high","low"],"default_effort":"high","mandatory":true}}]},
+			{"name":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","task":{"name":"Text Generation"},"created_at":"2024-12-06 00:00:00.000","properties":[{"property_id":"context_window","value":"24000"}]}]}`)
+		return
+	}
+	u.mu.Lock()
+	u.paths, u.got = append(u.paths, r.URL.Path), append(u.got, q)
+	u.mu.Unlock()
+	if r.URL.Path != "/client/v4/accounts/acc7/ai/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer k" {
+		w.WriteHeader(404)
+		return
+	}
+	if q["stream"] != true {
+		io.WriteString(w, `{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":4,"total_tokens":13}}`)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, c := range []string{
+		`{"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"looking"},"finish_reason":null}]}`,
+		`{"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":"}}]},"finish_reason":null}]}`,
+		`{"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a.go\"}"}}]},"finish_reason":null}]}`,
+		`{"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		`{"id":"c","object":"chat.completion.chunk","model":"m","choices":[],"usage":{"prompt_tokens":1234,"completion_tokens":56,"total_tokens":1290,"prompt_tokens_details":{"cached_tokens":1000}}}`,
+	} {
+		io.WriteString(w, "data: "+c+"\n\n")
+	}
+	io.WriteString(w, "data: [DONE]\n\n")
+}
+
+func (u *cloudflareChatUp) last(t *testing.T) map[string]any {
+	t.Helper()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if len(u.got) == 0 {
+		t.Fatal("Workers AI was asked nothing")
+	}
+	return u.got[len(u.got)-1]
+}
+
+func cloudflareAI(t *testing.T) (*cloudflareChatUp, *Server) {
+	t.Helper()
+	fresh(t)
+	u := &cloudflareChatUp{}
+	up := httptest.NewServer(u)
+	t.Cleanup(up.Close)
+	p, err := provider.FromPreset(provider.CloudflarePreset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key, p.Decide = "k", up.URL+"/client/v4"
+	p.Chat = up.URL + "/client/v4/accounts/{account_id}/ai/v1"
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := provider.Find(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := saved.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return u, New()
+}
+
+// Workers AI's chat models answer every agent (rigentei on X): a streamed
+// turn on each API goes to the account's OpenAI-compatible address, asks
+// for its usage, and its tool call and tokens come back in the agent's
+// own words.
+func TestCloudflareChat(t *testing.T) {
+	u, s := cloudflareAI(t)
+	const model = "cloudflare-jev/@cf/zai-org/glm-5.3"
+	for path, c := range map[string]struct{ body, tool, in string }{
+		"/v1/chat/completions": {`{"model":"` + model + `","stream":true,"stream_options":{"include_usage":true},"reasoning_effort":"max","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]}`,
+			`"name":"read"`, `"prompt_tokens":1234`},
+		"/v1/responses": {`{"model":"` + model + `","stream":true,"reasoning":{"effort":"max"},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"tools":[{"type":"function","name":"read","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}]}`,
+			`"name":"read"`, `"input_tokens":1234`},
+		"/v1/messages": {`{"model":"` + model + `","stream":true,"max_tokens":9000,"output_config":{"effort":"max"},"thinking":{"type":"adaptive"},"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read","input_schema":{"type":"object","properties":{"path":{"type":"string"}}}}]}`,
+			`"name":"read"`, `"cache_read_input_tokens":1000`},
+	} {
+		code, out := sendTo(s, path, c.body)
+		if code != 200 || !strings.Contains(out, c.tool) || !strings.Contains(out, "a.go") || !strings.Contains(out, c.in) {
+			t.Errorf("%s: %d %s", path, code, out)
+		}
+		q := u.last(t)
+		so, _ := q["stream_options"].(map[string]any)
+		if q["model"] != "@cf/zai-org/glm-5.3" || so["include_usage"] != true || q["reasoning_effort"] != "max" || q["tools"] == nil {
+			t.Errorf("%s: Workers AI was asked %v", path, q)
+		}
+		// its page names no short reply for this model: none is filled in
+		// on the API it was asked on
+		if path == "/v1/chat/completions" && q["max_tokens"] != nil {
+			t.Errorf("a limit nobody asked for: %v", q["max_tokens"])
+		}
+	}
+}
+
+// Workers AI's older models give 256 tokens to a request that names no
+// limit, or names it max_completion_tokens, which their page doesn't have:
+// they are asked for what their window has room for. A limit the client
+// named is kept.
+func TestCloudflareShortReplies(t *testing.T) {
+	u, s := cloudflareAI(t)
+	const model = "cloudflare-jev/@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+	ask := func(path, body string) float64 {
+		t.Helper()
+		if code, out := sendTo(s, path, body); code != 200 {
+			t.Fatalf("%s: %d %s", path, code, out)
+		}
+		q := u.last(t)
+		if q["max_completion_tokens"] != nil {
+			t.Errorf("%s: asked with max_completion_tokens: %v", path, q)
+		}
+		n, _ := q["max_tokens"].(float64)
+		return n
+	}
+	chat := func(words, more string) string {
+		return `{"model":"` + model + `","messages":[{"role":"user","content":"` + words + `"}]` + more + `}`
+	}
+	resp := func(words string) string {
+		return `{"model":"` + model + `","input":"` + words + `"}`
+	}
+	for path, body := range map[string]string{"/v1/chat/completions": chat("hi", ""), "/v1/responses": resp("hi")} {
+		if n := ask(path, body); n < 20000 || n > 23000 {
+			t.Errorf("%s: asked for %v of a window of 24000", path, n)
+		}
+	}
+	// most of the window taken: what is left, not the whole of it
+	long := strings.Repeat("word ", 14000)
+	for path, body := range map[string]string{"/v1/chat/completions": chat(long, ""), "/v1/responses": resp(long)} {
+		if n := ask(path, body); n < 256 || n > 8000 {
+			t.Errorf("%s: asked for %v after a long prompt", path, n)
+		}
+	}
+	if n := ask("/v1/chat/completions", chat("hi", `,"max_tokens":300`)); n != 300 {
+		t.Errorf("a limit the client named: %v", n)
+	}
+	if n := ask("/v1/chat/completions", chat("hi", `,"max_completion_tokens":301`)); n != 301 {
+		t.Errorf("a limit named OpenAI's way: %v", n)
+	}
+	// another vendor's: the body it came with
+	p := provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://relay.example.com/v1"}
+	body := []byte(`{"model":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","max_completion_tokens":301}`)
+	if got := deepseekTokenField(p, provider.Chat, body); string(got) != string(body) || shortByDefault(p, "@cf/meta/llama-3.3-70b-instruct-fp8-fast") {
+		t.Errorf("another vendor's request: %s", got)
+	}
+}

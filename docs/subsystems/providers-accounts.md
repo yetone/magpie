@@ -702,6 +702,41 @@ on Vercel's host is still its `/typesafe` System One API, as a user may
 have set it. The dedicated `vercel-jev` preset uses that API. `TestVercelDecisionsDiscovery`,
 `TestVercelDecisionsSavedPreset`.
 
+Cloudflare Workers AI (preset `cloudflare-jev`, an id from when it served
+Jev alone; `IsCloudflareAI`,
+[`cloudflare_ai.go`](../../internal/provider/cloudflare_ai.go)) reads the
+account's own list, `GET /accounts/{account_id}/ai/models/search`, every
+page of it (rigentei on X). Its rules hold for that preset only; a provider
+added by the same address keeps what its user gave it.
+
+- The kind of a model is the vendor's own `task.name`: `Text Generation` is
+  chatted with. A task magpie has no request for isn't offered. Clef is
+  listed as Text Generation too and is told by its name, as is Clairic
+  (it takes fields out of a text), which isn't offered. Jev isn't in the
+  list and is always there. The newest model is first, the decision models
+  last; window, image input, efforts and price are the list's.
+- A page that can't be read fails the whole read, which leaves the list
+  read before. With none read yet the provider has its three decision
+  models (`cloudflareDecideModels`) and nothing to chat with.
+- Chat goes to the OpenAI-compatible `…/accounts/{account_id}/ai/v1`. The
+  address is saved with that placeholder; `Sign` puts the account in
+  (`cloudflareAt`): the one the Jev endpoint or the chat address names,
+  else the first the key can see. Responses isn't used: Cloudflare serves
+  it for gpt-oss alone, and not streamed.
+- A provider saved before this gets the chat address and, where nothing
+  was picked, its three models as picks (`cloudflareSaved`): no agent or
+  group gains a model its user didn't tick, and its test stays the free
+  look at the key (`decidesAlone`).
+- Its older models give 256 tokens to a request that names no limit
+  (`CloudflareShort`, from their pages): theirs is filled in from the
+  window's room (`ownOutput` in the gateway), and `max_completion_tokens`
+  goes as the `max_tokens` their pages name.
+
+`TestCloudflareModels`, `TestCloudflareModelsUnread`,
+`TestCloudflareSavedBefore`, `TestCloudflareAccountInAddress`,
+`TestCloudflareChat`, `TestCloudflareShortReplies`; all against a fake
+server that answers as Cloudflare's docs say.
+
 Perplexity's deciders, `pplx-decider-v1.3` and `pplx-decider-flash-v1.3`
 (`PerplexityDecision`, `PerplexityDecisionFlash`), are the decision-only
 preset `perplexity-decision` (#4157, leon38998 on Discord): a Perplexity API

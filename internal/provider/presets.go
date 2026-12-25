@@ -940,12 +940,14 @@ var presets = []PresetDef{
 		Decide:  "https://ai-gateway.vercel.sh/typesafe",
 		Note:    "routes groups · picks model and effort",
 		Website: "https://vercel.com/ai-gateway/models/jev", KeysURL: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys"},
-	// Workers AI also serves Cloudflare's own decision models, Clef and
-	// Clef Flash, on the same key
-	{ID: "cloudflare-jev", Name: "Cloudflare Workers AI · Jev, Clef", Icon: "cloudflare-color", Kind: KindRelay,
+	// Workers AI: the open models Cloudflare runs, chatted with at its
+	// OpenAI-compatible address, and Jev and its own decision models, Clef
+	// and Clef Flash, on the same key. Its list and the account in its
+	// address are in cloudflare_ai.go
+	{ID: CloudflarePreset, Name: "Cloudflare Workers AI", Icon: "cloudflare-color", Kind: KindRelay, Catalog: cloudflareCatalog,
+		Chat:    cloudflareChat("https://api.cloudflare.com/client/v4"),
 		Decide:  "https://api.cloudflare.com/client/v4",
-		Note:    "routes groups · picks model and effort",
-		Website: "https://developers.cloudflare.com/ai/models/typesafe/jev/", KeysURL: "https://dash.cloudflare.com/profile/api-tokens"},
+		Website: "https://developers.cloudflare.com/workers-ai/", KeysURL: "https://dash.cloudflare.com/profile/api-tokens"},
 	// Alibaba Cloud Bailian's decision model (#647), on Jev's System One
 	// API: at the host of the key's workspace (Beijing or Singapore), or
 	// the Token Plan's for its sk-sp- keys

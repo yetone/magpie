@@ -228,6 +228,23 @@ func roomedOutput(n, window, promptTokens int) int {
 	return n
 }
 
+// ownOutput is the reply limit a Chat or Responses request to p's model
+// that names none is filled in with, its prompt being about promptTokens:
+// the model's own, within the room its window has. Cloudflare Workers AI's
+// older models (Provider.CloudflareShort) have windows as small as 24000,
+// and give 256 to a request that names none: theirs is what room there is,
+// little or not, and that room where their own limit isn't known.
+func ownOutput(p provider.Provider, model string, promptTokens int) int {
+	window := contextOf(p, model)
+	n := roomedOutput(askedOutput(p, model), window, promptTokens)
+	if window > 0 && p.CloudflareShort(model) {
+		if room := max(window-promptTokens*5/4-1024, 256); n <= 0 || n > room {
+			n = room
+		}
+	}
+	return n
+}
+
 // contextOf is the context window of p's model, 0 when unknown.
 func contextOf(p provider.Provider, model string) int {
 	cat := provider.Served()
@@ -315,8 +332,10 @@ func namesOutput(proto provider.Protocol, body []byte) bool {
 // response returned, reason: max_output_tokens" (xuanwo on X). Checked
 // against api.deepseek.com on 2026-10-27: deepseek-flash, effort none, no
 // limit: incomplete at 8192; max_output_tokens 393216: completed at 17602.
-func shortByDefault(p provider.Provider) bool {
-	return p.VendorHost() == "api.deepseek.com"
+//
+// Cloudflare Workers AI's older models give 256 (Provider.CloudflareShort).
+func shortByDefault(p provider.Provider, model string) bool {
+	return p.VendorHost() == "api.deepseek.com" || p.CloudflareShort(model)
 }
 
 // withOwnOutput is body, in proto's words, asking p's model for the reply
@@ -324,10 +343,10 @@ func shortByDefault(p provider.Provider) bool {
 // otherwise cut it short (shortByDefault). A limit the client named goes
 // as it is.
 func withOwnOutput(p provider.Provider, model string, proto provider.Protocol, body []byte) []byte {
-	if !shortByDefault(p) || namesOutput(proto, body) {
+	if !shortByDefault(p, model) || namesOutput(proto, body) {
 		return body
 	}
-	n := roomedOutput(askedOutput(p, model), contextOf(p, model), len(body)/4)
+	n := ownOutput(p, model, len(body)/4)
 	if n <= 0 {
 		return body
 	}
