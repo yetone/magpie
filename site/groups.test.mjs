@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { api, page, prune, ROUTING, RATE, ASK_RATE, MAX_FORMAT, MAX_MEMBERS, MAX_PATTERNS, PER_PAGE } from "./groups.js";
+import { api, page, prune, ROUTING, RATE, ASK_RATE, MAX_FORMAT, MAX_MEMBERS, MAX_MODELS, MAX_PATTERNS, PER_PAGE } from "./groups.js";
 import worker from "./worker.js";
 
 // d1 is the part of D1's API groups.js uses
@@ -880,4 +880,16 @@ test("no group that was shared keeps the list from being given", async () => {
   const p = await page(req("GET", "/groups"), s.env);
   assert.equal(p.status, 200);
   assert.match(await p.text(), /Good/);
+});
+
+// what a share sends is said where it is disclosed: the models a group's
+// patterns match went out before the privacy page had them
+test("the privacy pages say a share names the models its patterns match", () => {
+  for (const [lang, says] of [["", /the models its patterns match/], ["zh/", /模式匹配到的模型/], ["ja/", /パターンに一致したモデル/]]) {
+    const html = readFileSync(new URL(`./public/docs/${lang}privacy.html`, import.meta.url), "utf8");
+    const line = html.split("\n").find((l) => l.includes("<li><code>/api/groups</code>"));
+    assert.ok(line, `${lang}privacy.html has no line for /api/groups`);
+    assert.match(line, says, `${lang}privacy.html`);
+    assert.match(line, new RegExp(`\\b${MAX_MODELS}\\b`), `${lang}privacy.html: at most ${MAX_MODELS}`);
+  }
 });
