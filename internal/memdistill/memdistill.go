@@ -297,7 +297,7 @@ func since(days int, t time.Time) time.Time {
 // on an update. Such an agent starts as learning itself does, with the
 // last Back, whatever range was picked before it; picking a range, or
 // switching off and on, after it takes the older ones too.
-var later = []string{"dsh"}
+var later = []string{"dsh", "cline"}
 
 // start is reading switched on, or a range picked, now: every agent
 // readable is looked back on as far as the range says.
