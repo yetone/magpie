@@ -6298,6 +6298,15 @@ body.panel .modal { padding: 16px 12px; }
   body.web .row.pref > .who { flex-basis: 100%; }
   body.web .row.pref .sub { white-space: normal; }
   body.web .row.pref .segs { margin-left: 0; max-width: 100%; flex-wrap: wrap; }
+  /* a strip of choices may take the whole line under its row's words: held
+     to .prefs .val's 60% of it, four choices wrapped beside an empty half
+     (rigentei on X). One too long for that too fills each of its lines, so
+     none ends in a hole; on one line there is nothing to grow into. */
+  body.web .prefs .row.pref > .val:has(> .segs) { max-width: 100%; flex-wrap: wrap; row-gap: 6px; }
+  body.web .row.pref .segs > .opt { flex: 1 1 auto; }
+  /* what is typed beside a strip goes under it, not off the card */
+  body.web .prefs .row.pref .compact-at { flex-wrap: wrap; }
+  body.web .prefs .val.rule-add > .segs ~ .rule-match { flex-basis: 120px; }
   body.web .prefs .row.pref > .val.pm-val { margin-left: 0; justify-content: flex-start; }
   body.web .row.pref .warm-at.times { max-width: 100%; }
   body.web .proxy-segs { margin-left: 0; align-items: flex-start; }
@@ -6416,6 +6425,21 @@ body.panel .modal { padding: 16px 12px; }
   body.web .accts.keys .key-acts > .text.quiet { margin-right: 0 !important; }
   body.web #gatewayKeys .acc > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact) { max-width: none !important; padding: 0 7px !important; margin-left: 0 !important; flex-shrink: 0; }
   body.web #gatewayKeys .acc > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set) { box-shadow: inset 0 0 0 1px var(--line) !important; }
+}
+/* the longest strips on a phone's own width: the whole line, each choice
+   sitting closer to the next, which keeps most of them on one */
+@media (max-width: 440px) {
+  body.web .prefs :is(#textSizeSegs, #dayStartSegs, #resetReminderSegs, #busyLoadSegs), body.web .prefs .sync-auto-row > .val { flex: 1 1 100%; }
+  body.web .prefs :is(#textSizeSegs, #dayStartSegs, #resetReminderSegs, #busyLoadSegs) > .segs { display: flex; }
+  body.web .prefs .sync-auto-row > .val > .segs { flex: 1 1 100%; }
+  body.web .prefs :is(#textSizeSegs, #dayStartSegs, #resetReminderSegs, #busyLoadSegs, #imageTimeoutRow, #fullContextSegs, .sync-auto-row) .segs > .opt { padding: 0 7px; }
+  /* sizes and hours are all one length: even parts */
+  body.web .prefs .row.pref :is(#textSizeSegs, #dayStartSegs) > .segs > .opt { flex-basis: 0; min-width: 0; padding: 0; }
+  /* too long for one line in most languages: three and three, four and three */
+  body.web .prefs .row.pref #busyLoadSegs > .segs > .opt { flex-basis: 26%; }
+}
+@media (max-width: 420px) {
+  body.web .prefs .row.pref.sync-auto-row .segs > .opt { flex-basis: 21%; }
 }
 
 /* Import from other apps: a checklist per app */

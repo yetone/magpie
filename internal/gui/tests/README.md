@@ -2743,6 +2743,14 @@ beside them. Sync refused, with a restore to undo, following the server, and
 off, in all six languages at 360, 390, 420 and 980px, Chromium and WebKit. The
 API is faked.
 
+`phone-settings-segs.test.cjs` checks the strips of choices on Settings' rows on
+magpie web's phone page (rigentei on X: 检查更新间隔 left 24 小时 alone on a second
+line beside an empty half). Every tab, folds open, in all six languages at 320,
+360, 375, 390 and 430px, Chromium and WebKit: a strip that fits its row's line is
+on one line and a longer one fills each of its lines; labels are read whole, the
+highlight sits on the picked choice, and nothing beside a strip runs past the
+row. The API is faked; `MAGPIE_ASSETS` selects older assets to see it fail.
+
 `github-sync.test.cjs` checks that Settings offers GitHub beside WebDAV and
 S3 in English, Chinese, Traditional Chinese, Japanese and German at 900px and 440px. It verifies
 the owner/repo, optional folder and branch, separate GitHub token, passphrase
