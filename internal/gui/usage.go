@@ -228,7 +228,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			if p.Hidden {
 				continue
 			}
-			name, icon := p.Name, p.Icon
+			name, icon := p.Shown(), p.Icon
 			if name == "" {
 				n, i := provider.KnownFace(p.ID)
 				name = n

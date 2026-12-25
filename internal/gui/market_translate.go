@@ -297,11 +297,11 @@ func modelSaid(id string) (name, by string) {
 			if e.Group != "" {
 				return cmp.Or(e.Name, e.Group), ""
 			}
-			return cmp.Or(e.Name, e.Model), cmp.Or(e.Provider.Name, e.Provider.ID)
+			return cmp.Or(e.Name, e.Model), cmp.Or(e.Provider.Shown(), e.Provider.ID)
 		}
 	}
 	p, m, _ := provider.Resolve(id)
-	return cmp.Or(m, id), cmp.Or(p.Name, p.ID)
+	return cmp.Or(m, id), cmp.Or(p.Shown(), p.ID)
 }
 
 // translateMissing is the Translate the user picked when magpie can't

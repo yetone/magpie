@@ -410,7 +410,7 @@ func providers() error {
 	var rows []row
 	w := [5]int{}
 	for _, p := range all {
-		r := row{name: bold.Render(p.Name), id: muted.Render(p.ID), host: p.Host()}
+		r := row{name: bold.Render(p.Shown()), id: muted.Render(p.ID), host: p.Host()}
 		if p.Preset == "" && p.Account == nil {
 			r.name += " " + faint.Render("custom")
 		}
@@ -566,7 +566,7 @@ func models(args []string) error {
 	off := provider.AgentsOff()
 	last := ""
 	for _, e := range entries {
-		head, name := e.Provider.ID, e.Provider.Name
+		head, name := e.Provider.ID, e.Provider.Shown()
 		if e.Group != "" {
 			head, name = provider.GroupPrefix, "Routing groups"
 		}
@@ -1299,7 +1299,7 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 			fmt.Printf("  %s %s\n", muted.Render(pad(k, 10)), termsafe.Frame(v))
 		}
 	}
-	name := bold.Render(p.Name) + muted.Render("  "+p.ID)
+	name := bold.Render(p.Shown()) + muted.Render("  "+p.ID)
 	if p.Preset == "" && p.Account == nil {
 		name += faint.Render("  custom")
 	}
@@ -1565,7 +1565,13 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		case "id":
 			p.ID = v
 		case "name":
-			p.Name = v
+			// a subscription keeps its vendor's name beside the one it is
+			// shown under
+			if p.Account != nil {
+				p.DisplayName = v
+			} else {
+				p.Name = v
+			}
 		case "url", "chat", "openai":
 			p.Chat = v
 		case "responses":

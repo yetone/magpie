@@ -67,7 +67,7 @@ func spendCaps(now time.Time, want func(id string) bool) []spendCap {
 		if icon == "" {
 			icon = "generic"
 		}
-		base := spendCap{Provider: p.ID, Name: p.Name, Icon: icon}
+		base := spendCap{Provider: p.ID, Name: p.Shown(), Icon: icon}
 		for _, b := range p.BudgetsOn() {
 			c := base
 			c.ID = traySpend + p.ID + "|budget|" + b.Period

@@ -242,7 +242,7 @@ func providerGroups(models []usage.Group, all []provider.Provider) []Group {
 		if icon == "" {
 			icon = "generic"
 		}
-		name := p.Name
+		name := p.Shown()
 		if name == "" {
 			name = p.ID
 		}
@@ -266,7 +266,7 @@ func providerFaces(all []provider.Provider) func(id string) Named {
 	return func(id string) Named {
 		a := Named{ID: id}
 		if p, ok := set[id]; ok && p.Name != "" {
-			a.Name, a.Icon = p.Name, p.Icon
+			a.Name, a.Icon = p.Shown(), p.Icon
 		} else if d, ok := renames.Gone(id); ok {
 			at := d.At
 			a.Name, a.Icon, a.Deleted = d.Shown(), d.Icon, &at

@@ -805,7 +805,7 @@ func pageRead(read string, params map[string]any) (any, error) {
 				}
 				icons[p.Icon] = ic
 			}
-			out = append(out, prov{ID: p.ID, Name: p.Name, Icon: ic})
+			out = append(out, prov{ID: p.ID, Name: p.Shown(), Icon: ic})
 		}
 		return out, nil
 	case "usage:day":

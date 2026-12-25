@@ -42,7 +42,7 @@ func audioSettings(kind, picked string) (auto, missing string, ends *gateway.End
 				names[pid][m.ID] = m.Name
 			}
 		}
-		out = append(out, modelRef{ID: ref, Name: cmp.Or(names[pid][id], id), Provider: p.ID, PName: p.Name, Icon: p.Icon})
+		out = append(out, modelRef{ID: ref, Name: cmp.Or(names[pid][id], id), Provider: p.ID, PName: p.Shown(), Icon: p.Icon})
 	}
 	servingLower := make(map[string]struct{}, len(serving))
 	for _, ref := range serving {

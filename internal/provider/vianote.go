@@ -25,6 +25,8 @@ func ViaNote(e Entry, label string, also ...string) string {
 	if e.Provider == nil {
 		return ViaNoteOf(label, "", "", also...)
 	}
+	// its vendor's name, not one the user gave it (Provider.Shown): Codex
+	// writes a description into spawn_agent's, which goes to the vendor
 	return ViaNoteOf(label, e.Provider.ID, e.Provider.Name, also...)
 }
 

@@ -3279,12 +3279,12 @@ func codexSubOptions(opens bool) []Option {
 					Icon: e.Provider.Icon, Icons: e.Icons, Group: RoutingGroups, Ref: e.ID, described: e.Note})
 				continue
 			}
-			note := e.Provider.Name + " · via magpie"
+			note := e.Provider.Shown() + " · via magpie"
 			if a := e.Provider.Account; a != nil && a.User != "" {
 				note = e.Provider.AccountShown(a.User) + " · via magpie"
 			}
 			o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-				Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context),
+				Group: e.Provider.Shown(), vendor: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context),
 				Opens: opens && provider.CodexAccountEntry(e)}
 			if codexOwnSub(e) {
 				o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)

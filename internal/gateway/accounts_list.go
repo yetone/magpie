@@ -120,7 +120,7 @@ func (s *Server) accountsList(w http.ResponseWriter, r *http.Request) {
 			if !scope.account(p.ID, a) {
 				continue
 			}
-			l := listedAccount{Provider: p.ID, ProviderName: p.Name, ID: a.ID, Pin: p.ID + "/" + a.ID, Label: a.Shown(p), Plan: a.Plan}
+			l := listedAccount{Provider: p.ID, ProviderName: p.Shown(), ID: a.ID, Pin: p.ID + "/" + a.ID, Label: a.Shown(p), Plan: a.Plan}
 			ref := a.User
 			if a.Key {
 				l.Kind, l.On, ref = "key", keysOn[a.ID] && !p.Off, a.ID

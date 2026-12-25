@@ -360,10 +360,11 @@ const desktop1MSaid = "1M context window"
 // the name, so the provider goes there. The id stays as it was, for a
 // session or a pick saved on it.
 func desktopSaidBy(e provider.Entry, label string) string {
-	if DesktopNumber(e) == "" || e.Provider.Name == "" || !strings.HasSuffix(label, " · "+e.Provider.Name) {
+	by := e.Provider.Shown()
+	if DesktopNumber(e) == "" || by == "" || !strings.HasSuffix(label, " · "+by) {
 		return ""
 	}
-	return e.Provider.Name
+	return by
 }
 
 // Claude Desktop's Code tab runs Claude Code with ANTHROPIC_DEFAULT_<TIER>_MODEL

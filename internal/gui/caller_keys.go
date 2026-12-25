@@ -171,7 +171,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				out = append(out, keyModelJSON{ID: provider.GroupPrefix + e.Group, Name: cmp.Or(e.Name, e.Group), Group: true, Icons: e.Icons})
 				continue
 			}
-			out = append(out, keyModelJSON{ID: e.Provider.ID + "/" + e.Model, Name: cmp.Or(e.Name, e.Model), Provider: e.Provider.ID, ProviderName: cmp.Or(e.Provider.Name, e.Provider.ID), Icon: e.Provider.Icon})
+			out = append(out, keyModelJSON{ID: e.Provider.ID + "/" + e.Model, Name: cmp.Or(e.Name, e.Model), Provider: e.Provider.ID, ProviderName: cmp.Or(e.Provider.Shown(), e.Provider.ID), Icon: e.Provider.Icon})
 		}
 		// the decision groups, after the chat groups: Catalog keeps them
 		// out as no agent chats with one, but the gateway gives a key
@@ -227,7 +227,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) {
 				continue
 			}
-			m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.Model), Provider: e.Provider.ID, ProviderName: cmp.Or(e.Provider.Name, e.Provider.ID), Icon: e.Provider.Icon}
+			m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.Model), Provider: e.Provider.ID, ProviderName: cmp.Or(e.Provider.Shown(), e.Provider.ID), Icon: e.Provider.Icon}
 			at := len(out)
 			for i := len(out) - 1; i >= 0; i-- {
 				if out[i].Provider == m.Provider {
@@ -248,7 +248,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) {
 				continue
 			}
-			m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.Model), Provider: e.Provider.ID, ProviderName: cmp.Or(e.Provider.Name, e.Provider.ID), Icon: e.Provider.Icon, Decides: true}
+			m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.Model), Provider: e.Provider.ID, ProviderName: cmp.Or(e.Provider.Shown(), e.Provider.ID), Icon: e.Provider.Icon, Decides: true}
 			at := len(out)
 			for i := len(out) - 1; i >= 0; i-- {
 				if out[i].Provider == m.Provider {
@@ -321,7 +321,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) {
 					continue
 				}
-				m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.ID), Provider: p.ID, ProviderName: cmp.Or(p.Name, p.ID), Unticked: unticked[e.ID]}
+				m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.ID), Provider: p.ID, ProviderName: cmp.Or(p.Shown(), p.ID), Unticked: unticked[e.ID]}
 				at := len(out)
 				for i := len(out) - 1; i >= 0; i-- {
 					if out[i].Provider == m.Provider {
@@ -344,7 +344,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			if !p.On() {
 				continue
 			}
-			name := cmp.Or(p.Name, p.ID)
+			name := cmp.Or(p.Shown(), p.ID)
 			if !listed[p.ID] {
 				empty = append(empty, keyModelJSON{ID: p.ID + "/*", Name: name, Provider: p.ID, ProviderName: name})
 			}
@@ -600,7 +600,7 @@ func remoteAccountsJSON(ctx context.Context) []keyModelJSON {
 			if err != nil || !holds {
 				return
 			}
-			name := cmp.Or(p.Name, p.ID)
+			name := cmp.Or(p.Shown(), p.ID)
 			for _, a := range as {
 				lists[i] = append(lists[i], keyModelJSON{ID: p.ID + "/" + a.Provider + "/" + a.ID, Name: cmp.Or(a.Label, a.ID), Provider: p.ID + "/" + a.Provider,
 					ProviderName: name + " · " + cmp.Or(a.ProviderName, a.Provider), Account: a.Kind != "key", Key: a.Kind == "key", Plan: a.Plan, Remote: p.ID})

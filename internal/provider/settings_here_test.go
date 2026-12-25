@@ -9,11 +9,11 @@ import (
 // keyAndListFields are the fields of Provider that sync with
 // ProviderSettingsHere on: its place in the list and its keys, with what
 // goes with a key (settingFields' comment). hereFields are kept on each
-// computer whatever sync is set to (Mirror, ThisDevice); Account and
-// CapsPassed (set on one request's copy) are never stored.
+// computer whatever sync is set to (Mirror, ThisDevice); Account,
+// CapsPassed (set on one request's copy) and ShownAs are never stored.
 var (
 	keyAndListFields = []string{
-		"ID", "Name", "Was", "Gave", "Icon", "IconFrom", "Preset", "Catalog", "Website", "KeysURL", "IconURL",
+		"ID", "Name", "DisplayName", "Was", "Gave", "Icon", "IconFrom", "Preset", "Catalog", "Website", "KeysURL", "IconURL",
 		"Hidden", "Quiet", "Tucked", "Forgot", "AccountNames",
 		"Key", "AccessKeyID", "SecretAccessKey", "SessionToken", "KeyAccessKeys", "KeyName", "Keys", "KeyProtocol", "KeyWeight", "KeyWeightTenths", "KeyPlan",
 		"Chat", "Responses", "Decisions", "Anthropic", "Gemini", "GeminiFilled", "Decide", "BaseAPI", "ModelsURL", "MediaURL", "MediaAPI", "Addresses",
@@ -21,7 +21,7 @@ var (
 		"AuthHeader", "ClientCert", "ClientKey", "ServerCA", "ServerPin", "ZhipuTeam", "Vertex",
 		"Edited", // when the user last changed it anywhere: what a sync conflict goes by
 	}
-	hereFields = []string{"KeepLogin", "KeepLoginAs", "SwitchOnly", "Isolated", "AutoSwitch", "AutoSwitchSet", "PiAutoSwitch", "PiPool", "CodexContinue", "RestartApp", "KeepSelf", "ThisDevice", "Account", "CapsPassed"}
+	hereFields = []string{"KeepLogin", "KeepLoginAs", "SwitchOnly", "Isolated", "AutoSwitch", "AutoSwitchSet", "PiAutoSwitch", "PiPool", "CodexContinue", "RestartApp", "KeepSelf", "ThisDevice", "Account", "CapsPassed", "ShownAs"}
 )
 
 // Every field of Provider is either a setting, kept on each computer when

@@ -1224,7 +1224,7 @@ func memberLabel(id string, names map[string]provider.Entry) (string, bool) {
 		} else if effort != "" {
 			n += " · " + effort + " reasoning, whatever the agent asks"
 		}
-		return e.Provider.Name + " · " + n, true
+		return e.Provider.Shown() + " · " + n, true
 	}
 	return "", false
 }

@@ -1855,15 +1855,17 @@ func readsTruncation(v any) bool {
 	return oneOf("bytes", "tokens")(o["mode"]) && isInt(o["limit"])
 }
 
-// shownName is the name Codex's picker shows m by: its Name, with what
+// shownName is the name Codex's picker shows m by: its Name, or that with
+// the name the user gave its subscription (catalog.Model.Shown), with what
 // tells it from another entry of that name after it (catalog.Model.Apart).
 // The picker alone shows it: the description, and the names magpie adds
 // to spawn_agent, which go upstream, keep Name.
 func shownName(m catalog.Model) string {
+	name := cmp.Or(m.Shown, m.Name)
 	if m.Apart == "" {
-		return m.Name
+		return name
 	}
-	return m.Name + " · " + m.Apart
+	return name + " · " + m.Apart
 }
 
 // listedEntry is the entry m's vendor lists it under in Codex's own shape

@@ -27,6 +27,9 @@ func TestViaNote(t *testing.T) {
 		// group" (asterwyx on X)
 		{noted, "Mix", "fast, cheap · via magpie"},
 		{noted, "Mix · fast, cheap", "via magpie"},
+		// a subscription's display name is for the label; a description
+		// may go to a model's vendor (VIDDsys39 on X)
+		{Entry{ID: "codex/m", Name: "M", Provider: &Provider{ID: "codex", Name: "Codex", ShownAs: "CX"}}, "M · CX", "Codex · via magpie"},
 		{Entry{ID: "x"}, "x", "via magpie"},
 	} {
 		if got := ViaNote(c.e, c.label); got != c.want {

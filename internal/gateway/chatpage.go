@@ -3,6 +3,7 @@ package gateway
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -327,7 +328,7 @@ func (s *Server) chatPageModels(w http.ResponseWriter, r *http.Request) {
 // (untold), the provider is the start of the model's id, which they are
 // told anyway.
 func chatServedBy(e provider.Entry, untold bool) (by, via string, group bool) {
-	by = e.Provider.Name
+	by = e.Provider.Shown()
 	if untold {
 		by = e.Provider.ID
 	}
@@ -339,7 +340,7 @@ func chatServedBy(e provider.Entry, untold bool) (by, via string, group bool) {
 	case e.RemoteGroup() || ok && there == "group":
 		return "", by, true
 	case !untold && e.By != "":
-		return e.By, by, false
+		return cmp.Or(e.ByShown, e.By), by, false
 	case ok && there != "":
 		return there, by, false
 	}

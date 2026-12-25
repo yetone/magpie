@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -391,5 +393,133 @@ func TestWorkBuddyNamesAreIDsWithoutProvider(t *testing.T) {
 	}
 	if _, ok := provider.AgentNamed("workbuddy", "nothing"); ok {
 		t.Fatal("a name no model has")
+	}
+}
+
+// A conversation in WorkBuddy goes on asking for its model by the id it had
+// when it began. With the provider left out of the names, or after the ones
+// the user didn't give, that id is the model's name, and a name a
+// subscription's display name was in (VIDDsys39 on X) is one it was given:
+// setting, changing and clearing the display name each leave every id given
+// before reaching its model, and what was set on the model in WorkBuddy in
+// place. Where the names carry the provider, and in every other agent, the
+// ids are the catalog's and don't change at all.
+func TestModelIDsKeptThroughDisplayNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("WORKBUDDY_CONFIG_DIR", "")
+	os.MkdirAll(filepath.Join(home, ".config", "github-copilot"), 0o755)
+	os.WriteFile(filepath.Join(home, ".config", "github-copilot", "apps.json"), []byte(`{"github.com:Iv1.x":{"user":"octocat","oauth_token":"gho_x"}}`), 0o600)
+	if err := catalog.SaveLive("copilot", "https://api.githubcopilot.com", []catalog.Model{{ID: "gpt-5.5", Name: "GPT-5.5"}, {ID: "gpt-5.4", Name: "GPT-5.4"}}); err != nil {
+		t.Fatal(err)
+	}
+	const ref = "copilot/gpt-5.5"
+	path := filepath.Join(home, ".workbuddy", "models.json")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(`{"models":[]}`), 0o600)
+	notOnMac(t)
+	a := workbuddy(home)
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	type doc struct {
+		Models []map[string]any `json:"models"`
+	}
+	read := func() (d doc) {
+		b, _ := os.ReadFile(path)
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+		return d
+	}
+	ids := func(agent string) (out []string) {
+		for _, m := range buildModels(agent) {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	others := []string{"codex", "opencode", "pi", "claude", "codebuddy"}
+	was := map[string][]string{}
+	for _, o := range others {
+		if was[o] = ids(o); !slices.Contains(was[o], ref) {
+			t.Fatalf("%s isn't given %s: %v", o, ref, was[o])
+		}
+	}
+	call := func(name string) {
+		t.Helper()
+		p, err := provider.Find("copilot")
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := *p
+		in.DisplayName = name
+		if err := provider.Save(in); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []string{provider.SuffixOn, provider.SuffixOff, provider.SuffixOwn, provider.SuffixFirst, provider.SuffixID} {
+		t.Run(cmp.Or(mode, "on"), func(t *testing.T) {
+			if err := provider.SetAgentSuffix("workbuddy", mode); err != nil {
+				t.Fatal(err)
+			}
+			call("")
+			// one model switched off in WorkBuddy, by its id then
+			d, off := read(), 0
+			for _, m := range d.Models {
+				delete(m, "disabled")
+				if n, _ := m["name"].(string); n == listLabels("workbuddy")[ref] {
+					m["disabled"] = true
+					off++
+				}
+			}
+			if off != 1 {
+				t.Fatalf("%d models are %s: %v", off, ref, d.Models)
+			}
+			b, _ := json.Marshal(d)
+			os.WriteFile(path, b, 0o600)
+
+			given := map[string]string{} // each id it was given, and after which name
+			for _, name := range []string{"", "QzA", "QzB", ""} {
+				call(name)
+				label := listLabels("workbuddy")[ref]
+				// a mode with the provider in the names shows the name
+				if carries := mode != provider.SuffixOff && mode != provider.SuffixID; name != "" && carries != strings.Contains(label, name) {
+					t.Fatalf("named %q, WorkBuddy shows %q", name, label)
+				}
+				d := read()
+				if len(d.Models) != 2 {
+					t.Fatalf("named %q: %v", name, d.Models)
+				}
+				for _, m := range d.Models {
+					if m["name"] == label {
+						if m["disabled"] != true {
+							t.Errorf("named %q: switched on again: %v", name, m)
+						}
+						given[m["id"].(string)] = name
+					}
+				}
+				for id, under := range given {
+					if to, ok := provider.AgentNamed("workbuddy", id); id != ref && (!ok || to != ref) {
+						t.Errorf("named %q: the id %q it had as %q reaches %q, %v", name, id, under, to, ok)
+					}
+				}
+				for _, o := range others {
+					if got := ids(o); !slices.Equal(got, was[o]) {
+						t.Errorf("named %q: %s's ids are %v, were %v", name, o, got, was[o])
+					}
+				}
+			}
+			// three names were ids where the name is the id and has the
+			// provider in it, else the one all along
+			if want := map[bool]int{true: 3, false: 1}[mode == provider.SuffixOwn]; len(given) != want {
+				t.Errorf("ids given: %v", given)
+			}
+		})
 	}
 }

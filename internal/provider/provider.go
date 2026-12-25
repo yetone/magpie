@@ -55,6 +55,11 @@ var Protocols = []Protocol{Chat, Responses, Anthropic}
 type Provider struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// DisplayName is the user's own name for a subscription in the lists,
+	// where its vendor's Name would be (display_name.go); empty is the
+	// vendor's. ShownAs is it while it is shown, set in All: see Shown.
+	DisplayName string `json:"displayName,omitempty"`
+	ShownAs     string `json:"-"`
 	// Was are ids the provider had before it was renamed (see Rename):
 	// a model still picked by one of them reaches it.
 	Was []string `json:"was,omitempty"`
@@ -1538,6 +1543,7 @@ func allProviders() []Provider {
 		// once, before the next write keeps it so (key_off_until.go)
 		wakeKeysDue(out, offClock())
 	}
+	keyed := len(out)
 	for _, a := range Accounts() {
 		if _, taken := find(out, a.ID); taken || picks[a.ID].Hidden {
 			continue
@@ -1559,6 +1565,7 @@ func allProviders() []Provider {
 		// (provider_off_until.go)
 		wakeProvidersDue(out, offClock())
 	}
+	showDisplayNames(out, out[keyed:])
 	return ordered(out, own.order)
 }
 
@@ -1621,7 +1628,9 @@ func ownOf(f file) (own []Provider, picks map[string]Provider) {
 // the provider keeps the same settings (#1899: a second WorkBuddy AI
 // account queued 62s with the wait set to 1s).
 func withPicks(a, pk Provider) Provider {
-	return accountSettings(a, pk)
+	a = accountSettings(a, pk)
+	a.ShownAs = pk.ShownAs // set when pk is one of All
+	return a
 }
 
 // accountSettings is a with every setting a signed-in account keeps in
@@ -1633,6 +1642,7 @@ func withPicks(a, pk Provider) Provider {
 // back but never written, and its rests out of quota and after failures
 // written but never read back.
 func accountSettings(a, pk Provider) Provider {
+	a.DisplayName = pk.DisplayName
 	a.PickedFrom, a.Delisted, a.DelistedAt, a.ByHand = pk.PickedFrom, pk.Delisted, pk.DelistedAt, pk.ByHand
 	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
 	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
@@ -1963,8 +1973,14 @@ func save(p Provider, picked bool, stamps stampMode) error {
 		if p.ID == "kiro" {
 			key = p.Key
 		}
+		name, err := displayNameFor(p.ID, p.DisplayName)
+		if err != nil {
+			return err
+		}
+		p.DisplayName = name
 		p = accountSettings(Provider{ID: p.ID, Key: key, Hidden: hiddenAccount(p.ID), Quiet: quietAccount(p.ID), Tucked: tuckedAccount(p.ID)}, p)
 	} else {
+		p.DisplayName = ""               // its Name is the user's own
 		p.AccountProxies = keyProxies(p) // a provider of keys proxies each key apart
 		if subscriptionID(p.ID) && !stored(p.ID) {
 			// taken, it would hide that subscription once signed in

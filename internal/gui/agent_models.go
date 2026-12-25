@@ -337,7 +337,7 @@ func countModels(id string) modelCountJSON {
 		if len(c.Names) < countNames {
 			c.Names = append(c.Names, cmp.Or(e.Shown(set), e.Model, e.ID))
 		}
-		g := modelGroupJSON{Name: e.Provider.Name, Icon: e.Provider.Icon}
+		g := modelGroupJSON{Name: e.Provider.Shown(), Icon: e.Provider.Icon}
 		if e.Group != "" {
 			g = modelGroupJSON{Name: agent.RoutingGroups, Icons: e.Icons}
 		}
@@ -381,7 +381,7 @@ func agentModelList(a *agent.Agent) []agentModelJSON {
 	// added after the agent was narrowed is still in its list to tick
 	n := len(listed)
 	for i, e := range append(listed, kept...) {
-		m := agentModelJSON{ID: e.ID, Name: e.Shown(set), Group: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context,
+		m := agentModelJSON{ID: e.ID, Name: e.Shown(set), Group: e.Provider.Shown(), Icon: e.Provider.Icon, Context: e.Context,
 			Hidden: off(e.ID), InUse: usedBy(a, vals, e), Own: id == "codex" && provider.CodexOwn(e), Off: every[e.ID]}
 		if i >= n {
 			m.Hidden, m.Kept = true, true
@@ -408,7 +408,7 @@ func agentModelList(a *agent.Agent) []agentModelJSON {
 			m.Local = true
 			if e.Provider.IsRemoteMagpie() {
 				// named as that magpie names it, else by its logo
-				m.RunBy, m.RunIcon = cmp.Or(e.By, lg), lg
+				m.RunBy, m.RunIcon = cmp.Or(e.ByShown, e.By, lg), lg
 			}
 		}
 		out = append(out, m)
@@ -473,7 +473,7 @@ func agentLeftOut(agentID string, models []agentModelJSON) []leftOutJSON {
 			i, ok := at[pid]
 			if !ok {
 				i, at[pid] = len(out), len(out)
-				out = append(out, leftOutJSON{ID: pid, Name: e.Provider.Name, Icon: e.Provider.Icon, Models: []string{}, Unlisted: e.Provider.Unlisted, Via: []string{}})
+				out = append(out, leftOutJSON{ID: pid, Name: e.Provider.Shown(), Icon: e.Provider.Icon, Models: []string{}, Unlisted: e.Provider.Unlisted, Via: []string{}})
 			}
 			l := &out[i]
 			l.Models = append(l.Models, cmp.Or(e.Shown(set), e.Model))
@@ -525,7 +525,7 @@ func agentLeftOut(agentID string, models []agentModelJSON) []leftOutJSON {
 		default:
 			continue
 		}
-		out = append(out, leftOutJSON{ID: p.ID, Name: p.Name, Icon: p.Icon, Models: []string{}, Reason: reason})
+		out = append(out, leftOutJSON{ID: p.ID, Name: p.Shown(), Icon: p.Icon, Models: []string{}, Reason: reason})
 	}
 	return out
 }

@@ -1144,7 +1144,7 @@ func (m model) viewProviders() string {
 	var rows []row
 	var w [4]int
 	for _, p := range m.provs {
-		r := row{name: p.Name, id: p.ID}
+		r := row{name: p.Shown(), id: p.ID}
 		switch {
 		case p.Off:
 			r.key = "○ " + tr("switched off")

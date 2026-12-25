@@ -247,15 +247,20 @@ func withAccountNames(qs []SubscriptionQuota) []SubscriptionQuota {
 	return out
 }
 
-// withKeyNames is a copy of qs with each key's card (Key) named as the
-// key is now (KeyShownOf): a card keeps the name its key had when it was
+// withKeyNames is a copy of qs with each subscription's card under the
+// name the user gave it (displayNames), and each key's card (Key) named as
+// the key is now (KeyShownOf): a card keeps the name its key had when it was
 // read, and a rename shows on the next card served, not the next read.
 // The kept cards are left as they were read.
 func withKeyNames(qs []SubscriptionQuota) []SubscriptionQuota {
 	out := slices.Clone(qs)
+	names := displayNames()
 	for i, q := range out {
 		if q.Key != "" && q.From == "" {
 			out[i].User = KeyShownOf(q.Provider, q.Key, q.User)
+		}
+		if n := names[labelProvider(q.Provider)]; n != "" && q.From == "" {
+			out[i].Name = n
 		}
 	}
 	return out

@@ -399,7 +399,7 @@ func shownRefs(s settings.Settings, rs []modelRef) {
 
 // servedRef is a served model as the Routing page lists it
 func servedRef(e provider.Entry, s settings.Settings) modelRef {
-	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), FastExtra: provider.FastExtra(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Shown(), Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), FastExtra: provider.FastExtra(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
 }
 
 type poolJSON struct {
@@ -426,7 +426,7 @@ func sightRef(e provider.Entry) (modelRef, bool) {
 	if !seesImages(e) || e.Group == "" && !e.Provider.Ready() {
 		return modelRef{}, false
 	}
-	m := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon}
+	m := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Shown(), Icon: e.Provider.Icon}
 	if e.Group != "" {
 		m.Provider, m.PName = "", e.Group
 	}
@@ -520,7 +520,7 @@ func groupAccounts(gs []provider.Group) map[string][]keyModelJSON {
 // User as its plan card names it, which the Routing page ties the card to
 // it by (abcd___1 on Discord)
 func groupAccount(p provider.Provider, a provider.AccountRef) keyModelJSON {
-	return keyModelJSON{ID: p.ID + "/" + a.ID, Name: a.Shown(p), Provider: p.ID, ProviderName: cmp.Or(p.Name, p.ID), Account: !a.Key, Key: a.Key, Plan: a.Plan, User: a.User}
+	return keyModelJSON{ID: p.ID + "/" + a.ID, Name: a.Shown(p), Provider: p.ID, ProviderName: cmp.Or(p.Shown(), p.ID), Account: !a.Key, Key: a.Key, Plan: a.Plan, User: a.User}
 }
 
 func groupsState() groupsJSON {
@@ -639,7 +639,7 @@ func groupsState() groupsJSON {
 		if chat[m.ID] || m.Disabled || m.Unticked && !named[m.ID] {
 			continue
 		}
-		ref := modelRef{ID: m.ID, Name: m.Name, Provider: p.ID, PName: p.Name, Icon: p.Icon, ModelTest: testWhy(*p), Released: m.Released}
+		ref := modelRef{ID: m.ID, Name: m.Name, Provider: p.ID, PName: p.Shown(), Icon: p.Icon, ModelTest: testWhy(*p), Released: m.Released}
 		switch m.Kind {
 		case provider.KindImage:
 			ref.VendorPicks = gateway.VendorPicksDrawer(*p)
@@ -747,7 +747,7 @@ func groupsState() groupsJSON {
 			}
 			if p, model, ok := provider.ResolveRoute(of); ok {
 				_, who := onOf(p)
-				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Name, p.Icon, model, max(len(who), 1)
+				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Shown(), p.Icon, model, max(len(who), 1)
 				if m.Account != "" {
 					m.On = 1 // its own account alone
 				}
@@ -793,7 +793,7 @@ func groupsState() groupsJSON {
 				// draws on it (gateway.drawingMembers)
 				_, who := onOf(p)
 				_, model, _ := strings.Cut(of, "/")
-				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Name, p.Icon, model, max(len(who), 1)
+				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Shown(), p.Icon, model, max(len(who), 1)
 				m.ModelTest = testWhy(p)
 				// no chat reaches it: it isn't one of p's (unpicked)
 				m.Makes = cmp.Or(provider.MakesOnly(p, model, nil), provider.KindImage)
@@ -802,7 +802,7 @@ func groupsState() groupsJSON {
 				// a model made for another API, in no chat list: that
 				// API's route asks it (gateway.mediaMembers)
 				_, who := onOf(p)
-				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Name, p.Icon, model, max(len(who), 1)
+				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Shown(), p.Icon, model, max(len(who), 1)
 				if m.Account != "" {
 					m.On = 1 // its own account alone
 				}
@@ -817,7 +817,7 @@ func groupsState() groupsJSON {
 				if p, err := provider.Find(pid); err == nil {
 					m.Decides = effort == "" && p.DecidesModel(model) && (gj.Decides || !p.ChatsToo(model))
 					if !p.On() {
-						m.ProviderOff, m.Provider, m.Name, m.Icon, m.Model = true, p.ID, p.Name, p.Icon, model
+						m.ProviderOff, m.Provider, m.Name, m.Icon, m.Model = true, p.ID, p.Shown(), p.Icon, model
 						m.OffWhy, m.KeptTo = offWhy(*p)
 						m.ModelTest = testWhyOf(*p, model)
 					}
@@ -843,7 +843,7 @@ func groupsState() groupsJSON {
 	out.Skippable = []skippableJSON{}
 	for _, p := range provider.All() {
 		if p.Ready() || slices.Contains(out.Skip, p.ID) {
-			out.Skippable = append(out.Skippable, skippableJSON{ID: p.ID, Name: p.Name, Icon: p.Icon})
+			out.Skippable = append(out.Skippable, skippableJSON{ID: p.ID, Name: p.Shown(), Icon: p.Icon})
 		}
 	}
 	for _, id := range out.Skip {
@@ -856,7 +856,7 @@ func groupsState() groupsJSON {
 			continue
 		}
 		if kind, who := onOf(p); kind == "account" && len(who) > 1 {
-			out.Pools = append(out.Pools, poolJSON{Provider: p.ID, Name: p.Name, Icon: p.Icon, Kind: kind, Who: who, Routing: p.Routing, Affinity: p.Affinity, Sink: p.Sink})
+			out.Pools = append(out.Pools, poolJSON{Provider: p.ID, Name: p.Shown(), Icon: p.Icon, Kind: kind, Who: who, Routing: p.Routing, Affinity: p.Affinity, Sink: p.Sink})
 			continue
 		}
 		pools := keyPools(p)
@@ -864,7 +864,7 @@ func groupsState() groupsJSON {
 			// Keys made for different protocols are separate pools, so a
 			// provider with two enabled keys can have one key in each pool
 			if len(kp.Who) > 1 || len(pools) > 1 {
-				kp.Provider, kp.Name, kp.Icon, kp.Kind, kp.Routing, kp.Affinity, kp.Sink = p.ID, p.Name, p.Icon, "key", p.Routing, p.Affinity, p.Sink
+				kp.Provider, kp.Name, kp.Icon, kp.Kind, kp.Routing, kp.Affinity, kp.Sink = p.ID, p.Shown(), p.Icon, "key", p.Routing, p.Affinity, p.Sink
 				if len(pools) == 1 {
 					kp.Protocol = ""
 				}
@@ -1044,7 +1044,7 @@ func decisionRefs() []modelRef {
 		if ms := catalog.LiveByIDShared(p.ID, d.Model); len(ms) > 0 && ms[0].Name != "" {
 			name = ms[0].Name
 		}
-		out = append(out, modelRef{ID: p.ID + "/" + d.Model, Name: name, Provider: p.ID, PName: p.Name, Icon: p.Icon, Released: catalog.ReleasedOf(d.Model)})
+		out = append(out, modelRef{ID: p.ID + "/" + d.Model, Name: name, Provider: p.ID, PName: p.Shown(), Icon: p.Icon, Released: catalog.ReleasedOf(d.Model)})
 	}
 	return out
 }
@@ -1058,7 +1058,7 @@ func decisionRefs() []modelRef {
 func deciderRefs(testWhy func(p provider.Provider, model string) string) []modelRef {
 	out := []modelRef{}
 	for _, e := range provider.PickerDeciders() {
-		r := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+		r := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Shown(), Icon: e.Provider.Icon, Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
 		if testWhy != nil {
 			r.ModelTest = testWhy(*e.Provider, e.Model)
 		}
