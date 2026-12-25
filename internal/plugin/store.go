@@ -1067,8 +1067,8 @@ func Update(ctx context.Context) error {
 		turns <- struct{}{}
 		wg.Go(func() {
 			defer func() {
+				oneUpdated() // first, or the next begins with this one not counted
 				<-turns
-				oneUpdated()
 			}()
 			if IsPath(e.Spec) {
 				return
