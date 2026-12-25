@@ -918,8 +918,14 @@ func takeOverSkills(args []string) (*library.Result, error) {
 
 // skillWarnings says what the skill check warns of in the library's skill
 // called name, as the page's tag does (Hexguu on X): where, and the words.
-func skillWarnings(name string) {
-	r, err := library.ScanSkill(name)
+func skillWarnings(name string) { checkWarnings(library.ScanSkill(name)) }
+
+// libraryPluginWarnings is skillWarnings of the library's plugin called
+// name: its skills, commands, hooks and servers are read as a skill's
+// files are.
+func libraryPluginWarnings(name string) { checkWarnings(library.ScanPlugin(name)) }
+
+func checkWarnings(r *skillscan.Report, err error) {
 	if err != nil || r.Warns() == 0 {
 		return
 	}

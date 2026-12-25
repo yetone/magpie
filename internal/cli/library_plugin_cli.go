@@ -120,6 +120,7 @@ func libraryPluginCmd(rest []string) error {
 		for _, s := range own {
 			fmt.Println(" ", s)
 		}
+		libraryPluginWarnings(n)
 	}
 	for _, p := range res.Skipped {
 		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
@@ -201,6 +202,9 @@ func libraryPluginChange(cmd string, args []string) error {
 	fmt.Println(green.Render("✓"), name, done)
 	for _, s := range claudeOnlyLines(own) {
 		fmt.Println(" ", s)
+	}
+	if cmd == "update" && !slices.Contains(res.Current, name) {
+		libraryPluginWarnings(name)
 	}
 	if reach {
 		if v, err = library.Read(res.Problems); err == nil {
