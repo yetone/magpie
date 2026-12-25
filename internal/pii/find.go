@@ -73,6 +73,9 @@ type backend struct {
 	// for that read instead of reading it beside it (subagents started
 	// at once send one system prompt each)
 	reading map[[32]byte]chan struct{} // guarded by cache.mu
+	// later are the texts read after their requests were answered, by
+	// hash: one copy of each, for all such readings (keepLater)
+	later map[[32]byte]*laterText // guarded by cache.mu
 	// speed is how fast the model read of late, in bytes a second
 	// (math.Float64bits; 0 before it has read a chunk): what wontFit
 	// judges a request's time by
@@ -285,8 +288,9 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	b.readers.Add(1)
 	// the goroutine below has lists of its own: this one may answer with
 	// what is known (partial) while it reads. Their pieces, hashed by
-	// missing above, are only read from here on.
-	go func(out [][]redact.Found, miss []unread) {
+	// missing above, are only read from here on. ctx and texts are its own
+	// variables too: it lets go of the request once that is answered.
+	go func(ctx context.Context, texts []string, out [][]redact.Found, miss []unread) {
 		defer b.readers.Done()
 		held, heldAfter := false, false // the turn, and whether taken after the answer
 		defer func() {
@@ -304,12 +308,6 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			}
 		}
 		rctx := ctx
-		after := context.WithoutCancel(ctx)
-		if bounded {
-			var stop context.CancelFunc
-			after, stop = context.WithDeadline(after, until)
-			defer stop()
-		}
 		// what this call's chunks found, by hash, whatever the cache
 		// lets go of meanwhile
 		got := map[[32]byte][]redact.Found{}
@@ -369,7 +367,19 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 						err = &Partial{Missing: len(miss), Of: len(texts), Err: err}
 					}
 					answer(result{slices.Clone(out), err})
-					rctx = after
+					// many requests wait here at once, up to until, for
+					// one model: none keeps its body, its ctx's values or
+					// the texts the model has read (keepLater)
+					rctx = context.Background()
+					if bounded {
+						var stop context.CancelFunc
+						rctx, stop = context.WithDeadline(rctx, until)
+						defer stop()
+					}
+					ctx, left = rctx, nil
+					var letGo func()
+					texts, letGo = b.keepLater(texts, miss)
+					defer letGo()
 					units = pick()
 				}
 			}
@@ -466,7 +476,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			miss = b.still(texts, miss, got, out)
 		}
 		answer(result{out, nil})
-	}(slices.Clone(out), slices.Clone(miss))
+	}(ctx, texts, slices.Clone(out), slices.Clone(miss))
 	select {
 	case r := <-done:
 		if r.err == errWaitEnded {
@@ -498,6 +508,50 @@ func classifySafely(classify func([]string) ([][]redact.Found, error), texts []s
 		}
 	}()
 	return classify(texts)
+}
+
+// laterText is a text the model reads after its request was answered,
+// with how many such readings wait for it.
+type laterText struct {
+	s string
+	n int
+}
+
+// keepLater is texts for a reading that goes on after its request was
+// answered: those in miss alone, at their places, each one copy however
+// many readings wait for it. An agent sends its whole history on every
+// turn, and each turn's reading waits for the same texts of it: with 16
+// conversations going, each kept a copy of all of its own. letGo ends it.
+func (b *backend) keepLater(texts []string, miss []unread) (kept []string, letGo func()) {
+	kept = make([]string, len(texts))
+	ks := make([][32]byte, 0, len(miss))
+	b.cache.mu.Lock()
+	defer b.cache.mu.Unlock()
+	if b.later == nil {
+		b.later = map[[32]byte]*laterText{}
+	}
+	for i := range miss {
+		u := &miss[i]
+		l := b.later[u.k]
+		if l == nil {
+			l = &laterText{s: texts[u.i]}
+			b.later[u.k] = l
+		}
+		l.n++
+		kept[u.i] = l.s
+		ks = append(ks, u.k)
+	}
+	return kept, func() {
+		b.cache.mu.Lock()
+		defer b.cache.mu.Unlock()
+		for _, k := range ks {
+			if l := b.later[k]; l.n > 1 {
+				l.n--
+			} else {
+				delete(b.later, k)
+			}
+		}
+	}
 }
 
 // still is which of texts' miss are still missing, with got (this
