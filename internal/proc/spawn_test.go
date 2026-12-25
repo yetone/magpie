@@ -51,6 +51,12 @@ func ranCases(t *testing.T) []struct {
 	forked bool
 } {
 	dir := t.TempDir()
+	// written before anything runs beside it: a child forked while it is open
+	// for writing holds it, and Linux won't run it then (text file busy)
+	bare := filepath.Join(dir, "bare")
+	if err := os.WriteFile(bare, []byte("echo ran\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	sh := func(script string) *exec.Cmd { return Command("/bin/sh", "-c", script) }
 	with := func(cmd *exec.Cmd, set func(*exec.Cmd)) *exec.Cmd { set(cmd); return cmd }
 	// cut is a script whose context ends once it has made the file $1
@@ -193,13 +199,7 @@ func ranCases(t *testing.T) []struct {
 			return CommandContext(ctx, "/bin/echo", "x")
 		}},
 		{name: "a NUL byte", forked: true, cmd: func() *exec.Cmd { return Command("/bin/echo", "a\x00b") }},
-		{name: "a script with no first line", forked: true, cmd: func() *exec.Cmd {
-			p := filepath.Join(dir, "bare")
-			if err := os.WriteFile(p, []byte("echo ran\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			return Command(p)
-		}},
+		{name: "a script with no first line", forked: true, cmd: func() *exec.Cmd { return Command(bare) }},
 	}
 }
 
