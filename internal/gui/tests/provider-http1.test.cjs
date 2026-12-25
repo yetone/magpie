@@ -3,9 +3,10 @@
 // address (a company gateway whose HTTP/2 connections break mid-reply with
 // "tls: bad record MAC"), has an "HTTP version" row under Advanced with
 // "HTTP/1.1 only". Advanced opens by itself when it is set, Save posts it,
-// and Fetch models before a Save asks with it. One at an http:// address,
-// a preset's and a signed-in account have no such row, and a preset's
-// Save never sends it. Every language, wide and narrow.
+// and Fetch models before a Save asks with it. A preset vendor's has it too,
+// being added as well as saved (cxzlw on Discord: no way to hold DeepSeek or
+// OpenRouter to HTTP/1.1). One at an http:// address and a signed-in account
+// have no such row. Every language, wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -22,7 +23,7 @@ const vllm = { ...base, id: "vllm", name: "LAN vLLM", chat: "https://192.168.1.2
 const kept = { ...base, id: "kept", name: "Kept Box", chat: "https://ollama.corp.example/v1", takesInsecureTLS: true, takesHTTP1: true, http1: true };
 const plain = { ...base, id: "plain", name: "Plain Box", chat: "http://192.168.1.21:8000/v1", takesInsecureTLS: true, takesHTTP1: true };
 const remote = { ...base, id: "remote", name: "Remote magpie", preset: "remote-magpie", chat: "https://magpie.remote.example/v1", takesInsecureTLS: false, takesHTTP1: true, takesClientCert: true, http1: false };
-const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", key: { set: true, masked: "sk-…one" }, takesInsecureTLS: false };
+const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", key: { set: true, masked: "sk-…one" }, takesInsecureTLS: false, takesHTTP1: true, http1: false };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
   models: [{ id: "gpt-6", name: "GPT-6", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
@@ -33,7 +34,7 @@ const codex = {
 function serve(lang, posts) {
   const providers = {
     providers: [vllm, kept, plain, openai, codex, remote],
-    presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }, { id: "remote-magpie", name: "Remote magpie", kind: "local", icon: "generic", added: true }],
+    presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }, { id: "deepseek", name: "DeepSeek", kind: "vendor", icon: "deepseek-color", chat: "https://api.deepseek.example/v1" }, { id: "remote-magpie", name: "Remote magpie", kind: "local", icon: "generic", added: true }],
     excluded: [], gateway: { running: true, window: true },
   };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
@@ -82,7 +83,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, posts));
         await page.goto("http://magpie.test/?view=providers");
         const w = await page.evaluate(([lang, ks]) => Object.fromEntries(ks.map((k) => [k, (I18N[lang] || {})[k] || k])), [lang, [...strings, "Save", "Fetch models"]]);
-        await page.locator(".row.provider", { hasText: name }).click();
+        if (name === "DeepSeek") {
+          await page.locator("#addProvider").click();
+          await page.locator("#addSheet .tile", { hasText: name }).first().click();
+        } else await page.locator(".row.provider", { hasText: name }).click();
         await page.locator(".editor .bar").waitFor();
         return { page, errors, posts, w };
       };
@@ -155,7 +159,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
 
-      test(`${engine} ${lang} ${width}: http://, a preset's and a sign-in's have no row, and a preset's Save sends none`, async (t) => {
+      test(`${engine} ${lang} ${width}: a preset being added can be held to HTTP/1.1`, async (t) => {
+        const { page, errors, w } = await open(t, "DeepSeek");
+        await unfold(page);
+        await row(page, w).waitFor({ state: "visible" });
+        assert.equal(await box(page, w).isChecked(), false);
+        assert.equal(await page.locator(".editor .insecure-tls").count(), 0, "a vendor's certificate is always checked");
+        await box(page, w).check();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: a preset's is held to HTTP/1.1 too; http:// and a sign-in's have no row`, async (t) => {
         {
           const { page, errors, w } = await open(t, "Plain Box");
           await unfold(page);
@@ -164,10 +179,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         {
           const { page, errors, posts, w } = await open(t, "OpenAI");
-          assert.equal(await row(page, w).count(), 0);
+          await unfold(page);
+          await row(page, w).waitFor({ state: "visible" });
+          assert.equal(await box(page, w).isChecked(), false, "opens as saved");
+          assert.equal(await page.locator(".editor .insecure-tls").count(), 0, "a vendor's certificate is always checked");
+          await box(page, w).check();
           const saved = await save(page, posts, w);
           assert.equal(saved.action, "save");
-          assert.equal("http1" in saved.body, false, `a preset's Save sends none: ${JSON.stringify(saved.body)}`);
+          assert.equal(saved.body.id, "openai");
+          assert.equal(saved.body.http1, true, `a preset's Save sends it: ${JSON.stringify(saved.body)}`);
+          assert.equal("insecureTLS" in saved.body, false);
           assert.deepEqual(errors, []);
         }
         const { page, errors, w } = await open(t, "Codex");

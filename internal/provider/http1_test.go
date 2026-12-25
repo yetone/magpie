@@ -2,18 +2,23 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 // kepner_53726: a provider the user added on a company gateway whose
 // HTTP/2 connections broke mid-reply is spoken HTTP/1.1 once asked
 // (HTTP1), through every request Via makes: its models list lists the
-// protocol it was asked over. A vendor preset's provider is refused it, and one
-// set by hand is spoken HTTP/2 as before.
+// protocol it was asked over. A vendor preset's takes it as well (cxzlw on
+// Discord: "magpie也不支持对内置provider preset和订阅切换http版本"); a signed-in
+// subscription, a plugin's provider and Vertex AI don't, and one set by hand
+// is spoken HTTP/2 as before.
 func TestHTTP1OwnProviderOnly(t *testing.T) {
 	azureHome(t)
 	dialsOut(t)
@@ -54,11 +59,29 @@ func TestHTTP1OwnProviderOnly(t *testing.T) {
 		t.Fatalf("asked HTTP/1.1, spoken %s", got)
 	}
 
-	if err := Save(Provider{ID: "ollama", Name: "Ollama", Preset: "ollama", Chat: srv.URL + "/v1", HTTP1: true}); err == nil {
-		t.Fatal("a preset's provider saved with HTTP1")
+	pin := sha256.Sum256(srv.Certificate().Raw)
+	for _, h1 := range []bool{false, true} {
+		if err := Save(Provider{ID: "deepseek", Name: "DeepSeek", Preset: "deepseek", Key: "sk-d", Chat: srv.URL + "/v1", ServerPin: hex.EncodeToString(pin[:]), HTTP1: h1}); err != nil {
+			t.Fatalf("a preset's provider, HTTP1 %v: %v", h1, err)
+		}
+		p, _ = Find("deepseek")
+		want := "HTTP/2.0"
+		if h1 {
+			want = "HTTP/1.1"
+		}
+		if got := proto(*p); p.HTTP1 != h1 || got != want {
+			t.Fatalf("a preset's provider kept HTTP1 %v, spoken %s; want %v, %s", p.HTTP1, got, h1, want)
+		}
 	}
-	hand := Provider{ID: "codex", Chat: srv.URL + "/v1", HTTP1: true}
-	if hand.TakesHTTP1() {
+
+	if hand := (Provider{ID: "codex", Chat: srv.URL + "/v1", HTTP1: true}); hand.TakesHTTP1() {
 		t.Fatal("a subscription's id takes HTTP1")
+	}
+	vertex := Provider{ID: "vertex", Name: "Vertex", Preset: "google-vertex", Key: "k", HTTP1: true}
+	if vertex.TakesHTTP1() {
+		t.Fatal("Vertex AI takes HTTP1")
+	}
+	if err := Save(vertex); err == nil || !strings.Contains(err.Error(), "can't be held to HTTP/1.1") {
+		t.Fatalf("Vertex AI saved with HTTP1: %v", err)
 	}
 }

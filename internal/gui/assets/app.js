@@ -10401,7 +10401,7 @@ function drawEditor(p, presetID) {
 
   // a user's provider whose certificate nothing trusts (#2383, provider.TakesInsecureTLS)
   const tlsTakes = () => custom && (!p || !!p.takesInsecureTLS);
-  const http1Takes = () => p ? !!p.takesHTTP1 : custom || remote;
+  const http1Takes = () => !p || !!p.takesHTTP1;
   const onHTTPS = () => addresses().some((u) => /^\s*https:\/\//i.test(u));
   // whichever field an address is typed in; one blurred as the editor
   // closes has no draft
