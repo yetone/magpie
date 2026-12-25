@@ -153,14 +153,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const now = Date.now();
 
       // jen_celeus' case: Claude Code beside an OpenCode Zen with a plan and
-      // no windows, and Codex; the Zen card a head's height, not Claude's
+      // no windows, and Codex; the Zen card its head and the line saying no
+      // allowance is reported, not Claude's height
       for (const width of [1400, 897, 560]) {
         const page = await open(`zen-${width}`, { quotas: zen(now) }, width);
         const cards = await boxes(page);
         assert.deepEqual(cards.map((c) => c.key), ["claude", "opencode-zen-free", "codex"], "the order on the page is the user's");
         sound(cards, `zen ${width}px`);
         const [claude, z] = cards;
-        assert.ok(z.h < 60, `${width}px: the Zen card is a head's height: ${JSON.stringify(z)}`);
+        assert.ok(z.h < 80, `${width}px: the Zen card is as tall as its head and one line: ${JSON.stringify(z)}`);
         assert.ok(claude.h > z.h + 40, `${width}px: Claude's card is taller than Zen's: ${JSON.stringify(cards)}`);
         if (z.x !== claude.x) assert.ok(z.bottom < claude.bottom - 40, `${width}px: Zen beside Claude ends at its own content: ${JSON.stringify(cards)}`);
       }
