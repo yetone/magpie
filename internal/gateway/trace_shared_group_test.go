@@ -133,7 +133,7 @@ func TestHomeCandsWithAShortPlan(t *testing.T) {
 	cs := []candidate{{rest: "a", model: "alpha"}, {rest: "a#2", model: "alpha"}}
 	for _, order := range [][]Weighed{nil, {{}}} {
 		cs[0].fast, cs[1].fast = false, false
-		homeCands(cs, []provider.Member{m}, order, []string{"outer"})
+		homeCands(cs, []provider.Member{m}, order, []provider.Group{{ID: "outer"}})
 		if !cs[0].fast || !cs[1].fast {
 			t.Errorf("plan of %d: candidates not homed: %+v", len(order), cs)
 		}

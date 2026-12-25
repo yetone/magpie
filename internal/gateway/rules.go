@@ -1515,7 +1515,7 @@ func (s *Server) nestedRules(at string, req *Request, agent string, ask classifi
 		if h == nil || h.Use == "" {
 			continue
 		}
-		cands, pl = ruleOver(h, subMs, cands, pl, aff, lead.Groups()[:depth+1])
+		cands, pl = ruleOver(h, subMs, cands, pl, aff, lead.Via[:depth+1])
 		if led := ruleLed(h, subMs, cands); strings.HasPrefix(led, provider.GroupPrefix) {
 			// further down, the way the group it chose has its models
 			ms = homed(ms, append(slices.Clone(lead.Path[:depth+1]), led))
@@ -1711,8 +1711,8 @@ func ruleFirst(ms []provider.Member, cs []candidate, pl planned, own int, home m
 // going outside it. One kept outside it, which took over when it failed,
 // isn't held there: the turn goes back to the rule's member once one of it
 // is ready again, its rest over.
-func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, aff *Affinity, via []string) (out []candidate, plan planned) {
-	defer func() { homeCands(out, ruleMembers(hit, ms), plan.order, via) }()
+func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, aff *Affinity, above []provider.Group) (out []candidate, plan planned) {
+	defer func() { homeCands(out, ruleMembers(hit, ms), plan.order, above) }()
 	if hit.UseEffort != "" {
 		hit.members = ruleMembers(hit, ms)
 	}
@@ -1814,17 +1814,24 @@ func ruleEffort(c candidate, hit *RuleHit, nested []NestedRule, ms []provider.Me
 }
 
 // homeCands sends the keys or accounts of the rule's members as the
-// member the rule names has them: fast, and its first token's wait, where
-// a group ahead of it has the same model too (#2361), with the trace
-// following that place and the full parent path for a nested group's rule.
+// member the rule names has them: fast, its first token's wait and how long
+// it is waited out, where a group ahead of it has the same model too
+// (#2361), with the trace following that place. above are the groups the
+// rule's own group is reached through, itself last, none for the group
+// asked for: a nested group's rule has its members from that group down
+// (Member.Below), so what they set of the two waits is above's when no
+// group further in sets its own (Pluviophile on Discord).
 // A trace row is written only where order has one for the candidate: a
 // plan shorter than cs (none made) leaves the candidates homed, untraced.
-func homeCands(cs []candidate, ms []provider.Member, order []Weighed, via []string) {
+func homeCands(cs []candidate, ms []provider.Member, order []Weighed, above []provider.Group) {
 	for i := range cs {
 		if j := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(cs[i], m) }); j >= 0 {
-			cs[i].fast, cs[i].ultra, cs[i].firstToken = ms[j].Fast, ms[j].Ultra, innerFirstToken(ms[j])
+			m := ms[j]
+			m.Via = slices.Concat(above, m.Via)
+			cs[i].fast, cs[i].ultra = m.Fast, m.Ultra
+			cs[i].firstToken, cs[i].patience = innerFirstToken(m), innerPatience(m)
 			if i < len(order) {
-				order[i].Via = append(slices.Clone(via), ms[j].Groups()...)
+				order[i].Via = m.Groups()
 			}
 		}
 	}
