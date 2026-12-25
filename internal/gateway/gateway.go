@@ -8651,14 +8651,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				clientResponseID = call.Usage.ResponseID
 			}
 		}
-		if call.Status < 400 && call.Error != "" && r.Context().Err() == nil {
+		if call.Status < 400 && call.Error != "" && (r.Context().Err() == nil || hw.errored && hw.ended) {
 			// the reply had begun, its 200 sent, and broke off (#733:
 			// Cursor's "Unable to reach the model provider" after some of
 			// the text): not an answer. What the agent got stays as it is,
 			// but the conversation isn't kept here for the agent's retry,
 			// and a vendor that failed (not a reply too long, nor one its
 			// filter refused) rests, so the retry goes to another member. A
-			// reply the agent stopped itself is booked as before
+			// reply the agent stopped itself is booked as before; one that
+			// hung up on the error it was given stopped nothing (toldError)
 			xaiRefused := hw.xai
 			if !xaiRefused.refused() {
 				// a stream relayed as it came: its code is beside its words

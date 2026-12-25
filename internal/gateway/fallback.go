@@ -3903,6 +3903,8 @@ type holdWriter struct {
 	// through as it comes. A refusal isn't a failure of the account, so
 	// nobody rests for it, whatever its timing (#248)
 	refusedAfter bool
+	// errored: the stream's own error went by in the reply (toldError)
+	errored bool
 	// calls: a tool call of some kind has gone by in the reply, so a
 	// refusal after it is not handed over (handsOff): the call the agent
 	// has would sit beside the next member's, broken or doubled
@@ -5000,6 +5002,11 @@ func (h *holdWriter) refusalAfter(b []byte) {
 					h.handOffAfter(status, msg)
 					return
 				}
+				if kind == eventRefusalError {
+					h.toldError()
+				}
+			} else if kind == eventError {
+				h.toldError()
 			}
 		}
 	}
@@ -5009,6 +5016,20 @@ func (h *holdWriter) refusalAfter(b []byte) {
 		return
 	}
 	h.after = append([]byte(nil), buf...)
+}
+
+// toldError notes the stream's own error going by. It ends the reply as
+// its last event does (see): an agent hangs up on reading one — pi-ai, so
+// DeepSeek Harness and OpenClaw, throws there — and the call was booked as
+// the agent's cancel, the vendor's error nowhere (cxzlw on Discord:
+// OpenRouter's DeepSeek, its rows all 499). An agent gone before it was
+// told nothing, nor is one whose try is still held: that one is told once
+// the stream is let through (flow), and never when the try fails.
+func (h *holdWriter) toldError() {
+	h.errored = true
+	if h.passing && (h.ctx == nil || h.ctx.Err() == nil) {
+		h.ended = true
+	}
 }
 
 // mayCall says whether a write of the reply carries a tool call of some
@@ -5056,6 +5077,9 @@ func (h *holdWriter) flow() {
 		h.echoFrom = nil
 		h.passOver(held)
 		return
+	}
+	if h.errored {
+		h.toldError() // the error came in the write its first content did
 	}
 	h.sent(h.held.Bytes())
 	h.w.Write(h.held.Bytes())
