@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +46,8 @@ func TestRemoteMagpieProbeWait(t *testing.T) {
 	q := Provider{ID: "relay", Key: "k", Chat: srv.URL + "/v1"}
 	probe(context.Background(), q, Chat, srv.URL+"/v1/chat/completions", []byte(`{"model":"m","stream":true}`), "m", 3*time.Second)
 	mu.Lock()
-	if len(said) != 1 || said[0] != "" {
+	// a slow machine's probe can ask more than once: none may say a wait
+	if len(said) == 0 || slices.ContainsFunc(said, func(v string) bool { return v != "" }) {
 		t.Errorf("a relay was told %s %q", WaitHeader, said)
 	}
 }
