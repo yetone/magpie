@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/netproxy"
 )
 
 // bodyStall is how long the sending of a request body may make no
@@ -34,15 +37,22 @@ const stalledWords = "request body stalled"
 // errUploadStalled is a try ended because its body's sending made no
 // progress for bodyStall. The vendor never had the whole request, so
 // nothing was done for it and no account is at fault (failure).
-type errUploadStalled struct{ after time.Duration }
+type errUploadStalled struct {
+	after time.Duration
+	// pooled is the HTTP/2 connection it stalled on staying its transport's
+	// to use, which takes the retry elsewhere (netproxy.Fresh)
+	pooled bool
+}
 
 func (e errUploadStalled) Error() string {
-	return fmt.Sprintf("%s: nothing more could be sent for %s, as the vendor's connection stopped taking data (its flow-control window stayed shut); the connection was dropped, and the vendor never had the whole request", stalledWords, e.after.Round(time.Millisecond))
+	return fmt.Sprintf("%s: nothing more could be sent for %s, as the vendor's connection stopped taking data (its flow-control window stayed shut); the upload was given up, and the vendor never had the whole request", stalledWords, e.after.Round(time.Millisecond))
 }
 
 // stallGuard bounds every request's body sending (bodyStall): a try whose
-// body makes no progress is cancelled, the connection it was on is closed
-// so no request is put on it again, and the request is sent once more on
+// body makes no progress is cancelled, the connection it was on is closed,
+// or over HTTP/2, where other replies may be on it, retired
+// (netproxy.Retire), so no request is put on it again, and the request is
+// sent once more on
 // a new connection when its body can be had again (GetBody), else it ends
 // with errUploadStalled. It never limits the wait for a reply: a long
 // stream, or a vendor that thinks, is the header wait's and the
@@ -55,6 +65,10 @@ func (g stallGuard) RoundTrip(r *http.Request) (*http.Response, error) {
 	if !ok || r.GetBody == nil {
 		return res, err
 	}
+	ctx := r.Context()
+	if stalled.pooled {
+		ctx = netproxy.Fresh(ctx)
+	}
 	// once more, on a new connection. The one just closed can still be
 	// the pool's for a moment, and a request put on it fails as closed:
 	// that is asked again, a few times, not counted as the vendor's
@@ -63,7 +77,7 @@ func (g stallGuard) RoundTrip(r *http.Request) (*http.Response, error) {
 		if gerr != nil {
 			return nil, stalled
 		}
-		again := r.Clone(r.Context())
+		again := r.Clone(ctx)
 		again.Body = body
 		res, err = g.try(again)
 		if err == nil || n >= 3 || !errors.Is(err, net.ErrClosed) && !strings.Contains(err.Error(), "use of closed network connection") {
@@ -90,8 +104,17 @@ func (g stallGuard) try(r *http.Request) (*http.Response, error) {
 	var dropOnce sync.Once
 	st.onStall = func() {
 		dropOnce.Do(func() {
-			cancel(errUploadStalled{after: bodyStall})
-			st.dropConn()
+			// an HTTP/2 connection carries other requests' replies too, and
+			// closing it cut them all off (#7182). The cancelled try's own
+			// stream is reset, and the connection takes no more requests:
+			// its window may be shut for the next one as well, the retry
+			// first of all. One that carries this try alone is closed
+			c := st.theConn()
+			h2 := h2Conn(c)
+			cancel(errUploadStalled{after: bodyStall, pooled: h2 && !netproxy.Retire(c)})
+			if !h2 {
+				st.dropConn()
+			}
 			close(dropped)
 		})
 	}
@@ -125,6 +148,9 @@ func (g stallGuard) try(r *http.Request) (*http.Response, error) {
 			// Cancellation wakes RoundTrip before the timer has finished
 			// closing the connection. Do not retry through that live socket.
 			<-dropped
+			if s.pooled {
+				g.CloseIdleConnections() // it too, with nothing else on it
+			}
 			return nil, s
 		}
 		return nil, err
@@ -187,11 +213,22 @@ func (st *stallTry) setConn(c net.Conn) {
 	st.mu.Unlock()
 }
 
-func (st *stallTry) dropConn() {
+// theConn is the connection the try rides, once the transport said which.
+func (st *stallTry) theConn() net.Conn {
 	st.mu.Lock()
-	c := st.conn
-	st.mu.Unlock()
-	if c != nil {
+	defer st.mu.Unlock()
+	return st.conn
+}
+
+// h2Conn says whether c speaks HTTP/2, so other requests may be on it.
+// HTTP/1.1's carries one at a time.
+func h2Conn(c net.Conn) bool {
+	tc, ok := c.(interface{ ConnectionState() tls.ConnectionState })
+	return ok && tc.ConnectionState().NegotiatedProtocol == "h2"
+}
+
+func (st *stallTry) dropConn() {
+	if c := st.theConn(); c != nil {
 		c.Close()
 	}
 }

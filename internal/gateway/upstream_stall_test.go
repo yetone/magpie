@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -205,5 +206,173 @@ func TestMCPRelayBodyStalledIsGivenUp(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), stalledWords) {
 		t.Fatalf("error = %v (ctx: %v); want one saying %q", err, ctx.Err(), stalledWords)
+	}
+}
+
+// A stalled upload's try is cancelled and the connection it was on was
+// closed whole: over HTTP/2 that connection also carried replies already
+// streaming to other requests, which died with it ("http2: client
+// connection force closed via ClientConn.Close") while the vendor never
+// even saw the end of the stalled body (#7182). This one is on a transport
+// that isn't magpie's; TestStalledUploadRetiresItsConnection is on it.
+func TestStalledUploadLeavesOtherStreamsOnTheConnection(t *testing.T) {
+	was := bodyStall
+	bodyStall = 300 * time.Millisecond
+	t.Cleanup(func() { bodyStall = was })
+
+	addrs := make(chan string, 2)
+	release := make(chan struct{})
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addrs <- r.RemoteAddr
+		if r.URL.Path == "/stream" {
+			io.WriteString(w, "first\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+				io.WriteString(w, "tail\n")
+			case <-r.Context().Done():
+			}
+			return
+		}
+		<-r.Context().Done()
+	}))
+	server.EnableHTTP2 = true
+	server.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerConnection: 128 << 10, MaxReceiveBufferPerStream: 128 << 10}
+	server.StartTLS()
+	t.Cleanup(func() {
+		closeIfOpen(release)
+		server.Close()
+	})
+	client := server.Client()
+	client.Transport = stallGuard{next: client.Transport}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	get, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/stream", nil)
+	stream, err := client.Do(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	if stream.ProtoMajor != 2 {
+		t.Fatalf("expected HTTP/2, got %s", stream.Proto)
+	}
+	br := bufio.NewReader(stream.Body)
+	first, err := br.ReadString('\n')
+	if err != nil || first != "first\n" {
+		t.Fatalf("first = %q, %v", first, err)
+	}
+	post, _ := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/upload", io.NopCloser(bytes.NewReader(make([]byte, 512<<10))))
+	upload, err := client.Do(post)
+	if upload != nil {
+		upload.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), stalledWords) {
+		t.Fatalf("upload should end with %q: %v", stalledWords, err)
+	}
+	a, b := <-addrs, <-addrs
+	if a != b {
+		t.Fatalf("not multiplexed: %s versus %s", a, b)
+	}
+	close(release)
+	tail, err := br.ReadString('\n')
+	if err != nil || tail != "tail\n" {
+		t.Fatalf("the reply on the same connection died with the stalled upload: %q, %v", tail, err)
+	}
+}
+
+// The gateway's own transport, which pools its HTTP/2 connections itself:
+// a reply streaming on the connection an upload stalls on goes on to its
+// end, the upload is sent again on another, and so is the request after
+// it, though the first connection is still open with that reply on it
+// (#7182).
+func TestStalledUploadRetiresItsConnection(t *testing.T) {
+	fresh(t)
+	was := bodyStall
+	bodyStall = 400 * time.Millisecond
+	t.Cleanup(func() { bodyStall = was })
+	release := make(chan struct{})
+	type hit struct{ path, addr string }
+	hits := make(chan hit, 8)
+	var uploads atomic.Int32
+	vendor := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits <- hit{r.URL.Path, r.RemoteAddr}
+		switch {
+		case r.URL.Path == "/stream":
+			io.WriteString(w, "first\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+				io.WriteString(w, "tail\n")
+			case <-r.Context().Done():
+			}
+		case r.URL.Path == "/upload" && uploads.Add(1) == 1:
+			<-r.Context().Done() // never reads the body
+		default:
+			n, _ := io.Copy(io.Discard, r.Body)
+			fmt.Fprint(w, n)
+		}
+	}))
+	vendor.EnableHTTP2 = true
+	vendor.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerConnection: 128 << 10, MaxReceiveBufferPerStream: 128 << 10}
+	vendor.StartTLS()
+	t.Cleanup(func() {
+		closeIfOpen(release)
+		vendor.Close()
+	})
+	trustVendor(t, vendor)
+	s := New()
+	t.Cleanup(s.client.CloseIdleConnections)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	send := func(method, path string, body []byte) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, vendor.URL+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.client.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if res.ProtoMajor != 2 {
+			t.Fatalf("%s: %s; want HTTP/2", path, res.Proto)
+		}
+		return res
+	}
+	stream := send(http.MethodGet, "/stream", nil)
+	defer stream.Body.Close()
+	br := bufio.NewReader(stream.Body)
+	if first, err := br.ReadString('\n'); err != nil || first != "first\n" {
+		t.Fatalf("first = %q, %v", first, err)
+	}
+	on := (<-hits).addr
+	body := bytes.Repeat([]byte("a"), 512<<10)
+	for _, path := range []string{"/upload", "/after"} {
+		res := send(http.MethodPost, path, body)
+		got, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if string(got) != fmt.Sprint(len(body)) {
+			t.Fatalf("%s: the vendor read %q bytes; want %d", path, got, len(body))
+		}
+	}
+	if h := <-hits; h.path != "/upload" || h.addr != on {
+		t.Fatalf("the upload's first try was %v; want it on the stream's connection, %s", h, on)
+	}
+	for _, path := range []string{"/upload", "/after"} {
+		if h := <-hits; h.path != path || h.addr == on {
+			t.Fatalf("then came %v; want %s, on a connection no upload stalled on (%s)", h, path, on)
+		}
+	}
+	close(release)
+	if tail, err := br.ReadString('\n'); err != nil || tail != "tail\n" {
+		t.Fatalf("the reply on the stalled upload's connection ended with it: %q, %v", tail, err)
+	}
+}
+
+func closeIfOpen(ch chan struct{}) {
+	select {
+	case <-ch:
+	default:
+		close(ch)
 	}
 }

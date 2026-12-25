@@ -89,7 +89,7 @@ func (b *slowBody) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // The time a request's body takes to go up isn't the vendor's to begin
 // its answer in (cxzlw on Discord: tries let go at their first-token time
-// with 98% of it spent sending, and sent again whole): one still on its
+// with nearly all of it spent sending, and sent again whole): one still on its
 // way is waited for, and one that no longer moves is let go as before.
 func TestFirstTokenDoesntCountTheUpload(t *testing.T) {
 	// over what the sockets of both sides hold

@@ -232,6 +232,13 @@ close is complete: retrying then can send headers on the old connection
 and count an extra attempt at the vendor. `TestStalledBodyRetryWaitsForConnectionClose`
 holds the close to check this ordering; `TestBodyStalledByFlowControlIsGivenUp`
 checks the two attempts against an HTTP/2 server that never reads the body.
+An HTTP/2 connection carries other requests' replies, so it isn't closed
+(#7182): only the stalled try's stream is reset, and `netproxy.Retire` has
+the connection take no more requests and close after its last reply. On a
+connection netproxy doesn't keep, the retry goes out through
+`netproxy.Fresh` instead. `TestStalledUploadRetiresItsConnection` checks it
+on the gateway's own transport, `TestStalledUploadLeavesOtherStreamsOnTheConnection`
+on a plain one.
 HTTP/2 can read through EOF before the final chunk has window space to
 leave (#10548). The watch covers that chunk until the transport reports
 a successful write or closes the body. Waiting for response headers then

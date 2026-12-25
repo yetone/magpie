@@ -144,6 +144,9 @@ func (p *calmPool) add(authority string, c *tls.Conn) error {
 	if err != nil {
 		return err
 	}
+	w.mu.Lock()
+	w.cc = cc
+	w.mu.Unlock()
 	p.mu.Lock()
 	p.conns[authority] = append(p.conns[authority], &calmConn{cc: cc, w: w})
 	p.mu.Unlock()
@@ -219,6 +222,28 @@ func (p *calmPool) CloseIdleConnections() {
 	}
 }
 
+// Retire has no more requests put on c, an HTTP/2 connection of a calmed
+// transport as httptrace's GotConn names it, and says whether c is one.
+// The replies already on it go on, and it closes after the last of them.
+// It is for a connection a body stopped moving on: the vendor's window for
+// the whole connection may be shut, which would hold the next body put on
+// it as well, while closing it would cut off every reply it carries
+// (#7182).
+func Retire(c net.Conn) bool {
+	w, ok := c.(*watchedConn)
+	if !ok {
+		return false
+	}
+	w.mu.Lock()
+	cc := w.cc
+	w.mu.Unlock()
+	if cc == nil {
+		return false
+	}
+	cc.SetDoNotReuse()
+	return true
+}
+
 // errLostPing is a connection's end when its health ping went unanswered,
 // in Go's own words for it (closeForLostPing), which lostPing reads.
 var errLostPing = errors.New("http2: client connection lost")
@@ -270,9 +295,10 @@ func later(a, b time.Time) time.Time {
 type watchedConn struct {
 	*tls.Conn
 	mu    sync.Mutex
-	read  time.Time // the last bytes read
-	spoke time.Time // the last HEADERS, CONTINUATION or DATA frame read
-	ask   time.Time // the last request handed the connection
+	cc    *http2.ClientConn // what speaks on it (Retire)
+	read  time.Time         // the last bytes read
+	spoke time.Time         // the last HEADERS, CONTINUATION or DATA frame read
+	ask   time.Time         // the last request handed the connection
 	scan  frameScan
 	lost  bool
 }
