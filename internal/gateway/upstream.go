@@ -312,8 +312,8 @@ func carriedError(data string) (ev Event, ok bool) {
 		// its code and words stand for (#9421)
 		status = cmp.Or(namedStatusOf(r.Error), namedStatusOf(v.Error), eventStatus(data))
 	}
-	return Event{Kind: KError, Text: streamErrorText(data, r.Error, v.Error), Code: code, Status: status, Said: said,
-		Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)}, true
+	return Event{Kind: KError, Text: provider.SaidTyped(streamErrorText(data, r.Error, v.Error), []byte(data)), Code: code, Status: status, Said: said,
+		Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code), ErrType: streamErrType(data)}, true
 }
 
 // eventStatus is the status an upstream's error event (its data) stands
@@ -347,6 +347,13 @@ func streamErrorCode(data, refused string) string {
 	if refused != "" {
 		return ""
 	}
+	// OpenRouter's canonical type, where it is a code clients know: its
+	// Responses error says invalid_prompt or server_error for a
+	// conversation too long, and its Chat error a number
+	switch name, _ := provider.TypedError([]byte(data)); name {
+	case "context_length_exceeded", "rate_limit_exceeded":
+		return name
+	}
 	paths := []string{"response.error.code", "error.code"}
 	if gjson.Get(data, "type").String() == "error" {
 		paths = append(paths, "code")
@@ -358,6 +365,21 @@ func streamErrorCode(data, refused string) string {
 		}
 	}
 	return ""
+}
+
+// streamErrType is what an upstream's error event (its data) calls the
+// error, as a relayed stream's is noted (usageSniffer): the usage row of a
+// translated reply said none.
+func streamErrType(data string) string {
+	b := []byte(data)
+	if gjson.GetBytes(b, "type").String() == "response.failed" {
+		e := gjson.GetBytes(b, "response.error")
+		if !e.IsObject() {
+			return ""
+		}
+		b = append(append([]byte(`{"error":`), withErrorType(json.RawMessage(e.Raw), b)...), '}')
+	}
+	return provider.ErrorType(b)
 }
 
 // streamErrorText is what an upstream's error event says: the message of

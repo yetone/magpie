@@ -2840,8 +2840,8 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 				// its code and words, not its message alone (#9421)
 				status = eventStatus(data)
 			}
-			emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said,
-				Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)})
+			emit(Event{Kind: KError, Text: provider.SaidTyped(cmp.Or(msg, streamErrorText(data)), []byte(data)), Code: code, Status: status, Said: said,
+				Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code), ErrType: streamErrType(data)})
 			return nil
 		}
 		// what only this event lists, then, as the reply ends, every call
@@ -2887,8 +2887,8 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 		if status == 0 {
 			status = eventStatus(data)
 		}
-		emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said,
-			Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)})
+		emit(Event{Kind: KError, Text: provider.SaidTyped(cmp.Or(msg, streamErrorText(data)), []byte(data)), Code: code, Status: status, Said: said,
+			Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code), ErrType: streamErrType(data)})
 	}
 	return nil
 }

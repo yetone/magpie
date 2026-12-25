@@ -1990,10 +1990,14 @@ func VerifyMessage(said, link string) string {
 	return said + " — " + verifyAdvice + ": open the Antigravity app (or Gemini CLI) signed in to it and do what it asks, then try again"
 }
 
-// ErrorType is the kind of error a vendor's body names — the error's type
-// (rate_limit_error, usage_limit_reached), else its code — or "" when it
-// names none: what to set beside the status when a request failed.
+// ErrorType is the kind of error a vendor's body names — its canonical
+// type (TypedError), else the error's type (rate_limit_error,
+// usage_limit_reached), else its code — or "" when it names none: what to
+// set beside the status when a request failed.
 func ErrorType(b []byte) string {
+	if name, _ := TypedError(b); name != "" {
+		return name
+	}
 	var v struct {
 		Error json.RawMessage `json:"error"`
 		Type  string          `json:"type"`
@@ -2058,7 +2062,7 @@ func apiError(b []byte, fallback string) string {
 			Param   string `json:"param"`
 		}
 		if json.Unmarshal(v.Error, &e) == nil && e.Message != "" {
-			return withErrorFields(e.Message, e.Type, e.Code, e.Param)
+			return SaidTyped(withErrorFields(e.Message, e.Type, e.Code, e.Param), b)
 		}
 		var s string
 		if json.Unmarshal(v.Error, &s) == nil && s != "" {

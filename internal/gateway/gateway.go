@@ -14269,6 +14269,9 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	}
 	if col.err != "" && (!saidSomething(col.res.Parts) || col.errSaid != nil) {
 		said := col.err
+		if col.errType != "" {
+			u.ErrType = col.errType
+		}
 		if markAntigravityRefused(w, p, request.System, said) {
 			said += " — " + antigravityHint(request.System)
 			u.ErrType = turnedAwayErrType

@@ -292,7 +292,7 @@ func toldWhole(w http.ResponseWriter, p provider.Provider, data string) (int, st
 			msg = strings.TrimSpace(str)
 		}
 	}
-	msg = cmp.Or(msg, streamErrorText(data, ev.Response.Error, ev.Error))
+	msg = provider.SaidTyped(cmp.Or(msg, streamErrorText(data, ev.Response.Error, ev.Error)), []byte(data))
 	status, said := requestRefused(data)
 	code, fs, fsaid := filterRefused(data)
 	if status == 0 {

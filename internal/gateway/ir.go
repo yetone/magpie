@@ -754,6 +754,9 @@ type Event struct {
 	// said it (streamErrorCode, #9421). Code stays a refusal's: a translated
 	// reply with a Code is not continued, nor booked by its Status
 	VendorCode string
+	// ErrType: for KError, what the upstream called the error
+	// (provider.ErrorType), for the usage row to say
+	ErrType string
 	// tooOld: for KError, Anthropic refused the request for the Claude Code
 	// it came from (claude_newer.go)
 	tooOld *claudeTooOld
@@ -1054,6 +1057,7 @@ type collector struct {
 	errCode   string
 	errSaid   json.RawMessage
 	errVendor string // the vendor's own code (Event.VendorCode)
+	errType   string // what it called the error (Event.ErrType)
 	errResets time.Time
 	errTooOld *claudeTooOld
 }
@@ -1180,7 +1184,7 @@ func (c *collector) add(ev Event) {
 		}
 	case KError:
 		c.err, c.errStatus, c.errCode, c.errSaid, c.errResets = ev.Text, ev.Status, ev.Code, ev.Said, ev.Resets
-		c.errVendor, c.errTooOld = ev.VendorCode, ev.tooOld
+		c.errVendor, c.errType, c.errTooOld = ev.VendorCode, ev.ErrType, ev.tooOld
 	case KSearch:
 		c.closeTool()
 		c.res.Parts = append(c.res.Parts, Part{Kind: Search, Text: ev.Text, Hits: ev.Hits})

@@ -542,6 +542,8 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	var failedStatus int
 	// failedVendor: the vendor's own code for the error held (VendorCode)
 	var failedVendor string
+	// failedType: what the vendor called it (ErrType), for the usage row
+	var failedType string
 	// failedWait, failedResets: the wait the error held named (Wait,
 	// Resets), for the client's error to say too
 	var failedWait time.Duration
@@ -624,11 +626,11 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			if ev.Code == "" && !final && cont.possible() && !inGroupTry(r.Context()) {
 				// held while the reply may yet go on; sent when it can't
 				failed, failedCode, failedStatus, cut = ev.Text, ev.Code, ev.Status, true
-				errNamed, failedVendor = ev.Status, ev.VendorCode
+				errNamed, failedVendor, failedType = ev.Status, ev.VendorCode, ev.ErrType
 				failedWait, failedResets = ev.Wait, ev.Resets
 				return
 			}
-			failed, failedCode, failedStatus = ev.Text, ev.Code, ev.Status
+			failed, failedCode, failedStatus, failedType = ev.Text, ev.Code, ev.Status, ev.ErrType
 			if ev.Code == "" {
 				// a refusal's status is magpie's, told by its code
 				errNamed = ev.Status
@@ -677,7 +679,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		// continuation's prefill away
 		cutBy, cutCode, cutErr := failed, failedCode, serr
 		failed, failedCode, failedStatus, cut, serr = "", "", 0, false, nil
-		errNamed, failedVendor, spent = 0, "", false
+		errNamed, failedVendor, failedType, spent = 0, "", "", false
 		failedWait, failedResets = 0, time.Time{}
 		var held func() // what a textCallSee of this try holds back
 		var tail chatTail
@@ -972,6 +974,9 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		if errors.Is(serr, errEndedShort) {
 			failed = p.Name + ": " + errEndedShort.Error()
 		}
+	}
+	if failed != "" && failedType != "" {
+		u.ErrType = failedType
 	}
 	if failed != "" && markAntigravityRefused(w, p, request.System, failed) {
 		// the same refusal as the 429's, said inside the reply

@@ -5982,6 +5982,7 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		if len(v.Response.Error) > 0 && string(v.Response.Error) != "null" {
 			raw = v.Response.Error
 		}
+		raw = withErrorType(raw, data)
 		if len(raw) == 0 || string(raw) == "null" {
 			// Responses' own error event: its code and message on it
 			if note, ok := policyRefusal(data); ok {
@@ -6421,6 +6422,9 @@ func policyRefusal(raw []byte) (string, bool) {
 	if c == "" {
 		c = typ
 	}
+	// OpenRouter's canonical type says a refusal its type and code don't:
+	// invalid_request_error on Messages, the number 403 on Chat
+	c = cmp.Or(typedRefusal(raw), c)
 	note := func(reason string) (string, bool) {
 		if msg = strings.TrimSpace(msg); msg != "" {
 			// long enough for the vendor's own advice after its words:
@@ -6579,7 +6583,11 @@ func refusedCode(data string) string {
 		if len(raw) == 0 || string(raw) == "null" {
 			continue
 		}
+		raw = withErrorType(raw, []byte(data))
 		if _, ok := policyRefusal(raw); ok {
+			if name := typedRefusal(raw); name != "" {
+				return name
+			}
 			if c := errorCode(raw); c != "" && c != "error" {
 				return c
 			}
@@ -6747,7 +6755,7 @@ func errorReply(body []byte) (status int, msg string, ok bool) {
 	} else if json.Unmarshal(v.Error, &e) != nil || e.Message == nil && e.Type == nil && e.Code == nil && e.Status == nil {
 		return 0, "", false
 	}
-	if said := namedStatusOf(v.Error); said != 0 {
+	if said := namedStatusOf(withErrorType(v.Error, b)); said != 0 {
 		// the error names its own status (#4855)
 		return said, provider.APIError(b, "the upstream reported an error"), true
 	}
@@ -6764,7 +6772,7 @@ func namedStatus(body []byte) int {
 	}
 	if b := bytes.TrimSpace(body); len(b) > 0 && b[0] == '{' {
 		if json.Unmarshal(b, &v) == nil && carries(v.Error) {
-			return namedStatusOf(v.Error)
+			return namedStatusOf(withErrorType(v.Error, b))
 		}
 		return 0
 	}
@@ -6790,7 +6798,8 @@ func namedEventStatus(data string) int {
 	if json.Unmarshal([]byte(data), &v) != nil {
 		return 0
 	}
-	return cmp.Or(namedStatusOf(v.Response.Error), namedStatusOf(v.Error))
+	d := []byte(data)
+	return cmp.Or(namedStatusOf(withErrorType(v.Response.Error, d)), namedStatusOf(withErrorType(v.Error, d)))
 }
 
 // namedStatusOf is the status an error object names for itself (#4855):
@@ -6798,7 +6807,8 @@ func namedEventStatus(data string) int {
 // say what went wrong in the frame, and the status it names there is the
 // routing signal. A number 400–599 on a member of its own, status first,
 // then code as Gemini's relays carry it (a string code is not a status);
-// else the status its message names in words (textStatus). 0 when it
+// else the one its canonical type stands for (typedStatus); else the
+// status its message names in words (textStatus). 0 when it
 // names none, when its words say the request is too long (its overflow is
 // read from the words, wherever it is said), and for magpie's own words,
 // which a magpie relayed to says too (magpieSaid).
@@ -6838,7 +6848,54 @@ func namedStatusOf(errRaw []byte) int {
 			return n
 		}
 	}
-	return textStatus(msg)
+	return cmp.Or(typedStatus(errRaw), textStatus(msg))
+}
+
+// typedStatus is the status an error's canonical type stands for
+// (provider.TypedError), 0 when it names none, or names an overflow, which
+// is read from the words wherever it is said, its type's among them.
+func typedStatus(raw []byte) int {
+	name, status := provider.TypedError(raw)
+	if name == "context_length_exceeded" {
+		return 0
+	}
+	return status
+}
+
+// typedRefusal is an error's canonical type when it says a content policy
+// refused the request, "" otherwise.
+func typedRefusal(raw []byte) string {
+	switch name, _ := provider.TypedError(raw); name {
+	case "content_policy_violation", "refusal":
+		return name
+	}
+	return ""
+}
+
+// withErrorType is an error object with the canonical type that what it
+// came in, a body or a stream's event, names beside it, as a Responses
+// object does. errRaw as it is when it names its own, or none is named.
+func withErrorType(errRaw json.RawMessage, from []byte) json.RawMessage {
+	if len(errRaw) == 0 || errRaw[0] != '{' {
+		return errRaw
+	}
+	name, _ := provider.TypedError(from)
+	if name == "" {
+		return errRaw
+	}
+	if own, _ := provider.TypedError(errRaw); own != "" {
+		return errRaw
+	}
+	var e map[string]json.RawMessage
+	if json.Unmarshal(errRaw, &e) != nil {
+		return errRaw
+	}
+	e["error_type"], _ = json.Marshal(name)
+	b, err := json.Marshal(e)
+	if err != nil {
+		return errRaw
+	}
+	return b
 }
 
 // httpSaid is a status an error's words name as one, "(HTTP 503)" or

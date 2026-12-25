@@ -320,7 +320,8 @@ func (s *usageSniffer) parse(b []byte) {
 			if t.Type == "response.failed" {
 				body = nil
 				if t.Response.Error != nil {
-					body, _ = json.Marshal(map[string]any{"error": t.Response.Error})
+					e, _ := json.Marshal(t.Response.Error)
+					body, _ = json.Marshal(map[string]any{"error": withErrorType(e, b)})
 				}
 			}
 			s.failed = provider.APIError(body, "upstream stream failed")
