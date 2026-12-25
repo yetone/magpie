@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -60,4 +61,60 @@ func signedOutReply(req *http.Request, why string) *http.Response {
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 		Header: h, Body: io.NopCloser(bytes.NewReader(b)), ContentLength: int64(len(b)), Request: req,
 	}
+}
+
+// refusedAsUnsigned is whether hw's reply is a 401, whoever it is about: an
+// agent reads one as its own sign-in's or key's and stops (dsh says the API
+// key is invalid), though magpie's own was fine.
+func refusedAsUnsigned(hw *holdWriter) bool {
+	return hw.failed() && hw.code() == http.StatusUnauthorized
+}
+
+// keepFailure keeps t, the failure hw holds of one that isn't the last, as
+// what the agent may be told at the end: spent when an allowance or credit
+// ran out, other when it wasn't. A 401 is kept as neither (refusedAsUnsigned):
+// the agent is told what the ones after it said.
+func keepFailure(other, spent *Try, hw *holdWriter, t Try) (*Try, *Try) {
+	switch f := failure(hw.code(), hw.errBody()); {
+	case f == failQuota || f == failCredit:
+		if spent == nil {
+			spent = &t
+		}
+	case other == nil && !refusedAsUnsigned(hw):
+		other = &t
+	}
+	return other, spent
+}
+
+// toldForUnsigned is what the agent is told in place of the 401 of the last
+// one asked, signed out or its key refused (unsigned): the failure of one
+// before it, or the cap those the plan left out are held at, and how long
+// until that one's window renews. nil when no other could have answered, as
+// signing in again is then all that helps.
+func toldForUnsigned(unsigned bool, other, spent *Try, left []Weighed, model string, keyed bool) (*Try, time.Duration) {
+	switch {
+	case !unsigned:
+		return nil, 0
+	case other != nil:
+		return other, 0
+	case spent != nil:
+		return spent, 0
+	}
+	held := heldAtCap(left)
+	if len(held) == 0 {
+		return nil, 0
+	}
+	msg, back := cappedError(model, toldTo(keyed, held), time.Now())
+	return &Try{Status: http.StatusTooManyRequests, Error: msg}, time.Until(back)
+}
+
+// heldAtCap are those of left the plan left out only for a usage cap.
+func heldAtCap(left []Weighed) []Weighed {
+	var held []Weighed
+	for _, w := range left {
+		if w.Capped > 0 && !w.Barred && !w.Held && !w.StandIn {
+			held = append(held, w)
+		}
+	}
+	return held
 }
