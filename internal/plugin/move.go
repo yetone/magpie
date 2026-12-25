@@ -39,12 +39,23 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
-// renewLockStale is host.js's RENEW_LOCK_STALE: a renewal lock held longer
-// is taken over by anyone, and one waited for twice as long is taken
-// whatever it says.
+// renewLockStale is host.js's RENEW_LOCK_STALE: a renewal lock whose holder
+// can't be judged here (another computer's, a magpie's from before it named
+// its start) and is older is taken over by anyone, and one waited for twice
+// as long is taken whatever it says.
 const renewLockStale = 60 * time.Second
+
+// renewLockWait is how long a host's renewal waits for the lock before it
+// goes on without one, and renewLockTick how often it looks at one held
+// (host.js lockWait, lockTick). Vars for tests.
+var (
+	renewLockWait = 35 * time.Second
+	renewLockTick = 5 * time.Second
+)
 
 // renewLockPath is host.js lockRenew's lock file of the account at key.
 func renewLockPath(key string) string {
@@ -60,8 +71,11 @@ var renewHost = sync.OnceValue(func() string {
 	return strings.TrimSpace(h + " " + ns)
 })
 
+// bornHere is this process's start (proc.StartStamp).
+var bornHere = sync.OnceValue(func() string { return proc.StartStamp(os.Getpid()) })
+
 // pidAlive says whether pid runs here. On Windows it isn't asked: a lock
-// is judged by its age alone there, which only waits longer.
+// whose process is gone is judged by its age there, which only waits longer.
 func pidAlive(pid int) bool {
 	if runtime.GOOS == "windows" {
 		return true
@@ -77,6 +91,9 @@ func pidAlive(pid int) bool {
 type renewLockBody struct {
 	Pid  int    `json:"pid"`
 	Host string `json:"host"`
+	// Born is when the process Pid names started, so another one given its
+	// pid isn't taken for it
+	Born string `json:"born,omitempty"`
 	At   int64  `json:"at"`
 	N    string `json:"n"`
 }
@@ -96,13 +113,14 @@ func newRenewLock(key string) *renewLock {
 }
 
 func (l *renewLock) body() []byte {
-	b, _ := json.Marshal(renewLockBody{Pid: os.Getpid(), Host: renewHost(), At: time.Now().UnixMilli(), N: l.n})
+	b, _ := json.Marshal(renewLockBody{Pid: os.Getpid(), Host: renewHost(), Born: bornHere(), At: time.Now().UnixMilli(), N: l.n})
 	return b
 }
 
-// take waits for the lock as lockRenew does: a holder gone, or one at it
-// longer than renewLockStale, is taken over; one waited for twice as long
-// is taken whatever it says.
+// take waits for the lock as lockRenew does: one whose holder runs still is
+// left to it, one whose holder is gone is taken over, and one that can't be
+// judged is once it is older than renewLockStale, or was waited for twice as
+// long.
 func (l *renewLock) take(deadline time.Time) error {
 	start := time.Now()
 	wait := 10 * time.Millisecond
@@ -127,19 +145,23 @@ func (l *renewLock) take(deadline time.Time) error {
 			var h struct {
 				Pid  *int    `json:"pid"`
 				Host *string `json:"host"`
+				Born string  `json:"born"`
 				At   int64   `json:"at"`
 			}
-			stale := false
+			over := time.Since(start) > 2*renewLockStale
 			if json.Unmarshal(raw, &h) == nil && h.Pid != nil {
-				here := h.Host == nil || *h.Host == renewHost()
-				stale = here && *h.Pid != os.Getpid() && !pidAlive(*h.Pid) || time.Since(time.UnixMilli(h.At)) > renewLockStale
-			} else if fi, err := os.Stat(l.path); err == nil {
-				stale = time.Since(fi.ModTime()) > renewLockStale
-			}
-			if stale || time.Since(start) > 2*renewLockStale {
-				if now, err := os.ReadFile(l.path); err == nil && string(now) == string(raw) {
-					os.Remove(l.path)
+				over = over || time.Since(time.UnixMilli(h.At)) > renewLockStale
+				if h.Host == nil || *h.Host == renewHost() {
+					if !pidAlive(*h.Pid) {
+						over = true
+					} else if b := proc.StartStamp(*h.Pid); h.Born != "" && b != "" {
+						over = b != h.Born
+					}
 				}
+			} else if fi, err := os.Stat(l.path); err == nil {
+				over = over || time.Since(fi.ModTime()) > renewLockStale
+			}
+			if over && l.takeOver(raw) {
 				continue
 			}
 		}
@@ -149,6 +171,23 @@ func (l *renewLock) take(deadline time.Time) error {
 		time.Sleep(wait)
 		wait = min(wait*2, 500*time.Millisecond)
 	}
+}
+
+// takeOver removes the lock while it still holds raw, true when it did, one
+// process at a time (host.js takeOver, the same .take file).
+func (l *renewLock) takeOver(raw []byte) bool {
+	guard := l.path + ".take"
+	f, err := os.OpenFile(guard, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		if fi, err := os.Stat(guard); err == nil && time.Since(fi.ModTime()).Abs() > 10*time.Second {
+			os.Remove(guard) // left by one that died at it
+		}
+		return false
+	}
+	f.Close()
+	defer os.Remove(guard)
+	now, err := os.ReadFile(l.path)
+	return err == nil && string(now) == string(raw) && os.Remove(l.path) == nil
 }
 
 func cmpErr(errs ...error) error {

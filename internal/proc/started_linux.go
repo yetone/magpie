@@ -33,6 +33,27 @@ func startTime(pid int) (time.Time, error) {
 	return boot.Add(time.Duration(ticks) * time.Second / clockTicks), nil
 }
 
+// startStamp is the ticks from the boot to the process's start, and which
+// boot: the time worked out of them moves when the clock is set.
+func startStamp(pid int) string {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return ""
+	}
+	ticks, err := statStartTicks(b)
+	if err != nil {
+		return ""
+	}
+	if f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:])); f[0] == "Z" || f[0] == "X" {
+		return "" // ended, its parent hasn't asked after it yet
+	}
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(boot)) + " " + strconv.FormatUint(ticks, 10)
+}
+
 // statStartTicks is field 22 of a /proc/<pid>/stat line, starttime: the
 // fields are counted after the command's closing parenthesis, since the
 // command itself may hold spaces and parentheses.

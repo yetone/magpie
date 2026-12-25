@@ -79,6 +79,8 @@ type message struct {
 	Title    string `json:"title"`
 	Variant  string `json:"variant"`
 	Count    int    `json:"count"`
+	// Pid is a "born" event's process: the host asks when it started
+	Pid int `json:"pid"`
 	// Spec is a "loading" event's plugin, the one whose load is next; ""
 	// says the loads begin (about in host.js)
 	Spec string `json:"spec"`
@@ -1683,7 +1685,11 @@ func startWith(ctx context.Context, bun string, search *crashSearch) (*host, boo
 		"ahead":         search.ahead,
 		"loadMillis":    loadWait().Milliseconds(),
 		"listMillis":    pluginListWait.Milliseconds(),
-		"lineMax":       h.lineLimit(),
+		// this host's own start, for the locks it makes (lockRenew)
+		"born":           proc.StartStamp(h.cmd.Process.Pid),
+		"lockMillis":     renewLockWait.Milliseconds(),
+		"lockTickMillis": renewLockTick.Milliseconds(),
+		"lineMax":        h.lineLimit(),
 		"heavy": map[string]any{
 			"mb":          heavyBound(),
 			"afterMillis": heavyAfter.Milliseconds(),
@@ -2114,6 +2120,9 @@ func (h *host) hostEvent(m message) {
 		lastgood.Noted(AuthPath(), m.Said)
 	case "renewing":
 		h.renewing.Store(int32(m.Count))
+	case "born":
+		// not here: a host whose input is full would hold up its output
+		go h.tellBorn(m.Pid, m.Count)
 	case "loading":
 		h.mu.Lock()
 		h.loading = append(h.loading, m.Spec)
@@ -2149,6 +2158,15 @@ func (h *host) hostEvent(m message) {
 		log.Printf("plugin: the host holds %d MiB after a collection; a new one takes the next calls", m.Count)
 		go h.recycle()
 	}
+}
+
+// tellBorn answers the host's question n: when process pid started
+// (proc.StartStamp), so a renewal lock is judged by the process that made
+// it and not by a pid given out again (host.js holding).
+func (h *host) tellBorn(pid, n int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = h.enqueue(ctx, map[string]any{"method": "born", "params": map[string]any{"n": n, "born": proc.StartStamp(pid)}})
 }
 
 // enqueue hands one message to the writer goroutine. It waits only for room in
