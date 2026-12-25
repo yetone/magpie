@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -179,6 +180,77 @@ func TestArtifactMovedToldOnce(t *testing.T) {
 				t.Errorf("its own page is %q now", newest(to))
 			}
 		})
+	}
+}
+
+// What the viewer allowed a page isn't allowed the page that comes to its
+// address: the viewer keeps their answers by another name there, and a yes to
+// the tools of the page that moved is none to those of the one that came.
+func TestArtifactMovedAnswersStay(t *testing.T) {
+	h, wd := artifacts(t), t.TempDir()
+	id, move := movable(t, h, MemoryCwdHeader, wd, MemoryClientHeader, "codex-mcp-client")
+	caps, err := artifact.ParseCapabilities(json.RawMessage(`{"mcp": {"artifactServers": [{"server": "plan", "artifact": "` + id + `", "tools": ["get_item"]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asks, err := artifact.PublishPage(artifact.Publish{Page: []byte("<title>Asks</title><p>a"), Capabilities: caps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// what the viewer of the page at id keeps its answers by
+	keeps := func(id string) string {
+		t.Helper()
+		w := pageGet(h, ArtifactPagePath+id+"/", "Sec-Fetch-Dest", "document")
+		m := regexp.MustCompile(`"kept":"([^"]*)"`).FindStringSubmatch(w.Body.String())
+		if w.Code != http.StatusOK || m == nil {
+			t.Fatalf("the viewer of %s: %d, says no name", id, w.Code)
+		}
+		return m[1]
+	}
+	tok, err := artifact.ShellToken(asks.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := func() string {
+		t.Helper()
+		_, out, _ := pageMCPCall(h, asks.ID, map[string]any{"t": tok, "op": "list"})
+		all, _ := out["manifest"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("the list says %v", out)
+		}
+		kept, _ := all[0].(map[string]any)["kept"].(string)
+		return kept
+	}
+	// whether a yes to the page kept by that name lets a call through
+	yes := func(kept string) bool {
+		t.Helper()
+		_, out, e := pageMCPCall(h, asks.ID, map[string]any{"t": tok, "op": "call", "server": "plan", "tool": "get_item", "input": map[string]any{},
+			"allowed": map[string]any{"kind": "artifact", "artifact": kept, "tools": []string{"get_item"}}})
+		if e == nil {
+			t.Fatalf("a page without endpoints answered %v", out)
+		}
+		return e["code"] != "approval_required"
+	}
+	if keeps(id) != id || listed() != id || !yes(id) {
+		t.Fatalf("before the move: kept by %q, listed as %q, a yes holds: %v", keeps(id), listed(), yes(id))
+	}
+
+	to := move()
+	now := keeps(id)
+	if now == id || !strings.HasPrefix(now, id) || strings.Contains(now, to) {
+		t.Errorf("the page that came is kept by %q", now)
+	}
+	if got := keeps(to); got != to {
+		t.Errorf("the page that moved is kept by %q, not %q", got, to)
+	}
+	if listed() != now {
+		t.Errorf("its tools are asked about as %q, not %q", listed(), now)
+	}
+	if yes(id) {
+		t.Error("a yes to the page that moved is one to the page that came")
+	}
+	if !yes(now) {
+		t.Error("a yes to the page that came isn't one")
 	}
 }
 

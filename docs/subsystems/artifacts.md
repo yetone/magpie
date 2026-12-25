@@ -97,7 +97,11 @@ Rules:
   publishes over it
   ([`artifacts_moved.go`](../../internal/gateway/artifacts_moved.go)). Its
   link on the local network goes with it, a guest's open view included, and
-  opens nothing of the page that came (`lanMoved`).
+  opens nothing of the page that came (`lanMoved`). What the viewer had
+  allowed the page there isn't allowed the one that came: their browser keeps
+  its answers by the address, so from the move on those are kept by another
+  name (`KeptAs`), and the page that moved is asked about again at its new
+  address.
 - A page removed on another computer is archived here instead of deleted when
   this computer has something of its own for it (`PageAway`): data, comments,
   a visitor's included, a shared link, or a link on the local network, which
@@ -1079,6 +1083,8 @@ served only in the shell.
   `allowed`, and the gateway runs nothing outside it
   (`pageMCPAllowed.covers`), so a later version that adds tools,
   resources or prompts, or names another artifact, is asked about again.
+  `artifact` is what that page's own answers are kept by (`KeptAs`; the list
+  says it as `kept`), so a yes ends when its address becomes another page's.
   A plain `granted` from before counts for the tools of a Library server
   and is rewritten with the manifest of the day it is next read. The first
   `callTool` on a server not asked about yet asks "Let “name” use

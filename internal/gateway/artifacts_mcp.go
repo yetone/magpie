@@ -2044,7 +2044,8 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 // Access-Control-Allow-Origin) and no frame around it.
 func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *artifact.Artifact, ref string, n int) {
 	tok, err := artifact.ShellToken(art.ID)
-	if err != nil {
+	kept, err2 := artifact.KeptAs(art.ID)
+	if err = errors.Join(err, err2); err != nil {
 		http.Error(w, "the artifact's viewer can't be made: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -2066,6 +2067,7 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 		API:     at + ref + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
 		Token:   tok,
 		ID:      art.ID,
+		Kept:    kept,
 		Title:   art.Title,
 		Src:     src,
 		Version: shown,

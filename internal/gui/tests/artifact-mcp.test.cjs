@@ -79,7 +79,7 @@ async function fakeMagpie(t, lang, caps, floor, manifest) {
     if (!m || (prim ? !m[prim] : !(m.tools || []).includes(b.tool))) return "not_in_manifest";
     const kind = m.kind === "artifact" ? "artifact" : "connector", a = b.allowed;
     const ok = !a ? kind === "connector" && !prim
-      : a.kind === kind && (a.artifact || "") === (m.artifact || "") && (prim ? a[prim] === true : a.tools.includes(b.tool));
+      : a.kind === kind && (a.artifact || "") === (m.kept || m.artifact || "") && (prim ? a[prim] === true : a.tools.includes(b.tool));
     return ok ? "" : "approval_required";
   };
   const server = http.createServer((req, res) => {
@@ -524,6 +524,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await panel.locator(".perm > span").allTextContents(), ["the artifact “Bank accounts”"]);
       assert.deepEqual(errors, []);
     }
+  });
+
+  test(`a yes to an artifact's tools isn't one to the page that came to its address (${engine})`, async (t) => {
+    const mine = { server: "github", artifact: "b".repeat(26), tools: ["list_issues"] }, now = mine.artifact + "~m1";
+    const yes = (artifact) => record({ kind: "artifact", artifact, tools: ["list_issues"] });
+    const { page, frame, errors, site } = await open(t, engine, { caps: { mcp: { artifactServers: [mine] } }, manifest: [{ ...mine, kind: "artifact", title: "Bank accounts", kept: now }], grant: yes(mine.artifact) });
+    await call(frame, "github", "list_issues", { q: "a" });
+    await ask(page).waitFor();
+    assert.equal(site.calls.length, 0, "nothing runs on a yes to the page before it");
+    await allow(page);
+    assert.ok((await result(frame)).ok);
+    assert.deepEqual(await kept(page), JSON.parse(yes(now)));
+    assert.equal(site.allowed.at(-1).artifact, now, "the gateway is told which page the yes is to");
+    assert.deepEqual(errors, []);
   });
 
   test(`Always allow is for its tool only, and Permissions takes it back (${engine})`, async (t) => {

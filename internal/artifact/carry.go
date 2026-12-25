@@ -37,6 +37,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1476,6 +1477,22 @@ func addressOf(id string) (string, error) {
 	}
 	if m, ok := c.Moved[id]; ok {
 		return id + "\x00" + m.To, nil
+	}
+	return id, nil
+}
+
+// KeptAs is the name the viewer's browser keeps their answers for the page at
+// id by (its camera, their files, the tools it may call), and those for its own
+// tools: id, and once another page has had that address before, one of its own,
+// so the page that came has none of what was allowed the one that was there. It
+// doesn't say where that one went: whoever may open this page reads it.
+func KeptAs(id string) (string, error) {
+	c, err := seenCarry()
+	if err != nil {
+		return "", err
+	}
+	if m, ok := c.Moved[id]; ok {
+		return id + "~" + strconv.FormatInt(m.At.UnixMilli(), 36), nil
 	}
 	return id, nil
 }

@@ -29,6 +29,9 @@ type ShellConfig struct {
 	API   string `json:"api"`
 	Token string `json:"token"`
 	ID    string `json:"id"`
+	// Kept is what the browser keeps the viewer's answers for the page by
+	// (KeptAs)
+	Kept  string `json:"kept,omitempty"`
 	Title string `json:"title"`
 	// Src is the page the shell frames: the address it was opened at;
 	// the shell adds the fragment, which the server never sees

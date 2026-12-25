@@ -69,12 +69,12 @@ const ASK = ".pop.save.in";
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   // open serves the page and opens its viewer at hash, with the grants
   // the viewer gave before
-  const open = async (t, grants, hash = "", bare = false, desk = null) => {
+  const open = async (t, grants, hash = "", bare = false, desk = null, kept = ID) => {
     const server = http.createServer((req, res) => {
       const url = new URL(req.url, "http://x"), origin = "http://" + req.headers.host;
       if (req.method === "GET" && url.pathname === `/a/${ID}/`) {
         if (req.headers["sec-fetch-dest"] === "document") {
-          const { html, nonce } = shellPage({ api: `/a/${ID}/_api`, token: "stok", id: ID, title: "Devices", src: `/a/${ID}/`, version: 1, origin, lang: "en" });
+          const { html, nonce } = shellPage({ api: `/a/${ID}/_api`, token: "stok", id: ID, kept, title: "Devices", src: `/a/${ID}/`, version: 1, origin, lang: "en" });
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": shellCSP(nonce), "Cache-Control": "no-store" });
           return res.end(html);
         }
@@ -146,6 +146,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.click(ASK + " .btn:not(.primary)");
     await answered(frame, 7);
     assert.equal(await page.evaluate((id) => localStorage.getItem("magpie.artifact." + id + ".dev:camera"), ID), "denied");
+  });
+
+  // Sync gave the page's address to another one: what the viewer answered for
+  // the page that was there is still in the browser, and none of it counts
+  test(`the page that came to an address has none of the answers for the one before (${engine})`, async (t) => {
+    const KEPT = ID + "~m1", old = { "dev:camera": "granted", "dev:microphone": "granted", paste: "denied", files: "granted", comments: "granted", dictation: "granted", call: "granted", "mcp:github": "granted", agent: "codex", theme: "dark" };
+    const { page, frame } = await open(t, old, "", true, null, KEPT);
+    assert.doesNotMatch((await page.getAttribute("#page", "allow")) || "", /camera|microphone/, "the frame holds a device");
+    assert.equal(await page.locator(".hw-pill").count(), 0);
+    await frame.evaluate(() => {
+      window.said = [];
+      addEventListener("message", (e) => { if (e.source === parent && e.data && e.data.magpie) said.push(e.data); });
+      window.tell = (m) => parent.postMessage(Object.assign({ magpie: "artifact-shell" }, m), "*");
+      tell({ type: "hello", devices: ["camera", "microphone"] });
+    });
+    const hi = await (await frame.waitForFunction(() => said.find((m) => m.type === "hi"))).jsonValue();
+    const { devices, mcp, ...rest } = hi.grants;
+    assert.deepEqual([...new Set(Object.values(devices).concat(Object.values(rest)))], ["prompt"], JSON.stringify(hi.grants));
+    assert.deepEqual(mcp, {});
+    // it is asked for its own, and that answer is kept apart
+    await frame.evaluate(() => tell({ type: "dev-ask", req: 9, devices: ["camera"] }));
+    await page.waitForSelector(ASK + " .btn:not(.primary):not([disabled])");
+    await page.click(ASK + " .btn:not(.primary)");
+    await answered(frame, 9);
+    const keys = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith("magpie.artifact."))));
+    assert.deepEqual(keys, { ...Object.fromEntries(Object.entries(old).map(([k, v]) => [`magpie.artifact.${ID}.${k}`, v])), [`magpie.artifact.${KEPT}.dev:camera`]: "denied" });
   });
 
   test(`a question closed without an answer ends the page's list (${engine})`, async (t) => {

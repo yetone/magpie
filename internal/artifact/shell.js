@@ -19,8 +19,12 @@
     screenshare: ["display-capture"],
     speech: ["microphone"]
   };
-  var DPERM = "magpie.artifact." + C.id + ".dev:";
-  var PGRANT = "magpie.artifact." + C.id + ".paste";
+  // where the browser keeps the viewer's answers for this page. C.kept is its
+  // id, until Sync gives the address to another page: what was allowed the one
+  // that had it before isn't allowed that one.
+  var KEPT = "magpie.artifact." + (C.kept || C.id);
+  var DPERM = KEPT + ".dev:";
+  var PGRANT = KEPT + ".paste";
   function devGrantOf(cap) { try { return localStorage.getItem(DPERM + cap) || "prompt"; } catch (e) { return "prompt"; } }
   function setDevGrant(cap, g) { try { if (g === "prompt") localStorage.removeItem(DPERM + cap); else localStorage.setItem(DPERM + cap, g); } catch (e) {} }
   function pGrantOf() { try { return localStorage.getItem(PGRANT) || "prompt"; } catch (e) { return "prompt"; } }
@@ -174,7 +178,7 @@
   var mode = false, tab = "open", drawer = null, pop = null, hoverBox = null, dragBox = null, verBtn = null, verMenu = null, verKey = "";
   var moreBtn = null, moreMenu = null, srcDrawer = null, findBar = null, renamePop = null, followBar = null, traceInspectOn = false;
   var filterAuthor = "all", filterText = "", hashHandled = false;
-  var THEME_KEY = "magpie.artifact." + C.id + ".theme";
+  var THEME_KEY = KEPT + ".theme";
   var curTheme = (function () {
     try { var s = localStorage.getItem(THEME_KEY); if (s === "light" || s === "dark" || s === "system") return s; } catch (e) {}
     return C.theme === "light" || C.theme === "dark" ? C.theme : "system";
@@ -267,7 +271,7 @@
     return agent.id === id && agent.name ? agent.name : id;
   }
   // the viewer's last pick on this artifact
-  var PICK = "magpie.artifact." + C.id + ".agent";
+  var PICK = KEPT + ".agent";
   // who a send goes to: prefer (a thread's agent) if it can take it,
   // else the viewer's last pick, else the page's own
   function sendPick(prefer) {
@@ -1276,7 +1280,7 @@
   // recording is cut at each pause into phrases, each sent to magpie with
   // the shell's token, and the page gets only their words: a guess while
   // a phrase goes on, the settled text once it ends.
-  var GRANT = "magpie.artifact." + C.id + ".dictation";
+  var GRANT = KEPT + ".dictation";
   var DMAX = 60 * 60 * 1000, PHRASE_MAX = 30000, QUIET = 800, GUESS_EVERY = 2500;
   var dict = null, dAsk = null, listenBar = null;
   function grantOf() {
@@ -1494,7 +1498,7 @@
   // tools, its resources and prompts. It goes with every call, and magpie
   // runs nothing outside it, so a later version that says more under the
   // same name is asked about again.
-  var MGRANT = "magpie.artifact." + C.id + ".mcp:";
+  var MGRANT = KEPT + ".mcp:";
   var mAsk = null, mcalls = {}, mMan = Object.create(null);
   // {g: "granted", "some" (tools one by one) or "denied", kind, artifact,
   // tools, resources, prompts}, null when not asked about. old: a yes kept
@@ -1513,7 +1517,7 @@
     try { if (!r) localStorage.removeItem(MGRANT + server); else localStorage.setItem(MGRANT + server, JSON.stringify(r)); } catch (e) {}
   }
   function mScope(m) {
-    return { kind: m.kind === "artifact" ? "artifact" : "connector", artifact: String(m.artifact || ""), tools: Array.isArray(m.tools) ? m.tools.slice() : [], resources: !!m.resources, prompts: !!m.prompts };
+    return { kind: m.kind === "artifact" ? "artifact" : "connector", artifact: String(m.kept || m.artifact || ""), tools: Array.isArray(m.tools) ? m.tools.slice() : [], resources: !!m.resources, prompts: !!m.prompts };
   }
   // whether what the viewer allowed, r, is of the server m names now
   function mSame(r, m) {
@@ -1769,7 +1773,7 @@
   // once for each artifact (kept here, like dictation, until they change
   // it in Permissions); the calls go to magpie with the shell's token,
   // and a download is asked about here, file by file, like the page's own.
-  var FGRANT = "magpie.artifact." + C.id + ".files";
+  var FGRANT = KEPT + ".files";
   var fAsk = null, fWhere = null, fCool = 0;
   function fGrantOf() {
     try { return localStorage.getItem(FGRANT) || "prompt"; } catch (e) { return "prompt"; }
@@ -1903,7 +1907,7 @@
   // asked once for each artifact (kept here, like files, until the
   // viewer changes it in Permissions), and the write goes to magpie with
   // the shell's token; the page's own token writes nothing
-  var CGRANT = "magpie.artifact." + C.id + ".comments";
+  var CGRANT = KEPT + ".comments";
   var cAsk = null, cCool = 0;
   function cGrantOf() {
     try { return localStorage.getItem(CGRANT) || "prompt"; } catch (e) { return "prompt"; }
@@ -2210,7 +2214,7 @@
   // the words, never the sound. It opens only for a viewer who said so, once
   // for each artifact, with an answer of its own: a device's would hand the
   // page's frame the microphone itself.
-  var CALLGRANT = "magpie.artifact." + C.id + ".call";
+  var CALLGRANT = KEPT + ".call";
   var callAsk = null, callCool = 0;
   function callGrantOf() { try { return localStorage.getItem(CALLGRANT) || "prompt"; } catch (e) { return "prompt"; } }
   function setCallGrant(g) {

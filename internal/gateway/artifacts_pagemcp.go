@@ -147,12 +147,13 @@ type pageMCPAllowed struct {
 
 // covers is whether op (a tool's, or a resource's or prompt's) of d was
 // allowed. nil is a shell from before this, or a yes it kept from before:
-// both were asked about the tools of a server in the Library, by name.
-func (p *pageMCPAllowed) covers(d *artifact.MCPServerDecl, op, tool string) bool {
+// both were asked about the tools of a server in the Library, by name. of is
+// what a yes to d is kept by: its artifact's name for that (artifact.KeptAs).
+func (p *pageMCPAllowed) covers(d *artifact.MCPServerDecl, of, op, tool string) bool {
 	if p == nil {
 		return d.Kind != "artifact" && (op == "call" || op == "describe")
 	}
-	if (p.Kind == "artifact") != (d.Kind == "artifact") || p.Artifact != d.Artifact {
+	if (p.Kind == "artifact") != (d.Kind == "artifact") || p.Artifact != of {
 		return false
 	}
 	switch op {
@@ -270,11 +271,17 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		type declared struct {
 			artifact.MCPServerDecl
 			Title string `json:"title,omitempty"`
+			// Kept is what the shell keeps a yes to the artifact by
+			Kept string `json:"kept,omitempty"`
 		}
 		asked := make([]declared, len(allDecls))
 		for i, d := range allDecls {
 			asked[i] = declared{MCPServerDecl: d}
 			if d.Kind == "artifact" {
+				if asked[i].Kept, err = artifact.KeptAs(d.Artifact); err != nil {
+					artifactMCPError(w, http.StatusInternalServerError, "upstream_error", d.Server, "what the viewer allowed can't be read: "+err.Error(), nil)
+					return
+				}
 				if t, err := artifact.Get(d.Artifact); err == nil {
 					asked[i].Title = t.Title
 				}
@@ -300,7 +307,14 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		artifactMCPError(w, http.StatusForbidden, "not_in_manifest", c.Server, why, nil)
 		return
 	}
-	if !c.Allowed.covers(decl, c.Op, c.Tool) {
+	of := decl.Artifact
+	if decl.Kind == "artifact" {
+		if of, err = artifact.KeptAs(decl.Artifact); err != nil {
+			artifactMCPError(w, http.StatusInternalServerError, "upstream_error", c.Server, "what the viewer allowed can't be read: "+err.Error(), nil)
+			return
+		}
+	}
+	if !c.Allowed.covers(decl, of, c.Op, c.Tool) {
 		artifactMCPError(w, http.StatusForbidden, "approval_required", c.Server, "the viewer hasn't allowed the page this of "+c.Server, nil)
 		return
 	}
