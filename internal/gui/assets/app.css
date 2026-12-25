@@ -2617,8 +2617,10 @@ body .sess-pick.model-btn > .ic { width: 14px; height: 14px; } /* body: over a w
 /* outside the scrolling page, so they stay put under the header */
 .ptabs { position: relative; display: flex; flex: none; gap: 2px; margin: 0 12px 8px; }
 /* the view scrolls, so it clips at its own top: the card's edge and the
-   focus ring are drawn outside their box and need the room to be whole */
-body.panel .view { padding-top: var(--ring-room); }
+   focus ring are drawn outside their box and need the room to be whole.
+   Under the last card, the same 12px as at the sides: no tab's section adds
+   its own */
+body.panel .view { padding-top: var(--ring-room); padding-bottom: 12px; }
 .ptabs > .thumb { top: 0; bottom: 0; border-radius: 7px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), var(--card-edge); }
 .ptabs[hidden] { display: none; }
 .ptabs button { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; gap: 3px; height: 26px; border-radius: 7px; font-size: 12px; color: var(--muted); transition: color .15s, background-color .15s; }
@@ -2741,7 +2743,7 @@ body.panel .profiles > .chip-input { margin: 0; }
 body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its height as it opens */
 
 /* ---- the panel's usage tab: accounts under their vendor, windows as rings -- */
-.panel-quota { flex: none; display: flex; flex-direction: column; gap: 14px; padding: 2px 2px 6px; }
+.panel-quota { flex: none; display: flex; flex-direction: column; gap: 14px; }
 .pq-group { display: flex; flex-direction: column; gap: 8px; }
 /* a Remote magpie's groups, under its name and a hairline (panelFrom) */
 .pq-remote { display: flex; flex-direction: column; gap: 14px; }
@@ -6681,7 +6683,7 @@ body.panel .modal { padding: 16px 12px; }
   .status.lift { background: var(--card); }
 }
 /* ---- the panel's Usage tab: the window's Requests, made small ---------------- */
-.panel-usage { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; }
+.panel-usage { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .pu-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
 .pu-bar .grow { flex: 1; }
 .pu-tools { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }

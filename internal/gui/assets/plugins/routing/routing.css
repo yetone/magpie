@@ -1647,7 +1647,7 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .ps-dot.wait { animation: ps-wait 1.2s ease-in-out infinite; }
 .ps-dot.gone { opacity: 0; }
 @keyframes ps-wait { 50% { opacity: .45; } }
-.panel-routing { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 2px 2px 6px; }
+.panel-routing { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pr-head { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 2px 0 4px; font-size: 12px; color: var(--muted); }
 .pr-head .rt-livedot { margin-left: 0; flex: none; }
 .pr-today { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
@@ -2112,7 +2112,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
    language (the side foot's padding holds what is past the card) */
 .sv-sidebox > .icon.sv-x { top: -7px; right: -8px; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .08); }
 .sv-sidebox > .icon.sv-x svg { width: 10px; height: 10px; }
-.sv-stripbox > .icon.sv-x { top: 7px; right: 16px; }
+.sv-stripbox > .icon.sv-x { top: 7px; right: 4px; }
 .sv-stripbox > .sv-strip > svg { transition: opacity .15s ease; }
 /* with a mouse, there while the pointer is over the card or focus is in
    it; on a touch screen, always */
@@ -2147,7 +2147,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-spark .sv-line { fill: none; stroke: var(--green); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 
 /* the tray panel: one line over the tab's list */
-.sv-strip { display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); height: 36px; margin: 0 12px 8px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2); color: var(--muted); text-align: left; white-space: nowrap; transition: background-color .15s ease; }
+.sv-strip { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; margin: 0 0 8px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2); color: var(--muted); text-align: left; white-space: nowrap; transition: background-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .sv-strip:hover { background: var(--pill); } }
 .sv-strip .sv-k { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; font-size: 12px; color: var(--fg-2); }
 .sv-strip .sv-v { flex: 0 1 auto; min-width: 0; font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }

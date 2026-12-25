@@ -1817,7 +1817,7 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 
 /* The tray panel's newest artifacts (panelart.js), its Artifacts tab:
    rows as tall as the agents', the glyph where their icon is */
-.panel-art { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 0 0 6px; }
+.panel-art { flex: none; display: flex; flex-direction: column; gap: 4px; }
 .panel-art[hidden] { display: none; }
 .panel-art .row-head { padding: 0 2px 0 4px; }
 .panel-art .pa-all { flex: none; margin-left: auto; }
