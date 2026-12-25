@@ -200,6 +200,66 @@ func TestLookUnansweredChangesNothing(t *testing.T) {
 	}
 }
 
+// A share an older magpie made names the user's own provider where it says
+// something of a pattern's model. That is no difference from the group a
+// computer has: it is the share's version, its first update goes up, and
+// then the name is gone. Nobody who imported it is told of a newer version
+// for the name.
+func TestOldShareNamesAreNoDifference(t *testing.T) {
+	s := newSite(t)
+	ctx := context.Background()
+	group := func() {
+		home(t)
+		g := provider.Group{ID: "mine", Name: "Mine", Match: []string{"myrelay/*"}, Weights: map[string]int{"myrelay/x": 3}, Off: []string{"myrelay/y"}}
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group()
+	m, err := Publish(ctx, "mine", Meta{Title: "My group", Author: "ann", Public: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := Token("mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := "PUT /api/groups/" + m.ID
+	if sent := string(s.bodies["POST /api/groups"]); strings.Contains(sent, "myrelay") || !strings.Contains(sent, `"custom/x":3`) {
+		t.Fatalf("shared as %s", sent)
+	}
+	// as an older magpie sent it
+	g := s.groups[m.ID]["group"].(map[string]any)["group"].(map[string]any)
+	g["weights"], g["off"] = map[string]any{"myrelay/x": 3}, []any{"myrelay/y"}
+
+	// one who imported it
+	if err := Imported("mine", Page{ID: m.ID, Version: 1, Title: "My group"}); err != nil {
+		t.Fatal(err)
+	}
+	if ups, err := Updates(ctx); err != nil || len(ups) != 0 {
+		t.Errorf("told of %+v (%v)", ups, err)
+	}
+
+	group() // another computer of the user's
+	p, err := Check(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gid, sure := Belongs(p); gid != "mine" || !sure {
+		t.Errorf("belongs to %q, sure %v", gid, sure)
+	}
+	got, err := Manage(ctx, token, "mine", nil)
+	if err != nil || got.Version != 1 {
+		t.Fatalf("managed at version %d (%v), want 1", got.Version, err)
+	}
+	if _, err := Publish(ctx, "mine", got.Meta); err != nil {
+		t.Errorf("its first update: %v", err)
+	}
+	if sent := string(s.bodies[put]); strings.Contains(sent, "myrelay") || !strings.Contains(sent, `"custom/x":3`) {
+		t.Errorf("updated as %s", sent)
+	}
+}
+
 // Whose version the other computer's group is, is never assumed: only one
 // added from the share, or the same as it, is at the newest; one imported
 // from it is at the version imported; any other's first update is told of

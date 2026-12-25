@@ -314,9 +314,16 @@ func versions(ctx context.Context, ids []string) ([]Update, error) {
 // no difference between two of them.
 var kept = []string{"id", "keys", "accounts", "redact", "note", "matched", "auto", "hidden", "disabled", "seen", "template", "former", "placed", "routedAt"}
 
+// sameHere is whether group gid here is what p has. A share an older
+// magpie made may name the user's own providers in places (Publicly):
+// that is no difference.
 func sameHere(gid string, p Page) bool {
 	s, err := provider.PublicGroup(gid)
-	return err == nil && sameGroup(s, p.Group)
+	if err != nil {
+		return false
+	}
+	there, err := provider.Publicly(p.Group)
+	return err == nil && sameGroup(s, there)
 }
 
 // sameGroup reports whether a and b are one group's content.

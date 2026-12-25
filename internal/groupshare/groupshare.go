@@ -301,7 +301,9 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 	var no *siteError
 	if had && status == http.StatusConflict && errors.As(err, &no) && no.Version > 0 {
 		// an update of this computer's whose answer was lost on its way
-		// is there already, and is no other computer's
+		// is there already, and is no other computer's; compared as sent,
+		// so names an older magpie left there (provider.Publicly) are
+		// never taken for already gone
 		p, _, ferr := fetch(ctx, old.ID, old.Token)
 		if ferr != nil || p.Version != no.Version || metaOf(p) != meta || !sameGroup(s, p.Group) {
 			return Mine{}, &NewerError{URL: old.URL, Version: no.Version}

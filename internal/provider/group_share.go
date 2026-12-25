@@ -50,6 +50,16 @@ func ShareGroup(id string) (string, error) {
 	return string(out), err
 }
 
+// copied is v sharing nothing with it: a rule's time windows are pointers.
+func copied[T any](v T) (T, error) {
+	var out T
+	raw, err := json.Marshal(v)
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return out, err
+}
+
 // sharedGroup is group id as ShareGroup shares it.
 func sharedGroup(id string) (SharedGroup, error) {
 	all := Groups()
@@ -57,14 +67,8 @@ func sharedGroup(id string) (SharedGroup, error) {
 	if i < 0 {
 		return SharedGroup{}, fmt.Errorf("no group %q", id)
 	}
-	// a copy shares nothing with the group read: the rules' time windows
-	// are pointers
-	raw, err := json.Marshal(all[i])
+	g, err := copied(all[i])
 	if err != nil {
-		return SharedGroup{}, err
-	}
-	var g Group
-	if err := json.Unmarshal(raw, &g); err != nil {
 		return SharedGroup{}, err
 	}
 	g.Members, g.Match = ownMembers(g)
@@ -493,11 +497,8 @@ func sameHere(entries []Entry, m string) []string {
 // planShared is the group ImportShared saves, and what it made of the
 // shared one, saving nothing.
 func planShared(s SharedGroup, use map[string]string, over bool) (Group, Imported, error) {
-	// a copy: s is the caller's, and its rules' time windows are pointers
-	var g Group
-	if raw, err := json.Marshal(s.Group); err != nil {
-		return g, Imported{}, err
-	} else if err := json.Unmarshal(raw, &g); err != nil {
+	g, err := copied(s.Group) // s is the caller's
+	if err != nil {
 		return g, Imported{}, err
 	}
 	g.Accounts = nil        // another magpie's accounts, never this one's

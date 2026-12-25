@@ -163,3 +163,69 @@ func TestImportSharedOverReplaces(t *testing.T) {
 		t.Errorf("members %v", g.Members)
 	}
 }
+
+// So does a group whose models a pattern finds: each thing it says of one,
+// not its members and rules alone (NG_shiyu on X, whose public group said
+// custom/* and weighed the models as qoder-team/…).
+func TestPublicGroupNamesPatternModelsCustom(t *testing.T) {
+	shareHome(t, Provider{ID: "myrelay", Name: "My Relay", Key: "sk-relay", Chat: "http://127.0.0.1:1/v1", Models: []string{"a", "b", "c"}})
+	if err := SaveGroup(Group{Name: "All", Match: []string{"myrelay/*"}, Routing: Weighted, Placed: []string{"myrelay/c", "myrelay/a", "myrelay/b"},
+		Weights: map[string]int{"myrelay/a": 3, "myrelay/b": 2}, WeightTenths: map[string]int{"myrelay/b": 25}, Caps: map[string]int{"myrelay/a": 2},
+		EffortMaps: map[string]map[string]string{"myrelay/a": {"low": "high"}}, Off: []string{"myrelay/c"}, Review: "myrelay/a", Pick: "myrelay/b",
+		Rules: []Rule{{Use: "myrelay/a", More: []string{"myrelay/b"}, Tokens: 9}}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := PublicGroup("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(s)
+	if strings.Contains(string(raw), "myrelay") {
+		t.Errorf("the public group names the relay: %s", raw)
+	}
+	g := s.Group
+	if g.MemberWeight("custom/a") != 3 || g.MemberWeight("custom/b") != 2.5 || g.Caps["custom/a"] != 2 || g.EffortMaps["custom/a"]["low"] != "high" ||
+		!slices.Equal(g.Off, []string{"custom/c"}) || g.Review != "custom/a" || g.Rules[0].Use != "custom/a" {
+		t.Errorf("not all it says of its models is there: %s", raw)
+	}
+	if here := sharedAt(t, "all"); here.MemberWeight("myrelay/a") != 3 || here.Review != "myrelay/a" {
+		t.Errorf("sharing changed the group here: %+v", here)
+	}
+}
+
+// On a computer a provider short (Group.away), the group shared again from
+// there says no more of that provider than the one it came from: its
+// user's own name for it is "custom", a built-in's id stays.
+func TestPublicGroupNamesAwayProvidersCustom(t *testing.T) {
+	shareHome(t, Provider{ID: "near", Name: "Near", Preset: "deepseek", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"a"}})
+	if err := SaveGroup(Group{Name: "All", Members: []string{"near/a", "theirs/named"}, Match: []string{"myrelay/*", "claude/*", "openrouter/*", "*/glm-*"}, Routing: Weighted,
+		Weights: map[string]int{"myrelay/a": 3, "claude/x": 4}, Rules: []Rule{{Use: "myrelay/a", Tokens: 9}, {Use: "openrouter/b", Images: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := PublicGroup("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := s.Group
+	if !slices.Equal(g.Members, []string{"deepseek/a", "custom/named"}) || !slices.Equal(g.Match, []string{"custom/*", "claude/*", "openrouter/*", "*/glm-*"}) ||
+		g.MemberWeight("custom/a") != 3 || g.MemberWeight("claude/x") != 4 || g.Rules[0].Use != "custom/a" || g.Rules[1].Use != "openrouter/b" {
+		t.Errorf("shared from a computer without them: %+v", g)
+	}
+}
+
+// A pattern over free models, and an expression that begins with its
+// provider, name the provider as any other member does: a built-in's
+// stays, the user's own is "custom", and "free:" and "re:" stay on.
+func TestPublicMemberNamesPatterns(t *testing.T) {
+	shareHome(t, Provider{ID: "myrelay", Name: "My Relay", Key: "sk-relay", Chat: "http://127.0.0.1:1/v1", Models: []string{"a"}})
+	for ref, want := range map[string]string{
+		"myrelay/*": "custom/*", "gone/*": "custom/*", "openrouter/*": "openrouter/*", "*/glm-*": "*/glm-*", "group/x": "group/x",
+		"free:myrelay/*": "free:custom/*", "free:gone/*": "free:custom/*", "free:openrouter/*": "free:openrouter/*", "free:*": "free:*",
+		"re:^myrelay/a": "re:^custom/a", "free:re:^myrelay/": "free:re:^custom/", "re:^openrouter/.*free$": "re:^openrouter/.*free$",
+		"re:glm-(4|5)": "re:glm-(4|5)", "re:^(a|b)/c": "re:^(a|b)/c",
+	} {
+		if got := publicMember(ref); got != want {
+			t.Errorf("%s is shared as %s, want %s", ref, got, want)
+		}
+	}
+}

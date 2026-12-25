@@ -14,40 +14,67 @@ import (
 // built-in, a preset or a subscription goes by its built-in id.
 func PublicGroup(id string) (SharedGroup, error) {
 	s, err := sharedGroup(id)
-	if err != nil {
-		return s, err
+	if err == nil {
+		s.Group.mapRefs(publicMember)
 	}
-	g := &s.Group
-	ref := publicMember
-	for _, m := range slices.Clone(g.Members) {
-		if to := ref(m); to != m {
-			g.RenameMember(m, to)
-		}
+	return s, err
+}
+
+// Publicly is s, a shared group as usemagpie.ai has it, as PublicGroup
+// names it now: a magpie before NG_shiyu's report named the user's own
+// provider in the weights, limits and so on of a pattern's models, and a
+// share made then still does until it is updated. The names alone are no
+// difference between two copies of one group.
+func Publicly(s SharedGroup) (SharedGroup, error) {
+	s, err := copied(s)
+	s.Group.mapRefs(publicMember)
+	return s, err
+}
+
+// mapRefs names every model, pattern and classifier g has as to names it.
+// A pattern's models are named in all fields but Members, so each field is
+// named over itself, not only for the members (NG_shiyu on X: a weight of
+// a pattern's model named the provider as its user had).
+func (g *Group) mapRefs(to func(string) string) {
+	for _, list := range []*[]string{&g.Members, &g.Match, &g.Fast, &g.Ultra, &g.Standard, &g.Off, &g.Placed} {
+		*list = cleanList(mapEach(*list, to))
 	}
-	// a rule may send to a model one of its patterns matches
 	for i := range g.Rules {
-		g.Rules[i].MapUses(ref)
+		g.Rules[i].MapUses(to)
 	}
-	for i, m := range g.Match {
-		g.Match[i] = ref(m)
-	}
-	g.MapClassifiers(ref)
-	g.Members, g.Fast, g.Ultra, g.Off, g.Placed = cleanList(g.Members), cleanList(g.Fast), cleanList(g.Ultra), cleanList(g.Off), cleanList(g.Placed)
-	g.Standard = cleanList(g.Standard)
-	return s, nil
+	g.Pick, g.Review = to(g.Pick), to(g.Review)
+	g.renameWeights(to)
+	g.Caps, g.EffortMaps, g.GroupEfforts = renamedWeights(g.Caps, to), renamedEffortMaps(g.EffortMaps, to), renamedGroupEfforts(g.GroupEfforts, to)
+	g.MapClassifiers(to)
 }
 
 // publicMember is member, pattern or classifier ref with its provider as
-// PublicProvider names it; a group, or a provider this magpie hasn't, as
-// it is.
+// PublicProvider names it; a group as it is, and so a provider this magpie
+// hasn't by a built-in id, any other "custom". A free pattern, and a
+// regular expression that begins with its provider ("re:^mine/"), are
+// named over what follows; any other expression stays as typed.
 func publicMember(ref string) string {
+	if scope, ok := strings.CutPrefix(strings.TrimSpace(ref), FreePrefix); ok {
+		return FreePrefix + publicMember(scope)
+	}
+	if scope, ok := strings.CutPrefix(strings.TrimSpace(ref), RegexpPrefix); ok {
+		id, anchored := strings.CutPrefix(scope, "^")
+		if pid, _, ok := strings.Cut(id, "/"); !anchored || !ok || Slug(pid) != pid {
+			return ref
+		}
+		return RegexpPrefix + "^" + publicMember(id)
+	}
 	pid, rest, ok := strings.Cut(strings.TrimSpace(ref), "/")
-	if !ok || pid+"/" == GroupPrefix || strings.HasPrefix(ref, "re:") {
+	if !ok || pid+"/" == GroupPrefix {
 		return ref
 	}
 	p, err := Find(pid)
 	if err != nil || p.ID != pid {
-		return ref
+		// not here: another computer's (Group.away), or one removed since
+		if strings.Contains(pid, "*") || slices.Contains(accountIDs, pid) || Preset(pid) != nil || Movable(pid) {
+			return ref
+		}
+		return "custom/" + rest
 	}
 	return PublicProvider(*p) + "/" + rest
 }
