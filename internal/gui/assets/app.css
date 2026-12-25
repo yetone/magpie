@@ -7218,9 +7218,10 @@ input[type="checkbox"]:disabled { opacity: .45; }
    wrapped rather than cut */
 .modal .editor.agent-prefs > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 .agent-prefs .list.prefs { margin: 0; }
-:is(.ag-prefs, .agent-prefs) .row.pref .sub { white-space: normal; }
-/* the agent row's own .who rules reach the settings it holds */
-body .row.agent .ag-prefs .row.pref .who { display: block; }
+:is(.ag-prefs, .agent-prefs, .own-fields) .row.pref .sub { white-space: normal; }
+/* the agent row's own .who rules reach the settings it holds, those under
+   its Advanced too */
+body .row.agent :is(.ag-prefs, .own-fields) .row.pref .who { display: block; }
 .ag-v > .ag-prefs { margin: 0; font-size: 13px; color: var(--fg); }
 /* narrow, the controls go under the words, not the words down to a letter
    a line */

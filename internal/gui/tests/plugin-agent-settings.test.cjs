@@ -166,6 +166,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const agentModel = inner.nth(0), log = inner.nth(1), extra = inner.nth(2);
             assert.equal(await agentModel.locator(".name").textContent(), w.agentModel);
             assert.deepEqual(await segTexts(agentModel), [w.listed, w.any]);
+            const [nameBox, hintBox] = [await agentModel.locator(".name").boundingBox(), await agentModel.locator(".sub").boundingBox()];
+            assert(hintBox.y >= nameBox.y + nameBox.height - 1 && Math.abs(hintBox.x - nameBox.x) <= 1, `its hint is under its name: ${JSON.stringify([nameBox, hintBox])}`);
             await reach(page, agentModel.locator(".opt", { hasText: w.any }));
             await agentModel.locator(".opt", { hasText: w.any }).click();
             await posted(posts, 3);
