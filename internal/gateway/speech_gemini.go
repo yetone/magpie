@@ -131,6 +131,9 @@ func (sp *speechRequest) nativeAt(p provider.Provider, model string) (*vendorAsk
 	if res := volcSpeechResource(p, model, catalog.ServesSpeech); res != "" {
 		return sp.volcSpeech(p, res)
 	}
+	if model == "mimo-v2.5-tts" && xiaomiProvider(p) && p.Base(provider.Chat) != "" {
+		return sp.xiaomiSpeech(p, model)
+	}
 	base := strings.TrimRight(geminiSpeechBase(p, model), "/")
 	if base == "" {
 		return nil, ""

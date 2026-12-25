@@ -3305,6 +3305,16 @@ served by the realtime route as other DashScope hosts are. Covered by
 `TestTokenPlanTranscribes`, `TestTokenPlanMakesVideos` and
 `TestDashScopeVideoBody`.
 
+Xiaomi MiMo's `mimo-v2.5-tts` reads aloud on
+[Chat Completions](https://mimo.mi.com/docs/zh-CN/api/audio/tts-post)
+at the provider's own Chat base, including a Token Plan region's
+([`speech_xiaomi.go`](../../internal/gateway/speech_xiaomi.go), `xiaomiSpeech`,
+`TestXiaomiMiMoReadAloud`, #11495 and #9553). The text goes in the assistant
+message, any instructions before it in a user message. An OpenAI voice
+or none takes `mimo_default`; other names go as given. The whole answer's
+`choices[0].message.audio.data` is decoded as mp3 by default, wav or raw
+PCM16 (the chat page's `pcm`). Other formats and SSE are refused locally.
+
 Volcengine Ark's Agent Plan (the `volcengine` preset's `agent` region)
 names its speech models the same way: `doubao-seed-tts-2.0` in
 `Speakers`, `doubao-seed-asr-2.0` in `Transcribers` (Hank on Discord).

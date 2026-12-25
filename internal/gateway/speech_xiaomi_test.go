@@ -152,3 +152,70 @@ func TestXiaomiMiMoASRTranscription(t *testing.T) {
 		t.Fatal("mimo-v2.6-flash must not be routed through xiaomiTranscribes")
 	}
 }
+
+// MiMo reads aloud on Chat Completions, not /audio/speech. The page's
+// choice of a Token Plan stays on its region (#11495), and an explicit
+// request on the pay-as-you-go endpoint stays there too (#9553).
+func TestXiaomiMiMoReadAloud(t *testing.T) {
+	const model = "mimo-v2.5-tts"
+	for _, host := range []string{"token-plan-cn.xiaomimimo.com", "api.xiaomimimo.com"} {
+		t.Run(host, func(t *testing.T) {
+			fresh(t)
+			base := "https://" + host + "/v1"
+			if err := provider.Save(provider.Provider{ID: "xiaomi", Name: "Xiaomi", Preset: "xiaomi", Chat: base, Key: "fixture", Models: []string{model}}); err != nil {
+				t.Fatal(err)
+			}
+			s := New()
+			var sent struct {
+				Model    string
+				Messages []struct{ Role, Content string }
+				Audio    struct{ Voice, Format string }
+				Stream   bool
+			}
+			calls := 0
+			s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				calls++
+				if r.Method != "POST" || r.URL.String() != base+"/chat/completions" || r.Header.Get("Authorization") != "Bearer fixture" {
+					t.Errorf("MiMo speech went to %s %s, want POST %s/chat/completions with the provider's key", r.Method, r.URL, base)
+					return &http.Response{StatusCode: 404, Status: "404 Not Found", Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("<html>Not Found</html>")), Request: r}, nil
+				}
+				if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+					t.Error(err)
+				}
+				return &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{"Content-Type": {"application/json"}}, Request: r,
+					Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"audio":{"data":"AP+AAg=="}}}],"usage":{"prompt_tokens":8,"completion_tokens":21}}`))}, nil
+			})}
+			var code int
+			var h http.Header
+			var got []byte
+			format, voice, mime := "pcm16", "mimo_default", "audio/pcm"
+			if host == "token-plan-cn.xiaomimimo.com" {
+				pickSpeech(t, "", "xiaomi/"+model)
+				w := chatSpeak(s)
+				code, h, got = w.Code, w.Header(), w.Body.Bytes()
+			} else {
+				code, h, got = postSpeech(t, s, "/v1/audio/speech", `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","voice":"白桦","response_format":"wav","instructions":"Quietly."}`)
+				format, voice, mime = "wav", "白桦", "audio/wav"
+			}
+			if calls != 1 || code != 200 || h.Get("Content-Type") != mime || !bytes.Equal(got, []byte{0, 255, 128, 2}) {
+				t.Fatalf("MiMo speech: %d calls, %d %q %q", calls, code, h.Get("Content-Type"), got)
+			}
+			if sent.Model != model || sent.Stream || sent.Audio.Format != format || sent.Audio.Voice != voice {
+				t.Fatalf("MiMo request: %+v", sent)
+			}
+			ms := sent.Messages
+			if len(ms) == 2 && ms[0].Role == "user" && ms[0].Content == "Quietly." && format == "wav" {
+				ms = ms[1:]
+			} else if format == "wav" {
+				t.Fatalf("instructions: %+v", ms)
+			}
+			if len(ms) != 1 || ms[0].Role != "assistant" || ms[0].Content != "Hi." {
+				t.Fatalf("text to read: %+v", ms)
+			}
+			if r := lastRecord(t); r.Operation != "speech" || r.Model != model || r.Input != 8 || r.Output != 21 {
+				t.Fatalf("usage %+v", r)
+			}
+		})
+	}
+}

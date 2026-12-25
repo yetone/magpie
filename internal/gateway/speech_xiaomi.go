@@ -167,3 +167,71 @@ func (a *audioForm) xiaomiTranscription(p provider.Provider, model string) (*ven
 		},
 	}, ""
 }
+
+// MiMo reads the assistant's message, not the user's. The latter is
+// optional direction. Like ASR this goes to the configured Chat base,
+// including a Token Plan's region (#11495, #9553).
+// https://mimo.mi.com/docs/zh-CN/api/audio/tts-post
+func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendorAsk, string) {
+	text := str(sp.req, "input")
+	if strings.TrimSpace(text) == "" {
+		return nil, `"input" is empty: there is nothing to read aloud`
+	}
+	format := strings.ToLower(str(sp.req, "response_format"))
+	var mimeType string
+	switch format {
+	case "", "mp3":
+		format, mimeType = "mp3", "audio/mpeg"
+	case "wav":
+		mimeType = "audio/wav"
+	case "pcm", "pcm16":
+		format, mimeType = "pcm16", "audio/pcm"
+	default:
+		return nil, fmt.Sprintf("response_format %q isn't one Xiaomi MiMo reads in: mp3 (the default), wav or pcm", format)
+	}
+	if str(sp.req, "stream_format") == "sse" {
+		return nil, "Xiaomi MiMo speech is answered whole here: ask without stream_format sse"
+	}
+	var voice string
+	if v := sp.req["voice"]; v != nil && json.Unmarshal(v, &voice) != nil {
+		return nil, "Xiaomi MiMo takes a voice name"
+	}
+	// The chat page and artifacts send OpenAI names (nova, onyx…).
+	// Leave MiMo names, including ones added later, to the vendor.
+	if _, openai := openAIVoices[strings.ToLower(voice)]; voice == "" || openai {
+		voice = "mimo_default"
+	}
+	var messages []map[string]string
+	if how := strings.TrimSpace(str(sp.req, "instructions")); how != "" {
+		messages = append(messages, map[string]string{"role": "user", "content": how})
+	}
+	messages = append(messages, map[string]string{"role": "assistant", "content": text})
+	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "audio": map[string]string{"format": format, "voice": voice}, "stream": false})
+	url := strings.TrimRight(p.Base(provider.Chat), "/") + "/chat/completions"
+	return &vendorAsk{url: url, body: body, proto: provider.Chat,
+		answer: func(_ context.Context, b []byte) ([]byte, string, int, int, error) {
+			var res struct {
+				Choices []struct {
+					Message struct {
+						Audio struct{ Data []byte }
+					}
+				}
+				Usage struct {
+					PromptTokens     int `json:"prompt_tokens"`
+					CompletionTokens int `json:"completion_tokens"`
+				}
+				Error *struct{ Message string }
+			}
+			if json.Unmarshal(b, &res) != nil {
+				return nil, "", 0, 0, errors.New("invalid Xiaomi MiMo speech or base64 audio")
+			}
+			if res.Error != nil && res.Error.Message != "" {
+				return nil, "", 0, 0, errors.New(res.Error.Message)
+			}
+			if len(res.Choices) == 0 || len(res.Choices[0].Message.Audio.Data) == 0 {
+				return nil, "", 0, 0, errors.New("Xiaomi MiMo answered without audio")
+			}
+			return res.Choices[0].Message.Audio.Data, mimeType, res.Usage.PromptTokens, res.Usage.CompletionTokens, nil
+		},
+	}, ""
+}
