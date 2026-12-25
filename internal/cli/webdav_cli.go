@@ -411,10 +411,24 @@ func userAgentHow(said string) string {
 }
 
 func syncRun(k syncKind, args []string) error {
-	if len(args) == 0 || args[0] == "show" {
+	// --help after a command says how it is used and does nothing: off
+	// --help turned sync off
+	if len(args) > 1 && slices.ContainsFunc(args[1:], func(a string) bool { return a == "-h" || a == "--help" }) {
+		fmt.Print(k.usage)
+		return nil
+	}
+	if len(args) == 0 {
 		return syncShow(k)
 	}
 	switch args[0] {
+	case "show", "now", "restore", "undo", "preview", "upload", "dismiss", "off":
+		if len(args) > 1 {
+			return fmt.Errorf("magpie %s %s takes nothing after it, not %q", k.cmd, args[0], args[1])
+		}
+	}
+	switch args[0] {
+	case "show":
+		return syncShow(k)
 	case "on":
 		return syncSet(k, args[1:], true)
 	case "set":
