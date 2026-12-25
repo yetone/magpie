@@ -44,9 +44,9 @@ func securityRun(wait time.Duration, combined bool, args ...string) ([]byte, err
 	var out []byte
 	var err error
 	if combined {
-		out, err = cmd.CombinedOutput()
+		out, err = proc.CombinedOutputOf(cmd)
 	} else {
-		out, err = cmd.Output()
+		out, err = proc.OutputOf(cmd)
 	}
 	if err != nil && ctx.Err() != nil {
 		err = fmt.Errorf("%w (%w)", errKeychainNoAnswer, err)
@@ -77,7 +77,7 @@ func securityAdd(wait time.Duration, args []string, secret string) ([]byte, erro
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
-	err := cmd.Run()
+	err := proc.RunOf(cmd)
 	if err == nil && ok && strings.TrimSpace(errOut.String()) != "" {
 		// `security -i` names a failed command on its standard error
 		err = errors.New("security -i: " + strings.TrimSpace(errOut.String()))

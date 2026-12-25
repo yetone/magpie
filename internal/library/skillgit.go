@@ -239,7 +239,7 @@ func gitEnv(git string) []string {
 		defer cancel()
 		cmd := proc.CommandContext(ctx, git, "config", "--global", "--get", "core.sshCommand")
 		cmd.Env = env
-		if out, _ := cmd.Output(); strings.TrimSpace(string(out)) == "" {
+		if out, _ := proc.OutputOf(cmd); strings.TrimSpace(string(out)) == "" {
 			env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 		}
 	}
@@ -261,7 +261,7 @@ func runGit(ctx context.Context, git string, env []string, dir string, src Sourc
 	cmd.Dir, cmd.Env = dir, env
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	if err == nil {
 		return out, nil
 	}

@@ -27,7 +27,7 @@ func osVersion() string {
 	run := func(name string, args ...string) string {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		out, _ := proc.CommandContext(ctx, name, args...).Output()
+		out, _ := proc.OutputOf(proc.CommandContext(ctx, name, args...))
 		return osVersionRE.FindString(string(out))
 	}
 	switch runtime.GOOS {

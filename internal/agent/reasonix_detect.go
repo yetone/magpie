@@ -74,7 +74,7 @@ func reasonixCLI(path string) bool {
 	if info.Path == "reasonix/cmd/reasonix" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		b, err := proc.CommandContext(ctx, path, "--version").Output()
+		b, err := proc.OutputOf(proc.CommandContext(ctx, path, "--version"))
 		if err != nil {
 			return false // retry a failed probe; only a confirmed version is cached
 		}

@@ -107,7 +107,7 @@ func installGrokBuild(ctx context.Context) error {
 	}
 	// as the installer checks it: one that won't run leaves what was there
 	vctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	err = proc.CommandContext(vctx, tmp, "--version").Run()
+	err = proc.RunOf(proc.CommandContext(vctx, tmp, "--version"))
 	cancel()
 	if err != nil {
 		return fmt.Errorf("the downloaded Grok Build %s doesn't run here: %w", version, err)

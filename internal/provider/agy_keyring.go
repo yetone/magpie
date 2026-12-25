@@ -314,7 +314,7 @@ func (k agyMacKeychain) Write(value string) error {
 	cmd.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -s '%s' -a '%s' -w '%s'\n", agyKeyService, k.user, enc))
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
-	if err := cmd.Run(); err != nil || strings.TrimSpace(errOut.String()) != "" {
+	if err := proc.RunOf(cmd); err != nil || strings.TrimSpace(errOut.String()) != "" {
 		return errors.New("the keychain didn't take agy's sign-in")
 	}
 	return nil
@@ -352,7 +352,7 @@ func (s agySecretTool) Read() (string, error) {
 	cmd := proc.CommandContext(ctx, s.path, "lookup", "service", agyKeyService, "username", s.user)
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	var exit *exec.ExitError
 	switch {
 	case err == nil && len(bytes.TrimSpace(out)) > 0:
@@ -371,7 +371,7 @@ func (s agySecretTool) Write(value string) error {
 	cmd := proc.CommandContext(ctx, s.path, "store", "--label=Password for '"+s.user+"' on '"+agyKeyService+"'",
 		"service", agyKeyService, "username", s.user)
 	cmd.Stdin = strings.NewReader(value)
-	if err := cmd.Run(); err != nil {
+	if err := proc.RunOf(cmd); err != nil {
 		return errors.New("the Secret Service didn't take agy's sign-in")
 	}
 	return nil

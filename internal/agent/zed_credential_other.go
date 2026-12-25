@@ -84,7 +84,7 @@ func zedAppPath(ctx context.Context) (string, error) {
 		}
 	}
 	// Spotlight finds bundles moved outside the usual Applications folders.
-	out, err := proc.CommandContext(ctx, "mdfind", "kMDItemCFBundleIdentifier == 'dev.zed.Zed' || kMDItemCFBundleIdentifier == 'dev.zed.Zed-Preview'").Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, "mdfind", "kMDItemCFBundleIdentifier == 'dev.zed.Zed' || kMDItemCFBundleIdentifier == 'dev.zed.Zed-Preview'"))
 	if err == nil {
 		for _, path := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			if info, err := os.Stat(path); err == nil && info.IsDir() && strings.HasSuffix(path, ".app") {

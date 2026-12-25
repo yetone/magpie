@@ -121,7 +121,7 @@ func gitLine(dir string) string {
 	defer cancel()
 	cmd := proc.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
 	cmd.Env = gitEnv()
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	if err != nil {
 		return ""
 	}

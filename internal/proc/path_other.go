@@ -450,7 +450,7 @@ func askShellRaw(sh, flags, probe string) string {
 	cmd := ProbeContext(ctx, sh, flags, probe)
 	cmd.Stdin = nil
 	cmd.Env = append(os.Environ(), "MAGPIE_SHELL_PROBE=1")
-	out, _ := cmd.Output()
+	out, _ := OutputOf(cmd)
 	return string(out)
 }
 

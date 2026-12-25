@@ -126,7 +126,7 @@ func listDevices(path string) []Device {
 	cmd := proc.CommandContext(ctx, path, "--devices")
 	cmd.Dir = filepath.Dir(path)
 	cmd.Env = os.Environ()
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	if err != nil {
 		return nil
 	}

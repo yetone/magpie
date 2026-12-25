@@ -26,7 +26,7 @@ func platform() Engine {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, path, "--list-langs").Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, path, "--list-langs"))
 	if err != nil {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (t tesseract) Read(img *image.RGBA) ([]Line, error) {
 	cmd.Stdin = &in
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {

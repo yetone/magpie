@@ -161,7 +161,7 @@ func probePreload(path string) (loads, known bool) {
 		}
 	}
 	cmd.Env = append(env, "BUN_OPTIONS=--preload "+script, "DISABLE_AUTOUPDATER=1", "NO_COLOR=1")
-	out, err := cmd.CombinedOutput()
+	out, err := proc.CombinedOutputOf(cmd)
 	if ctx.Err() != nil {
 		return false, false
 	}

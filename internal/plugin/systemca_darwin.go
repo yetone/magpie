@@ -22,7 +22,7 @@ func systemCABundle() string { return "" }
 var security = func(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return proc.CommandContext(ctx, "/usr/bin/security", args...).Output()
+	return proc.OutputOf(proc.CommandContext(ctx, "/usr/bin/security", args...))
 }
 
 // systemRoots are the certificates in the System and login keychains that

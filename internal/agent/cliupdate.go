@@ -1488,7 +1488,7 @@ var runCheck = func(ctx context.Context, bin string, env []string) (string, int,
 	cmd := proc.ProbeContext(ctx, bin, "--version")
 	cmd.Stdin = nil
 	cmd.Env = env
-	out, err := cmd.CombinedOutput()
+	out, err := proc.CombinedOutputOf(cmd)
 	code := -1
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

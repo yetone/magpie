@@ -137,7 +137,7 @@ func runOne(dir string, c check, timeout time.Duration) checkResult {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	began := time.Now()
-	err := cmd.Run()
+	err := proc.RunOf(cmd)
 	r.took = time.Since(began)
 	r.out = out.String()
 	var ee *exec.ExitError

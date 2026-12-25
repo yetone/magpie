@@ -222,7 +222,7 @@ func yarnClassic(yarn string) bool {
 	v := yarnVersions.get(yarn, "", time.Hour, 5*time.Minute, func() (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		out, err := proc.CommandContext(ctx, yarn, "--version").Output()
+		out, err := proc.OutputOf(proc.CommandContext(ctx, yarn, "--version"))
 		if err != nil {
 			return "", err
 		}

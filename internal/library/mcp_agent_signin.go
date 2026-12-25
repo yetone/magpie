@@ -212,7 +212,7 @@ var keychainSecret = func(ctx context.Context, service string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, keychainAsk)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-w").Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-w"))
 	if err != nil {
 		return nil, keychainMissing(err)
 	}
@@ -227,7 +227,7 @@ var keychainHas = func(ctx context.Context, service, account string) (bool, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, keychainAsk)
 	defer cancel()
-	err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account).Run()
+	err := proc.RunOf(proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account))
 	if err != nil {
 		return false, keychainMissing(err)
 	}

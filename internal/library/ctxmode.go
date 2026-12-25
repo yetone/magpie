@@ -215,7 +215,7 @@ var ctxNode = func() (path, version string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, path, "--version").Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, path, "--version"))
 	if err != nil {
 		return path, ""
 	}

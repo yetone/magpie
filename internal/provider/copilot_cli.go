@@ -253,7 +253,7 @@ func copilotSecretTool(path, account string) string {
 		ctx, cancel := context.WithTimeout(context.Background(), copilotSecretWait)
 		cmd := proc.CommandContext(ctx, path, "lookup", "service", "copilot-cli", attr, account)
 		cmd.WaitDelay = time.Second
-		out, _ := cmd.Output()
+		out, _ := proc.OutputOf(cmd)
 		cancel()
 		if tok := strings.TrimSpace(string(out)); tok != "" {
 			return tok

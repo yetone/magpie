@@ -340,7 +340,7 @@ func lsRemote(ctx context.Context, remote, ref string) (string, error) {
 	} else {
 		args = append(args, "refs/heads/"+ref, "refs/tags/"+ref, "refs/tags/"+ref+"^{}")
 	}
-	out, err := gitCommand(ctx, args...).Output()
+	out, err := proc.OutputOf(gitCommand(ctx, args...))
 	if err != nil {
 		return "", fmt.Errorf("git ls-remote %s: %w", remote, cutBy(ctx, err))
 	}

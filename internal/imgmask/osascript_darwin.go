@@ -105,7 +105,7 @@ func (jxa) Read(img *image.RGBA) ([]Line, error) {
 	cmd := proc.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", jxaScript, f.Name(), strconv.Itoa(img.Rect.Dx()), strconv.Itoa(img.Rect.Dy()))
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {

@@ -190,7 +190,7 @@ func miseWhich(w miseWrapper, name, wrapper string) string {
 		ctx, cancel := miseAsk()
 		cmd := ProbeContext(ctx, mise, args...)
 		cmd.Dir = home
-		out, err := cmd.Output()
+		out, err := OutputOf(cmd)
 		cancel()
 		if err != nil {
 			continue

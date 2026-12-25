@@ -1183,7 +1183,7 @@ func askClaudeStatus() (user, plan string, signedOut, ok bool) {
 	// names the account from ~/.claude.json instead (#177).
 	cmd := proc.ProbeContext(ctx, path, "auth", "status", "--json")
 	cmd.Env = withoutClaudeWiring(os.Environ())
-	out, _ := cmd.Output()
+	out, _ := proc.OutputOf(cmd)
 	var status struct {
 		LoggedIn         *bool  `json:"loggedIn"`
 		Email            string `json:"email"`

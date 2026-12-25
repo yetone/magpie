@@ -12,32 +12,39 @@ package proc
 #include <sys/types.h>
 
 // responsibility_spawnattrs_setdisclaim (libSystem, macOS 10.14 on) has
-// the child answer for itself to TCC; looked up, as it has no header. A
-// child that has to (must) isn't started without it. in, out and err are its
-// stdin, stdout and stderr, -1 for the null device.
-static int magpie_spawn_own(const char *path, char *const argv[], char *const envp[], const char *dir, int in, int out, int errs, int must, pid_t *pid) {
-	int (*disclaim)(posix_spawnattr_t *, int) = (int (*)(posix_spawnattr_t *, int))dlsym(RTLD_DEFAULT, "responsibility_spawnattrs_setdisclaim");
-	if (disclaim == NULL && must) return ENOTSUP;
+// the child answer for itself to TCC (own); looked up, as it has no header.
+// A child that has to (own is 2, forItselfOnly) isn't started without it.
+// in, out and err are its stdin, stdout and stderr, -1 for the null device.
+// With session it leads one of its own.
+static int magpie_spawn(const char *path, char *const argv[], char *const envp[], const char *dir, int in, int out, int errs, int own, int session, pid_t *pid) {
+	int (*disclaim)(posix_spawnattr_t *, int) = NULL;
+	if (own) disclaim = (int (*)(posix_spawnattr_t *, int))dlsym(RTLD_DEFAULT, "responsibility_spawnattrs_setdisclaim");
+	if (disclaim == NULL && own == 2) return ENOTSUP;
 	posix_spawnattr_t attr;
 	posix_spawn_file_actions_t fa;
 	int err = posix_spawnattr_init(&attr);
 	if (err != 0) return err;
 	err = posix_spawn_file_actions_init(&fa);
 	if (err != 0) { posix_spawnattr_destroy(&attr); return err; }
-	sigset_t none, all;
-	sigemptyset(&none);
-	sigfillset(&all);
-	posix_spawnattr_setsigmask(&attr, &none);
-	posix_spawnattr_setsigdefault(&attr, &all);
 	// only stdin, stdout and stderr are passed on, none of magpie's own
-	posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+	short flags = POSIX_SPAWN_CLOEXEC_DEFAULT;
+	if (session) flags |= POSIX_SPAWN_SETSID;
+	if (own) {
+		sigset_t none, all;
+		sigemptyset(&none);
+		sigfillset(&all);
+		posix_spawnattr_setsigmask(&attr, &none);
+		posix_spawnattr_setsigdefault(&attr, &all);
+		flags |= POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
+	}
+	posix_spawnattr_setflags(&attr, flags);
 	int given[3] = {in, out, errs};
 	for (int i = 0; i < 3; i++) {
 		if (given[i] < 0) posix_spawn_file_actions_addopen(&fa, i, "/dev/null", i ? O_WRONLY : O_RDONLY, 0);
 		else posix_spawn_file_actions_adddup2(&fa, given[i], i);
 	}
 	if (dir != NULL) posix_spawn_file_actions_addchdir_np(&fa, dir);
-	if (disclaim != NULL && (err = disclaim(&attr, 1)) != 0 && must) goto out;
+	if (disclaim != NULL && (err = disclaim(&attr, 1)) != 0 && own == 2) goto out;
 	err = posix_spawn(pid, path, &fa, &attr, argv, envp);
 out:
 	posix_spawn_file_actions_destroy(&fa);
@@ -86,18 +93,37 @@ func cStrings(ss []string) (**C.char, func()) {
 // stdin, stdout and stderr, nil for the null device. With must it isn't
 // started where it couldn't be made one.
 func spawnOwn(cmd *exec.Cmd, files [3]*os.File, must bool) (int, error) {
-	fds, only := [3]C.int{-1, -1, -1}, C.int(0)
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	if must {
+		return spawn(cmd, env, files, forItselfOnly, false)
+	}
+	return spawn(cmd, env, files, forItself, false)
+}
+
+// answering is whom a child answers as to TCC, which asks the user in the
+// name of the app responsible.
+type answering int
+
+const (
+	asMagpie      answering = iota // as os/exec's children do
+	forItself                      // where macOS lets it
+	forItselfOnly                  // or it isn't started
+)
+
+// spawn starts cmd's program with env and files (as spawnOwn's), in a
+// session of its own when session is true.
+func spawn(cmd *exec.Cmd, env []string, files [3]*os.File, own answering, session bool) (int, error) {
+	fds, lead := [3]C.int{-1, -1, -1}, C.int(0)
 	for i, f := range files {
 		if f != nil {
 			fds[i] = C.int(f.Fd())
 		}
 	}
-	if must {
-		only = 1
-	}
-	env := cmd.Env
-	if env == nil {
-		env = os.Environ()
+	if session {
+		lead = 1
 	}
 	path := C.CString(cmd.Path)
 	defer C.free(unsafe.Pointer(path))
@@ -111,7 +137,7 @@ func spawnOwn(cmd *exec.Cmd, files [3]*os.File, must bool) (int, error) {
 		defer C.free(unsafe.Pointer(dir))
 	}
 	var pid C.pid_t
-	if e := C.magpie_spawn_own(path, argv, envp, dir, fds[0], fds[1], fds[2], only, &pid); e != 0 {
+	if e := C.magpie_spawn(path, argv, envp, dir, fds[0], fds[1], fds[2], C.int(own), lead, &pid); e != 0 {
 		return 0, &os.PathError{Op: "posix_spawn", Path: cmd.Path, Err: syscall.Errno(e)}
 	}
 	return int(pid), nil

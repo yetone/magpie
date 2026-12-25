@@ -312,7 +312,7 @@ var versionRE = lazyre.New(`\d+(\.\d+)+`)
 var codexRun = func(name string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, _ := proc.CommandContext(ctx, name, args...).Output()
+	out, _ := proc.OutputOf(proc.CommandContext(ctx, name, args...))
 	return strings.TrimSpace(string(out))
 }
 

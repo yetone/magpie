@@ -435,7 +435,7 @@ func claudeSignedIn(cli claudeCLI, dir, proxy string) (savedLogin, error) {
 		return savedLogin{}, err
 	}
 	cmd.Env = cli.env(env)
-	b, _ := cmd.Output()
+	b, _ := proc.OutputOf(cmd)
 	var status struct {
 		Email            string `json:"email"`
 		OrgName          string `json:"orgName"`

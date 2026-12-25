@@ -471,7 +471,7 @@ func listFiles(dir string) ([]string, error) {
 	defer cancel()
 	cmd := proc.CommandContext(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	cmd.Env = gitEnv()
-	if out, err := cmd.Output(); err == nil {
+	if out, err := proc.OutputOf(cmd); err == nil {
 		var files []string
 		for _, f := range bytes.Split(out, []byte{0}) {
 			if len(f) > 0 {
@@ -655,7 +655,7 @@ func gitQuery(dir, args string) (string, error) {
 	defer cancel()
 	cmd := proc.CommandContext(ctx, "git", full...)
 	cmd.Env = gitEnv()
-	out, err := cmd.CombinedOutput()
+	out, err := proc.CombinedOutputOf(cmd)
 	s := strings.TrimRight(string(out), "\n")
 	if err != nil {
 		if s == "" {

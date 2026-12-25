@@ -99,7 +99,7 @@ func (securityKeychain) Find(service, account string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainAsk)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account, "-w").Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account, "-w"))
 	if err != nil {
 		return nil, keychainError(ctx, err)
 	}
@@ -116,7 +116,7 @@ func (securityKeychain) Stat(service, account string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainWait)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account).Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account))
 	if err != nil {
 		return "", keychainError(ctx, err)
 	}
@@ -151,7 +151,7 @@ func (securityKeychain) Remove(service, account string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainWait)
 	defer cancel()
-	if err := proc.CommandContext(ctx, "security", "delete-generic-password", "-s", service, "-a", account).Run(); err != nil && !keychainItemMissing(err) {
+	if err := proc.RunOf(proc.CommandContext(ctx, "security", "delete-generic-password", "-s", service, "-a", account)); err != nil && !keychainItemMissing(err) {
 		return errors.New("the keychain didn't remove the sign-in")
 	}
 	return nil

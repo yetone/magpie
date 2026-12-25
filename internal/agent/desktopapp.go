@@ -696,7 +696,7 @@ var spotlightAsk = func(ids []string) map[string][]string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, "mdfind", "-attr", "kMDItemCFBundleIdentifier", strings.Join(q, " || ")).Output()
+	out, err := proc.OutputOf(proc.CommandContext(ctx, "mdfind", "-attr", "kMDItemCFBundleIdentifier", strings.Join(q, " || ")))
 	if err != nil {
 		return nil
 	}

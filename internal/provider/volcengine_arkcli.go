@@ -129,7 +129,7 @@ func queryVolcArkCLI(ctx context.Context, path, proxy, profile, product string) 
 	cmd.Env = volcArkCLIEnv(netproxy.EnvWith(proxy, os.Environ()))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err := proc.RunOf(cmd)
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("arkcli usage plan timed out after %s: %w", volcArkCLITimeout, ctx.Err())
 	}

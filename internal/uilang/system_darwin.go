@@ -17,7 +17,7 @@ func System() string {
 
 // Systems are all of them, the most preferred first.
 func Systems() []string {
-	if out, err := proc.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
+	if out, err := proc.OutputOf(proc.Command("defaults", "read", "-g", "AppleLanguages")); err == nil {
 		if ls := appleLangs(string(out)); len(ls) > 0 {
 			return ls
 		}

@@ -168,7 +168,7 @@ func gitKeeps(dir, rel, name string) error {
 	defer cancel()
 	cmd := proc.CommandContext(ctx, git, "ls-files", "-z", "--", rel)
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
-	out, err := cmd.Output()
+	out, err := proc.OutputOf(cmd)
 	if err != nil {
 		return fmt.Errorf("couldn't tell whether the project's git keeps it (%v): magpie leaves it as it is", err)
 	}
