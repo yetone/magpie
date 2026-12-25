@@ -399,6 +399,17 @@
 .rt-steps .rt-there { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .rt-steps .rt-there[hidden] { display: none; }
 .rt-steps li.there > button.link { font-size: inherit; }
+/* a list of many members in a line: their number, which opens it under the
+   line (memFold) */
+.rt-steps li.folds { cursor: pointer; }
+.rt-memb { display: inline-flex; align-items: center; gap: 2px; padding: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rt-memb svg { flex: none; color: var(--muted); transition: transform .16s cubic-bezier(.23, 1, .32, 1); }
+.rt-memb[aria-expanded="true"] svg { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .rt-steps li.folds:hover > .rt-memb svg { color: var(--fg); } }
+@media (prefers-reduced-motion: reduce) { .rt-memb svg { transition: none; } }
+:root[data-motion="reduce"] .rt-memb svg { transition: none; }
+.rt-mems { margin-top: 3px; color: var(--muted); overflow-wrap: anywhere; cursor: auto; }
+.rt-mems[hidden] { display: none; }
 
 /* where a try's time went: one stacked bar, magpie's, the network's and
    the vendor's told apart by a swatch, each part named with its time */
