@@ -5688,6 +5688,14 @@ is: `local` or a shared magpie's caller, a refused Origin 403, POST only, a
 goes through `mcpImageSrc`, the vision server's reader: a URL or data URL as
 it is, a file path only for a `local` caller.
 
+Both say in `initialize`'s `instructions` what they are for. Codex 0.180
+defers an MCP server's tools and tells the model only the server's name and
+that text's first line, cut at 250 characters; the stdio server had none, so
+a model on a Free ChatGPT account, where Codex has no image tool of its own,
+saw a bare `mcp__magpie_image` and said it couldn't draw (xiaoxiaofeihh on X,
+imagemcp's `TestServerSaysWhatItIsFor`). The text leaves an agent's own image
+tool first, since a picture made here costs what the picked model charges.
+
 A drawing runs `images` in-process on a clone of the request
 (`inProcess`, the caller and key kept), so it is routed, counted and held to
 the key's models as `/v1/images/generations` and `/v1/images/edits` are. It

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
@@ -350,6 +351,27 @@ func TestBothToolsAreListed(t *testing.T) {
 // gateway makes videos with (gateway.Videomakers), so an agent given the
 // tool with Seedance or a custom provider set up doesn't tell its user it
 // needs a Grok subscription (#1399).
+// Codex 0.180 defers this server's tools and tells the model of them only
+// by the first line of its instructions, cut at 250 characters
+// (MAX_NAMESPACE_DESCRIPTION_CHARS in core/src/context/world_state/tools.rs):
+// with none a model saw a bare "mcp__magpie_image" and said it couldn't
+// draw (xiaoxiaofeihh on X, on a Free ChatGPT account, where Codex has no
+// image tool of its own). The whole line has to fit, and name both tools.
+func TestServerSaysWhatItIsFor(t *testing.T) {
+	c := start(t, &gw{}, "")
+	r := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "codex", "version": "0.180.0"}})
+	says, _ := r["instructions"].(string)
+	line, _, _ := strings.Cut(says, "\n")
+	if n := utf8.RuneCountInString(line); n == 0 || n > 250 {
+		t.Fatalf("the first line has %d characters, want 1 to 250: %q", n, line)
+	}
+	for _, want := range []string{tool, videoTool, "image", "when the user asks"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the first line doesn't say %q: %q", want, line)
+		}
+	}
+}
+
 func TestVideoToolSaysEveryVideoModel(t *testing.T) {
 	c := startVideo(t, &vgw{}, t.TempDir())
 	res := c.call("tools/list", map[string]any{})
