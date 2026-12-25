@@ -3740,7 +3740,9 @@ known by its key's name is `other`, a model by a file's path is the file's
 name, one asked for on an account goes without it, and a provider that goes
 by its address is `Custom provider` under an id of no meaning. A call
 another magpie passed on here isn't told. A log that can't be
-read whole for the days asked is 503, never a short day.
+read whole for the days asked is 503, never a short day. What the asking
+magpie keeps of it is in
+[gateway-sessions](gateway-sessions.md#the-usage-of-a-remote-magpies-computer).
 
 The Library's routes (`library/…`, new_niu_ma on X) take `Key.Library`
 instead of `Key.Admin`: `AdminLibrary` reads the path as the router will

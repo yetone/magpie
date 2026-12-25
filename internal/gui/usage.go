@@ -293,13 +293,14 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		q := r.URL.Query()
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
+		remotes := usageapi.ReadRemotes()
 		l, err := usageapi.LedgerPageOf(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit, labelPick(q.Get("label")))
 		if usageUnread(rw, err) {
 			return
 		}
 		labelRequests(&l)
 		titleRequests(&l)
-		writeJSON(rw, l)
+		writeJSON(rw, usageapi.LedgerHere{Ledger: l, Remotes: remotes})
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server
 	// and tool: the Library's MCP page counts each server's from it, and

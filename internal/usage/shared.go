@@ -11,6 +11,7 @@ package usage
 // their own beside the days (package labels, davsync's shareLabels).
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -191,23 +192,27 @@ func KeepShared(d SharedDay) error {
 		return err
 	}
 	f := sharedFile(d.Computer, d.Day)
-	if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
-		return err
-	}
-	if err := edit.WriteAtomic(f, b); err != nil {
-		return err
-	}
-	if d.Name != "" && d.Day >= latestDay(d.Computer) {
+	// the name before the day: a page is drawn again when a day changes
+	if d.Name != "" && d.Day >= latestDay(d.Computer) && os.MkdirAll(filepath.Dir(f), 0o700) == nil {
 		edit.WriteAtomic(nameFile(d.Computer), []byte(d.Name))
 	}
-	// Keep unchanged days cached even when sync replaces a single day.
+	if err := writeKept(f, b); err != nil {
+		return err
+	}
+	forgetPassed(f)
+	syncedOver(d)
+	return nil
+}
+
+// forgetPassed has the kept day at f read again by readPassed, the
+// unchanged ones staying cached.
+func forgetPassed(f string) {
 	next := make(passedFrom)
 	if prev := passedAs.Load(); prev != nil {
 		next = maps.Clone(*prev)
 		delete(next, f)
 	}
 	passedAs.Store(&next)
-	return os.Chmod(f, 0o600)
 }
 
 // nameFile keeps what another computer is called, as its latest day says.
@@ -224,11 +229,13 @@ func latestDay(computer string) string {
 	return last
 }
 
-// sharedNames are the other computers kept here, by id, and what each is called.
+// sharedNames are the other computers kept here, by id, and what each is
+// called: a synced one as its latest day says, one read through a Remote
+// magpie alone as that is called here.
 func sharedNames() map[string]string {
 	out := map[string]string{}
-	kept := SharedKept()
-	if len(kept) == 0 {
+	kept, remote := SharedKept(), keptIn(RemoteDir())
+	if len(kept)+len(remote) == 0 {
 		return out
 	}
 	self, _ := Computer()
@@ -243,18 +250,27 @@ func sharedNames() map[string]string {
 			out[c] = c
 		}
 	}
+	for _, k := range remote {
+		c, _, _ := strings.Cut(k, "/")
+		if c != self && out[c] == "" && validID(c) {
+			out[c] = cmp.Or(readAbout(c).Name, c)
+		}
+	}
 	return out
 }
 
-// SharedKept are the other computers' days kept here, as "<id>/<day>".
-func SharedKept() []string {
+// SharedKept are the other computers' days a sync brought here, as
+// "<id>/<day>".
+func SharedKept() []string { return keptIn(OthersDir()) }
+
+func keptIn(dir string) []string {
 	var out []string
-	cs, _ := os.ReadDir(OthersDir())
+	cs, _ := os.ReadDir(dir)
 	for _, c := range cs {
 		if !c.IsDir() {
 			continue
 		}
-		days, _ := os.ReadDir(filepath.Join(OthersDir(), c.Name()))
+		days, _ := os.ReadDir(filepath.Join(dir, c.Name()))
 		for _, d := range days {
 			if day, ok := strings.CutSuffix(d.Name(), ".json"); ok {
 				out = append(out, c.Name()+"/"+day)
@@ -295,9 +311,35 @@ type sharedSource struct {
 }
 
 // sharedSources are the days kept from day since on (all for zero), and
-// whether any is kept at all, of any day; this computer's id is never among them.
+// whether any is kept at all, of any day; this computer's id is never among
+// them. A day both synced and read through a Remote magpie is there once,
+// by the copy that counts (remote_kept.go).
 func sharedSources(since time.Time) (out []sharedSource, some bool) {
-	kept := SharedKept()
+	out, some = syncedSources(since)
+	remote, kept := sourcesIn(RemoteDir(), since)
+	if !kept {
+		return out, some
+	}
+	over := map[string]bool{}
+	for _, s := range remote {
+		over[s.computer+"/"+s.day] = true
+	}
+	out = append(slices.DeleteFunc(out, func(s sharedSource) bool { return over[s.computer+"/"+s.day] }), remote...)
+	slices.SortFunc(out, func(a, b sharedSource) int {
+		return cmp.Or(cmp.Compare(a.computer, b.computer), cmp.Compare(a.day, b.day))
+	})
+	return out, true
+}
+
+// syncedSources are sharedSources' days that a sync brought: what is known
+// of a call by its upstream key or repository, which no Remote magpie tells,
+// is read from them alone.
+func syncedSources(since time.Time) (out []sharedSource, some bool) {
+	return sourcesIn(OthersDir(), since)
+}
+
+func sourcesIn(dir string, since time.Time) (out []sharedSource, some bool) {
+	kept := keptIn(dir)
 	if len(kept) == 0 {
 		return nil, false
 	}
@@ -318,7 +360,7 @@ func sharedSources(since time.Time) (out []sharedSource, some bool) {
 		if day < from {
 			continue
 		}
-		p := sharedFile(c, day)
+		p := filepath.Join(dir, c, day+".json")
 		fi, err := os.Stat(p)
 		if err != nil {
 			continue

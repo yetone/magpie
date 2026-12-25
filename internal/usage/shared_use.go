@@ -75,7 +75,7 @@ func OthersRepoUse(from, to string, wait time.Duration) (use []RepoUse, stamp st
 	if from != "" {
 		since, _ = time.ParseInLocation(time.DateOnly, from, sessions.Local())
 	}
-	srcs, _ := sharedSources(since)
+	srcs, _ := syncedSources(since)
 	if len(srcs) == 0 {
 		return nil, "", true
 	}
@@ -183,7 +183,7 @@ func readRepoDays(srcs []sharedSource, by string) {
 		repoDays.of[s.path] = d
 		repoDays.Unlock()
 	}
-	all, _ := sharedSources(time.Time{})
+	all, _ := syncedSources(time.Time{})
 	on := make(map[string]bool, len(all))
 	for _, s := range all {
 		on[s.path] = true

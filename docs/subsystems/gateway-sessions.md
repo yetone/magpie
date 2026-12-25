@@ -1900,6 +1900,39 @@ sessions were converted to Pi and omp and resumed in Pi 1.7.0 and omp
 resumed in OpenCode, Grok Build, Codex and Pi, against a local fake
 model.
 
+## The usage of a Remote magpie's computer
+
+A Remote magpie whose key may see it there (`Key.Usage`,
+[gateway-routing](gateway-routing.md)) shows its computer's requests on this
+one (#6211). [`internal/usageapi/remote_read.go`](../../internal/usageapi/remote_read.go)
+reads `GET /v1/magpie/usage/days` behind `GET /api/usage/requests`, so only
+while the window shows the requests: `ReadRemotes` answers at once with how
+each stands (`ok`, `off`, `old`, `away`) and asks, one read a provider at a
+time, for the days `usage.RemoteNext` finds out of date, the newest first.
+`off` (its key may not) and `old` (a magpie without the route) keep and
+claim nothing, and `off` is said on the page with where to turn it on.
+`away` keeps what was read, with its time. The CLI and the TUI ask nothing
+and count what is kept.
+
+[`remote_kept.go`](../../internal/usage/remote_kept.go) keeps the days in
+`usage-remote/<computer id>/<day>.json` beside `usage-others`, and the
+readers of the other computers' days read both. A computer that also syncs
+its usage here has each day once: `usage-remote` holds a day only while its
+copy knows more of it (`fuller`: its last call is later, or the same with
+more calls), settled when either copy is written, and equal copies count by
+the synced one. A call this computer sent through the other is left out by
+the one that served it (`Record.Via`), as in a shared day, and a call both
+report is settled by its id (`SettleShared`). The days go when the key may
+no longer see them, the provider is removed, or its address answers as
+another computer; a provider switched off or a `providers.json` that can't
+be read drops nothing. They are for the window, the TUI and the CLI:
+a gateway key's usage answers cover this computer's own calls
+(`notRemotes`), and no sync or backup carries them.
+
+Verification: `remote_days_test.go`, `remote_kept_test.go`,
+`remote_read_test.go`, `usage_days_test.go`,
+`usage-remote-magpie.test.cjs`, `gateway-key-usage.test.cjs`.
+
 ## Usage over the gateway, and subagents
 
 `GET /v1/magpie/usage` and `GET /v1/magpie/usage/requests`

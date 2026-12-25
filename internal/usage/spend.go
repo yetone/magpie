@@ -127,7 +127,7 @@ func isFresh(at time.Time) bool { return time.Since(at) < spendFresh && !at.Afte
 // it is unknown spend, never a day with none. Calls an app reported or that
 // were turned away are no more this key's spend than they are in KeySpent.
 func KeySpentShared(keyID string, start time.Time) (float64, bool) {
-	srcs, _ := sharedSources(start)
+	srcs, _ := syncedSources(start)
 	// the days as they are now: a memo of the same days, unchanged, read
 	// less than spendFresh ago is the sum still (/api/providers and the
 	// Usage page's cards ask it on every poll)

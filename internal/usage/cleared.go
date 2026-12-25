@@ -3,7 +3,6 @@ package usage
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -314,34 +313,28 @@ func (s *spanTracker) flush(from *passedWindows) {
 }
 
 func readPassed() (passedWindows, map[string]time.Time) {
-	cs, err := os.ReadDir(OthersDir())
-	if err != nil || len(cs) == 0 {
+	srcs, some := sharedSources(time.Time{})
+	if !some {
 		return nil, nil
 	}
 	prev := passedAs.Load()
 	next := make(passedFrom)
-	self, _ := Computer()
 	var from passedWindows
 	var byID map[string]time.Time
-	for _, c := range cs {
-		id := c.Name()
-		if !c.IsDir() || !validID(id) || id == self {
-			continue
+	for len(srcs) > 0 { // by computer, each one's days in order
+		id := srcs[0].computer
+		n := slices.IndexFunc(srcs, func(s sharedSource) bool { return s.computer != id })
+		if n < 0 {
+			n = len(srcs)
 		}
-		ds, _ := os.ReadDir(filepath.Join(OthersDir(), id))
-		var days []string
-		for _, d := range ds {
-			if day, ok := strings.CutSuffix(d.Name(), ".json"); ok {
-				days = append(days, day)
-			}
-		}
-		slices.Sort(days)
+		days := srcs[:n]
+		srcs = srcs[n:]
 		// The name sidecar labels the computer today. The day files
 		// themselves record which name and OS host name it used in the past.
 		var names, hosts spanTracker
 		var firstCall time.Time
 		for _, day := range days {
-			d, ok := next.day(sharedFile(id, day), prev)
+			d, ok := next.day(day.path, prev)
 			if !ok {
 				continue
 			}

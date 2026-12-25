@@ -194,6 +194,7 @@ magpie provider refresh office   <span class="c"># 一覧を再取得</span></pr
     <h2 id="quotas"><a class="anchor" href="#quotas">クォータと使用量</a></h2>
     <p>使用量ページ、メニューバー、<code>magpie quota</code> には、共有する magpie のサブスクリプションカードがその名前付きで（<code>Codex · office</code>、id <code>office/codex</code>）、向こうが最後に読んだ内容で表示されます。ベンダーに問い合わせるのはサインインを持つコンピューターだけです。このコンピューターでカードを更新すると、向こうがもう一度読みます（最大で 30 秒に 1 回）。Codex のリセットや WorkBuddy のチェックインは、向こうのコンピューターのアプリ、TUI、CLI で行います。向こうが予算・モデル・アカウントで制限したキーにはカードは一切渡されず、ここにはそのキー自身のカードと上限だけが表示されます。</p>
     <p>共有する magpie は、このコンピューターのリクエストを、送ってきたゲートウェイキーの名前と応答したアカウントで記録します。</p>
+    <p>そのコンピュータのすべてのリクエスト（自身のエージェントとほかのキーの分も）を見るには、向こうで、このコンピュータが使うキーに対してオンにします：<span class="ui">ゲートウェイ</span> → <span class="ui">ゲートウェイキー</span> → キーのメニュー → <span class="ui">詳細設定</span> → <span class="ui">このコンピュータの使用量</span>、または <code>magpie gateway-key usage &lt;id&gt; on</code>。オンにするまではオフのままです。するとこちらの <span class="ui">使用量</span> → <span class="ui">リクエスト</span> のコンピュータの絞り込みに加わり、合計にも入ります。わかるのは各リクエストの時刻、エージェント、プロバイダー、モデル、トークン、費用で、会話内容、フォルダー、アカウント名は含みません。このコンピュータがそこを通して送ったリクエストは 1 回だけ数えます。ほかの magpie を経由してそこに届いたリクエストは表示しません。向こうの電源が切れている間は、最後に読んだ数字がその時刻付きで残ります。</p>
 
     <h2 id="keys"><a class="anchor" href="#keys">短期キー</a></h2>
     <p>サンドボックスでエージェントを起動するプログラムは、エージェントごとに自動で失効するゲートウェイキーを渡せます。有効期間は 1 分から 30 日で、一部のモデル、一部のアカウント、有効期間全体のトークン数やコスト、または読み取り専用に制限できます。キー本体は応答に一度だけ含まれます。</p>
@@ -297,6 +298,7 @@ magpie gateway-key memory &lt;id&gt; on</pre>
       <li>同じ読み取りはストリームにもできます。<code>cursor</code> に <code>Accept: text/event-stream</code>（または <code>stream=1</code>）を付けると、行が台帳に書かれるたびに <code>event: rows</code> が届きます。magpie 自身が断ったリクエストも同じです。<code>id</code> は <code>next_cursor</code> なので、<code>Last-Event-ID</code> を付けて再接続すれば続きから読めます。何もないときは 15 秒ごとに <code>event: heartbeat</code> が届きます。</li>
       <li>ゲートウェイを通ったリクエストの行には、<code>usage_unknown</code>（ベンダーは応答したが使用量を伝えなかった：0 トークンは不明であって無料ではない）、<code>asked_effort</code>（リクエストが求めた推論の強さ）、<code>upstream_status</code>（ベンダー自身のステータス）、<code>request_type</code>（<code>stream</code> か <code>sync</code>）が付くことがあります。伝えることがなければ省かれ、古い行にはありません。</li>
       <li><code>POST /v1/magpie/usage/requests</code>：アプリが magpie を通さずに送ったリクエストを報告し、使用量ページに数えさせます。<code>providerAccount</code> と <code>providerKeyName</code> はそのリクエストのアカウントとベンダーキーの名前で、アカウントの絞り込みに使われます。ラベルにすぎず、どのアカウントの枠や予算も使いません。</li>
+      <li><code>/v1/magpie/usage/days?from=2026-12-01&amp;to=2026-12-20</code>：このコンピュータで行われたすべてのリクエストを 1 日単位で返します。さかのぼれるのは最大 90 日で、別のコンピュータの magpie が読むためのものです。<span class="ui">このコンピュータの使用量</span> をオンにしたキーだけが、このコンピュータからでも読めます。Web ページからは読めません。</li>
       <li><code>/v1/magpie/quotas</code>：各サブスクリプションのウィンドウ（<code>?kept=1</code> でベンダーに問い合わせない）。<code>/v1/magpie/quotas/history?days=</code>：残量の履歴、最大 45 日。</li>
       <li><code>/v1/magpie/limit</code>：キー自身の上限、有効期限、発行元キーの上限。制限されたキーには、何で制限されているか（<code>heldTo</code>）、使えるモデル（<code>models</code>）、クォータが返るか（<code>quotas</code>、<code>quotaProviders</code>）も。</li>
       <li><code>/v1/magpie/concurrency</code>：アカウントごとの実行中のリクエスト。</li>

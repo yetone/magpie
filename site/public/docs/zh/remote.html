@@ -194,6 +194,7 @@ magpie provider refresh office   <span class="c"># 重新获取列表</span></pr
     <h2 id="quotas"><a class="anchor" href="#quotas">额度与用量</a></h2>
     <p>用量页、菜单栏和 <code>magpie quota</code> 会显示共享 magpie 的订阅卡片，带上它的名字（<code>Codex · office</code>，id <code>office/codex</code>），内容是那边最近一次读取的结果：只有保存登录的电脑去问厂商。在本机刷新卡片会让那边再读一次，最多每 30 秒一次。Codex 重置或 WorkBuddy 签到要在那台电脑上，用它自己的应用、TUI 或 CLI 来做。那边限了额度、模型或账号的密钥看不到它的任何卡片：本机只显示这把密钥自己的卡片和它的限额。</p>
     <p>共享的 magpie 把本机的请求记在本机所用网关密钥的名字下，并记下应答的账号。</p>
+    <p>想看那台电脑上的全部请求（它自己的 Agent 和其他密钥的都算），在那台电脑上给本机所用的密钥打开：<span class="ui">网关</span> → <span class="ui">网关密钥</span> → 这把密钥的菜单 → <span class="ui">高级</span> → <span class="ui">本机用量</span>，或运行 <code>magpie gateway-key usage &lt;id&gt; on</code>。不打开就一直是关的。打开后，本机的 <span class="ui">用量</span> → <span class="ui">请求</span> 会在电脑筛选里列出它，总量也把它算进去：每个请求的时间、Agent、供应商、模型、token 和费用，不含对话内容、文件夹和账号名。本机经它发出的请求只算一次。经别的 magpie 转到那台电脑的请求不会列出来。那台电脑关机时，保留上次读到的数字，并标明是什么时候的。</p>
 
     <h2 id="keys"><a class="anchor" href="#keys">短期密钥</a></h2>
     <p>在沙箱里启动 agent 的程序，可以给每个 agent 发一把自己的网关密钥，到期自动失效。密钥有效期 1 分钟到 30 天，可以限定部分模型、部分账号、整个有效期内的 token 数或花费，或只读。密钥本身只在返回里出现一次。</p>
@@ -297,6 +298,7 @@ magpie gateway-key memory &lt;id&gt; on</pre>
       <li>同样的读取也可以是一条流：带 <code>cursor</code> 并加上 <code>Accept: text/event-stream</code>（或 <code>stream=1</code>），每有一行写进账本就推送一个 <code>event: rows</code>，magpie 自己拒绝的请求也一样；它的 <code>id</code> 就是 <code>next_cursor</code>，断线后带 <code>Last-Event-ID</code> 重连即可接着读。没有新数据时每 15 秒发一次 <code>event: heartbeat</code>。</li>
       <li>经过网关的请求，行里还可能有 <code>usage_unknown</code>（厂商回复成功但没给用量：这里的 0 token 是未知，不是免费）、<code>asked_effort</code>（请求要的推理强度）、<code>upstream_status</code>（厂商自己的状态码）和 <code>request_type</code>（<code>stream</code> 或 <code>sync</code>）。没有可说的就不出现，旧记录里都没有。</li>
       <li><code>POST /v1/magpie/usage/requests</code>：上报应用绕过 magpie 自己发出的请求，让用量页把它们算进去。<code>providerAccount</code> 和 <code>providerKeyName</code> 写明请求用的账号和厂商 key 的名字，供账号筛选使用；它们只是标签，不占用任何账号的额度窗口或预算。</li>
+      <li><code>/v1/magpie/usage/days?from=2026-12-01&amp;to=2026-12-20</code>：这台电脑上的每个请求，按整天给出，最多往前 90 天，供另一台电脑上的 magpie 读取。只有打开了 <span class="ui">本机用量</span> 的密钥能读，在本机上请求也一样；网页一律不能读。</li>
       <li><code>/v1/magpie/quotas</code>：每个订阅的额度窗口（<code>?kept=1</code> 不去问厂商）；<code>/v1/magpie/quotas/history?days=</code>：剩余额度的历史，最多 45 天。</li>
       <li><code>/v1/magpie/limit</code>：这把密钥自己的限额、过期时间，以及签发它的密钥的限额；受限的密钥还会告诉它受什么限制（<code>heldTo</code>）、可用的模型（<code>models</code>），以及能否看到额度（<code>quotas</code>、<code>quotaProviders</code>）。</li>
       <li><code>/v1/magpie/concurrency</code>：每个账号正在进行的请求。</li>

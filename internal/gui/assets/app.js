@@ -17362,7 +17362,7 @@ function renderPanelUse() {
   // the computers whose usage sync shares (#542): none, and it isn't there
   const comp = el("button", "sess-pick");
   comp.type = "button";
-  const copts = computerOpts(l?.computers);
+  const copts = computerOpts(l?.computers, l?.remotes);
   if (panelUseComputer && l && !copts.some((o) => o.v === panelUseComputer)) panelUseComputer = "";
   sessPick(comp, "All computers", panelUseComputer, copts, "Computer", (id) => { panelUseComputer = id; renderPanelUse(); loadPanelUse().catch(() => {}); });
   const open = el("button", "text", t("Open Usage"));
@@ -18788,14 +18788,16 @@ function quotaWindows(sub) {
 
 // computerOpts are the Computer filter's choices: this computer, the others
 // together, and each other one, as sync shares their usage (#542); none
-// while no other computer's is here.
-function computerOpts(cs) {
+// while no other computer's is here. rs: how the Remote magpies' part stands
+// (#6211); one not reached says when what is here of it was told.
+function computerOpts(cs, rs) {
   if (!cs?.length) return [];
   const others = cs.filter((c) => c.id !== "this");
   return [{ v: "this", name: t("This computer"), note: "" },
     ...(others.length > 1 ? [{ v: "others", name: t("Other computers"), note: "" }] : []),
-    ...others.map((c) => ({ v: c.id, name: c.name || c.id, note: "" }))];
+    ...others.map((c) => ({ v: c.id, name: c.name || c.id, note: asOf(rs?.find((r) => r.computer === c.id)?.at) }))];
 }
+const asOf = (at) => at ? t("As of {when}", { when: stamp(at) }) : "";
 // one formatter a language: toLocaleString makes one a call (~1 s of 40)
 let ledFmt, ledFmtLang;
 const ledNum = (n) => { const l = intlLang(); return typeof (n ||= 0) != "number" ? n.toLocaleString(l)

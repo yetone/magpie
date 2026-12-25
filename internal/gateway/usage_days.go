@@ -9,10 +9,12 @@ package gateway
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/internal/usageapi"
 )
 
@@ -82,6 +84,25 @@ func usageKey(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// notRemotes holds a gateway key's usage answers to this computer's own
+// calls: those a Remote magpie told its owner are another computer's.
+func notRemotes(who access.Identity, f *usage.Filter) (cut bool) {
+	if who.KeyID == "" || who.Admin != "" {
+		return false
+	}
+	remote := usage.RemoteOnly()
+	if len(remote) == 0 {
+		return false
+	}
+	switch {
+	case f.Computer == "":
+		f.Computer = usage.ThisComputer
+	case f.Computer == usage.OtherComputers || slices.Contains(remote, f.Computer):
+		f.Computer = "none"
+	}
+	return true
 }
 
 // fromPage: the request carries what a browser puts on a page's requests,

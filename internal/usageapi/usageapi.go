@@ -541,7 +541,7 @@ type namer struct {
 
 func newNamer() namer {
 	all := provider.All()
-	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns(), models: newModelNames(), extra: usage.ExtraLookup()}
+	n := namer{agents: clients(), which: remoteFaces(providerFaces(all)), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns(), models: newModelNames(), extra: usage.ExtraLookup()}
 	for _, pr := range all {
 		if pr.Account != nil {
 			n.access[pr.ID] = "subscription"
@@ -759,6 +759,18 @@ func OwnPage(l Ledger, key string) Ledger {
 			by["callerKey"] = slices.DeleteFunc(by["callerKey"], func(s Share) bool { return s.ID != key })
 		}
 	}
+	l = PickedMenus(l)
+	accounts := map[string]bool{}
+	for _, r := range l.Rows {
+		accounts[r.Account()] = true
+	}
+	l.Accounts = slices.DeleteFunc(l.Accounts, func(a Account) bool { return !accounts[a.ID] })
+	return l
+}
+
+// PickedMenus is l with its agents and providers cut to those of the calls
+// it is filtered to: the lists are drawn from every call in the period.
+func PickedMenus(l Ledger) Ledger {
 	had := func(d string) map[string]bool {
 		m := map[string]bool{}
 		for _, s := range l.By[d] {
@@ -769,10 +781,5 @@ func OwnPage(l Ledger, key string) Ledger {
 	agents, providers := had("agent"), had("provider")
 	l.Agents = slices.DeleteFunc(l.Agents, func(a Named) bool { return !agents[a.ID] })
 	l.Providers = slices.DeleteFunc(l.Providers, func(a Named) bool { return !providers[a.ID] })
-	accounts := map[string]bool{}
-	for _, r := range l.Rows {
-		accounts[r.Account()] = true
-	}
-	l.Accounts = slices.DeleteFunc(l.Accounts, func(a Account) bool { return !accounts[a.ID] })
 	return l
 }

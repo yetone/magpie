@@ -946,7 +946,8 @@ history (`provider.QuotaHistoryData`), and the gzipped labels on sessions
 missing from it unsaid). `Collect` never adds it, so a sync, a
 join and an automatic backup carry no usage: sync shares usage by day files
 (`usage.go`), and an automatic backup would hold the whole log every day.
-Routing history (debug data), `usage-others` (the other computers' days) and
+Routing history (debug data), `usage-others` (the other computers' days),
+`usage-remote` (the days read through a Remote magpie) and
 `repo-folders.json` (which repository each folder here belongs to) are never
 in a backup file.
 

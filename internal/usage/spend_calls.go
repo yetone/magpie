@@ -89,7 +89,7 @@ func keySpendsLocal(keyID string, start time.Time) ([]provider.Spend, error) {
 // keySpendsShared is KeySpends' calls synced from the other computers,
 // read again when a day synced since, or once spendFresh old.
 func keySpendsShared(keyID string, start time.Time) ([]provider.Spend, bool) {
-	srcs, _ := sharedSources(start)
+	srcs, _ := syncedSources(start)
 	var seen strings.Builder
 	for _, s := range srcs {
 		fmt.Fprintf(&seen, "%s|%d|%d\n", s.path, s.size, s.mod.UnixNano())

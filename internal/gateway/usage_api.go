@@ -72,6 +72,7 @@ func (s *Server) usageSummary(w http.ResponseWriter, r *http.Request) {
 	if refuseParam(w, bad) {
 		return
 	}
+	notRemotes(access.Caller(r.Context()), &f)
 	out := usageapi.StateWhere(period, f)
 	if !local(r) {
 		out.Path = "" // where the log is on this machine
@@ -92,6 +93,7 @@ func (s *Server) usageRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	offset, limit, f := asked.Offset, asked.Limit, asked.Filter
 	who := access.Caller(r.Context())
+	cut := notRemotes(who, &f)
 	if wantsUsageStream(r) {
 		s.usageStream(w, r, q.Get("cursor"), f, limit, who)
 		return
@@ -110,6 +112,10 @@ func (s *Server) usageRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	if held {
 		page = usageapi.OwnPage(page, who.KeyID)
+	}
+	if cut {
+		page = usageapi.PickedMenus(page)
+		page.Computers = nil
 	}
 	if !local(r) {
 		page.Unread = unreadAfar(page.Unread)

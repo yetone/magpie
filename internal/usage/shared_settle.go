@@ -27,8 +27,10 @@ package usage
 // one computer.
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"sync"
@@ -135,7 +137,7 @@ func readSettled() {
 
 // larger is whether copy a (in file pa) counts before b (in pb): the
 // later snapshot, then the smaller computer id (pa and pb are
-// usage-others/<id>/<day>.json).
+// usage-others/<id>/<day>.json, or usage-remote's).
 func larger(a keptCopy, pa string, b keptCopy, pb string) bool {
 	if a.cost != b.cost {
 		return a.cost > b.cost
@@ -143,7 +145,7 @@ func larger(a keptCopy, pa string, b keptCopy, pb string) bool {
 	if a.tokens != b.tokens {
 		return a.tokens > b.tokens
 	}
-	return pa < pb
+	return cmp.Or(cmp.Compare(filepath.Base(filepath.Dir(pa)), filepath.Base(filepath.Dir(pb))), cmp.Compare(pa, pb)) < 0
 }
 
 // SettleShared counts each reported call of the other computers' kept

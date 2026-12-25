@@ -265,6 +265,55 @@ func TestUsageDaysNameNobody(t *testing.T) {
 	nobody("the answer", d.Body.Bytes(), "zoe", "example.org", "127.0.0.1", "127-0-0-1", "/srv", keys[1].ID, secrets[1])
 }
 
+// A gateway key's usage answers cover this computer's own calls: what a
+// Remote magpie told its owner is that computer's.
+func TestToldDaysAreNotToldOn(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	_, secrets := newCaller(t, "Friend")
+	now := time.Now()
+	usage.Append(usage.Record{Time: now, Agent: "claude", Provider: "plan", Model: "made-here", Input: 30, Status: 200})
+	h := lanGuard(New().Handler())
+	paths := []string{"/v1/magpie/usage", "/v1/magpie/usage/requests", "/v1/magpie/usage/requests?computer=others", "/v1/magpie/usage/requests?computer=bbbb0000bbbb0000"}
+	read := func(path, secret string) (string, map[string]any) {
+		t.Helper()
+		w := adminCall(h, "GET", path, "192.0.2.7:50000", "", secret, nil)
+		var m map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &m) != nil {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		return w.Body.String(), m
+	}
+	total := map[string]any{}
+	for _, p := range paths {
+		_, m := read(p, secrets[0])
+		total[p] = m["total"]
+	}
+	_, feed := read("/v1/magpie/usage/requests?cursor=start", secrets[0])
+	day := now.Format(time.DateOnly)
+	a := usage.RemoteAnswer{Computer: "bbbb0000bbbb0000", Name: "Studio", From: day, To: day, Days: []usage.RemoteDay{{Day: day, Calls: []usage.RemoteCall{{Time: now, Agent: "claude", Provider: "there", Model: "made-there", Input: 7, Status: 200}}}}}
+	if _, err := usage.KeepRemote("studio", "", day, a, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := usage.QueryPage(usage.All, usage.Filter{}, 0, 10).Total; n != 2 {
+		t.Fatalf("the owner sees %d calls, want 2", n)
+	}
+	for _, p := range append(paths, "/v1/magpie/usage/requests?cursor=start") {
+		body, m := read(p, secrets[0])
+		for _, no := range []string{"made-there", "bbbb0000bbbb0000", "Studio", `"there"`} {
+			if strings.Contains(body, no) {
+				t.Errorf("%s tells a key %q: %s", p, no, body)
+			}
+		}
+		if want, was := total[p]; was && m["total"] != want {
+			t.Errorf("%s: %v calls, was %v", p, m["total"], want)
+		}
+		if rows, _ := m["rows"].([]any); strings.HasSuffix(p, "start") && len(rows) != len(feed["rows"].([]any)) {
+			t.Errorf("the feed has %d rows, had %v", len(rows), feed["rows"])
+		}
+	}
+}
+
 // A log whose calls of the days asked for can't be read here is said to be
 // that: a day answered without its calls would be kept there as one with
 // none. A part broken before those days holds nothing back.

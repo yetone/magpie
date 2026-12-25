@@ -4017,8 +4017,12 @@ A key can let the magpie on another computer show this one's usage (#6211):
 `magpie gateway-key usage <id> on` (`off` again, or no argument to see
 which). It is off until its owner turns it on, and a sync or a restore never
 does. A read-only or short-lived key, the sharing key and the Magpie Browser
-extension's can't have it. The computer that
-has this magpie as a **Remote magpie** with that key can then read it.
+extension's can't have it. The computer that has this magpie as a **Remote magpie** with that key then
+lists it in **Usage** › **Requests** among the computers, with its requests
+in the totals, and reads them only while that page is open; when this
+computer is off, the last ones read stay, with the time they are from. A
+request the other computer sent through this one is in both logs and counts
+once, as the other computer's.
 
 What it reads is `GET /v1/magpie/usage/days?from=&to=` (`YYYY-MM-DD`; the
 last 31 days with neither, 90 days back at most): this computer's id and

@@ -10865,6 +10865,8 @@ The Usage page, the menu bar and `magpie quota` show the shared magpie’s subsc
 
 The shared magpie counts this computer’s requests under the name of the gateway key it sends, with the account that answered.
 
+To see everything that computer did, from its own agents and from every other key, turn it on there for the key this computer uses: Gateway → Gateway keys → the key’s menu → Advanced → This computer’s usage, or `magpie gateway-key usage <id> on`. It is off until you turn it on. Here, Usage → Requests then lists that computer among the computers and adds its requests to the totals: the time, agent, provider, model, tokens and cost of each, never the conversation, a folder, or an account’s name. A request this computer sent through it counts once. Requests that reached it through another magpie aren’t shown. When that computer is off, the last figures stay, with the time they are from.
+
 ## Short-lived keys
 
 A program that starts agents in sandboxes can give each one a gateway key of its own that stops working by itself. The key lives 1 minute to 30 days, and may be held to some models, some accounts, a number of tokens or a cost over its whole life, or to read-only use. Its secret is told once, in the answer.
@@ -10975,6 +10977,7 @@ What the Usage page shows is also served as JSON, to this computer and, while ma
 - The same read as a stream: `Accept: text/event-stream` (or `stream=1`) with a `cursor` sends each read as `event: rows` once a row is written, a request magpie turned away itself included, with `next_cursor` as its `id`, so a client that reconnects with `Last-Event-ID` goes on from there. An idle stream gets `event: heartbeat` every 15 seconds.
 - A served call’s row may also say `usage_unknown` (the vendor answered and said no usage: its 0 tokens are unknown, not free), `asked_effort` (the effort the request asked for), `upstream_status` (the vendor’s own status) and `request_type` (`stream` or `sync`). Each is left out when it has nothing to say, and older rows have none.
 - `POST /v1/magpie/usage/requests`: calls an app made outside magpie, so the Usage page counts them. `providerAccount` and `providerKeyName` name the account and vendor key a call went out on, for the Account filter; they are labels and spend from no account’s windows or budget.
+- `/v1/magpie/usage/days?from=2026-12-01&to=2026-12-20`: every request made on this computer, by whole days, 90 days back at most, for a magpie on another computer. Only a key with This computer’s usage on is told it, from this computer too, and a web page never is.
 - `/v1/magpie/quotas`: each subscription’s windows (`?kept=1` without asking the vendors); `/v1/magpie/quotas/history?days=`: what was left over time, 45 days at most.
 - `/v1/magpie/limit`: the key’s own limits, its expiry, and its issuer’s limits; for a held key, what holds it (`heldTo`), its `models`, and whether it is told quotas (`quotas`, `quotaProviders`).
 - `/v1/magpie/concurrency`: requests in flight, per account.
