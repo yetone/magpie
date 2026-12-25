@@ -48,7 +48,7 @@ func TestBiliSummaryGatewayBudget(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p := biliSummaryContextSandbox(t)
 			write(t, p, c.file)
-			if _, err := setBiliSettings(p, c.change()); err != nil {
+			if _, _, err := setBiliSettings(p, c.change()); err != nil {
 				t.Fatal(err)
 			}
 			r := biliJSON(t, p)

@@ -37,7 +37,8 @@ const MODELS = [
 const settings = (st) => st.bad
   ? { path: `${HOME}/.config/billion-context/billion-context.json`, bad: "billion-context.json isn't JSON billion-context can read", targets: [], recipes: [], models: MODELS }
   : { path: `${HOME}/.config/billion-context/billion-context.json`, growth: st.growth, nudge: st.nudge, summary: st.summary, targets: st.targets,
-    recipes: ["claude/claude-haiku"], philosophy: st.philosophy, risk: !!st.philosophy, markers: st.markers, reloaded: st.reloaded, running: 1, models: MODELS };
+    recipes: ["claude/claude-haiku"], philosophy: st.philosophy, risk: !!st.philosophy, markers: st.markers, reloaded: st.reloaded, running: 1, models: MODELS,
+    staleTargets: st.targets.filter((x) => st.gone?.includes(x)), droppedTargets: st.dropped };
 
 function server(lang, st) {
   return async (route) => {
@@ -57,6 +58,8 @@ function server(lang, st) {
       if ("model" in c) st.targets = ["magpie/" + c.model, ...st.targets.filter((x) => x !== "magpie/" + c.model)];
       if ("target" in c) st.targets = [c.target, ...st.targets.filter((x) => x !== c.target)];
       if ("summary" in c) st.summary = c.summary;
+      st.dropped = c.summary ? st.targets.filter((x) => st.gone?.includes(x)) : [];
+      st.targets = st.targets.filter((x) => !st.dropped.includes(x));
       if ("philosophy" in c) st.philosophy = c.philosophy;
       if ("markers" in c) st.markers = c.markers;
       st.reloaded = 1;
@@ -194,6 +197,57 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (r) assert(r.x + r.width <= card.x + card.width + 1, "a control of the settings is cut off");
         }
         await ctx.close();
+      });
+    }
+
+    // summary models that can't be used any more (#11221): named under the
+    // row, magpie's by the model's name. Off, switching on takes them out;
+    // on, Remove does, and not while they are all there is
+    for (const lang of LANGS) for (const width of [1100, 420]) {
+      await t.test(`${lang} ${width} models gone`, async () => {
+        const gone = ["magpie/glm-4.9-flash", "magpie/lost/model-1", "old/one"];
+        const st = { growth: 0, nudge: false, summary: false, targets: [gone[0], "claude/claude-haiku", ...gone.slice(1)], gone, philosophy: "", markers: true, posts: [], reloaded: 0 };
+        // each in a window of its own: the page keeps where it was
+        const show = async (targets, fn) => {
+          st.targets = targets;
+          const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          page.on("pageerror", (e) => errors.push(e.message));
+          await open(page, lang, st);
+          const set = page.locator("#view-library .lib-bili-set");
+          await fn(page, set, set.locator(".lib-bili-stale"));
+          await ctx.close();
+        };
+        await show(st.targets, async (page, set, note) => {
+          const names = "GLM-4.9 Flash, lost/model-1, old/one";
+          assert((await note.textContent()).endsWith(names), await note.textContent());
+          if (lang !== "en") assert(!(await note.textContent()).startsWith("These summary"));
+          assert.equal(await note.locator("button").count(), 0, "Remove while the summary is off");
+          assert.equal(await note.evaluate((n) => n.classList.contains("lib-rtk-err")), false, "an error while the summary is off");
+          const sum = set.locator(".lib-row").first().locator(".lib-switch");
+          await sum.click();
+          await note.waitFor({ state: "detached" });
+          assert.deepEqual(st.posts, [{ summary: true }]);
+          assert.deepEqual(st.targets, ["claude/claude-haiku"]);
+          await page.waitForFunction((n) => document.body.textContent.includes(n), names);
+        });
+        // gone while it is on
+        await show(["claude/claude-haiku", gone[1]], async (page, set, note) => {
+          await note.waitFor();
+          const box = await note.boundingBox(), card = await set.boundingBox();
+          assert(box.x >= card.x && box.x + box.width <= card.x + card.width + 1, "the note is cut off");
+          const drop = note.locator("button");
+          assert.equal(await drop.count(), 1);
+          await drop.click();
+          await note.waitFor({ state: "detached" });
+          assert.deepEqual(st.posts.at(-1), { summary: true });
+        });
+        await show([gone[1]], async (page, set, note) => {
+          await note.waitFor();
+          assert.equal(await note.locator("button").count(), 0, "Remove with nothing else to use");
+        });
       });
     }
 

@@ -3178,6 +3178,19 @@ magpie.plugin("library", (ctx) => {
     sum.disabled = biliSetBusy || !target;
     if (!target) sum.title = t("Choose a model first");
     row(t("Summarize with a fast model"), pick, sum);
+    // targets no summary can come from any more (#11221). Switching this on
+    // takes them out; while it is on, Remove does
+    const stale = s.staleTargets || [];
+    if (stale.length) {
+      const gone = el("p", "lib-rtk-note lib-bili-stale" + (s.summary ? " lib-rtk-err" : ""),
+        t("These summary models can't be used any more: {models}", { models: biliNames(stale) }));
+      if (s.summary && stale.length < s.targets.length) {
+        const drop = button(t("Remove"), "link", () => biliChange({ summary: true }));
+        drop.disabled = biliSetBusy;
+        gone.append(" ", drop);
+      }
+      list.append(gone);
+    }
     const nudge = toggle(s.nudge, t("Fold only when nudged"), (v) => biliChange({ nudge: v }));
     nudge.disabled = biliSetBusy;
     row(t("Fold only when nudged"), nudge);
@@ -3230,13 +3243,19 @@ magpie.plugin("library", (ctx) => {
     autosize(ta, 72);
   }
   let biliMoreOpen = false, biliPhil = null;
+  // targets as the picker names them: magpie's own by the model
+  const biliNames = (targets) => targets.map((x) => {
+    const id = x.replace(/^magpie\//, "");
+    return (id !== x && biliSet?.models?.find((m) => m.id === id)?.name) || id;
+  }).join(", ");
   async function biliChange(c) {
     biliSetBusy = true;
     render();
     try {
       biliSet = await api("library/bili/settings", c);
       if ("philosophy" in c) biliPhil = null;
-      status(biliSet.reloaded
+      if (biliSet.droppedTargets?.length) status(t("Removed summary models that can't be used any more: {models}", { models: biliNames(biliSet.droppedTargets) }), "ok", 10000);
+      else status(biliSet.reloaded
         ? t("Saved — the running billion-context uses it now")
         : biliSet.running
           ? t("Saved — billion-context didn't reload it; restart the agent to use it")

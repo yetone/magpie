@@ -22,6 +22,7 @@ import (
 	"github.com/tidwall/jsonc"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
@@ -357,6 +358,13 @@ type BiliSettings struct {
 	// ("recipe/model")
 	Summary bool     `json:"summary"`
 	Targets []string `json:"targets"`
+	// StaleTargets are the Targets no summary can come from any more
+	// (biliStaleTargets). They stay until the summary is switched on
+	// again or another model is picked: a provider switched off for a
+	// while leaves its pick where it was
+	StaleTargets []string `json:"staleTargets,omitempty"`
+	// DroppedTargets are the stale targets this change took out
+	DroppedTargets []string `json:"droppedTargets,omitempty"`
 	// Recipes are the "recipe/model" a target can be from the file's own
 	// recipes, magpie's left out
 	Recipes []string `json:"recipes"`
@@ -433,7 +441,67 @@ func biliSettingsOf(p, text string) *BiliSettings {
 		return true
 	})
 	slices.Sort(s.Recipes)
+	s.StaleTargets = biliStaleTargets(r, s.Targets, s.Recipes)
 	return s
+}
+
+// biliModelGone reports whether magpie's gateway surely has nothing for
+// model, an id its recipe's targets name: its group is gone or switched
+// off with no provider serving the model alone, its provider is removed,
+// switched off or kept to its own agent, or the user took the model out of
+// what the provider serves. What only can't be told now (settings
+// magpie can't read, nothing served at all, a provider with no key yet, a
+// list that lacks the model) isn't gone. A variable so tests can say which
+// are.
+var biliModelGone = func(model string) bool {
+	if provider.DisabledUnknown() || len(provider.Served()) == 0 {
+		return false
+	}
+	if provider.IsGroupRef(model) {
+		if _, _, ok := provider.FindGroup(model); ok {
+			return false
+		}
+		_, ok := provider.AutoStandIn(model)
+		return !ok
+	}
+	id, m, ok := strings.Cut(model, "/")
+	if !ok {
+		return false
+	}
+	p, _ := provider.Find(id)
+	if p == nil || p.Off || p.KeptToAgent() {
+		return true
+	}
+	if _, off := provider.ModelDisabled(*p, m); off {
+		return true
+	}
+	if !p.Ready() {
+		return false
+	}
+	named := func(c catalog.Model) bool { return c.ID == m }
+	avail := p.Available()
+	return slices.ContainsFunc(avail, named) && !slices.ContainsFunc(p.ExposedOf(avail), named)
+}
+
+// biliStaleTargets are the targets no summary can come from: one of
+// magpie's own recipe whose model is gone (biliModelGone), and one naming
+// a recipe or a model the file no longer declares. bili takes the targets
+// in turn, so a gone model costs each summary a refused request (#11221);
+// one the file doesn't declare makes it refuse the whole list.
+func biliStaleTargets(r gjson.Result, targets, recipes []string) []string {
+	var stale []string
+	declared := r.Get("providers." + biliRecipe + ".models")
+	for _, t := range targets {
+		if slices.Contains(recipes, t) { // a magpie provider of the user's own is among them
+			continue
+		}
+		model, ok := strings.CutPrefix(t, biliRecipe+"/")
+		if ok && declared.Get(gjson.Escape(model)).Exists() && !biliModelGone(model) {
+			continue
+		}
+		stale = append(stale, t)
+	}
+	return stale
 }
 
 // BiliChange is a change to the settings BiliSettings shows; a nil field
@@ -464,24 +532,25 @@ type BiliChange struct {
 func SetBiliSettings(c BiliChange) (*BiliSettings, error) {
 	biliCfgMu.Lock()
 	p := BiliConfigFile()
-	text, err := setBiliSettings(p, c)
+	text, dropped, err := setBiliSettings(p, c)
 	biliCfgMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
 	s := biliSettingsOf(p, text)
+	s.DroppedTargets = dropped
 	s.Reloaded, s.Running = biliReload()
 	return s, nil
 }
 
-func setBiliSettings(p string, c BiliChange) (string, error) {
+func setBiliSettings(p string, c BiliChange) (string, []string, error) {
 	text, _, err := biliText(p)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	r, ok := biliParse(text)
 	if !ok {
-		return "", errors.New("billion-context.json isn't JSON billion-context can read, so magpie leaves it alone: " + p)
+		return "", nil, errors.New("billion-context.json isn't JSON billion-context can read, so magpie leaves it alone: " + p)
 	}
 	var set []edit.KV
 	var del []string
@@ -490,7 +559,7 @@ func setBiliSettings(p string, c BiliChange) (string, error) {
 		case g == 0:
 			del = append(del, "compress.nudgeGrowthTokens")
 		case g < 1000 || g > 10_000_000:
-			return "", errors.New("the nudge step is a number of tokens from 1,000 to 10,000,000")
+			return "", nil, errors.New("the nudge step is a number of tokens from 1,000 to 10,000,000")
 		default:
 			set = append(set, edit.KV{Path: "compress.nudgeGrowthTokens", Value: g})
 		}
@@ -512,11 +581,11 @@ func setBiliSettings(p string, c BiliChange) (string, error) {
 	if c.Model != nil {
 		m := strings.TrimSpace(*c.Model)
 		if m == "" || strings.ContainsAny(m, "\x00\n\r\t") {
-			return "", errors.New("no model given")
+			return "", nil, errors.New("no model given")
 		}
 		rp := r.Get("providers." + biliRecipe)
 		if rp.Exists() && !biliOurs(r) {
-			return "", errors.New(`billion-context.json has a provider of yours named "magpie", so magpie can't add its own there`)
+			return "", nil, errors.New(`billion-context.json has a provider of yours named "magpie", so magpie can't add its own there`)
 		}
 		entry := rp.Get("models." + gjson.Escape(m))
 		model := map[string]any{}
@@ -547,7 +616,7 @@ func setBiliSettings(p string, c BiliChange) (string, error) {
 	} else if c.Target != nil {
 		target = strings.TrimSpace(*c.Target)
 		if !slices.Contains(biliSettingsOf(p, text).Recipes, target) {
-			return "", fmt.Errorf("billion-context.json has no model %q", target)
+			return "", nil, fmt.Errorf("billion-context.json has no model %q", target)
 		}
 	}
 	if biliOurs(r) {
@@ -565,11 +634,27 @@ func setBiliSettings(p string, c BiliChange) (string, error) {
 			return true
 		})
 	}
+	was := targets
+	var dropped []string
+	if c.Summary != nil && *c.Summary {
+		// the summary is about to be asked for: what can't answer goes, and
+		// what the picker names is what answers. magpie's entries for them
+		// under its recipe stay, with a window the user may have set there
+		old := biliSettingsOf(p, text)
+		for _, t := range old.StaleTargets {
+			if t != target && !slices.Contains(dropped, t) {
+				dropped = append(dropped, t)
+			}
+		}
+		targets = slices.DeleteFunc(slices.Clone(targets), func(t string) bool { return slices.Contains(dropped, t) })
+	}
 	if target != "" {
-		targets = append([]string{target}, slices.DeleteFunc(targets, func(t string) bool { return t == target })...)
+		targets = append([]string{target}, slices.DeleteFunc(slices.Clone(targets), func(t string) bool { return t == target })...)
 		if len(targets) > 16 {
 			targets = targets[:16]
 		}
+	}
+	if target != "" || !slices.Equal(was, targets) {
 		set = append(set, edit.KV{Path: "compress.externalSummary.targets", Value: targets})
 	}
 	if (key || biliOurs(r)) && len(targets) > 0 && strings.HasPrefix(targets[0], biliRecipe+"/") &&
@@ -581,7 +666,7 @@ func setBiliSettings(p string, c BiliChange) (string, error) {
 	}
 	if c.Summary != nil {
 		if *c.Summary && len(targets) == 0 {
-			return "", errors.New("pick the model summaries are written with first")
+			return "", nil, errors.New("pick the model summaries are written with first")
 		}
 		set = append(set, edit.KV{Path: "compress.externalSummary.enabled", Value: *c.Summary})
 	}
@@ -603,24 +688,24 @@ func setBiliSettings(p string, c BiliChange) (string, error) {
 	// a key taken out of nothing changes nothing; PatchJSON would refuse it
 	del = slices.DeleteFunc(del, func(k string) bool { return !r.Get(k).Exists() })
 	if len(set) == 0 && len(del) == 0 {
-		return text, nil
+		return text, dropped, nil
 	}
 	out, err := edit.PatchJSON([]byte(text), set, del)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", p, err)
+		return "", nil, fmt.Errorf("%s: %w", p, err)
 	}
 	if key {
 		if err := biliKey(); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	if !bytes.Equal(out, []byte(text)) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if err := edit.WriteAtomic(p, out); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
-	return string(out), nil
+	return string(out), dropped, nil
 }

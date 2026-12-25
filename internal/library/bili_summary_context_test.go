@@ -62,7 +62,7 @@ func TestBiliSummaryModelKeepsKnownContext(t *testing.T) {
 			}
 			write(t, p, string(data))
 			on := true
-			if _, err := setBiliSettings(p, BiliChange{Model: &ref, Summary: &on}); err != nil {
+			if _, _, err := setBiliSettings(p, BiliChange{Model: &ref, Summary: &on}); err != nil {
 				t.Fatal(err)
 			}
 			r := biliJSON(t, p)
@@ -94,11 +94,11 @@ func TestBiliSummarySwitchKeepsOwnRecipeContext(t *testing.T) {
 	p := biliSummaryContextSandbox(t)
 	write(t, p, `{"providers":{"mine":{"baseUrl":"http://127.0.0.1:1/v1","api":"openai","models":{"summary":{"contextWindow":77777}}}}}`)
 	model := "summary-fixture/deepseek-v4.1-flash"
-	if _, err := setBiliSettings(p, BiliChange{Model: &model}); err != nil {
+	if _, _, err := setBiliSettings(p, BiliChange{Model: &model}); err != nil {
 		t.Fatal(err)
 	}
 	target := "mine/summary"
-	if _, err := setBiliSettings(p, BiliChange{Target: &target}); err != nil {
+	if _, _, err := setBiliSettings(p, BiliChange{Target: &target}); err != nil {
 		t.Fatal(err)
 	}
 	r := biliJSON(t, p)
@@ -124,7 +124,7 @@ func TestBiliSummaryOlderModelsGetTheirWindow(t *testing.T) {
 		`"mine":{"baseUrl":"http://127.0.0.1:1/v1","api":"openai","models":{"`+old+`":{}}}},`+
 		`"compress":{"externalSummary":{"enabled":true,"targets":["magpie/`+old+`"]}}}`)
 	on := true
-	if _, err := setBiliSettings(p, BiliChange{Nudge: &on}); err != nil {
+	if _, _, err := setBiliSettings(p, BiliChange{Nudge: &on}); err != nil {
 		t.Fatal(err)
 	}
 	r := biliJSON(t, p)
