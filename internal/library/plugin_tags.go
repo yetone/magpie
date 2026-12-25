@@ -158,7 +158,11 @@ func retagSource(input, pin, tag string) (string, error) {
 // stable tag of its repository: installed from the source with that tag,
 // under its own name, so its agents and projects keep it, and the source
 // it is kept by is the new one from then on.
-func UpgradePlugin(name, tag string) (*Result, error) {
+func UpgradePlugin(name, tag string) (*Result, error) { return UpgradePluginSeen(name, tag, "") }
+
+// UpgradePluginSeen is UpgradePlugin asked for with the new warnings seen,
+// as UpdatePluginSeen is.
+func UpgradePluginSeen(name, tag, seen string) (*Result, error) {
 	mu.Lock()
 	l, err := load()
 	mu.Unlock()
@@ -177,11 +181,11 @@ func UpgradePlugin(name, tag string) (*Result, error) {
 		return nil, fmt.Errorf("%q isn't a release tag", tag)
 	}
 	if tag == src.Ref {
-		return UpdatePlugin(name)
+		return UpdatePluginSeen(name, seen)
 	}
 	to, err := retagSource(b.Source, src.Ref, tag)
 	if err != nil {
 		return nil, err
 	}
-	return updatePluginFrom(b, to)
+	return updatePluginFrom(b, to, seen)
 }

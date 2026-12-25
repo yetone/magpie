@@ -92,6 +92,10 @@ type Plugin struct {
 	// Hash is the hash of its own files as fetched (pluginHash): a check
 	// compares its source's with it (plugin_check.go)
 	Hash string `json:"hash,omitempty"`
+	// Entry is the hooks and servers its marketplace's entry gave it
+	// itself (pluginEntry), which are in none of its files: the check
+	// reads them with those
+	Entry string `json:"entry,omitempty"`
 }
 
 // PluginLeft is a part of a plugin that wasn't carried.
@@ -1384,7 +1388,7 @@ func InstallPlugins(input string, names, agents []string) (*Result, error) {
 		return nil, err
 	}
 	defer cleanup()
-	return installPlugins(p, input, names, agents, "")
+	return installPlugins(p, input, names, agents, nil)
 }
 
 // pluginProbeFor is the probe of input, from the one the page just made when it
@@ -1428,8 +1432,19 @@ func fetchPluginProbe(input string) (*PluginProbe, func(), error) {
 	}, nil
 }
 
-// as is the name an update keeps for the one plugin, "" otherwise.
-func installPlugins(p *PluginProbe, input string, names, agents []string, as string) (*Result, error) {
+// pluginUpdate is what an update of an installed plugin has beside an
+// install.
+type pluginUpdate struct {
+	of   *Plugin
+	as   string // the name it keeps, for the one plugin of its source
+	seen string // the new warnings the user was shown (HeldUpdate.Seen)
+}
+
+// installPlugins installs the plugins named from what p found at input. up
+// is the update it is made for, nil for an install. An update that brings
+// warnings the installed version doesn't have is a *WarnedError, with
+// nothing written, unless they were seen.
+func installPlugins(p *PluginProbe, input string, names, agents []string, up *pluginUpdate) (*Result, error) {
 	var picked []PluginCandidate
 	switch {
 	case len(names) == 0 && len(p.Candidates) == 1:
@@ -1452,9 +1467,10 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 	// read each before anything changes: one that can't be read stops the
 	// install with nothing written
 	type one struct {
-		c  PluginCandidate
-		pl *plLoaded
-		d  string
+		c     PluginCandidate
+		pl    *plLoaded
+		d     string
+		entry string
 	}
 	var ones []one
 	var cleanups []func()
@@ -1479,7 +1495,10 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 		// a marketplace's name for it is its folder's: read with it, so
 		// its parts name that folder, not the one its manifest's name
 		// would have
-		force := as
+		force := ""
+		if up != nil {
+			force = up.as
+		}
 		if len(p.Candidates) > 1 || c.Remote {
 			force = c.Name
 		}
@@ -1490,7 +1509,16 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 		if pl.parts() == 0 {
 			return nil, fmt.Errorf("%s has no skills, MCP servers, hooks, subagents or extensions for Pi magpie can give an agent", pl.name)
 		}
-		ones = append(ones, one{c, pl, d})
+		entry := pluginEntry(c.over)
+		if up != nil {
+			if h := heldPlugin(up.of, d, entry); h != nil && h.Seen != up.seen {
+				if input == up.of.Source {
+					holdPluginUpdate(h)
+				}
+				return nil, &WarnedError{HeldUpdate: *h, plugin: true}
+			}
+		}
+		ones = append(ones, one{c, pl, d, entry})
 	}
 	var done, current []string
 	var skipped []Problem
@@ -1501,17 +1529,17 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 			if len(p.Candidates) > 1 {
 				pick = o.pl.name
 			}
-			was := ""
+			was, wasEntry := "", ""
 			if b := l.plugin(o.pl.name); b != nil {
-				was = b.Hash
+				was, wasEntry = b.Hash, b.Entry
 			}
-			sk, err := installPlugin(l, o.pl, o.d, input, pick, agents)
+			sk, err := installPlugin(l, o.pl, o.d, input, pick, o.entry, agents)
 			if err != nil {
 				return fmt.Errorf("%s: %w", o.pl.name, err)
 			}
 			// fetched again with the files it had: an update that found
 			// nothing new says so
-			if b := l.plugin(o.pl.name); b != nil && was != "" && b.Hash == was {
+			if b := l.plugin(o.pl.name); b != nil && was != "" && b.Hash == was && b.Entry == wasEntry {
 				current = append(current, o.pl.name)
 			}
 			skipped = append(skipped, sk...)
@@ -1531,8 +1559,9 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 }
 
 // installPlugin puts one plugin in l: its files in the library's folder,
-// its parts among the library's items.
-func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []string) ([]Problem, error) {
+// its parts among the library's items. entry is what its marketplace says
+// of it (pluginEntry).
+func installPlugin(l *Library, pl *plLoaded, dir, input, pick, entry string, agents []string) ([]Problem, error) {
 	old := l.plugin(pl.name)
 	var previousSkills, previousServers map[string][]string
 	if old != nil && len(old.Skills)+len(old.MCP) > 0 {
@@ -1581,7 +1610,7 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 	}
 	b := &Plugin{Name: pl.name, Description: pl.description, Version: pl.version, Source: input, Pick: pick,
 		Agents: orNone(slices.Compact(slices.Sorted(slices.Values(agents)))), Installed: time.Now().Format(time.RFC3339),
-		Extensions: pl.extensions, Commands: pl.commands, Hash: pluginHash(dir)}
+		Extensions: pl.extensions, Commands: pl.commands, Hash: pluginHash(dir), Entry: entry}
 	b.SkillNames, b.MCPNames = map[string][]string{}, map[string][]string{}
 	if old != nil {
 		b.Agents, b.Off = old.Agents, old.Off
@@ -1925,8 +1954,13 @@ func RemovePlugin(name string) (*Result, error) {
 
 // UpdatePlugin fetches a plugin again from where it came from and
 // replaces its parts, keeping the agents it is given to and whether it is
-// on.
-func UpdatePlugin(name string) (*Result, error) {
+// on. One whose update has new warnings is a *WarnedError
+// (plugin_update_check.go).
+func UpdatePlugin(name string) (*Result, error) { return UpdatePluginSeen(name, "") }
+
+// UpdatePluginSeen is UpdatePlugin asked for with the new warnings seen,
+// as UpdateSkillSeen is.
+func UpdatePluginSeen(name, seen string) (*Result, error) {
 	mu.Lock()
 	l, err := load()
 	mu.Unlock()
@@ -1940,12 +1974,12 @@ func UpdatePlugin(name string) (*Result, error) {
 	if b.Source == "" {
 		return nil, fmt.Errorf("%s has no source to fetch again", name)
 	}
-	return updatePluginFrom(b, b.Source)
+	return updatePluginFrom(b, b.Source, seen)
 }
 
 // updatePluginFrom installs b again from source: its own, or the same
 // with a newer release tag (UpgradePlugin), which it is kept by then.
-func updatePluginFrom(b *Plugin, source string) (*Result, error) {
+func updatePluginFrom(b *Plugin, source, seen string) (*Result, error) {
 	name := b.Name
 	var names []string
 	if b.Pick != "" {
@@ -1966,9 +2000,9 @@ func updatePluginFrom(b *Plugin, source string) (*Result, error) {
 	// download's temp folder, or a manifest that renamed the plugin.
 	if b.Pick == "" && len(p.Candidates) == 1 {
 		p.Candidates[0].Name = name
-		return installPlugins(p, source, nil, nil, name)
+		return installPlugins(p, source, nil, nil, &pluginUpdate{of: b, as: name, seen: seen})
 	}
-	return installPlugins(p, source, names, nil, "")
+	return installPlugins(p, source, names, nil, &pluginUpdate{of: b, seen: seen})
 }
 
 // ---- the page --------------------------------------------------------------

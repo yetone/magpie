@@ -1,6 +1,7 @@
 package library
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // A check for updates of the Claude plugins, as the skills have one
@@ -24,6 +27,9 @@ type PluginCheck struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
+	// Held is the update's new warnings, which it waits for the user to
+	// see (plugin_update_check.go)
+	Held *HeldUpdate `json:"held,omitempty"`
 }
 
 // The last check's findings stay for the page until the plugin is
@@ -39,6 +45,10 @@ func lastPluginCheck(name string) *PluginCheck {
 	c, ok := pluginChecks.m[name]
 	if !ok {
 		return nil
+	}
+	if !skillscan.On() {
+		// the check was turned off since: nothing waits for it
+		c.Held = nil
 	}
 	return &c
 }
@@ -139,7 +149,7 @@ func checkPluginSource(source string, plugins []*Plugin, f *fetcher) []PluginChe
 	defer cleanup()
 	for _, b := range plugins {
 		c := PluginCheck{Name: b.Name, Status: "unknown"}
-		dir, err := pluginCandidateDir(p, b, f)
+		dir, entry, err := pluginCandidateDir(p, b, f)
 		if err != nil {
 			c.Error = err.Error()
 			out = append(out, c)
@@ -154,10 +164,11 @@ func checkPluginSource(source string, plugins []*Plugin, f *fetcher) []PluginChe
 		case have == "" || theirs == "":
 			// a hash that couldn't be made tells nothing
 			c.Error = "its files couldn't be read"
-		case have == theirs:
+		case have == theirs && entry == b.Entry:
 			c.Status = "current"
 		default:
 			c.Status = "update"
+			c.Held = heldPlugin(b, dir, entry)
 		}
 		out = append(out, c)
 	}
@@ -165,45 +176,47 @@ func checkPluginSource(source string, plugins []*Plugin, f *fetcher) []PluginChe
 }
 
 // pluginCandidateDir is the folder b's files are in, in the probe of its
-// source: the candidate an update would install.
-func pluginCandidateDir(p *PluginProbe, b *Plugin, f *fetcher) (string, error) {
+// source, and what its marketplace says of it (pluginEntry): the candidate
+// an update would install.
+func pluginCandidateDir(p *PluginProbe, b *Plugin, f *fetcher) (string, string, error) {
 	var c *PluginCandidate
 	switch {
 	case b.Pick != "":
 		if i := slices.IndexFunc(p.Candidates, func(c PluginCandidate) bool { return c.Name == b.Pick }); i >= 0 {
 			c = &p.Candidates[i]
 		} else {
-			return "", fmt.Errorf("%s no longer lists %s", b.Source, b.Pick)
+			return "", "", fmt.Errorf("%s no longer lists %s", b.Source, b.Pick)
 		}
 	case len(p.Candidates) == 1:
 		c = &p.Candidates[0]
 	default:
-		return "", fmt.Errorf("%s lists %d plugins now", b.Source, len(p.Candidates))
+		return "", "", fmt.Errorf("%s lists %d plugins now", b.Source, len(p.Candidates))
 	}
 	if !c.Remote {
 		if c.dir == "" {
-			return "", fmt.Errorf("%s can't be read there", c.Name)
+			return "", "", fmt.Errorf("%s can't be read there", c.Name)
 		}
-		return c.dir, nil
+		return c.dir, pluginEntry(c.over), nil
 	}
 	tmp, err := f.folder(*c.src, c.path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	d, ok := inside(tmp, c.path)
 	if !ok {
-		return "", fmt.Errorf("%s: its folder %s leaves its repository", c.Name, c.path)
+		return "", "", fmt.Errorf("%s: its folder %s leaves its repository", c.Name, c.path)
 	}
 	if _, err := os.Stat(d); err != nil {
-		return "", fmt.Errorf("%s has no folder %s", c.src.Repo, c.path)
+		return "", "", fmt.Errorf("%s has no folder %s", c.src.Repo, c.path)
 	}
-	return d, nil
+	return d, pluginEntry(c.over), nil
 }
 
 // UpdatePlugins updates the plugins named, or every one with a source when
 // none is: Updated are the ones fetched again, Current those of them whose
-// files were what they had, and Unupdated the ones that couldn't be, the
-// others updated all the same.
+// files were what they had, Warned the ones whose update has new warnings,
+// and Unupdated the ones that couldn't be, the others updated all the
+// same.
 func UpdatePlugins(names []string) (*Result, error) {
 	mu.Lock()
 	l, err := load()
@@ -223,6 +236,10 @@ func UpdatePlugins(names []string) (*Result, error) {
 	all := &Result{Changed: []string{}, Problems: []Problem{}, Updated: []string{}}
 	for _, n := range todo {
 		res, err := UpdatePlugin(n)
+		if warned := (*WarnedError)(nil); errors.As(err, &warned) {
+			all.Warned = append(all.Warned, warned.HeldUpdate)
+			continue
+		}
 		if err != nil {
 			all.Unupdated = append(all.Unupdated, Problem{What: "plugin:" + n, Error: err.Error()})
 			continue

@@ -287,7 +287,7 @@ func (l *Library) putPlugins(in []*CarriedPlugin, stage string) (fetch []*Carrie
 			fail(fmt.Errorf("%s has no skills, MCP servers, hooks, subagents or extensions for Pi magpie can give an agent", c.Name))
 			continue
 		}
-		skipped, err := installPlugin(l, pl, dir, c.Source, c.Pick, c.Agents)
+		skipped, err := installPlugin(l, pl, dir, c.Source, c.Pick, "", c.Agents)
 		if err != nil {
 			fail(err)
 			continue

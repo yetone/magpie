@@ -958,7 +958,20 @@ func heldUpdate(h library.HeldUpdate, replace bool) {
 		printWarnings(h.Report)
 		return
 	}
-	fmt.Println(amber.Render("!"), h.Name, muted.Render("not updated:"), "the update has warnings of the skill check that the version here doesn't (local rules, which can be wrong):")
+	again := "magpie library skill update " + h.Name
+	if replace {
+		again += " --replace-edits"
+	}
+	printHeld(h, "skill check", again)
+}
+
+// heldPluginUpdate is heldUpdate for a plugin's.
+func heldPluginUpdate(h library.HeldUpdate) {
+	printHeld(h, "plugin check", "magpie library plugin update "+h.Name)
+}
+
+func printHeld(h library.HeldUpdate, check, again string) {
+	fmt.Println(amber.Render("!"), h.Name, muted.Render("not updated:"), "the update has warnings of the "+check+" that the version here doesn't (local rules, which can be wrong):")
 	// each one: --seen takes them all
 	for _, f := range h.Report.Findings {
 		printFinding(f)
@@ -966,11 +979,7 @@ func heldUpdate(h library.HeldUpdate, replace bool) {
 	if h.Report.More > 0 {
 		fmt.Println(muted.Render(fmt.Sprintf("    and %d more", h.Report.More)))
 	}
-	again := "  magpie library skill update " + h.Name
-	if replace {
-		again += " --replace-edits"
-	}
-	fmt.Println(muted.Render(again + " --seen " + h.Seen + "  updates it all the same"))
+	fmt.Println(muted.Render("  " + again + " --seen " + h.Seen + "  updates it all the same"))
 }
 
 // printWarnings is a check's first warnings: where, and the words.

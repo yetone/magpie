@@ -78,19 +78,20 @@ func SummaryOf(r *skillscan.Report) ScanSummary {
 
 // scanClaudePlugin is scanFolder for a Claude Code plugin's folder, whose
 // scripts are often one large bundle.
-func scanClaudePlugin(root string) *skillscan.Report {
-	r := newRead(skillscan.New())
-	r.code = true
-	r.folder(root, "")
-	return r.report()
+// entry is what its marketplace says of it (pluginEntry).
+func scanClaudePlugin(root, entry string) *skillscan.Report {
+	return newRead(skillscan.New()).plugin(root, entry)
 }
 
-func scanLibraryPlugin(name string) *skillscan.Report {
-	return memoScan("plugin\x00"+name, realDir(pluginDir(name)), scanClaudePlugin)
+func scanLibraryPlugin(b *Plugin) *skillscan.Report {
+	return memoScan("plugin\x00"+b.Name+"\x00"+b.Entry, realDir(pluginDir(b.Name)), func(root string) *skillscan.Report {
+		return scanClaudePlugin(root, b.Entry)
+	})
 }
 
 // ScanPlugin is the check of the library's Claude Code plugin by its
-// name: the files it was installed with.
+// name: the files it was installed with, and what its marketplace's entry
+// gave it.
 func ScanPlugin(name string) (*skillscan.Report, error) {
 	if err := checkName("plugin", name); err != nil {
 		return nil, err
@@ -98,7 +99,15 @@ func ScanPlugin(name string) (*skillscan.Report, error) {
 	if fi, err := os.Stat(realDir(pluginDir(name))); err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("no plugin called %s in the library", name)
 	}
-	return scanLibraryPlugin(name), nil
+	l, err := load()
+	if err != nil {
+		return nil, err
+	}
+	b := l.plugin(name)
+	if b == nil {
+		b = &Plugin{Name: name}
+	}
+	return scanLibraryPlugin(b), nil
 }
 
 // ScanPlugins is every library plugin's check, by name: the ones with
@@ -116,7 +125,7 @@ func ScanPlugins() (map[string]ScanSummary, error) {
 		if fi, err := os.Stat(realDir(pluginDir(b.Name))); err != nil || !fi.IsDir() {
 			continue
 		}
-		if r := scanLibraryPlugin(b.Name); len(r.Findings) > 0 {
+		if r := scanLibraryPlugin(b); len(r.Findings) > 0 {
 			out[b.Name] = SummaryOf(r)
 		}
 	}
@@ -125,17 +134,25 @@ func ScanPlugins() (map[string]ScanSummary, error) {
 
 // scanPluginCandidates checks each plugin p offers whose files are in
 // the probe's folder; one fetched from another repository when it is
-// installed (Remote) isn't here to read.
+// installed (Remote) isn't here to read, and has a report only when what
+// the marketplace itself says of it has something found.
 func scanPluginCandidates(p *PluginProbe) {
 	for i, c := range p.Candidates {
+		entry := pluginEntry(c.over)
+		if c.Remote && entry != "" {
+			s := skillscan.New()
+			s.Add(marketRead, []byte(entry))
+			if r := s.Report(); len(r.Findings) > 0 {
+				p.Candidates[i].Scan = r
+			}
+		}
 		if c.dir == "" || c.Remote {
 			continue
 		}
 		if fi, err := os.Stat(c.dir); err == nil && fi.IsDir() {
 			r := newRead(skillscan.New())
-			r.fetched, r.code = true, true
-			r.folder(c.dir, "")
-			p.Candidates[i].Scan = r.report()
+			r.fetched = true
+			p.Candidates[i].Scan = r.plugin(c.dir, entry)
 		}
 	}
 }

@@ -1490,7 +1490,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "plugins/on":
 			res, err = library.PluginOn(in.Name, in.On)
 		case "plugins/update":
-			res, err = library.UpdatePlugin(in.Name)
+			res, err = heldPlugin(library.UpdatePluginSeen(in.Name, in.Seen))
 			if res != nil {
 				// not an install: the page says whether it changed, or
 				// which of its parts were left out
@@ -1505,7 +1505,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "plugins/update-all":
 			res, err = library.UpdatePlugins(nil)
 		case "plugins/upgrade":
-			res, err = library.UpgradePlugin(in.Name, in.Tag)
+			res, err = heldPlugin(library.UpgradePluginSeen(in.Name, in.Tag, in.Seen))
 		case "plugins/remove":
 			res, err = library.RemovePlugin(in.Name)
 		case "subagents/save":
@@ -1793,4 +1793,14 @@ func oneOrMore(name string, names []string) []string {
 type biliSettingsView struct {
 	*library.BiliSettings
 	Models []modelRef `json:"models"`
+}
+
+// heldPlugin is an update of a plugin that waits for its new warnings to be
+// seen, as no failure: the page shows them and asks (skills/update).
+func heldPlugin(res *library.Result, err error) (*library.Result, error) {
+	var warned *library.WarnedError
+	if errors.As(err, &warned) {
+		return &library.Result{Changed: []string{}, Problems: []library.Problem{}, Warned: []library.HeldUpdate{warned.HeldUpdate}}, nil
+	}
+	return res, err
 }

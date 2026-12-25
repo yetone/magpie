@@ -20,8 +20,10 @@ const libraryPluginUsage = `magpie library plugin [list] [--json]   the plugins 
                                      agents= the plugin goes to every agent the Library shows, as the page does, and
                                      agents=none keeps it in the library for projects alone
                                      (magpie library project plugin on <dir> <plugin> gives it to one)
-  magpie library plugin update <plugin>   fetch it again from its source (a folder's edits, a repository's new commits),
-                                     as the page's Update does: its agents and on/off stay
+  magpie library plugin update <plugin> [--seen <x>]   fetch it again from its source (a folder's edits, a repository's
+                                     new commits), as the page's Update does: its agents and on/off stay. One with new
+                                     warnings of the plugin check is not updated: they are printed, with the --seen
+                                     that updates it all the same
   magpie library plugin on|off <plugin>   give its parts to its agents again, or take them from every agent (kept in the library)
   magpie library plugin agents <plugin> a,b…|none   the agents it is given to
   magpie library plugin rm <plugin>       take it and every part of it out of the library and every agent
@@ -137,9 +139,16 @@ func libraryPluginCmd(rest []string) error {
 // page makes (plugins/update, plugins/on, plugins/agents, plugins/remove).
 func libraryPluginChange(cmd string, args []string) error {
 	usage := func() error { return fmt.Errorf("usage:\n  %s", libraryPluginUsage) }
-	want := 1
+	want, seen := 1, ""
 	if cmd == "agents" {
 		want = 2
+	}
+	if cmd == "update" && len(args) > 1 {
+		var replace, ok bool
+		if replace, seen, ok = skillUpdateFlags(args[1:]); !ok || replace {
+			return usage()
+		}
+		args = args[:1]
 	}
 	if len(args) != want || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }) {
 		return usage()
@@ -160,7 +169,12 @@ func libraryPluginChange(cmd string, args []string) error {
 	reach := cmd == "on" // say who it doesn't reach
 	switch cmd {
 	case "update":
-		res, err = library.UpdatePlugin(name)
+		res, err = library.UpdatePluginSeen(name, seen)
+		var warned *library.WarnedError
+		if errors.As(err, &warned) {
+			heldPluginUpdate(warned.HeldUpdate)
+			return fmt.Errorf("%s isn't updated", name)
+		}
 		done = "updated"
 	case "on", "off":
 		res, err = library.PluginOn(name, cmd == "on")

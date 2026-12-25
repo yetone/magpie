@@ -2358,7 +2358,7 @@ func UpdateSkillSeenCtx(ctx context.Context, name string, replace bool, seen str
 	}
 	if up.check(s); up.held != nil && up.held.Seen != seen {
 		holdUpdate(up.held)
-		return nil, &WarnedError{*up.held}
+		return nil, &WarnedError{HeldUpdate: *up.held}
 	}
 	same := false
 	res, err := change(func(l *Library) error {

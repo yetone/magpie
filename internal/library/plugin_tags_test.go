@@ -22,16 +22,7 @@ func TestPluginUpgradesToNewerTag(t *testing.T) {
 		".claude-plugin/plugin.json": `{"name":"acme","version":"1.0.0"}`,
 		"skills/tidy/SKILL.md":       "---\nname: tidy\ndescription: Tidies\n---\nmarker-v1\n",
 	})
-	bare := strings.TrimPrefix(addr, "file://")
-	if runtime.GOOS == "windows" && len(bare) > 2 && bare[0] == '/' && bare[2] == ':' {
-		bare = bare[1:] // file:///C:/…
-	}
-	tag := func(name string) {
-		t.Helper()
-		if out, err := exec.Command(realGit, "--git-dir", filepath.FromSlash(bare), "tag", name, "refs/heads/main").CombinedOutput(); err != nil {
-			t.Fatalf("git tag %s: %v\n%s", name, err, out)
-		}
-	}
+	tag := func(name string) { t.Helper(); tagRepo(t, addr, name) }
 	tag("v1.0.0")
 	pinned := addr + "/-/tree/v1.0.0"
 	res := ok(t)(InstallPlugins(pinned, nil, []string{}))
@@ -117,5 +108,17 @@ func TestRetagSource(t *testing.T) {
 		if _, ok := pinnedSource(s); ok {
 			t.Errorf("%s read as pinned", s)
 		}
+	}
+}
+
+// tagRepo tags what gitRepo's repository at addr has now.
+func tagRepo(t *testing.T, addr, name string) {
+	t.Helper()
+	bare := strings.TrimPrefix(addr, "file://")
+	if runtime.GOOS == "windows" && len(bare) > 2 && bare[0] == '/' && bare[2] == ':' {
+		bare = bare[1:] // file:///C:/…
+	}
+	if out, err := exec.Command(realGit, "--git-dir", filepath.FromSlash(bare), "tag", name, "refs/heads/main").CombinedOutput(); err != nil {
+		t.Fatalf("git tag %s: %v\n%s", name, err, out)
 	}
 }

@@ -19,24 +19,32 @@ import (
 // the installed one's place: with a warning the installed one doesn't
 // have, it isn't, and the user is shown the new ones to say.
 
-// HeldUpdate is an update of a skill not made, or a new skill of a folder
-// taken whole not added, for the warnings it would bring.
+// HeldUpdate is an update of a skill or a plugin not made, or a new skill
+// of a folder taken whole not added, for the warnings it would bring.
 type HeldUpdate struct {
 	Name string `json:"name"`
 	// Report is the warnings the version here doesn't have
 	Report *skillscan.Report `json:"report"`
 	// Seen says which warnings they are: an update asked for with it is
-	// made as long as those are still the new ones (UpdateSkillSeen)
+	// made as long as those are still the new ones (UpdateSkillSeen,
+	// UpdatePluginSeen)
 	Seen string `json:"seen,omitempty"`
 	// ID is a new skill's (NewSkill.ID), which stays offered to add
 	ID string `json:"id,omitempty"`
 }
 
-// WarnedError is an update of one skill refused for its new warnings.
-type WarnedError struct{ HeldUpdate }
+// WarnedError is an update of one skill or plugin refused for its new
+// warnings.
+type WarnedError struct {
+	HeldUpdate
+	plugin bool // of a plugin, which the plugin check read
+}
 
 func (e *WarnedError) Error() string {
-	n, at := len(e.Report.Findings)+e.Report.More, ""
+	n, at, check := len(e.Report.Findings)+e.Report.More, "", "skill check"
+	if e.plugin {
+		check = "plugin check"
+	}
 	if len(e.Report.Findings) > 0 {
 		f := e.Report.Findings[0]
 		// a file's name is its repository's to choose, and this is said in
@@ -46,9 +54,9 @@ func (e *WarnedError) Error() string {
 		}
 	}
 	if n == 1 {
-		return fmt.Sprintf("%s isn't updated: the update brings a warning of the skill check that the version here doesn't have (%s)", e.Name, at)
+		return fmt.Sprintf("%s isn't updated: the update brings a warning of the %s that the version here doesn't have (%s)", e.Name, check, at)
 	}
-	return fmt.Sprintf("%s isn't updated: the update brings %d warnings of the skill check that the version here doesn't have (first %s)", e.Name, n, at)
+	return fmt.Sprintf("%s isn't updated: the update brings %d warnings of the %s that the version here doesn't have (first %s)", e.Name, n, check, at)
 }
 
 // check reads the version fetched against the one installed, before the
@@ -70,9 +78,15 @@ func (up *skillUpdate) check(s *Skill) {
 	if now.Warns() == 0 {
 		return
 	}
-	fresh := skillscan.Fresh(scanWhole(here, ""), now)
+	up.held = freshUpdate(up.name, scanWhole(here, ""), now)
+}
+
+// freshUpdate is the update of name held for the warnings now has that
+// old, the version here, doesn't: nil when there are none.
+func freshUpdate(name string, old, now *skillscan.Report) *HeldUpdate {
+	fresh := skillscan.Fresh(old, now)
 	if len(fresh) == 0 {
-		return
+		return nil
 	}
 	var keys []string
 	for _, f := range fresh {
@@ -82,7 +96,7 @@ func (up *skillUpdate) check(s *Skill) {
 	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(keys), "\n")))
 	r := skillscan.New()
 	r.Put(fresh...)
-	up.held = &HeldUpdate{Name: up.name, Report: r.Report(), Seen: hex.EncodeToString(sum[:6])}
+	return &HeldUpdate{Name: name, Report: r.Report(), Seen: hex.EncodeToString(sum[:6])}
 }
 
 // scanWhole is scanFetched with every finding kept, for skillscan.Fresh.
