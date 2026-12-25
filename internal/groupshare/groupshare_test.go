@@ -24,16 +24,17 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 // in memory.
 type site struct {
 	*httptest.Server
-	mu     sync.Mutex
-	groups map[string]map[string]any // by id: title, public, version, token, group
-	asked  []string                  // "METHOD path"
-	sorts  []string                  // each list's sort
-	named  []string                  // what the listed groups name beside their members
-	bodies map[string][]byte         // last body by "METHOD path"
-	next   int
-	seen   func(*http.Request) // each request, when set
-	lost   bool                // the next update is kept, and its answer lost
-	mute   bool                // answers no `yours`, as the site before it did
+	mu      sync.Mutex
+	groups  map[string]map[string]any // by id: title, public, version, token, group
+	asked   []string                  // "METHOD path"
+	sorts   []string                  // each list's sort
+	models  []string                  // the models the listed groups' patterns matched
+	unnamed int                       // and how many more
+	bodies  map[string][]byte         // last body by "METHOD path"
+	next    int
+	seen    func(*http.Request) // each request, when set
+	lost    bool                // the next update is kept, and its answer lost
+	mute    bool                // answers no `yours`, as the site before it did
 }
 
 // tokenOf is the token s gives the share id: 43 characters, as
@@ -125,7 +126,7 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 		var out []map[string]any
 		for id, g := range s.groups {
 			if g["public"] == true {
-				out = append(out, map[string]any{"id": id, "title": g["title"], "version": g["version"], "members": []string{"a/x"}, "match": []string{"custom/*", "*/x", "custom/*"}, "named": s.named, "uses": 3})
+				out = append(out, map[string]any{"id": id, "title": g["title"], "version": g["version"], "members": []string{"a/x"}, "match": []string{"custom/*", "*/x", "custom/*"}, "models": s.models, "unnamed": s.unnamed, "uses": 3})
 			}
 		}
 		send(200, map[string]any{"groups": out})
@@ -223,6 +224,50 @@ func TestPublishThenUpdate(t *testing.T) {
 	}
 	if _, ok := Shared()["mine"]; ok || len(s.groups) != 0 {
 		t.Errorf("unpublished, still shared: %v %v", Shared(), s.groups)
+	}
+}
+
+// The models its patterns match go beside the group, those it names itself
+// by name; a group too large with them goes as before, with their number.
+func TestPublishSaysWhatItsPatternsMatched(t *testing.T) {
+	home(t)
+	s := newSite(t)
+	ctx := context.Background()
+	if err := provider.Save(provider.Provider{ID: "deep", Name: "Deep", Key: "sk-deep-secret", Preset: "deepseek", Chat: "https://api.deepseek.com/v1", Models: []string{"deepseek-chat", "deepseek-reasoner", "my-own-tune"}}); err != nil {
+		t.Fatal(err)
+	}
+	sent := func(rules int) (models []any, unnamed any) {
+		t.Helper()
+		var rs []provider.Rule
+		for i := range rules {
+			rs = append(rs, provider.Rule{Intent: fmt.Sprintf("%d %s", i, strings.Repeat("long ", 15)), Use: "myrelay/x"})
+		}
+		if err := provider.SaveGroup(provider.Group{ID: "all", Name: "All", Match: []string{"deep/*"}, Members: []string{"myrelay/x"},
+			Routing: provider.Weighted, Weights: map[string]int{"deep/deepseek-chat": 2, "deep/deepseek-reasoner": 3}, Rules: rs, Classifier: "myrelay/x"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Publish(ctx, "all", Meta{Title: "All", Public: true}); err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Group map[string]any `json:"group"`
+		}
+		for _, k := range []string{"PUT /api/groups/" + Shared()["all"].ID, "POST /api/groups"} {
+			if b := s.bodies[k]; b != nil {
+				if err := json.Unmarshal(b, &body); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		models, _ = body.Group["models"].([]any)
+		return models, body.Group["unnamed"]
+	}
+	if models, unnamed := sent(1); len(models) != 2 || unnamed != 1.0 {
+		t.Errorf("sent %v and %v more, want the two it weighs and 1", models, unnamed)
+	}
+	if models, unnamed := sent(600); len(models) != 0 || unnamed != 3.0 {
+		t.Errorf("past what the site takes: sent %v and %v more, want none named and 3", models, unnamed)
 	}
 }
 
@@ -465,11 +510,12 @@ func TestRemovedGroupForgetsWhereItCameFrom(t *testing.T) {
 	}
 }
 
-// A card counts the models this magpie can serve, patterns too: here
-// a/x is myrelay's x, "*/x" takes it, and "custom/*", shared twice, takes nothing.
-func TestListCountsPatterns(t *testing.T) {
+// A card counts the models the group names this magpie can serve, by the
+// model and not whose it is: a/x is myrelay's x. Its patterns, "custom/*"
+// shared twice, are none of them; the models they matched are.
+func TestListCountsModels(t *testing.T) {
 	home(t)
-	newSite(t)
+	s := newSite(t)
 	ctx := context.Background()
 	if _, err := Publish(ctx, "mine", Meta{Title: "My group", Public: true}); err != nil {
 		t.Fatal(err)
@@ -478,7 +524,14 @@ func TestListCountsPatterns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Groups) != 1 || g.Groups[0].Here != 2 || g.Groups[0].Of != 3 || len(g.Groups[0].Match) != 2 {
+	if len(g.Groups) != 1 || g.Groups[0].Here != 1 || g.Groups[0].Of != 1 || len(g.Groups[0].Match) != 2 {
+		t.Fatalf("a group shared before its patterns' models were: %+v", g.Groups)
+	}
+	s.models, s.unnamed = []string{"custom/y", "deepseek/none"}, 4
+	if g, err = List(ctx, "top", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Groups) != 1 || g.Groups[0].Here != 2 || g.Groups[0].Of != 3 || !slices.Equal(g.Groups[0].Models, s.models) || g.Groups[0].Unnamed != 4 {
 		t.Fatalf("the market's cards: %+v", g.Groups)
 	}
 }

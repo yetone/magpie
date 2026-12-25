@@ -4,7 +4,7 @@
 // publicly, and, for a group imported from a link, the author's newer
 // version when there is one.
 //
-// What goes out is provider.PublicGroup: no key, account, folder or name
+// What goes out is provider.PublicShare: no key, account, folder or name
 // of a provider the user added; the user sees it before it goes. The user
 // shares, never an agent, and nothing is sent by itself but the ids of the
 // shared groups imported here (Report, with the usage stats).
@@ -57,6 +57,10 @@ var Site = func() string {
 
 // ErrOff is sharing with no site to share on (a test that named none).
 var ErrOff = errors.New("sharing is off here")
+
+// bodyMost is the largest shared group the site takes (site/groups.js,
+// MAX_BODY).
+const bodyMost = 64 << 10
 
 // ErrGone is a shared group usemagpie.ai doesn't have: taken down by its
 // author, or on a report.
@@ -328,7 +332,7 @@ func groupIDs() map[string]bool {
 	return out
 }
 
-// Publish shares group gid on usemagpie.ai as provider.PublicGroup has
+// Publish shares group gid on usemagpie.ai as provider.PublicShare has
 // it, with meta: at a new link, or, shared already, at its link, as its
 // next version. When another computer put a newer version up there since
 // the one the group here came from, nothing goes up: NewerError.
@@ -347,7 +351,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 	if meta.Title = strings.TrimSpace(meta.Title); meta.Title == "" {
 		return Mine{}, errors.New("a shared group needs a title")
 	}
-	s, err := provider.PublicGroup(gid)
+	s, err := provider.PublicShare(gid)
 	if err != nil {
 		return Mine{}, err
 	}
@@ -371,6 +375,13 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 		}
 	}
 	body, _ := json.Marshal(send)
+	if len(body) > bodyMost && len(s.Models) > 0 {
+		// the names of what its patterns match never keep a group from
+		// being shared: they go as a number
+		s.Models, s.Unnamed = nil, s.Unnamed+len(s.Models)
+		send["group"] = s
+		body, _ = json.Marshal(send)
+	}
 	var got struct {
 		ID      string `json:"id"`
 		URL     string `json:"url"`
@@ -556,12 +567,12 @@ type Card struct {
 	Likes       int      `json:"likes,omitempty"`
 	// Match are its patterns
 	Match []string `json:"match,omitempty"`
-	// Named are the models it names of its patterns' providers other than
-	// as members (its weights, its rules): what a pattern's stand-in here
-	// is told by (provider.WithPatterns)
-	Named []string `json:"named,omitempty"`
+	// Models are the models its patterns matched for its author, and
+	// Unnamed how many more (provider.SharedGroup)
+	Models  []string `json:"models,omitempty"`
+	Unnamed int      `json:"unnamed,omitempty"`
 	// Here is how many of the Of models it names this magpie can serve
-	// and patterns match (provider.SharedHere)
+	// (provider.SharedHere)
 	Here int `json:"here"`
 	Of   int `json:"of"`
 	// Mine: one the user shared; Imported: the id of the group here
@@ -612,7 +623,7 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 		return g, err
 	}
 	mine, from, liked := Shared(), Sources(), Liked()
-	at := time.Now()
+	at, count := time.Now(), provider.SharedCounter()
 	for i := range g.Groups {
 		c := &g.Groups[i]
 		// two of the sharer's own providers are both "custom/*"
@@ -633,7 +644,7 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 			}
 		}
 		if time.Since(at) < countFor {
-			c.Here, c.Of = provider.SharedHere(provider.Group{ID: c.Imported, Members: c.Members, Match: c.Match, Placed: c.Named}, Patterns(c.Imported))
+			c.Here, c.Of = count(provider.SharedGroup{Group: provider.Group{Members: c.Members, Match: c.Match}, Models: c.Models, Unnamed: c.Unnamed})
 		}
 	}
 	if g.Groups == nil {

@@ -1,13 +1,13 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// How many of a shared group's models are in this magpie is said only when
-// the group names some: one whose patterns say only whose models ("custom/*")
-// has none to count, and was said to have 0 of 0 here, faint as one with
-// nothing for this magpie (NG_shiyu on X). Its card and page say its
-// patterns, where another's say its models. On its page each model and
-// pattern has its dot, green when it is here now, and the count is of those
-// dots: a pattern that matches nothing says so, and is never behind a full
-// count and a green dot. At 980 and 420 wide, in every language, Chromium
-// and WebKit.
+// How many of a shared group's models are in this magpie: of the models it
+// names, its own and those its patterns matched for who shared it. A pattern
+// is none of them and is called a pattern, on the card and on the group's
+// page (NG_shiyu on X: the market listed patterns under Models and counted
+// them). Models left out by name are said as a number, apart from the count.
+// A group shared by patterns alone before their models were sent has none to
+// count, and is not faint as one with nothing here. On its page each model
+// and pattern has its dot, green when it is here now. At 980 and 420 wide, in
+// every language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -17,20 +17,25 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const LANGS = ["en", "zh", "zh-TW", "ja", "de", "ko"];
 const card = (id, title, more) => ({ id, url: `https://usemagpie.ai/g/${id}`, title, author: "ann", version: 1, members: [], routing: "usage", uses: 2, likes: 0, here: 0, of: 0, ...more });
+const LONG = "glm-5-preview-20261017";
 const CARDS = [
   card("g1", "Named", { members: ["a/x", "custom/y"], here: 1, of: 2 }),
+  // shared before the models its patterns match were sent with it
   card("g2", "Whose", { match: ["custom/*"] }),
-  card("g3", "Nowhere", { match: ["custom/gpt-*"], of: 1 }),
-  card("g4", "Everywhere", { match: ["*/glm-*"], here: 1, of: 1 }),
-  // the list was read before the user's provider of "a/*" was turned off
-  card("g5", "Partly", { members: ["a/x", "b/z", "c/w"], match: ["a/*", "free:custom/*"], here: 4, of: 5 }),
+  card("g3", "Nowhere", { match: ["custom/gpt-*"], models: ["custom/gpt-5.6"], of: 1 }),
+  // two providers of who shared it have the same model, by long names
+  card("g4", "Everywhere", { match: [`*/${LONG}`], models: [`a/${LONG}`, `bailian-token-plan/${LONG}`], unnamed: 1, here: 2, of: 2 }),
+  // the list was read before the user's provider of "c/w" was turned off
+  card("g5", "Partly", { members: ["a/x", "b/z", "c/w"], match: ["a/*", "free:custom/*"], models: ["a/v", "custom/u"], unnamed: 12, here: 2, of: 5 }),
 ];
 // what each is here: a member served, one near it picked instead, one of a
-// provider that is off, and patterns by how many models they match
+// provider that is off, what the patterns matched for who shared it, and
+// what they match here
 const PLANS = {
-  g2: { patterns: [{ shared: "custom/*", here: "custom/*", models: 0, gone: true }] },
-  g4: { patterns: [{ shared: "*/glm-*", here: "*/glm-*", models: 3 }] },
-  g5: { members: [{ shared: "a/x", here: "a/x", served: true }, { shared: "b/z", here: "a/x", near: "a/x" }, { shared: "c/w", here: "c/w" }],
+  g2: { serves: 0, of: 0, patterns: [{ shared: "custom/*", here: "custom/*", models: 0, gone: true }] },
+  g4: { serves: 2, of: 2, unnamed: 1, models: [{ shared: `a/${LONG}`, served: true }, { shared: `bailian-token-plan/${LONG}`, served: true }], patterns: [{ shared: `*/${LONG}`, here: `*/${LONG}`, models: 3 }] },
+  g5: { serves: 2, of: 5, unnamed: 12, members: [{ shared: "a/x", here: "a/x", served: true }, { shared: "b/z", here: "a/x", near: "a/x" }, { shared: "c/w", here: "c/w" }],
+    models: [{ shared: "a/v", served: true }, { shared: "custom/u" }],
     patterns: [{ shared: "a/*", here: "a/*", models: 1 }, { shared: "free:custom/*", here: "free:custom/*", models: 0, gone: true }] },
 };
 const models = [{ id: "a/x", name: "Ex", providerName: "A", icon: "generic" }];
@@ -65,7 +70,7 @@ function serve(lang) {
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of LANGS) {
-    test(`${engine} ${lang}: a shared group's models are counted only when it names some`, async (t) => {
+    test(`${engine} ${lang}: a shared group's models are counted, and its patterns called patterns`, async (t) => {
       const errors = [];
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
@@ -76,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const shot = async (name) => {
         if (!process.env.ARTIFACT_DIR) return;
         await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
-        await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `gallery-count-${name}-${engine}-${lang}.png`) });
+        await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `gallery-count-${name}-${engine}-${lang}.png`), animations: "disabled" });
       };
       await page.route("**/*", serve(lang));
       await page.goto("http://magpie.test/?view=gallery");
@@ -93,7 +98,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await at("g4").waitFor();
       for (const width of [980, 420]) {
         await page.setViewportSize({ width, height: 700 });
-        for (const [id, here, of, mem] of [["g1", 1, 2, ["x", "y"].join(await page.evaluate(() => t(", ")))], ["g2", 0, 0, "custom/*"], ["g3", 0, 1, "custom/gpt-*"], ["g4", 1, 1, "*/glm-*"]]) {
+        const [comma, patterns, one, twelve] = await page.evaluate(() => [t(", "), t("Patterns"), t("1 more not named"), t("{n} more not named", { n: 12 })]);
+        for (const [id, here, of, mem] of [["g1", 1, 2, "x" + comma + "y"], ["g2", 0, 0, patterns + " custom/*"], ["g3", 0, 1, "gpt-5.6"], ["g4", 2, 2, LONG + " · " + one], ["g5", 2, 5, ["x", "z", "w", "v", "u"].join(comma) + " · " + twelve]]) {
           const facts = (await at(id).locator(".rt-gal-facts").innerText()).split("\n").map((s) => s.trim()).filter(Boolean);
           assert.equal(facts.includes(await say(here, of)), of > 0, `${id}: ${facts}`);
           assert.equal(await at(id).locator(".rt-gal-facts .here").count(), of ? 1 : 0, id);
@@ -103,13 +109,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await past(), [], `${width}: past the window`);
         await shot(String(width));
       }
-      // opened, its page lists the patterns, each dot and the count alike
+      // opened, its page has the models, then the patterns under their own
+      // name; a dot each
       const none = await page.evaluate(() => t("matches nothing now"));
       const n = (n) => page.evaluate((n) => t(n === 1 ? "1 model" : "{n} models", { n }), n);
+      const names = await page.evaluate(() => [t("Models"), t("Patterns")]);
       for (const [id, dots, count, words] of [
         ["g2", [0], null, [none]],
-        ["g4", [1], "all", [await n(3)]],
-        ["g5", [1, 0, 0, 1, 0], "some", [await n(1), none]],
+        ["g4", [1, 1, 1], "all", [await n(3)]],
+        ["g5", [1, 0, 0, 1, 0, 1, 0], "some", [await n(1), none]],
       ]) {
         await page.setViewportSize({ width: 980, height: 700 });
         await at(id).click();
@@ -117,7 +125,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // under its flow, the list is folded
         for (const fold of await view.locator("button.rt-gal-sub").all()) await fold.click();
         await view.locator(".rt-gal-models .to").last().waitFor();
-        const p = PLANS[id], rows = [...(p.members || []), ...p.patterns];
+        const p = PLANS[id], rows = [...(p.members || []), ...(p.models || []), ...p.patterns];
+        assert.deepEqual((await view.locator(".rt-gal-sub").allTextContents()).map((s) => s.trim()), id === "g2" ? names.slice(1) : names, `${id}: what its lists are called`);
+        assert.deepEqual(await view.locator(".rt-gal-models .rt-gimport-note").allInnerTexts(), p.unnamed ? [await page.evaluate((n) => t(n === 1 ? "1 more not named" : "{n} more not named", { n }), p.unnamed)] : [], `${id}: those not named`);
         assert.deepEqual(await view.locator(".rt-gal-models .from").allInnerTexts(), rows.map((x) => x.shared), id);
         assert.deepEqual((await view.locator(".rt-gal-models .to").allInnerTexts()).slice(-p.patterns.length), words, `${id}: what its patterns match`);
         assert.deepEqual(await view.locator(".rt-gal-models .note").allInnerTexts(), id === "g5" ? await page.evaluate(() => [t("picked by magpie"), t("Unavailable")]) : [], `${id}: why a member is grey`);
@@ -129,10 +139,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(got.rows, dots, `${id}: its green dots`);
         assert.deepEqual(got.count, count ? [count] : [], `${id}: its count's dot`);
         const facts = await view.locator(".rt-gal-facts").innerText();
-        if (count) assert(facts.includes(await say(dots.filter(Boolean).length, dots.length)), `${id}: ${facts}`);
+        if (count) assert(facts.includes(await say(p.serves, p.of)), `${id}: ${facts}`);
         for (const width of [980, 420]) {
           await page.setViewportSize({ width, height: 700 });
           assert.deepEqual(await past(), [], `${id} at ${width}: past the window`);
+          // a model that is here has the row to itself, and what stands under
+          // the agent, too long for it, starts at its start
+          const cut = await page.evaluate(() => {
+            const left = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().left; };
+            return [...document.querySelectorAll("#view-gallery .rt-gal-models .from:last-child")].filter((e) => e.scrollWidth > e.clientWidth)
+              .concat([...document.querySelectorAll("#view-gallery .rt-gf-src small")].filter((e) => left(e) < e.getBoundingClientRect().left - 1)).map((e) => e.textContent);
+          });
+          assert.deepEqual(cut, [], `${id} at ${width}: names cut short`);
           await shot(`open-${id}-${width}`);
         }
         await page.keyboard.press("Escape");

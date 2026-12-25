@@ -14,7 +14,7 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const models = ["office/x", "office/y", "spare/x"].map((id) => ({ id, name: id.split("/")[1], providerName: id[0].toUpperCase() + id.slice(1, id.indexOf("/")), icon: "generic" }));
 const LINK = "https://usemagpie.ai/g/g9";
-const CARD = { id: "g9", url: LINK, title: "Everything", author: "ann", version: 1, members: [], match: ["custom/*", "free:custom/*", "*/x"], routing: "order", rules: 0, uses: 3, likes: 2, public: true, here: 2, of: 3 };
+const CARD = { id: "g9", url: LINK, title: "Everything", author: "ann", version: 1, members: [], match: ["custom/*", "free:custom/*", "*/x"], models: ["custom/x", "custom/z"], unnamed: 2, routing: "order", rules: 0, uses: 3, likes: 2, public: true, here: 1, of: 2 };
 const HAS = { office: 2, spare: 1 };
 
 // plan is the preview as the server answers it: custom/* taken from
@@ -26,7 +26,8 @@ function plan(use = {}) {
     return { shared, here, gone: true, models: HAS[here.replace(/^free:|\/\*$/g, "")] || 0,
       picks: Object.keys(HAS).map((id) => ({ pattern: shared.replace("custom", id), provider: id, name: id[0].toUpperCase() + id.slice(1), models: HAS[id] })) };
   };
-  return { name: "Everything", routing: "order", members: [], match: [], patterns: [pattern("custom/*", "office/*"), pattern("free:custom/*", "free:custom/*"), { shared: "*/x", here: "*/x", models: 2 }], rules: 0, dropped: 0 };
+  return { name: "Everything", routing: "order", members: [], match: [], patterns: [pattern("custom/*", "office/*"), pattern("free:custom/*", "free:custom/*"), { shared: "*/x", here: "*/x", models: 2 }], rules: 0, dropped: 0,
+    models: [{ shared: "custom/x", served: true }, { shared: "custom/z" }], unnamed: 2, serves: 1, of: 2 };
 }
 
 async function open(t, engine, lang, width, at = "") {
@@ -108,6 +109,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(!(await page.locator(".rt-gimport-go").isDisabled()), "a group of patterns alone can't be imported");
       await inside(page.locator(".rt-gimp-m"), "a row");
       await snap("pattern", ".rt-gimport");
+      // what the patterns matched for who shared it: the market's count,
+      // opening to which are here
+      const count = page.locator(".rt-gimp-count"), listed = page.locator(".rt-gimport .rt-gal-models");
+      assert.equal((await count.textContent()).trim(), await say("{here} of {n} models in your magpie", { here: 1, n: 2 }));
+      assert(await listed.isHidden(), "the models are listed unasked");
+      await count.click();
+      assert.deepEqual(await listed.locator(".from").allInnerTexts(), ["custom/x", "custom/z"]);
+      assert.deepEqual(await listed.locator(".rt-gimp-m").evaluateAll((all) => all.map((r) => r.classList.contains("out"))), [false, true]);
+      assert.deepEqual(await listed.locator(".to").allInnerTexts(), [await say("Not in your magpie")]);
+      assert.equal(await listed.locator(".rt-gimport-note").innerText(), await say("{n} more not named", { n: 2 }));
+      await inside(listed.locator(".rt-gimp-m"), "a model's row");
+      await snap("pattern-models", ".rt-gimport");
+      await count.click();
 
       const pick = async (shared, name) => {
         await row(shared).locator(".rt-gimp-pick").click();
@@ -140,14 +154,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".rt-togallery").first().click();
       await page.locator("#view-gallery .rt-gal-card").first().click();
       const list = page.locator("#view-gallery .rt-gal-models .rt-gimp-m");
+      await list.filter({ hasText: "office/*" }).waitFor({ state: "attached" });
+      // folded under how it plays
+      await page.locator("#view-gallery button.rt-gal-sub").click();
       await list.filter({ hasText: "office/*" }).waitFor();
+      assert.deepEqual(await page.locator("#view-gallery .rt-gal-sub").evaluateAll((all) => all.map((e) => e.textContent.trim())), [await say("Models"), await say("Patterns")]);
+      assert.deepEqual(await list.locator(".from").allTextContents(), ["custom/x", "custom/z", "custom/*", "free:custom/*", "*/x"]);
       const two = await say("{n} models", { n: 2 });
-      assert.deepEqual(await list.locator(".to").allTextContents(), ["office/* · " + two, await say("matches nothing now"), two]);
+      assert.deepEqual(await list.locator(".to").allTextContents(), [await say("Not in your magpie"), "office/* · " + two, await say("matches nothing now"), two]);
       assert.deepEqual(await list.locator(".note").allTextContents(), [await say("picked by magpie")]);
-      // the one with no match is no green dot, and the count says it
-      assert.deepEqual(await list.evaluateAll((all) => all.map((r) => r.classList.contains("out"))), [false, true, false]);
+      // what isn't here has no green dot; the count is of the models
+      assert.deepEqual(await list.evaluateAll((all) => all.map((r) => r.classList.contains("out"))), [false, true, false, true, false]);
       const facts = page.locator("#view-gallery .rt-gal-facts .here").first();
-      assert.equal((await facts.textContent()).trim(), await say("{here} of {n} models in your magpie", { here: 2, n: 3 }));
+      assert.equal((await facts.textContent()).trim(), await say("{here} of {n} models in your magpie", { here: 1, n: 2 }));
       await inside(list, "a row");
       await snap("pattern-gallery", "#view-gallery .rt-gal");
       assert.deepEqual(errors, []);

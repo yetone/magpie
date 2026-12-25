@@ -132,7 +132,7 @@ func TestPlanImportThenUse(t *testing.T) {
 	if plan.Members[0].Here != "" {
 		t.Errorf("a pick this magpie hasn't is %q, want left out", plan.Members[0].Here)
 	}
-	if here, of := SharedHere(Group{Members: []string{"a/x", "custom/y", "zz/none"}}, nil); here != 2 || of != 3 {
+	if here, of := SharedHere(SharedGroup{Group: Group{Members: []string{"a/x", "custom/y", "zz/none"}}}); here != 2 || of != 3 {
 		t.Errorf("SharedHere = %d of %d, want 2 of 3", here, of)
 	}
 }
@@ -215,53 +215,47 @@ func TestPublicGroupNamesAwayProvidersCustom(t *testing.T) {
 
 // The gallery counts what this magpie can serve: a member of a provider
 // that is off, or lists no such model, isn't here unless another serves
-// it; a pattern is here when a model is one it takes, whoever's it is; and
-// one that says only whose models counts as none (NG_shiyu on X: 0/0).
+// it. A pattern is no model, whatever it matches here (NG_shiyu on X): what
+// is counted for one is the models it matched for the sharer.
 func TestSharedHereCountsWhatIsServed(t *testing.T) {
 	shareHome(t,
 		Provider{ID: "a", Name: "A", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"x", "glm-5"}},
 		Provider{ID: "off", Name: "Off", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"x", "z"}, Off: true},
 	)
 	for _, c := range []struct {
-		members, match []string
-		here, of       int
-		named          []string // as in its weights
+		members, match, models []string
+		here, of               int
 	}{
-		{nil, nil, 0, 0, nil},
-		{[]string{"a/x", "theirs/x", "off/x"}, nil, 3, 3, nil},
-		{[]string{"a/gone", "off/z", "theirs/none"}, nil, 0, 3, nil},
-		{[]string{"a/x"}, []string{"a/*", "free:custom/*"}, 2, 3, nil}, // one pattern matches, one doesn't
-		{nil, []string{"custom/*"}, 0, 0, nil},
-		{nil, []string{"re:custom/.*", "free:custom/*", "re:("}, 0, 0, nil},
-		{nil, []string{"off/*"}, 0, 1, nil}, // a provider here that serves none now
-		{nil, []string{"a/*"}, 1, 1, nil},
-		{nil, []string{"custom/glm-*", "re:custom/glm.*", "custom/gpt-*", "*/glm-*", "*/gpt-*"}, 1, 5, nil}, // the user's own provider isn't here
-		{nil, []string{"free:custom/glm-*"}, 0, 1, nil},                                                     // none here is marked free
-		{[]string{"theirs/x", "*/glm-*"}, []string{"custom/*", "custom/*"}, 2, 3, nil},                      // each pattern once
-		// a clear stand-in is what the import takes: a, for theirs
-		{[]string{"theirs/x", "theirs/glm-5"}, []string{"theirs/*", "free:theirs/*"}, 3, 4, nil},
-		{nil, []string{"theirs/*"}, 1, 1, []string{"theirs/x", "theirs/glm-5"}},
-		{nil, []string{"theirs/*"}, 0, 0, []string{"theirs/x", "theirs/none"}}, // half is no clear answer
+		{nil, nil, nil, 0, 0},
+		{[]string{"a/x", "theirs/x", "off/x"}, nil, nil, 3, 3},
+		{[]string{"a/gone", "off/z", "theirs/none"}, nil, nil, 0, 3},
+		// shared before the models were said: the ones it names alone
+		{[]string{"a/x"}, []string{"a/*", "free:custom/*"}, nil, 1, 1},
+		{nil, []string{"a/*", "custom/*", "*/glm-*", "re:custom/.*"}, nil, 0, 0},
+		{nil, []string{"a/*"}, []string{"a/x", "a/glm-5", "a/gone"}, 2, 3},
+		{[]string{"theirs/x"}, []string{"theirs/*"}, []string{"theirs/x", "theirs/glm-5", "theirs/none", "theirs/glm-5"}, 2, 3}, // each once
+		{[]string{"a/x"}, nil, []string{"a/glm-5"}, 1, 1},                                                                       // no pattern, so nothing one matched
+		{nil, []string{"a/*"}, []string{"a/*", "x", "a/", "a/b c"}, 0, 0},                                                       // no models
 	} {
-		if here, of := SharedHere(Group{Members: c.members, Match: c.match, Placed: c.named}, nil); here != c.here || of != c.of {
-			t.Errorf("%v %v: %d of %d, want %d of %d", c.members, c.match, here, of, c.here, c.of)
+		s := SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: Group{Name: "Shared", Members: c.members, Match: c.match}, Models: c.models}
+		if here, of := SharedHere(s); here != c.here || of != c.of {
+			t.Errorf("%v %v %v: %d of %d, want %d of %d", c.members, c.match, c.models, here, of, c.here, c.of)
 		}
-		// the group's page dots each row and counts them: the same count
-		s := SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: Group{Name: "Shared", Members: c.members, Match: c.match, Placed: c.named}}
-		plan := PlanImport(s, WithPatterns(s, nil, nil, false), false)
-		here, of := 0, len(plan.Members)+len(plan.Patterns)
+		// the group's page dots each model and counts them: the same count
+		plan := PlanImport(s, nil, false)
+		here := 0
 		for _, m := range plan.Members {
 			if m.Served {
 				here++
 			}
 		}
-		for _, p := range plan.Patterns {
-			if p.Models > 0 {
+		for _, m := range plan.Models {
+			if m.Served {
 				here++
 			}
 		}
-		if here != c.here || c.of > 0 && of != c.of {
-			t.Errorf("%v %v: its page has %d of %d, want %d of %d", c.members, c.match, here, of, c.here, c.of)
+		if of := len(plan.Members) + len(plan.Models); here != c.here || of != c.of || plan.Serves != here || plan.Of != of {
+			t.Errorf("%v %v %v: its page has %d of %d and says %d of %d, want %d of %d", c.members, c.match, c.models, here, of, plan.Serves, plan.Of, c.here, c.of)
 		}
 	}
 }

@@ -49,6 +49,7 @@ const KEYS = ["Share…", "Shared…", "Share {name}", "{name} is shared", "Titl
   "{n} models left out: not in your magpie", "1 rule left out with them", "Added {name}", "Done", "Replaced {name}",
   "Not in your magpie, left out: {models}", "The same model from your own provider: {models}", "Sent to another of your models: {models}",
   "Group gallery", "Search shared groups", "Most used", "Newest", "Like", "{here} of {n} models in your magpie",
+  "The models its patterns match are listed.", "The models its patterns match are listed; {n} more only as a number.", "{n} more not named", "1 more not named",
   "used by 1", "used by {n}", "Yours", "Imported", "No shared group matches", "No group is shared yet",
   "This group is no longer shared: its author stopped sharing it, or it was taken down", "Sharing isn't available in this magpie",
   "Couldn't reach usemagpie.ai: {error}", "None of its models is in your magpie: add a provider that serves one first",
@@ -65,7 +66,7 @@ const BARE = { id: "g8", url: "https://usemagpie.ai/g/g8", title: "Bare", versio
 function plan(use) {
   const m = [{ shared: "a/x", here: "a/x", served: true, same: ["b/x"] }, { shared: "custom/y", here: "" }];
   if (use && "a/x" in use) m[0].here = use["a/x"];
-  return { name: "One", routing: "order", members: m, rules: 1, dropped: 1, empty: !m[0].here };
+  return { name: "One", routing: "order", members: m, rules: 1, dropped: 1, empty: !m[0].here, serves: 1, of: 2 };
 }
 
 function serve(lang, posts, start = {}) {
@@ -109,7 +110,7 @@ function serve(lang, posts, start = {}) {
       if (act !== "community" && act !== "updates" && act !== "savings" && act !== "saved" && act !== "status") posts.push([act, b]);
       switch (act) {
         case "share": return json({ ...groups(), shared: SHARED });
-        case "public": return json({ shared: { magpie: "routing-group", version: 1, group: { name: "One", members: ["custom/x", "deepseek/deepseek-v4"] } } });
+        case "public": return json({ shared: { magpie: "routing-group", version: 1, group: { name: "One", members: ["custom/x", "deepseek/deepseek-v4"], match: ["custom/glm-*"] }, models: ["custom/glm-5.2"], unnamed: 3 } });
         case "token": return json({ token: TOKEN });
         case "status": {
           if (!look.status.gone) return json({ status: look.status });
@@ -259,6 +260,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // Advanced: what goes out, and the group as text
       await sheet.locator("details.advanced summary").click();
       await page.waitForFunction(() => document.querySelector(".rt-gshare-json")?.textContent.includes("custom/x"));
+      // the models its patterns match, and how many go only as a number
+      const goes = JSON.parse(await sheet.locator(".rt-gshare-json").textContent());
+      assert.deepEqual([goes.models, goes.unnamed], [["custom/glm-5.2"], 3]);
+      const told = await sheet.locator("details.advanced .hint").first().textContent();
+      const listed = await say("The models its patterns match are listed; {n} more only as a number.", { n: 3 });
+      assert(told.endsWith(listed), told);
+      assert.match(told.slice(0, -listed.length), /[^ ] $|。$/, "how the two sentences meet");
       await sheet.locator("details.advanced button.text").click();
       await status("{name} copied: paste it into Import on another magpie's Routing page", { name: "One" });
       assert.deepEqual(posts.splice(0), [["public", { id: "one" }], ["share", { id: "one" }], ["copy", SHARED]]);

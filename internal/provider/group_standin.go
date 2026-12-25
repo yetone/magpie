@@ -145,17 +145,6 @@ func planPatterns(entries []Entry, g Group, use map[string]string, had []string)
 	return out
 }
 
-// asImported are the patterns of shared group g as importing it with no
-// pick of the user's makes them (WithPatterns), what the gallery counts:
-// over the group here that has g's ID, if any.
-func asImported(entries []Entry, g Group, kept map[string]string) []PlanPattern {
-	if _, match := sharedModels(g); len(match) == 0 {
-		return nil
-	}
-	over := g.ID != ""
-	return planPatterns(entries, g, WithPatterns(SharedGroup{Group: g}, nil, kept, over), replacedPatterns(g, over))
-}
-
 // WithPatterns is use with each pattern of shared group s whose provider
 // isn't here, that use says nothing of, made the one of a provider that is
 // (NG_shiyu on X: "custom/*" matched nothing on the other computer): over

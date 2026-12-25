@@ -132,12 +132,9 @@ func TestSharedGroupWithEndlessWork(t *testing.T) {
 		if _, err := ImportShared(SharedGroup{Magpie: ShareMark, Version: 1, Group: g}, nil, false); !errors.As(err, &se) || se.Why != "unreadable" {
 			t.Errorf("%s, imported: %v", name, err)
 		}
-		if here, of := SharedHere(g, nil); here != 0 || of != 0 {
-			t.Errorf("%s: counted %d of %d", name, here, of)
-		}
 	}
 	at := time.Now()
-	if here, of := SharedHere(Group{Match: []string{endless, "custom/*"}}, nil); here != 0 || of != 0 {
+	if here, of := SharedHere(SharedGroup{Group: Group{Match: []string{endless, "custom/*"}}}); here != 0 || of != 0 {
 		t.Errorf("counted %d of %d", here, of)
 	}
 	if d := time.Since(at); d > time.Second {
@@ -178,9 +175,6 @@ func TestSharedGroupsPeopleWrite(t *testing.T) {
 	}
 	if len(s.Group.Match) != len(g.Match) || len(s.Group.Rules) != 1 {
 		t.Errorf("read as %+v", s.Group)
-	}
-	if here, of := SharedHere(Group{Match: []string{"re:custom/(glm|gpt)-.*"}}, nil); here != 1 || of != 1 {
-		t.Errorf("a card counts %d of %d, want 1 of 1", here, of)
 	}
 }
 

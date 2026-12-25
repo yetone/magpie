@@ -124,7 +124,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		writeJSON(rw, groupsState())
 	case "public":
 		// what Share… would send, for the user to see before it goes
-		s, err := provider.PublicGroup(gid)
+		s, err := provider.PublicShare(gid)
 		if err != nil {
 			fail(rw, err)
 			return true

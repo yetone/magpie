@@ -2,6 +2,7 @@ package groupshare
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestTakenVersionKeepsTheStandIn(t *testing.T) {
 	s := newSite(t)
 	ctx := context.Background()
 	home(t)
-	if err := provider.SaveGroup(provider.Group{ID: "mine", Name: "Mine", Match: []string{"myrelay/*"}, Placed: []string{"myrelay/y", "myrelay/x"}}); err != nil {
+	if err := provider.SaveGroup(provider.Group{ID: "mine", Name: "Mine", Match: []string{"myrelay/*"}, Routing: provider.Weighted, Weights: map[string]int{"myrelay/y": 3, "myrelay/x": 2}}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := Publish(ctx, "mine", Meta{Title: "My group", Author: "ann"})
@@ -45,22 +46,23 @@ func TestTakenVersionKeepsTheStandIn(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	has := func(when string, members ...string) {
+	has := func(when string, y int) {
 		t.Helper()
-		if g := groupHere(t, "mine"); !slices.Equal(g.Match, []string{"office/*"}) || !slices.Equal(g.Members, members) {
-			t.Fatalf("%s: matches %v, its models %v, want %v", when, g.Match, g.Members, members)
+		want := map[string]int{"office/y": y, "office/x": 2}
+		if g := groupHere(t, "mine"); !slices.Equal(g.Match, []string{"office/*"}) || !maps.Equal(g.Weights, want) {
+			t.Fatalf("%s: matches %v, its weights %v, want %v", when, g.Match, g.Weights, want)
 		}
 	}
-	has("managed", "office/y", "office/x")
+	has("managed", 3)
 	if err := SetAuto(ctx, "mine", true); err != nil {
 		t.Fatal(err)
 	}
-	elsewhere(t, s, m, func(g *provider.Group) { g.Placed = []string{"custom/x", "custom/y"} })
+	elsewhere(t, s, m, func(g *provider.Group) { g.Weights = map[string]int{"custom/y": 5, "custom/x": 2} })
 	hourPast()
 	if took, err := TakeNewer(ctx); err != nil || !slices.Equal(took, []string{"mine"}) {
 		t.Fatalf("took %v %v", took, err)
 	}
-	has("the next version", "office/x", "office/y")
+	has("the next version", 5)
 
 	if err := provider.RenameGroup("mine", "ours"); err != nil {
 		t.Fatal(err)
@@ -74,37 +76,4 @@ func TestTakenVersionKeepsTheStandIn(t *testing.T) {
 	if got := Patterns("ours"); len(got) != 0 {
 		t.Errorf("deleted: %v", got)
 	}
-}
-
-// The market counts a pattern as here when it would be taken from a
-// provider here, told by the models the group names beside its members;
-// one it was imported from has it as the user took it.
-func TestListCountsTheStandIn(t *testing.T) {
-	home(t)
-	s := newSite(t)
-	ctx := context.Background()
-	m, err := Publish(ctx, "mine", Meta{Title: "My group", Public: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	counts := func(when string, want int) {
-		t.Helper()
-		g, err := List(ctx, "top", "", 0)
-		if err != nil || len(g.Groups) != 1 || g.Groups[0].Here != want || g.Groups[0].Of != 3 {
-			t.Fatalf("%s: %+v, %v, want %d of 3", when, g.Groups, err, want)
-		}
-	}
-	counts("nothing named", 2)
-	s.named = []string{"custom/x", "custom/y"}
-	counts("its models named", 3)
-	if err := provider.SaveGroup(provider.Group{ID: "took", Name: "Took", Members: []string{"myrelay/x"}, Match: []string{"custom/*"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := Imported("took", Page{ID: m.ID, Version: 1, Title: "My group"}, Own{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := KeepPatterns("took", map[string]string{"custom/*": "custom/*"}); err != nil {
-		t.Fatal(err)
-	}
-	counts("left as written when it was imported", 2)
 }

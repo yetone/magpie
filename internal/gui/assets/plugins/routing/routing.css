@@ -1952,10 +1952,14 @@ body.linux #view-gallery .rt-gal-head::before { -webkit-backdrop-filter: none; b
 .rt-gal-how .rt-gimp-cls { flex-wrap: wrap; row-gap: 2px; min-height: 0; font-size: inherit; }
 .rt-gal-how .rt-gimp-pick { font-size: inherit; }
 .rt-gal-sub { margin-top: 4px; font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.rt-gal-models > .rt-gal-sub { margin-top: 12px; }
 .rt-gal-models .rt-gimp-m.wait .dot { background: var(--line); }
 .rt-gal-models .rt-gimp-m .from { max-width: 50%; }
+/* one that is here has nothing after it: the whole row is its name's */
+.rt-gal-models .rt-gimp-m .from:last-child { max-width: none; }
 .rt-gal-models .rt-gimp-m .to { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 button.rt-gal-sub { display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; transition: color .15s ease; }
+button.rt-gimp-count { font-size: 12px; font-weight: inherit; letter-spacing: 0; text-transform: none; }
 button.rt-gal-sub svg { transition: transform .2s cubic-bezier(.23, 1, .32, 1); }
 button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 @media (hover: hover) and (pointer: fine) { button.rt-gal-sub:hover { color: var(--fg); } }
@@ -1968,7 +1972,8 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-gf.narrow .rt-gf-rows { grid-column: 1 / -1; padding-left: 24px; }
 .rt-gf-ag { width: 26px; height: 26px; margin-bottom: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .rt-gf .rt-hub i { max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.rt-gf .rt-node small { min-height: 15px; }
+/* a block, so a long one ends in … rather than losing both its ends */
+.rt-gf .rt-node small { display: block; min-height: 15px; }
 /* the agent here is anyone's: its mark says it, not the Routing page's colour dot,
    which would push its name off the node's centre */
 .rt-gf .rt-src b::before { content: none; }

@@ -136,6 +136,13 @@ func groupShareCmd(rest []string) error {
 	}
 	fmt.Println(green.Render("✓"), bold.Render(g.Name), "is shared at", bold.Render(m.URL), muted.Render("· "+how+" · version "+fmt.Sprint(m.Version)))
 	fmt.Println(muted.Render("  no key, account or folder goes with it; a provider you added yourself is named custom"))
+	if s, err := provider.PublicShare(g.ID); err == nil && len(s.Models)+s.Unnamed > 0 {
+		says := "  with it go the names of " + plural(len(s.Models), "model") + " its patterns match"
+		if s.Unnamed > 0 {
+			says += fmt.Sprintf(", and that there are %d more", s.Unnamed)
+		}
+		fmt.Println(muted.Render(says))
+	}
 	if m.Description == "" && g.Note != "" {
 		fmt.Println(muted.Render("  its note stays here: --about <text> adds a description, which anyone with the link can read"))
 	}

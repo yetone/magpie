@@ -135,16 +135,6 @@ func patternWork(p string) int {
 	return backtrackWork + len(re)
 }
 
-// onlyBacktracking is whether p is a pattern Go's regexp can't read.
-func onlyBacktracking(p string) bool {
-	re, ok := strings.CutPrefix(patternScopeOf(p), RegexpPrefix)
-	if !ok {
-		return false
-	}
-	_, ok = regexpWork(re)
-	return !ok
-}
-
 // sharedWork refuses a shared group whose patterns, or whose rules' regular
 // expressions, would hold up every read of the groups or every request
 // through it.
