@@ -191,6 +191,20 @@ const errUsageWithheld = "magpie doesn't read this provider's usage"
 // signInGone is a plugin's usage saying the account's sign-in is gone.
 var signInGone = lazyre.New(`(?i)sign-in has (expired|lapsed)|sign in again`)
 
+// readsLessTimed are the plugins that ask their vendor for less on a read
+// magpie makes by itself (plugin.AccountUsageTimed). Only they are told
+// which reads those are: a refresh reads their accounts again though one
+// was read by itself within the minute (cachedLoginReading), and another
+// plugin's vendor would be asked twice for the same.
+var readsLessTimed = map[string]bool{"workbuddy": true, "workbuddy-ai": true}
+
+// ownTimedRead is whether a read of l made with ctx is magpie's own, of a
+// plugin in readsLessTimed: the user didn't ask for it (Asked).
+func ownTimedRead(ctx context.Context, l Login) bool {
+	id, ok := strings.CutPrefix(l.Agent, "plugin:")
+	return ok && readsLessTimed[id] && !wasAsked(ctx)
+}
+
 // pluginLoginQuota is the allowance of one of a plugin provider's
 // accounts, l.Agent being "plugin:" and its id.
 func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
@@ -249,6 +263,8 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 		read = plugin.AccountUsageCmdOnly
 	case printOnly:
 		read = plugin.AccountUsagePrintOnly
+	case ownTimedRead(ctx, l):
+		read = plugin.AccountUsageTimed
 	}
 	u, err := read(ctx, pp.ID, key)
 	if err != nil {

@@ -4718,31 +4718,35 @@ async function load({ provider, account, proxy }) {
 // (plugins#1923), with the user there if Google asks them to sign in.
 // usageCmdOnly says the read is magpie's ten-minute auto-read of the
 // account agy is on: agy-cli runs `agy usage` alone on the agy it picks,
-// or answers { notRead: true } without running `agy -p /usage`.
-async function usage({ provider, account, proxy, printOnly, asked, usageCmdOnly }, signal) {
-  return via.run(proxy ?? "", () => usageOf(provider, account, signal, printOnly === true, asked === true, usageCmdOnly === true))
+// or answers { notRead: true } without running `agy -p /usage`. timed says
+// magpie reads by itself (the menu bar, an alert, routing, the open page):
+// workbuddy may keep what seldom changes for a while then (#2156), and
+// reads everything without it.
+async function usage({ provider, account, proxy, printOnly, asked, usageCmdOnly, timed }, signal) {
+  return via.run(proxy ?? "", () => usageOf(provider, account, signal, printOnly === true, asked === true, usageCmdOnly === true, timed === true))
 }
 
 // usageOptions are the options a usage hook is handed: none when there
 // is nothing to say, as before any was
-function usageOptions(signal, printOnly, asked = false, usageCmdOnly = false) {
-  if (signal === undefined && !printOnly && !asked && !usageCmdOnly) return undefined
+function usageOptions(signal, printOnly, asked = false, usageCmdOnly = false, timed = false) {
+  if (signal === undefined && !printOnly && !asked && !usageCmdOnly && !timed) return undefined
   return {
     ...(signal === undefined ? {} : { signal }),
     ...(printOnly ? { printOnly: true } : {}),
     ...(asked ? { asked: true } : {}),
     ...(usageCmdOnly ? { usageCmdOnly: true } : {}),
+    ...(timed ? { timed: true } : {}),
   }
 }
 
-async function usageOf(provider, account, signal, printOnly = false, asked = false, usageCmdOnly = false) {
+async function usageOf(provider, account, signal, printOnly = false, asked = false, usageCmdOnly = false, timed = false) {
   const a = auths().get(provider)?.auth
   if (typeof a?.usage !== "function") throw new Error(`${provider}'s plugin doesn't tell its usage`)
   const key = accountKey(provider, account)
   if (!readAuth()[key]) throw new Error("not signed in")
   await fresh(provider, key)
   const p = await infoOf(provider, key)
-  const u = (await inScope(provider, key, () => a.usage(async () => authCopy(key), JSON.parse(JSON.stringify(p)), usageOptions(signal, printOnly, asked, usageCmdOnly)))) ?? {}
+  const u = (await inScope(provider, key, () => a.usage(async () => authCopy(key), JSON.parse(JSON.stringify(p)), usageOptions(signal, printOnly, asked, usageCmdOnly, timed)))) ?? {}
   const when = (v) => {
     if (v === undefined || v === null || v === "") return ""
     const d = new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v)

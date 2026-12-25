@@ -401,6 +401,7 @@ export const FakePlugin = async ({ client, magpie }) => ({
         if (options?.printOnly === true) u.searchParams.set("printOnly", a.accountId ?? "")
         if (options?.asked === true) u.searchParams.set("asked", a.accountId ?? "")
         if (options?.usageCmdOnly === true) u.searchParams.set("usageCmdOnly", a.accountId ?? "")
+        if (options?.timed === true) u.searchParams.set("timed", a.accountId ?? "")
         const r = await fetch(u)
         // a 401 there: the vendor refused the sign-in
         if (r.status === 401) return { error: "the FakeCo sign-in has expired — sign in again" }

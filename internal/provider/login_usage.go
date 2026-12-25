@@ -33,6 +33,9 @@ type loginUsageEntry struct {
 	// readAt, when set, is when read was really made: one handed back
 	// held (allowances read only when asked) is dated now in at
 	readAt time.Time
+	// timed is a read that may have asked for less than the user's own
+	// would (ownTimedRead): a refresh isn't answered with it
+	timed bool
 }
 
 // readState is when an account's allowance was last read well, and
@@ -90,6 +93,7 @@ func (e loginUsageEntry) asOf(now time.Time) loginUsageEntry {
 type loginRead struct {
 	begun chan struct{} // closed once it has its slot (takeUsageSlot)
 	done  chan struct{} // closed once e is in
+	timed bool          // ownTimedRead
 	e     loginUsageEntry
 }
 
@@ -526,7 +530,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 	held := holding(ctx)
 	c.Lock()
 	e, ok := c.m[key]
-	if ok && (held || loginNow().Sub(e.at) < stands) {
+	if ok && (held || loginNow().Sub(e.at) < stands && !(e.timed && wasAsked(ctx))) {
 		c.Unlock()
 		if held {
 			if e.readAt.IsZero() {
@@ -544,6 +548,9 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		return loginUsageEntry{at: loginNow(), q: q, read: read}
 	}
 	r := c.pending[key]
+	if r != nil && r.timed && wasAsked(ctx) {
+		r = nil // the user's own read is made, and kept in its place
+	}
 	if r == nil && cut {
 		// given up on before its turn came: not asked for
 		c.Unlock()
@@ -559,7 +566,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		if stale {
 			takeStaleRead(key)
 		}
-		r = &loginRead{begun: make(chan struct{}), done: make(chan struct{})}
+		r = &loginRead{begun: make(chan struct{}), done: make(chan struct{}), timed: ownTimedRead(ctx, l)}
 		if c.pending == nil {
 			c.pending = map[string]*loginRead{}
 		}
@@ -585,6 +592,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 			defer cancel()
 			context.AfterFunc(rctx, release)
 			r.e = entry(keepReading(rctx, readNow(namedFor(l, loginQuota(rctx, l))), l.User))
+			r.e.timed = r.timed
 			c.Lock()
 			// one dropped meanwhile (StaleAllowance) read too soon, and a
 			// Claude account the user asked to see meanwhile is read again
