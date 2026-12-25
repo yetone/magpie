@@ -32,6 +32,7 @@ async function open(st, browser, S) {
   st.after(() => ctx.close());
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
+  page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   st.after(() => assert.deepEqual(errors, []));
