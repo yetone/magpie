@@ -86,11 +86,14 @@ const said = (ps, own, s, i, n) => {
 // read: whether they are, by the text alone: one phrase of magpie's, or
 // several with " · ", a new line or a sentence's end between them, says
 // more there than the name does, and none has a slot the name may fill.
-const BETWEEN = / · |\n(?:• )?|(?<=[.!?:;])\s+|(?<=[。！？：；])\s*/g;
+// The mark that ends a sentence is matched and stays with it: a lookbehind
+// for it is a syntax error before Safari 16.4, and takes the whole file.
+const BETWEEN = /[.!?:;。！？：；]?(?: · |\n(?:• )?)|(?:[.!?:;](?=\s)|[。！？：；])\s*/g;
 function read(ps, s, i, n) {
   const spans = [], from = [...new Set([0, /\S/.exec(s).index])], to = [...new Set([s.length, s.trimEnd().length])];
   for (const m of s.matchAll(BETWEEN)) {
-    if (m.index >= i + n) to.push(m.index);
+    const gap = m.index + (/^\S/.test(m[0]) ? 1 : 0);
+    if (gap >= i + n) to.push(gap);
     else if (m.index + m[0].length <= i) from.push(m.index + m[0].length);
   }
   for (const f of from) for (const e of to) spans.push([s.slice(f, e), i - f]);
