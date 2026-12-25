@@ -35,9 +35,7 @@ func listedAgents(t *testing.T) []string {
 // (memdistill, which reads sessions.TranscriptOf) skips them. An agent
 // leaves this list when its reader is written, and may not be added to it
 // without one being filed.
-var noTranscriptYet = map[string]string{
-	"alma": "database rows",
-}
+var noTranscriptYet = map[string]string{}
 
 // Every agent the Sessions page lists is read by memory learning, or is
 // named in noTranscriptYet: a new session reader can't be left out of it
