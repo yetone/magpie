@@ -938,8 +938,10 @@ vendor's wait out of `own_ms` without adding a routing try.
 See `TestSentTellsMagpieFromResend`.
 
 A request counts as written once the connection's buffers have it, so
-`TryNet.Send` alone hid a slow upload in the vendor's wait: they take 0.5
-to 1 MB of a direct request and 1.4 to 3 MB of one through a local proxy.
+`TryNet.Send` alone hid a slow upload in the vendor's wait: on macOS they
+take 0.5 to 1 MB of a direct request and 1.4 to 3 MB of one through a local
+proxy. On Linux a local proxy's can take all of a 6 MB one over HTTP/1.1
+(ubuntu CI): then it has no `Up`, and its upload still reads as `Wait`.
 `upPace` ([`upload_pace.go`](../../internal/gateway/upload_pace.go)), fed by
 `stallTry` as the transport reads the body, takes the pace between the first
 and the last time the connection made it wait, which is the way's own.
@@ -949,8 +951,8 @@ moves what the buffers still held from `Wait` to `Send`, at most all of
 50 ms between those two waits there is no `Up`, and `Send` is as it was. A
 plugin's or a CLI's try has no timing of ours, so no `Up`: not measured,
 never 0. The pace errs to the fast side.
-`TestUploadPaceIsTheWaysUp` (HTTP/1.1 and HTTP/2, direct and proxied),
-`TestUploadPaceOfABody`.
+`TestUploadPaceIsTheWaysUp` (HTTP/1.1 and HTTP/2, direct and proxied, with
+buffers of a set size: the system's own differ), `TestUploadPaceOfABody`.
 
 ## Constraints and failure behavior
 

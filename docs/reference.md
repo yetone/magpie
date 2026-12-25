@@ -2838,12 +2838,16 @@ each of these groups ordered by the share used.
   A request bigger than those it was timed by (images in it, a very long
   conversation) counts what it takes more to go up, too, where the upload
   was measured in the last hour. No request is sent to measure it, and
-  only a big one tells: from about 1 to 1.5 MB sent directly, 2 to 5 MB
-  through a proxy on your computer, as the buffers on the way take a
-  smaller one whole. Until one such request has gone there in the last
-  hour, the order is as it is without it, and requests a plugin or a CLI
-  sends itself are never measured. The Routing page says how fast a try's
-  request went up beside the time it took ("Sending 3.2 s (310 KB/s)").
+  only a big one tells, as the buffers on the way take a smaller one
+  whole. On a Mac that is from about 1 to 1.5 MB sent directly, 2 to 5 MB
+  through a proxy on your computer. On Linux such a proxy can take a
+  request of several MB at once (6 MB over HTTP/1.1, seen in magpie's own
+  tests), and then nothing is measured. From what size other ways tell on
+  Linux, and any on Windows, wasn't measured. Until one such request has
+  gone there in the last hour, the order is as it is without it, and
+  requests a plugin or a CLI sends itself are never measured. The Routing
+  page says how fast a try's request went up beside the time it took
+  ("Sending 3.2 s (310 KB/s)").
   Those within a tenth of each other count as alike and keep their order.
   One with no answer in the last hour isn't measured: one request in five
   goes to such a one, so a channel that was slow once is tried again, and
