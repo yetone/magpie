@@ -19,6 +19,18 @@ import (
 
 type bodyKey struct{}
 
+// boundCtx is a request's context with a bound and no timer for it. The
+// timer of a context.WithTimeout stays among the runtime's after its
+// cancel, until a quarter of them are such or its time comes, and has the
+// context with it: the bodies looked for here were kept by the test's own
+// (#11517).
+type boundCtx struct {
+	context.Context
+	until time.Time
+}
+
+func (c boundCtx) Deadline() (time.Time, bool) { return c.until, true }
+
 // copyKept is a copy of s, and whether it is still in memory.
 func copyKept(s string) (string, func() bool) {
 	b := []byte(s)
@@ -107,8 +119,7 @@ func TestAnsweredRequestsKeepOneCopyOfWhatIsUnread(t *testing.T) {
 					if bounded {
 						ctx = Bounded(ctx)
 					}
-					ctx, cancel := context.WithTimeout(ctx, time.Minute)
-					defer cancel()
+					ctx = boundCtx{ctx, time.Now().Add(time.Minute)}
 					res := await(t, readAsync(r, ctx, texts), gate, "the backlog")
 					if len(res.got) != len(texts) || len(res.got[0]) != 1 {
 						t.Fatalf("the answer: %v", res.got)
