@@ -138,7 +138,9 @@ func TestMovedSignInsGoWithTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Restore(got, All)
+	parts := All
+	parts.Plugins = got.NewPlugins() // as an import does once it has shown them
+	r, err := Restore(got, parts)
 	if err != nil {
 		t.Fatal(err)
 	}

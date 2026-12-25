@@ -139,14 +139,15 @@ func TestPartsUnsetCountEveryField(t *testing.T) {
 		"Version": "how the file was made", "Created": "how the file was made", "App": "how the file was made",
 		"Keys": "how the file was made", "ProvidersKeys": "how the file was made",
 		"SettingsKeys": "how the file was made", "LibraryKeys": "how the file was made",
-		"Icons":      "the providers' pictures: nothing without a provider",
-		"Order":      "the providers' order: nothing without a provider",
-		"GroupOrder": "the routing groups' order: nothing without a group",
-		"AutoGroups": "the choices about found groups: nothing without a provider",
-		"Agents":     "its part is never unset",
-		"SignIns":    "its part is never unset",
-		"Memory":     "its part is never unset",
-		"Usage":      "a backup's, not synced",
+		"Icons":       "the providers' pictures: nothing without a provider",
+		"Order":       "the providers' order: nothing without a provider",
+		"GroupOrder":  "the routing groups' order: nothing without a group",
+		"AutoGroups":  "the choices about found groups: nothing without a provider",
+		"Agents":      "its part is never unset",
+		"SignIns":     "its part is never unset",
+		"Memory":      "its part is never unset",
+		"Usage":       "a backup's, not synced",
+		"PluginsLeft": "a backup file's: the names of what it leaves out, none in a sync's",
 	}
 	empty := func() backup.Bundle {
 		d := settings.Defaults()
