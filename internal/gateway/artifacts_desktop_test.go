@@ -40,7 +40,7 @@ func deskPage(t *testing.T) (id, project string, call func(module, method string
 		t.Fatal(err)
 	}
 	// nothing of the page's goes on into the next test
-	t.Cleanup(func() { desktopStateOf(a.ID, nil).end() })
+	t.Cleanup(func() { endDesktop(t, a.ID) })
 	for _, p := range []*desktopPace{desktopMenuPace, desktopNotifyPace} {
 		p.mu.Lock()
 		p.owed = time.Time{}

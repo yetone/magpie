@@ -260,6 +260,7 @@ func TestPhase5DesktopShellTokenTierGatesAndNativeHost(t *testing.T) {
 		return stubWin, nil
 	})
 	t.Cleanup(func() { SetDesktopWindowOpener(nil) })
+	t.Cleanup(func() { endDesktop(t, a.ID) }) // it puts a badge on the Dock
 
 	srv := New()
 

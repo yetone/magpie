@@ -2,12 +2,46 @@ package gateway
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
 )
+
+// Looks come fast in tests: a test's end waits for the last one.
+func init() { desktopWatchEvery = 20 * time.Millisecond }
+
+// watchedDesktops are the pages looked at because of what they have going on
+// the computer.
+func watchedDesktops() (all []*desktopState) {
+	desktopStatesMu.Lock()
+	defer desktopStatesMu.Unlock()
+	for _, st := range desktopStates {
+		st.mu.Lock()
+		if st.watched {
+			all = append(all, st)
+		}
+		st.mu.Unlock()
+	}
+	return all
+}
+
+// endDesktop ends what the test's page id has going on the computer, and
+// waits for its last look: one that came later would read artifact.Dir and
+// HOME as the next test sets them (#11444).
+func endDesktop(t *testing.T, id string) {
+	t.Helper()
+	st := desktopStateOf(id, nil)
+	st.end()
+	for end := time.Now().Add(20 * time.Second); slices.Contains(watchedDesktops(), st); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Errorf("20s after its end, the page %s is still looked at", id)
+			return
+		}
+	}
+}
 
 // kept is what the computer still has of the pages'.
 func (f *fakeDesktopBridge) kept() string {
@@ -106,7 +140,7 @@ func TestDesktopDockIsTheLastPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, second := desktopStateOf(id, nil), desktopStateOf(b.ID, nil)
-	t.Cleanup(second.end)
+	t.Cleanup(func() { endDesktop(t, b.ID) })
 	first.setDock(&desktopDock.badge, "1")
 	first.setDock(&desktopDock.icon, "one")
 	second.setDock(&desktopDock.badge, "2")
