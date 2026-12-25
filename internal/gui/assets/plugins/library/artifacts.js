@@ -281,10 +281,12 @@ function artifactsPage() {
     return r;
   }
 
-  // every version, newest first, each opened at its own address
+  // every version, newest first, each opened at its own address; its size is
+  // the page's and its files' together, as the store counts them (skingstyle48487
+  // on X), and one without a recorded size says none
   function versions(a, anchor) {
-    const opts = a.versions.map((v) => ({ v: v.url, literalName: true, name: t("Version {n}", { n: v.n }) + (v.label ? " · " + v.label : ""), note: [by(v), stamp(v.at)].filter(Boolean).join(" · ") }));
-    openProtoMenu(anchor, opts, "", (url) => open(url), "Versions");
+    const opts = a.versions.map((v) => ({ v: v.url, literalName: true, name: t("Version {n}", { n: v.n }) + (v.label ? " · " + v.label : ""), note: [by(v), stamp(v.at), fmtBytes(v.size)].filter(Boolean).join(" · ") }));
+    openProtoMenu(anchor, opts, "", (url) => open(url), "Versions", "art-versions");
   }
 
   // anyone with the link opens it, on magpieusercontent.com; the agent's next

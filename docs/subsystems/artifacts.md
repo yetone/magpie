@@ -1279,7 +1279,8 @@ deletes one; one gone already is gone as asked
 A row says the title, who made it, when, how many versions it has, and
 "Shared" when it is. A click opens the newest in the browser. Its menu
 copies the link, lists Earlier versions (when it has any) in the app's
-menu to open one, installs it as an app ([Install as app](#install-as-app)), shares it after asking (`Share…`, then the shared link
+menu to open one, each with who made it, when, and its size (the page and
+its files together; one without a recorded size says none), installs it as an app ([Install as app](#install-as-app)), shares it after asking (`Share…`, then the shared link
 is copied) or copies the shared link and stops sharing it, and deletes it
 after asking. `POST /api/artifacts/share {id}` answers `{url, version}`
 and `POST /api/artifacts/unshare {id}` takes the link down; the list
