@@ -104,6 +104,71 @@ func TestWholeInAsRead(t *testing.T) {
 	}
 }
 
+// What Claude Code takes out of a message on Enter (takenOut2_1_358) is not
+// missing from it, and nothing else is let go: a row short of any one
+// other character is a cut message's (#9629).
+func TestWholeInTakenOut(t *testing.T) {
+	n := 0
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		out := takenOut2_1_358(r)
+		if takenOut(r) != out {
+			t.Errorf("takenOut(%U) = %v, want %v", r, !out, out)
+		}
+		// format characters were nothing already, in a rule wider than
+		// Claude Code's
+		if !out && (!unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S) || unicode.Is(unicode.Cf, r)) {
+			continue
+		}
+		n++
+		if err := wholeIn("see a"+string(r)+"b here", 0, []heardRow{{"see ab here", 0}}, nil); (err == nil) != out {
+			t.Errorf("a row without %U: %v, want it whole %v", r, err, out)
+		}
+	}
+	if n < 100_000 {
+		t.Fatalf("only %d characters were tried", n)
+	}
+	// one it leaves after a picture is no difference either
+	if err := wholeIn("done ✓\ufe0f ❤\ufe0f", 0, []heardRow{{"done ✓ ❤\ufe0f", 0}}, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+// A cut message's error says what kind of characters its row is short of:
+// those that show counted together, one that shows as nothing or is part of
+// a letter by its code point, and never a word of the message.
+func TestCutSaysWhatIsMissing(t *testing.T) {
+	long := strings.Repeat("SECRET words 中文\n", 300)
+	tags := "" // a hidden text, written in tag characters
+	for _, r := range "SECRET" {
+		tags += string(0xe0000 + r)
+	}
+	for _, c := range []struct{ name, sent, row, want string }{
+		{"words", long + "the END", long, "; missing: 6 that show"},
+		{"marks", "नमस्ते क्षत्रिय", "नमसत कषतरय", "; missing: 3 U+094D, 1 U+093F, 1 U+0947"},
+		{"an accent", norm.NFD.String("déjà vu là"), "déja vu la", "; missing: 2 that show; 3 composed"},
+		{"both", "a\u200bb\ufe0f c SECRET", "ab c", "; missing: 1 U+200B, 1 U+FE0F, 6 that show"},
+		{"more kinds than are named", "a\u200b\u200c\u200d\u2060\u2060 b", "a", "; missing: 2 U+2060, 1 U+200B, 1 U+200C, 1 like them, 1 that show"},
+		{"tag characters", "a" + tags + "\U000e0101\U000e0102 b", "a", "; missing: 6 U+E00xx, 2 U+E01xx, 1 that show"},
+		{"private ones", "a \ue0b0\ue0b0", "a", "; missing: 2 that show"},
+		{"in a paste's wrapper", long + "END", "\n<pasted_content id=\"a1\">\n" + long + "\n</pasted_content id=\"a1\">\n", "; missing: 3 that show"},
+		{"other words", "abc", "abcSECRET", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := wholeIn(c.sent, 0, []heardRow{{"x", 0}, {c.row, 0}}, nil)
+			var cut *messageCut
+			if !errors.As(err, &cut) {
+				t.Fatalf("wholeIn = %v, want a cut message", err)
+			}
+			if cut.missing != c.want {
+				t.Errorf("missing = %q, want %q", cut.missing, c.want)
+			}
+			if said := err.Error(); !strings.Contains(said, cut.missing) || strings.Contains(said, "SECRET") || strings.Contains(said, "中") {
+				t.Errorf("the error is %q", said)
+			}
+		})
+	}
+}
+
 // BenchmarkWholeIn: a 256 KB message checked against its record, a long
 // paste's, read in place.
 func BenchmarkWholeIn(b *testing.B) {

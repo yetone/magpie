@@ -9684,7 +9684,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 				s.noteUnpasted(req, run, err.Error())
 				s.subscription.finishCancel(checkpoint)
 				checkpoint = nil
-				log.Printf("claude: the interactive mode didn't take the words sent with tool results on %s, which it wasn't handed: told to claude -p, which the plan counts at about twice the interactive mode's, with none of its cache (%.200s)", req.Model, err)
+				log.Printf("claude: the interactive mode didn't take the words sent with tool results on %s, which it wasn't handed: told to claude -p, which the plan counts at about twice the interactive mode's, with none of its cache (%.320s)", req.Model, err)
 				return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, askedAgain{unpastedCode, req.begun}, magpieSearch)
 			}
 			run, how = nil, runExpired+": "+err.Error()
@@ -9847,7 +9847,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	}
 	if code == redoAsPrint && unpastedSaid(name, msg) {
 		gone()
-		log.Printf("claude: the interactive mode didn't take a turn's message on %s, with nothing of the reply said: asked again as claude -p, which the plan counts at about twice the interactive mode's, with none of its cache (%.200s)", req.Model, msg)
+		log.Printf("claude: the interactive mode didn't take a turn's message on %s, with nothing of the reply said: asked again as claude -p, which the plan counts at about twice the interactive mode's, with none of its cache (%.320s)", req.Model, msg)
 		return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, askedAgain{unpastedCode, req.begun}, magpieSearch)
 	}
 	if code == redoAsPrint {

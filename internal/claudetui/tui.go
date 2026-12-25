@@ -1588,7 +1588,9 @@ func (s *shim) send(pieces []piece) error {
 		} else {
 			p.text = pasteClean(p.text)
 		}
-		if i == 0 && len(pieces) == 1 && strings.TrimSpace(p.text) == "" {
+		// nothing, or nothing once Claude Code took out of it what it
+		// takes out: it has nothing to send then, and no Enter sends it
+		if i == 0 && len(pieces) == 1 && strings.TrimFunc(p.text, func(r rune) bool { return unicode.IsSpace(r) || takenOut(r) }) == "" {
 			p.text = "."
 		}
 		pasted.WriteString(p.text)

@@ -479,7 +479,8 @@ func fakeClaude(args []string) {
 	take := func(text, draw string) {
 		// FAKE_COMPOSE: a paste is taken with its letters composed, as
 		// 2.1.357 takes one, and drawn without what shows as nothing;
-		// "short": the transcript has it without its marks too
+		// "short": the transcript has it without its marks too; "take":
+		// what shows as nothing is taken out on Enter (takenOut2_1_358)
 		if compose := os.Getenv("FAKE_COMPOSE"); compose != "" {
 			text = norm.NFC.String(text)
 			draw = strings.Map(noFormat, norm.NFC.String(draw))
@@ -614,6 +615,20 @@ func fakeClaude(args []string) {
 			}
 		}
 		line := typed.String()
+		if os.Getenv("FAKE_COMPOSE") == "take" {
+			line = strings.Map(func(r rune) rune {
+				if takenOut2_1_358(r) {
+					return -1
+				}
+				return r
+			}, line)
+			if strings.TrimSpace(line) == "" { // "nothing left to send"
+				typed.Reset()
+				drawn.Reset()
+				mu.Unlock()
+				continue
+			}
+		}
 		asTyped := line // what the transcript records, as Claude Code does (fakeUserRow)
 		typed.Reset()
 		drawn.Reset()
@@ -992,9 +1007,10 @@ func TestShimImageNotTakenIsUnpastable(t *testing.T) {
 // 1KB each (parts), which such a console keeps whole.
 func TestShimCutMessageIsUnpastable(t *testing.T) {
 	long := "K-HEAD " + strings.Repeat("filler words ", 400) + " K-TAIL"
-	out := runShim(t, []string{"FAKE_LOSE=2"}, append([]string{fakePath(t)}, pArgs...), []string{long}, 2)
+	// told by its row, with no wait for another Enter
+	out := runShim(t, []string{"FAKE_LOSE=2", "FAKE_SENT_WAIT=1h"}, append([]string{fakePath(t)}, pArgs...), []string{long}, 2)
 	if r := out[1]; r["type"] != "result" || r["is_error"] != true || !strings.HasPrefix(fmt.Sprint(r["result"]), Unpastable) ||
-		!strings.Contains(fmt.Sprint(r["result"]), "characters") {
+		!strings.Contains(fmt.Sprint(r["result"]), "characters; missing: ") {
 		t.Fatalf("a cut message ended %v, want an error beginning %q", out, Unpastable)
 	}
 	for _, m := range out {
@@ -1056,13 +1072,12 @@ func TestShimUntakenMessageIsUnpastable(t *testing.T) {
 // so, and was asked again as claude -p. Neither wait is over in this test.
 func TestShimSendsWordsHoweverTheyAreTyped(t *testing.T) {
 	for name, msg := range map[string]string{
-		"plain":             "hello there",
-		"accents":           "le café est très bon",
-		"accents, in two":   norm.NFD.String("le café est très bon"),
-		"Korean, in parts":  norm.NFD.String("한국어 파일을 봐 주세요"),
-		"a long line":       norm.NFD.String(strings.Repeat("déjà vu ", 60) + "là"),
-		"a soft hyphen":     "auto­matic",
-		"nothing but marks": "­​",
+		"plain":            "hello there",
+		"accents":          "le café est très bon",
+		"accents, in two":  norm.NFD.String("le café est très bon"),
+		"Korean, in parts": norm.NFD.String("한국어 파일을 봐 주세요"),
+		"a long line":      norm.NFD.String(strings.Repeat("déjà vu ", 60) + "là"),
+		"a soft hyphen":    "auto­matic",
 	} {
 		t.Run(name, func(t *testing.T) {
 			out := runShim(t, []string{"FAKE_COMPOSE=1", "FAKE_PASTE_WAIT=1h", "FAKE_WHOLE_WAIT=1h"}, append([]string{fakePath(t)}, pArgs...), []string{msg}, 3)
@@ -1076,6 +1091,57 @@ func TestShimSendsWordsHoweverTheyAreTyped(t *testing.T) {
 	out := runShim(t, []string{"FAKE_COMPOSE=short", "FAKE_PASTE_WAIT=1h", "FAKE_WHOLE_WAIT=1h"}, append([]string{fakePath(t)}, pArgs...), []string{"नमस्ते क्षत्रिय"}, 2)
 	if r := out[1]; r["type"] != "result" || r["is_error"] != true || !strings.HasPrefix(fmt.Sprint(r["result"]), Unpastable) {
 		t.Fatalf("the turn ended %v, want an error beginning %q", out, Unpastable)
+	}
+}
+
+// takenOut2_1_358 is whether Claude Code 2.1.358 takes r out of a message
+// on Enter, by the rule in its own program:
+// [^\P{Default_Ignorable_Code_Point}\uFE0E\uFE0F]|[\u{1107F}\u{16FE4}], and
+// the two variation selectors where they follow no picture. The property is
+// written out as Unicode lists it, not asked of the code under test.
+func takenOut2_1_358(r rune) bool {
+	for _, in := range [][2]rune{{0xad, 0xad}, {0x34f, 0x34f}, {0x61c, 0x61c}, {0x115f, 0x1160}, {0x17b4, 0x17b5},
+		{0x180b, 0x180f}, {0x200b, 0x200f}, {0x202a, 0x202e}, {0x2060, 0x206f}, {0x3164, 0x3164}, {0xfe00, 0xfe0f},
+		{0xfeff, 0xfeff}, {0xffa0, 0xffa0}, {0xfff0, 0xfff8}, {0x1bca0, 0x1bca3}, {0x1d173, 0x1d17a}, {0xe0000, 0xe0fff},
+		{0x1107f, 0x1107f}, {0x16fe4, 0x16fe4}} {
+		if in[0] <= r && r <= in[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// A message Claude Code takes characters that show as nothing out of is
+// answered as it is, its words whole (linxule, #9629): with one of two
+// signs among them it was asked again as claude -p. One of nothing else is
+// sent as a blank one is: Claude Code had nothing left to send, and every
+// Enter was used up before claude -p was asked.
+func TestShimSendsWordsWithWhatClaudeCodeTakesOut(t *testing.T) {
+	all := func(sep string) string {
+		var b strings.Builder
+		for r := rune(0x80); r < 0x20000; r++ {
+			if takenOut2_1_358(r) {
+				b.WriteString(string(r) + sep)
+			}
+		}
+		return b.String()
+	}
+	for name, c := range map[string][2]string{
+		"in its words":       {"see " + all("x") + " here", "see "},
+		"a long one":         {strings.Repeat("a line of words\n", 400) + all("x"), "a line of words"},
+		"two signs":          {"a\U0001107fb \U00016fe4c", "echo: ab c"},
+		"nothing else":       {"\u3164", "echo: ."},
+		"two of nothing":     {"\u00ad\u200b", "echo: ."},
+		"nothing but blanks": {" \u3164\n\ufe0f\u200b\U0001107f ", "echo: ."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := runShim(t, []string{"FAKE_COMPOSE=take", "FAKE_SENT_WAIT=100ms", "FAKE_PASTE_WAIT=1h", "FAKE_WHOLE_WAIT=1h"},
+				append([]string{fakePath(t)}, pArgs...), []string{c[0]}, 3)
+			r := out[2]
+			if r["type"] != "result" || r["is_error"] != false || !strings.Contains(fmt.Sprint(out[1]["message"]), c[1]) {
+				t.Fatalf("the turn ended %.300v, want answered with %q", out, c[1])
+			}
+		})
 	}
 }
 

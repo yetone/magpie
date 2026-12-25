@@ -2,10 +2,12 @@ package claudetui
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/yetone/magpie/internal/tuidrive"
 )
@@ -295,10 +299,11 @@ func letters(s string, wrappers []pasteSpan) int {
 // pasted: got and sent count its characters, white space aside, and
 // gotImages and sentImages its images when its words were whole. its is
 // that the row is the message's own, short of marks alone: no other is
-// waited for.
+// waited for. missing is what kind of characters the row is short of.
 type messageCut struct {
 	got, sent, gotImages, sentImages int
 	its                              bool
+	missing                          string
 }
 
 func (e *messageCut) Error() string {
@@ -306,9 +311,80 @@ func (e *messageCut) Error() string {
 	case e.gotImages < e.sentImages:
 		return fmt.Sprintf("Claude Code recorded %d of the message's %d images%s", e.gotImages, e.sentImages, cutHint())
 	case e.got < e.sent:
-		return fmt.Sprintf("Claude Code recorded %d of the message's %d characters%s", e.got, e.sent, cutHint())
+		return fmt.Sprintf("Claude Code recorded %d of the message's %d characters%s%s", e.got, e.sent, e.missing, cutHint())
 	}
-	return "Claude Code recorded the message otherwise than it was pasted" + cutHint()
+	return "Claude Code recorded the message otherwise than it was pasted" + e.missing + cutHint()
+}
+
+// missingKinds is how many kinds of unseen character missingFrom names.
+const missingKinds = 3
+
+// missingFrom says what kind of characters row is short of, for a refusal's
+// log line to tell a loss from a rule of Claude Code's we don't know:
+// "; missing: 60 U+FE0F, 8 that show; 12 composed". One that shows as
+// nothing or is part of a letter is told by its code point, as many kinds
+// as missingKinds; those that show are only counted, and composed counts
+// the letters written in parts that Claude Code recorded as one. Never
+// text: tag characters and the variation selectors past U+E0100, which can
+// spell one out, are told as a kind, and a private one as one that shows.
+func missingFrom(sent, row string) string {
+	short := map[rune]int{}
+	tally := func(s string, wrappers []pasteSpan, by int) {
+		w := words{s: s, wrappers: wrappers}
+		for r := w.next(); r >= 0; r = w.next() {
+			if r != ' ' {
+				short[r] += by
+			}
+		}
+		for _, r := range s {
+			if r >= utf8.RuneSelf && unicode.Is(unicode.Cf, r) { // nothing to words
+				short[r] += by
+			}
+		}
+	}
+	a, b := norm.NFC.String(sent), norm.NFC.String(row)
+	tally(a, nil, 1)
+	tally(b, pasteWrappers(b), -1)
+	kinds, shown := map[string]int{}, 0
+	for r, n := range short {
+		switch {
+		case n <= 0:
+		case !Unshown(r) || unicode.Is(unicode.Co, r):
+			shown += n
+		case 0xe0000 <= r && r <= 0xe007f:
+			kinds["U+E00xx"] += n
+		case 0xe0100 <= r && r <= 0xe01ef:
+			kinds["U+E01xx"] += n
+		default:
+			kinds[fmt.Sprintf("%U", r)] += n
+		}
+	}
+	names := slices.SortedFunc(maps.Keys(kinds), func(a, b string) int {
+		return cmp.Or(cmp.Compare(kinds[b], kinds[a]), cmp.Compare(a, b))
+	})
+	var parts []string
+	rest := 0
+	for i, name := range names {
+		if i >= missingKinds {
+			rest += kinds[name]
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", kinds[name], name))
+	}
+	if rest > 0 {
+		parts = append(parts, fmt.Sprintf("%d like them", rest))
+	}
+	if shown > 0 {
+		parts = append(parts, fmt.Sprintf("%d that show", shown))
+	}
+	said := ""
+	if len(parts) > 0 {
+		said = "; missing: " + strings.Join(parts, ", ")
+	}
+	if n := utf8.RuneCountInString(sent) - utf8.RuneCountInString(a) - utf8.RuneCountInString(row) + utf8.RuneCountInString(b); n > 0 {
+		said += fmt.Sprintf("; %d composed", n)
+	}
+	return said
 }
 
 // heardRow is what the transcript recorded of a message: its words, and
@@ -327,26 +403,29 @@ type heardRow struct {
 //
 // Claude Code records a message as it reads it: its letters composed, and
 // some of what shows as nothing left out. One that differs in that alone
-// (composed) is whole. It was taken for another's row, two seconds were
+// (asRecorded) is whole. It was taken for another's row, two seconds were
 // waited for its own, and the turn was then asked again as claude -p.
 func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 	if len(said) == 0 {
 		return nil
 	}
 	got, gotImages, whole, unexplained, its := 0, images, false, false, false
+	nearest := "" // the row that holds the most
 	for _, h := range said {
-		if extra := h.images - images; extra > 0 && pathsIn(sent, taken) < extra && pathsIn(composed(sent), composedAll(taken)) < extra {
+		if extra := h.images - images; extra > 0 && pathsIn(sent, taken) < extra && pathsIn(asRecorded(sent), allRecorded(taken)) < extra {
 			unexplained = true
 			continue
 		}
 		same, n, wrappers := sameRow(sent, h.words, taken)
 		if !same {
-			if a, b := composed(sent), composed(h.words); a != sent || b != h.words {
-				same, n, _ = sameRow(a, b, composedAll(taken))
+			if a, b := asRecorded(sent), asRecorded(h.words); a != sent || b != h.words {
+				same, n, _ = sameRow(a, b, allRecorded(taken))
 			}
 		}
 		if !same {
-			got = max(got, letters(h.words, wrappers))
+			if n := letters(h.words, wrappers); n >= got {
+				got, nearest = n, h.words
+			}
 			its = its || seenForm(sent) == seenForm(h.words)
 			continue
 		}
@@ -361,17 +440,44 @@ func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 	cut := &messageCut{got: got, sent: letters(sent, nil), gotImages: gotImages, sentImages: images, its: its}
 	if whole {
 		cut.got = cut.sent
+	} else {
+		cut.missing = missingFrom(sent, nearest)
 	}
 	return cut
 }
 
-// composedAll is each of paths, composed.
-func composedAll(paths []string) []string {
+// asRecorded is text for telling whether a row of the transcript holds it:
+// composed, and without the two signs Claude Code takes out besides what is
+// ignorable (takenOut).
+func asRecorded(text string) string { return composed(twoSigns.Replace(text)) }
+
+var twoSigns = strings.NewReplacer("\U0001107f", "", "\U00016fe4", "")
+
+// allRecorded is each of paths, asRecorded.
+func allRecorded(paths []string) []string {
 	all := make([]string, len(paths))
 	for i, p := range paths {
-		all[i] = composed(p)
+		all[i] = asRecorded(p)
 	}
 	return all
+}
+
+// takenOut is whether Claude Code may take r out of a message on Enter.
+// Its rule, read in the program of 2.1.358 and the same in 2.1.340 (#9629):
+// every Default_Ignorable_Code_Point, which Go has no table of, and two
+// signs that show as nothing without being one, U+1107F and U+16FE4. It
+// keeps a variation selector after a picture.
+func takenOut(r rune) bool {
+	switch {
+	case r < utf8.RuneSelf:
+		return false
+	case r == 0x1107f, r == 0x16fe4:
+		return true
+	case 0xfff9 <= r && r <= 0xfffb, 0x13430 <= r && r <= 0x1343f:
+		return false
+	}
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) &&
+		!unicode.Is(unicode.Prepended_Concatenation_Mark, r)
 }
 
 // sameRow is sameWordsBut for a row's words, with the wrappers Claude Code

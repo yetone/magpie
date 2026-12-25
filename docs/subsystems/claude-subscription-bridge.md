@@ -1115,7 +1115,17 @@ writing `<\` in place of its opening angle (`<pasted_content>` becomes
 taken as the angle where the words go on as a paste tag's name, and
 nowhere else (`pasteName`, #8631 by recih; the fixtures are what 2.1.334's
 own neutralizer makes of them). A cut message's error counts its
-characters without the wrapper (`letters`). What Claude Code answers
+characters without the wrapper (`letters`), and says what kind its row is
+short of (`missingFrom`): how many that show, how many of one that shows
+as nothing or is part of a letter, by code point, and how many letters
+were composed, never a word of the message. Claude Code takes letters in
+composed and, on Enter, takes out what shows as nothing: every
+`Default_Ignorable_Code_Point` and two signs besides, U+1107F and
+U+16FE4 (`takenOut`, #9629 by linxule; the rule was read in 2.1.358's
+program). None of that is missing (`asRecorded`,
+`TestWholeInTakenOut`), and a message of nothing else is sent as a blank
+one is, a "." (`TestShimSendsWordsWithWhatClaudeCodeTakesOut`): there was
+nothing left for an Enter to send. What Claude Code answers
 meanwhile is held (`hold`) for up to `wholeWait`. A message that isn't
 whole ends the turn as `Unpastable` before any of its reply, so the bridge
 asks it again as `-p`, as an image not taken; on the system's ConPTY before Windows 11 24H2 the error says a `conpty` folder
