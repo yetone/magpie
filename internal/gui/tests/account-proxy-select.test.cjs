@@ -9,7 +9,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { recordNavigationErrors, inEditor } = require("./reader.cjs");
+const { recordNavigationErrors, inEditor, press } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(await bulk.locator(".who").textContent(), /2/);
         // Direct, the second choice, for both
         await bulk.locator(".proxy-mode .opt").nth(1).click();
-        await apply.click();
+        await press(page, apply);
         const on = (u) => page.locator(`.editor .acct-proxy[data-user="${u}"] .proxy-mode .opt.on`);
         assert.equal(await on("u001@example.test").evaluate((e) => [...e.parentElement.querySelectorAll(".opt")].indexOf(e)), 1);
         assert.equal(await on("u002@example.test").evaluate((e) => [...e.parentElement.querySelectorAll(".opt")].indexOf(e)), 1);
@@ -115,7 +115,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(await bulk.locator(".who").textContent(), /2/);
         await bulk.locator(".proxy-mode .opt").nth(2).click();
         await bulk.locator(".proxy-url").fill("socks5://10.0.0.9:1080");
-        await apply.click();
+        // Custom grows .acct-proxy-bulk and focuses .proxy-url, so modalPin
+        // pins .ebody while Apply sits past its bottom edge over .bar (#11411)
+        await press(page, apply);
         assert.equal(await page.locator('.editor .acct-proxy[data-user="u010@example.test"] .proxy-url').inputValue(), "socks5://10.0.0.9:1080");
         // nothing runs past the editor at this width
         const over = await page.evaluate(() => [...document.querySelectorAll(".editor .acct-proxy-head, .editor .acct-proxy-bulk, .editor .acct-proxy-bulk *")].filter((e) => {
