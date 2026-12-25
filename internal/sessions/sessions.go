@@ -1809,12 +1809,13 @@ func saveCacheWithin(gap time.Duration) {
 	snap := save{cacheFile{Version: cacheVersion, Zone: zone(), Parsers: parseVersions, Files: savable()}, CachePath()}
 	saving.Lock()
 	defer saving.Unlock()
+	was := saving.gap
 	if saving.next == nil || gap < saving.gap {
 		saving.gap = gap
 	}
 	saving.next = &snap
 	if saving.running {
-		if gap < saveGap {
+		if saving.gap < was {
 			select { // a save waiting out a longer gap looks again
 			case saveNow <- struct{}{}:
 			default:
@@ -1835,12 +1836,13 @@ func saveCacheWithin(gap time.Duration) {
 				select {
 				case <-time.After(wait):
 				case <-saveNow:
-					continue // hurried, or a shorter gap asked: look again
 				}
+				// hurried, or the gap asked is another by now: look again
+				continue
 			}
 			saving.Lock()
 			f := saving.next
-			saving.next = nil
+			saving.next, saving.read = nil, 0
 			if f == nil {
 				saving.running, saving.hurry = false, false
 				select { // a Saved's wake-up, unused, cuts no later gap
@@ -1868,6 +1870,27 @@ func saveCacheWithin(gap time.Duration) {
 // read again then. Saved does not wait it out.
 var saveGap = time.Minute
 
+// A poll catching up with live sessions reads the few KB they gained, and
+// its save waits pollSaveGap: at saveGap an open Usage page wrote the whole
+// index, 22.6 MB for a real history, once a minute for as long as an agent
+// worked. Once the polls since the last save have read pollSaveRead, theirs
+// waits saveGap again, so a magpie that never got to its end (a crash, the
+// power gone) has no more than that to read twice.
+var (
+	pollSaveGap        = 10 * time.Minute
+	pollSaveRead int64 = 32 << 20
+)
+
+// pollGap is the gap for the save of a poll that read n bytes.
+func pollGap(n int64) time.Duration {
+	saving.Lock()
+	defer saving.Unlock()
+	if saving.read += n; saving.read >= pollSaveRead {
+		return saveGap
+	}
+	return max(pollSaveGap, saveGap)
+}
+
 // A refresh that reads scanFiles files or more is a scan (a first start, a
 // lost or outdated index), not a poll catching up with a live session. Its
 // checkpoints wait scanSaveGap, not saveGap, and its last save waits for
@@ -1880,7 +1903,8 @@ var (
 	scanSaveGap = 15 * time.Second
 )
 
-// saveNow wakes a save waiting out saveGap once saving.hurry is set.
+// saveNow wakes a save waiting out its gap once saving.hurry is set, or a
+// shorter gap is asked.
 var saveNow = make(chan struct{}, 1)
 
 var saving struct {
@@ -1889,6 +1913,7 @@ var saving struct {
 	running bool
 	next    *save
 	gap     time.Duration // the shortest gap the saves folded into next asked
+	read    int64         // what polls have read that no save written has (pollGap)
 	wrote   time.Time     // when the last save was written
 	hurry   bool          // Saved is waiting: no save waits out saveGap
 	// failed says the last write didn't reach the disk: the parses in
@@ -2062,7 +2087,7 @@ func refresh(want, all []file) {
 	trimSummaryRevisions(time.Now())
 	if len(todo) == 0 {
 		if gone || named {
-			saveCache()
+			saveCacheWithin(pollGap(0))
 		}
 		return
 	}
@@ -2146,9 +2171,10 @@ func refresh(want, all []file) {
 	// end: a first read of a long history on a slow disk runs for minutes,
 	// and a magpie quit before the end (its CPU full, #1665) kept nothing
 	// of it, so the next start read it all again.
-	checkpointGap, endGap := saveGap, saveGap
-	if len(jobs) >= scanFiles {
-		checkpointGap, endGap = min(scanSaveGap, saveGap), 0
+	checkpointGap, endGap := min(scanSaveGap, saveGap), time.Duration(0)
+	if len(jobs) < scanFiles {
+		endGap = pollGap(total)
+		checkpointGap = endGap
 	}
 	tick := time.NewTicker(checkpointEvery)
 	defer tick.Stop()

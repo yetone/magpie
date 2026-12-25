@@ -526,6 +526,7 @@ func Run(version string, showMain bool, link string) error {
 				return
 			}
 			finishAgentRoutesOnQuit()
+			saveSessionsOnQuit()
 			updates.install(false)
 		},
 		// Wails exits on some webview errors; say why before it does.

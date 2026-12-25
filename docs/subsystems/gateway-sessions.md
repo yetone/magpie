@@ -270,6 +270,14 @@ Sessions list on an M5 and over ten seconds on a slower Windows PC
 (shangyuan0818 on X). See
 [`internal/sessions/codex_window.go`](../../internal/sessions/codex_window.go)
 and `TestCodexSessionReadOnAfterRestart`.
+`sessions.json` is written whole, so its saves wait for each other: a scan's
+last one is written at once, a change the user made (a session deleted or
+moved) within a minute of the save before, and a poll's, which reads the few
+lines live sessions gained, ten minutes after it (`pollSaveGap`), or a minute
+once the polls since have read 32 MB (`pollSaveRead`). A crash loses no more
+than that reading; a quit writes what waits (`saveSessionsOnQuit` in the app,
+whose quit never comes back to `main` on a Mac; `sessions.Saved` in `main`
+otherwise). See `internal/sessions/save_gap_test.go`.
 A Claude Code session's folder is its first line's `cwd`, unless
 Claude Code's `/cd` moved it: the file goes to the new folder's project
 directory with a `{"type":"relocated","relocatedCwd":…}` line, while the
