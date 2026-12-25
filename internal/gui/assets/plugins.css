@@ -521,13 +521,19 @@ body.window .pm-manual { --bleed-l: 16px; }
    strip at the top of Discover split evenly among them, however many
    there are (yetone: 这里的样式有点丑; design A), each its logo, its name
    with its site's host beside it, its tagline, and its one button. A
-   hairline parts them: each cell draws one on its left and top, and the
-   strip clips the ones on its own edge. */
+   hairline parts them: each cell draws one on its right and top, and the
+   strip clips the ones on its own edge. A last row they don't fill has no
+   cells to draw the rest of the line over it, so the last cell draws that
+   line whole (yetone: 这里的分割线怎么缺胳膊少腿的). */
 .pm-partners .pm-sechead { align-items: center; }
-.pm-plist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); border-radius: 14px; border: 1px solid var(--line); background: var(--card); overflow: hidden; }
-.pm-prow { min-width: 0; gap: 12px; padding: 14px 16px; border-radius: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
-.pm-prow:hover { background: color-mix(in srgb, var(--pill) 60%, transparent); }
-.pm-prow:focus-visible { box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line), inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.pm-plist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); position: relative; isolation: isolate; border-radius: 14px; border: 1px solid var(--line); background: var(--card); overflow: hidden; }
+.pm-prow { min-width: 0; gap: 12px; padding: 14px 16px; border-radius: 0; box-shadow: 1px 0 0 var(--line), 0 -1px 0 var(--line); }
+/* as wide as the strip, which it is placed in; as high as the cell's top,
+   where it would stand in the cell (its padding and the line up) */
+.pm-prow:last-child::before { content: ""; position: absolute; left: 0; right: 0; height: 1px; align-self: flex-start; margin-top: -15px; background: var(--line); pointer-events: none; }
+/* under the line the cell before it draws on it */
+.pm-prow:hover { z-index: -1; background: color-mix(in srgb, var(--pill) 60%, transparent); }
+.pm-prow:focus-visible { box-shadow: 1px 0 0 var(--line), 0 -1px 0 var(--line), inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .pm-prow .pm-logo { width: 36px; height: 36px; border-radius: 10px; }
 .pm-prow .pm-logo .ic { width: 20px; height: 20px; }
 .pm-prow .pm-rwho { gap: 2px; }

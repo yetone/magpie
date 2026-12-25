@@ -356,6 +356,89 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 
+  // a last row they don't fill (yetone: 这里的分割线怎么缺胳膊少腿的: four
+  // of them, three to a row): the line over it goes from one side of the
+  // strip to the other, and its last cell has a right side, in line with the
+  // one above it; a cell pointed at keeps its lines. Read off the picture,
+  // at every width that wraps them differently, light and dark
+  test(engine + ": the lines between partners are whole", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const many = Array.from({ length: 7 }, (_, i) => ({ id: "p" + i, name: "Partner " + i, plugin: "p" + i + "-plugin", icon: "generic", notes: { en: "Tagline " + i } }));
+    let short = 0;
+    for (const theme of ["light", "dark"]) for (const width of [1600, 1240, 980, 420]) {
+      const opts = { partners: many, counted: [], opened: [], added: [], pages: [] };
+      const page = await (await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme })).newPage();
+      page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server("en", opts));
+      await page.goto("http://magpie.test/?view=plugins");
+      const strip = page.locator("#view-plugins .pm-partners .pm-plist");
+      // the providers read, and the page drawn with them; the theme after,
+      // or the settings read would put theirs back
+      await strip.waitFor();
+      await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+        const at = theme + " " + width + " " + n;
+        opts.partners = many.slice(0, n);
+        await page.evaluate((list) => { providers.pluginPartners = list; return window.loadPlugins(); }, opts.partners);
+        await page.waitForFunction((n) => { const b = document.querySelector("#view-plugins .pm-partners .pm-plist"); return b && b.children.length === n && b.getBoundingClientRect().width > 300; }, n);
+        for (const hover of [false, true]) {
+          // the second of them, or the only one: a line on its left and right
+          if (hover) await strip.locator(".pm-prow").nth(n > 1 ? 1 : 0).hover();
+          else await page.mouse.move(0, 0);
+          const shot = (await strip.screenshot({ animations: "disabled" })).toString("base64");
+          const look = await strip.evaluate(async (box, shot) => {
+            const img = new Image();
+            img.src = "data:image/png;base64," + shot;
+            await img.decode();
+            const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+            const g = c.getContext("2d");
+            g.drawImage(img, 0, 0);
+            const px = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3);
+            const probe = box.appendChild(document.createElement("i"));
+            probe.style.color = "var(--line)";
+            const line = getComputedStyle(probe).color.match(/\d+/g).slice(0, 3).map(Number);
+            probe.remove();
+            const isLine = (x, y) => px(x, y).every((v, i) => Math.abs(v - line[i]) <= 3);
+            // the pixel the line is on, whichever side of a fraction it fell
+            const b = box.getBoundingClientRect();
+            const on = (x, y, dx, dy) => [-1, 0, 1].some((d) => isLine(x + dx * d, y + dy * d));
+            const cols = {};
+            const rs = [...box.children].map((r) => r.getBoundingClientRect());
+            const last = rs.at(-1), gaps = [];
+            for (const top of [...new Set(rs.map((r) => r.top))].slice(1)) {
+              const y = Math.round(top - b.top) - 1;
+              for (let x = 2; x < img.width - 2; x++) if (!on(x, y, 0, 1)) { gaps.push("no line over the row at " + x + "," + y + " of " + img.width); break; }
+            }
+            // a cell's right side: the next one's left, or the last one's own
+            rs.forEach((r, i) => {
+              if (b.right - r.right < 3) return;
+              const x = Math.round(r.right - b.left);
+              for (let y = Math.round(r.top - b.top) + 2; y < Math.min(img.height - 2, r.bottom - b.top - 2); y++) if (!on(x, y, 1, 0)) { gaps.push("no line right of " + i + " at " + x + "," + y); break; }
+              const at = [-1, 0, 1].map((d) => x + d).filter((x) => isLine(x, Math.round(r.top - b.top) + 3)).join();
+              if (at !== (cols[x] ??= at)) gaps.push("the line right of " + i + " is at " + at + ", above it at " + cols[x]);
+            });
+            // and none where two rows or cells don't meet: the empty rest
+            const empty = b.right - last.right > 3;
+            if (empty && isLine(Math.round((last.right + b.right) / 2 - b.left), Math.round((last.top + last.bottom) / 2 - b.top))) gaps.push("a line in the empty rest");
+            if (new Set(rs.map((r) => r.top)).size === 1 && isLine(Math.round(rs[0].left - b.left + rs[0].width / 2), 2)) gaps.push("a second line under the strip's top");
+            return { gaps, empty, dark: line[0] < 128, over: [...box.children].some((r) => r.scrollWidth > r.clientWidth + 1) || box.scrollWidth > box.clientWidth };
+          }, shot);
+          assert.deepEqual(look.gaps, [], at + (hover ? " hovered" : ""));
+          assert.equal(look.over, false, at + ": overflows");
+          assert.equal(look.dark, theme === "dark", at + ": the theme isn't on");
+          if (look.empty && !hover) short++;
+        }
+      }
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    }
+    assert(short >= 4, "only " + short + " last rows not filled: the case isn't tested");
+  });
+
   test(engine + ": with no partner there is no section", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
