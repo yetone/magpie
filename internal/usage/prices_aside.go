@@ -72,6 +72,10 @@ var (
 	// held is the ask under way in this process; asks is held for it.
 	held *heldPrices
 
+	// asking are the asks not over yet: one lets held go as soon as its
+	// answers stand, and writes them only then. asks is held for it.
+	asking = map[*heldPrices]bool{}
+
 	// asideStep, in tests, is told what the ask is about to do.
 	asideStep func(step string)
 )
@@ -103,11 +107,14 @@ func PricesAside(on bool) (was bool) {
 }
 
 // PricesAsked waits until no catalog's prices are being asked behind the
-// page, and what they count again is shown.
+// page, and what they count again is shown and written.
 func PricesAsked(ctx context.Context) error {
 	for {
+		var h *heldPrices
 		asks.Lock()
-		h := held
+		for h = range asking {
+			break
+		}
 		asks.Unlock()
 		if h == nil {
 			return nil
@@ -143,6 +150,7 @@ func priceKey(now string) string {
 		key := holdAsks(rs)
 		if held == nil || held.path != asks.path {
 			held = &heldPrices{path: asks.path, stop: make(chan struct{}), over: make(chan struct{})}
+			asking[held] = true
 			go held.run()
 		}
 		asks.Unlock()
@@ -313,6 +321,7 @@ func (h *heldPrices) run() {
 		if held == h {
 			held = nil
 		}
+		delete(asking, h)
 		asks.Unlock()
 		close(h.over)
 	}()
@@ -372,6 +381,7 @@ func (h *heldPrices) ask() asked {
 	if !ok {
 		return askedAgain
 	}
+	step("save")
 	saveAsks()
 	return askedAll
 }
@@ -470,6 +480,7 @@ func (h *heldPrices) countAgain(base, key string, rs int64) asked {
 	if !ok {
 		return askedAgain
 	}
+	step("save")
 	saveAsks()
 	recounts.Add(1)
 	return askedAll

@@ -115,13 +115,8 @@ func (s *asideSteps) wait() {
 
 // quit ends the ask, wherever it is, and what is kept in memory.
 func (s *asideSteps) quit() {
-	asks.Lock()
-	h := held
-	asks.Unlock()
 	PricesAside(false)
-	if h != nil {
-		<-h.over
-	}
+	s.wait()
 	requestDiskSaves.Wait()
 	saveAsks()
 	asks.Lock()
@@ -135,12 +130,8 @@ func (s *asideSteps) quit() {
 // quitHeld quits while the ask is held at a step, and only then lets it
 // go: let go first, it could be through before the quit.
 func (s *asideSteps) quitHeld(let func()) {
-	asks.Lock()
-	h := held
-	asks.Unlock()
 	PricesAside(false)
 	let()
-	<-h.over
 	s.quit()
 }
 
@@ -290,6 +281,39 @@ func TestAnUpdateThatPricesTheSameCountsNothing(t *testing.T) {
 	}
 	// a build whose rules answer otherwise is one that changed the catalog,
 	// as far as the rows go: TestFinishedDaysPricedByTheNewRules
+}
+
+// An ask is waited for until what it learned is written, not only until its
+// answers stand: a test that took it as over then had its home removed
+// under the last write.
+func TestAskIsOverOnceItIsWritten(t *testing.T) {
+	for name, change := range map[string]func(write func(plain, dated float64)){
+		"the same":      func(func(plain, dated float64)) { catalog.Build = "v0.1.2" },
+		"counted again": func(write func(plain, dated float64)) { write(2, 3) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			write := asideLedger(t)
+			s := asideOn(t)
+			asideShows(t, "at first", 2*asideDays, asideDays)
+			ask, save := s.stopAt("ask"), s.stopAt("save")
+			change(write)
+			asideShows(t, "updated", 2*asideDays, asideDays)
+			ask()
+			s.reach("save")
+			gone, cancel := context.WithCancel(context.Background())
+			cancel()
+			if err := PricesAsked(gone); err == nil {
+				t.Fatal("said to be over with its answers not written")
+			}
+			save()
+			s.wait()
+			var st catalogAsks
+			b, err := os.ReadFile(catalogAsksPath())
+			if err != nil || json.Unmarshal(b, &st) != nil || st.Checked != catalog.DiskKey() {
+				t.Fatalf("over, with these asks written: %s (%v), want them checked under %q", b, err, catalog.DiskKey())
+			}
+		})
+	}
 }
 
 // What can't be read is no answer: nothing is counted again, the build
