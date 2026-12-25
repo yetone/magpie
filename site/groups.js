@@ -60,6 +60,16 @@ const MAX_TITLE = 80;
 const MAX_DESCRIPTION = 300;
 const MAX_AUTHOR = 40;
 const MAX_MEMBER = 200;
+// MAX_PATTERNS are the patterns a group may take models by, and MAX_PATTERN
+// how long one is: every magpie that lists the group matches each of them
+// against all its models
+export const MAX_PATTERNS = 64;
+const MAX_PATTERN = 200;
+// MAX_DEPTH is how deep a group's objects may be nested. magpie's own are
+// four or five deep
+const MAX_DEPTH = 24;
+// MAX_NAMED is how many models a listed group tells that it names (named)
+const MAX_NAMED = 256;
 const MAX_QUERY = 60;
 const ID = /^[a-z2-7]{12}$/;
 const DEVICE = /^[0-9a-f]{32}$/;
@@ -210,6 +220,20 @@ function words(v, max, name, need) {
   return { s };
 }
 
+// deeper is whether v holds objects or lists more than max deep. It keeps
+// its own list of what to look at, as text of a few KB can be nested deeper
+// than a function can call itself
+function deeper(v, max) {
+  const left = [[v, 0]];
+  while (left.length) {
+    const [x, at] = left.pop();
+    if (!x || typeof x !== "object") continue;
+    if (at >= max) return true;
+    for (const y of Object.values(x)) left.push([y, at + 1]);
+  }
+  return false;
+}
+
 // read reads a shared group from the request: its words, whether it is
 // listed, and the group as kept, or an error to answer with
 async function read(req) {
@@ -239,7 +263,10 @@ async function read(req) {
   if (!Array.isArray(members) || members.length > MAX_MEMBERS) return bad(`a group has at most ${MAX_MEMBERS} members`);
   for (const m of members)
     if (typeof m !== "string" || !m || m.length > MAX_MEMBER || !MEMBER.test(m)) return bad("a member is a model's name, \"provider/model\"");
-  const match = Array.isArray(g.match) ? g.match.filter((p) => typeof p === "string" && p) : [];
+  const match = g.match ?? [];
+  if (!Array.isArray(match) || match.length > MAX_PATTERNS) return bad(`a group has at most ${MAX_PATTERNS} patterns`);
+  for (const p of match) if (typeof p !== "string" || !p || [...p].length > MAX_PATTERN) return bad(`a pattern is text of at most ${MAX_PATTERN} characters`);
+  if (deeper(g, MAX_DEPTH)) return bad("a group isn't nested so deep");
   if (!members.length && !match.length) return bad("a shared group has a member, or a pattern it matches");
   const group = { ...g };
   for (const k of PRIVATE) delete group[k];
@@ -309,29 +336,42 @@ export const SORTS = Object.keys(ORDER);
 
 function parsed(body) {
   try {
-    return JSON.parse(body);
+    return JSON.parse(body) || {};
   } catch {
-    return { group: {} };
+    return {};
   }
 }
 
+// texts are the texts of list v, none when it isn't a list
+const texts = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === "string") : []);
+
 // named are the models group g names of its patterns' providers, other than
 // as its members: in its weights, its rules and the like. magpie tells by
-// them which provider here such a pattern is taken from
+// them which provider here such a pattern is taken from. A group is what
+// somebody sent: whatever it holds, it is told of what can be read, and
+// never keeps the list it is in from being given
 function named(g) {
-  const members = Array.isArray(g.members) ? g.members : [];
-  const own = new Set([g.match, members].flat().filter((p) => /^(free|re):|\*/.test(p)).map((p) => /^(?:free:)?(?:re:\^)?([^/*]+)\//.exec(p)?.[1]));
+  const members = texts(g.members);
+  const own = new Set(
+    [...texts(g.match), ...members]
+      .filter((p) => /^(free|re):|\*/.test(p))
+      .map((p) => /^(?:free:)?(?:re:\^)?([^/*]+)\//.exec(p)?.[1])
+      .filter(Boolean),
+  );
+  if (!own.size) return [];
   const out = new Set();
-  const walk = (v) => {
+  const left = [{ ...g, name: "" }];
+  while (left.length && out.size < MAX_NAMED) {
+    const v = left.pop();
     if (typeof v === "string") {
-      if (own.has(v.split("/")[0]) && MEMBER.test(v) && !v.includes("*")) out.add(v);
+      if (v.length <= MAX_MEMBER && own.has(v.split("/", 1)[0]) && MEMBER.test(v) && !v.includes("*") && !members.includes(v)) out.add(v);
     } else if (v && typeof v === "object") {
-      if (!Array.isArray(v)) Object.keys(v).forEach(walk);
-      Object.values(v).forEach(walk);
+      // the last is looked at first, so what is named first is told first
+      const next = Array.isArray(v) ? v : Object.entries(v).flat();
+      for (let i = next.length - 1; i >= 0; i--) left.push(next[i]);
     }
-  };
-  if (own.size) walk({ ...g, name: "" });
-  return [...out].filter((m) => !members.includes(m));
+  }
+  return [...out];
 }
 
 // listed is a page of the listed groups in sort's order (ORDER),
@@ -360,9 +400,9 @@ export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = 
         author: r.author,
         version: r.version,
         updated: r.updated,
-        members: Array.isArray(g.members) ? g.members : [],
+        members: texts(g.members),
         // the patterns it takes models by: a group may have no other
-        match: Array.isArray(g.match) ? g.match.filter((x) => typeof x === "string") : [],
+        match: texts(g.match),
         named: named(g),
         routing: typeof g.routing === "string" ? g.routing : "",
         rules: Array.isArray(g.rules) ? g.rules.length : 0,
@@ -1193,7 +1233,7 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   const shared = parsed(r.body);
   const g = shared.group || {};
   const members = Array.isArray(g.members) ? g.members.filter((x) => typeof x === "string") : [];
-  const match = Array.isArray(g.match) ? g.match.filter((x) => typeof x === "string") : [];
+  const match = texts(g.match);
   const routing = typeof g.routing === "string" ? g.routing : "";
   // a pause sends no turn anywhere: on the stage it would read as one that
   // goes to the very model it leaves out
