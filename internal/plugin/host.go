@@ -1125,6 +1125,12 @@ func (h *host) markStopping() {
 	}
 }
 
+func (h *host) isStopping() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.stopping
+}
+
 func (h *host) stopIfIdle() bool {
 	h.mu.Lock()
 	idle := len(h.slots) == 0
@@ -1191,16 +1197,33 @@ func (h *host) alive() bool {
 	}
 }
 
+// StopRenewing is how long a stopped host that is renewing a sign-in has
+// in all: past the 30s a plugin gives a vendor to answer a renewal
+// (WorkBuddy's, MiniMax's). At 15s an answer that took longer was lost with
+// the host.
+const StopRenewing = 35 * time.Second
+
 // stopWait is how long a stopped host has to finish its calls; while it
 // is renewing a sign-in it has up to stopRenewing in all, since a vendor
 // that rotates its refresh token has already spent the old one, and the
 // account is signed out unless the new one is saved. A renewal a plugin
 // makes in a request under client.auth.lock counts too (host.js'
-// tellRenewing).
+// renewsNow); one that has asked the vendor nothing yet doesn't, and a host
+// being stopped starts none.
 var (
 	stopWait     = 2 * time.Second
-	stopRenewing = 15 * time.Second
+	stopRenewing = StopRenewing
 )
+
+// endNow is closed by EndNow.
+var (
+	endNow     = make(chan struct{})
+	endNowOnce sync.Once
+)
+
+// EndNow has EndHosts wait for nothing more, a sign-in being renewed
+// included: magpie was told to quit again while it waited.
+func EndNow() { endNowOnce.Do(func() { close(endNow) }) }
 
 func (h *host) stop() {
 	h.mu.Lock()
@@ -1220,6 +1243,9 @@ func (h *host) stop() {
 	for h.renewing.Load() > 0 && time.Since(start) < stopRenewing {
 		select {
 		case <-h.dead:
+			return
+		case <-endNow:
+			h.kill()
 			return
 		case <-tick.C:
 		}
@@ -2351,6 +2377,9 @@ func (h *host) tookWrite() {
 // writerLoop is the one goroutine that writes the child's stdin, until the
 // host is gone or a write fails. A failed write fails the host, so nobody
 // waiting on a write result is left waiting for a host that is already gone.
+// Not once it is being stopped: a request given up on as magpie quits sends an
+// abort after the input was closed, and the host was taken for gone in the
+// middle of a renewal, with nobody left waiting for it.
 func (h *host) writerLoop() {
 	for {
 		select {
@@ -2365,6 +2394,14 @@ func (h *host) writerLoop() {
 				return
 			}
 			_, err := h.in.Write(req.b)
+			if err != nil && h.isStopping() {
+				// stop closed its input: it isn't gone yet, it may be saving a
+				// sign-in, and its output says when it is
+				if req.done != nil {
+					req.done <- err
+				}
+				continue
+			}
 			if err != nil {
 				// End the host before the writer's caller hears of it, so a
 				// caller freed by the failure finds the host already dead.

@@ -22,8 +22,9 @@ import (
 var (
 	// predecessorMax is how long the magpie before may take to quit: its
 	// OnShutdown ports Codex's rollouts, puts agents' configs back and
-	// may install an update
-	predecessorMax = 60 * time.Second
+	// may install an update, and a sign-in a plugin is renewing is let be
+	// saved after it (plugin.StopRenewing)
+	predecessorMax = 80 * time.Second
 	// predecessorWebMax is how long its WebView2's processes may take after
 	predecessorWebMax = 30 * time.Second
 	// stuckFor is how long the magpie before may sit with one thread left

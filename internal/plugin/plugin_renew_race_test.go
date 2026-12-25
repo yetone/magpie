@@ -159,8 +159,9 @@ func TestRenewOtherHost(t *testing.T) {
 	sent := make(chan error, 1)
 	go func() { sent <- raceSend(ctx, account) }()
 	// renewing, or done already: a host that didn't wait for the other's
-	// renewal, which the first magpie's checks then find
-	for h.renewing.Load() == 0 && len(sent) == 0 {
+	// renewal, which the first magpie's checks then find. One that waits
+	// for the lock doesn't count as renewing, so a second of neither is it
+	for start := time.Now(); h.renewing.Load() == 0 && len(sent) == 0 && time.Since(start) < time.Second; {
 		time.Sleep(5 * time.Millisecond)
 	}
 	out("renewing")

@@ -382,7 +382,7 @@ func Main(v string) {
 // models outlived the command that started it, its Chrome profiles held
 // (#7146).
 func exit(code int) {
-	plugin.EndHosts()
+	endHosts()
 	provider.FlushQuotaHistory()                    // readings a command noted, not yet written
 	provider.FlushServed()                          // and the answers a gateway it ran noted
 	provider.FlushClientShapes()                    // and the headers its agents' requests went with

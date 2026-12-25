@@ -78,8 +78,39 @@ func finishSignalGateway(s os.Signal) {
 var saveOnSignal = 5 * time.Second
 
 // hostsOnSignal bounds how long a signal waits for the plugin hosts to
-// end: past the 15s EndHosts lets a host renewing a sign-in finish.
-var hostsOnSignal = 20 * time.Second
+// end: past the time EndHosts lets a host renewing a sign-in finish.
+var hostsOnSignal = plugin.StopRenewing + 5*time.Second
+
+// quitWaits is how long the plugin hosts are waited for before magpie says
+// what it waits for: a host with no sign-in to save has ended by then.
+var quitWaits = 3 * time.Second
+
+// endHosts is plugin.EndHosts for magpie's end. While a sign-in is being
+// renewed that takes up to plugin.StopRenewing, so magpie says so, and from
+// then on a second Ctrl+C or SIGTERM ends it at once.
+func endHosts() {
+	done := make(chan struct{})
+	go func() { plugin.EndHosts(); close(done) }()
+	select {
+	case <-done:
+		return
+	case <-time.After(quitWaits):
+	}
+	again := make(chan os.Signal, 1)
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		if !signal.Ignored(s) {
+			signal.Notify(again, s)
+		}
+	}
+	defer signal.Stop(again)
+	fmt.Fprintln(os.Stderr, "magpie: a sign-in is being renewed; quitting once it is saved. Quit again to quit now.")
+	select {
+	case <-done:
+	case <-again:
+		plugin.EndNow()
+		<-done
+	}
+}
 
 // sessionsSaved is sessions.Saved; a var so tests can hold it.
 var sessionsSaved = sessions.Saved
@@ -110,7 +141,7 @@ var die = func(s os.Signal) {
 	// the plugin hosts it started end with it, as at any exit (#7146):
 	// one renewing a sign-in is given the time EndHosts gives it, and
 	// one past that is killed with what it started
-	savedWithin(plugin.EndHosts, hostsOnSignal)
+	savedWithin(endHosts, hostsOnSignal)
 	applog.Ended(fmt.Sprintf("signal %v", s)) // the app's run, when this is one
 	raise(s)
 	code := 1

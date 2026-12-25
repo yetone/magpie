@@ -103,6 +103,9 @@ func TestPluginExitEndsOnlyItself(t *testing.T) {
     const heard = new Promise((r) => process.once("SIGUSR2", r))
     process.kill(process.pid, "SIGUSR2")
     await heard
+    const term = new Promise((r) => process.once("SIGTERM", r))
+    process.kill(process.pid)
+    await term
   }
   let gone = ""
   try { process.kill(2 ** 30, 0) } catch (e) { gone = e.code }
