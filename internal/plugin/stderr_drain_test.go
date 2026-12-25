@@ -48,17 +48,22 @@ func TestDrainStderrKeepsTheChildGoing(t *testing.T) {
 		drainStderr(stderr)
 		close(drained)
 	}()
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	// Wait closes the pipe once the child has ended, with what is still in it
+	// unread, so it comes after the drain, which ends when the child does
 	select {
-	case <-exited:
+	case <-drained:
 	case <-time.After(15 * time.Second):
 		cmd.Process.Kill()
-		<-exited
 		<-drained
+		cmd.Wait()
 		t.Fatal("the child is still blocked writing stderr after a line over 4 MiB")
 	}
-	<-drained
+	// a drain that gave up leaves the child writing to nobody: with this end
+	// closed it is told so, instead of holding Wait for ever
+	stderr.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the drain ended before the child: %v", err)
+	}
 	if !strings.Contains(logs.String(), "plugin: MARKER\n") {
 		t.Fatalf("the line after the overlong one isn't logged:\n%.300s", logs.String())
 	}
