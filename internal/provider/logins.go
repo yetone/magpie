@@ -2031,15 +2031,23 @@ func ForgetLogin(agent, user string) error {
 // which is being removed: "" when it isn't signed in to user, or has no
 // other saved that it can be signed in to (switchable). The first other in
 // the order that is on, else one whose sign-in still holds, else any other.
+// Codex on a ChatGPT Free account is given no image generation tool
+// whatever the model (codex-rs core/src/tools/spec_plan.rs), so of those
+// that would do, one known to be Free comes after the others.
 func nextOnForget(agent, user string) string {
 	ls := Logins(agent)
 	if !slices.ContainsFunc(ls, func(l Login) bool { return l.Active && strings.EqualFold(l.User, user) }) {
 		return ""
 	}
 	ls = slices.DeleteFunc(ls, func(l Login) bool { return !switchable(l) })
+	paid := func(l Login) bool { return agent != "codex" || !chatGPTFree(l.Plan) }
+	on := func(l Login) bool { return l.On && !l.Paused && l.Lapsed == "" }
+	holds := func(l Login) bool { return l.Lapsed == "" }
 	for _, fit := range []func(Login) bool{
-		func(l Login) bool { return l.On && !l.Paused && l.Lapsed == "" },
-		func(l Login) bool { return l.Lapsed == "" },
+		func(l Login) bool { return on(l) && paid(l) },
+		on,
+		func(l Login) bool { return holds(l) && paid(l) },
+		holds,
 		func(Login) bool { return true },
 	} {
 		for _, l := range ls {
