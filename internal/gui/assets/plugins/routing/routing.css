@@ -2067,8 +2067,11 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-acts-foot button.text:hover { color: var(--fg); }
 .rt-acts-foot button.text[hidden] { display: none; }
 /* the share sheet's words: the window's own font, across the field */
-.rt-gshare input:not([type]), .rt-gshare textarea { width: 100%; box-sizing: border-box; }
-.rt-gshare textarea { font: inherit; resize: vertical; }
+.rt-gshare textarea { width: 100%; box-sizing: border-box; padding: 5px 9px; font: inherit; font-size: 12.5px; resize: vertical; }
+/* its name stands level with its first line, as beside a one-line field: a
+   text box gives its last line to line up with */
+.rt-gshare label:has(+ div > textarea) { align-self: start; padding-top: 6px; }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { body.web .rt-gshare label:has(+ div > textarea) { padding-top: 0; } }
 
 /* ---- what the routing groups saved (saved.js) -------------------------- */
 /* one quiet figure in large type, green only where it says less: at the

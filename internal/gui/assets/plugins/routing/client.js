@@ -10964,6 +10964,7 @@ function routingPage(part) {
     head.append(el("b", "", t(mine ? "{name} is shared" : "Share {name}", { name: g.name })));
     ed.append(head);
     const title = el("input");
+    title.type = "text";
     title.value = from.title || g.name;
     title.maxLength = 80;
     const about = el("textarea");
@@ -10972,6 +10973,7 @@ function routingPage(part) {
     about.value = from.description || "";
     about.placeholder = t("What it is for, and how it routes");
     const by = el("input");
+    by.type = "text";
     by.maxLength = 40;
     by.value = from.author || "";
     by.placeholder = t("Anonymous");

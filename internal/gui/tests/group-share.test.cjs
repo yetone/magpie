@@ -516,6 +516,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await about.inputValue(), "my own card");
       assert.equal(await hint.textContent(), await say("This is the group’s note. Once shared, anyone can read it."));
       await within(hint, "the note's hint", width);
+      const pads = await sheet.locator("input:not([type=checkbox]), textarea").evaluateAll((all) => all.map((e) => getComputedStyle(e).paddingLeft));
+      assert.deepEqual(pads, ["9px", "9px", "9px"], "the words sit on their field's edge");
+      // the sheet in place, not on its way there
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect.getComputedTiming().endTime === Infinity));
+      // Description's name: level with its first line, or over it on a phone
+      const [named, box] = [await sheet.locator("label:has(+ div > textarea)").evaluate((e) => {
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        const b = r.getBoundingClientRect();
+        return { mid: (b.top + b.bottom) / 2, bottom: b.bottom, right: b.right };
+      }), await about.boundingBox()];
+      if (named.right <= box.x) assert(Math.abs(named.mid - box.y - 15) <= 2, `Description's name is ${named.mid - box.y}px down its field`);
+      else assert(named.bottom <= box.y, "Description's name is over its words");
       await snap(`note-${width}`);
       // something else typed is no note
       await about.fill("for everyone");
