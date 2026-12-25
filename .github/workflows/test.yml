@@ -218,7 +218,7 @@ jobs:
       # ChangeTime checks rather than only cross-compiling the Windows API.
       - name: Windows usage cache
         if: runner.os == 'Windows'
-        run: go test -v -count=1 ./internal/usage -run '^(TestWindows|TestLogChange|TestLogFileInfoPreservesIdentity$|TestUsageSameSizeAndMtimeRewrite$|TestLogGrowingRewriteThenAppend$|TestUsagePageCacheAfterUncachedQuery$)'
+        run: go test -v -count=1 ./internal/usage -run '^(TestWindows|TestLogChange|TestLogFileInfoPreservesIdentity$|TestUsageSameSizeAndMtimeRewrite$|TestLogGrowingRewriteThenAppend$|TestUsagePageCacheAfterUncachedQuery$|TestLogDisk|TestRename)'
 
       # Install tests keep their files in t.TempDir; exercise real Windows
       # executable and held-handle rename/rollback behavior, and the trial

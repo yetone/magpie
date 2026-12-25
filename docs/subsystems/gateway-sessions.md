@@ -2029,6 +2029,20 @@ tick after the upgrade (one rename) and gzipped on the next (~5 s for
 `TestLogPartUnreadableIsUnknown`, `TestLogRotationStoppedHalfway`,
 `TestLateWriteToAPartIsKept`.
 
+The log's full blocks are kept in log-v1.bin
+([`log_disk.go`](../../internal/usage/log_disk.go)) and mapped, not read
+into the heap, on every system: a long history's 45 MB stayed there for
+good on Windows, and the collector let the heap grow by as much again
+(#8258). A
+save renames over the mapped file; a Windows that refuses has the old one
+set aside first
+([`log_change_windows.go`](../../internal/usage/log_change_windows.go)).
+requests-v1.bin is still read into the heap on Windows: its mapping is in
+`rowSource`'s files, and a change there has every user's call shards read
+again, so it waits for the next change that moves `rowSourceKey` anyway
+(#9673).
+`TestLogDiskBlocksMapped`, `TestRenameOverMapped`, `TestRenameAsideOfMapped`.
+
 ### Bandwidth
 
 Each gateway request's row keeps `UpBytes` (the bytes its tries put on the

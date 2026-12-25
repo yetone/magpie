@@ -74,6 +74,16 @@ type logDiskProbe struct {
 	Off int64  `json:"o"`
 }
 
+// mapLogFile, logFileRead and replaceLogFile are how log-v1.bin is mapped,
+// let go of after a read of it all, and replaced. log_change_windows.go has
+// Windows' own: mapDiskFile, which is of rowSource's files, maps nothing
+// there.
+var (
+	mapLogFile     = mapDiskFile
+	logFileRead    = (*diskMapping).read
+	replaceLogFile = os.Rename
+)
+
 // logDiskRead is the file's snapshot of the log at path, when the log's
 // first bytes are still the ones it was written of. Where the system maps
 // the file, the blocks are of its pages, as requests-v1.bin's are
@@ -81,12 +91,12 @@ type logDiskProbe struct {
 // stayed there for good, and the collector let the heap grow by as much
 // again (#2278).
 func logDiskRead(path string, size int64) *logDisk {
-	if m, ok := mapDiskFile(logDiskPath()); ok {
+	if m, ok := mapLogFile(logDiskPath()); ok {
 		var d *logDisk
 		if !readMapped(m, func() { d = logDiskOf(m.data, m, path, size) }) {
 			d = nil
 		}
-		m.read()
+		logFileRead(m)
 		return d
 	}
 	b, err := os.ReadFile(logDiskPath())
@@ -293,5 +303,5 @@ func logDiskSave(s *logSnapshot) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(out.Name(), path)
+	return replaceLogFile(out.Name(), path)
 }
