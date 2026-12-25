@@ -39,8 +39,12 @@ func spentRest(c candidate) bool {
 	return ok && (r.Why == failQuota || r.Why == failCredit)
 }
 
-// resting says whether c rests now, as restLast will find.
+// resting says whether c rests now, or its account is signed out, as
+// restLast will find: either way it takes no turn.
 func resting(c candidate) bool {
+	if signedOutNow(c) {
+		return true
+	}
 	if _, ok := restOf(c.restKey()); ok {
 		return true
 	}

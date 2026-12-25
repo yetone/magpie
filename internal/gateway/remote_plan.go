@@ -59,7 +59,8 @@ type RemotePlanMember struct {
 	Fallback bool     `json:"fallback,omitempty"`
 	Via      []string `json:"via,omitempty"`
 	// N is how many accounts or keys serve it; Ready how many of them a
-	// request would be sent to now (not resting, paused or at a cap)
+	// request would be sent to now (not resting, signed out, paused or at
+	// a cap)
 	N     int `json:"n"`
 	Ready int `json:"ready"`
 }
@@ -135,7 +136,7 @@ func remotePlanOf(g provider.Group, ms []provider.Member, pl GroupPlan) RemotePl
 		}
 	}
 	for _, row := range pl.Rows {
-		add(row, row.Rest == nil && !row.Paused)
+		add(row, row.Rest == nil && !row.SignedOut && !row.Paused)
 	}
 	for _, row := range pl.Out {
 		add(row, false)

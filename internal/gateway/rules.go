@@ -1646,13 +1646,14 @@ func ruleOrder(hit *RuleHit, ms []provider.Member) []provider.Member {
 }
 
 // ruleFirst puts first the keys or accounts of the members in ms that
-// aren't resting, a member's before the next's and each's in the order
-// they had; everyone else follows as they were, to fail over to. own is
-// how many of ms are the rule's own members, ahead of the rules after
-// it's. lead is the one in ms whose goes first, -1 when none is ready.
+// aren't resting nor signed out (signed_out.go), a member's before the
+// next's and each's in the order they had; everyone else follows as they
+// were, to fail over to. own is how many of ms are the rule's own members,
+// ahead of the rules after it's. lead is the one in ms whose goes first, -1
+// when none is ready.
 func ruleFirst(ms []provider.Member, cs []candidate, pl planned, own int, home map[int]bool) (out []candidate, _ planned, lead int) {
 	rank := func(i int) int {
-		if pl.order[i].Rest != nil {
+		if pl.order[i].Rest != nil || pl.order[i].SignedOut {
 			return -1
 		}
 		at := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(cs[i], m) })
@@ -1735,7 +1736,7 @@ func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, af
 		}
 		best := -1
 		for i := range cs {
-			if p := place(i); p >= 0 && pl.order[i].Rest == nil && (best < 0 || p < best) {
+			if p := place(i); p >= 0 && pl.order[i].Rest == nil && !pl.order[i].SignedOut && (best < 0 || p < best) {
 				best = p
 			}
 		}

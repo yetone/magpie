@@ -46,7 +46,7 @@ const member = `${P}/${MODEL}`;
 const group = { id: "flash-cc", name: "DeepSeek V4.1 Flash cc", routing: "order", members: [member] };
 const route = {
   id: 1, seq: 1, time: iso(now - 30e3), agent: "claude", model: "flash-cc", provider: P, done: true, status: 200, ms: 900, tokens: 1200, group,
-  order: [acct("a@example.com", { known: true, used: 40 }), acct("c@example.com", { known: true, used: 55 }), acct("e@example.com")],
+  order: [acct("a@example.com", { known: true, used: 40 }), acct("c@example.com", { known: true, used: 55 }), acct("e@example.com", { signedOut: true })],
   left: [
     acct("b@example.com", { unlisted: true, capped: 90, used: 0, unread: "its usage couldn't be read" }),
     acct("d@example.com", { unlisted: true, capped: 90, used: 0, unread: "its usage hasn't been read yet" }),
@@ -100,7 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(`${engine}: a signed-out account, or one whose usage can't be read, is neither at its cap nor full`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
       for (const width of [1100, 420]) {
         await t.test(`${lang} at ${width}px`, async () => {
           const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -137,6 +137,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // a and c: as they were, what they have left
             assert.ok(Math.abs((await look("a@example.com")).fill - 60) < 0.01, `${lang}: a's bar is what it has left`);
             assert.ok(Math.abs((await look("c@example.com")).fill - 45) < 0.01, `${lang}: c's bar is what it has left`);
+            // the request's own story says e was passed over, signed out
+            // (FarSignalX on X), once, and not of a or c
+            await page.locator(".rt-req").first().click();
+            const passed = (await say("{who} is signed out: it is asked only when nothing else is left.", { who: "@@" })).split("@@").pop();
+            await page.waitForFunction((want) => [...document.querySelectorAll(".rt-steps li")].some((li) => li.textContent.includes(want)), passed);
+            const story = (await page.locator(".rt-steps li").allTextContents()).filter((s) => s.includes(passed));
+            assert.ok(story.length === 1 && story[0].includes("e@example.com"), `${lang}: ${JSON.stringify(story)}`);
             const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
             assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
 
@@ -168,9 +175,9 @@ test("every word a signed-out or unread account says is in each language", async
   new Function(src)();
   const core = new Function((await fs.readFile(path.join(assets, "i18n.js"), "utf8")) + ";return I18N")();
   for (const lang of Object.keys(core)) strings[lang] = { ...core[lang], ...strings[lang] };
-  for (const k of ["Sign-in required", "Signed out — choose Sign in again on this account under Providers", "what's left not known yet", "Allowance unavailable — hover for why", "usage not known",
+  for (const k of ["Sign-in required", "{who} is signed out: it is asked only when nothing else is left.", "Signed out — choose Sign in again on this account under Providers", "what's left not known yet", "Allowance unavailable — hover for why", "usage not known",
     "{who} is left out: it is signed out, so what it has left can't be read. Choose Sign in again on this account under Providers.",
     "{who} is left out: a usage cap is set on it and what it has left can't be read, so it isn't asked until a reading shows it has room."]) {
-    for (const lang of ["zh", "zh-TW", "ja", "de"]) assert.ok(strings[lang]?.[k], `${lang} lacks ${k}`);
+    for (const lang of ["zh", "zh-TW", "ja", "de", "ko"]) assert.ok(strings[lang]?.[k], `${lang} lacks ${k}`);
   }
 });

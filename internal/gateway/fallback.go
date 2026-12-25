@@ -450,9 +450,9 @@ func perKeyBarred(p provider.Provider, model string, from provider.Protocol) (ou
 // rested one). The ones kept are those not resting first, so an account
 // at the end of its quota hands its seat to the next in the list, and
 // gets it back once it is back; those resting fill seats only when fewer
-// than n are not. The user's order, not routing's, says who is first, so
-// the set stays the same request to request under In turn or By usage.
-// n of 0 keeps them all.
+// than n are not, and those signed out only after them (signed_out.go).
+// The user's order, not routing's, says who is first, so the set stays the
+// same request to request under In turn or By usage. n of 0 keeps them all.
 func keepAtOnce(n int, out, aside []candidate) ([]candidate, []candidate) {
 	if n <= 0 || len(out)+len(aside) <= n {
 		return out, aside
@@ -463,15 +463,21 @@ func keepAtOnce(n int, out, aside []candidate) ([]candidate, []candidate) {
 		byRank[i] = i
 	}
 	slices.SortStableFunc(byRank, func(a, b int) int { return all[a].rank - all[b].rank })
-	resting := make([]bool, len(all))
+	const ready, rests, gone = 0, 1, 2
+	signedOut := provider.SignedOut()
+	state := make([]int, len(all))
 	for i, c := range all {
-		_, resting[i] = restingOf(c)
+		if _, resting := restingOf(c); signedOut(c.p) {
+			state[i] = gone
+		} else if resting {
+			state[i] = rests
+		}
 	}
 	keep := make([]bool, len(all))
 	kept := 0
-	for _, rested := range []bool{false, true} {
+	for _, st := range []int{ready, rests, gone} {
 		for _, i := range byRank {
-			if kept < n && resting[i] == rested && !keep[i] {
+			if kept < n && state[i] == st && !keep[i] {
 				keep[i], kept = true, kept+1
 			}
 		}
@@ -1278,14 +1284,13 @@ func sinkOwn(sub provider.Group, cs []candidate, order []Weighed, depth int) ([]
 	return sinkPlanned(cs, order)
 }
 
-// firstAwake is the first of cs that isn't resting, else the first: what
-// a group in a group, or a provider routed its own way, is weighed by.
+// firstAwake is the first of cs that isn't resting nor signed out, else
+// the first: what a group in a group, or a provider routed its own way, is
+// weighed by.
 func firstAwake(cs []candidate) candidate {
 	for _, c := range cs {
-		if _, resting := restOf(c.restKey()); !resting {
-			if _, resting = restOf(c.restID()); !resting {
-				return c
-			}
+		if !resting(c) {
+			return c
 		}
 	}
 	return cs[0]
@@ -1945,11 +1950,12 @@ func busyOf(c candidate, over int, now time.Time) (float64, bool) {
 }
 
 // probeOne keeps, of the candidates resting after a failure, only the one
-// back soonest (the first in order on a tie), at its place; the ready ones
-// all stay (#1799). Before, every request asked each resting member in
-// turn once those ahead of it failed, so a member that was down was asked
-// by every request its rest was meant to spare it from, and in an outage
-// of the whole group each request went to all of them. Now a request asks
+// back soonest (the first in order on a tie; one signed out only when they
+// all are), at its place; the ready ones all stay (#1799). Before, every
+// request asked each resting member in turn once those ahead of it failed,
+// so a member that was down was asked by every request its rest was meant
+// to spare it from, and in an outage of the whole group each request went
+// to all of them. Now a request asks
 // at most one resting member: the one whose rest is nearest its end,
 // whose answer tells whether it is back, as AxonHub's error-aware
 // balancing lets a failed channel's penalty decay rather than send it
@@ -1976,10 +1982,11 @@ func probeLeft(cs []candidate) (asked, left []candidate) {
 		asked, left = probeLeft(cs)
 		return asked, append(left, lack...)
 	}
-	soonest := -1
+	soonest, soonestOut := -1, false
 	var until time.Time
 	rests := 0
 	rest := make([]bool, len(cs))
+	signedOut := provider.SignedOut()
 	now := time.Now()
 	for i, c := range cs {
 		r, ok := restOf(c.restKey())
@@ -1996,8 +2003,8 @@ func probeLeft(cs []candidate) (asked, left []candidate) {
 			// (creditAsked): back as of then, not when its rung ends
 			back = r.asksAt(now)
 		}
-		if soonest < 0 || back.Before(until) {
-			soonest, until = i, back
+		if out := signedOut(c.p); soonest < 0 || soonestOut && !out || soonestOut == out && back.Before(until) {
+			soonest, soonestOut, until = i, out, back
 		}
 	}
 	if rests < 2 {

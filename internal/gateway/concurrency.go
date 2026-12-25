@@ -406,19 +406,21 @@ func (l *lanes) free(who string, limit int) bool {
 // accounts at once than it lets be, and a full lane is not a failure. Nor
 // is one resting: its lane is free because it is resting, and a request
 // handed to it for want of a slot would only ask it again before its rest
-// is out.
+// is out. Nor one signed out, whose lane is always free: a full member
+// gave each request to it, to be refused (FarSignalX on X).
 func (s *Server) laneMate(cands []candidate, i int, group bool, gave map[string]bool) int {
 	c := cands[i]
 	seat := c.laneSeat()
 	if gave[seat] || s.ready(c) {
 		return -1
 	}
+	signedOut := provider.SignedOut()
 	for j := i + 1; j < len(cands); j++ {
 		m := cands[j]
 		if m.laneSeat() == seat || !group && m.p.ID != c.p.ID || m.reserve > 0 {
 			continue
 		}
-		if _, resting := restedUntil(m); resting {
+		if _, resting := restedUntil(m); resting || signedOut(m.p) {
 			continue
 		}
 		if s.ready(m) {
@@ -443,9 +445,9 @@ func restedUntil(c candidate) (time.Time, bool) {
 // first other candidate in routing's order that would take it now, with
 // its slot taken for it (release): another key or account of cands[i]'s
 // provider, or with group any member (as laneMate), not tried yet by this
-// request, not one that gave way (gave), not resting, with a slot free and
-// room in its minute, and not held back as a reserve as its provider's
-// accounts stand now (keepAtOnce over them as the rests are now, so a
+// request, not one that gave way (gave), not resting nor signed out, with
+// a slot free and room in its minute, and not held back as a reserve as
+// its provider's accounts stand now (keepAtOnce over them as the rests are now, so a
 // reserve that took a seat while the first rested gives it back once they
 // are back). Those after i come first, then those of planned that probeOne
 // left out for resting, back now. ok is false when none would; next is
@@ -492,6 +494,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 		}
 		return set[m.who()]
 	}
+	signedOut := provider.SignedOut()
 	for _, m := range pool {
 		if m.laneSeat() == who || gave[m.laneSeat()] || !group && m.p.ID != c.p.ID {
 			continue
@@ -502,7 +505,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 			}
 			continue
 		}
-		if reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) {
+		if signedOut(m.p) || reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) {
 			continue
 		}
 		if rel, took := s.tryTakeSeat(m); took {

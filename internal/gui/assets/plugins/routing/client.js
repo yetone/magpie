@@ -1570,7 +1570,9 @@ function routingPage(part) {
     // weighed with one known: its place among them is what Smart says
     const someKnown = (x) => weighedWith(r, x).some((y) => y !== x && y.known);
     const f0 = r.order[0];
-    for (const x of r.order.slice(1)) {
+    // signed out as the request was planned, or found so as it waited
+    for (const x of r.order.filter((x) => x.signedOut)) of(x, t("{who} is signed out: it is asked only when nothing else is left.", { who: who(x) }));
+    for (const x of r.order.slice(1).filter((x) => !x.signedOut)) {
       // behind the first by a group's weights or its order, which take
       // each member whole: not by what x has left (Creat.wu: a group in
       // a group by weight, its accounts at 91%, read as passed over)
@@ -4706,7 +4708,7 @@ function routingPage(part) {
       const mine = !w.unlisted && !resting && !w.window && !w.noURL && !w.reserve && !sunkNow && !w.free;
       // out: signed out, its vendor refused its sign-in (signedOut), so
       // what it has left isn't known and its bar is empty (chen on Discord)
-      const out = !day && signedOut(w);
+      const out = day ? !!w.signedOut : signedOut(w);
       if (w.unlisted) s = unlistedWord(w);
       else if (resting) s = restSay(rest);
       else if (w.window) s = t("request longer than its {n} window · passed over", { n: ctxShort(w.window) });
@@ -7547,7 +7549,7 @@ function routingPage(part) {
       if (resting) { st = restSay(a.rest); cls = "rest"; }
       else if (w.unlisted) { st = unlistedWord(w); cls = "left"; }
       // signed out (signedOut): to sign in again, as under Providers
-      else if (!day && signedOut(w)) { st = t("Sign-in required"); readError = t("Signed out — choose Sign in again on this account under Providers"); }
+      else if (day ? w.signedOut : signedOut(w)) { st = t("Sign-in required"); if (!day) readError = t("Signed out — choose Sign in again on this account under Providers"); }
       else if (w.noURL) st = noURLWord(w);
       // its windows each, below, say what the one figure would
       else if (grid) { st = ""; if (w.known) asOf = t("as of {time}", { time: clock(a.at) }); }

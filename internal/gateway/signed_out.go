@@ -5,7 +5,10 @@ package gateway
 // requests"): provider.SignedOut tells which ones are, by the marks their
 // own code keeps. restLast puts each behind every other candidate, kept
 // for when nothing else is left, so a mark that went stale is still
-// asked; a conversation that was on one goes on elsewhere (affineAt:
+// asked; what puts one ahead after that passes one over as it does one
+// resting (ruleFirst, laneMate, waitMate, convoBusy, keepAtOnce), and one
+// signed out only once the request was planned goes behind the others as
+// its turn comes (signedOutLast); a conversation that was on one goes on elsewhere (affineAt:
 // "gone"), under Strict too, where it would only be refused; and a
 // request one refuses goes on to the next at once, unrested
 // (failureOf: failAuth), the others Strict left out included.
@@ -15,6 +18,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,6 +31,45 @@ import (
 // forward past them.
 func signedOutBehind(order []Weighed, i int) bool {
 	return i > 0 && i < len(order) && order[i].SignedOut && !order[0].SignedOut
+}
+
+// signedOutNow is whether c's account is marked signed out as this is read,
+// not as the request's plan found it.
+func signedOutNow(c candidate) bool { return provider.SignedOut()(c.p) }
+
+// signedOutLast is cands with cands[i], about to be asked, behind all those
+// after it, when its account was signed out since the request was planned
+// (restLast put it behind then, had it known) and one after it isn't: a
+// request waiting for a place while a plugin's account lapsed was still
+// sent to it, refused on this computer in a millisecond, and only then
+// went on (FarSignalX on X: 31 requests of a group, 41 such refusals in
+// two minutes). behind holds those moved for this request already, each
+// once. The rest of cands signed out, it stays, to be told so.
+func signedOutLast(cands []candidate, i int, behind map[string]bool) ([]candidate, bool) {
+	if i >= len(cands)-1 {
+		return cands, false
+	}
+	c := cands[i]
+	seat := c.laneSeat() + "|" + c.model
+	signedOut := provider.SignedOut()
+	if behind[seat] || !signedOut(c.p) || !slices.ContainsFunc(cands[i+1:], func(m candidate) bool { return !signedOut(m.p) }) {
+		return cands, false
+	}
+	behind[seat] = true
+	return append(slices.Delete(slices.Clone(cands), i, i+1), c), true
+}
+
+// saidSignedOut is a route's order with c's rows marked signed out, for the
+// log and the Routing page to say why it was passed over (signedOutLast). A
+// new slice, as the plan's own is shared.
+func saidSignedOut(order []Weighed, c candidate) []Weighed {
+	order = slices.Clone(order)
+	for i, w := range order {
+		if w.ID == c.rest && w.Model == c.model {
+			order[i].SignedOut = true
+		}
+	}
+	return order
 }
 
 // signedOutRefused is whether c's failed reply is its sign-in's: refused

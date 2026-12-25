@@ -131,11 +131,11 @@ func PlanGroup(g provider.Group) GroupPlan {
 
 // shareOut sets each row's Share: its member's weight over those of the
 // members with a row awake, as the group's round shares requests among
-// those not resting.
+// those not resting nor signed out.
 func shareOut(g provider.Group, rows []PlanRow) {
 	seen, total := map[string]bool{}, 0.0
 	for _, r := range rows {
-		if r.Rest == nil && !seen[r.Member] {
+		if r.Rest == nil && !r.SignedOut && !seen[r.Member] {
 			seen[r.Member] = true
 			total += g.MemberWeight(r.Member)
 		}
