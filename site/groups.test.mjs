@@ -181,6 +181,91 @@ test("groups: what isn't a routing group, or carries a link, is turned away", as
   assert.equal(big.status, 413);
 });
 
+test("groups: an update says the version it is of, and never goes over a newer one", async () => {
+  const s = setup();
+  const got = await share(s);
+  const put = (o) => api(req("PUT", `/api/groups/${got.id}`, { body: meta(o), token: got.token }), s.env, s.ctx);
+  const kept = () => ({ ...s.env.SHARES_DB.raw.prepare("SELECT * FROM groups").get() });
+  assert.deepEqual(await (await put({ base: 1, title: "from the Mac" })).json(), { id: got.id, url: got.url, version: 2 });
+  // the VPS still has version 1, or can't say which it has
+  const was = kept();
+  for (const base of [1, 0, 7]) {
+    const r = await put({ base, title: "from the VPS" });
+    assert.equal(r.status, 409, `base ${base}`);
+    const a = await r.json();
+    assert.equal(a.version, 2);
+    assert.ok(a.error);
+    assert.deepEqual(kept(), was, "a refused update changed the group");
+  }
+  // on purpose, over the version it was told of
+  assert.equal((await (await put({ base: 2, title: "from the VPS" })).json()).version, 3);
+  assert.equal(kept().title, "from the VPS");
+  for (const base of ["3", 1.5, -1, {}, true]) assert.equal((await put({ base })).status, 400, `base ${JSON.stringify(base)}`);
+  assert.equal(kept().version, 3);
+});
+
+test("groups: two updates of one version at once: one goes up, the other is told of it", async () => {
+  const s = setup();
+  const got = await share(s);
+  // the other computer's update lands between this one's read of the
+  // version and its write
+  const db = s.env.SHARES_DB, prepare = db.prepare;
+  let once = true;
+  db.prepare = (sql) => {
+    if (once && /^UPDATE groups SET version/.test(sql)) {
+      once = false;
+      db.raw.prepare("UPDATE groups SET version = 2, title = 'theirs'").run();
+    }
+    return prepare(sql);
+  };
+  const r = await api(req("PUT", `/api/groups/${got.id}`, { body: meta({ base: 1 }), token: got.token }), s.env, s.ctx);
+  assert.equal(once, false);
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).version, 2);
+  assert.equal(db.raw.prepare("SELECT title FROM groups").get().title, "theirs");
+});
+
+// what a magpie from before base sends, byte for byte (taken from
+// v0.1.7598's groupshare.Publish), and what it was answered
+test("groups: an update from an older magpie, which sends no base, goes up as it did", async () => {
+  const s = setup();
+  const got = await share(s);
+  const old = String.raw`{"author":"earayu","description":"","group":{"magpie":"routing-group","version":1,"group":{"id":"mine","name":"Mine","members":["custom/x","custom/y"],"routing":"order","rules":[{"use":"custom/y","tokens":200000}]}},"public":true,"title":"Cheap \u003cfirst\u003e"}`;
+  for (const version of [2, 3]) {
+    const r = await api(req("PUT", `/api/groups/${got.id}`, { body: old, token: got.token }), s.env, s.ctx);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Cache-Control"), "no-store");
+    assert.equal(await r.text(), `{"id":"${got.id}","url":"https://usemagpie.ai/g/${got.id}","version":${version}}`);
+  }
+  assert.deepEqual(JSON.parse(s.env.SHARES_DB.raw.prepare("SELECT body FROM groups").get().body), JSON.parse(old).group);
+  assert.equal(await (await api(req("PUT", `/api/groups/${got.id}`, { body: old, token: "not-the-token" }), s.env, s.ctx)).text(), `{"error":"that isn't this group's token"}`);
+});
+
+test("groups: asked with a token, a group says whether it is its own; the token is never answered", async () => {
+  const s = setup();
+  const got = await share(s), other = await share(s);
+  const get = async (token) => {
+    const r = await api(req("GET", `/api/groups/${got.id}`, { token }), s.env, s.ctx);
+    assert.equal(r.status, 200);
+    const text = await r.text();
+    for (const t of [got.token, other.token, "admin-secret-token"]) assert.equal(text.includes(t), false);
+    return { cache: r.headers.get("Cache-Control"), one: JSON.parse(text) };
+  };
+  const mine = await get(got.token);
+  assert.equal(mine.one.yours, true);
+  assert.equal(mine.one.title, "Cheap first");
+  assert.equal(mine.cache, "no-store");
+  for (const t of [other.token, got.token.slice(0, -1), "admin-secret-token"]) {
+    const a = await get(t);
+    assert.equal(a.one.yours, false);
+    assert.equal(a.cache, "no-store");
+  }
+  // anyone else's ask is as it was: no such field, and cached
+  const anyone = await get();
+  assert.equal("yours" in anyone.one, false);
+  assert.equal(anyone.cache, "public, max-age=60");
+});
+
 test("groups: an address shares or updates at most RATE times an hour", async () => {
   const s = setup();
   const now = Date.UTC(2026, 10, 26, 10);
