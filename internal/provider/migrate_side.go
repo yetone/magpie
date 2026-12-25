@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.37", // 0.1.37: a request from another computer is told its own folder and system; earlier mins in git history
+		min:    "0.1.38", // 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
