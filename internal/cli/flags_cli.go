@@ -23,7 +23,7 @@ import (
 var knownFlags = sync.OnceValue(func() map[string]bool {
 	m := map[string]bool{}
 	for _, f := range strings.Fields(`
-		--about --access --access-only --account --accounts --addr --agent --agent-settings --all
+		--about --access --access-only --account --accounts --add --addr --agent --agent-settings --all
 		--amount --as --audience --author --balance --by --cache-reads --cap --card
 		--careful --claim --clear --codex --confirm --context --cost --csv --ctx
 		--data-after --days --default --default-role --description --effort --efforts --email
@@ -35,7 +35,7 @@ var knownFlags = sync.OnceValue(func() map[string]bool {
 		--no-backup --no-keys --no-library --no-mcp --no-open --no-plugins --no-provider-picks
 		--no-sign-ins --no-skills --no-tls --no-usage --no-web --off --only-picked
 		--out --output --over --owner --path --plugins --provider --provider-picks --proxy --quiet
-		--read-only --reasoning --reasoning-override --ref --refill --remove --replace-edits
+		--read-only --reasoning --reasoning-override --ref --refill --remove --replace --replace-edits
 		--repo --reset --reset-at --reset-day --role --seconds --seen --sessions --settings --show-new --sign-ins --stdin
 		--stop --stop-at --text --tier --timeout --title --tls-cert --tls-key --to
 		--tokens --ttl --unlisted --version --vision --wait --web --window --workspace
