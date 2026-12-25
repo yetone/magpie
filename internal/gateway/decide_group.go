@@ -241,8 +241,15 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		defer func() { noted(call.Provider, went) }()
 	}
 	var skipped []string
+	asker := &backAsker{}
+	defer asker.let()
 	for i, c := range cs {
 		last := i == len(cs)-1
+		if asker.take(c) != nil && !last {
+			// another request is asking whether it is back (back_ask.go)
+			skipped = append(skipped, c.label()+": "+backAskedSaid)
+			continue
+		}
 		at := time.Now()
 		went = c.model
 		var keyID, keyName string
@@ -469,9 +476,14 @@ func (s *Server) askDecideTries(wait time.Duration, who access.Identity, cs []ca
 	base = forElsewhere(base, who)
 	ctx, cancel := context.WithTimeout(base, wait)
 	defer cancel()
-	for _, c := range cs {
+	asker := &backAsker{}
+	defer asker.let()
+	for i, c := range cs {
 		if ctx.Err() != nil {
 			break // the wait is spent: the rest are not asked, nor rested
+		}
+		if asker.take(c) != nil && i < len(cs)-1 {
+			continue // another request is asking whether it is back (back_ask.go)
 		}
 		if v, err = s.askJev(context.WithValue(ctx, decideSeat{}, c), wait, c.p, c.model, intents, prev, effort, text); err == nil {
 			servedCandidate(c, 0)

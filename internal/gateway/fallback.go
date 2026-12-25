@@ -2394,6 +2394,9 @@ var restingUntil = struct {
 	// slowAsks is, by restID, each model resting after slow starts
 	// (failSlow) that a request is asking now (takeSlowAsk)
 	slowAsks map[string]bool
+	// backAsks are the asks of what rested after a refusal, its rest over
+	// and nothing answered since, by the rest's key (back_ask.go)
+	backAsks map[string]*backAsk
 }{m: map[string]time.Time{}, note: map[string]Rest{}, lifted: map[string]time.Time{}}
 
 // handOnEvery is how often at most a member resting for a while magpie

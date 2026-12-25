@@ -301,8 +301,15 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		side.masked(masked)
 		defer func() { noted(call.Provider, went) }()
 	}
+	asker := &backAsker{}
+	defer asker.let()
 	for i, c := range tries {
 		last := i == len(tries)-1
+		if asker.take(c) != nil && !last {
+			// another request is asking whether it is back (back_ask.go)
+			skipped = append(skipped, c.label()+": "+backAskedSaid)
+			continue
+		}
 		call.Provider, went = c.p.ID, c.model
 		// what the vendor is asked for, and its shape is told by: its own
 		// id of a model the user lists by another (cheez_ai on X)
@@ -412,6 +419,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		if err == nil {
 			servedSideKey(c)
 			servedMedia(c)
+			asker.answered()
 			if audio {
 				provider.Unretire(c.p.ID, c.model)
 			}

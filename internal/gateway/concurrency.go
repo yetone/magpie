@@ -449,12 +449,13 @@ func restedUntil(c candidate) (time.Time, bool) {
 // a slot free and room in its minute, and not held back as a reserve as
 // its provider's accounts stand now (keepAtOnce over them as the rests are now, so a
 // reserve that took a seat while the first rested gives it back once they
-// are back). Those after i come first, then those of planned that probeOne
-// left out for resting, back now. ok is false when none would; next is
-// then when the soonest of those left out only for resting is back (zero
-// for none), for the request to look again then. A fallback provider is
-// never one, as with laneMate.
-func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]bool, planned []candidate) (mate candidate, release func(), next time.Time, ok bool) {
+// are back), nor one refused lately that another request is asking whether
+// it is back (back, whose ask it is once given). Those after i come first,
+// then those of planned that probeOne left out for resting, back now. ok
+// is false when none would; next is then when the soonest of those left out
+// only for resting is back (zero for none), for the request to look again
+// then. A fallback provider is never one, as with laneMate.
+func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]bool, planned []candidate, back *backAsker) (mate candidate, release func(), next time.Time, ok bool) {
 	c := cands[i]
 	who := c.laneSeat()
 	seat := func(m candidate) string { return m.laneSeat() + "|" + m.model }
@@ -505,10 +506,15 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 			}
 			continue
 		}
-		if signedOut(m.p) || reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) {
+		if signedOut(m.p) || reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) || back.asked(m) {
 			continue
 		}
 		if rel, took := s.tryTakeSeat(m); took {
+			if back.take(m) != nil {
+				// one that waited too was quicker to ask it
+				rel()
+				continue
+			}
 			m.reserve = 0
 			return m, rel, time.Time{}, true
 		}

@@ -1513,7 +1513,13 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 	var out drawn
 	var code int
 	var err error
+	asker := &backAsker{}
+	defer asker.let()
 	for i, c := range cs {
+		if asker.take(c) != nil && i+1 < len(cs) {
+			// another request is asking whether it is back (back_ask.go)
+			continue
+		}
 		p = c.p
 		tried := sideOf(ctx).try(c)
 		heardReply(ctx, p, nil)
@@ -1522,6 +1528,7 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		if err == nil {
 			servedSideKey(c)
 			servedMedia(c)
+			asker.answered()
 		} else if ctx.Err() == nil && !mediaRefused(code, err) {
 			// a moderation refusal is the content's, not the account's:
 			// nothing rests for it, whatever its words read as

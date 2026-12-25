@@ -5417,6 +5417,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			letSlowAsk(slowAsk)
 		}
 	}()
+	// the ask of a candidate back from a rest for a refusal, one request's
+	// at a time (back_ask.go)
+	asker := &backAsker{wake: s.lanes.signal}
+	defer asker.let()
 	// what a try of a provider with a budget holds of it (budgetTake),
 	// let go once the try's call is in the usage log: as the next
 	// candidate is asked, its row written, or as the request ends, after
@@ -5492,6 +5496,30 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				continue
 			}
 		}
+		if other := asker.take(c); other != nil {
+			// refused lately, its rest over, and another request is
+			// asking whether it is back: the next is asked, and this one
+			// once nothing else is left, when that one is answered
+			if cs, ok := asker.goOn(cands, i); ok {
+				skipped = append(skipped, c.label()+": "+backAskedSaid)
+				cands = cs
+				i--
+				continue
+			}
+			stopQueue := s.showQueued(r.Context(), tr)
+			askedAt := time.Now()
+			err := asker.wait(r.Context(), other)
+			nearTurn += time.Since(askedAt)
+			stopQueue()
+			if err != nil {
+				// the agent went away while it waited: nothing was sent
+				call.Status, call.Error = canceled(r.Context())
+				break
+			}
+			i--
+			continue
+		}
+		wasRefused := refusalRests(c)
 		if handed.release != nil && handed.seat != c.laneSeat() {
 			handed.release()
 			handed.release = nil
@@ -6062,7 +6090,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			firstBegan = began
 		}
 		hw.first.start = began
-		hw.first.onFirst = s.trace.firstContent(tr)
+		firstContent := s.trace.firstContent(tr)
+		hw.first.onFirst = func(ms int64) {
+			asker.answered()
+			firstContent(ms)
+		}
 		// when the request that last went out began to (GetConn), and
 		// when its body was written
 		var asking, asked, wrote atomic.Int64
@@ -6644,7 +6676,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 							_, spills = restedUntil(c)
 							spills = spills || signedOutNow(c)
 						}
-						m, rel, next, ok := s.waitMate(cands, i, spills, gaveWay, all)
+						m, rel, next, ok := s.waitMate(cands, i, spills, gaveWay, all, asker)
 						if !ok {
 							return false, next
 						}
@@ -6732,15 +6764,29 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				}
 			}
 			if err == nil {
-				if cs, ok := signedOutLast(cands, i, outBehind); ok {
-					// signed out while the request waited for its place:
-					// nothing was sent, and the next is asked, as with one
-					// that gave way
+				cs, out := signedOutLast(cands, i, outBehind)
+				again := out
+				if !out && !wasRefused && refusalRests(c) {
+					// refused, for another request, while this one waited
+					// for its place: it goes last, as planned now
+					again = true
+					cs, _ = asker.goOn(cands, i)
+				} else if !out {
+					// its rest over, and another began to ask it meanwhile
+					again = asker.take(c) != nil
+				}
+				if again {
+					// signed out, or refused, while the request waited for
+					// its place: nothing was sent, and the next is asked,
+					// as with one that gave way
 					release()
 					queuedAlive()
 					stop()
 					s.trace.update(tr, func(t *Route) {
-						t.Tries, t.Order = t.Tries[:len(t.Tries)-1], saidSignedOut(t.Order, c)
+						t.Tries = t.Tries[:len(t.Tries)-1]
+						if out {
+							t.Order = saidSignedOut(t.Order, c)
+						}
 					})
 					if firstBegan.Equal(began) {
 						firstBegan, handed.waited = time.Time{}, inKey+inLane+inMinute
