@@ -39,10 +39,13 @@ var apart = map[string]string{
 	"internal/library/bili_config.go biliAskReload":              "a bili on this computer",
 	"internal/provider/pluginsignin_paste.go openPastedCallback": "127.0.0.1",
 	"internal/skydive/live/live.go loopback":                     "the gateway, on this computer",
+	"internal/artifact/lan.go lanOpenAt":                         "an address of this computer's own (lanHosts)",
+	"internal/artifact/lanserve.go lanListenAt":                  "the address it is about to listen at, this computer's own",
 
 	// packets that go only to who sent one, or to an address asked about
 	"internal/skydive/relay/relay.go listen":   "answers its client",
 	"internal/skydive/bridge/ways.go listenOn": "its senders ask (openDoor, reach)",
+	"internal/artifact/lan.go routedFrom":      "sends none: a UDP socket is only given its route",
 
 	// Android's resolver, which no test on another system installs
 	"internal/androiddns/androiddns.go Dial":       "the resolver's own way to its server",
