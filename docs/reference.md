@@ -1776,6 +1776,13 @@ magpie plugin logout google-plugin
 magpie plugin off opencode-gemini-auth  # on brings it back; rm removes it; update updates them all
 ```
 
+`magpie plugin add` reads a new plugin's own files before it is installed,
+as the app does. When the plugin check warns of them, it prints what it
+found and asks before any code of the plugin runs; where there is no
+terminal to ask on, the plugin isn't installed. `magpie plugin add --yes
+<plugin>` installs it all the same. The check is local rules, which can be
+wrong.
+
 A provider id magpie already has (google, openai, anthropic) is
 `<id>-plugin`. In the app, Settings → Plugins adds and removes them, and
 the providers they sign in to are in Add provider → From plugins.

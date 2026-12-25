@@ -1,9 +1,12 @@
 package library
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/skillscan"
 )
 
@@ -15,11 +18,16 @@ import (
 // what installing it fetched into its node_modules is left out, as a
 // skill's is. Nothing is downloaded to read, sent, or changed.
 
-// scanPackageFolder checks an OpenCode plugin's package in root.
+// scanPackageFolder checks an OpenCode plugin's package in root, or the
+// one file a plugin is (./alias.middleware.js).
 func scanPackageFolder(root string) *skillscan.Report {
 	r := newRead(skillscan.NewPlugin())
 	r.code = true
-	r.folder(root, "")
+	if fi, err := os.Stat(root); err == nil && fi.Mode().IsRegular() {
+		r.file(root, filepath.Base(root))
+	} else {
+		r.folder(root, "")
+	}
 	return r.report()
 }
 
@@ -32,13 +40,34 @@ func memoScan(key, root string, read func(string) *skillscan.Report) *skillscan.
 }
 
 // ScanPackage is the check of the OpenCode plugin's package in dir (the
-// folder it was installed to, or the user's own folder).
+// folder it was installed to, or the user's own folder or file). Of a
+// plugin that is one file, that file is read, and not what it imports from
+// beside it: the folder it is in may be the user's Downloads.
 func ScanPackage(dir string) (*skillscan.Report, error) {
 	root := realDir(dir)
-	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(root); err != nil || !fi.IsDir() && !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("no plugin package at %s", dir)
 	}
 	return memoScan("package\x00"+root, root, scanPackageFolder), nil
+}
+
+// HoldPackage has an add of a plugin new here, made with the context it
+// gives, read the plugin check over the package bun just fetched, with its
+// install scripts off and before anything loads it, and hold it back
+// (taken out again) when the check warns of more than the seen the user
+// installed past: the Plugins page and magpie plugin add show what it
+// found, and the add made again sends their count. Its report goes in
+// *held.
+func HoldPackage(ctx context.Context, seen int, held **skillscan.Report) context.Context {
+	return plugin.WithHold(ctx, func(target string) error {
+		rep, err := ScanPackage(target)
+		if err != nil || rep.Warns() <= seen {
+			// a package that can't be read is the add's to refuse
+			return nil
+		}
+		*held = rep
+		return fmt.Errorf("the plugin check found %d warnings", rep.Warns())
+	})
 }
 
 // SummaryOf is what a row shows of a report.

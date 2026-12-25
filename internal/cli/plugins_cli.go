@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"sort"
@@ -16,16 +17,19 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/skillscan"
 	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 	"golang.org/x/term"
 )
 
 const pluginUsage = `usage: magpie plugin [list] [--json]
        magpie plugin add <name | npm | git | path> install a community plugin by its name (workbuddy, think-tags, Qoder), an OpenCode provider plugin, a pi package or a gateway hook/middleware (opencode-gemini-auth, pi-antigravity, github:owner/repo, ./my-plugin.js, ./alias.middleware.js, ./recall.hooks.ts); npm:<name> is npm's package of a name a community plugin goes by
+       magpie plugin add --yes <name | npm | git | path> install one the plugin check warns of without asking; its warnings are still said
        magpie plugin rm <name>                     remove one
        magpie plugin update                        install the newest version of each one that is on
        magpie plugin on|off <name>                 turn one on or off
@@ -74,6 +78,82 @@ func sayWaits(waiting func() map[string]string) (stop func()) {
 	return func() { close(quit); <-done }
 }
 
+// takeYes is args without --yes and -y, and whether one was there.
+func takeYes(args []string) (rest []string, yes bool) {
+	rest = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--yes" || a == "-y" })
+	return rest, len(rest) < len(args)
+}
+
+// addChecked installs the plugin spec as the Plugins page's Install does:
+// one new here whose package the plugin check warns of isn't installed,
+// and no code of it runs, until the user has seen what was found and says
+// so. Without a terminal to ask on it is refused, and --yes (yes) installs
+// it; the warnings are said either way. Another version of a plugin
+// installed already isn't held.
+func addChecked(ctx context.Context, spec string, yes bool) (plugin.Entry, error) {
+	seen := 0
+	if yes {
+		seen = math.MaxInt
+	}
+	for {
+		var held *skillscan.Report
+		said := sayWaits(plugin.WaitingFor)
+		e, err := provider.AddPlugin(library.HoldPackage(ctx, seen, &held), spec)
+		said()
+		h := (*plugin.CheckHeld)(nil)
+		if held == nil || !errors.As(err, &h) {
+			if err == nil && yes {
+				if r, err := library.ScanPackage(plugin.Target(e.Spec)); err == nil && r.Warns() > 0 {
+					fmt.Println(amber.Render("!"), "the plugin check warns of its files (local rules, which can be wrong):")
+					sayWarnings(r)
+				}
+			}
+			return e, err
+		}
+		fmt.Println(amber.Render("!"), h.Spec, muted.Render("not installed:"), "the plugin check warns of its files (local rules, which can be wrong):")
+		sayWarnings(held)
+		if !promptTerminal(int(os.Stdin.Fd())) {
+			return e, fmt.Errorf("%s is not installed; if you trust it after reading the warnings, run magpie plugin add --yes %s", h.Spec, quoteArg(spec))
+		}
+		if !sayYes(ctx, "Install it anyway? [y/N] ") {
+			return e, fmt.Errorf("%s is not installed", h.Spec)
+		}
+		// what is fetched now may not be what was just read: one that
+		// warns of more is held again
+		seen = held.Warns()
+	}
+}
+
+// sayWarnings is each warning of a check, for a question about them all.
+func sayWarnings(r *skillscan.Report) {
+	for _, f := range r.Findings {
+		if f.Level == skillscan.Warn {
+			printFinding(f)
+		}
+	}
+	if r.More > 0 {
+		fmt.Println(muted.Render(fmt.Sprintf("    and %d more", r.More)))
+	}
+}
+
+// sayYes asks q, and is whether the answer is y or yes. Ctrl+C, which a
+// command with an interruptContext takes itself, is a no.
+func sayYes(ctx context.Context, q string) bool {
+	fmt.Print(q)
+	answer := make(chan string, 1)
+	go func() {
+		line, _ := stdin().ReadString('\n')
+		answer <- strings.ToLower(strings.TrimSpace(line))
+	}()
+	select {
+	case a := <-answer:
+		return a == "y" || a == "yes"
+	case <-ctx.Done():
+		fmt.Println()
+		return false
+	}
+}
+
 // pluginCmd: `magpie plugin …` — OpenCode's provider plugins and pi's
 // packages, which sign in to a subscription and carry its requests
 // (internal/plugin), and gateway middleware (internal/middleware).
@@ -89,15 +169,14 @@ func pluginCmd(args []string) error {
 	case "list", "ls", "--json":
 		return listPlugins(ctx, sub == "--json" || len(rest) > 0 && rest[0] == "--json")
 	case "add", "install":
-		if len(rest) != 1 {
+		rest, yes := takeYes(rest)
+		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
 			return errors.New(pluginUsage)
 		}
 		if !plugin.IsPath(rest[0]) && !plugin.HasBun() {
 			fmt.Println(muted.Render("Downloading Bun " + plugin.BunInUse() + ", which plugins run on…"))
 		}
-		said := sayWaits(plugin.WaitingFor)
-		e, err := provider.AddPlugin(ctx, rest[0])
-		said()
+		e, err := addChecked(ctx, rest[0], yes)
 		if err != nil {
 			return err
 		}

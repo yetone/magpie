@@ -62,7 +62,7 @@ function serve(lang, asked) {
     if (url.pathname === "/api/plugins/add") {
       const b = req.postDataJSON();
       asked.push(["add", b]);
-      // held until the warning is seen, as pluginHold
+      // held until the warning is seen, as library.HoldPackage
       if ((b.seen || 0) < 1) return json({ held: { spec: b.spec, report: EVIL } });
       installed.push({ spec: b.spec + "@1.0.0", version: "1.0.0", providers: [] });
       return json(state());
