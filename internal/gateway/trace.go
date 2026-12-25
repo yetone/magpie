@@ -95,6 +95,7 @@ type Route struct {
 	For           *CallFor     `json:"for,omitempty"`           // the request it was made for, as Call's
 	Model         string       `json:"model"`                   // as the agent asked
 	Effort        string       `json:"effort,omitempty"`        // the reasoning the agent asked for; "" for none
+	Persistent    bool         `json:"persistent,omitempty"`    // Effort's "disabled" was asked on Responses: Codex's Persistent (NamedLevels)
 	Tier          string       `json:"tier,omitempty"`          // the service tier the agent asked for (bodyTier); "" for none
 	Provider      string       `json:"provider"`                // the provider the model resolved to
 	Group         *GroupRef    `json:"group,omitempty"`         // the routing group the agent asked for
@@ -1024,6 +1025,7 @@ func (t *trace) beginFor(req *http.Request, r Route) *Route {
 	if r.Agent == "codex" {
 		r.AgentHost = codexHostOf(req.Header)
 	}
+	r.Persistent = strings.EqualFold(r.Effort, "disabled") && strings.HasSuffix(req.URL.Path, "/responses")
 	rt := t.begin(r)
 	noteRoute(req.Context(), rt)
 	return rt

@@ -160,6 +160,7 @@ func Replay(g provider.Group, ms []provider.Member, routes []Route) ReplayResult
 	turns := map[string]turn{}
 	counts := map[string]int{}
 	for _, r := range routes {
+		r = r.NamedLevels() // as the rules read Codex's Persistent live
 		q, folderKnown := replayAsk(r)
 		row := ReplayRow{Time: r.Time, Agent: r.Agent, Tokens: q.Tokens, Images: q.Images, Effort: r.Effort, Compact: q.Compact, Sub: q.Subagent}
 		if row.Effort == "" && q.Thinking {

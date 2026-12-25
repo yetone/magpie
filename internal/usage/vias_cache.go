@@ -109,7 +109,7 @@ func (x ViaIndex) window() map[string][]Via {
 	if w.m != nil && w.version == x.snapshot.version && w.clients == x.clients && w.since.Equal(x.since) {
 		return w.m
 	}
-	m := buildVias(x.snapshot, x.since, x.renames).m
+	m := namedVias(buildVias(x.snapshot, x.since, x.renames)).m
 	if x.snapshot.complete() {
 		w.version, w.clients, w.since, w.m = x.snapshot.version, x.clients, x.since, m
 	}
@@ -250,5 +250,5 @@ func foldVias(snapshot *logSnapshot, renames provider.Renames, clients string, p
 	}
 	tail := map[string]viaAcc{}
 	countVias(blocks[cut:], time.Time{}, renames, next.counted, tail, keep)
-	return listedVias(next.lists, tail), next
+	return namedVias(listedVias(next.lists, tail)), next
 }

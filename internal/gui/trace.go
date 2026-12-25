@@ -354,8 +354,10 @@ func publicRefs() func(string) string {
 // pick, the group and the groups in it (未寒 on Discord: the live view
 // still said group/auto-<model>). The gateway keeps group/auto-<slug> in
 // the trace and its history (provider.CanonicalRef); r's own pointers are
-// the trace's, so what changes is copied first.
+// the trace's, so what changes is copied first. Its levels are by their
+// names too (gateway.Route.NamedLevels).
 func publicRoute(r gateway.Route, pub func(string) string) gateway.Route {
+	r = r.NamedLevels()
 	r.Model = pub(r.Model)
 	if r.For != nil {
 		f := *r.For

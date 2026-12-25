@@ -268,7 +268,7 @@ func usageTo(out io.Writer, args []string) error {
 		if err := stats.NotCounted(len(rows)); err != nil {
 			return err // the header alone says there were none
 		}
-		if err := stats.WriteCSV(out, rows); err != nil {
+		if err := stats.WriteCSV(out, stats.NameLevels(rows)); err != nil {
 			return err
 		}
 		return stats.Missing()

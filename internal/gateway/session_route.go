@@ -102,6 +102,7 @@ type RouteTry struct {
 }
 
 func sessionRouteOf(r Route) SessionRoute {
+	r = r.NamedLevels()
 	out := SessionRoute{ID: r.ID, Time: r.Time, Kind: r.Kind, Asked: r.Model, AskedEffort: r.Effort, AskedTier: r.Tier, Rule: r.Rule, Nested: r.Nested,
 		Served: r.Served, Tries: []RouteTry{}, Done: r.Done, Status: r.Status, Error: r.Error, Millis: r.Millis, TTFT: r.TTFT,
 		Sent: r.Sent, Queued: r.Queued, Retried: r.Retried, Own: r.Own, Masking: r.Masking}

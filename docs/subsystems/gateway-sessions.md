@@ -716,6 +716,19 @@ level stays whole; a node standing for several folders, or for another
 computer, shows none, and a request with no level shows only its model.
 Verification: `routing-stage-effort.test.cjs`.
 
+Codex's Persistent reads `persistent` wherever a kept level is told
+(MiPoNianYou on X): the trace and the log keep the Responses API's word for
+it, `disabled`, and whoever tells a level names it on the way out, so calls
+of any age read right. A route goes through `Route.NamedLevels` (the Routing
+page, `/v1/magpie/route`, `magpie route`, a group's replay), which reads the
+`persistent` mark the trace makes when a `disabled` was asked on Responses, as
+an app running Codex under its own name isn't `codex` there; a row through
+`usage.AskedLevel` and `usage.SentLevel` (the Requests page, the Usage API,
+`--csv`, a session's models), which go by the API the level was said to: a
+Chat client's own `disabled` stays. A new reader of a kept level does the
+same. Verification: `level_name_test.go` in `internal/usage`,
+`internal/usageapi`, `internal/gateway` and `internal/gui`.
+
 A By session head reads as its title (flandern1211_58540 on Discord: a
 folder and an id told nothing): the agent, then the session's title on one
 line (whitespace folded), then its folder in a quieter `.dir`; with no title

@@ -362,7 +362,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// reader's day
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label")))
+		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label"))))
 		if err := usage.NotCounted(len(rows)); err != nil {
 			fail(rw, err) // an empty file says there were none
 			return
@@ -377,7 +377,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		p := periodOf(q.Get("period"))
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label")))
+		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label"))))
 		if err := usage.NotCounted(len(rows)); err != nil {
 			fail(rw, err)
 			return

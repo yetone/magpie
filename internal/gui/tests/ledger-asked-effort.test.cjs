@@ -1,13 +1,16 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A request whose effort magpie sent differs from the one its client
 // asked for (#10920, Arobotmaster, jinpwng on X): Infinitary asked
-// codex/gpt-6.3-astra for "ultra" and "persistent", and the row said only
-// "max" and "disabled", so it read as the vendor downgrading the call. The
-// row's Effort cell now says "ultra → max" with what was asked and sent in
-// its tooltip, and the request's own page says them in the service tier's
-// words; a row sent what it asked, or one that asked nothing, shows the
-// level alone. At 980 and 420 wide, in every language, Chromium and
-// WebKit; the API is faked.
+// codex/gpt-6.3-astra for "ultra", and the row said only "max", so it read
+// as the vendor downgrading the call. The row's Effort cell now says
+// "ultra → max" with what was asked and sent in its tooltip, and the
+// request's own page says them in the service tier's words; a row sent what
+// it asked, or one that asked nothing, shows the level alone. Codex's
+// Persistent, sent as the Responses API's "disabled", read as reasoning
+// switched off (MiPoNianYou on X): the server names it (usage.AskedLevel),
+// so its row says "persistent" alone, and the arrow is for a member that
+// took less. A Chat client's own "disabled" shows as it is. At 980 and 420
+// wide, in every language, Chromium and WebKit; the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -22,9 +25,11 @@ const BASE = { agent: "infinitary", agentName: "Infinitary", icon: "", provider:
 // the reporter's usage.jsonl: asked_effort beside the effort sent
 const ROWS = [
   { ...BASE, t: at(1), route_id: 1, rid: "a", asked_effort: "ultra", effort: "max" },
-  { ...BASE, t: at(2), route_id: 2, rid: "b", asked_effort: "persistent", effort: "disabled" },
+  { ...BASE, t: at(2), route_id: 2, rid: "b", asked_effort: "persistent", effort: "persistent" },
   { ...BASE, t: at(3), route_id: 3, rid: "c", asked_effort: "high", effort: "high" },
   { ...BASE, t: at(4), route_id: 4, rid: "d", effort: "medium" },
+  { ...BASE, t: at(5), route_id: 5, rid: "e", asked_effort: "persistent", effort: "max" },
+  { ...BASE, t: at(6), route_id: 6, rid: "f", asked_effort: "disabled", effort: "disabled" },
 ];
 // what each row's cell, tooltip and detail say; {a} and {s} as each
 // language words the service tier's asked and sent
@@ -35,9 +40,11 @@ const WORDS = {
 const said = (lang, a, s) => WORDS[lang][0].replace("{a}", a) + " · " + WORDS[lang][1].replace("{s}", s);
 const WANT = (lang) => [
   { cell: "ultra → max", tip: said(lang, "ultra", "max") },
-  { cell: "persistent → disabled", tip: said(lang, "persistent", "disabled") },
+  { cell: "persistent", tip: "", detail: "persistent" },
   { cell: "high", tip: "", detail: "high" },
   { cell: "medium", tip: "", detail: "medium" },
+  { cell: "persistent → max", tip: said(lang, "persistent", "max") },
+  { cell: "disabled", tip: "", detail: "disabled" },
 ];
 
 function server(lang) {

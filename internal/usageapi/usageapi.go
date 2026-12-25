@@ -561,7 +561,9 @@ func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) R
 	lr := Row{Row: r, AgentName: a.Name, Icon: a.Icon, ProviderName: n.which(r.Provider).Name, Canceled: r.Canceled()}
 	if n.extra != nil {
 		lr.Extra = n.extra(r)
+		lr.AskedEffort = usage.AskedLevel(r.Record, lr.AskedEffort)
 	}
+	lr.Effort = usage.SentLevel(r.Record)
 	if n.pub != nil {
 		lr.Model, lr.Requested = n.pub(r.Model), n.pub(r.Requested)
 	}
