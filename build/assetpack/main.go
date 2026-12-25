@@ -12,10 +12,14 @@
 // WebKit then keeps each as the bytes it downloaded, where one … in a script
 // made it keep the whole at two bytes a character for as long as a window is
 // open.
+//
+// An entry's comment is the SHA-256 of its bytes, which the page names its
+// files by: magpie needn't unpack them all to say it.
 package main
 
 import (
 	"archive/zip"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"io/fs"
@@ -89,14 +93,17 @@ func pack(dir, out string) error {
 		if jsascii.Of(n) {
 			b = jsascii.Escape(b)
 		}
+		sum := sha256.Sum256(b)
+		h := zip.FileHeader{Name: "assets/" + n, Comment: string(sum[:])}
 		var w io.Writer
 		if stored[strings.ToLower(path.Ext(n))] {
-			w, err = zw.CreateHeader(&zip.FileHeader{Name: "assets/" + n, Method: zip.Store})
+			h.Method = zip.Store
+			w, err = zw.CreateHeader(&h)
 			if err == nil {
 				_, err = w.Write(b)
 			}
 		} else {
-			err = zipzstd.Write(zw, enc, "assets/"+n, b)
+			err = zipzstd.Write(zw, enc, h, b)
 		}
 		if err != nil {
 			f.Close()

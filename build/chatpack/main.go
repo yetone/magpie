@@ -155,7 +155,7 @@ func pack(release, out string) error {
 			}
 			continue
 		}
-		if err := zipzstd.Write(zw, enc, n, b); err != nil {
+		if err := zipzstd.Write(zw, enc, zip.FileHeader{Name: n}, b); err != nil {
 			return err
 		}
 	}

@@ -5,9 +5,11 @@ package gui
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"errors"
-	"io"
 	"io/fs"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,20 +54,34 @@ func (p *packedAssets) reader() (*zip.Reader, error) {
 	return p.zr, p.err
 }
 
-// stat says what name is without unpacking it; dir is true for a folder.
-func (p *packedAssets) stat(name string) (st fs.FileInfo, dir bool, err error) {
+// file is name's entry, nil when it names no file. They are packed in their
+// names' order. The zip.Reader's own Open makes a decoder for each file it
+// opens, one only asked for its size included.
+func (p *packedAssets) file(name string) (*zip.File, error) {
 	zr, err := p.reader()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	if st, err = fs.Stat(zr, name); err != nil {
-		return nil, false, err
+	if n, ok := sort.Find(len(zr.File), func(i int) int { return strings.Compare(name, zr.File[i].Name) }); ok {
+		return zr.File[n], nil
 	}
-	return st, st.IsDir(), nil
+	return nil, nil
 }
 
-// unpack gives the file's bytes: the kept ones of a small file, else
-// unpacked now. kept is true for bytes the caller must not change.
+// packedSum is the SHA-256 of the file name (as staticFS names it), which
+// build/assetpack wrote beside it: nothing is unpacked for it.
+func packedSum(name string) (sum [sha256.Size]byte, ok bool) {
+	f, err := assets.file("assets/" + name)
+	if err != nil || f == nil || len(f.Comment) != len(sum) {
+		return sum, false
+	}
+	copy(sum[:], f.Comment)
+	return sum, true
+}
+
+// unpack gives the file's bytes: the zip's own of one stored as it is, the
+// kept ones of a small file, else unpacked now. kept is true for bytes the
+// caller must not change.
 func (p *packedAssets) unpack(name string) (b []byte, kept bool, err error) {
 	p.mu.Lock()
 	b, ok := p.files[name]
@@ -73,25 +89,31 @@ func (p *packedAssets) unpack(name string) (b []byte, kept bool, err error) {
 	if ok {
 		return b, true, nil
 	}
-	zr, err := p.reader()
+	f, err := p.file(name)
 	if err != nil {
 		return nil, false, err
 	}
-	f, err := zr.Open(name)
-	if err != nil {
-		return nil, false, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if st.IsDir() {
+	if f == nil {
+		if _, err := fs.Stat(p.zr, name); err != nil {
+			return nil, false, err
+		}
 		return nil, false, &fs.PathError{Op: "read", Path: name, Err: errors.New("is a directory")}
 	}
-	b = make([]byte, st.Size())
-	if _, err = io.ReadFull(f, b); err != nil {
+	at, err := f.DataOffset()
+	if err != nil {
 		return nil, false, err
+	}
+	z := assetsZip[at : at+int64(f.CompressedSize64)]
+	switch f.Method {
+	case zip.Store:
+		return z[:len(z):len(z)], true, nil
+	case zipzstd.Method:
+		b, err = zipzstd.Unpack(z, f.UncompressedSize64, f.CRC32)
+	default:
+		err = zip.ErrAlgorithm
+	}
+	if err != nil {
+		return nil, false, &fs.PathError{Op: "read", Path: name, Err: err}
 	}
 	p.mu.Lock()
 	p.unpacked++
@@ -110,15 +132,14 @@ func (p *packedAssets) unpack(name string) (b []byte, kept bool, err error) {
 // as an embedded file does, has no modification time. It is unpacked on
 // its first read: an answer of 304 reads none of it.
 func (p *packedAssets) Open(name string) (fs.File, error) {
-	st, dir, err := p.stat(name)
+	f, err := p.file(name)
 	if err != nil {
 		return nil, err
 	}
-	if dir {
-		zr, _ := p.reader()
-		return zr.Open(name)
+	if f == nil {
+		return p.zr.Open(name) // a folder, or nothing
 	}
-	return &packedFile{p: p, name: name, info: packedInfo{st}}, nil
+	return &packedFile{p: p, name: name, info: packedInfo{f.FileInfo()}}, nil
 }
 
 func (p *packedAssets) ReadFile(name string) ([]byte, error) {

@@ -1513,6 +1513,10 @@ func staticSum(name, lang string) (sum [32]byte, page []byte, ok bool) {
 		}
 		page = servedPage(spokenPage(b, lang))
 		sum = sha256.Sum256(page)
+	} else if at, known := packedSum(name); known && staticFixed {
+		// a release's zip says it: the first page load unpacked all of
+		// the UI's scripts to hash them, ~70 MB of allocations (#2278)
+		return at, nil, true
 	} else {
 		// hashed as it is read: ReadFile copied each file whole, ~10 MB
 		// of the UI's files on a launch's first page load

@@ -96,8 +96,8 @@ func wordsHead(line []byte) string {
 
 // wordsEnd says line closes a language's block.
 func wordsEnd(line []byte) bool {
-	l := string(bytes.TrimRight(line, "\r\n"))
-	return l == "  }," || l == "  }"
+	line = bytes.TrimRight(line, "\r\n") // no string made of it, as wordsHead
+	return string(line) == "  }," || string(line) == "  }"
 }
 
 // inOneLang is the words file src with lang's block alone, and the code

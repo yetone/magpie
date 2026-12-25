@@ -346,3 +346,17 @@ func TestNoteAreasInChinese(t *testing.T) {
 		}
 	}
 }
+
+// Every line of the languages left out of the words is asked whether it ends
+// one: none of them becomes a string for it (14 MB of them a page load).
+func TestWordsEndMakesNoString(t *testing.T) {
+	word := []byte("    \"Add a provider\": \"" + strings.Repeat("Anbieter hinzufügen ", 40) + "\",\n")
+	for l, want := range map[string]bool{"  },\n": true, "  }\n": true, "  },\r\n": true, "  }": true, string(word): false, "  }, x\n": false, "    },\n": false, "\n": false} {
+		if got := wordsEnd([]byte(l)); got != want {
+			t.Errorf("wordsEnd(%q) = %v", l, got)
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() { wordsEnd(word) }); n != 0 && !raceOn {
+		t.Errorf("a word's line allocates %v times", n)
+	}
+}

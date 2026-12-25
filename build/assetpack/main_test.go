@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"io"
 	"os"
 	"path/filepath"
@@ -87,6 +88,9 @@ func TestPackZstdRoundTrip(t *testing.T) {
 		r.Close()
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("%s: unpacked %d bytes (err %v), the tree has %d", n, len(got), err, len(want))
+		}
+		if sum := sha256.Sum256(want); f.Comment != string(sum[:]) {
+			t.Errorf("%s: comment %x, want its bytes' SHA-256 %x", n, f.Comment, sum)
 		}
 		if n == "app.js" && f.CompressedSize64*20 > f.UncompressedSize64 {
 			t.Errorf("app.js packed to %d of %d bytes", f.CompressedSize64, f.UncompressedSize64)
