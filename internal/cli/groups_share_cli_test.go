@@ -167,3 +167,20 @@ func TestGroupImportPatterns(t *testing.T) {
 		t.Errorf("both served: matches %q, says %q", match, out)
 	}
 }
+
+// The command an import suggests is pasted into a shell, and the pattern in
+// it is whatever the group's author wrote: a quote in one ended the
+// argument, and what came after it was a command of theirs.
+func TestGroupImportSuggestsOneArgument(t *testing.T) {
+	groupsHome(t)
+	text := `{"magpie":"routing-group","version":1,"group":{"id":"all","name":"All","match":["custom/*'; touch pwned; '"]}}`
+	out, err := stdoutOf(t, func() error { return groupCmd([]string{"group", "import", text}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`'models+=<provider>/*'\''; touch pwned; '\'''`, `'models-=custom/*'\''; touch pwned; '\'''`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %s in %q", want, out)
+		}
+	}
+}

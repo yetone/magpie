@@ -528,9 +528,9 @@ func listProjects(dir string, asJSON bool) error {
 	return nil
 }
 
-// quoteArg is a path as a shell takes it back.
+// quoteArg is an argument as a shell takes it back.
 func quoteArg(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t'\"$`\\!*?[]{}()&;|<>#~") {
+	if s != "" && !strings.ContainsAny(s, " \t\r\n'\"$`\\!*?[]{}()&;|<>#~") {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

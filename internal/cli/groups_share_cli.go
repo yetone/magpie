@@ -404,7 +404,7 @@ func saidImported(res provider.Imported) {
 		fmt.Println(muted.Render("  " + i))
 	}
 	for _, p := range res.NoMatch {
-		fmt.Println(amber.Render("!"), p, "matches nothing: its provider isn't in your magpie. For the same models of one that is, magpie group set", res.ID, "'models+="+provider.PatternOf(p, "<provider>")+"' 'models-="+p+"'")
+		fmt.Println(amber.Render("!"), p, "matches nothing: its provider isn't in your magpie. For the same models of one that is, magpie group set", res.ID, quoteArg("models+="+provider.PatternOf(p, "<provider>")), quoteArg("models-="+p))
 	}
 	if len(res.Missing) > 0 {
 		fmt.Println(amber.Render("!"), "left out, not in your magpie:", strings.Join(res.Missing, ", "))
