@@ -4211,11 +4211,38 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
    key squeezed by them on a narrow window slid its copy button under the
    pointer that came to drag the row */
 #gatewayKeys .acc > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set) { flex-shrink: 8; }
-/* On a narrow window they keep that room when not hovered, only faded
-   out: four of them (key-redact made four) took ~90px on hover, the key
-   gave it up and its copy button slid under the pointer that came to
-   drag the row, so the drag never started (#6268) */
-@media (min-width: 521px) { #gatewayKeys .acc:not(:hover) > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set, .open, :focus) { max-width: 0; padding: 0; margin-left: -9px; box-shadow: none; } }
+/* A setting that isn't set has its badge only while the row is pointed at,
+   and only when its whole word fits in what the row leaves free (.fits,
+   gatewayKeyFit); the row's ⋯ has the others. So a hover moves nothing:
+   badges that grew into the row left "Effort: up to m…" of a set one, and
+   slid the key's copy button under the pointer that came to drag the row
+   (#6268). One the keyboard is on, or whose menu is open, is whole */
+@media (min-width: 521px) {
+  #gatewayKeys [data-key] > .amodels:not(.set) { flex: none; min-width: 0; max-width: none; }
+  #gatewayKeys [data-key]:not(:hover) > .amodels:not(.set, .open, .asked, :focus-visible), #gatewayKeys [data-key] > .amodels:not(.set, .open, .asked, :focus-visible, .fits) { max-width: 0; padding: 0; margin-left: -9px; box-shadow: none; }
+  #gatewayKeys [data-key] > .amodels.asked { opacity: 1; }
+  /* they come before the set badges and the tags, which stay together and
+     where they are: among them, "3 sessions at once" slid 330px to the left */
+  body:not(.web) #gatewayKeys .acc:not(:has(> .key-limit, > .key-spend)) > .grow ~ :not(.amodels:not(.set)) { order: 1; }
+  /* a row with a limit or a spend line wraps: its ⋯ keeps the end of the
+     first line, and these badges the free end of that text's last line, on
+     a line of no height (the row's padding takes back the gap). On a line
+     of their own they left it empty at rest, or grew the row on hover */
+  #gatewayKeys .acc.with-limit { padding-right: 39px; }
+  #gatewayKeys .acc.with-limit > .gw-key-more { position: absolute; top: 5px; right: 8px; }
+  #gatewayKeys .acc:has(> .key-limit, > .key-spend) { padding-bottom: 2px; }
+  #gatewayKeys .acc > :is(.key-limit, .key-spend) { flex-basis: calc(100% + 31px); margin-right: -31px; }
+  #gatewayKeys .acc:has(> .key-limit, > .key-spend)::after { content: ""; flex: 1 0 0px; }
+  #gatewayKeys .acc:has(> .key-limit, > .key-spend) > .amodels:not(.set) { order: 1; margin-block: -22px 2px; }
+  /* one there is no room for lies over the text while it has the keyboard
+     or its menu is open; the inner shadow is its ground */
+  #gatewayKeys .acc:has(> .key-limit, > .key-spend) > .amodels:not(.set, .fits):is(.open, .asked, :focus-visible) { position: absolute; right: 39px; bottom: 4px; margin: 0; box-shadow: inset 0 0 0 1px var(--line), inset 0 0 0 20px var(--pop-bg); }
+  /* one or two set badges are whole while the masked key can give way, to
+     its first letters; more of them share with it */
+  #gatewayKeys .acc > .plan { min-width: 44px; }
+  #gatewayKeys .acc.with-limit > .plan { flex: 100000 0 44px; max-width: max-content; }
+  #gatewayKeys .acc:not(:has(> .amodels.set ~ .amodels.set ~ .amodels.set)) > .plan { flex-shrink: 100000; }
+}
 /* the key's name gives way last: "Work" was "W…" beside a whole masked key.
    The phone page has the name on a line of its own */
 body:not(.web) #gatewayKeys .acc .rename { flex-shrink: .0001; max-width: max(30%, 100% - 480px); }
@@ -6424,7 +6451,14 @@ body.panel .modal { padding: 16px 12px; }
   body.web .accts.keys .acc > .abal.abal-many { flex-shrink: 1 !important; padding-block: 2px !important; }
   body.web .accts.keys .key-acts > .text.quiet { margin-right: 0 !important; }
   body.web #gatewayKeys .acc > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact) { max-width: none !important; padding: 0 7px !important; margin-left: 0 !important; flex-shrink: 0; }
-  body.web #gatewayKeys .acc > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set) { box-shadow: inset 0 0 0 1px var(--line) !important; }
+  body.web #gatewayKeys [data-key] > .amodels:not(.set) { position: static !important; flex: none !important; max-width: none !important; padding: 0 7px !important; margin: 0 !important; box-shadow: inset 0 0 0 1px var(--line) !important; }
+  body.web #gatewayKeys .acc > .grow + :is(.key-models, .limit) { margin-left: auto !important; }
+  body.web #gatewayKeys .acc.with-limit { padding: 5px 8px 5px 11px; }
+  body.web #gatewayKeys .acc.with-limit::after { content: none; }
+  body.web #gatewayKeys .acc.with-limit > .amodels { order: 0 !important; }
+  body.web #gatewayKeys .acc.with-limit > .gw-key-more { position: static; }
+  body.web #gatewayKeys .acc.with-limit > .plan { flex: 0 1 auto; }
+  body.web #gatewayKeys .acc > :is(.key-limit, .key-spend) { flex-basis: 100%; margin-right: 0; }
 }
 /* the longest strips on a phone's own width: the whole line, each choice
    sitting closer to the next, which keeps most of them on one */

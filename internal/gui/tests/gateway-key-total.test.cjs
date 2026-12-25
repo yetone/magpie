@@ -8,6 +8,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 
 const src = fs.readFileSync(path.resolve(__dirname, "../assets/i18n.js"), "utf8");
 const I18N = new Function(src.slice(0, src.indexOf("\n};") + 3) + "; return I18N;")();
@@ -50,7 +51,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row("laptop").locator(".key-limit").first().textContent().then((s) => /\b(resets|重置|リセット|Reset)\b/i.test(s) && s.includes("2126")), false, "a total limit names a reset date");
 
       // the menu offers it last, and a new limit in total is sent as one
-      await row("work").getByRole("button", { name: tr("Set a limit for this key"), exact: true }).click();
+      await clickUnset(row("work"), row("work").getByRole("button", { name: tr("Set a limit for this key"), exact: true }));
       const wed = row("work").locator(".key-limit-ed");
       await wed.waitFor();
       assert.equal(await wed.locator("select").count(), 0, "no native select");

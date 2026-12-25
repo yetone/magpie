@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
@@ -57,7 +58,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await badge("work").evaluate((b) => b.classList.contains("set")), false);
         assert.equal(await badge("work").getAttribute("title"), w.followTip);
 
-        await badge("work").click();
+        await clickUnset(row("work"), badge("work"));
         await page.locator(".proto-menu").waitFor();
         assert.equal(await page.locator(".proto-menu .pm-head").textContent(), w.label);
         await item(w.on).click();

@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 const { strings } = require("./strings.cjs");
 
 const { I18N } = strings();
@@ -46,7 +47,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=gateway");
         const row = page.locator('#gatewayKeys .acc[data-key="work"]');
         await row.waitFor();
-        await row.getByRole("button", { name: tr(lang, "Set a limit for this key"), exact: true }).click();
+        await clickUnset(row, row.getByRole("button", { name: tr(lang, "Set a limit for this key"), exact: true }));
         const ed = row.locator(".key-limit-ed");
         await ed.waitFor();
         const off = ed.locator(".klf-off");
@@ -62,7 +63,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // on: nothing said
         await ed.getByRole("button", { name: tr(lang, "Cancel"), exact: true }).click();
         await ed.waitFor({ state: "detached" });
-        await row.getByRole("button", { name: tr(lang, "Set a limit for this key"), exact: true }).click();
+        await clickUnset(row, row.getByRole("button", { name: tr(lang, "Set a limit for this key"), exact: true }));
         await ed.waitFor();
         assert.equal(await ed.locator(".klf-off").isVisible(), false, "on, the line is hidden");
         assert.deepEqual(errors, []);

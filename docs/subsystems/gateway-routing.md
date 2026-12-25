@@ -2510,6 +2510,20 @@ image pulled again, and in another browser (`gatewayUsageButton` in
 `plugins/gateway/keys.js`). Tests: `TestGatewayKeysUsageHidden` in
 `internal/gui`, `gateway-key-usage-hide.test.cjs`.
 
+A key's row shows the badges of what is set whole at rest: the masked key gives
+way first (to 44px), then the badges wrap, and only then is one cut. A setting
+that isn't set (Models, Quotas, at once, Service tier, Group routing, Masking,
+Limit) has its badge under the pointer only, and only where its whole word fits
+in what the row leaves free: the gap before the badges, or the end of the
+limit's or usage's last line (`gatewayKeyFit`, read as the pointer enters, and
+while it stays there when the list is drawn again or gets another width). The
+row's ⋯ lists the others in the same words, with the same pickers
+(`gatewayKeyLeft`), and one the keyboard is on is whole. On a row of one line
+they come before the badges that are set. Nothing moves under the pointer: the
+row keeps its height, each badge that is set its place, and the ⋯ the end of
+the first line. The page in a phone's browser shows them all, all the time
+(`body.web`). Tests: `gateway-keys-names-and-badges.test.cjs`.
+
 A key's `MaxConcurrency` (young02036 on Discord; `access.Key`, set by the
 `concurrency-key` action, the key row's "at once" badge or `magpie
 gateway-key concurrency <id> <n>|off`, 0 to 1000, 0 or unset for no limit)

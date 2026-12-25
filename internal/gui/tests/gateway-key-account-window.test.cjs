@@ -10,6 +10,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 
 const src = fs.readFileSync(path.resolve(__dirname, "../assets/i18n.js"), "utf8");
 const I18N = new Function(src.slice(0, src.indexOf("\n};") + 3) + "; return I18N;")();
@@ -65,7 +66,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert((await line.getAttribute("title")).endsWith(tail), await line.getAttribute("title"));
 
       // a new limit: the menu offers the account's window before "in total"
-      await row("work").getByRole("button", { name: tr("Set a limit for this key"), exact: true }).click();
+      await clickUnset(row("work"), row("work").getByRole("button", { name: tr("Set a limit for this key"), exact: true }));
       const wed = row("work").locator(".key-limit-ed");
       await wed.waitFor();
       await wed.getByRole("textbox", { name: tr("Estimated cost limit, US$"), exact: true }).fill("5");

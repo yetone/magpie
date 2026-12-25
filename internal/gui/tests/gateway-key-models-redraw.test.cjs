@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const width of [1000, 560]) {
@@ -26,10 +27,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
       await page.goto("http://magpie.test/?view=gateway");
       const badge = page.locator('#gatewayKeys .acc[data-key="work"] .key-models');
-      await badge.waitFor();
+      await badge.waitFor({ state: "attached" });
       const menu = page.locator(".proto-menu");
 
-      await badge.click();
+      await clickUnset(page.locator('#gatewayKeys .acc[data-key="work"]'), badge);
       await page.evaluate(() => renderGatewayKeys());
       await menu.waitFor({ timeout: 2000 }).catch(() => assert.fail("the redraw dropped the click"));
       assert.equal(await badge.getAttribute("aria-expanded"), "true", "the redrawn badge isn't marked open");

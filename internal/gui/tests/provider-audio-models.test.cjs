@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
 const { I18N } = require("./strings.cjs").strings();
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 const say = (lang, key) => lang === "en" ? key : I18N[lang][key];
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 
@@ -86,9 +87,9 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         await page.locator(".editor:not(.new) > .bar .ed-cancel").click();
         await page.locator(".editor:not(.new)").waitFor({ state: "detached" });
         await page.locator('#nav button[data-view="gateway"]').click();
-        await page.locator("#gatewayKeys .acc[data-key=\"work\"] .key-models").waitFor();
         const badge = page.locator('#gatewayKeys .acc[data-key="work"] .key-models');
-        await badge.click().catch((e) => assert.fail(e.message + "\nPage errors: " + JSON.stringify(errors)));
+        await badge.waitFor({ state: "attached" });
+        await clickUnset(page.locator('#gatewayKeys .acc[data-key="work"]'), badge).catch((e) => assert.fail(e.message + "\nPage errors: " + JSON.stringify(errors)));
         const menu = page.locator(".proto-menu");
         const search = menu.locator("input");
         await search.fill("read-aloud");

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const day = 864e5;
@@ -70,7 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         at = now;
       }
       // open Work's editor: staged, nothing sent
-      await row("work").getByRole("button", { name: w.limit, exact: true }).click();
+      await clickUnset(row("work"), row("work").getByRole("button", { name: w.limit, exact: true }));
       const ed = row("work").locator(".key-limit-ed");
       await ed.waitFor();
       assert.deepEqual(await scrolled(), at, "opening the editor moved the page");
@@ -94,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(events.filter((e) => e.action === "limit-key").length, 0, "Cancel sent the limit");
       assert.deepEqual(await scrolled(), at, "Cancel moved the page");
       // opened again, the draft is gone
-      await row("work").getByRole("button", { name: w.limit, exact: true }).click();
+      await clickUnset(row("work"), row("work").getByRole("button", { name: w.limit, exact: true }));
       await ed.waitFor();
       assert.equal(await ed.getByRole("textbox", { name: w.tokens, exact: true }).inputValue(), "");
       assert.equal(await ed.locator(".munsaved").isVisible(), false);

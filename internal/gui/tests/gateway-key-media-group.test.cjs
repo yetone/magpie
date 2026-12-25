@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { clickUnset } = require("./fixtures/key-badge.cjs");
 
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de", "ko"];
 const widths = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : [980, 420];
@@ -36,8 +37,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/api/caller-keys/models", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ models, accounts: [], providers: [], groups: [] }) }));
         await page.goto("http://magpie.test/?view=gateway");
         const badge = page.locator('#gatewayKeys .acc[data-key="work"] .key-models');
-        await badge.waitFor();
-        await badge.click();
+        await badge.waitFor({ state: "attached" });
+        await clickUnset(page.locator('#gatewayKeys .acc[data-key="work"]'), badge);
         const menu = page.locator(".proto-menu");
         await menu.waitFor();
         await menu.locator(".sc-q").fill("illustration");
