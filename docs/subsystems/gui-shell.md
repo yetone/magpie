@@ -1865,6 +1865,18 @@ picked, counts its own list as before, and the note then points at that
 list. An older answer without tallies counts the kept requests as it
 did. See `routing-day-tallies.test.cjs`.
 
+The same answer's `serves` (`servesNow` in
+[`internal/gui/trace.go`](../../internal/gui/trace.go)) is every provider
+there is now, with its name, the ids it had before a rename and the ids of
+its accounts and keys. Live, `asNow` in the page's script leaves out what a
+request weighed that is gone since — a deleted provider, an account or key
+removed from one — and puts a renamed provider's counts under one entry, its
+name of today (#5895). What no list of providers has (a search API's key,
+Codex's own sign-in) carries no `accountId` and stays, and so does every row
+while the list can't be read whole (`provider.ListUnread`: the answer then has
+no `serves`). A day picked keeps who it had. See
+`routing-acts-removed.test.cjs`.
+
 ### Stored agent sessions in WSL
 
 The Sessions page uses `sessions.ListAgent`; Usage → Sessions uses

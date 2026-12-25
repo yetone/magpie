@@ -749,6 +749,8 @@ func traceRoutes(mux *http.ServeMux) {
 			// the day the Usage page reads, not of the last few requests
 			// the trace still keeps (#3351)
 			out["tallies"] = gateway.DayTallies()
+			// and which of those providers and accounts there still are
+			out["serves"] = servesNow()
 		}
 		writeJSON(rw, out)
 	})
@@ -799,3 +801,38 @@ var ownerUnrest = gateway.OwnerUnrest
 // ownerReconnect asks the magpie serving the gateway to connect anew to
 // an MCP server it holds. Swapped in tests.
 var ownerReconnect = gateway.OwnerReconnect
+
+// servedProvider is a provider as it is configured now: the name it is
+// shown by, the ids it had before it was renamed, and the ids of its
+// accounts or keys (Weighed.AccountID).
+type servedProvider struct {
+	Name     string   `json:"name"`
+	Was      []string `json:"was,omitempty"`
+	Accounts []string `json:"accounts,omitempty"`
+}
+
+// servesNow is every provider there is now, by its id, switched off ones
+// included. The day's tallies and the requests the gateway keeps name
+// whatever was weighed then: a provider deleted or renamed since, or an
+// account removed from one, stayed in the Routing page's Accounts and keys
+// all day beside those there are (#5895, cxzlw on Discord). Nil while the
+// list can't be read whole: none is then known to be gone.
+func servesNow() map[string]servedProvider {
+	defer provider.Hold()()
+	if provider.ListUnread() {
+		return nil
+	}
+	out := map[string]servedProvider{}
+	for _, p := range provider.All() {
+		s := servedProvider{Name: p.Shown(), Was: p.Was}
+		for _, a := range p.AccountIDs() {
+			s.Accounts = append(s.Accounts, a.ID)
+		}
+		// a sign-in that says no user is in no such list, yet weighed by it
+		if id := p.AccountID(); id != "" && !slices.Contains(s.Accounts, id) {
+			s.Accounts = append(s.Accounts, id)
+		}
+		out[p.ID] = s
+	}
+	return out
+}

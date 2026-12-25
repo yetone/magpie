@@ -689,6 +689,10 @@ type Tally struct {
 	Rest     *Rest          `json:"rest,omitempty"`   // how its latest try left it
 	RestAt   int64          `json:"restAt,omitempty"` // ms, of when it did
 	seen     int64          // ms, of the latest request that weighed it
+
+	// AccountID is Weighed.AccountID: what tells an account or key the
+	// provider still has from one removed since (#5895)
+	AccountID string `json:"accountId,omitempty"`
 }
 
 // tallied is the part of a kept route the tallies read: json.Unmarshal
@@ -821,6 +825,7 @@ func foldTally(tallies map[string]*Tally, line []byte) {
 		if a.seen == 0 || ms >= a.seen { // how the latest request weighed it
 			a.ID, a.Provider, a.Name, a.Icon, a.Preset = w.ID, w.Provider, w.Name, w.Icon, w.Preset
 			a.Who, a.User, a.Kind, a.Agent, a.Plan, a.Model, a.Routing, a.Rank = w.Who, w.User, w.Kind, w.Agent, w.Plan, w.Model, w.Routing, w.Rank
+			a.AccountID = w.AccountID
 			a.seen = ms
 		}
 		// a rest on one model alone says nothing of the account (#1960),

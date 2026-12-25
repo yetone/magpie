@@ -2519,6 +2519,30 @@ function routingPage(part) {
   let rp = null;            // a replay playing: see replay
   let day = "", days = [], past = [], pastCut = false; // a kept day looked at ("" for live), the days kept, its routes
   let tallies = null; // today's counts per account or key, from the history read (#3351); live only
+  // the providers there are now, by their ids and the ids they had before
+  // a rename, from the same read; null when it didn't say
+  let provsNow = null;
+  const provsNowOf = (x) => {
+    if (!x) return null;
+    const by = new Map(), all = Object.entries(x).map(([id, p]) => ({ id, name: p.name || id, was: p.was || [], accounts: new Set(p.accounts || []) }));
+    for (const p of all) for (const id of p.was) by.set(id, p);
+    for (const p of all) by.set(p.id, p); // an id in use is its provider's, whoever had it before
+    return by;
+  };
+  // asNow is an account, a key or a provider a request weighed as there is
+  // one now: null once it is deleted, under the provider's id and name of
+  // today once that is renamed (#5895, cxzlw on Discord). A day looked at
+  // keeps who it had. Only what a provider of the user's was weighed with
+  // is judged: a search API's key, or Codex's own sign-in, is in no list
+  // and says no accountId.
+  function asNow(w) {
+    if (day || !provsNow || w.provider === "magpie" || ownOf(w) !== w.provider) return w;
+    const p = provsNow.get(w.provider);
+    if (!p) return w.accountId || w.kind === "provider" ? null : w;
+    if (w.accountId && w.kind !== "provider" && p.accounts.size && !p.accounts.has(w.accountId)) return null;
+    if (p.id === w.provider && p.name === w.name) return w;
+    return { ...w, id: w.id.startsWith(w.provider) ? p.id + w.id.slice(w.provider.length) : w.id, provider: p.id, name: p.name };
+  }
   const src = () => rp ? rp.routes : routes; // the routes the stage plays from
   // LINGER is how long an agent's last request on a route stays on the
   // stage once it ends. Agents send the next request of a turn as soon as
@@ -6046,7 +6070,7 @@ function routingPage(part) {
       days = res.days || [];
       noteAccounts(res.routes);
       if (d && d === day) { past = (res.routes || []).map(whole); pastCut = !!res.cut; }
-      else if (!d) { tallies = res.tallies || null; actsFold = { rs: [], by: null }; } // the fold memo holds the pre-tallies list: drop it, the next fold seeds from the day (#3351)
+      else if (!d) { tallies = res.tallies || null; provsNow = provsNowOf(res.serves); actsFold = { rs: [], by: null }; } // the fold memo holds the pre-tallies list: drop it, the next fold seeds from the day (#3351)
     } catch {}
     renderHist(); // shown once there are days, though none are live
   }
@@ -7307,12 +7331,27 @@ function routingPage(part) {
     // picked, counts its own list as before.
     const seed = !day && !purpose.length && tallies && Object.keys(tallies).length ? tallies : null;
     if (seed) for (const [k, x] of Object.entries(seed)) {
-      by.set(k, { w: x, tried: x.tried, ok: x.ok, fails: { ...x.fails }, last: x.last || 0, authAt: x.authAt || 0,
+      const w = asNow(x);
+      if (!w) continue;
+      // its provider renamed today, its counts under both ids are its own
+      const key = w === x ? k : keyOf(w), a = by.get(key);
+      if (a) {
+        a.tried += x.tried; a.ok += x.ok;
+        for (const [f, n] of Object.entries(x.fails || {})) a.fails[f] = (a.fails[f] || 0) + n;
+        for (const m of x.models || []) a.models.add(m);
+        a.last = Math.max(a.last, x.last || 0); a.authAt = Math.max(a.authAt, x.authAt || 0);
+        if ((x.restAt || 0) > a.restAt) { a.rest = x.rest || null; a.restAt = x.restAt; }
+        if (w === x) a.w = w;
+        continue;
+      }
+      by.set(key, { w, tried: x.tried, ok: x.ok, fails: { ...x.fails }, last: x.last || 0, authAt: x.authAt || 0,
         rest: x.rest || null, restAt: x.restAt || 0, seen: 0, pos: 0, at: 0, models: new Set(x.models || []), mrests: new Map() });
     }
     for (const r of [...rs].reverse()) { // oldest first, so the latest wins
       const candidates = new Map();
-      r.order.forEach((w, i) => {
+      r.order.forEach((was, i) => {
+        const w = asNow(was);
+        if (!w) return;
         const key = keyOf(w);
         const a = by.get(key) || { w, tried: 0, ok: 0, fails: {}, last: 0, authAt: 0, rest: null, restAt: 0, seen: 0, pos: 0, models: new Set(), mrests: new Map() };
         a.w = w; a.seen++; a.pos = i; a.at = r.time;
@@ -7324,7 +7363,7 @@ function routingPage(part) {
         else if (T >= a.restAt) { a.rest = w.rest || null; a.restAt = T; }
         if (!w.rest && w.model && (a.mrests.get(w.model)?.at || 0) <= T) a.mrests.delete(w.model);
         by.set(key, a);
-        candidates.set(w.id, a);
+        candidates.set(was.id, a); // a try names it as it was
       });
       for (const tr of r.tries) {
         const a = candidates.get(tr.id);

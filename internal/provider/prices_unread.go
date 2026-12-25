@@ -17,6 +17,21 @@ func PricesUnread() bool {
 	if _, err := settings.LoadChecked(); err != nil {
 		return true
 	}
+	if ListUnread() {
+		return true
+	}
+	for _, p := range All() {
+		if _, ok := catalog.LiveKey(p.ID); !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// ListUnread is whether All may lack a provider there is: providers.json or
+// the plugins' file can't be read, or the plugins on haven't said yet what they
+// sign in to. A provider missing from All is then not known to be gone.
+func ListUnread() bool {
 	if FileError() != nil {
 		return true
 	}
@@ -30,11 +45,6 @@ func PricesUnread() bool {
 	}
 	if on {
 		if _, ok := plugin.Listed(); !ok && !plugin.Answered() {
-			return true
-		}
-	}
-	for _, p := range All() {
-		if _, ok := catalog.LiveKey(p.ID); !ok {
 			return true
 		}
 	}
