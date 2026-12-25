@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/routes"
@@ -78,6 +79,10 @@ func fresh(t *testing.T) {
 	t.Setenv("USERPROFILE", home) // Windows finds the home there
 	t.Setenv("XDG_CONFIG_HOME", testenv.TempDir(t))
 	t.Setenv("XDG_CACHE_HOME", testenv.TempDir(t))
+	// a plugin host a request started goes before the folders do: one still
+	// loading wrote Bun's cache into them as they were removed ("directory
+	// not empty", left in it: bun/@t@/….pile)
+	t.Cleanup(plugin.Settle)
 	// a test that goes on 5s after its gateway masked something has its own
 	// save of redact-sent come due as its folder is removed (#11315)
 	t.Cleanup(func() { redact.SetSentPath("") })
