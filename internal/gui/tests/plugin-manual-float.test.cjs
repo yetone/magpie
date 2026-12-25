@@ -188,3 +188,56 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// Partners and the shelves above the strip of kinds put the strip's own place
+// at the foot of a window of about that height (惜萱 on Discord, 2026-12-26:
+// 扩展-插件-发现 底部会被重叠). The strip is held (sticky) as the box is, and
+// it was drawn over the box: the kinds, Origin and Sort lay on the field and
+// Install. The box is over it, whatever part of the strip is behind it.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": the strip of kinds never lies over Discover's install box", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    // enough partners that the window is of a height people use
+    for (const [width, lang, partners] of [[1280, "zh", 18], [980, "de", 15], [390, "zh", 7]]) {
+      await t.test(`${width} ${lang}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 2400 } });
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        await page.route("**/*", server(lang));
+        await page.route("**/api/providers", (route) => route.fulfill({ json: {
+          providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [],
+          pluginPartners: listings.slice(0, partners).map((l, i) => ({ id: "acme" + i, name: "Acme " + i, website: "https://acme.test", siteHost: "acme.test", plugin: l.package, notes: { en: "Acme's plan, in magpie" } })),
+        } }));
+        await page.goto("http://magpie.test/?view=plugins");
+        await page.locator("#view-plugins.pm-hold .pm-bar .pm-kinds").waitFor();
+        await page.locator("#view-plugins .pm-manual").waitFor();
+        await page.waitForFunction(() => document.querySelectorAll("#view-plugins .pm-card").length > 3);
+        const at = () => page.evaluate(() => {
+          const v = document.querySelector("#view-plugins");
+          const rect = (s) => { const r = v.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+          const box = v.querySelector(".pm-manual"), b = rect(".pm-manual"), over = [];
+          // what is drawn at points all over the box, never the strip
+          for (let x = b.left + 4; x < b.right - 2; x += 12) for (let y = b.top + 2; y < b.bottom - 1; y += 6) {
+            const e = document.elementFromPoint(x, y);
+            if (!box.contains(e)) over.push(e?.closest(".pm-bar") ? "strip" : e?.className || e?.tagName);
+          }
+          return { bar: rect(".pm-bar"), box: b, over: [...new Set(over)], scroll: v.scrollTop };
+        });
+        const tall = await at();
+        assert.ok(tall.bar.top > 450 && tall.bar.bottom < tall.box.top, `the strip has a place of its own in a tall window (${JSON.stringify(tall)})`);
+        // the window's foot at the strip: its top, its middle, its end
+        for (const past of [12, 30, 48]) {
+          await page.setViewportSize({ width, height: Math.round(tall.bar.top + past + 4) });
+          await page.waitForTimeout(120);
+          const p = await at();
+          const by = Math.min(p.bar.bottom, p.box.bottom) - Math.max(p.bar.top, p.box.top);
+          assert.ok(by > 4, `the strip's place is behind the box (${JSON.stringify(p)})`);
+          await shot(page, `plugin-manual-strip-${engine}-${width}-${past}`);
+          assert.deepEqual(p.over, [], `nothing lies over the box (${JSON.stringify(p)})`);
+        }
+      });
+    }
+  });
+}

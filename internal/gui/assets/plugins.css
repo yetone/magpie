@@ -327,8 +327,11 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
    of the list it is back in its place, above the registry line. The strip
    is the box's ::before, which a sticky box paints over its own border, so
    the dashed border is drawn by its ::after. The strip takes the pointer, so
-   a press on it never reaches a card hidden under it */
-.pm-manual { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid transparent; flex-wrap: wrap; --bleed-l: 12px; }
+   a press on it never reaches a card hidden under it. It is over the strip
+   of kinds too (.pm-bar, z-index 3 when held): with Partners and Featured
+   first, the kinds' own place can be the foot of the window (惜萱 on
+   Discord: 底部会被重叠) */
+.pm-manual { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid transparent; flex-wrap: wrap; --bleed-l: 12px; }
 body.window .pm-manual { --bleed-l: 16px; }
 .pm-manual::before { content: ""; position: absolute; z-index: -1; top: -11px; bottom: -13px; left: calc(-1 * var(--bleed-l)); right: calc(var(--bar, 0px) - 12px); background: var(--ground); }
 .pm-manual::after { content: ""; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; border: 1px dashed var(--line); }

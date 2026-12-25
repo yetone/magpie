@@ -2451,6 +2451,10 @@ anchoring is off for two frames, since it runs after the frame's callbacks
 and would follow the install bar down as a long list came in above it.
 Installed's strip has only the page's head above it, so a pick there never
 moves it out of view, and it has no glide.
+The install box ("Have one in mind?", `.pm-manual`) is held at the foot of
+the same view, and Partners above the strip can put the strip's own place
+right there. The box is drawn over the strip (z-index 4 over 3), as it is
+over the cards (惜萱 on Discord).
 
 ### Routing shown by the magpie that serves the gateway
 
