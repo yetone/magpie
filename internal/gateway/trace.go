@@ -132,8 +132,12 @@ type Route struct {
 	Affinity *Affinity    `json:"affinity,omitempty"` // its conversation, and whether it stayed put
 	Pinned   string       `json:"pinned,omitempty"`   // the account AccountHeader named: only it was tried
 	Order    []Weighed    `json:"order"`              // who was to try it, first first
-	Left     []Weighed    `json:"left,omitempty"`
-	Tries    []Try        `json:"tries"`
+	// Media: an image, a video, an embedding, a rerank or a recording,
+	// weighed as those are (candidate.media): by the requests answered,
+	// not the tokens, and by no speed, as nothing times them
+	Media bool      `json:"media,omitempty"`
+	Left  []Weighed `json:"left,omitempty"`
+	Tries []Try     `json:"tries"`
 	// Masked: what masking swapped in the request before it went, nil
 	// for nothing (noteMasked)
 	Masked *Masked `json:"masked,omitempty"`

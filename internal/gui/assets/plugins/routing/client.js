@@ -1252,6 +1252,21 @@ function routingPage(part) {
     return t("Nothing could take {model}.", { model: r.model });
   }
 
+  // a price in words, a media request's by what its model is billed for
+  // (SeatPrice.Unit); "" for a unit not known here
+  const EACH = { image: "{p} an image", megapixel: "{p} a megapixel", second: "{p} a second", minute: "{p} a minute", character: "{p} a million characters", token: "{p} a million tokens" };
+  const priceSays = (p, pid) => p.free ? t("free")
+    : EACH[p.unit] ? t(EACH[p.unit], { p: fmtCost({ cost: p.each }, pid) })
+    : p.unit ? ""
+    : t("{in} in, {out} out a million tokens", { in: fmtCost({ cost: p.input }, pid), out: fmtCost({ cost: p.output }, pid) });
+  // samePrice: two that cost as much; byPrice: whether those that cost
+  // something could be compared: not a media request's of different units
+  // (sameUnit in the gateway)
+  const samePrice = (p, q) => p?.input === q?.input && p?.output === q?.output && p?.unit === q?.unit && p?.each === q?.each;
+  const byPrice = (r, f) => !r.media || !f.price || !!f.price.free || r.order.every((x) => !x.price || x.price.free || x.price.unit === f.price.unit);
+  // a media request's count lately, as it fades (Weighed.calls)
+  const callsSay = (n) => n < .1 ? 0 : Math.max(1, Math.round(n));
+
   // why routing put the first where it did
   function firstWhy(r) {
     const f = r.order[0];
@@ -1316,9 +1331,12 @@ function routingPage(part) {
           || t("Free, then cheapest: {who}'s free quota is lost soonest, in {d}, so it's spent first.", { who: w, d: dur(left) });
         if (f.free) return restedTo(t("it has free quota left, so it's spent before any paid one."))
           || t("Free, then cheapest: {who} has free quota left, so it's spent before any paid one.", { who: w });
+        if (!byPrice(r, f)) return left > 0
+          ? t("Free, then cheapest: no free one has quota left and the prices are in different units, so {who}, whose quota is lost soonest, in {d}, is next.", { who: w, d: dur(left) })
+          : t("Free, then cheapest: no free one has quota left and the prices are in different units, so they keep the listed order: {who} first.", { who: w });
         if (!p) return t("Free, then cheapest: no free one has quota left, and no price is known for {model} on {who}, so it goes after every one that has a price.", { model: f.model, who: w });
-        const price = t("{in} in, {out} out a million tokens", { in: fmtCost({ cost: p.input }, f.provider), out: fmtCost({ cost: p.output }, f.provider) });
-        if (left > 0 && peers.some((x) => !x.free && x.price?.input === p.input && x.price?.output === p.output))
+        const price = priceSays(p, f.provider);
+        if (left > 0 && peers.some((x) => !x.free && samePrice(x.price, p)))
           return restedTo(t("it costs least now — {price} — and of those that cost as much its quota is lost soonest, in {d}.", { price, d: dur(left) }))
             || t("Free, then cheapest: no free one has quota left; {model} costs least on {who} now — {price} — and of those that cost as much its quota is lost soonest, in {d}.", { model: f.model, who: w, price, d: dur(left) });
         return restedTo(t("it costs least now — {price}.", { price }))
@@ -1334,8 +1352,10 @@ function routingPage(part) {
         // Cheapest first (routes.Cheapest): its price now, as the gateway
         // read it for this request (Weighed.price)
         const p = f.price;
+        if (!byPrice(r, f)) return restedTo(t("the others go in their order."))
+          || t("Cheapest first: the prices are in different units, so they keep the listed order: {who} first.", { who: w });
         if (p) {
-          const price = t("{in} in, {out} out a million tokens", { in: fmtCost({ cost: p.input }, f.provider), out: fmtCost({ cost: p.output }, f.provider) });
+          const price = priceSays(p, f.provider);
           if (p.peak) return restedTo(t("it costs least now, even at its peak price — {price}.", { price }))
             || t("Cheapest first: {model} costs least on {who} now, even at its peak price — {price}.", { model: f.model, who: w, price });
           return restedTo(t("it costs least now — {price}.", { price }))
@@ -1346,6 +1366,8 @@ function routingPage(part) {
       case "fast": {
         // Speed first (routes.Fastest): its time to the first token and
         // pace lately, as the gateway measured them (Weighed.lateTtft)
+        if (r.media) return restedTo(t("the others go in their order."))
+          || t("Speed first: these models' speed isn't measured, so they keep the listed order: {who} first.", { who: w });
         if (f.lateTtft) {
           const secs = (f.lateTtft / 1000).toFixed(1);
           const pace = f.lateTps ? t("first token in {s}s, {n} tokens a second", { s: secs, n: Math.round(f.lateTps) })
@@ -1360,6 +1382,7 @@ function routingPage(part) {
       case "usage":
         if (f.balance != null) return walletWhy(r, f) || t("{who} goes first.", { who: w });
         if (f.known) return t("Least used first: {who} has the most of its allowance left — {n} used.", { who: w, n: pct(f.used) });
+        if (f.calls != null && !someKnown) return t("Least used first: {who} took the fewest requests lately — {n}.", { who: w, n: callsSay(f.calls) });
         if (f.kind === "key" && !someKnown) return t("Least used first: {who} served the fewest tokens lately — {n}.", { who: w, n: tokens(f.tokens || 0) });
         return t("Least used first: {who} goes first.", { who: w });
       case "pace":
@@ -11564,17 +11587,12 @@ function routingPage(part) {
     if (out) return r.capPace ? t("ahead of its pace") : r.capped && !r.unread || r.pastCap ? t("at its usage cap") : r.unread ? t("usage not known") : t("can't take it now");
     const used = () => {
       // none is said too: it is what puts it first
-      if (!r.known && r.calls != null) { const n = r.calls < .1 ? 0 : Math.max(1, Math.round(r.calls)); return t(!n ? "no requests lately" : n === 1 ? "1 request lately" : "{n} requests lately", { n }); }
+      if (!r.known && r.calls != null) { const n = callsSay(r.calls); return t(!n ? "no requests lately" : n === 1 ? "1 request lately" : "{n} requests lately", { n }); }
       if (!r.known) return r.kind === "key" && r.tokens ? t("{n} tokens lately", { n: tokens(r.tokens) }) : r.kind === "account" && !seatCard(r) && seatFreeModel(r) ? t("free · costs nothing") : t("usage not known");
       const d = inD(r.renews?.[0]);
       return d ? t("{n} used · renews in {d}", { n: pct(r.used), d }) : t("{n} used", { n: pct(r.used) });
     };
-    // a media request's by what its model is billed for (SeatPrice.Unit)
-    const EACH = { image: "{p} an image", megapixel: "{p} a megapixel", second: "{p} a second", minute: "{p} a minute", character: "{p} a million characters", token: "{p} a million tokens" };
-    const price = () => !r.price ? t("no price known") : r.price.free ? t("free")
-      : EACH[r.price.unit] ? t(EACH[r.price.unit], { p: fmtCost({ cost: r.price.each }, r.provider) })
-      : r.price.unit ? t("no price known")
-      : t("{in} in, {out} out a million tokens", { in: fmtCost({ cost: r.price.input }, r.provider), out: fmtCost({ cost: r.price.output }, r.provider) });
+    const price = () => r.price && priceSays(r.price, r.provider) || t("no price known");
     switch (routing) {
       case "order": case "manual": return "";
       case "rotate": return i === 0 ? t("next turn") : "";

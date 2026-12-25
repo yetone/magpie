@@ -191,10 +191,11 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	// fails: a member that serves no such API (404), one out of quota
 	// (429) or one whose vendor fails; a model is asked on its own
 	tries := []candidate{{p: p, model: model}}
+	var rows []Weighed // tries as the plan weighed them
 	if isGroup {
 		cs, pl := s.planMediaGroup(keyRouted(access.Caller(r.Context()), g.Live()), ms)
 		if len(cs) > 0 {
-			tries = cs
+			tries, rows = cs, pl.order
 		} else if slices.ContainsFunc(pl.left, func(w Weighed) bool { return w.HeldBy != "" }) {
 			// every account a group in it may use is none it has
 			msg := groupsHeldError(asked, pl.left)
@@ -208,7 +209,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		// a model of one provider goes over its keys or accounts as a
 		// chat does, never on one whose own list of models leaves it
 		// out (#1657)
-		cs, code, msg := s.onKeys(r, p, model, asked)
+		cs, pl, code, msg := s.onKeysPlanned(r, p, model, asked, planned{media: true})
 		if code != 0 {
 			call.Status, call.Error = code, msg
 			writeError(w, provider.Chat, code, msg)
@@ -216,7 +217,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			s.record(call)
 			return
 		}
-		tries = cs
+		tries, rows = cs, pl.order
 	}
 	// a group's members the key may not go to through it are left out
 	// (groupKeeps): those a spent limit of the key's counts
@@ -256,6 +257,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		s.record(call)
 		return
 	}
+	seats := seatsOf(tries, rows)
 	tries = probeOne(tries) // of those resting, only the one back soonest (#1799)
 	skipped := passedOver(staysHere)
 	_, audio := audioWords[kind]
@@ -267,7 +269,8 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	if isGroup {
 		grp = groupRef(g, ms)
 	}
-	side := s.beginSide(r, start, asked, tries[0].p.ID, grp)
+	side := s.beginMedia(r, start, asked, tries[0].p.ID, grp)
+	side.seats(seats)
 	// unless every try is on this machine or the local network, set
 	// to go unmasked (provider.SkipsRedaction)
 	if slices.ContainsFunc(tries, func(c candidate) bool { return !c.unmasked() }) {

@@ -2768,7 +2768,8 @@ each of these groups ordered by the share used.
   hour). An account not known counts as unused. For images, videos, speech,
   transcriptions, embeddings and rerank, which are charged by the picture,
   the second or the character, it is the fewest such requests lately
-  instead, counted apart from the tokens of chats.
+  instead, counted apart from the tokens of chats, and the Routing page
+  says so: "took the fewest requests lately — 2".
 - **Use before expiry**: the account with the highest pace first. Pace is the
   share of the week left divided by the hours until the week renews (at
   least 1): 60% left with 20 hours to go is 3 per hour. With two weekly
@@ -2844,7 +2845,8 @@ each of these groups ordered by the share used.
   for: an image, a second, a minute, a million characters; embeddings and
   rerank by the token. Free ones go first and one with no known price
   last; when those between are billed by different units, they keep the
-  list order. The group's preview shows each one's price.
+  list order, which the Routing page says too. The group's preview shows
+  each one's price.
 - **Free quota by expiry** (routing groups only): the accounts on a free
   plan, or whose model costs nothing there, go first, the one whose free
   quota is lost soonest first: at its next reset, or when its credits

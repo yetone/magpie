@@ -1242,6 +1242,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	// routing group's members in its routing's order, as a drawing's
 	// (#2005), else the one
 	tries := []provider.Member{{Provider: p, Model: model}}
+	var seats []Weighed
 	if isGroup {
 		var paused []provider.Paused
 		if ms, paused = provider.PausedOut(g.Live(), ms, ruleAgentOf(r), "", ruleClock(), amountUsed); len(ms) == 0 && len(paused) > 0 {
@@ -1254,13 +1255,13 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		if keyHeld {
 			keeps = groupKeeps(keyWho, g, ms)
 		}
-		t := s.drawingTries(keyRouted(access.Caller(r.Context()), g), ms, keeps, servesKind(provider.KindVideo))
+		t, on := s.drawingTries(r, keyRouted(access.Caller(r.Context()), g), ms, keeps, servesKind(provider.KindVideo))
 		if len(t) == 0 && keeps != nil {
 			refuse(keyGroupRefusal(w, keyWho, f.Model, ms))
 			return
 		}
 		if len(t) > 0 {
-			tries = t
+			tries, seats = t, on
 		}
 	}
 	f.Extra = heldExtra(r, tries, f.Extra)
@@ -1297,7 +1298,8 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if isGroup {
 		grp = groupRef(g, ms)
 	}
-	side := s.beginSide(r, start, call.Model, p.ID, grp)
+	side := s.beginMedia(r, start, call.Model, p.ID, grp)
+	side.seats(seats)
 	masked, noted := noteMaskedUntil(r, "video", hits, sent, side.id(), cmp.Or(call.Provider, p.ID), call.Model)
 	noteRulesAlone(r, hits)
 	side.masked(masked)
@@ -1307,7 +1309,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		w, done = restoring(w)
 		defer done()
 	}
-	ctx, cancel := drawWithin(r.Context(), videoTimeout)
+	ctx, cancel := drawWithin(withSide(r.Context(), side), videoTimeout)
 	defer cancel()
 	var (
 		v       videoStart
@@ -1432,12 +1434,19 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 	var cand candidate
 	var keys []candidate
 	onKey := false
+	onKeys := func() ([]candidate, int, string) {
+		cs, pl, code, msg := s.onKeysPlanned(r, p, model, f.Model, planned{media: true})
+		if code == 0 {
+			sideOf(ctx).seats(seatsOf(cs, pl.order))
+		}
+		return cs, code, msg
+	}
 	if !p.IsRemoteMagpie() && filmsCustom(p, model) {
 		// at a provider's own videos API: sent on the first key a chat
 		// for the model would go to (#1657), never one whose own list of
 		// models leaves it out, nor one the calling key may not use
 		// (#905); the video's id names the key, which it is asked after on
-		cs, code, msg := s.onKeys(r, p, model, f.Model)
+		cs, code, msg := onKeys()
 		if code != 0 {
 			return videoStart{p: p}, code, errors.New(msg)
 		}
@@ -1451,7 +1460,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 		// calling key may use, the next while one's plan doesn't make H3
 		// (a Token Plan's); the video's id names the key it is asked on,
 		// as a DashScope task is its key's
-		cs, code, msg := s.onKeys(r, p, model, f.Model)
+		cs, code, msg := onKeys()
 		if code != 0 {
 			return videoStart{p: p}, code, errors.New(msg)
 		}
@@ -1462,7 +1471,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 		// account's own list of chat models never names its video
 		// models; the video's id names the account it is asked after on
 		if p.Account != nil || p.Key != "" {
-			cs, code, _, msg := s.drawingAccounts(r, p, model, f.Model)
+			cs, code, _, msg := s.drawingAccounts(ctx, r, p, model, f.Model)
 			if code != 0 {
 				return videoStart{p: p}, code, errors.New(msg)
 			}
@@ -1473,7 +1482,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 		// keys on plans of their own (KeyAccount.Plan): sent on a key
 		// whose plan makes the model, the Agent Plan's Seedance on the
 		// Agent Plan's key, never a pay-as-you-go key beside it
-		cs, code, msg := s.onKeys(r, p, model, f.Model)
+		cs, code, msg := onKeys()
 		if code != 0 {
 			return videoStart{p: p}, code, errors.New(msg)
 		}
