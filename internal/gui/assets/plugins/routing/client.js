@@ -1176,6 +1176,8 @@ function routingPage(part) {
       // an Azure key that answered before, refused 401: its subscription
       // disabled till its credit renews, asked in the background
       case "suspended": return t("Its key answered before, so the vendor has most likely suspended it (an Azure subscription out of credit): checked in the background, back as soon as it answers");
+      // the vendor says the account's plan doesn't have the model (planLacks)
+      case "plan": return t("Its plan doesn't include this model: it rests {d}, longer if refused again, or until magpie reads a changed plan", { d });
       case "backoff": return rest.why === "rate"
         ? t("It was rate limited again as soon as it was back ({n} times in a row): it rests {d}, longer each time until it answers", { n: rest.failures, d })
         : (rest.failures > 1

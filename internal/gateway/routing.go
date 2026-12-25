@@ -1552,7 +1552,9 @@ type Rest struct {
 	// answered before refused 401: a day, or until its probe answers),
 	// "overloaded" (its vendor too busy for the model: from 30s, twice as
 	// long each spell again up to 10 minutes, Failures the spells in a
-	// row; restOverload).
+	// row; restOverload), "plan" (the account's plan doesn't have the
+	// model: from half an hour up to a day, Failures how many times in a
+	// row, or until the plan is read as another; planLacks).
 	By       string `json:"by"`
 	Failures int    `json:"failures,omitempty"` // in a row, for a backoff
 	// Conversations: how many are held from it, By "conversation"
@@ -2866,6 +2868,12 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// Discord: two ChatGPT Business accounts banned after days of
 			// 529s)
 			d, r.By, r.Failures = restOverload(c, header, now)
+			break
+		}
+		if modelUnserved && planLacks(c, status, header, body, now) {
+			// until the user buys a plan: not asked every ten minutes
+			d, r.Failures = planRest(c, c.restID(), now)
+			r.By = byPlan
 			break
 		}
 		counted := c.restKey()

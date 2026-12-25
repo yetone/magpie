@@ -18,7 +18,7 @@ import (
 )
 
 // ToldPath carries a reading's word on an account (provider.OnEased,
-// OnRenewed, OnStarted, OnCredits) from a magpie on this computer that
+// OnRenewed, OnStarted, OnCredits, OnPlan) from a magpie on this computer that
 // read it but doesn't serve the gateway to the magpie that does: the rests
 // those words lift or ask again live in the serving process alone
 // (restingUntil). mayne_wong on X (0.1.5998): an agy plan upgraded, the
@@ -109,6 +109,7 @@ func init() {
 	provider.OnRenewed(func(agent, user string) { relayTold("renewed", agent, user) })
 	provider.OnStarted(func(agent, user string) { relayTold("started", agent, user) })
 	provider.OnCredits(func(agent, user string) { relayTold("credits", agent, user) })
+	provider.OnPlan(func(agent, user string) { relayTold("plan", agent, user) })
 	provider.OnEased(relayEased)
 }
 
@@ -272,8 +273,10 @@ func (s *Server) toldAsked(w http.ResponseWriter, r *http.Request) {
 		restarted(in.Agent, in.User)
 	case "credits":
 		creditsKnown(in.Agent, in.User)
+	case "plan":
+		planChanged(in.Agent, in.User)
 	default:
-		writeError(w, provider.Chat, http.StatusBadRequest, "told: eased, renewed, started or credits, not "+in.Told)
+		writeError(w, provider.Chat, http.StatusBadRequest, "told: eased, renewed, started, credits or plan, not "+in.Told)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"told": in.Told})

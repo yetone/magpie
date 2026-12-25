@@ -19,9 +19,9 @@ import (
 // rung (Failures) and when it ends — is kept in rests.json beside
 // providers.json, and read back once at start (loadRests), so the key
 // rests out what is left and climbs on from its rung. Only the ladder's
-// rests, and an account its vendor disabled (disabledKept), are kept: the
-// others are a minute to a few hours, or end when the vendor said, and a
-// reading finds them again.
+// rests, an account its vendor disabled (disabledKept) and a model an
+// account's plan lacks (planKept) are kept: the others are a minute to a
+// few hours, or end when the vendor said, and a reading finds them again.
 
 // restsPath is the file the ladder's rests are kept in.
 func restsPath() string { return filepath.Join(filepath.Dir(provider.Path()), "rests.json") }
@@ -48,7 +48,9 @@ func disabledKept(r Rest) bool {
 func suspendedKept(r Rest) bool { return r.Why == failSuspended && r.By == "suspended" }
 
 // keptRest says r is kept in rests.json.
-func keptRest(r Rest) bool { return ladderRest(r) || disabledKept(r) || suspendedKept(r) }
+func keptRest(r Rest) bool {
+	return ladderRest(r) || disabledKept(r) || suspendedKept(r) || planKept(r)
+}
 
 // savedRest is a ladder rest as rests.json has it.
 type savedRest struct {
@@ -167,6 +169,21 @@ func loadRests() {
 				}
 				r.Key = k
 				r.agent, r.user, r.said = v.Agent, v.User, v.Said
+				restingUntil.m[k] = r.Until
+				restingUntil.note[k] = r
+			}
+			continue
+		}
+		if planKept(r) {
+			// by provider@user/model, as disabledKept's: not listed in
+			// providers.json either. One ended keeps its rung
+			if _, ok := restingUntil.m[k]; !ok && !r.Until.IsZero() && now.Sub(r.Until) <= restsKeep {
+				r.Failures = min(r.Failures, len(planLadder))
+				if longest := now.Add(planLadder[len(planLadder)-1]); r.Until.After(longest) {
+					r.Until = longest // a clock set back since is no longer rest
+				}
+				r.Key, r.unserved = k, true
+				r.first, r.agent, r.user, r.said = v.First, v.Agent, v.User, v.Said
 				restingUntil.m[k] = r.Until
 				restingUntil.note[k] = r
 			}

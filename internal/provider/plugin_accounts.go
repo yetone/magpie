@@ -237,8 +237,10 @@ func pluginLogins(pp plugin.Provider) []pluginLogin {
 	labels := pluginLabels(pp, named)
 	// looked at as kept, and copied only at the first change: nearly
 	// every list changes nothing, and a page's state lists each plugin's
+	var replanned []string // whose plan it changed, for OnPlan
 	settle := func(ls []savedLogin) ([]savedLogin, bool) {
 		changed := false
+		replanned = nil
 		have := map[string]bool{}
 		var keep []savedLogin
 		for i, l := range ls {
@@ -253,8 +255,9 @@ func pluginLogins(pp plugin.Provider) []pluginLogin {
 						l.User, edit = labels[l.Home], true
 					}
 					if acct.Plan != "" && acct.Plan != l.AuthPlan {
-						if l.Plan == "" || l.AuthPlan != "" {
+						if (l.Plan == "" || l.AuthPlan != "") && l.Plan != acct.Plan {
 							l.Plan = acct.Plan
+							replanned = append(replanned, l.User)
 						}
 						l.AuthPlan, edit = acct.Plan, true
 					}
@@ -295,6 +298,9 @@ func pluginLogins(pp plugin.Provider) []pluginLogin {
 			_ = writeLogins(ls)
 		}
 		loginsMu.Unlock()
+		for _, user := range replanned {
+			tellPlan(agent, user)
+		}
 	}
 	var out []pluginLogin
 	for _, l := range sideLogins(agent, "", func(l savedLogin) bool { _, ok := byKey[l.Home]; return ok && l.Hidden == "" }) {
@@ -418,7 +424,8 @@ func pluginAlsoOn(pp plugin.Provider, withOff bool) []Provider {
 }
 
 // keepPluginPlan keeps the plan an account's allowance told on its row,
-// for the accounts list to show it as a built-in's.
+// for the accounts list to show it as a built-in's. One that differs from
+// the last is told (OnPlan).
 func keepPluginPlan(pp plugin.Provider, key, plan string) {
 	if plan == "" {
 		return
@@ -436,11 +443,39 @@ func keepPluginPlan(pp plugin.Provider, key, plan string) {
 		return
 	}
 	loginsMu.Lock()
-	defer loginsMu.Unlock()
 	ls := readLogins()
-	if i := at(ls); i >= 0 {
+	i := at(ls)
+	if i >= 0 {
 		ls[i].Plan = plan
 		_ = writeLogins(ls)
+	}
+	loginsMu.Unlock()
+	if i >= 0 {
+		tellPlan(pluginAgent(pp), ls[i].User)
+	}
+}
+
+// OnPlan has f told when an account's plan is read as another than last
+// time, or the account is signed in to again: what it was refused for its
+// plan is worth asking once more. agent and user are OnRenewed's.
+func OnPlan(f func(agent, user string)) {
+	planHooks.Lock()
+	planHooks.fs = append(planHooks.fs, f)
+	planHooks.Unlock()
+}
+
+var planHooks struct {
+	sync.Mutex
+	fs []func(agent, user string)
+}
+
+// tellPlan tells those OnPlan asked.
+func tellPlan(agent, user string) {
+	planHooks.Lock()
+	fs := planHooks.fs
+	planHooks.Unlock()
+	for _, f := range fs {
+		f(agent, user)
 	}
 }
 
@@ -595,6 +630,9 @@ func lapsedText(pp plugin.Provider, user string) string {
 // the account saying "sign in again" (#2748).
 func clearPluginLapse(saved plugin.Saved) {
 	notePluginLapseOf("plugin:"+saved.Provider, saved.Account, http.StatusOK, toldNow, nil)
+	if user := PluginAccountUser(saved.Provider, saved.Account); user != "" {
+		tellPlan("plugin:"+saved.Provider, user)
+	}
 	for _, pp := range plugin.Cached() {
 		if pp.ID == saved.Provider {
 			if user := pluginNames(pp)[saved.Account]; user != "" {
