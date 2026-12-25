@@ -105,7 +105,12 @@ func TestClaudeCompactAt(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { return claudeHeld(path) }
+	// where Claude Code compacts the main model, by the variable or by the
+	// model's own entry
+	compact := func() string {
+		main, _ := edit.GetJSON(path, "model")
+		return claudeRunsAt(path, main)
+	}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -133,11 +138,23 @@ func TestClaudeCompactAt(t *testing.T) {
 	if s := tuned(); s.Value != "400000" || s.Source != TuneLong || s.Locked != "" {
 		t.Fatalf("tune reads magpie's 400K as %+v", s)
 	}
-	must(provider.SetModelCompacts("v", map[string]int{"*": 600000, "flash": 200000}))
+	must(provider.SetModelCompacts("v", map[string]int{"*": 600000}))
 	must(a.Sync())
 	expect("the provider's", "600000")
 	if s := tuned(); s.Locked != claudeCompactEnv || s.Value != "600000" {
 		t.Fatalf("tune reads the provider's 600K as %+v", s)
+	}
+	// with a model of a smaller one beside it, each has its own (heldApart):
+	// flash picked in /model ran to the main's 600K
+	must(provider.SetModelCompacts("v", map[string]int{"*": 600000, "flash": 200000}))
+	must(a.Sync())
+	for id, want := range map[string]string{"v/big": "600000", "v/claude-opus-5-5[1m]": "600000", "v/flash[1m]": "200000"} {
+		if got := claudeRunsAt(path, id); got != want {
+			t.Fatalf("%s beside v/big: %q; want %q", id, got, want)
+		}
+	}
+	if s := tuned(); s.Value != "400000" || s.Source != TuneLong || s.Locked != "" {
+		t.Fatalf("tune reads every model's 400K, the provider's on its own models, as %+v", s)
 	}
 	must(a.Field("model").Set("v/flash[1m]"))
 	expect("the model's own", "200000")
@@ -296,7 +313,13 @@ func TestClaudeGroupCompactWindow(t *testing.T) {
 	// a Claude model
 	must(provider.SetModelCompacts("w", map[string]int{"*": 600000}))
 	must(a.Field("model").Set("group/auto-opus[1m]"))
-	expect("a member's provider's", "600000")
+	if got := claudeRunsAt(path, "group/auto-opus[1m]"); got != "600000" {
+		t.Fatalf("a member's provider's: %q; want 600000", got)
+	}
+	// and the mixed group beside it keeps the default, picked in /model
+	if got := claudeRunsAt(path, "group/mix[1m]"); got != "272000" {
+		t.Fatalf("the mixed group beside a Claude one: %q; want 272000", got)
+	}
 	must(provider.SetModelCompacts("w", nil))
 	must(a.Sync())
 	expect("none set again", "")

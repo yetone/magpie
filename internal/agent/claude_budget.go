@@ -39,6 +39,10 @@ type claudeBudget struct {
 	// model's; it is in the plan for its own entry alone, which keeps it
 	// off the working window magpie holds the rest to
 	named bool
+	// told: one of named (a group of Claude models) whose id is no Claude
+	// name: Claude Code (2.1.358) runs it as any model it doesn't know, at
+	// the window told
+	told bool
 }
 
 // claudeLong is the window Claude Code takes a "[1m]" model for.
@@ -121,14 +125,18 @@ func claudePlan(models []claudeBudget, base int, theirs map[string]string) (top 
 		}
 	}
 	// Claude models alone (desktopPlan beside another main) have their own
-	// windows to run to, with no window told for any of them
-	alone := len(models) > 0
+	// windows to run to, with no window told for any of them. With none
+	// known, a model Claude Code doesn't know runs to its default, 1M since
+	// 2.1.327, and is held to the window it was given
+	alone, held := len(models) > 0, false
 	for _, m := range models {
 		alone = alone && m.named
+		held = held || m.compact > 0
 	}
-	if top <= 0 && !alone {
+	if top <= 0 && !alone && !held {
 		return 0, nil
 	}
+	runs := cmp.Or(top, claudeLong)
 	entries = map[string]int{}
 	seen := map[string]string{}
 	for _, m := range models {
@@ -136,18 +144,18 @@ func claudePlan(models []claudeBudget, base int, theirs map[string]string) (top 
 		if _, own := theirs[k]; own || !budgetKeyOK(m.id) {
 			continue
 		}
-		assumed := top
+		assumed := runs
 		switch {
 		case m.long:
 			assumed = claudeLong
-		case m.named && m.window > 0:
+		case m.named && m.window > 0 && !m.told:
 			// Claude Code runs a Claude name at its own window, not top
 			assumed = m.window
 		}
 		want := assumed
 		switch {
-		case m.window > 0 && !m.long && !m.named:
-			want = min(m.window, top)
+		case m.window > 0 && !m.long && (!m.named || m.told):
+			want = min(m.window, runs)
 		case m.long && m.window > 0 && m.window < claudeLong:
 			// listed by its "[1m]" id though its window is smaller
 			// (gateway.DesktopListed1M: Claude Desktop's 200K would hold
