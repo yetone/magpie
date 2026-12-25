@@ -20,10 +20,12 @@ import (
 // (hookLine), and where they can't be, it is not carried at all.
 
 // hookRead is what reading a plugin's hooks keeps from one of its files to
-// the next: how many there were, for their names, and those with args.
+// the next: how many there were, for their names, those with args, and
+// those only Claude Code runs (plugin_claude.go).
 type hookRead struct {
 	n    int
 	args []argHook
+	own  []ownHook
 }
 
 // argHook is a hook of a plugin that has args. bare is the command a magpie
@@ -144,11 +146,14 @@ func hookText(hm map[string]any) string {
 
 // ---- the plugins installed -----------------------------------------------------
 
-// pluginHooks is what the files of an installed plugin say of its hooks.
+// pluginHooks is what the files of an installed plugin say of its hooks, of
+// what Claude Code alone runs of it, and of what isn't carried.
 type pluginHooks struct {
 	args []argHook
 	// commands are those of every hook in them
 	commands []string
+	claude   []ClaudePart
+	left     []PluginLeft
 }
 
 // pluginHooksRead keeps them by the plugin's folder and the files installed
@@ -168,7 +173,7 @@ func hooksOfPlugin(b *Plugin) (pluginHooks, bool) {
 	if err != nil {
 		return pluginHooks{}, false // read again the next time
 	}
-	r := pluginHooks{args: pl.hookArgs}
+	r := pluginHooks{args: pl.hookArgs, claude: pl.claude, left: pl.left}
 	for _, h := range pl.hooks {
 		r.commands = append(r.commands, h.Command)
 	}

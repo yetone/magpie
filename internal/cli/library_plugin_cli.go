@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 const libraryPluginUsage = `magpie library plugin [list] [--json]   the plugins in the library, and the agents each is given to
@@ -99,8 +100,11 @@ func libraryPluginCmd(rest []string) error {
 	}
 	for _, n := range res.Installed {
 		to := muted.Render(", given to no agent yet")
-		var without []string
+		var without, own []string
 		for _, b := range v.Plugins {
+			if b.Name == n {
+				own = claudeOnlyLines(b.ClaudeOnly)
+			}
 			if b.Name == n && len(b.Agents) > 0 {
 				var takes []string
 				takes, without = pluginReach(v.PluginTakes(b))
@@ -112,6 +116,9 @@ func libraryPluginCmd(rest []string) error {
 		fmt.Println(green.Render("✓"), n, "is in the library"+to)
 		for _, s := range without {
 			fmt.Println(amber.Render("!"), s)
+		}
+		for _, s := range own {
+			fmt.Println(" ", s)
 		}
 	}
 	for _, p := range res.Skipped {
@@ -141,9 +148,12 @@ func libraryPluginChange(cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(v.Plugins, func(b library.PluginView) bool { return b.Name == name }) {
+	at := slices.IndexFunc(v.Plugins, func(b library.PluginView) bool { return b.Name == name })
+	if at < 0 {
 		return fmt.Errorf("no plugin called %s in the library (magpie library plugin list)", name)
 	}
+	had := v.Plugins[at].ClaudeOnly
+	var own []library.ClaudePart // what an update brought
 	var res *library.Result
 	var done string
 	reach := cmd == "on" // say who it doesn't reach
@@ -178,13 +188,20 @@ func libraryPluginChange(cmd string, args []string) error {
 	} else if cmd == "update" {
 		if v, err = library.Read(res.Problems); err == nil {
 			for _, b := range v.Plugins {
-				if b.Name == name && b.Version != "" {
+				if b.Name != name {
+					continue
+				}
+				if b.Version != "" {
 					done += " to " + b.Version
 				}
+				own = slices.DeleteFunc(slices.Clone(b.ClaudeOnly), func(p library.ClaudePart) bool { return slices.Contains(had, p) })
 			}
 		}
 	}
 	fmt.Println(green.Render("✓"), name, done)
+	for _, s := range claudeOnlyLines(own) {
+		fmt.Println(" ", s)
+	}
 	if reach {
 		if v, err = library.Read(res.Problems); err == nil {
 			for _, b := range v.Plugins {
@@ -284,6 +301,20 @@ func pluginReach(ts []library.PluginTake) (takes, without []string) {
 	return takes, without
 }
 
+// claudeOnlyLines are the parts of a plugin only Claude Code runs, each with
+// its command. A command of several lines stays under its own.
+func claudeOnlyLines(ps []library.ClaudePart) []string {
+	var out []string
+	for _, p := range ps {
+		s := p.Kind + " " + p.Name
+		if p.Runs != "" {
+			s += ": " + p.Runs
+		}
+		out = append(out, muted.Render("only in Claude Code:")+" "+strings.ReplaceAll(termsafe.Text(s), "\n", "\n        "))
+	}
+	return out
+}
+
 func listLibraryPlugins(asJSON bool) error {
 	v, err := library.Read(nil)
 	if err != nil {
@@ -302,6 +333,8 @@ func listLibraryPlugins(asJSON bool) error {
 		Extensions []string `json:"extensions,omitempty"`
 		// Takes is what each of Agents takes of it
 		Takes []library.PluginTake `json:"takes,omitempty"`
+		// ClaudeOnly is what Claude Code alone runs of it
+		ClaudeOnly []library.ClaudePart `json:"claudeOnly,omitempty"`
 	}
 	items := []item{}
 	for _, b := range v.Plugins {
@@ -309,7 +342,7 @@ func listLibraryPlugins(asJSON bool) error {
 		if ag == nil {
 			ag = []string{}
 		}
-		items = append(items, item{b.Name, b.Version, b.Source, !b.Off, ag, b.Skills, b.MCP, b.Hooks, b.Subagents, b.Extensions, v.PluginTakes(b)})
+		items = append(items, item{b.Name, b.Version, b.Source, !b.Off, ag, b.Skills, b.MCP, b.Hooks, b.Subagents, b.Extensions, v.PluginTakes(b), b.ClaudeOnly})
 	}
 	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Name, b.Name) })
 	if asJSON {
@@ -345,6 +378,9 @@ func listLibraryPlugins(asJSON bool) error {
 		}
 		for _, s := range without {
 			fmt.Println("   ", muted.Render(s))
+		}
+		for _, s := range claudeOnlyLines(it.ClaudeOnly) {
+			fmt.Println("   ", s)
 		}
 	}
 	return nil

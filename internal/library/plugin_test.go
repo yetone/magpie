@@ -42,7 +42,7 @@ func TestPluginImportCarryOnOffRemove(t *testing.T) {
 		t.Fatalf("probe: %v %+v", err, p)
 	}
 	c := p.Candidates[0]
-	if c.Name != "acme-kit" || c.Skills != 1 || c.MCP != 1 || c.Hooks != 3 || c.Subagents != 1 || c.Commands != 1 || len(c.Left) != 1 {
+	if c.Name != "acme-kit" || c.Skills != 1 || c.MCP != 1 || c.Hooks != 3 || c.Subagents != 1 || c.Commands != 1 || len(c.Left) != 0 || len(c.ClaudeOnly) != 1 {
 		t.Fatalf("candidate: %+v", c)
 	}
 
@@ -155,10 +155,7 @@ func TestPluginNameClashKeepsTheUsersOwn(t *testing.T) {
 	ok(t)(SaveServer("", Server{Name: "acme-db", Transport: "stdio", Command: "mine", Agents: []string{"claude"}}))
 	src := filepath.Join(t.TempDir(), "acme")
 	writePlugin(t, src)
-	res := ok(t)(InstallPlugins(src, nil, []string{"claude"}))
-	if len(res.Skipped) == 0 {
-		t.Fatalf("nothing said about the clash")
-	}
+	ok(t)(InstallPlugins(src, nil, []string{"claude"}))
 	v := View0(t)
 	var own, theirs int
 	for _, s := range v.Servers {

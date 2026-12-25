@@ -9822,6 +9822,27 @@ magpie.plugin("library", (ctx) => {
     p.extensions?.length ? t("Pi extensions: {names}", { names: p.extensions.join(", ") }) : "",
   ].filter(Boolean).join(" · ");
 
+  // what Claude Code alone runs of a plugin, which it is given whole, each
+  // with its command (library/plugin_claude.go)
+  const claudeKinds = () => ({
+    mod: t("Mod script"), monitor: t("Background monitor"), "LSP server": t("Language server"), "MCP server": t("MCP server"), hook: t("Event hook"),
+    setting: t("Bundled setting"), "output style": t("Output style"), theme: t("Color theme"), workflow: t("Workflow script"), program: t("Bundled program"),
+  });
+  function claudeOnly(p) {
+    if (!p.claudeOnly?.length) return [];
+    const kinds = claudeKinds(), n = new Map();
+    for (const x of p.claudeOnly) n.set(x.kind, (n.get(x.kind) || 0) + 1);
+    const d = el("details", "lib-plgroup lib-plclaude adv-fold");
+    d.append(el("summary", "", t("Only in Claude Code") + ": " + [...n].map(([k, c]) => (kinds[k] || k) + " " + c).join(" · ")));
+    for (const x of p.claudeOnly) {
+      const line = el("div", "lib-plown");
+      line.append(el("div", "", (kinds[x.kind] || x.kind) + " · " + x.name));
+      if (x.runs) line.append(el("div", "mono", x.runs));
+      d.append(line);
+    }
+    return [d];
+  }
+
   function renderPlugins(body) {
     body.append(intro(t("A Claude Code plugin is skills, MCP servers, hooks and subagents in one package. Install it once: Claude Code, Claude Desktop and Codex get it as a plugin, other agents its parts, and you turn it on, off or remove it as a whole. Its parts also show under their own tabs.")));
     body.append(pluginFind());
@@ -9918,6 +9939,7 @@ magpie.plugin("library", (ctx) => {
       const parts = x.remote ? t("Fetched from its own repository when installed")
         : pluginParts({ skills: count(x.skills), mcp: count(x.mcp), hooks: count(x.hooks), subagents: count(x.subagents), extensions: count(x.extensions) });
       if (parts) w.append(el("span", "sub lib-plparts", parts));
+      w.append(...claudeOnly(x));
       r.append(cb, w);
       if (x.have) r.append(tag(t("in the library"), ""));
       list.append(r);
@@ -10054,7 +10076,7 @@ magpie.plugin("library", (ctx) => {
     if (p.description) who.append(el("div", "lib-subagentdesc", p.description));
     // counts, not every name: PStack has a hundred (jinpwng on X); the
     // names are in the dialog, folded
-    const line = [[t("Skills"), p.skills], [t("MCP servers"), p.mcp], [t("Hooks"), p.hooks], [t("Subagents"), p.subagents], [t("Slash commands"), p.commands], [t("Pi extensions"), p.extensions]]
+    const line = [[t("Skills"), p.skills], [t("MCP servers"), p.mcp], [t("Hooks"), p.hooks], [t("Subagents"), p.subagents], [t("Slash commands"), p.commands], [t("Pi extensions"), p.extensions], [t("Only in Claude Code"), p.claudeOnly]]
       .filter(([, v]) => v?.length).map(([k, v]) => k + " " + v.length).join(" · ");
     if (line) who.append(el("div", "sub lib-plparts", line));
     // synced in from another computer, its source not reached here yet
@@ -10111,6 +10133,7 @@ magpie.plugin("library", (ctx) => {
       d.append(el("summary", "", label + " " + names.length), el("div", "mono lib-plnames", names.join(", ")));
       ed.append(d);
     }
+    ed.append(...claudeOnly(p));
     if (p.missing?.length) ed.append(el("div", "hint lib-plmissing", t("Taken out by hand: {names}", { names: p.missing.join(", ") })));
     if (p.left?.length) {
       const left = el("div", "lib-plleft");

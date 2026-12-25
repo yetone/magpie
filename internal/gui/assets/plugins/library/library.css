@@ -1326,6 +1326,10 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 .lib-pldetail p { font-size: 12.5px; line-height: 1.5; }
 .lib-pldetail .lib-plgroup > summary { cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
 .lib-pldetail .lib-plgroup .lib-plnames { margin-top: 4px; font-size: 12px; }
+.lib-plpick .lib-plclaude { font-size: 12px; color: var(--fg-2); margin-top: 2px; }
+.lib-plpick .lib-plclaude > summary { cursor: pointer; }
+.lib-plown { margin-top: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-plown > .mono { color: var(--fg-2); }
 .lib-pldetail .lib-plnames, .lib-pldetail .lib-plsource { white-space: normal; overflow-wrap: anywhere; }
 .lib-subagentedit .lib-menu { max-width: 100%; height: 28px; color: var(--fg); }
 .lib-subagentedit .lib-menu > span:first-child { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }

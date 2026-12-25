@@ -311,14 +311,14 @@ var toolEvents = []string{"after-tool", "before-tool"}
 
 // hookSpecOf is how t keeps its hooks, or why magpie can't give it any.
 // claudeHookEvents are every hook event Claude Code has, in its own order:
-// the HOOK_EVENTS enum in claude 2.1.296. A settings.json hook under any
+// the HOOK_EVENTS enum in claude 2.1.356. A settings.json hook under any
 // other name is one Claude Code never runs (#2020, emo172).
 var claudeHookEvents = []string{"PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "Notification",
 	"UserPromptSubmit", "UserPromptExpansion", "SessionStart", "SessionEnd", "Stop", "StopFailure", "SubagentStart",
 	"SubagentStop", "PreCompact", "PostCompact", "PreModelSwitch", "PostModelSwitch", "PermissionRequest",
 	"PermissionDenied", "Setup", "TeammateIdle", "TaskCreated", "TaskCompleted", "Elicitation", "ElicitationResult",
 	"ConfigChange", "WorktreeCreate", "WorktreeRemove", "InstructionsLoaded", "CwdChanged", "FileChanged",
-	"DirectoryAdded", "MessageDisplay"}
+	"DirectoryAdded", "MessageDisplay", "PreSkillShellCommand", "Interrupt"}
 
 func hookSpecOf(t *Target) (*hookSpec, string) {
 	sp, why := hookSpecFor(t)
