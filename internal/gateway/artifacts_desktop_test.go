@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -342,6 +343,71 @@ func TestDesktopCommandsEndWithTheAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitProcs(t, st, 0, "the artifact deleted")
+}
+
+// No page can reach a command once the magpie that runs it has ended: it has
+// ended too by then, whether magpie quits at once, past a command its page
+// still waits for, or lets what it has in flight finish first.
+func TestDesktopCommandsEndWithMagpie(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sleep")
+	}
+	for _, drained := range []bool{false, true} {
+		t.Run(map[bool]string{false: "quit", true: "drained"}[drained], func(t *testing.T) {
+			fresh(t)
+			id, _, call := deskPage(t)
+			setTier(t, id, artifact.DesktopTierFull)
+			st := desktopStateOf(id, nil)
+			short := shortDrain
+			shortDrain = time.Minute
+			t.Cleanup(func() { shortDrain = short })
+			t.Setenv("MAGPIE_ADDR", "127.0.0.1:0")
+			s := New()
+			stop, done := listening(t, s)
+			defer stop()
+			for _, kind := range []string{"childProcess", "pty"} {
+				if code, _ := call(kind, "spawn", kind, "/bin/sh", []any{"-c", "trap '' HUP; sleep 600 & wait"}); code != "" {
+					t.Fatalf("%s: %s", kind, code)
+				}
+			}
+			waitProcs(t, st, 2, "two commands")
+			if drained {
+				s.Drain(time.Minute)
+			} else {
+				tok, err := artifact.ShellToken(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.lnMu.Lock()
+				at := "http://" + s.ln.Addr().String() + "/a/" + id + "/_api/desktop"
+				s.lnMu.Unlock()
+				body, _ := json.Marshal(map[string]any{"t": tok, "module": "childProcess", "method": "exec", "args": []any{"sleep 600", map[string]any{"timeout": 120000}}})
+				answered := make(chan struct{})
+				go func() {
+					defer close(answered)
+					if r, err := http.Post(at, "application/json", bytes.NewReader(body)); err == nil {
+						r.Body.Close()
+					}
+				}()
+				t.Cleanup(func() { st.kill(""); <-answered })
+				waitProcs(t, st, 3, "a command its page waits for")
+			}
+			stop()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("magpie waits for its pages' commands")
+			}
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			if n := len(st.procs); n != 0 {
+				t.Errorf("magpie has ended and %d commands of its page run on", n)
+			}
+		})
+	}
 }
 
 func TestDesktopCommandsEndWithTheLastTab(t *testing.T) {

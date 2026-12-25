@@ -465,7 +465,8 @@ Declaring:
   icon, the badge and the icon it gave the Dock) ends when the artifact is
   deleted or a minute after its last tab closes, and commands and shortcuts
   when the tier that gave them is taken back, by this magpie or another
-  (`watch` in `artifacts_desktop_kept.go`). There is one Dock: a page takes
+  (`watch` in `artifacts_desktop_kept.go`). Commands also end with the magpie
+  that runs them (`endDesktopCommands`). There is one Dock: a page takes
   off it only what it put there. What any page may have the system draw is
   bounded and paced (`artifacts_desktop_bounds.go`): a menu's items, depth
   and labels, the tray's texts, the badge, how often a menu opens or a
