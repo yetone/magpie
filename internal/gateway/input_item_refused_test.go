@@ -160,6 +160,52 @@ func TestUnsupportedInputItemTranslated(t *testing.T) {
 	}
 }
 
+// hy4-openai's whitelist of input kinds (#8008) refuses an ordinary turn
+// as it does the compaction: a Codex turn after apply_patch replays the
+// patch as a custom_tool_call. It is asked again translated, the patch a
+// function call, and the turns after it go so at once.
+func TestInputTypeWhitelistTurnTranslated(t *testing.T) {
+	const turn = `{"model":"hy4/hy4","stream":true,"store":false,"input":[
+  {"type":"message","role":"user","content":[{"type":"input_text","text":"Split the retry helper out of send.go."}]},
+  {"type":"custom_tool_call","call_id":"call_1","name":"apply_patch","input":"*** Begin Patch\n*** Update File: send.go\n*** End Patch"},
+  {"type":"custom_tool_call_output","call_id":"call_1","output":"Success. Updated send.go"},
+  {"type":"message","role":"user","content":[{"type":"input_text","text":"Now run the tests."}]}],
+  "tools":[{"type":"function","name":"exec_command","parameters":{"type":"object","properties":{"cmd":{"type":"string"}}}}]}`
+	fresh(t)
+	var asked [][]byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		asked = append(asked, b)
+		if !hy4Takes(t, b) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(400)
+			io.WriteString(w, hy4InputTypeRefusal)
+			return
+		}
+		answerOK(w, r, true)
+	}))
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{ID: "hy4", Name: "hy4-openai", Key: "k", Models: []string{"hy4"}, Responses: srv.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	for i, calls := range []int{2, 3} {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(turn)))
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ok") {
+			t.Fatalf("turn %d: %d %s", i+1, rec.Code, rec.Body)
+		}
+		if len(asked) != calls {
+			t.Fatalf("turn %d: hy4 asked %d times in all, want %d", i+1, len(asked), calls)
+		}
+		for _, want := range []string{"Split the retry helper", "apply_patch", "Begin Patch", "Updated send.go", "Now run the tests"} {
+			if !strings.Contains(string(asked[calls-1]), want) {
+				t.Errorf("turn %d went without %q: %s", i+1, want, asked[calls-1])
+			}
+		}
+	}
+}
+
 // The refusal's wordings that name an input item the server has no type
 // for are read as one; a refusal of anything else is not.
 func TestInputItemRefusalWordings(t *testing.T) {
@@ -168,6 +214,7 @@ func TestInputItemRefusalWordings(t *testing.T) {
 		"Unsupported input item: custom_tool_call",
 		commandCodeInputRefusal,
 		`{"error":{"message":"unknown item type"}}`,
+		hy4InputTypeRefusal,
 	} {
 		if !inputKindWords.MatchString(b) {
 			t.Errorf("not read as an input item refusal: %s", b)
@@ -177,6 +224,9 @@ func TestInputItemRefusalWordings(t *testing.T) {
 		`{"error":{"message":"Unsupported parameter: temperature"}}`,
 		`{"error":{"message":"Invalid API key"}}`,
 		deepSeekCustomRefusal,
+		// a part of a message, or a tool, is no item of the input
+		`{"error":{"message":"input[3].content[0].type must be one of: input_text, input_image"}}`,
+		`{"error":{"message":"tools[2].type must be one of: function, web_search"}}`,
 	} {
 		if inputKindWords.MatchString(b) {
 			t.Errorf("read as an input item refusal: %s", b)

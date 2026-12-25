@@ -4928,6 +4928,9 @@ func itemNotFound(rec *recorder) bool {
 // on X). It comes as that status, as
 // another magpie's message in front of it ("Remote magpie: Command Code:
 // {…}", a 400 or its 502), or as an error event in the summary's stream.
+// hy4-openai says the kinds it does take, 400 "input[261].type must be one
+// of: message, function_call, …", with another code and no param, for the
+// custom_tool_call items a compaction after apply_patch replays (#8008).
 // The conversation as text is messages alone, which it takes. A refusal
 // of the key or account (401, 403, 429) is no such answer.
 func inputKindRefused(rec *recorder, err error) bool {
@@ -4941,7 +4944,7 @@ func inputKindRefused(rec *recorder, err error) bool {
 	return inputKindWords.Match(rec.body.Bytes())
 }
 
-var inputKindWords = lazyre.New(`(?i)unsupported[ _]input[ _]item|unknown item type|input items? of type\s+['"][^'"]+['"]\s+(?:is|are)\s+not supported|invalid value:\s*'[^']+'\.?\s*supported values are:\s*(?:'[^']+'\s*,\s*)*(?:and\s+)?'message'`)
+var inputKindWords = lazyre.New(`(?i)unsupported[ _]input[ _]item|unknown item type|input items? of type\s+['"][^'"]+['"]\s+(?:is|are)\s+not supported|invalid value:\s*'[^']+'\.?\s*supported values are:\s*(?:'[^']+'\s*,\s*)*(?:and\s+)?'message'|\binput\[\d+\]\.type must be one of\b`)
 
 // compactFailure names who answered a summary request with a failure — the
 // provider, the model and the provider's base URL — and what it said.
