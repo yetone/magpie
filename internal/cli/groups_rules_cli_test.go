@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -229,6 +230,33 @@ func TestGroupRuleGoneModel(t *testing.T) {
 	}
 	if err := ruleCmd([]string{"rm", "opus", "1"}); err != nil || strings.Join(storedRules(t), " ") != "b/gpt-5.5" {
 		t.Fatalf("then the first: %v %v", err, storedRules(t))
+	}
+}
+
+// A group kept on two computers has rules for models of a provider this one
+// hasn't, taken by its pattern: changing anything else of the group here
+// keeps them, and they go with the pattern (NG_shiyu on X).
+func TestGroupSetKeepsRulesOfPatternModelsAway(t *testing.T) {
+	groupsHome(t)
+	if err := provider.SaveGroup(provider.Group{ID: "ours", Name: "Ours", Match: []string{"a/*", "far/*"}, Rules: []provider.Rule{
+		{Use: "far/big", Tokens: 50000}, {Use: "a/claude-opus-5-5", More: []string{"far/small"}, Images: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setGroup("ours", []string{"note=mine"}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := findGroup("ours")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Rules) != 2 || g.Rules[0].Use != "far/big" || !slices.Equal(g.Rules[1].Uses(), []string{"a/claude-opus-5-5", "far/small"}) {
+		t.Fatalf("a note set here changed the rules: %+v", g.Rules)
+	}
+	if g, err = setGroup("ours", []string{"models-=far/*"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Rules) != 1 || !slices.Equal(g.Rules[0].Uses(), []string{"a/claude-opus-5-5"}) {
+		t.Fatalf("the pattern taken out, its rules stay: %+v", g.Rules)
 	}
 }
 

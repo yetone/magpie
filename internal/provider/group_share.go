@@ -546,10 +546,32 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	if len(g.Members) == 0 && len(g.Match) == 0 {
 		return g, res, &ShareError{Why: "none_here", Models: res.Missing}
 	}
+	// what the group says of a model, a weight, a rule, its place, is said
+	// here of the one said gives: a member's as this magpie has it, and a
+	// model's a pattern matches, itself or another provider's same model
+	// here. One a pattern takes that isn't here keeps what is said of it
+	// for when it is (Group.away): a group kept on two computers (NG_shiyu
+	// on X) lost it on the one with a provider less, and sharing it from
+	// there lost it for both. "" for any other
+	in := append(slices.Clone(g.Members), matchesIn(entries, g)...)
+	said := func(m string) string {
+		m = strings.TrimSpace(m)
+		to, named := here[m]
+		if !named && m != "" && !IsPattern(m) {
+			to = memberHere(entries, all, m)
+		}
+		if slices.Contains(in, to) {
+			return to
+		}
+		if m = cleanMember(entries, m); g.away(entries, m) {
+			return m
+		}
+		return ""
+	}
 	kept := func(list []string) []string {
 		var out []string
 		for _, m := range list {
-			if to := here[strings.TrimSpace(m)]; to != "" && !slices.Contains(out, to) {
+			if to := said(m); to != "" && !slices.Contains(out, to) {
 				out = append(out, to)
 			}
 		}
@@ -562,16 +584,16 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		return ok && !CanFast(p, id)
 	})
 	g.Ultra = slices.DeleteFunc(kept(g.Ultra), func(f string) bool { return !slices.Contains(g.Fast, f) })
-	g.Standard = kept(g.Standard)
-	g.renameWeights(func(m string) string { return here[strings.TrimSpace(m)] })
-	g.Caps = renamedWeights(g.Caps, func(m string) string { return here[strings.TrimSpace(m)] })
-	g.EffortMaps = renamedEffortMaps(g.EffortMaps, func(m string) string { return here[strings.TrimSpace(m)] })
-	g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, func(m string) string { return here[strings.TrimSpace(m)] })
-	if g.Routing != Manual && len(g.Off) == len(g.Members) {
-		g.Off = nil // the ones it sent to are gone: those left are on
+	g.Standard, g.Placed = kept(g.Standard), kept(g.Placed)
+	g.renameWeights(said)
+	g.Caps = renamedWeights(g.Caps, said)
+	g.EffortMaps = renamedEffortMaps(g.EffortMaps, said)
+	g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, said)
+	if g.Routing != Manual && len(in) > 0 && !slices.ContainsFunc(in, func(m string) bool { return !slices.Contains(g.Off, m) }) {
+		// the ones it sent to are gone: those left are on
+		g.Off = slices.DeleteFunc(g.Off, func(m string) bool { return slices.Contains(in, m) })
 	}
-	g.Pick = here[strings.TrimSpace(g.Pick)]
-	g.Review = here[strings.TrimSpace(g.Review)]
+	g.Pick, g.Review = said(g.Pick), said(g.Review)
 	id := strings.ToLower(strings.TrimSpace(g.ID))
 	// the user's group of that id, which importing replaces (over)
 	mine := slices.IndexFunc(all, func(o Group) bool { return over && id != "" && o.ID == id && !o.Auto && !o.Hidden })
@@ -615,25 +637,11 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 			}
 		}
 	}
-	// a rule sends to a model the group names, or one its patterns match
-	// here
-	in := append(slices.Clone(g.Members), matchesIn(entries, g)...)
 	var rules []Rule
 	for _, r := range g.Rules {
 		// each model it sends to as this magpie has it; one it hasn't is
 		// left out of the rule, and a rule left with none goes
-		r.MapUses(func(u string) string {
-			use := here[strings.TrimSpace(u)]
-			if _, named := here[strings.TrimSpace(u)]; !named && !IsPattern(u) {
-				// a rule may send to a model a pattern matches: one this
-				// magpie has, or none
-				use = memberHere(entries, all, u)
-			}
-			if !slices.Contains(in, use) {
-				return ""
-			}
-			return use
-		})
+		r.MapUses(said)
 		// a folder is the sharer's path, never this machine's
 		if r.Use == "" || (r.Intent != "" && g.Classifier == "") || r.ByFolder() {
 			res.Rules++
@@ -664,7 +672,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 				continue
 			}
 			r.MapUses(func(u string) string {
-				if slices.Contains(in, u) {
+				if slices.Contains(in, u) || g.away(entries, u) {
 					return u
 				}
 				return ""

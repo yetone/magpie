@@ -2,7 +2,6 @@ package provider
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -73,7 +72,7 @@ func cleanWeights(entries []Entry, g *Group) error {
 	}
 	g.renameWeights(func(m string) string {
 		id, _ := memberFastIn(entries, strings.TrimSpace(m))
-		if id = cleanMember(entries, id); slices.Contains(g.Members, id) {
+		if id = cleanMember(entries, id); g.holds(entries, id) {
 			return id
 		}
 		return ""

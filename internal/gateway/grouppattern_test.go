@@ -1,6 +1,9 @@
 package gateway
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -62,5 +65,58 @@ func TestEmptyPatternGroupSaysSo(t *testing.T) {
 	}
 	if msg := emptyGroupError(g); !strings.Contains(msg, "nobody/*") || !strings.Contains(msg, "match no model") {
 		t.Fatal(msg)
+	}
+}
+
+// NG_shiyu on X: a group kept on two computers, its models found by
+// patterns, one of the computers a provider short. A rule that sends to
+// that provider's model stays in the group and is passed over: the model
+// it names after it answers, else the group's own order. So is a manual
+// group's pick. Each is the one asked again once the provider is there.
+func TestRulePassesOverPatternModelAway(t *testing.T) {
+	fresh(t)
+	var asked string
+	up := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Model string `json:"model"`
+		}
+		json.NewDecoder(r.Body).Decode(&q)
+		asked = q.Model
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"x","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	})
+	serveOn(t, "near", "kn", []string{"a", "b"}, up)
+	hi := func(use string, more ...string) provider.Rule {
+		return provider.Rule{Use: use, More: more, Where: []provider.Cond{{Field: "message", Op: "contains", Value: "hi"}}}
+	}
+	for _, g := range []provider.Group{
+		{ID: "lone", Name: "Lone", Match: []string{"near/*", "far/*"}, Routing: provider.Ordered, Rules: []provider.Rule{hi("far/x")}},
+		{ID: "next", Name: "Next", Match: []string{"near/*", "far/*"}, Routing: provider.Ordered, Rules: []provider.Rule{hi("far/x", "near/b")}},
+		{ID: "hand", Name: "Hand", Match: []string{"near/*", "far/*"}, Routing: provider.Manual, Pick: "far/x"},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New()
+	ask := func(id string) string {
+		t.Helper()
+		asked = ""
+		code, body := postAs(t, s, "", `{"model":"group/`+id+`","messages":[{"role":"user","content":"hi"}]}`)
+		if code != 200 {
+			t.Fatalf("group/%s: %d %s", id, code, body)
+		}
+		return asked
+	}
+	for id, want := range map[string]string{"lone": "a", "next": "b", "hand": "a"} {
+		if got := ask(id); got != want {
+			t.Errorf("with far away group/%s asked %q, not %q", id, got, want)
+		}
+	}
+	serveOn(t, "far", "kf", []string{"x"}, up)
+	for _, id := range []string{"lone", "next", "hand"} {
+		if got := ask(id); got != "x" {
+			t.Errorf("with far here group/%s asked %q, not x", id, got)
+		}
 	}
 }

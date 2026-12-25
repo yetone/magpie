@@ -437,6 +437,63 @@ func placedIn(members, placed []string) []string {
 	return out
 }
 
+// away reports whether id is a model one of g's patterns takes that isn't
+// here now: no provider here serves it, as when the group was made on
+// another computer with a provider this one hasn't (NG_shiyu on X), or
+// its provider is switched off for a while. It is no member (Matched),
+// so requests pass it over, and what the group says of it, a rule, a
+// weight, its place, stays for when it is here. A model g names itself
+// is none: that one is a member, here or not. A free rule's scope decides
+// (PatternMatches): whether a model not here is free, nothing here knows.
+func (g *Group) away(entries []Entry, id string) bool {
+	if len(g.Match) == 0 || id == "" || IsGroupRef(id) || IsPattern(id) {
+		return false
+	}
+	if _, acct := MemberAccount(id); acct != "" {
+		return false
+	}
+	if _, effort := memberEffortIn(entries, id); effort != "" {
+		return false // a pattern's model goes at the group's reasoning
+	}
+	if slices.ContainsFunc(entries, func(e Entry) bool { return e.ID == id }) {
+		return false // here, and its patterns don't take it
+	}
+	for _, m := range g.Members {
+		if named, _ := memberEffortIn(entries, m); named == id {
+			return false // named at a reasoning of its own (matchesIn)
+		}
+	}
+	return slices.ContainsFunc(g.Match, func(p string) bool { return PatternMatches(p, id) })
+}
+
+// holds reports whether what g says of id is kept: id is a member, or a
+// model of its patterns' that is away.
+func (g *Group) holds(entries []Entry, id string) bool {
+	return slices.Contains(g.Members, id) || g.away(entries, id)
+}
+
+// placedAway is order with the ids of before that are away put back, each
+// after the one it followed there: an order saved where a pattern's model
+// isn't here keeps that model's place. order as it is when none is.
+func placedAway(order, members, before []string, away func(string) bool) []string {
+	if !slices.ContainsFunc(before, away) {
+		return order
+	}
+	if order == nil {
+		order = members
+	}
+	out, at := slices.Clone(order), 0
+	for _, id := range before {
+		if i := slices.Index(out, id); i >= 0 {
+			at = i + 1
+		} else if away(id) {
+			out = slices.Insert(out, at, id)
+			at++
+		}
+	}
+	return out
+}
+
 // placedOver is the Placed a group is saved with: its members (named
 // first, then the matched) in the order placed before (the caller's, or
 // the one stored), with those the caller names (given) put in the places

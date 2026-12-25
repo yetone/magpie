@@ -109,7 +109,7 @@ func cleanEffortMaps(entries []Entry, g *Group) error {
 		if e := checkEffortMap(id, to); e != nil && err == nil {
 			err = e
 		}
-		if _, effort := memberEffortIn(entries, id); effort != "" || len(to) == 0 || strings.HasPrefix(id, GroupPrefix) || !slices.Contains(g.Members, id) {
+		if _, effort := memberEffortIn(entries, id); effort != "" || len(to) == 0 || strings.HasPrefix(id, GroupPrefix) || !g.holds(entries, id) {
 			return ""
 		}
 		return id

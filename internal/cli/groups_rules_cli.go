@@ -251,13 +251,18 @@ func ruleLine(r provider.Rule) string {
 }
 
 // pruneRules drops the rules for models no longer in the group, saying so.
+// One a pattern of the group's takes is in it, here now or not: a group
+// kept on two computers has rules for the other's models (NG_shiyu on X).
 func pruneRules(g *provider.Group) {
+	in := func(u string) bool {
+		return slices.Contains(g.Members, u) || slices.ContainsFunc(g.Match, func(p string) bool { return provider.PatternMatches(p, u) })
+	}
 	var keep []provider.Rule
 	for i, r := range g.Rules {
 		// a model gone from the group leaves the rule; the rule goes with
 		// the last it sends to
 		for _, u := range r.Uses() {
-			if slices.Contains(g.Members, u) {
+			if in(u) {
 				continue
 			}
 			kept, ok := r.Without(u)
@@ -268,7 +273,7 @@ func pruneRules(g *provider.Group) {
 			fmt.Println(amber.Render("!"), fmt.Sprintf("rule %d no longer sends to %s", i+1, u))
 			r = kept
 		}
-		if slices.Contains(g.Members, r.Use) {
+		if in(r.Use) {
 			keep = append(keep, r)
 		}
 	}

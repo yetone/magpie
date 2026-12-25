@@ -45,10 +45,8 @@ func cleanCaps(entries []Entry, g *Group) error {
 		if n < 0 || n > MaxMemberCap {
 			err = fmt.Errorf("%s at %d requests at once: a member's cap is 1 to %d", id, n, MaxMemberCap)
 		}
-		for _, have := range g.Members {
-			if have == id && n > 0 {
-				return id
-			}
+		if n > 0 && g.holds(entries, id) {
+			return id
 		}
 		return ""
 	})
