@@ -92,7 +92,8 @@ const groupUsage = `usage:
                                           named custom. Again, it updates the link; --stop takes it down;
                                           --text prints it as text to paste instead, sending nothing. A group
                                           removed leaves its link up: share <link> --stop takes it down.
-                                          --replace puts it over a version another computer shared
+                                          --replace puts it over a version another computer shared; --auto on
+                                          takes such a version by itself, unless you changed the group here
   magpie group token <id> [--out <file>]  the management token of a group you shared, to manage that share from
                                           another computer too: anyone who has it can change or take down the share
   magpie group import <link|text|-> [--over <id>]

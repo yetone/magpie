@@ -77,7 +77,8 @@ var carriedToken = strings.Repeat("gui-canary-", 4)[:43]
 // pasted into Import on the other computer it previews the share, and
 // Manage here takes the share over with a group of the user's or one
 // added; each computer is then told what the other did, and an update
-// never goes over one of the other's unasked.
+// never goes over one of the other's unasked. Set to it, a computer takes
+// the other's versions by itself.
 func TestShareManagedFromAnotherComputer(t *testing.T) {
 	site := &tokenSite{}
 	site.Server = httptest.NewServer(site)
@@ -210,6 +211,60 @@ func TestShareManagedFromAnotherComputer(t *testing.T) {
 	if do("status", map[string]any{"id": gid}, &seen); seen.Status.Newer != 3 {
 		t.Fatalf("the other's status: %+v", seen)
 	}
+
+	// told to, the first computer takes the other's versions by itself:
+	// the one that waits at once, a later one as its page asks for updates;
+	// an editor open meanwhile saves over neither
+	order := func(gid string, members ...string) {
+		t.Helper()
+		var g groupsJSON
+		do("save", map[string]any{"id": gid, "from": gid, "name": "DUO", "members": members, "routing": provider.Ordered}, &g)
+	}
+	has := func(what string, st *groupsJSON, version int, first string) {
+		t.Helper()
+		g, _, ok := provider.FindGroup(provider.GroupPrefix + "duo")
+		if st == nil || !ok || g.Members[0] != first || st.Links["duo"].Version != version {
+			t.Fatalf("%s: %+v, page %+v", what, g.Members, st)
+		}
+	}
+	order(gid, "a/m2", "a/m1")
+	do("publish", map[string]any{"id": gid, "meta": meta, "over": 3}, &st)
+	mac()
+	do("status", map[string]any{"id": "duo"}, &seen)
+	do("updates", nil, &struct{}{})
+	if st = groupsState(); st.Links["duo"].Auto {
+		t.Fatal("a share takes newer versions by itself unasked")
+	}
+	has("a newer version nobody took", &st, 3, "a/m1")
+	st = groupsJSON{}
+	do("auto", map[string]any{"id": "duo", "on": true}, &st)
+	has("the one that waited", &st, 4, "a/m2")
+	vps()
+	order(gid, "a/m1", "a/m2")
+	do("publish", map[string]any{"id": gid, "meta": meta}, &st)
+	mac()
+	do("status", map[string]any{"id": "duo"}, &seen)
+	var ups struct {
+		Updates map[string]groupshare.Update
+		Groups  *groupsJSON
+	}
+	do("updates", nil, &ups)
+	has("one shared later", ups.Groups, 5, "a/m1")
+	if len(ups.Updates) != 0 {
+		t.Fatalf("one taken still waits: %+v", ups.Updates)
+	}
+	st = groupsJSON{}
+	do("save", map[string]any{"id": "duo", "from": "duo", "sharedAt": 4, "name": "DUO", "members": []string{"a/m2", "a/m1"}, "routing": provider.Ordered}, &st)
+	has("saved from an editor opened at version 4", &st, 4, "a/m2")
+	refused("publish", map[string]any{"id": "duo", "meta": meta}, "share_newer", "")
+	st = groupsJSON{}
+	do("auto", map[string]any{"id": "duo", "on": false}, &st)
+	if st.Links["duo"].Auto {
+		t.Fatal("still on")
+	}
+	refused("auto", map[string]any{"id": "none", "on": true}, "", "")
+
+	vps()
 	do("unpublish", map[string]any{"id": gid}, &st)
 
 	mac()

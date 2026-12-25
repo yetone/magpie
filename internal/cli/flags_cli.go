@@ -24,7 +24,7 @@ var knownFlags = sync.OnceValue(func() map[string]bool {
 	m := map[string]bool{}
 	for _, f := range strings.Fields(`
 		--about --access --access-only --account --accounts --add --addr --agent --agent-settings --all
-		--amount --as --audience --author --balance --by --cache-reads --cap --card
+		--amount --as --audience --author --auto --balance --by --cache-reads --cap --card
 		--careful --claim --clear --codex --confirm --context --cost --csv --ctx
 		--data-after --days --default --default-role --description --effort --efforts --email
 		--environment --error --expiring --expiring-remove --file --find --folder

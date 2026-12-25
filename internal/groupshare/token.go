@@ -209,7 +209,7 @@ func Manage(ctx context.Context, text, gid string, add func(Page) (string, error
 	}
 	m := Mine{Meta: metaOf(p), ID: p.ID, URL: Site() + "/g/" + p.ID, Token: token, At: time.UnixMilli(p.Updated).UTC()}
 	if added || sameHere(gid, p) {
-		m.Version = p.Version
+		m.Version, m.Sum = p.Version, sumHere(gid, p)
 	}
 	err = change(func(r *record) {
 		if f, ok := r.From[gid]; ok && f.ID == p.ID {
@@ -222,7 +222,8 @@ func Manage(ctx context.Context, text, gid string, add func(Page) (string, error
 		}
 		for old, o := range r.Mine {
 			if o.ID == p.ID {
-				delete(r.Mine, old) // a group no longer here (check)
+				m.Auto = m.Auto || old == gid && o.Auto // pasted again
+				delete(r.Mine, old)                     // a group no longer here (check)
 			}
 		}
 		r.Retired = slices.DeleteFunc(r.Retired, func(o Retired) bool { return o.ID == p.ID })
@@ -328,16 +329,16 @@ func sameHere(gid string, p Page) bool {
 }
 
 // sameGroup reports whether a and b are one group's content.
-func sameGroup(a, b provider.SharedGroup) bool {
-	text := func(s provider.SharedGroup) string {
-		raw, _ := json.Marshal(s.Group)
-		var m map[string]any
-		_ = json.Unmarshal(raw, &m)
-		for _, k := range kept {
-			delete(m, k)
-		}
-		out, _ := json.Marshal(m)
-		return string(out)
+func sameGroup(a, b provider.SharedGroup) bool { return content(a) == content(b) }
+
+// content is s without what is each computer's own.
+func content(s provider.SharedGroup) string {
+	raw, _ := json.Marshal(s.Group)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	for _, k := range kept {
+		delete(m, k)
 	}
-	return text(a) == text(b)
+	out, _ := json.Marshal(m)
+	return string(out)
 }

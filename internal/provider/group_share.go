@@ -67,7 +67,12 @@ func sharedGroup(id string) (SharedGroup, error) {
 	if i < 0 {
 		return SharedGroup{}, fmt.Errorf("no group %q", id)
 	}
-	g, err := copied(all[i])
+	return sharedOf(all[i])
+}
+
+// sharedOf is group g as sharedGroup shares it.
+func sharedOf(g Group) (SharedGroup, error) {
+	g, err := copied(g)
 	if err != nil {
 		return SharedGroup{}, err
 	}
@@ -684,7 +689,9 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		g.Keys = slices.Clone(old.Keys)
 		g.Redact = old.Redact
 		g.ClassifyImage = old.ClassifyImage
-		for _, r := range old.Rules {
+		// its folder rules, each where it was: the first rule that holds
+		// is the one followed
+		for i, r := range old.Rules {
 			if !r.ByFolder() {
 				continue
 			}
@@ -695,7 +702,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 				return ""
 			})
 			if r.Use != "" && (r.Intent == "" || g.Classifier != "") {
-				g.Rules = append(g.Rules, r)
+				g.Rules = slices.Insert(g.Rules, min(i, len(g.Rules)), r)
 			}
 		}
 		g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false

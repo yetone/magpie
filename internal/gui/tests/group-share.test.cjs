@@ -130,7 +130,18 @@ function serve(lang, posts, start = {}) {
         case "unpublish": { const { [b.id]: _, ...rest } = links; links = rest; return json(groups()); }
         case "community": return json({ groups: [CARD, BARE], more: false });
         case "like": return json({ likes: b.on ? 3 : 2 });
-        case "updates": posts.asked = (posts.asked || 0) + 1; await start.held; return json({ updates: look.updates });
+        case "updates": {
+          posts.asked = (posts.asked || 0) + 1;
+          await start.held;
+          // one taken by itself as it was asked for: the groups come along
+          if (look.took) { links = { ...links, one: { ...links.one, version: look.took } }; list = list.map((g) => (g.id === "one" ? { ...g, name: "One anew" } : g)); }
+          return json({ updates: look.updates, ...(look.took ? { groups: groups() } : {}) });
+        }
+        case "auto": {
+          if (look.noauto) return json({ error: "the disk is full" }, 500);
+          links = { ...links, [b.id]: { ...links[b.id], auto: b.on } };
+          return json(groups());
+        }
         case "passover": { from = { ...from, two: { ...from.two, seen: b.version } }; return json(groups()); }
         case "preview": case "import": {
           if (act === "preview" && String(b.text).startsWith("mgs_")) return json({ text: "", manage: true, source: { ...CARD, id: "abc" }, plan: plan(b.use), into: "two" });
@@ -657,6 +668,64 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await redraw();
       await up.waitFor();
       assert.equal(posts.asked, 2);
+      // taken by itself as it was asked for: the row is the group it is now
+      posts.look.updates = {};
+      posts.look.took = 2;
+      await later(61);
+      await redraw();
+      await page.locator(".rt-group[data-id=one]", { hasText: "One anew" }).waitFor();
+      await up.waitFor({ state: "detached" });
+      assert.equal(posts.asked, 3);
+      assert.deepEqual(errors, []);
+    });
+
+    // the same person's: newer versions from another computer taken with
+    // nobody asked, once ticked under Advanced of the share's sheet
+    test(`${engine} ${lang} ${width}: a shared group takes newer versions once ticked`, async (t) => {
+      const { page, errors, posts, say, status, scrolled, snap } = await open(t, engine, lang, "", width);
+      const before = await scrolled(), look = posts.look;
+      const sheet = page.locator("#modal .rt-gshare"), tick = sheet.locator(".rt-gshare-auto"), box = tick.locator("input");
+      const adv = sheet.locator("details.advanced summary");
+      const shareIt = async (item) => {
+        await page.locator(".rt-group[data-id=one] .main").click({ button: "right" });
+        await page.locator(".row-menu").getByRole("menuitem", { name: await say(item), exact: true }).click();
+        await sheet.waitFor();
+      };
+      await shareIt("Share…");
+      await adv.click();
+      assert.equal(await tick.count(), 0, "a group not shared yet");
+      await sheet.locator(".rt-gshare-go").click();
+      await sheet.locator(".rt-gshare-stop").waitFor();
+      assert.equal(await tick.isVisible(), false, "it isn't under Advanced");
+      await adv.click();
+      await tick.waitFor();
+      assert.equal(await box.isChecked(), false, "on with nobody asking for it");
+      assert.equal((await tick.innerText()).trim(), await say("Update the group on this computer automatically"));
+      assert.equal(await tick.getAttribute("title"), await say("When another of your computers shares a newer version. If you changed the group here too, yours stays and you look first."));
+      if (lang !== "en") assert.notEqual((await tick.innerText()).trim(), "Update the group on this computer automatically", `said in ${lang}`);
+      await within(sheet, "share sheet", width);
+      await within(tick, "the tick", width);
+      await snap(`auto-${width}`);
+      // not saved: as it was, and why. What goes out is read on the side
+      const asked = () => posts.splice(0).filter(([act]) => act === "auto");
+      look.noauto = true;
+      await tick.click();
+      await status("the disk is full");
+      assert.equal(await box.isChecked(), false, "ticked with nothing saved");
+      look.noauto = false;
+      await tick.click();
+      await page.waitForFunction(() => { const b = document.querySelector(".rt-gshare-auto input"); return b.checked && !b.disabled; });
+      assert.deepEqual(asked(), [["auto", { id: "one", on: true }], ["auto", { id: "one", on: true }]]);
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      await shareIt("Shared…");
+      await adv.click();
+      await tick.waitFor();
+      assert(await box.isChecked(), "forgotten once the sheet closed");
+      await tick.click();
+      await page.waitForFunction(() => { const b = document.querySelector(".rt-gshare-auto input"); return !b.checked && !b.disabled; });
+      assert.deepEqual(asked(), [["auto", { id: "one", on: false }]]);
+      assert.equal(await scrolled(), before, "a click moved the page");
       assert.deepEqual(errors, []);
     });
 

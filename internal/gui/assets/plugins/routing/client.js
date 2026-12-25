@@ -10950,6 +10950,24 @@ function routingPage(part) {
     asText.type = "button";
     asText.title = t("{name} as text to paste into another magpie: its models, routing and rules, no key", { name: g.name });
     asText.onclick = (e) => { e.stopPropagation(); copyAsText(g, null); };
+    if (mine) {
+      // off, a newer version from another computer is reviewed first
+      const [atk, acb] = window.tick(t("Update the group on this computer automatically"), !!mine.auto);
+      atk.classList.add("rt-gshare-auto");
+      atk.title = t("When another of your computers shares a newer version. If you changed the group here too, yours stays and you look first.");
+      acb.onchange = async () => {
+        const on = acb.checked;
+        acb.disabled = true;
+        try {
+          groups = groupsFrom(await api("groups/auto", { id: g.id, on }));
+          renderGroups();
+          galAgain();
+          if (on) look(); // one that waited may be taken by now
+        } catch (err) { acb.checked = !on; status(err.message, "err"); }
+        acb.disabled = false;
+      };
+      inner.append(atk);
+    }
     inner.append(el("div", "hint expl", t("What goes to usemagpie.ai: no key or account, and a provider you added yourself is named custom.")), out);
     const copies = el("div", "rt-gshare-copies");
     copies.append(asText);
@@ -13358,9 +13376,11 @@ function routingPage(part) {
   async function askUpdates() {
     if (document.body.classList.contains("panel") || Date.now() - gUpdatesAt < 3660e3 || !Object.keys({ ...groups?.from, ...groups?.links }).length) return;
     gUpdatesAt = Date.now();
-    let got;
-    try { got = (await api("groups/updates", {})).updates || {}; } catch { return; }
-    if (JSON.stringify(got) === JSON.stringify(gUpdates)) return;
+    let st;
+    try { st = await api("groups/updates", {}); } catch { return; }
+    const got = st.updates || {};
+    if (!st.groups && JSON.stringify(got) === JSON.stringify(gUpdates)) return;
+    if (st.groups) groups = groupsFrom(st.groups); // one took its newer version just now (groupshare.TakeNewer)
     gUpdates = got;
     drawGroupsFree();
   }
@@ -15143,6 +15163,9 @@ function routingPage(part) {
     // from the draft, as a Manual group's pick is on its card
     const firstNow = () => (g && !g.auto && groups?.groups.find((x) => x.id === g.id)?.first) || "";
     const pinnedSince = () => gEdit?.pinnedOver !== undefined && gEdit.pinnedOver === d.members[0];
+    // the version of its share the draft was made of: one taken while the
+    // editor is open isn't in it (groupshare.Behind)
+    if (gEdit && gEdit.sharedAt === undefined) gEdit.sharedAt = (g && groups?.links?.[g.id]?.version) || 0;
     const jumpTo = g && !g.auto ? (r) => jumpInGroup(g.id, planAccount(r), (r.kind !== "provider" && r.who ? whoOnly(r) : "") || r.name || r.provider) : null;
     const gPlan = groupPlanBox(() => ({ id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => held(x, d)), fast: d.fast.filter((x) => held(x, d)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => held(x, d))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo, (res) => { planned = res; sayHint(); });
     planSoon = gPlan.soon;
@@ -16558,7 +16581,7 @@ function routingPage(part) {
       if (own && !d.levels.length) return status(t("Pick a level to offer, or leave them to its models"), "warn");
       saveBtn.classList.add("busy");
       // refused, Add can be pressed again (busy, it takes no clicks)
-      groupAction("save", { id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), note: (d.note || "").trim(), listedAs: listedOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", review: (d.members.length > 1 || d.match.length) && held(d.review, d) ? d.review : "", affinity: d.affinity, noReroute: d.affinity === "strict" && !!d.noReroute, sink: d.sink === "sink" && sinkable(d.routing), noSink: d.sink === "", waitFull: !!d.waitFull, firstToken: d.firstToken || 0, patience: d.patience || 0, rules: cleanRules, effort: d.effort, classifier: d.rules.some((r) => r.intent) || d.effort === "auto" ? d.classifier : "", classifierMore: d.rules.some((r) => r.intent) || d.effort === "auto" ? d.classifierMore || [] : [], intentSure: d.intentSure ?? null, classifyPrompt: (d.classifyPrompt || "").trim(), classifyImage: !!d.classifyImage, context: d.context || 0, compact: d.compact || 0, output: d.output || 0, levels: own ? d.levels : [], family: g?.family || "", fast: d.fast.filter((x) => held(x, d)), ultra: d.ultra.filter((x) => d.fast.includes(x) && held(x, d)), speed: d.speed, standard: d.standard.filter((x) => held(x, d) && !d.fast.includes(x)), off: d.off.filter((x) => held(x, d)), weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => held(x, d))), caps: Object.fromEntries(Object.entries(d.caps).filter(([x, n]) => held(x, d) && n > 0)), effortMaps: Object.fromEntries(Object.entries(d.effortMaps).filter(([x, m]) => held(x, d) && Object.keys(m).length)), groupEfforts: Object.fromEntries(Object.entries(d.groupEfforts).filter(([x, l]) => d.members.includes(x) && l)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), keys: d.keys, redact: d.redact || (g || gEdit.masked ? "follow" : ""), unlists: !!d.unlists, template: d.template || "" }, t(g ? "{name} saved" : "{name} added", { name: d.name.trim() || idOf() }))
+      groupAction("save", { id: idOf(), from: g?.id, pinnedSince: pinnedSince(), sharedAt: gEdit?.sharedAt, name: d.name.trim() || idOf(), note: (d.note || "").trim(), listedAs: listedOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", review: (d.members.length > 1 || d.match.length) && held(d.review, d) ? d.review : "", affinity: d.affinity, noReroute: d.affinity === "strict" && !!d.noReroute, sink: d.sink === "sink" && sinkable(d.routing), noSink: d.sink === "", waitFull: !!d.waitFull, firstToken: d.firstToken || 0, patience: d.patience || 0, rules: cleanRules, effort: d.effort, classifier: d.rules.some((r) => r.intent) || d.effort === "auto" ? d.classifier : "", classifierMore: d.rules.some((r) => r.intent) || d.effort === "auto" ? d.classifierMore || [] : [], intentSure: d.intentSure ?? null, classifyPrompt: (d.classifyPrompt || "").trim(), classifyImage: !!d.classifyImage, context: d.context || 0, compact: d.compact || 0, output: d.output || 0, levels: own ? d.levels : [], family: g?.family || "", fast: d.fast.filter((x) => held(x, d)), ultra: d.ultra.filter((x) => d.fast.includes(x) && held(x, d)), speed: d.speed, standard: d.standard.filter((x) => held(x, d) && !d.fast.includes(x)), off: d.off.filter((x) => held(x, d)), weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => held(x, d))), caps: Object.fromEntries(Object.entries(d.caps).filter(([x, n]) => held(x, d) && n > 0)), effortMaps: Object.fromEntries(Object.entries(d.effortMaps).filter(([x, m]) => held(x, d) && Object.keys(m).length)), groupEfforts: Object.fromEntries(Object.entries(d.groupEfforts).filter(([x, l]) => d.members.includes(x) && l)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), keys: d.keys, redact: d.redact || (g || gEdit.masked ? "follow" : ""), unlists: !!d.unlists, template: d.template || "" }, t(g ? "{name} saved" : "{name} added", { name: d.name.trim() || idOf() }))
         .then(() => saveBtn.classList.remove("busy"));
     };
     // what goes wrong is said where it is seen, never a click that does nothing

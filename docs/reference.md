@@ -2538,6 +2538,7 @@ magpie group token opus-anywhere --out share.token   # a file only you can read;
 magpie group import - --to opus-anywhere < share.token  # there: manage it with a group of yours
 magpie group import - --add < share.token               # or with one added from the share
 magpie group share opus-anywhere                     # then share a new version, or --stop it
+magpie group share opus-anywhere --auto on           # take the other computers' versions by itself
 ```
 
 In the app: the share sheet's Advanced → Copy management token, pasted into

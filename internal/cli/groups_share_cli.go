@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/groupshare"
@@ -14,13 +15,14 @@ import (
 )
 
 // groupShareCmd: `magpie group share <id> [--title …] [--about …] [--by …]
-// [--unlisted] [--replace] | --stop | --text`, the Routing page's Share…
-// sheet. --replace puts it over a version another computer shared.
+// [--unlisted] [--replace] | --auto on|off | --stop | --text`, the Routing
+// page's Share… sheet. --replace puts it over a version another computer
+// shared; --auto on takes such a version by itself (groupshare.TakeNewer).
 func groupShareCmd(rest []string) error {
-	usage := "magpie group share <id> [--title <title>] [--about <text>] [--by <name>] [--unlisted] [--replace] | --stop | --text\n       magpie group share <link> --stop   (a link a removed group was shared at)"
+	usage := "magpie group share <id> [--title <title>] [--about <text>] [--by <name>] [--unlisted] [--replace] | --auto on|off | --stop | --text\n       magpie group share <link> --stop   (a link a removed group was shared at)"
 	var id string
 	meta := groupshare.Meta{Public: true}
-	stop, text, replace := false, false, false
+	stop, text, replace, auto := false, false, false, ""
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		val := func() (string, error) {
@@ -46,6 +48,10 @@ func groupShareCmd(rest []string) error {
 			text = true
 		case "--replace":
 			replace = true
+		case "--auto":
+			if auto, err = val(); err == nil && auto != "on" && auto != "off" {
+				err = fmt.Errorf("--auto takes on or off, not %q\n%s", auto, usage)
+			}
 		case "-h", "--help":
 			fmt.Println(usage)
 			return nil
@@ -75,6 +81,20 @@ func groupShareCmd(rest []string) error {
 		return err
 	}
 	switch {
+	case auto != "":
+		if err := groupshare.SetAuto(context.Background(), g.ID, auto == "on"); err != nil {
+			return err
+		}
+		if auto == "off" {
+			fmt.Println(green.Render("✓"), "a newer version of", bold.Render(g.Name), "is taken when you review it")
+			return nil
+		}
+		fmt.Println(green.Render("✓"), bold.Render(g.Name), "takes newer versions from your other computers automatically", muted.Render("· changed here meanwhile, it waits for your review"))
+		took, err := groupshare.TakeNewer(context.Background())
+		if slices.Contains(took, g.ID) {
+			fmt.Println("  took version", groupshare.Shared()[g.ID].Version)
+		}
+		return err
 	case text:
 		// the group as text, to paste into another magpie: nothing goes
 		// to usemagpie.ai

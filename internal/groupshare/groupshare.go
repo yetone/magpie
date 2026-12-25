@@ -81,6 +81,12 @@ type Mine struct {
 	// was given the token and can't say (Manage)
 	Version int       `json:"version"`
 	At      time.Time `json:"at"`
+	// Auto: a newer version another computer shares is taken unasked
+	// (TakeNewer)
+	Auto bool `json:"auto,omitempty"`
+	// Sum is the content (sumOf) the group here had as Version, by which
+	// one changed here since is told: "" when it can't be
+	Sum string `json:"sum,omitempty"`
 }
 
 // From is the shared group a group here was imported from.
@@ -314,7 +320,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 	if err != nil {
 		return Mine{}, err
 	}
-	m := Mine{Meta: meta, ID: got.ID, URL: got.URL, Token: got.Token, Version: got.Version, At: time.Now().UTC()}
+	m := Mine{Meta: meta, ID: got.ID, URL: got.URL, Token: got.Token, Version: got.Version, At: time.Now().UTC(), Auto: old.Auto, Sum: sumOf(s)}
 	if had {
 		m.ID, m.URL, m.Token = old.ID, old.URL, old.Token
 	}
@@ -542,9 +548,10 @@ func Imported(gid string, page Page) error {
 	updates.Lock()
 	updates.at = time.Time{}
 	updates.Unlock()
+	sum := sumHere(gid, page)
 	return change(func(r *record) {
 		if m, ok := r.Mine[gid]; ok && m.ID == page.ID {
-			m.Meta, m.Version, m.At = metaOf(page), page.Version, time.Now().UTC()
+			m.Meta, m.Version, m.At, m.Sum = metaOf(page), page.Version, time.Now().UTC(), sum
 			r.Mine[gid] = m
 			return
 		}

@@ -892,7 +892,10 @@ func groupRoutes(mux *http.ServeMux) {
 			// save: the group was pinned (Group.First) after the order it
 			// is saved with was made, in its open editor
 			PinnedSince bool `json:"pinnedSince"`
-			On          bool `json:"on"` // found: magpie finds groups on its own; ofone: of one provider too; pin: held at the top
+			// save: the version of its share the group was at as its
+			// editor opened (groupshare.Behind)
+			SharedAt int  `json:"sharedAt"`
+			On       bool `json:"on"` // found: magpie finds groups on its own; ofone: of one provider too; pin: held at the top
 			// skip: the providers kept out of found groups
 			// (provider.SetAutoGroupSkip)
 			Skip []string `json:"skip"`
@@ -1022,6 +1025,9 @@ func groupRoutes(mux *http.ServeMux) {
 		default:
 			http.NotFound(rw, r)
 			return
+		}
+		if err == nil && r.PathValue("action") == "save" {
+			err = groupshare.Behind(strings.ToLower(strings.TrimSpace(body.Group.ID)), body.SharedAt)
 		}
 		if err != nil {
 			fail(rw, err)

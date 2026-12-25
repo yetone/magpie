@@ -14,9 +14,14 @@ import (
 // built-in, a preset or a subscription goes by its built-in id.
 func PublicGroup(id string) (SharedGroup, error) {
 	s, err := sharedGroup(id)
-	if err == nil {
-		s.Group.mapRefs(publicMember)
-	}
+	s.Group.mapRefs(publicMember)
+	return s, err
+}
+
+// publicOf is group g as PublicGroup shares it.
+func publicOf(g Group) (SharedGroup, error) {
+	s, err := sharedOf(g)
+	s.Group.mapRefs(publicMember)
 	return s, err
 }
 
