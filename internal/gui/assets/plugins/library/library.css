@@ -1621,7 +1621,7 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .art-foot[hidden] { display: none; }
 .art-guidebtn { font-size: 12px; color: var(--muted); }
 .art-empty.art-guide { padding: 14px 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); width: 100%; }
-.art-dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--bg); color: var(--fg); box-shadow: var(--shadow); width: min(380px, calc(100vw - 24px)); max-width: 100%; }
+.art-dialog { margin: auto; border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--bg); color: var(--fg); box-shadow: var(--shadow); width: min(380px, calc(100vw - 24px)); max-width: 100%; }
 .art-dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .art-dbox { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .art-dbox h3 { margin: 0; font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); }

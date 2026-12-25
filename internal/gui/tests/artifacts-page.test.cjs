@@ -154,6 +154,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 
+  // the page's reset takes every margin away, and with it the browser's own
+  // centring of a modal dialog
+  test(`${engine}: Artifacts' dialogs open in the middle of the window`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const [web, width] of [[false, 980], [true, 420]]) {
+      const { context, page, errors } = await openPage(browser, { lang: "en", web, width, items: artifacts });
+      const middle = async (what, open) => {
+        await open();
+        const dlg = page.locator("dialog.art-dialog[open]");
+        await dlg.waitFor();
+        const off = await dlg.evaluate((d) => {
+          const r = d.getBoundingClientRect();
+          return [r.left + r.right - innerWidth, r.top + r.bottom - innerHeight].map((n) => Math.round(Math.abs(n) / 2));
+        });
+        assert.ok(off[0] <= 1 && off[1] <= 1, `${what} at ${width}px is ${off} px off the middle`);
+        await page.keyboard.press("Escape");
+        await dlg.waitFor({ state: "detached" });
+      };
+      const pick = (name) => async () => {
+        await page.locator("#view-artifacts .art-more").first().click();
+        await page.locator(".row-menu .rm-item", { hasText: name }).click();
+      };
+      await middle("Rename", pick("Rename artifact"));
+      await middle("Storage & data", pick("Storage & data"));
+      await middle("Import", () => page.locator("#view-artifacts button", { hasText: "Import shared URL" }).click());
+      assert.deepEqual(errors, [], `${width}px`);
+      await context.close();
+    }
+  });
+
   for (const lang of Object.keys(words)) {
     const w = words[lang];
     test(`${engine} ${lang}: Artifacts lists, opens, copies, opens a version and deletes`, async (t) => {
