@@ -798,9 +798,10 @@ node --test internal/gui/tests/agent-unreachable.test.cjs
 
 `agent-notice-button.test.cjs` checks that what is off with an agent names the
 button that puts it right as the button beside it does (#2867): every notice
-in `NOTICES` that quotes a button, with the drift it comes with, in the window
-at 980px and the tray panel at 440px, in every language on Chromium and
-WebKit. A new notice that quotes something fails it until it is listed.
+in `NOTICES` that quotes a button, with the drift it comes with, and the short
+line of an agent used past magpie, in the window at 980px and the tray panel at
+440px, in every language on Chromium and WebKit. A new notice that quotes
+something fails it until it is listed.
 
 ```sh
 node --test internal/gui/tests/agent-notice-button.test.cjs

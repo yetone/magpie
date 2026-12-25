@@ -14,12 +14,13 @@ import (
 	"testing"
 )
 
-// TestChecksAreTemplates: whatever an agent's Check says is a newNotice
-// template the page has in every language, so a new agent can't bring an
-// English line to a page that isn't in English (#2867). It follows each
-// Check's returns through the helpers, closures, variables and errors they
-// come from. An error of another package, a parse error at its line, is
-// shown as it is.
+// TestChecksAreTemplates: whatever is said to be off with an agent, by its
+// Check or Outside or as a Drift's Detail, is a newNotice template the page
+// has in every language, so neither a new agent nor a new kind of drift can
+// bring an English line to a page that isn't in English (#2867). It follows
+// what they return and are set to through the helpers, closures, variables
+// and errors it comes from. An error of another package, a parse error at
+// its line, is shown as it is.
 func TestChecksAreTemplates(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
 	w := &checkWalk{t: t, fset: token.NewFileSet(), funcs: map[string][]*ast.FuncDecl{},
@@ -39,20 +40,31 @@ func TestChecksAreTemplates(t *testing.T) {
 	// which type's method or field a selector is; other packages are left
 	// empty, and the type errors that makes don't matter here
 	conf := types.Config{Importer: noImports{}, Error: func(error) {}}
-	conf.Check("agent", w.fset, w.files, &types.Info{Selections: w.picks, Uses: w.uses})
-	checks := 0
+	pkg, _ := conf.Check("agent", w.fset, w.files, &types.Info{Selections: w.picks, Uses: w.uses})
+	detail, _, _ := types.LookupFieldOrMethod(pkg.Scope().Lookup("Drift").Type(), true, pkg, "Detail")
+	checks, details := 0, 0
 	for _, f := range w.files {
 		ast.Inspect(f, func(n ast.Node) bool {
-			var fn ast.Expr
+			var fn, text ast.Expr
 			switch n := n.(type) {
 			case *ast.KeyValueExpr:
-				if k, ok := n.Key.(*ast.Ident); ok && k.Name == "Check" {
-					fn = n.Value
+				if k, ok := n.Key.(*ast.Ident); ok {
+					switch {
+					case sayer(k.Name):
+						fn = n.Value
+					case w.uses[k] == detail:
+						text = n.Value
+					}
 				}
 			case *ast.AssignStmt:
 				for i, l := range n.Lhs {
-					if s, ok := l.(*ast.SelectorExpr); ok && s.Sel.Name == "Check" && i < len(n.Rhs) {
+					s, ok := l.(*ast.SelectorExpr)
+					switch {
+					case !ok || i >= len(n.Rhs):
+					case sayer(s.Sel.Name):
 						fn = n.Rhs[i]
+					case w.picks[s] != nil && w.picks[s].Obj() == detail:
+						text = n.Rhs[i]
 					}
 				}
 			}
@@ -60,25 +72,32 @@ func TestChecksAreTemplates(t *testing.T) {
 				checks++
 				w.callee(fn, 0)
 			}
+			if text != nil {
+				details++
+				w.value(text, 0)
+			}
 			return true
 		})
 	}
-	if checks < 60 || len(w.said) < 60 {
-		t.Fatalf("walked only %d Checks and %d templates", checks, len(w.said))
+	if checks < 60 || details < 12 || len(w.said) < 80 {
+		t.Fatalf("walked only %d Checks and Outsides, %d details and %d templates", checks, details, len(w.said))
 	}
-	t.Logf("%d Checks, %d templates", checks, len(w.said))
+	t.Logf("%d Checks and Outsides, %d details, %d templates", checks, details, len(w.said))
 	tables, listed := i18nTables(t)
 	for en, pos := range w.said {
 		if !slices.Contains(listed, en) {
-			t.Errorf("%s: a Check says this, and NOTICES in i18n.js doesn't list it: %s", w.fset.Position(pos), en)
+			t.Errorf("%s: said of an agent that is off, and NOTICES in i18n.js doesn't list it: %s", w.fset.Position(pos), en)
 		}
 		for lang, table := range tables {
 			if table[en] == "" {
-				t.Errorf("%s: a Check says this, and it has no %s: %s", w.fset.Position(pos), lang, en)
+				t.Errorf("%s: said of an agent that is off, and it has no %s: %s", w.fset.Position(pos), lang, en)
 			}
 		}
 	}
 }
+
+// sayer: an Agent's function whose string is what is off with it.
+func sayer(name string) bool { return name == "Check" || name == "Outside" }
 
 // checkWalk follows a returned string back to the templates it is made of.
 type checkWalk struct {
@@ -92,7 +111,7 @@ type checkWalk struct {
 	notices map[string]string    // a template by its variable
 	names   map[string]bool      // the agents' names
 	seen    map[string]bool      // what is followed already
-	said    map[string]token.Pos // the templates a Check says, and where
+	said    map[string]token.Pos // the templates said, and where
 }
 
 // noImports gives the type checker an empty package for each import.
@@ -156,7 +175,7 @@ func litString(e ast.Expr) string {
 }
 
 func (w *checkWalk) fail(n ast.Node, what string) {
-	w.t.Errorf("%s: %s: a Check's sentence is a newNotice template (notice.go), with a translation in i18n.js",
+	w.t.Errorf("%s: %s: what is off with an agent is said by a newNotice template (notice.go), with a translation in i18n.js",
 		w.fset.Position(n.Pos()), what)
 }
 
@@ -182,8 +201,8 @@ func (w *checkWalk) callee(e ast.Expr, i int) {
 			w.returns(d.Type, d.Body, i)
 		}
 	case *ast.SelectorExpr:
-		if e.Sel.Name == "Check" {
-			return // the one this Check wraps, walked where it is set
+		if sayer(e.Sel.Name) {
+			return // the agent's own, walked where it is set
 		}
 		m := w.picks[e]
 		for _, d := range w.funcs[e.Sel.Name] {

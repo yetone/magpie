@@ -1286,7 +1286,7 @@ function explainDrift(a) {
 const DRIFT_WHY = {
   unwired: "{agent} no longer goes through magpie — its config was changed",
   replaced: "{agent} was switched off {model} outside magpie",
-  bypassed: "{agent} was used without going through magpie — restart it after applying",
+  bypassed: "{agent} was used without going through magpie — Reconnect, then restart it",
   unreachable: "{agent} is set up, but nothing answers at the address it reaches magpie by",
   proxied: "{agent} reaches magpie through a proxy that doesn't pass its requests on",
   outside: "{agent} is set up, but a setting outside its config takes it past magpie",

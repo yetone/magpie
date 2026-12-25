@@ -85,7 +85,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const dialog = page.locator("#modal:not([hidden])");
           await dialog.waitFor();
           assert.equal(await dialog.locator(".ehead b").textContent(), w.why);
-          assert.match(await dialog.locator(".drift-why").textContent(), /127\.0\.0\.1 to/);
+          // what to do, in the page's language, naming the button below it
+          const said = await dialog.locator(".drift-why").textContent();
+          assert.match(said, /127\.0\.0\.1/);
+          assert.equal(said === detail, lang === "en", said);
+          assert(said.includes(w.off), said);
           const width = mode ? 440 : 560;
           for (const b of [await dialog.locator(".editor").boundingBox(), await dialog.locator(".drift-off").boundingBox()]) {
             assert(b.x >= 0 && b.x + b.width <= width, `runs off: ${JSON.stringify(b)}`);

@@ -6,7 +6,8 @@
 // connect is Pencil's, whose notice is the same kind (in its Details,
 // past a short line). Every
 // template in NOTICES, its slots filled, a notice of several joined, and
-// one from a plugin (no template: as given), in every language, in Chromium
+// one from a plugin (no template: as given), in every language, a {time}
+// in one on the page's own clock, 12-hour ones included, in Chromium
 // and WebKit, at a wide and a narrow window. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -91,6 +92,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // does a notice joined to it, rather than half in each language
             const own = "Restart Foo to see this.";
             if (tNotice(own) !== own || tNotice(zc + " " + own) !== zc + " " + own) out.push({ own, got: tNotice(zc + " " + own) });
+            // a {time} is Go's "15:04"; the page says it as its own times,
+            // on the system's clock
+            for (const hourCycle of ["h23", "h12"]) {
+              window.bootPrefs.hourCycle = hourCycle;
+              const time = new Intl.DateTimeFormat(intlLang(), { hour: "2-digit", minute: "2-digit", hour12: hourCycle === "h12" }).format(new Date(2000, 0, 1, 15, 4));
+              for (const en of NOTICES.filter((n) => n.includes("{time}"))) {
+                const vars = { agent: "Codex", host: "127.0.0.1:3425/v1", status: "502 Bad Gateway" };
+                const given = en.replace(/\{(\w+)\}/g, (_, k) => k === "time" ? "15:04" : vars[k]), got = tNotice(given);
+                if (got !== t(en, { ...vars, time }) || (hourCycle === "h12" && got.includes("15:04"))) out.push({ given, got, time });
+              }
+            }
             return out;
           }, NOTICE).catch((e) => [String(e)]);
           assert.deepEqual(bad, [], lang);

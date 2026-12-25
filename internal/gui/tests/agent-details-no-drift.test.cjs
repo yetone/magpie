@@ -18,7 +18,7 @@ const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets")
 const languages = (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",");
 const ID = "nowledge-mem", MODEL = "relay/m1";
 const row = `.row.agent[data-id="${ID}"]`;
-const replaced = { kind: "replaced", field: "model", now: "qwen3", want: MODEL, detail: "Nowledge Mem's config was changed outside magpie: model is qwen3, not relay/m1 as magpie set it" };
+const replaced = { kind: "replaced", field: "model", now: "qwen3", want: MODEL, detail: "Nowledge Mem's config was changed outside magpie: model is qwen3, not relay/m1 as magpie set it." };
 
 async function openPage(t, engine, lang, width) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

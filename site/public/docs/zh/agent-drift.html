@@ -191,10 +191,10 @@
     <h2 id="replaced"><a class="anchor" href="#replaced">“已在 magpie 之外换掉 {model}”</a></h2>
     <p>magpie 设的是某个 magpie 模型，现在配置里换成了 Agent 自己的模型，也就是不经过 magpie 的那种。提示里会说这个字段现在是什么、magpie 当初设的是什么。这时有两个选择：</p>
     <ul><li><b><span class="ui">重新应用</span>：</b>把 magpie 设的模型放回去，和它一起设过的其他字段（比如推理强度）也一并放回。</li><li><b><span class="ui">保留当前设置</span>：</b>这是你有意的改动。magpie 忘掉它之前设的内容，保留你现在的配置，不再提示。这一项只在这种情况下出现在行菜单里。</li></ul>
-    <h2 id="bypassed"><a class="anchor" href="#bypassed">“最近绕过了 magpie，重新应用后请重启”</a></h2>
+    <h2 id="bypassed"><a class="anchor" href="#bypassed">“最近绕过了 magpie，重新接入后请重启”</a></h2>
     <p>配置是对的，但 Agent 在 magpie 设好之后被用过，而它的请求一个都没到 magpie。最常见的原因是这个 Agent 在 magpie 改配置之前就开着，还在用旧配置运行；也可能是配置文件之外的东西（比如环境变量）覆盖了它。提示里写得更具体：</p>
     <ul><li>最后一次请求发到了别的主机，而不是 magpie：它在 magpie 设置之前就启动了，还在用旧配置。</li><li>某个时间连不上 magpie：那时 magpie 没在运行，所以它拿不到 magpie 的模型。</li><li>在某个时间被用过，但没有请求到达 magpie。</li></ul>
-    <p>修法都是退出并重新打开这个 Agent。需要的话先点 <span class="ui">重新应用</span>，它会更新记录，之前的使用就不再算数。</p>
+    <p>修法都是退出并重新打开这个 Agent。请先点 <span class="ui">重新接入</span>，它会更新记录，之前的使用就不再算数。</p>
     <h2 id="unreachable"><a class="anchor" href="#unreachable">“已设好，但它连 magpie 用的地址没有回应”</a></h2>
     <p>配置没问题，但 Agent 连 magpie 用的不是本机回环地址（127.0.0.1），而那个地址没有回应，同时 magpie 自己在本机是正常的。这通常是 WSL 里的 Agent，或者你自己做的端口转发。magpie 会在后台从本机去试这个地址。</p>
     <p>WSL 里的 Agent 连的是 magpie 为 WSL 监听的地址却没有回应时，是 Windows 防火墙挡住了 WSL。Windows 弹窗时允许 magpie，或在管理员 PowerShell 里运行（<code>-Program</code> 是 magpie.exe 的实际路径，提示里会给出完整命令）：</p>

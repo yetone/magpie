@@ -8988,7 +8988,7 @@ magpie set a magpie model, and the config now has the agent's own model there, o
 - **Apply again:.** magpie's model goes back, and so do the other fields magpie set with it, such as an effort.
 - **Keep current settings:.** the change was yours on purpose. magpie forgets what it set, keeps your config as it is and stops flagging it. The row menu has this item only in this case.
 
-## “Was used without going through magpie — restart it after applying”
+## “Was used without going through magpie — Reconnect, then restart it”
 
 The config is right, yet the agent was used after magpie set it up and none of its requests reached magpie. Most often the agent was already open before magpie changed its config and still runs on the old one; something outside the file, such as an environment variable, can also override it. The detail says which:
 
@@ -8996,7 +8996,7 @@ The config is right, yet the agent was used after magpie set it up and none of i
 - It couldn't reach magpie at a given time: magpie wasn't running then, so it has none of magpie's models.
 - It was used at a given time, but none of its requests reached magpie.
 
-The fix each time is to quit and reopen the agent. Press Apply again first if you like: it renews the record, so a use before then no longer counts.
+The fix each time is to quit and reopen the agent. Press Reconnect first: it renews the record, so a use before then no longer counts.
 
 ## “Is set up, but nothing answers at the address it reaches magpie by”
 

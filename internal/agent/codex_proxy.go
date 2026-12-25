@@ -272,18 +272,15 @@ func codexThroughProxy(cfg, base string) (ok, known bool, proxy, from string) {
 // codexProxiedDetail says what keeps Codex off magpie through proxy, and
 // how to get it there.
 func codexProxiedDetail(base, proxy, from string) string {
-	host := strings.TrimPrefix(base, "http://")
-	d := "Codex sends its requests for magpie (" + host + ") through the proxy at " + netproxy.Redact(proxy) + ", set in " + from + ", and that proxy doesn't pass them on to magpie: every turn fails, with 502 Bad Gateway, whichever model it is on. " +
-		"Have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), "
+	host, proxy := strings.TrimPrefix(base, "http://"), netproxy.Redact(proxy)
+	until := noticeUntilThen.say("agent", "Codex")
 	switch {
 	case strings.Contains(strings.ToUpper(from), "_PROXY"):
-		d += "or add 127.0.0.1 to NO_PROXY where " + from + " is set (your shell profile, such as ~/.zshrc, if it's there), "
+		return strings.Join([]string{noticeCodexProxyVar.say("host", host, "proxy", proxy, "var", from), noticeCodexDirectVar.say("var", from), until}, " ")
 	case codexProxyOS == "windows":
-		d += "or add 127.0.0.1 to \"Don't use the proxy server for addresses beginning with\" in Windows' proxy settings (127.* there is not enough for Codex), "
-	default:
-		d += "or add export NO_PROXY=127.0.0.1 to your shell profile (~/.zshrc): Codex in a terminal and the ChatGPT app's Codex both read it, "
+		return strings.Join([]string{noticeCodexProxyWindows.say("host", host, "proxy", proxy), noticeCodexDirectWindows.String(), until}, " ")
 	}
-	return d + "then quit and reopen Codex. Until then, Disconnect from magpie puts Codex's config back as it was."
+	return strings.Join([]string{noticeCodexProxySystem.say("host", host, "proxy", proxy), noticeCodexDirectShell.String(), until}, " ")
 }
 
 // unseenProxyDetail says what answered the agent's request for to in
@@ -291,12 +288,28 @@ func codexProxiedDetail(base, proxy, from string) string {
 // it is: one set in the terminal the agent runs in, which magpie doesn't
 // see, or one the system's own probe found passing requests on.
 func unseenProxyDetail(name, to, status string, at time.Time, windows bool) string {
-	d := name + "'s request to magpie (" + strings.TrimPrefix(to, "http://") + ") at " + at.Format("15:04") + " was answered with " + status + " by something other than magpie: magpie never got it, so restarting " + name + " won't help. " +
-		"Most likely a proxy " + name + " sends it through answered: HTTP_PROXY, HTTPS_PROXY or ALL_PROXY where it runs, "
+	said := []string{noticeAnsweredElse.say("agent", name, "host", strings.TrimPrefix(to, "http://"), "time", at.Format("15:04"), "status", status)}
 	if windows {
-		d += "or Windows' proxy settings. Add 127.0.0.1 to NO_PROXY where that proxy is set, or to \"Don't use the proxy server for addresses beginning with\" in Windows' proxy settings (127.* there is not enough for " + name + "), "
+		said = append(said, noticeLikelyProxyWindows.say("agent", name), noticeNoProxyWindows.say("agent", name))
 	} else {
-		d += "or the system's proxy settings. Add 127.0.0.1 to NO_PROXY where that proxy is set (export NO_PROXY=127.0.0.1 in your shell profile, such as ~/.zshrc), "
+		said = append(said, noticeLikelyProxySystem.say("agent", name), noticeNoProxyShell.say("agent", name))
 	}
-	return d + "or have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), then quit and reopen " + name + ". Until then, Disconnect from magpie puts " + name + "'s config back as it was."
+	return strings.Join(append(said, noticeUntilThen.say("agent", name)), " ")
 }
+
+// what codexProxiedDetail and unseenProxyDetail say, each sentence a
+// notice, joined by spaces
+var (
+	noticeAnsweredElse       = newNotice("{agent}'s request to magpie ({host}) at {time} was answered with {status} by something other than magpie: magpie never got it, so restarting {agent} won't help.")
+	noticeLikelyProxyWindows = newNotice("Most likely a proxy {agent} sends it through answered: HTTP_PROXY, HTTPS_PROXY or ALL_PROXY where it runs, or Windows' proxy settings.")
+	noticeLikelyProxySystem  = newNotice("Most likely a proxy {agent} sends it through answered: HTTP_PROXY, HTTPS_PROXY or ALL_PROXY where it runs, or the system's proxy settings.")
+	noticeNoProxyWindows     = newNotice("Add 127.0.0.1 to NO_PROXY where that proxy is set, or to \"Don't use the proxy server for addresses beginning with\" in Windows' proxy settings (127.* there is not enough for {agent}), or have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), then quit and reopen {agent}.")
+	noticeNoProxyShell       = newNotice("Add 127.0.0.1 to NO_PROXY where that proxy is set (export NO_PROXY=127.0.0.1 in your shell profile, such as ~/.zshrc), or have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), then quit and reopen {agent}.")
+	noticeUntilThen          = newNotice("Until then, Disconnect from magpie puts {agent}'s config back as it was.")
+	noticeCodexProxyVar      = newNotice("Codex sends its requests for magpie ({host}) through the proxy at {proxy}, set in {var}, and that proxy doesn't pass them on to magpie: every turn fails, with 502 Bad Gateway, whichever model it is on.")
+	noticeCodexProxyWindows  = newNotice("Codex sends its requests for magpie ({host}) through the proxy at {proxy}, set in Windows' proxy settings, and that proxy doesn't pass them on to magpie: every turn fails, with 502 Bad Gateway, whichever model it is on.")
+	noticeCodexProxySystem   = newNotice("Codex sends its requests for magpie ({host}) through the proxy at {proxy}, set in the system's proxy settings, and that proxy doesn't pass them on to magpie: every turn fails, with 502 Bad Gateway, whichever model it is on.")
+	noticeCodexDirectVar     = newNotice("Have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), or add 127.0.0.1 to NO_PROXY where {var} is set (your shell profile, such as ~/.zshrc, if it's there), then quit and reopen Codex.")
+	noticeCodexDirectWindows = newNotice("Have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), or add 127.0.0.1 to \"Don't use the proxy server for addresses beginning with\" in Windows' proxy settings (127.* there is not enough for Codex), then quit and reopen Codex.")
+	noticeCodexDirectShell   = newNotice("Have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), or add export NO_PROXY=127.0.0.1 to your shell profile (~/.zshrc): Codex in a terminal and the ChatGPT app's Codex both read it, then quit and reopen Codex.")
+)

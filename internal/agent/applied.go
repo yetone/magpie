@@ -312,8 +312,13 @@ func (a *Agent) driftRead(memo *valueMemo) *Drift {
 		if !ok || picked || now == want || !valueIn(a, f, want, vals, opts) || valueIn(a, f, now, vals, opts) || sameGroup(want, now) {
 			continue
 		}
-		return &Drift{Kind: "replaced", Field: f.Key, Now: vals[f.Key], Want: want,
-			Detail: a.Name + "'s config was changed outside magpie: " + f.Label + " is " + orDefault(vals[f.Key]) + ", not " + want + " as magpie set it"}
+		d := &Drift{Kind: "replaced", Field: f.Key, Now: vals[f.Key], Want: want}
+		if d.Now == "" {
+			d.Detail = noticeChangedDefault.say("agent", a.Name, "field", f.Label, "want", want)
+		} else {
+			d.Detail = noticeChanged.say("agent", a.Name, "field", f.Label, "now", d.Now, "want", want)
+		}
+		return d
 	}
 	if onMagpie || joined {
 		if d := a.unreachable(on, vals[on.Key]); d != nil {
@@ -331,10 +336,10 @@ func (a *Agent) driftRead(memo *valueMemo) *Drift {
 			// came through
 			case !sameHost(to, gateway.URL()) && !sameHost(to, a.pointedAt()) && lastSeen(a.ID).Before(at.Add(-2*time.Second)):
 				return &Drift{Kind: "bypassed", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key],
-					Detail: a.Name + "'s last request (" + at.Format("15:04") + ") went to " + hostOf(to) + ", not magpie — it was started before magpie set it up and still runs on its old config: quit and reopen it"}
+					Detail: noticeWentElsewhere.say("agent", a.Name, "time", at.Format("15:04"), "host", hostOf(to))}
 			case refused:
 				return &Drift{Kind: "bypassed", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key],
-					Detail: a.Name + " couldn't reach magpie at " + at.Format("15:04") + " — magpie wasn't running then, so it has none of magpie's models: quit and reopen it"}
+					Detail: noticeNotRunning.say("agent", a.Name, "time", at.Format("15:04"))}
 			}
 		}
 	}
@@ -346,11 +351,21 @@ func (a *Agent) driftRead(memo *valueMemo) *Drift {
 	if a.LastUsed != nil && onMagpie {
 		if used := a.LastUsed(); bypassed(used, rec.At, lastSeen(a.ID)) {
 			return &Drift{Kind: "bypassed", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key],
-				Detail: a.Name + " was used at " + used.Format("15:04") + " but none of its requests reached magpie — one started before magpie set it up still runs on its old config: restart it"}
+				Detail: noticeNoneReached.say("agent", a.Name, "time", used.Format("15:04"))}
 		}
 	}
 	return nil
 }
+
+// what driftRead says, with a {time} as "15:04", which the page writes its
+// own way (noticeTime in i18n.js)
+var (
+	noticeChanged        = newNotice("{agent}'s config was changed outside magpie: {field} is {now}, not {want} as magpie set it.")
+	noticeChangedDefault = newNotice("{agent}'s config was changed outside magpie: {field} is the agent's default, not {want} as magpie set it.")
+	noticeWentElsewhere  = newNotice("{agent}'s last request ({time}) went to {host}, not magpie — it was started before magpie set it up and still runs on its old config: quit and reopen it.")
+	noticeNotRunning     = newNotice("{agent} couldn't reach magpie at {time} — magpie wasn't running then, so it has none of magpie's models: quit and reopen it.")
+	noticeNoneReached    = newNotice("{agent} was used at {time} but none of its requests reached magpie — one started before magpie set it up still runs on its old config: restart it.")
+)
 
 // installedURL is the gateway of the magpie people install, on its own
 // port, the one its Settings have; a magpie MAGPIE_ADDR puts on another

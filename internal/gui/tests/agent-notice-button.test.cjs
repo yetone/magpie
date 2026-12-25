@@ -24,6 +24,7 @@ const cases = [
   ["DeepSeek Harness's own key store ({file}) doesn't hold {key}", { kind: "unwired" }],
   ["{agent} is pointed at magpie at {addr}, where nothing answers from WSL {distro}, but", { kind: "unreachable", move }],
   ["WSL {distro} reaches Windows at {to} now", { kind: "unreachable", move }],
+  ["Until then, Disconnect from magpie puts", { kind: "proxied" }], // the button is in the dialog its pill opens
 ];
 // ones that quote what is not on the row: a place they name, or an error
 const elsewhere = [
@@ -35,6 +36,7 @@ const elsewhere = [
   "Open Claude Magpie from Applications", "Claude Magpie is removed from Applications", // the Mac's Applications folder
   "Kimi Code reads this as it runs", "{agent} in WSL {distro} reads this as it runs", // Kimi Code's Settings › Providers
   "Magpie is a custom provider in Grok App's Settings", // Grok App's Settings › Account
+  "Add 127.0.0.1 to NO_PROXY where that proxy is set, or to", "Have the proxy send 127.0.0.1 direct (a DIRECT rule for 127.0.0.0/8, or rule mode rather than global), or add 127.0.0.1 to \"Don't", // Windows' proxy settings
 ];
 const row = (i) => `.row.agent[data-id="n${i}"]`;
 const field = { key: "model", label: "model", value: "fake/m1", options: [{ value: "fake/m1", label: "m1", ref: "fake/m1" }] };
@@ -43,7 +45,8 @@ const field = { key: "model", label: "model", value: "fake/m1", options: [{ valu
 const read = (page) => page.evaluate(() => NOTICES.filter((en) => /[“「„‘]/.test(t(en))));
 
 function serve(lang, said) {
-  const agents = said.map(([detail, drift], i) => ({ id: "n" + i, name: "Agent " + i, icon: "generic", path: "/n" + i, wired: true, fields: [field],
+  // and one used past magpie, whose short line names its pill
+  const agents = [...said, ["", { kind: "bypassed" }]].map(([detail, drift], i) => ({ id: "n" + i, name: "Agent " + i, icon: "generic", path: "/n" + i, wired: true, fields: [field],
     drift: { field: "model", now: "fake/m1", want: "fake/m1", addr: vars.addr, ...drift, detail } }));
   const state = { agents, profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
@@ -66,7 +69,7 @@ function serve(lang, said) {
 // quoted: the buttons a sentence names, by the language's own quotes;
 // English has none round them, so there it is any button's name in it
 const quoted = (lang, s) => lang === "en"
-  ? s.match(/\b(?:Reconnect|Apply again|How to fix|Disconnect)\b|\bUse (?:https?:\/\/)?[\d.]+:\d+/g) || []
+  ? s.match(/\b(?:Reconnect|Apply again|How to fix|Disconnect(?: from magpie)?)\b|\bUse (?:https?:\/\/)?[\d.]+:\d+/g) || []
   : [...s.matchAll(/“([^“”]+)”|「([^「」]+)」|„([^„“]+)“|‘([^‘’]+)’/g)].map((m) => m[1] || m[2] || m[3] || m[4]);
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -112,9 +115,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.equal(why === said[i][0], lang === "en", "not in the page's language: " + why);
             const names = quoted(lang, why);
             assert(names.length, "names no button: " + why);
-            for (const n of names) assert.equal(n, name, why);
+            let button = name;
+            if (said[i][1].kind === "proxied") {
+              await fix.click();
+              const off = page.locator("#modal:not([hidden]) .drift-off");
+              await off.waitFor();
+              button = (await off.textContent()).trim();
+              await page.keyboard.press("Escape");
+              await page.waitForFunction(() => document.querySelector("#modal").hidden);
+            }
+            for (const n of names) assert.equal(n, button, why);
             if (!mode) assert.equal((await fix.textContent()).trim(), name);
           }
+          const past = page.locator(`${row(said.length)}.drifted .ag-fix`);
+          const line = (await past.getAttribute("title")).split("\n")[0], name = await past.getAttribute("aria-label");
+          assert(line.toLowerCase().includes(name.toLowerCase()), `"${line}" doesn't name "${name}"`);
           await page.context().close();
         });
       }
