@@ -2021,6 +2021,16 @@ opened again with the heights known, no card in sight may move. All five
 languages, 1100px and 420px, Chromium and WebKit; the API is faked.
 `MAGPIE_ASSETS` selects older assets for the failing comparison.
 
+`usage-columns.test.cjs` checks how many Usage cards stand side by side
+(VIDDsys39 on X): two that fit at 260px do from 560px up, a tall one beside
+a short one too, and Settings › Usage › Advanced › Allowance card columns
+keeps 1 to 4 at 560, 700, 980 and 1400px, each name in sight, a narrow
+card's windows one under another and nothing past a card; two at most in
+magpie web at 390px. The pick is saved, kept by another setting's save and
+redraws the cards. Chinese and German for the cards, six languages for the
+row, Chromium and WebKit; the API is faked. `MAGPIE_ASSETS` selects older
+assets for the failing comparison.
+
 `usage-quota-head-fit.test.cjs` checks Usage's Allowances head at 900px and
 420px on desktop, in all five languages and both engines, with a single
 DeepSeek balance card and with Used/Left present (#8175). The Cards/Table

@@ -9252,7 +9252,7 @@ How much of Claude's five hours is left? When does Codex's week reset? Is the De
 
 ## magpie quota
 
-`magpie quota` lists what is left of every subscription, plan and key magpie has: each window's use and when it starts again, and each key's balance, asked of the vendors now (or less than a minute ago). Name providers to see only those.
+`magpie quota` lists what is left of every subscription, plan and key magpie has: each window's use and when it starts again, and each key's balance, asked of the vendors now (or less than a minute ago). Name providers to see only those. In the app, Settings › Usage › Advanced › Allowance card columns keeps 1 to 4 cards side by side on the Usage page; Automatic shows as many as the window has room for.
 
 ```
 magpie quota                       # every subscription, plan and key

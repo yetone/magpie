@@ -7253,7 +7253,9 @@ function cardsShownFor(p) {
 // packUsageNow once this file has run)
 // packUsage lays the Usage cards in 260px columns, each card to the column
 // that ends highest (#860), as tall as what it holds (jen_celeus on X).
-const USAGE_MIN = 260, USAGE_GAP = 7;
+// USAGE_NARROW: the narrowest a card is read at, in the columns Settings
+// asks for.
+const USAGE_MIN = 260, USAGE_NARROW = 125, USAGE_GAP = 7;
 let usagePacked = null, usagePackFrame = 0;
 // usageTall: each card's height as last drawn in full, by its key, kept
 // for the next start (magpie.usageCardTall). A card still
@@ -7302,7 +7304,7 @@ function packUsage() {
   const cards = [...list.children], width = list.clientWidth;
   if (!width || !cards.length) {
     // out of sight: the grid as it is without packing, packed once it shows
-    list.classList.remove("packed");
+    list.classList.remove("packed", "slim");
     list.style.gridTemplateColumns = "";
     for (const c of cards) { c.style.gridArea = ""; c.style.minHeight = ""; }
     usagePacked = null;
@@ -7310,7 +7312,12 @@ function packUsage() {
   }
   // sorted: a drag keeps the columns it was shown in
   const keys = cards.map((c) => c.dataset.key || "").sort().join();
-  const most = Math.max(1, Math.min(cards.length, Math.floor((width + USAGE_GAP) / (USAGE_MIN + USAGE_GAP))));
+  // as many columns as Settings asks for (cardColumns), narrow ones too, or
+  // as many as fit whole; one fewer where a tall card leaves the others'
+  // empty, but two that fit stay two (VIDDsys39 on X)
+  const min = cardColumns ? USAGE_NARROW : USAGE_MIN;
+  const most = Math.max(1, Math.min(cards.length, cardColumns || cards.length, Math.floor((width + USAGE_GAP) / (min + USAGE_GAP))));
+  const least = cardColumns || most < 3 ? most : most - 1;
   const place = (n, hs) => {
     const { at, ends } = usagePlace(n, hs);
     const tall = Math.max(...ends) - USAGE_GAP;
@@ -7326,10 +7333,15 @@ function packUsage() {
     held = usageWaits(cards, hs);
     return foldedHeights(cards, hs);
   };
-  const columns = (n) => { list.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`; };
+  const columns = (n) => {
+    list.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+    list.classList.toggle("slim", !!cardColumns && n > 1 && (width + USAGE_GAP) / n - USAGE_GAP < USAGE_MIN);
+  };
   let best;
-  if (usagePacked && usagePacked.most === most && usagePacked.keys === keys && list.classList.contains("packed")) {
-    // the same cards, as many columns fitting: the columns as they are
+  if (usagePacked && usagePacked.most === most && usagePacked.least === least && usagePacked.keys === keys && list.classList.contains("packed")) {
+    // the same cards, as many columns fitting: the columns as they are, a
+    // fixed number's narrower or wider with the window
+    if (cardColumns) columns(usagePacked.n);
     best = place(usagePacked.n, heights());
   } else {
     list.classList.remove("packed");
@@ -7337,8 +7349,8 @@ function packUsage() {
     // while cards are still to come, the columns they were last seen
     // whole in ("#" + how many fit): the heights kept are that width's
     const waits = cards.some((c) => usageWaiting(c.dataset.key)), kept = usageTall["#" + most];
-    for (let n = most; n >= Math.max(1, most - 1); n--) {
-      if (waits && kept && n !== kept && kept >= most - 1 && kept <= most) continue;
+    for (let n = most; n >= least; n--) {
+      if (waits && kept && n !== kept && kept >= least && kept <= most) continue;
       columns(n);
       const p = place(n, heights());
       if (!best) best = p;
@@ -7348,8 +7360,8 @@ function packUsage() {
     columns(best.n);
     best = place(best.n, heights());
   }
-  usagePacked = { most, keys, n: best.n };
-  if (!held.some(Boolean) && !cards.some((c) => usageWaiting(c.dataset.key)) && usageTall["#" + most] !== best.n) { usageTall["#" + most] = best.n; usageTallKeep(); }
+  usagePacked = { most, least, keys, n: best.n };
+  if (!cardColumns && !held.some(Boolean) && !cards.some((c) => usageWaiting(c.dataset.key)) && usageTall["#" + most] !== best.n) { usageTall["#" + most] = best.n; usageTallKeep(); }
   list.classList.add("packed");
   const allFolded = cards.every((c) => c.dataset.folded);
   best.at.forEach(([c, top, h], i) => {

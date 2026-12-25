@@ -36,7 +36,7 @@ var Keys = []string{
 	// the menu bar's allowance cards
 	"trayUsages", "trayUsage", "trayUsageEvery", "trayNoLogos", "trayAnthropicMark", "trayNoBird", "trayNoNumber", "trayPace", "trayNoCost", "trayWindows",
 	// usage and alerts
-	"currency", "totalCurrency", "trayCurrency", "chineseUnits", "inUncached", "cardHide", "dayStart", "timeZone", "usageAlert", "balanceAlert", "resetReminder", "turnDoneAlert", "maskAlert",
+	"currency", "totalCurrency", "trayCurrency", "chineseUnits", "inUncached", "cardHide", "cardColumns", "dayStart", "timeZone", "usageAlert", "balanceAlert", "resetReminder", "turnDoneAlert", "maskAlert",
 	// network
 	"proxy", "pluginProxy", "updateProxy", "syncProxy", "updateSource",
 	// privacy
@@ -71,6 +71,7 @@ var Choices = map[string][]string{
 	"codexWarmup":     {"off", "week", "all"},
 	"claudeWarmup":    {"off", "week", "all"},
 	"trayUsageEvery":  ints(settings.TrayEvery),
+	"cardColumns":     {"0", "1", "2", "3", "4"},
 	"dayStart":        {"0", "1", "2", "3", "4", "5", "6"},
 	"updateChannel":   {settings.UpdateStable, settings.UpdateDaily},
 	"whatsNew":        {settings.WhatsNewOff, settings.WhatsNewBefore, settings.WhatsNewAfter},
@@ -457,6 +458,10 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor what the allowance cards leave off (Yi_timeL on X)
 	if _, sent := fields["cardHide"]; !sent {
 		in.CardHide = cur.CardHide
+	}
+	// nor how many of them stand side by side (VIDDsys39 on X)
+	if _, sent := fields["cardColumns"]; !sent {
+		in.CardColumns = cur.CardColumns
 	}
 	in.AgentOrder, in.AgentsHidden, in.AgentsShown, in.AgentsHere = cur.AgentOrder, cur.AgentsHidden, cur.AgentsShown, cur.AgentsHere
 	in.Window, in.WindowMaximised, in.WindowAt = cur.Window, cur.WindowMaximised, cur.WindowAt // the window's own, as it was last resized and moved

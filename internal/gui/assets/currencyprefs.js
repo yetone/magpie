@@ -29,6 +29,7 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   $("#trayCurrencySegs").replaceChildren(segs([["", t("Same as totals")], ...two], s.trayCurrency || "", (v) => savePrefs({ ...keep, trayCurrency: v })));
   if (s.trayCurrency) $("#usageMore").open = true;
   cardDetailsPref(s, keep);
+  cardColumnsPref(s, keep);
   // Requests' In without cache, and the hour a day starts at
   $("#inUncachedSegs").replaceChildren(segsOO(s.inUncached, (v) => savePrefs({ ...keep, inUncached: v })));
   if (s.inUncached) $("#usageMore").open = true;
@@ -91,4 +92,20 @@ function cardDetailsPref(s, keep) {
   };
   $("#cardDetailsPick").replaceChildren(b);
   if (hide.length) $("#usageMore").open = true;
+}
+
+// how many of the Usage page's cards stand side by side, in every width of
+// the window (settings.CardColumns, VIDDsys39 on X)
+function cardColumnsPref(s, keep) {
+  const cur = s.cardColumns || 0, name = (n) => n ? String(n) : t("Automatic");
+  const b = el("button", "proto pick" + (cur ? " set" : ""));
+  b.type = "button";
+  b.append(el("span", "", name(cur)), svg(CHEV, 11, 1.6));
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(b, [0, 1, 2, 3, 4].map((v) => ({ v, name: name(v), literalName: true, note: "" })), cur, (v) => v !== cur && savePrefs({ ...keep, cardColumns: v }), "Allowance card columns");
+  };
+  $("#cardColumnsPick").replaceChildren(b);
+  if (cur) $("#usageMore").open = true;
 }

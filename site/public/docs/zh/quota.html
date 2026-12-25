@@ -182,7 +182,7 @@
     <h1>查看 Claude、Codex 等订阅的剩余额度</h1>
     <p class="lede">Claude 的 5 小时窗口还剩多少？Codex 这周的额度什么时候重置？DeepSeek 的余额够不够？magpie 向各家供应商查询，把每个订阅、计划的每个窗口的用量和重置时间，以及每个 Key 的余额放在一起。在 <span class="ui">用量</span> 页能看到，命令行和本地接口也能读。</p>
     <h2 id="cli"><a class="anchor" href="#cli">magpie quota</a></h2>
-    <p><code>magpie quota</code> 列出 magpie 里每个订阅、计划和 Key 剩下的部分：每个窗口用了多少、什么时候重新开始，以及每个 Key 的余额。数据是当场向供应商查询的（或不到一分钟前查过的）。后面跟供应商名只看那几个。</p>
+    <p><code>magpie quota</code> 列出 magpie 里每个订阅、计划和 Key 剩下的部分：每个窗口用了多少、什么时候重新开始，以及每个 Key 的余额。数据是当场向供应商查询的（或不到一分钟前查过的）。后面跟供应商名只看那几个。在应用里，<span class="ui">设置 › 用量 › 高级 › 额度卡片列数</span> 可以让用量页的卡片固定排成 1 到 4 列；选自动则按窗口宽度排。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="q-cli">复制</button><pre id="q-cli">magpie quota                       # every subscription, plan and key
 magpie quota codex claude --json   # for scripts and agents
 magpie quota refresh claude        # read one card again
