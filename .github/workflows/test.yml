@@ -145,13 +145,19 @@ jobs:
       # hung (#2191). It grew from 450-600s on 10-28, so a longer timeout
       # would only be met again. Its plain run goes in chunks, one process
       # per core, as the Race step's does.
+      # The package's one compile took 5 to 13 of macOS's 30 minutes: it held
+      # 6.1 GB on a 7 GB runner, for 54s of work. Without debug info, which
+      # no test and no stack needs, and with a tighter GC it holds 4.0 GB.
+      # The slowest chunk takes 146s, so 8m names a hung test well before
+      # the cap (20m was past it, #11449), and exec hands the script the
+      # runner's signal at the cap.
       - name: Gateway
         if: runner.os != 'Windows' && (matrix.part == '' || matrix.part == 'gateway')
         timeout-minutes: 30
         shell: bash
         run: |
-          go test -c -o "$RUNNER_TEMP/gateway.test" -tags "${{ steps.tags.outputs.tags }}" ./internal/gateway/
-          build/race-shards.sh internal/gateway "$RUNNER_TEMP/gateway.test" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=20m
+          GOGC=50 go test -c -gcflags=-dwarf=false -ldflags=-w -o "$RUNNER_TEMP/gateway.test" -tags "${{ steps.tags.outputs.tags }}" ./internal/gateway/
+          exec build/race-shards.sh internal/gateway "$RUNNER_TEMP/gateway.test" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=8m
 
       # Windows skips the Test step above, so the two plugin stderr tests run
       # here. The end-to-end one needs bun on PATH; without it it skips.
@@ -187,7 +193,7 @@ jobs:
         shell: bash
         run: |
           go test -race -c -o "$RUNNER_TEMP/gateway.race" -tags "${{ steps.tags.outputs.tags }}" ./internal/gateway/
-          build/race-shards.sh internal/gateway "$RUNNER_TEMP/gateway.race" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=20m
+          build/race-shards.sh internal/gateway "$RUNNER_TEMP/gateway.race" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=8m
           go test -race -tags "${{ steps.tags.outputs.tags }}" ./internal/redact/
 
       # Account usage mixes cached results with concurrent fetches.
