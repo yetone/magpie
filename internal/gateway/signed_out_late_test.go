@@ -463,7 +463,7 @@ func TestSignedOutChosenByNone(t *testing.T) {
 			t.Errorf("%s's share is %v, want %v", row.Provider, row.Share, want)
 		}
 	}
-	for _, m := range remotePlanOf(g, ms, pl).Members {
+	for _, m := range remotePlanOf(g, ms, pl, false).Members {
 		if want := map[string]int{"fakeco": 0, "other": 1, "third": 1}[m.Provider]; m.Ready != want {
 			t.Errorf("%s has %d ready, want %d", m.Provider, m.Ready, want)
 		}

@@ -12,14 +12,17 @@ package gateway
 // and how many accounts or keys serve it, how many of them would take a
 // request now. Never an account, its email or label, a key or its name:
 // a member pinned to an account is told as its provider's model. A key
-// held to a budget, models or accounts is told nothing of this magpie's
-// accounts (heldRefused), nor a group bound to other keys (groupBarred),
-// which is answered as no group at all.
+// that may see this computer's usage (access.Key.Usage, #6211) is told
+// also why and until when a member's accounts sit out, and any other key
+// no more than before. A key held to a budget, models or accounts is told
+// nothing of this magpie's accounts (heldRefused), nor a group bound to
+// other keys (groupBarred), which is answered as no group at all.
 
 import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
@@ -34,6 +37,9 @@ type RemotePlan struct {
 	// Subs are the groups in the group, each with the group it is in
 	Subs    []RemotePlanSub    `json:"subs,omitempty"`
 	Members []RemotePlanMember `json:"members"`
+	// Rests: the key is told what its members' accounts sit out for, so
+	// one without a Rest is known not to
+	Rests bool `json:"rests,omitempty"`
 }
 
 // RemotePlanSub is a group in a RemotePlan's group.
@@ -63,6 +69,45 @@ type RemotePlanMember struct {
 	// a cap)
 	N     int `json:"n"`
 	Ready int `json:"ready"`
+	// Resting is how many of N rest after a failure, or are held at a
+	// usage cap, and Rest what the one of them back soonest waits for: told
+	// only to a key that may see this computer's usage
+	Resting int             `json:"resting,omitempty"`
+	Rest    *RemotePlanRest `json:"rest,omitempty"`
+}
+
+// RemotePlanRest is why one of a member's accounts or keys sits out and
+// when it is back, in the terms the Routing page has for one here (Rest):
+// never what the vendor said, which may name the account.
+type RemotePlanRest struct {
+	Why    string `json:"why"`
+	Status int    `json:"status,omitempty"`
+	By     string `json:"by,omitempty"`
+	Rate   bool   `json:"rate,omitempty"`
+	// Cap: not a failure, held at the usage cap set on it
+	Cap   bool       `json:"cap,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// remotePlanRest is what row waits for, nil when it doesn't sit out for a
+// failure or a cap.
+func remotePlanRest(row PlanRow) *RemotePlanRest {
+	switch r := row.Rest; {
+	case r != nil:
+		until := r.Until
+		return &RemotePlanRest{Why: r.Why, Status: r.Status, By: r.By, Rate: r.Rate, Until: &until}
+	case row.Capped > 0 && row.Unread == "" && !row.SignedOut:
+		return &RemotePlanRest{Why: failQuota, Cap: true, Until: row.CapBack}
+	}
+	return nil
+}
+
+// sooner says whether r is back before o: one whose time isn't known last.
+func (r *RemotePlanRest) sooner(o *RemotePlanRest) bool {
+	if o == nil {
+		return true
+	}
+	return r.Until != nil && (o.Until == nil || r.Until.Before(*o.Until))
 }
 
 // remotePlanMax is the most members told: the stage hangs each under the
@@ -89,7 +134,7 @@ func (s *Server) remotePlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, http.StatusNotFound, "no routing group "+model+" here")
 		return
 	}
-	writeJSON(w, 200, remotePlanOf(g, ms, PlanGroup(g)))
+	writeJSON(w, 200, remotePlanOf(g, ms, PlanGroup(g), access.Caller(r.Context()).Usage))
 }
 
 // planGroupNamed is the routing group model names: "group/<id>", or a model
@@ -106,9 +151,10 @@ func planGroupNamed(model string) (provider.Group, []provider.Member, bool) {
 }
 
 // remotePlanOf is pl, g's plan, as another magpie is told it: its keys
-// and accounts counted under the member each serves, nothing of whose.
-func remotePlanOf(g provider.Group, ms []provider.Member, pl GroupPlan) RemotePlan {
-	out := RemotePlan{ID: g.ID, Ref: g.Ref(), Name: g.Name, Routing: g.Routing, Members: []RemotePlanMember{}}
+// and accounts counted under the member each serves, nothing of whose,
+// and with rests what those sitting out wait for.
+func remotePlanOf(g provider.Group, ms []provider.Member, pl GroupPlan, rests bool) RemotePlan {
+	out := RemotePlan{ID: g.ID, Ref: g.Ref(), Name: g.Name, Routing: g.Routing, Members: []RemotePlanMember{}, Rests: rests}
 	for _, sub := range groupRef(g, ms).Subs {
 		out.Subs = append(out.Subs, RemotePlanSub{ID: sub.ID, Name: sub.Name, Routing: sub.Routing, In: sub.In})
 	}
@@ -133,6 +179,15 @@ func remotePlanOf(g provider.Group, ms []provider.Member, pl GroupPlan) RemotePl
 		out.Members[i].N++
 		if ready {
 			out.Members[i].Ready++
+		}
+		if !rests {
+			return
+		}
+		if rest := remotePlanRest(row); rest != nil {
+			out.Members[i].Resting++
+			if rest.sooner(out.Members[i].Rest) {
+				out.Members[i].Rest = rest
+			}
 		}
 	}
 	for _, row := range pl.Rows {

@@ -263,6 +263,12 @@ func TestUsageDaysNameNobody(t *testing.T) {
 		})
 	}
 	nobody("the answer", d.Body.Bytes(), "zoe", "example.org", "127.0.0.1", "127-0-0-1", "/srv", keys[1].ID, secrets[1])
+	// what a member of a group waits for is told beside its plan
+	p := adminCall(h, "GET", provider.RemotePlanPath+"?model=group/r", "192.0.2.7:50000", "", secrets[0], nil)
+	if p.Code != 200 || !strings.Contains(p.Body.String(), `"rests":true`) {
+		t.Fatalf("the plan: %d %s", p.Code, p.Body)
+	}
+	nobody("the plan", p.Body.Bytes(), "zoe", "example.org", up.URL, "/srv", keys[1].ID, secrets[1])
 }
 
 // A gateway key's usage answers cover this computer's own calls: what a

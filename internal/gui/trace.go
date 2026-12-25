@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/internal/usageapi"
 )
 
 // traceJSON is the gateway's routing trace since the page last asked.
@@ -679,7 +680,7 @@ func traceRoutes(mux *http.ServeMux) {
 			writeJSON(rw, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(rw, map[string]any{"plan": plan})
+		writeJSON(rw, map[string]any{"plan": usageapi.StagePlan(plan)})
 	})
 	mux.HandleFunc("GET /api/gateway/trace", func(rw http.ResponseWriter, r *http.Request) {
 		gw := served.Load()

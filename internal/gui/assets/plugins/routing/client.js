@@ -3927,6 +3927,7 @@ function routingPage(part) {
     if (!f) fars.set(k, f = { k, nodes: new Map(), pk: "far\n" + k });
     f.up = up;
     f.upWire = upWire;
+    f.w = w;
     f.want = new Set();
     const st = farPlans.get(k);
     f.late = st.late && !still();
@@ -3987,9 +3988,11 @@ function routingPage(part) {
         const sig = JSON.stringify([m.icon, m.preset, m.name, m.provider, m.model, m.fixed, count, m.fallback]);
         if (x.sig !== sig) {
           x.sig = sig;
-          x.li.replaceChildren(icon(m.icon || m.preset || "generic"), el("b", "", m.name || m.provider), el("code", "mdl", m.fixed ? m.model + ":" + m.fixed : m.model),
-            el("span", "n", count), ...(m.fallback ? [el("small", "fb", t("fallback"))] : []));
+          x.li.replaceChildren(icon(m.icon || m.preset || "generic"), el("b", "", m.custom ? t(m.name) : m.name || m.provider), el("code", "mdl", m.fixed ? m.model + ":" + m.fixed : m.model),
+            x.n = el("span", "n"), ...(m.fallback ? [el("small", "fb", t("fallback"))] : []), x.st = el("em"));
         }
+        // some of its accounts resting there, the others not: how many
+        setText(x.n, [count, m.resting > 0 && m.ready > 0 ? t("{n} resting", { n: m.resting }) : ""].filter(Boolean).join(" · "));
         x.li.classList.toggle("rest", !(m.ready > 0));
         x.li.style.setProperty("--depth", d + 1 + via.length);
         out.push(x.li);
@@ -4007,7 +4010,7 @@ function routingPage(part) {
   // the headings on the way down to it; a member the plan doesn't have
   // asks the plan again
   function farLight(f, rs) {
-    const on = f.up.classList.contains("on"), now = f.up.classList.contains("now");
+    const on = f.up.classList.contains("on"), lately = f.up.classList.contains("now");
     let said = "", w = null;
     if (on) {
       for (let i = rs.length - 1; i >= 0 && !said; i--) {
@@ -4015,14 +4018,31 @@ function routingPage(part) {
         for (let j = r.tries.length - 1; j >= 0; j--) { const tr = r.tries[j], x = tried(r, tr); if (tr.remote?.model && farOf(x) === f.k) { said = tr.remote.model; w = x; break; } }
       }
     }
-    const hit = said ? [...f.nodes.values()].find((x) => x.m && x.m.provider + "/" + x.m.model === said) : null;
-    if (said && !hit && f.open) farAsk(f.k, w, farKey(rs, f.k), true);
+    const seats = said ? [...f.nodes.values()].filter((x) => x.m) : [];
+    let hit = seats.find((x) => x.m.provider + "/" + x.m.model === said);
+    // a custom provider there (StagePlan) answers by another id than it is
+    // drawn with: it is the one with this model, when only one has it
+    const customs = hit || seats.some((x) => said.startsWith(x.m.provider + "/")) ? [] : seats.filter((x) => x.m.custom && said.endsWith("/" + x.m.model));
+    if (customs.length === 1) hit = customs[0];
+    // what a member with none ready waits for, where that magpie says it
+    // (#6211: its key may see its usage there): as a row resting here says
+    // it, never past its time. Such a plan is read again while it is shown
+    if (farPlans.get(f.k)?.plan?.rests && f.open && !day && !rp) {
+      let back = false;
+      for (const x of f.nodes.values()) {
+        const rest = x.m && !(x.m.ready > 0) && x.m.rest, over = !!rest?.until && at(rest.until) <= now();
+        if (x.st) setText(x.st, !rest || over ? "" : rest.cap ? [t("at its usage cap"), rest.until && restWhen(rest)].filter(Boolean).join(" · ") : restSay(rest));
+        back ||= over;
+      }
+      farAsk(f.k, f.w, farKey(rs, f.k), back);
+    }
+    if (said && !hit && !customs.length && f.open) farAsk(f.k, w, farKey(rs, f.k), true);
     const lit = new Set();
     for (let x = hit; x; x = x.up) lit.add(x);
     if (said && !f.open) lit.add(f.head);
     for (const x of f.nodes.values()) {
       const l = lit.has(x);
-      lightRow(x.li, x.wire, l, l && now);
+      lightRow(x.li, x.wire, l, l && lately);
       tint(x.wire, l ? f.upWire : null);
     }
   }

@@ -2142,7 +2142,15 @@ provider's model. A bare model id resolves as a request for it would
 in `keyModelRoutes`, refused to a read-only key); a key held to a budget,
 models or accounts is refused with `KeyHeldCode` (`heldRefused`), and a
 group bound to other keys (`groupBarred`), a provider's model or an unknown
-group is 404, as an older magpie answers too. The asking magpie reads it
+group is 404, as an older magpie answers too. A key with `Key.Usage`
+(#6211, below) is also told what the accounts of a member that sit out wait
+for: `rests` on the plan, and on a member `resting` (how many of them) and
+`rest` (`remotePlanRest`): `why`, `status`, `by`, `rate`, `cap` and `until`
+of the account back first, never whose it is and never the vendor's words.
+The stage says them as it says a local account's (`restSay`), "{n} resting"
+while others of the member still take requests, and nothing once `until` has
+passed; `TestRemotePlanTellsRests`, `TestRemotePlanRestsNeedThePermission`.
+The asking magpie reads it
 through `GET /api/gateway/remote-plan?provider=&model=&key=&fresh=`
 (`provider.RemotePlan`) with the key its last try there went with
 (`Try.Remote.Key`), else the provider's first. A read is kept a minute
@@ -3720,7 +3728,7 @@ sets `Key.Admin` from a key's menu, Advanced (`gatewayAdminPick`,
 `gateway-key-admin.test.cjs`). Sign-in export is left out (#6307).
 
 `Key.Usage` (#6211, myvoice2007 on X) lets the magpie on another computer
-show this one's usage. `access`
+show this one's usage and what its groups' accounts wait for. `access`
 refuses it (`usage-key`) for a read-only, issued or expiring key, the
 sharing key and the extension's, `usageOf` reads it as off on those whatever
 the file says, and making a key read-only takes it away. `Export` never

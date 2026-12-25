@@ -49,12 +49,12 @@ function serve(lang, asked, mode) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
-      return json({ mine: true, now: new Date().toISOString(), seq: 7, totals: { requests: 1, rerouted: 1, errors: 0 }, routes: [route] });
+      return json({ mine: true, now: new Date().toISOString(), seq: 7, totals: { requests: 1, rerouted: 1, errors: 0 }, routes: [mode.route || route] });
     }
     if (url.pathname === "/api/gateway/remote-plan") {
       asked.push(Object.fromEntries(url.searchParams));
       if (mode.v === "error") return json({ error: "couldn't reach the remote magpie office.local:3425: dial tcp: connection refused" });
-      return json({ plan });
+      return json({ plan: mode.plan || plan });
     }
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/usage/quotas/history") return json([]);
@@ -174,6 +174,117 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }
         });
       }
+    }
+  });
+}
+
+// What rests there is told where the key may see that magpie's usage
+// (#6211: 完全显示我 studio 的路由): why a member with none ready waits and
+// until when, in the words a row resting here has, or that it is at its
+// cap; of one with some of its accounts resting, how many. A rest that is
+// past is no longer said, and the plan is read again for it.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: what rests behind a Remote magpie is said`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of (process.env.LANGS || "en,zh,zh-TW,ja,de,ko").split(",")) {
+      for (const width of [1280, 420]) {
+        await t.test(`${lang} at ${width}px`, async () => {
+          const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+          try {
+            const page = await ctx.newPage();
+            page.setDefaultTimeout(5000);
+            page.setDefaultNavigationTimeout(60000);
+            const soon = iso(Date.now() + 2 * 3600e3 + 30e3), errors = [], asked = [];
+            const mode = { v: "", plan: { ...plan, rests: true, members: [
+              { provider: "rk", name: "RK", model: "m", kind: "account", n: 3, ready: 2, resting: 1 },
+              { provider: "ra", name: "RA", model: "m", kind: "provider", n: 1, ready: 0, resting: 1, rest: { why: "rate", status: 429, until: soon } },
+              { provider: "rs", name: "RS", model: "n", kind: "provider", via: ["s"], n: 1, ready: 0, resting: 1, rest: { why: "quota", cap: true, until: soon } },
+              { provider: "rz", name: "RZ", model: "z", kind: "account", fallback: true, n: 1, ready: 0, resting: 1, rest: { why: "rate", status: 429, until: iso(Date.now() - 60e3) } },
+            ] } };
+            page.on("pageerror", (e) => errors.push(e.message));
+            await page.route("**/*", serve(lang, asked, mode));
+            await page.goto("http://magpie.test/?view=routing");
+            const say = (k, n) => page.evaluate(([l, k, n]) => ((l !== "en" && I18N[l]?.[k]) || k).replace("{n}", n), [lang, k, n]);
+            const far = page.locator(".rt-accts li.rt-far:not(.rt-farhead)");
+            await page.waitForFunction(() => document.querySelectorAll(".rt-accts li.rt-far em")[1]?.textContent);
+            const said = Object.fromEntries(await far.evaluateAll((ls) => ls.map((l) => [l.querySelector("b").textContent, [l.querySelector(".n")?.textContent.trim(), l.querySelector("em")?.textContent.trim()]])));
+            assert.deepEqual(said.RK, [`${await say("{n} accounts", 3)} · ${await say("{n} resting", 1)}`, ""]);
+            assert.match(said.RA[1], /2/, "RA is said to be back in two hours");
+            assert.match(said.RS[1], /2/, "RS is said to be back in two hours");
+            assert.ok(said.RS[1].startsWith(await say("at its usage cap")), said.RS[1]);
+            assert.ok(!said.RA[1].startsWith(await say("at its usage cap")) && said.RA[1].length > 4, said.RA[1]);
+            assert.equal(said.RZ[1], "", "a rest that is past is still said");
+            // read again for the one that is past, not on every redraw
+            // (ten seconds on, so seen once)
+            if (lang === (process.env.LANGS || "en").split(",")[0] && width === 1280) {
+              for (let i = 0; i < 240 && asked.length < 2; i++) await page.waitForTimeout(250);
+              assert.ok(asked.length === 2 && asked[1].fresh === "1", JSON.stringify(asked));
+            }
+
+            const look = await page.evaluate(() => {
+              const box = document.querySelector(".rt-accts").getBoundingClientRect(), ls = [...document.querySelectorAll(".rt-accts li.rt-far")];
+              const past = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.left < box.left - 0.5 || b.right > box.right + 0.5); };
+              return {
+                out: ls.flatMap((l) => [l, ...l.children]).filter(past).map((e) => e.textContent),
+                cut: ls.map((l) => l.querySelector("em")).filter((e) => e?.textContent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+                empty: ls.map((l) => l.querySelector("em")).filter((e) => e && !e.textContent && e.getBoundingClientRect().height > 0).length,
+                doc: document.documentElement.scrollWidth <= innerWidth,
+              };
+            });
+            assert.deepEqual(look, { out: [], cut: [], empty: 0, doc: true });
+            if (process.env.ARTIFACT_DIR) {
+              await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+              await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-remote-rests.png`), fullPage: true });
+            }
+            assert.deepEqual(errors, []);
+          } finally {
+            await ctx.close();
+          }
+        });
+      }
+    }
+  });
+}
+
+// A provider with no name of its own there is called what it is, in this
+// page's language (usageapi.StagePlan, with an id made up for it), and is
+// lit all the same when it answered: the reply says the id it has there.
+// With two that could be the one, neither is.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a custom provider behind a Remote magpie`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const [, office] = route.tries;
+    const answered = { ...route, tries: [route.tries[0], { ...office, remote: { ...office.remote, model: "10-0-0-5/m" } }] };
+    const custom = (id, more) => ({ provider: "custom-" + id, name: "Custom provider", custom: true, model: "m", kind: "provider", n: 1, ready: 1, ...more });
+    const ra = plan.members[0];
+    for (const [what, members, lit] of [
+      ["one with the model", [ra, custom("1a2b"), custom("3c4d", { model: "n" })], ["R", 2]],
+      ["two with it", [ra, custom("1a2b"), custom("3c4d")], null],
+      ["none with it", [ra, custom("3c4d", { model: "n" })], null],
+    ]) {
+      await t.test(what, async () => {
+        const ctx = await browser.newContext({ viewport: { width: 980, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [], asked = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve("zh", asked, { v: "", route: answered, plan: { ...plan, subs: [], members } }));
+          await page.goto("http://magpie.test/?view=routing");
+          await page.waitForFunction((n) => document.querySelectorAll(".rt-accts li.rt-far").length === n, members.length + 1);
+          const far = page.locator(".rt-accts li.rt-far");
+          assert.deepEqual(await far.evaluateAll((ls) => ls.map((l) => l.querySelector("b").textContent)), ["R", ...members.map((m) => (m.custom ? "自定义供应商" : m.name))]);
+          if (lit) await page.waitForFunction(() => document.querySelectorAll(".rt-accts li.rt-far.on").length === 2);
+          else await page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 0)));
+          assert.deepEqual(await far.evaluateAll((ls) => ls.flatMap((l, i) => (l.classList.contains("on") ? [i] : []))), lit ? [0, lit[1]] : []);
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
     }
   });
 }

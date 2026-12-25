@@ -4034,7 +4034,8 @@ knows only by its key's name is `other`, and a provider named by its
 address is `Custom provider`. Requests that reached this computer through
 another magpie aren't among them. Any other key is
 answered 403 with `"code": "gateway_key_no_usage"`, and a web page is always
-refused.
+refused. The same permission adds to `GET /v1/magpie/plan` why and until
+when a group member's accounts sit out.
 
 To keep a ledger of your own from those requests (rdsaltbo on X, #6060),
 read them as changes: `GET /v1/magpie/usage/requests?cursor=start&limit=500`
