@@ -3768,7 +3768,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
   background: var(--pill); box-shadow: inset 0 0 0 1px var(--line-2);
   transition: background .12s, box-shadow .12s, color .12s;
 }
-.use .ic { width: 16px; height: 16px; }
+/* the same size in every chip and disc, over a row's own .ic and a tile
+   logo's 82%: in a box of its own a logo is held against the box */
+.row .uses > .use > .ic { width: 16px; height: 16px; }
+:is(.uses > .use, .ic-stack > .disc) > .ic > * { width: 100%; height: 100%; }
 .use:hover, .use.open { background: var(--pill-hover); box-shadow: inset 0 0 0 1px var(--line); }
 .use.open { box-shadow: inset 0 0 0 1px var(--accent); }
 .use.add { background: none; box-shadow: none; border: 1px dashed var(--line); color: var(--faint); }
