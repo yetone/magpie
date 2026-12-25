@@ -4695,7 +4695,9 @@ make release-linux    # dist/: the Linux app for this machine's arch
 
 The release targets and `make app` pack the UI's files into one zip first
 (`make assets-pack`, `build/assetpack`; embedded by `-tags packedassets`),
-which takes about 6 MB off each binary, and gzip the JSON snapshots the
+which takes about 6 MB off each binary, and writes the page's scripts in
+ASCII (`internal/jsascii`: WebKit keeps a script with one character past
+Latin-1 at two bytes a character for as long as a window is open), and gzip the JSON snapshots the
 library's market and Codex's catalog ship with (`build/datapack`), about
 0.9 MB more. The chat page's zip goes in with its text as Zstandard and
 without the KaTeX .woff and .ttf fonts no browser loads beside their .woff2

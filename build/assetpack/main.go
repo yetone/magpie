@@ -7,6 +7,11 @@
 // (internal/zipzstd): 3.0MB for the 12MB of scripts, styles and svgs, where
 // deflate made 3.7MB. The packed reader registers its decoder
 // (internal/gui/assets_packed.go).
+//
+// The page's scripts but its words are written in ASCII (internal/jsascii):
+// WebKit then keeps each as the bytes it downloaded, where one … in a script
+// made it keep the whole at two bytes a character for as long as a window is
+// open.
 package main
 
 import (
@@ -20,6 +25,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yetone/magpie/internal/jsascii"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
@@ -79,6 +85,9 @@ func pack(dir, out string) error {
 		if err != nil {
 			f.Close()
 			return err
+		}
+		if jsascii.Of(n) {
+			b = jsascii.Escape(b)
 		}
 		var w io.Writer
 		if stored[strings.ToLower(path.Ext(n))] {
