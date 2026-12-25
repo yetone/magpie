@@ -60,6 +60,15 @@ func derivedIdleCheck() {
 // dropDerived lets go of what is kept of every chunk by its serial and
 // says how many were kept.
 func dropDerived() int {
+	n := dropChunkParts()
+	if restVias() {
+		n++
+	}
+	return n
+}
+
+// dropChunkParts is dropDerived but for the ways out.
+func dropChunkParts() int {
 	n := 0
 	msgKeys.Lock()
 	n += len(msgKeys.by)
@@ -77,9 +86,6 @@ func dropDerived() int {
 	n += len(heatBefores.by)
 	heatBefores.by = nil
 	heatBefores.Unlock()
-	if restVias() {
-		n++
-	}
 	n += dropEffortPeriods()
 	n += dropDigestTurns()
 	return n
@@ -133,6 +139,13 @@ func dropEffortPeriods() int {
 // goes in seconds, not the 7 minutes the idle timers take; the next visit
 // reads the chunks back from the file of them. Says whether anything went.
 func ForgetPages() bool {
+	n := ForgetRequests()
+	return restVias() || n
+}
+
+// ForgetRequests is ForgetPages but for the requests' ways out (Vias),
+// which the Sessions page's list reads and no page of the calls does.
+func ForgetRequests() bool {
 	idx := &requestCache
 	idx.Lock()
 	n := len(idx.chunks)
@@ -146,6 +159,6 @@ func ForgetPages() bool {
 	}
 	idx.trim(0)
 	idx.Unlock()
-	n += dropDerived()
+	n += dropChunkParts()
 	return n > 0
 }

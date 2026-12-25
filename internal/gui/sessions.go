@@ -980,6 +980,19 @@ func forgetIdleStats() {
 // letGoStats is forgetIdleStats' letting go, which a range being read
 // puts off: it says whether they went.
 func letGoStats() bool {
+	if !letGoRanges() {
+		return false
+	}
+	letGoRepos()
+	letGoLabelStats()
+	// what every range's gateway sessions are read out of, built for them
+	usage.ForgetGatewaySessions()
+	return true
+}
+
+// letGoRanges is letGoStats for the ranges alone, the Usage page's
+// Sessions tab: the Sessions page's list reads the rest too.
+func letGoRanges() bool {
 	statsMemo.Lock()
 	for _, k := range statsMemo.m {
 		if k.busy {
@@ -995,11 +1008,7 @@ func letGoStats() bool {
 	statsTags.Lock()
 	statsTags.m = nil
 	statsTags.Unlock()
-	letGoRepos()
-	letGoLabelStats()
 	sessions.ForgetKeptRanges()
-	// what every range's gateway sessions are read out of, built for them
-	usage.ForgetGatewaySessions()
 	return true
 }
 
@@ -1205,7 +1214,11 @@ var coldTurnsTaken = !testing.Testing()
 // sessions.Ask).
 func coldTurn(h http.HandlerFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
-		historyAsked.Store(true)
+		if strings.HasPrefix(r.URL.Path, "/api/sessions") {
+			historyAsked.Or(askedSessions | askedStats)
+		} else {
+			historyAsked.Or(askedRequests)
+		}
 		if coldTurnsTaken && !coldTurns.over.Load() {
 			t := time.NewTimer(coldTurnMost)
 			select {

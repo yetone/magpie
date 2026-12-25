@@ -636,3 +636,43 @@ func TestForgetPagesLetsChunksGoAtOnce(t *testing.T) {
 		t.Fatal("an ask after ForgetPages armed no idle timer")
 	}
 }
+
+// ForgetRequests, the half of ForgetPages that is the calls, keeps the ways
+// out: the Sessions page's list reads them each time it is asked.
+func TestForgetRequestsKeepsTheWaysOut(t *testing.T) {
+	pageHome(t)
+	settleLogClock(t)
+	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line, err := json.Marshal(Record{Time: Clock().Add(-time.Hour), Agent: "pi", Session: "s", Provider: "p", Model: "m", Input: 10, Status: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(), append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := QueryPage(All, Filter{}, 0, 100); p.Total != 1 {
+		t.Fatalf("total %d, want 1", p.Total)
+	}
+	if n := Vias(time.Time{}).Len(); n != 1 {
+		t.Fatalf("%d sessions with a way out, want 1", n)
+	}
+	ways := func() bool {
+		viasCache.Lock()
+		defer viasCache.Unlock()
+		return viasCache.all != nil
+	}
+	if !ForgetRequests() {
+		t.Fatal("ForgetRequests says nothing went")
+	}
+	if !ways() {
+		t.Fatal("ForgetRequests dropped the ways out")
+	}
+	if ForgetRequests() {
+		t.Fatal("ForgetRequests a second time says something went")
+	}
+	if !ForgetPages() || ways() {
+		t.Fatal("ForgetPages left the ways out")
+	}
+}

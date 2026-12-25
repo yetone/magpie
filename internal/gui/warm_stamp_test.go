@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,9 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // warmHere gives the warm-up a cache folder of its own and no wait, and
@@ -25,7 +29,7 @@ func warmHere(t *testing.T) (steps *int) {
 	asked, over := historyAsked.Load(), coldTurns.over.Load()
 	warmAfter = 0
 	pageShown = func(id string) bool { *steps++; return id == "sessions" }
-	historyAsked.Store(false)
+	historyAsked.Store(0)
 	coldTurns.over.Store(false)
 	t.Cleanup(func() {
 		warmAfter, pageShown, warmBuild = after, shown, build
@@ -96,13 +100,66 @@ func TestWarmUpOncePerBuildAndDay(t *testing.T) {
 // meanwhile: let go, the page would read it all a second time.
 func TestWarmUpKeepsWhatAPageAsked(t *testing.T) {
 	steps := warmHere(t)
-	historyAsked.Store(true)
+	historyAsked.Store(askedSessions | askedStats)
 	warmHistory()
 	if *steps == 0 {
 		t.Fatal("no warm-up")
 	}
 	if !statsKeptNow() {
 		t.Fatal("the stats went though a page had asked")
+	}
+}
+
+// What no page asked for goes once the warm-up is over, and what one did
+// stays: the sidebar's Sessions page shows neither the ranges' stats nor
+// the calls, and each of the Usage page's two tabs only its own.
+func TestWarmUpLetsGoOfWhatNoPageAsked(t *testing.T) {
+	sandboxHome(t)
+	if err := os.MkdirAll(filepath.Dir(usage.Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(usage.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(f)
+	for i := range 50 {
+		enc.Encode(usage.Record{Time: time.Now().Add(-time.Duration(i) * time.Minute), Agent: "opencode", Provider: "fake", Model: "m", Session: "g", Input: 10, Status: 200})
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+
+	type kept struct{ stats, gateway, calls, ways, parses bool }
+	for _, c := range []struct {
+		name  string
+		asked uint32
+		want  kept
+	}{
+		{"nothing", 0, kept{}},
+		{"the Sessions page", askedSessions, kept{gateway: true, ways: true, parses: true}},
+		{"Usage › Sessions", askedSessions | askedStats, kept{stats: true, gateway: true, ways: true, parses: true}},
+		{"Usage", askedRequests, kept{calls: true, ways: true, parses: true}},
+		{"both", askedSessions | askedStats | askedRequests, kept{true, true, true, true, true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			warmHere(t)
+			pageShown = func(string) bool { return true }
+			usage.Vias(time.Time{})
+			historyAsked.Store(c.asked)
+			warmHistory()
+			// each says whether there was any, the ways out after the calls
+			// as the last of ForgetPages'
+			got := kept{stats: statsKeptNow(), gateway: usage.ForgetGatewaySessions()}
+			got.calls = usage.ForgetRequests()
+			got.ways = usage.ForgetPages()
+			got.parses = sessions.ForgetParses()
+			if got != c.want {
+				t.Fatalf("kept %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 
@@ -114,17 +171,18 @@ func TestHistoryAskedByItsPagesOnly(t *testing.T) {
 	for _, c := range []struct {
 		path  string
 		h     http.Handler
-		asked bool
+		asked uint32
 	}{
-		{"/api/state", held(http.HandlerFunc(answer)), false},
-		{"/api/usage/groups", held(http.HandlerFunc(answer)), false},
-		{"/api/sessions/manage", held(http.HandlerFunc(answer)), true},
-		{"/api/usage/requests", coldTurn(answer), true},
+		{"/api/state", held(http.HandlerFunc(answer)), 0},
+		{"/api/usage/groups", held(http.HandlerFunc(answer)), 0},
+		{"/api/sessions/manage", held(http.HandlerFunc(answer)), askedSessions},
+		{"/api/sessions/stats", held(coldTurn(answer)), askedSessions | askedStats},
+		{"/api/usage/requests", coldTurn(answer), askedRequests},
 	} {
-		historyAsked.Store(false)
+		historyAsked.Store(0)
 		c.h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", c.path, nil))
 		if historyAsked.Load() != c.asked {
-			t.Errorf("%s: history asked = %v, want %v", c.path, !c.asked, c.asked)
+			t.Errorf("%s: history asked = %03b, want %03b", c.path, historyAsked.Load(), c.asked)
 		}
 	}
 }
