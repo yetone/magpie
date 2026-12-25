@@ -106,22 +106,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(await noSideScroll(page), "the page scrolls sideways");
         await page.screenshot({ path: path.join(process.env.SHOTS || "/tmp", `plugin-agents-${engine}-${lang}-${width}.png`), fullPage: true }).catch(() => {});
 
-        // to Plugins, Discover, Agents alone, in sight at the top
+        // to Plugins, Discover, Agents alone, in sight right under the sticky bar
         await more.click();
         const view = page.locator("#view-plugins");
         await view.waitFor();
         const agents = view.locator(".pm-sec").filter({ has: page.locator(".pm-sechead h3", { hasText: new RegExp("^" + await said(page, lang, "Agents") + "$") }) });
         await agents.waitFor();
+        // top of the cards area: under the sticky kind bar (.pm-bar) when held (#11431)
+        const gapFromTop = (s) => {
+          const v = document.querySelector("#view-plugins");
+          const bar = v.querySelector(".pm-bar");
+          const floor = Math.max(v.getBoundingClientRect().top, bar ? bar.getBoundingClientRect().bottom : 0);
+          return s.getBoundingClientRect().top - floor;
+        };
         await page.waitForFunction(() => {
           const v = document.querySelector("#view-plugins");
           const s = [...v.querySelectorAll(".pm-sec")].find((x) => x.querySelector(".pm-card .pm-chip.kind.ag"));
-          return s && Math.abs(s.getBoundingClientRect().top - v.getBoundingClientRect().top) < 80;
+          if (!s) return false;
+          const bar = v.querySelector(".pm-bar");
+          const floor = Math.max(v.getBoundingClientRect().top, bar ? bar.getBoundingClientRect().bottom : 0);
+          const gap = s.getBoundingClientRect().top - floor;
+          return gap >= -1 && gap < 80;
         });
         assert.equal(await agents.locator(".pm-card").count(), AGENTS.length);
-        // it stays there once the page has what it loads
+        // it stays there once the page has what it loads, clear of the sticky bar
         await page.waitForTimeout(300);
-        const top = await agents.evaluate((s) => s.getBoundingClientRect().top - document.querySelector("#view-plugins").getBoundingClientRect().top);
-        assert(Math.abs(top) < 80, "Agents moved away: " + top);
+        const top = await agents.evaluate(gapFromTop);
+        assert(top >= -1 && top < 80, "Agents moved away from the sticky bar: " + top);
+        const clear = await agents.evaluate((s) => {
+          const r = s.querySelector(".pm-sechead h3").getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!hit && s.contains(hit);
+        });
+        assert(clear, "Agents heading is covered");
         await page.context().close();
 
         // no install command left: the section is there for the plugins' agents
