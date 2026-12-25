@@ -133,7 +133,7 @@ func TestManageFromAnotherComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Imported("mine", p); err != nil {
+	if err := Imported("mine", p, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := Sources()["mine"]; ok || Shared()["mine"].Version != 4 {
@@ -235,7 +235,7 @@ func TestOldShareNamesAreNoDifference(t *testing.T) {
 	g["weights"], g["off"] = map[string]any{"myrelay/x": 3}, []any{"myrelay/y"}
 
 	// one who imported it
-	if err := Imported("mine", Page{ID: m.ID, Version: 1, Title: "My group"}); err != nil {
+	if err := Imported("mine", Page{ID: m.ID, Version: 1, Title: "My group"}, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	if ups, err := Updates(ctx); err != nil || len(ups) != 0 {
@@ -278,7 +278,7 @@ func TestManageKnowsWhichVersionTheGroupIs(t *testing.T) {
 		"imported from it a version ago, changed since": {func(t *testing.T, id string) {
 			onAnother(t, "myrelay/y")
 			setGroup(t, "theirs", "myrelay/x")
-			if err := Imported("theirs", Page{ID: id, Version: 1, Title: "My group"}); err != nil {
+			if err := Imported("theirs", Page{ID: id, Version: 1, Title: "My group"}, Own{}); err != nil {
 				t.Fatal(err)
 			}
 		}, "theirs", true, 1},
@@ -542,7 +542,7 @@ func TestUpdatesTellOfAnotherComputersVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Imported("mine", p); err != nil {
+	if err := Imported("mine", p, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	told("taken here", none)

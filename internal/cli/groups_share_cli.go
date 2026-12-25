@@ -112,7 +112,9 @@ func groupShareCmd(rest []string) error {
 		return nil
 	}
 	if old, ok := groupshare.Shared()[g.ID]; ok {
-		meta = mergeMeta(old.Meta, meta, rest)
+		was := old.Meta
+		was.Title = old.Opens(g).Title // the note is never sent unasked
+		meta = mergeMeta(was, meta, rest)
 	}
 	if strings.TrimSpace(meta.Title) == "" {
 		meta.Title = g.Name
@@ -134,6 +136,9 @@ func groupShareCmd(rest []string) error {
 	}
 	fmt.Println(green.Render("✓"), bold.Render(g.Name), "is shared at", bold.Render(m.URL), muted.Render("· "+how+" · version "+fmt.Sprint(m.Version)))
 	fmt.Println(muted.Render("  no key, account or folder goes with it; a provider you added yourself is named custom"))
+	if m.Description == "" && g.Note != "" {
+		fmt.Println(muted.Render("  its note stays here: --about <text> adds a description, which anyone with the link can read"))
+	}
 	return nil
 }
 
@@ -249,7 +254,8 @@ func groupManage(tok, into string, add bool) error {
 	}
 	var res *provider.Imported
 	m, err := groupshare.Manage(ctx, tok, into, func(p groupshare.Page) (string, error) {
-		r, err := importShared(p.Group, false)
+		s, _ := groupshare.Worded(p.Group, &p, false)
+		r, err := importShared(s, false)
 		res = &r
 		return r.ID, err
 	})
@@ -360,12 +366,13 @@ func groupImportCmd(rest []string) error {
 		}
 		s.Group.ID, over = g.ID, true
 	}
+	s, own := groupshare.Worded(s, page, over)
 	res, err := importShared(s, over)
 	if err != nil {
 		return err
 	}
 	if page != nil {
-		if err := groupshare.Imported(res.ID, *page); err != nil {
+		if err := groupshare.Imported(res.ID, *page, own); err != nil {
 			return err
 		}
 	}

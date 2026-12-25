@@ -183,7 +183,7 @@ func TestTakeNewerIsForOnesOwnShares(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Imported(gid, p); err != nil {
+	if err := Imported(gid, p, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetAuto(ctx, gid, true); err == nil {

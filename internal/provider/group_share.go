@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,19 @@ type SharedGroup struct {
 	Magpie  string `json:"magpie"`
 	Version int    `json:"version"`
 	Group   Group  `json:"group"`
+	// slug is the id a group made of it asks for, when it goes by another
+	// name than Group.Name (Worded)
+	slug string
+}
+
+// Worded is s named and noted so. A group made of it still goes by the
+// id its own name makes: what its author's agents ask for.
+func (s SharedGroup) Worded(name, note string) SharedGroup {
+	if name = strings.TrimSpace(name); name != "" && name != strings.TrimSpace(s.Group.Name) {
+		s.slug, s.Group.Name = cmp.Or(s.slug, GroupSlug(s.Group.Name)), name
+	}
+	s.Group.Note = note
+	return s
 }
 
 // ShareGroup is group id as text to paste into another magpie: its
@@ -728,7 +742,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		res.Replaced = true
 		return g, res, nil
 	}
-	g.Name, g.ID = freeGroupName(all, name, "")
+	g.Name, g.ID = freeGroupName(all, name, s.slug)
 	g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false
 	return g, res, nil
 }

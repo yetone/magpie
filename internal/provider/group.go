@@ -2825,8 +2825,20 @@ func (e Entry) Quiet() bool {
 	return e.Reasonless || !e.Reasoning && len(e.Efforts) == 0 && !levelsUnknown(e)
 }
 
-// NoteLongest is how many characters a group's note keeps.
-const NoteLongest = 200
+// NoteLongest is how many characters a group's note keeps: as many as a
+// share's description, which the note is on the other computers
+// (groupshare.Worded; site/groups.js MAX_DESCRIPTION).
+const NoteLongest = 300
+
+// ReadNote is CleanNote of a note just typed, one too long an error: none
+// is cut with nothing said.
+func ReadNote(s string) (string, error) {
+	n := CleanNote(s)
+	if long := utf8.RuneCountInString(strings.Join(strings.Fields(s), " ")); long > NoteLongest {
+		return n, fmt.Errorf("a note is at most %d characters, this one is %d", NoteLongest, long)
+	}
+	return n, nil
+}
 
 // CleanNote is a group's note as stored: one line, its spaces and line
 // breaks run together, at most NoteLongest characters.

@@ -669,7 +669,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 		case "family", "tag":
 			g.Family = strings.TrimSpace(v)
 		case "note", "description", "desc", "remark":
-			g.Note = provider.CleanNote(v)
+			g.Note, err = provider.ReadNote(v)
 		case "listed":
 			// no: the models in it leave the lists agents see (#1783)
 			switch strings.ToLower(strings.TrimSpace(v)) {

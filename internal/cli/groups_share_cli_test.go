@@ -24,6 +24,7 @@ func TestGroupShareCLI(t *testing.T) {
 	var mu sync.Mutex
 	var asked []string
 	var posted map[string]json.RawMessage
+	title, about, version := "Shared fast", "m first", 2
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -43,7 +44,7 @@ func TestGroupShareCLI(t *testing.T) {
 		case r.Method == http.MethodDelete:
 			_, _ = w.Write([]byte(`{"deleted":true}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/groups/"+id:
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "url": "http://" + r.Host + "/g/" + id, "title": "Shared fast", "version": 2, "group": posted["group"]})
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "url": "http://" + r.Host + "/g/" + id, "title": title, "description": about, "version": version, "group": posted["group"]})
 		default:
 			w.WriteHeader(404)
 			_, _ = w.Write([]byte(`{"error":"gone"}`))
@@ -51,7 +52,13 @@ func TestGroupShareCLI(t *testing.T) {
 	}))
 	t.Cleanup(site.Close)
 	t.Setenv("MAGPIE_SHARE_SITE", site.URL)
-	if err := provider.SaveGroup(provider.Group{ID: "fast", Name: "Fast", Members: []string{"a/m", "b/gpt-5.5"}, Routing: provider.Ordered}); err != nil {
+	if err := provider.SaveGroup(provider.Group{ID: "fast", Name: "Fast", Members: []string{"a/m", "b/gpt-5.5"}, Routing: provider.Ordered, Note: "the office's"}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := stdoutOf(t, func() error { return groupCmd([]string{"group", "share", "fast"}) }); err != nil || !strings.Contains(out, "--about") || strings.Contains(mustMarshal(posted), "office") {
+		t.Fatalf("a note, which was never shown as public: %v %q, sent %s", err, out, mustMarshal(posted))
+	}
+	if _, err := stdoutOf(t, func() error { return groupCmd([]string{"group", "share", "fast", "--stop"}) }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,6 +108,33 @@ func TestGroupShareCLI(t *testing.T) {
 		if f.ID != "abcdefghijkl" || f.Version != 2 || gid == "fast" {
 			t.Fatalf("from %s: %+v", gid, f)
 		}
+		words := func(name, note string) {
+			t.Helper()
+			for _, g := range provider.Groups() {
+				if g.ID == gid && (g.Name != name || g.Note != note) {
+					t.Errorf("version %d as %q, note %q, want %q, note %q", version, g.Name, g.Note, name, note)
+				}
+			}
+		}
+		over := func(newer string) {
+			t.Helper()
+			mu.Lock()
+			title, about, version = "Fast "+newer, "says "+newer, version+1
+			mu.Unlock()
+			if out, err := stdoutOf(t, func() error {
+				return groupCmd([]string{"group", "import", site.URL + "/g/abcdefghijkl", "--over", gid})
+			}); err != nil {
+				t.Fatalf("--over: %v %q", err, out)
+			}
+		}
+		words("Shared fast", "m first")
+		over("three")
+		words("Fast three", "says three")
+		if _, err := stdoutOf(t, func() error { return groupCmd([]string{"group", "set", gid, "note=this Mac's"}) }); err != nil {
+			t.Fatal(err)
+		}
+		over("four")
+		words("Fast four", "this Mac's")
 	}
 
 	if out, err = stdoutOf(t, func() error { return groupCmd([]string{"group", "share", "fast", "--stop"}) }); err != nil || !strings.Contains(out, "no longer shared") {

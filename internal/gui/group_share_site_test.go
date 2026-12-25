@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,7 +56,7 @@ func newShareSite(t *testing.T) *shareSite {
 			s.group = in.Group
 			send(200, map[string]any{"id": sharedID, "url": s.URL + "/g/" + sharedID, "version": 2})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/groups/"+sharedID && s.group != nil:
-			send(200, map[string]any{"id": sharedID, "url": s.URL + "/g/" + sharedID, "title": "Duo", "public": true, "version": 1, "group": s.group})
+			send(200, map[string]any{"id": sharedID, "url": s.URL + "/g/" + sharedID, "title": "Duo", "description": "said at the link", "public": true, "version": 1, "group": s.group})
 		default:
 			send(404, map[string]any{"error": "gone"})
 		}
@@ -112,6 +113,22 @@ func TestGroupSharedAtALink(t *testing.T) {
 	if len(site.auth) != 1 || site.auth[0] != "Bearer "+shareToken {
 		t.Fatalf("sharing again sent %q, want the token kept", site.auth)
 	}
+	// renamed and noted here, its share sheet opens saying so
+	g := groupByID(t, "duo")
+	g.Name, g.Note = "Pair", "for the office"
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	code, body = do("GET", "/api/groups", nil)
+	var read groupsJSON
+	_ = json.Unmarshal([]byte(body), &read)
+	if l := read.Links["duo"]; code != 200 || l.ID != sharedID || l.Opens.Title != "Pair" || l.Opens.Description != "for the office" {
+		t.Fatalf("the link as the page reads it: %+v", l)
+	}
+	g.Name = "Duo" // taken again, for the import below
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
 
 	link := site.URL + "/g/" + sharedID
 	code, body = do("POST", "/api/groups/preview", map[string]any{"text": link})
@@ -126,6 +143,9 @@ func TestGroupSharedAtALink(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &st)
 	if code != 200 || st.Imported == nil || len(provider.Groups()) != before+1 {
 		t.Fatalf("import of a pasted link: %d %s", code, body)
+	}
+	if g = groupByID(t, st.Imported.ID); g.Name != pv.Plan.Name || g.Note != "said at the link" || pv.Plan.Note != g.Note {
+		t.Fatalf("imported as %q, note %q, previewed as %q, %q", g.Name, g.Note, pv.Plan.Name, pv.Plan.Note)
 	}
 	if f, ok := groupshare.Sources()[st.Imported.ID]; !ok || f.ID != sharedID || f.Version != 1 {
 		t.Fatalf("the import doesn't remember where it came from: %+v", groupshare.Sources())
@@ -146,6 +166,17 @@ func TestGroupSharedAtALink(t *testing.T) {
 	}
 }
 
+// groupByID is the user's group gid as it is saved.
+func groupByID(t *testing.T, gid string) provider.Group {
+	t.Helper()
+	all := provider.Groups()
+	i := slices.IndexFunc(all, func(g provider.Group) bool { return g.ID == gid })
+	if i < 0 {
+		t.Fatalf("no group %s", gid)
+	}
+	return all[i]
+}
+
 // "Not now" on an author's newer version is remembered: the version the
 // page passes over is the one kept, so it isn't offered again.
 func TestNewerVersionPassedOverIsKept(t *testing.T) {
@@ -157,7 +188,7 @@ func TestNewerVersionPassedOverIsKept(t *testing.T) {
 	if err := provider.SaveGroup(provider.Group{ID: "duo", Name: "Duo", Members: []string{"a/m1", "a/m2"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := groupshare.Imported("duo", groupshare.Page{ID: sharedID, Version: 1, Title: "Duo"}); err != nil {
+	if err := groupshare.Imported("duo", groupshare.Page{ID: sharedID, Version: 1, Title: "Duo"}, groupshare.Own{}); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

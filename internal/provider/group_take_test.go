@@ -66,6 +66,7 @@ func TestTakeSharedKeepsWhatAShareLeavesOut(t *testing.T) {
 		g.Weights = nil
 		g.Off = []string{"custom/small"}
 		g.Rules[1].Images, g.Rules[1].Tokens = false, 900
+		g.Name, g.Note = "Ours", "as the caller settled it" // groupshare.Worded
 	})
 	said, _ := json.Marshal(s)
 	var got string
@@ -83,8 +84,8 @@ func TestTakeSharedKeepsWhatAShareLeavesOut(t *testing.T) {
 	if len(g.Rules) != 3 || g.Rules[0].Use != "work/big" || !g.Rules[1].ByFolder() || g.Rules[2].Use != "home/tiny" || g.Rules[2].Tokens != 900 {
 		t.Errorf("rules: %+v", g.Rules)
 	}
-	if g.Note != "for the night runs" || !g.Disabled {
-		t.Errorf("the note %q, switched off %v: a share says neither", g.Note, g.Disabled)
+	if g.Name != "Ours" || g.Note != "as the caller settled it" || !g.Disabled {
+		t.Errorf("called %q, the note %q, switched off %v, which no share says", g.Name, g.Note, g.Disabled)
 	}
 	if strings.Contains(string(said), "work/") || !strings.Contains(got, "custom/small") {
 		t.Errorf("compared by names a share doesn't use: %s", got)

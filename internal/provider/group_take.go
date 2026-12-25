@@ -19,8 +19,8 @@ var ErrNotTaken = errors.New("this version needs a look before it is taken")
 // what would be saved is the version s (is). A group that follows a
 // template, or holds a member to an account, has more here than its share
 // says, and is never taken. What the share can't say stays: its folder
-// rules, keys, accounts, note and masking. ErrNotTaken otherwise, with
-// the group as it was.
+// rules, keys, accounts and masking; its name and note are s's
+// (groupshare.Worded). ErrNotTaken otherwise, with the group as it was.
 func TakeShared(gid string, s SharedGroup, same func(was, is SharedGroup) bool) error {
 	defer Hold()()
 	all := Groups()
@@ -58,9 +58,6 @@ func TakeShared(gid string, s SharedGroup, same func(was, is SharedGroup) bool) 
 	g, res, err := planShared(s, nil, true)
 	if err != nil || !res.Replaced || folderRules(old) != folderRules(g) {
 		return ErrNotTaken
-	}
-	if g.Note == "" {
-		g.Note = old.Note
 	}
 	is, err := publicOf(g)
 	if err != nil {

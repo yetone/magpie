@@ -17,9 +17,18 @@ import (
 
 // sumOf is s's content (content), to tell later whether a group is still
 // it.
-func sumOf(s provider.SharedGroup) string {
-	sum := sha256.Sum256([]byte(content(s)))
+func sumOf(s provider.SharedGroup) string { return hexSum(content(s)) }
+
+func hexSum(text string) string {
+	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
+}
+
+// isSum is whether sum is s's (sumOf), or the one a magpie that counted
+// its name in kept of it (NG_shiyu on X: renaming a group here had its
+// newer versions wait).
+func isSum(s provider.SharedGroup, sum string) bool {
+	return sum != "" && (sum == sumOf(s) || sum == hexSum(content(s, "name")))
 }
 
 // sumHere is p's content when group gid here has it, "" when it has
@@ -123,7 +132,7 @@ func takeNewer(ctx context.Context, gid string) error {
 	talkMu.Lock()
 	defer talkMu.Unlock()
 	m := Shared()[gid]
-	if s, err := provider.PublicGroup(gid); err != nil || !m.Auto || m.Sum == "" || sumOf(s) != m.Sum {
+	if s, err := provider.PublicGroup(gid); err != nil || !m.Auto || !isSum(s, m.Sum) {
 		return errLook // changed here: nothing is asked for
 	}
 	p, err := Fetch(ctx, m.ID)
@@ -146,17 +155,21 @@ func takeNewer(ctx context.Context, gid string) error {
 	if err != nil {
 		return err
 	}
-	if err := provider.TakeShared(gid, s, func(was, is provider.SharedGroup) bool {
-		return sumOf(was) == m.Sum && sameGroup(is, p.Group)
+	s.Group.ID = gid
+	named, own := Worded(s, &p, true)
+	if err := provider.TakeShared(gid, named, func(was, is provider.SharedGroup) bool {
+		_, now := Worded(s, &p, true) // renamed here meanwhile
+		return isSum(was, m.Sum) && sameGroup(is, p.Group) && now == own
 	}); err != nil {
 		return err
 	}
-	return Imported(gid, p)
+	return Imported(gid, p, own)
 }
 
 // KeepTaking takes the newer versions (TakeNewer) once an hour, as often
 // as usemagpie.ai is asked for them at all (Updates), until ctx ends.
 func KeepTaking(ctx context.Context) {
+	remember()
 	for wait := 2 * time.Minute; ; wait = time.Hour + time.Minute {
 		select {
 		case <-ctx.Done():

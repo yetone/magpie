@@ -15,7 +15,7 @@ func TestRenamedGroupKeepsItsLink(t *testing.T) {
 	ctx := context.Background()
 	m, token := shareHere(t)
 	setGroup(t, "taken", "myrelay/x")
-	if err := Imported("taken", Page{ID: "abcdefghijzz", Version: 4, Title: "Theirs"}); err != nil {
+	if err := Imported("taken", Page{ID: "abcdefghijzz", Version: 4, Title: "Theirs"}, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	for from, to := range map[string]string{"mine": "yours", "taken": "borrowed"} {

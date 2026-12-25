@@ -159,6 +159,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 			if err != nil {
 				return "", err
 			}
+			s, _ = groupshare.Worded(s, &p, false)
 			res, err := importShared(s, b.Use, false)
 			added = &res
 			return res.ID, err
@@ -183,7 +184,8 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 				return true
 			}
 			into, _ := groupshare.Belongs(p)
-			out := previewJSON{Manage: true, Source: &p, Plan: provider.PlanImport(s, useFor(s, b.Use, false), false), Into: into, Shared: &s}
+			named, _ := groupshare.Worded(s, &p, false)
+			out := previewJSON{Manage: true, Source: &p, Plan: provider.PlanImport(named, useFor(s, b.Use, false), false), Into: into, Shared: &s}
 			out.Source.Group = provider.SharedGroup{} // it is Shared
 			writeJSON(rw, out)
 			return true
@@ -200,7 +202,8 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		if b.Into != "" {
 			s.Group.ID, over = b.Into, true
 		}
-		out := previewJSON{Text: mustJSON(s), Source: page, Plan: provider.PlanImport(s, useFor(s, b.Use, over), over), Into: b.Into, Shared: &s}
+		named, _ := groupshare.Worded(s, page, over)
+		out := previewJSON{Text: mustJSON(s), Source: page, Plan: provider.PlanImport(named, useFor(s, b.Use, over), over), Into: b.Into, Shared: &s}
 		if page != nil {
 			out.Source.Group = provider.SharedGroup{} // it is Shared
 		}
@@ -219,13 +222,14 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		if b.Into != "" {
 			s.Group.ID, over = b.Into, true
 		}
+		s, own := groupshare.Worded(s, page, over)
 		res, err := importShared(s, b.Use, over)
 		if err != nil {
 			fail(rw, err)
 			return true
 		}
 		if page != nil {
-			if err := groupshare.Imported(res.ID, *page); err != nil {
+			if err := groupshare.Imported(res.ID, *page, own); err != nil {
 				fail(rw, err)
 				return true
 			}

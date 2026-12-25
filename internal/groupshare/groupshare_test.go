@@ -268,7 +268,7 @@ func TestUpdatesAfterImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Imported(res.ID, p); err != nil {
+	if err := Imported(res.ID, p, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	if u, err := Updates(ctx); err != nil || len(u) != 0 {
@@ -425,7 +425,7 @@ func TestRemovedGroupForgetsWhereItCameFrom(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := Imported(res.ID, p); err != nil {
+			if err := Imported(res.ID, p, Own{}); err != nil {
 				t.Fatal(err)
 			}
 			switch how {

@@ -569,7 +569,7 @@ func (m model) updateGroup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.openAsk(ask{crumbs: []string{tr("routing"), g.Name, tr("note")}, input: in, empty: true,
 			hint: tr("shown under its name; empty clears it"),
 			onEnter: func(v string) tea.Cmd {
-				return saveGroup(g.ID, func(g *provider.Group) error { g.Note = v; return nil }, trf("%s note %s", g.Name, dash(provider.CleanNote(v))))
+				return saveGroup(g.ID, func(g *provider.Group) (err error) { g.Note, err = provider.ReadNote(v); return err }, trf("%s note %s", g.Name, dash(provider.CleanNote(v))))
 			}})
 		m.back = modeGroup
 	case "x":

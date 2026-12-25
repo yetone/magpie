@@ -11,9 +11,11 @@ import (
 // usage stats name it (stats providerLabel), so the page never names the
 // user's relay or what they called it. Its model ids stay: they are what
 // another magpie matches the same model by (memberHere's AutoGroupOf). A
-// built-in, a preset or a subscription goes by its built-in id.
+// built-in, a preset or a subscription goes by its built-in id. Its note
+// stays here: what the page says of it is the share's description.
 func PublicGroup(id string) (SharedGroup, error) {
 	s, err := sharedGroup(id)
+	s.Group.Note = ""
 	s.Group.mapRefs(publicMember)
 	return s, err
 }

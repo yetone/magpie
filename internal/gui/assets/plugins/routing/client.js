@@ -10957,25 +10957,30 @@ function routingPage(part) {
   // asks, as it opens, what that one did. was: what the sheet had typed
   // in, or fresh when its share was just updated.
   function shareSheet(g, was) {
-    const mine = groups.links?.[g.id], from = was?.meta || mine;
+    // opens (groupshare.Mine.Opens) follows a name or a note changed since
+    const mine = groups.links?.[g.id], from = was?.meta || mine?.opens || mine || { title: g.name, description: g.note, public: true };
     const ed = el("div", "editor rt-gshare");
     const head = el("div", "ehead");
     head.append(el("b", "", t(mine ? "{name} is shared" : "Share {name}", { name: g.name })));
     ed.append(head);
     const title = el("input");
-    title.value = from?.title || g.name;
+    title.value = from.title || g.name;
     title.maxLength = 80;
     const about = el("textarea");
     about.rows = 3;
-    about.maxLength = 500;
-    about.value = from?.description || "";
+    about.maxLength = 300;
+    about.value = from.description || "";
     about.placeholder = t("What it is for, and how it routes");
     const by = el("input");
     by.maxLength = 40;
-    by.value = from?.author || "";
+    by.value = from.author || "";
     by.placeholder = t("Anonymous");
-    const [ptk, pcb] = window.tick(t("List it on usemagpie.ai/groups"), from ? !!from.public : true);
-    ed.append(...field(t("Title"), title), ...field(t("Description"), about), ...field(t("By"), by), ...field(t("Gallery"), ptk));
+    const [ptk, pcb] = window.tick(t("List it on usemagpie.ai/groups"), !!from.public);
+    // the note goes out for the first time: said before it does
+    const says = field(t("Description"), about, g.note && mine?.description !== g.note && t("This is the group’s note. Once shared, anyone can read it."));
+    const noted = says[1].querySelector(".hint");
+    if (noted) (about.oninput = () => { noted.hidden = about.value !== g.note; })();
+    ed.append(...field(t("Title"), title), ...says, ...field(t("By"), by), ...field(t("Gallery"), ptk));
     if (mine) {
       const link = el("div", "rt-gshare-link");
       link.append(el("code", "", mine.url), copyBtn(mine.url, t("Link")));
@@ -14370,7 +14375,7 @@ function routingPage(part) {
     // the user's own word on the group, shown under its name in the list
     const noteIn = keys(input(d.note || "", t("Optional, e.g. for the work key")));
     noteIn.classList.add("rt-gnote-in");
-    noteIn.maxLength = 200; // provider.NoteLongest
+    noteIn.maxLength = 300; // provider.NoteLongest
     noteIn.oninput = () => { d.note = noteIn.value; };
     ed.append(el("label", "", t("Note")), noteIn);
     const sw = el("div", "gsuffix");

@@ -100,7 +100,7 @@ func TestListCountsTheStandIn(t *testing.T) {
 	if err := provider.SaveGroup(provider.Group{ID: "took", Name: "Took", Members: []string{"myrelay/x"}, Match: []string{"custom/*"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Imported("took", Page{ID: m.ID, Version: 1, Title: "My group"}); err != nil {
+	if err := Imported("took", Page{ID: m.ID, Version: 1, Title: "My group"}, Own{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := KeepPatterns("took", map[string]string{"custom/*": "custom/*"}); err != nil {

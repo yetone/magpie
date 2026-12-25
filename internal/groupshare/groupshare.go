@@ -87,6 +87,9 @@ type Mine struct {
 	// Sum is the content (sumOf) the group here had as Version, by which
 	// one changed here since is told: "" when it can't be
 	Sum string `json:"sum,omitempty"`
+	// Here is what the group here goes by for Title and Description; nil
+	// when an older magpie shared it (here)
+	Here *Here `json:"here,omitempty"`
 }
 
 // From is the shared group a group here was imported from.
@@ -98,6 +101,8 @@ type From struct {
 	// Seen is the newest version the user was told of and passed over:
 	// not offered again
 	Seen int `json:"seen,omitempty"`
+	// Here is Mine.Here of the group made of it
+	Here *Here `json:"here,omitempty"`
 }
 
 // Retired is a link a group shared before it was removed: kept, with its
@@ -346,6 +351,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 	if err != nil {
 		return Mine{}, err
 	}
+	g, _ := groupOf(gid)
 	talkMu.Lock()
 	defer talkMu.Unlock()
 	r, _, err := current()
@@ -386,7 +392,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 		// so names an older magpie left there (provider.Publicly) are
 		// never taken for already gone
 		p, _, ferr := fetch(ctx, old.ID, old.Token)
-		if ferr != nil || p.Version != no.Version || metaOf(p) != meta || !sameGroup(s, p.Group) {
+		if ferr != nil || p.Version != no.Version || metaOf(p) != meta || p.Group.Group.Name != s.Group.Name || !sameGroup(s, p.Group) {
 			return Mine{}, &NewerError{URL: old.URL, Version: no.Version}
 		}
 		got.Version, err = p.Version, nil
@@ -395,6 +401,7 @@ func PublishOver(ctx context.Context, gid string, meta Meta, over int) (Mine, er
 		return Mine{}, err
 	}
 	m := Mine{Meta: meta, ID: got.ID, URL: got.URL, Token: got.Token, Version: got.Version, At: time.Now().UTC(), Auto: old.Auto, Sum: sumOf(s)}
+	m.Here = sent(g, meta, old, had)
 	if had {
 		m.ID, m.URL, m.Token = old.ID, old.URL, old.Token
 	}
@@ -627,22 +634,24 @@ func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 // Imported records that group gid here was imported from page, for
 // Updates to tell the user of the author's newer versions; one that is
 // shared there by this computer (Mine) took a version another computer
-// put up, and its next update is of that one.
-func Imported(gid string, page Page) error {
+// put up, and its next update is of that one. own is the words of it that
+// stayed the user's (Worded).
+func Imported(gid string, page Page, own Own) error {
 	updates.Lock()
 	updates.at = time.Time{}
 	updates.Unlock()
-	sum := sumHere(gid, page)
+	sum, here := sumHere(gid, page), words(gid, own)
 	return change(func(r *record) {
 		if m, ok := r.Mine[gid]; ok && m.ID == page.ID {
 			m.Meta, m.Version, m.At, m.Sum = metaOf(page), page.Version, time.Now().UTC(), sum
+			m.Here = here
 			r.Mine[gid] = m
 			return
 		}
 		if r.From == nil {
 			r.From = map[string]From{}
 		}
-		r.From[gid] = From{ID: page.ID, Version: page.Version, Title: page.Title, At: time.Now().UTC()}
+		r.From[gid] = From{ID: page.ID, Version: page.Version, Title: page.Title, At: time.Now().UTC(), Here: here}
 		r.Ever = true
 	})
 }
