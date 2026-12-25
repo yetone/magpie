@@ -52,6 +52,100 @@ func keyedOn(t *testing.T, id string, firstToken int, h http.Handler, keys ...st
 	}
 }
 
+// slowBody takes the body of a request sent with the key "slow" at a
+// slow uplink's pace, over took, then answers it at once; halfway, when
+// stops is set, it takes no more of it until stops is closed (a server
+// isn't told of a hang-up before it has read the body). Any other key is
+// answered at once.
+type slowBody struct {
+	took       time.Duration
+	stops      chan struct{}
+	slow, fast atomic.Int32
+}
+
+func (b *slowBody) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	text := "from fast"
+	if r.Header.Get("Authorization") == "Bearer slow" {
+		b.slow.Add(1)
+		text = "from slow"
+		chunk := make([]byte, r.ContentLength/50+1)
+		for i := range 50 {
+			if b.stops != nil && i == 25 {
+				<-b.stops
+				return
+			}
+			if _, err := io.ReadFull(r.Body, chunk); err != nil && err != io.ErrUnexpectedEOF {
+				break
+			}
+			time.Sleep(b.took / 50)
+		}
+	} else {
+		b.fast.Add(1)
+		io.ReadAll(r.Body)
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	io.WriteString(w, `data: {"id":"s","choices":[{"index":0,"delta":{"role":"assistant","content":"`+text+`"},"finish_reason":"stop"}]}`+"\n\n"+"data: [DONE]\n\n")
+}
+
+// The time a request's body takes to go up isn't the vendor's to begin
+// its answer in (cxzlw on Discord: tries let go at their first-token time
+// with 98% of it spent sending, and sent again whole): one still on its
+// way is waited for, and one that no longer moves is let go as before.
+func TestFirstTokenDoesntCountTheUpload(t *testing.T) {
+	// over what the sockets of both sides hold
+	body := `{"model":"a/m","stream":true,"messages":[{"role":"user","content":"` + strings.Repeat("a word ", 16<<20/7) + `"}]}`
+	t.Run("on its way", func(t *testing.T) {
+		fresh(t)
+		h := &slowBody{took: 9 * time.Second}
+		keyedOn(t, "a", 3, h, "slow", "fast")
+		code, out := postAs(t, New(), "", body)
+		if code != 200 || !strings.Contains(out, "from slow") || h.slow.Load() != 1 || h.fast.Load() != 0 {
+			t.Fatalf("%d %.300s (slow %d, fast %d)", code, out, h.slow.Load(), h.fast.Load())
+		}
+	})
+	t.Run("stopped", func(t *testing.T) {
+		fresh(t)
+		h := &slowBody{took: time.Second, stops: make(chan struct{})}
+		keyedOn(t, "a", 3, h, "slow", "fast")
+		t.Cleanup(func() { close(h.stops) }) // before the server's own
+		began := time.Now()
+		code, out := postAs(t, New(), "", body)
+		if took := time.Since(began); took > 30*time.Second {
+			t.Errorf("took %s", took)
+		}
+		if code != 200 || !strings.Contains(out, "from fast") || h.slow.Load() != 1 || h.fast.Load() != 1 {
+			t.Fatalf("%d %.300s (slow %d, fast %d)", code, out, h.slow.Load(), h.fast.Load())
+		}
+	})
+}
+
+// firstLeft adds what the try's own bodies took to go up, no more than the
+// group's walk has left, and nothing to a wait the walk had cut already.
+func TestFirstLeft(t *testing.T) {
+	sent := 5 * time.Second
+	at := func(h *holdWriter) (time.Duration, bool) {
+		h.firstWait = 10 * time.Second
+		h.sending = func() time.Duration { return sent }
+		left, budget := h.firstLeft(time.Now().Add(-12*time.Second), time.Second)
+		return left.Round(time.Second), budget
+	}
+	for _, c := range []struct {
+		name   string
+		h      *holdWriter
+		left   time.Duration
+		budget bool
+	}{
+		{"four seconds of it sending", &holdWriter{}, 2 * time.Second, false},
+		{"the walk ends first", &holdWriter{firstBy: time.Now().Add(-time.Second)}, -time.Second, true},
+		{"the walk ends later", &holdWriter{firstBy: time.Now().Add(time.Minute)}, 2 * time.Second, false},
+		{"cut to the walk's end", &holdWriter{budgeted: true}, -2 * time.Second, false},
+	} {
+		if left, budget := at(c.h); left != c.left || budget != c.budget {
+			t.Errorf("%s: %s left, budget %v; want %s, %v", c.name, left, budget, c.left, c.budget)
+		}
+	}
+}
+
 const streamHi = `"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 
 // A provider's own first-token time (GoForceX on X: "支持调整对应 provider

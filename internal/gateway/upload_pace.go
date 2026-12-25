@@ -85,6 +85,9 @@ func (n *netTrace) bodyFrom() {
 		return
 	}
 	n.mu.Lock()
+	if n.cur.wrote.IsZero() {
+		n.up += n.cur.sending() // one given up half sent
+	}
 	n.cur.body = upPace{}
 	n.mu.Unlock()
 }

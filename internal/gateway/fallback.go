@@ -3984,6 +3984,12 @@ type holdWriter struct {
 	// takes; slow says it took longer, and was let go with nothing sent
 	firstWait time.Duration
 	slow      bool
+	// sending is how long the try's bodies have been going up, up to now
+	// (netTrace.sending), which firstWait doesn't count: the vendor can't
+	// begin its answer before it has the question. firstBy is when the try
+	// is let go all the same, the end of the group's walk; zero for never
+	sending func() time.Duration
+	firstBy time.Time
 	// stuck says the vendor said nothing for translatedQuietLongest
 	// while the agent was kept alive (keepQuiet), and the try was let go:
 	// the agent is told so as an error, never left with silence
@@ -5383,8 +5389,27 @@ func (h *holdWriter) keepQueued() func() {
 	}
 }
 
+// firstLeft is how much of firstWait is left, began the try's start and
+// base what sending said then: the time its body takes to go up is added
+// (cxzlw on Discord: dozens of long conversations at once, let go before
+// the vendor had them whole, then sent again to the next), so one
+// still on its way is waited for, and one that stopped moving is let go
+// firstWait after. budget says what is left is the group's walk's.
+func (h *holdWriter) firstLeft(began time.Time, base time.Duration) (left time.Duration, budget bool) {
+	left = h.firstWait - time.Since(began)
+	if h.sending != nil && !h.budgeted {
+		left += h.sending() - base
+	}
+	if !h.firstBy.IsZero() {
+		if by := time.Until(h.firstBy); by < left {
+			return by, true
+		}
+	}
+	return left, false
+}
+
 // watch lets the try go — stop, with slow said — once firstWait passes
-// with no first content and nothing of it sent to the agent: the stream
+// (firstLeft) with no first content and nothing of it sent to the agent: the stream
 // held, or no reply begun at all. And it keeps the agent of a stream alive
 // while the vendor says nothing (keepQuiet), a vendor that says nothing
 // running no scan of its own: watch runs it (onClock), for a held
@@ -5399,10 +5424,16 @@ func (h *holdWriter) watch() func() {
 	go func() {
 		defer close(over)
 		var deadline <-chan time.Time
+		var timer *time.Timer
+		var sent time.Duration
+		start := time.Now()
 		if first {
-			t := time.NewTimer(h.firstWait)
-			defer t.Stop()
-			deadline = t.C
+			if h.sending != nil {
+				sent = h.sending()
+			}
+			timer = time.NewTimer(h.firstWait)
+			defer timer.Stop()
+			deadline = timer.C
 		}
 		tick := time.NewTicker(watchEvery)
 		defer tick.Stop()
@@ -5434,13 +5465,20 @@ func (h *holdWriter) watch() func() {
 				h.onClock()
 				h.mu.Unlock()
 			case <-deadline:
-				deadline = nil
 				if !first {
+					deadline = nil
 					continue
 				}
+				left, budget := h.firstLeft(start, sent)
+				if left > 0 {
+					timer.Reset(left)
+					continue
+				}
+				deadline = nil
 				h.mu.Lock()
 				if !h.started() {
 					h.slow = true
+					h.budgeted = h.budgeted || budget
 				}
 				h.mu.Unlock()
 				if h.slow {

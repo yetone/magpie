@@ -6072,6 +6072,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// what is left, so the walk ends before the client's
 				hw.firstWait, hw.budgeted = max(left, time.Millisecond), true
 			}
+			if isGroup {
+				hw.firstBy = walkBegan.Add(groupBudget)
+			}
 		}
 		call.Provider, call.To, call.Usage = c.p.ID, "", Usage{}
 		// Codex is told its usage counts every turn's reasoning when this
@@ -6620,6 +6623,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// a slow turn was (TryNet)
 			ctx = httptrace.WithClientTrace(ctx, nt.hooks(&asking, &asked, &wrote))
 			ctx = withBodyPace(ctx, &nt)
+			hw.sending = nt.sending
 			// the headers of its vendor's reply the provider passes on go
 			// with the try's own, to the agent if it is the one it gets
 			// (#4145)

@@ -70,6 +70,8 @@ type netTrace struct {
 	first     time.Time // the first request's GetConn
 	asks      int
 	cur, last netCycle // the one going out, the last one written
+	// up is how long the bodies before cur's took to go out
+	up time.Duration
 }
 
 // hooks are the try's client trace: the times above, and asking, asked
@@ -90,6 +92,7 @@ func (n *netTrace) hooks(asking, asked, wrote *atomic.Int64) *httptrace.ClientTr
 				n.first = now
 			}
 			n.asks++
+			n.up += n.cur.sending()
 			n.cur = netCycle{getConn: now}
 			n.mu.Unlock()
 		},
@@ -139,6 +142,28 @@ func (n *netTrace) hooks(asking, asked, wrote *atomic.Int64) *httptrace.ClientTr
 			})
 		},
 	}
+}
+
+// sending is how long c's request took to go out on its connection, or
+// has been going out: up to the last of its body the connection took, so
+// one that stopped moving adds nothing.
+func (c netCycle) sending() time.Duration {
+	end := c.wrote
+	if end.IsZero() {
+		end = c.body.at
+	}
+	if c.gotConn.IsZero() || !end.After(c.gotConn) {
+		return 0
+	}
+	return end.Sub(c.gotConn)
+}
+
+// sending is how long the try's requests have been going out so far, one
+// after another (holdWriter.firstLeft).
+func (n *netTrace) sending() time.Duration {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.up + n.cur.sending()
 }
 
 // again starts the timing over: the try's next request is a try of its own.
