@@ -1719,6 +1719,9 @@ func accountSettings(a, pk Provider) Provider {
 	a.ReplyHeaders = pk.ReplyHeaders
 	// and the headers of the agent's requests passed on
 	a.PassHeaders = pk.PassHeaders
+	// and whether sync keeps it on this computer: dropped here, Only on
+	// this device did nothing for a subscription and never said so (#7229)
+	a.ThisDevice = pk.ThisDevice
 	return a
 }
 

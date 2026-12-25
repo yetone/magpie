@@ -200,7 +200,11 @@ func previewed(pv *Plan, c Config, local, remote, merged backup.Bundle, bringIn,
 		}
 	}
 	if c.SignIns {
-		theirs, _ := remote.SignIns.Except(c.SignInsExcept) // the server's left out here: not put in
+		out, err := c.signInsOut()
+		if err != nil {
+			return err
+		}
+		theirs, _ := remote.SignIns.Except(out) // the server's left out here: not put in
 		theirs = theirs.LetGo(letGo(keptSignIns, local.SignIns))
 		_, plan, _ := provider.MergeSignIns(local.SignIns, theirs, prevSignIns)
 		pv.SignIns = plan.Count()

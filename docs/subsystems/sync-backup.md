@@ -432,6 +432,23 @@ member shows as not ready on a computer without it. A file backup
 (`backup.Collect`) still carries the provider, with the mark, and a Restore
 keeps the mark a provider here has.
 
+A subscription, signed in with a built-in or served by a plugin, can be kept
+here the same way (chenxiang on Discord, Dunqing in #7229; the mark was
+dropped without a word before, `TestAccountThisDeviceKept`). What it needs
+travels apart from its record, so that stays too
+([`kept_here.go`](../../internal/davsync/kept_here.go)). Its sign-ins are left
+out both ways, as an unticked subscription's are (`signInsOut`). The plugin
+that serves it (`provider.PluginsKeptHere`: by the plugins' listing, or the
+move that put the subscription on it; one the listing says nothing of counts
+while a provider kept here has no plugin known to be its own) isn't removed
+here when another computer removes it, and doesn't go back up
+(`pluginsStaying`, kept in the state as `PluginsStay`); one added from a
+folder likewise (`localsSync.stays`). Once the provider syncs again, its
+npm plugin goes up as a new one would; the folder's stays this computer's.
+Removing the plugin on the computer that keeps the provider still removes it
+from the others (`TestKeptHereKeepsPluginAndSignIns`,
+`TestKeptHereKeepsLocalPlugin`, `TestPluginsKeptHere`).
+
 Sharing turned on at one computer never turns it on or off at another
 (Lullaby on Discord). A backup restored onto a new computer leaves sharing as
 that computer has it, off on a fresh one: sharing opens the gateway to the

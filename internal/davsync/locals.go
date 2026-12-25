@@ -72,6 +72,9 @@ type localsState struct {
 	// brought in again.
 	Gone    map[string]bool `json:"gone,omitempty"`
 	NotHere map[string]bool `json:"notHere,omitempty"`
+	// Stay are the Gone ones left on this computer, as they serve a
+	// provider kept on it (stays)
+	Stay map[string]bool `json:"stay,omitempty"`
 	// Take are the ones whose newer version is asked for over what was
 	// changed here (TakePlugin)
 	Take map[string]bool `json:"take,omitempty"`
@@ -305,6 +308,14 @@ func (s *localsSync) goneThere(ctx context.Context) {
 		s.Gone[id] = true
 	}
 	for id := range s.Gone {
+		if stays, known := s.stays(id); !known {
+			continue // for the next look
+		} else if stays {
+			delete(s.Sent, id)
+			delete(s.Got, id)
+			s.unput(ctx, id)
+			continue
+		}
 		if h, ok := s.own[id]; ok {
 			// off the list alone: its folder is its author's
 			if err := removePlugin(h.Spec); err != nil {
@@ -324,6 +335,37 @@ func (s *localsSync) goneThere(ctx context.Context) {
 		delete(s.Got, id)
 		s.unput(ctx, id)
 	}
+}
+
+// stays is whether the plugin id, removed on another computer, is left here:
+// it serves a provider kept on this computer (Only on this device), or did
+// when it was removed there. It is this computer's alone from then on. known
+// is false when which providers are kept here couldn't be read.
+func (s *localsSync) stays(id string) (stays, known bool) {
+	h, ok := s.own[id]
+	if !ok {
+		h, ok = s.copies[id]
+	}
+	if !ok || h.Spec == "" {
+		delete(s.Stay, id)
+		return false, true
+	}
+	if s.Stay[id] {
+		return true, true
+	}
+	kept, err := provider.PluginsKeptHere()
+	if err != nil {
+		s.failed(h.Name, err)
+		return false, false
+	}
+	if !slices.Contains(kept, plugin.Name(h.Spec)) {
+		return false, true
+	}
+	if s.Stay == nil {
+		s.Stay = map[string]bool{}
+	}
+	s.Stay[id] = true
+	return true, true
 }
 
 // takeAway removes the copy h. One whose code was changed here stays, no

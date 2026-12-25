@@ -1,8 +1,12 @@
 package provider
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/plugin"
 )
 
 func thisDeviceHome(t *testing.T) {
@@ -175,4 +179,65 @@ func TestMirrorOrderKeepsKeptPlace(t *testing.T) {
 	if want := []string{"ollama", "b", "a", "lm", "new"}; !slices.Equal(got, want) {
 		t.Errorf("order %v, want %v", got, want)
 	}
+}
+
+// Which plugins sync leaves with the providers kept on this computer
+// (#7229): the plugin that serves one, by its listing or by the move that
+// put a subscription on it, off or on. One the listing says nothing of is
+// left too while a kept provider has no plugin known to be its own. A
+// provider of the user's own, and one signed in without a plugin, are no
+// plugin's.
+func TestPluginsKeptHere(t *testing.T) {
+	const wb, trae, y = "@magpie-community/opencode-workbuddy-auth", "@magpie-community/opencode-trae-auth", "@me/opencode-y-auth"
+	all := []plugin.Provider{{ID: "workbuddy", Spec: wb}, {ID: "trae", Spec: trae}, {ID: "y", Spec: y}}
+	for _, c := range []struct {
+		name, providers string
+		listed          []plugin.Provider
+		want            []string
+	}{
+		{"none kept", `{"id":"trae"},{"id":"y"}`, all, nil},
+		{"one served", `{"id":"trae","thisDevice":true}`, all, []string{trae}},
+		{"moved, not listed", `{"id":"workbuddy","thisDevice":true}`, nil, []string{wb}},
+		{"listing not known", `{"id":"trae","thisDevice":true}`, nil, []string{trae, y}},
+		{"its plugin failed to load", `{"id":"trae","thisDevice":true}`, []plugin.Provider{all[0], all[2]}, []string{trae}},
+		{"another failed to load", `{"id":"y","thisDevice":true}`, []plugin.Provider{all[0], all[2]}, []string{y}},
+		{"the user's own", `{"id":"trae","chat":"https://x.example/v1","thisDevice":true}`, all, nil},
+		{"the user's own, nothing listed yet", `{"id":"mine","chat":"https://x.example/v1","thisDevice":true}`, nil, nil},
+		{"a built-in's sign-in", `{"id":"claude","thisDevice":true}`, nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			thisDeviceHome(t)
+			was := plugin.ListInBackground(false)
+			t.Cleanup(func() { plugin.ListInBackground(was); plugin.UseCached(nil) })
+			for name, body := range map[string]string{
+				Path():            `{"providers":[` + c.providers + `]}`,
+				plugin.ListPath(): `{"plugins":[{"spec":"` + wb + `"},{"spec":"` + trae + `","off":true},{"spec":"` + y + `"}]}`,
+				filepath.Join(filepath.Dir(plugin.ListPath()), "migrations.json"): `{"workbuddy":{"state":"plugin","package":"` + wb + `"}}`,
+			} {
+				if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plugin.UseCached(c.listed)
+			got, err := PluginsKeptHere()
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("kept %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+	t.Run("providers.json unreadable", func(t *testing.T) {
+		thisDeviceHome(t)
+		if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(Path(), []byte(`{"providers":[`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := PluginsKeptHere(); err == nil {
+			t.Errorf("kept %v from a file that can't be read, want an error", got)
+		}
+	})
 }

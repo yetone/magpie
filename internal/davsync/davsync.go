@@ -426,6 +426,9 @@ type state struct {
 	// goes from the other (pluginPlan). Nil when not known (never synced
 	// with them, or a blind write went over), when none is taken for removed.
 	Plugins []string `json:"plugins,omitempty"`
+	// PluginsStay is the plugins another computer removed that stayed here,
+	// as they serve a provider kept on this computer (pluginsStaying).
+	PluginsStay []string `json:"pluginsStay,omitempty"`
 	// Off is the parts the last sync left out (Config.syncs): one synced
 	// again since is joined again, each side's own as on a first sync,
 	// rather than taken as unchanged on both sides while they differ.
@@ -1336,7 +1339,11 @@ func collect(c Config) (backup.Bundle, error) {
 			return b, fmt.Errorf("the sign-ins couldn't be read: %w", serr)
 		}
 		// the subscriptions left out here never go up
-		b.SignIns, _ = b.SignIns.Except(c.SignInsExcept)
+		out, oerr := c.signInsOut()
+		if oerr != nil {
+			return b, fmt.Errorf("the sign-ins couldn't be read: %w", oerr)
+		}
+		b.SignIns, _ = b.SignIns.Except(out)
 		// and the ones a copy can't carry, kept for this computer alone
 		if perr := withParked(c, &b); perr != nil {
 			return b, fmt.Errorf("the sign-ins couldn't be read: %w", perr)
@@ -2122,7 +2129,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 			st.SignIns = local.SignIns.Hashes()
 			st.SignInsKept = local.SignIns.Kept()
 		}
-		st.Plugins = nil
+		st.Plugins, st.PluginsStay = nil, nil
 		if c.syncs("providers") {
 			st.Plugins = pluginNames(local.Plugins)
 		}
@@ -2230,9 +2237,13 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	// plugins removed on one side since the last sync: gone from the other
 	// too, and not brought back by the part that carries them
 	// providers not synced: their plugins neither (they ride that part)
-	var goneHere, goneThere []string
+	var goneHere, goneThere, staying []string
 	if c.syncs("providers") {
 		goneHere, goneThere = pluginPlan(st.Plugins, local.Plugins, remote.Plugins)
+		// but not one that serves a provider kept on this computer
+		if staying, goneThere, err = pluginsStaying(st.PluginsStay, goneThere, local.Plugins, remote.Plugins); err != nil {
+			return err
+		}
 	}
 	if len(goneHere) > 0 && remote.Plugins != nil {
 		kept := without(*remote.Plugins, goneHere)
@@ -2450,7 +2461,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 			stuck = append(stuck, name)
 		}
 	}
-	if gone := slices.Concat(goneHere, goneThere); len(gone) > 0 && merged.Plugins != nil {
+	if gone := slices.Concat(goneHere, goneThere, staying); len(gone) > 0 && merged.Plugins != nil {
 		kept := without(*merged.Plugins, gone)
 		merged.Plugins = &kept
 	}
@@ -2481,7 +2492,11 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		var plan provider.SignInPlan
 		// the server's of the subscriptions left out here: not put in
 		// here, and going on up as they were, for the others
-		theirs, held := remote.SignIns.Except(c.SignInsExcept)
+		out, err := c.signInsOut()
+		if err != nil {
+			return err
+		}
+		theirs, held := remote.SignIns.Except(out)
 		theirs = theirs.LetGo(letGo(st.SignInsKept, local.SignIns))
 		merged.SignIns, plan, shared = provider.MergeSignIns(local.SignIns, theirs, st.SignIns)
 		merged.SignIns = merged.SignIns.With(held)
@@ -2575,7 +2590,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.SignInsStay = slices.Clone(signInsStay)
 		st.SignInsKept = local.SignIns.Kept()
 	}
-	st.Plugins = nil
+	st.Plugins, st.PluginsStay = nil, staying
 	if merged.Plugins != nil && c.syncs("providers") {
 		// on both sides now; a removal that failed here stays known, so
 		// the next sync tries it again
