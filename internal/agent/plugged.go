@@ -748,11 +748,11 @@ func plugged(at place, p *agentplug.Agent) *Agent {
 					continue
 				}
 				if _, ok := f.raw(k); !ok {
-					return fmt.Sprintf("%s's %s (%s) is gone, so it no longer reaches magpie", d.Name, m, filepath.Base(f.path))
+					return keyGone(d.Name, f.path, m)
 				}
 			}
 			if p := lsh.stale(); p != "" {
-				return fmt.Sprintf("%s's function %s in %s names magpie at an address it no longer has", d.Name, l.bin, at.native(p))
+				return noticeFunctionStale.say("agent", d.Name, "name", l.bin, "file", at.native(p))
 			}
 			return ""
 		},

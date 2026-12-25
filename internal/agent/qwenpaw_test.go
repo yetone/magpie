@@ -377,7 +377,7 @@ func TestQwenPawCheck(t *testing.T) {
 		want string
 	}{
 		"address": {func() { writeFile(t, prov, strings.ReplaceAll(good, gatewayV1(), "http://127.0.0.1:9/v1")) }, "base_url"},
-		"off":     {func() { writeFile(t, prov, strings.Replace(good, `"enabled": true`, `"enabled": false`, 1)) }, "switched off"},
+		"off":     {func() { writeFile(t, prov, strings.Replace(good, `"enabled": true`, `"enabled": false`, 1)) }, "turned off"},
 		"gone":    {func() { os.Remove(prov) }, "gone"},
 		"backend": {func() {
 			writeFile(t, a.Path, strings.Replace(readFile(a.Path), `"backend": "qwenpaw"`, `"backend": "codex"`, 1))

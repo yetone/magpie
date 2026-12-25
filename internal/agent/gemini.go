@@ -224,7 +224,7 @@ func geminiOn(at place, dir, path, envPath string) *Agent {
 				return d
 			}
 			if a := auth(); a != "gemini-api-key" {
-				return "Gemini CLI signs in with " + orDefault(a) + " rather than magpie's key, so it asks Google directly"
+				return pastMagpie(noticeAsksGoogle, "Gemini CLI", path, "security.auth.selectedType", a, "want", "gemini-api-key")
 			}
 			return ""
 		},

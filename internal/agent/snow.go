@@ -54,6 +54,9 @@ const (
 
 func snow(home string) *Agent { return snowIn(here(home)) }
 
+// what Check says of a profile the user put on another of Snow's protocols
+var noticeSnowMethod = newNotice("Snow CLI's requestMethod ({file}) is {value}, not chat, so magpie's gateway won't take its requests.")
+
 // snowIn is Snow CLI at a place: this machine's home, or a WSL distro's (see
 // wsl.go), whose profile names the gateway as the distro reaches it, with
 // the key it takes from there.
@@ -252,7 +255,7 @@ func snowIn(at place) *Agent {
 				return ""
 			}
 			if m := cfg.Get("requestMethod").String(); m != "" && m != "chat" {
-				return "Snow CLI's requestMethod (profiles/" + snowProfile + ".json) is " + m + ", not chat, so magpie's gateway won't take its requests"
+				return noticeSnowMethod.say("file", "profiles/"+snowProfile+".json", "value", m)
 			}
 			return wiringOff("Snow CLI", ours, func(k string) (string, bool) {
 				g := cfg.Get(k)

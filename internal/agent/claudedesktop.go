@@ -246,10 +246,12 @@ func claudeDesktop(home string) *Agent {
 				return ""
 			}
 			for _, p := range desktopRead(ps) {
-				if msg := desktopCheck(p); msg != "" {
-					if len(ps) > 1 {
-						msg += " (" + p.dir3p + ")"
-					}
+				// which of its folders, where it has more than one
+				name := "Claude Desktop"
+				if len(ps) > 1 {
+					name += " (" + p.dir3p + ")"
+				}
+				if msg := desktopCheck(name, p); msg != "" {
 					return msg
 				}
 			}
@@ -418,22 +420,28 @@ func desktopRead(ps []desktopPaths) []desktopPaths {
 	return at
 }
 
+// what desktopCheck says
+var (
+	noticeDesktopOther = newNotice("{agent} uses another gateway configuration now (appliedId in configLibrary/_meta.json), not magpie's.")
+	noticeDesktop1p    = newNotice("{agent}'s deploymentMode (Claude-3p/claude_desktop_config.json) is 1p now, so it signs in with Anthropic rather than using magpie.")
+)
+
 // desktopCheck is what keeps one set of Desktop's folders off magpie's
-// gateway, "" for nothing.
-func desktopCheck(p desktopPaths) string {
+// gateway, "" for nothing, with Desktop called name.
+func desktopCheck(name string, p desktopPaths) string {
 	prof := p.prof
 	if id, _ := edit.GetJSON(p.meta, "appliedId"); id != desktopProfileID {
 		// one for magpie's gateway the user applied is on magpie too
 		if prof = desktopAppliedGateway(p); prof == "" {
-			return "Claude Desktop uses another gateway configuration now (appliedId in configLibrary/_meta.json), not magpie's"
+			return noticeDesktopOther.say("agent", name)
 		}
 	}
 	if !desktop3p(p, prof) {
-		return "Claude Desktop's deploymentMode (Claude-3p/claude_desktop_config.json) is 1p now, so it signs in with Anthropic rather than using magpie"
+		return noticeDesktop1p.say("agent", name)
 	}
 	gw := desktopGateway()
 	want := desktopKey(gw)
-	return wiringOff("Claude Desktop", prof, func(k string) (string, bool) {
+	return wiringOff(name, prof, func(k string) (string, bool) {
 		v, ok := edit.GetJSON(prof, k)
 		if k != "inferenceGatewayApiKey" {
 			return v, ok

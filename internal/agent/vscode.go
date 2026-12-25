@@ -347,6 +347,9 @@ func scoopShim(bin string) string {
 
 func vscodeAt(dir string) *Agent { return vscodeKindAt(vscodeStable, dir) }
 
+// what Check says of a group written for another version of Copilot Chat
+var noticeVscodeVendor = newNotice("{agent}'s Copilot Chat {version} lists a group for {vendor} and magpie's is for {want}; magpie writes it again when it next starts.")
+
 func vscodeKindAt(k vscodeKind, dir string) *Agent {
 	path := filepath.Join(dir, "settings.json")
 	models := filepath.Join(dir, "chatLanguageModels.json")
@@ -478,7 +481,7 @@ func vscodeKindAt(k vscodeKind, dir string) *Agent {
 			if c := k.chat(); c.unsupported {
 				return c.notice(k.name)
 			} else if c.vendor != vendor {
-				return k.name + "'s Copilot Chat " + c.version + " lists a group for " + c.vendor + " and magpie's is for " + vendor + "; magpie writes it again when it next starts"
+				return noticeVscodeVendor.say("agent", k.name, "version", c.version, "vendor", c.vendor, "want", vendor)
 			}
 			header, want := "requestHeaders.Authorization", "Bearer "+k.token()
 			if vendor == vscodeOAI {

@@ -94,7 +94,7 @@ func museAt(at place, cfg string) *Agent {
 				return ""
 			}
 			if model() == "" {
-				return "Muse Code's model (settings.json) is gone, so it no longer reaches magpie"
+				return keyGone("Muse Code", path, museModel)
 			}
 			return wiringOff("Muse Code", path, func(k string) (string, bool) { return edit.GetJSON(path, museTransport+"."+k) },
 				"base_url", at.keyedV1(), "auth", "none")

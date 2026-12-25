@@ -18,6 +18,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -82,7 +83,7 @@ func jcodeRead(path string) (jcodeConf, error) {
 		return c, err
 	}
 	if err := edit.UnmarshalTOML(b, &c); err != nil {
-		return c, fmt.Errorf("jcode's %s isn't TOML magpie can read; it was left as it is: %w", path, err)
+		return c, errors.New(noticeBadTOML.say("agent", "jcode", "file", path, "error", err.Error()))
 	}
 	return c, nil
 }
@@ -317,7 +318,7 @@ func jcodeAt(at place) *Agent {
 			}
 			p, on := c.Providers[magpieID]
 			if !on {
-				return "jcode's [" + jcodeProfile + "] (config.toml) is gone, so it no longer reaches magpie"
+				return keyGone("jcode", path, "["+jcodeProfile+"]")
 			}
 			return wiringOff("jcode", path, func(k string) (string, bool) {
 				switch k {

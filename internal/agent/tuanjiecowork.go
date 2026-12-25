@@ -203,7 +203,7 @@ func tuanjieCoworkAt(at place) *Agent {
 				return ""
 			}
 			if !model(c).Exists() {
-				return "Tuanjie Cowork's magpie model (settings.json) is gone, so it no longer reaches magpie"
+				return entryGone("Tuanjie Cowork", path, coworkModels)
 			}
 			return wiringOff("Tuanjie Cowork", path, func(k string) (string, bool) {
 				r := p.Get(k)

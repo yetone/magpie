@@ -407,11 +407,11 @@ func qwenpawAt(at place, work string, p qwenpawProfile) *Agent {
 				return ""
 			}
 			if b := qwenpawBackend(path); b != "qwenpaw" {
-				return "this QwenPaw agent's backend (agent.json) is " + b + ", which doesn't use its model, so it no longer asks magpie"
+				return pastMagpie(noticeModelUnused, "QwenPaw", path, "backend", b)
 			}
 			raw, err := os.ReadFile(prov)
 			if errors.Is(err, os.ErrNotExist) {
-				return "magpie's provider is gone from QwenPaw's " + prov + " — connect it again"
+				return noticeProviderLost.say("agent", "QwenPaw", "file", prov)
 			}
 			if err != nil || !json.Valid(raw) {
 				return ""
@@ -423,7 +423,7 @@ func qwenpawAt(at place, work string, p qwenpawProfile) *Agent {
 				kvs = append(kvs, "api_key", key())
 			}
 			if e := gjson.GetBytes(raw, "enabled"); e.Exists() && !e.Bool() {
-				return "magpie's provider is switched off in QwenPaw (" + filepath.Base(prov) + "), so it no longer asks magpie"
+				return noticeProviderOff.say("agent", "QwenPaw")
 			}
 			return wiringOff("QwenPaw", prov, func(k string) (string, bool) {
 				r := gjson.GetBytes(raw, k)

@@ -1232,7 +1232,7 @@ function profileDetail(p, footed) {
 // (#1013), or its requests through a proxy that drops them (Codex,
 // Muma102kMichael on X), it says what must listen there, or moves a WSL
 // config to Windows' new address.
-function driftFix(a, label = "Apply again") {
+function driftFix(a, label = "Reconnect") {
   const d = a.drift, f = a.fields.find((x) => x.key === d.field);
   const want = (f && optionFor(f, d.want)?.label) || d.want;
   const fix = el("button", "ag-fix");
@@ -1564,8 +1564,8 @@ function connectLine(a, kind) {
   // the installed version can't be on magpie, connected or not (agent.Limit: Cursor Private Inference from 3.35.4)
   if (a.limit) { line.classList.add("why"); say(tNotice(a.limit), a.wired && "wait"); return line; }
   if (!a.wired && a.native && a.native.provider !== "disconnected") {
-    say(t(a.native.detail), "bad");
-    if (a.native.provider === "invalid") line.append(driftFix(a, "Reconnect"));
+    say(tNotice(a.native.detail), "bad");
+    if (a.native.provider === "invalid") line.append(driftFix(a));
     return line;
   }
   if (!a.wired) {
@@ -1610,7 +1610,7 @@ function connectLine(a, kind) {
     words.title = tNotice(a.drift.detail) || "";
     // another model is picked right beside it: that is never cut short
     if (a.drift.unserved) line.classList.add("why");
-    else line.append(driftFix(a, "Reconnect"));
+    else line.append(driftFix(a));
     return line;
   }
   line.classList.add("on");

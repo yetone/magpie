@@ -491,14 +491,14 @@ func agyIn(at place) *Agent {
 				return modelGone("agy", "Antigravity CLI", v, over, agyRef(v))
 			}
 			if p := provider(); p != "gemini" {
-				return "Antigravity CLI's modelProvider (" + agyOverride + ") is " + orDefault(p) + ", not gemini, so it asks Google directly"
+				return pastMagpie(noticeAsksGoogle, "Antigravity CLI", over, "modelProvider", p, "want", "gemini")
 			}
 			// a distro's function names the gateway's address: one WSL
 			// changed on a restart (NAT) no longer reaches it
 			if distro {
 				for _, p := range shellIn() {
 					if b, err := os.ReadFile(p); err == nil && !strings.Contains(string(b), "GOOGLE_GEMINI_BASE_URL='"+gw()+"'") {
-						return "Antigravity CLI's function agy in " + at.native(p) + " names magpie at an address it no longer has"
+						return noticeFunctionStale.say("agent", "Antigravity CLI", "name", "agy", "file", at.native(p))
 					}
 				}
 			}

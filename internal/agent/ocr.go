@@ -139,7 +139,7 @@ func ocrIn(at place) *Agent {
 				return ""
 			}
 			if !edit.HasJSON(path, ocrEntry) {
-				return "Open Code Review's " + ocrEntry + " (config.json) is gone, so it no longer reaches magpie"
+				return keyGone("Open Code Review", path, ocrEntry)
 			}
 			return wiringOff("Open Code Review", path, func(f string) (string, bool) { return edit.GetJSON(path, ocrEntry+"."+f) },
 				"url", at.v1(), "api_key", agentKeyAt(ocrID, at.gw()))

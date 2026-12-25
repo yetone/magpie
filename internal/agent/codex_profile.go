@@ -388,7 +388,7 @@ func codexProfileOn(at place, path, catalogPath string) *Agent {
 				return ""
 			}
 			if t, _ := edit.GetTOMLTable(path, table); t["base_url"] != at.v1() {
-				return "Codex's " + codexProfileFile + " no longer points at magpie's gateway (" + at.v1() + ")"
+				return noticeCodexAway.say("key", codexProfileFile, "gateway", at.v1())
 			}
 			return ""
 		},

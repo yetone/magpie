@@ -263,6 +263,9 @@ func ompIn(at place) *Agent {
 	return ompAt(at, dir, func() ompProviderEntry { return ompProviderAt(at.gw(), at.ompVersion(dir)) })
 }
 
+// what Check says of a default role enabledModels leaves out (#1769)
+var noticeOmpLeftOut = newNotice("omp's enabledModels ({file}) leaves out {model}, so new sessions start on another of its models.")
+
 // ompAt is omp with its agent folder at dir, magpie's entry in its
 // models.yml being entry's.
 func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
@@ -626,7 +629,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 			// starts; setting it again adds it there (#1769)
 			if def := roleGet("default")(); ompOnMagpie(def) {
 				if m := ompScopeLeavesOut(path, def); m != "" {
-					return "omp's enabledModels (" + filepath.Base(path) + ") leaves out " + m + ", so new sessions start on another of its models"
+					return noticeOmpLeftOut.say("file", filepath.Base(path), "model", m)
 				}
 			}
 			return ""

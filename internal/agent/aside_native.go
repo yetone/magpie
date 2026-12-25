@@ -289,13 +289,21 @@ func (c *asideConnection) save(r asideRecord) error {
 	return edit.WriteAtomic(c.record, append(b, '\n'))
 }
 
+// what Check and the agent's row say of Aside's providers.magpie
+var (
+	noticeAsideNoKey   = newNotice("Aside's magpie provider has no ownership credential; it will not be overwritten.")
+	noticeAsideOther   = newNotice("Aside's magpie provider belongs to another configuration; it will not be overwritten.")
+	noticeAsideGateway = newNotice("Aside's magpie provider points to another gateway; reconnect explicitly to use this one.")
+	noticeAsideModels  = newNotice("Aside's magpie provider has an incomplete model catalog; reconnect the provider.")
+)
+
 func (c *asideConnection) provider() (string, string) {
 	b, err := edit.Read(c.models)
 	if err != nil {
-		return "foreign", "Aside's provider configuration could not be read"
+		return "foreign", noticeMalformed.say("agent", "Aside", "file", filepath.Base(c.models))
 	}
 	if len(bytes.TrimSpace(b)) != 0 && !json.Valid(b) {
-		return "foreign", "Aside's provider configuration could not be read"
+		return "foreign", noticeMalformed.say("agent", "Aside", "file", filepath.Base(c.models))
 	}
 	raw, ok := edit.GetJSON(c.models, "providers.magpie")
 	if !ok {
@@ -308,19 +316,19 @@ func (c *asideConnection) provider() (string, string) {
 		Models json.RawMessage `json:"models"`
 	}
 	if json.Unmarshal([]byte(raw), &p) != nil {
-		return "invalid", "Aside's provider configuration could not be read"
+		return "invalid", noticeMalformed.say("agent", "Aside", "file", filepath.Base(c.models))
 	}
 	if p.Key == "" || p.URL == "" {
-		return "foreign", "Aside's magpie provider has no ownership credential; it will not be overwritten"
+		return "foreign", noticeAsideNoKey.String()
 	}
 	if p.Key != agentKeyAt("aside", c.at.gw()) && !namedKey(p.Key, "aside") {
-		return "foreign", "Aside's magpie provider belongs to another configuration; it will not be overwritten"
+		return "foreign", noticeAsideOther.String()
 	}
 	if !sameGateway(p.URL, c.at.v1()) {
-		return "invalid", "Aside's magpie provider points to another gateway; reconnect explicitly to use this one"
+		return "invalid", noticeAsideGateway.String()
 	}
 	if p.API == "" || len(p.Models) == 0 {
-		return "invalid", "Aside's magpie provider has an incomplete model catalog; reconnect the provider"
+		return "invalid", noticeAsideModels.String()
 	}
 	return "connected", ""
 }

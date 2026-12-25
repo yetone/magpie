@@ -349,6 +349,19 @@ func (a *Agent) pointedAt() string {
 	return ""
 }
 
+// what unreachable says, each sentence a notice, joined by spaces
+var (
+	noticeWSLShut      = newNotice("{agent} is pointed at magpie at {addr}, where magpie listens for WSL, but nothing answers there from WSL {distro}: Windows' firewall keeps WSL out.")
+	noticeWSLAllow     = newNotice("Allow magpie in when Windows asks, or, in PowerShell as administrator: {command}.")
+	noticeWSLMirrored  = newNotice("On Windows 11, networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig lets WSL reach magpie at 127.0.0.1 instead.")
+	noticeWSLElsewhere = newNotice("{agent} is pointed at magpie at {addr}, where nothing answers from WSL {distro}, but magpie answers it at {to}: Use {host} points {agent} there.")
+	noticeWSLMoved     = newNotice("WSL {distro} reaches Windows at {to} now, not {addr} as before: Use {host} points {agent} there.")
+	noticeWSLNat       = newNotice("Under WSL's NAT networking, Windows as WSL sees it reaches magpie only while something listens on {host}: magpie itself with Settings › Network and sharing › Share on local network on (it then listens on every address, and asks other computers for a gateway key), or a forward of your own (netsh interface portproxy, which may need setting up again after Windows restarts).")
+	noticeWSLPort      = newNotice("Once it answers here and WSL still can't connect, Windows' firewall may be keeping WSL out: allow the port {port} for the WSL network.")
+	noticeNoAnswer     = newNotice("{agent} is pointed at magpie at {addr}, where nothing answers from this computer, though magpie answers at {url}.")
+	noticeForwardGone  = newNotice("Whatever forwarded {host} to magpie isn't listening now; start it again, or point {agent} at {url}.")
+)
+
 // unreachable is the drift of an agent pointed at an address off loopback
 // that doesn't answer from here while the gateway answers on loopback; nil
 // when it answers, isn't asked yet, or the gateway itself is down (then
@@ -375,29 +388,29 @@ func (a *Agent) unreachable(on Field, now string) *Drift {
 	if inside {
 		// magpie listens there itself (gateway/wsl.go): what keeps WSL out
 		// is Windows' firewall
-		d.Detail = a.Name + " is pointed at magpie at " + addr + ", where magpie listens for WSL, but nothing answers there from WSL " + a.WSL + ": Windows' firewall keeps WSL out. " +
-			"Allow magpie in when Windows asks, or, in PowerShell as administrator: " + wslFirewallCommand() + ". " +
-			"On Windows 11, networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig lets WSL reach magpie at 127.0.0.1 instead."
+		d.Detail = strings.Join([]string{
+			noticeWSLShut.say("agent", a.Name, "addr", addr, "distro", a.WSL),
+			noticeWSLAllow.say("command", wslFirewallCommand()),
+			noticeWSLMirrored.String(),
+		}, " ")
 		if to, distro := wslMovedFrom(addr); to != "" {
 			// another of Windows' addresses answers from WSL (wslFindVia)
 			d.Move = to
-			d.Detail = a.Name + " is pointed at magpie at " + addr + ", where nothing answers from WSL " + distro + ", but magpie answers it at " + to + ": Use " + to + " points " + a.Name + " there."
+			d.Detail = noticeWSLElsewhere.say("agent", a.Name, "addr", addr, "distro", distro, "to", to, "host", hostOf(to))
 		}
 		return d
 	}
-	d.Detail = a.Name + " is pointed at magpie at " + addr + ", where nothing answers from this computer, though magpie answers at " + gateway.URL() + ". "
+	said := []string{noticeNoAnswer.say("agent", a.Name, "addr", addr, "url", gateway.URL())}
 	if a.WSL != "" || runtime.GOOS == "windows" {
-		d.Detail += "Under WSL's NAT networking, Windows as WSL sees it reaches magpie only while something listens on " + host +
-			": magpie itself with Settings › Network and sharing › Share on local network on (it then listens on every address, and asks other computers for a gateway key), or a forward of your own (netsh interface portproxy, which may need setting up again after Windows restarts). " +
-			"Once it answers here and WSL still can't connect, Windows' firewall may be keeping WSL out: allow the port " + gateway.Port() + " for the WSL network. " +
-			"On Windows 11, networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig lets WSL reach magpie at 127.0.0.1 instead."
+		said = append(said, noticeWSLNat.say("host", host), noticeWSLPort.say("port", gateway.Port()), noticeWSLMirrored.String())
 	} else {
-		d.Detail += "Whatever forwarded " + host + " to magpie isn't listening now; start it again, or point " + a.Name + " at " + gateway.URL() + "."
+		said = append(said, noticeForwardGone.say("host", host, "agent", a.Name, "url", gateway.URL()))
 	}
 	if to, distro := wslMovedFrom(addr); to != "" {
 		d.Move = to
-		d.Detail += " WSL " + distro + " reaches Windows at " + to + " now, not " + addr + " as before: Use " + to + " points " + a.Name + " there."
+		said = append(said, noticeWSLMoved.say("distro", distro, "to", to, "addr", addr, "host", hostOf(to), "agent", a.Name))
 	}
+	d.Detail = strings.Join(said, " ")
 	return d
 }
 

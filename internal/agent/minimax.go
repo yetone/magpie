@@ -176,10 +176,10 @@ func miniMaxAt(at place, dir string) *Agent {
 				return ""
 			}
 			if !edit.HasYAML(path, mcodeEntry) {
-				return "MiniMax Code's " + mcodeEntry + " (config.yaml) is gone, so it no longer reaches magpie"
+				return keyGone("MiniMax Code", path, mcodeEntry)
 			}
 			if get(mcodeEntry+".enabled") == "false" {
-				return "MiniMax Code's " + mcodeEntry + " (config.yaml) is turned off, so it no longer reaches magpie"
+				return noticeProviderOff.say("agent", "MiniMax Code")
 			}
 			return wiringOff("MiniMax Code", path, func(k string) (string, bool) { return edit.GetYAML(path, mcodeEntry+".options."+k) },
 				"baseURL", at.gw(), "apiKey", at.gwKey())

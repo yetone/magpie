@@ -1391,19 +1391,57 @@ func wiringOff(name, file string, get func(string) (string, bool), kvs ...string
 // whatsOff is what wiringOff says of k in an agent's config, v where
 // magpie wrote want.
 func whatsOff(name, file, k, v, want string) string {
-	where := name + "'s " + k + " (" + filepath.Base(file) + ")"
 	switch {
 	case v == "":
 		if why := unreadable(name, file); why != "" {
 			return why
 		}
-		return where + " is gone, so it no longer reaches magpie"
+		return keyGone(name, file, k)
 	case strings.Contains(strings.ToLower(k), "url"):
-		return where + " is " + gateway.HideLocalKey(v) + ", not magpie's gateway at " + gateway.HideLocalKey(want)
+		return noticeElsewhere.say("agent", name, "key", k, "file", filepath.Base(file),
+			"value", gateway.HideLocalKey(v), "want", gateway.HideLocalKey(want))
 	default:
-		return where + " was changed, so magpie's gateway won't take its requests"
+		return noticeKeyChanged.say("agent", name, "key", k, "file", filepath.Base(file))
 	}
 }
+
+// keyGone is what an agent's Check says of k, a key or a table of its
+// config magpie wrote, that isn't there any more.
+func keyGone(name, file, k string) string {
+	return noticeKeyGone.say("agent", name, "key", k, "file", filepath.Base(file))
+}
+
+// entryGone is keyGone for a list, k, that magpie's entry is out of.
+func entryGone(name, file, k string) string {
+	return noticeEntryGone.say("agent", name, "key", k, "file", filepath.Base(file))
+}
+
+// pastMagpie is what an agent's Check says, in n's words, of a setting of
+// its own, k, that reads v and so sends it past magpie; one not set is said
+// as gone. more are the slots n has past those.
+func pastMagpie(n notice, name, file, k, v string, more ...string) string {
+	if v == "" {
+		return whatsOff(name, file, k, v, "")
+	}
+	return n.say(append([]string{"agent", name, "key", k, "file", filepath.Base(file), "value", v}, more...)...)
+}
+
+// what Check says, for any agent. The page shows a Check's text by its
+// template as it does a notice's (#2867), so every sentence of one is a
+// template: TestChecksAreTemplates.
+var (
+	noticeKeyGone       = newNotice("{agent}'s {key} ({file}) is gone, so it no longer reaches magpie.")
+	noticeEntryGone     = newNotice("{agent}'s entry for magpie in {key} ({file}) is gone, so it no longer reaches magpie.")
+	noticeElsewhere     = newNotice("{agent}'s {key} ({file}) is {value}, not magpie's gateway at {want}.")
+	noticeKeyChanged    = newNotice("{agent}'s {key} ({file}) was changed, so magpie's gateway won't take its requests.")
+	noticeNotAsked      = newNotice("{agent}'s {key} ({file}) is {value}, so it no longer asks magpie.")
+	noticeAsksGoogle    = newNotice("{agent}'s {key} ({file}) is {value}, not {want}, so it asks Google directly.")
+	noticeModelUnused   = newNotice("{agent}'s {key} ({file}) is {value}, which doesn't use its model, so it no longer asks magpie.")
+	noticeProviderLost  = newNotice("magpie's provider is gone from {agent}'s {file} — connect it again.")
+	noticeProviderOff   = newNotice("magpie's provider is turned off in {agent}, so it no longer reaches magpie.")
+	noticeMalformed     = newNotice("{agent}'s {file} is unreadable or malformed.")
+	noticeFunctionStale = newNotice("{agent}'s function {name} in {file} names magpie at an address it no longer has.")
+)
 
 // what Check says of a config file that can't be read, which says nothing
 // about what is in it (unread)
@@ -1411,6 +1449,7 @@ var (
 	noticeUnread  = newNotice("magpie can't read {agent}'s {file}: {error}")
 	noticeBadJSON = newNotice("magpie can't read {agent}'s {file}: line {line} isn't valid JSON.")
 	noticeComma   = newNotice("{agent} can't read {file}: there is a comma too many on line {line}.")
+	noticeBadTOML = newNotice("{agent}'s {file} isn't TOML magpie can read; it was left as it is: {error}")
 )
 
 // unread is what an agent's Check says of its config file that can't be

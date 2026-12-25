@@ -384,7 +384,7 @@ func TestAirCheckAndSync(t *testing.T) {
 	if err := edit.DelJSON(acp, "agent_servers.Magpie"); err != nil {
 		t.Fatal(err)
 	}
-	if d := a.Drift(); d == nil || d.Kind != "unwired" || !strings.Contains(d.Detail, "Magpie agent") {
+	if d := a.Drift(); d == nil || d.Kind != "unwired" || !strings.Contains(d.Detail, "agent_servers.Magpie") {
 		t.Fatalf("drift: %+v", d)
 	}
 	if err := a.Reapply(); err != nil {

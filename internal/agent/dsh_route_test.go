@@ -216,7 +216,7 @@ func TestDshCheckSaysTheModelItStartsOnIsNotInTheRoute(t *testing.T) {
 	if got := a.Field("model").Get(); got != "magpie/deepseek/flash" {
 		t.Fatalf("model: %q", got)
 	}
-	if d := a.Check(); !strings.Contains(d, "deepseek/flash") || !strings.Contains(d, web) || !strings.Contains(d, "Apply again") {
+	if d := a.Check(); !strings.Contains(d, "deepseek/flash") || !strings.Contains(d, web) || !strings.Contains(d, "Reconnect") {
 		t.Fatalf("the model it starts on, the route, and the click that helps are not named: %q", d)
 	}
 	// what magpie writes: the route lists it, and the check is quiet

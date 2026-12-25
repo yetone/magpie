@@ -275,7 +275,7 @@ func craftAgentsAt(at place) *Agent {
 			}
 			o := ours(c)
 			if !o.Exists() {
-				return "Craft Agents' magpie connection (config.json) is gone, so it no longer reaches magpie"
+				return entryGone("Craft Agents", path, craftConnections)
 			}
 			return wiringOff("Craft Agents", path, func(k string) (string, bool) {
 				r := o.Get(k)

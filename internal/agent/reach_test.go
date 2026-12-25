@@ -218,7 +218,7 @@ func TestKeptAddressMovedWithWSL(t *testing.T) {
 	home, read := codexAt(t, old)
 	cx := codex(home)
 	d := driftSettled(t, cx)
-	if d == nil || d.Kind != "unreachable" || d.Move != now || !strings.Contains(d.Detail, "Use "+now) {
+	if d == nil || d.Kind != "unreachable" || d.Move != now || !strings.Contains(d.Detail, "as before: Use "+hostOf(now)+" points") {
 		t.Fatalf("drift %+v", d)
 	}
 	if err := cx.Reapply(); err != nil {

@@ -202,7 +202,7 @@ func nanobotAt(at place) *Agent {
 			}
 			raw := ours()
 			if raw == "" {
-				return "nanobot's magpie provider (config.json) is gone, so it no longer reaches magpie"
+				return keyGone("nanobot", path, "providers."+magpieID)
 			}
 			return wiringOff("nanobot", path, func(k string) (string, bool) {
 				r := gjson.Get(raw, k)

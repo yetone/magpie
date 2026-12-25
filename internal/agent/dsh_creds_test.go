@@ -142,7 +142,7 @@ func TestDshStoreOfTheUsersOwn(t *testing.T) {
 }
 
 // #1419 (DannyJRu, dsh desktop 0.2.0-rc.2): dsh's own store held a
-// MAGPIE_GATEWAY_KEY this gateway refuses. Reconnect (Apply again, which sets
+// MAGPIE_GATEWAY_KEY this gateway refuses. Reconnect (which sets
 // the model) said done and the row stayed red, telling the user to go and
 // remove it in dsh. A model picked here now puts magpie's key there, the one
 // it replaced stashed for Disconnect to put back; the sync still leaves it,
@@ -164,7 +164,7 @@ func TestDshApplyReplacesAKeyTheGatewayRefuses(t *testing.T) {
 	if b, _ := os.ReadFile(creds); string(b) != refused {
 		t.Fatalf("the sync wrote over the store:\n%s", b)
 	}
-	if d := a.Check(); !strings.Contains(d, "holds another") || !strings.Contains(d, "Apply again") {
+	if d := a.Check(); !strings.Contains(d, "holds another") || !strings.Contains(d, "Reconnect") {
 		t.Fatalf("check: %q", d)
 	}
 

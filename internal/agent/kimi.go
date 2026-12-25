@@ -419,7 +419,7 @@ func kimiIn(at place) *Agent {
 				return err.Error()
 			}
 			if t == nil {
-				return "Kimi Code's [" + providerTable + "] (config.toml) is gone, so it no longer reaches magpie"
+				return keyGone("Kimi Code", path, "["+providerTable+"]")
 			}
 			return wiringOff("Kimi Code", path, func(k string) (string, bool) { v, ok := t[k]; return v, ok },
 				"base_url", at.v1(), "api_key", at.gwKey())

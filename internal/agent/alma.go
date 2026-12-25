@@ -1302,7 +1302,7 @@ func almaAgent(s *almaSide, dir string, there func() bool) *Agent {
 				return ""
 			}
 			if !p.Enabled {
-				return "Alma's magpie provider is turned off, so Alma won't use its models"
+				return noticeProviderOff.say("agent", "Alma")
 			}
 			return wiringOff("Alma", "providers", func(k string) (string, bool) { return p.BaseURL, p.BaseURL != "" },
 				"baseURL", s.v1())

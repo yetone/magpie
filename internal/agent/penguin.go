@@ -265,7 +265,7 @@ func penguinIn(at place) *Agent {
 				return err.Error()
 			}
 			if t == nil {
-				return "PenguinHarness's [" + providerTable + "] (.project_config.toml) is gone, so it no longer reaches magpie"
+				return keyGone("PenguinHarness", path, "["+providerTable+"]")
 			}
 			return wiringOff("PenguinHarness", path, func(k string) (string, bool) { v, ok := t[k]; return v, ok },
 				"base_url", at.v1(), "api_key", key())

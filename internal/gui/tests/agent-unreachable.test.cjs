@@ -15,7 +15,7 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const kept = "http://172.28.96.1:3425";
-const detail = `Codex is pointed at magpie at ${kept}, where nothing answers from this computer, though magpie answers at http://127.0.0.1:3425. Under WSL's NAT networking, Windows as WSL sees it reaches magpie only while something listens on 172.28.96.1:3425: magpie itself with Settings › Network and sharing › Share on local network on, or a forward of your own (netsh interface portproxy, which may need setting up again after Windows restarts).`;
+const detail = `Codex is pointed at magpie at ${kept}, where nothing answers from this computer, though magpie answers at http://127.0.0.1:3425. Under WSL's NAT networking, Windows as WSL sees it reaches magpie only while something listens on 172.28.96.1:3425: magpie itself with Settings › Network and sharing › Share on local network on (it then listens on every address, and asks other computers for a gateway key), or a forward of your own (netsh interface portproxy, which may need setting up again after Windows restarts). Once it answers here and WSL still can't connect, Windows' firewall may be keeping WSL out: allow the port 3425 for the WSL network. On Windows 11, networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig lets WSL reach magpie at 127.0.0.1 instead.`;
 const codex = { id: "codex", name: "Codex", icon: "codex", path: "/c", wired: true,
   fields: [{ key: "model", label: "model", value: "fake/m1", options: [{ value: "fake/m1", label: "m1", ref: "fake/m1" }] }] };
 const filler = Array.from({ length: 4 }, (_, i) => ({ id: "pi" + i, name: "Pi " + i, path: "/p", fields: [{ key: "model", label: "model", value: "", options: [] }] }));
@@ -45,10 +45,10 @@ function serve(lang, move, calls) {
 }
 
 const words = {
-  en: { why: "Codex is set up, but nothing answers at the address it reaches magpie by", fix: "How to fix", use: "Use 172.29.0.1:3425" },
-  zh: { why: "Codex 已设好，但它连 magpie 用的地址没有回应", fix: "如何修复", use: "改用 172.29.0.1:3425" },
-  ja: { why: "Codex は設定済みですが、magpie につなぐアドレスから応答がありません", fix: "直し方", use: "172.29.0.1:3425 を使う" },
-  de: { why: "Codex ist eingerichtet, aber unter der Adresse, über die es magpie erreicht, antwortet nichts", fix: "So beheben", use: "172.29.0.1:3425 verwenden" },
+  en: { why: "Codex is set up, but nothing answers at the address it reaches magpie by", fix: "How to fix", use: "Use 172.29.0.1:3425", share: "Share on local network" },
+  zh: { why: "Codex 已设好，但它连 magpie 用的地址没有回应", fix: "如何修复", use: "改用 172.29.0.1:3425", share: "局域网共享" },
+  ja: { why: "Codex は設定済みですが、magpie につなぐアドレスから応答がありません", fix: "直し方", use: "172.29.0.1:3425 を使う", share: "ローカルネットワークで共有" },
+  de: { why: "Codex ist eingerichtet, aber unter der Adresse, über die es magpie erreicht, antwortet nichts", fix: "So beheben", use: "172.29.0.1:3425 verwenden", share: "Im lokalen Netzwerk freigeben" },
 };
 const row = `.row.agent[data-id="codex"]`;
 const noSideScroll = (page) => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth);
@@ -87,7 +87,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const dialog = page.locator("#modal:not([hidden])");
           await dialog.waitFor();
           assert.equal(await dialog.locator(".ehead b").textContent(), w.why);
-          assert.match(await dialog.locator(".drift-why").textContent(), /portproxy/);
+          // the whole of it in the page's language, the switch by its label
+          const why = await dialog.locator(".drift-why").textContent();
+          assert.match(why, /portproxy/);
+          assert(why.includes(w.share), why);
+          assert(why.includes("%UserProfile%\\.wslconfig"), why);
+          assert.equal(why === detail, lang === "en", why);
           const box = await dialog.locator(".editor").boundingBox();
           const width = mode ? 440 : 560;
           assert(box.x >= 0 && box.x + box.width <= width, `the dialog runs off: ${JSON.stringify(box)}`);
@@ -104,7 +109,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const st = page.locator(`${row} .ag-st`);
         assert.match(await st.getAttribute("class"), /\bbad\b/);
         assert.equal(await st.locator(".ag-st-t").textContent(), w.why);
-        assert.match(await st.locator(".ag-st-t").getAttribute("title"), /Share on local network/);
+        assert((await st.locator(".ag-st-t").getAttribute("title")).includes(w.share));
       });
 
       await t.test("window: use the address WSL has now", async () => {

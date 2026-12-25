@@ -606,7 +606,7 @@ func openClawAt(at place) *Agent {
 			}
 			p := c.Get(openClawProvider)
 			if !p.Exists() {
-				return "OpenClaw's " + openClawProvider + " (openclaw.json) is gone, so it no longer reaches magpie"
+				return keyGone("OpenClaw", path, openClawProvider)
 			}
 			want := openClawProviderAt(at.gw())
 			return wiringOff("OpenClaw", path, func(k string) (string, bool) {

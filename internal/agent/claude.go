@@ -833,6 +833,14 @@ func claudeIn(at place) *Agent {
 	}, path)
 }
 
+// what Check says of the key Claude Code sends magpie: one set where it
+// keeps its claude.ai sign-in, or none where it sends magpie's
+var (
+	noticeClaudeKeySet   = newNotice("Claude Code's ANTHROPIC_AUTH_TOKEN ({file}) is set, so Claude Code sends magpie that key, not its claude.ai sign-in as magpie set it.")
+	noticeClaudeKeyGone  = newNotice("Claude Code's ANTHROPIC_AUTH_TOKEN ({file}) is gone, so Claude Code sends magpie its claude.ai sign-in, if it has one, not magpie's key — to keep it so, set its sign-in to claude.ai.")
+	noticeClaudeKeyEmpty = newNotice("Claude Code's ANTHROPIC_AUTH_TOKEN ({file}) is empty, so Claude Code sends magpie its claude.ai sign-in, if it has one, not magpie's key — to keep it so, set its sign-in to claude.ai.")
+)
+
 // claudeAt is claudeIn's agent with its settings.json at path: the file's
 // own, or its text in memory while a change to it is made (oneWrite).
 func claudeAt(at place, path string, stale *string) *Agent {
@@ -3549,18 +3557,16 @@ func claudeAt(at place, path string, stale *string) *Agent {
 			// which a key there would take the place of; magpie's otherwise,
 			// one gone sending that sign-in instead, if it has one
 			tok, has := getEnv("ANTHROPIC_AUTH_TOKEN")
-			where := "Claude Code's ANTHROPIC_AUTH_TOKEN (" + filepath.Base(path) + ")"
 			switch {
 			case keepSignIn() && tok != "":
-				return where + " is set, so Claude Code sends magpie that key, not its claude.ai sign-in as magpie set it"
+				return noticeClaudeKeySet.say("file", filepath.Base(path))
 			case keepSignIn():
 				return ""
 			case tok == "" && signInHere():
-				how := "is gone"
 				if has {
-					how = "is empty"
+					return noticeClaudeKeyEmpty.say("file", filepath.Base(path))
 				}
-				return where + " " + how + ", so Claude Code sends magpie its claude.ai sign-in, if it has one, not magpie's key — to keep it so, set its sign-in to claude.ai"
+				return noticeClaudeKeyGone.say("file", filepath.Base(path))
 			}
 			// the plain key an older magpie wrote a config folder's Claude
 			// Code still reaches it; the next sync writes the folder's own

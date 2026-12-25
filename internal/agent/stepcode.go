@@ -449,10 +449,10 @@ func stepcodeOn(at place, dir, path, modelsPath string) *Agent {
 		Check: func() string {
 			cur, err := readStepcodeTOML(path)
 			if err != nil {
-				return "StepCode's config (config.toml) is unreadable or malformed"
+				return noticeMalformed.say("agent", "StepCode", "file", filepath.Base(path))
 			}
 			if err := stepcodeValidateModels(modelsPath); err != nil {
-				return "StepCode's models.json is unreadable or malformed"
+				return noticeMalformed.say("agent", "StepCode", "file", filepath.Base(modelsPath))
 			}
 			if stepcodeValue(cur.Provider) != magpieID {
 				return ""

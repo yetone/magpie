@@ -59,7 +59,7 @@ func commandCodeIn(at place) *Agent {
 				return ""
 			}
 			if p := get("modelProvider"); p != magpieID {
-				return "Command Code's modelProvider (settings.json) is " + orDefault(p) + ", so it no longer asks magpie"
+				return pastMagpie(noticeNotAsked, "Command Code", path, "modelProvider", p)
 			}
 			return wiringOff("Command Code", providers, func(k string) (string, bool) { return edit.GetJSON(providers, "provider."+magpieID+"."+k) },
 				"baseURL", at.keyedV1())

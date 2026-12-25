@@ -796,6 +796,16 @@ at 440px, in English, Chinese, Japanese and German on Chromium and WebKit.
 node --test internal/gui/tests/agent-unreachable.test.cjs
 ```
 
+`agent-notice-button.test.cjs` checks that what is off with an agent names the
+button that puts it right as the button beside it does (#2867): every notice
+in `NOTICES` that quotes a button, with the drift it comes with, in the window
+at 980px and the tray panel at 440px, in every language on Chromium and
+WebKit. A new notice that quotes something fails it until it is listed.
+
+```sh
+node --test internal/gui/tests/agent-notice-button.test.cjs
+```
+
 `model-unserved.test.cjs` checks an agent on a model magpie can't serve any
 more: its line names the model and says to pick another, with no Reconnect,
 the tray's pill says the same in a dialog, and a refused pick is said in the

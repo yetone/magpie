@@ -109,7 +109,7 @@ func empryoAt(at place) *Agent {
 			}
 			raw := ours()
 			if raw == "" {
-				return "Empryo's magpie provider (config.json) is gone, so it no longer reaches magpie"
+				return entryGone("Empryo", path, empryoProviders)
 			}
 			return wiringOff("Empryo", path, func(k string) (string, bool) {
 				r := gjson.Get(raw, k)

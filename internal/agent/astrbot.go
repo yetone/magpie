@@ -110,6 +110,10 @@ func astrbotRoot(at place) string {
 
 func astrbot(home string) *Agent { return astrbotAt(here(home)) }
 
+// a save in AstrBot's WebUI writes back the settings it had open, without
+// what magpie wrote since
+var noticeAstrbotSave = newNotice("A save in AstrBot's WebUI writes its settings back whole.")
+
 func astrbotAt(at place) *Agent {
 	root := astrbotRoot(at)
 	data := filepath.Join(root, "data")
@@ -260,11 +264,11 @@ func astrbotAt(at place) *Agent {
 				return ""
 			}
 			if r, _ := get("agent_runner.runner_type"); pickKey() == astrbotRunner && r.String() != "local" {
-				return "AstrBot's agent runner (cmd_config.json) is " + orDefault(r.String()) + ", which doesn't ask its chat model, so it no longer asks magpie"
+				return pastMagpie(noticeModelUnused, "AstrBot", path, "agent_runner.runner_type", r.String())
 			}
 			e, ok := source()
 			if !ok {
-				return "magpie's provider source is gone from AstrBot's " + path + " (a save in AstrBot's WebUI writes its settings back whole) — connect it again"
+				return noticeProviderLost.say("agent", "AstrBot", "file", path) + " " + noticeAstrbotSave.String()
 			}
 			return wiringOff("AstrBot", path, func(k string) (string, bool) {
 				r := e.Get(k)

@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"fmt"
+	"errors"
 	"log"
 	"net"
 	"os"
@@ -89,6 +89,13 @@ var wslRelayRun = func(name string, args ...string) ([]byte, error) {
 	return scienceWSLRun(name, 30*time.Second, wslRelayScript, args...)
 }
 
+// what is said of a distro's relay, Antigravity's Check its own
+// (antigravityRelayErr)
+var (
+	noticeRelayFailed = newNotice("the relay to magpie's gateway in WSL {distro}: {error}")
+	noticeRelayMoved  = newNotice("the relay to magpie's gateway in WSL {distro} leads to {url}, not {want} (WSL restarted).")
+)
+
 // wslRelay starts the relay in distro name on port to to, kept in file,
 // or stops it for to "". others are the other agents' files, whose relay
 // to the same place serves this one too.
@@ -96,9 +103,9 @@ func wslRelay(name, port, to, file string, others ...string) error {
 	out, err := wslRelayRun(name, append([]string{port, to, file}, others...)...)
 	if err != nil {
 		if said := strings.TrimSpace(string(out)); said != "" {
-			return fmt.Errorf("the relay to magpie's gateway in WSL %s: %s", name, said)
+			return errors.New(noticeRelayFailed.say("distro", name, "error", strings.Join(strings.Fields(said), " ")))
 		}
-		return fmt.Errorf("the relay to magpie's gateway in WSL %s: %w", name, err)
+		return errors.New(noticeRelayFailed.say("distro", name, "error", err.Error()))
 	}
 	return nil
 }
@@ -161,7 +168,7 @@ func antigravityRelayErr(d distro) string {
 		return r.err
 	}
 	if to := net.JoinHostPort(d.host(), gateway.Port()); r.to != to {
-		return "the relay to magpie's gateway in WSL " + d.Name + " leads to " + r.to + ", not " + to + " (WSL restarted)"
+		return noticeRelayMoved.say("distro", d.Name, "url", r.to, "want", to)
 	}
 	return ""
 }

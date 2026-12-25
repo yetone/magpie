@@ -357,7 +357,7 @@ func grokApp(home string) *Agent {
 			}
 			if ch == nil {
 				if def == magpieID {
-					return "Grok App's route is magpie, but its [" + grokAppChannel + "] (config.toml) is gone, so it no longer reaches magpie"
+					return keyGone("Grok App", path, "["+grokAppChannel+"]")
 				}
 				return ""
 			}

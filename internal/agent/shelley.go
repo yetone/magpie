@@ -462,7 +462,7 @@ func shelley(home string) *Agent {
 			}
 			for _, m := range shelleyMine(ms) {
 				if m.ID == shelleyStr(p, "model") {
-					return wiringOff("Shelley", "custom models", func(string) (string, bool) { return m.Endpoint, m.Endpoint != "" },
+					return wiringOff("Shelley", "shelley.db", func(string) (string, bool) { return m.Endpoint, m.Endpoint != "" },
 						"endpoint", at.v1())
 				}
 			}

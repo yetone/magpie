@@ -680,6 +680,9 @@ func qwenIn(at place) *Agent {
 	}, filepath.Join(dir, "settings.json"))
 }
 
+// what Check says of the sign-in Qwen Code starts with (qwenAuth)
+var noticeQwenAuth = newNotice("Qwen Code's security.auth.selectedType (settings.json) no longer is openai, so it asks /auth instead of using magpie.")
+
 // qwenOn is Qwen Code on its settings.json at path: the file, or its text
 // in memory while a change to it is made.
 func qwenOn(at place, dir, path string) *Agent {
@@ -1170,7 +1173,7 @@ func qwenOn(at place, dir, path string) *Agent {
 						return d
 					}
 					if v, ok := edit.GetJSON(path, qwenAuth); !ok || v != "openai" {
-						return "Qwen Code's security.auth.selectedType (settings.json) no longer is openai, so it asks /auth instead of using magpie"
+						return noticeQwenAuth.String()
 					}
 					return ""
 				}
@@ -1187,10 +1190,10 @@ func qwenOn(at place, dir, path string) *Agent {
 				return ""
 			}
 			if v, _ := edit.GetJSON(path, qwenEnv); !keyHolds(v, at.gwKey()) {
-				return "Qwen Code's " + qwenEnv + " (settings.json) no longer is magpie's key, so magpie's models have none"
+				return whatsOff("Qwen Code", path, qwenEnv, v, at.gwKey())
 			}
 			if v, ok := edit.GetJSON(path, qwenAuth); !ok || v != "openai" {
-				return "Qwen Code's security.auth.selectedType (settings.json) no longer is openai, so it asks /auth instead of using magpie"
+				return noticeQwenAuth.String()
 			}
 			return wiringOff("Qwen Code", path, func(k string) (string, bool) {
 				g := gjson.GetBytes(c.raw, k)

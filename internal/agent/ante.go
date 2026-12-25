@@ -227,7 +227,7 @@ func anteOn(at place, dir, path, settingsPath string) *Agent {
 				return ""
 			}
 			if !ours() {
-				return "Ante's provider (settings.json) is " + orDefault(get(anteProviderKey)) + ", so it no longer asks magpie"
+				return pastMagpie(noticeNotAsked, "Ante", settingsPath, anteProviderKey, get(anteProviderKey))
 			}
 			raw, err := edit.Read(path)
 			if err != nil {

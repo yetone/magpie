@@ -327,7 +327,7 @@ func airAt(home, cfg string, a *Agent, path string, done notice) *Agent {
 			return ""
 		}
 		if !ours() {
-			return "Air's Magpie agent (" + filepath.Base(path) + ") is gone, so Air no longer reaches magpie"
+			return keyGone("Air", path, entry)
 		}
 		// an OpenCode that isn't there, with one found now: setting it
 		// again (or the next sync) points the entry at that one

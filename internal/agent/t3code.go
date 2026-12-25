@@ -638,6 +638,8 @@ func t3CodexSync(path, gw string) error {
 	return syncJSON(path, t3CodexInstance, func() any { return t3CodexMerged(path, gw) })
 }
 
+var noticeT3CodexOff = newNotice("T3 Code's magpie · Codex launch arguments ({file}) no longer reach magpie's gateway at {gateway}.")
+
 // t3CodexOff says when magpie's Codex instance no longer reaches the
 // gateway at gw: its launch arguments lost magpie's base URL, or name
 // another address that isn't a way to magpie (reachesMagpie: a proxy the
@@ -651,7 +653,7 @@ func t3CodexOff(path, gw string) string {
 	if v := t3CodexBaseOf(args); v == want || v != "" && reachesMagpie(v, want) {
 		return ""
 	}
-	return "T3 Code's magpie · Codex launch arguments (" + filepath.Base(path) + ") no longer reach magpie's gateway at " + gw
+	return noticeT3CodexOff.say("file", filepath.Base(path), "gateway", gw)
 }
 
 // t3CodexBaseOf is the base URL the -c overrides in launchArgs give

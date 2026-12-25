@@ -37,7 +37,7 @@ package agent
 // vibe/core/system_prompt.py), in internal/library/targets.go.
 
 import (
-	"fmt"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -125,7 +125,7 @@ func vibeRead(path string) (vibeConf, error) {
 		return c, err
 	}
 	if err := edit.UnmarshalTOML(b, &c); err != nil {
-		return c, fmt.Errorf("Vibe's %s isn't TOML magpie can read; it was left as it is: %w", path, err)
+		return c, errors.New(noticeBadTOML.say("agent", "Vibe", "file", path, "error", err.Error()))
 	}
 	return c, nil
 }
@@ -337,7 +337,7 @@ func vibeAt(at place) *Agent {
 					return "", false
 				}, "api_base", at.v1(), "extra_headers", key())
 			}
-			return "Vibe's [[providers]] entry named magpie (config.toml) is gone, so it no longer reaches magpie"
+			return entryGone("Vibe", path, "[[providers]]")
 		},
 		Fields: []Field{{
 			// the model Vibe starts on: one of magpie's is

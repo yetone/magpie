@@ -159,7 +159,7 @@ func atomcodeIn(at place) *Agent {
 				return err.Error()
 			}
 			if a == nil {
-				return "AtomCode's [" + atomcodeAccount + "] (config.toml) is gone, so it no longer reaches magpie"
+				return keyGone("AtomCode", path, "["+atomcodeAccount+"]")
 			}
 			return wiringOff("AtomCode", path, func(f string) (string, bool) { v, ok := a[f]; return v, ok },
 				"base_url", at.v1(), "api_key", agentKeyAt("atomcode", at.gw()))
