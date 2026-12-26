@@ -1,9 +1,11 @@
 package library
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -223,6 +225,18 @@ func (l *Library) syncProjectHooks(p *Project, fail func(what string, err error)
 	for id := range p.HookRecs {
 		ids[id] = true
 	}
+	for id := range projectHookFiles {
+		// one whose records were lost may hold a plugin's hook still. The
+		// file is the project's, so it is read only once it is known to be
+		// in the project
+		sp := projectHookSpec(p, id)
+		if sp == nil || ids[id] {
+			continue
+		}
+		if _, err := os.Lstat(sp.path); err == nil && p.inside(sp.path) == nil && holdsPluginHook(sp.path) {
+			ids[id] = true
+		}
+	}
 	for _, id := range slices.Sorted(func(yield func(string) bool) {
 		for k := range ids {
 			if !yield(k) {
@@ -254,7 +268,8 @@ func (l *Library) syncProjectHooks(p *Project, fail func(what string, err error)
 			}
 			made = true
 		}
-		w := &hookWrite{id: id, sp: sp, want: want[id], recs: p.HookRecs[id], fail: fail}
+		w := &hookWrite{id: id, sp: sp, want: want[id], recs: p.HookRecs[id], fail: fail,
+			left: func(ev string, e json.RawMessage) bool { return l.pluginHookLeft(id, sp, want[id], ev, e) }}
 		var recs []HookEntry
 		var ok bool
 		if id == "codex" {

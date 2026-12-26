@@ -1895,6 +1895,10 @@ func (l *Library) givePlugin(b *Plugin) {
 
 // removePluginParts takes out of l every item the bundle made.
 func removePluginParts(l *Library, b *Plugin) {
+	if l.removed == nil {
+		l.removed = map[string]bool{}
+	}
+	l.removed[b.Name] = true
 	stamp := time.Now().Format("2006-01-02_15-04-05.000")
 	for _, n := range b.Skills {
 		if s := l.skill(n); s != nil && s.Bundle == b.Name {

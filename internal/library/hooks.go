@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -853,9 +854,6 @@ func (l *Library) syncHooks(t *Target, b *backups, res *Result) {
 			want = append(want, h)
 		}
 	}
-	if len(a.Hooks) == 0 && len(want) == 0 && id != "claude" {
-		return
-	}
 	sp, why := hookSpecOf(t)
 	if len(a.Hooks) == 0 && len(want) == 0 && (sp == nil || !holdsPluginHook(sp.path)) {
 		return
@@ -872,9 +870,7 @@ func (l *Library) syncHooks(t *Target, b *backups, res *Result) {
 	if id == "codex" {
 		w.rekeyCfg = filepath.Join(codexDir(), "config.toml")
 	}
-	if id == "claude" {
-		w.left = func(ev string, e json.RawMessage) bool { return l.pluginHookLeft(sp, want, ev, e) }
-	}
+	w.left = func(ev string, e json.RawMessage) bool { return l.pluginHookLeft(id, sp, want, ev, e) }
 	recs, changed, ok := w.run()
 	if changed {
 		res.changed(id)
@@ -913,38 +909,103 @@ type hookWrite struct {
 	left func(ev string, e json.RawMessage) bool
 }
 
-// holdsPluginHook is whether the settings file at path may hold a plugin's
-// hook as magpie writes it for Claude Code (pluginHookEnv).
+// holdsPluginHook is whether the hooks file at path may hold a plugin's
+// hook as magpie writes it: with the plugin's variables set before it
+// (pluginHookEnv), or naming the plugin's folder in the library, whose
+// backslashes a file has twice.
 func holdsPluginHook(path string) bool {
 	raw, err := os.ReadFile(path)
-	return err == nil && bytes.Contains(raw, []byte("CLAUDE_PLUGIN_ROOT="))
+	if err != nil {
+		return false
+	}
+	for _, s := range []string{"CLAUDE_PLUGIN_ROOT=", "library/plugins/", `library\\plugins\\`} {
+		if bytes.Contains(raw, []byte(s)) {
+			return true
+		}
+	}
+	return false
 }
 
-// pluginHookLeft is whether e, an entry of event ev in Claude Code's
-// settings, is a plugin's hook magpie wrote and want no longer has: one of
+// command is the one command entry e of the agent's file runs, or "" for
+// an entry of more than one: the user put a hook of their own beside it.
+func (sp *hookSpec) command(e json.RawMessage) string {
+	if sp.toml {
+		text, ok := grokBlockText(e)
+		var doc struct {
+			Hooks map[string][]struct {
+				Hooks []struct {
+					Command string `toml:"command"`
+				} `toml:"hooks"`
+			} `toml:"hooks"`
+		}
+		if !ok || edit.UnmarshalTOML([]byte(text), &doc) != nil {
+			return ""
+		}
+		for _, groups := range doc.Hooks {
+			if len(groups) == 1 && len(groups[0].Hooks) == 1 {
+				return groups[0].Hooks[0].Command
+			}
+		}
+		return ""
+	}
+	if hooks := gjson.GetBytes(e, "hooks"); hooks.Exists() {
+		if list := hooks.Array(); len(list) == 1 {
+			return list[0].Get("command").String()
+		}
+		return ""
+	}
+	return gjson.GetBytes(e, "command").String() // Cursor's and Antigravity's flat ones
+}
+
+// pluginFolderGone is whether the library's folder of plugin name is known
+// to be gone. One that can't be read, or is behind a link to a drive that
+// isn't there now, may well be there.
+func pluginFolderGone(name string) bool {
+	at := pluginDir(name)
+	for d := at; ; d = filepath.Dir(d) {
+		_, err := os.Lstat(d)
+		switch {
+		case err == nil && d == at:
+			return false
+		case err == nil:
+			_, err = os.Stat(d)
+			return err == nil
+		case !errors.Is(err, fs.ErrNotExist) || filepath.Dir(d) == d:
+			return false
+		}
+	}
+}
+
+// pluginHookLeft is whether e, an entry of event ev in the hooks file of
+// agent id, is a plugin's hook magpie wrote and want no longer has: one of
 // a plugin the library doesn't have any more, whose folder went with it,
 // or exactly what magpie writes for one it has. A record of it can be lost
 // (another magpie saved the library meanwhile), and the hook stayed for
-// the user to delete by hand after `magpie library plugin rm` (ylorn on
-// Discord).
-func (l *Library) pluginHookLeft(sp *hookSpec, want []*Hook, ev string, e json.RawMessage) bool {
-	hooks := gjson.GetBytes(e, "hooks").Array()
-	if len(hooks) != 1 {
-		return false // the user put a hook of their own beside it
+// the user to delete by hand after `magpie library plugin rm`: in Claude
+// Code (ylorn on Discord), and in Codex, where it failed every turn
+// (#11540). Only Claude Code's say in front whose they are; another
+// agent's is known by the plugin's folder in its command, and one that
+// names a folder still there of a plugin magpie doesn't know is the
+// user's.
+func (l *Library) pluginHookLeft(id string, sp *hookSpec, want []*Hook, ev string, e json.RawMessage) bool {
+	cmd := sp.command(e)
+	name := pluginHookOf(cmd)
+	said := name != ""
+	if !said {
+		name = pluginFolderIn(cmd)
 	}
-	name := pluginHookOf(hooks[0].Get("command").String())
 	if name == "" {
 		return false
 	}
 	if l.plugin(name) == nil {
-		return true
+		return said || l.removed[name] || pluginFolderGone(name)
 	}
 	c := canonical(e)
 	return slices.ContainsFunc(l.Hooks, func(h *Hook) bool {
 		if h.Bundle != name || slices.Contains(want, h) {
 			return false
 		}
-		at, err := sp.event("claude", h)
+		at, err := sp.event(id, h)
 		return err == nil && at == ev && canonical(sp.entry(h, at)) == c
 	})
 }
@@ -1056,12 +1117,11 @@ func (w *hookWrite) run() (recs []HookEntry, changed, ok bool) {
 		}
 		drop[rec.Event] = append(drop[rec.Event], i)
 	}
-	if w.left != nil && !sp.toml {
-		gjson.GetBytes(doc, sp.rootKey()).ForEach(func(k, _ gjson.Result) bool {
-			ev := k.String()
+	if w.left != nil {
+		for _, ev := range sp.native {
 			list, err := listOf(ev)
 			if err != nil {
-				return true // nothing of magpie's was read there
+				continue // nothing of magpie's was read there
 			}
 			for i, e := range list {
 				if !claimed[ev][i] && w.left(ev, e) {
@@ -1069,8 +1129,7 @@ func (w *hookWrite) run() (recs []HookEntry, changed, ok bool) {
 					drop[ev] = append(drop[ev], i)
 				}
 			}
-			return true
-		})
+		}
 	}
 	add := map[string][]json.RawMessage{}
 	var added []HookEntry
@@ -1082,10 +1141,11 @@ func (w *hookWrite) run() (recs []HookEntry, changed, ok bool) {
 		}
 		// the same entry of the user's own already runs: it isn't written
 		// twice, nor taken as magpie's. A plugin's, with the plugin's
-		// folder in the library before its command, is magpie's: one
-		// whose record was lost is recorded again, to be taken out later
+		// folder in the library before its command or in it, is magpie's:
+		// one whose record was lost is recorded again, to be taken out
+		// later
 		if i := find(w.ev, w.entry); i >= 0 {
-			if sp.pluginEnv(w.h) {
+			if sp.pluginEnv(w.h) || w.h.Bundle != "" && pluginFolderIn(w.h.Command) == w.h.Bundle {
 				claim(w.ev, i)
 				kept = append(kept, HookEntry{Name: w.h.Name, Event: w.ev, Entry: w.entry})
 			}

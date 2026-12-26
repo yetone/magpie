@@ -94,6 +94,9 @@ type Library struct {
 	// listed. A string, so a stamp that can't be read is one value
 	// unknown, not a library that can't be. This computer's own
 	RemoteSeen map[string]string `json:"remoteSeen,omitempty"`
+	// removed are the plugins this change takes out, whose folders are
+	// still there while the agents' files are written (pluginHookLeft)
+	removed map[string]bool
 	// SkillRouter gives each agent that can take it magpie's one skill,
 	// magpie-skills, listing the library's skills ticked for it, in place
 	// of a link of each (skill_router.go). This computer's own: Collect

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -144,6 +145,53 @@ func pluginHookOf(cmd string) string {
 		}
 	}
 	return ""
+}
+
+// pluginFolderIn is the plugin of this library whose folder cmd names, in
+// either slash and however the shell's or a program's quotes have it, or ""
+// when it names none, or the folders of two.
+func pluginFolderIn(cmd string) string {
+	name := ""
+	for _, in := range pluginFolderSpellings() {
+		for rest := cmd; ; {
+			_, after, ok := strings.Cut(rest, in)
+			if !ok {
+				break
+			}
+			rest = after
+			n := after
+			if i := strings.IndexFunc(after, func(r rune) bool {
+				return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
+			}); i >= 0 {
+				// a plugin's name has no other character (pluginName), so
+				// one that goes on with a dot is another folder's
+				if n = after[:i]; !strings.ContainsRune(`/\'" ;&|)`, rune(after[i])) {
+					n = ""
+				}
+			}
+			if n == "" || name != "" && n != name {
+				return ""
+			}
+			name = n
+		}
+	}
+	return name
+}
+
+// pluginFolderSpellings are the ways a hook's command has the start of a
+// plugin's folder in it: as the system writes it, and with forward slashes
+// (pluginEnvRefs), a quote in it as each kind of quoting takes it.
+func pluginFolderSpellings() []string {
+	in := pluginsDir() + string(filepath.Separator)
+	var out []string
+	for _, s := range []string{in, filepath.ToSlash(in)} {
+		for _, quote := range []string{"'", `'\''`, "''", `\'`} {
+			if x := strings.ReplaceAll(s, "'", quote); !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
 }
 
 // codexPluginHookEnv is cmd, a Codex plugin's hook (one of Codex's own
