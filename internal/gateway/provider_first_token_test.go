@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,7 +42,15 @@ func (b *slowKey) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func keyedOn(t *testing.T, id string, firstToken int, h http.Handler, keys ...string) {
 	t.Helper()
-	up := httptest.NewServer(h)
+	up := httptest.NewUnstartedServer(h)
+	// no more of a body waits in its sockets than this: the system grows
+	// what they hold by megabytes, sent as the gateway sees it (slowBody)
+	up.Config.ConnState = func(c net.Conn, st http.ConnState) {
+		if tcp, ok := c.(*net.TCPConn); ok && st == http.StateNew {
+			tcp.SetReadBuffer(256 << 10)
+		}
+	}
+	up.Start()
 	t.Cleanup(up.Close)
 	p := provider.Provider{ID: id, Name: strings.ToUpper(id), Key: keys[0], Models: []string{"m"}, Chat: up.URL + "/v1", Routing: provider.Ordered, FirstToken: firstToken}
 	for _, k := range keys[1:] {
@@ -53,10 +62,13 @@ func keyedOn(t *testing.T, id string, firstToken int, h http.Handler, keys ...st
 }
 
 // slowBody takes the body of a request sent with the key "slow" at a
-// slow uplink's pace, over took, then answers it at once; halfway, when
-// stops is set, it takes no more of it until stops is closed (a server
-// isn't told of a hang-up before it has read the body). Any other key is
-// answered at once.
+// slow uplink's pace, two thirds of it over took and the rest at once,
+// then answers it at once: what the sockets hold of it when the gateway
+// has sent it all, up to 4 MB on the gateway's side, is in that rest, or
+// taking it is time the vendor is slow in (#11602). A third of the way in,
+// when stops is set, it takes no more of it until stops is closed (a
+// server isn't told of a hang-up before it has read the body). Any other
+// key is answered at once.
 type slowBody struct {
 	took       time.Duration
 	stops      chan struct{}
@@ -68,7 +80,7 @@ func (b *slowBody) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") == "Bearer slow" {
 		b.slow.Add(1)
 		text = "from slow"
-		chunk := make([]byte, r.ContentLength/50+1)
+		chunk := make([]byte, r.ContentLength/75+1)
 		for i := range 50 {
 			if b.stops != nil && i == 25 {
 				<-b.stops
@@ -79,6 +91,7 @@ func (b *slowBody) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			time.Sleep(b.took / 50)
 		}
+		io.Copy(io.Discard, r.Body)
 	} else {
 		b.fast.Add(1)
 		io.ReadAll(r.Body)
