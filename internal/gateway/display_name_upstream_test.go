@@ -162,10 +162,13 @@ tee -a '`+told+`.in' | '`+filepath.Join(was, "claude")+`'
 		t.Fatalf("%d %s", code, msg)
 	}
 	for file, has := range map[string]string{told: "--settings", told + ".in": "what is here"} {
-		b, err := os.ReadFile(file)
-		if err != nil || !strings.Contains(string(b), has) {
-			t.Fatalf("%s: %v: %s", filepath.Base(file), err, b)
-		}
+		// tee hands its input on before it writes the file, so the answer
+		// can be here first
+		var b []byte
+		waitFor(t, filepath.Base(file)+" to hold "+has, func() bool {
+			b, _ = os.ReadFile(file)
+			return strings.Contains(string(b), has)
+		})
 		if strings.Contains(string(b), shortName) {
 			t.Errorf("Claude Code is told the display name: %s", b)
 		}
