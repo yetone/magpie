@@ -5,6 +5,8 @@ package main
 import (
 	_ "embed"
 
+	// before the window toolkit asks Windows for a DLL
+	_ "github.com/yetone/magpie/internal/dllguard"
 	// the helpers agents start go on one P before the other inits
 	_ "github.com/yetone/magpie/internal/onep"
 
