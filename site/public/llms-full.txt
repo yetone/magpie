@@ -12165,6 +12165,7 @@ magpie hands a plugin what OpenCode’s `PluginInput` has, as far as it has mean
 | `$` | Bun’s shell. |
 | `serverUrl` | A placeholder; no OpenCode server is behind it. |
 | `magpie.option`, `.options`, `.load`, `.tag` | magpie’s own: the plugin’s options as the user set them, and its models’ load and tags. |
+| `magpie.proxy(url)` | Resolves to the proxy a `fetch` of `url` would take here and now: the account’s own, else magpie’s, or `""` for none. Your fetches, `http2.connect` and the programs you start take it already; hand it to a WebSocket, `node:https`, an SDK’s connection pool or a CLI’s `--proxy`. Ask in each hook, as it differs by account, and don’t keep a client across accounts. It is always an `http://` or `https://` address, a SOCKS proxy being given as an HTTP one on this computer, and may hold a login: `magpie.proxy(url, { redact: true })` hides that, for a log. |
 | `magpie.cardActions` | `true` where magpie shows a card’s actions. |
 | `magpie.checkinActionRequired` | `true` where magpie takes the `action_required` check-in outcome. |
 

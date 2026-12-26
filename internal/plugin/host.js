@@ -790,6 +790,25 @@ async function proxyFor(input) {
   return global && (await onLAN(host)) ? "" : p
 }
 
+// proxyAsked is magpie.proxy: the proxy a fetch of url made here and now
+// goes through, the account's own or magpie's, "" for none. It is for what
+// a plugin opens past fetch, http2.connect and a program it starts, which
+// take it by themselves: a WebSocket, node:https, an SDK's connection pool,
+// a CLI's --proxy (abcd___1 on Discord). ws and wss go as http and https, a
+// bare host and any other scheme as https; no url is any host outside the
+// user's network. redact hides a login in it, for a log.
+async function proxyAsked(url, opts) {
+  let u = "https://magpie.invalid"
+  if (url != null) {
+    u = url instanceof Request ? url.url : String(url).trim()
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = `https://${u}`
+    if (!/^https?:/i.test(u)) u = u.replace(/^[^:]*/, /^ws:/i.test(u) ? "http" : "https")
+    if (!hostOf(u)) throw new TypeError(`magpie.proxy: ${url} is no address`)
+  }
+  const p = url == null ? proxyOf(u).p : await proxyFor(u)
+  return opts?.redact ? p.replace(/\/\/[^/]*@/, "//***@") : p
+}
+
 // reach is what a check's fetches came to: whether one got an answer, and
 // the first that got none
 const reach = new AsyncLocalStorage()
@@ -2072,8 +2091,9 @@ async function loadPlugins(list, ahead) {
     // strips them on Chat relay. checkinActionRequired says this magpie
     // takes auth.checkin's action_required outcome (#9960), for a plugin
     // to feature-detect before answering it: an older one turns it into
-    // failed and asks again every half hour.
-    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true, checkinActionRequired: true },
+    // failed and asks again every half hour. proxy(url) answers the proxy
+    // that url takes from here (proxyAsked).
+    magpie: { proxy: proxyAsked, option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true, checkinActionRequired: true },
   }
   // pi's packages and extensions are loaded as pi loads them (pi.js)
   let pi

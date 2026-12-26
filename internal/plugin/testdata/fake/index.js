@@ -382,6 +382,16 @@ export const FakePlugin = async ({ client, magpie }) => ({
             body: JSON.stringify({ ...JSON.parse(init.body), model: process.env.FAKE_PIN_OFF }),
           })
         }
+        // $FAKE_PROXY_OF: what magpie.proxy says of each address there
+        // (space-separated; "-" asks with none), whole and redacted
+        if (process.env.FAKE_PROXY_OF) {
+          const of = async (u) => {
+            const at = u === "-" ? undefined : u
+            return [u, await magpie.proxy(at), await magpie.proxy(at, { redact: true })].join(" ")
+          }
+          const said = await Promise.all(process.env.FAKE_PROXY_OF.split(" ").map((u) => of(u).catch((e) => `${u} ${e.message}`)))
+          return new Response(said.join("\n"))
+        }
         // $FAKE_H2: the request goes on node:http2 to that origin, as
         // Cursor's plugin runs its chats
         if (process.env.FAKE_H2) return h2(process.env.FAKE_H2, new URL(url).pathname)

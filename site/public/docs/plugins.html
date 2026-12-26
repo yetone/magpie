@@ -788,6 +788,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>$</code></td><td>Bun’s shell.</td></tr>
       <tr><td><code>serverUrl</code></td><td>A placeholder; no OpenCode server is behind it.</td></tr>
       <tr><td><code>magpie.option</code>, <code>.options</code>, <code>.load</code>, <code>.tag</code></td><td>magpie’s own: the plugin’s options as the user set them, and <a href="#load">its models’ load and tags</a>.</td></tr>
+      <tr><td><code>magpie.proxy(url)</code></td><td>Resolves to the proxy a <code>fetch</code> of <code>url</code> would take here and now: the account’s own, else magpie’s, or <code>""</code> for none. Your fetches, <code>http2.connect</code> and the programs you start take it already; hand it to a WebSocket, <code>node:https</code>, an SDK’s connection pool or a CLI’s <code>--proxy</code>. Ask in each hook, as it differs by account, and don’t keep a client across accounts. It is always an <code>http://</code> or <code>https://</code> address, a SOCKS proxy being given as an HTTP one on this computer, and may hold a login: <code>magpie.proxy(url, { redact: true })</code> hides that, for a log.</td></tr>
       <tr><td><code>magpie.cardActions</code></td><td><code>true</code> where magpie shows a card’s <a href="#card-actions">actions</a>.</td></tr>
       <tr><td><code>magpie.checkinActionRequired</code></td><td><code>true</code> where magpie takes the <code>action_required</code> <a href="#checkin">check-in</a> outcome.</td></tr>
     </table></div>

@@ -788,6 +788,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>$</code></td><td>Bun のシェル。</td></tr>
       <tr><td><code>serverUrl</code></td><td>プレースホルダーです。背後に OpenCode サーバーはありません。</td></tr>
       <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code>、<code>.tag</code></td><td>magpie 独自：ユーザーが設定したプラグインのオプションと、<a href="#load">モデルの負荷と tag</a>。</td></tr>
+      <tr><td><code>magpie.proxy(url)</code></td><td>いまここで <code>url</code> を <code>fetch</code> したときに通るプロキシを返します（Promise）。アカウント自身のもの、なければ magpie のもの、通らないときは <code>""</code>。<code>fetch</code>、<code>http2.connect</code>、起動したプログラムはもともとこれを通ります。WebSocket、<code>node:https</code>、SDK の接続プール、CLI の <code>--proxy</code> には自分で渡してください。アカウントごとに違うので、フックのたびに尋ね、アカウントをまたいで同じクライアントを使い回さないでください。値は必ず <code>http://</code> か <code>https://</code> のアドレスで（SOCKS プロキシはこのコンピューター上の HTTP プロキシとして渡されます）、ログイン情報を含むことがあります。ログには、それを隠す <code>magpie.proxy(url, { redact: true })</code> を使ってください。</td></tr>
       <tr><td><code>magpie.cardActions</code></td><td>magpie がカードの<a href="#card-actions">アクション</a>を表示するとき <code>true</code>。</td></tr>
       <tr><td><code>magpie.checkinActionRequired</code></td><td>magpie が <a href="#checkin">チェックイン</a>の結果 <code>action_required</code> を受け付けるとき <code>true</code>。</td></tr>
     </table></div>

@@ -788,6 +788,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>$</code></td><td>Bun 的 shell。</td></tr>
       <tr><td><code>serverUrl</code></td><td>占位值，后面没有 OpenCode 服务端。</td></tr>
       <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code>、<code>.tag</code></td><td>magpie 自己的：用户设置的插件选项，以及<a href="#load">模型负载和 tag</a>。</td></tr>
+      <tr><td><code>magpie.proxy(url)</code></td><td>返回（Promise）此时此处 <code>fetch</code> 这个 <code>url</code> 会走的代理：先是账号自己的，再是 magpie 的，不走代理时为 <code>""</code>。你的 <code>fetch</code>、<code>http2.connect</code> 和启动的程序本来就会走它；WebSocket、<code>node:https</code>、SDK 自带的连接池、CLI 的 <code>--proxy</code> 则要你把它传进去。它因账号而异，所以在每个 hook 里现问，不要跨账号留用同一个客户端。它总是 <code>http://</code> 或 <code>https://</code> 地址（SOCKS 代理会以本机上的一个 HTTP 代理给出），可能带有登录信息：写日志请用 <code>magpie.proxy(url, { redact: true })</code>，它会隐去这部分。</td></tr>
       <tr><td><code>magpie.cardActions</code></td><td>magpie 显示卡片<a href="#card-actions">操作</a>时为 <code>true</code>。</td></tr>
       <tr><td><code>magpie.checkinActionRequired</code></td><td>magpie 接受 <code>action_required</code> 这个<a href="#checkin">签到</a>结果时为 <code>true</code>。</td></tr>
     </table></div>
