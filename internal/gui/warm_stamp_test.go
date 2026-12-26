@@ -112,7 +112,8 @@ func TestWarmUpKeepsWhatAPageAsked(t *testing.T) {
 
 // What no page asked for goes once the warm-up is over, and what one did
 // stays: the sidebar's Sessions page shows neither the ranges' stats nor
-// the calls, and each of the Usage page's two tabs only its own.
+// the calls, and each of the Usage page's two tabs only its own. Only the
+// Sessions pages need the parsed sessions.
 func TestWarmUpLetsGoOfWhatNoPageAsked(t *testing.T) {
 	sandboxHome(t)
 	if err := os.MkdirAll(filepath.Dir(usage.Path()), 0o700); err != nil {
@@ -141,7 +142,8 @@ func TestWarmUpLetsGoOfWhatNoPageAsked(t *testing.T) {
 		{"nothing", 0, kept{}},
 		{"the Sessions page", askedSessions, kept{gateway: true, ways: true, parses: true}},
 		{"Usage › Sessions", askedSessions | askedStats, kept{stats: true, gateway: true, ways: true, parses: true}},
-		{"Usage", askedRequests, kept{calls: true, ways: true, parses: true}},
+		{"Usage", askedUsage, kept{ways: true}},
+		{"Usage › Requests", askedUsage | askedRequests, kept{calls: true, ways: true}},
 		{"both", askedSessions | askedStats | askedRequests, kept{true, true, true, true, true}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -155,7 +157,8 @@ func TestWarmUpLetsGoOfWhatNoPageAsked(t *testing.T) {
 			got := kept{stats: statsKeptNow(), gateway: usage.ForgetGatewaySessions()}
 			got.calls = usage.ForgetRequests()
 			got.ways = usage.ForgetPages()
-			got.parses = sessions.ForgetParses()
+			got.parses = sessions.RestParses()
+			sessions.ForgetParses()
 			if got != c.want {
 				t.Fatalf("kept %+v, want %+v", got, c.want)
 			}
@@ -177,7 +180,9 @@ func TestHistoryAskedByItsPagesOnly(t *testing.T) {
 		{"/api/usage/groups", held(http.HandlerFunc(answer)), 0},
 		{"/api/sessions/manage", held(http.HandlerFunc(answer)), askedSessions},
 		{"/api/sessions/stats", held(coldTurn(answer)), askedSessions | askedStats},
+		{"/api/usage", coldTurn(answer), askedUsage},
 		{"/api/usage/requests", coldTurn(answer), askedRequests},
+		{"/api/usage/heatmap", coldTurn(answer), askedRequests},
 	} {
 		historyAsked.Store(0)
 		c.h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", c.path, nil))

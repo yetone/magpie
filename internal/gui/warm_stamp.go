@@ -89,12 +89,17 @@ const (
 	askedSessions uint32 = 1 << iota
 	askedStats
 	askedRequests
+	// askedUsage is the Usage page's Overview (/api/usage), whose totals
+	// the index on disk has: none of the calls is needed for it
+	askedUsage
 )
 
 // letWarmGo lets go of what the warm-up kept that no page has asked for:
 // the indexes are on disk, and a page reads what it needs of them. The
 // sidebar's Sessions page shows neither the ranges' stats nor the calls,
-// and each of the Usage page's two tabs only its own.
+// and each of the Usage page's two tabs only its own. The calls need none
+// of the parsed sessions either (~25 MB for 24,704 files), which stayed
+// three minutes after each update with the Usage page open.
 func letWarmGo() {
 	asked := historyAsked.Load()
 	switch {
@@ -102,7 +107,9 @@ func letWarmGo() {
 		forgetHistory()
 		return
 	case asked&askedSessions == 0:
-		letGoStats()
+		if letGoStats() {
+			sessions.RestParses() // the Usage page reads none
+		}
 	case asked&askedStats == 0:
 		letGoRanges()
 	}

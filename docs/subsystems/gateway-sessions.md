@@ -2992,7 +2992,10 @@ first bytes changed is read again. With no `sessions.json` to go by, one of
 another version or Codex parser, or more than `codexRowsReadMost` rollouts
 changed at once, they are parsed as before. The table and the folders'
 listings go three minutes (`cacheIdle`) after the last ask, whether or not the
-parses are in memory, and `ForgetParses` lets go of both.
+parses are in memory, and `ForgetParses` lets go of both. When the
+app's warm-up ends with only the Usage page having asked, the parses alone go
+(`RestParses`), and with only its Overview, the calls the warm-up read too
+(`letWarmGo`, `TestWarmUpLetsGoOfWhatNoPageAsked`).
 `TestCodexRowsReadWhatStateReads` holds the fields it reads to the whole
 record's, and `TestCodexIdentitiesWithoutParses` its identities to the parses'.
 

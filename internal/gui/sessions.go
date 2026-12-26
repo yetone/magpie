@@ -1214,9 +1214,12 @@ var coldTurnsTaken = !testing.Testing()
 // sessions.Ask).
 func coldTurn(h http.HandlerFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/sessions") {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/sessions"):
 			historyAsked.Or(askedSessions | askedStats)
-		} else {
+		case r.URL.Path == "/api/usage":
+			historyAsked.Or(askedUsage)
+		default:
 			historyAsked.Or(askedRequests)
 		}
 		if coldTurnsTaken && !coldTurns.over.Load() {

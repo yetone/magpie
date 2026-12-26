@@ -86,6 +86,17 @@ func ForgetParses() bool {
 	return true
 }
 
+// RestParses lets the parses go now, as if nothing had read them for
+// cacheIdle: the app's warm-up read them, and no page asked for one. The
+// identities and the listings stay while a page asks for those. It says
+// whether there were any parses to let go.
+func RestParses() bool {
+	mu.Lock()
+	had := loaded
+	mu.Unlock()
+	return had && dropCache(time.Nanosecond)
+}
+
 // dropCache is dropIdleCache with the time nothing must have read the
 // parses for: idle, or none at all.
 func dropCache(idle time.Duration) bool {

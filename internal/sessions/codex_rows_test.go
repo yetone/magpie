@@ -518,6 +518,17 @@ func TestCodexRowsStayWhileAsked(t *testing.T) {
 	if again := CodexIdentities(); reflect.ValueOf(again).UnsafePointer() != reflect.ValueOf(first).UnsafePointer() {
 		t.Fatal("read again")
 	}
+	if RestParses() {
+		t.Fatal("RestParses let go of nothing, and says it did")
+	}
+	parsedIdentities()
+	CodexIdentities()
+	if !RestParses() || loaded {
+		t.Fatal("RestParses kept the parses")
+	}
+	if !filled() || len(codexIdentityMemo.kept) == 0 {
+		t.Fatal("RestParses let go of the identities, though just asked")
+	}
 	if !ForgetParses() || filled() || len(codexIdentityMemo.kept) != 0 {
 		t.Fatal("ForgetParses kept the identities")
 	}
