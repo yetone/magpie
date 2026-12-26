@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -104,7 +103,7 @@ func npmGlobalRoot(prefix, home string, windows bool, env func(string) string, a
 			files = append(files, filepath.Join(npmDir, "npmrc"))
 		}
 		for _, f := range files {
-			if set = npmrcPrefix(f, env); set != "" {
+			if set = proc.NPMRC(f, "prefix", env); set != "" {
 				break
 			}
 		}
@@ -134,39 +133,6 @@ func envOr(env func(string) string, k string) string {
 	}
 	return env(strings.ToUpper(k))
 }
-
-// npmrcPrefix is the prefix an npmrc file sets, "" when it sets none or
-// can't be read: ini lines, ; and # comments, a quoted value unquoted,
-// ${VAR} taken from env as npm does.
-func npmrcPrefix(f string, env func(string) string) string {
-	b, err := os.ReadFile(f)
-	if err != nil {
-		return ""
-	}
-	v := ""
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || line[0] == ';' || line[0] == '#' || line[0] == '[' {
-			continue
-		}
-		k, val, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(k) != "prefix" {
-			continue
-		}
-		val = strings.TrimSpace(val)
-		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
-			val = val[1 : len(val)-1]
-		}
-		v = val // the last one wins, as in an ini file
-	}
-	return npmrcVars.ReplaceAllStringFunc(v, func(m string) string {
-		return env(strings.TrimSuffix(m[2:len(m)-1], "?"))
-	})
-}
-
-// npmrcVars are the references npm replaces in an npmrc value: ${VAR},
-// and ${VAR?}, which is empty when VAR isn't set.
-var npmrcVars = lazyre.New(`\$\{[^${}]+\}`)
 
 // localNpmRoots are the global folders of this machine's Nodes, in the
 // order a terminal reaches them: PATH's, then the folders a user's tools

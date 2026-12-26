@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/skillscan"
 )
 
@@ -233,7 +234,7 @@ func cachedPackage(s *Server, r skillscan.Run) (place, bool) {
 	}
 	// a package of npm's registry, not a git or tarball address
 	if !strings.ContainsAny(r.Name, `:#\`) && (!strings.Contains(r.Name, "/") || strings.HasPrefix(r.Name, "@") && strings.Count(r.Name, "/") == 1) {
-		m, _ := filepath.Glob(filepath.Join(npmCache(), "_npx", "*", "node_modules", filepath.FromSlash(r.Name)))
+		m, _ := filepath.Glob(filepath.Join(proc.NPMCache(runtime.GOOS), "_npx", "*", "node_modules", filepath.FromSlash(r.Name)))
 		dirs = append(append(dirs, m...), bunCached(r.Name)...)
 	}
 	best, bestAt := "", int64(-1)
@@ -273,23 +274,6 @@ func packageVersion(dir string) (string, int64, bool) {
 		return "", 0, false
 	}
 	return m.Version, fi.ModTime().UnixNano(), true
-}
-
-// npmCache is npm's cache folder, where npx keeps what it fetched (in
-// _npx): $npm_config_cache, else %LOCALAPPDATA%\npm-cache on Windows and
-// ~/.npm elsewhere.
-func npmCache() string {
-	for _, v := range []string{appdir.Getenv("NPM_CONFIG_CACHE"), os.Getenv("npm_config_cache")} {
-		if filepath.IsAbs(v) {
-			return v
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if d := appdir.Getenv("LOCALAPPDATA"); d != "" {
-			return filepath.Join(d, "npm-cache")
-		}
-	}
-	return filepath.Join(home(), ".npm")
 }
 
 // bunCached are the folders of name's versions in bun's cache

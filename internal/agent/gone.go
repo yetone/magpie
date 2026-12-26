@@ -117,6 +117,10 @@ func (a *Agent) cliHeld() (held, known bool) {
 	if agentHostSDK(home, a.ID) {
 		return true, true
 	}
+	// run by npx alone
+	if _, ok := a.npxCopy(); ok {
+		return true, true
+	}
 	// On Windows the programs that read a shared folder can't all be
 	// told: a Store app, an editor run portable or with its extensions
 	// moved off ~\.vscode, a CLI on a PATH only a shell profile sets (fnm).
@@ -201,7 +205,7 @@ func claudeOnlyCindys(a *Agent, home string) bool {
 	if filepath.Clean(a.Dir) != filepath.Join(home, ".claude") || !cindyClaudeHere() {
 		return false
 	}
-	if a.ownBin() != "" {
+	if a.BinPath() != "" {
 		return false
 	}
 	if isFile(filepath.Join(home, ".claude", "local", exe("claude"))) {
@@ -235,7 +239,7 @@ func codexOnlyCindys(a *Agent, home string) bool {
 	if a.WSL != "" || filepath.Clean(a.Dir) != filepath.Join(home, ".codex") || !cindyCodexHere() {
 		return false
 	}
-	if a.ownBin() != "" {
+	if a.BinPath() != "" {
 		return false
 	}
 	if _, err := os.Stat(filepath.Join(home, ".codex", "packages", "standalone")); err == nil {

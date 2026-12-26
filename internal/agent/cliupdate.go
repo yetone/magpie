@@ -1090,8 +1090,10 @@ func (a *Agent) cliBin() (string, cliSpec) {
 }
 
 // BinPath is where the agent's own program is, as Detected finds its Bin,
-// else where cliBin looks for one with no Bin (Grok Build's); "" for an
-// agent in a WSL distro and one with no program here (a desktop app).
+// else where cliBin looks for one with no Bin (Grok Build's), else npx's
+// copy (npxCopy), which can be gone the next time: it is asked for when it
+// is run, and never written down; "" for an agent in a WSL distro and one
+// with no program here (a desktop app).
 func (a *Agent) BinPath() string {
 	if a.WSL != "" {
 		return ""
@@ -1100,7 +1102,11 @@ func (a *Agent) BinPath() string {
 		bin, _ := a.cliBin()
 		return bin
 	}
-	return a.ownBin()
+	if bin := a.ownBin(); bin != "" {
+		return bin
+	}
+	t, _ := a.npxCopy()
+	return t.Bin
 }
 
 // CLI is the agent's CLI: its version, the newest, and whether magpie can
@@ -1126,6 +1132,11 @@ func (a *Agent) CLI() (c CLI, ok bool) {
 				c.Managed, c.HeldBack = true, claudecode.HeldBack(v)
 				return c, true
 			}
+		}
+		if t, ok := a.npxCopy(); ok {
+			// no updater: npx fetches the newest by itself
+			c.Path, c.Version = t.Bin, t.Version
+			return c, true
 		}
 		return c, c.App != "" || c.InDesktop
 	}
@@ -1172,20 +1183,24 @@ func claudeInDesktop() (here bool, version string) {
 // per binary, like CLI's; nothing is fetched. An
 // agent in a WSL distro's is what the distro's own CLI said at its probe,
 // for the kinds that ask (wslKind.version), never this machine's. omp's is
-// that of the one in use where there are several (ompInUse).
+// that of the one in use where there are several (ompInUse). One only npx
+// runs is asked nothing: its package says (npxCopy).
 func (a *Agent) InstalledVersion() string {
 	if a.WSL != "" {
 		return a.wslVersion
 	}
 	if a.ID == "omp" {
-		return ompInUse().version
+		if in := ompInUse(); in != (ompFound{}) {
+			return in.version
+		}
 	}
 	bin, _ := a.cliBin()
 	if bin == "" && a.ID == "claude" {
 		bin, _ = claudecode.Downloaded()
 	}
 	if bin == "" {
-		return ""
+		t, _ := a.npxCopy()
+		return t.Version
 	}
 	real, _ := throughShim(bin)
 	return installedVersion(real)
