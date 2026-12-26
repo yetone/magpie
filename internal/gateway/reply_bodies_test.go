@@ -124,15 +124,7 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 					h.ServeHTTP(&streamingHold{h: http.Header{}, w: pw}, req)
 					pw.Close()
 				}
-				heap := func() int64 {
-					var ms runtime.MemStats
-					for range 3 {
-						runtime.GC()
-					}
-					runtime.ReadMemStats(&ms)
-					return int64(ms.HeapAlloc)
-				}
-				before := heap()
+				before := heapAtRest()
 				var wg sync.WaitGroup
 				defer wg.Wait()
 				once := sync.OnceFunc(func() { close(release) })
@@ -147,10 +139,11 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				for range n {
 					<-second
 				}
-				held := heap() - before
+				most := int64(len(body)) * 8 / 5
+				held := heapDownTo(before+n*most) - before
 				once()
 				t.Logf("%.2f times the body each", float64(held)/n/float64(len(body)))
-				if held/n > int64(len(body))*8/5 {
+				if held/n > most {
 					t.Errorf("%d replies to requests of %d KB hold %d KB, %.1f times the body each", n, len(body)>>10, held>>10, float64(held)/n/float64(len(body)))
 				}
 			})

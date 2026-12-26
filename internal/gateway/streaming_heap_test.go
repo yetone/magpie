@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -67,10 +68,7 @@ func TestStreamingRequestsLetTheirSentBodyGo(t *testing.T) {
 	sb.WriteString(`]}`)
 	body := sb.String()
 	h := s.Handler()
-	var ms runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&ms)
-	before := ms.HeapAlloc
+	before := heapAtRest()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	once := sync.OnceFunc(func() { close(release) })
@@ -88,15 +86,47 @@ func TestStreamingRequestsLetTheirSentBodyGo(t *testing.T) {
 	for i := 0; i < n; i++ {
 		<-answered
 	}
-	runtime.GC()
-	runtime.GC()
-	runtime.ReadMemStats(&ms)
-	held := int64(ms.HeapAlloc) - int64(before)
+	most := 3 * int64(len(body))
+	held := heapDownTo(before+n*most) - before
 	once()
 	// the body as it came, for another member, and as read, for a
 	// continuation: about twice the body each, the sent one 4 times
-	if each := held / n; each > 3*int64(len(body)) {
+	if each := held / n; each > most {
 		t.Errorf("%d streaming requests of %d MB hold %d MB, %.1f times the body each", n, len(body)>>20, held>>20, float64(each)/float64(len(body)))
+	}
+}
+
+// heapCollected is what is in use on the heap after a collection.
+func heapCollected() int64 {
+	runtime.GC()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return int64(ms.HeapAlloc)
+}
+
+// heapAtRest is what is in use once collections let nothing more go. The
+// buffers put back on a shelf go by a cleanup two collections later, which
+// runs beside the test and may come after runtime.GC has returned (#11612).
+func heapAtRest() int64 {
+	least := heapCollected()
+	for same := 0; same < 5; {
+		time.Sleep(2 * time.Millisecond)
+		if h := heapCollected(); h < least-64<<10 {
+			least, same = h, 0
+		} else {
+			same++
+		}
+	}
+	return least
+}
+
+// heapDownTo is what is in use once that is most or less, or what is left
+// ten seconds later: what a stream holds is held until it ends.
+func heapDownTo(most int64) int64 {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if h := heapCollected(); h <= most || time.Now().After(end) {
+			return h
+		}
 	}
 }
 
