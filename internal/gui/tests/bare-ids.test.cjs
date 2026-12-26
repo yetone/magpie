@@ -65,8 +65,8 @@ function server(lang, gateway, posted) {
 
 const want = {
   en: { name: "Model ids without the provider", off: "Off", on: "On", only: "Only", sub: "gpt-5.6-sol beside codex/gpt-5.6-sol" },
-  zh: { name: "不带供应商的模型 ID", off: "关闭", on: "开启", only: "仅此", sub: "codex/gpt-5.6-sol 旁的 gpt-5.6-sol" },
-  "zh-TW": { name: "不帶供應商的模型 ID", off: "關閉", on: "開啟", only: "僅此", sub: "codex/gpt-5.6-sol 旁的 gpt-5.6-sol" },
+  zh: { name: "不带供应商的模型 ID", off: "关闭", on: "开启", only: "仅此", sub: "同时列出不带供应商的 ID，如 gpt-5.6-sol" },
+  "zh-TW": { name: "不帶供應商的模型 ID", off: "關閉", on: "開啟", only: "僅此", sub: "同時列出不帶供應商的 ID，如 gpt-5.6-sol" },
   ja: { name: "プロバイダなしのモデル ID", off: "オフ", on: "オン", only: "のみ", sub: "codex/gpt-5.6-sol の隣に gpt-5.6-sol" },
   de: { name: "Modell-IDs ohne Anbieter", off: "Aus", on: "An", only: "Nur", sub: "gpt-5.6-sol neben codex/gpt-5.6-sol" },
 };
