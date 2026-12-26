@@ -2247,7 +2247,11 @@ first, token_count events included, stamped at the fork's time; its
 session_meta names the parent (`forked_from_id`), and a checkpoint the
 parent's rollout holds (its total and last call alike) is the parent's,
 on Usage and Sessions both (`codexRolloutOf`, `codexCheckpointsOf` in
-[`codex_fork.go`](../../internal/sessions/codex_fork.go)). The copies
+[`codex_fork.go`](../../internal/sessions/codex_fork.go)). The parent's
+rollout is looked up by thread id in names kept for each folder
+([`codex_rollouts.go`](../../internal/sessions/codex_rollouts.go)), read
+again only when the folder changed; the day folders other than the
+thread's own are looked through at most every 10 s. The copies
 are the head of the fork only: its first turn the parent never had (a
 `turn_id` of its own) ends them, so a call of the fork's own is counted
 even when its numbers are those of one the parent made after the fork.
