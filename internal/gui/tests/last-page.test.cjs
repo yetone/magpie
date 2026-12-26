@@ -163,13 +163,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       recordNavigationErrors(page, engine, errors);
-      // start.js is answered once the plugin's tab is drawn, never before
-      let early = 0;
-      const held = async () => {
-        await page.waitForFunction(() => document.querySelector('#nav button[data-view="plugin-alpha"]'), null, { polling: 20 });
-        early += await page.evaluate(() => typeof startView === "undefined" ? 1 : 0);
-      };
-      await page.route("**/*", server({ web: gateway, gateway, held }));
+      // start.js is answered once the plugin's tab is drawn, never before.
+      // The page tells of the tab itself: asked by an evaluate while it
+      // loads, WebKit now and then stops answering for good
+      let early = 0, tab;
+      await page.addInitScript(() => new MutationObserver((_, o) => {
+        if (!document.querySelector('#nav button[data-view="plugin-alpha"]')) return;
+        o.disconnect();
+        fetch("/tab-there?early=" + (typeof startView === "undefined" ? 1 : 0));
+      }).observe(document, { childList: true, subtree: true }));
+      const serve = server({ web: gateway, gateway, held: () => tab.promise });
+      await page.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/") tab = Promise.withResolvers();
+        if (url.pathname !== "/tab-there") return serve(route);
+        early += +url.searchParams.get("early");
+        tab.resolve();
+        await route.fulfill({ status: 204 });
+      });
       const on = (v, where) => page.waitForFunction((want) => typeof startView !== "undefined" && document.querySelector("#nav button[data-view].on")?.dataset.view === want
         && [...document.querySelectorAll("main.view")].filter((m) => !m.hidden).every((m) => m.id === "view-" + want), v).then(() => {}, () => assert.fail(`${where}: not on ${v}`));
       const first = gateway ? "providers" : "agents";
