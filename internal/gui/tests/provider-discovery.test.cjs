@@ -16,7 +16,7 @@ async function fixture(t, engine, lang = "en", options = {}) {
   const errors = [], imported = new Set(), posts = [];
   const control = { scans: 0, reads: 0, posts, release: null, fail: false, empty: false, revisions: {}, omitted: [], extra: [] };
   const provider = (id, name) => ({ id, name, icon: "generic", host: "relay.example", chat: "https://relay.example/v1", models: [], agents: [], key: { set: true, masked: "sk-…1234" } });
-  const state = () => ({ providers: [...(options.firstUse ? [] : [provider("existing", "Existing Relay")]), ...[...imported].map((id) => provider(id, id === "alpha" ? "Alpha Relay" : "Beta Relay"))],
+  const state = () => ({ providers: [...(options.firstUse ? [] : [provider("existing", "Existing Relay")]), ...(options.off ? [{ ...provider("resting", "Resting Relay"), off: true }] : []), ...[...imported].map((id) => provider(id, id === "alpha" ? "Alpha Relay" : "Beta Relay"))],
     presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1" }], excluded: [], gateway: { running: true, window: true } });
   const sources = () => options.manualOnly ? [{
     id: options.manualOnly === "off" ? "alma" : "codex",
@@ -34,7 +34,8 @@ async function fixture(t, engine, lang = "en", options = {}) {
   await page.route("**/*", async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs={lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs={lang:"${lang}",theme:"light",web:${!options.desktop}};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json(state());
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
@@ -231,6 +232,24 @@ for (const engine of engines) {
         const r = el.getBoundingClientRect();
         return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth;
       }));
+    });
+  }
+
+  // Its words started 9px right of Turned off's above them (yetone).
+  for (const [lang, desktop, width] of [["en", true, 900], ["zh", true, 660], ["zh", false, 900], ["de", false, 390]]) {
+    test(`${engine} ${lang}: its words start where Turned off's do, ${desktop ? "desktop" : "web"} at ${width}px`, async (t) => {
+      const { page } = await fixture(t, engine, lang, { off: true, desktop });
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("http://magpie.test/?view=providers");
+      await page.locator("#providerDiscovery").waitFor();
+      await page.locator("#foldOff").waitFor();
+      const [off, own] = await page.evaluate(() => ["#foldOff .label", "#reviewProviderDiscovery"].map((s) => {
+        const words = document.createRange();
+        words.selectNodeContents(document.querySelector(s));
+        return words.getBoundingClientRect().left;
+      }));
+      if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-foot.png`) });
+      assert(Math.abs(off - own) < 0.6, `Turned off starts at ${off}, the import at ${own}`);
     });
   }
 

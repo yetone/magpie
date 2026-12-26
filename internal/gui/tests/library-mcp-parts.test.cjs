@@ -163,6 +163,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(await v.locator(".lib-serverhead .lib-select").count(), "Select");
         assert.ok(await v.locator(".lib-serverhead .lib-barmore").count(), "⋯");
         assert.equal(await v.locator(".after-list").count(), 1, "Add server");
+        // its words start where the note over the list does (yetone)
+        const [note, add] = await page.evaluate(() => [".lib-intro", ".after-list .text"].map((x) => {
+          const r = document.createRange();
+          r.selectNodeContents(document.querySelector("#view-library " + x));
+          return r.getBoundingClientRect().left;
+        }));
+        assert.ok(Math.abs(note - add) < 0.6, `the note starts at ${note}, Add server at ${add}`);
         for (const x of [".lib-hub", ".lib-hubcoderow", ".lib-hubtoolsrow", ".lib-hubnoterow", ".lib-foundhead", ".mk"]) assert.equal(await v.locator(x).count(), 0, x + " in the library's part");
         await settled(page);
         assert.deepEqual(await laidOut(page), [], "laid out, library");

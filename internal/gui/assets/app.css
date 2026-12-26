@@ -4627,7 +4627,10 @@ body.web .wall-folder > .wf-top { overflow-y: scroll; }
 .fbrow .mtell { color: var(--muted); font-size: 11px; flex: none; }
 .fbrow > svg { flex: none; color: var(--muted); }
 .fallback .mchips:empty { display: none; }
-.after-list { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; flex: none; }
+/* its words start where the heads and notes over it do, 2px in: a .text
+   button's are 7px inside it (yetone) */
+.after-list { display: flex; align-items: center; gap: 8px; padding: 8px 2px 0; flex: none; }
+.after-list > :is(.text, .compact):first-child { margin-left: -7px; }
 /* Add provider sits at the top-right of #pvHead in the theme accent, matching
    #pvQ's 26px height so the toolbar aligns cleanly and keeps --find-gap. */
 #view-providers .pv-add { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 10px; border-radius: 7px; white-space: nowrap; }
@@ -6367,6 +6370,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .mchips .mchips-rest { min-height: 0; padding: 0 9px; } /* a chip among chips, no taller than they are */
   body.web :is(.us-fold-all, .rt-fold-all, .rt-purpose-clear) { padding: 0; } /* a sign alone: the padding left 4px of it */
   body.web .usage-clear button.text { margin-left: -6px; } /* its words under the note's (Guanran928 on X) */
+  body.web .after-list > :is(.text, .compact):first-child { margin-left: -10px; }
   body.web .copy { min-width: 44px; }
   body.web .fields { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 124px); }
   body.web .row.agent { flex-wrap: wrap; }
