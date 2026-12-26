@@ -931,7 +931,12 @@ func strictKeep(scope, mode string, in http.Header, body, written []byte, cs []c
 	if mode != provider.AffinityStrict {
 		return cs, pl, nil
 	}
-	st, had, _ := strictStick(scope, in, stickKey(scope, in, body), written)
+	return strictKeepAt(scope, stickKey(scope, in, body), in, written, cs, pl)
+}
+
+// strictKeepAt is strictKeep of the conversation kept under key in scope.
+func strictKeepAt(scope, key string, in http.Header, written []byte, cs []candidate, pl planned) ([]candidate, planned, []Weighed) {
+	st, had, _ := strictStick(scope, in, key, written)
 	if !had || time.Since(st.at) > stickKeep || slices.ContainsFunc(cs, st.on) {
 		return cs, pl, nil
 	}
@@ -1807,7 +1812,7 @@ func withSession(scope, key string, named bool, a *Affinity, own stick, had bool
 	var lead stick
 	found := false
 	for k, st := range sticks.m {
-		if k == key || !strings.HasSuffix(k, "|"+id) || strings.Contains(k, "|agent:") || now.Sub(st.at) > heldFor {
+		if k == key || !strings.HasSuffix(k, "|"+id) || strings.Contains(k, "|agent:") || isNestedStick(k) || now.Sub(st.at) > heldFor {
 			continue
 		}
 		if n := st.cacheRead + st.cacheWrite; n >= cacheWorth && n > size && (!found || n > lead.cacheRead+lead.cacheWrite) {

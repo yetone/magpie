@@ -1512,19 +1512,21 @@ func keepsEffort(tr turnRule, pick string, tokens int, now time.Time) bool {
 // members as the group's do, keeping what they decided for the turn by
 // their own key (at, the group's, and the group's way down), asking ask
 // of the message as the group's own rules do. It gives what each decided
-// and their keys.
-func (s *Server) nestedRules(at string, req *Request, agent string, ask classifier, ms []provider.Member, cands []candidate, pl planned, aff *Affinity, picked string, seen bool) ([]NestedRule, []string, []candidate, planned) {
+// and their keys. A group's Stays goes before its rules, as the group's
+// own does (stays). req is nil where no group has any rules.
+func (s *Server) nestedRules(stays *nestedStays, at string, req *Request, agent string, ask classifier, ms []provider.Member, cands []candidate, pl planned, aff *Affinity, picked string, seen bool) ([]NestedRule, []string, []candidate, planned) {
 	var out []NestedRule
 	var keys []string
 	for depth := 0; ; depth++ { // as deep as the one going first is
-		i := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(cands[0], m) })
+		i := slices.IndexFunc(ms, func(m provider.Member) bool { return len(cands) > 0 && ofMember(cands[0], m) })
 		if i < 0 || len(ms[i].Via) <= depth {
 			break
 		}
 		lead := ms[i]
 		sub := lead.Via[depth]
 		at += ">" + sub.ID
-		if !sub.Ruled() {
+		cands, pl = stays.keep(sub, reached(ms, lead.Path[:depth+1]), cands, pl, aff)
+		if req == nil || !sub.Ruled() {
 			continue
 		}
 		var subMs []provider.Member
