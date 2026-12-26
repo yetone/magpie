@@ -1,7 +1,9 @@
 package usage
 
 import (
+	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -134,78 +136,196 @@ func TestAnsweredModelListIsNoRow(t *testing.T) {
 	}
 }
 
-// The request page asks for the probes on every poll; while none was
-// made and no host or rename changed, the chunk made last time is the
-// answer, and any of those changing makes it again (#2278).
-func TestProbeChunkMadeOncePerChange(t *testing.T) {
-	at := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
+// probeCalls is n MCP calls a second apart from at, each naming the
+// provider p, as the log's blocks.
+func probeCalls(at time.Time, n int) []*rowChunk {
 	rows := probeRows{}
-	for i := range 3 {
-		rows.add(Record{Time: at.Add(time.Duration(i) * time.Minute), Agent: "magpie", Provider: "p", Host: "api.example.com", Status: 500, Source: SourceProbe}, int64(i))
+	for i := range n {
+		rows.add(Record{Time: at.Add(time.Duration(i) * time.Second), Agent: "claude", Provider: "p", Host: "hub", Kind: KindMCP,
+			Requested: "tool" + strconv.Itoa(i/97), Millis: int64(i), Status: 200, Source: SourceMCP}, int64(i)*100)
 	}
-	blocks := rows.done()
+	return rows.done()
+}
+
+// The request page asks for the probes on every poll, and an agent's MCP
+// call adds one: the blocks that didn't change are the ones listed last
+// time, by pointer, so what was read of them stands. All of them were one
+// chunk, made again and read again for each call (#2278).
+func TestProbeBlocksMadeOncePerChange(t *testing.T) {
+	t.Cleanup(releaseProbes)
+	releaseProbes()
+	at := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
+	blocks := probeCalls(at, 3*logBlockRows+5)
 	hosts := map[string]string{"api.example.com": "p"}
-	first := probeChunk(blocks, at, provider.Renames{}, hosts)
-	if first == nil || first.Count != 3 {
-		t.Fatalf("first: %+v", first)
+	first := probeBlocks(blocks, time.Time{}, provider.Renames{}, hosts)
+	if len(first) != 4 {
+		t.Fatalf("%d blocks listed, want 4", len(first))
 	}
-	if again := probeChunk(slices.Clone(blocks), at, provider.Renames{}, map[string]string{"api.example.com": "p"}); again != first {
-		t.Fatal("the same probes, since, renames and hosts made the chunk again")
+	for i, c := range first {
+		if c.serial == 0 || !c.probes || len(c.Rows) != 0 {
+			t.Fatalf("block %d: serial %d, probes %v, %d rows unpacked", i, c.serial, c.probes, len(c.Rows))
+		}
 	}
-	if c := probeChunk(blocks, at.Add(time.Minute), provider.Renames{}, hosts); c == first || c.Count != 2 {
-		t.Fatalf("a later since kept the old chunk: %+v", c)
+	if again := probeBlocks(slices.Clone(blocks), time.Time{}, provider.Renames{}, map[string]string{"api.example.com": "p"}); !slices.Equal(again, first) {
+		t.Fatal("the same probes, renames and hosts listed other blocks")
 	}
-	if c := probeChunk(blocks, at, provider.Renames{}, map[string]string{"api.example.com": "q"}); c == first {
-		t.Fatal("a changed host kept the old chunk")
+	if late := probeBlocks(blocks, blocks[1].Latest.Add(time.Second), provider.Renames{}, hosts); !slices.Equal(late, first[2:]) {
+		t.Fatalf("since the third block: %d blocks, want the last two", len(late))
 	}
 	more := probeRows{blocks: slices.Clone(blocks)}
-	more.add(Record{Time: at.Add(5 * time.Minute), Agent: "magpie", Provider: "p", Host: "api.example.com", Status: 500, Source: SourceProbe}, 3)
-	if c := probeChunk(more.done(), at, provider.Renames{}, hosts); c == first || c.Count != 4 {
-		t.Fatalf("a new probe kept the old chunk: %+v", c)
+	more.add(Record{Time: at.Add(time.Hour), Agent: "claude", Provider: "p", Host: "hub", Kind: KindMCP, Requested: "tool", Source: SourceMCP}, 1<<20)
+	grown := probeBlocks(more.done(), time.Time{}, provider.Renames{}, hosts)
+	if len(grown) != 4 || !slices.Equal(grown[:3], first[:3]) || grown[3] == first[3] || grown[3].Count != 6 {
+		t.Fatalf("a call more: %d blocks, the full ones kept: %v", len(grown), slices.Equal(grown[:3], first[:3]))
+	}
+	probeMemo.Lock()
+	kept := len(probeMemo.by)
+	probeMemo.Unlock()
+	if kept != 4 {
+		t.Fatalf("%d blocks kept for a log of 4: the old last one too", kept)
+	}
+	if other := probeBlocks(blocks, time.Time{}, provider.Renames{}, map[string]string{"api.example.com": "q"}); other[0] == first[0] {
+		t.Fatal("a changed host kept the blocks listed")
 	}
 }
 
-// The probe chunk is let go when the pages rest and after the warm-up:
-// it was held for the process's life, ~5 MB of unpacked rows.
-func TestProbeChunkLetGoAtRest(t *testing.T) {
+// With no providers.json each ask has renames of its own, never the Same
+// as the last's: the blocks were listed anew each time, and all that was
+// read of them with it. Renames that name an id otherwise do list them
+// anew, a provider put on a host too, which Renames.Key leaves out.
+func TestProbeBlocksKeptByWhatRenamesSay(t *testing.T) {
+	reportedHome(t)
+	t.Cleanup(releaseProbes)
+	releaseProbes()
 	at := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
 	rows := probeRows{}
-	rows.add(Record{Time: at, Agent: "magpie", Provider: "p", Host: "api.example.com", Status: 500, Source: SourceProbe}, 0)
+	rows.add(Record{Time: at, Agent: "magpie", Provider: "api.example.com", Host: "api.example.com", Status: 500, Source: SourceProbe}, 0)
 	blocks := rows.done()
+	none := func() provider.Renames { return provider.RenamesOf(map[string]string{}) }
+	if none().Same(none()) {
+		t.Fatal("two reads' renames are the Same: the test tells nothing")
+	}
+	first := probeBlocks(blocks, time.Time{}, none(), nil)
+	if again := probeBlocks(blocks, time.Time{}, none(), nil); again[0] != first[0] {
+		t.Fatal("equal renames listed the blocks anew")
+	}
+	if err := provider.Save(provider.Provider{ID: "mine", Name: "Mine", Key: "k", Chat: "https://api.example.com/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	renames := provider.UsageRenames()
+	if renames.Key() != none().Key() {
+		t.Fatalf("a provider added changed the key %s: the test tells nothing", renames.Key())
+	}
+	c := probeBlocks(blocks, time.Time{}, renames, nil)[0]
+	open := lentRows()
+	defer open.release()
+	if r := open.of(c).row(0); r.Provider != "mine" {
+		t.Fatalf("a probe of a host a provider is on now is listed under %q, want mine", r.Provider)
+	}
+}
+
+// A block is listed as the log packed it when each row is by its provider
+// already, sharing its bytes, and packed anew when one isn't. Either way
+// its rows are the ones a reading of each by itself gives.
+func TestProbeBlocksRowsAsLogged(t *testing.T) {
+	t.Cleanup(releaseProbes)
+	releaseProbes()
+	at := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
+	rows := probeRows{}
+	for i := range 2 * logBlockRows {
+		r := Record{Time: at.Add(time.Duration(i) * time.Second), Agent: "claude", Provider: "p", Host: "hub", Kind: KindMCP,
+			Requested: "tool", Millis: int64(i), Status: 200, Source: SourceMCP}
+		if i >= logBlockRows {
+			r.Provider = []string{"", "p", "old"}[i%3]
+			r.Source = []string{SourceMCP, SourceProbe, SourceSearch}[i/3%3]
+		}
+		rows.add(r, int64(i)*100)
+	}
+	blocks := rows.done()
+	renames := provider.RenamesOf(map[string]string{"old": "new"})
+	listed := probeBlocks(blocks, time.Time{}, renames, nil)
+	if &listed[0].Archive[0] != &blocks[0].Archive[0] || listed[0].serial != blocks[0].serial {
+		t.Fatal("a block with nothing renamed was packed again")
+	}
+	if blocks[0].probes {
+		t.Fatal("the log's own block was marked")
+	}
+	if listed[1].serial == blocks[1].serial {
+		t.Fatal("a block with a row renamed has the serial of the one without")
+	}
+	a, b := lentRows(), lentRows()
+	defer a.release()
+	defer b.release()
+	renamed := 0
+	for i := range blocks {
+		was, now := a.of(blocks[i]), b.of(listed[i])
+		if len(was.Rows) != len(now.Rows) || blocks[i].Count != listed[i].Count || !blocks[i].Latest.Equal(listed[i].Latest) {
+			t.Fatalf("block %d: %d rows of %d", i, len(now.Rows), len(was.Rows))
+		}
+		for j := range was.Rows {
+			w, n := was.row(j), now.row(j)
+			switch {
+			case w.Source == SourceMCP && w.Provider != "":
+				w.Provider = renames.Of(w.Provider, w.Time)
+			case w.Source == SourceProbe:
+				w.Provider = probeProvider(w.Record, renames, nil, func() map[string]string { return nil })
+			}
+			if w.Provider == "new" {
+				renamed++
+			}
+			if !reflect.DeepEqual(w, n) || was.Rows[j].Order != now.Rows[j].Order {
+				t.Fatalf("block %d row %d:\n got %+v\nwant %+v", i, j, n, w)
+			}
+		}
+	}
+	if renamed == 0 {
+		t.Fatal("no row was renamed: the test tells nothing")
+	}
+}
+
+// What the listing keeps is let go when the pages rest and after the
+// warm-up, the digests too.
+func TestProbeBlocksLetGoAtRest(t *testing.T) {
+	blocks := probeCalls(time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC), 9)
 	for name, release := range map[string]func(){"ReleaseScratch": ReleaseScratch, "ReleaseMatchScratch": ReleaseMatchScratch} {
-		probeChunk(blocks, at, provider.Renames{}, nil)
+		rows := lentRows()
+		probeDigest(probeBlocks(blocks, time.Time{}, provider.Renames{}, map[string]string{"h": "p"})[0], &rows)
+		rows.release()
+		held := func() (int, int, int) {
+			probeMemo.Lock()
+			defer probeMemo.Unlock()
+			return len(probeMemo.by), len(probeMemo.hosts), len(probeMemo.sums)
+		}
+		if by, hosts, sums := held(); by != 1 || hosts != 1 || sums != 1 {
+			t.Fatalf("held %d blocks, %d hosts, %d digests: the test tells nothing", by, hosts, sums)
+		}
 		release()
-		probeMemo.Lock()
-		held := probeMemo.last != nil
-		probeMemo.Unlock()
-		if held {
-			t.Fatalf("%s kept the probe chunk", name)
+		if by, hosts, sums := held(); by+hosts+sums != 0 {
+			t.Fatalf("%s kept %d blocks, %d hosts, %d digests", name, by, hosts, sums)
 		}
 	}
 }
 
-// The chunk's rows are made to size from the blocks' counts: grown a row
-// at a time, a real log's probes were made about five times over, ~22 MB
-// for each of the warm-up's reads (#2278). A since inside a block leaves
-// room for that block's earlier rows at most.
-func TestProbeChunkRowsMadeToSize(t *testing.T) {
+// The tools' calls are counted from the probes' blocks, a block with rows
+// on both sides of the period's start by its rows since, and a gateway or
+// session block is never opened for them.
+func TestMCPToolsOfProbeBlocks(t *testing.T) {
+	t.Cleanup(releaseProbes)
+	releaseProbes()
 	at := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
-	rows := probeRows{}
 	n := 2*logBlockRows + 7
-	for i := range n {
-		rows.add(Record{Time: at.Add(time.Duration(i) * time.Second), Agent: "magpie", Provider: "p", Host: "api.example.com", Status: 500, Source: SourceProbe}, int64(i))
-	}
-	blocks := rows.done()
-	releaseProbes()
-	c := probeChunk(blocks, time.Time{}, provider.Renames{}, nil)
-	if c == nil || len(c.Rows) != n || cap(c.Rows) != n {
-		t.Fatalf("all probes: %d rows in room for %d, want %d in %d", len(c.Rows), cap(c.Rows), n, n)
-	}
-	releaseProbes()
 	since := at.Add(time.Duration(logBlockRows+3) * time.Second)
-	c = probeChunk(blocks, since, provider.Renames{}, nil)
-	if want := n - logBlockRows - 3; c == nil || len(c.Rows) != want || cap(c.Rows) > want+logBlockRows {
-		t.Fatalf("since inside the second block: %d rows in room for %d, want %d", len(c.Rows), cap(c.Rows), want)
+	other := probeCalls(at, n)[1] // not a block of the probes', so not read
+	set := append([]*rowChunk{other}, probeBlocks(probeCalls(at, n), since, provider.Renames{}, nil)...)
+	calls := map[string]int{}
+	for _, c := range mcpTools(Filter{Purpose: PurposeOf(KindMCP)}, since, time.Time{}, at.Add(time.Hour), set) {
+		calls[c.Tool] = c.Calls
 	}
-	releaseProbes()
+	want := map[string]int{}
+	for i := logBlockRows + 3; i < n; i++ {
+		want["tool"+strconv.Itoa(i/97)]++
+	}
+	if !maps.Equal(calls, want) {
+		t.Fatalf("calls %v, want %v", calls, want)
+	}
 }

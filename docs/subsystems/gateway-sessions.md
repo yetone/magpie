@@ -444,7 +444,7 @@ so the change raised `settledCountVersion` to 12: each user's settled
 page cells are counted once again on the first start, not the row or log
 caches. The chart's Split by (model, model · provider), its filter and
 the agents' models still go by the model asked: their keys are made in
-request_cells.go, ledger.go and request_page.go, which are rows' and log
+request_cells.go and ledger.go, which are rows' and log
 blocks' code, so splitting them would rebuild every user's
 requests-v1.bin and log index on upgrade. The Requests page's search
 finds the served name, and a request's detail shows it. Usage › Sessions
@@ -666,7 +666,7 @@ within `settled` of now again and compares its bytes. Verification:
 The tokens a session file's call pairs by are its input with its cache
 write, its output and its cache read, and also, when it read from the
 cache, that input less the cache read (`localMatchTokens` in
-[`request_page.go`](../../internal/usage/request_page.go)): an agent that
+[`request_query.go`](../../internal/usage/request_query.go)): an agent that
 speaks OpenAI's protocol to the gateway and writes its file in Anthropic's
 shape keeps `prompt_tokens`, cache read included, as `input_tokens`, while
 the gateway records the uncached part. Qoder and Qoder CN do (#7107:
@@ -2779,7 +2779,7 @@ arguments are never kept, not even masked.
   error); a tool not Magpie Image's is -32602. Behind the [MCP router](mcp-router.md) it sends none: the router's `tools/call` is the row. An older gateway that
   doesn't know the method just leaves the call unlisted.
 - **Counted nowhere:** `Record.IsProbe` is true for these rows, so they
-  ride the probe lane above: listed (`probeChunk`, kept as they are),
+  ride the probe lane above: listed (`probeBlocks`, kept as they are),
   never in a total, chart, budget (`budget.counts`) or `Load`. The model
   requests a call made are rows of their own and count as any. The
   index's provider hosts skip them (`sawHost`), as their host is a
@@ -2897,9 +2897,14 @@ for: `provider_test`, `api_detect` or `model_list`
   (`logSnapshot.probes`), so `Visit`, `Load`, `Summarize`, a gateway key's
   budget, a window's holds, `Vias`, the heatmap, shared days, `LastSeen`
   and the observers (`Append` skips `observeLedger`) never meet them. The
-  request page lists them as a chunk of their own (`probeChunk`) and adds
-  them to no total, cell, group, chart or filter count; `?via=` other than
-  all leaves them out.
+  request page lists them from the log's own packed blocks (`probeBlocks`,
+  marked `rowChunk.probes`) and adds them to no total, cell, group, chart
+  or filter count; `?via=` other than all leaves them out. A block is
+  relabelled only when a row's provider was renamed, and is the same one
+  from ask to ask, so a new MCP call has the last block read again and no
+  other. They were unpacked into one chunk with no serial, made again for
+  each call: 30 MB on a log of 210,000 calls, and everything kept by a
+  chunk's serial was made anew with it (12-26).
 - **A model list answered is no row:** magpie fetches lists by itself
   (start-up's `FetchNew`, the panel's and the Providers page's, and
   `KeepListsFresh`, which asks a Remote magpie every 10 minutes and

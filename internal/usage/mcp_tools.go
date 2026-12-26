@@ -3,6 +3,7 @@ package usage
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -30,7 +31,8 @@ func (m mcpTally) add(r *Row) {
 	k := [2]string{r.Host, r.Requested}
 	c := m[k]
 	if c == nil {
-		c = &ToolCalls{Server: r.Host, Tool: r.Requested, first: r.Time, Last: r.Time}
+		k = [2]string{strings.Clone(r.Host), strings.Clone(r.Requested)}
+		c = &ToolCalls{Server: k[0], Tool: k[1], first: r.Time, Last: r.Time}
 		m[k] = c
 	}
 	c.Calls++
@@ -71,25 +73,27 @@ func (f Filter) picksMCP() bool {
 
 // mcpTools is the MCP tool calls the filter keeps of chunks from since
 // to until (zero: now), by tool; nil unless f picks them (picksMCP). The
-// calls are in the probes' chunk alone (probeChunk): a call is made
-// on this computer and never synced, and made no chunk of its own, so
-// only chunks without a serial, which are unpacked, are read.
+// calls are in the probes' blocks alone (probeBlocks): a call is made on
+// this computer and never synced.
 func mcpTools(f Filter, since, until, now time.Time, sets ...[]*rowChunk) []ToolCalls {
 	if !f.picksMCP() {
 		return nil
 	}
 	m := mcpTally{}
+	rows := lentRows() // the tally keeps clones of its names
+	defer rows.release()
 	for _, set := range sets {
 		for _, c := range set {
-			if c == nil || c.serial != 0 {
+			if c == nil || !c.probes || c.Latest.Before(since) {
 				continue
 			}
-			for i := range c.Rows {
-				t := c.Rows[i].Time()
+			open := rows.of(c)
+			for i := range open.Rows {
+				t := open.Rows[i].Time()
 				if t.Before(since) || !until.IsZero() && !t.Before(until) {
 					continue
 				}
-				r := c.row(i)
+				r := open.row(i)
 				if r.Kind == KindMCP && f.keepsRow(&r) {
 					m.add(&r)
 				}

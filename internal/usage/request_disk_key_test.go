@@ -16,8 +16,11 @@ import "testing"
 // served.go without saying so; v0.1.6994 shipped that key, so it stays.
 // agy's level read as the call's effort (huipeng on Discord, 12-22) moved
 // it on purpose: agy's call parse version went to 4, so its calls cached
-// with the level in their model are read again.
-const rowSourceKey = "source 1c176cd173b099caa8114d5e9e54bfb676c9d3355ebefcaa06d35032a5deace1"
+// with the level in their model are read again. The probes listed by
+// their blocks (12-26) marked a chunk in request_page.go, and moved what
+// only asks the rows out of it to request_query.go: a page's sums and
+// pairings no longer move the key.
+const rowSourceKey = "source 665ff7eff0287aa42dbf8bcc2bc8646f9faf19286789a8176776b22c977b0777"
 
 // When this is red, the change touched a file in rowSource's go:embed.
 // Move the change out of it if it can live elsewhere (log_index.go and

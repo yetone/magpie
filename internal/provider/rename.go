@@ -327,6 +327,10 @@ func (r Renames) Same(o Renames) bool {
 		at(r.merged) == at(o.merged)
 }
 
+// Equal is whether o names every id as r does. With no providers.json each
+// read makes renames of its own, so they are never the Same.
+func (r Renames) Equal(o Renames) bool { return r.Same(o) || reflect.DeepEqual(r, o) }
+
 type gaveTo struct {
 	Until time.Time `json:"until"`
 	To    string    `json:"to"`

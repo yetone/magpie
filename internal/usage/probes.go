@@ -1,8 +1,8 @@
 package usage
 
 import (
+	"crypto/sha256"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -157,9 +157,10 @@ func clipProbeError(s string) string {
 	return s[:cut] + "…"
 }
 
-// probeChunk is the probes made since since as one chunk of the request
-// log's rows, each in the order its line has in the log as a gateway
-// row's is; nil for none.
+// probeBlocks is the probes made since since as the request log's blocks,
+// each row in the order its line has in the log as a gateway row's is. A
+// block that has rows since then has its earlier ones too, as a gateway
+// block does: a page leaves out what its period doesn't have.
 // A provider renamed since is listed by the id it has now (Renames): the
 // Requests page's provider list named a renamed one twice (cybercaius).
 // One asked while a provider was being added, under its host, is listed
@@ -170,87 +171,136 @@ func clipProbeError(s string) string {
 // A host no provider was on goes by its site (provider.SiteOf) the same
 // way: CyberCaius again, Leee's model list asked at leee.baby before it
 // was saved on another host of that site.
-func probeChunk(probes []*rowChunk, since time.Time, renames provider.Renames, hosts map[string]string) *rowChunk {
-	// the page polls every few seconds and the probes rarely change: the
-	// chunk was made again each time, ~45 MB of two and a half minutes'
-	// allocations with the page open (#2278). A frozen block is never
-	// written again, so the same blocks, since, renames and hosts make
-	// the same chunk, which no reader writes.
-	probeMemo.Lock()
-	m := probeMemo.last
-	probeMemo.Unlock()
-	if m != nil && m.since.Equal(since) && slices.Equal(m.probes, probes) && m.renames.Same(renames) && maps.Equal(m.hosts, hosts) {
-		return m.c
+//
+// The blocks stay packed, one is read at a time, and each has a serial, so
+// what a page keeps of a block (its cells, its times, its matches) stands
+// until the block changes. They were one chunk of unpacked rows: 210k MCP
+// calls held 30 MB while the Requests page was open, and each call made it
+// and everything read of it again (#2278).
+func probeBlocks(probes []*rowChunk, since time.Time, renames provider.Renames, hosts map[string]string) []*rowChunk {
+	m := &probeMemo
+	m.Lock()
+	defer m.Unlock()
+	// with no providers.json each ask has renames of its own, all alike
+	if m.by == nil || !m.renames.Equal(renames) || !maps.Equal(m.hosts, hosts) {
+		m.by, m.hosts = nil, maps.Clone(hosts)
 	}
-	c := makeProbeChunk(probes, since, renames, hosts)
-	probeMemo.Lock()
-	probeMemo.last = &probeMade{probes: slices.Clone(probes), since: since, renames: renames, hosts: maps.Clone(hosts), c: c}
-	probeMemo.Unlock()
-	return c
+	m.renames = renames
+	sites := sync.OnceValue(func() map[string]string { return sitesOf(hosts) })
+	rows := lentRows()
+	defer rows.release()
+	var out []*rowChunk
+	made := false
+	for _, b := range probes {
+		if !since.IsZero() && b.Latest.Before(since) {
+			continue
+		}
+		c := m.by[b]
+		if c == nil {
+			c = listedProbes(b, rows.of(b), renames, hosts, sites)
+			if m.by == nil {
+				m.by = map[*rowChunk]*rowChunk{}
+			}
+			m.by[b], made = c, true
+		}
+		out = append(out, c)
+	}
+	if made && len(m.by) > len(probes) {
+		// the log's last block is another with each row it gets
+		now := make(map[*rowChunk]bool, len(probes))
+		for _, b := range probes {
+			now[b] = true
+		}
+		maps.DeleteFunc(m.by, func(b, _ *rowChunk) bool { return !now[b] })
+	}
+	return out
 }
 
-// probeMemo is the last chunk probeChunk made, and what it was made from.
+// probeMemo is the block probeBlocks lists for each of the log's, under
+// the renames and hosts they were made with.
 var probeMemo struct {
 	sync.Mutex
-	last *probeMade
-}
-
-// releaseProbes lets the probe chunk go once the pages rest, with the
-// rest of the reads' scratch: its rows are unpacked, ~5 MB of a day's
-// probes on a real gateway, and were held for the process's life after
-// the warm-up or a window's last poll. The next page read makes it again.
-func releaseProbes() {
-	probeMemo.Lock()
-	probeMemo.last = nil
-	probeMemo.Unlock()
-}
-
-type probeMade struct {
-	probes  []*rowChunk
-	since   time.Time
 	renames provider.Renames
 	hosts   map[string]string
-	c       *rowChunk
+	by      map[*rowChunk]*rowChunk
+	// sums are the blocks' digests, by serial (probeDigest)
+	sums map[uint64][sha256.Size]byte
 }
 
-func makeProbeChunk(probes []*rowChunk, since time.Time, renames provider.Renames, hosts map[string]string) *rowChunk {
-	var c *rowChunk
-	sites := sync.OnceValue(func() map[string]string { return sitesOf(hosts) })
-	// made to size from the blocks' counts: grown a row at a time, a quarter
-	// at each copy past the first few, the list was made about five times
-	// over, ~22 MB for each of the warm-up's two reads of a real log's
-	// probes (#2278). Only the first block read can hold rows before since.
-	n := 0
-	for _, b := range probes {
-		if since.IsZero() || !b.Latest.Before(since) {
-			n += b.Count
-		}
-	}
-	eachProbe(probes, since, func(r Record, off int64) {
-		if c == nil {
-			c = &rowChunk{Rows: make([]packedRow, 0, n)}
-		}
-		if r.Source == SourceMCP {
+// releaseProbes lets the listed blocks go once the pages rest, with the
+// rest of the reads' scratch. The next page read makes them again.
+func releaseProbes() {
+	m := &probeMemo
+	m.Lock()
+	m.renames, m.hosts, m.by, m.sums = provider.Renames{}, nil, nil, nil
+	m.Unlock()
+}
+
+// listedProbes is b, a block of the log whose rows open has, with each
+// row under the provider it is listed by: b's own pack when that is every
+// row's already.
+func listedProbes(b, open *rowChunk, renames provider.Renames, hosts map[string]string, sites func() map[string]string) *rowChunk {
+	listed := func(r *Row) string {
+		switch {
+		case r.Source == SourceSearch: // a search API is no provider
+			return r.Provider
+		case r.Source == SourceMCP:
 			// a tool call names the provider its gateway call went to, by id
-			if r.Provider != "" {
-				r.Provider = renames.Of(r.Provider, r.Time)
+			if r.Provider == "" {
+				return ""
 			}
-			c.add(Row{Record: r, Source: SourceMCP}, "", off, false)
-			return
+			return renames.Of(r.Provider, r.Time)
 		}
-		if r.Source == SourceSearch { // a search API is no provider
-			c.add(Row{Record: r, Source: SourceSearch}, "", off, false)
-			return
-		}
-		r.Provider = probeProvider(r, renames, hosts, sites)
-		c.add(Row{Record: r, Source: SourceProbe}, "", off, false)
-	})
-	if c == nil {
-		return nil
+		return probeProvider(r.Record, renames, hosts, sites)
 	}
-	c.dict, c.shapeIDs = nil, nil
+	same := true
+	for i := range open.Rows {
+		if r := open.row(i); listed(&r) != r.Provider {
+			same = false
+			break
+		}
+	}
+	if same {
+		c := *b
+		c.probes = true
+		return &c
+	}
+	c := &rowChunk{Rows: make([]packedRow, 0, len(open.Rows))}
+	for i := range open.Rows {
+		r := open.row(i)
+		r.Provider = listed(&r)
+		c.add(r, "", open.Rows[i].Order, false)
+	}
+	c = c.freeze()
+	c.probes = true
 	return c
 }
+
+// probeDigest names a block of probes by its rows, which are read once: a
+// block is never written again.
+func probeDigest(c *rowChunk, rows *chunkRows) [sha256.Size]byte {
+	m := &probeMemo
+	m.Lock()
+	sum, ok := m.sums[c.serial]
+	m.Unlock()
+	if ok {
+		return sum
+	}
+	h := sha256.New()
+	hashRows(h, rows.of(c))
+	copy(sum[:], h.Sum(nil))
+	m.Lock()
+	defer m.Unlock()
+	if m.sums == nil || len(m.sums) >= probeSumsKept {
+		m.sums = map[uint64][sha256.Size]byte{}
+	}
+	m.sums[c.serial] = sum
+	return sum
+}
+
+// probeSumsKept is how many digests are kept, more than the blocks of a
+// long log: 2M probes.
+const probeSumsKept = 1 << 12
 
 // sitesOf is hosts by site (provider.SiteOf): the provider the log's
 // calls to that site went to, "" for a site two providers' calls went to.

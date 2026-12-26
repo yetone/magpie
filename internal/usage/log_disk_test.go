@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/probelog"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // logLines appends n calls from the i-th on to the log, as a gateway that
@@ -211,8 +210,10 @@ func TestProbeBlocksContinued(t *testing.T) {
 	if whole := logRead(t, readLogSnapshot()); !reflect.DeepEqual(grown["probes"], whole["probes"]) {
 		t.Fatalf("the continued read's probes differ from the log's parse: %d vs %d", len(grown["probes"].([]string)), len(whole["probes"].([]string)))
 	}
-	if c := probeChunk(after.probes, time.Date(2026, 8, 1, 9, 20, 0, 0, time.UTC), provider.Renames{}, nil); c == nil || c.Count != 3*logBlockRows+100-1200 {
-		t.Fatalf("probes since: %v", c)
+	n := 0
+	eachProbe(after.probes, time.Date(2026, 8, 1, 9, 20, 0, 0, time.UTC), func(Record, int64) { n++ })
+	if n != 3*logBlockRows+100-1200 {
+		t.Fatalf("probes since: %d", n)
 	}
 }
 

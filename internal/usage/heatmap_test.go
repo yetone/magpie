@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -407,34 +408,42 @@ func TestHeatSettledKeyNamesTheZone(t *testing.T) {
 	}
 }
 
-// A probe's chunk (MCP and search calls) is made again for each query and
-// has no serial. When it is among the settled days the count is still kept
-// on disk, named by its rows, or every refresh counts the days again.
-func TestHeatSettledKeyNamesAProbeChunk(t *testing.T) {
+// A probe's block (MCP and search calls) among the settled days is named by
+// its rows, whatever its serial is: the count kept on disk is found by the
+// next run too, whose serials are its own. Its rows are read once for that,
+// not for each key made while the page is open.
+func TestHeatSettledKeyNamesAProbeBlock(t *testing.T) {
+	t.Cleanup(releaseProbes)
+	releaseProbes()
 	cut := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
 	d := heatDiskRef{root: "r", meta: "m"}
-	probe := func(input int) *rowChunk {
-		c := &rowChunk{}
-		for i := 1; i <= 3; i++ {
-			c.add(Row{Record: Record{Time: cut.Add(-time.Duration(i) * time.Hour), Agent: "claude", Model: "m", Input: i * input}}, fmt.Sprint("msg", i), int64(i), false)
+	block := func(millis int64) *rowChunk {
+		rows := probeRows{}
+		for i := range 3 {
+			rows.add(Record{Time: cut.Add(time.Duration(i-5) * time.Hour), Agent: "claude", Host: "hub", Requested: "t", Kind: KindMCP, Millis: millis, Source: SourceMCP}, int64(i))
 		}
-		return c
+		return probeBlocks(rows.done(), time.Time{}, provider.Renames{}, nil)[0]
 	}
 	key := func(c *rowChunk) string {
-		if c.serial != 0 {
-			t.Fatalf("serial %d, want a probe's 0", c.serial)
-		}
 		k, ok := heatSettledKey(d, cut, time.Time{}, Filter{}, nil, [3][]*rowChunk{{c}}, heatSum{})
 		if !ok {
-			t.Fatal("a probe's chunk left the settled days unnamed")
+			t.Fatal("a probe's block left the settled days unnamed")
 		}
 		return k
 	}
-	a, b := key(probe(10)), key(probe(10))
-	if a != b {
-		t.Fatalf("the same rows, two keys: %s, %s", a, b)
+	c, other := block(10), block(10)
+	if c.serial == other.serial {
+		t.Fatal("two runs' blocks have one serial: the test tells nothing")
 	}
-	if key(probe(11)) == a {
+	a := key(c)
+	if key(other) != a {
+		t.Fatal("the same rows under another serial, another key")
+	}
+	if key(block(11)) == a {
 		t.Fatal("other rows, the same key")
+	}
+	c.Archive = []byte("not a pack") // read again, it would not open
+	if key(c) != a {
+		t.Fatal("a block named once was read again for the next key")
 	}
 }

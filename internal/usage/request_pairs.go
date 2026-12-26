@@ -44,8 +44,8 @@ func pairSerials(sets ...[]*rowChunk) ([]uint64, bool) {
 	return out, true
 }
 
-// unnamedSerial stands for a chunk made again for each query, the probes':
-// its rows are named by their place in the log and their time.
+// unnamedSerial stands for a chunk with no serial: its rows are named by
+// their place in the log and their time.
 func unnamedSerial(c *rowChunk) uint64 {
 	h := mix(6, uint64(len(c.Rows)))
 	for i := range c.Rows {

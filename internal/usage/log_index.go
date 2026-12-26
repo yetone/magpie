@@ -63,7 +63,7 @@ type logSnapshot struct {
 	// hosts are the providers by the host their calls went to, as the log
 	// recorded them: "" for a host two providers were on. A probe made
 	// while a provider was being added, under its host, is that
-	// provider's after it is deleted too (probeChunk; cybercaius).
+	// provider's after it is deleted too (probeBlocks; cybercaius).
 	hosts map[string]string
 	// full is where the full blocks end, for log-v1.bin
 	full logFull

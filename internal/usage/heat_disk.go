@@ -128,11 +128,17 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 			return strings.Compare(a.Source.Path, b.Source.Path)
 		})
 		for _, c := range set {
-			// a chunk without a serial (a probe's, made again for each
-			// query) is named by its rows below, as pairSerials allows
+			// a chunk without a serial is named by its rows below, as
+			// pairSerials allows
 			b = appendChunkName(b[:0], k, c)
 			if c.Source.Path != "" {
 				sum := sourceDigest(c, &rows)
+				b = append(b, sum[:]...)
+				h.Write(b)
+				continue
+			}
+			if c.probes && c.serial != 0 {
+				sum := probeDigest(c, &rows)
 				b = append(b, sum[:]...)
 				h.Write(b)
 				continue
