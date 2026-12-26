@@ -317,7 +317,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       go = p.hold("/api/plugins/check");
       await p.press(p.view.locator(".pm-check"));
-      await p.stays("page: pm-foot");
+      await p.stays("page: Checking…", "the button that asks keeps the keyboard");
       go();
       await p.stays("page: Check for updates");
 

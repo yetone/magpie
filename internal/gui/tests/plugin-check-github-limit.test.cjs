@@ -81,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await tabs.filter({ hasText: w.installed }).first().click();
             const row = view.locator(".pm-row").filter({ has: page.locator(".name span", { hasText: /^opencode-x-auth$/ }) });
             await row.waitFor();
-            await view.locator(".pm-foot .pm-check").evaluate((b) => b.click());
+            await view.locator(".pm-bar .pm-check").evaluate((b) => b.click());
             const warn = row.locator(".pm-chip.warn");
             await warn.waitFor();
             assert.match(await warn.getAttribute("title"), want);

@@ -14,7 +14,7 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const COPILOT = "opencode-copilot-auth", ZED = "@magpie-community/opencode-zed-auth", KIRO = "@magpie-community/opencode-kiro-auth";
 
-function server(lang, calls) {
+function server(lang, calls, only) {
   // what npm said within the hour: nothing newer than what's installed
   const installed = [
     { spec: COPILOT, providers: ["GitHub Copilot"], version: "0.0.7", latest: "0.0.7", moved: [] },
@@ -23,6 +23,7 @@ function server(lang, calls) {
     { spec: "github:me/opencode-x-auth", package: "opencode-x-auth", providers: ["X"], version: "1.0.0", moved: [] },
   ];
   for (let i = 0; i < 14; i++) installed.push({ spec: "opencode-filler-" + String(i).padStart(2, "0"), providers: ["F"], version: "1.0.0", latest: "1.0.0", moved: [] });
+  if (only) installed.splice(0, installed.length, ...installed.filter(only));
   let offline = false, gate = null;
   const state = () => ({ bun: true, bunVersion: "1.3.0", plugins: installed, movable: [] });
   const fn = async (route) => {
@@ -66,6 +67,14 @@ function server(lang, calls) {
   return fn;
 }
 
+// The reader's press: at the button's middle, by the mouse. Playwright's own
+// click scrolls a button in a held (sticky) bar "into view" first, which no
+// reader does and which these tests are about.
+async function press(page, b) {
+  const r = await b.boundingBox();
+  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+}
+
 const L = {
   en: {
     installed: "Installed", check: "Check for updates", checking: "Checking…", update: "Update", out: "v0.0.9 out", outTitle: "v0.0.7 installed, v0.0.9 on npm",
@@ -103,8 +112,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // nothing newer known yet: no Update offered
         assert.equal(await row(COPILOT).getByRole("button", { name: w.update, exact: true }).count(), 0);
 
-        // the reader scrolls down to the button at the list's foot
-        const check = view.locator(".pm-foot .pm-check");
+        // the reader scrolls down, and the button is still there: it is in
+        // the bar held over the list, not at its foot (chen on Discord)
+        const check = view.locator(".pm-listhead.pm-bar .pm-check");
         const box = await view.boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + 60);
         for (let i = 0; i < 80; i++) { await page.mouse.wheel(0, 60); await page.waitForTimeout(15); }
@@ -112,13 +122,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const top = await view.evaluate((v) => v.scrollTop);
         assert(top > 0, "the view must have scrolled");
         assert.equal((await check.textContent()).trim(), w.check);
+        const seen = await check.boundingBox();
+        assert(seen.y >= box.y && seen.y + seen.height < box.y + 120, "held at the view's top: " + JSON.stringify([seen, box]));
+        await view.locator(".pm-listhead").evaluate((b) => { window.barWas = b; });
 
         const open = srv.hold();
-        await check.click();
-        await page.waitForFunction((s) => document.querySelector("#view-plugins .pm-foot .pm-check")?.textContent.trim() === s, w.checking);
-        assert(await check.isDisabled());
+        await press(page, check);
+        await page.waitForFunction((s) => document.querySelector("#view-plugins .pm-listhead.pm-bar .pm-check")?.textContent.trim() === s, w.checking);
+        assert.equal(await check.getAttribute("aria-disabled"), "true");
+        assert.equal(await check.locator(".spin").count(), 1);
+        assert((await check.boundingBox()).width >= seen.width, "never narrower than it was");
+        // another press while it asks is no second question
+        await press(page, check);
         open();
-        await page.waitForFunction((s) => document.querySelector("#view-plugins .pm-foot .pm-check")?.textContent.trim() === s, w.check);
+        await page.waitForFunction((s) => document.querySelector("#view-plugins .pm-listhead.pm-bar .pm-check")?.textContent.trim() === s, w.check);
+        assert.equal(await check.locator(".spin").count(), 0);
+        assert.equal(await check.getAttribute("aria-disabled"), "false");
+        assert(await view.locator(".pm-listhead").evaluate((b) => b === window.barWas), "the bar stays through a check");
         assert.match(await page.locator("#status").textContent(), w.found);
         assert.equal(await view.evaluate((v) => v.scrollTop), top, "the check must not scroll the page");
 
@@ -151,12 +171,91 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(200);
         const top3 = await view.evaluate((v) => v.scrollTop);
         srv.offline();
-        await check.click();
+        await press(page, check);
         await page.waitForFunction(() => /npm/.test(document.querySelector("#status")?.textContent || ""));
         assert.match(await page.locator("#status").textContent(), w.offline);
         assert(await page.locator("#status").evaluate((s) => s.classList.contains("err")));
         assert.equal(await view.evaluate((v) => v.scrollTop), top3);
         assert.deepEqual(errors, []);
+      });
+    }
+  });
+}
+
+// Where it is (chen on Discord: 检查更新 at the foot had to be scrolled to):
+// in the bar over the list, left of Origin and as tall, in every language
+// and at a phone's width; with one plugin too, with one from a folder only
+// there is nothing to ask.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": Check for updates is in the bar over the list, left of Origin", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) for (const width of [1100, 760, 390]) for (const what of ["all", "one", "local"]) {
+      if (what !== "all" && lang !== "en" && lang !== "de") continue;
+      await t.test(`${lang} ${width}px, ${what}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 700 } });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(6000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [], calls = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          const srv = server(lang, calls, what === "one" ? (e) => e.spec === COPILOT : what === "local" ? (e) => e.spec === ZED && (e.spec = "file:///Users/me/opencode-zed-auth") : null);
+          await page.route("**/*", srv);
+          await page.goto("http://magpie.test/?view=plugins");
+          const view = page.locator("#view-plugins"), tr = (s) => page.evaluate((s) => t(s), s);
+          await page.waitForFunction(() => typeof t === "function");
+          await page.locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: await tr("Installed") }).first().click();
+          await view.locator(".pm-list .pm-row").first().waitFor();
+          const check = view.locator(".pm-check");
+          assert.equal(await view.locator(".pm-foot button").count(), 0, "none at the foot");
+          if (what === "local") {
+            assert.equal(await check.count(), 0, "a folder's plugin has nothing to ask");
+            return assert.equal(await view.locator(".pm-listhead").count(), 0);
+          }
+          assert.equal(await check.count(), 1);
+          assert.equal((await check.textContent()).trim(), await tr("Check for updates"));
+          const at = () => view.evaluate((v) => {
+            const r = (s) => { const n = v.querySelector(".pm-listhead " + s), b = n?.getBoundingClientRect(); return b && { x: b.x, y: b.y, r: b.right, h: b.height }; };
+            const list = v.querySelector(".pm-list").getBoundingClientRect();
+            return { check: r(".pm-check"), pop: r(".pm-pop"), list: { y: list.y, r: list.right }, over: Math.max(v.scrollWidth - v.clientWidth, document.documentElement.scrollWidth - innerWidth) };
+          });
+          // the view just opened still comes in: measured once it stands
+          let a = await at();
+          for (let i = 0; i < 40; i++) {
+            await page.waitForTimeout(50);
+            const was = JSON.stringify(a);
+            a = await at();
+            if (JSON.stringify(a) === was) break;
+          }
+          assert(a.over <= 0, "nothing scrolls sideways: " + a.over);
+          assert(a.check.y + a.check.h <= a.list.y, "over the list");
+          if (what === "all") {
+            assert.equal(a.check.h, a.pop.h, "as tall as Origin");
+            if (width > 390) {
+              assert.equal(a.check.y, a.pop.y, "on Origin's line");
+              assert(Math.abs(a.pop.x - a.check.r - 8) < 0.6, "8px left of it: " + (a.pop.x - a.check.r));
+            }
+          } else {
+            assert.equal(await view.locator(".pm-listhead .pm-pop, .pm-listhead .segs").count(), 0, "one plugin: nothing to narrow or sort");
+            assert(Math.abs(a.list.r - a.check.r) <= 3, "at the list's right end: " + (a.list.r - a.check.r));
+          }
+          if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `check-${engine}-${lang}-${width}-${what}.png`) });
+          // asking: nothing beside it moves
+          const open = srv.hold();
+          await press(page, check);
+          await check.locator(".spin").waitFor();
+          const b = await at();
+          assert.deepEqual([b.pop, b.list, b.check.y, b.check.h], [a.pop, a.list, a.check.y, a.check.h]);
+          assert(b.over <= 0, "asking, nothing scrolls sideways: " + b.over);
+          if (process.env.SHOTS && what === "all") await page.screenshot({ path: path.join(process.env.SHOTS, `check-${engine}-${lang}-${width}-asking.png`) });
+          open();
+          await check.locator(".spin").waitFor({ state: "detached" });
+          assert.deepEqual(calls, ["check"]);
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
       });
     }
   });

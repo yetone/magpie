@@ -141,7 +141,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await vers(), ["v1.0.0", HAVE]);
         assert.match(await row.locator(".pm-ver", { hasText: HAVE }).getAttribute("title"), /github:owner\/repo/);
         const up = row.locator(".val button", { hasText: new RegExp("^" + w.update + "$") });
-        const foot = view.locator(".pm-foot");
         // Update all is with the plugins it names, above the list
         const bar = view.locator(".pm-updates");
         assert.equal(await up.count(), 0, "at its repository's commit, a git plugin has no Update");
@@ -152,7 +151,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the repository moves on, its package.json's version the same:
         // Check for updates finds it
         repo.head = NEXT;
-        await foot.locator("button", { hasText: w.check }).click();
+        await view.locator(".pm-bar .pm-check", { hasText: w.check }).click();
         await row.locator(".pm-chip", { hasText: w.fresh }).waitFor();
         assert.match(await row.locator(".pm-chip", { hasText: w.fresh }).getAttribute("title"), new RegExp(HAVE + ".*github:owner/repo.*" + NEXT));
         assert.equal(await up.count(), 1, "a git plugin behind its repository can be updated");

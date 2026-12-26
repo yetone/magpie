@@ -128,6 +128,12 @@ body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--
 .pm-pop b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
 .pm-pop:hover { background: var(--pill); }
 .pm-pop:active { transform: scale(.97); }
+/* Installed's Check for updates, beside Origin and drawn as it is */
+.pm-check { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: none; box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); cursor: pointer; white-space: nowrap; transition: background .14s ease, color .14s ease; }
+.pm-check:not([aria-disabled="true"]):hover { background: var(--pill); }
+.pm-check:not([aria-disabled="true"]):active { transform: scale(.97); }
+.pm-check[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.pm-check .spin { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 .pm-sechead .pm-n { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .pm-sechead .grow { flex: 1; }
 .pm-more { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 11.5px; color: var(--accent); cursor: pointer; }
@@ -234,8 +240,6 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-clash .dot { display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 0; border-radius: 50%; background: var(--faint); vertical-align: middle; }
 .pm-row .sub.pm-clash.warn { color: var(--amber); }
 .pm-clash.warn .dot { background: currentColor; }
-.pm-foot .pm-check { display: inline-flex; align-items: center; gap: 5px; }
-.pm-foot .pm-check .spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 /* what a plugin is reads as the line's other facts do (stars, version):
    its glyph and its word, no fill of its own */
 .pm-chip.kind { gap: 4px; flex: none; padding: 0; background: none; color: var(--fg-2); font-weight: calc(400 + var(--ui-shift, 0)); }
