@@ -33,7 +33,14 @@ import (
 // With MAGPIE_PROC_ENV set, it prints the environment it was left with,
 // one variable a line, which is what it would hand a program it started
 // (hostauth_test.go).
+//
+// With MAGPIE_PROC_EXEC set, it puts another program in its own place
+// (exec_test.go).
 func TestMain(m *testing.M) {
+	if what := os.Getenv("MAGPIE_PROC_EXEC"); what != "" {
+		execChild(what)
+		os.Exit(0)
+	}
 	if os.Getenv("MAGPIE_PROC_ENV") != "" {
 		for _, e := range os.Environ() {
 			fmt.Println(e)

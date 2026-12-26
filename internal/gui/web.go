@@ -183,8 +183,8 @@ func (w *Web) Wait() error {
 		return err
 	}
 	// End and reap plugin hosts before replacing this process (#3285).
-	plugin.EndHosts()
-	return update.Reexec(exe, os.Args[1:], append(os.Environ(), webRunKey+"="+w.key))
+	log.Printf("magpie web: restarting into %s", exe)
+	return update.Restart(exe, os.Args[1:], append(os.Environ(), webRunKey+"="+w.key), plugin.EndHosts)
 }
 
 // Close stops the web page and waits for this process's gateway to save its sessions.

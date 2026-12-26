@@ -3141,6 +3141,20 @@ on its next turn (recih). A gateway served by another magpie is left alone.
 `TestWebShutdownKeepsClaudeSession` exercises Quit and a real Unix re-exec,
 then checks that the next turn resumes the session with only its new message.
 
+`magpie web` and `magpie serve` put the new version in their place through
+`update.Restart` ([`restart.go`](../../internal/update/restart.go)). Nothing
+is served by then, so nothing in it may wait for good: the plugin hosts get
+a minute to end, and a new version that hasn't started after three ends the
+process with exit code 1 and a line in the log, for launchd or systemd to
+start it again. On a Mac the exec is `proc.Exec`
+([`exec_darwin.go`](../../internal/proc/exec_darwin.go)), made from C:
+Go's own `syscall.Exec` first waits for every preemption signal it has sent
+to arrive, and one sent to a dispatch queue's thread (FSEvents calling
+`internal/dirent`) never does, so the process hung with nothing listening
+and SIGTERM ignored (#6244). `TestNoExecBypassesExec` keeps `syscall.Exec`
+out of the rest of magpie; `TestExecAfterALostSignal` loses such a signal
+(`internal/testenv/deafthread`) and restarts.
+
 The same drain runs on desktop `OnShutdown`, before update installation,
 including normal Quit, Windows restart and a failed Unix handover. Web and
 `serve` commands register their gateway with the CLI signal handler

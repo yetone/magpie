@@ -34,7 +34,7 @@ func detach(cmd *exec.Cmd) {
 // running the new version (magpie web's restart to update).
 func Reexec(exe string, args, env []string) error {
 	proc.EndProbes() // the new version doesn't know them, nor waits on them
-	return syscall.Exec(exe, append([]string{exe}, args...), env)
+	return proc.Exec(exe, append([]string{exe}, args...), env)
 }
 
 // trialStart: nothing here refuses a build that downloaded whole.

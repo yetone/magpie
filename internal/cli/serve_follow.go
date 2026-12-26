@@ -43,8 +43,8 @@ var (
 	serveDrainMost = 10 * time.Minute
 )
 
-// serveReexec runs the new program in serve's place; a var for the tests.
-var serveReexec = update.Reexec
+// serveRestart runs the new program in serve's place; a var for the tests.
+var serveRestart = update.Restart
 
 // serveFollow watches exe, the program serve started from (started is its
 // os.Stat then), and calls stop once it has been replaced and busy says

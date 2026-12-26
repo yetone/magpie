@@ -17,6 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
+	"github.com/yetone/magpie/internal/testenv/deafthread"
 )
 
 // recih: Web.Wait re-executed magpie without ending its gateway, so an
@@ -123,6 +124,10 @@ func webShutdownChild(t *testing.T, mode, phase, home string) {
 	// Reexec passes these arguments to this test binary, now as the new
 	// magpie. No production process or installed binary is restarted.
 	os.Args[len(os.Args)-2] = "after"
+	// nor does a signal macOS refused hold it up for good (#6244)
+	if err := deafthread.LoseSignal(); err != nil {
+		t.Log(err)
+	}
 	if err := w.Wait(); err != nil {
 		t.Fatal(err)
 	}
