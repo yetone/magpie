@@ -31578,7 +31578,7 @@ const I18N = {
     "A notification this long before a weekly or monthly window renews with under 85% of it used, or before unused resets expire": "주간 또는 월간 사용량을 85% 미만으로 쓴 채 초기화되기 전, 또는 쓰지 않은 초기화권이 만료되기 전에 이만큼 미리 알려 줘요",
     "{n} h before": "{n}시간 전",
     "Failed check-in alert": "출석체크 실패 알림",
-    "A notification when an account's automatic check-in keeps failing or needs you to do something": "계정의 자동 출석체크가 계속 실패하거나 직접 처리해야 할 때 알림",
+    "A notification when an account's automatic check-in keeps failing or needs you to do something": "자동 출석체크가 계속 실패하거나 직접 처리해야 하는 계정이 있을 때 알림",
     "Task done alert": "작업 완료 알림",
     "Bark": "Bark",
     "Every notification magpie shows goes here too, even while the system's notifications are off": "magpie가 보여 주는 모든 알림을 여기로도 보내요. 시스템 알림이 꺼져 있어도 보내요",

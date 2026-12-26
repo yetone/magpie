@@ -55,7 +55,7 @@ const words = {
   ja: { name: "チェックイン失敗通知", sub: "アカウントの自動チェックインが失敗し続けたとき、または操作が必要なときに通知" },
   de: { name: "Warnung bei Check-in-Fehlern",
     sub: "Eine Benachrichtigung, wenn der automatische Check-in eines Kontos wiederholt fehlschlägt oder eine Aktion von Ihnen erfordert" },
-  ko: { name: "출석체크 실패 알림", sub: "계정의 자동 출석체크가 계속 실패하거나 직접 처리해야 할 때 알림" },
+  ko: { name: "출석체크 실패 알림", sub: "자동 출석체크가 계속 실패하거나 직접 처리해야 하는 계정이 있을 때 알림" },
 };
 
 async function load(page, handler) {
