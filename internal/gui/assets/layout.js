@@ -39,8 +39,9 @@
   var shut = window.bootPrefs && window.bootPrefs.navFolded;
   if (mode === "window" && shut && shut.length) document.documentElement.dataset.navShut = shut.join(" ");
   if (mode === "panel") document.body.dataset.openAt = /^Win/.test(navigator.platform) ? "foot" : "head";
-  // --bar: see app.css, .view
-  function bar() { var p = document.createElement("div"); p.className = "view"; p.style.cssText = "position:absolute;visibility:hidden;height:9px"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar", p.offsetWidth - p.clientWidth + "px"); p.remove(); }
+  // --bar: see app.css, .view. The box measured is never painted, and isn't
+  // hidden: iOS gives a hidden box its styled bar's 10px, and a page none
+  function bar() { var p = document.createElement("div"); p.className = "view"; p.style.cssText = "position:absolute;height:9px"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar", p.offsetWidth - p.clientWidth + "px"); p.remove(); }
   bar();
   addEventListener("resize", bar);
   // --dpx: one device pixel, in CSS pixels, at this screen's scale and text
