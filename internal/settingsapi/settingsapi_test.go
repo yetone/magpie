@@ -698,6 +698,29 @@ func TestWhatsNewAndTheOldSwitchFollowEachOther(t *testing.T) {
 	}
 }
 
+// The check-in alert turned off (join_xin on X) stays off when a save
+// doesn't send it, and is on until turned off.
+func TestCheckinAlertOffKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	if cur.CheckinAlertOff {
+		t.Error("off by default")
+	}
+	cur.CheckinAlertOff = true
+	in, err := Merge([]byte(`{"theme":"dark"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.CheckinAlertOff {
+		t.Error("a save that didn't send checkinAlertOff turned the alert back on")
+	}
+	if in, err = Merge([]byte(`{"checkinAlertOff":false}`), cur, false); err != nil {
+		t.Fatal(err)
+	}
+	if in.CheckinAlertOff {
+		t.Error("checkinAlertOff sent false left the alert off")
+	}
+}
+
 // The skill check turned off (gandli on X) is the user's own choice: a
 // save that doesn't send skillCheckOff (the tray panel, a page from
 // before it) leaves it off, and one that sends false turns it back on.

@@ -178,6 +178,7 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 		if r.Offline && seen && prev.Day == day && prev.Offline {
 			r.Tries = prev.Tries + 1
 		}
+		r.Fails = r.failsAfter(prev, soon)
 		switch {
 		case r.Outcome == CheckinClaimed:
 			r.Claimed = now

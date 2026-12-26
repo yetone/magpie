@@ -786,6 +786,12 @@ is shown as "Needs your action" with the plugin's message (`action_required`,
 #9960); it isn't counted as checked in or failed, and *Check in now* asks
 again once you have done it. See [provider-plugins.md](subsystems/provider-plugins.md#a-plugins-daily-check-in).
 
+When a daily check-in magpie makes by itself keeps failing (three answers in
+a row, about an hour), or can only be finished by you, the app shows a
+notification, once until that account's check-in works again. It goes to
+your alert channels too. Turn it off with **Settings → Usage → Failed
+check-in alert** (`checkinAlertOff` in `settings.json`).
+
 A plugin can also declare its own switches for its provider (`auth.options`).
 They are listed under **Plugin options** in the provider's editor, an Off/On
 each with the plugin's own words (in the window's language when the
@@ -6080,6 +6086,8 @@ The gateway and usage:
   Usage page's charts
 - `usage-alerts.json` — the usage alerts already shown, so a restart
   doesn't show them again
+- `checkin-alerts.json` — the failed check-ins already told of, so they
+  aren't told again
 - `client-shapes.json` — the headers the gateway last let through for each
   client, and the `client_metadata` of Codex's last Responses body, for a
   test asked as that client (from the CLI too)

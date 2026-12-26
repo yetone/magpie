@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // MaxAccountName bounds an account's name, in characters.
@@ -151,6 +153,84 @@ func labelProvider(id string) string {
 		return PluginID(p)
 	}
 	return id
+}
+
+// AccountAlerted is AccountShownOf the account user of id as a notification
+// says it, since one can go to an outside service too (Bark, Telegram …): a
+// phone number that is the name of an account the user gave none is cut to
+// its first three digits and last two, "138…00", with more shown where
+// another account of id would read the same (shortPhone). The user's own
+// name, a key's, an e-mail address and any other name are as they are
+// shown.
+func AccountAlerted(id, user string) string {
+	id = labelProvider(id)
+	shown := AccountShownOf(id, user)
+	if AccountNameOf(id, user) != "" {
+		return shown
+	}
+	if _, _, ok := phoneNamed(shown); !ok {
+		return shown
+	}
+	var others []string
+	if p := lookIn(sharedAll(), id); p != nil {
+		if p.Account == nil {
+			return shown // a key, by the name the user gave it
+		}
+		for _, u := range p.AccountRefs() {
+			if AccountNameOf(id, u) == "" {
+				others = append(others, AccountShownOf(id, u))
+			}
+		}
+	}
+	return shortPhone(shown, others)
+}
+
+// phoneName is a name that is a phone number, with what a plugin puts
+// after one: the account's team, or a number telling two apart. A number
+// alone is one only as a Chinese mobile's: an account's id is digits too.
+var phoneName = lazyre.New(`^((?:(?:\+|00)?86[ -]?)?1[3-9]\d(?:[ -]?\d{4}){2}|\+\d[\d() .-]{5,18}\d|(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4})(\s.*)?$`)
+
+// phoneNamed is the digits of the phone number name is, a Chinese one's
+// without the country's code, and what follows it.
+func phoneNamed(name string) (digits, rest string, ok bool) {
+	m := phoneName.FindStringSubmatch(strings.TrimSpace(name))
+	if m == nil {
+		return "", "", false
+	}
+	digits = notDigit.ReplaceAllString(m[1], "")
+	if d := strings.TrimPrefix(digits, "00"); len(d) == 13 && strings.HasPrefix(d, "86") {
+		digits = d[2:]
+	}
+	return digits, m[2], true
+}
+
+// shortPhone is name, a phone number (phoneNamed), with its first three
+// digits and last two shown, and as many more as tell it from each of
+// others: the last ones first, never all. One of others with the same
+// digits is the same number, which no digits tell apart.
+func shortPhone(name string, others []string) string {
+	d, rest, ok := phoneNamed(name)
+	if !ok {
+		return name
+	}
+	cut := func(d, rest string, head, tail int) string {
+		if len(d) <= head+tail {
+			return ""
+		}
+		return d[:head] + "…" + d[len(d)-tail:] + rest
+	}
+	for n := 5; n < len(d); n++ {
+		for tail := n - 3; tail >= 2; tail-- {
+			s := cut(d, rest, n-tail, tail)
+			if !slices.ContainsFunc(others, func(o string) bool {
+				od, orest, ok := phoneNamed(o)
+				return ok && od != d && cut(od, orest, n-tail, tail) == s
+			}) {
+				return s
+			}
+		}
+	}
+	return cut(d, rest, 3, 2)
 }
 
 // PluginUserOf is the name a plugin's usage gives its account user

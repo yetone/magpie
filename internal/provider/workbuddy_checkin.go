@@ -129,6 +129,10 @@ type WorkBuddyCheckin struct {
 	// many before it the same day did the same.
 	Offline bool `json:"offline,omitempty"`
 	Tries   int  `json:"tries,omitempty"`
+	// Fails is how many of the daily check-in's own asks in a row the
+	// vendor answered without the credits (failsAfter): what the check-in
+	// alert goes by.
+	Fails int `json:"fails,omitempty"`
 	// By is the vendor whose check-in it is: "" WorkBuddy's, "trae"
 	// Trae CN's; never kept.
 	By string `json:"by,omitempty"`

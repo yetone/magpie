@@ -47,6 +47,9 @@ window.renderAlerts = function renderAlerts(s, keep) {
   const opts = [["0", t("Off")], ...hours.map((h) => [String(h), t("{n} h before", { n: h })])];
   if (r && !hours.includes(r)) opts.push([String(r), t("{n} h before", { n: r })]);
   $("#resetReminderSegs").replaceChildren(segs(opts, String(r), (v) => savePrefs({ ...keep, resetReminder: Number(v) })));
+  // a daily check-in magpie couldn't make (join_xin on X): on unless turned off
+  sub("#checkinAlertSub", t("A notification when an account's automatic check-in keeps failing or needs you to do something"));
+  $("#checkinAlertSegs").replaceChildren(segs([["off", t("Off")], ["on", t("On")]], s.checkinAlertOff ? "off" : "on", (v) => savePrefs({ ...keep, checkinAlertOff: v === "off" })));
   // a long task done (itieniu on X): Off, or how long a turn ran, in seconds
   sub("#turnDoneSub", t("A notification when Claude Code, Codex, OpenCode or another agent going through magpie finishes a task that ran at least this long"));
   const mins = [1, 3, 10];

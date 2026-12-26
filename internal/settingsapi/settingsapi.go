@@ -36,7 +36,7 @@ var Keys = []string{
 	// the menu bar's allowance cards
 	"trayUsages", "trayUsage", "trayUsageEvery", "trayNoLogos", "trayAnthropicMark", "trayNoBird", "trayNoNumber", "trayPace", "trayNoCost", "trayWindows",
 	// usage and alerts
-	"currency", "totalCurrency", "trayCurrency", "chineseUnits", "inUncached", "cardHide", "cardColumns", "dayStart", "timeZone", "usageAlert", "balanceAlert", "resetReminder", "turnDoneAlert", "maskAlert",
+	"currency", "totalCurrency", "trayCurrency", "chineseUnits", "inUncached", "cardHide", "cardColumns", "dayStart", "timeZone", "usageAlert", "balanceAlert", "resetReminder", "checkinAlertOff", "turnDoneAlert", "maskAlert",
 	// network
 	"proxy", "pluginProxy", "updateProxy", "syncProxy", "updateSource",
 	// privacy
@@ -445,6 +445,10 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// from before the switch leaves the user's choice as it is
 	if _, sent := fields["skillCheckOff"]; !sent {
 		in.SkillCheckOff = cur.SkillCheckOff
+	}
+	// nor whether a check-in that keeps failing is told (join_xin on X)
+	if _, sent := fields["checkinAlertOff"]; !sent {
+		in.CheckinAlertOff = cur.CheckinAlertOff
 	}
 	// nor whether a value masked for the first time is told (Must2333)
 	if _, sent := fields["maskAlert"]; !sent {
