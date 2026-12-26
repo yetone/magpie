@@ -90,6 +90,8 @@ type picker struct {
 	// toggle, when set, is what enter does instead of onPick: it changes
 	// the item and the list stays open, with its items anew.
 	toggle func(string) (items []agent.Option, done string, ok bool)
+	// read, on a list to read: enter only goes back, and isn't offered
+	read bool
 	// refetch, on a provider's models, asks its vendor for the list again
 	// (ctrl+r): a free model list changes often (#2113)
 	refetch func() tea.Cmd
@@ -157,6 +159,10 @@ type model struct {
 	libView   *library.View
 	libAgents []library.AgentView
 	libErr    string
+	// what the check found in the rows, as last read, and which reading
+	// of it is the one waited for
+	libFound map[string]map[string]library.ScanSummary
+	libAsk   int
 }
 
 type flashMsg struct {
@@ -287,6 +293,9 @@ func (m *model) goTo(p page) tea.Cmd {
 		// the last ask (going to another page and back)
 		return m.loadQuotas(!m.qasked || time.Since(m.qaskedAt) >= quotasOpenGap)
 	}
+	if p == pageLibrary {
+		return m.checkLibrary()
+	}
 	return nil
 }
 
@@ -358,6 +367,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// and a picker of models open shows what was done to them (a list
 		// fetched again from it)
 		m.modelsChanged()
+		if m.page == pageLibrary {
+			return m, m.checkLibrary() // a skill may have come or changed
+		}
+		return m, nil
+	case libFoundMsg:
+		m.gotLibFound(msg)
+		return m, nil
+	case libReportMsg:
+		m.openReport(msg)
 		return m, nil
 	case balanceMsg:
 		m.bal = msg
@@ -448,6 +466,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.String() == "r" {
 					m.reload()
 					m.flash, m.flashOK = tr("reloaded"), true
+					if m.page == pageLibrary {
+						return m, m.checkLibrary()
+					}
 					if m.page == pageUsage {
 						m.quotas = nil
 						// every account read again, a saved Claude
@@ -916,7 +937,7 @@ func (m model) View() string {
 			footer = hints("↑↓", "group", "↵", "open", "n", "new", "o", "routing", "d", "remove", "u", "bring back", m.pagesKeys(), "pages", "q", "quit")
 		case pageLibrary:
 			body = m.viewLibrary()
-			footer = hints("↑↓", "item", "↵", "agents", "a", "add", "e", "edit", "u", "update skill", "i", "bring in", "d", "remove", "s", "sync", "r", "reload", m.pagesKeys(), "pages", "q", "quit")
+			footer = hints("↑↓", "item", "↵", "agents", "a", "add", "e", "edit", "u", "update skill", "c", "check", "i", "bring in", "d", "remove", "s", "sync", "r", "reload", m.pagesKeys(), "pages", "q", "quit")
 		case pageSessions:
 			body = m.viewSessions()
 			if m.sstat {
@@ -948,6 +969,8 @@ func (m model) View() string {
 			footer = hints("↑↓", "move", "↵", "on / off", "ctrl+r", "fetch models again", "esc", "back")
 		case m.pk.toggle != nil:
 			footer = hints("↑↓", "move", "↵", "on / off", "esc", "back")
+		case m.pk.read:
+			footer = hints("↑↓", "move", "esc", "back")
 		default:
 			footer = hints("↑↓", "move", "↵", "select", "esc", "back")
 		}

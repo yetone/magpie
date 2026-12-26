@@ -30,6 +30,7 @@ type libRow struct {
 	on    []string // the agents that get it (or have it, when found)
 	own   bool     // a server the agent's app puts in itself: nothing to bring in
 	bad   int      // agents it couldn't be given to
+	path  string   // a same-skill's folder, which its check goes by
 	// kept: a skill whose own folder removing it moves to the backups (D
 	// deletes it instead); not one linked from a folder of the user's,
 	// nor one going back to the agents it was brought in from
@@ -103,7 +104,7 @@ func (m *model) reloadLibrary() {
 	// an agent's own by a library skill's name, which isn't one to bring
 	// in, still the agent's (629911dw on X)
 	for _, f := range v.SameNameSkills {
-		m.lib = append(m.lib, libRow{kind: "same-skill", name: f.Name, about: f.Description, on: f.Agents})
+		m.lib = append(m.lib, libRow{kind: "same-skill", name: f.Name, about: f.Description, on: f.Agents, path: f.Path})
 	}
 	if rv := library.ReadRTK(); rv.Path != "" || len(rv.Agents) > 0 {
 		r := libRow{kind: "rtk", name: "RTK"}
@@ -198,6 +199,8 @@ func (m model) updateLibrary(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.flash += "; " + tr("d takes it out of every agent that has it")
 			}
 		}
+	case "c":
+		return m, reportCmd(r)
 	case "e":
 		switch r.kind {
 		case "instructions":
@@ -720,6 +723,9 @@ func (m model) viewLibrary() string {
 		line := pad + marker + name + "  " + on
 		if r.bad > 0 {
 			line += "  " + sBad.Render(fmt.Sprintf("! %d", r.bad))
+		}
+		if w := m.warning(r); w != "" {
+			line += "  " + sWarn.Render(w)
 		}
 		if r.about != "" {
 			if room := m.w - lipgloss.Width(line) - 4; room > 8 {

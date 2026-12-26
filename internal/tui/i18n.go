@@ -45,6 +45,26 @@ func trf(format string, args ...any) string {
 // follow the GUI's (internal/gui/assets/i18n.js) where both say the same.
 var zhWords = sync.OnceValue(func() map[string]string {
 	return map[string]string{
+		// the check of plugins and skills, on the Library page
+		"check":                   "安全检查",
+		"ads or promotion":        "广告或推广",
+		"sends data out":          "向外发送数据",
+		"downloads and runs code": "下载并运行代码",
+		"reads credentials":       "读取凭据",
+		"hidden text":             "隐藏文字",
+		"uses the network":        "访问网络",
+		"program file":            "程序文件",
+		"reads a secret":          "读取密钥",
+		"given a secret":          "传给它密钥",
+		"not encrypted":           "未加密",
+		"version not pinned":      "未固定版本",
+		"not fully checked":       "没有查全",
+		"of note":                 "值得留意",
+		"and %d more":             "另有 %d 条",
+		"filter what it found":    "筛选检查结果",
+		"the check found nothing here. It goes by local rules, which can miss things":      "没有发现问题。检查只用本机规则，可能有遗漏",
+		"the check is off, so nothing was read. Settings › Privacy in the app turns it on": "安全检查已关闭，没有读取任何内容。可在应用的「设置 › 隐私」里打开",
+
 		"card actions":                    "卡片操作",
 		"sign-in ran out":                 "登录已失效",
 		"sign-in ends in 1 day":           "登录将在 1 天后失效",
