@@ -9317,8 +9317,11 @@ function routingPage(part) {
   }
   function goGroup(g) {
     const ws = Object.entries(g.weights || {}).filter(([, n]) => n > 0 && n !== 1);
-    return { ...g, weights: Object.fromEntries(ws.filter(([, n]) => n >= 2).map(([id, n]) => [id, Math.floor(n)])),
-      weightTenths: Object.fromEntries(ws.filter(([, n]) => !Number.isInteger(n)).map(([id, n]) => [id, Math.round(n * 10)])) };
+    // none is left out, as Go leaves it out: a group with no weights goes
+    // as it came
+    const some = (es) => es.length ? Object.fromEntries(es) : undefined;
+    return { ...g, weights: some(ws.filter(([, n]) => n >= 2).map(([id, n]) => [id, Math.floor(n)])),
+      weightTenths: some(ws.filter(([, n]) => !Number.isInteger(n)).map(([id, n]) => [id, Math.round(n * 10)])) };
   }
   function groupsFrom(x) {
     x = x && typeof x === "object" ? x : {};

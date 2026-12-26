@@ -155,7 +155,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ok.waitFor();
         assert.equal(posts[0][0], "draft");
         assert.equal(posts[0][1].text, "add one that sees images");
-        assert.deepEqual(posts[0][1].before, { id: "mine", name: "Mine", members: ["a/big", "a/small"], routing: "order", weights: {}, weightTenths: {}, rules: [], classifier: "" });
+        assert.deepEqual(posts[0][1].before, { id: "mine", name: "Mine", members: ["a/big", "a/small"], routing: "order", rules: [], classifier: "" });
         assert.equal((await ok.textContent()).trim(), await say("Allow and save"));
         // what the change does: Eye added and marked, Big dropped and struck
         assert.deepEqual(await box.locator(".rt-gsmart-mem li .mn").allTextContents(), ["A · Small", "A · Eye", "A · Big"]);
