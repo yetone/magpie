@@ -176,6 +176,7 @@ func factsAsTheWholeParse(t *testing.T, proto provider.Protocol, bodies map[stri
 		if req, err := parse(proto, body); err == nil {
 			want.turn, want.within = turnIn(req)
 			want.dir, want.git = workPlace(req)
+			want.asked, want.wordy = askedKept(gatewayQuery(req))
 		}
 		if got := readFacts(proto, body); got != want {
 			t.Errorf("%s: facts %+v, the whole parse's %+v", name, got, want)

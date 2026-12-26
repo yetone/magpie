@@ -275,6 +275,7 @@ func TestLeanImagesAndFactsEquivalence(t *testing.T) {
 			want.turn, want.within = turnIn(full)
 			want.dir, want.git = workPlace(full)
 			want.compact = compacting(full)
+			want.asked, want.wordy = askedKept(gatewayQuery(full))
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("readFacts = %+v, want %+v", got, want)
 			}
