@@ -138,6 +138,11 @@ func timesAsked(got string) string {
 // an app that goes by Codex's name alone, which may not ask again, has
 // magpie's tries as before.
 func TestCodexTurnAsksEachAccountOnce(t *testing.T) {
+	// 39 asks take seconds on a slow computer, and a reply held that long is
+	// kept alive: it is a 200 then, its failure told inside it
+	held := keepHeldAfter
+	keepHeldAfter = time.Hour
+	t.Cleanup(func() { keepHeldAfter = held })
 	for _, f := range []struct {
 		name string
 		says reply
