@@ -30,9 +30,12 @@ import (
 type Masker struct{}
 
 // Wanted says settings st ask for anything to be masked.
-func Wanted(st settings.Settings) bool {
-	st = Live(st)
-	return st.Redact || st.RedactPersonal || len(st.RedactWords) > 0
+func Wanted(st settings.Settings) bool { return WantedIn(&st) }
+
+// WantedIn is Wanted of settings read in place (settings.Ref), st as Live
+// has it: each request asks a few times over.
+func WantedIn(st *settings.Settings) bool {
+	return !st.MaskingOff && (st.Redact || st.RedactPersonal || len(st.RedactWords) > 0)
 }
 
 // Live is st as masking reads it: with masking turned off as a whole
@@ -258,7 +261,7 @@ func toGuard() {
 	}
 	g := pii.Of(pii.AstrLinkGuard)
 	g.Download(func() {
-		if settings.Shared().RedactModelName == "" && settings.UseRedactModel(pii.AstrLinkGuard) == nil {
+		if settings.Ref().RedactModelName == "" && settings.UseRedactModel(pii.AstrLinkGuard) == nil {
 			pii.Of(pii.PrivacyFilter).Stop()
 			g.Warm()
 		}
@@ -475,7 +478,7 @@ func find(ctx context.Context, m pii.Model, texts []string) ([][]redact.Found, e
 // ModelOn says Settings → Privacy & Security's local model masks requests, as the
 // user turned it on: only then is a request held back for a model that
 // fails, and waited for it strictWait (model's strict).
-func ModelOn() bool { return settings.Shared().RedactModel }
+func ModelOn() bool { return settings.Ref().RedactModel }
 
 // ModelBusy says what the local model is doing that a request may wait
 // on, for the error of one that waited too long: "" when nothing.

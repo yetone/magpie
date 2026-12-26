@@ -143,7 +143,7 @@ func relayRefuses(r *http.Request, body []byte) string {
 	if r.Header.Get(AccountHeader) != "" {
 		return AccountHeader + " names one of magpie's Codex accounts, and magpie isn't running. Open magpie to go on with this thread."
 	}
-	if masking.Wanted(settings.Shared()) {
+	if masking.WantedIn(settings.Ref()) {
 		return "magpie isn't running, and Settings › Privacy & Security masks what is sent: this turn is not sent unmasked. Open magpie to go on with this thread."
 	}
 	return ""

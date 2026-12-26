@@ -1915,7 +1915,7 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 		return out, pl
 	}
 	now := time.Now()
-	over := settings.Shared().BusyLoad
+	over := settings.Ref().BusyLoad
 	signedOut := provider.SignedOut()
 	var ready, busy, resting, last, lack, lackResting, gone []candidate
 	var wReady, wBusy, wResting, wLast, wLack, wLackResting, wGone []Weighed
@@ -3461,7 +3461,7 @@ func windowIn(served func() []provider.Entry, p provider.Provider, model string)
 			return e.Context
 		}
 	}
-	return settings.Shared().CappedOwn(p.ContextOf(model))
+	return settings.Ref().CappedOwn(p.ContextOf(model))
 }
 
 // roomIn is the most tokens a provider's model takes before it refuses a
@@ -4812,7 +4812,7 @@ const heldNever = 100 * 365 * 24 * time.Hour
 // (#1421, LoneFireBlossom: an agent that reads a status, not a stream's
 // error, to fail over or retry itself), read once a try.
 func heldAfterSet() time.Duration {
-	n := settings.Shared().KeepHeldAfter
+	n := settings.Ref().KeepHeldAfter
 	switch {
 	case n == nil || *n == 0:
 		return keepHeldAfter
@@ -5316,7 +5316,7 @@ func (h *holdWriter) handBack() bool {
 // times as Settings' RefusalRetries says, every one left when it is unset
 // (#248).
 func refusalAsksAgain(n int) bool {
-	retries := settings.Shared().RefusalRetries
+	retries := settings.Ref().RefusalRetries
 	return retries == nil || *retries < 0 || n <= *retries
 }
 

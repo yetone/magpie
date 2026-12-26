@@ -66,7 +66,7 @@ var toolResultMarks = map[provider.Protocol][]string{
 // loop its conversation is in, or stopped true when r was answered here,
 // its loop having gone on after the model was told.
 func (s *Server) toolLoopGuard(w http.ResponseWriter, r *http.Request, from provider.Protocol, body []byte) (_ []byte, stopped bool) {
-	if settings.Shared().NoLoopGuard || !mayLoop(from, body) {
+	if settings.Ref().NoLoopGuard || !mayLoop(from, body) {
 		return body, false
 	}
 	req, loop, ok := loopIn(from, body)

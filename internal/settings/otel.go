@@ -61,7 +61,7 @@ func (o OTel) Check() error {
 // gateway asks this a few times over, and a copy of all the settings each
 // time was a sixth of what a short request allocated.
 func OTelExport() (OTel, error) {
-	o := Shared().OTel
+	o := Ref().OTel
 	for _, x := range []struct {
 		name string
 		dst  *bool

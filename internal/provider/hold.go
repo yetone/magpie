@@ -653,9 +653,6 @@ func heldFrom[T any](key string, entries []Entry, build func([]Entry) T) T {
 	return v
 }
 
-// heldSettings is the settings, read once while a request holds the
-// catalog: a look at the agents asks them for every model of every agent.
-// Only for reading — what it gives is shared by the request's look-ups.
 func init() {
 	// While a request holds the catalog (e.g. POST /api/settings right after
 	// settings.Save writes settings.json), reuse the held settings' ModelSameAs
@@ -668,20 +665,21 @@ func init() {
 	}
 }
 
-func heldSettings() settings.Settings {
+// heldSettings is the settings, read once while a request holds the
+// catalog: a look at the agents asks them for every model of every agent.
+// Only for reading — what it gives is shared by the request's look-ups,
+// and by everybody's outside one (settings.Ref).
+func heldSettings() *settings.Settings {
 	if s := heldSettingsRef(); s != nil {
-		return *s
+		return s
 	}
-	return settings.Shared()
+	return settings.Ref()
 }
 
 // heldSettingsRef is the settings a request holds, as heldSettings gives
-// them, but read in place: heldSettings copies their ~330 fields out for
-// each look, twice while held (out of what is held, then to its caller),
-// and the Providers page looked a few thousand times a poll, a sixth of
-// its CPU with 40 relays. Nil outside a request, where there is no one
-// copy to share (a copy made for the caller would be one on the heap).
-// Read only.
+// them, and nil outside one. They are read in place: a copy of their ~330
+// fields for each look was a sixth of the Providers page's CPU with 40
+// relays, a few thousand looks a poll. Read only.
 //
 // The one a request was last given is given again at once while nothing
 // it was taken under moved (heldSeq, filememo.Gen): a look went through
@@ -695,7 +693,7 @@ func heldSettingsRef() *settings.Settings {
 	if !holdingNow() {
 		return nil
 	}
-	s := heldOf("settings", sharedSettingsRef)
+	s := heldOf("settings", settings.Ref)
 	if heldFor > 0 {
 		heldRefLast.Store(&heldRef{s, seq, fgen})
 	}
@@ -716,11 +714,6 @@ type heldRef struct {
 
 var heldRefLast atomic.Pointer[heldRef]
 
-func sharedSettingsRef() *settings.Settings {
-	s := settings.Shared()
-	return &s
-}
-
 // HeldSettings is the settings as heldSettings reads them, for a look
 // outside the package made many times in one request.
-func HeldSettings() settings.Settings { return heldSettings() }
+func HeldSettings() *settings.Settings { return heldSettings() }

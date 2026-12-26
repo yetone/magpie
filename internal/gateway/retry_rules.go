@@ -46,7 +46,7 @@ func codesOf(s string) []settings.CodeSpan {
 
 // rulesOf are p's retry rules: its own, each over Settings' when set.
 func rulesOf(p provider.Provider) retryRules {
-	s := settings.Shared()
+	s := settings.Ref()
 	r := retryRules{count: -1}
 	if n := p.RetryCount; n != nil {
 		r.count = min(max(*n, 0), settings.RetryCountMost)

@@ -11,7 +11,8 @@ import (
 // request: ModelKind, Reasonless, apiSet, the user's ids and same-as each
 // copied all ~330 fields twice a look, a sixth of a Providers poll's CPU
 // with 40 relays (21.5 ms a poll, now 17.1). What they read is what the
-// request holds, and a caller's own copy (heldSettings) is its own.
+// request holds: heldSettings gives the same one, so a caller that changes
+// them takes its own copy first.
 func TestHeldSettingsReadInPlace(t *testing.T) {
 	effortHome(t)
 	s := settings.Load()
@@ -33,7 +34,10 @@ func TestHeldSettingsReadInPlace(t *testing.T) {
 	if ref == nil || heldSettingsRef() != ref {
 		t.Fatal("a request's settings are copied again for each look")
 	}
-	mine := heldSettings()
+	if heldSettings() != ref || HeldSettings() != ref {
+		t.Fatal("a request's settings are copied for heldSettings")
+	}
+	mine := *heldSettings()
 	mine.ModelIDs = nil
 	mine.Theme = "changed by a caller"
 	if ref.ModelIDs["a/m"] != "mine" || ref.Theme == mine.Theme {

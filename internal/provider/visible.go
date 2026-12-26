@@ -100,7 +100,7 @@ func ShownEntry(agent, id string) (Entry, bool) {
 		return Entry{}, false
 	}
 	st := heldSettings()
-	return forAgentLevels(agent, withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e})))[0], true
+	return forAgentLevels(agent, withFullWindows(*st, agent, withAgentWindows(*st, agent, []Entry{e})))[0], true
 }
 
 // ServedFor is ref as the gateway answers agent for it, whether or not the
@@ -122,7 +122,7 @@ func ServedFor(agent, ref string) (Entry, bool) {
 		return Entry{}, false
 	}
 	st := heldSettings()
-	return forAgentLevels(agent, withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e})))[0], true
+	return forAgentLevels(agent, withFullWindows(*st, agent, withAgentWindows(*st, agent, []Entry{e})))[0], true
 }
 
 // servedEntry is ServedFor before the agent's own windows and levels, for
@@ -265,9 +265,9 @@ func catalogFor(agent string) (shown, hidden []Entry) {
 		}
 	}
 	// the windows the user set for this agent alone (settings.AgentContexts)
-	shown = withAgentWindows(heldSettings(), agent, shown)
+	shown = withAgentWindows(*heldSettings(), agent, shown)
 	// and, under Full window, the most each model takes
-	shown = withFullWindows(heldSettings(), agent, shown)
+	shown = withFullWindows(*heldSettings(), agent, shown)
 	return shown, append(hidden, KeptEntries(agent)...)
 }
 

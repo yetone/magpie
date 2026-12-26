@@ -429,7 +429,7 @@ func TestAllReadsNoSettingsPerLookWhileHeld(t *testing.T) {
 		if len(All()) == 0 {
 			t.Fatal("no providers")
 		}
-		EffectivePriceIn(HeldSettings(), "codex", "gpt-5.5")
+		EffectivePriceIn(*HeldSettings(), "codex", "gpt-5.5")
 	}
 	if n := settings.Parses() - before; n >= looks {
 		t.Fatalf("settings.json parsed %d times for %d looks at %d accounts under one Hold: once a look or more", n, looks, accounts)

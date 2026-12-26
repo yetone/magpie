@@ -66,7 +66,7 @@ const (
 // is read whole into memory once, for its secrets to be taken out, while
 // its call is uploaded, one call at a time.
 func archiveLimit() int64 {
-	mb := settings.Shared().RequestArchiveMaxMB
+	mb := settings.Ref().RequestArchiveMaxMB
 	if mb <= 0 {
 		mb = 32
 	}
@@ -92,7 +92,7 @@ type wire struct {
 // bucket that goes away never sends calls to the disk in its place: that
 // takes the local switch, turned on at this computer.
 func archiveDest() (Putter, bool) {
-	s := settings.Shared()
+	s := settings.Ref()
 	if !s.RequestArchive && !s.RequestArchiveLocal {
 		return nil, false // off, as it is unless turned on: sync's file isn't read
 	}

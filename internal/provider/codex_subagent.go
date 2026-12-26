@@ -69,7 +69,7 @@ func CodexBackgroundModels() []Entry {
 		off, bars := AgentsOff(), KeptFrom("codex")
 		es := slices.DeleteFunc(catalogOf("codex"), func(e Entry) bool { return off[e.ID] || bars != nil && bars(e) })
 		st := heldSettings()
-		return slices.Clip(forAgentLevels("codex", withFullWindows(st, "codex", withAgentWindows(st, "codex", InOrder("codex", es)))))
+		return slices.Clip(forAgentLevels("codex", withFullWindows(*st, "codex", withAgentWindows(*st, "codex", InOrder("codex", es)))))
 	})
 }
 

@@ -27,7 +27,7 @@ import (
 // agentsHere are asked only when the answer needs them, in that order:
 // each can be slow.
 func Decide(flag bool, container, agentsHere func() bool) (bool, string) {
-	switch m := settings.Shared().GatewayMode; m {
+	switch m := settings.Ref().GatewayMode; m {
 	case "on", "off":
 		return m == "on", m
 	}

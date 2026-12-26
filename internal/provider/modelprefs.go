@@ -958,7 +958,7 @@ func SetPriceLike(model, like string) error {
 
 // ImageOverride is the user's answer for whether pid's model takes images.
 func ImageOverride(pid, model string) (bool, bool) {
-	return ImageOverrideIn(heldSettings(), pid, model)
+	return ImageOverrideIn(*heldSettings(), pid, model)
 }
 
 // ImageOverrideIn is ImageOverride from settings s already read: a list of
@@ -1185,7 +1185,7 @@ func Labels(es []Entry) []string { return LabelsFor("", es) }
 // agent's narrow menu wants names plain while another's wants the
 // provider), else by the one for every agent. "" is every agent's.
 func LabelsFor(agent string, es []Entry) []string {
-	mode := suffixModeOf(heldSettings(), agent)
+	mode := suffixModeOf(*heldSettings(), agent)
 	switch mode {
 	case SuffixID:
 		return idLabels(es)

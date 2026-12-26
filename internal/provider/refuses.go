@@ -165,7 +165,7 @@ func providerGone(pid string) bool {
 	if mv.State == MoveMoving {
 		return false
 	}
-	noAccounts := settings.AccountDiscoveryOffIn(heldSettings())
+	noAccounts := settings.AccountDiscoveryOffIn(*heldSettings())
 	if slices.Contains(builtinOrder, pid) && mv.State != MovePlugin && mv.State != MoveRemoved {
 		// signed out, its sign-in unread, or waiting for its plugin
 		return noAccounts && !BuiltinRetired(pid)

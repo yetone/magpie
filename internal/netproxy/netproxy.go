@@ -93,7 +93,7 @@ func ForRequest(req *http.Request) (p *url.URL, configured bool, err error) {
 		p, err := forChoice(c)
 		return p, p != nil, err
 	}
-	c := strings.TrimSpace(settings.Shared().Proxy)
+	c := strings.TrimSpace(settings.Ref().Proxy)
 	p, err = forURL(req.URL, c)
 	if p != nil && onLAN(req.URL.Hostname()) {
 		return nil, false, nil
@@ -170,7 +170,7 @@ func With(ctx context.Context, choice string) context.Context {
 // vendors without). Its "" leaves ctx as it is, so they follow the
 // global proxy as every other request does.
 func Downloads(ctx context.Context) context.Context {
-	if c := strings.TrimSpace(settings.Shared().PluginProxy); c != "" {
+	if c := strings.TrimSpace(settings.Ref().PluginProxy); c != "" {
 		return With(ctx, c)
 	}
 	return ctx
@@ -179,7 +179,7 @@ func Downloads(ctx context.Context) context.Context {
 // EnvDownloads is Env for a program magpie starts to download plugins
 // (bun add and update, git): plugin downloads' proxy (Downloads), or,
 // when that names none, Env's.
-func EnvDownloads(env []string) []string { return EnvWith(settings.Shared().PluginProxy, env) }
+func EnvDownloads(env []string) []string { return EnvWith(settings.Ref().PluginProxy, env) }
 
 // Choice is the proxy ctx names (With), "" when it names none — for a CLI
 // run on a provider's behalf, whose *_PROXY is set from it (EnvWith).
@@ -370,7 +370,7 @@ func Watch() func() bool {
 	var seen bool
 	return func() bool {
 		// Shared, not Load: this runs on every request
-		now := Resolve(settings.Shared().Proxy)
+		now := Resolve(settings.Ref().Proxy)
 		mu.Lock()
 		defer mu.Unlock()
 		moved := seen && proxy != now
@@ -476,7 +476,7 @@ func (d *dispatch) CloseIdleConnections() {
 
 // For is the proxy a request to u goes through; nil means direct.
 func For(u *url.URL) (*url.URL, error) {
-	return forURL(u, strings.TrimSpace(settings.Shared().Proxy))
+	return forURL(u, strings.TrimSpace(settings.Ref().Proxy))
 }
 
 func forURL(u *url.URL, s string) (*url.URL, error) {
@@ -520,7 +520,7 @@ func EnvWith(choice string, env []string) []string {
 	var bypass []string
 	s := strings.TrimSpace(choice)
 	if s == "" {
-		s = strings.TrimSpace(settings.Shared().Proxy)
+		s = strings.TrimSpace(settings.Ref().Proxy)
 	}
 	if settings.IsProxyRef(s) {
 		// a saved proxy that is gone: the CLI goes nowhere, not direct
@@ -614,7 +614,7 @@ func Parse(s string) (*url.URL, error) {
 // Describe says, for the settings page, what a request to u would use.
 func Describe() (proxy, source string) {
 	defer func() { proxy = Redact(proxy) }()
-	switch s := strings.TrimSpace(settings.Shared().Proxy); s {
+	switch s := strings.TrimSpace(settings.Ref().Proxy); s {
 	case "direct":
 		return "", "off"
 	case "":
@@ -674,7 +674,7 @@ func Redact(raw string) string {
 // address, not the tunnel's on loopback; "" for any other proxy.
 func sshShown(ref string) string {
 	id := settings.ProxyID(ref)
-	for _, p := range settings.Shared().Proxies {
+	for _, p := range settings.Ref().Proxies {
 		if p.ID == id && p.IsSSH() {
 			return strings.TrimSpace(p.URL)
 		}

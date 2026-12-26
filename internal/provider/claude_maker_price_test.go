@@ -43,7 +43,7 @@ func TestClaudeCodePriceIsTheMakers(t *testing.T) {
 	}
 	// a call that went through no provider of magpie's (Claude Code's own
 	// session, a provider since removed)
-	if pr, ok := tariffOf(heldSettings(), Provider{ID: "session-unknown"}, false, "claude-mythos-5-3"); !ok || pr.Input != 12 {
+	if pr, ok := tariffOf(*heldSettings(), Provider{ID: "session-unknown"}, false, "claude-mythos-5-3"); !ok || pr.Input != 12 {
 		t.Errorf("tariffOf(session-unknown, claude-mythos-5-3) = %+v, %v; want $12 in", pr, ok)
 	}
 	if got := PricedName("claude-mythos-5-3"); got != "claude-mythos-5-3" {

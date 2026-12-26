@@ -28,7 +28,7 @@ func AgentRedact(agent string) string {
 	if id == "" {
 		return ""
 	}
-	s, err := settings.SharedChecked()
+	s, err := settings.RefChecked()
 	if err != nil {
 		return ""
 	}

@@ -100,7 +100,7 @@ func replyNamingOf(r *http.Request) replyNaming {
 	// the user's pick, for every agent: Claude Code, Claude Desktop and
 	// Codex take a provider/model id back as they take the group or
 	// provider/model they asked for (ZoeCats on Discord)
-	switch settings.Shared().ReplyModel {
+	switch settings.Ref().ReplyModel {
 	case settings.ReplyVendor:
 		return nameVendor
 	case settings.ReplyMember:

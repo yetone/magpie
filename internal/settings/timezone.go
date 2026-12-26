@@ -47,12 +47,12 @@ func (s Settings) Location() *time.Location {
 }
 
 // Location is Shared().Location(): the zone of this magpie's days now.
-func Location() *time.Location { return Shared().Location() }
+func Location() *time.Location { return Ref().Location() }
 
 // OwnZone is the zone TimeZone names, nil when it names none and the days
 // are the system's: for a reader that keeps it, so that the system's is
 // still time.Local as it is when used.
 func OwnZone() *time.Location {
-	l, _ := zoneNamed(Shared().TimeZone)
+	l, _ := zoneNamed(Ref().TimeZone)
 	return l
 }

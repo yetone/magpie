@@ -316,7 +316,7 @@ func ProxyGone(p Provider) string {
 	if n := firstGone(p.AccountProxies, "", gone); n != "" {
 		return n
 	}
-	return firstGone(settings.Shared().ModelProxies, p.ID+"/", gone)
+	return firstGone(settings.Ref().ModelProxies, p.ID+"/", gone)
 }
 
 // firstGone is gone of the first value of m, by key, of those whose key

@@ -42,7 +42,7 @@ import (
 // the client certificates alone.
 
 // MTLSOn: other computers need a client certificate magpie issued.
-func MTLSOn() bool { return settings.Shared().MTLS }
+func MTLSOn() bool { return settings.Ref().MTLS }
 
 // MTLSStore is where magpie's CA and the client certificates it issued are
 // kept.

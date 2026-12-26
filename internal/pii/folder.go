@@ -35,19 +35,21 @@ const (
 
 // Root is the folder the models are kept in: the user's (settings
 // RedactModelDir), or magpie's cache.
-func Root() string { return RootOf(settings.Shared()) }
+func Root() string { return rootAt(settings.Ref().RedactModelDir) }
 
 // RootOf is Root as s names it: for a state whose folder and whether the
 // user picked it come from one read of the settings.
-func RootOf(s settings.Settings) string {
-	if s.RedactModelDir != "" {
-		return s.RedactModelDir
+func RootOf(s settings.Settings) string { return rootAt(s.RedactModelDir) }
+
+func rootAt(dir string) string {
+	if dir != "" {
+		return dir
 	}
 	return appdir.Cache()
 }
 
 // Custom says the user picked the folder.
-func Custom() bool { return settings.Shared().RedactModelDir != "" }
+func Custom() bool { return settings.Ref().RedactModelDir != "" }
 
 // downloadable is nil when a download may start: no move is under way,
 // and the folder is there.

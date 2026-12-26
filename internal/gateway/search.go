@@ -765,7 +765,7 @@ func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalo
 		if strings.HasPrefix(m.ID, provider.GroupPrefix) || strings.HasPrefix(m.ID, provider.AutoPrefix) || (p.Account != nil && strings.Contains(m.ID, "/")) {
 			continue
 		}
-		if sees, said := provider.ImageOverrideIn(s, p.ID, m.ID); !said || !sees {
+		if sees, said := provider.ImageOverrideIn(*s, p.ID, m.ID); !said || !sees {
 			l := strings.ToLower(m.ID)
 			if strings.ContainsAny(l, ":~") || slices.ContainsFunc([]string{"nano", "lite", "image", "audio", "tts", "embed", "free"}, func(w string) bool { return strings.Contains(l, w) }) {
 				continue

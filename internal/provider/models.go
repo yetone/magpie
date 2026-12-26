@@ -2345,7 +2345,7 @@ func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 	// Free only: every model the list marks free, none of them cut at
 	// manyModels, as the picks the editor's Free only button made weren't
 	if p.FreeOnly {
-		return p.FreeOf(heldSettings(), avail)
+		return p.FreeOf(*heldSettings(), avail)
 	}
 	if p.BestInFamily {
 		return p.firstBest(avail)
@@ -5564,7 +5564,7 @@ func entriesOf(of func(Provider) bool, off func(pid, model string) bool) []Entry
 				continue
 			}
 			if (!isDecision(m) || p.ChatsToo(m.ID)) && !gone[p.ID+"/"+m.ID] {
-				out = append(out, sharedEntry(&p, m, s))
+				out = append(out, sharedEntry(&p, m, *s))
 			}
 		}
 	}
@@ -6024,7 +6024,7 @@ func ListedWindow(m catalog.Model) int {
 // is the user's word on it, larger or not. The catalog's entries and the
 // Providers page's model lists both read it, so the page shows the window
 // agents are told.
-func (p Provider) WindowOf(m catalog.Model) int { return p.windowIn(m, heldSettings()) }
+func (p Provider) WindowOf(m catalog.Model) int { return p.windowIn(m, *heldSettings()) }
 
 // WindowIn is WindowOf with the settings s already read.
 func (p Provider) WindowIn(m catalog.Model, s settings.Settings) int { return p.windowIn(m, s) }

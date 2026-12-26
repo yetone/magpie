@@ -101,7 +101,7 @@ func LocalKeyMade() string {
 // it on isn't opened by a broken file, and one that never did keeps
 // working.
 func KeyHere() bool {
-	s, err := settings.SharedChecked()
+	s, err := settings.RefChecked()
 	if err != nil {
 		return LocalKeyMade() != ""
 	}

@@ -57,8 +57,10 @@ func TestHeldSettingsRefTakesNoLock(t *testing.T) {
 	defer func() { heldFor = old }()
 	release = Hold()
 	defer release()
-	a := heldSettingsRef()
-	if b := heldSettingsRef(); a == nil || b == a {
-		t.Fatal("with heldFor 0 a look is given what an earlier one was")
+	if heldSettingsRef() == nil {
+		t.Fatal("with heldFor 0 a request's look finds no settings")
+	}
+	if c := heldRefLast.Load(); c != nil && c.seq == heldSeq.Load() {
+		t.Fatal("with heldFor 0 a look is kept for the next one")
 	}
 }
