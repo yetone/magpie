@@ -1,8 +1,10 @@
 package gui
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -201,4 +203,76 @@ func TestSessionTitlesFallBackToFirstPrompt(t *testing.T) {
 	if others.Titles["pi:ses_remote"] != "Deploy the staging server" || len(others.Titles) != 1 {
 		t.Fatalf("titles = %q", others.Titles)
 	}
+}
+
+// Alma's subagent requests name a chat and a UUID, not a chat of their
+// own (#11166). Routing needs the title under each key it sent, even if
+// the parent made no request that day.
+func TestAlmaSubagentSessionTitles(t *testing.T) {
+	sandboxHome(t)
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	const parent = "alma:thread"
+	const sub = ":subagent:538bd3d1-834b-43fb-b40c-ed9d17ad7731"
+	const a, b = parent + sub, parent + ":subagent:538bd3d1-834b-43fb-b40c-ed9d17ad7732"
+	const exact = "thread:subagent:538bd3d1-834b-43fb-b40c-ed9d17ad7733"
+	const recorded = "thread:subagent:538bd3d1-834b-43fb-b40c-ed9d17ad7734"
+
+	dir := sessions.AlmaDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "chat_threads.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, is_incognito INTEGER);
+		CREATE TABLE chat_messages (thread_id TEXT, message TEXT, timestamp TEXT);
+		INSERT INTO chat_threads VALUES ('thread','Fix the build',0), ('` + exact + `','Own title',0), ('hidden','Private',1);
+		INSERT INTO chat_messages SELECT id, '{"role":"user","parts":[{"type":"text","text":"hi"}]}', '2026-12-23T10:00:00Z' FROM chat_threads;`)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.SetGatewayRecording(true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.SaveGatewayTurn(sessions.GatewayTurn{Agent: "alma", Session: recorded, Time: time.Now().UTC(),
+		Input: []sessions.Part{{Role: "user", Kind: "text", Text: "Recorded prompt"}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	traceRoutes(mux)
+	check := func(keys []string, want map[string]string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string][]string{"sessions": keys})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/gateway/session-titles", bytes.NewReader(body)))
+		var out struct {
+			Titles map[string]string `json:"titles"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || !maps.Equal(out.Titles, want) {
+			t.Errorf("sessions %q: %d %s, want %q", keys, w.Code, w.Body, want)
+		}
+	}
+	check([]string{a}, map[string]string{a: "Fix the build"})
+	check([]string{a, b}, map[string]string{a: "Fix the build", b: "Fix the build"})
+	check([]string{b, parent, a, "alma:" + exact, "alma:" + recorded}, map[string]string{
+		parent: "Fix the build", a: "Fix the build", b: "Fix the build", "alma:" + exact: "Own title", "alma:" + recorded: "Recorded prompt",
+	})
+	check([]string{parent + ":subagent:", parent + ":subagent:bad", a + sub, "pi:thread" + sub, "alma:missing" + sub, "alma:hidden" + sub}, nil)
+	// Sharing still reads sessions.Titles, not Routing's inferred names.
+	if got := sessions.Titles([]string{a, b}); len(got) > 0 {
+		t.Errorf("not local chat ids: %q", got)
+	}
+	if err := os.WriteFile(path, []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check([]string{parent, a}, nil)
 }

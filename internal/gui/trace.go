@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/magpie/internal/capre"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
@@ -494,6 +495,42 @@ func quotaView(id string) string {
 	return view
 }
 
+// Alma's subagents send the thread's id followed by :subagent: and a
+// UUID. The thread, not the request id, is what Alma lists (#11166).
+var almaSubagent = lazyre.New(`^(alma:[^:\s]+):subagent:(?i:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$`)
+
+// routingTitles looks up the parents in the same pass, but only Routing
+// borrows their titles. A child's own title or recorded prompt wins.
+func routingTitles(keys []string) map[string]string {
+	lookup := slices.Clip(keys)
+	parents := map[string]string{}
+	for _, k := range keys {
+		if m := almaSubagent.FindStringSubmatch(k); m != nil {
+			parents[k] = m[1]
+			lookup = append(lookup, m[1])
+		}
+	}
+	local := sessions.Titles(lookup)
+	if len(parents) == 0 {
+		return withGatewayTitles(local, keys)
+	}
+	// Only the requested keys go back. A prompt recorded for the parent
+	// isn't a title from Alma, even when the page asks for both.
+	out := map[string]string{}
+	for _, k := range keys {
+		if name := local[k]; name != "" {
+			out[k] = name
+		}
+	}
+	withGatewayTitles(out, keys)
+	for k, p := range parents {
+		if name := local[p]; name != "" && out[k] == "" {
+			out[k] = name
+		}
+	}
+	return out
+}
+
 // withGatewayTitles fills in, for each agent:id key the agent's own files
 // left without a title, the first words its user said through the gateway,
 // as the Sessions page heads a session it knows only from there
@@ -571,7 +608,7 @@ func traceRoutes(mux *http.ServeMux) {
 			return
 		}
 		if len(in.Sessions) > 0 && len(in.IDs) == 0 {
-			writeJSON(rw, map[string]any{"titles": withGatewayTitles(sessions.Titles(in.Sessions), in.Sessions)})
+			writeJSON(rw, map[string]any{"titles": routingTitles(in.Sessions)})
 			return
 		}
 		if !in.Groups {
