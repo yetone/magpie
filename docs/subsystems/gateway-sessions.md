@@ -457,6 +457,13 @@ lists a session's models by the model asked. Verification:
 `TestNexusAutoSpeedsByTheModelItPicked`, `TestSettledCountedAsVersioned`,
 `usage-picked-model.test.cjs`, `usage-speed-picked.test.cjs`.
 
+requests-v1.bin holds every session file's rows and is only ever written
+whole. It is written once 64 session files have new rows since the last
+write (`requestDiskLeast`), or once a run for fewer files with 20,000 rows
+(`noteBuilt`). A session at work is made again for each call and counts as
+one file. Verification: `TestRequestDiskCountsAFileOnce`,
+`TestRequestDiskRowsOfAFileOnce`, `TestRequestDiskRowsWrittenOnce`.
+
 The rows of the Requests page and the sums of finished days (page-v1.json,
 heat-v1.json, requests-v1.bin) hold the prices they were counted at. What
 they asked is kept beside them (`catalog_asks.go`, catalog-asks-v1.json),

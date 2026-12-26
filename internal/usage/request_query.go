@@ -251,14 +251,12 @@ type requestIndex struct {
 	// pairs are the last pairing of each of a few periods (pairMemo),
 	// kept as parts are
 	pairs map[Period]*pairMemo
-	// unsaved counts the chunks made since the file of them was last
-	// written (toDisk), and saving says a write is under way; unsavedRows
-	// counts their rows, and savedRows says a write was made for them
-	// (once a run)
-	unsaved     int
-	unsavedRows int
-	saving      bool
-	savedRows   bool
+	// unsaved are the session files whose chunks were made since the file
+	// of them was last written (toDisk), and saving says a write is under
+	// way; savedRows says one was made for their rows (once a run)
+	unsaved   madeChunks
+	saving    bool
+	savedRows bool
 	// diskKnown is an immutable snapshot of (size, modified, latest) read once
 	// from requests-v1.bin for (root, meta); evicted holds the same for local
 	// chunks dropped by trim(bound > 0) before the next save. Both clear on
@@ -653,9 +651,31 @@ type requestBlocks struct {
 	gateways, chunks, others []*rowChunk
 	on                       map[string]bool
 	priced                   *blockPricer
-	// built counts the session files' chunks made again, and builtRows
-	// their rows
-	built, builtRows int
+	// built are the session files whose chunks were made again
+	built madeChunks
+}
+
+// madeChunks are session files whose chunks were made, by path, each with
+// the rows of the chunk last made of it: requestDiskLeast files at most,
+// as so many have the file of the chunks written whatever the rest are.
+type madeChunks map[string]int
+
+func (m *madeChunks) add(path string, rows int) {
+	if _, again := (*m)[path]; !again && len(*m) >= requestDiskLeast {
+		return
+	}
+	if *m == nil {
+		*m = madeChunks{}
+	}
+	(*m)[path] = rows
+}
+
+func (m madeChunks) rows() int {
+	n := 0
+	for _, rows := range m {
+		n += rows
+	}
+	return n
 }
 
 // readRequestBlocks reads the blocks of p at now into idx, a private copy
@@ -736,7 +756,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 		idx.fromDisk(want)
 		spill = newArchiveSpill()
 	}
-	built, builtRows := 0, 0
+	var built madeChunks
 	// A file's rows are made by the reader that read it: made one after
 	// another, they were most of a cold build's wait (#3493).
 	makeChunk := func() func(sessions.CallSource) *rowChunk {
@@ -764,8 +784,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 		if reused := c != nil && c.Source.Size == s.Size && c.Source.Modified.Equal(s.Modified); !reused {
 			c = read(i)
 			c.serial = sourceSerial(st.root, st.meta, *s)
-			built++
-			builtRows += c.Count
+			built.add(s.Path, c.Count)
 			c.used = useAt(idx.tick)
 			put = spill.put(c, i)
 		} else {
@@ -816,7 +835,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 			delete(idx.chunks, path)
 		}
 	}
-	return requestBlocks{gateways: gateways, chunks: chunks, others: others, on: on, priced: priced, built: built, builtRows: builtRows}
+	return requestBlocks{gateways: gateways, chunks: chunks, others: others, on: on, priced: priced, built: built}
 }
 
 // adopt drops what idx keeps of a state other than st: every chunk when
@@ -1031,14 +1050,18 @@ func (idx *requestIndex) keep(read *requestIndex, on map[string]bool) bool {
 // hold requestDiskLeastRows rows: a few long sessions that ended since
 // the last write (9 files, 84.6k calls, ~1s) were made again at every
 // start, and the next ones that end joined them, until they were
-// requestDiskLeast files. Once, as a session still at work grows with
-// every call and is made again for each. idx is locked.
+// requestDiskLeast files. A session still at work grows with every call
+// and is made again for each: it is one file however often it was made.
+// Counted each time, ten of them had the whole file (116 MB of 24.7k
+// session files) written again every 45 seconds the page was open. idx is
+// locked.
 func (idx *requestIndex) noteBuilt(b requestBlocks) {
-	idx.unsaved += b.built
-	idx.unsavedRows += b.builtRows
-	if idx.unsaved >= requestDiskLeast {
+	for path, rows := range b.built {
+		idx.unsaved.add(path, rows)
+	}
+	if len(idx.unsaved) >= requestDiskLeast {
 		idx.save(b.on)
-	} else if !idx.savedRows && idx.unsavedRows >= requestDiskLeastRows {
+	} else if !idx.savedRows && idx.unsaved.rows() >= requestDiskLeastRows {
 		idx.savedRows = true
 		idx.save(b.on)
 	}
@@ -1064,7 +1087,7 @@ func (idx *requestIndex) save(on map[string]bool) {
 		return
 	}
 	idx.saving = true
-	idx.unsaved, idx.unsavedRows = 0, 0 // a write that fails is tried again only for new chunks
+	idx.unsaved = nil // a write that fails is tried again only for new chunks
 	root, meta, chunks := idx.root, idx.meta, maps.Clone(idx.chunks)
 	requestDiskSaves.Add(1)
 	go func() {

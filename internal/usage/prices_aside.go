@@ -552,7 +552,7 @@ func (c *asideCount) page(p Period, f Filter) (requestBlocks, *pairMemo) {
 		names = sharedNames()
 	}
 	buildRequestBlocksIn(p, f, 0, 50, now, b.gateways, b.chunks, b.others, names, c.st.codexIdentities, cache)
-	return requestBlocks{on: b.on, built: b.built, builtRows: b.builtRows}, cache.pairsNext
+	return requestBlocks{on: b.on, built: b.built}, cache.pairsNext
 }
 
 // show makes c's rows idx's. idx is locked.

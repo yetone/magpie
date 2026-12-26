@@ -203,6 +203,106 @@ func TestRequestDiskRowsWrittenOnce(t *testing.T) {
 	}
 }
 
+// A session still at work is made again for each call, and is one file
+// however often: ten of them had the whole file written again, 116 MB of
+// 24.7k session files, every 45 seconds the Requests page was open.
+func TestRequestDiskCountsAFileOnce(t *testing.T) {
+	pageHome(t)
+	now := holdClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	least, rows := requestDiskLeast, requestDiskLeastRows
+	requestDiskLeast, requestDiskLeastRows = 3, 8
+	requestCache.Lock()
+	requestCache.savedRows = false
+	requestCache.Unlock()
+	t.Cleanup(func() {
+		requestDiskLeast, requestDiskLeastRows = least, rows
+		requestCache.Lock()
+		requestCache.savedRows = false
+		requestCache.Unlock()
+	})
+	dir := filepath.Join(sessions.CodexDir(), "sessions", "2026", "09", "30")
+	at := time.Now()
+	write := func(i, input int) {
+		t.Helper()
+		path := filepath.Join(dir, fmt.Sprintf("rollout-2026-09-30T10-00-0%d-s%d.jsonl", i, i))
+		writeCodexCall(t, path, fmt.Sprintf("s%d", i), fmt.Sprintf("native-%d", i), `"cli"`, fmt.Sprintf("resp-%d", i), "m", "high", now.Add(-time.Duration(i+1)*time.Hour), input, i)
+		at = at.Add(time.Minute)
+		os.Chtimes(path, at, at)
+	}
+	// read asks for the page, and says whether the file was written for it
+	read := func(input int) bool {
+		t.Helper()
+		before, _ := os.Stat(requestDiskPath())
+		if p := queryPage(All, Filter{}, 0, 100, sessions.ReadCallSource); p.Sum.Input != input {
+			t.Fatalf("%d input, want %d", p.Sum.Input, input)
+		}
+		requestDiskSaves.Wait()
+		after, err := os.Stat(requestDiskPath())
+		return err == nil && (before == nil || !os.SameFile(before, after))
+	}
+	for i := range 3 {
+		write(i, 10)
+	}
+	if !read(30) {
+		t.Fatal("3 files made, and no file of them written")
+	}
+	// two sessions at work, each made again ten times: 20 chunks and as
+	// many rows, of 2 files
+	for n := range 10 {
+		write(0, 20+n)
+		write(1, 20+n)
+		if read(2*(20+n) + 10) {
+			t.Fatalf("written again for two files made %d times", n+1)
+		}
+	}
+	write(2, 30)
+	if !read(2*29 + 30) {
+		t.Fatal("a third file made since the last write, and the file not written")
+	}
+	write(0, 40)
+	write(1, 40)
+	if read(40 + 40 + 30) {
+		t.Fatal("written for two files: those before the last write were counted again")
+	}
+}
+
+// The rows that have the file written once a run are those of the files'
+// last chunks, each file's once.
+func TestRequestDiskRowsOfAFileOnce(t *testing.T) {
+	pageHome(t)
+	rows := requestDiskLeastRows
+	requestDiskLeastRows = 8
+	t.Cleanup(func() { requestDiskLeastRows = rows })
+	var idx requestIndex
+	made := func(built madeChunks) bool {
+		idx.Lock()
+		defer idx.Unlock()
+		idx.noteBuilt(requestBlocks{built: built})
+		return idx.savedRows
+	}
+	for range 3 {
+		if made(madeChunks{"a": 5, "b": 2}) {
+			t.Fatal("written for 7 rows of two files")
+		}
+	}
+	if !made(madeChunks{"a": 6}) {
+		t.Fatal("not written for 8 rows of two files")
+	}
+}
+
+// madeChunks holds no more paths than have the file written: a first
+// read of the history makes every session file's chunk.
+func TestMadeChunksBounded(t *testing.T) {
+	var m madeChunks
+	for i := range 3 * requestDiskLeast {
+		m.add(fmt.Sprint(i), 1)
+	}
+	m.add("0", 5) // made again: its rows are the last chunk's
+	if len(m) != requestDiskLeast || m.rows() != requestDiskLeast+4 {
+		t.Fatalf("%d files of %d rows, want %d of %d", len(m), m.rows(), requestDiskLeast, requestDiskLeast+4)
+	}
+}
+
 // TestPageHomeWaitsForItsSaves: a page's last read can start a write of
 // its chunks that is still under way when the test returns. The write
 // reads HOME when it runs, so pageHome waits for it before t.Setenv gives
