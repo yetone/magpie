@@ -139,7 +139,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await sheet.locator('.tile[data-pick="ChatGPT"] .badge.risk').count(), 0, "ChatGPT's tile unmarked");
         const marked = await sheet.locator(".tile .badge.risk").count();
         const warned = await page.evaluate(() => [...document.querySelectorAll("#addSheet .tile[data-pick]")].filter((b) => {
-          const s = SUBS.concat(pluginSubs()).find((x) => [x.name, shortName(x.name)].includes(b.dataset.pick));
+          // a tile's title starts with the whole name
+          const s = SUBS.concat(pluginSubs()).find((x) => b.title.startsWith(t("{name} subscription", { name: x.name }) + " · "));
           return s?.risk;
         }).length);
         assert.equal(marked, warned, "each warned subscription's tile marked, no other");
