@@ -17,7 +17,7 @@ import (
 func init() {
 	movers["devin"] = &mover{
 		pkg:    "@magpie-community/opencode-devin-auth",
-		min:    "0.1.52", // 0.1.52: an image-only tool result from OpenCode goes to Devin on its tool message, not as "(no output)" with the image in a user turn of its own (plugins#1979); the reasons for earlier mins are in this line's git history
+		min:    "0.1.58", // 0.1.58: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); the reasons for earlier mins are in this line's git history
 		agents: []string{"devin"},
 		out: func() ([]Moving, error) {
 			var out []Moving
@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.38", // 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
+		min:    "0.1.39", // 0.1.39: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving

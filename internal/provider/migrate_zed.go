@@ -13,7 +13,7 @@ import (
 func init() {
 	movers["zed"] = &mover{
 		pkg:    "@magpie-community/opencode-zed-auth",
-		min:    "0.1.18", // 0.1.18: each request names its thread_id and prompt_id, as Zed's editor does, so a conversation is one thread to Zed's cloud (Yezike-yyy, plugins#731); the reasons for earlier mins are in this line's git history
+		min:    "0.1.23", // 0.1.23: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); the reasons for earlier mins are in this line's git history
 		agents: []string{"zed"},
 		out: func() ([]Moving, error) {
 			var out []Moving
