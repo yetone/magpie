@@ -122,7 +122,9 @@ func TestSocketOnIsNeverLeftAlone(t *testing.T) {
 func TestSentTwiceCountsTurnsInARow(t *testing.T) {
 	socketOn(t)
 	const host = "relay.test"
-	began := time.Now()
+	// begun well before any of them ends: two readings of the clock can be
+	// the same instant
+	began := time.Now().Add(-time.Second)
 	for range 10 {
 		codexSentTwice(host, 100, began)
 	}

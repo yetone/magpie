@@ -1695,6 +1695,10 @@ func startWith(ctx context.Context, bun string, search *crashSearch) (*host, boo
 			"afterMillis": heavyAfter.Milliseconds(),
 			"everyMillis": heavyEvery.Milliseconds(),
 		},
+		"rest": map[string]any{
+			"quietMillis": restQuiet.Milliseconds(),
+			"everyMillis": restEvery.Milliseconds(),
+		},
 	}, &res)
 	if err != nil {
 		crashed := !h.alive()
@@ -1805,6 +1809,14 @@ var (
 	heavyMB    = 512
 	heavyAfter = 10 * time.Minute
 	heavyEvery = time.Minute
+)
+
+// restQuiet is how long the host is asked nothing before it gives its
+// memory back (host.js restLater), restEvery the least time from one such
+// rest to the next; tests shorten both.
+var (
+	restQuiet = 30 * time.Second
+	restEvery = 5 * time.Minute
 )
 
 // heavyBound is the host's memory bound, in MiB: heavyMB, or half of what
