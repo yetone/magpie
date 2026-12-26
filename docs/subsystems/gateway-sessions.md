@@ -2607,7 +2607,7 @@ so a session removed inside a database that is still there keeps nothing.
 A shard whose calls can't be written is left for the next sweep. A file
 moved, archived or put back is listed again under its new name, and the
 calls it has are taken out of the kept ones as soon as they are read:
-`dropRelisted` in `callSourcesOf`, before the Requests page reads its
+`dropRelisted` in `callSourcesOf` and `ListCallSources`, before the Requests page reads its
 sources, and `withKept` (`keptDrop`) for the other readers, so nothing
 counts twice. A shard written before its agent's `callParseVersions` was
 raised is kept as that parser read it (`loadGoneCalls`): a file gone
@@ -3290,6 +3290,11 @@ in [reference.md](../reference.md); the code is
   read the whole ledger to find nothing). The Requests page's cache trusts
   the same key. `TestCaughtUpFeedReadsNoLedger` counts a caught-up poll's
   allocations over 10 and 4,000 rows.
+  The session files' part of it is `sessions.ListCallSources`' `Sum`: the
+  sorted list of them is kept with the listings (`forgetListings`) and
+  compared with each new walk, so the same files give the same list, and
+  one that grew makes one source new. The list is shared and only read
+  (`TestCallSourceListFollowsItsFiles`).
 - **Turns.** Reads take turns, one at a time beside 16 waiting
   (`FeedReadContext`, `takeTurn`); one more is a 503 with `Retry-After: 1`,
   and one whose reader goes while it waits reads nothing and is answered

@@ -354,7 +354,7 @@ func recordHash(path string, n int64) string {
 // subagent's too, dropped every chunk, so the next page read the whole
 // history again (#3493).
 type requestState struct {
-	sources         []sessions.CallSource
+	sources         []*sessions.CallSource // shared, by when each was written
 	codexIdentities map[string]sessions.CodexIdentity
 	cfg             settings.Settings
 	snapshot        *logSnapshot
@@ -364,13 +364,7 @@ type requestState struct {
 }
 
 func readRequestState(now time.Time) requestState {
-	sources, codexIdentities := sessions.CallSourcesAndCodexIdentities()
-	slices.SortFunc(sources, func(a, b sessions.CallSource) int {
-		if n := a.Modified.Compare(b.Modified); n != 0 {
-			return n
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
+	calls := sessions.ListCallSources()
 	ids, _ := json.Marshal(provider.SessionIdentities(sessions.CodexDir()))
 	renamed := provider.UsageRenames().Key()
 	cfg := settings.Load()
@@ -399,15 +393,12 @@ func readRequestState(now time.Time) requestState {
 	// a page asked for with no zone is in Zone(""), which Settings' time
 	// zone and day start move: kept apart by it, not served from before
 	fmt.Fprint(h, meta, snapshot.version, now.In(time.Local).Format("2006-01-02 MST"), "|", Zone("").String())
-	hashCodexIdentities(h, codexIdentities)
-	for _, s := range sources {
-		fmt.Fprintf(h, "%s:%d:%d;", s.Path, s.Size, s.Modified.UnixNano())
-	}
+	fmt.Fprintf(h, "|%x|", calls.Sum) // the session files and Codex's thread identities
 	days, someShared := sharedSources(time.Time{})
 	for _, s := range days {
 		fmt.Fprintf(h, "%s:%d:%d;", s.path, s.size, s.mod.UnixNano())
 	}
-	return requestState{sources: sources, codexIdentities: codexIdentities, cfg: cfg, snapshot: snapshot, days: days, someShared: someShared,
+	return requestState{sources: calls.Sources, codexIdentities: calls.Identities, cfg: cfg, snapshot: snapshot, days: days, someShared: someShared,
 		root: requestRoot(), meta: meta, key: fmt.Sprintf("%x", h.Sum(nil))}
 }
 
@@ -736,8 +727,8 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 	}
 	want := map[string]sessions.CallSource{}
 	for _, s := range sources {
-		if stale(s) {
-			want[s.Path] = s
+		if stale(*s) {
+			want[s.Path] = *s
 		}
 	}
 	var spill *archiveSpill
@@ -763,7 +754,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 	read := prefetchEach(sources, stale, makeChunk)
 	for i, s := range sources {
 		on[s.Path] = true
-		if !sourceMayHave(idx, s, since) {
+		if !sourceMayHave(idx, *s, since) {
 			continue
 		}
 		// kept packed: the page reads a chunk's rows when it reaches them
@@ -772,7 +763,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 		put := false
 		if reused := c != nil && c.Source.Size == s.Size && c.Source.Modified.Equal(s.Modified); !reused {
 			c = read(i)
-			c.serial = sourceSerial(st.root, st.meta, s)
+			c.serial = sourceSerial(st.root, st.meta, *s)
 			built++
 			builtRows += c.Count
 			c.used = useAt(idx.tick)
@@ -786,7 +777,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 			spill.hand(c)
 		}
 	}
-	spill.done(func(i int) *rowChunk { return makeChunk()(sources[i]) })
+	spill.done(func(i int) *rowChunk { return makeChunk()(*sources[i]) })
 	// the other computers' days (#542), a chunk each, read again only when
 	// sync brought a new copy
 	var others []*rowChunk
@@ -2502,7 +2493,7 @@ func holdBigSource(s sessions.CallSource) (let func()) {
 // held at once. A source that wasn't wanted is read when it is asked for.
 // Each reader, and the loop for a source not wanted, has a make of its
 // own, so what a make keeps between sources needs no lock.
-func prefetchEach[T any](sources []sessions.CallSource, want func(sessions.CallSource) bool, newMake func() func(sessions.CallSource) T) func(int) T {
+func prefetchEach[T any](sources []*sessions.CallSource, want func(sessions.CallSource) bool, newMake func() func(sessions.CallSource) T) func(int) T {
 	type slot struct {
 		done chan struct{}
 		v    T
@@ -2510,7 +2501,7 @@ func prefetchEach[T any](sources []sessions.CallSource, want func(sessions.CallS
 	slots := map[int]*slot{}
 	var order []int
 	for i, s := range sources {
-		if want(s) {
+		if want(*s) {
 			slots[i] = &slot{done: make(chan struct{})}
 			order = append(order, i)
 		}
@@ -2520,7 +2511,7 @@ func prefetchEach[T any](sources []sessions.CallSource, want func(sessions.CallS
 		if own == nil {
 			own = newMake()
 		}
-		return own(sources[i])
+		return own(*sources[i])
 	}
 	if len(order) < 2 {
 		return alone
@@ -2544,8 +2535,8 @@ func prefetchEach[T any](sources []sessions.CallSource, want func(sessions.CallS
 			build := newMake()
 			for i := range next {
 				s := slots[i]
-				let := holdBigSource(sources[i])
-				s.v = build(sources[i])
+				let := holdBigSource(*sources[i])
+				s.v = build(*sources[i])
 				let()
 				close(s.done)
 			}

@@ -14,9 +14,9 @@ import (
 // ones, next to each other: four of them unpacked at once were ~130 MB of
 // the ~420 it peaked at (#2278). One of them is read at a time.
 func TestLargeSourcesReadOneAtATime(t *testing.T) {
-	var sources []sessions.CallSource
+	var sources []*sessions.CallSource
 	for i := range 6 {
-		sources = append(sources, sessions.CallSource{Path: strconv.Itoa(i), Size: bigSource})
+		sources = append(sources, &sessions.CallSource{Path: strconv.Itoa(i), Size: bigSource})
 	}
 	var in, most atomic.Int32
 	second := make(chan struct{}, len(sources))
@@ -47,7 +47,7 @@ func TestLargeSourcesReadOneAtATime(t *testing.T) {
 
 // A small file doesn't wait for a large one that is being read.
 func TestSmallSourcesReadBesideALargeOne(t *testing.T) {
-	sources := []sessions.CallSource{{Path: "large", Size: bigSource}, {Path: "a", Size: bigSource - 1}, {Path: "b", Size: 1}}
+	sources := []*sessions.CallSource{{Path: "large", Size: bigSource}, {Path: "a", Size: bigSource - 1}, {Path: "b", Size: 1}}
 	small := make(chan struct{}, len(sources))
 	read := prefetchEach(sources, func(sessions.CallSource) bool { return true }, func() func(sessions.CallSource) bool {
 		return func(s sessions.CallSource) bool {

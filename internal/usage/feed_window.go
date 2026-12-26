@@ -64,7 +64,7 @@ const (
 type feedBase struct {
 	root, meta string
 	snapshot   *logSnapshot
-	sources    map[string]sessions.CallSource
+	sources    map[string]*sessions.CallSource
 	days       map[string]sharedSource
 	ids        map[string]sessions.CodexIdentity
 	// prints are each session file's calls (feedPrint), by its path. A
@@ -158,13 +158,13 @@ func callPrint(c *sessions.Call) uint64 {
 
 // keptSource says s is a month file of calls kept after their files
 // went (sessions' kept_calls.go): its calls name the file they were of.
-func keptSource(s sessions.CallSource) bool { return strings.HasPrefix(s.Key, "kept:") }
+func keptSource(s *sessions.CallSource) bool { return strings.HasPrefix(s.Key, "kept:") }
 
 // feedBaseOf is the base of a read of the whole ledger from st, logs the
 // session files' calls it read and rows what it read.
 func feedBaseOf(st requestState, logs []sessions.Call, rows []Row) *feedBase {
 	b := &feedBase{root: st.root, meta: st.meta, snapshot: st.snapshot, ids: st.codexIdentities,
-		sources: make(map[string]sessions.CallSource, len(st.sources)), days: map[string]sharedSource{},
+		sources: make(map[string]*sessions.CallSource, len(st.sources)), days: map[string]sharedSource{},
 		prints: make(map[string][]feedPrint, len(st.sources)), actors: map[string]int64{}}
 	byFile := map[string][]sessions.Call{}
 	for _, c := range logs {
@@ -257,7 +257,7 @@ func feedChanged(base *feedBase, st requestState) feedChange {
 			ch.whole = true
 			return ch
 		}
-		prints := feedPrintsOf(sessions.ReadCallSource(s))
+		prints := feedPrintsOf(sessions.ReadCallSource(*s))
 		ch.prints[s.Path] = prints
 		note(feedDiffer(was, prints))
 	}
@@ -334,7 +334,7 @@ func feedChanged(base *feedBase, st requestState) feedChange {
 // they were read.
 func (b *feedBase) moveTo(st requestState, ch feedChange) {
 	b.snapshot, b.ids = st.snapshot, st.codexIdentities
-	sources := make(map[string]sessions.CallSource, len(st.sources))
+	sources := make(map[string]*sessions.CallSource, len(st.sources))
 	for _, s := range st.sources {
 		sources[s.Path] = s
 	}

@@ -8,7 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 )
 
-// A request state's key changes with any thread's identity, and only with
+// A settled count's key changes with any thread's identity, and only with
 // one: the same identities give the same key however the map was filled,
 // and a field's end is not read as the next one's start.
 func TestCodexIdentitiesHashed(t *testing.T) {

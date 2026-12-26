@@ -391,8 +391,7 @@ func TestLateLinesKnownWithoutParses(t *testing.T) {
 	latest := func() time.Time {
 		t.Helper()
 		resetCalls() // which know when a rollout's last call was
-		sources, _ := CallSourcesAndCodexIdentities()
-		for _, s := range sources {
+		for _, s := range ListCallSources().Sources {
 			if s.Path == path {
 				return s.Latest
 			}

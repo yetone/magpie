@@ -1730,23 +1730,6 @@ type CallSource struct {
 
 func CallSources() []CallSource { return callSourcesOf(callSources()) }
 
-// CallSourcesAndCodexIdentities is CallSources and CodexIdentities from one
-// walk of the Codex folders. The Requests page asks for both on every
-// rebuild, and the walk lstat()s each rollout: twice over 12k rollouts was
-// ~150ms of each rebuild.
-func CallSourcesAndCodexIdentities() ([]CallSource, map[string]CodexIdentity) {
-	codex := codexFiles()
-	// The identities first: reading them notes the changed rollouts whose
-	// NTFS ModTime stayed frozen, which Latest is then set for.
-	identities := codexIdentitiesOf(codex)
-	// the listing is let go once its sources are taken: made new on each
-	// Requests and effort ask, it was ~100 MB of a minute of polls (#2278)
-	fs := callSourcesInto(listingBuf(), codex)
-	sources := callSourcesOf(fs)
-	putListingBuf(fs)
-	return sources, identities
-}
-
 // listingBufs are listings a read takes and lets go of before it ends,
 // kept on a shelf: a sync.Pool, emptied by the collections a poll makes
 // about twice a second, had none for most reads (#2278).
@@ -1768,13 +1751,19 @@ func callSourcesOf(fs []file) []CallSource {
 	pruneCalls(fs)
 	dropRelisted(fs)      // a kept call read from a live file again counts there only
 	kept := keptSources() // the calls of files no longer there (kept_calls.go)
-	out := make([]CallSource, 0, len(fs)+len(kept))
-	for _, f := range fs {
+	out := make([]CallSource, len(fs), len(fs)+len(kept))
+	fillCallSources(out, fs)
+	return append(out, kept...)
+}
+
+// fillCallSources makes out the sources of fs, one for one.
+func fillCallSources(out []CallSource, fs []file) {
+	for i, f := range fs {
 		var changed time.Time
 		if f.changedDelta != 0 {
 			changed = f.changedTime()
 		}
-		out = append(out, CallSource{
+		out[i] = CallSource{
 			Path:     f.path,
 			Key:      f.key,
 			Agent:    f.agent,
@@ -1782,7 +1771,7 @@ func callSourcesOf(fs []file) []CallSource {
 			Modified: f.mod.Time(),
 			Changed:  changed,
 			WSL:      f.m().wsl,
-		})
+		}
 	}
 	// Populate Latest from in-memory parses matching (Size, Modified), and
 	// from what is noted of files with a line after their ModTime, so
@@ -1809,7 +1798,6 @@ func callSourcesOf(fs []file) []CallSource {
 		}
 	}
 	callsMu.Unlock()
-	return append(out, kept...)
 }
 
 // ReadCallSource returns immutable calls for one source. Independent files can

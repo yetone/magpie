@@ -90,8 +90,8 @@ func TestCodexIdentityParentChainsAndSummaryCache(t *testing.T) {
 			t.Errorf("identity %s = %+v, want %+v", id, got, want)
 		}
 	}
-	if sources, ids := CallSourcesAndCodexIdentities(); !reflect.DeepEqual(sources, CallSources()) || !reflect.DeepEqual(ids, CodexIdentities()) {
-		t.Fatalf("one walk for both differs: %d sources, %d identities", len(sources), len(ids))
+	if l := ListCallSources(); !reflect.DeepEqual(l.Sources, sortedCallSources()) || !reflect.DeepEqual(l.Identities, CodexIdentities()) {
+		t.Fatalf("one walk for both differs: %d sources, %d identities", len(l.Sources), len(l.Identities))
 	}
 
 	listed := map[string]Session{}

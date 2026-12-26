@@ -14,9 +14,9 @@ import (
 // as its own, in any order asked; never more than a window of them waits to
 // be taken, and one not wanted is read when it is asked for.
 func TestPrefetchSources(t *testing.T) {
-	var sources []sessions.CallSource
+	var sources []*sessions.CallSource
 	for i := range 200 {
-		sources = append(sources, sessions.CallSource{Path: fmt.Sprint(i)})
+		sources = append(sources, &sessions.CallSource{Path: fmt.Sprint(i)})
 	}
 	var mu sync.Mutex
 	reads := map[string]int{}
@@ -79,9 +79,9 @@ func TestPrefetchSources(t *testing.T) {
 // sources (a pricer's memos) is never written from two at once. -race
 // fails when one is shared.
 func TestPrefetchEachMakeIsAReadersOwn(t *testing.T) {
-	var sources []sessions.CallSource
+	var sources []*sessions.CallSource
 	for i := range 100 {
-		sources = append(sources, sessions.CallSource{Path: fmt.Sprint(i)})
+		sources = append(sources, &sessions.CallSource{Path: fmt.Sprint(i)})
 	}
 	var makes atomic.Int32
 	read := prefetchEach(sources, func(s sessions.CallSource) bool { return s.Path != "3" }, func() func(sessions.CallSource) string {

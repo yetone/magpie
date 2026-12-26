@@ -59,10 +59,9 @@ func TestStaleMtimeCallsAndStats(t *testing.T) {
 	if got := Calls(todayStart); len(got) != 2 {
 		t.Fatalf("Calls(today) after stale-mtime growth: got %d calls, want 2", len(got))
 	}
-	// CallSourcesAndCodexIdentities must expose Latest from the refreshed parse.
-	sources, _ := CallSourcesAndCodexIdentities()
+	// ListCallSources must expose Latest from the refreshed parse.
 	found := false
-	for _, s := range sources {
+	for _, s := range ListCallSources().Sources {
 		if s.Path == rollout {
 			found = true
 			if s.Latest.Before(todayStart) {
@@ -71,6 +70,6 @@ func TestStaleMtimeCallsAndStats(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("rollout %s not returned by CallSourcesAndCodexIdentities", rollout)
+		t.Fatalf("rollout %s not returned by ListCallSources", rollout)
 	}
 }
