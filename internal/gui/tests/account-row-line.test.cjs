@@ -82,8 +82,9 @@ for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]
       for (const l of await lines(page)) {
         assert.equal(l.right, 0, `${at}: ${l.who}'s line ends with what ends it`);
         assert.deepEqual(l.hidden, [], `${at}: nothing on ${l.who}'s line takes room it doesn't show`);
-        // one line: the tallest thing on it, a phone's touch-sized button
-        assert.ok(l.h <= (web ? 48 : 24), `${at}: ${l.who}'s line is one line (${l.h}px)`);
+        // one line; on a phone two, who it is and then its controls
+        // (account-row-phone.test.cjs holds what each has)
+        assert.ok(l.h <= (web ? 56 : 24), `${at}: ${l.who}'s line is ${web ? "two lines" : "one line"} (${l.h}px)`);
         assert.ok(l.gap <= 8, `${at}: ${l.who}'s quota sits under its line (${l.gap}px)`);
       }
       const [first, spare, capped] = await lines(page);
