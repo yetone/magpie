@@ -28,20 +28,37 @@ type wireIn struct {
 	wrote chan struct{} // buffered 1: one frame, taken by the driver
 	mu    sync.Mutex
 	lines [][]byte
+	part  []byte // the start of a line not at its end yet, when kept
+	begun bool   // a line is begun and not at its end
+	fetch bool   // and it is a fetch
 }
 
 func newWireIn(keep bool) *wireIn { return &wireIn{keep: keep, wrote: make(chan struct{}, 1)} }
 
+// Write takes the next bytes of the pipe. A line may come in several writes,
+// as a long one does, and counts once its newline is there.
 func (c *wireIn) Write(p []byte) (int, error) {
-	if c.keep {
-		c.mu.Lock()
-		c.lines = append(c.lines, append([]byte(nil), p...))
-		c.mu.Unlock()
-	}
 	// Only a fetch frame needs an answer. An abort magpie sends when the body
 	// is dropped is left alone: answering it would move the driver's ids on
 	// from the host's own, and the next fetch would be answered as another.
-	if bytes.HasPrefix(p, []byte(`{"id":`)) && bytes.Contains(p[:min(len(p), 64)], []byte(`"method":"fetch"`)) {
+	c.mu.Lock()
+	if !c.begun {
+		c.begun = true
+		c.fetch = bytes.HasPrefix(p, []byte(`{"id":`)) && bytes.Contains(p[:min(len(p), 64)], []byte(`"method":"fetch"`))
+	}
+	if c.keep {
+		c.part = append(c.part, p...)
+	}
+	ended := bytes.HasSuffix(p, []byte("\n"))
+	if ended {
+		if c.keep {
+			c.lines, c.part = append(c.lines, c.part), nil
+		}
+		c.begun = false
+	}
+	answer := ended && c.fetch
+	c.mu.Unlock()
+	if answer {
 		c.wrote <- struct{}{} // the driver is a goroutine of its own: it never holds a host lock
 	}
 	return len(p), nil

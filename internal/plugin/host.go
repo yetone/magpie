@@ -735,21 +735,55 @@ type ctrl struct {
 // sender needs it (a control abort, whose slot comes back once it is written).
 type writeReq struct {
 	b []byte
+	// body goes after b in base64, encoded as it is written (fetchLine):
+	// the caller's own bytes, which nothing writes into
+	body []byte
 	// rest is what of the line comes after b, nil for a line that is all in
 	// b: a long value of the caller's own, and the line's end (hostLine)
 	rest [2][]byte
 	done chan error
 }
 
-// writeTo writes the line to w, a piece at a time.
+// piece is how much of a line with a body is written at once: as much as a
+// pipe takes, so a body in pieces is no more writes than one whole.
+const piece = 64 << 10
+
+var lineBufs = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, piece) }}
+
+// writeTo writes the line to w, one with a body a piece at a time.
 func (r writeReq) writeTo(w io.Writer) error {
-	_, err := w.Write(r.b)
-	for _, b := range r.rest {
-		if err == nil && len(b) > 0 {
-			_, err = w.Write(b)
+	if len(r.body) == 0 {
+		_, err := w.Write(r.b)
+		for _, b := range r.rest {
+			if err == nil && len(b) > 0 {
+				_, err = w.Write(b)
+			}
 		}
+		return err
 	}
-	return err
+	buf := lineBufs.Get().(*bufio.Writer)
+	defer func() {
+		buf.Reset(nil)
+		lineBufs.Put(buf)
+	}()
+	buf.Reset(w)
+	buf.Write(r.b)
+	for b := r.body; len(b) > 0; {
+		// a whole number of three bytes, so that only the last is padded
+		n := min(len(b), buf.Available()/4*3)
+		if n == 0 {
+			if err := buf.Flush(); err != nil {
+				return err
+			}
+			continue
+		}
+		buf.Write(base64.StdEncoding.AppendEncode(buf.AvailableBuffer(), b[:n]))
+		b = b[n:]
+	}
+	for _, b := range r.rest {
+		buf.Write(b)
+	}
+	return buf.Flush()
 }
 
 // Loaded is how a plugin fared when the host loaded it.
@@ -2222,30 +2256,27 @@ func creditLine(id int64, n int) []byte {
 }
 
 // fetchLine is Fetch's call id for r, as the line the host reads, byte
-// for byte what json.Marshal wrote of it: its body in base64, written
-// once into a line made for it. json.Marshal grew its buffer to the
-// encoded body twice over and copied it out twice more, so a 1 MB request
-// was some 5 MB more before it reached the plugin (#3472).
-func fetchLine(id int64, r FetchRequest) ([]byte, error) {
+// for byte what json.Marshal wrote of it. Its body is encoded as the line
+// is written (writeTo): in the line, a 1 MB request was 1.3 MB more held
+// until the host had read it, an eighth of all the gateway allocated for
+// a request through a plugin.
+func fetchLine(id int64, r FetchRequest) (writeReq, error) {
 	head, err := json.Marshal(map[string]any{"id": id, "method": "fetch", "params": r})
 	if err != nil {
-		return nil, err
+		return writeReq{}, err
 	}
 	// head ends in params' "}" and the call's: body and window go before
 	// them, in the order the params struct gave them
-	tail := `,"window":` + strconv.Itoa(streamWindow) + "}}\n"
-	n := len(head) - 2 + len(tail)
-	if len(r.Body) > 0 {
-		n += len(`,"body":""`) + base64.StdEncoding.EncodedLen(len(r.Body))
+	head = head[:len(head)-2]
+	tail := []byte(`,"window":` + strconv.Itoa(streamWindow) + "}}\n")
+	if len(r.Body) == 0 {
+		return writeReq{b: append(head, tail...)}, nil
 	}
-	b := make([]byte, 0, n)
-	b = append(b, head[:len(head)-2]...)
-	if len(r.Body) > 0 {
-		b = append(b, `,"body":"`...)
-		b = base64.StdEncoding.AppendEncode(b, r.Body)
-		b = append(b, '"')
-	}
-	return append(b, tail...), nil
+	return writeReq{
+		b:    append(head, `,"body":"`...),
+		body: r.Body,
+		rest: [2][]byte{append([]byte{'"'}, tail...)},
+	}, nil
 }
 
 // callLine is the line of call id: params marshalled with it, or, when
@@ -3157,7 +3188,7 @@ func Fetch(ctx context.Context, r FetchRequest) (*http.Response, error) {
 		return nil, err
 	}
 	c.watchCtx(ctx)
-	err = h.enqueueLine(ctx, writeReq{b: line}, c, callSending)
+	err = h.enqueueLine(ctx, line, c, callSending)
 	if err != nil {
 		c.settle(err)
 		return nil, err
