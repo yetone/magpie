@@ -1489,8 +1489,15 @@ function start(cards, renderer, canvas, MC) {
     // way is. Held over the deck to the end, it showed over the cards it
     // went in behind, then dropped behind them all at once
     // (one carried from view to view stays over it until it lies in its
-    // place, on top there: the rest comes up under it meanwhile)
-    if (lifted >= 0 && lifted !== state.held && (lifted === carry ? pin[lifted] : clear(lifted))) lifted = carry = -1;
+    // place, on top there: the rest comes up under it meanwhile. Where it
+    // won't lie on top, those before it would come up hidden behind it and
+    // burst through its face as it's let go (chen, C001). So in the binder,
+    // whose earlier cards have fallen forward, it goes back among them once
+    // the old view is out of sight, before any of them comes up; and paged
+    // away from on its way, as soon as it's clear of every card)
+    const down = () => lifted !== carry ? clear(lifted) : state.mode === "wheel" ? !leaving : pin[lifted] || (!leaving && lifted !== Math.round(state.f) && clear(lifted));
+    if (lifted >= 0 && lifted !== state.held && down()) lifted = -1;
+    if (carry >= 0 && (pin[carry] || carry === state.held)) carry = -1;
     if (!still) collide();
     // how long each one on its way has come no nearer its place, pushes
     // and all (a push back and forth between two others is no nearer)
