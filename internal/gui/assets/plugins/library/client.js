@@ -10637,13 +10637,21 @@ magpie.plugin("library", (ctx) => {
       grouped[pick] = { lib, groups: [g] };
       return grouped[pick].groups;
     }
-    // the user's own groups first, in the order made, each skill in its
-    // group rather than its source's (#791)
+    const groups = sourceSkillGroups(lib.skills, true);
+    grouped[pick] = { lib, groups };
+    return groups;
+  }
+
+  // Skills grouped by where they came from, out of the list given: all of
+  // the library's for its own list, a project's few for its card. The
+  // user's own groups first, in the order made, each skill in its group
+  // rather than its source's (#791).
+  function sourceSkillGroups(skills, sort = true) {
     const mine = (lib.skillGroups || []).map((u) => ({ key: "my:" + u.name, repo: "", mine: u.name, skills: [], names: u.skills }));
     const inMine = new Map();
     for (const g of mine) for (const n of g.names) inMine.set(n, g);
     const by = new Map();
-    for (const s of lib.skills) {
+    for (const s of skills) {
       const own = inMine.get(s.name);
       if (own) { own.skills.push(s); continue; }
       const repo = skillRepo(s);
@@ -10680,11 +10688,12 @@ magpie.plugin("library", (ctx) => {
     const groups = [...mine.filter((g) => g.skills.length && !mineHere(g)), ...up.sort(byRepo),
       ...mine.filter((g) => g.skills.length && mineHere(g)), ...down.sort(byRepo), ...(by.has("local") ? [by.get("local")] : [])];
     for (const g of groups) {
-      g.skills.sort((a, b) => a.name.localeCompare(b.name));
-      g.text = new Map(g.skills.map((s) => [s, (s.name + " " + (s.note || "") + " " + (s.description || "") + " " + (s.bundle || "") + " " + (g.mine || (g.owner ? skillRepo(s) : g.repo))).toLowerCase()]));
+      if (sort) {
+        g.skills.sort((a, b) => a.name.localeCompare(b.name));
+        g.text = new Map(g.skills.map((s) => [s, (s.name + " " + (s.note || "") + " " + (s.description || "") + " " + (s.bundle || "") + " " + (g.mine || (g.owner ? skillRepo(s) : g.repo))).toLowerCase()]));
+      }
       g.parts = g.mine ? null : partsOf(g);
     }
-    grouped[pick] = { lib, groups };
     return groups;
   }
 
@@ -11943,28 +11952,14 @@ magpie.plugin("library", (ctx) => {
       ? t("Copies are made again whenever the library's skill changes; edits made to them are replaced.")
       : t("Links follow the library's skill: an update reaches the project at once.")));
     const all = projectAgents();
-    const shown = projectShown.get(p.dir) || new Map();
-    projectShown.set(p.dir, shown);
     opts.append(projectSkillsPick(p, all));
     card.append(opts);
 
-    const listed = lib.skills.filter((s) => {
-      // A chip can be clicked back while the card is open. A change in the
-      // Library ends that temporary row along with its old exclusion.
-      const agents = (s.agents || []).join("\n");
-      if (shown.get(s.name) !== agents) shown.delete(s.name);
-      if (p.skills[s.name]?.length || p.problems?.[s.name] || projectSkillExcluded(p, s)) shown.set(s.name, agents);
-      return shown.has(s.name);
-    });
-    if (!listed.length) card.append(el("p", "lib-aside lib-projfoot lib-projnone", t("No skills yet")));
+    const listed = projectListed(p);
     if (listed.length >= 2 && all.length) card.append(projectGroupRow(p, listed, all));
-    for (const s of listed) {
-      const row = el("div", "row lib-row lib-projskill");
-      row._skill = s.name;
-      const w = projectSkillText(p, s);
-      row.append(mark(s.icon, GLYPH.skill), w, projectSkillChips(p, s, all));
-      card.append(row);
-    }
+    const listBox = el("div", "lib-projlist");
+    drawProjectSkillList(listBox, p, listed, all);
+    card.append(listBox);
     const dirs = [...new Set(all.map((a) => a.projectSkills))];
     const dsh = all.find((a) => projectSkillBlocked(p, a));
     if (dsh) card.append(el("p", "lib-aside lib-projfoot lib-projdsh", projectSkillBlocked(p, dsh)));
@@ -12016,6 +12011,21 @@ magpie.plugin("library", (ctx) => {
     }
     card.append(box);
     return card;
+  }
+
+  // The library's skills an open project's card lists: the ones it placed
+  // there, ones with a problem, and ones turned off there while the card
+  // is open. A change in the Library ends a temporary row along with its
+  // old exclusion.
+  function projectListed(p) {
+    const shown = projectShown.get(p.dir) || new Map();
+    projectShown.set(p.dir, shown);
+    return lib.skills.filter((s) => {
+      const agents = (s.agents || []).join("\n");
+      if (shown.get(s.name) !== agents) shown.delete(s.name);
+      if (p.skills[s.name]?.length || p.problems?.[s.name] || projectSkillExcluded(p, s)) shown.set(s.name, agents);
+      return shown.has(s.name);
+    });
   }
 
   // The open card's menu of the library's skills, those in the project
@@ -12125,6 +12135,79 @@ magpie.plugin("library", (ctx) => {
     return b;
   }
 
+  // An open project's skills, grouped by source as the Library's list is:
+  // the user's own groups first, each repository or this computer's after,
+  // a big group again by the folder its skills sit in. One group alone has
+  // no heading over it, as the Library's list.
+  function drawProjectSkillList(box, p, listed, all) {
+    box.replaceChildren();
+    box._names = listed.map((s) => s.name);
+    if (!listed.length) {
+      box.append(el("p", "lib-aside lib-projfoot lib-projnone", t("No skills yet")));
+      return;
+    }
+    const groups = sourceSkillGroups(listed, false);
+    const single = groups.length === 1;
+    const row = (s) => projectSkillRow(p, s, all);
+    for (const g of groups) {
+      const folded = !single && (folds[g.key] ?? listed.length > MANY);
+      if (!single) box.append(projectGroupHead(p, g, all, folded));
+      if (folded) continue;
+      if (!g.parts) {
+        for (const s of g.skills) box.append(row(s));
+        continue;
+      }
+      for (const part of g.parts) {
+        const fk = g.key + "\n" + part.key;
+        const pFolded = folds[fk] ?? g.skills.length > MANY;
+        box.append(projectPartHead(p, g, part, all, pFolded, fk));
+        if (!pFolded) for (const s of part.skills) box.append(row(s));
+      }
+    }
+  }
+
+  function projectSkillRow(p, s, all) {
+    const row = el("div", "row lib-row lib-projskill");
+    row._skill = s.name;
+    const w = projectSkillText(p, s);
+    row.append(mark(s.icon, GLYPH.skill), w, projectSkillChips(p, s, all));
+    return row;
+  }
+
+  function projectGroupHead(p, g, all, folded) {
+    const head = el("div", "row lib-row click lib-grouphead lib-projgrouphead" + (folded ? "" : " open"));
+    head._projKey = g.key;
+    head._projNames = g.skills.map((s) => s.name);
+    const title = g.mine || repoLabel(g.repo) || t("On this computer");
+    const who = el("div", "who");
+    who.append(el("div", "name" + (g.repo ? " mono" : ""), title));
+    const n = g.skills.length;
+    who.append(el("div", "sub", n === 1 ? t("1 skill") : t("{n} skills", { n })));
+    const pic = g.repo ? mark(g.skills.find((s) => s.icon)?.icon, GLYPH.skill, title) : glyph(g.mine ? GLYPH.skill : GLYPH.folder);
+    head.append(pic, who);
+    if (all.length) head.append(projectGroupChips(p, g.skills, all, "projgroup\n" + p.dir + "\n" + g.key));
+    const chev = el("span", "chev");
+    chev.append(svg(CHEV_R, 11, 1.7));
+    head.append(chev);
+    head.title = folded ? t("Show its skills") : t("Hide its skills");
+    head.onclick = () => { folds[g.key] = !folded; saveFolds(); render(); };
+    return head;
+  }
+
+  function projectPartHead(p, g, part, all, folded, fk) {
+    const head = el("div", "row lib-row click lib-subhead lib-projparthead" + (folded ? "" : " open"));
+    head._projKey = fk;
+    head._projNames = part.skills.map((s) => s.name);
+    const chev = el("span", "chev");
+    chev.append(svg(CHEV_R, 10, 1.7));
+    const n = part.skills.length;
+    head.append(chev, el("span", "name" + (part.mono && part.key ? " mono" : ""), part.label), el("span", "sub", String(n)), el("span", "grow"));
+    if (all.length) head.append(projectGroupChips(p, part.skills, all, "projgroup\n" + p.dir + "\n" + fk));
+    head.title = folded ? t("Show its skills") : t("Hide its skills");
+    head.onclick = () => { folds[fk] = !folded; saveFolds(); render(); };
+    return head;
+  }
+
   function projectSkillText(p, s) {
     const w = el("div", "who");
     const n = el("div", "name", s.name);
@@ -12157,7 +12240,7 @@ magpie.plugin("library", (ctx) => {
     return row;
   }
 
-  function projectGroupChips(p, listed, all) {
+  function projectGroupChips(p, listed, all, key) {
     const isGlobal = (s, a) => (s.agents || []).includes(a.id) && !s.hidden;
     const canOff = (s, a) => !!a.projectSkillOff && !routedOff(a, s);
     const isAlways = (s, a) => isGlobal(s, a) && !canOff(s, a);
@@ -12226,7 +12309,7 @@ magpie.plugin("library", (ctx) => {
         said = true;
       }
     };
-    onChange.key = "projgroup\n" + p.dir;
+    onChange.key = key || "projgroup\n" + p.dir;
     onChange.rows = true;
 
     const used = usedIn("projects/skill\n" + p.dir, () => lib.skills.flatMap((x) => [
@@ -12270,7 +12353,9 @@ magpie.plugin("library", (ctx) => {
       const p = lib.projects.find((x) => x.dir === card.dataset.dir);
       if (!p) continue;
       const all = projectAgents();
-      for (const row of card.querySelectorAll(":scope > .lib-projskill")) {
+      const box = card.querySelector(":scope > .lib-projlist");
+      let removed = false;
+      for (const row of card.querySelectorAll(":scope > .lib-projlist > .lib-projskill")) {
         if (!names.has(row._skill)) continue;
         const s = skillNamed(row._skill);
         if (!s) continue;
@@ -12278,14 +12363,28 @@ magpie.plugin("library", (ctx) => {
         // its row until the project closes, so a second click reverses it.
         if (!dir && settled && !p.skills[s.name]?.length && !p.problems?.[s.name] && !projectSkillExcluded(p, s)) {
           projectShown.get(p.dir)?.delete(s.name);
-          row.remove();
-          if (!card.querySelector(":scope > .lib-projskill")) card.querySelector(".lib-projopts:not(.lib-projmain)")?.after(el("p", "lib-aside lib-projfoot lib-projnone", t("No skills yet")));
+          removed = true;
           continue;
         }
         if (settled) row.querySelector(".who").replaceWith(projectSkillText(p, s));
         patchChips(row.querySelector(".lib-agents"), projectSkillChips(p, s, all));
       }
-      const curListed = [...card.querySelectorAll(":scope > .lib-projskill")].map((r) => skillNamed(r._skill)).filter(Boolean);
+      // A pending click keeps the rows it is changing; once a global change
+      // has landed, its new set of rows is drawn, folded groups included.
+      const curListed = settled ? projectListed(p) : (box?._names || []).map((n) => skillNamed(n)).filter(Boolean);
+      const was = box?._names || [];
+      const changed = settled && !dir && (removed || curListed.length !== was.length || curListed.some((s, i) => s.name !== was[i]));
+      if (changed && box) drawProjectSkillList(box, p, curListed, all);
+      else {
+        for (const head of card.querySelectorAll(":scope > .lib-projlist > :is(.lib-projgrouphead, .lib-projparthead)")) {
+          const ns = head._projNames || [];
+          if (!ns.some((n) => names.has(n))) continue;
+          const chips = head.querySelector(":scope > .lib-agents");
+          if (!chips) continue;
+          const skills = ns.map((n) => skillNamed(n)).filter(Boolean);
+          patchChips(chips, projectGroupChips(p, skills, all, "projgroup\n" + p.dir + "\n" + head._projKey));
+        }
+      }
       const batch = card.querySelector(":scope > .lib-projagents");
       if (curListed.length >= 2 && all.length) {
         if (batch) {
