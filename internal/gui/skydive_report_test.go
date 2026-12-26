@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/skydive/record"
@@ -39,8 +39,13 @@ func TestSkydiveReport(t *testing.T) {
 	if strings.Contains(got, "zq") {
 		t.Errorf("a name is given away:\n%s", got)
 	}
-	if catalog.KnowsAsWritten("zq-model") || !catalog.KnowsAsWritten("claude-opus-5-5") {
-		t.Fatal("not what the catalog has")
+	if err := provider.Save(provider.Provider{ID: "zq", Name: "zq", Preset: "anthropic", Anthropic: "https://api.anthropic.com", Key: "k", Models: []string{"claude-opus-5-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"zq-claude-opus-5-5", "zq/claude-opus-5-5"} { // a word of the user's before a model's name
+		if got := skydiveReport(at, settings.SkydivePrefs{By: "zq/" + id}, false); !strings.Contains(got, "\nModel: another model\n") {
+			t.Errorf("%s is given away:\n%s", id, got)
+		}
 	}
 	got = skydiveReport(at, settings.SkydivePrefs{By: "zq/claude-opus-5-5"}, false)
 	for _, want := range []string{"\nModel: claude-opus-5-5\n", "\nAccount: whichever magpie picks\n", "\nInstructions: none\n", "\nLanguage spoken: as heard\n", "Nothing has happened since magpie was started.\n"} {

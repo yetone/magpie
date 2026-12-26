@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/mtls"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive/record"
 )
@@ -30,8 +30,8 @@ func skydiveReport(now time.Time, p settings.SkydivePrefs, masks bool, logs ...[
 	by := "ChatGPT's desktop model" + yes(p.Model == "fastest", ", the fastest", "")
 	if p.By != "" {
 		by = "another model"
-		if bare := p.By[strings.Index(p.By, "/")+1:]; catalog.KnowsAsWritten(bare) { // not one the user named
-			by = bare
+		if q, m, ok := provider.Resolve(p.By); ok && q.PublicModel(m) { // not one the user named
+			by = m
 		}
 	}
 	var hears [][2]string // ChatGPT's own hears for itself
