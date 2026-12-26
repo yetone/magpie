@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.39", // 0.1.39: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
+		min:    "0.1.40", // 0.1.40: a tool name comes in without the white space round it (plugins#3002); 0.1.39: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving

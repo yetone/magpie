@@ -17,3 +17,15 @@ func TestDevinMoverMendsAToolsName(t *testing.T) {
 		t.Errorf("Devin's mover installs its plugin's %s; %s is the first that mends a tool's name", m.min, first)
 	}
 }
+
+// Command Code's and Kiro's plugins gave such a name to the agent as it
+// came, too; these are the first versions that trim it (plugins#3002).
+func TestMoversTrimAToolsName(t *testing.T) {
+	for id, first := range map[string]string{CommandCodePlanID: "0.1.40", "kiro": "0.1.62"} {
+		if m, ok := movers[id]; !ok {
+			t.Errorf("no mover for %s", id)
+		} else if update.Newer(first, m.min) {
+			t.Errorf("%s's mover installs its plugin's %s; %s is the first that trims a tool's name", id, m.min, first)
+		}
+	}
+}
