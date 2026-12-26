@@ -184,6 +184,9 @@ func TestProbesOfAProviderOnAnotherHostOfItsSiteListIt(t *testing.T) {
 		"https://leee.baby/v1/models", "https://Leee.Baby/v1/models", "https://www.leee.baby:443/v1/models",
 		"https://two.example/v1/models", "https://mine.vercel.app/v1/models", "http://127.0.0.1:7/v1/models",
 	} {
+		// one that answers forgets the failure this test noted when it ran
+		// before in this process, which isn't written again within the hour
+		probelog.Note(adding, u, http.MethodGet, then, 200, nil)
 		probelog.Note(adding, u, http.MethodGet, then, 401, nil) // an answered list is no row (quietProbe)
 	}
 	id, err := provider.Add(provider.Provider{Name: "Leee", Key: "k", Chat: "https://api.leee.baby/v1", Models: []string{"gpt-9"}})
