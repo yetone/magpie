@@ -66,12 +66,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
 
-    for (const [lang, name, auto, asked] of [
-      ["en", "Allowance reads", "Automatic", "When I ask"],
-      ["zh", "读取额度", "自动", "仅手动"],
-      ["zh-TW", "讀取額度", "自動", "僅手動"],
-      ["ja", "利用枠の読み込み", "自動", "手動のみ"],
-      ["de", "Kontingente abrufen", "Automatisch", "Nur auf Anfrage"],
+    for (const [lang, name, auto, asked, panel] of [
+      ["en", "Allowance reads", "Automatic", "When I ask", "the menu bar panel's allowances"],
+      ["zh", "读取额度", "自动", "仅手动", "菜单栏面板的额度"],
+      ["zh-TW", "讀取額度", "自動", "僅手動", "選單列面板的額度"],
+      ["ja", "利用枠の読み込み", "自動", "手動のみ", "メニューバーパネルの利用枠"],
+      ["de", "Kontingente abrufen", "Automatisch", "Nur auf Anfrage", "Kontingente im Menüleisten-Panel"],
+      ["ko", "사용 한도 조회", "자동", "수동", "퀵패널의 사용 한도"],
     ]) {
       for (const width of [900, 360]) {
         await t.test(lang + " " + width, async () => {
@@ -91,6 +92,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal((await row.locator(".name").textContent()).trim(), name);
           const sub = (await row.locator(".sub").textContent()).trim();
           assert(sub.includes("magpie quota"), "the sub says what counts as asking: " + sub);
+          assert(sub.includes(panel), "the sub names the panel, which reads them too: " + sub);
           if (lang !== "en") assert(!sub.startsWith("When I ask"), lang + " sub not translated");
           assert.deepEqual((await opts.allTextContents()).map((s) => s.trim()), [auto, asked]);
           assert.equal(await opts.nth(0).evaluate((b) => b.classList.contains("on")), true, "Automatic by default");
