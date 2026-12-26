@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
 )
 
 // Call is a tool call the agent made, held until it is answered.

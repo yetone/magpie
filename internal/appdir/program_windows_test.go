@@ -249,6 +249,17 @@ func TestProgramMadeOnAnotherDrive(t *testing.T) {
 	}
 }
 
+// sameFolder is whether a and b are one folder: the temporary folder may be
+// spelled with a short name (RUNNER~1), which Resolve writes out.
+func sameFolder(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
 // What another account of the computer put beside a portable magpie on a
 // drive everyone may write to is not followed: not its settings, not its
 // word that magpie is portable, nor where the pages' storage is. The
@@ -262,7 +273,7 @@ func TestProgramBesideFromAnotherAccount(t *testing.T) {
 	}
 	exe, data, marker := at("own")
 	put(t, exe, filepath.Join(data, "magpie", "settings.json"), marker)
-	if got := Resolve(exe); !strings.EqualFold(got, data) {
+	if got := Resolve(exe); !sameFolder(got, data) {
 		t.Fatalf("the user's own data folder isn't taken: %q", got)
 	}
 
@@ -290,7 +301,7 @@ func TestProgramBesideFromAnotherAccount(t *testing.T) {
 	exe, data, _ = at("theirs")
 	put(t, exe, filepath.Join(data, "magpie", "settings.json"))
 	guest(t, exe, data)
-	if got := Resolve(exe); !strings.EqualFold(got, data) {
+	if got := Resolve(exe); !sameFolder(got, data) {
 		t.Errorf("an account's magpie doesn't take its own data folder: %q", got)
 	}
 
