@@ -10655,7 +10655,7 @@ A skill folder of your own with the same name is never written over: the page as
 ### Editing and updates
 
 - **Edit.** opens a skill’s files on the page; Save (or ⌘S) writes them. The command line has no editor.
-- **Updates..** When you open the Skills tab, skills from GitHub are checked for updates if 12 hours have passed since the last check (`magpie library skill update` checks now). A skill you changed is never replaced without asking. Nor is one whose update brings warnings of the skill check that your version doesn’t have: you see them first. When you install something, warnings its list didn’t show are shown first too. `magpie library check` lists what the check finds in everything here. The check is a set of local rules; it can miss things and can be wrong.
+- **Updates..** When you open the Skills tab, skills from GitHub are checked for updates if 12 hours have passed since the last check (`magpie library skill update` checks now). A skill you changed is never replaced without asking. Nor is one whose update brings warnings of the skill check that your version doesn’t have: you see them first. When you install something, warnings its list didn’t show are shown first too. `magpie library check` lists what the check finds in everything here and in what your agents installed themselves. The check is a set of local rules; it can miss things and can be wrong.
 - **Put skills in..** Skills go to each ticked agent’s own folder (the default), or also into `~/.agents/skills`, which Codex, Gemini CLI, OpenCode, Crush, Droid, Kimi Code and other tools read.
 - **Off here..** A skill can be turned off on this computer only; a sync from another computer doesn’t turn it back on.
 

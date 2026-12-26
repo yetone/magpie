@@ -318,6 +318,9 @@
     found: kind("library/check/found-skills", "name"),
     // the MCP servers outside it (library.ScanFoundServer), by name
     foundServers: kind("library/check/found-servers", "name", serverTitle),
+    // the plugins the agents installed themselves (library.ScanFoundPlugin),
+    // by the agent and the plugin's name there
+    foundPlugins: kind("library/check/found-plugins", "name"),
     // a library skill's row: a tag when its files have warnings
     rowTag: (s, lib, nm, open) => tagRow(skills, lib, s.name, nm, tagTitle, open),
     listHint: (lib, box, names) => hintFor(skills, lib, box, names),

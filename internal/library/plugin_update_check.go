@@ -23,8 +23,14 @@ const marketRead = "marketplace.json"
 // installed as its own are, and are in none of its files, so the check
 // reads them from here. "" for an entry with none.
 func pluginEntry(over map[string]any) string {
+	return saidItself(over, "hooks", "mcpServers")
+}
+
+// saidItself is what over says itself under keys, rather than naming a
+// file: "" when none of them does.
+func saidItself(over map[string]any, keys ...string) string {
 	said := map[string]any{}
-	for _, k := range []string{"hooks", "mcpServers"} {
+	for _, k := range keys {
 		switch v := over[k].(type) {
 		case map[string]any:
 			said[k] = v

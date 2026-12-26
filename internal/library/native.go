@@ -123,6 +123,9 @@ type NativePlugin struct {
 	// InProjects is, for a Codex plugin, what each of the library's
 	// projects makes of it (#7244)
 	InProjects []NativeInProject `json:"inProjects,omitempty"`
+
+	// away is one in a WSL distribution, which the plugin check doesn't read
+	away bool
 }
 
 // NativeInProject is a user-installed Codex plugin as one project has it:
@@ -590,22 +593,41 @@ func nativeSubagents(root string, man map[string]any) []NativePart {
 
 // ---- Claude Code ------------------------------------------------------------
 
-func claudeNative() []NativePlugin {
+// claudeInstall is one install of a plugin in Claude Code's own record.
+type claudeInstall struct {
+	Scope       string `json:"scope"`
+	InstallPath string `json:"installPath"`
+	Version     string `json:"version"`
+	ProjectPath string `json:"projectPath"`
+}
+
+// claudeInstalls are the plugins in Claude Code's own record that are on
+// this disk, by id. magpie's own, its library's plugins, are left out.
+func claudeInstalls() map[string][]claudeInstall {
 	raw, err := readClaudeJSON(claudeInstalled())
 	if err != nil || raw == nil {
 		return nil
 	}
 	var doc struct {
-		Plugins map[string][]struct {
-			Scope       string `json:"scope"`
-			InstallPath string `json:"installPath"`
-			Version     string `json:"version"`
-			ProjectPath string `json:"projectPath"`
-		} `json:"plugins"`
+		Plugins map[string][]claudeInstall `json:"plugins"`
 	}
 	if json.Unmarshal(raw, &doc) != nil {
 		return nil
 	}
+	for id, in := range doc.Plugins {
+		name, market, ok := strings.Cut(id, "@")
+		in = slices.DeleteFunc(in, func(e claudeInstall) bool { return e.InstallPath == "" || !isDir(e.InstallPath) })
+		if !ok || name == "" || market == nativeMarket || len(in) == 0 {
+			delete(doc.Plugins, id)
+			continue
+		}
+		doc.Plugins[id] = in
+	}
+	return doc.Plugins
+}
+
+func claudeNative() []NativePlugin {
+	installs := claudeInstalls()
 	settings := map[string][]byte{}
 	enabled := func(file, id string) *bool {
 		b, ok := settings[file]
@@ -621,15 +643,9 @@ func claudeNative() []NativePlugin {
 		return &on
 	}
 	var out []NativePlugin
-	for _, id := range slices.Sorted(maps.Keys(doc.Plugins)) {
-		name, market, ok := strings.Cut(id, "@")
-		if !ok || name == "" || market == nativeMarket {
-			continue
-		}
-		for _, e := range doc.Plugins[id] {
-			if e.InstallPath == "" || !isDir(e.InstallPath) {
-				continue
-			}
+	for _, id := range slices.Sorted(maps.Keys(installs)) {
+		_, market, _ := strings.Cut(id, "@")
+		for _, e := range installs[id] {
 			man, _ := readJSONFile(filepath.Join(e.InstallPath, ".claude-plugin", "plugin.json"))
 			p := NativePlugin{Agent: "claude", AgentName: "Claude Code", Name: id, Version: e.Version,
 				Source: market, Scope: "user", Dir: e.InstallPath, Loaded: "unknown"}
@@ -992,7 +1008,7 @@ func piNativeIn(pi, where piPlace, scope, project string) []NativePlugin {
 			json.Unmarshal(stripBOM(raw), &man)
 		}
 		p := NativePlugin{Agent: pi.a.ID, AgentName: pi.a.Name, Name: pk.Name, Version: man.Version, Source: pk.Source,
-			Scope: scope, Project: project, Dir: dir, Loaded: "unknown", Parts: piSkills(dir)}
+			Scope: scope, Project: project, Dir: dir, Loaded: "unknown", Parts: piSkills(dir), away: pi.a.WSL != ""}
 		if man.Name != "" {
 			p.Name = man.Name
 		}

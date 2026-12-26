@@ -23,7 +23,7 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library sync                write it into the agents again (after one is installed, or edited by hand)
   magpie library check [--json]      what the check's local rules find in the library's skills, plugins, MCP servers, subagents
                                      and commands, and in the skills and MCP servers only the agents have
-  magpie library check skill|plugin|mcp|subagent|command|found-skill|found-mcp <name> [--json]   every place found in that one
+  magpie library check skill|plugin|mcp|subagent|command|found-skill|found-mcp|found-plugin <name> [--json]   every place found in that one
   magpie library instructions        print the shared instructions
   magpie library instructions set <file|->   replace them with a file's text (- for stdin)
   magpie library instructions agents <a,b…|none>   the agents that get them

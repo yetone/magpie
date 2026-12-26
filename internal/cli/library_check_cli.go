@@ -31,9 +31,10 @@ var libraryChecks = []checkOf{
 	{"command", "commands", library.ScanCommand, library.ScanCommands},
 	{"found-skill", "skills outside the library", library.ScanFoundSkill, library.ScanFoundSkills},
 	{"found-mcp", "MCP servers outside the library", library.ScanFoundServer, library.ScanFoundServers},
+	{"found-plugin", "plugins installed in the agents themselves", library.ScanFoundPlugin, library.ScanFoundPlugins},
 }
 
-var errCheckUsage = errors.New("usage: magpie library check [--json]\n       magpie library check skill|plugin|mcp|subagent|command|found-skill|found-mcp <name> [--json]")
+var errCheckUsage = errors.New("usage: magpie library check [--json]\n       magpie library check skill|plugin|mcp|subagent|command|found-skill|found-mcp|found-plugin <name> [--json]")
 
 // checkCmd is magpie library check: what the check's local rules find in
 // what the agents run or read (#11227). It changes nothing. Rows with
@@ -112,7 +113,7 @@ func checkAll(asJSON bool) error {
 		}
 	}
 	if !any {
-		fmt.Println("The check found nothing in the library, or in the agents' own skills and MCP servers.")
+		fmt.Println("The check found nothing in the library, or in the agents' own skills, MCP servers and plugins.")
 	}
 	fmt.Println(muted.Render("Local rules, which can miss things and can be wrong. Nothing was sent or changed."))
 	return nil

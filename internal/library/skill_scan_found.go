@@ -55,16 +55,21 @@ func otherSkills(l *Library) []otherSkill {
 // scan is o's report, kept while its files are as they were. Another by
 // its name has its findings after, each file by where it is.
 func (o otherSkill) scan() *skillscan.Report {
-	read := func(root string) *skillscan.Report {
+	return scanWith(o.root, o.others, func(root string) *skillscan.Report {
 		return memoScan("found\x00"+root, root, scanFolder)
-	}
-	r := read(o.root)
-	if len(o.others) == 0 || r.Off {
+	})
+}
+
+// scanWith is read's report of root, with those of others after it, each
+// file of theirs by where it is.
+func scanWith(root string, others []string, read func(string) *skillscan.Report) *skillscan.Report {
+	r := read(root)
+	if len(others) == 0 || r.Off {
 		return r
 	}
 	// a copy: the kept report is every reader's
 	sum := &skillscan.Report{Findings: append([]skillscan.Finding{}, r.Findings...), More: r.More}
-	for _, p := range o.others {
+	for _, p := range others {
 		x := read(realDir(p))
 		if x.Off {
 			return x
