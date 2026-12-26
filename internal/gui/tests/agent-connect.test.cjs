@@ -98,7 +98,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction((r) => document.querySelector(r + " .ag-conn")?.getAttribute("aria-checked") === "true", row("codex"));
       assert.deepEqual(posts, ["/api/agents/connect/codex"]);
       assert.equal(await said(), w.on);
-      assert.match(await page.locator("#status").textContent(), w.done);
+      // agentnote.js says it, and is loaded only now
+      await page.locator("#status", { hasText: w.done }).waitFor();
 
       // off asks first, in the app's own dialog
       await sw().click();
