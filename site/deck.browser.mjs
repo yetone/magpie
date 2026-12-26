@@ -467,6 +467,88 @@ for (const [ename, engine] of engines) {
     }
     await ctx.close();
   }
+  // The light goes over a card as it does on the card's own page (cxzlw,
+  // #general): the card under the pointer is lit from where the pointer is,
+  // the one in the hand leans under it and is lit as it leans, white paper
+  // and black are as light as on the page, and nothing is drawn again while
+  // nothing moves, nor ever with reduced motion.
+  for (const still of [false, true]) {
+    const name = `${ename}-light${still ? "-reduced" : ""}`;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, locale: "en", reducedMotion: still ? "reduce" : "no-preference" });
+    await shut(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      await settle(page);
+      const lit = (i) => page.evaluate((i) => { const b = window.__deck.big.get(i); return b && b.g ? [b.g[0], b.g[1]] : [0, 0]; }, i);
+      const count = () => page.evaluate(() => window.__deck.state.relit || 0);
+      // where a place on card i shows, from its middle in shares of its size
+      const spot = (i, x, y) => page.evaluate(([i, x, y]) => { const d = window.__deck, V = d.camera.position.constructor, v = new V(x * d.CW * d.S[i], y * d.CH * d.S[i], 0).applyQuaternion(d.Q[i]).add(d.P[i]).project(d.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; }, [i, x, y]);
+      // the card's own light come to rest: two looks alike, a while apart
+      const rested = async (i) => { let was = await lit(i); for (const end = Date.now() + 15000; Date.now() < end;) { await page.waitForTimeout(250); const now = await lit(i); if (Math.abs(now[0] - was[0]) + Math.abs(now[1] - was[1]) < 1e-4) return now; was = now; } throw new Error("the light never came to rest"); };
+      const go = async (i, x, y) => { const to = await spot(i, x, y); await page.mouse.move(to[0], to[1], { steps: 6 }); await page.waitForTimeout(150); return rested(i); };
+      const top = await page.evaluate(() => Math.round(window.__deck.state.f));
+      await page.mouse.move(4, 796);
+      await rested(top);
+      const before = await count();
+      await page.waitForTimeout(600);
+      assert.equal(await count(), before, "a card is drawn again while nothing moves");
+      const left = await go(top, -0.3, 0.2), right = await go(top, 0.3, -0.2);
+      if (still) {
+        assert.deepEqual([left, right], [[0, 0], [0, 0]], "the light moves with reduced motion");
+      } else {
+        assert.ok(Math.abs(left[0] - right[0]) > 0.1 && Math.abs(left[1] - right[1]) > 0.05, `the light on the card under the pointer stays where it is: ${left} and ${right}`);
+        assert.ok((await count()) > before, "the card under the pointer was never drawn again");
+      }
+      // in the hand
+      const face = async (kind) => {
+        const i = await page.evaluate((kind) => { const d = window.__deck, i = d.cards.findIndex((c) => window.magpieCard.editionOf(c) === kind); d.take(i); return i; }, kind);
+        await page.mouse.move(600, 400);
+        await page.waitForFunction((i) => { const d = window.__deck, b = d.big.get(i); return d.state.held === i && b && b.w >= 512; }, i, { timeout: 15000 });
+        await settle(page);
+        return i;
+      };
+      const normal = (i) => page.evaluate((i) => { const d = window.__deck, V = d.camera.position.constructor, v = new V(0, 0, 1).applyQuaternion(d.Q[i]).applyQuaternion(d.camera.quaternion.clone().invert()); return [v.x, v.y]; }, i);
+      const shown = [];
+      for (const kind of ["night", "snow"]) {
+        const i = await face(kind);
+        const at = async (x, y) => { await page.mouse.move(x, y, { steps: 6 }); await page.waitForTimeout(700); return { g: await rested(i), n: await normal(i) }; };
+        const l = await at(330, 260), r = await at(870, 540);
+        if (still) {
+          assert.ok(Math.hypot(l.n[0] - r.n[0], l.n[1] - r.n[1]) < 0.002, `the ${kind} card leans with reduced motion: ${l.n} and ${r.n}`);
+          assert.deepEqual([l.g, r.g], [[0, 0], [0, 0]], `the light on the ${kind} card moves with reduced motion`);
+        } else {
+          assert.ok(Math.abs(l.n[0] - r.n[0]) > 0.1 && Math.abs(l.n[1] - r.n[1]) > 0.05, `the ${kind} card in the hand doesn't lean: ${l.n.map((v) => v.toFixed(3))} and ${r.n.map((v) => v.toFixed(3))}`);
+          assert.ok(Math.abs(l.g[0] - r.g[0]) > 0.1 && Math.abs(l.g[1] - r.g[1]) > 0.05, `the light on the ${kind} card in the hand stays where it is: ${l.g} and ${r.g}`);
+        }
+        await page.mouse.move(600, 400);
+        await page.waitForTimeout(700);
+        await rested(i);
+        // the paper, clear of the bird and the words
+        const [x, y] = await spot(i, -0.36, -0.3);
+        const b64 = (await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 24, height: 24 } })).toString("base64");
+        const level = await page.evaluate(async (b64) => { const im = new Image(); im.src = "data:image/png;base64," + b64; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d"); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, im.width, im.height).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += (d[i] + d[i + 1] + d[i + 2]) / 3; return t / (d.length / 4); }, b64);
+        shown.push(level);
+        // the same place in the drawing, which its own page shows as it is
+        const own = await page.evaluate((i) => { const im = window.__deck.big.get(i).tex[0].image, c = document.createElement("canvas"); c.width = c.height = 24; const x = c.getContext("2d"); x.drawImage(im, Math.round(im.width * 0.14), Math.round(im.height * 0.8), 24, 24, 0, 0, 24, 24); const d = x.getImageData(0, 0, 24, 24).data; let t = 0; for (let k = 0; k < d.length; k += 4) t += (d[k] + d[k + 1] + d[k + 2]) / 3; return t / (d.length / 4); }, i);
+        assert.ok(Math.abs(level - own) < 5, `the ${kind} card's paper shows ${level.toFixed(1)} in the hand and ${own.toFixed(1)} on its own page`);
+        shown.push(own);
+        await page.keyboard.press("Escape");
+        await settle(page);
+      }
+      assert.deepEqual(errors, []);
+      console.log(`ok ${name} (paper ${shown.map((v) => v.toFixed(1)).join(", ")})`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}${errors.length ? "\n  errors: " + errors.join("\n  ") : ""}`);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-FAIL.png` }).catch(() => {});
+    }
+    await ctx.close();
+  }
   // No two cards ever cross, in any move of the deck, and every move comes
   // to rest: each frame of each move is checked, and each move waits on the
   // deck's own measure of what is left to go.
