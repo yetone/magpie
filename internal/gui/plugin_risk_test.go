@@ -37,7 +37,7 @@ func TestPluginSubsCarryDeclaredRisk(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	plugin.UseCached([]plugin.Provider{{ID: "fb", Name: "Floatboat", Spec: spec}, {ID: "seatly", Name: "Seatly", Spec: spec}, {ID: "teleagent", Name: "TeleAgent", Spec: spec}, {ID: "plain", Name: "Plain", Spec: spec}})
+	plugin.UseCached([]plugin.Provider{{ID: "fb", Name: "Floatboat", Spec: spec}, {ID: "seatly", Name: "Seatly", Spec: spec}, {ID: "teleagent", Name: "TeleAgent", Spec: spec}, {ID: "xingchiapi", Name: "Xingchi", Spec: spec}, {ID: "plain", Name: "Plain", Spec: spec}})
 	t.Cleanup(func() { plugin.UseCached(nil) })
 
 	b, err := json.Marshal(pluginSubs())
@@ -52,9 +52,10 @@ func TestPluginSubsCarryDeclaredRisk(t *testing.T) {
 		"fb":     {true, "Floatboat bans accounts it sees used outside its desktop app."},
 		"seatly": {true, nil},
 		// nothing declared: magpie knows it itself, in its own words
-		// (TELEAGENT_RISK in riskmark.js)
-		"teleagent": {true, nil},
-		"plain":     {nil, nil},
+		// (TELEAGENT_RISK and XINGCHI_RISK in riskmark.js)
+		"teleagent":  {true, nil},
+		"xingchiapi": {true, nil},
+		"plain":      {nil, nil},
 	}
 	if len(subs) != len(want) {
 		t.Fatalf("listed %s", b)

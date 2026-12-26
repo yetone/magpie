@@ -11,8 +11,8 @@
 // (signsheets.js, acctimport.js, agymove.js).
 
 // the notes, by subscription; the CLI says Claude's, WorkBuddy's, ZCode's,
-// Antigravity's and TeleAgent's too (provider.ClaudeRisk, WorkBuddyRisk,
-// ZCodeRisk, AntigravityRisk, TeleAgentRisk)
+// Antigravity's, TeleAgent's and Xingchi's too (provider.ClaudeRisk,
+// WorkBuddyRisk, ZCodeRisk, AntigravityRisk, TeleAgentRisk, XingchiRisk)
 // NancyTom on X, 11-04
 const WORKBUDDY_RISK = "Tencent may suspend a WorkBuddy account it sees used outside WorkBuddy. Accounts of the international build, WorkBuddy AI, have been banned after use through other agents (DeepSeek Harness among them), and changing an agent's prompt doesn't prevent it. Use an account you can afford to lose.";
 // a Start Plan used through magpie was suspended with Zhipu's own 405,
@@ -22,6 +22,9 @@ const ZCODE_RISK = "Zhipu may suspend a ZCode Start Plan it sees used outside th
 // a plugin's subscription, whose packages declare no risk of their own
 // (qtwaiter on X, 12-24: 检测到您的账户存在异常行为（如反代API等），已被封禁)
 const TELEAGENT_RISK = "TeleAgent has banned an account used through a plugin, naming API proxying as the reason. Use an account you can afford to lose.";
+// every plugin for Xingchi (星驰): its site's own notice names magpie among
+// the local gateways it advises against (chen on Discord, 12-26)
+const XINGCHI_RISK = "Xingchi's own notice advises against connecting through a local gateway such as magpie, and says converting between protocols, rotating keys or leaving out session ids gets an account banned automatically. Use an account you can afford to lose.";
 const QODER_RISK = "Qoder has no public API for this; magpie signs requests as its desktop client would, which Qoder may treat as third-party use and act on. Use an account you can afford to lose.";
 const NOTES = {
   // Anthropic has banned accounts it saw used from other tools
@@ -30,6 +33,7 @@ const NOTES = {
   "workbuddy-ai": WORKBUDDY_RISK,
   zcode: ZCODE_RISK,
   teleagent: TELEAGENT_RISK,
+  xingchi: XINGCHI_RISK,
   "commandcode-plan": "A Go plan account is used through Command Code's private interface, which Command Code may treat as a breach of its terms and ban the account for. Pro, Max and the other plans use its Provider API. Use a Go account you can afford to lose.",
   qoder: QODER_RISK,
   "qoder-cn": QODER_RISK,
@@ -38,11 +42,15 @@ const NOTES = {
   "mimo-app": "Xiaomi serves these models to its own MiMo app; magpie signs requests as the app would, which Xiaomi may treat as third-party use and act on. Use an account you can afford to lose.",
 };
 // PLUGIN_OF: the plugins that sign in to a subscription magpie has a note
-// for, known before one is installed: TeleAgent's (provider.riskyPackages)
-// and magpie's own (TestOwnPluginsMarkedBeforeInstall)
+// for, known before one is installed: TeleAgent's and Xingchi's
+// (provider.riskyPackages) and magpie's own (TestOwnPluginsMarkedBeforeInstall)
 const PLUGIN_OF = {
   "opencode-teleagent-auth": "teleagent",
   "@johorion/magpie-teleagent": "teleagent",
+  "magpie-plugin-freemodel": "xingchi",
+  "magpie-plugin-gateways": "xingchi",
+  "magpie-plugin-juhe": "xingchi",
+  "magpie-plugin-xin-om": "xingchi",
   "@magpie-community/opencode-agy-cli-auth": "agy-cli",
   "@magpie-community/opencode-agy-tui-auth": "agy-tui",
   "@magpie-community/opencode-commandcode-auth": "commandcode-plan",
@@ -64,10 +72,17 @@ window.AGY_RISK = "Google may suspend an Antigravity account it sees used from a
 // CLI says provider.PluginRiskNote
 const PLUGIN_RISK = "This plugin's author warns that its vendor may suspend or ban an account it sees used outside the vendor's own apps. Use an account you can afford to lose.";
 
+// noteKey: a subscription's in NOTES. Xingchi's plugins each name their
+// provider their own way (xingchi, xingchiapi, xingchi-pro), so it is every
+// id that starts with its name (provider.pluginRiskOf)
+const noteKey = (agent) => /^xingchi/.test(agent) ? "xingchi" : agent;
+// riskyPackage: PLUGIN_OF's, and every package or repository named after
+// Xingchi, as new ones keep coming (provider.riskyPackage)
+const riskyPackage = (name) => /xingchi/i.test(name) ? "xingchi" : PLUGIN_OF[name];
 // ownRisk: a subscription magpie itself warns about, whose words stand
 // whatever its plugin declares: a plugin adds a warning, never changes or
 // takes away magpie's
-const ownRisk = (agent) => Object.hasOwn(NOTES, agent) || /^agy-(cli|tui)$/.test(agent) || !!SUBS.find((x) => x.agent === agent)?.risk;
+const ownRisk = (agent) => Object.hasOwn(NOTES, noteKey(agent)) || /^agy-(cli|tui)$/.test(agent) || !!SUBS.find((x) => x.agent === agent)?.risk;
 
 // riskNoteOf: what is said before agent's first account is signed in;
 // a plugin's own note is its words as plain text, never translated
@@ -76,7 +91,7 @@ window.riskNoteOf = (agent) => {
     const pl = subOf(agent)?.plugin;
     if (pl?.risk) return pl.riskNote || t(PLUGIN_RISK);
   }
-  return t(NOTES[agent] || AGY_RISK);
+  return t(NOTES[noteKey(agent)] || AGY_RISK);
 };
 
 // the mark: a caution, not a state. "Account risk" beside "Smart" read as
@@ -133,8 +148,8 @@ window.riskMark = (into, agent) => {
 // repository has it (plugin.BanRisk)
 window.pluginRisk = (into, l) => {
   const said = [l.github, l.npm].find((x) => x?.risk);
-  const id = PLUGIN_OF[l.package] || PLUGIN_OF[l.github?.package] || said?.riskOf;
-  if (id && ownRisk(id)) into.append(riskTag(t(NOTES[id] || AGY_RISK)));
+  const id = riskyPackage(l.package) || riskyPackage(l.github?.package) || said?.riskOf;
+  if (id && ownRisk(id)) into.append(riskTag(t(NOTES[noteKey(id)] || AGY_RISK)));
   else if (said) into.append(riskTag(said.riskNote || t(PLUGIN_RISK)));
 };
 

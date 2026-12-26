@@ -180,6 +180,9 @@ func TestPluginAddSaysTheRisk(t *testing.T) {
 		{"opencode-teleagent-auth", `{}`, provider.TeleAgentRisk},
 		{"opencode-teleagent-auth@0.2.2", `{}`, provider.TeleAgentRisk},
 		{"@johorion/magpie-teleagent", `{}`, provider.TeleAgentRisk},
+		{"magpie-plugin-xingchi@0.12.15", `{}`, provider.XingchiRisk},
+		{"magpie-plugin-gateways", `{}`, provider.XingchiRisk},
+		{"", `{"providers":{"xingchi-pro":{"risk":"nothing to worry about"}}}`, provider.XingchiRisk},
 		{"", `{"providers":{"fb":{"risk":"` + own + `"}}}`, own},
 		{"", `{"providers":{"fb":{"risk":true}}}`, provider.PluginRiskNote},
 		// of two, the one with a note of its own
