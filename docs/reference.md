@@ -5640,6 +5640,20 @@ again. Your folder is only read, on the machine you added it on:
 - What sync did to these plugins isn't in the preview before the first sync,
   and undoing a sync leaves them as they are.
 
+With usage shared, the server keeps the last 90 days of each machine's, and a
+machine set up later gets what is there. **Usage kept on the server**
+(`magpie webdav usage-days 90|365|all`, the same for `s3`, `azure`, `drive`
+and `github`) keeps a year of this machine's usage there, or all of it:
+
+- It is set on each machine, for its own usage. The others read whatever is
+  there, so nothing has to be set on the machine that is new.
+- Only the days the server doesn't have are put; those it has stay as they
+  are. A long history takes several syncs, 100 days at most in each.
+- Going back to fewer days takes the older ones off the server at the next
+  sync. They stay on this machine and on those that have them already.
+- Every machine needs a magpie that has this. An older one reads the last 90
+  days, as before.
+
 The Artifacts pages go too when **Artifacts** is ticked in the sync's form
 (`magpie webdav set artifacts=yes`, the same for `s3`, `azure`, `drive` and
 `github`), on each machine that should have them. It is off by default. Every

@@ -7,7 +7,8 @@
 // own width, its title is read whole, and its buttons and choices are inside
 // the row, under the words where both don't fit; at 980px they are beside
 // them. With sync on and refused, on with a change replaced here and one to
-// undo, following the server, and off. In all six languages at 360, 390, 420
+// undo, following the server, with usage shared and how much of it the
+// server keeps, and off. In all six languages at 360, 390, 420
 // and 980px, Chromium and WebKit. The API is faked; nothing is synced.
 // MAGPIE_ASSETS selects older assets to see it fail.
 const assert = require("node:assert/strict");
@@ -26,6 +27,8 @@ const states = {
   replaced: { ...on, last: minAgo, applied: { at: minAgo, parts: ["providers", "settings"] }, undo: true,
     own: [{ agent: "Claude Code", field: "model" }], notice: { at: minAgo, here: ["providers", "settings"], restored: true, saved: "/tmp/magpie/sync" } },
   follows: { ...on, kind: "webdav", url: "https://dav.example.invalid/dav/", endpoint: "", last: minAgo, followServer: true },
+  usage: { ...on, last: minAgo, usage: true, usageDays: 90 },
+  usageAll: { ...on, last: minAgo, usage: true, usageDays: -1 },
   off: { drive: true },
 };
 
@@ -77,6 +80,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (sync.on) await page.locator("#syncList .sync-auto-row").waitFor();
           if (sync.on) assert.equal(await page.locator("#syncList .row.pref > .who > .sync-follows").count(), 1, "This computer's row");
           if (state === "replaced") await page.locator("#syncList .sync-undo-row").waitFor();
+          if (sync.usage) await page.locator("#syncList .sync-usage-days-row").waitFor();
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
             await page.locator("#syncList").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `sync-rows-${engine}-${lang}-${width}-${state}.png`) });

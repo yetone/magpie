@@ -32,6 +32,7 @@ import (
 
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/labels"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
@@ -78,6 +79,13 @@ type usageState struct {
 	// Repos is how far the days put before their calls named a repository
 	// are (shareRepos); nil until a magpie that names them has shared once
 	Repos *repoState `json:"repos,omitempty"`
+	// Days is the Config.UsageDays the last round ran with: once it is
+	// another, the next round doesn't wait for usageEvery
+	Days int `json:"days,omitempty"`
+	// Back is the day back to which this computer's days before the window
+	// are on the server (putOlder); "" while none are asked for, or not all
+	// are there yet
+	Back string `json:"back,omitempty"`
 }
 
 // namedOn is where Sent has the day the naming of the repositories was last
@@ -162,7 +170,7 @@ func shareUsage(ctx context.Context, c Config, st *state, force bool) {
 		u = &usageState{}
 		st.Usage = u
 	}
-	if !force && time.Since(u.At) < usageEvery {
+	if !force && u.Days == c.UsageDays && time.Since(u.At) < usageEvery {
 		return
 	}
 	r, err := newRemote(c)
@@ -176,9 +184,14 @@ func shareUsage(ctx context.Context, c Config, st *state, force bool) {
 	u.Error = ""
 	if err := shareWith(ctx, c, u, fs); err != nil {
 		u.Error = err.Error()
-		return
+		// the days before the window alone went wrong: they are gone on
+		// with at the next share, not the whole history read again at
+		// every sync until they do
+		if _, only := err.(olderFault); !only {
+			return
+		}
 	}
-	u.At = time.Now()
+	u.At, u.Days = time.Now(), c.UsageDays
 }
 
 func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
@@ -192,6 +205,7 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	first := today.AddDate(0, 0, 1-usage.SharedDays)
 	from := first.Format(time.DateOnly)
+	keep := c.keepUsageFrom(today)
 	since := first
 	if u.Whole {
 		since = today.AddDate(0, 0, -1)
@@ -280,23 +294,32 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 			r.Again = r.Again[1:]
 		}
 	}
-	there := map[string]bool{}
+	there, here := map[string]bool{}, map[string]bool{}
+	for _, k := range usage.SharedKept() {
+		here[k] = true
+	}
+	var past, older []string   // this computer's no longer kept, the others' before the window
+	own := map[string]string{} // this computer's days before the window
 	for f, ver := range listed {
 		who, day, ok := usageName(f)
 		if !ok {
 			continue
 		}
 		if who == id {
-			if day < from { // the window's end: its owner takes it away
-				fs.remove(ctx, f)
+			switch {
+			case day < keep: // its owner takes it away
+				past = append(past, f)
+			case day < from:
+				own[day] = f
 			}
 			continue
 		}
+		there[who+"/"+day] = true
 		if day < from {
+			older = append(older, f)
 			continue
 		}
-		there[who+"/"+day] = true
-		if ver != "" && u.Got[f] == ver && kept(who, day) {
+		if ver != "" && u.Got[f] == ver && here[who+"/"+day] {
 			continue
 		}
 		d, err := readDay(ctx, fs, f, c.Passphrase)
@@ -311,8 +334,10 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 		}
 		u.Got[f] = ver
 	}
+	removePast(ctx, fs, past)
+	late := takeOlder(ctx, c, u, fs, listed, older, here)
 	for day := range u.Sent {
-		if day < from {
+		if day < keep {
 			delete(u.Sent, day)
 		}
 	}
@@ -348,13 +373,16 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	partly := shareLabels(ctx, c, u, fs, listed, id)
 	// nor do titles that can't be masked
 	partly = errors.Join(partly, shareTitles(ctx, c, u, fs, listed, id, days, first, since))
-	if waits {
-		return partly
+	if !waits {
+		if err := shareRepos(ctx, c, u, fs, listed, id, from); err != nil {
+			return err
+		}
 	}
-	if err := shareRepos(ctx, c, u, fs, listed, id, from); err != nil {
-		return err
+	late = errors.Join(late, putOlder(ctx, c, u, fs, usage.SharedDay{Computer: id, Name: name, Host: host}, keep, from, own))
+	if partly == nil && late != nil {
+		return olderFault{late}
 	}
-	return partly
+	return errors.Join(partly, late)
 }
 
 // shared notes that days, all from since on, were put with their
@@ -539,15 +567,6 @@ func shareMerged(ctx context.Context, c Config, fs files, listed map[string]stri
 	return nil
 }
 
-func kept(who, day string) bool {
-	for _, k := range usage.SharedKept() {
-		if k == who+"/"+day {
-			return true
-		}
-	}
-	return false
-}
-
 // usageName is a usage file's computer and day.
 func usageName(f string) (who, day string, ok bool) {
 	base, ok := strings.CutSuffix(f, usageExt)
@@ -619,17 +638,43 @@ func unseal(sealed []byte, pass string) ([]byte, error) {
 
 func (d *dav) usageURL(name string) string { return d.url(folder, d.sub.dir(), name) }
 
+// davPages is how many pages a listing is followed over.
+const davPages = 100
+
 func (d *dav) list(ctx context.Context) (map[string]string, error) {
-	res, err := d.do(ctx, "PROPFIND", d.usageURL(""), nil, map[string]string{"Depth": "1"})
+	out := map[string]string{}
+	asked := map[string]bool{}
+	for at := d.usageURL(""); at != ""; {
+		if asked[at] || len(asked) == davPages {
+			return nil, fmt.Errorf("listing %s/%s on the WebDAV server: its pages don't end", folder, d.sub.dir())
+		}
+		asked[at] = true
+		next, err := d.listPage(ctx, at, len(asked) == 1, out)
+		if err != nil {
+			return nil, err
+		}
+		at = next
+	}
+	return out, nil
+}
+
+// listPage adds the files the listing at names to out. A server may list a
+// large folder in pages, each naming the next in a Link header (Jianguoyun
+// does, past 750 files): next is that one's address, "" at the last.
+func (d *dav) listPage(ctx context.Context, at string, first bool, out map[string]string) (next string, err error) {
+	res, err := d.do(ctx, "PROPFIND", at, nil, map[string]string{"Depth": "1"})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusConflict || res.StatusCode == http.StatusGone {
-		return map[string]string{}, nil
+	if first && (res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusConflict || res.StatusCode == http.StatusGone) {
+		return "", nil
 	}
 	if res.StatusCode != http.StatusMultiStatus {
-		return nil, fmt.Errorf("listing %s/%s on the WebDAV server: HTTP %d", folder, d.sub.dir(), res.StatusCode)
+		return "", fmt.Errorf("listing %s/%s on the WebDAV server: HTTP %d", folder, d.sub.dir(), res.StatusCode)
+	}
+	if next, err = nextPage(at, res.Header.Values("Link")); err != nil {
+		return "", fmt.Errorf("listing %s/%s on the WebDAV server: %w", folder, d.sub.dir(), err)
 	}
 	var ms struct {
 		Responses []struct {
@@ -641,9 +686,8 @@ func (d *dav) list(ctx context.Context) (map[string]string, error) {
 		} `xml:"response"`
 	}
 	if err := xml.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&ms); err != nil {
-		return nil, fmt.Errorf("listing %s/%s on the WebDAV server: %w", folder, d.sub.dir(), err)
+		return "", fmt.Errorf("listing %s/%s on the WebDAV server: %w", folder, d.sub.dir(), err)
 	}
-	out := map[string]string{}
 	for _, r := range ms.Responses {
 		h := r.Href
 		if u, err := url.Parse(h); err == nil {
@@ -659,8 +703,35 @@ func (d *dav) list(ctx context.Context) (map[string]string, error) {
 		}
 		out[name] = v
 	}
-	return out, nil
+	return next, nil
 }
+
+// nextPage is the address a Link header names as the page after at's. The
+// password goes with every request, so a page on another server is refused.
+func nextPage(at string, links []string) (string, error) {
+	for _, l := range strings.Split(strings.Join(links, ","), ",") {
+		ref, rel, _ := strings.Cut(l, ">")
+		ref, ok := strings.CutPrefix(strings.TrimSpace(ref), "<")
+		if !ok || !nextRel.MatchString(rel) {
+			continue
+		}
+		from, err := url.Parse(at)
+		if err != nil {
+			return "", err
+		}
+		to, err := from.Parse(ref)
+		if err != nil {
+			return "", err
+		}
+		if to.Scheme != from.Scheme || !strings.EqualFold(to.Host, from.Host) {
+			return "", fmt.Errorf("its next page is on another server, %s", to.Host)
+		}
+		return to.String(), nil
+	}
+	return "", nil
+}
+
+var nextRel = lazyre.New(`(?i);\s*rel\s*=\s*"?next"?\s*(;|$)`)
 
 func (d *dav) read(ctx context.Context, name string) ([]byte, error) {
 	res, err := d.do(ctx, http.MethodGet, d.usageURL(name), nil, nil)

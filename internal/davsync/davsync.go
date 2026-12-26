@@ -213,6 +213,11 @@ type Config struct {
 	// and named in a notice. The computer the others follow keeps syncing
 	// both ways. Set by SetFollowServer alone; Configure keeps it.
 	FollowServer bool `json:"followServer,omitempty"`
+	// UsageDays is how many of this computer's days of usage stay on the
+	// server (Usage): 0 is usage.SharedDays, AllUsageDays every one. Set by
+	// SetUsageDays alone; Configure keeps it. What the others keep there is
+	// theirs to say, and is read whole.
+	UsageDays int `json:"usageDays,omitempty"`
 }
 
 // Manual is AutoEvery's never: sync runs only when asked.
@@ -655,6 +660,7 @@ func Configure(c Config) error {
 			}
 			c.AutoEvery = old.AutoEvery       // SetAuto's, not the form's
 			c.FollowServer = old.FollowServer // SetFollowServer's, not the form's
+			c.UsageDays = old.UsageDays       // SetUsageDays', not the form's
 			if old.Kind() != c.Kind() {
 				o := old.where()
 				c.Other = &o
@@ -906,6 +912,9 @@ type View struct {
 	// FollowServer is whether this computer takes the server's setup and
 	// sends none of its own (Config.FollowServer)
 	FollowServer bool `json:"followServer,omitempty"`
+	// UsageDays is how many of this computer's days of usage stay on the
+	// server, AllUsageDays every one (SetUsageDays)
+	UsageDays int `json:"usageDays"`
 	// Undo is whether the last Restore can be undone
 	Undo bool `json:"undo,omitempty"`
 	// Applied is the last sync that brought parts in here, which
@@ -971,7 +980,7 @@ func Status() View {
 		Providers: c.syncs("providers"), Settings: c.syncs("settings"), Profiles: c.syncs("profiles"),
 		Kind: strings.ToLower(c.Kind()), Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, UserAgent: c.UserAgent, Branch: c.Branch,
 		GitName: c.GitName, GitEmail: c.GitEmail, CommitDefault: commitDefault,
-		Auto: int(c.auto() / time.Minute), FollowServer: c.FollowServer, Drive: GDriveAvailable(), Account: GDriveAccount(c.URL)}
+		Auto: int(c.auto() / time.Minute), FollowServer: c.FollowServer, UsageDays: c.usageDays(), Drive: GDriveAvailable(), Account: GDriveAccount(c.URL)}
 	if st.Key == stateKey(c) {
 		v.Last = st.Last
 		v.Undo = st.Undo != "" && isFile(st.Undo)

@@ -38,6 +38,8 @@ const webdavUsage = `usage:
   magpie webdav undo-sync [anyway]        put back what the last sync brought in, on this computer only
   magpie webdav auto off|3|15|30|60|360|720
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
+  magpie webdav usage-days 90|365|all
+                                          how many days of this computer's usage the server keeps, where usage syncs
   magpie webdav follow on|off             on: this computer takes the server's setup on every sync and sends
                                           none of its own; a change made here is replaced, a copy kept in the
                                           sync folder. off: both ways, as before
@@ -133,6 +135,7 @@ const s3Usage = `usage:
   magpie s3 preview                       what syncing now would change, here and on the server; nothing is changed
   magpie s3 undo-sync [anyway]            put back what the last sync brought in, on this computer only
   magpie s3 auto off|3|15|30|60|360|720   how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
+  magpie s3 usage-days 90|365|all         how many days of this computer's usage the server keeps, where usage syncs
   magpie s3 follow on|off                 on: this computer takes the server's setup on every sync and sends
                                           none of its own; a change made here is replaced, a copy kept in the
                                           sync folder. off: both ways, as before
@@ -226,6 +229,8 @@ const azureUsage = `usage:
   magpie azure undo-sync [anyway]         put back what the last sync brought in, on this computer only
   magpie azure auto off|3|15|30|60|360|720
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
+  magpie azure usage-days 90|365|all
+                                          how many days of this computer's usage the server keeps, where usage syncs
   magpie azure follow on|off              on: this computer takes the server's setup on every sync and sends
                                           none of its own. off: both ways, as before
   magpie azure restore                    make this computer's setup the server's; what is here is kept first
@@ -277,6 +282,8 @@ const driveUsage = `usage:
   magpie drive undo-sync [anyway]         put back what the last sync brought in, on this computer only
   magpie drive auto off|3|15|30|60|360|720
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
+  magpie drive usage-days 90|365|all
+                                          how many days of this computer's usage the server keeps, where usage syncs
   magpie drive follow on|off              on: this computer takes the server's setup on every sync and sends
                                           none of its own. off: both ways, as before
   magpie drive restore                    make this computer's setup the server's; what is here is kept first
@@ -322,6 +329,8 @@ const githubUsage = `usage:
   magpie github undo-sync [anyway]        put back what the last sync brought in, on this computer only
   magpie github auto off|3|15|30|60|360|720
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h)
+  magpie github usage-days 90|365|all
+                                          how many days of this computer's usage the server keeps, where usage syncs
   magpie github follow on|off             on: this computer takes the repository's setup and sends none of its own
   magpie github restore                   make this computer's setup the repository's; what is here is kept first
   magpie github undo                       put back what the last restore replaced
@@ -478,6 +487,18 @@ func syncRun(k syncKind, args []string) error {
 			return fmt.Errorf("magpie %s auto off|3|15|30|60|360|720, not %q", k.cmd, args[1])
 		}
 		if err := davsync.SetAuto(m); err != nil {
+			return err
+		}
+		return syncShow(k)
+	case "usage-days": // how many days of this computer's usage the server keeps (#8034)
+		if len(args) != 2 {
+			return fmt.Errorf("magpie %s usage-days 90|365|all", k.cmd)
+		}
+		days, ok := parseUsageDaysArg(args[1])
+		if !ok {
+			return fmt.Errorf("magpie %s usage-days 90|365|all, not %q", k.cmd, args[1])
+		}
+		if err := davsync.SetUsageDays(days); err != nil {
 			return err
 		}
 		return syncShow(k)
@@ -1194,6 +1215,13 @@ func syncShow(k syncKind) error {
 	if v.FollowServer {
 		fmt.Println("  follows the server: takes its setup, sends none of its own (magpie " + cmd + " follow off syncs both ways)")
 	}
+	if v.Usage {
+		kept := fmt.Sprintf("the last %d days", v.UsageDays)
+		if v.UsageDays == davsync.AllUsageDays {
+			kept = "every day"
+		}
+		fmt.Println(muted.Render("  The server keeps " + kept + " of this computer's usage (magpie " + cmd + " usage-days 90|365|all changes it)"))
+	}
 	every := fmtSyncAutoEvery(v.Auto)
 	switch {
 	case v.Auto == 0:
@@ -1217,6 +1245,15 @@ func parseSyncAutoArg(raw string) (int, bool) {
 	}
 	n, err := strconv.Atoi(s)
 	return n, err == nil
+}
+
+func parseUsageDaysArg(raw string) (int, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "all" {
+		return davsync.AllUsageDays, true
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n > 0 && slices.Contains(davsync.UsageDaysChoices, n)
 }
 
 func fmtSyncAutoEvery(minutes int) string {

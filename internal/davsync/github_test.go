@@ -294,7 +294,8 @@ func (f *githubFixture) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(entries) > 0 {
-			send(200, entries)
+			slices.SortFunc(entries, func(a, b githubContent) int { return strings.Compare(a.Name, b.Name) })
+			send(200, entries[:min(len(entries), 1000)])
 			return
 		}
 		fail(404, "Not Found")
@@ -365,6 +366,15 @@ func (f *githubFixture) serveGit(w http.ResponseWriter, r *http.Request, base st
 		return true
 	}
 	switch {
+	case strings.HasPrefix(rest, "trees/refs/heads/") && r.Method == http.MethodGet:
+		branch, dir, _ := strings.Cut(strings.TrimPrefix(rest, "trees/refs/heads/"), ":")
+		tree := []map[string]string{}
+		for key, b := range f.objects {
+			if name, ok := strings.CutPrefix(key, branch+"|"+dir+"/"); ok && !strings.Contains(name, "/") {
+				tree = append(tree, map[string]string{"path": name, "type": "blob", "sha": f.sha(b)})
+			}
+		}
+		send(200, map[string]any{"tree": tree, "truncated": false})
 	case rest == "blobs" && r.Method == http.MethodPost:
 		var in struct{ Content, Encoding string }
 		json.NewDecoder(r.Body).Decode(&in)

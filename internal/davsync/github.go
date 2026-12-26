@@ -832,8 +832,10 @@ func (g *github) list(ctx context.Context) (map[string]string, error) {
 	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&entries); err != nil {
 		return nil, err
 	}
-	if len(entries) >= 1000 {
-		return nil, fmt.Errorf("the GitHub %s folder reached the Contents API's 1,000-file listing limit", g.sub.dir())
+	if len(entries) >= 1000 { // as many as the Contents API lists: there may be more
+		if entries, err = g.tree(ctx); err != nil {
+			return nil, err
+		}
 	}
 	out := map[string]string{}
 	for _, e := range entries {
@@ -842,6 +844,39 @@ func (g *github) list(ctx context.Context) (map[string]string, error) {
 				return nil, errors.New("GitHub returned a usage file without its version")
 			}
 			out[e.Name] = e.SHA
+		}
+	}
+	return out, nil
+}
+
+// tree is the folder's files as the Git trees API lists them, up to 100,000.
+func (g *github) tree(ctx context.Context) ([]githubContent, error) {
+	res, err := g.send(ctx, http.MethodGet, "git/trees/refs/heads/"+g.branch+":"+g.at(g.sub.dir()), nil, "application/vnd.github+json", "")
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, githubError(res)
+	}
+	var t struct {
+		Tree []struct {
+			Path string `json:"path"`
+			Type string `json:"type"`
+			SHA  string `json:"sha"`
+		} `json:"tree"`
+		Truncated bool `json:"truncated"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&t); err != nil {
+		return nil, err
+	}
+	if t.Truncated {
+		return nil, fmt.Errorf("the GitHub %s folder has more files than GitHub lists", g.sub.dir())
+	}
+	out := make([]githubContent, 0, len(t.Tree))
+	for _, e := range t.Tree {
+		if e.Type == "blob" {
+			out = append(out, githubContent{Name: e.Path, Type: "file", SHA: e.SHA})
 		}
 	}
 	return out, nil

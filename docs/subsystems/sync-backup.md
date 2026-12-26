@@ -88,7 +88,9 @@ clone a working tree or synchronize arbitrary files.
 - [`usage.go`](../../internal/davsync/usage.go) shares separately sealed usage
   and quota files through a remote's `files` interface. Each computer keeps
   its last `usage.SharedDays` (90) days on the server and removes the day
-  past them. The others keep a day they brought in after its owner removed
+  past them, or a year or every day where that is asked for
+  ([below](#how-much-usage-the-server-keeps)). The others keep a day they
+  brought in after its owner removed
   it, so Usage's All never loses another computer's oldest days (maoye_eth
   on X). Only a day inside the window, two days of room left for the
   owner's time zone, goes here when the server no longer lists it
@@ -509,6 +511,46 @@ there a key missing from the store was taken away
 (`TestFileImportKeepsKeysHere`, `TestBackupImportKeepsGatewayKeysHere`,
 `TestRestoreCLIKeepsGatewayKeysHere`). A first sync join still drops this
 computer's default key for the folder's (`keepUnseenGatewayKeys`).
+
+## How much usage the server keeps
+
+`Config.UsageDays` (#8034, #11423, #10458;
+[`usage_older.go`](../../internal/davsync/usage_older.go)) is how many of a
+computer's own days stay on the server: 0 for the 90 of the window, 365, or
+-1 for all (`UsageDaysChoices`). Settings has it as a row once usage is
+shared, the command line as `magpie webdav usage-days 90|365|all` (the same
+for `s3`, `azure`, `drive` and `github`); both end in `SetUsageDays`. Setting
+the sync up again keeps it.
+
+- **It is each computer's own choice, about its own files.** What another
+  computer keeps there is read whatever is chosen here
+  (`takeOlder`), so a computer set up later has the whole history of one that
+  keeps all (`TestEveryDayOfUsageReachesANewComputer`). An older magpie on
+  another computer reads the window only, and leaves the older files alone.
+  One sharing from the same computer takes them away again, and this one puts
+  them back at its next share.
+- **More days put only what the server lacks** (`putOlder`): a day listed
+  there is left as it is, unless it doesn't open with the passphrase in use.
+  **Fewer take this computer's own older files away** and nobody else's
+  (`removePast`, `TestFewerDaysOfUsageTakeOnlyOwnAway`); the history here
+  stays. Settings asks first.
+- **A share does a part of it**: at most `olderReads` (300) files read and
+  `olderWrites` (100) put or removed, 30 seconds each way, the newest days
+  first. The next sync goes on (`TestOlderUsageGoesOnAtTheNextShare`). On
+  GitHub every file put is a commit, which is what the 100 is for.
+- **An older day never holds up the others.** One that can't be read is asked
+  for again at the next share and is the status's usage error meanwhile; one
+  that doesn't open is left out until its file changes
+  (`TestAnOldDayThatWontOpen`). Nothing older is put from a usage log that
+  was read only in part (`TestNoOlderUsageFromALogReadInPart`).
+- Days past the window are put as they were counted: they are not named again
+  with their Git repositories (`usageState.Repos`), and session titles stay
+  within the 90 days.
+- The folder outgrows one listing: WebDAV's further pages are followed
+  through `Link: rel="next"` on the same host (`TestWebDAVListsEveryPage`),
+  and a GitHub folder of 1,000 entries or more, where the contents API stops,
+  is read as a tree (`TestGitHubListsPastAThousandFiles`). A listing that
+  can't be had whole fails the share: a day missing from it would look gone.
 
 ## Runtime and state
 

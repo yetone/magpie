@@ -362,6 +362,11 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
 				err = davsync.SetAuto(in.Minutes)
 			}
+		case "usage-days": // how many days of this computer's usage the server keeps, -1 for all (#8034)
+			var in struct{ Days int }
+			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
+				err = davsync.SetUsageDays(in.Days)
+			}
 		case "follow-server": // this computer takes the server's setup and sends none (Ramon317317 on X)
 			var in struct{ On bool }
 			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
