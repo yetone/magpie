@@ -22,7 +22,7 @@ type privacy int
 
 const (
 	asItIs   privacy = iota // a new one everyone, one there who could before
-	newMine                 // a new one, and a folder made for it, its user alone (Private)
+	newMine                 // a new one, and a folder made for it, its user alone (Private, WriteNewPrivate)
 	mineOnly                // and one there its user alone too (WritePrivate)
 )
 
@@ -69,12 +69,12 @@ func WritePrivate(path string, data []byte) error {
 	return err
 }
 
-// tighten takes the file at path, there as st says, from everyone but its
-// user (ownMode). One that isn't this user's can't be, and stays.
-func tighten(path string, st os.FileInfo) {
-	if mode := ownMode(st); mode != st.Mode().Perm() {
-		_ = os.Chmod(path, mode)
-	}
+// WriteNewPrivate is WriteAtomic for an app's file that may have secrets in
+// it: a new one, and a folder made for it, are the user's alone to read, as
+// the app makes them. One that is there stays as open as it is.
+func WriteNewPrivate(path string, data []byte) error {
+	_, err := writeReap(path, data, newMine)
+	return err
 }
 
 // looked is the files KeepKeyed found no key in, as they were then.
@@ -89,15 +89,15 @@ type lookedAt struct {
 // magpie's gateway takes: one an older magpie wrote, or that the agent has
 // written again since as anyone's to read.
 func KeepKeyed(path string) {
-	if !modes || path == "" || draftOf(path) != nil {
+	if path == "" || draftOf(path) != nil {
 		return
 	}
 	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() || ownMode(st) == st.Mode().Perm() {
+	if err != nil || !st.Mode().IsRegular() {
 		return
 	}
 	at := lookedAt{st.ModTime(), st.Size()}
-	if was, ok := looked.Load(path); ok && was == at {
+	if was, ok := looked.Load(path); ok && was == at || !othersRead(path, st) {
 		return
 	}
 	b, err := os.ReadFile(path)

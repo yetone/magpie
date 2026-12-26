@@ -214,14 +214,7 @@ func (d *liveAgentDoc) write(path string) error {
 	if err != nil {
 		return err
 	}
-	_, statErr := os.Stat(path)
-	if err := edit.WriteAtomic(path, append(b, '\n')); err != nil {
-		return err
-	}
-	if errors.Is(statErr, fs.ErrNotExist) {
-		return os.Chmod(path, 0o600)
-	}
-	return nil
+	return edit.WriteNewPrivate(path, append(b, '\n'))
 }
 
 // liveAgentEntries is each server of the file by its id, as K-brain reads

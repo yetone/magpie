@@ -228,15 +228,7 @@ func piDesktopPut(dir, name string, o ordered) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	_, statErr := os.Stat(p)
-	if err := edit.WriteAtomic(p, b); err != nil {
-		return err
-	}
-	if errors.Is(statErr, fs.ErrNotExist) {
-		// it holds the server's tokens
-		return os.Chmod(p, 0o600)
-	}
-	return nil
+	return edit.WriteNewPrivate(p, b) // it holds the server's tokens
 }
 
 // piDesktopDel takes out the file that has the server by that id.

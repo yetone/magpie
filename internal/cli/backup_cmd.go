@@ -92,11 +92,10 @@ func backupCmd(args []string) error {
 		mv.Done(false)
 		return err
 	}
-	if err := edit.WriteAtomic(file, data); err != nil {
+	if err := edit.WritePrivate(file, data); err != nil {
 		mv.Done(false)
 		return err
 	}
-	os.Chmod(file, 0o600)
 	moved, err := mv.Done(true)
 	if err != nil {
 		// this computer still has them, so the file mustn't

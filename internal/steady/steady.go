@@ -221,6 +221,17 @@ func Rename(oldpath, newpath string) error {
 // Sync is (*os.File).Sync; a test stands in for it to make a flush fail.
 var Sync = (*os.File).Sync
 
+// createBeside makes the temp file that is renamed over path, its user's
+// alone to open with mine.
+var createBeside = func(path, pattern string, _ bool) (*os.File, error) {
+	return os.CreateTemp(filepath.Dir(path), pattern)
+}
+
+// TempsBy has WriteFile make its temp files with f. On Windows a mode says
+// nothing of who may read a file, and appdir, which knows what does, is
+// built on this package.
+func TempsBy(f func(path, pattern string, mine bool) (*os.File, error)) { createBeside = f }
+
 // WriteFile replaces p with b, mode perm, through a temp file beside it
 // that is flushed to the disk before it is renamed over p. A rename reaches
 // the disk on its own schedule and the data behind it later: a Windows
@@ -230,7 +241,7 @@ var Sync = (*os.File).Sync
 // A write that is served takes the stale temps earlier writes left beside
 // p when they died (RemoveStaleTemps) along with it.
 func WriteFile(p string, b []byte, perm fs.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".*")
+	tmp, err := createBeside(p, "."+filepath.Base(p)+".*", perm&0o077 == 0)
 	if err != nil {
 		return err
 	}

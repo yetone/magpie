@@ -251,11 +251,8 @@ func writeAtomic(path string, data []byte, who privacy) (string, []byte, bool, e
 			return path, data, false, err
 		}
 	}
-	mode, dirMode := fs.FileMode(0o644), fs.FileMode(0o755)
-	if who != asItIs {
-		dirMode = 0o700
-	}
-	if mine || who != asItIs {
+	mode, alone := fs.FileMode(0o644), mine || who != asItIs && statErr != nil
+	if alone {
 		mode = 0o600
 	}
 	if statErr == nil {
@@ -272,10 +269,10 @@ func writeAtomic(path string, data []byte, who privacy) (string, []byte, bool, e
 			return path, data, false, err
 		}
 	}
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if err := makeDir(dir, who != asItIs); err != nil {
 		return path, data, false, err
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	tmp, err := createTemp(path, alone)
 	if err != nil {
 		return path, data, false, err
 	}
@@ -325,6 +322,9 @@ func writeAtomic(path string, data []byte, who privacy) (string, []byte, bool, e
 	return path, data, true, nil
 }
 
+// tempPattern names the temp file made beside path.
+func tempPattern(path string) string { return "." + filepath.Base(path) + ".*.tmp" }
+
 // writeInPlace writes data into f, opened for writing, and closes it: for
 // a file bind mount or a file that has other names too (a hard link, as Orca
 // keeps omp's models.yml in its overlay), where a new file renamed over one name would
@@ -341,7 +341,7 @@ func writeAtomic(path string, data []byte, who privacy) (string, []byte, bool, e
 // its owner and all its names.
 func writeInPlace(f *os.File, data []byte) error {
 	path := f.Name()
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	tmp, err := createTemp(path, holdsKey(data))
 	if err != nil {
 		f.Close()
 		return err

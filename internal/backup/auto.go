@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
@@ -289,7 +290,7 @@ func writeAuto(dir, reason string, b Bundle, si autoSealed, now time.Time) (Auto
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return AutoBackup{}, err
 	}
-	tmp, err := os.CreateTemp(dir, autoTemp)
+	tmp, err := appdir.CreateTemp(dir, autoTemp)
 	if err != nil {
 		return AutoBackup{}, err
 	}

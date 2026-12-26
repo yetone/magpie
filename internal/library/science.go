@@ -317,14 +317,7 @@ func (d *scienceDoc) write(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	_, statErr := os.Stat(path)
-	if err := edit.WriteAtomic(path, append(b, '\n')); err != nil {
-		return err
-	}
-	if errors.Is(statErr, fs.ErrNotExist) {
-		return os.Chmod(path, 0o600)
-	}
-	return nil
+	return edit.WriteNewPrivate(path, append(b, '\n'))
 }
 
 // scienceEntries is each server of the file by its name: the first by a

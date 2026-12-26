@@ -59,6 +59,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/steady"
 )
 
 const dshMark = "# magpie"
@@ -2095,7 +2096,7 @@ func dshKeepImported(dir string) error {
 	if dshOnlyOurRoute(raw) {
 		return nil
 	}
-	return os.WriteFile(kept, raw, 0o600)
+	return steady.WriteFile(kept, raw, 0o600)
 }
 
 // dshOnlyOurRoute says raw, a settings.yaml, holds nothing but magpie's
