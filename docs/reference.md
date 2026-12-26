@@ -6140,10 +6140,14 @@ and models to look after first, by magpie's own ids only:
   (`codex`, `copilot`), a community plugin's (`plugin:kiro`); a provider you
   added yourself is only `custom`, another plugin only `plugin`;
 - the models the connected agents are set to, as the provider's id and the
-  vendor's model id (`deepseek/deepseek-v4`); on a key's provider, a model
-  id that [models.dev](https://models.dev) doesn't list (a local model, a
-  fine-tune) is only `<provider>/other`; one on a provider of your own is
-  only `custom`, a routing group only `group`;
+  vendor's model id (`deepseek/deepseek-v4`). An id goes as it is only when
+  [models.dev](https://models.dev) lists that very id, for a key's provider
+  under that provider, or when a subscription's vendor listed it itself
+  (`vendorLists` and `pluginLists` in
+  [public_model.go](../internal/provider/public_model.go)); any other (a
+  local model, a fine-tune, an id typed by hand or changed) is only
+  `<provider>/other`. One on a provider of your own is only `custom`, a
+  routing group only `group`;
 - how many of each, and how many routing groups you have.
 - for each partner (a sponsor listed first in the add sheet, or in the
   Plugins page's Discover), by its id, how many times a day it was shown,

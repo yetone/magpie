@@ -225,6 +225,16 @@ func LiveByIDs(provider string) map[string][]Model {
 	return f.byID
 }
 
+// LiveBase is the address provider's list was last fetched from, "" with
+// none.
+func LiveBase(provider string) string {
+	f, err := readLive(provider)
+	if err != nil {
+		return ""
+	}
+	return f.Base
+}
+
 // LiveListed is whether Live lists any model, without the list copied.
 func LiveListed(provider string) bool {
 	f, err := readLive(provider)

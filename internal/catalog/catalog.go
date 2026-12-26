@@ -2062,6 +2062,12 @@ func Lists(id string) bool {
 	return load().listed[bareID(id)]
 }
 
+// ListsWhole is Lists by the whole id: a listed name with a path before it
+// isn't listed, for the path can be the user's own.
+func ListsWhole(id string) bool {
+	return !strings.Contains(id, "/") && Lists(id)
+}
+
 // SeesImages reports whether models.dev says a model of this id takes
 // images, as most of the providers it lists serving it do; for a vendor it
 // doesn't list, serving a model it knows from others ("z-ai/glm-5.3" is
