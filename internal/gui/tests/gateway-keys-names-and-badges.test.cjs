@@ -308,6 +308,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await open();
             await item.click();
             assert.equal(await menu(), own, `${where}: ${p.name} in the ⋯ opens another menu than the pill`);
+            // it comes up with its menu, a frame later on a busy machine
+            await page.waitForFunction((e) => getComputedStyle(e).opacity === "1", await pill.elementHandle());
             const now = (await pills(id)).find((o) => o.kind === p.kind), [a, m] = [await pill.boundingBox(), await page.locator(".proto-menu").boundingBox()];
             assert.deepEqual([now.shown, now.whole], [true, true], `${where}: ${p.name} is not whole while its menu is open`);
             const at = (x) => Math.max(8, Math.min(x, width - m.width - 8)); // placeMenu's own clamp
