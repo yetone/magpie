@@ -1750,6 +1750,37 @@ func liftRests(agent, user string, vendorTill bool) {
 		delete(restingUntil.note, k)
 		liftedLocked(k, now)
 	}
+	dropOver(agent, user, now, func(n LimitNotice) bool { return vendorTill == !n.Until.IsZero() })
+}
+
+// windowMoved ends an account's rests out of quota till a time the vendor
+// gave when that time is one of was, the resets of windows a reading has
+// just found started again (provider.OnMoved): the refusal was for a window
+// that has ended, whatever it was last read at. A rest till another time
+// stands, to be asked again once at most (eased).
+func windowMoved(agent, user string, was []time.Time) {
+	named := func(until time.Time) bool {
+		return slices.ContainsFunc(was, func(t time.Time) bool { return provider.SameReset(t, until) })
+	}
+	if agent == "codex" {
+		liftCodexHoldTill(user, named)
+	}
+	defer saveDropped() // after the lock is let go
+	restingUntil.Lock()
+	defer restingUntil.Unlock()
+	now := time.Now()
+	for k, r := range restingUntil.note {
+		if r.agent != agent || !strings.EqualFold(r.user, user) || !(r.Why == failQuota || r.Why == failCredit && agent == "codex") {
+			continue
+		}
+		if !(r.By == "resets" || r.By == "retry-after") || !named(restingUntil.m[k]) {
+			continue
+		}
+		delete(restingUntil.m, k)
+		delete(restingUntil.note, k)
+		liftedLocked(k, now)
+	}
+	dropOver(agent, user, now, func(n LimitNotice) bool { return !n.Until.IsZero() && named(n.Until) })
 }
 
 // askOnRenewalLocked has a rest the vendor gave the time of, out of quota
@@ -1819,6 +1850,7 @@ func init() {
 	provider.OnRenewed(renewed)
 	provider.OnStarted(restarted)
 	provider.OnEased(eased)
+	provider.OnMoved(windowMoved)
 	provider.OnCredits(creditsKnown)
 }
 

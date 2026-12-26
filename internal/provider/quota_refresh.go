@@ -190,6 +190,7 @@ func refreshCards(ctx context.Context, provider, user string) (subs, plans, bala
 	go func() { defer wg.Done(); balances = asked(KeyBalances(ctx)) }()
 	go func() {
 		defer wg.Done()
+		began := allowancesBegan()
 		out := fetchSubscriptionUsage(ctx)
 		now := time.Now()
 		noteDailyCredits(out, now)
@@ -198,6 +199,7 @@ func refreshCards(ctx context.Context, provider, user string) (subs, plans, bala
 		c.Lock()
 		c.data = cacheCards(c.data, out, seq, true)
 		c.Unlock()
+		landCards(out, began)
 		subs = out
 	}()
 	wg.Wait()
@@ -230,7 +232,61 @@ func keepCardRead(q SubscriptionQuota, seq uint64) {
 		c.data = cacheCards(c.data, out, seq, true)
 	}
 	c.Unlock()
+	landCards(out, allowancesBegan())
 	toldUsage()
+}
+
+// landCards gives routing the accounts' allowances the Usage page has just
+// read (began: allowancesBegan before they were). Left to its own next
+// reading, up to a minute on and only once something asks, the Routing page
+// showed an account at the 95% it had before its window was reset while its
+// card said 0%, and requests were weighed on the 95% (a user on Discord).
+// Nothing is asked of the vendor for it. An agent routing hasn't read yet is
+// left to its first reading, which is of all its accounts.
+func landCards(cards []SubscriptionQuota, began uint64) {
+	readings := map[string]map[string]SubscriptionQuota{}
+	states := map[string]map[string]readState{}
+	for _, q := range cards {
+		if q.Kind != "" || q.User == "" || q.Error != "" || len(q.Windows) == 0 {
+			continue
+		}
+		agent := q.Provider
+		if pp, ok := PluginOf(q.Provider); ok {
+			agent = pluginAgent(pp)
+		}
+		user := q.User
+		key := agent + "/" + strings.ToLower(user)
+		usedCache.Lock()
+		reads, known := usedCache.m[agent] != nil, usedCache.read[key]
+		usedCache.Unlock()
+		if !reads {
+			continue
+		}
+		st := readState{at: time.Now(), failed: q.AsOf != nil}
+		if q.AsOf != nil {
+			st.at = *q.AsOf
+		} else if q.ReadAt != nil {
+			st.at = *q.ReadAt
+		}
+		// the account's own entry when it is as new: what its replies told
+		// since the reading is in it (NoteCodexLimits)
+		loginUsageCache.Lock()
+		e, ok := loginUsageCache.m[key]
+		loginUsageCache.Unlock()
+		if ok && e.q.Error == "" && len(e.q.Windows) > 0 && !e.state().at.Before(st.at) {
+			q, st = e.q, e.state()
+		}
+		if st.failed || st.at.Before(known.at) {
+			continue // no newer than what routing goes by
+		}
+		if readings[agent] == nil {
+			readings[agent], states[agent] = map[string]SubscriptionQuota{}, map[string]readState{}
+		}
+		readings[agent][user], states[agent][user] = q, st
+	}
+	for agent, rs := range readings {
+		landAllowances(agent, rs, states[agent], landing{began: began, share: renewalShare(agent), alone: true})
+	}
 }
 
 // cacheCards commits a batch without overwriting cards read by a newer

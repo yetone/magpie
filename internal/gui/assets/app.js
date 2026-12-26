@@ -14131,6 +14131,7 @@ function accountRefresh(agent, p, user) {
   const b = quotaRefresh(twin ? { provider: "codex", user: twin } : { provider: p?.id || agent, user }, async () => {
     if (twin && loginUsage.codex) loginUsage.codex.at = 0;
     await loginUsage[agent]?.loading;
+    await accountRestsRead(p, user);
     if (loginUsage[agent]) loginUsage[agent].at = 0;
     loginUsageOf(agent);
     await loginUsage[agent].loading;

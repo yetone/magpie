@@ -111,6 +111,9 @@ func init() {
 	provider.OnCredits(func(agent, user string) { relayTold("credits", agent, user) })
 	provider.OnPlan(func(agent, user string) { relayTold("plan", agent, user) })
 	provider.OnEased(relayEased)
+	provider.OnMoved(func(agent, user string, was []time.Time) {
+		relayWord(map[string]any{"told": "moved", "agent": agent, "user": user, "was": was})
+	})
 }
 
 // relayEased tells the owner what a reading found room for: room is this
@@ -146,6 +149,12 @@ func relayEased(agent, user string, room func(model string) bool) {
 // relayTold tells the owner a word that needs nothing of this process's
 // reading but who it was of.
 func relayTold(told, agent, user string) {
+	relayWord(map[string]any{"told": told, "agent": agent, "user": user})
+}
+
+// relayWord posts word to the owner, when readings' words go there. A magpie
+// too old to know the word refuses it and goes on as it did.
+func relayWord(word map[string]any) {
 	if !relaying() {
 		return
 	}
@@ -154,7 +163,7 @@ func relayTold(told, agent, user string) {
 		defer toldDone()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		postTold(ctx, map[string]any{"told": told, "agent": agent, "user": user})
+		postTold(ctx, word)
 	}()
 }
 
@@ -255,10 +264,11 @@ func (s *Server) toldAsked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Told  string   `json:"told"`
-		Agent string   `json:"agent"`
-		User  string   `json:"user"`
-		Room  []string `json:"room"`
+		Told  string      `json:"told"`
+		Agent string      `json:"agent"`
+		User  string      `json:"user"`
+		Room  []string    `json:"room"`
+		Was   []time.Time `json:"was"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in) != nil || in.Agent == "" && in.User == "" {
 		writeError(w, provider.Chat, http.StatusBadRequest, "name the word and the account: {\"told\": …, \"agent\": …, \"user\": …}")
@@ -275,8 +285,10 @@ func (s *Server) toldAsked(w http.ResponseWriter, r *http.Request) {
 		creditsKnown(in.Agent, in.User)
 	case "plan":
 		planChanged(in.Agent, in.User)
+	case "moved":
+		windowMoved(in.Agent, in.User, in.Was)
 	default:
-		writeError(w, provider.Chat, http.StatusBadRequest, "told: eased, renewed, started, credits or plan, not "+in.Told)
+		writeError(w, provider.Chat, http.StatusBadRequest, "told: eased, renewed, started, credits, plan or moved, not "+in.Told)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"told": in.Told})

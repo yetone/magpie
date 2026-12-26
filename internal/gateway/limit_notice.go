@@ -24,7 +24,8 @@ import (
 // kept as a notice by the key it rested by: until the time the vendor
 // named passes, or, when it named none, until that key answers a request
 // again (served), or its rest is lifted (liftedLocked: Try now, its
-// windows renewed, a probe answered). Notices are kept in
+// windows renewed, a probe answered), or, its rest over already, the
+// window it was about started again (dropOver). Notices are kept in
 // limit-notices.json beside providers.json, so a restart keeps them too.
 // They change nothing about routing.
 
@@ -38,6 +39,10 @@ type LimitNotice struct {
 	Model  string    `json:"model,omitempty"`
 	At     time.Time `json:"at"`             // when it was refused
 	Until  time.Time `json:"until,omitzero"` // when the vendor said it lifts; zero when it didn't
+	// Agent and User are the account's, as its rest has them; "" for a
+	// key's, and for one an older magpie wrote, which goes as it did
+	Agent string `json:"agent,omitempty"`
+	User  string `json:"user,omitempty"`
 }
 
 // noticeKeep: a notice with no time of its own is let go this long after
@@ -88,7 +93,7 @@ func noteLimit(r Rest, header http.Header, body []byte, now time.Time) {
 	if r.Key == "" || r.Why != failRate && r.Why != failQuota {
 		return
 	}
-	n := LimitNotice{Key: r.Key, Why: r.Why, Status: r.Status, Error: r.Error, Rate: r.Rate, Model: r.Model, At: now, Until: limitEnd(r, header, body, now)}
+	n := LimitNotice{Key: r.Key, Why: r.Why, Status: r.Status, Error: r.Error, Rate: r.Rate, Model: r.Model, At: now, Until: limitEnd(r, header, body, now), Agent: r.agent, User: r.user}
 	limitNotices.Lock()
 	if prev, ok := limitNotices.m[r.Key]; ok && n.Until.IsZero() && prev.Until.After(now) {
 		n.Until = prev.Until
@@ -105,6 +110,22 @@ func dropNotice(key string) bool {
 	_, ok := limitNotices.m[key]
 	delete(limitNotices.m, key)
 	return ok
+}
+
+// dropOver lets go an account's notices out of quota that over picks and
+// that no rest stands for any more: what a reading lifts a rest by ends the
+// notice of one that had ended by itself, or by a restart, too. Called with
+// restingUntil held; saveDropped writes it after.
+func dropOver(agent, user string, now time.Time, over func(LimitNotice) bool) {
+	limitNotices.Lock()
+	defer limitNotices.Unlock()
+	for k, n := range limitNotices.m {
+		if n.Agent == "" || n.Agent != agent || !strings.EqualFold(n.User, user) || n.Why != failQuota || restingUntil.m[k].After(now) || !over(n) {
+			continue
+		}
+		delete(limitNotices.m, k)
+		noticesDropped.Store(true)
+	}
 }
 
 // noticesDropped: a notice was let go under restingUntil's lock

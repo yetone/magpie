@@ -573,6 +573,7 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 		}
 		readCtx, seq := quotaReading(bg)
 		asked := claudeAskGeneration.Load()
+		began := allowancesBegan()
 		goRead(func() {
 			var at time.Time // when the accounts in use were in
 			noted := false   // those noted already
@@ -610,6 +611,7 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 				}
 			}
 			c.Unlock()
+			landCards(out, began)
 			// told before done is closed, so whoever waits for the refresh
 			// has it finished, hook and all
 			toldUsage()

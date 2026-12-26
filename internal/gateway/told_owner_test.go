@@ -148,6 +148,7 @@ func TestReadingsWordsReachTheServingMagpie(t *testing.T) {
 		{"renewed", "window"},
 		{"started", "resets"},
 		{"credits", "resets"},
+		{"moved", "resets"},
 	} {
 		t.Run(tc.told, func(t *testing.T) {
 			agent := fmt.Sprintf("plugin:told-%s-%d", tc.told, easedRuns.Add(1))
@@ -161,7 +162,11 @@ func TestReadingsWordsReachTheServingMagpie(t *testing.T) {
 			}
 			restingUntil.Unlock()
 			t.Cleanup(func() { clearRest(id) })
-			relayTold(tc.told, agent, user)
+			if tc.told == "moved" {
+				relayWord(map[string]any{"told": tc.told, "agent": agent, "user": user, "was": []time.Time{far}})
+			} else {
+				relayTold(tc.told, agent, user)
+			}
 			if !ToldOwner(10 * time.Second) {
 				t.Fatal("never told in 10s")
 			}

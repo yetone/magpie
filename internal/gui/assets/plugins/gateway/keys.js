@@ -2386,6 +2386,14 @@ const accountRestLines = (p, user) => {
   return rs.filter(restShown).map((r) => restLineOf(r, r.model, r.model ? t("Until then {model} goes to another account; its other models are used as before", { model: r.model }) : t("The gateway passes this account over until then, and tries the next one"), r.model ? r.model + " · " + shownText(p, user) : shownText(p, user), () => p.accountRests[u] = rs.filter((x) => x !== r)));
 };
 
+// accountRestsRead: p's rests again, once user's usage has been read and
+// the row says one: a 429 that reading ended goes from the row with it
+const accountRestsRead = async (p, user) => {
+  if (!p?.accountRests?.[String(user).toLowerCase()]) return;
+  const next = (await api("providers").catch(() => null))?.providers?.find((x) => x.id === p.id), shown = next && provById(p.id);
+  if (shown) shown.accountRests = next.accountRests;
+};
+
 // a key's rest, worded as the Routing page words a failure
 const KEY_FAIL = { rate: "rate limited", credit: "out of credit", quota: "quota used up", other: "failed", auth: "sign-in required", verify: "needs verification", refused: "refused (safety filter)", proxy: "proxy not reachable", slow: "slow to start", suspended: "suspended by the vendor", restricted: "restricted by the vendor", overloaded: "servers overloaded" };
 // Rest.Rate: the vendor called it a rate limit; Rest.By "overloaded":

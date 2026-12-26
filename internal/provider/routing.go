@@ -1413,6 +1413,14 @@ type landing struct {
 	alone bool
 }
 
+// allowancesBegan is the generation allowances asked for now are of, for
+// landing.began: a reading made by name since stands over them.
+func allowancesBegan() uint64 {
+	usedCache.Lock()
+	defer usedCache.Unlock()
+	return usedCache.generation
+}
+
 // landAllowances takes readings of agent's accounts into the allowances
 // known, and tells the hooks what they found.
 func landAllowances(agent string, readings map[string]SubscriptionQuota, states map[string]readState, l landing) {
@@ -1465,6 +1473,7 @@ func landAllowances(agent string, readings map[string]SubscriptionQuota, states 
 		c.read[key] = st
 	}
 	var renewed, restarts, credits []string
+	moved := map[string][]time.Time{}
 	eased := map[string]func(string) bool{}
 	for user, a := range all {
 		key := agent + "/" + strings.ToLower(user)
@@ -1505,6 +1514,8 @@ func landAllowances(agent string, readings map[string]SubscriptionQuota, states 
 			}
 			if a.startedAgain(was.a, was.at, l.share, now) {
 				restarts = append(restarts, user)
+			} else if gone := a.movedFrom(was.a, l.share, now); len(gone) > 0 {
+				moved[user] = gone
 			}
 			if a.OnCredits() && !was.a.OnCredits() {
 				// credits it was not read to hold: bought once
@@ -1573,6 +1584,9 @@ func landAllowances(agent string, readings map[string]SubscriptionQuota, states 
 	}
 	for _, user := range restarts {
 		tellStarted(agent, user)
+	}
+	for user, was := range moved {
+		tellMoved(agent, user, was)
 	}
 	for user, room := range eased {
 		tellEased(agent, user, room)
@@ -1741,6 +1755,32 @@ func OnStarted(f func(agent, user string)) {
 var startedHooks struct {
 	sync.Mutex
 	fs []func(agent, user string)
+}
+
+// OnMoved has f told when a reading finds a window started again before
+// the reset it last had, though it wasn't read full then
+// (Allowance.movedFrom): was are the resets those windows had. A refusal
+// that named one of them was for a window that has ended; any other
+// refusal's word stands. agent and user are OnRenewed's.
+func OnMoved(f func(agent, user string, was []time.Time)) {
+	movedHooks.Lock()
+	movedHooks.fs = append(movedHooks.fs, f)
+	movedHooks.Unlock()
+}
+
+var movedHooks struct {
+	sync.Mutex
+	fs []func(agent, user string, was []time.Time)
+}
+
+// tellMoved tells those OnMoved asked.
+func tellMoved(agent, user string, was []time.Time) {
+	movedHooks.Lock()
+	fs := movedHooks.fs
+	movedHooks.Unlock()
+	for _, f := range fs {
+		f(agent, user, was)
+	}
 }
 
 // OnEased has f told when a reading finds an account's window clearly

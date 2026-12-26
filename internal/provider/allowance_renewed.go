@@ -89,6 +89,35 @@ func (a Allowance) startedAgain(was Allowance, wasAt time.Time, share float64, n
 	return false
 }
 
+// movedFrom is the resets, still ahead, of the windows was had that a, read
+// at now, finds started again: used less, not full, with a reset later than
+// the old by more than resetDrift. Unlike startedAgain it asks nothing of
+// how full the window was read: an account read at 95% was refused at 100%
+// between two readings, its week was then reset early by the vendor, and
+// its rest till the old reset stood for days beside a card at 0% (a user on
+// Discord). Told of the old resets, the gateway ends only a rest that named
+// one of them. A window nothing is used of, its reset moving on with the
+// clock, isn't one started again.
+func (a Allowance) movedFrom(was Allowance, share float64, now time.Time) []time.Time {
+	type key struct{ name, model string }
+	read := map[key]Limit{}
+	for _, l := range a {
+		read[key{l.Name, l.Model}] = l
+	}
+	var gone []time.Time
+	for _, w := range was {
+		l, ok := read[key{w.Name, w.Model}]
+		if ok && w.Resets.After(now) && l.Used < w.Used && l.Used < share && l.Resets.Sub(w.Resets) > resetDrift {
+			gone = append(gone, w.Resets)
+		}
+	}
+	return gone
+}
+
+// SameReset says a and b are one reset, read a little off from one another
+// (resetDrift).
+func SameReset(a, b time.Time) bool { return a.Sub(b).Abs() <= resetDrift }
+
 // eased says whether a, read at now, finds a window was, read before it,
 // also had clearly roomier: used at least easedBy points less, or its
 // reset at least easedSooner sooner than it stood. A plan raised, a reset bought
