@@ -194,7 +194,8 @@ func videoPath(path string) (string, error) {
 // through a tunnel, has files of its own.
 func foreignPath(goos, path string) bool {
 	if goos == "windows" {
-		return strings.HasPrefix(path, "/")
+		// //server/share is Windows' own: a share's, or WSL's
+		return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//")
 	}
 	drive := len(path) > 2 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
 	return drive || strings.HasPrefix(path, `\\`)

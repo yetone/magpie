@@ -236,6 +236,7 @@ func TestForeignPath(t *testing.T) {
 	for path, want := range map[string][2]bool{ // on Windows, elsewhere
 		`C:\a.mp4`: {false, true}, "d:/a.mp4": {false, true}, `\\nas\v\a.mp4`: {false, true},
 		"/home/me/a.mp4": {true, false}, "/c/Users/me/a.mp4": {true, false},
+		"//wsl.localhost/Ubuntu/home/me/a.mp4": {}, "//nas/v/a.mp4": {},
 		"a.mp4": {}, "./a.mp4": {}, "a:b.mp4": {}, "C:": {}, "~other/a.mp4": {},
 	} {
 		if got := [2]bool{foreignPath("windows", path), foreignPath("darwin", path)}; got != want || foreignPath("linux", path) != want[1] {
