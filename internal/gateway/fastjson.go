@@ -1754,29 +1754,7 @@ func withoutTopMember(body []byte, key string) []byte {
 			return true
 		})
 	}
-	// each run of members named key is cut from its first key to the next
-	// member's key, or, when it ends the object, from the end of the member
-	// before it (its comma with it) to the end of its last value
-	var cuts [][2]int
-	for i := 0; i < len(members); {
-		if !keyIs(raw[members[i].k0:members[i].k1], key) {
-			i++
-			continue
-		}
-		j := i + 1
-		for j < len(members) && keyIs(raw[members[j].k0:members[j].k1], key) {
-			j++
-		}
-		switch {
-		case j < len(members):
-			cuts = append(cuts, [2]int{members[i].k0, members[j].k0})
-		case i > 0:
-			cuts = append(cuts, [2]int{members[i-1].v1, members[j-1].v1})
-		default:
-			cuts = append(cuts, [2]int{1, len(raw) - 1})
-		}
-		i = j
-	}
+	cuts := memberCuts(raw, members, func(k, _ []byte) bool { return keyIs(k, key) })
 	if len(cuts) == 0 {
 		return body
 	}
@@ -1789,6 +1767,106 @@ func withoutTopMember(body []byte, key string) []byte {
 	}
 	out = append(out, raw[last:]...)
 	return append(out, body[start+len(raw):]...)
+}
+
+// memberCuts are the stretches of raw, a valid JSON object of members, to
+// leave out for the members drop picks to be gone, the comma and spaces of
+// each with it: a run of them is cut from its first key to the next
+// member's key, or, when it ends the object, from the end of the member
+// before it (its comma with it) to the end of its last value.
+func memberCuts(raw []byte, members []memberSpan, drop func(key, val []byte) bool) [][2]int {
+	picked := func(m memberSpan) bool { return drop(raw[m.k0:m.k1], raw[m.v0:m.v1:m.v1]) }
+	var cuts [][2]int
+	for i := 0; i < len(members); {
+		if !picked(members[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(members) && picked(members[j]) {
+			j++
+		}
+		switch {
+		case j < len(members):
+			cuts = append(cuts, [2]int{members[i].k0, members[j].k0})
+		case i > 0:
+			cuts = append(cuts, [2]int{members[i-1].v1, members[j-1].v1})
+		default:
+			cuts = append(cuts, [2]int{1, len(raw) - 1})
+		}
+		i = j
+	}
+	return cuts
+}
+
+// withoutMembers is obj, a valid JSON object, without the members drop
+// picks, every other byte as it came; obj itself, and false, when it picks
+// none.
+func withoutMembers(obj []byte, drop func(key, val []byte) bool) ([]byte, bool) {
+	var room [8]memberSpan
+	members := room[:0]
+	eachMemberAt(obj, func(k0, k1, v0, v1 int) bool {
+		members = append(members, memberSpan{k0, k1, v0, v1})
+		return true
+	})
+	cuts := memberCuts(obj, members, drop)
+	if len(cuts) == 0 {
+		return obj, false
+	}
+	out := make([]byte, 0, len(obj))
+	at := 0
+	for _, c := range cuts {
+		out = append(out, obj[at:c[0]]...)
+		at = c[1]
+	}
+	return append(out, obj[at:]...), true
+}
+
+// rewriteMember is obj, a valid JSON object, with the value of its member
+// key given by f, every other byte as it came; obj itself, and false, when
+// it has no such member or f leaves it as it is.
+func rewriteMember(obj []byte, key string, f func(old []byte) ([]byte, bool)) ([]byte, bool) {
+	old, ok := memberOf(obj, key)
+	if !ok {
+		return obj, false
+	}
+	at, ok := offsetIn(obj, old)
+	if !ok {
+		return obj, false
+	}
+	val, ok := f(old)
+	if !ok {
+		return obj, false
+	}
+	return slices.Concat(obj[:at], val, obj[at+len(old):]), true
+}
+
+// rewriteElements is arr, valid JSON, with each element as f gives it,
+// every byte between them as it came; arr itself, and false, when f leaves
+// them all as they are or arr isn't an array.
+func rewriteElements(arr []byte, f func(el []byte) ([]byte, bool)) ([]byte, bool) {
+	var out []byte
+	last := 0
+	eachElement(arr, func(el []byte) bool {
+		at, ok := offsetIn(arr, el)
+		if !ok {
+			return true
+		}
+		val, ok := f(el)
+		if !ok {
+			return true
+		}
+		if out == nil {
+			out = make([]byte, 0, len(arr))
+		}
+		out = append(append(out, arr[last:at]...), val...)
+		last = at + len(el)
+		return true
+	})
+	if out == nil {
+		return arr, false
+	}
+	return append(out, arr[last:]...), true
 }
 
 // rewriteTopMember is body with the value of its top-level member key
