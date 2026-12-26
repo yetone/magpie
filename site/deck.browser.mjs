@@ -343,6 +343,8 @@ for (const [ename, engine] of engines) {
           if (width === 1280 && lang === "zh" && motion === "no-preference") {
             assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "false");
             assert.equal(await page.evaluate(() => window.__deck.sound.events.length), 0);
+            const look = () => page.locator(".dk-sound").evaluate((b) => { const s = getComputedStyle(b); return { bg: s.backgroundColor, ring: s.boxShadow, ink: s.color }; });
+            const wasOff = await look();
             await page.click(".dk-sound");
             assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "true");
             assert.equal(await page.evaluate(() => localStorage.getItem("magpie.deck.sound")), "1");
@@ -352,6 +354,11 @@ for (const [ename, engine] of engines) {
             const track = async (at) => { const b = await page.locator(".dk-vol input").boundingBox(); return [b.x + 19 + (b.width - 38) * at, b.y + b.height / 2]; };
             const away = async () => { await page.mouse.move(640, 500); await shut(true); };
             await away();
+            // on, it is as dark as off and only its icon is brighter (chen, #general)
+            await page.waitForFunction((was) => getComputedStyle(document.querySelector(".dk-sound")).boxShadow === was, wasOff.ring, { timeout: 3000 });
+            const nowOn = await look();
+            assert.equal(nowOn.bg, wasOff.bg, `${name}: the sound button's background, on`);
+            assert.notEqual(nowOn.ink, wasOff.ink, `${name}: the sound button's icon, on`);
             assert.deepEqual(await level(), [50, 50, true], `${name}: a new visitor's volume`);
             await page.locator(".dk-sound").hover();
             await shut(false);

@@ -40,7 +40,7 @@ body { color: var(--ink); font-family: var(--sans); background: radial-gradient(
 .dk-sound:focus-visible { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
 .dk-sound svg { width: 16px; height: 16px; }
 .dk-sound .i-on, .dk-sound.on .i-off { display: none; }
-.dk-sound.on { color: var(--ink); background: rgba(255, 255, 255, .11); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .24); }
+.dk-sound.on { color: var(--ink); }
 .dk-sound.on .i-on { display: block; }
 /* how loud, under the sound's button while the pointer is on either: the gap between them is the slider's own padding, so crossing it doesn't close it */
 .dk-snd { position: relative; display: inline-grid; }
