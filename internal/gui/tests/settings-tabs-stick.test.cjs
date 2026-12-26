@@ -123,7 +123,9 @@ async function tabOut(page, v, head, where) {
     window.tabTo = all[i];
     all[i - 1].focus({ preventScroll: true });
   }, [v, head, focusables.toString(), i]);
-  await page.keyboard.press("Tab");
+  // WebKit steps over links and buttons on a plain Tab unless the Mac's
+  // keyboard navigation is on; Option-Tab reaches them either way (#8778)
+  await page.keyboard.press(page.context().browser().browserType().name() === "webkit" ? "Alt+Tab" : "Tab");
   await page.waitForFunction(() => document.activeElement === window.tabTo);
   await page.waitForTimeout(300);
   const got = await page.evaluate(([v, head]) => {
