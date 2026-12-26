@@ -86,6 +86,7 @@ func TestSpoolKeepsAsWrittenThrough(t *testing.T) {
 func TestSpoolWritesABufferAtATime(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir) // Windows
 	files := func() int {
 		m, _ := filepath.Glob(filepath.Join(dir, "magpie-spooltest-*"))
 		return len(m)
@@ -127,7 +128,9 @@ func TestSpoolWritesABufferAtATime(t *testing.T) {
 // TestSpoolKeepsWhatCameBeforeAFailure: a spool whose file can't be made
 // keeps what it held before, cut, and takes nothing more.
 func TestSpoolKeepsWhatCameBeforeAFailure(t *testing.T) {
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+	gone := filepath.Join(t.TempDir(), "gone")
+	t.Setenv("TMPDIR", gone)
+	t.Setenv("TMP", gone) // Windows
 	s := &spool{limit: -1, pattern: "magpie-spooltest-*"}
 	var all []byte
 	for i := range 40 {
