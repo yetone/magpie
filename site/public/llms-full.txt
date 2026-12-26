@@ -12629,7 +12629,7 @@ Your prompts, replies, keys and accounts go only to the providers you use; magpi
 | Model catalog and exchange rate | `models.dev`, `open.er-api.com` | On | Not switchable; nothing of yours is sent |
 | Descriptions to translate | The provider of a model of yours | Off until you say yes | Settings → Models → Advanced → Translation |
 | OTLP export | A collector you name | Off | Leave it off |
-| Alerts to your phone and chats | Bark, Telegram, Discord, Pushover, DingTalk or ServerChan, those you set | Off | Remove the service in Settings → Usage |
+| Alerts to your phone and chats | Bark, Telegram, Discord, Pushover, DingTalk or ServerChan, those you set | Off | Remove the service in Settings → Allowances |
 | Sync | A WebDAV, S3, Azure Blob or GitHub storage of yours | Off | Settings → Sync and backup |
 
 ## The daily count
@@ -12745,7 +12745,7 @@ The site’s own pages (these docs, the home page) carry Cloudflare Web Analytic
 
 ## Public lists magpie fetches
 
-To price and name models magpie fetches the [models.dev](https://models.dev) catalog (`models.dev/api.json`), and for prices in your currency the USD exchange rate from `open.er-api.com` (kept 12 hours). Plugins and their updates come from the npm registry, and the library’s items from GitHub. These are plain downloads of public data: nothing about you, your providers or your usage is sent, though, as with any request, those hosts see your IP address (or your proxy’s). magpie also asks each of your providers for your allowance and model list, with your own key or sign-in; Settings → Allowances → Allowance reads → When I ask limits those to when you ask.
+To price and name models magpie fetches the [models.dev](https://models.dev) catalog (`models.dev/api.json`), and for prices in your currency the USD exchange rate from `open.er-api.com` (kept 12 hours). Plugins and their updates come from the npm registry, and the library’s items from GitHub. The lists of plugins, skills and MCP servers also read npm’s download counts, [skills.sh](https://www.skills.sh) and the MCP Registry (`registry.modelcontextprotocol.io`), and a logo can come from its project’s own site. With a [mirror](https://usemagpie.ai/docs/mirrors), the files come from there instead. These are plain downloads of public data: nothing about you, your providers or your usage is sent. What you type into a search of those lists goes to the site that is searched, and, as with any request, those hosts see your IP address (or your proxy’s). magpie also asks each of your providers for your allowance and model list, with your own key or sign-in; Settings → Allowances → Allowance reads → When I ask limits those to when you ask.
 
 ## Translated descriptions
 
@@ -12757,7 +12757,7 @@ magpie can export each gateway request to an OpenTelemetry collector of yours (L
 
 ## Alerts to your phone and chats
 
-magpie’s notifications stay on this computer. If you set up Bark, Telegram, Discord, Pushover, DingTalk or ServerChan in Settings → Usage, each notification goes to that service too, as you read it: the title and the text. Depending on the alert, that is a provider and how much of its allowance or balance is left or when it resets or expires, that a sign-in ends or a daily check-in failed and the vendor’s reason, how many values of each kind privacy masking masked and in which agents’ requests (never the values), or which agent is done, how long it took and the name of its folder. The daily summary, if you turn it on, has the day’s cost and number of requests. Where a provider has several accounts, the alert says which: by the name you gave the account, else as its card names it, which can be its email address. Phone numbers are shortened. No prompt, reply or key is in one. Give an account a name of your own if its email shouldn’t go out. They are off until you set one, and go straight to the service, not through us (Bark’s own server, `api.day.app`, unless you name another). The code is [internal/gui/bark_daily.go](https://github.com/yetone/magpie/blob/main/internal/gui/bark_daily.go).
+magpie’s notifications stay on this computer. If you set up Bark, Telegram, Discord, Pushover, DingTalk or ServerChan in Settings → Allowances, each notification goes to that service too, as you read it: the title and the text. Depending on the alert, that is a provider and how much of its allowance or balance is left or when it resets or expires, that a sign-in ends or a daily check-in failed and the vendor’s reason, how many values of each kind privacy masking masked and in which agents’ requests (never the values), or which agent is done, how long it took and the name of its folder. The daily summary, if you turn it on, has the day’s cost and number of requests. Where a provider has several accounts, the alert says which: by the name you gave the account, else as its card names it, which can be its email address. Phone numbers are shortened. No prompt, reply or key is in one. Give an account a name of your own if its email shouldn’t go out. They are off until you set one, and go straight to the service, not through us (Bark’s own server, `api.day.app`, unless you name another). The code is [internal/gui/bark_daily.go](https://github.com/yetone/magpie/blob/main/internal/gui/bark_daily.go).
 
 ## Sync
 
