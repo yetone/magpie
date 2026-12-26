@@ -53,8 +53,10 @@ func runAppKitSDK(t *testing.T, sdk uint32, timeout time.Duration, env []string,
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(append(os.Environ(), env...), "XDG_CONFIG_HOME="+t.TempDir(), "CFFIXED_USER_HOME="+t.TempDir())
+	home := t.TempDir()
+	cmd.Env = append(append(os.Environ(), env...), "XDG_CONFIG_HOME="+t.TempDir(), "CFFIXED_USER_HOME="+home)
 	out, err := cmd.CombinedOutput()
+	removeWebKitHome(t, home)
 	// WebKit also makes empty folders under the name in the account's
 	// temporary folder, which TMPDIR doesn't move; the name is this run's.
 	if rerr := os.RemoveAll(filepath.Join(os.TempDir(), name)); rerr != nil {
@@ -75,6 +77,25 @@ func runAppKitSDK(t *testing.T, sdk uint32, timeout time.Duration, env []string,
 		}
 	}
 	return out, err
+}
+
+// removeWebKitHome removes the home a windows' process had. WebKit's
+// networking process is launchd's, not that process's child, and goes on a
+// moment after it: a file it writes while the folder is being removed fails
+// the removal ("WebsiteData: directory not empty", 2 of 200 runs), which
+// t.TempDir tries once.
+func removeWebKitHome(t *testing.T, home string) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		err := os.RemoveAll(home)
+		if err == nil {
+			return
+		}
+		if time.Now().After(end) {
+			t.Errorf("the windows' home can't be removed: %v", err)
+			return
+		}
+	}
 }
 
 // stampSDK writes to dst a copy of the program src that names sdk as the
