@@ -63,9 +63,16 @@ type serveFollow struct {
 	stopped bool
 }
 
-// newServeFollow follows the program this process runs, for s; nil when
-// it can't be told (no path, or no file there).
-func newServeFollow(s *gateway.Server, stop func()) *serveFollow {
+// program is the program this process runs, as it was on disk when looked
+// at.
+type program struct {
+	exe  string
+	then os.FileInfo
+}
+
+// serveProgram is this process's program now; nil when it can't be told
+// (no path, or no file there). A var for the tests.
+var serveProgram = func() *program {
 	exe, err := update.Executable()
 	if err != nil {
 		return nil
@@ -74,7 +81,36 @@ func newServeFollow(s *gateway.Server, stop func()) *serveFollow {
 	if err != nil {
 		return nil
 	}
-	return &serveFollow{exe: exe, started: st, busy: s.Busy, released: update.Released(version), stop: stop}
+	return &program{exe, st}
+}
+
+// updatedWaiting is asked once a serve that waited for the gateway's port
+// (awaitGatewayFree) may have it, with p looked at before the wait: an
+// update put in during it, days as a rule beside the app, is run in this
+// one's place now, before anything is served. serveFollow looks at the
+// program only as it starts to serve and took the new one for its own: the
+// old version served on. True when the new version was started beside this
+// one, which then ends (Windows); when it can't be run, this one serves.
+func (p *program) updatedWaiting() bool {
+	if p == nil || !update.Released(version) || !update.Replaced(p.exe, p.then) {
+		return false
+	}
+	log.Printf("magpie serve: %s was updated while this one waited; restarting into it", p.exe)
+	if err := serveRestart(p.exe, os.Args[1:], os.Environ(), func() {}); err != nil {
+		log.Printf("magpie serve: %v; %s serves", err, version)
+		return false
+	}
+	return true
+}
+
+// newServeFollow follows the program this process runs, for s; nil when
+// it can't be told.
+func newServeFollow(s *gateway.Server, stop func()) *serveFollow {
+	p := serveProgram()
+	if p == nil {
+		return nil
+	}
+	return &serveFollow{exe: p.exe, started: p.then, busy: s.Busy, released: update.Released(version), stop: stop}
 }
 
 // run looks every serveFollowTick until ctx ends or serve is stopped.

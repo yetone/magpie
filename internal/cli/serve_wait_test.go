@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -77,6 +81,103 @@ func TestServeWaitsForTheGatewayBeforeStartingUp(t *testing.T) {
 	case <-started:
 	case <-time.After(runHung):
 		t.Fatal("magpie serve didn't start up once the port was free")
+	}
+}
+
+// An update put in while magpie serve waited for the port (the app updating
+// itself, day after day) is what serves once the port is free: serve looked
+// at its program only as it began to serve, took the new one for the one it
+// ran, and served on as the old version. One that can't be run leaves this
+// one serving.
+func TestServeUpdatedWhileItWaited(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		fails   error
+		updated bool
+	}{
+		{"updated", nil, true},
+		{"can't be run", errors.New("exec format error"), true},
+		{"not updated", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var asked atomic.Int32
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/" {
+					asked.Add(1)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"name":"magpie","version":"0.1.2770","pid":4242,"serves":"app","window":true}`))
+			}))
+			defer app.Close()
+			t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(app.URL, "http://"))
+			exe := filepath.Join(t.TempDir(), "magpie")
+			if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			wasVersion, wasEvery, wasStartUp := version, gatewayFreeEvery, startUp
+			wasProgram, wasRestart := serveProgram, serveRestart
+			t.Cleanup(func() {
+				version, gatewayFreeEvery, startUp = wasVersion, wasEvery, wasStartUp
+				serveProgram, serveRestart = wasProgram, wasRestart
+			})
+			version, gatewayFreeEvery = "0.1.2769", 20*time.Millisecond
+			serveProgram = func() *program {
+				st, err := os.Stat(exe)
+				if err != nil {
+					t.Error(err)
+				}
+				return &program{exe, st}
+			}
+			var did []string // read once the run has ended
+			serveRestart = func(into string, _, _ []string, _ func()) error {
+				did = append(did, "restarted into "+into)
+				return c.fails
+			}
+			startUp = func() {
+				did = append(did, "served")
+				runtime.Goexit()
+			}
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				_ = run([]string{"serve"})
+			}()
+			defer func() {
+				app.Close()
+				select {
+				case <-ended:
+				case <-time.After(runHung):
+					endHung("magpie serve")
+				}
+			}()
+			for deadline := time.Now().Add(runHung); asked.Load() < 2; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the magpie serving was asked %d times in %s", asked.Load(), runHung)
+				}
+			}
+			if c.updated {
+				if err := os.WriteFile(exe, []byte("the new version"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app.Close()
+			select {
+			case <-ended:
+			case <-time.After(runHung):
+				t.Fatal("magpie serve waited on with the port free")
+			}
+			var want []string
+			if c.updated {
+				want = append(want, "restarted into "+exe)
+			}
+			if !c.updated || c.fails != nil {
+				want = append(want, "served")
+			}
+			if !slices.Equal(did, want) {
+				t.Fatalf("it %q, want %q", did, want)
+			}
+		})
 	}
 }
 

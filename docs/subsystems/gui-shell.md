@@ -3155,6 +3155,12 @@ and SIGTERM ignored (#6244). `TestNoExecBypassesExec` keeps `syscall.Exec`
 out of the rest of magpie; `TestExecAfterALostSignal` loses such a signal
 (`internal/testenv/deafthread`) and restarts.
 
+A plain `magpie serve` that waits for the gateway's port looks at its
+program before the wait, and again once the port is free: an update put in
+meanwhile is run then, before anything is served (`updatedWaiting` in
+[`serve_follow.go`](../../internal/cli/serve_follow.go),
+`TestServeUpdatedWhileItWaited`).
+
 The same drain runs on desktop `OnShutdown`, before update installation,
 including normal Quit, Windows restart and a failed Unix handover. Web and
 `serve` commands register their gateway with the CLI signal handler
