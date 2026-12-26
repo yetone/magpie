@@ -120,22 +120,25 @@
     if (lists.length && es.some((e) => Math.abs(e.contentRect.width - (e.target.usW || 0)) > 0.5)) lineUpBars([[...lists[0].parentElement.querySelectorAll(":scope > .list")]]);
   });
 
+  // the read that is out, and the dialog that was up when it was asked for
   let asking = null;
   // first: opened from the Overview, not a year picked in the sheet
   async function open(year, from, first) {
-    if (asking) return;
-    asking = from || null;
+    if (asking && asking.on === confirmAsk) return;
+    const mine = asking = { on: confirmAsk };
+    // the sheet it was picked in has been closed: it doesn't come back
+    const gone = () => asking !== mine || confirmAsk !== mine.on;
     from?.classList.add("busy");
     try {
       let rc = await read(year);
       // January's look back at a year with no call is this year's
       if (first && !rc.calls && rc.years?.[0] > rc.year) rc = await read(rc.years[0]);
-      sheet(rc);
+      if (!gone()) sheet(rc);
     } catch (e) {
-      status(e.message, "err");
+      if (!gone()) status(e.message, "err");
     } finally {
       from?.classList.remove("busy");
-      asking = null;
+      if (asking === mine) asking = null;
     }
   }
 

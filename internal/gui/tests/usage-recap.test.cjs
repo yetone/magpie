@@ -213,6 +213,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
 
+    await t.test("a sheet closed while a year is read stays closed", async () => {
+      const { p, errors } = await open("en", 1180);
+      await p.locator("#usageRecap").click();
+      await sheet(p).waitFor();
+      await settled(p);
+      // the year before, picked and held until free() is called
+      const pickHeld = async () => {
+        let free;
+        const held = new Promise((done) => { free = done; });
+        await p.route("**/api/usage/recap?year=" + (Y - 1) + "*", async (route) => { await held; await route.fallback(); }, { times: 1 });
+        const read = p.waitForResponse((r) => r.url().includes("recap?year=" + (Y - 1)));
+        await sheet(p).locator(".segs .opt", { hasText: String(Y - 1) }).click();
+        await p.keyboard.press("Escape");
+        await p.waitForFunction(() => document.querySelector("#modal").hidden);
+        // the answer read, and time for a sheet to be drawn of it
+        return async () => { free(); await (await read).finished(); await p.waitForTimeout(200); };
+      };
+      let answer = await pickHeld();
+      await answer();
+      assert(await p.locator("#modal").evaluate((m) => m.hidden), "the closed sheet stays closed");
+      // opened again while that read is out, it keeps the year it opens on
+      await p.locator("#usageRecap").click();
+      await sheet(p).waitFor();
+      await settled(p);
+      answer = await pickHeld();
+      await p.locator("#usageRecap").click();
+      await sheet(p).waitFor();
+      await answer();
+      assert.equal(await text(sheet(p).locator(".segs .opt.on")), String(Y), "the year picked in the closed sheet doesn't replace this one");
+      assert.deepEqual(errors, []);
+    });
+
     await t.test("a year with no call says so", async () => {
       for (const lang of LANGS) {
         const { p, errors } = await open(lang, 420, { empty: true });
