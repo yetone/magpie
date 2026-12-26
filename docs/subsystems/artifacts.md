@@ -2141,7 +2141,9 @@ so in one line, there only.
   `internal/gui/artifact_desktop*.go`)**:
   - Real Unix PTY allocation (`/dev/ptmx` via `golang.org/x/sys/unix` with
     `TIOCSWINSZ` resize) and native Windows ConPTY (`CreatePseudoConsole` +
-    `ResizePseudoConsole` + kill-on-close Job Object via `golang.org/x/sys/windows`),
+    `ResizePseudoConsole` + kill-on-close Job Object via `golang.org/x/sys/windows`;
+    the program is found and its arguments quoted by `proc`, so one put beside
+    magpie.exe or in its current folder isn't run),
     argv/env-only native OS notifications, native file dialogs (`desktop.dialog`:
     `showOpenDialog`/`showSaveDialog`, App tier) and clipboard (`desktop.clipboard`:
     `writeText` Default tier, `readText`/`clear`/`readImage` App tier; below

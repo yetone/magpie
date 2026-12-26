@@ -32,6 +32,17 @@ func batch(cmd *exec.Cmd) string {
 	if strings.EqualFold(filepath.Ext(cmd.Path), ".ps1") {
 		powerShellScript(cmd)
 	}
+	switch strings.ToLower(filepath.Ext(cmd.Path)) {
+	case ".exe", ".com", ".cmd", ".bat", ".ps1":
+	default:
+		// C:\nodejs\npx is npx.cmd there: os/exec finds that only as it
+		// starts it, with the arguments unquoted for cmd.exe
+		if filepath.IsAbs(cmd.Path) {
+			if p, err := exec.LookPath(cmd.Path); err == nil {
+				cmd.Path = p
+			}
+		}
+	}
 	target := cmd.Path
 	switch strings.ToLower(filepath.Ext(cmd.Path)) {
 	case ".cmd", ".bat":
@@ -55,7 +66,7 @@ func batch(cmd *exec.Cmd) string {
 		quoteBatchArg(&b, a)
 	}
 	b.WriteByte('"')
-	shell := comSpec()
+	shell := ComSpec()
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -105,9 +116,9 @@ func quoteBatchArg(b *strings.Builder, a string) {
 	}
 }
 
-// comSpec is cmd.exe: %ComSpec% when it names one, else the one in
+// ComSpec is cmd.exe: %ComSpec% when it names one, else the one in
 // System32.
-func comSpec() string {
+func ComSpec() string {
 	if c := os.Getenv("ComSpec"); filepath.IsAbs(c) && strings.EqualFold(filepath.Base(c), "cmd.exe") {
 		return c
 	}

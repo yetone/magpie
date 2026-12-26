@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -258,10 +257,7 @@ func desktopProcEnv(opts map[string]any, pty bool, cols, rows int) []string {
 func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 	id, bin := argStr(args, 0), argStr(args, 1)
 	if bin == "" && pty {
-		bin = "/bin/sh"
-		if runtime.GOOS == "windows" {
-			bin = "cmd.exe"
-		}
+		bin, _ = desktopShell()
 	}
 	if id == "" || bin == "" || strings.ContainsRune(id, 0) {
 		return desktopErr("EINVAL", "spawn requires id and command")
@@ -285,6 +281,7 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 	if opts != nil {
 		cmdDir, _ = opts["cwd"].(string)
 	}
+	bin = desktopBin(bin, cmdDir)
 	env := desktopProcEnv(opts, pty, cols, rows)
 
 	// On Windows, attach directly to a native ConPTY (CreatePseudoConsole).
@@ -445,10 +442,7 @@ func (st *desktopState) exec(ctx context.Context, args []any) map[string]any {
 		return no
 	}
 	defer st.drop(key)
-	bin, flag := "/bin/sh", "-c"
-	if runtime.GOOS == "windows" {
-		bin, flag = "cmd.exe", "/C"
-	}
+	bin, flag := desktopShell()
 	cmd := proc.CommandContext(context.Background(), bin, flag, line)
 	cmd.Dir, _ = opts["cwd"].(string)
 	stdout, stderr := &cappedOutput{most: desktopExecMost}, &cappedOutput{most: desktopExecMost}

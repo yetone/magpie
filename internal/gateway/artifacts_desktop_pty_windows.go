@@ -6,13 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 var errNoDesktopPTY = errors.New("native pty unavailable on this platform")
@@ -79,13 +81,47 @@ func clampWinPTYSize(cols, rows int) (int16, int16) {
 	return int16(cols), int16(rows)
 }
 
-func buildWinCmdLine(bin string, args []string) string {
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, syscall.EscapeArg(bin))
-	for _, a := range args {
-		parts = append(parts, syscall.EscapeArg(a))
+// desktopShell is the system's own shell and what has it run a line. Its
+// whole path: a cmd.exe in magpie's folder is somebody else's.
+func desktopShell() (bin, flag string) { return proc.ComSpec(), "/C" }
+
+// desktopBin is bin as a page's command names it, whole when it is a path
+// of the folder it runs in: os/exec finds the .cmd that .\shim is only as
+// it starts it, after proc has quoted what a .cmd needs quoted.
+func desktopBin(bin, dir string) string {
+	if bin == "" || filepath.Base(bin) == bin || filepath.IsAbs(bin) {
+		return bin
 	}
-	return strings.Join(parts, " ")
+	at := bin
+	if filepath.VolumeName(bin) == "" && !os.IsPathSeparator(bin[0]) {
+		at = filepath.Join(dir, bin)
+	}
+	if whole, err := filepath.Abs(at); err == nil {
+		return whole
+	}
+	return bin
+}
+
+// winPTYCommand is the program a page's terminal runs, found and quoted as
+// every program magpie runs is (proc). CreateProcess, given a bare name,
+// looks beside magpie.exe and in magpie's current folder before the
+// system's own: a cmd.exe put beside a magpie in the download folder would
+// run. And it hands a .cmd to cmd.exe with an argument's & as a command.
+func winPTYCommand(bin string, args []string, dir string, env []string) (cmd *exec.Cmd, line string, err error) {
+	if dir != "" {
+		if dir, err = filepath.Abs(dir); err != nil {
+			return nil, "", err
+		}
+	}
+	cmd = proc.Command(bin, args...)
+	cmd.Dir, cmd.Env = dir, env
+	if cmd.Err != nil {
+		return nil, "", cmd.Err
+	}
+	if cmd.SysProcAttr != nil && cmd.SysProcAttr.CmdLine != "" {
+		return cmd, cmd.SysProcAttr.CmdLine, nil
+	}
+	return cmd, windows.ComposeCommandLine(cmd.Args), nil
 }
 
 func buildWinEnvBlock(env []string) *uint16 {
@@ -115,6 +151,10 @@ func buildWinEnvBlock(env []string) *uint16 {
 func startPlatformPTY(bin string, args []string, dir string, env []string, cols, rows int) (desktopPTYHandle, error) {
 	if err := procCreatePseudoConsole.Find(); err != nil {
 		return nil, errNoDesktopPTY
+	}
+	cmd, line, err := winPTYCommand(bin, args, dir, env)
+	if err != nil {
+		return nil, err
 	}
 
 	var inR, inW, outR, outW windows.Handle
@@ -178,8 +218,19 @@ func startPlatformPTY(bin string, args []string, dir string, env []string, cols,
 	var siEx winStartupInfoEx
 	siEx.StartupInfo.Cb = uint32(unsafe.Sizeof(siEx))
 	siEx.AttributeList = attrPtr
+	// standard handles of none: without this, magpie's own are the
+	// program's, and it draws into them rather than the console
+	// (microsoft/terminal#11276)
+	siEx.StartupInfo.Flags = windows.STARTF_USESTDHANDLES
 
-	cmdLine, err := windows.UTF16PtrFromString(buildWinCmdLine(bin, args))
+	appPtr, err := windows.UTF16PtrFromString(cmd.Path)
+	if err != nil {
+		_, _, _ = procClosePseudoConsole.Call(uintptr(hpc))
+		_ = windows.CloseHandle(inW)
+		_ = windows.CloseHandle(outR)
+		return nil, err
+	}
+	cmdLine, err := windows.UTF16PtrFromString(line)
 	if err != nil {
 		_, _, _ = procClosePseudoConsole.Call(uintptr(hpc))
 		_ = windows.CloseHandle(inW)
@@ -187,23 +238,18 @@ func startPlatformPTY(bin string, args []string, dir string, env []string, cols,
 		return nil, err
 	}
 	var dirPtr *uint16
-	if dir != "" {
-		absDir := dir
-		if !filepath.IsAbs(absDir) {
-			if a, aerr := filepath.Abs(absDir); aerr == nil {
-				absDir = a
-			}
-		}
-		dirPtr, _ = windows.UTF16PtrFromString(absDir)
+	if cmd.Dir != "" {
+		dirPtr, _ = windows.UTF16PtrFromString(cmd.Dir)
 	}
-	envPtr := buildWinEnvBlock(env)
+	// each name once, the page's own value rather than magpie's
+	envPtr := buildWinEnvBlock(cmd.Environ())
 	flags := uint32(winExtendedStartupInfoPresent)
 	if envPtr != nil {
 		flags |= winCreateUnicodeEnvironment
 	}
 
 	var pi windows.ProcessInformation
-	if err := windows.CreateProcess(nil, cmdLine, nil, nil, false, flags, envPtr, dirPtr, &siEx.StartupInfo, &pi); err != nil {
+	if err := windows.CreateProcess(appPtr, cmdLine, nil, nil, false, flags, envPtr, dirPtr, &siEx.StartupInfo, &pi); err != nil {
 		_, _, _ = procClosePseudoConsole.Call(uintptr(hpc))
 		_ = windows.CloseHandle(inW)
 		_ = windows.CloseHandle(outR)

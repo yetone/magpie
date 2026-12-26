@@ -55,7 +55,7 @@ func TestBatchFileInFolderWithSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := "@echo off\r\n\"" + self + "\" -test.run=TestEchoArgs -- %*\r\n"
-	for _, name := range []string{"npm.cmd", "tool.bat"} {
+	for _, name := range []string{"npm.cmd", "tool.bat", "tool-1.2.cmd"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,8 @@ func TestBatchFileInFolderWithSpace(t *testing.T) {
 	want, _ := json.Marshal(args)
 	t.Setenv("MAGPIE_PROC_ECHO", "1")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, name := range []string{filepath.Join(dir, "npm.cmd"), filepath.Join(dir, "tool.bat"), "npm"} {
+	for _, name := range []string{filepath.Join(dir, "npm.cmd"), filepath.Join(dir, "tool.bat"), "npm",
+		filepath.Join(dir, "npm"), filepath.Join(dir, "tool"), filepath.Join(dir, "tool-1.2")} {
 		for _, cmd := range []*exec.Cmd{Command(name, args...), CommandContext(context.Background(), name, args...)} {
 			out, err := cmd.CombinedOutput()
 			got, _, _ := strings.Cut(string(out), "\n")

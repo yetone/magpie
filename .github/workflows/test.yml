@@ -174,6 +174,12 @@ jobs:
         if: runner.os == 'Windows'
         run: go test -v -count=1 ./internal/gateway -run '^TestDesktopNotification'
 
+      # A bare name is a program beside magpie.exe to Windows before it is the
+      # system's own, and a .cmd's argument is read by cmd.exe.
+      - name: Programs a page and magpie run (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 -timeout 5m ./internal/gateway ./internal/proc -run '^Test(DesktopPTY|BatchFile|EchoArgs|PowerShellScript)'
+
       # The browser an artifact is looked at in is spoken to over Windows' own
       # named pipes, whose code no other system runs.
       - name: Preview browser (Windows)
