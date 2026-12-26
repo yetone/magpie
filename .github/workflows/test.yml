@@ -273,6 +273,13 @@ jobs:
         if: runner.os == 'Windows'
         run: go test -v -count=1 ./internal/shortcut -run '^Test(Write|InstalledAppsEntry|OwnUninstall)'
 
+      # A drive other than the profile's lets every account in: magpie's
+      # folders there are its user's alone. The drive is a temporary folder
+      # with a drive's permissions.
+      - name: Windows folders on another drive
+        if: runner.os == 'Windows'
+        run: go test -v -count=1 -timeout 2m ./internal/appdir -run '^Test(KeepPrivate|Move)'
+
       # One cache per part: the repo's 10GB of caches is shared with the
       # image builds' layers, so the part's older one is deleted first.
       # Main's runs don't overlap (concurrency above), and a red run's

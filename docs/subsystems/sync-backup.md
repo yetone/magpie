@@ -1019,6 +1019,17 @@ moves magpie's own files and cache to another disk, and back.
   into place. The empty `magpie` folder on the disk is then removed. The
   config moves first: a cache that fails after it says so and leaves the
   config moved.
+- **Other accounts (Windows):** a drive other than the profile's lets every
+  account on the computer read and change what is made on it.
+  `makePrivate` makes the `magpie` folder there with permissions of its own
+  (the user, administrators, SYSTEM), before anything is copied into it; an
+  empty one another account made is made anew. `KeepPrivate`
+  ([`private_windows.go`](../../internal/appdir/private_windows.go)), at
+  every start and after a move, takes from the config and cache folders,
+  wherever they are (a portable magpie's `data`, `XDG_CONFIG_HOME`), what
+  the folder above gives everyone. What the user gives an account by hand
+  stays. exFAT and FAT32 keep no permissions, and a share is its server's
+  to guard: both are used as they are.
 - **Disk gone:** a link that leads nowhere is `UnreachableError`. `cli.Main`
   stops on it, with a native alert from the app (as #989), rather than
   starting an empty magpie that would write a new config over the link.

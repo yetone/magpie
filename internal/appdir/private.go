@@ -29,3 +29,7 @@ func KeepPrivate() {
 		_ = os.Chmod(dir, mode)
 	}
 }
+
+// makePrivate makes dir, the folder magpie's own are moved into. The ones
+// in it keep the modes they had, which KeepPrivate sees to.
+func makePrivate(dir string) error { return os.MkdirAll(dir, 0o755) }
