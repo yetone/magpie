@@ -124,6 +124,10 @@ var history struct {
 type counted struct {
 	size int64
 	n    int
+	// a .gz's: when it was written (unix ns), and whether it was read to
+	// its end, so the count can be kept on disk (keepCounts)
+	mod   int64
+	whole bool
 	// a day's .jsonl, still written to: the bytes tallied, up to the end
 	// of its last whole line, and where each of its lines starts, so a
 	// look reads only what was added since and parses only the latest
@@ -421,7 +425,7 @@ func gzRoutes(gz io.Reader, f func([]byte)) bool {
 
 type dayFile struct {
 	day, path string
-	size      int64
+	size, mod int64 // mod in unix ns
 }
 
 // historyFiles are the kept days, oldest first.
@@ -438,7 +442,7 @@ func historyFiles(dir string) []dayFile {
 		if err != nil {
 			continue
 		}
-		out = append(out, dayFile{day, filepath.Join(dir, name), info.Size()})
+		out = append(out, dayFile{day, filepath.Join(dir, name), info.Size(), info.ModTime().UnixNano()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].day < out[j].day })
 	return out
@@ -456,14 +460,17 @@ func History(day string) (days []HistoryDay, routes []Route, cut bool) {
 	history.mu.Lock()
 	defer history.mu.Unlock()
 	routes = []Route{}
+	dir := HistoryDir()
 	if history.counts == nil {
-		history.counts = map[string]counted{}
+		history.counts = keptCounts(dir)
 	}
-	total := 0
-	for _, d := range historyFiles(HistoryDir()) {
+	total, recounted := 0, false
+	files := historyFiles(dir)
+	for _, d := range files {
 		// a .gz is read only when it is the one asked for, or it has
-		// changed since it was counted: thirty days gzipped are not read
-		// again at every look; a .jsonl only past what was tallied
+		// changed since it was counted, in this run or an earlier one
+		// (keptCounts): thirty days gzipped are not read again at every
+		// look; a .jsonl only past what was tallied
 		c, ok := history.counts[d.path]
 		if !strings.HasSuffix(d.path, ".gz") {
 			c = tally(d, c)
@@ -480,27 +487,28 @@ func History(day string) (days []HistoryDay, routes []Route, cut bool) {
 					return true
 				})
 			}
-		} else if d.day == day || !ok || c.size != d.size {
-			if d.day == day && (!ok || c.size != d.size) {
+		} else if same := ok && c.size == d.size && c.mod == d.mod; d.day == day || !same {
+			if d.day == day && !same {
 				// counted first, routes left as lines: a busy day's every
 				// route parsed at once, to keep its latest historyMax, was
 				// hundreds of MB, and a small server running the Context
 				// tab went down (Yayoi_no_yume on X)
 				n := 0
 				readDay(d.path, func([]byte) bool { n++; return true })
-				c, ok = counted{size: d.size, n: n}, true
+				c = counted{size: d.size, n: n}
 			}
 			n, skip := 0, -1
-			if d.day == day && ok && c.size == d.size {
+			if d.day == day {
 				skip = c.n - historyMax - historySlack
 			}
-			readDay(d.path, func(line []byte) bool {
+			err := readDay(d.path, func(line []byte) bool {
 				if n++; d.day == day && n > skip {
 					routes = appendRoute(routes, line)
 				}
 				return true
 			})
-			c = counted{size: d.size, n: n}
+			c = counted{size: d.size, mod: d.mod, n: n, whole: err == nil}
+			recounted = recounted || c.whole && !same
 		}
 		history.counts[d.path] = c
 		if d.day == day {
@@ -513,6 +521,9 @@ func History(day string) (days []HistoryDay, routes []Route, cut bool) {
 				days = append([]HistoryDay{{d.day, n}}, days...)
 			}
 		}
+	}
+	if recounted {
+		keepCounts(dir, files, history.counts)
 	}
 	sort.SliceStable(routes, func(i, j int) bool { return routes[i].Time.Before(routes[j].Time) })
 	if len(routes) > historyMax {
@@ -622,27 +633,28 @@ func (r *Route) routedAgain() {
 	}
 }
 
-// readDay calls f with each line of a day's file.
-func readDay(path string, f func([]byte) bool) { readDayFrom(path, 0, f) }
+// readDay calls f with each line of a day's file; an error is why it
+// stopped before the file's end, f's false aside.
+func readDay(path string, f func([]byte) bool) error { return readDayFrom(path, 0, f) }
 
 // readDayFrom calls f with each line of a day's file from byte off of a
 // .jsonl, a line's start.
-func readDayFrom(path string, off int64, f func([]byte) bool) {
+func readDayFrom(path string, off int64, f func([]byte) bool) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return
+		return err
 	}
 	defer file.Close()
 	if off > 0 {
 		if _, err := file.Seek(off, io.SeekStart); err != nil {
-			return
+			return err
 		}
 	}
 	var r io.Reader = file
 	if strings.HasSuffix(path, ".gz") {
 		z, err := gzip.NewReader(file)
 		if err != nil {
-			return
+			return err
 		}
 		defer z.Close()
 		r = z
@@ -652,10 +664,11 @@ func readDayFrom(path string, off int64, f func([]byte) bool) {
 	for sc.Scan() {
 		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 {
 			if !f(line) {
-				return
+				return nil
 			}
 		}
 	}
+	return sc.Err()
 }
 
 // Tally is one account or key's day, as the day's history tells it: how

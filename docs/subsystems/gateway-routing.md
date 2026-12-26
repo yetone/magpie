@@ -199,6 +199,15 @@ translation as other `ViaOpenAI` providers. `TestVercelDecisionsForward`.
 
 A Gemini client's whole `generateContent` reply that magpie renders (from another API's upstream) has thought parts only when it asked `generationConfig.thinkingConfig.includeThoughts`, as Google's own does (#7949). Otherwise they are left out, while `usageMetadata.thoughtsTokenCount` still counts them; a thought-only reply with no usage counted keeps its candidate and finish reason (#6712's rule). One whose usage was counted is an empty reply, as for every client (#7446's `chatThoughtEmpty`, #10314), whether or not it asked `includeThoughts`; gemini-cli takes such a reply for an invalid stream (`THINKING_ONLY_RESPONSE`) and asks again too. `streamGenerateContent` still carries thought parts because the loop guard reads the streamed reply as it is sent (`Request.hideThoughts`, `render`).
 
+The routing history is a file a day in the config folder's `routing/`, one
+route a line, gzipped once the day is over (`history.go`). A look at it
+(`History`, `GET /api/gateway/history`) says how many requests each day had: a
+`.gz` is unzipped to count them once, and its count is kept in
+`history-counts.json` of the cache folder by its name, size and mtime
+(`history_counts.go`), so the first look of a run doesn't unzip the whole
+history. One not read to its end isn't kept
+([`history_counts_test.go`](../../internal/gateway/history_counts_test.go)).
+
 Routing history's compact `RouteUsage` keeps the key each billed attempt
 went out on (`ProviderKeyID`), its deferred usage and its advisor's calls
 included (`routeUsage`, `advisorRouteUsage`), and `PricingRecord` hands it to
