@@ -292,6 +292,12 @@ jobs:
         if: runner.os == 'Windows'
         run: go test -count=1 -timeout 5m ./internal/fileid ./internal/redact ./internal/pii ./internal/sessions -run '^Test(StatTells|SentFile|RulePack|CodexTitlesReplaced|OpenCodeTraceSQLite)'
 
+      # A plugin's hooks go with it, and the safety check finds what an agent
+      # installed itself, where paths are written with backslashes.
+      - name: Plugin hooks and the safety check (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 -timeout 5m ./internal/library ./internal/cli -run '^Test(LostPluginHooks|Orphaned|PluginFolderIn|LibraryCheck)'
+
       # One cache per part: the repo's 10GB of caches is shared with the
       # image builds' layers, so the part's older one is deleted first.
       # Main's runs don't overlap (concurrency above), and a red run's
