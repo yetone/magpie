@@ -50,6 +50,7 @@ var sentBodies = []string{
 	`{"messages":[]}`, `{"messages":null}`, `{"messages":{}}`, `{"messages":"hi"}`, `{"messages":[null]}`,
 	`{"messages":["hi"]}`, `{"messages":[{"role":"user"},"hi"]}`, `{"messages":[{"role":"user"},{}]}`,
 	`{"messages":[{"role":"user"},{"role":null}]}`, `{"messages":[{"role":3}]}`, `{"messages":[{"role":"user","type":3}]}`,
+	`{"messages":[{"role":3},{"role":"user"}]}`, `{"input":[{"role":3},{"role":"user"}]}`,
 	`{"messages":[{"role":"user"}],"messages":[]}`, `{"messages":[{"role":"user"}],"messages":[{}]}`,
 	`{"messages":[{"role":"system","ROLE":"user"}]}`, `{"messages":[{"role":"user","content":null}]}`,
 	`{"messages":[{"role":"user","content":[]}]}`, `{"messages":[{"role":"user","content":"a","content":[{"type":"tool_result"}]}]}`,
