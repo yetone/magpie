@@ -6347,6 +6347,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .segs .opt::after { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
   body.web :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs, .ctx-contents-head .segs, .editor.importapps .approw .segs) { overflow-y: hidden; }
   body.web .text { padding: calc(8px + var(--trim, 0px)) 10px; }
+  body.web .mchips .mchips-rest { min-height: 0; padding: 0 9px; } /* a chip among chips, no taller than they are */
   body.web :is(.us-fold-all, .rt-fold-all, .rt-purpose-clear) { padding: 0; } /* a sign alone: the padding left 4px of it */
   body.web .usage-clear button.text { margin-left: -6px; } /* its words under the note's (Guanran928 on X) */
   body.web .copy { min-width: 44px; }

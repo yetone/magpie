@@ -9,6 +9,8 @@
 // every served chip at once). Chromium and WebKit, wide and narrow, in
 // every language; the API is faked here. With some picked, the chips are
 // measured once "Show the other n" has drawn them all (#4388).
+// That button is as high as the chips it stands among, in a phone's width
+// too.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -74,6 +76,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // 9b538a3f3) and the rest behind "Show the other n"; a pick is
           // made with them all drawn, so the list is let out first
           if (chosen.length) {
+            // the button stands among the chips as one of them, on a phone too
+            // (weixinzhuyi on Discord: 44px beside their 24)
+            const high = (sel) => editor.locator(sel).first().evaluate((e) => e.getBoundingClientRect().height);
+            assert.equal(await high(".mchips .mchips-rest"), await high(".mchips .mchip"), "Show the other n's height beside a chip's");
             await editor.locator(".mchips-rest").click();
             await page.waitForFunction((n) => document.querySelectorAll("#modal:not([hidden]) .editor .mchips .mchip").length === n, models.length);
           }
