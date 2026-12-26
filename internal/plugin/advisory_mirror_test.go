@@ -70,7 +70,8 @@ func TestMirrorNPMAndGitHubDownSaysEach(t *testing.T) {
 	if err := CheckVersion(ctxMinute(t), malPkg, cleanVer); !errors.As(err, &ue) {
 		t.Fatalf("%v, want an AdvisoryUnknownError", err)
 	}
-	if why := ue.Err.Error(); strings.Count(why, "503") != 2 || strings.Count(why, "404") != 1 {
+	// the statuses with their words: a port can spell 404 (#11582)
+	if why := ue.Err.Error(); strings.Count(why, "503 Service Unavailable") != 2 || strings.Count(why, "404 Not Found") != 1 {
 		t.Errorf("the reason is %q, want the mirror's 404 and the 503 of npm's and GitHub's", why)
 	}
 }
