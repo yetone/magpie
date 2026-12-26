@@ -8,8 +8,10 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
+	"github.com/wailsapp/wails/v3/pkg/w32"
 	"golang.org/x/sys/windows"
 
 	"github.com/yetone/magpie/internal/gateway"
@@ -31,7 +33,6 @@ var (
 	deskProcTrackPopupMenuEx      = user32DesktopDLL.NewProc("TrackPopupMenuEx")
 	deskProcDestroyMenu           = user32DesktopDLL.NewProc("DestroyMenu")
 	deskProcGetForegroundWindow   = user32DesktopDLL.NewProc("GetForegroundWindow")
-	deskProcSetForegroundWindow   = user32DesktopDLL.NewProc("SetForegroundWindow")
 	deskProcFlashWindowEx         = user32DesktopDLL.NewProc("FlashWindowEx")
 	deskProcCallWindowProcW       = user32DesktopDLL.NewProc("CallWindowProcW")
 	deskProcScreenToClient        = user32DesktopDLL.NewProc("ScreenToClient")
@@ -362,10 +363,13 @@ func buildWinPopupMenu(items []map[string]any, nextID *uint32, idMap map[uint32]
 	return hmenu
 }
 
+// nativePopupMenu opens a menu at the pointer until something in it is picked,
+// it is left, or ctx ends.
 func nativePopupMenu(ctx context.Context, handleID string, items []map[string]any, sink gateway.DesktopEventSink) error {
-	if len(items) == 0 {
+	if len(items) == 0 || ctx.Err() != nil {
 		return nil
 	}
+	owner := make(chan w32.HWND, 1)
 	picked := make(chan string, 1)
 	go func() {
 		defer close(picked)
@@ -378,23 +382,50 @@ func nativePopupMenu(ctx context.Context, handleID string, items []map[string]an
 			return
 		}
 		defer deskProcDestroyMenu.Call(hmenu)
+		// Windows opens a menu for a window of the calling thread alone, and
+		// closes it on a click elsewhere only while that window is the one in
+		// use. So it gets one of its own, which nobody sees.
+		was := w32.GetForegroundWindow()
+		own := w32.CreateWindowEx(winWSExToolWindow, windows.StringToUTF16Ptr("STATIC"), nil, w32.WS_POPUP, 0, 0, 0, 0, 0, 0, 0, nil)
+		if own == 0 {
+			return
+		}
+		defer w32.DestroyWindow(own)
+		w32.SetForegroundWindow(own)
+		owner <- own
 		var pt winPoint
 		_, _, _ = deskProcGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-		hwnd, _, _ := deskProcGetForegroundWindow.Call()
-		if hwnd != 0 {
-			_, _, _ = deskProcSetForegroundWindow.Call(hwnd)
+		chosen, _, _ := deskProcTrackPopupMenuEx.Call(hmenu, winTPMReturnCmd|winTPMNonotify, uintptr(pt.X), uintptr(pt.Y), own, 0)
+		if was != 0 && w32.GetForegroundWindow() == own {
+			w32.SetForegroundWindow(was)
 		}
-		chosen, _, _ := deskProcTrackPopupMenuEx.Call(hmenu, winTPMReturnCmd|winTPMNonotify, uintptr(pt.X), uintptr(pt.Y), hwnd, 0)
 		if clickID := idMap[uint32(chosen)]; clickID != "" {
 			picked <- clickID
 		}
 	}()
-	select {
-	case clickID := <-picked:
+	told := func(clickID string) {
 		if clickID != "" && sink != nil {
 			sink(handleID, "click", map[string]any{"item": clickID})
 		}
+	}
+	select {
+	case clickID := <-picked:
+		told(clickID)
+		return nil
 	case <-ctx.Done():
+	}
+	// what ended it wants the screen: the menu is closed before this returns
+	var own w32.HWND
+	for range 100 {
+		select {
+		case own = <-owner:
+		case <-picked:
+			return nil
+		case <-time.After(20 * time.Millisecond):
+		}
+		if own != 0 {
+			w32.PostMessage(own, w32.WM_CANCELMODE, 0, 0)
+		}
 	}
 	return nil
 }

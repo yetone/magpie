@@ -501,7 +501,8 @@ Declaring:
   bounded and paced (`artifacts_desktop_bounds.go`): a menu's items, depth
   and labels, the tray's texts, the badge, how often a menu opens or a
   notification shows. `Menu.popup` has the one dialog's place, so a question
-  of the shell's closes it. On Windows the menu likely never opens (#11287).
+  of the shell's closes it. On Windows it is opened for a window of its own,
+  made for it on the thread that shows it (`nativePopupMenu`).
   An icon is decoded by magpie and handed to the system as a PNG
   (`decodeDesktopIcon`), never as the page sent it. A global shortcut has
   Command, Control or Option, or is a function key (`parseMacAccelerator`):
