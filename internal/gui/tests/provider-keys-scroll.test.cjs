@@ -59,6 +59,15 @@ const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimation
 // every scrolled place in the page but the keys' own box
 const scrolled = (page) => page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll("*")]
   .filter((e) => e.scrollTop > 0 && !e.matches(".keys-scroll")).map((e) => `${e.className}:${e.scrollTop}`)].join(" "));
+// the wheel's scroll has come to rest: WebKit on Linux glides to its end
+const rested = async (page) => {
+  for (let was, same = 0, i = 0; same < 5 && i < 200; i++) {
+    const now = await scrolled(page);
+    same = now === was ? same + 1 : 0;
+    was = now;
+    await frames(page);
+  }
+};
 
 const LANGS = ["en", "zh", "zh-TW", "ja", "de", "ko"];
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -144,7 +153,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const eb = await page.locator(".editor .ebody").boundingBox();
         await page.mouse.move(eb.x + eb.width / 2, eb.y + 30);
         await page.mouse.wheel(0, 3000);
-        await frames(page);
+        await rested(page);
         const keysTop = () => page.locator(".editor .accts.keys > .keys-scroll").evaluate((b) => b.scrollTop);
         const sc = await scrolled(page), before = await keysTop();
         // a point of the row's own, not a control of it
@@ -158,7 +167,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
         assert.ok(at, "a point of the row is in sight");
         await page.mouse.click(at.x, at.y);
-        await frames(page);
+        await rested(page);
         assert.equal(await keysTop(), before, "a click scrolled the keys");
         assert.equal(await scrolled(page), sc, "a click scrolled the page");
 
