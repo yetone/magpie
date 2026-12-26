@@ -127,7 +127,7 @@ func TestFileHoldsPieceAtATime(t *testing.T) {
 		if n > 0 && fileHolds(path, b[:n-1], 0o600) {
 			t.Fatalf("%d bytes: a shorter file holds", n)
 		}
-		if n == 500<<10 {
+		if n == 500<<10 && !raceOn {
 			if got := bytesPerCall(20, func() { fileHolds(path, b, 0o600) }); got > 16<<10 {
 				t.Fatalf("a check of %d bytes allocated %d", n, got)
 			}
