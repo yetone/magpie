@@ -275,6 +275,7 @@ func callsFor(since time.Time, session, agent string) []Call {
 	if !since.IsZero() {
 		keep = make([]bool, len(files))
 		sinceNano := since.UnixNano()
+		changedSince := since.Add(-lateLineLeast) // see lateLine
 		mu.Lock()
 		for i, f := range files {
 			if st := cache[f.path]; st != nil && st.Size == f.size && st.Mod == f.mod.UnixNano() && !st.Last.IsZero() && !st.Last.Before(since) {
@@ -282,6 +283,11 @@ func callsFor(since time.Time, session, agent string) []Call {
 			}
 		}
 		mu.Unlock()
+		for i := range files {
+			if t := lateLineOf(&files[i]); !t.IsZero() && !t.Before(since) {
+				keep[i] = true
+			}
+		}
 		callsMu.Lock()
 		for i, f := range files {
 			mayHave := false
@@ -292,7 +298,7 @@ func callsFor(since time.Time, session, agent string) []Call {
 					mayHave = true // file changed since last call read
 				}
 			} else {
-				mayHave = keep[i] || !f.changedTime().Before(since)
+				mayHave = keep[i] || !f.changedTime().Before(changedSince)
 			}
 			keep[i] = mayHave
 			if mayHave {
@@ -1714,7 +1720,9 @@ type CallSource struct {
 	// else zero (meaning Modified stands).
 	Changed time.Time
 	// Latest is the latest timestamp already parsed from this file at
-	// (Size, Modified) in sessions' cache, or zero if unknown.
+	// (Size, Modified) in sessions' cache, or zero if unknown. With no
+	// parses in memory it is known for the files whose last line is a second
+	// or more after Modified, those Modified alone would hide.
 	Latest time.Time
 	// WSL is the distro the file is in, "" for this computer's
 	WSL string
@@ -1728,8 +1736,8 @@ func CallSources() []CallSource { return callSourcesOf(callSources()) }
 // ~150ms of each rebuild.
 func CallSourcesAndCodexIdentities() ([]CallSource, map[string]CodexIdentity) {
 	codex := codexFiles()
-	// Refresh Codex summary parses before building CallSources so Latest is
-	// populated for changed rollouts whose NTFS ModTime stayed frozen.
+	// The identities first: reading them notes the changed rollouts whose
+	// NTFS ModTime stayed frozen, which Latest is then set for.
 	identities := codexIdentitiesOf(codex)
 	// the listing is let go once its sources are taken: made new on each
 	// Requests and effort ask, it was ~100 MB of a minute of polls (#2278)
@@ -1776,7 +1784,8 @@ func callSourcesOf(fs []file) []CallSource {
 			WSL:      f.m().wsl,
 		})
 	}
-	// Populate Latest from in-memory parses matching (Size, Modified) so
+	// Populate Latest from in-memory parses matching (Size, Modified), and
+	// from what is noted of files with a line after their ModTime, so
 	// callers pruning by since never skip a file whose ModTime lagged behind
 	// its parsed events. Locks are taken separately, never nested.
 	mu.Lock()
@@ -1786,6 +1795,11 @@ func callSourcesOf(fs []file) []CallSource {
 		}
 	}
 	mu.Unlock()
+	for i := range fs {
+		if out[i].Latest.IsZero() {
+			out[i].Latest = lateLineOf(&fs[i])
+		}
+	}
 	callsMu.Lock()
 	for i, f := range fs {
 		if m, ok := callMeta[f.path]; ok && m.size == f.size && m.mod == f.mod.UnixNano() && m.latest != 0 {

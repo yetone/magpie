@@ -2371,6 +2371,7 @@ func Reset() {
 	forgetThere()
 	forgetPIDesktopTitles()
 	gatewayIdentityTitles.Clear()
+	codexRows.drop()
 	mu.Lock()
 	defer mu.Unlock()
 	saved()

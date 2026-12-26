@@ -373,20 +373,6 @@ func noteCodexIdentity(s *state, identity CodexIdentity, conflict bool) {
 // shared with every caller asking while no rollout changed: only read it.
 func CodexIdentities() map[string]CodexIdentity { return codexIdentitiesOf(codexFiles()) }
 
-// codexIdentitiesOf is CodexIdentities with codex the rollouts codexFiles
-// found.
-func codexIdentitiesOf(codex []file) map[string]CodexIdentity {
-	storeMu.RLock()
-	defer storeMu.RUnlock()
-	mu.Lock()
-	defer mu.Unlock()
-	loadCache()
-	defer useDBs()()
-	want := append(slices.Clip(codex), wslFiles("codex")...)
-	refresh(want, nil)
-	return codexIdentitySnapshot(want)
-}
-
 func setSessionCodexIdentity(s *Session, identities map[string]CodexIdentity) {
 	if s.Agent != "codex" {
 		return
@@ -527,7 +513,9 @@ func setSessionCodexTaskTitle(s *Session, titles map[codexTaskTitle]string) {
 // rollout's identity had changed was ~277 MB of what 80 s of polls allocated
 // while an agent worked (#2278). The maps it hands out are shared: they are
 // only read.
-var codexIdentityMemo struct {
+var codexIdentityMemo codexIdentitiesKept
+
+type codexIdentitiesKept struct {
 	sync.Mutex
 	kept []keptIdentities // the last used first
 }
@@ -578,41 +566,75 @@ func codexIdentitySnapshot(files []file) map[string]CodexIdentity {
 	m := &codexIdentityMemo
 	m.Lock()
 	defer m.Unlock()
+	if k, ok := m.find(func(k *keptIdentities) bool { return k.madeFrom(files) }); ok {
+		return k.identities
+	}
+	return m.keep(codexIdentitiesFrom(files)).identities
+}
+
+// codexIdentitiesOfRows is codexIdentitySnapshot for identities read without
+// the parses (codexRows): the same maps are shared by both. last is what the
+// caller had until now, given back when nothing changed. from is kept.
+func codexIdentitiesOfRows(from []codexIdentityFrom, last keptIdentities) keptIdentities {
+	if last.identities != nil && slices.Equal(last.from, from) {
+		return last
+	}
+	m := &codexIdentityMemo
+	m.Lock()
+	defer m.Unlock()
+	if k, ok := m.find(func(k *keptIdentities) bool { return slices.Equal(k.from, from) }); ok {
+		return k
+	}
+	return m.keep(from)
+}
+
+// find is the kept identities is says yes to, put first.
+func (m *codexIdentitiesKept) find(is func(*keptIdentities) bool) (keptIdentities, bool) {
 	for i := range m.kept {
-		if m.kept[i].madeFrom(files) {
+		if is(&m.kept[i]) {
 			k := m.kept[i]
 			copy(m.kept[1:i+1], m.kept[:i])
 			m.kept[0] = k
-			return k.identities
+			return k, true
 		}
 	}
-	k := keptIdentities{identities: codexIdentitiesBuilt(files)}
-	for _, f := range files {
-		if f.agent == "codex" {
-			k.from = append(k.from, codexIdentityFromOf(f))
-		}
-	}
+	return keptIdentities{}, false
+}
+
+// keep builds the identities from and keeps them, in place of the ones used
+// longest ago.
+func (m *codexIdentitiesKept) keep(from []codexIdentityFrom) keptIdentities {
+	k := keptIdentities{from: from, identities: codexIdentitiesBuilt(from)}
 	if len(m.kept) < codexIdentityMemoSize {
 		m.kept = append(m.kept, keptIdentities{})
 	}
 	copy(m.kept[1:], m.kept[:len(m.kept)-1])
 	m.kept[0] = k
-	return k.identities
+	return k
 }
 
-func codexIdentitiesBuilt(files []file) map[string]CodexIdentity {
+// codexIdentitiesFrom is what files' Codex rollouts give their identities
+// from.
+func codexIdentitiesFrom(files []file) []codexIdentityFrom {
+	var from []codexIdentityFrom
+	for _, f := range files {
+		if f.agent == "codex" {
+			from = append(from, codexIdentityFromOf(f))
+		}
+	}
+	return from
+}
+
+func codexIdentitiesBuilt(rollouts []codexIdentityFrom) map[string]CodexIdentity {
 	identities := map[string]CodexIdentity{}
 	conflicts := map[string]bool{}
-	for _, f := range files {
-		if f.agent != "codex" {
-			continue
-		}
-		id := strings.TrimPrefix(f.key, "codex:")
+	for i := range rollouts {
+		from := &rollouts[i]
+		id := strings.TrimPrefix(from.key, "codex:")
 		identity := CodexIdentity{ID: id, Role: codexRoleUnknown}
 		conflict := false
-		if s := cache[f.path]; s != nil && s.CodexIdentity != nil {
-			identity = *s.CodexIdentity
-			conflict = s.more().CodexIdentityConflict
+		if from.known {
+			identity, conflict = from.identity, from.conflict
 			if identity.ID == "" {
 				identity.ID = id
 			}

@@ -69,38 +69,70 @@ func dropIdleCache() bool { return dropCache(cacheIdle) }
 // pageAwayFor). What a page opened on the app's start had the warm-up
 // parse (~40 MB live for a real history) otherwise stayed three minutes
 // after it closed. It says whether they went, or there were none.
+//
+// Codex's identities and the folders' listings go with them, or without them
+// after a page that had no parses loaded (the Usage page).
 func ForgetParses() bool {
 	mu.Lock()
 	had := loaded
 	mu.Unlock()
-	return had && dropCache(0)
+	if had {
+		return dropCache(0)
+	}
+	if !codexRows.drop() {
+		return false
+	}
+	forgetListings()
+	return true
 }
 
 // dropCache is dropIdleCache with the time nothing must have read the
 // parses for: idle, or none at all.
 func dropCache(idle time.Duration) bool {
 	saved() // what the next read loads is what is in memory now
+	// the identities and the listings stay while a page still asks for them
+	rowsKept := idle > 0 && !cacheKept.off && codexRowsRested() < cacheIdle
+	gone, had := dropParses(idle, rowsKept)
+	if gone && had && !rowsKept {
+		codexRows.drop() // takes its own lock, so not under mu
+		forgetListings()
+	}
+	return gone
+}
+
+// dropParses is dropCache for the parses alone. With late, what they know of
+// files older than their last line is noted first (noteLateOf). It says
+// whether they are gone, and whether there were any.
+func dropParses(idle time.Duration, late bool) (gone, had bool) {
 	mu.Lock()
 	defer mu.Unlock()
 	if !loaded {
-		return true
+		return true, false
 	}
 	if idle > 0 && time.Since(time.Unix(0, cacheKept.last.Load())) < idle {
-		return false // read while the save was written
+		return false, true // read while the save was written
 	}
 	saving.Lock()
 	pending := saving.running || saving.next != nil || saving.failed
 	saving.Unlock()
 	if pending || len(parsing) > 0 || len(overlaid) > 0 || len(behind) > 0 {
-		return false
+		return false, true
+	}
+	if late {
+		noteLateOf(cache)
 	}
 	cache, loaded = map[string]*state{}, false
 	cacheGeneration++ // a refresh still holding the old generation drops its parses
 	forgetKeptStats()
 	forgetKeptList()
-	// what is made again from the parses or the folders on the next read:
-	// Codex's thread identities (~3.5 MB), and each Codex day folder's
-	// rollouts and every folder's listing as last read (~5.5 MB)
+	cacheDrops.Add(1)
+	return true, true
+}
+
+// forgetListings lets go of what is made again from the parses or the folders
+// on the next read: Codex's thread identities (~3.5 MB), and each Codex day
+// folder's rollouts and every folder's listing as last read (~5.5 MB).
+func forgetListings() {
 	codexIdentityMemo.Lock()
 	codexIdentityMemo.kept = nil
 	codexIdentityMemo.Unlock()
@@ -108,6 +140,4 @@ func dropCache(idle time.Duration) bool {
 	forgetListsKept() // each lister's last list (~5 MB)
 	ccListed.Clear()  // every Claude Code file's path and key (~2 MB)
 	dirent.Forget()
-	cacheDrops.Add(1)
-	return true
 }

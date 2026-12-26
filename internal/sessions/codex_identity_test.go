@@ -299,7 +299,10 @@ func TestCodexIdentitiesKeptWhileNoRolloutChanges(t *testing.T) {
 	built := func() map[string]CodexIdentity {
 		mu.Lock()
 		defer mu.Unlock()
-		return codexIdentitiesBuilt(append(codexFiles(), wslFiles("codex")...))
+		loadCache()
+		files := append(codexFiles(), wslFiles("codex")...)
+		refresh(files, nil)
+		return codexIdentitiesBuilt(codexIdentitiesFrom(files))
 	}
 	same := func(a, b map[string]CodexIdentity) bool {
 		return reflect.ValueOf(a).UnsafePointer() == reflect.ValueOf(b).UnsafePointer()

@@ -2980,6 +2980,29 @@ metadata, gateway-only entries and conflicting identities set `role` to
 for other agents, except a Claude-format branch (below). This is Codex-specific
 (#1591).
 
+The usage ledger asks for every Codex thread's identity at each rebuild, and
+it needs nothing else a parse knows. `CodexIdentities` answers it from a table
+of its own ([`codex_rows.go`](../../internal/sessions/codex_rows.go)): a row a
+rollout, with its size, time, first bytes and identity. The table is filled
+from `sessions.json`, reading only those fields of each record, so an open
+Usage page has no parse in memory. A rollout says who it is in its first
+`session_meta` line with an id. One that grew keeps its identity unread, one
+that hasn't said yet is read on from where the search ended, and one whose
+first bytes changed is read again. With no `sessions.json` to go by, one of
+another version or Codex parser, or more than `codexRowsReadMost` rollouts
+changed at once, they are parsed as before. The table and the folders'
+listings go three minutes (`cacheIdle`) after the last ask, whether or not the
+parses are in memory, and `ForgetParses` lets go of both.
+`TestCodexRowsReadWhatStateReads` holds the fields it reads to the whole
+record's, and `TestCodexIdentitiesWithoutParses` its identities to the parses'.
+
+The parses also knew of files whose last line is after their own time (NTFS
+leaves it behind, a copy may have another's), which a read of the calls since
+some time must not skip. Those a second or more late are noted by themselves
+(`lateLines`). A rollout seen to change while its time is minutes old is taken
+to end now. `callsFor` asks a second earlier for the rest, since a disk that
+keeps whole seconds has every file a little late.
+
 Claude Code copies a conversation into a new session file when it forks one
 (`--resume <id> --fork-session`, the Agent SDK's `forkSession`, `/branch`):
 every message again, under the same uuids, with the new session id; after a
