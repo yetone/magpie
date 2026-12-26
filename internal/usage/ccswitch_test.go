@@ -139,7 +139,11 @@ func ccsHome(t *testing.T, now *time.Time, logs *[]sessions.Call, tables ...stri
 // and closes it again.
 func ccsExec(t *testing.T, path string, stmts ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String())
+	p := filepath.ToSlash(path)
+	if len(p) >= 2 && p[1] == ':' { // C:/… is a path of file:///C:/…, not a host
+		p = "/" + p
+	}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: p}).String())
 	if err != nil {
 		t.Fatal(err)
 	}

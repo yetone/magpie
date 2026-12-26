@@ -233,6 +233,9 @@ func TestRequestDiskCountsAFileOnce(t *testing.T) {
 	read := func(input int) bool {
 		t.Helper()
 		before, _ := os.Stat(requestDiskPath())
+		// Windows reads which file it is when asked, not at Stat: ask now,
+		// or the file written over it answers for both
+		os.SameFile(before, before)
 		if p := queryPage(All, Filter{}, 0, 100, sessions.ReadCallSource); p.Sum.Input != input {
 			t.Fatalf("%d input, want %d", p.Sum.Input, input)
 		}
