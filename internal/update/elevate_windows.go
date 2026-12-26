@@ -9,6 +9,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/yetone/magpie/internal/appdir"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -56,7 +58,7 @@ func RunElevated(ctx context.Context, dir string, env []string, argv ...string) 
 	if len(argv) == 0 {
 		return nil, errors.New("nothing to run")
 	}
-	tmp, err := os.MkdirTemp("", "magpie-elevated-*")
+	tmp, err := appdir.MkdirTemp("", "magpie-elevated-*")
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -240,7 +241,7 @@ func openWinTerminal(line, choice string) error {
 // openLinuxTerminal runs line from a script of its own in sh, as a Mac's
 // .command file runs it, then the user's shell, so the window stays.
 func openLinuxTerminal(line, choice string) error {
-	f, err := os.CreateTemp("", "magpie-resume-*.sh")
+	f, err := appdir.CreateTemp("", "magpie-resume-*.sh")
 	if err != nil {
 		return err
 	}

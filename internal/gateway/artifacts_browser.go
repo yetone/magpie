@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -158,7 +159,7 @@ type headlessBrowser struct {
 // startHeadlessBrowser starts bin and takes hold of its page, which is for
 // the preview at pageURL. The browser runs until Close; ctx is for the start.
 func startHeadlessBrowser(ctx context.Context, bin, pageURL string) (_ *headlessBrowser, err error) {
-	profile, err := os.MkdirTemp("", "magpie-artifact-browser-*")
+	profile, err := appdir.MkdirTemp("", "magpie-artifact-browser-*")
 	if err != nil {
 		return nil, err
 	}

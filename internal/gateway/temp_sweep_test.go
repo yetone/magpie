@@ -84,7 +84,7 @@ func TestLeftBodiesAreSwept(t *testing.T) {
 // Every file the gateway makes in the temporary folder is one the sweep
 // knows: a new one is added to gatewayTemps.
 func TestEveryGatewayTempIsSwept(t *testing.T) {
-	made := regexp.MustCompile(`(?:os\.CreateTemp\("",\s*|\bpattern(?:\s*:|\s*=)\s*)"([^"]+)"`)
+	made := regexp.MustCompile(`(?:appdir\.CreateTemp\("",\s*|\bpattern(?:\s*:|\s*=)\s*)"([^"]+)"`)
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

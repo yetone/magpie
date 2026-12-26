@@ -1110,7 +1110,7 @@ func rtkInstall(bin string, a *agent.Agent) error {
 	}
 	var env []string
 	if sp.withClaude {
-		tmp, err := os.MkdirTemp("", "magpie-rtk-")
+		tmp, err := appdir.MkdirTemp("", "magpie-rtk-")
 		if err != nil {
 			return err
 		}

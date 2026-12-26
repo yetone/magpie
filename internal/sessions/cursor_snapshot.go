@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // A Cursor store with a live -wal is read from a copy (see openCursorStore).
@@ -277,7 +279,7 @@ func maybeSweepCursorSnaps() {
 // own, cloning where the file system can so the copy takes no space.
 func snapshotCursorStore(path string, open func(string, string) (*sql.DB, error)) (*sql.DB, string, error) {
 	maybeSweepCursorSnaps()
-	tmp, err := os.MkdirTemp("", "magpie-cursor-")
+	tmp, err := appdir.MkdirTemp("", "magpie-cursor-")
 	if err != nil {
 		return nil, "", err
 	}

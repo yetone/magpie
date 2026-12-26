@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -343,7 +344,7 @@ var visitorStart = func(ctx context.Context, dir, stdin string, env []string, na
 
 // start is the agent's run, and what it said at the end.
 func (v *visitorRun) start(ctx context.Context, path, secret string) (string, error) {
-	dir, err := os.MkdirTemp("", bridgeTempPrefix)
+	dir, err := appdir.MkdirTemp("", bridgeTempPrefix)
 	if err != nil {
 		return "", err
 	}

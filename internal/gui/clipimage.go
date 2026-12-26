@@ -9,13 +9,14 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/proc"
 )
 
 // copyImageOS puts a PNG on the system's clipboard with the system's own
 // tool (clipImageCommand): Wails' clipboard holds text only.
 func copyImageOS(ctx context.Context, b []byte) error {
-	f, err := os.CreateTemp("", "magpie-clip-*.png")
+	f, err := appdir.CreateTemp("", "magpie-clip-*.png")
 	if err != nil {
 		return err
 	}

@@ -123,7 +123,7 @@ func startChecked(exe, old string, args, env []string) error {
 // over: awaitStarted waits for it to hold something.
 //
 // The temp folder can be shared (/tmp on Linux), so the file is never at
-// a name someone else can guess and make first: os.CreateTemp makes it
+// a name someone else can guess and make first: CreateTemp makes it
 // new (O_EXCL, never through a link) and the user's own (0600). A fixed
 // "magpie-started-<pid>" there could be another user's link, and writing
 // it emptied and then wrote over whatever file of this user's the link
@@ -132,7 +132,7 @@ func startChecked(exe, old string, args, env []string) error {
 func markerPath(name, exe string) string {
 	dirs := []string{os.TempDir(), filepath.Dir(exe)}
 	for i, dir := range dirs {
-		f, err := os.CreateTemp(dir, name+"-*")
+		f, err := appdir.CreateTemp(dir, name+"-*")
 		if err != nil {
 			if i == 0 {
 				log.Printf("update: the temp folder %s can't be written (%v); the new version says it is up beside %s", dir, err, filepath.Base(exe))

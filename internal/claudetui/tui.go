@@ -190,7 +190,7 @@ func Run(args []string) error {
 	if wsl != nil && wsl.Projects != "" {
 		s.projects = wsl.Projects
 	} else if wsl != nil {
-		dir, err := os.MkdirTemp("", "claude-wsl-")
+		dir, err := appdir.MkdirTemp("", "claude-wsl-")
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -1208,7 +1208,7 @@ func (s *shim) writeImage(source, mediaType, data string) (string, error) {
 		return "", fmt.Errorf("a %s image", mediaType)
 	}
 	if s.images == "" {
-		if s.images, err = os.MkdirTemp("", imagesPrefix+strconv.Itoa(os.Getpid())+"-"); err != nil {
+		if s.images, err = appdir.MkdirTemp("", imagesPrefix+strconv.Itoa(os.Getpid())+"-"); err != nil {
 			return "", err
 		}
 	}

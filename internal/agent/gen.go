@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -447,7 +448,7 @@ func Generate(req GenRequest) (GenResult, error) {
 	b := make([]byte, 8)
 	rand.Read(b)
 	tok := hex.EncodeToString(b)
-	root, err := os.MkdirTemp("", genRootMark)
+	root, err := appdir.MkdirTemp("", genRootMark)
 	if err != nil {
 		return GenResult{}, err
 	}

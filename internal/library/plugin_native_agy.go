@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // ---- Antigravity ---------------------------------------------------------------
@@ -104,7 +105,7 @@ func agyLane(a *agent.Agent, bin string) *nativeLane {
 		return ""
 	}
 	ln.add = func(b *Plugin, _ bool) error {
-		tmp, err := os.MkdirTemp("", "magpie-agy-")
+		tmp, err := appdir.MkdirTemp("", "magpie-agy-")
 		if err != nil {
 			return err
 		}

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
@@ -702,7 +703,7 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 		}
 		return res.Result, nil
 	case "codex":
-		last, err := os.CreateTemp("", "magpie-send-*.txt")
+		last, err := appdir.CreateTemp("", "magpie-send-*.txt")
 		if err != nil {
 			return "", err
 		}
@@ -839,7 +840,7 @@ func sendAgy(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 		}
 	}
 	perm["allow"], settings["permissions"] = allow, perm
-	f, err := os.CreateTemp("", "magpie-send-agy-*.json")
+	f, err := appdir.CreateTemp("", "magpie-send-agy-*.json")
 	if err != nil {
 		return "", err
 	}

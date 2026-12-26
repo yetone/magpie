@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // WAL is which of the files SQLite keeps beside a WAL database are there:
@@ -42,7 +44,7 @@ func OpenReadOnly(path string, wal WAL) (db *sql.DB, done func(), err error) {
 	case !wal.WAL:
 		query = "mode=ro&immutable=1"
 	case !wal.SHM:
-		if tmp, err = os.MkdirTemp("", "magpie-sqlite-"); err != nil {
+		if tmp, err = appdir.MkdirTemp("", "magpie-sqlite-"); err != nil {
 			return nil, nil, err
 		}
 		src = filepath.Join(tmp, filepath.Base(path))

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
 )
 
@@ -40,7 +41,7 @@ func ConfigOfServers(agent string, names []string) (*ServersConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "magpie-mcp-config-")
+	tmp, err := appdir.MkdirTemp("", "magpie-mcp-config-")
 	if err != nil {
 		return nil, err
 	}

@@ -650,12 +650,13 @@ func sweepBridgeTemps(tempDir string) {
 // the prompt, so a folder under a home kept in git (dotfiles) would send
 // them with every request, and break the cache whenever they change. The
 // folder is the user's own (claudeWorkName: their uid in its name where
-// the temp folder is shared, as /tmp is on Linux), and used only when it
-// is a folder they own that no one else can write to: one someone else
+// the temp folder is shared, as /tmp is on Linux and a temp folder moved
+// to a drive is on Windows), and used only when it is a folder they own
+// that no one else can write to: one someone else
 // made, or could put a CLAUDE.md in, would be read by every run.
 func claudeWorkDir() (string, error) {
 	dir := filepath.Join(os.TempDir(), claudeWorkName())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := mkWorkDir(dir); err != nil {
 		return "", err
 	}
 	fi, err := os.Lstat(dir)
@@ -666,8 +667,8 @@ func claudeWorkDir() (string, error) {
 		return "", fmt.Errorf("%s is not a folder", dir)
 	case othersCanWrite(fi):
 		return "", fmt.Errorf("%s can be written by others (%v)", dir, fi.Mode().Perm())
-	case !ownedByMe(fi):
-		return "", fmt.Errorf("%s belongs to another user", dir)
+	case !ownedByMe(dir, fi):
+		return "", fmt.Errorf("%s belongs to another user, or lets others in", dir)
 	}
 	return dir, nil
 }
@@ -1252,7 +1253,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 			b.sweepRunSessions(claudeConfigDir())
 		}()
 	})
-	tmp, err := os.MkdirTemp("", bridgeTempPrefix)
+	tmp, err := appdir.MkdirTemp("", bridgeTempPrefix)
 	if err != nil {
 		return nil, nil, err
 	}

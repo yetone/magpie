@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/labels"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -1525,7 +1526,7 @@ func openMacTerminal(command, label, choice string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp("", "magpie-resume-*.command")
+	f, err := appdir.CreateTemp("", "magpie-resume-*.command")
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 // gatewayTemps are the files the gateway makes in the temporary folder, as
-// os.CreateTemp is given them. Every one is removed once it is read, but by
+// appdir.CreateTemp is given them. Every one is removed once it is read, but by
 // the magpie that made it: one quit for an update while a reply streams, or
 // killed, left its files there, whole requests and replies as they were
 // sent, their secrets not masked, and nothing removed them.
@@ -51,7 +51,7 @@ func sweepGatewayTemps(dir string) {
 	}
 }
 
-// gatewayTemp is whether name is one os.CreateTemp made of a gatewayTemps:
+// gatewayTemp is whether name is one appdir.CreateTemp made of a gatewayTemps:
 // its number, and nothing else, where the * is.
 func gatewayTemp(name string) bool {
 	for _, p := range gatewayTemps {

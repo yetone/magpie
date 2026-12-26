@@ -38,6 +38,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -381,7 +382,7 @@ func (g *ocIDs) next(prefix string, at time.Time, descending bool) string {
 // through OpenCode's importer.
 func writeOpenCodeCarry(from, cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	export, id := openCodeExport(from, cwd, title, items, now)
-	f, err := os.CreateTemp("", "magpie-carry-*.json")
+	f, err := appdir.CreateTemp("", "magpie-carry-*.json")
 	if err != nil {
 		return CarryResult{}, err
 	}

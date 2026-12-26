@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // open opens the file at path once, and judges what it opened rather than
@@ -56,7 +58,7 @@ func (s *source) judge() error {
 // ready gives the opened file the path it is decoded by. That may copy all
 // of it (see pin on macOS), so only a read whose turn it is does this.
 func (s *source) ready(ctx context.Context) (err error) {
-	if s.dir, err = os.MkdirTemp("", "magpie-video-"); err != nil {
+	if s.dir, err = appdir.MkdirTemp("", "magpie-video-"); err != nil {
 		return err
 	}
 	if err := s.pin(ctx); err != nil {

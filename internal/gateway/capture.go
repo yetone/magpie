@@ -7,6 +7,7 @@ import (
 	"os"
 	"unsafe"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/shelf"
 	"github.com/yetone/magpie/internal/usage"
@@ -276,7 +277,7 @@ func (s *spool) write(b []byte) bool {
 		if pattern == "" {
 			pattern = "magpie-archive-*"
 		}
-		f, err := os.CreateTemp("", pattern)
+		f, err := appdir.CreateTemp("", pattern)
 		if err != nil {
 			s.fail()
 			return false

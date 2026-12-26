@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/netproxy"
@@ -935,7 +936,7 @@ func checkStdioAt(ctx context.Context, s *Server, distro string) ServerHealth {
 // router, or Codex on magpie: mcp_run.go), it doesn't, and the page says
 // to keep it direct. A server that exits in the project folder too is h.
 func inProject(ctx context.Context, s *Server, h ServerHealth) ServerHealth {
-	dir, err := os.MkdirTemp("", "magpie-mcp-project-")
+	dir, err := appdir.MkdirTemp("", "magpie-mcp-project-")
 	if err != nil {
 		return h
 	}

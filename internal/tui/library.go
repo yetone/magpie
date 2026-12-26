@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -607,7 +608,7 @@ func editInstructions() tea.Cmd {
 	if err != nil {
 		return func() tea.Msg { return flashMsg{text: err.Error()} }
 	}
-	f, err := os.CreateTemp("", "magpie-instructions-*.md")
+	f, err := appdir.CreateTemp("", "magpie-instructions-*.md")
 	if err != nil {
 		return func() tea.Msg { return flashMsg{text: err.Error()} }
 	}

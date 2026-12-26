@@ -1029,7 +1029,15 @@ moves magpie's own files and cache to another disk, and back.
   wherever they are (a portable magpie's `data`, `XDG_CONFIG_HOME`), what
   the folder above gives everyone. What the user gives an account by hand
   stays. exFAT and FAT32 keep no permissions, and a share is its server's
-  to guard: both are used as they are.
+  to guard: both are used as they are. The temporary folder is the user's
+  own to place too (`TEMP=D:\Temp`): what magpie puts there (the Claude
+  bridge's callback token, requests and replies on their way, the script an
+  update runs as administrator) is made by `appdir.MkdirTemp` and
+  `appdir.CreateTemp` ([`temp_windows.go`](../../internal/appdir/temp_windows.go)),
+  the user's alone from the moment it is there, never by `os`'s
+  (`TestTempsAreMadeHere`). The Claude bridge's work folder, whose name can
+  be guessed, is `claude-work-<account's number>` there and used only when
+  no other account made it or was let in (`appdir.OnlyMine`).
 - **Disk gone:** a link that leads nowhere is `UnreachableError`. `cli.Main`
   stops on it, with a native alert from the app (as #989), rather than
   starting an empty magpie that would write a new config over the link.

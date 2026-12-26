@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // Every 15 s Sessions poll lists every Codex day folder and Claude Code
@@ -188,7 +190,7 @@ func add(dir string) bool {
 	watched.active = false
 	watched.Unlock()
 	if p.dir == "" {
-		d, err := os.MkdirTemp("", "magpie-watch-")
+		d, err := appdir.MkdirTemp("", "magpie-watch-")
 		if err != nil {
 			return false
 		}

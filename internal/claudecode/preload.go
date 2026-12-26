@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -134,7 +135,7 @@ func probePreload(path string) (loads, known bool) {
 		return false, false
 	}
 	word := "claude-preload-" + hex.EncodeToString(nonce[:])
-	dir, err := os.MkdirTemp("", "claude-preload-")
+	dir, err := appdir.MkdirTemp("", "claude-preload-")
 	if err != nil {
 		return false, false
 	}
