@@ -6227,16 +6227,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// are masked again on every turn, so once one is, every later
 		// turn is told the same, and its cached prefix holds
 		if (maskedHits.n > 0 || added.any()) && notesPlaceholders(c.p, from, attemptBody) {
-			if b := withPlaceholderNote(from, attemptBody); !sameSlice(b, attemptBody) {
-				attemptBody = b
+			if note := placeholderNoteIn(from, attemptBody); note.now != "" {
+				b := note.in(attemptBody)
 				// a body of its own again, held until the next try's:
 				// every step of the try checked and split the whole
 				// conversation anew, which one value masked doubled the
-				// CPU of a turn with
+				// CPU of a turn with. What is known of the body it was
+				// made from holds for all but the note
+				known := note.known(attemptBody, b)
+				attemptBody = b
 				if letNoted != nil {
 					letNoted()
 				}
-				letNoted = holdBodyScoped(b, nil)
+				letNoted = holdBodyScoped(b, known)
 			}
 		}
 		if hint := s.antigravityForeseen(c.p, from, attemptBody); !last && hint != "" {

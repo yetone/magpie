@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
@@ -16,9 +17,12 @@ func gatewayResponse(w http.ResponseWriter, r *http.Request, proto provider.Prot
 	capture := &conversationWriter{captureResponseWriter: &captureResponseWriter{
 		ResponseWriter: w, full: &spool{limit: conversationBodyMax, pattern: "magpie-hook-*"},
 	}}
+	// asked while the request is served: once it is answered nothing is known
+	// of its body, and all of it was checked again for this one field
+	stream := streamOf(body)
 	return capture, func() {
 		defer capture.full.discard()
-		if streamOf(body) {
+		if stream {
 			_ = http.NewResponseController(w).Flush()
 		}
 		output, err := capture.full.read()
@@ -58,10 +62,12 @@ func gatewayReply(proto provider.Protocol, body []byte) (json.RawMessage, error)
 			ended = true
 			return nil
 		}
-		if !json.Valid([]byte(data)) {
+		if !jsonCheck(eventBytes(data)) {
 			return errors.New("invalid model stream")
 		}
-		if proto == provider.Responses {
+		// one event of a reply is its completed response: the rest say so
+		// without being decoded for it, a second time each
+		if proto == provider.Responses && maySay(data, "response.completed") {
 			var e struct {
 				Type     string          `json:"type"`
 				Response json.RawMessage `json:"response"`
@@ -91,4 +97,10 @@ func gatewayReply(proto provider.Protocol, body []byte) (json.RawMessage, error)
 	}
 	res := c.finish()
 	return render(proto, res, &Request{Model: res.Model}), nil
+}
+
+// maySay is whether a string of the JSON data may be word, which holds
+// nothing JSON escapes but as \u: false only when none is.
+func maySay(data, word string) bool {
+	return strings.Contains(data, word) || strings.Contains(data, `\u`)
 }

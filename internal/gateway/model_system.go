@@ -127,7 +127,7 @@ func addSystemAnthropic(body []byte, text string) []byte {
 		if len(s.Array()) == 0 {
 			return spliced(body, s, noteQuoted(text))
 		}
-		return appended(body, s, noteJSON(map[string]any{"type": "text", "text": "\n\n" + text}))
+		return appending(body, s, noteJSON(map[string]any{"type": "text", "text": "\n\n" + text})).in(body)
 	}
 	return body
 }
@@ -145,14 +145,14 @@ func addSystemChat(body []byte, text string) []byte {
 		last = i
 	}
 	if last < 0 {
-		return prepended(body, msgs, noteJSON(map[string]any{"role": "system", "content": text}))
+		return prepending(body, msgs, noteJSON(map[string]any{"role": "system", "content": text})).in(body)
 	}
 	c := gjson.GetBytes(body, "messages."+strconv.Itoa(last)+".content")
 	switch {
 	case c.Type == gjson.String:
 		return spliced(body, c, noteQuoted(withLine(c.String(), text)))
 	case c.IsArray():
-		return appended(body, c, noteJSON(map[string]any{"type": "text", "text": "\n\n" + text}))
+		return appending(body, c, noteJSON(map[string]any{"type": "text", "text": "\n\n" + text})).in(body)
 	case c.Type == gjson.Null:
 		return spliced(body, c, noteQuoted(text))
 	}
@@ -180,7 +180,7 @@ func addSystemResponses(body []byte, text string) []byte {
 		last = i
 	}
 	if last < 0 {
-		return prepended(body, in, dev)
+		return prepending(body, in, dev).in(body)
 	}
 	after := gjson.GetBytes(body, "input."+strconv.Itoa(last))
 	if !at(body, after) {
@@ -199,9 +199,9 @@ func addSystemGemini(body []byte, text string) []byte {
 		parts := si.Get("parts")
 		switch {
 		case parts.IsArray() && len(parts.Array()) > 0:
-			return appended(body, parts, noteJSON(map[string]any{"text": "\n\n" + text}))
+			return appending(body, parts, noteJSON(map[string]any{"text": "\n\n" + text})).in(body)
 		case parts.IsArray():
-			return appended(body, parts, noteJSON(map[string]any{"text": text}))
+			return appending(body, parts, noteJSON(map[string]any{"text": text})).in(body)
 		}
 		return body
 	}
