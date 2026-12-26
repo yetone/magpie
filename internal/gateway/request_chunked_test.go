@@ -45,9 +45,9 @@ func TestRequestBodyChunksCopiedOnce(t *testing.T) {
 // bodyCopied reads sent through readSized three times, in steps of step
 // with declared as its length, each right after a read that fills the
 // pool. copied is the least a read allocated besides the chunks
-// bodyChunks made for it: a collection empties a sync.Pool into its
-// victim cache and a second empties that, and on a loaded machine two
-// ran between the fill and the read on every try (mote at load ~45:
+// bodyChunks made for it: what two collections in a row find unused is
+// let go of (internal/shelf), and on a loaded machine two ran between
+// the fill and the read on every try (mote at load ~45:
 // 4,273,104 bytes for a 2,102,144-byte body, every chunk made again,
 // #9746). What the pool made again is not the body's copies; the least
 // of three takes out another goroutine's burst. made is the least chunks

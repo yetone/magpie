@@ -6,8 +6,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 // readSSE walks a server-sent event stream, calling fn with each event's
@@ -36,7 +37,7 @@ func readSSEViews(r io.Reader, fn func(event string, data []byte) error, alive f
 	// The scanner's buffer comes from a pool and goes back to it: no line
 	// is kept past the scan that read it (readSSEAlive copies what fn is
 	// given; readSSEViews' fn keeps none of it).
-	held := readSSELines.Get().(*[]byte)
+	held := readSSELines.Get()
 	defer readSSELines.Put(held)
 	sc := bufio.NewScanner(r)
 	sc.Buffer((*held)[:0], 32<<20)
@@ -103,7 +104,7 @@ var (
 	// readSSELines are readSSEAlive's scanner buffers. Each stream read had
 	// one of 64 KB made afresh: a live magpie's 35 minutes allocated
 	// 46 MB of them.
-	readSSELines = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
+	readSSELines = shelf.Of[[]byte]{New: func() *[]byte { b := make([]byte, 64<<10); return &b }}
 )
 
 // sseWriter writes events to a client and flushes each one.

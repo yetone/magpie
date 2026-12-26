@@ -1,8 +1,9 @@
 package gateway
 
 import (
-	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 // passBufs are the buffers passthrough reads a reply into, 32 KB each:
@@ -10,7 +11,7 @@ import (
 // allocated. A buffer goes back as passthrough returns. Nothing keeps a
 // slice of it past one read, as the next read writes over it: what a
 // filter or the client's writer holds on to, it copies.
-var passBufs = sync.Pool{New: func() any { b := make([]byte, 32<<10); return &b }}
+var passBufs = shelf.Of[[]byte]{New: func() *[]byte { b := make([]byte, 32<<10); return &b }}
 
 // poisonPassBufs has a buffer written over as it goes back, in a test
 // binary: a slice of it kept past passthrough's end reads as garbage

@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"sync"
+
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 // An upstream's event stream can end with its error written as a JSON
@@ -83,7 +84,7 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 			if was == nil {
 				// a reply's first buffer is the last one's, once that was
 				// read to its end: ~32 KB a reply made afresh
-				b.buf = bareBufs.Get().(*[bareRead]byte)[:]
+				b.buf = bareBufs.Get()[:]
 			} else {
 				b.buf = make([]byte, max(2*len(b.buf), len(b.in)+bareRead))
 			}
@@ -111,7 +112,7 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 
 // bareBufs are bareErrorReader's first buffers, given back once a
 // stream was read to its end and all of it handed on.
-var bareBufs = sync.Pool{New: func() any { return new([bareRead]byte) }}
+var bareBufs = shelf.Of[[bareRead]byte]{New: func() *[bareRead]byte { return new([bareRead]byte) }}
 
 // free gives buf back at the stream's end: all of it was handed on, out
 // is in own, and nothing reads buf again.

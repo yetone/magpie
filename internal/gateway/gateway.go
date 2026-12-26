@@ -11806,7 +11806,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 		return b
 	}
-	bufp := passBufs.Get().(*[]byte)
+	bufp := passBufs.Get()
 	defer putPassBuf(bufp)
 	buf := *bufp
 	var rerr error

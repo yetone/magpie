@@ -15,6 +15,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 // Bound a single body and its read time without limiting how long a client
@@ -310,14 +311,14 @@ const (
 	bodyChunksKept = 64
 )
 
-var bodyChunks = sync.Pool{New: func() any {
+var bodyChunks = shelf.Of[[]byte]{New: func() *[]byte {
 	bodyChunksMade.Add(1)
 	b := make([]byte, bodyChunkSize)
 	return &b
 }}
 
-// bodyChunksMade counts the chunks bodyChunks has made. A collection
-// empties the pool, and a read after it makes its chunks again: a test
+// bodyChunksMade counts the chunks bodyChunks has made. Two collections
+// empty the shelf, and a read after them makes its chunks again: a test
 // tells those refills from the body's copies by it (#9746).
 var bodyChunksMade atomic.Uint64
 
@@ -329,7 +330,7 @@ func readChunked(r io.Reader) ([]byte, error) {
 	n := 0 // bytes in the last chunk
 	var err error
 	for err == nil {
-		c := bodyChunks.Get().(*[]byte)
+		c := bodyChunks.Get()
 		chunks = append(chunks, c)
 		for n = 0; n < len(*c) && err == nil; {
 			var k int

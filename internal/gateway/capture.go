@@ -5,10 +5,10 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"sync"
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/shelf"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -40,7 +40,7 @@ type capturedBody struct {
 
 const capturePage = 32 << 10
 
-var capturePages = sync.Pool{New: func() any { return new([capturePage]byte) }}
+var capturePages = shelf.Of[[capturePage]byte]{New: func() *[capturePage]byte { return new([capturePage]byte) }}
 
 func (c *capturedBody) add(p []byte) {
 	if c.n >= callBodyLimit {
@@ -67,7 +67,7 @@ func (c *capturedBody) fill(p []byte) {
 	for len(p) > 0 {
 		pg, off := c.n/capturePage, c.n%capturePage
 		if off == 0 {
-			c.pages[pg] = capturePages.Get().(*[capturePage]byte)
+			c.pages[pg] = capturePages.Get()
 		}
 		k := copy(c.pages[pg][off:], p)
 		c.n += k
@@ -231,7 +231,7 @@ const spoolBuf = 16 << 10
 
 // spoolBufs are spools' buffers, back here once a spool is read or
 // discarded.
-var spoolBufs = sync.Pool{New: func() any { b := make([]byte, 0, spoolBuf); return &b }}
+var spoolBufs = shelf.Of[[]byte]{New: func() *[]byte { b := make([]byte, 0, spoolBuf); return &b }}
 
 func (s *spool) add(p []byte) {
 	s.size += int64(len(p))
@@ -244,7 +244,7 @@ func (s *spool) add(p []byte) {
 	}
 	p = p[:n]
 	if s.buf == nil {
-		s.buf = spoolBufs.Get().(*[]byte)
+		s.buf = spoolBufs.Get()
 	}
 	if b := *s.buf; len(b)+len(p) <= cap(b) {
 		*s.buf = append(b, p...)

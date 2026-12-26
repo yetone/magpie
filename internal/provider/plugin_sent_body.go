@@ -5,7 +5,8 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"sync"
+
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 type sentBodyKey struct{}
@@ -20,7 +21,7 @@ func WithSentBody(ctx context.Context, body []byte) context.Context {
 	return context.WithValue(ctx, sentBodyKey{}, body)
 }
 
-var bodyChunks = sync.Pool{New: func() any { b := make([]byte, 32<<10); return &b }}
+var bodyChunks = shelf.Of[[]byte]{New: func() *[]byte { b := make([]byte, 32<<10); return &b }}
 
 // requestBody is req's body read whole, and closed. When req's context
 // says the bytes it was made of (WithSentBody) and the body reads the
@@ -36,7 +37,7 @@ func requestBody(req *http.Request) ([]byte, error) {
 		_, err := buf.ReadFrom(req.Body)
 		return buf.Bytes(), err
 	}
-	bp := bodyChunks.Get().(*[]byte)
+	bp := bodyChunks.Get()
 	defer bodyChunks.Put(bp)
 	chunk := *bp
 	off := 0
