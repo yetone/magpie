@@ -310,7 +310,8 @@ for (const engine of engines) {
       await page.waitForFunction(() => discoveryAt > 0 && !discoveryPending);
       assert.equal(await page.locator("#providerDiscovery").isHidden(), true);
       assert.equal(control.reads, 0);
-      if (await page.locator("#addSheet").isHidden()) await page.locator("#addProvider").click();
+      // with no provider the sheet opens by itself, a moment after the scan
+      if (manualOnly !== "off") await page.locator("#addProvider").click();
       await page.locator("#addSheet").getByRole("button", { name: "Import…", exact: true }).click();
       const picker = page.locator("#modal .importapps"), box = picker.locator(".approw input[type=\"checkbox\"]");
       await box.waitFor();
