@@ -11,8 +11,8 @@ const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
   en: { label: "Group routing", follow: "As the group routes", turn: "In turn", smart: "Quota first" },
-  zh: { label: "分组路由", follow: "按分组自己的方式", turn: "轮流", smart: "额度优先" },
-  "zh-TW": { label: "分組路由", follow: "依分組自己的方式", turn: "輪流", smart: "額度優先" },
+  zh: { label: "路由组的路由方式", follow: "按各路由组自己的方式", turn: "轮流", smart: "额度优先" },
+  "zh-TW": { label: "路由組的路由方式", follow: "依各路由組自己的方式", turn: "輪流", smart: "額度優先" },
   ja: { label: "グループのルーティング", follow: "グループの設定どおり", turn: "交互", smart: "枠優先" },
   de: { label: "Gruppen-Routing", follow: "Wie die Gruppe routet", turn: "Abwechselnd", smart: "Kontingent zuerst" },
 };

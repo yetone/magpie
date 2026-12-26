@@ -332,8 +332,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       const missing = await page.evaluate(() => [
         "Queue size", "Queue wait", "No bound", "As long as it takes",
-        "How many requests may wait for each key or account; one more is turned away at once. 0 or empty is no bound",
-        "Seconds a request waits for a free slot before it is turned away. 0 or empty waits as long as it takes",
+        "How many requests may wait for each key or account. When it is full the next one is asked, and when all are full a request is refused. 0 or empty is no bound",
+        "Seconds a request waits for a free slot before the next key or account is asked; with none left it is refused. 0 or empty waits as long as it takes",
         "Queue size: a whole number from 0 to 10000", "Queue wait: a whole number of seconds from 0 to 3600",
         "{n}/{max} running · {q} queued", "{n}/{max} running", "{n} running", "{n} at once", "No limit at once", "its own", "the provider's",
         "At most {n} requests out at once on this one, {whose}; more wait in a queue and go in order. Counted across every model, routing group and agent",

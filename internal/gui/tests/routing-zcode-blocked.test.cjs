@@ -56,7 +56,7 @@ function serve(lang) {
 
 const want = {
   en: { said: "It said: " + vendor, hint },
-  zh: { said: "原话：" + vendor, hint: "ZCode 风控因异常行为封禁了这个账号（代码 3012）；它会暂停使用，改用此分组中的其他供应商。如果用这个账号在 ZCode 官方 App 里也失败，只有 ZCode 客服能解除" },
+  zh: { said: "原话：" + vendor, hint: "ZCode 风控因异常行为封禁了这个账号（代码 3012）；它会暂停使用，改用此路由组中的其他供应商。如果用这个账号在 ZCode 官方 App 里也失败，只有 ZCode 客服能解除" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

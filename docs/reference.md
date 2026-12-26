@@ -3049,6 +3049,16 @@ busy moment or a dropped connection before its error reaches the agent;
 for an agent that retries and fails over by itself. A provider you added
 has both in its editor's Advanced fold (#1421).
 
+**When a reply is slow to start, or a queue is full.** *Slow to start* in a
+provider's editor, under Advanced, is how many seconds (up to 600) one of its
+streamed replies may take to begin. Past it the next key or account, or the
+routing group's next member, is asked. The last one left is asked once more,
+then waited for as long as it takes. Empty, a request through a routing group
+goes by the group's own *Slow to start*. *Queue size* and *Queue wait*, beside
+it, bound how many requests wait for each key or account and for how long. A
+request that finds the queue full, or has waited that long, goes to the next
+one too; with none left its agent gets a 429.
+
 **How often, and at which errors.** Settings › Models › Advanced
 has *Retries*: how many times a failed request is asked again before its
 agent is told (Default is magpie's own, two for a busy moment, three for a

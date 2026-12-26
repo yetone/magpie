@@ -47,8 +47,8 @@ function serve(lang, asked, signedIn) {
 // the sign-in's risk step, in each language's own words
 const L = {
   en: { risk: "Google may suspend an Antigravity account it sees used from another agent. Use one you can afford to lose.", anyway: "Sign in anyway" },
-  zh: { risk: "Google 可能封禁经其他 Agent 使用的 Antigravity 账号。请用丢了也不心疼的账号。", anyway: "仍然登录" },
-  "zh-TW": { risk: "Google 可能停權經其他 Agent 使用的 Antigravity 帳號。請用丟了也不心疼的帳號。" },
+  zh: { risk: "Google 可能封禁经其他 Agent 使用的 Antigravity 账号。请勿使用重要账号。", anyway: "仍然登录" },
+  "zh-TW": { risk: "Google 可能停權經其他 Agent 使用的 Antigravity 帳號。請勿使用重要帳號。" },
   ja: { risk: "Google は、他のエージェントから使われている Antigravity アカウントを停止することがあります。失っても困らないアカウントを使ってください。" },
   de: { risk: "Google kann ein Antigravity-Konto sperren, wenn es über einen anderen Agenten verwendet wird. Verwenden Sie eines, auf das Sie verzichten können." },
 };

@@ -71,7 +71,7 @@ function serve(lang, asked, plugins) {
 
 const L = {
   en: { mark: "Ban risk", tele: "TeleAgent has banned an account used through a plugin, naming API proxying as the reason. Use an account you can afford to lose." },
-  zh: { mark: "有封号风险", tele: "TeleAgent 封禁过一个通过插件使用的账号，给出的理由是「反代API」。请用丢了也不心疼的账号。" },
+  zh: { mark: "有封号风险", tele: "TeleAgent 封禁过一个通过插件使用的账号，给出的理由是「反代API」。请勿使用重要账号。" },
   "zh-TW": { mark: "有封號風險" },
   ja: { mark: "停止の恐れ" },
   de: { mark: "Sperre möglich" },
