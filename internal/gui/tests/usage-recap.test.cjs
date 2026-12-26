@@ -5,7 +5,8 @@
 // busiest one, where its calls begin and end, and the models, agents and
 // providers with the most tokens. The year before is a switch away; a year
 // none of whose calls has a price shows no cost tile; Escape closes it; a
-// year with no call says so. Nothing leaves the page's own address. In
+// year with no call says so. The lists are the ones ranked as the page
+// counts tokens, the cache's in or out (#10722). Nothing leaves the page's own address. In
 // every language, Chromium and WebKit, wide and narrow; no backend, the
 // API is faked. MAGPIE_ASSETS selects older assets to see it fail.
 const assert = require("node:assert/strict");
@@ -20,9 +21,11 @@ const d = new Date();
 const Y = d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear();
 const tot = (calls, input, output, cost, unpriced = 0) => ({ calls, errors: 0, input, output, cache_write: 0, cache_read: 0, cost, unpriced });
 const share = (id, name, icon, calls, input, cost) => ({ id, name, icon, ...tot(calls, input, input / 10, cost) });
+// a row of the lists ranked with the cache's tokens counted
+const cached = (id, read) => ({ ...share(id, id, "generic", 5, 1e6, 1), cache_read: read });
 
 function recap(year, empty) {
-  if (empty) return { year, from: "", to: `${year}-12-19`, years: [year], ...tot(0, 0, 0, 0), days: 0, models: [], agents: [], providers: [] };
+  if (empty) return { year, from: "", to: `${year}-12-19`, years: [year], ...tot(0, 0, 0, 0), days: 0, models: [], agents: [], providers: [], with_cache: { models: [], agents: [], providers: [] } };
   if (year === Y - 1) {
     return {
       year, from: `${year}-12-29`, to: `${year}-12-31`, years: [Y, Y - 1], ...tot(3, 3000, 300, 0, 3), days: 2,
@@ -36,6 +39,11 @@ function recap(year, empty) {
     models: [share("gpt-5.5", "GPT-5.5", "openai", 8000, 7e7, 900), share("deepseek-v4", "DeepSeek V4 with a long name to shorten", "deepseek", 4345, 2.8e7, 334.5)],
     agents: [share("codex", "Codex", "codex", 8000, 7e7, 900), share("claude", "Claude Code", "claude", 4345, 2.8e7, 334.5)],
     providers: [share("openai", "OpenAI", "openai", 8000, 7e7, 900), share("deepseek", "DeepSeek", "deepseek", 4345, 2.8e7, 334.5)],
+    with_cache: {
+      models: [cached("cached-m", 3e8), cached("gpt-5.5", 1e8)],
+      agents: [cached("cached-a", 3e8)],
+      providers: [cached("cached-p", 3e8)],
+    },
   };
 }
 
@@ -164,6 +172,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
       }
     }
+
+    await t.test("the lists are ranked as the page counts tokens", async () => {
+      const { p, errors, asked } = await open("en", 1180);
+      const names = () => sheet(p).locator(".list .row .who .name").allTextContents();
+      const plain = ["GPT-5.5", "DeepSeek V4 with a long name to shorten", "Codex", "Claude Code", "OpenAI", "DeepSeek"];
+      const withCache = ["cached-m", "gpt-5.5", "cached-a", "cached-p"];
+      // the tokens tile's pick, as the reader sets it
+      const count = async (name) => {
+        await p.locator("#stats .kpi-pick").click();
+        await p.locator(".proto-menu .pm-item", { hasText: name }).click();
+      };
+      const look = async () => {
+        await p.locator("#usageRecap").click();
+        await sheet(p).waitFor();
+        await settled(p);
+        const got = [await names(), await text(sheet(p).locator(".list .row .num b").first())];
+        await p.keyboard.press("Escape");
+        await p.waitForFunction(() => document.querySelector("#modal").hidden);
+        return got;
+      };
+      assert.deepEqual(await look(), [plain, "77M"]);
+      await count("With cache");
+      assert.deepEqual(await look(), [withCache, "301M"]);
+      await count("Without cache");
+      assert.deepEqual(await look(), [plain, "77M"]);
+      // picked while the year is still being read: the sheet draws as the
+      // page counts by then
+      let free;
+      const held = new Promise((done) => { free = done; });
+      await p.route("**/api/usage/recap?*", async (route) => { await held; await route.fallback(); });
+      const n = asked.length;
+      await p.locator("#usageRecap").click();
+      await count("With cache");
+      free();
+      await sheet(p).waitFor();
+      await settled(p);
+      assert.deepEqual(await names(), withCache);
+      assert.equal(asked.length, n + 1, "the year is read once");
+      assert.deepEqual(errors, []);
+    });
 
     await t.test("a year with no call says so", async () => {
       for (const lang of LANGS) {

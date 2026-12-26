@@ -2,6 +2,7 @@ package usageapi
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -148,4 +149,72 @@ func TestRecapDayBeforeTheHeatmapIsOneDay(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The page counts tokens without the cache's or with them, as the reader
+// left it, so a recap names its models, agents and providers by either: the
+// one with the most tokens and little cache is not cut from the first five
+// by those that read a lot from theirs (#10722). Read as the page reads it.
+func TestRecapRanksWithAndWithoutCache(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	type lists struct{ Models, Agents, Providers []Share }
+	read := func(t *testing.T) (plain, cached lists) {
+		t.Helper()
+		r, err := RecapOf(context.Background(), 0, time.UTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			lists
+			WithCache lists `json:"with_cache"`
+		}
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.lists, got.WithCache
+	}
+
+	t.Run("the first five", func(t *testing.T) {
+		recapHome(t, now)
+		for i, id := range []string{"m1", "m2", "m3", "m4", "m5", "m6"} {
+			cache := 10000
+			if id == "m6" {
+				cache = 0
+			}
+			usage.Append(usage.Record{Time: now.Add(time.Duration(i-10) * time.Hour), Agent: id, Provider: id, Model: id, Input: 100 * (i + 1), Output: 10, CacheRead: cache, Status: 200})
+		}
+		plain, cached := read(t)
+		check := func(how string, got lists, want ...string) {
+			t.Helper()
+			for list, shares := range map[string][]Share{"models": got.Models, "agents": got.Agents, "providers": got.Providers} {
+				var ids []string
+				for _, s := range shares {
+					ids = append(ids, s.ID)
+				}
+				if !slices.Equal(ids, want) {
+					t.Errorf("%s, %s cache: %v, want %v", list, how, ids, want)
+				}
+			}
+		}
+		check("without", plain, "m6", "m5", "m4", "m3", "m2")
+		check("with", cached, "m5", "m4", "m3", "m2", "m1")
+	})
+
+	// a model two providers served has the logo of the one with the most
+	// of its tokens, counted the same way
+	t.Run("a model's logo", func(t *testing.T) {
+		recapHome(t, now)
+		usage.Append(usage.Record{Time: now.Add(-time.Hour), Agent: "codex", Provider: "deepseek", Model: "m", Input: 100, CacheWrite: 500, Status: 200})
+		usage.Append(usage.Record{Time: now.Add(-2 * time.Hour), Agent: "codex", Provider: "openai", Model: "m", Input: 200, Status: 200})
+		plain, cached := read(t)
+		for want, got := range map[string]lists{"openai": plain, "deepseek": cached} {
+			if len(got.Models) != 1 || len(got.Providers) != 2 || got.Providers[0].ID != want || got.Models[0].Icon == "" || got.Models[0].Icon != got.Providers[0].Icon {
+				t.Errorf("models %+v, providers %+v; want %s first and its logo on the model", got.Models, got.Providers, want)
+			}
+		}
+	})
 }

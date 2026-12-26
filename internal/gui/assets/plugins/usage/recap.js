@@ -84,7 +84,9 @@
       stats.style.setProperty("--rc-n", stats.childElementCount);
       ed.append(stats);
       const total = Math.max(1, usageTokens(rc));
-      for (const [key, shares] of [["Models", rc.models], ["Agents", rc.agents], ["Providers", rc.providers]]) {
+      // ranked and cut as the tokens are counted here (usageWithCache)
+      const top = usageWithCache ? rc.with_cache : rc;
+      for (const [key, shares] of [["Models", top.models], ["Agents", top.agents], ["Providers", top.providers]]) {
         if (!shares?.length) continue;
         const h = el("div", "row-head");
         h.append(el("span", "label", t(key)));
