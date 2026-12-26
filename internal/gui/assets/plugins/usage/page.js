@@ -5819,9 +5819,7 @@ function sessWatchIndex() {
 // them. Still with reduced motion.
 const SESS_TIPS = [
   "Read once, kept: after this the page opens from the index in a blink",
-  "Only what changed is read again, from where it was left",
   "Every session is read on this computer; nothing leaves it",
-  "The biggest files go first, so none is left running on alone",
 ];
 function sessIndexHero() {
   const hero = el("div", "sess-indexing");
