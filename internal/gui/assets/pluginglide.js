@@ -159,11 +159,13 @@
 // plugins.css .pm-hold): whether it is held now (its band shown), its
 // height (the room a control reached with Tab stops under) and the view's
 // padding, which its band reaches over and never past. plugins.js makes
-// the bar again on every draw; the one in the page is watched.
+// the bar again on every draw; the one in the page is watched. And the
+// other end: whether Discover's install box is held at the view's foot,
+// over the cards, or in its place (.rest), where its strip paints nothing.
 (() => {
   const page = document.getElementById("view-plugins");
   if (!page) return;
-  let bar = null, padTop = 0;
+  let bar = null, box = null, list = null, padTop = 0, padFoot = 0;
   const room = new ResizeObserver(() => hold(true));
   const hold = (measure) => {
     const now = page.querySelector(".pm-bar");
@@ -173,10 +175,22 @@
       bar = now;
       measure = true;
     }
+    // what the box is in is watched too: it moves with all that is above it
+    const foot = page.querySelector(".pm-manual");
+    if (foot !== box) {
+      if (list !== foot?.parentElement) {
+        if (list) room.unobserve(list);
+        list = foot?.parentElement || null;
+        if (list) room.observe(list);
+      }
+      box = foot;
+      measure = true;
+    }
     if (measure) {
       page.classList.toggle("pm-hold", !!bar);
       const cs = getComputedStyle(page);
       padTop = parseFloat(cs.paddingTop) || 0;
+      padFoot = parseFloat(cs.paddingBottom) || 0;
       for (const [k, v] of [["pt", cs.paddingTop], ["pl", cs.paddingLeft], ["pr", cs.paddingRight]]) page.style.setProperty("--pm-" + k, v);
       if (bar) page.style.setProperty("--pm-held-h", bar.offsetHeight + "px");
     }
@@ -185,11 +199,13 @@
     const stuck = !!bar && page.scrollTop > 0 && bar.getBoundingClientRect().top - page.getBoundingClientRect().top - page.clientTop - padTop <= (parseFloat(getComputedStyle(bar).top) || 0) + 0.5;
     bar?.classList.toggle("stuck", stuck);
     page.classList.toggle("pm-barheld", stuck);
+    // held, the box is as low as the view's padding lets it be
+    if (box) box.classList.toggle("rest", box.getBoundingClientRect().bottom < page.getBoundingClientRect().top + page.clientTop + page.clientHeight - padFoot - 0.5);
   };
   room.observe(page);
   // a draw puts a new bar in, or takes it out (another tab, a search)
   new MutationObserver(() => {
-    if (page.querySelector(".pm-bar") !== bar) hold();
+    if (page.querySelector(".pm-bar") !== bar || page.querySelector(".pm-manual") !== box) hold();
   }).observe(page, { childList: true, subtree: true });
   page.addEventListener("scroll", () => hold(), { passive: true });
   hold(true);

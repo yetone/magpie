@@ -330,10 +330,15 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
    a press on it never reaches a card hidden under it. It is over the strip
    of kinds too (.pm-bar, z-index 3 when held): with Partners and Featured
    first, the kinds' own place can be the foot of the window (惜萱 on
-   Discord: 底部会被重叠) */
+   Discord: 底部会被重叠). In its place (.rest, pluginglide.js) nothing is
+   under it, and the strip paints nothing: over a picture it is a piece of
+   the picture fixed to the window, and Chrome drew the piece of where the
+   box had stood, after a long kind gave way to one of two cards (chen on
+   Discord) */
 .pm-manual { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid transparent; flex-wrap: wrap; --bleed-l: 12px; }
 body.window .pm-manual { --bleed-l: 16px; }
 .pm-manual::before { content: ""; position: absolute; z-index: -1; top: -11px; bottom: -13px; left: calc(-1 * var(--bleed-l)); right: calc(var(--bar, 0px) - 12px); background: var(--ground); }
+.pm-manual.rest::before { background: none; }
 .pm-manual::after { content: ""; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; border: 1px dashed var(--line); }
 /* a card reached with Tab stops above the box, not under it */
 #view-plugins { scroll-padding-bottom: 76px; }
