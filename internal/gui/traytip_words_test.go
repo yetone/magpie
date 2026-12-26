@@ -63,6 +63,34 @@ func TestTrayTooltipSaysWindowWordsAsTheCard(t *testing.T) {
 	if got := trayWindowName("zh", "Daily"); got != "每日" {
 		t.Errorf("zh trayWindowName(Daily) = %q, want 每日", got)
 	}
+
+	// a window counting one model's tokens says its words for any model,
+	// the one its plugin adds next too, and keeps the id (0xMixiaoxiao's
+	// WorkBuddy AI card said DeepSeek's in Chinese and Kimi's in English)
+	for lang, want := range map[string][2]string{
+		"en":    {"{m} tokens (est.)", "{m} tokens"},
+		"zh":    {"{m} token（估算）", "{m} token"},
+		"zh-TW": {"{m} token（估算）", "{m} token"},
+		"ja":    {"{m} のトークン（推定）", "{m} のトークン"},
+		"de":    {"{m}-Token (geschätzt)", "{m}-Token"},
+		"ko":    {"{m} 토큰 (추정)", "{m} 토큰"},
+	} {
+		for _, m := range []string{"deepseek-v4.1-flash", "kimi-k3.2-flash", "vendor/next-9"} {
+			for i, name := range []string{m + " tokens (est.)", m + " tokens"} {
+				says := strings.ReplaceAll(want[i], "{m}", m)
+				if got := trayWindowName(lang, name); got != says {
+					t.Errorf("%s trayWindowName(%s) = %q, want %q", lang, name, got, says)
+				}
+				if got := trayWindowName(lang, "WorkBuddy · "+name); got != "WorkBuddy · "+says {
+					t.Errorf("%s trayWindowName(WorkBuddy · %s) = %q, want %q", lang, name, got, "WorkBuddy · "+says)
+				}
+			}
+		}
+	}
+	// a name that isn't a model's id is left as given
+	if got := trayWindowName("zh", "Bonus tokens"); got != "Bonus tokens" {
+		t.Errorf("zh trayWindowName(Bonus tokens) = %q", got)
+	}
 }
 
 // The words plugins name and count their usage windows in are said in every
@@ -75,7 +103,7 @@ func TestPluginWindowWordsSaidInEveryLanguage(t *testing.T) {
 		// units
 		"credits", "tokens", "requests", "questions",
 		// window names
-		"Credits", "Extra credits", "Prepaid credits", "Free model tokens", "deepseek-v4.1-flash tokens (est.)", "deepseek-v4.1-flash tokens", "tokens (est.)", // workbuddy
+		"Credits", "Extra credits", "Prepaid credits", "Free model tokens", "{model} tokens (est.)", "{model} tokens", "tokens (est.)", // workbuddy
 		"Add-on credits", "Dedicated credits", "Shared credits", "Total credits", // qoder
 		"Monthly credits", "Purchased credits", "5-hour window", // agnes
 		"Promotional Credits",                         // gcp-ai

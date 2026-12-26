@@ -100,7 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.route("**/*", serve(lang));
             await page.goto("http://magpie.test/?view=routing");
             await page.waitForFunction("typeof quotas !== \"undefined\" && Array.isArray(quotas) && quotas.length > 0", null, { timeout: boot });
-            const [bare, whole] = await page.evaluate((e) => [t("tokens (est.)"), t(e)], EST);
+            const [bare, whole] = await page.evaluate((e) => [t("tokens (est.)"), winWord(e)], EST);
             assert.ok(!deepseek.test(bare), `${lang}: "tokens (est.)" is said (${bare})`);
             const fold = page.locator(".rt-accts > li.rt-fold", { has: page.locator(".who", { hasText: new RegExp(`^${NAME}$`) }) });
             await fold.waitFor({ timeout: boot });

@@ -6760,8 +6760,8 @@ const I18N = {
     "Purchased credits": "已购积分",
     "Promotional Credits": "促销积分",
     "Free model tokens": "免费模型 token",
-    "deepseek-v4.1-flash tokens (est.)": "deepseek-v4.1-flash token（估算）",
-    "deepseek-v4.1-flash tokens": "deepseek-v4.1-flash token",
+    "{model} tokens (est.)": "{model} token（估算）",
+    "{model} tokens": "{model} token",
     "tokens (est.)": "token（估算）",
     "Free models": "免费模型",
     "Free usage": "免费用量",
@@ -14080,8 +14080,8 @@ const I18N = {
     "Purchased credits": "已購積分",
     "Promotional Credits": "促銷積分",
     "Free model tokens": "免費模型 token",
-    "deepseek-v4.1-flash tokens (est.)": "deepseek-v4.1-flash token（估算）",
-    "deepseek-v4.1-flash tokens": "deepseek-v4.1-flash token",
+    "{model} tokens (est.)": "{model} token（估算）",
+    "{model} tokens": "{model} token",
     "tokens (est.)": "token（估算）",
     "Free models": "免費模型",
     "Free usage": "免費用量",
@@ -21420,8 +21420,8 @@ const I18N = {
     "Purchased credits": "購入済みクレジット",
     "Promotional Credits": "プロモーションクレジット",
     "Free model tokens": "無料モデルのトークン",
-    "deepseek-v4.1-flash tokens (est.)": "deepseek-v4.1-flash のトークン（推定）",
-    "deepseek-v4.1-flash tokens": "deepseek-v4.1-flash のトークン",
+    "{model} tokens (est.)": "{model} のトークン（推定）",
+    "{model} tokens": "{model} のトークン",
     "tokens (est.)": "トークン（推定）",
     "Free models": "無料モデル",
     "Free usage": "無料利用分",
@@ -28782,8 +28782,8 @@ const I18N = {
     "Purchased credits": "Gekaufte Credits",
     "Promotional Credits": "Aktionsguthaben",
     "Free model tokens": "Token für kostenlose Modelle",
-    "deepseek-v4.1-flash tokens (est.)": "deepseek-v4.1-flash-Token (geschätzt)",
-    "deepseek-v4.1-flash tokens": "deepseek-v4.1-flash-Token",
+    "{model} tokens (est.)": "{model}-Token (geschätzt)",
+    "{model} tokens": "{model}-Token",
     "tokens (est.)": "Token (geschätzt)",
     "Free models": "Kostenlose Modelle",
     "Free usage": "Kostenlose Nutzung",
@@ -36128,8 +36128,8 @@ const I18N = {
     "Purchased credits": "구매한 크레딧",
     "Promotional Credits": "프로모션 크레딧",
     "Free model tokens": "무료 모델 토큰",
-    "deepseek-v4.1-flash tokens (est.)": "deepseek-v4.1-flash 토큰 (추정)",
-    "deepseek-v4.1-flash tokens": "deepseek-v4.1-flash 토큰",
+    "{model} tokens (est.)": "{model} 토큰 (추정)",
+    "{model} tokens": "{model} 토큰",
     "tokens (est.)": "토큰 (추정)",
     "Free models": "무료 모델",
     "Free usage": "무료 사용량",
@@ -37156,16 +37156,23 @@ function tEl(tag, cls, s) { const e = el(tag, cls, s); e._own = s; return e; }
 // Discord), and "issuer" is a Remote magpie key's issuer-limit tag (#10969).
 // Tail parts after " · " look up only "window: <part>", so model or pool
 // names that happen to match general UI words stay untouched.
+// A window counting one model's tokens is named with that model's id,
+// whichever it is ("kimi-k3.2-flash tokens (est.)", WorkBuddy's): the id
+// stays, the words round it are said (0xMixiaoxiao on X).
 function winWord(s) {
   const dict = I18N[locale];
   if (dict && ("window: " + s) in dict) return dict["window: " + s];
   if (dict && s in dict) return dict[s];
+  const ofModel = (p) => {
+    const m = /^(\S*[\d./-]\S*) tokens( \(est\.\))?$/.exec(p);
+    return m ? t(m[2] ? "{model} tokens (est.)" : "{model} tokens", { model: m[1] }) : void 0;
+  };
   if (typeof s === "string" && s.includes(" · ")) {
     const parts = s.split(" · ");
-    const out = parts.map((p, i) => (i === 0 ? dict?.["window: " + p] ?? dict?.[p] : dict?.["window: " + p]) ?? p);
+    const out = parts.map((p, i) => (i === 0 ? dict?.["window: " + p] ?? dict?.[p] : dict?.["window: " + p]) ?? ofModel(p) ?? p);
     if (out.some((p, i) => p !== parts[i])) return out.join(" · ");
   }
-  return t(s);
+  return ofModel(s) ?? t(s);
 }
 
 // windowWords is a model's window as its tooltips say it: n tokens in all,

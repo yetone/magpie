@@ -263,7 +263,24 @@ func pageWinWord(lang, s string) string {
 	if v := askWord(lang, "window: "+s, time.Now()); v != "" {
 		return v
 	}
-	return pageWord(lang, s)
+	if v := askWord(lang, s, time.Now()); v != "" {
+		return v
+	}
+	return modelWinWord(lang, s)
+}
+
+// modelWinWord is the name of a window counting one model's tokens, which
+// carries that model's id, whichever it is ("kimi-k3.2-flash tokens
+// (est.)", WorkBuddy's): the id stays, the words round it are the page's,
+// as winWord says it in assets/i18n.js. Any other name is as given.
+func modelWinWord(lang, s string) string {
+	for _, says := range []string{"{model} tokens (est.)", "{model} tokens"} {
+		id, ok := strings.CutSuffix(s, strings.TrimPrefix(says, "{model}"))
+		if ok && !strings.ContainsAny(id, " \t") && strings.ContainsAny(id, "0123456789-./") {
+			return strings.Replace(pageWord(lang, says), "{model}", id, 1)
+		}
+	}
+	return s
 }
 
 // trayWindowName is a window's name as its card says it in lang: the
