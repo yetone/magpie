@@ -3371,7 +3371,7 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 			break // its minute filled since: nobody rests, the estimate answers
 		}
 		if err != nil {
-			if errors.Is(err, plugin.ErrTooManyCalls) {
+			if pluginHostErr(err) {
 				if next := nonPluginCandidates(counts[i+1:]); len(next) > 0 {
 					counts = append(counts[:i+1:i+1], next...)
 					continue
@@ -7946,18 +7946,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// one again after a moment. Another provider left is asked
 		noRoom := hw.failed() && claudeNoRoom(hw.code(), hw.errBody())
 		// no free local plugin-host call/stream slot within streamWait
-		// (#10946): local capacity, never the provider's fault, and every
-		// plugin candidate shares the same host, so none rests, no other
-		// plugin is asked next, nor this one retried in place; any
-		// non-plugin candidate left in the group may still answer
-		pluginNoRoom := hw.failed() && pluginHostNoRoom(hw.code(), hw.errBody())
+		// (#10946), or no Bun for the host to run on yet (#11615): this
+		// computer's, never the provider's fault, and every plugin
+		// candidate shares the same host, so none rests, no other plugin
+		// is asked next, nor this one retried in place; any non-plugin
+		// candidate left in the group may still answer
+		hostFail := ""
+		if hw.failed() {
+			hostFail = pluginHostFail(hw.code(), hw.errBody())
+		}
+		pluginNoRoom := hostFail != ""
 		if protected || zdr || noRoom || pluginNoRoom {
 			if other == nil {
 				other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
 			}
 			try.Fail = failOther
 			if pluginNoRoom {
-				try.Fail = failLocalCapacity
+				try.Fail = hostFail
 			}
 			left := elsewhere(cands[i+1:], c)
 			if zdr {
@@ -16416,11 +16421,12 @@ func toldFail(o *Try) string {
 }
 
 // writeForwardError writes a transport or local host error returned by
-// s.forward / s.forwardTranslated. A local plugin host capacity refusal
-// (plugin.ErrTooManyCalls, #10946) returns 503 Service Unavailable naming
-// local capacity instead of 502 Bad Gateway blaming the provider.
+// s.forward / s.forwardTranslated. A plugin host out of slots
+// (plugin.ErrTooManyCalls, #10946) or without its Bun yet
+// (plugin.BunNotReadyError, #11615) returns 503 Service Unavailable saying
+// so instead of 502 Bad Gateway blaming the provider.
 func writeForwardError(w http.ResponseWriter, proto provider.Protocol, p provider.Provider, err error) (int, string) {
-	if errors.Is(err, plugin.ErrTooManyCalls) {
+	if pluginHostErr(err) {
 		msg := err.Error()
 		return writeError(w, proto, http.StatusServiceUnavailable, msg), msg
 	}

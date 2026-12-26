@@ -103,4 +103,40 @@ func TestPluginWhoseBunIsNotReadyFailsOver(t *testing.T) {
 	if code, body := ask("fakeco/fake-1"); code < 500 || !strings.Contains(body, "Bun runtime not ready") {
 		t.Fatalf("the plugin's model with its Bun not ready: %d %s", code, body)
 	}
+
+	// the download is this computer's: the account the plugin serves was
+	// never asked, so it isn't set aside, and answers as soon as the Bun is
+	// there (#11615)
+	s.trace.mu.Lock()
+	routes := append([]*Route(nil), s.trace.routes...)
+	s.trace.mu.Unlock()
+	if len(routes) != 2 {
+		t.Fatalf("%d routes, want 2", len(routes))
+	}
+	for i, tries := range []int{2, 1} {
+		rt := routes[i]
+		if len(rt.Tries) != tries {
+			t.Fatalf("route %d: tries %+v, want %d", i, rt.Tries, tries)
+		}
+		if tr := rt.Tries[0]; tr.Status != http.StatusServiceUnavailable || tr.Fail != failRuntime || tr.Rest != nil {
+			t.Errorf("route %d: the plugin's try %d %q, rest %+v, want 503 %q and no rest", i, tr.Status, tr.Fail, tr.Rest, failRuntime)
+		}
+	}
+	p, err := provider.Find("fakeco")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range s.candidates(*p, "fake-1", provider.Chat) {
+		if r, resting := restingOf(c); resting {
+			t.Errorf("%s rests for a Bun still downloading: %+v", c.rest, r)
+		}
+		if _, _, over := overloadHeld([]candidate{c}); over {
+			t.Errorf("%s held as overloaded for a Bun still downloading", c.rest)
+		}
+	}
+	t.Setenv("MAGPIE_BUN", bun)
+	plugin.Restart()
+	if code, body := ask("fakeco/fake-1"); code != 200 || !strings.Contains(body, "from plugin") {
+		t.Fatalf("the plugin's model once its Bun is there: %d %s", code, body)
+	}
 }

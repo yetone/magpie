@@ -2758,6 +2758,11 @@ it went on to the next and that the first doesn't rest, tagged "request not
 understood", in English and Chinese, never "an error another account
 wouldn't fix"; picking the request doesn't move the page. The API is faked.
 
+`routing-bun-not-ready.test.cjs` opens a group request and one of its own to
+a plugin's provider while magpie's Bun isn't there yet (#11615): the story
+says so, that the vendor was never reached and that the provider doesn't
+rest, in every language.
+
 `routing-proxy.test.cjs` opens a group request whose first member's proxy
 wasn't listening (#381: "proxyconnect tcp: … 127.0.0.1:1082: connection
 refused") and whose next member answered: the Routing page says the request

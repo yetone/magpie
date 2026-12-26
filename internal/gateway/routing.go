@@ -16,6 +16,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -702,6 +703,10 @@ const (
 	// call within its wait because all local call/stream slots were occupied
 	// (#10946) — nothing reached the provider, so nobody rests
 	failLocalCapacity = "local_capacity"
+	// failRuntime: the Bun magpie's plugins run on isn't on this computer
+	// yet, still downloading or its download failed (plugin.BunNotReadyError,
+	// #11615) — nothing reached the provider, so nobody rests
+	failRuntime = "plugin_runtime"
 )
 
 // pluginHostNoRoom reports whether a failed reply is magpie's own local plugin
@@ -709,6 +714,30 @@ const (
 // provider's fault, never triggers a provider cooldown or overload rest.
 func pluginHostNoRoom(status int, body []byte) bool {
 	return status == http.StatusServiceUnavailable && bodyHas(body, plugin.ErrTooManyCalls.Error())
+}
+
+// pluginHostFail is why magpie's own plugin host didn't take a call, "" for
+// any other failed reply: no slot free (failLocalCapacity), or no Bun to run
+// on yet (failRuntime). Every plugin's account would have met the same, and
+// no vendor was asked, so none rests for it.
+//
+// Read as the account's own 502, a Bun being downloaded again rested each
+// WorkBuddy account in turn, and they were still set aside once it was there
+// (#11615: ~/.cache cleared, the download at 35 KB/s).
+func pluginHostFail(status int, body []byte) string {
+	switch {
+	case pluginHostNoRoom(status, body):
+		return failLocalCapacity
+	case status == http.StatusServiceUnavailable && bodyHas(body, plugin.BunNotReadyWords):
+		return failRuntime
+	}
+	return ""
+}
+
+// pluginHostErr is pluginHostFail for the error itself, before it is a reply.
+func pluginHostErr(err error) bool {
+	var noBun *plugin.BunNotReadyError
+	return errors.Is(err, plugin.ErrTooManyCalls) || errors.As(err, &noBun)
 }
 
 // loopErrType is the usage log's ErrType for a reply ended for looping
@@ -965,8 +994,8 @@ func failure(status int, body []byte) string {
 }
 
 func failureWords(status int, raw, body []byte) string {
-	if pluginHostNoRoom(status, raw) {
-		return failLocalCapacity
+	if why := pluginHostFail(status, raw); why != "" {
+		return why
 	}
 	if status == http.StatusBadGateway && (proxyDown.Match(raw) || recordWords.Match(raw) || bodyHas(raw, closedUnsentWords) || bodyHas(raw, stalledWords) || bodyHas(raw, egress.HeldWords) || bodyHas(raw, visitorHeldWords)) {
 		// the proxy didn't take the connection, the network closed each new
@@ -2549,10 +2578,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// 451 is read (a System One group, a stream's late error frame)
 		return Rest{Why: failRefused, Status: status, By: "off", Until: now}
 	}
-	if why == failLocalCapacity || pluginHostNoRoom(status, body) {
-		// magpie's own local plugin host capacity limit (#10946): nothing
-		// reached the provider, so never rest or count failures
-		return Rest{Why: failLocalCapacity, Status: status, By: "off", Until: now}
+	if host := pluginHostFail(status, body); host != "" || why == failLocalCapacity || why == failRuntime {
+		// magpie's own plugin host, out of slots (#10946) or without its
+		// Bun (#11615): nothing reached the provider, so never rest or
+		// count failures
+		return Rest{Why: cmp.Or(host, why), Status: status, By: "off", Until: now}
 	}
 	if agyToolsUnloaded(c, body) {
 		// agy-cli's agy never took the request's tools from the bridge's
@@ -3193,7 +3223,7 @@ func rateUntilSaid(why, by string, body []byte) bool {
 // 503 "The model is overloaded") — which any account of it would have
 // met alike (saidOverloaded).
 func vendorOverloaded(status int, body []byte) bool {
-	if pluginHostNoRoom(status, body) {
+	if pluginHostFail(status, body) != "" {
 		return false
 	}
 	w := wordsOf(body)

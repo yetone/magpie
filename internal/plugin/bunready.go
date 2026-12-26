@@ -43,15 +43,19 @@ type BunNotReadyError struct {
 	ctx error
 }
 
+// BunNotReadyWords begin every BunNotReadyError, for the gateway to know
+// one by once it is a reply's body.
+const BunNotReadyWords = "Bun runtime not ready: downloading Bun "
+
 func (e *BunNotReadyError) Error() string {
 	if e.Err != nil {
-		return fmt.Sprintf("Bun runtime not ready: downloading Bun %s failed: %v", e.Version, e.Err)
+		return fmt.Sprintf(BunNotReadyWords+"%s failed: %v", e.Version, e.Err)
 	}
 	d := e.For.Round(time.Second)
 	if d == 0 {
 		d = e.For.Round(100 * time.Millisecond)
 	}
-	return fmt.Sprintf("Bun runtime not ready: downloading Bun %s (%s so far); plugins run once it is done", e.Version, d)
+	return fmt.Sprintf(BunNotReadyWords+"%s (%s so far); plugins run once it is done", e.Version, d)
 }
 
 func (e *BunNotReadyError) Unwrap() []error {
