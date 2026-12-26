@@ -1832,6 +1832,15 @@ the same. Settings → Update button says which version it is hidden for, with
 Show again, and turns it off for good; the version row still offers the
 restart. No click moves the page. Panel and window, English and Chinese.
 
+`phone-update-pill.test.cjs` measures magpie web's header on a phone (rigentei
+on X: the downloading pill pushed Settings off the edge): with the Update pill
+in every state, a plugin's page at work and Back beside it, at 320 to 768px,
+in every language, light and dark, and in light before `phonetop.js` has
+loaded, each button is inside the window, over no other and takes its tap. The
+pill at work is a ring with the percent, whose number is inside it up to 100%,
+whose words stay for a screen reader, and which doesn't turn under reduced
+motion; nothing in the header moves as the percent and the speed change.
+
 `update-download-percent.test.cjs` checks the Update pill while a failed
 update downloads again (inaction on Discord): with the size known and
 nothing in yet it says 0%, with no size "Downloading…", then the percent —

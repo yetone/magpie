@@ -2713,6 +2713,19 @@ for a plugin that does not update by itself. See
 `TestDismissalHoldsForTheQuiet`, `TestUpdateQuietUntilBehindAWhile`,
 `update-quiet.test.cjs` and `update-hide.test.cjs`.
 
+In a browser on a phone (`phoneWeb`) the header never pushes a button past
+the window's edge, whatever stands in it (rigentei on X: "正在下载… 16% ·
+94 KB/s" took Settings off an iPhone's). `phonetop.js`, imported by
+`phonetabs.js`, draws the pill at work as a ring with the percent in it, or
+with the arrow and turning while there is none, and the speed or the step
+beside it. app.js's own words stay in the pill for a screen reader. What
+doesn't fit gives way in `fit`'s order, as little as will do: magpie's name,
+the words of the pills (Update and a plugin's page at work, `pagebusy.js`),
+the bird, then Find. Each step is a class on `.top`, measured with nothing
+shrinking (`ph-fit`). Until the module has loaded, `app.css` cuts the words
+short instead. `fitTop` still does nothing there. See
+`phone-update-pill.test.cjs`.
+
 An install click belongs to the app, so another panel or window sees it
 too (#7667, TTAWDTT): `/api/update` says `updating` while any install
 request is running (`installRequests`, counted down when each handler

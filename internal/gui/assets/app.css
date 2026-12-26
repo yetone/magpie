@@ -445,6 +445,15 @@ body.panel .seg { display: none; }
 .update-wrap:hover .update-hide { opacity: 1; pointer-events: auto; }
 .update-hide:focus-visible { opacity: 1; pointer-events: auto; } /* its own rule: Safari before 15.4 drops a list holding it */
 .update-hide:hover { color: var(--fg); }
+/* on a phone, at work: a ring round the percent (phonetop.js) */
+.up-ring, .up-say { display: none; font-style: normal; }
+.up-ring > b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: 0; }
+.up-ring > b.full { font-size: 8px; }
+.up-ring > b, .up-say { font-variant-numeric: tabular-nums; }
+.up-say::after { content: attr(data-room); display: block; height: 0; overflow: hidden; visibility: hidden; } /* any speed's room: the header holds still as it changes */
+.up-arc { transition: stroke-dasharray .3s linear; }
+.up-ring.turn .up-arc { transform-box: view-box; transform-origin: 50% 50%; animation: spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .up-arc { transition: none; } .up-ring.turn .up-arc { animation: none; } }
 .update[hidden] + .update-hide, .update.busy + .update-hide { display: none; }
 /* a narrow header (fitTop): the magpie without its name, Update as its arrow,
    the tabs closer together, still in the middle of the window, and only when
@@ -497,7 +506,30 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="artifacts"]
   body.web:not(.panel) .top #nav > button > span { max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
   body.web:not(.panel) .top #nav .nav-ic { display: block; flex: none; width: 23px; height: 23px; }
   body.web:not(.panel) .top #nav > button.has-dot::after { top: 5px; right: calc(50% - 17px); }
-  body.web .top .actions { gap: 4px; }
+  body.web .top .actions { gap: 4px; min-width: 0; }
+  /* no button of the header is ever pushed past the edge (rigentei on X: a
+     downloading update's pill pushed Settings off an iPhone's). What comes
+     and goes there gives way: by phonetop.js' steps, cut short until it has
+     loaded */
+  body.web .top :is(.icon, .logo, .update > svg, .page-busy-spin) { flex: none; }
+  body.web .top :is(.update-wrap, .update, .page-busy) { min-width: 36px; }
+  body.web .top :is(.update, .page-busy) { margin-right: 0; }
+  body.web .top .page-busy { min-height: 36px; }
+  body.web .top .brand { flex-shrink: 999; min-width: 24px; } /* its name before any button's room */
+  body.web .top :is(.brand, .update) > span { min-width: 0; }
+  body.web .top :is(.brand > span:not(.logo), .update > span) { overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+  body.web .top.ph-fit :is(.brand, .actions, .update-wrap, .update, .page-busy) { flex: none; }
+  body.web .top.ph-bare .brand > span:not(.logo), body.web .top.ph-none .brand, body.web .top.ph-few #find { display: none; }
+  body.web .top.ph-mark :is(.update, .page-busy) { width: 36px; padding: 0; justify-content: center; }
+  body.web .top.ph-mark .update > svg { width: 14px; height: 14px; }
+  body.web .top.ph-mark :is(.page-busy > span, .up-say) { display: none; }
+  body.web .top:is(.ph-ring, .ph-mark) .update > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  body.web .top.ph-ring .update.busy { opacity: 1; }
+  body.web .top.ph-ring:not(.ph-mark) .update { gap: 6px; padding: 0 11px 0 2px; }
+  body.web .top.ph-ring .update > svg { display: none; }
+  body.web .top.ph-ring .up-ring { position: relative; display: grid; flex: none; }
+  body.web .top.ph-ring .up-say { display: block; }
+  body.web .top.ph-ring.ph-mark .up-say { display: none; }
   /* a status line comes up over the bar, not under it */
   html body.web:not(.panel) :is(.foot .status:not(:empty):not(.lift), .status.lift) { bottom: calc(var(--tabbar) + 10px); }
 }
