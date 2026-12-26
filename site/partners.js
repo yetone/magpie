@@ -216,4 +216,18 @@ export const PARTNERS = [
     from: "2026-12-24T00:00:00+08:00",
     until: "2027-01-25T00:00:00+08:00",
   },
+  {
+    id: "aihubmix-cloud",
+    name: "AIHubMix Cloud",
+    plugin: "@aihubmix/magpie-cloud",
+    website: "https://aihubmix.com/cloud?utm_source=magpie&utm_medium=plugin&utm_content=sheet_homepage",
+    iconUrl: "https://usemagpie.ai/img/partner-aihubmix-cloud.png",
+    notes: {
+      en: "Claude and GPT 90% off, coding plan built in",
+      zh: "1 折用 Claude 与 GPT，内置 Coding Plan",
+      "zh-TW": "1 折用 Claude 與 GPT，內建 Coding Plan",
+    },
+    from: "2026-12-26T00:00:00+08:00",
+    until: "2027-01-27T00:00:00+08:00",
+  },
 ];
