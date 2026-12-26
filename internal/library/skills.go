@@ -1299,6 +1299,10 @@ type probeEntry struct {
 	p     *Probe
 	tmp   string
 	timer *time.Timer // removes it when probeLife is up
+	// what of it the user was given the check of, all or the ones at
+	// these paths (install_check.go)
+	shown bool
+	read  map[string]bool
 }
 
 // probeLife is how long a probe's download is kept for an install from it.
@@ -1818,7 +1822,9 @@ func ProbeSkillsCtx(ctx context.Context, input string) (*Probe, error) {
 	if err != nil {
 		return nil, err
 	}
-	return scanCandidates(p), nil
+	p = scanCandidates(p)
+	showedAll(p.root)
+	return p, nil
 }
 
 // probeSkills is ProbeSkills for the skill called name, when one is
@@ -1942,7 +1948,7 @@ func InstallSkills(input string, paths, agents []string) (*Result, error) {
 // InstallSkillsCtx is InstallSkills whose download, when its probe is
 // gone, ctx stops; once the library's change begins it goes on.
 func InstallSkillsCtx(ctx context.Context, input string, paths, agents []string) (*Result, error) {
-	return installSkillsInto(ctx, input, paths, agents, "")
+	return InstallSkillsSeen(ctx, input, paths, "", agents, "")
 }
 
 // InstallSkillsInProjectCtx is InstallSkillsCtx into one project
@@ -1950,16 +1956,21 @@ func InstallSkillsCtx(ctx context.Context, input string, paths, agents []string)
 // their own and into the project at dir for the agents named, in one
 // change (intoProject).
 func InstallSkillsInProjectCtx(ctx context.Context, input string, paths []string, dir string, agents []string) (*Result, error) {
-	return installSkillsInto(ctx, input, paths, agents, dir)
+	return InstallSkillsSeen(ctx, input, paths, dir, agents, "")
 }
 
-func installSkillsInto(ctx context.Context, input string, paths, agents []string, dir string) (*Result, error) {
+// InstallSkillsSeen is InstallSkillsInProjectCtx, or InstallSkillsCtx with
+// no dir, asked for with the warnings the user was shown (UnseenError).
+func InstallSkillsSeen(ctx context.Context, input string, paths []string, dir string, agents []string, seen string) (*Result, error) {
 	p, err := cachedProbe(ctx, input)
 	if err != nil {
 		return nil, err
 	}
 	if !dlInstalling(ctx) {
 		return nil, ErrCancelled
+	}
+	if err := skillsUnseen(p, paths, seen); err != nil {
+		return nil, err
 	}
 	return installChange(func(l *Library, in *installed) error {
 		give, global, err := l.intoProject(dir, agents)

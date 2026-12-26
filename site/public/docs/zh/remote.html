@@ -273,7 +273,7 @@ curl -s -X POST $B/instructions/save -H "Authorization: Bearer $KEY" -d '{"share
 curl -s -X POST $B/skills/install -H "Authorization: Bearer $KEY" -d '{"source":"anthropics/skills"}'
 curl -s -X POST $B/skills/auto-update -H "Authorization: Bearer $KEY" -d '{"on":true}'</pre>
     </div>
-    <p>路径：<code>GET instructions</code>、<code>POST instructions/save</code>、<code>GET skills</code> 和 <code>POST skills/{install,update,update-all,remove,auto-update}</code>。技能只能从 https 的仓库安装（GitHub 的 <code>owner/repo</code> 或 <code>https://</code> 的 git 地址），不能从这台电脑上的文件夹或通过 SSH 安装。从这里发起的更新也一样下载，不用你的登录；从这里安装的技能，以后每次更新也都这样，直到你自己在 magpie 里安装它。移除的技能总会放进备份。放在你自己文件里的指令集只在 magpie 里管理：这里只列出它的名字，带 <code>"managed": true</code>，不能改动；新增的指令集只能自带内容，不能链接到文件。返回的内容里从不包含 MCP 服务器和它们的密钥。</p>
+    <p>路径：<code>GET instructions</code>、<code>POST instructions/save</code>、<code>GET skills</code> 和 <code>POST skills/{install,update,update-all,remove,auto-update}</code>。技能只能从 https 的仓库安装（GitHub 的 <code>owner/repo</code> 或 <code>https://</code> 的 git 地址），不能从这台电脑上的文件夹或通过 SSH 安装。从这里发起的更新也一样下载，不用你的登录；从这里安装的技能，以后每次更新也都这样，直到你自己在 magpie 里安装它。技能检查有警告的安装，以及带来新警告的更新，不会执行：返回的 <code>warned</code> 里列出每一项和发现的内容，把其中的 <code>seen</code> 加进同一个请求（多个用逗号连接）再发一次才会执行。移除的技能总会放进备份。放在你自己文件里的指令集只在 magpie 里管理：这里只列出它的名字，带 <code>"managed": true</code>，不能改动；新增的指令集只能自带内容，不能链接到文件。返回的内容里从不包含 MCP 服务器和它们的密钥。</p>
 
     <h2 id="memory"><a class="anchor" href="#memory">其他电脑使用记忆</a></h2>
     <p>Magpie Memory 只回应这台电脑上的 Agent。要让另一台电脑上的 Agent 也能读写它，给那个 Agent 一个专用的网关密钥并允许它：在 App 里该密钥的菜单 › 高级 › Magpie Memory，或在命令行里：</p>

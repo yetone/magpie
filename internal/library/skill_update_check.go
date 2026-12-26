@@ -20,14 +20,15 @@ import (
 // have, it isn't, and the user is shown the new ones to say.
 
 // HeldUpdate is an update of a skill or a plugin not made, or a new skill
-// of a folder taken whole not added, for the warnings it would bring.
+// of a folder taken whole not added, for the warnings it would bring; or
+// what an install fetched with warnings nobody was shown (UnseenError).
 type HeldUpdate struct {
 	Name string `json:"name"`
 	// Report is the warnings the version here doesn't have
 	Report *skillscan.Report `json:"report"`
 	// Seen says which warnings they are: an update asked for with it is
 	// made as long as those are still the new ones (UpdateSkillSeen,
-	// UpdatePluginSeen)
+	// UpdatePluginSeen, InstallPluginsSeen and the other installs)
 	Seen string `json:"seen,omitempty"`
 	// ID is a new skill's (NewSkill.ID), which stays offered to add
 	ID string `json:"id,omitempty"`

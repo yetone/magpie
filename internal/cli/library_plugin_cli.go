@@ -14,12 +14,14 @@ import (
 )
 
 const libraryPluginUsage = `magpie library plugin [list] [--json]   the plugins in the library, and the agents each is given to
-  magpie library plugin import <source> [plugin…] [agents=a,b…|none]   put a source's plugins in the library, as
+  magpie library plugin import <source> [plugin…] [agents=a,b…|none] [--seen <x>]   put a source's plugins in the library, as
                                      Library › Claude plugins does: <source> is a folder here (a plugin's, a Pi package's or a marketplace's),
                                      owner/repo, or a git address. A marketplace's plugins are named after it; with no
                                      agents= the plugin goes to every agent the Library shows, as the page does, and
                                      agents=none keeps it in the library for projects alone
-                                     (magpie library project plugin on <dir> <plugin> gives it to one)
+                                     (magpie library project plugin on <dir> <plugin> gives it to one). One fetched
+                                     that the plugin check warns of is not installed: the warnings are printed, with
+                                     the --seen that installs it all the same
   magpie library plugin update <plugin> [--seen <x>]   fetch it again from its source (a folder's edits, a repository's
                                      new commits), as the page's Update does: its agents and on/off stay. One with new
                                      warnings of the plugin check is not updated: they are printed, with the --seen
@@ -71,7 +73,17 @@ func libraryPluginCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	for _, a := range args[1:] {
+	seen, again := "", "magpie library plugin import "+quoteArg(args[0])
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		if a == "--seen" {
+			if i++; seen != "" || i == len(args) || strings.HasPrefix(args[i], "-") {
+				return usage()
+			}
+			seen = args[i]
+			continue
+		}
+		again += " " + quoteArg(a)
 		if s, ok := strings.CutPrefix(a, "agents="); ok {
 			if given {
 				return usage()
@@ -90,7 +102,12 @@ func libraryPluginCmd(rest []string) error {
 	if !given {
 		agents = shownLibraryAgents(v)
 	}
-	res, err := library.InstallPlugins(source, names, agents)
+	res, err := library.InstallPluginsSeen(source, names, agents, seen)
+	var unseen *library.UnseenError
+	if errors.As(err, &unseen) {
+		heldInstall(unseen, "plugin check", again)
+		return errors.New("nothing was installed")
+	}
 	if err != nil {
 		return err
 	}

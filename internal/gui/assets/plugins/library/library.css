@@ -1837,6 +1837,11 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-scantitle { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
 .lib-scantitle b { font-weight: calc(600 + var(--ui-shift, 0)); }
 .lib-scanremove { flex: none; }
+/* the warnings of an install nobody was shown yet (askInstall): the list
+   scrolls, its question and buttons stay */
+.lib-installask[open] { display: flex; flex-direction: column; gap: 12px; width: min(520px, calc(100vw - 32px)); }
+.lib-installask h2, .lib-installask .bar { flex: none; margin: 0; }
+.lib-installask .lib-scanbox { flex: 0 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain; }
 .lib-scanlist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .lib-scanlist[hidden] { display: none; }
 .lib-scanitem { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--card-2); }

@@ -1273,7 +1273,57 @@ magpie.plugin("library", (ctx) => {
     if (verb === "update" || verb === "upgrade" || path === "all/sync") return t("Updating…");
     return t("Saving…");
   }
+  // what fetches something and installs it: one with warnings no list
+  // showed isn't installed until they were (library.UnseenError)
+  const INSTALLS = ["plugins/install", "skills/install", "skills/add-calls", "market/skill", "subagents/import"];
   async function change(path, body, done, settled, word) {
+    const ok = await makeChange(path, body, done, settled, word);
+    const held = ok && INSTALLS.includes(path) && lib.result?.warned;
+    if (!held?.length) return ok;
+    if (!await askInstall(held)) return false;
+    // what was seen before stays seen: the next answer has the others only
+    const seen = [body.seen, ...held.map((h) => h.seen)].filter(Boolean).join(",");
+    return change(path, { ...body, seen, job: undefined }, done, settled, word);
+  }
+
+  // The warnings of what an install fetched that nobody was shown (#11227):
+  // a plugin of the Claude market, one its marketplace keeps in another
+  // repository, a list left open till its download was gone. Asked over the
+  // sheet Install was pressed in, which stays as it is on Cancel.
+  async function askInstall(held) {
+    const k = await loadCheck();
+    if (!k) { status(t("Couldn't check it: {error}", { error: "skillcheck.js" }), "err", 6000); return false; }
+    const ask = el("dialog", "action-confirm lib-installask");
+    ask.setAttribute("aria-labelledby", "libInstallAsk");
+    const head = el("h2", "", held.length === 1 ? t("Install {name}?", { name: held[0].name }) : t("Install {n} with warnings?", { n: held.length }));
+    head.id = "libInstallAsk";
+    ask.append(head);
+    held.forEach((h, i) => {
+      const box = el("div", "lib-scanbox");
+      box.append(k.section(h.report, { title: held.length > 1 ? h.name : "", plain: i > 0 }));
+      ask.append(box);
+    });
+    const from = document.activeElement;
+    return new Promise((resolve) => {
+      const end = (yes) => {
+        ask.close();
+        ask.remove();
+        if (from?.isConnected) from.focus({ preventScroll: true });
+        resolve(yes);
+      };
+      const bar = el("div", "bar"), cancel = button(t("Cancel"), "", () => end(false));
+      bar.append(el("span", "grow"), cancel, button(t("Install"), "primary", () => end(true)));
+      ask.append(bar);
+      ask.addEventListener("cancel", (e) => { e.preventDefault(); end(false); });
+      // the sheet under it doesn't see its keys
+      ask.addEventListener("keydown", (e) => e.stopPropagation());
+      document.body.append(ask);
+      ask.showModal();
+      cancel.focus({ preventScroll: true });
+    });
+  }
+
+  async function makeChange(path, body, done, settled, word) {
     if (changing) return false;
     changing = true;
     const ev = window.event;
@@ -1291,8 +1341,8 @@ magpie.plugin("library", (ctx) => {
       take(v);
       status(""); // what it did, said next, or nothing for one that says nothing
       // one skill's or plugin's update refused for its new warnings: who
-      // asked for it shows them (confirmUpdate)
-      if (!["skills/update", "plugins/update", "plugins/upgrade"].includes(path) || !lib.result?.warned?.length) report(v.result, done, null, settled);
+      // asked for it shows them (confirmUpdate), as change does an install's
+      if (![...INSTALLS, "skills/update", "plugins/update", "plugins/upgrade"].includes(path) || !lib.result?.warned?.length) report(v.result, done, null, settled);
       ok = true;
       return true;
     } catch (e) {

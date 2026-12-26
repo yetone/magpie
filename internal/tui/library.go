@@ -550,6 +550,10 @@ func (m *model) openProbe(p *library.Probe) {
 			// another skill from elsewhere has its name
 			note = trf("adds as %s", c.As) + " · " + note
 		}
+		if n := c.Scan.Warns(); n > 0 {
+			// this list is what its install goes by (library.UnseenError)
+			note = trf("the check warns of %d in its files", n) + " · " + note
+		}
 		v := c.Path
 		if v == "" {
 			v = "."

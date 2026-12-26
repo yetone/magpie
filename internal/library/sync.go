@@ -36,7 +36,8 @@ type Result struct {
 	Gone []string `json:"gone,omitempty"`
 	// Warned are, for an update of skills or plugins, the ones not updated,
 	// or not added, for the warnings that would bring
-	// (skill_update_check.go, plugin_update_check.go)
+	// (skill_update_check.go, plugin_update_check.go), and for an install
+	// the ones with warnings nobody was shown (install_check.go)
 	Warned []HeldUpdate `json:"warned,omitempty"`
 	// Unimported are, for skills, servers or hooks brought in together,
 	// the ones that couldn't be (What is skill:<name>, mcp:<name> or

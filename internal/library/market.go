@@ -1641,16 +1641,19 @@ func InstallMarketSkill(source, id string, agents []string) (*Result, error) {
 // InstallMarketSkillCtx is InstallMarketSkill whose download ctx stops;
 // once the library's change begins it goes on.
 func InstallMarketSkillCtx(ctx context.Context, source, id string, agents []string) (*Result, error) {
-	return installMarketSkillInto(ctx, source, id, agents, "")
+	return InstallMarketSkillSeen(ctx, source, id, "", agents, "")
 }
 
 // InstallMarketSkillInProjectCtx is InstallMarketSkillCtx into the project
 // at dir, for the agents named there (intoProject).
 func InstallMarketSkillInProjectCtx(ctx context.Context, source, id, dir string, agents []string) (*Result, error) {
-	return installMarketSkillInto(ctx, source, id, agents, dir)
+	return InstallMarketSkillSeen(ctx, source, id, dir, agents, "")
 }
 
-func installMarketSkillInto(ctx context.Context, source, id string, agents []string, dir string) (*Result, error) {
+// InstallMarketSkillSeen is InstallMarketSkillInProjectCtx, or
+// InstallMarketSkillCtx with no dir, asked for with the warnings the user
+// was shown (UnseenError).
+func InstallMarketSkillSeen(ctx context.Context, source, id, dir string, agents []string, seen string) (*Result, error) {
 	p, i, err := marketSkillCandidate(ctx, source, id)
 	if err != nil {
 		return nil, err
@@ -1670,6 +1673,9 @@ func installMarketSkillInto(ctx context.Context, source, id string, agents []str
 	// the market showed this one skill: the repository's others are
 	// offered as new by a check, beside it
 	path := p.Candidates[i].Path
+	if err := skillsUnseen(p, []string{path}, seen); err != nil {
+		return nil, err
+	}
 	return installChange(func(l *Library, in *installed) error {
 		give, global, err := l.intoProject(dir, agents)
 		if err != nil {

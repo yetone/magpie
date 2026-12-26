@@ -106,6 +106,7 @@ func ProbeSubagents(input string) (*SubagentProbe, error) {
 	if tmp != "" {
 		// the import that follows uses this download, as a skill's does
 		keepProbe("subagent:"+input, &Probe{Source: input, root: p.root, src: p.src}, tmp)
+		showedAll(p.root)
 	}
 	return p, nil
 }
@@ -114,6 +115,12 @@ func ProbeSubagents(input string) (*SubagentProbe, error) {
 // with none named) and gives the new ones to the agents; one the library
 // has from there is updated, keeping its name and agents.
 func ImportSubagents(input string, paths, agents []string) (*Result, error) {
+	return ImportSubagentsSeen(input, paths, agents, "")
+}
+
+// ImportSubagentsSeen is ImportSubagents asked for with the warnings the
+// user was shown (UnseenError).
+func ImportSubagentsSeen(input string, paths, agents []string, seen string) (*Result, error) {
 	input = strings.TrimSpace(input)
 	p, cleanup, err := subagentProbeFor(input)
 	if err != nil {
@@ -134,6 +141,9 @@ func ImportSubagents(input string, paths, agents []string) (*Result, error) {
 	}
 	if len(picked) == 0 {
 		return nil, errors.New("no subagents to import")
+	}
+	if err := subagentsUnseen(p, picked, seen); err != nil {
+		return nil, err
 	}
 	given := []string{}
 	for _, a := range agents {

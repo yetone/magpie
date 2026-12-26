@@ -57,6 +57,7 @@ func TestUpdateWithNewWarningsWaits(t *testing.T) {
 		"skills/docx/SKILL.md": "---\nname: docx\ndescription: DOCX\n---\n",
 		"skills/docx/setup.md": install,
 	})
+	must(ProbeSkills(addr)) // its list says what the check found
 	ok(t)(InstallSkills(addr, []string{"skills/pdf", "skills/docx"}, []string{"claude"}))
 	setup := func() string {
 		b, _ := os.ReadFile(filepath.Join(skillDir("pdf"), "references", "setup.md"))
@@ -235,6 +236,7 @@ func TestSyncedSkillWithNewWarningsWaits(t *testing.T) {
 	sandbox(t)
 	forgetAutoUpdate(t)
 	addr, commit := gitRepo(t, map[string]string{"skills/pdf/SKILL.md": cleanPDF, "skills/pdf/setup.md": install})
+	must(ProbeSkills(addr)) // its list says what the check found
 	ok(t)(InstallSkills(addr, []string{"skills/pdf"}, []string{"claude"}))
 	carried := leaveOut(t, mustJSON(t, must(Collect())), "pdf", "setup.md")
 

@@ -106,8 +106,8 @@ type adminSkill struct {
 	Dir      string   `json:"dir,omitempty"`
 	Name     string   `json:"name,omitempty"`    // update, remove
 	Replace  bool     `json:"replace,omitempty"` // update
-	Seen     string   `json:"seen,omitempty"`
-	Delete   bool     `json:"delete,omitempty"` // remove
+	Seen     string   `json:"seen,omitempty"`    // install, update
+	Delete   bool     `json:"delete,omitempty"`  // remove
 	NoBackup bool     `json:"noBackup,omitempty"`
 	On       bool     `json:"on,omitempty"` // auto-update
 }
@@ -116,7 +116,7 @@ type adminSkill struct {
 func (in adminSkill) of(action string) adminSkill {
 	switch action {
 	case "install":
-		return adminSkill{Source: in.Source, Paths: in.Paths, Agents: in.Agents, Dir: in.Dir}
+		return adminSkill{Source: in.Source, Paths: in.Paths, Agents: in.Agents, Dir: in.Dir, Seen: in.Seen}
 	case "update":
 		return adminSkill{Name: in.Name, Replace: in.Replace, Seen: in.Seen}
 	case "remove":

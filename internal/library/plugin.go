@@ -1371,6 +1371,7 @@ func ProbePlugins(input string) (*PluginProbe, error) {
 		// the install that follows uses this download; it is removed
 		// with the probe's life, as a skill's is
 		keepProbe("plugin:"+p.Source, &Probe{Source: p.Source, root: root}, tmp)
+		showedAll(root)
 	}
 	return p, nil
 }
@@ -1382,13 +1383,19 @@ func ProbePlugins(input string) (*PluginProbe, error) {
 // has is replaced by this one, keeping the agents it was given to and
 // whether it is on.
 func InstallPlugins(input string, names, agents []string) (*Result, error) {
+	return InstallPluginsSeen(input, names, agents, "")
+}
+
+// InstallPluginsSeen is InstallPlugins asked for with the warnings the
+// user was shown (UnseenError).
+func InstallPluginsSeen(input string, names, agents []string, seen string) (*Result, error) {
 	input = strings.TrimSpace(input)
 	p, cleanup, err := pluginProbeFor(input)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
-	return installPlugins(p, input, names, agents, nil)
+	return installPlugins(p, input, names, agents, &pluginUpdate{seen: seen})
 }
 
 // pluginProbeFor is the probe of input, from the one the page just made when it
@@ -1433,17 +1440,18 @@ func fetchPluginProbe(input string) (*PluginProbe, func(), error) {
 }
 
 // pluginUpdate is what an update of an installed plugin has beside an
-// install.
+// install, which has seen alone.
 type pluginUpdate struct {
-	of   *Plugin
-	as   string // the name it keeps, for the one plugin of its source
-	seen string // the new warnings the user was shown (HeldUpdate.Seen)
+	of   *Plugin // nil for an install
+	as   string  // the name it keeps, for the one plugin of its source
+	seen string  // the new warnings the user was shown (HeldUpdate.Seen)
 }
 
-// installPlugins installs the plugins named from what p found at input. up
-// is the update it is made for, nil for an install. An update that brings
-// warnings the installed version doesn't have is a *WarnedError, with
-// nothing written, unless they were seen.
+// installPlugins installs the plugins named from what p found at input,
+// as an update of the one installed when up has it. An update that brings
+// warnings the installed version doesn't have is a *WarnedError, and an
+// install of what warns, fetched and not shown to the user, an
+// *UnseenError: nothing is written, unless they were seen.
 func installPlugins(p *PluginProbe, input string, names, agents []string, up *pluginUpdate) (*Result, error) {
 	var picked []PluginCandidate
 	switch {
@@ -1479,6 +1487,9 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, up *pl
 			f()
 		}
 	}()
+	// a folder here is the user's own
+	shown := filepath.IsAbs(expand(input)) || wasShown(p.root, "")
+	un := newUnseen(up.seen)
 	for _, c := range picked {
 		d := c.dir
 		if c.Remote {
@@ -1495,10 +1506,7 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, up *pl
 		// a marketplace's name for it is its folder's: read with it, so
 		// its parts name that folder, not the one its manifest's name
 		// would have
-		force := ""
-		if up != nil {
-			force = up.as
-		}
+		force := up.as
 		if len(p.Candidates) > 1 || c.Remote {
 			force = c.Name
 		}
@@ -1510,15 +1518,20 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, up *pl
 			return nil, fmt.Errorf("%s has no skills, MCP servers, hooks, subagents or extensions for Pi magpie can give an agent", pl.name)
 		}
 		entry := pluginEntry(c.over)
-		if up != nil {
+		if up.of != nil {
 			if h := heldPlugin(up.of, d, entry); h != nil && h.Seen != up.seen {
 				if input == up.of.Source {
 					holdPluginUpdate(h)
 				}
 				return nil, &WarnedError{HeldUpdate: *h, plugin: true}
 			}
+		} else if err := un.pluginUnseen(input, pl.name, d, entry, c.Remote, shown); err != nil {
+			return nil, err
 		}
 		ones = append(ones, one{c, pl, d, entry})
+	}
+	if err := un.err(); err != nil {
+		return nil, err
 	}
 	var done, current []string
 	var skipped []Problem

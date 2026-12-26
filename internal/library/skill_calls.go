@@ -313,6 +313,12 @@ func callRoot(roots []string, path string) string {
 // to. Only what the user asked: one the library has already is left as
 // it is.
 func AddSkillCalls(ctx context.Context, name string) (*Result, error) {
+	return AddSkillCallsSeen(ctx, name, "")
+}
+
+// AddSkillCallsSeen is AddSkillCalls asked for with the warnings of them
+// the user was shown (UnseenError).
+func AddSkillCallsSeen(ctx context.Context, name, seen string) (*Result, error) {
 	mu.Lock()
 	l, err := load()
 	mu.Unlock()
@@ -379,6 +385,9 @@ func AddSkillCalls(ctx context.Context, name string) (*Result, error) {
 	}
 	if !dlInstalling(ctx) {
 		return nil, ErrCancelled
+	}
+	if err := skillsUnseen(p, paths, seen); err != nil {
+		return nil, err
 	}
 	return installChange(func(l *Library, in *installed) error {
 		return installFrom(l, p, paths, agents, false, in)
