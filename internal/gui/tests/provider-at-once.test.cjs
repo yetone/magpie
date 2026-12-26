@@ -73,7 +73,7 @@ const words = {
     bad: "Accounts at once: a whole number from 0 to 1000", row: "in reserve · 2 at once",
     why: "Key 3 is in reserve: 2 of its provider's accounts or keys take requests at once, the first in the list, so it's tried only once they have all failed." },
   zh: { label: "同时使用的账号数", save: "保存", none: "不限制", plugin: "2（插件的默认值）",
-    hint: "同时接请求的账号或 Key 数量，按列表顺序取前几个；其中一个额度用完或失败时，由下一个接替。0 为不限制",
+    hint: "同时使用列表中的前几个账号或密钥；其中一个额度用完或失败时，由下一个接替。0 为不限制",
     bad: "同时使用的账号数：0 到 1000 的整数", row: "备用 · 同时 2 个", why: "是备用的：其供应商同时只用列表中前 2 个账号或密钥" },
   "zh-TW": { label: "同時使用的帳號數", row: "備用 · 同時 2 個", why: "是備用的：其供應商同時只用清單中前 2 個帳號或金鑰" },
   ja: { label: "同時に使うアカウント数", row: "予備 · 同時に 2 個", why: "は予備です。このプロバイダーは一覧の先頭から 2 個" },

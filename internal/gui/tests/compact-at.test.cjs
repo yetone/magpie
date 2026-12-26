@@ -72,7 +72,7 @@ const words = {
   "zh-TW": { all: "全部模型", head: (n) => `${n} 時壓縮`, save: "儲存" },
   ja: { all: "すべてのモデル", head: (n) => `${n} で圧縮`, save: "保存" },
   de: { all: "Alle Modelle", head: (n) => `Bei ${n} komprimieren`, save: "Speichern" },
-  zh: { all: "全部模型", head: (n) => `${n} 时压缩`, field: "压缩阈值", save: "保存", bad: "压缩阈值：lots 不是 272k 这样的 token 数", at: (n) => `${n} 时压缩`, full: "完整窗口", follows: "留空按 Agent 页里它们设置中的「长对话」（否则在「设置」里）", notSettings: "设置 → 长对话" },
+  zh: { all: "全部模型", head: (n) => `${n} 时压缩`, field: "压缩阈值", save: "保存", bad: "压缩阈值：lots 不是 272k 这样的 token 数", at: (n) => `${n} 时压缩`, full: "完整窗口", follows: "留空则按 Agent 页的「长对话」，其次按「设置」中的", notSettings: "设置 → 长对话" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

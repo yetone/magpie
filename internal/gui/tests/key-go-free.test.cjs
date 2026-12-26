@@ -58,8 +58,8 @@ function serve(lang, posts) {
 
 const words = {
   en: { paid: "Paid models at its cap · back ", held: "At its cap · back ", free: "free models still use this key", other: "this key's other models are used as before", tryNow: "Try now" },
-  zh: { paid: "付费模型已达上限 · ", held: "已达上限 · ", free: "免费模型仍用这个密钥", other: "这个密钥的其他模型照常使用", tryNow: "立即重试" },
-  "zh-TW": { paid: "付費模型已達上限 · ", held: "已達上限 · ", free: "免費模型仍用這個金鑰", other: "這個金鑰的其他模型照常使用", tryNow: "立即重試" },
+  zh: { paid: "付费模型已达上限 · ", held: "已达上限 · ", free: "免费模型仍使用此密钥", other: "这个密钥的其他模型照常使用", tryNow: "立即重试" },
+  "zh-TW": { paid: "付費模型已達上限 · ", held: "已達上限 · ", free: "免費模型仍使用此金鑰", other: "這個金鑰的其他模型照常使用", tryNow: "立即重試" },
   ja: { paid: "有料モデルは上限に到達 · ", held: "上限に到達 · ", free: "無料モデルは引き続きこのキーを使います", other: "このキーの他のモデルはそのまま使います", tryNow: "今すぐ試す" },
   de: { paid: "Bezahlte Modelle am Limit · wieder ", held: "Am Limit · wieder ", free: "kostenlosen Modelle nutzen diesen Schlüssel weiter", other: "die übrigen Modelle dieses Schlüssels werden wie gewohnt genutzt", tryNow: "Jetzt versuchen" },
 };

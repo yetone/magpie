@@ -13,8 +13,8 @@ const { chromium, webkit } = require("playwright");
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const W = {
   en: { keys: "Keys", accounts: "Accounts", addKey: "Add another key", addAccount: "Add another Fixture account", note: "The gateway tries the ticked accounts that list the model first, in order, and moves on to the next when one is out of quota or fails." },
-  zh: { keys: "密钥", accounts: "账号", addKey: "添加另一个密钥", addAccount: "添加另一个 Fixture 账号", note: "网关先按顺序使用勾选的、列出该模型的账号，一个额度用完或出错时换下一个。" },
-  "zh-TW": { keys: "金鑰", accounts: "帳號", addKey: "新增另一個金鑰", addAccount: "新增另一個 Fixture 帳號", note: "閘道先依序使用勾選的、列出該模型的帳號，一個額度用完或出錯時換下一個。" },
+  zh: { keys: "密钥", accounts: "账号", addKey: "添加另一个密钥", addAccount: "添加另一个 Fixture 账号", note: "网关先按顺序使用已勾选且列出该模型的账号，额度用完或出错时换下一个。" },
+  "zh-TW": { keys: "金鑰", accounts: "帳號", addKey: "新增另一個金鑰", addAccount: "新增另一個 Fixture 帳號", note: "閘道先按順序使用已勾選且列出該模型的帳號，額度用完或出錯時換下一個。" },
   ja: { keys: "キー", accounts: "アカウント", addKey: "別のキーを追加", addAccount: "別の Fixture アカウントを追加", note: "ゲートウェイは、選択したアカウントのうちそのモデルを載せているものから順に使い、クォータ切れや失敗のときは次に移ります。" },
   de: { keys: "Schlüssel", accounts: "Konten", addKey: "Weiteren Schlüssel hinzufügen", addAccount: "Weiteres Fixture-Konto hinzufügen", note: "Das Gateway nimmt zuerst die ausgewählten Konten, die das Modell führen, der Reihe nach, und wechselt zum nächsten, wenn eines kein Kontingent mehr hat oder fehlschlägt." },
 };

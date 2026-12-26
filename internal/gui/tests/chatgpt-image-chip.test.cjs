@@ -64,8 +64,8 @@ function serve(lang, saves) {
 
 const words = {
   en: { save: "Save", hint: /ChatGPT's image backend picks the GPT Image version itself/ },
-  zh: { save: "保存", hint: /ChatGPT 的生图后端自己决定用哪个 GPT Image 版本/ },
-  "zh-TW": { save: "儲存", hint: /ChatGPT 的生圖後端自己決定用哪個 GPT Image 版本/ },
+  zh: { save: "保存", hint: /ChatGPT 自动选择 GPT Image 版本/ },
+  "zh-TW": { save: "儲存", hint: /ChatGPT 自動選擇 GPT Image 版本/ },
   ja: { save: "保存", hint: /ChatGPT の画像生成バックエンドは/ },
   de: { save: "Speichern", hint: /Das Bild-Backend von ChatGPT wählt die GPT-Image-Version selbst/ },
 };

@@ -66,8 +66,8 @@ function server(lang, cur, posted) {
 
 const want = {
   en: { vendor: /^ChatGPT's image backend picks the GPT Image version itself and doesn't say which; to choose one, use an OpenAI API key$/, note: "ChatGPT picks the model" },
-  zh: { vendor: /^ChatGPT 的生图后端自己决定用哪个 GPT Image 版本，也不告诉是哪个/, note: "ChatGPT 自己决定模型" },
-  "zh-TW": { vendor: /^ChatGPT 的生圖後端自己決定用哪個 GPT Image 版本，也不告訴是哪個/, note: "ChatGPT 自己決定模型" },
+  zh: { vendor: /^ChatGPT 自动选择 GPT Image 版本；要指定版本，请使用 OpenAI API Key/, note: "ChatGPT 自己决定模型" },
+  "zh-TW": { vendor: /^ChatGPT 自動選擇 GPT Image 版本；要指定版本，請使用 OpenAI API Key/, note: "ChatGPT 自己決定模型" },
   ja: { vendor: /^ChatGPT の画像生成バックエンドは GPT Image のバージョンを自分で選び/, note: "モデルは ChatGPT が選択" },
   de: { vendor: /^Das Bild-Backend von ChatGPT wählt die GPT-Image-Version selbst/, note: "ChatGPT wählt das Modell" },
 };

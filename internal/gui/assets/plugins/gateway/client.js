@@ -129,11 +129,10 @@ function renderGatewayOwn() {
     } catch (err) { status(t(err.message), "err"); }
     renderGatewayOwn();
   }) : [];
-  const r = el("div", "row pref"), who = el("div", "who"), go = el("button", "text", t("Settings") + " › " + $("#setTab-network").textContent);
-  who.append(el("div", "name", t("Port, allowed addresses and model ids")));
+  const r = el("div", "row pref"), go = el("button", "text", t("Settings") + " › " + $("#setTab-network").textContent);
   go.type = "button";
   go.onclick = (e) => openSettingsAt(e, "network", "#portList .row");
-  r.append(who, go);
+  r.append(go);
   box.replaceChildren(...rows, r);
 }
 

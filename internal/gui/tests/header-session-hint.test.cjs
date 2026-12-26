@@ -46,8 +46,8 @@ function serve(lang, calls) {
 // a word of each language's hint, so an untranslated one fails
 const words = {
   en: { save: "Save", said: "conversation's id" },
-  zh: { save: "保存", said: "会话的 ID" },
-  "zh-TW": { save: "儲存", said: "對話的 ID" },
+  zh: { save: "保存", said: "为会话 ID" },
+  "zh-TW": { save: "儲存", said: "為會話 ID" },
   ja: { save: "保存", said: "会話の ID" },
   de: { save: "Speichern", said: "ID der Unterhaltung" },
 };

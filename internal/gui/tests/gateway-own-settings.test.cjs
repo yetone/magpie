@@ -72,6 +72,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         const go = own.locator("button.text").last();
         assert.equal((await go.textContent()).trim(), tr(lang, "Settings") + " › " + tr(lang, "Network and sharing"));
+        // the button says where it leads; no second label beside it
+        assert.equal((await own.locator(":scope > .row").last().innerText()).trim(), (await go.innerText()).trim());
         await go.click();
         await page.locator("#view-settings #portList .row.flash").waitFor();
         assert.deepEqual(errors, []);
