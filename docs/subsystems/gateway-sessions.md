@@ -234,7 +234,10 @@ only while two of them have sessions, and answers an agent's own list
 otherwise; it opens on it only for a reader who picked it. Where the
 agents' tabs fit the head but not with this one too, the tabs go without
 their counts, so that nobody's became the menu for it
-(`sessions-toolbar.test.cjs`). An agent's own
+(`sessions-toolbar.test.cjs`). Where one line can't hold the tabs or the
+menu whole beside the search and the buttons, the head takes two: the agents
+and Settings, then the search with its buttons
+(`sessions-head-widths.test.cjs`). An agent's own
 list reads what changed in all its files before it is placed; here the rows
 are placed by the parses kept, a changed file by its own time (which is never
 before its last activity), and only the files of the page's rows are read,

@@ -2737,6 +2737,16 @@ English and Chinese, Chromium and WebKit, API faked. Run it with:
 node --test internal/gui/tests/sessions-toolbar.test.cjs
 ```
 
+`sessions-head-widths.test.cjs` opens the Sessions head at 17 widths from
+360 to 1100px, an unfolded Galaxy Fold7's among them (jimlee0824v2 on X): the
+agents' tabs are all there or the menu stands in for them, whole; the search
+is wide enough to type in; nothing is cut, drawn over or past the page's
+edge. The web page under a finger and under a mouse, and the app's window,
+with the trash open and closed. Then the width goes up and down a pixel at a
+time across every switch: the choice is the same over several frames and
+never flips back. Chromium and WebKit, API faked; `MAGPIE_ASSETS` runs it on
+another copy of the assets.
+
 `routing-wb-refused.test.cjs` opens a request WorkBuddy refused "from an
 unapproved channel" (Codex's system prompt, #182) on the Routing page: the
 vendor's words are given without the hint the gateway adds, and the hint is

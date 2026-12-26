@@ -547,10 +547,12 @@ magpie.plugin("sessions", (ctx) => {
     if (page.querySelector(".sm-agent-pick.open")) closeProtoMenu();
     page.classList.toggle("loading", !data?.sessions && !failed);
     page.replaceChildren(head(), body());
+    const bar = page.querySelector(".sm-head");
     const wrap = page.querySelector(".sm-switch");
     const tabs = wrap.querySelector(".sm-agents");
     const pick = wrap.querySelector(".sm-agent-pick");
     const filter = page.querySelector(".sm-filter");
+    const go = page.querySelector(".sm-toset");
     const sel = page.querySelector(".sm-select"), comes = [filter, page.querySelector(".sm-find-opts"), sel];
     const fit = () => {
       if (!wrap.offsetWidth) return;
@@ -559,16 +561,34 @@ magpie.plugin("sessions", (ctx) => {
       const hid = comes.map((x) => x.hidden), word = sel.textContent;
       if (data?.agents.length) for (const x of comes) x.hidden = x === sel && !data.agents.some((a) => a.deletable);
       sel.textContent = t("Select");
-      filter.style.flexBasis = "";
-      const room = parseFloat(getComputedStyle(wrap).width);
       const focused = document.activeElement;
+      // on one line, or on two where that cuts what is in it
+      let compact;
+      for (const two of [false, true]) {
+        bar.classList.toggle("two-lines", two);
+        compact = tooWide();
+        if (whole()) break;
+      }
+      comes.forEach((x, i) => { x.hidden = hid[i]; });
+      sel.textContent = word;
+      if (!compact && pick.classList.contains("open")) closeProtoMenu();
+      if (compact && tabs.contains(focused)) pick.focus({ preventScroll: true });
+      else if (!compact && focused === pick) tabs.querySelector(".on")?.focus({ preventScroll: true });
+    };
+    // whether the tabs give way to the menu; the one chosen is shown
+    const tooWide = () => {
+      filter.style.flexBasis = "";
+      wrap.classList.remove("menu");
       // Measure the actual labels, including language, font and text zoom,
       // rather than guessing a breakpoint or a number of agents.
       tabs.hidden = false;
+      const room = parseFloat(getComputedStyle(wrap).width);
       // the search gives way to the tabs, down to its least, before the menu
-      // takes them (Settings › came into the head beside them)
-      // (a narrow window's head is a grid, where it can't)
-      const fw = getComputedStyle(filter.parentElement).display === "flex" ? filter.offsetWidth : 0;
+      // takes them (Settings › came into the head beside them). One on a
+      // line of its own, as on a narrow window or a phone's or tablet's
+      // web page, has no room to give: it came up beside the tabs and left
+      // them a sliver (jimlee0824v2 on X, an unfolded Galaxy Fold7)
+      const fw = filter.getBoundingClientRect().top < wrap.getBoundingClientRect().bottom ? filter.offsetWidth : 0;
       const wide = (over) => over > 0 && (!fw || fw - over < 110);
       const every = everyTab() && tabs.firstChild;
       tabs.classList.remove("bare");
@@ -580,17 +600,26 @@ magpie.plugin("sessions", (ctx) => {
       }
       const compact = wide(over);
       if (over > 0 && !compact) filter.style.flexBasis = Math.ceil(fw - over) + "px";
-      comes.forEach((x, i) => { x.hidden = hid[i]; });
-      sel.textContent = word;
       tabs.hidden = compact || !data?.agents.length;
       pick.hidden = !compact || !tabNow();
-      if (!compact && pick.classList.contains("open")) closeProtoMenu();
-      if (compact && tabs.contains(focused)) pick.focus({ preventScroll: true });
-      else if (!compact && focused === pick) tabs.querySelector(".on")?.focus({ preventScroll: true });
+      wrap.classList.toggle("menu", compact);
+      return compact;
     };
-    // the head, not the tabs' box, which the search's width changes
-    fitObserver = new ResizeObserver(fit);
-    fitObserver.observe(page.querySelector(".sm-head"));
+    // whether the head holds it all: the search wide enough to type in, and
+    // the last button neither past the head's end nor on a line of its own
+    const whole = () => {
+      if (filter.hidden) return true;
+      const last = go.hidden ? page.querySelector(".sm-trash-btn") : go;
+      const b = last.getBoundingClientRect(), f = filter.getBoundingClientRect();
+      return filter.offsetWidth >= 60 && b.right <= bar.getBoundingClientRect().right + 0.5
+        && (b.top < wrap.getBoundingClientRect().bottom || b.top < f.bottom && f.top < b.bottom);
+    };
+    // the head, not the tabs' box, which the search's width changes. Fitted
+    // on the next frame: one line made two is a taller head, which in the
+    // observer's own call WebKit reports as a loop (see quotaFit)
+    let asked = 0;
+    fitObserver = new ResizeObserver(() => { asked ||= requestAnimationFrame(() => { asked = 0; fit(); }); });
+    fitObserver.observe(bar);
     fit();
     if (keepFocus) (pick.hidden ? tabs.querySelector(".on") : pick)?.focus({ preventScroll: true });
   }

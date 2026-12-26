@@ -1,7 +1,10 @@
 /* Sessions: every session of an agent, by folder, to resume or delete (sessions.js) */
-.sm-head { gap: 8px; height: auto; min-height: 34px; }
+.sm-head { gap: 8px; height: auto; min-height: 34px; flex-wrap: nowrap; }
 .sm-switch { min-width: 0; flex: 1; display: flex; align-items: center; }
-.sm-agents { min-width: 0; max-width: 100%; }
+/* the menu keeps its width; the search beside it gives way (client.js fit) */
+.sm-switch.menu { min-width: max-content; }
+.sm-agents { min-width: 0; max-width: 100%; scrollbar-width: none; }
+.sm-agents::-webkit-scrollbar { display: none; }
 .segs.sm-agents { background: var(--seg-track); }
 .sm-agents .opt:not(.on, :hover) { color: var(--ctl-fg); }
 .sm-agents .opt { display: inline-flex; align-items: center; gap: 5px; }
@@ -177,7 +180,7 @@ body.window .sm-every > .sm-item > .row.sm-sess { padding-left: 14px; }
   /* the search field fills the head's last row here, so the head's own
      margin is the whole space to the list */
   .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; row-gap: 6px; margin-bottom: var(--find-gap); }
-  .sm-switch { grid-column: 1 / -1; }
+  .sm-switch, .sm-switch.menu { grid-column: 1 / -1; min-width: 0; }
   .sm-agent-pick { max-width: 100%; }
   .sm-filter { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; }
   .sm-find-opts { grid-column: 2; grid-row: 2; margin-left: 0; }
@@ -342,6 +345,16 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
   body.web .sm-head > .sm-filter { flex: 1 1 calc(100% - 40px); }
   body.web .sm-head > .sm-find-opts { order: 1; margin-left: 0; padding: 0; }
 }
+/* where one line would cut the menu or the search (client.js fit): the
+   agents and Settings, then the search with its buttons. The break between
+   them is a line of its own, so the row gap counts twice */
+.usage-head.sm-head.two-lines { display: flex; flex-wrap: wrap; row-gap: 3px; margin-bottom: var(--find-gap); }
+.sm-head.two-lines::before { content: ""; order: 1; flex: 0 0 100%; }
+.sm-head.two-lines > .sm-switch.menu { min-width: 0; }
+.sm-head.two-lines > input.sm-filter { order: 2; flex: 1 1 0; width: 0; min-width: 0; }
+.sm-head.two-lines > button.sm-find-opts { order: 2; margin-left: 0; }
+.sm-head.two-lines > :is(.sm-select, .sm-trash-btn) { order: 2; }
+.sm-head.two-lines > .sm-filter[hidden] ~ .sm-trash-btn { margin-left: auto; }
 
 /* a session's labels, the user's own: on its row, and on the opened one with Add */
 .sm-label { display: inline-block; max-width: 160px; padding: 0 6px; border-radius: 4px; background: var(--pill); color: var(--fg-2); font-size: 10.5px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
