@@ -202,21 +202,47 @@ func sessionsSearch(r *http.Request, a sessionsArgs) (string, error) {
 	return sessions.SaidText(found, needle, sessionsHow), nil
 }
 
-func sessionsRead(a sessionsArgs) (string, error) {
-	agent, id, ok := strings.Cut(strings.TrimSpace(a.Session), ":")
+// sessionAsked is the session named agent:id, or by the id T3 Code gives
+// a thread of its own, alone or as t3code:id.
+func sessionAsked(ref string) (sessions.Session, error) {
+	agent, id, ok := strings.Cut(ref, ":")
 	if !ok || agent == "" || id == "" {
-		return "", errors.New("session is agent:id, as " + sessionsSearchTool + " names it")
+		named := errors.New("session is agent:id, as " + sessionsSearchTool + " names it")
+		if ok {
+			return sessions.Session{}, named
+		}
+		s, found, err := sessions.FindT3Thread(ref)
+		if errors.Is(err, sessions.ErrT3Unread) {
+			err = fmt.Errorf("%w; %w", named, err)
+		}
+		if found || err != nil {
+			return s, err
+		}
+		return sessions.Session{}, named
 	}
 	agent, err := sessions.AgentOf(agent)
 	if err != nil {
-		return "", err
+		return sessions.Session{}, err
+	}
+	if agent == "t3code" {
+		if s, found, err := sessions.FindT3Thread(id); found || err != nil {
+			return s, err
+		}
 	}
 	if !sessions.Reads(agent) {
-		return "", sessions.ErrNotRead
+		return sessions.Session{}, sessions.ErrNotRead
 	}
 	s, found := sessions.Find(agent, id)
 	if !found {
-		return "", fmt.Errorf("no session %s", a.Session)
+		return sessions.Session{}, fmt.Errorf("no session %s", ref)
+	}
+	return s, nil
+}
+
+func sessionsRead(a sessionsArgs) (string, error) {
+	s, err := sessionAsked(strings.TrimSpace(a.Session))
+	if err != nil {
+		return "", err
 	}
 	how := sessionsHow
 	if a.Full {

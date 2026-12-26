@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -186,5 +187,45 @@ func TestSessionsMCPReadAtTheWords(t *testing.T) {
 	t.Cleanup(func() { sessions.OwnOff.Store(nil) })
 	if text, isErr := sessionsCall(t, h, sessionsReadTool, `{"session":"claude:s1"}`); !isErr || strings.Contains(text, "answer") {
 		t.Fatalf("read with no agent's files read: %s", text)
+	}
+}
+
+// read_session takes the id T3 Code gives a thread, as `magpie sessions
+// show` does (target_current_ on X).
+func TestSessionsMCPReadsAT3CodeThread(t *testing.T) {
+	fresh(t)
+	home := os.Getenv("HOME")
+	claude := filepath.Join(home, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	t.Setenv("T3CODE_HOME", "")
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	path := filepath.Join(claude, "projects", "-work-app", "s1.jsonl")
+	t3 := filepath.Join(home, ".t3", "userdata")
+	for _, dir := range []string{filepath.Dir(path), t3} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"where is the Zanzibar key"},"cwd":"/work/app","sessionId":"s1","uuid":"u1"}`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano))
+	if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(t3, "statev2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, active_provider_thread_id TEXT);
+		CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, owner_node_id TEXT, provider TEXT, updated_at TEXT, payload_json TEXT, driver TEXT);
+		INSERT INTO orchestration_v2_projection_provider_threads VALUES ('a', 'thread-1', NULL, 'claudeAgent', '1', '{"nativeThreadRef":{"nativeId":"s1"}}', 'claudeAgent')`); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	if text, isErr := sessionsCall(t, h, sessionsReadTool, `{"session":"thread-1"}`); isErr || !strings.Contains(text, "where is the Zanzibar key") {
+		t.Errorf("a T3 Code thread's id: %v %s", isErr, text)
+	}
+	if text, isErr := sessionsCall(t, h, sessionsReadTool, `{"session":"thread-2"}`); !isErr || !strings.Contains(text, "agent:id") {
+		t.Errorf("an id nothing has: %v %s", isErr, text)
 	}
 }

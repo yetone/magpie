@@ -303,13 +303,19 @@ func showHow(o searchOpts) sessions.TextHow {
 	return how
 }
 
-// findSession is the session ref names: agent:id as search prints it,
-// or an id alone when one agent has it.
+// findSession is the session ref names: agent:id as search prints it, an
+// id alone when one agent has it, or the id T3 Code gives a thread of its
+// own (target_current_ on X), alone or as t3code:id.
 func findSession(ref string) (sessions.Session, error) {
 	agent, id, ok := strings.Cut(ref, ":")
 	if ok && agent != "" && id != "" {
 		if a, err := sessions.AgentOf(agent); err == nil {
 			agent = a
+		}
+		if agent == "t3code" {
+			if s, found, err := sessions.FindT3Thread(id); found || err != nil {
+				return s, err
+			}
 		}
 		if !sessions.Reads(agent) {
 			return sessions.Session{}, fmt.Errorf("%w: magpie sessions read on %s allows it", sessions.ErrNotRead, agent)
@@ -327,7 +333,15 @@ func findSession(ref string) (sessions.Session, error) {
 	}
 	switch len(have) {
 	case 0:
-		return sessions.Session{}, fmt.Errorf("no session %s (magpie sessions search finds them; name one as agent:id)", ref)
+		none := fmt.Errorf("no session %s (magpie sessions search finds them; name one as agent:id)", ref)
+		s, found, err := sessions.FindT3Thread(ref)
+		if errors.Is(err, sessions.ErrT3Unread) {
+			err = fmt.Errorf("%w; %w", none, err)
+		}
+		if found || err != nil {
+			return s, err
+		}
+		return sessions.Session{}, none
 	case 1:
 		if !sessions.Reads(have[0].Agent) {
 			return sessions.Session{}, sessions.ErrNotRead

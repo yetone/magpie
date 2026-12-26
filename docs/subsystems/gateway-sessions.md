@@ -1492,6 +1492,26 @@ older than the listing's 200; any other agent, or a session not found
 so, is `Find`'s. Verification: `TestFindOneIsFindWithoutAFullPass`,
 `TestSessionsShowListsOneAgent`.
 
+The id T3 Code gives a thread (its "Copy thread ID") is no agent's session
+id, so `magpie sessions show` with one said "no session" (target_current_ on
+X). An id no agent has, or `t3code:<id>`, is looked up in T3 Code's
+`statev2.sqlite` (`FindT3Thread` in
+[`t3code_thread.go`](../../internal/sessions/t3code_thread.go)):
+`orchestration_v2_projection_provider_threads` gives the driver and the
+agent's own id (Pi's is its session file's path), and that session is shown.
+`read_session` of the Magpie Sessions MCP server takes one too. The folder is
+`$T3CODE_HOME` or `~/.t3`, `userdata` or `dev` in it; the database is opened
+with `OpenUntouched`, so nothing is written there and no `-wal` or `-shm`
+left. A thread handed from one agent to another names each session, the one
+it is in now first, and shows none. A database that can't be opened, has
+other tables, or is from before T3 Code V2 (`state.sqlite`) is
+`ErrT3Unread`: it says magpie couldn't look, not that there is none. T3 Code
+turned off in what magpie reads, it isn't opened. The titles of the rows on
+the Sessions page aren't taken from it (#8070). Verification:
+`TestT3ThreadSessions`, `TestT3ThreadLeavesNothingBehind`,
+`TestT3ThreadsUnread`, `TestSessionsShowT3CodeThread`,
+`TestSessionsMCPReadsAT3CodeThread`.
+
 The sheet's "turn i / N" counts the whole session. A first read that is cut,
 or starts past the start (a search's, `from` > 0), carries `turns`, the
 user's text messages in the whole file, and `turnsBefore`, those among the
@@ -2425,7 +2445,8 @@ come from one folder, once. `Dirs` names T3 Code's folder of its
 instances once (`t3AgyShown`), not each profile. T3 Code's other
 providers keep their own folders (Claude Code's, Codex's through a shadow
 home linked to `~/.codex`, Pi's `~/.pi/agent`), read already; T3 Code's
-own copy of a thread (`statev2.sqlite`) is not read. T3 Code run in a WSL
+own copy of a thread (`statev2.sqlite`) is not listed, only asked for the
+session a thread's id is of (`FindT3Thread`). T3 Code run in a WSL
 distro keeps its profiles under the distro's `~/.t3`, listed read only
 with the distro's listing (`wslT3Agy`; each entry's `dir` is what `Dirs`
 names; tovelo on Discord, `TestWSLAgyCallsInT3Code`). An entry a listing
