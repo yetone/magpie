@@ -984,12 +984,11 @@ func groupRoutes(mux *http.ServeMux) {
 				_, err = agent.RenameGroup(body.From, to)
 			}
 		case "delete":
+			// the agents on it are moved, and said (#11568)
 			if len(body.IDs) > 0 {
-				// the last found group going turns found groups off, which
-				// moves an agent set to one to its model
-				moved, err = agent.Reseat(func() error { return provider.DeleteGroups(body.IDs) })
+				moved, err = agent.DeleteGroups(body.IDs)
 			} else {
-				err = provider.DeleteGroup(in.ID)
+				moved, err = agent.DeleteGroup(in.ID)
 			}
 		case "show":
 			err = provider.ShowGroup(in.ID)

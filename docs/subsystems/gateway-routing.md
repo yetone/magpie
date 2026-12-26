@@ -29,6 +29,22 @@ select-all Remove) also turns found groups off (`SetAutoGroups(false)`,
 xwang_sh on X), so a model a provider lists later brings no new one; the
 removed records stay and turning them on again restores the groups as they were.
 
+A group a setting is on isn't removed (QingLong-C, #11568): the removal says
+where it is used, by the names those rows have, and none of several goes
+while one of them is (`GroupInUse` in
+[`job_models.go`](../../internal/provider/job_models.go)). The settings are
+the ones a rename moves (`jobModels`: Image recognition, Translation, Codex's
+names and compaction, the subagent models, masking's route and the rest) and,
+through `OnJobPicks`, the model conversations are read with and the one in
+Codex's own `[memories]`. No other model is chosen for one: it would send its
+calls somewhere nobody picked. A setting with no row counts for nothing: one
+of an agent not on this computer (`AgentHere`), and masking's route while
+nothing is masked. The agents set to a removed group are moved, from the
+page, the CLI and the TUI alike, and named (`agent.DeleteGroup`,
+`agent.DeleteGroups`, over `Reseat`). A setting left on a group removed
+before that shows it as missing (`TestDeleteGroupASettingIsOn`,
+`TestDeleteGroupMovesTheAgentsOnIt`).
+
 A found group the user changed is stored under its `auto-` id and is theirs
 from then on. `provider.RefindGroup` (the group's right-click "Restore
 magpie's auto-discovered group", `routing-groups/refind`, `magpie group

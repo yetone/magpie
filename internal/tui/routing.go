@@ -242,12 +242,7 @@ func (m model) updateGroups(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.confirm = ""
-		return m, func() tea.Msg {
-			if err := provider.DeleteGroup(g.ID); err != nil {
-				return flashMsg{text: err.Error()}
-			}
-			return flashMsg{text: trf("removed %s", g.Name), ok: true}
-		}
+		return m, movedCmd(func() ([]agent.Move, error) { return agent.DeleteGroup(g.ID) }, trf("removed %s", g.Name))
 	}
 	return m, nil
 }

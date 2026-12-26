@@ -21013,15 +21013,11 @@ function condButton(aria) {
 // settings/<path>
 function codexPick(s, key, aria, path, first, models = s.titleModels || []) {
   const v = s[key] || "";
-  const o = first.find((x) => x.value === v);
-  const b = condButton(aria);
-  if (o) b.append(...(o.icon ? [icon(o.icon)] : []), el("span", "", o.label));
-  else b.append(icon(models.find((x) => x.id === v)?.icon || "generic"), el("span", "", namedIn(models)(v)));
+  const b = condButton(aria), o = first.find((x) => x.value === v) || { icon: models.find((x) => x.id === v)?.icon || "generic",
+    label: namedIn(models)(v) + (s.picksMissing?.includes(v) ? " · " + t("missing") : "") };
+  b.append(o.icon ? icon(o.icon) : "", el("span", "", o.label));
   b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key, label: "model", value: v, options: [...first, ...models.map(modelOpt)],
-  onPick: (id) => {
-    if (id === v) return;
-    prefWrite(api("settings/" + path, { model: id }));
-  } }, b, ev);
+  onPick: (id) => { if (id !== v) prefWrite(api("settings/" + path, { model: id })); } }, b, ev);
   $("#" + key + "Pick").replaceChildren(b);
 }
 

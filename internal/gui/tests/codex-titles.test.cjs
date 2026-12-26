@@ -33,8 +33,8 @@ function settingsPayload(over) {
   };
 }
 
-function server(lang, posted) {
-  let cur = settingsPayload({ lang });
+function server(lang, posted, over) {
+  let cur = settingsPayload({ lang, ...over });
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -140,6 +140,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await view(page), before, "the picks scrolled the page");
       assert(!posted.some(([k]) => k === "settings"), "set on its own, not with the other preferences");
       assert.deepEqual(errors, []);
+    });
+
+    // left on a group removed before magpie refused to (QingLong-C, #11568):
+    // named as it was picked, and said to be gone; one still served isn't
+    test(`${engine} ${lang}: a title model that is gone is said to be missing`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await browser.newPage({ viewport: { width: 420, height: 700 } });
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await watchSettingsReads(page);
+      await page.route("**/*", server(lang, [], { codexTitles: "group/gone", codexDescriptions: "group/cheap", picksMissing: ["group/gone"] }));
+      await page.goto("http://magpie.test/?view=agents");
+      await openAgentSettings(page);
+      const pick = page.locator("#codexTitlesPick button");
+      await pick.waitFor();
+      assert.equal((await pick.textContent()).trim(), `group/gone · ${{ en: "missing", zh: "已失效" }[lang]}`);
+      assert.equal((await page.locator("#codexDescriptionsPick button").textContent()).trim(), "cheap · Routing groups");
+      await pick.scrollIntoViewIfNeeded();
+      if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-codex-title-missing.png`) });
     });
   }
 }

@@ -508,11 +508,11 @@ var wslKinds = []wslKind{
 				return func(map[string]string) []Option {
 					// over several accounts magpie routes, so they are
 					// offered via magpie too, as on a live Codex (#1603)
+					own := group("OpenAI", codexNamed(ownCodex()))
 					if codexFailover() {
-						return withVia(group("OpenAI", codexNamed(ownCodex())), "codex", "")
+						return codexWithVia(own, key == "memories", true)
 					}
-					own := codexInMagpie(group("OpenAI", codexNamed(ownCodex())))
-					return append(own, codexViaMagpieFor(own)...)
+					return codexWithVia(codexInMagpie(own), key == "memories", false)
 				}
 			case "effort":
 				return func(cur map[string]string) []Option {

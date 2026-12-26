@@ -739,6 +739,9 @@ type settingsJSON struct {
 	// drafted with Automatic's model in its place (draftModel), and the
 	// row says so
 	GroupDraftMissing string `json:"groupDraftMissing,omitempty"`
+	// the picks of Codex's side jobs and of masking's route that magpie
+	// can't find any more, for their rows to say (#11568)
+	PicksMissing []string `json:"picksMissing,omitempty"`
 	// the reasoning levels of the model that drafts groups now, and the
 	// one it is asked at when one is picked (draftEfforts)
 	GroupDraftEfforts   []string `json:"groupDraftEfforts,omitempty"`
@@ -1292,6 +1295,11 @@ func settingsState() settingsJSON {
 	s.TranslateMissing = translateMissing(s.Translate)
 	s.TranslateSkillsTo = skillsStateOf(s.Settings, s.TranslateAuto)
 	s.GroupDraftMissing = translateMissing(s.GroupDraft)
+	for _, v := range []string{s.CodexTitles, s.CodexDescriptions, s.CodexPredictions, s.CodexSuggestions, s.CodexAutoReview, s.RedactRouteTo} {
+		if strings.Contains(v, "/") && translateMissing(v) != "" {
+			s.PicksMissing = append(s.PicksMissing, v)
+		}
+	}
 	s.GroupDraftEfforts, s.GroupDraftEffortNow = draftEfforts(s.Settings, s.TranslateAuto)
 	shownRefs(s.Settings, s.MaskRouteModels)
 	searchState(&s)
@@ -1346,6 +1354,10 @@ func settingsState() settingsJSON {
 		}
 	}
 	shownRefs(s.Settings, s.ImageGenModels)
+	// Codex's image model is one of those its picker has, as its route asks
+	if v := s.CodexImages; strings.Contains(v, "/") && !slices.ContainsFunc(s.ImageGenModels, func(m modelRef) bool { return m.ID == v }) {
+		s.PicksMissing = append(s.PicksMissing, v)
+	}
 	if v := gateway.ListedDrawer(s.ImageGen); v != s.ImageGen {
 		s.ImageGenShown = v
 	}
@@ -5265,6 +5277,13 @@ func fail(rw http.ResponseWriter, err error) {
 		b, _ := json.Marshal(ls)
 		out["code"], out["lines"] = "no_answer", string(b)
 		out["error"] = redactProxyErr(out["error"])
+	}
+	// a routing group a setting is on: which settings, for the page to name
+	// as it shows them (#11568)
+	var inUse *provider.GroupInUse
+	if errors.As(err, &inUse) {
+		b, _ := json.Marshal(inUse.Groups)
+		out["why"] = string(b)
 	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {

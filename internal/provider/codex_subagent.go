@@ -54,9 +54,35 @@ func CodexSubagentPicks() []Entry {
 	return keptOf("codex-subagent-picks", func() []Entry { return PickOrder("codex", codexSubagentModels()) })
 }
 
-func codexSubagentModels() []Entry {
+func codexSubagentModels() []Entry { return chatGPTFirst(catalogKept("codex").shown) }
+
+// CodexBackgroundModels are the models Codex's own background work, its
+// compaction and its memories, may be put on: the ones its list has, and
+// the ones left out of that list (magpie visible, a model not ticked for
+// Codex). The list is what the user picks a session's model from, and one
+// kept for background work is just what they leave out of it (QingLong-C,
+// #11568); the gateway serves a request that names it. One turned off for
+// every agent on the Gateway page (AgentsOff), or whose provider is kept
+// to other agents, is not among them. Kept, and only for reading.
+func CodexBackgroundModels() []Entry {
+	return keptOf("codex-background-models", func() []Entry {
+		off, bars := AgentsOff(), KeptFrom("codex")
+		es := slices.DeleteFunc(catalogOf("codex"), func(e Entry) bool { return off[e.ID] || bars != nil && bars(e) })
+		st := heldSettings()
+		return slices.Clip(forAgentLevels("codex", withFullWindows(st, "codex", withAgentWindows(st, "codex", InOrder("codex", es)))))
+	})
+}
+
+// CodexCompactPicks are CodexBackgroundModels as the compaction model's
+// picker offers them, in CodexSubagentPicks' order.
+func CodexCompactPicks() []Entry {
+	return keptOf("codex-compact-picks", func() []Entry { return PickOrder("codex", chatGPTFirst(CodexBackgroundModels())) })
+}
+
+// chatGPTFirst is es with the ChatGPT accounts' models first.
+func chatGPTFirst(es []Entry) []Entry {
 	var chatgpt, rest []Entry
-	for _, e := range catalogKept("codex").shown {
+	for _, e := range es {
 		if chatGPTEntry(e) {
 			chatgpt = append(chatgpt, e)
 		} else {

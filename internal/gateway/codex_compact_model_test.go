@@ -157,6 +157,15 @@ func TestCodexCompactOnItsOwnModelOnV1(t *testing.T) {
 					t.Fatalf("another agent's compaction: session %d, other %d", session(), other())
 				}
 			}
+			// left out of Codex's list, the model picked still does it (#11568)
+			if err := provider.SetHiddenModels("codex", []string{"cheap/m2"}); err != nil {
+				t.Fatal(err)
+			}
+			had := session()
+			ask(tc.body, codexUA, tc.subagent)
+			if session() != had || other() != 2 {
+				t.Fatalf("hidden from Codex: session %d (was %d), other %d", session(), had, other())
+			}
 		})
 	}
 }

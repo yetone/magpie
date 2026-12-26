@@ -107,8 +107,13 @@ var builtOptions stampedLists[Option]
 
 // buildVia is viaMagpie built afresh.
 func buildVia(agent, prefix string) []Option {
-	var out, groups []Option
 	agent, shown := catalogShown(agent)
+	return viaOf(agent, prefix, shown)
+}
+
+// viaOf is buildVia of shown, the entries agent is offered.
+func viaOf(agent, prefix string, shown []provider.Entry) []Option {
+	var out, groups []Option
 	// each provider's models the newest release first, unless the user put
 	// the agent's models in an order of their own (elis_pina on X: a model
 	// added late listed before the newer ones). CatalogFor itself stays in

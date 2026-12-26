@@ -9413,6 +9413,11 @@ function routingPage(part) {
   // what app.js asks before the reader leaves the page
   part.dirty = groupDirty;
   part.discard = () => { gEdit = null; renderGroups(); };
+  // inUse: a group refused removal, by the settings on it, each as its own
+  // row names it (provider.GroupInUse, #11568); any other error as it says
+  const inUse = (e) => e.why?.[0] !== "[" ? e.message : JSON.parse(e.why).map((g) =>
+    t("{name} is used by {places}: pick another model there first", { name: g.name,
+      places: g.places.map((p) => (p.agent ? p.agent + " " : "") + t(p.label)).join(t(", ")) })).join("\n");
   async function groupAction(action, body, ok, { keepEdit = false } = {}) {
     if (action === "delete" && !await confirmRemoval(groups?.groups.find((g) => g.id === body.id)?.name || body.id,
       "This routing group will no longer be available to agents.")) return;
@@ -9443,9 +9448,9 @@ function routingPage(part) {
         const rr = row.getBoundingClientRect(), vb = view.getBoundingClientRect();
         if (rr.bottom > vb.bottom || rr.top < vb.top) { readerScrolls(1000); row.scrollIntoView({ block: "nearest" }); }
       }
-      if (ok) status(ok, "ok");
+      if (ok) saidMoved(ok, groups.moved || []);
       load(); // the gateway's model list, the agents' pickers
-    } catch (e) { status(e.message, "err"); }
+    } catch (e) { status(inUse(e), "err"); }
   }
   // a member may be a model at an effort of its own, "provider/model:low" —
   // unless the whole is a model's own id (a :free, a :7b); see
@@ -13811,11 +13816,11 @@ function routingPage(part) {
         groups = groupsFrom(await api("groups/delete", { ids }));
         gSel = null;
         renderGroups();
-        status(ids.length === 1 ? t("{name} removed", { name: ids[0] }) : t("{n} groups removed", { n: ids.length }), "ok");
+        saidMoved(ids.length === 1 ? t("{name} removed", { name: ids[0] }) : t("{n} groups removed", { n: ids.length }), groups.moved || []);
         load(); // the gateway's model list, the agents' pickers
       } catch (e) {
         sync();
-        status(e.message, "err");
+        status(inUse(e), "err");
       }
     };
     bar.append(all, n, el("span", "grow"), rm, done);

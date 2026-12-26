@@ -565,8 +565,12 @@ func quotaGroupSave(e quotaGroupEditor) tea.Cmd {
 // reseatCmd makes a change that may take models away from the agents on
 // them, and says which it moved to others (agent.Reseat).
 func reseatCmd(change func() error, done string) tea.Cmd {
+	return movedCmd(func() ([]agent.Move, error) { return agent.Reseat(change) }, done)
+}
+
+func movedCmd(change func() ([]agent.Move, error), done string) tea.Cmd {
 	return func() tea.Msg {
-		moved, err := agent.Reseat(change)
+		moved, err := change()
 		if err != nil {
 			return flashMsg{text: err.Error()}
 		}

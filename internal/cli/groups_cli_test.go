@@ -227,10 +227,10 @@ func TestGroupAddSetRemove(t *testing.T) {
 	if _, err := setGroup("opus-anywhere", []string{"models+=group/nested"}); err == nil || !strings.Contains(err.Error(), "in itself") {
 		t.Fatalf("a loop: %v", err)
 	}
-	if _, err := removeGroup("opus-anywhere"); err == nil || !strings.Contains(err.Error(), "take it out first") {
+	if _, _, err := removeGroup("opus-anywhere"); err == nil || !strings.Contains(err.Error(), "take it out first") {
 		t.Fatalf("rm while in a group: %v", err)
 	}
-	if _, err := removeGroup("nested"); err != nil {
+	if _, _, err := removeGroup("nested"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := addGroup("nowhere", []string{"models=group/nothing"}); err == nil || !strings.Contains(err.Error(), "no group") {
@@ -262,7 +262,7 @@ func TestGroupAddSetRemove(t *testing.T) {
 	if g, _ := findGroup("auto-m"); g.Auto || g.Routing != "rotate" {
 		t.Fatalf("auto after set: %+v", g)
 	}
-	if _, err := removeGroup("auto-m"); err != nil {
+	if _, _, err := removeGroup("auto-m"); err != nil {
 		t.Fatal(err)
 	}
 	if g, _ := findGroup("auto-m"); !g.Hidden {
@@ -288,13 +288,13 @@ func TestGroupAddSetRemove(t *testing.T) {
 	if _, err := addGroup("Second", []string{"models=a/only-a"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := removeGroup("second"); err != nil {
+	if _, _, err := removeGroup("second"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := findGroup("second"); err == nil {
 		t.Fatal("removed group still there")
 	}
-	if _, err := removeGroup("second"); err == nil {
+	if _, _, err := removeGroup("second"); err == nil {
 		t.Fatal("removed twice")
 	}
 }

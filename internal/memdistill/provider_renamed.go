@@ -9,6 +9,23 @@ func init() { provider.OnRename(moveProvider) }
 
 func init() { provider.OnModelID(moveModel) }
 
+func init() { provider.OnJobPicks(readerPick) }
+
+// readerPick is the model conversations are read with and memories tidied,
+// while either is on, by the switch the Library has it under: a routing
+// group picked for it isn't removed (provider.GroupInUse)
+func readerPick() ([]provider.JobPick, error) {
+	s, err := Load()
+	if err != nil || s.Model == "" || !s.On && !s.Dream {
+		return nil, err
+	}
+	label := "Learn from conversations"
+	if !s.On {
+		label = "Tidy up every night"
+	}
+	return []provider.JobPick{{Label: label, Ref: s.Model}}, nil
+}
+
 // moveModel keeps the memory reader on the same model when its listed id
 // changes, including a pick written with an agent's magpie/ prefix
 func moveModel(from, to string) error {

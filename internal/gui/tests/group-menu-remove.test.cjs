@@ -2,7 +2,9 @@
 // jimlee0824v2 on X: a routing group's right-click menu has Remove, last and
 // set apart, which asks what the card's own Remove asks and then posts
 // groups/delete; cancelled, nothing is posted and the row stays. Chromium
-// and WebKit, every language.
+// and WebKit, every language. A group a setting is on is refused, by where
+// it is used in the page's language, and the agents on one removed are said
+// to have moved (QingLong-C, #11568).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -19,7 +21,7 @@ const group = (id, name, members, more = {}) => ({ id, name, members, ready: tru
 
 
 const words = { en: ["Remove", "Cancel"], zh: ["移除", "取消"], "zh-TW": ["移除", "取消"], ja: ["削除", "キャンセル"], de: ["Entfernen", "Abbrechen"] };
-function serve(lang, posts) {
+function serve(lang, posts, why) {
   let list = [
     group("one", "One", ["a/x", "a/m"], { routing: "order", rules: [{ use: "a/m", agents: ["codex"] }] }),
     group("two", "Two", ["a/m"]),
@@ -42,8 +44,9 @@ function serve(lang, posts) {
     if (url.pathname === "/api/groups/delete") {
       const body = JSON.parse(r.request().postData() || "{}");
       posts.push(["delete", body]);
+      if (why && posts.length === 1) return r.fulfill({ status: 400, json: { error: "Two is used by Image recognition", why: JSON.stringify(why) } });
       list = list.filter((g) => g.id !== body.id);
-      return json(groups());
+      return json({ ...groups(), moved: why ? [{ agent: "Codex", field: "model", from: "group/two", to: "a/m" }] : [] });
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -53,6 +56,16 @@ function serve(lang, posts) {
   };
 }
 
+
+// The settings' names are the ones their rows have.
+const used = {
+  en: "Two is used by Image recognition, Codex compaction model: pick another model there first",
+  zh: "Two 正用于：识图模型、Codex 压缩模型。请先在那里换一个模型",
+  "zh-TW": "Two 正用於：識圖模型、Codex 壓縮模型。請先在那裡換一個模型",
+  ja: "Two は 画像認識、Codex 圧縮モデル で使われています。先にそちらで別のモデルを選んでください",
+  de: "Two wird noch verwendet: Bilderkennung, Codex Komprimierungsmodell. Dort zuerst ein anderes Modell wählen",
+};
+const movedTo = { en: "Codex moved to a/m", zh: "Codex", "zh-TW": "Codex", ja: "Codex", de: "Codex" };
 
 const listed = (page) => page.locator(".rt-groups > .rt-group").evaluateAll((rs) => rs.map((r) => r.dataset.id));
 
@@ -93,6 +106,42 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(posts, [["delete", { id: "two" }]]);
       assert.deepEqual(await listed(page), ["one"]);
       assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: a group a setting is on says where, and the agents on one removed moved`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const page = await (await browser.newContext({ viewport: { width: 420, height: 900 }, reducedMotion: "reduce" })).newPage();
+      t.after(() => browser.close());
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const posts = [];
+      const why = [{ id: "two", name: "Two", places: [{ label: "Image recognition" }, { agent: "Codex", label: "compaction model" }] }];
+      await page.route("**/*", serve(lang, posts, why));
+      await page.goto("http://magpie.test/?view=groups");
+      await page.locator(".rt-groups > .rt-group").nth(1).waitFor();
+      await page.waitForTimeout(500);
+      const removeTwo = async () => {
+        await page.locator(".rt-group[data-id=two] .main").click({ button: "right" });
+        await page.locator(".row-menu").getByRole("menuitem", { name: remove, exact: true }).click();
+        const confirm = page.getByRole("alertdialog");
+        await confirm.waitFor();
+        await confirm.locator("button").last().click();
+      };
+      const line = page.locator("#status");
+      await removeTwo();
+      await page.waitForFunction(() => document.querySelector("#status.err")?.textContent);
+      if (process.env.ARTIFACT_DIR) {
+        for (const width of [980, 420]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${width}-${lang}-group-in-use.png`) });
+        }
+      }
+      assert.equal(await line.textContent(), used[lang]);
+      assert.deepEqual(await listed(page), ["one", "two"], "it stays");
+      await removeTwo();
+      await page.waitForFunction(() => !document.querySelector(".rt-group[data-id=two]"));
+      await page.waitForFunction((s) => document.querySelector("#status.ok")?.textContent.includes(s), movedTo[lang]);
+      assert.equal(posts.length, 2);
     });
   }
 }

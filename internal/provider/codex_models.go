@@ -864,7 +864,23 @@ func CodexNativeHidden() map[string]bool {
 	if !only && len(HiddenModels("codex")) == 0 && len(AgentsOff()) == 0 && bars == nil {
 		return nil
 	}
-	off := ModelOff("codex")
+	return codexNativeOut(ModelOff("codex"), bars)
+}
+
+// CodexNativeOff is CodexNativeHidden without what the user only left out
+// of Codex's own list: the account's slugs Codex's background work isn't
+// put on either (CodexBackgroundModels).
+func CodexNativeOff() map[string]bool {
+	off, bars := AgentsOff(), KeptFrom("codex")
+	if len(off) == 0 && bars == nil {
+		return nil
+	}
+	return codexNativeOut(func(id string) bool { return off[id] }, bars)
+}
+
+// codexNativeOut is the slugs of the ChatGPT accounts' own models that off
+// or bars leaves out.
+func codexNativeOut(off func(id string) bool, bars func(Entry) bool) map[string]bool {
 	out := map[string]bool{}
 	// read where catalogOf("codex") copies them from: it keeps every one
 	// of the accounts' own (CodexOwn) and no group is one, and its copy of

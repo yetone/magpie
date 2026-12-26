@@ -132,7 +132,7 @@ function redactRouteRow(s) {
   b.type = "button";
   b.setAttribute("aria-label", t("Model for requests masking would change"));
   const m = models.find((x) => x.id === v);
-  if (v) b.append(icon(m?.icon || "generic"), el("span", "", m ? `${m.name || m.id} · ${m.providerName}` : v));
+  if (v) b.append(icon(m?.icon || "generic"), el("span", "", m ? `${m.name || m.id} · ${m.providerName}` : v + (s.picksMissing?.includes(v) ? " · " + t("missing") : "")));
   else b.append(el("span", "", t("Off")));
   b.disabled = !models.length && !v;
   b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "redactRouteTo", label: "model", value: v, options: [
