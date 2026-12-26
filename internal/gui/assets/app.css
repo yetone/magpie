@@ -949,7 +949,10 @@ body.window .row .ic { width: 22px; height: 22px; }
    X, 11-30: 「设置中选项文本有的垂直居中，有的是歪的」;
    settings-name-centre.test.cjs). */
 :is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > :is(.ic, .pm-logo) { align-self: flex-start; }
-:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)):has(> :is(.ic, .pm-logo, .ag-handle)) > .who { align-self: flex-start; }
+/* its two :has() side by side, never one on an :is() that holds the other:
+   WebKit then took 1.8 s to put a list of 5,000 rows on the page, any list,
+   and 0.4 s this way (has-in-has.test.cjs) */
+:is(.row.stat:has(> :is(.ic, .pm-logo, .ag-handle)), .row:has(> .who > .sub:not(:empty), > .who.with-models):has(> :is(.ic, .pm-logo, .ag-handle))) > .who { align-self: flex-start; }
 .row:not(.stat):has(> .who > .sub:not(:empty), > .who.with-models) > :is(.ic, .pm-logo) { margin-top: 4.75px; margin-bottom: -4.75px; }
 :is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > .ag-handle { align-self: flex-start; margin-top: calc(1.75px + var(--who-top, 0px)); }
 .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); }
