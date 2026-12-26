@@ -6,8 +6,7 @@ import (
 )
 
 // SecurityLine puts every byte security's reader would take apart behind a
-// backslash, and gives up (ok false) on what the line can't carry: the
-// caller then passes the arguments as before.
+// backslash, and gives up (ok false) on what the line can't carry.
 func TestSecurityLine(t *testing.T) {
 	got, ok := SecurityLine("add-generic-password", "-s", "Claude Code-credentials", "-w", `{"a":"b c"} $(id) \`)
 	want := `add-generic-password -s Claude\ Code-credentials -w \{\"a\":\"b\ c\"\}\ \$\(id\)\ \\` + "\n"
@@ -18,12 +17,15 @@ func TestSecurityLine(t *testing.T) {
 		{"-w", ""},
 		{"-w", "a\nb"},
 		{"-w", "a\tb"},
-		{"-w", "é"},
+		{"-w", "a\x7fb"},
 		{"-w", strings.Repeat("x", 4095)},
 	} {
 		if line, ok := SecurityLine(args...); ok {
 			t.Fatalf("%q: carried as %q", args, line)
 		}
+	}
+	if line, ok := SecurityLine("-T", "/张/Zed.app"); !ok || line != "-T /\\\xe5\\\xbc\\\xa0/Zed.app\n" {
+		t.Fatalf("a non-ASCII path: %q %v", line, ok)
 	}
 	// the longest line security reads whole, its newline included
 	if line, ok := SecurityLine("-w", strings.Repeat("x", 4091)); !ok || len(line) != 4095 {

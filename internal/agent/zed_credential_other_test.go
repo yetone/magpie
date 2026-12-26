@@ -18,7 +18,7 @@ func TestZedCredentialCommand(t *testing.T) {
 		t.Skip("macOS security command")
 	}
 	bin := t.TempDir()
-	app := filepath.Join(t.TempDir(), "Zed.app")
+	app := filepath.Join(t.TempDir(), "应用", "Zed.app") // a name the line carries too (#9894)
 	zedBin := filepath.Join(app, "Contents", "MacOS", "zed")
 	testenv.Program(t, zedBin, "#!/bin/sh\n")
 	if err := os.Symlink(zedBin, filepath.Join(bin, "zed")); err != nil {

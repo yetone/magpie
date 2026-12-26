@@ -139,7 +139,7 @@ func (securityKeychain) Put(service, account string, secret []byte) error {
 	if settings.KeychainOff() {
 		return errKeychainOff
 	}
-	if _, err := securityAdd(keychainWait, []string{"add-generic-password", "-U", "-s", service, "-a", account}, string(secret)); err != nil {
+	if _, err := securityAdd(keychainWait, service, account, string(secret)); err != nil {
 		return errors.New("the keychain didn't take the sign-in")
 	}
 	return nil

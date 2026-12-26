@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,16 +39,15 @@ func saveZedCredential(url string) error {
 		return fmt.Errorf("unsupported system credential store on %s", runtime.GOOS)
 	}
 	// the key goes on `security -i`'s standard input, not its command
-	// line, where any process on the machine reads it; as arguments only
-	// when the line can't carry them (an app path with a non-ASCII name)
-	cmd := proc.CommandContext(ctx, name, args...)
-	line, viaStdin := proc.SecurityLine(args...)
-	if viaStdin {
-		cmd = proc.CommandContext(ctx, name, "-i")
-		cmd.Stdin = strings.NewReader(line)
+	// line, where any process on the machine reads it
+	line, ok := proc.SecurityLine(args...)
+	if !ok {
+		return errors.New("the path of Zed's app can't be given to the keychain: " + strconv.Quote(args[3]))
 	}
+	cmd := proc.CommandContext(ctx, name, "-i")
+	cmd.Stdin = strings.NewReader(line)
 	out, err := cmd.CombinedOutput()
-	if err == nil && viaStdin && len(strings.TrimSpace(string(out))) > 0 {
+	if err == nil && len(strings.TrimSpace(string(out))) > 0 {
 		// `security -i` names a failed command, and prints nothing else
 		err = errors.New("security -i failed")
 	}

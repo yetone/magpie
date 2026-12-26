@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -54,39 +55,70 @@ func securityRun(wait time.Duration, combined bool, args ...string) ([]byte, err
 	return out, err
 }
 
-// securityAdd is `security args -w secret`, ended after wait, with what it
-// printed. The command goes on `security -i`'s standard input
-// (proc.SecurityLine), never on its command line, where any process on
-// the machine reads the secret, a sign-in's refresh token among them.
-// Only a secret the line can't carry (over ~4KB, or a byte the line
-// can't hold) is given as an argument, as before. The secret is taken
-// out of what it printed.
-func securityAdd(wait time.Duration, args []string, secret string) ([]byte, error) {
+// securityAdd writes secret to the keychain's generic password of service
+// and account ("" for whichever the item has), ended after wait, and
+// answers what `security` printed, the secret taken out. The command goes
+// on `security -i`'s standard input (proc.SecurityLine), never on its
+// command line, where any process on the machine reads the secret, a
+// sign-in's refresh token among them. A secret that line can't carry
+// (over ~4KB, or a control byte) goes another way (securityPutLong).
+func securityAdd(wait time.Duration, service, account, secret string) ([]byte, error) {
 	if settings.KeychainOff() {
 		return nil, errKeychainOff
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	all := append(append([]string(nil), args...), "-w", secret)
-	cmd := proc.CommandContext(ctx, "security", all...)
-	line, ok := proc.SecurityLine(all...)
-	if ok {
-		cmd = proc.CommandContext(ctx, "security", "-i")
-		cmd.Stdin = strings.NewReader(line)
+	line, ok := proc.SecurityLine(securityAddArgs(true, service, account, secret)...)
+	if !ok {
+		return securityPutLong(ctx, service, account, secret)
 	}
+	return securityLineRun(ctx, line, secret)
+}
+
+// securityAddArgs are `security`'s arguments to add a generic password,
+// or with update to write over the one there is.
+func securityAddArgs(update bool, service, account, secret string) []string {
+	args := []string{"add-generic-password"}
+	if update {
+		args = append(args, "-U")
+	}
+	args = append(args, "-s", service)
+	if account != "" {
+		args = append(args, "-a", account)
+	}
+	args = append(args, "-w", secret)
+	if keychainFile != "" {
+		args = append(args, keychainFile)
+	}
+	return args
+}
+
+// securityLineRun runs one line of proc.SecurityLine.
+func securityLineRun(ctx context.Context, line, secret string) ([]byte, error) {
+	cmd := proc.CommandContext(ctx, "security", "-i")
+	cmd.Stdin = strings.NewReader(line)
+	return securityOutput(ctx, cmd, true, secret)
+}
+
+// securityOutput runs cmd, a `security` that ctx ends, and answers what it
+// printed without secret. `security -i` (byLine) exits 0 whatever its
+// command came to, and names a failed one on its standard error.
+func securityOutput(ctx context.Context, cmd *exec.Cmd, byLine bool, secret string) ([]byte, error) {
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
 	err := proc.RunOf(cmd)
-	if err == nil && ok && strings.TrimSpace(errOut.String()) != "" {
-		// `security -i` names a failed command on its standard error
+	if err == nil && byLine && strings.TrimSpace(errOut.String()) != "" {
 		err = errors.New("security -i: " + strings.TrimSpace(errOut.String()))
 	}
 	if err != nil && ctx.Err() != nil {
 		err = fmt.Errorf("%w (%w)", errKeychainNoAnswer, err)
 	}
 	printed := append(out.Bytes(), errOut.Bytes()...)
-	return bytes.ReplaceAll(printed, []byte(secret), []byte("…")), err
+	if secret != "" {
+		printed = bytes.ReplaceAll(printed, []byte(secret), []byte("…"))
+	}
+	return printed, err
 }
 
 // keychainRuns are the reads of keychain items run apart from their

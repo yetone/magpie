@@ -300,21 +300,11 @@ func (k agyMacKeychain) Read() (string, error) {
 	return agyDecode(string(b)), nil
 }
 
-// Write updates the item in place (-U), its secret given on `security
-// -i`'s standard input, as go-keyring does, so it is never on a command
+// Write updates the item in place (securityAdd), its secret on no command
 // line another process can read. The value goes base64-encoded behind
 // go-keyring's prefix, which agy decodes.
 func (k agyMacKeychain) Write(value string) error {
-	enc := "go-keyring-base64:" + base64.StdEncoding.EncodeToString([]byte(value))
-	ctx, cancel := context.WithTimeout(context.Background(), agyKeyWait)
-	defer cancel()
-	cmd := proc.CommandContext(ctx, "security", "-i")
-	// service, user and the base64 text hold no quote: quoted whole, each
-	// is one word to security's reader
-	cmd.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -s '%s' -a '%s' -w '%s'\n", agyKeyService, k.user, enc))
-	var errOut bytes.Buffer
-	cmd.Stderr = &errOut
-	if err := proc.RunOf(cmd); err != nil || strings.TrimSpace(errOut.String()) != "" {
+	if _, err := securityAdd(agyKeyWait, agyKeyService, k.user, "go-keyring-base64:"+base64.StdEncoding.EncodeToString([]byte(value))); err != nil {
 		return errors.New("the keychain didn't take agy's sign-in")
 	}
 	return nil
