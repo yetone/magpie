@@ -124,17 +124,23 @@ func TestRunOfLeavesPagesAlone(t *testing.T) {
 		}
 		return u.Minflt + u.Majflt
 	}
+	// A machine short of memory takes pages of its own accord, and those
+	// fault too (1,476 on CI), so it is asked again: after a fork it is over
+	// 5,000 every time, and 0 to 4 when nothing is copied.
+	pages := int64(size / os.Getpagesize())
 	least := int64(1) << 60
-	for range 3 {
+	for range 10 {
 		if _, err := OutputOf(Command("/usr/bin/true")); err != nil {
 			t.Fatal(err)
 		}
 		was := faults()
 		runtime.GC()
-		least = min(least, faults()-was)
+		if least = min(least, faults()-was); least <= pages/2 {
+			break
+		}
 	}
 	runtime.KeepAlive(head)
-	if pages := int64(size / os.Getpagesize()); least > pages/4 {
+	if least > pages/2 {
 		t.Errorf("the collection after a command took %d page faults, for %d pages of small objects", least, pages)
 	}
 }
