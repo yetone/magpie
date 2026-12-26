@@ -509,7 +509,8 @@ export async function relay(req, url) {
 // errors, and a session recording with every input masked and every
 // [data-no-record] element left out (the contributors table's ~47,000
 // elements and the replay's canvas, which would otherwise be copied whole
-// at load and again at every change, at a cost a visitor feels); the recording
+// at load and again at every change, at a cost a visitor feels), and which of
+// the home page's sponsor cards came on screen (index.html); the recording
 // and the rest of the project's settings come from its remote config, so
 // flags aren't turned off. Nothing is loaded under Do Not Track or Global
 // Privacy Control. Its project is the daily count's.

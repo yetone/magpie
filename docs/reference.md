@@ -6216,9 +6216,16 @@ settings say, as any website sees its visits. The partner list
 `magpie partner go` event (the partner, which link, the region, where it
 is listed, and the country Cloudflare gives) before sending the browser on; and one in ten
 fetches of the list sends a `magpie partners fetch` event with weight 10
-and the country, while a partner is listed. Each event has an id of its
-own: no install id, address or account goes with it. The code is
-[site/worker.js](../site/worker.js).
+and the country, while a partner is listed. A sponsor's links on the home
+page and in the READMEs, `https://usemagpie.ai/go/<id>/home|readme`, send a
+`magpie sponsor go` event (the sponsor, which of the two, the country) the
+same way. Each event has an id of its own: no install id, address or account
+goes with it. The home page also says which sponsors' cards came on screen,
+once a page view, as `magpie sponsor shown`; it goes with the page's own
+analytics, under the visitor id those keep, and not at all under Do Not
+Track or Global Privacy Control. The code is
+[site/worker.js](../site/worker.js) and
+[site/public/index.html](../site/public/index.html).
 
 A plugin's, an import link's and the library's icons sit on hosts their
 authors picked. magpie fetches each through

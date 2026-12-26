@@ -1291,6 +1291,22 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
   requestAnimationFrame(frame);
 })();
 </script>
+<script>
+// Counts a sponsor's card once half of it has come on screen, once a page
+// view, beside the clicks /go/<id>/home counts (worker.js, "magpie sponsor
+// go"). The worker adds PostHog's snippet below this script, so it is looked
+// for once the page is read; under Do Not Track or Global Privacy Control
+// there is none, and nothing is counted.
+addEventListener("DOMContentLoaded", () => {
+  if (!window.posthog) return;
+  const seen = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.intersectionRatio < .5) return;
+    seen.unobserve(e.target);
+    posthog.capture("magpie sponsor shown", { id: e.target.getAttribute("href").split("/")[2], where: "home" });
+  }), { threshold: .5 });
+  document.querySelectorAll(".sponsor .card").forEach((c) => seen.observe(c));
+});
+</script>
 <script src="/bird.js" defer></script>
 </body>
 </html>

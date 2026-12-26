@@ -653,6 +653,49 @@ test("sponsors: the home page and the READMEs link every sponsor through /go", a
   for (const s of SPONSORS.filter((s) => s.home)) assert.equal(home.includes(`href="/go/${s.id}/home"`), !s.homeEnded, s.id);
 });
 
+// The home page's own script, run with a stand-in page;
+// site/sponsors.browser.mjs runs it in real browsers.
+test("sponsors: a home card is counted once when half of it has come on screen, and never without PostHog", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vm = await import("node:vm");
+  const { SPONSORS } = await import("./sponsors.js");
+  const html = readFileSync(new URL("./public/index.html", import.meta.url), "utf8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.includes("magpie sponsor shown"));
+  assert.equal(scripts.length, 1);
+  const cards = [...html.matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => ({ getAttribute: (a) => (a === "href" ? m[1] : null) }));
+  const run = (loaded) => {
+    const page = { sent: [], watched: new Set() };
+    const posthog = loaded ? { capture: (event, props) => page.sent.push([event, { ...props }]) } : undefined;
+    const context = {
+      addEventListener: (type, f) => { if (type === "DOMContentLoaded") page.ready = f; },
+      document: { querySelectorAll: (sel) => (sel === ".sponsor .card" ? cards : []) },
+      IntersectionObserver: class {
+        constructor(f, opts) { page.tell = f; assert.equal(opts.threshold, 0.5); }
+        observe(c) { page.watched.add(c); }
+        unobserve(c) { page.watched.delete(c); }
+      },
+    };
+    context.window = context;
+    vm.runInNewContext(scripts[0], context);
+    // the worker adds PostHog's snippet below this script
+    context.posthog = posthog;
+    page.ready();
+    return page;
+  };
+  const page = run(true);
+  assert.equal(page.watched.size, cards.length);
+  // an observer's first call names every card, one that only peeks in too
+  page.tell(cards.map((target) => ({ target, isIntersecting: true, intersectionRatio: 0.2 })));
+  assert.deepEqual(page.sent, []);
+  for (const target of cards) page.tell([{ target, isIntersecting: true, intersectionRatio: 0.5 }]);
+  const live = SPONSORS.filter((s) => s.home && !s.homeEnded).map((s) => s.id);
+  assert.deepEqual(page.sent.map(([event, props]) => [event, props.where]), live.map(() => ["magpie sponsor shown", "home"]));
+  assert.deepEqual(page.sent.map(([, props]) => props.id).sort(), live.sort());
+  assert.equal(page.watched.size, 0, "a card that was counted is still watched");
+  // Do Not Track, Global Privacy Control: there is no window.posthog
+  assert.equal(run(false).watched.size, 0);
+});
+
 // HTMLRewriter is Cloudflare's; this stands in for the two uses here: a
 // selector's inner content set, and the body appended to
 class FakeRewriter {
