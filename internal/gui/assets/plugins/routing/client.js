@@ -1069,6 +1069,35 @@ function routingPage(part) {
   // who names one in a sentence: a key by its provider too, as its name
   // or mask alone can't say which provider it is (#6982)
   const who = (w) => w.kind === "key" ? where(w) : whoOnly(w);
+  // one held at what the user lets it spend, a provider's budget (#1410)
+  // or a key's spend cap, comes as capped 100 too, with figures of its
+  // own: it says those, in the currency they were typed in, never a usage
+  // window's cap nobody set (a spent budget read "held at its 100% usage
+  // cap")
+  const spendHeld = (w) => w.capped > 0 && (w.budgetTokens > 0 || w.spendCap > 0);
+  // spendSums: what is spent, held by requests under way, and the most
+  const spendSums = (w) => {
+    if (w.budgetTokens > 0) {
+      const n = (v) => tokens(v || 0).replace(/\.0(?=\D)/, "");
+      return { spent: n(w.tokensUsed), flight: w.tokensFlight > 0 ? n(w.tokensFlight) : "", cap: t("{n} tokens", { n: n(w.budgetTokens) }) };
+    }
+    const cny = w.spendCur === "cny" && w.spendRate > 0;
+    const money = (v) => (cny ? "¥" : "$") + (v || 0).toFixed(2), own = (v) => money((v || 0) * (cny ? w.spendRate : 1));
+    return { spent: own(w.spent), flight: w.spendFlight > 0 ? own(w.spendFlight) : "", cap: money(cny ? w.spendAmount : w.spendCap) };
+  };
+  const spendUsed = (w) => t({ week: "{spent} of {cap} this week", month: "{spent} of {cap} this month", total: "{spent} of {cap} in all" }[w.spendPeriod] || "{spent} of {cap} today", spendSums(w));
+  const spendWord = (w) => w.spendUnread ? t("usage not known") : t(w.budget ? "budget used up" : "spend cap used up");
+  // spendWhy is the whole of it, with when it goes on: a cap in all has no
+  // renewal, so only raising it does
+  const spendWhy = (x) => {
+    if (x.spendUnread) return t("{who} is left out: {why}.", { who: who(x), why: t(x.budget ? "magpie's usage can't be read right now, so the provider is held rather than spend past its budget" : "magpie's usage can't be read right now, so the key is held rather than spend past its cap") });
+    const { flight } = spendSums(x), back = known0(x.capBack) ? at(x.capBack) - now() : 0;
+    return [
+      t(x.budget ? "{who} is left out: its provider's budget is used up ({used})." : "{who} is left out: the spend cap set on it is reached ({used}).", { who: who(x), used: spendUsed(x) }),
+      flight && t("Requests under way hold {n} more.", { n: flight }),
+      back > 0 ? t("It is back in {d}, or once you raise it under Providers.", { d: dur(back) }) : x.capBack ? "" : t("It is back once you raise it under Providers."),
+    ].filter(Boolean).join(" ");
+  };
   // why one is left out: an account's plan lacks the model; a key's list
   // from its vendor does — relays list each key its own group's models
   // or the user set the account or key to serve other models only (#474)
@@ -1077,7 +1106,7 @@ function routingPage(part) {
   // has left can't be read (Unread), it says that is unknown, never that
   // it is at its cap (chen on Discord: a Raccoon account whose sign-in
   // its vendor refused read "held at its 90% usage cap")
-  const unlistedWord = (w) => w.refused ? t("refused this conversation earlier") : w.heldOwn ? t("another account is named for this model in {group}", { group: w.heldBy }) : w.heldBy ? t("not an account {group} may use", { group: w.heldBy }) : w.held ? t("not an account the gateway key may use") : (w.capped || w.noCredits) && signedOut(w) ? t("Sign-in required") : w.noCredits ? t(w.wallet ? "held: its allowance used up, not let spend its wallet balance" : "held: its allowance used up, set not to spend credits") : w.capped && w.unread && !cardOf(w) ? (cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet")) : w.capPace ? t("held: ahead of its pace") : w.capped ? t("held at its {cap}% usage cap", { cap: w.capped }) : w.standIn ? t("set never to be another model's fallback") : w.barred ? t("set to serve other models, not {model}", { model: w.model }) : w.kind === "key" ? t("{name}'s list for this key has no {model}", { name: w.name, model: w.model }) : t("its plan doesn't list {model}", { model: w.model });
+  const unlistedWord = (w) => w.refused ? t("refused this conversation earlier") : w.heldOwn ? t("another account is named for this model in {group}", { group: w.heldBy }) : w.heldBy ? t("not an account {group} may use", { group: w.heldBy }) : w.held ? t("not an account the gateway key may use") : (w.capped || w.noCredits) && signedOut(w) ? t("Sign-in required") : spendHeld(w) ? spendWord(w) + (w.spendUnread ? "" : " · " + spendUsed(w)) : w.noCredits ? t(w.wallet ? "held: its allowance used up, not let spend its wallet balance" : "held: its allowance used up, set not to spend credits") : w.capped && w.unread && !cardOf(w) ? (cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet")) : w.capPace ? t("held: ahead of its pace") : w.capped ? t("held at its {cap}% usage cap", { cap: w.capped }) : w.standIn ? t("set never to be another model's fallback") : w.barred ? t("set to serve other models, not {model}", { model: w.model }) : w.kind === "key" ? t("{name}'s list for this key has no {model}", { name: w.name, model: w.model }) : t("its plan doesn't list {model}", { model: w.model });
   // noURLWord: its keys are all set to a protocol its provider has no URL
   // for, so it went out on the URLs it has (#1702)
   const noURLWord = (w) => t("key set to {api} only, no {api} URL · sent on the others", { api: API[w.noURL] || w.noURL });
@@ -1526,6 +1555,8 @@ function routingPage(part) {
     ? t("{who} is left out: this request is longer than its {n} context window, so it would only refuse it. It's asked only once every one with room is out of its allowance.", { who: who(x), n: ctxShort(x.window) })
     : (x.capped || x.noCredits) && signedOut(x)
     ? t("{who} is left out: it is signed out, so what it has left can't be read. Choose Sign in again on this account under Providers.", { who: who(x) })
+    : spendHeld(x)
+    ? spendWhy(x)
     : x.noCredits && x.wallet
     ? t("{who} is left out: a usage window is used up, and the account isn't let spend its wallet balance past the plan, so it counts as used up until that window renews.", { who: who(x) })
     : x.noCredits
@@ -11912,7 +11943,7 @@ function routingPage(part) {
     // signed out, it says so, as under Providers; held as what it has
     // left can't be read (Unread), that it isn't known, not at its cap
     if (signedOut(r)) return t("Sign-in required");
-    if (out) return r.capPace ? t("ahead of its pace") : r.capped && !r.unread || r.pastCap ? t("at its usage cap") : r.unread ? t("usage not known") : t("can't take it now");
+    if (out) return spendHeld(r) ? spendWord(r) : r.capPace ? t("ahead of its pace") : r.capped && !r.unread || r.pastCap ? t("at its usage cap") : r.unread ? t("usage not known") : t("can't take it now");
     const used = () => {
       // none is said too: it is what puts it first
       if (!r.known && r.calls != null) { const n = callsSay(r.calls); return t(!n ? "no requests lately" : n === 1 ? "1 request lately" : "{n} requests lately", { n }); }
