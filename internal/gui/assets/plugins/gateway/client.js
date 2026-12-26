@@ -75,6 +75,7 @@ function renderGatewayLoading() {
 }
 
 function renderGatewayView() {
+  if (gatewayHeld(renderGatewayView)) return;
   const page = $("#view-gateway");
   page.classList.remove("loading");
   page.removeAttribute("aria-busy");
@@ -1231,7 +1232,7 @@ magpie.plugin("gateway", (ctx) => {
       const json = (a) => JSON.stringify(a, (k, v) => (k === "seen" ? undefined : v));
       const same = (a, b) => json(a) === json(b);
       if (was && !$("#view-gateway").classList.contains("loading") && same({ ...was, gateway: { ...was.gateway, calls: 0 } }, { ...providers, gateway: { ...providers.gateway, calls: 0 } })) {
-        if (!same(was.gateway.calls, providers.gateway.calls)) renderActivity();
+        if (!same(was.gateway.calls, providers.gateway.calls) && !gatewayHeld(renderActivity)) renderActivity();
       } else renderGatewayView();
       // other computers' agents are asked again when drawn the same too
       if (gatewayHides("agents")) remoteAgentsAt($("#gatewayKeysBlock"));

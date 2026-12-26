@@ -63,6 +63,30 @@ async function selectConnectKey(id) {
     if (view === "gateway") renderConnect();
   } catch (e) { status(t(e.message), "err"); }
 }
+// gatewayHeld: while the mouse or a finger is down on the page, what would
+// draw it again (draw) waits until it is let go. A press and a lift on two
+// different buttons are no click: a list drawn between them, by the window
+// coming back, the providers' poll or what a key has spent, took the click
+// with it, and now and then a key's models menu didn't open (isaac on
+// Discord). A finger's click comes a while after its lift; a press never
+// let go (dragged out of the window) holds nothing for long.
+let gatewayPress = 0;
+const gatewayLater = new Set();
+const gatewayHeld = (draw) => performance.now() - gatewayPress < 5e3 && !!gatewayPress && !!gatewayLater.add(draw);
+document.addEventListener("pointerdown", (e) => {
+  if (e.button === 0 && !e.ctrlKey && e.target.closest?.("#view-gateway")) gatewayPress = performance.now();
+}, true);
+for (const up of ["pointerup", "pointercancel"]) document.addEventListener(up, (e) => {
+  const press = gatewayPress;
+  if (press) setTimeout(() => {
+    if (gatewayPress !== press) return;
+    gatewayPress = 0;
+    const later = [...gatewayLater];
+    gatewayLater.clear();
+    if (view === "gateway" && providers) for (const draw of later) draw();
+  }, e.pointerType === "mouse" ? 0 : 350);
+}, true);
+
 async function loadGatewayKeys() {
   const read = ++gatewayKeysRead;
   try {
@@ -112,6 +136,7 @@ async function refreshGatewayKeys() {
     hidden === gatewayUsageHidden
   ) return;
   if (gatewayKeyDraft !== null || gatewayLimit !== null || $("#gatewayKeys .rename-in")) return;
+  if (gatewayHeld(refreshGatewayKeys)) return;
   gatewayKeys = keys;
   gatewayAccountNames = names;
   gatewayAccountGroups = groups;
@@ -1214,7 +1239,8 @@ function gatewayModelsBadge(k) {
     e.preventDefault();
     e.stopPropagation();
     if (b.classList.contains("open")) return closeProtoMenu();
-    const loading = keyModelsLoading = { id: k.id, open };
+    // clicked again while its list is on the way: the first answer opens it
+    const loading = keyModelsLoading?.id === k.id ? keyModelsLoading : (keyModelsLoading = { id: k.id, open });
     let models = [], accounts = [], groups = [], bare = [];
     try { ({ models, accounts, groups, providers: bare } = await api("caller-keys/models")); } catch (err) {
       if (keyModelsLoading === loading) keyModelsLoading = null;

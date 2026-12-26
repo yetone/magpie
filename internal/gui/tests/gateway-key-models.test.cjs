@@ -86,3 +86,84 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
   }
 }
+
+// A list drawn again between a press and its lift takes the click with it:
+// the button lifted on isn't the one pressed. What a key has spent, the
+// providers' poll and the window coming back all draw it, so now and then
+// a key's models menu didn't open (isaac on Discord). The draw waits for
+// the lift and comes right after the click.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a click on a key's models counts though the page is drawn again under it`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 1000, height: 640 }, reducedMotion: "reduce" })).newPage();
+    page.setDefaultTimeout(6000);
+    page.setDefaultNavigationTimeout(60000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const answer = fixture("en", "light", [], { lan: true, emptyProvider: true, limits: { server: { models: ["openai/*", "relay/m"] } } });
+    // name: what the list's next read calls the key. held: the models'
+    // reads on their way, each let go by its own function, once hold is set.
+    let name = "", hold = false;
+    const held = [];
+    await page.route("**/*", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/caller-keys/models" && hold) await new Promise((go) => held.push(go));
+      if (path !== "/api/caller-keys" || !name) return answer(route);
+      return answer({ request: () => route.request(), fulfill: (o) => {
+        const out = o.json || JSON.parse(o.body);
+        const { json, body, ...rest } = o;
+        return route.fulfill({ ...rest, contentType: "application/json", body: JSON.stringify({ ...out, keys: out.keys.map((k) => k.id === "server" ? { ...k, name } : k) }) });
+      } });
+    });
+    await page.goto("http://magpie.test/?view=gateway");
+    await page.locator("#gatewayKeys .acc[data-key]").last().waitFor();
+    const badge = page.locator('#gatewayKeys .acc[data-key="server"] .key-models');
+    const menu = page.locator(".proto-menu");
+    const press = async () => {
+      await badge.hover();
+      await page.mouse.down();
+    };
+    const shows = (n) => page.waitForFunction((n) => document.querySelector('#gatewayKeys .acc[data-key="server"]')?.textContent.includes(n), n);
+    const lift = async (what) => {
+      await page.mouse.up();
+      await menu.waitFor().catch(() => assert.fail(`${what}: the click was lost, no menu`));
+    };
+    const shut = async () => {
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+    };
+    // the keys read anew, one of them changed
+    await press();
+    name = "Renamed once";
+    await page.evaluate(() => refreshGatewayKeys());
+    await lift("the keys read anew");
+    await shows("Renamed once");
+    assert.equal(await menu.count(), 1, "the draw after the click shut the menu");
+    await shut();
+    // the whole page
+    await press();
+    await page.evaluate(() => { document.querySelector("#gatewayKeys .acc").dataset.old = "1"; renderGatewayView(); });
+    await lift("the page drawn again");
+    await page.waitForFunction(() => !document.querySelector("#gatewayKeys .acc[data-old]"));
+    await shut();
+    // not pressed, it is drawn at once
+    name = "Renamed twice";
+    await page.evaluate(() => refreshGatewayKeys());
+    assert.match(await page.locator('#gatewayKeys .acc[data-key="server"]').textContent(), /Renamed twice/);
+    // clicked again while the list is on its way: the first answer opens it,
+    // and the second changes nothing
+    hold = true;
+    const reads = async (n) => { for (let i = 0; held.length < n && i < 200; i++) await page.waitForTimeout(25); assert.equal(held.length, n); };
+    await badge.click();
+    await reads(1);
+    await badge.click();
+    await reads(2);
+    held[0]();
+    await menu.waitFor().catch(() => assert.fail("clicked twice: the first answer opened no menu"));
+    held[1]();
+    await page.waitForTimeout(200);
+    assert.equal(await menu.count(), 1);
+    assert.deepEqual(errors, []);
+  });
+}
