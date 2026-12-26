@@ -87,3 +87,8 @@ func cliPlace(exe, dir string) error {
 	}
 	return nil
 }
+
+// openInPath and takeOffPath are Windows' (cli_path_windows.go): here Add
+// links magpie in a folder of commands, never where downloads land.
+func openInPath() []string       { return nil }
+func takeOffPath([]string) error { return nil }

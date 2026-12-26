@@ -22,10 +22,10 @@ const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { row: "Command line", add: "Add to PATH", none: "can't find the magpie command", ours: "runs this app", fish: "Add to ~/.config/fish/config.fish",
     added: "open a new terminal window", ps: "PowerShell and cmd take up a change in new windows", moved: "moved to Applications",
-    shimTitle: "writes magpie.cmd there, which runs magpie-windows-amd64.exe", shimAdded: "magpie.cmd beside magpie-windows-amd64.exe runs it as magpie", shimRuns: "which runs magpie-windows-amd64.exe", comRuns: "which runs magpie.exe" },
+    shimTitle: "writes magpie.cmd there, which runs magpie-windows-amd64.exe", shimAdded: "magpie.cmd beside magpie-windows-amd64.exe runs it as magpie", shimRuns: "which runs magpie-windows-amd64.exe", comRuns: "which runs magpie.exe", open: "a program saved there can run in place of a command", closed: "is off your PATH" },
   zh: { row: "命令行", add: "添加到 PATH", none: "新终端里找不到 magpie 命令", ours: "运行这个 app", fish: "添加到 ~/.config/fish/config.fish",
     added: "新开一个终端窗口", ps: "PowerShell 和 cmd 在新窗口里生效", moved: "移到「应用程序」",
-    shimTitle: "写一个 magpie.cmd 来运行 magpie-windows-amd64.exe", shimAdded: "magpie-windows-amd64.exe 旁边的 magpie.cmd", shimRuns: "它运行 magpie-windows-amd64.exe", comRuns: "它运行 magpie.exe" },
+    shimTitle: "写一个 magpie.cmd 来运行 magpie-windows-amd64.exe", shimAdded: "magpie-windows-amd64.exe 旁边的 magpie.cmd", shimRuns: "它运行 magpie-windows-amd64.exe", comRuns: "它运行 magpie.exe", open: "存到那里的程序可能会顶替同名命令", closed: "移出 PATH" },
 };
 
 const EXE = "/Applications/magpie.app/Contents/MacOS/magpie";
@@ -40,6 +40,7 @@ function view(ctl) {
     // beside the app, which a shell waits for (#3737)
     const cmd = ctl.added ? shim || (ctl.com ? dir + "\\magpie.com" : exe) : "";
     return { exe, ours: ctl.added, command: cmd, dir, windows: true, shim,
+      ...(ctl.open ? { open: ["C:\\Users\\u\\Downloads"] } : {}),
       shells: ["PowerShell", "cmd"].map((name, i) => ({ name, default: i === 0, known: true, ours: ctl.added, command: cmd })) };
   }
   const link = "/Users/u/.local/bin/magpie";
@@ -63,7 +64,8 @@ function server(lang, ctl) {
       if (req.method() === "POST") {
         const body = req.postDataJSON();
         ctl.posts.push(body);
-        if (body.shell === "fish") ctl.fish = true;
+        if (body.tidy) ctl.open = false;
+        else if (body.shell === "fish") ctl.fish = true;
         else if (!body.shell) ctl.added = true;
       } else ctl.gets++;
       return json(view(ctl));
@@ -191,6 +193,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.locator("button.cli-add").click();
         await row.locator(".sub", { hasText: "AppData\\Local\\magpie\\magpie.com" }).waitFor();
         assert.match(await row.locator(".sub").innerText(), new RegExp(w.comRuns));
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      });
+
+      await t.test(lang + ": Downloads on Windows' PATH is said, and taken off when asked", async () => {
+        const ctl = { posts: [], gets: 0, windows: true, added: true, open: true };
+        const errors = [];
+        const { page, row } = await open(browser, lang, ctl, errors);
+        const line = row.locator(".cli-open");
+        await line.locator(".cli-state", { hasText: "C:\\Users\\u\\Downloads" }).waitFor();
+        assert.match(await line.innerText(), new RegExp(w.open));
+        const box = await row.boundingBox(), b = await line.locator("button").boundingBox();
+        assert.ok(b.x >= box.x && b.x + b.width <= box.x + box.width + 1, "the button stays inside the row");
+        await line.locator("button").click();
+        await line.waitFor({ state: "detached" });
+        assert.match(await page.locator("#status").innerText(), new RegExp(w.closed));
+        assert.deepEqual(ctl.posts, [{ tidy: true }]);
+        assert.equal(await row.locator(".cli-shell.on").count(), 2);
         assert.deepEqual(errors, []);
         await page.context().close();
       });

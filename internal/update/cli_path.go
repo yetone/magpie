@@ -51,6 +51,7 @@ type CLI struct {
 	Stuck   string     `json:"stuck,omitempty"`   // translocated, read-only: why it can't be linked from where it is
 	Shells  []CLIShell `json:"shells"`
 	Windows bool       `json:"windows,omitempty"`
+	Open    []string   `json:"open,omitempty"` // Windows: Downloads or the Desktop, when the user's PATH has them (openInPath)
 	Shim    string     `json:"shim,omitempty"` // Windows: the magpie.cmd Add writes beside an app not named magpie.exe, which runs it, in a build with no magpie.com (com.go)
 }
 
@@ -77,7 +78,7 @@ func ReadCLI() *CLI {
 	if err != nil {
 		return v
 	}
-	v.Exe, v.Stuck = exe, cliStuck()
+	v.Exe, v.Stuck, v.Open = exe, cliStuck(), openInPath()
 	if v.Windows && comLauncher == nil && needsShim(exe) {
 		v.Shim = filepath.Join(filepath.Dir(exe), shimName)
 	}
@@ -123,12 +124,53 @@ func ReadCLI() *CLI {
 // they are there with nothing more asked.
 func AddCLI(shell string) (*CLI, error) {
 	v, err := addCLI(shell)
-	if err == nil && v != nil && v.Ours && v.Command != "" {
+	if err == nil {
+		launchersBeside(v)
+	}
+	return v, err
+}
+
+func launchersBeside(v *CLI) {
+	if v != nil && v.Ours && v.Command != "" {
 		for name, args := range Launchers {
 			_ = addLauncherBeside(v, name, args...) // one of the user's own by that name stays
 		}
 	}
+}
+
+// TidyCLI takes Downloads and the Desktop off the user's PATH, where Add
+// put them for a magpie opened there before comDir: a program saved there
+// runs as the command it is named after. Only when asked, as the user may
+// have put them there. The command of a magpie still in one of them moves
+// to a folder of its own first, so it goes on working.
+func TidyCLI() (*CLI, error) {
+	v, err := tidyCLI()
+	if err == nil {
+		launchersBeside(v)
+	}
 	return v, err
+}
+
+func tidyCLI() (*CLI, error) {
+	cliMu.Lock()
+	defer cliMu.Unlock()
+	exe, err := cliExe()
+	if err != nil {
+		return nil, err
+	}
+	v := ReadCLI()
+	if len(v.Open) == 0 {
+		return v, nil
+	}
+	if d := cliDir(exe, nil, ""); v.Ours && d != "" && !samePath(d, filepath.Dir(exe)) {
+		if err := cliPlace(exe, d); err != nil {
+			return nil, err
+		}
+	}
+	if err := takeOffPath(v.Open); err != nil {
+		return nil, err
+	}
+	return ReadCLI(), nil
 }
 
 func addCLI(shell string) (*CLI, error) {
@@ -422,6 +464,18 @@ func pathFirst(v, dir string) string {
 	out := []string{dir}
 	for _, d := range strings.Split(v, ";") {
 		if strings.TrimSpace(d) != "" && !same(d) {
+			out = append(out, d)
+		}
+	}
+	return strings.Join(out, ";")
+}
+
+// pathWithout is the PATH value v without the folders drop names, the rest
+// as it was written.
+func pathWithout(v string, drop func(dir string) bool) string {
+	var out []string
+	for _, d := range strings.Split(v, ";") {
+		if t := strings.TrimSpace(d); t == "" || !drop(t) {
 			out = append(out, d)
 		}
 	}

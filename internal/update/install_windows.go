@@ -30,6 +30,20 @@ func installPath() string {
 // home folder, and any temporary folder, where Explorer opens an exe from
 // inside a zip. A folder of the user's own, even one inside these, isn't.
 func isDownloadFolder(dir string) bool {
+	if isLandingFolder(dir) {
+		return true
+	}
+	for _, t := range []string{os.TempDir(), appdir.Getenv("TEMP"), appdir.Getenv("TMP")} {
+		if inFolder(dir, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// isLandingFolder: Downloads and the Desktop alone, as isDownloadFolder
+// has them.
+func isLandingFolder(dir string) bool {
 	var dirs []string
 	if h, err := appdir.Home(); err == nil {
 		dirs = append(dirs, filepath.Join(h, "Downloads"), filepath.Join(h, "Desktop"))
@@ -41,11 +55,6 @@ func isDownloadFolder(dir string) bool {
 	}
 	for _, d := range dirs {
 		if samePath(dir, d) {
-			return true
-		}
-	}
-	for _, t := range []string{os.TempDir(), appdir.Getenv("TEMP"), appdir.Getenv("TMP")} {
-		if inFolder(dir, t) {
 			return true
 		}
 	}

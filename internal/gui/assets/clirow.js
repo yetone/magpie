@@ -20,7 +20,8 @@ window.renderCLI = function renderCLI(r) {
       cliView = await api("cli", body);
       cliAt = Date.now();
       paint(cliView);
-      status(cliView.windows && cliView.shim ? t("Added: magpie.cmd beside {name} runs it as magpie; open a new PowerShell or Command Prompt window to run magpie", { name: exeName(cliView.exe) })
+      status(body.tidy ? t("{dir} is off your PATH: terminals opened from now on don't look there", { dir: btn.dataset.dir })
+        : cliView.windows && cliView.shim ? t("Added: magpie.cmd beside {name} runs it as magpie; open a new PowerShell or Command Prompt window to run magpie", { name: exeName(cliView.exe) })
         : cliView.windows ? t("Added: open a new PowerShell or Command Prompt window to run magpie") : t("Added: open a new terminal window to run magpie"), "ok");
     } catch (e) { statusTErr(e); } finally { btn.disabled = false; }
   };
@@ -52,6 +53,16 @@ window.renderCLI = function renderCLI(r) {
       }
       return line;
     }));
+    // Downloads or the Desktop on PATH, where Add once put them: a program
+    // saved there runs as the command it is named after
+    if (v.open?.length) {
+      const dir = v.open.join(", "), line = el("div", "cli-shell cli-open");
+      const b = el("button", "text", t("Take off PATH"));
+      b.dataset.dir = dir;
+      b.onclick = () => go({ tidy: true }, b);
+      line.append(el("span", "cli-dot"), el("span", "cli-state", t("{dir} is on your PATH: a program saved there can run in place of a command", { dir })), b);
+      shells.append(line);
+    }
     note.textContent = v.windows ? t("PowerShell and cmd take up a change in new windows; restart Windows Terminal if it is open")
       : t("A change reaches terminals opened after it");
   };

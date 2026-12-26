@@ -139,12 +139,17 @@ func cliBehindRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/cli", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Shell string `json:"shell"`
+			Tidy  bool   `json:"tidy"` // take Downloads and the Desktop off PATH (update.TidyCLI)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		v, err := update.AddCLI(in.Shell)
+		add := func() (*update.CLI, error) { return update.AddCLI(in.Shell) }
+		if in.Tidy {
+			add = update.TidyCLI
+		}
+		v, err := add()
 		if err != nil {
 			fail(rw, err)
 			return
