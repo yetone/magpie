@@ -30,9 +30,11 @@ window.ompAdvisorRows = function (a) {
     r.append(who, segs(items.map(([id, label]) => [id, t(label)]), cur, (v) => { if (v !== cur) set(key, v); }));
     return r;
   };
+  // when it reviews; the row under it says how often, so this one's words
+  // name no "every" (T_t__biu on X)
   const review = val("advisor_review") || "off";
   const rows = [row("Advisor", "A second model, on the advisor role, reviews the agent's work and sends it notes. A WATCHDOG.yml with advisors sets each one's own review instead",
-    [["off", "Off"], ["turn", "Every turn"], ["agent-end", "At the end"]], review, "advisor_review")];
+    [["off", "Off"], ["turn", "After a turn"], ["agent-end", "At the end"]], review, "advisor_review")];
   if (review === "off") return rows;
   // omp's own steps, and one written by hand beside them; each time is
   // omp's default, and leaves nothing written. omp reads what it can't use

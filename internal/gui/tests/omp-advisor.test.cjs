@@ -2,12 +2,13 @@
 // omp's advisor (#6408, Awad_Yoo on X): in omp's own settings, in the
 // window's opened row and in the panel's sheet, four rows as omp's
 // config.yml has them (omp_advisor.go): whether it reviews and when
-// (Off, Every turn, At the end), at every how many of those (#11570,
-// TomXPRIME; T_t__biu on X), how long the agent waits for its review, and
-// which note calls a finished agent back. All but the first show only while
-// it reviews, and a pick writes its field. With the advisor off, its role's
-// line in the roles square says so. English, both Chinese, Japanese and
-// German, wide and at 390px, Chromium and WebKit. The API is faked here.
+// (Off, After a turn, At the end; no "every", which is the next row's,
+// T_t__biu on X), at every how many of those (#11570, TomXPRIME), how long
+// the agent waits for its review, and which note calls a finished agent
+// back. All but the first show only while it reviews, and a pick writes its
+// field. With the advisor off, its role's line in the roles square says so.
+// English, both Chinese, Japanese and German, wide and at 390px, Chromium
+// and WebKit. The API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -67,11 +68,11 @@ function server(lang, sets, review, every) {
 
 // the words as i18n.js has them
 const W = {
-  en: { names: ["Advisor", "Review interval", "Waits for its review", "Calls a finished agent back on"], review: ["Off", "Every turn", "At the end"], every: ["Every time", "Every 2", "Every 3", "Every 5", "Every 10"], wait: ["Don't wait", "Up to 30s", "Until done"], wake: ["Any note", "Concern", "Blocker"], off: "off", role: "advisor" },
-  zh: { names: ["顾问", "审查间隔", "等它审完", "叫回已结束的 Agent"], review: ["关闭", "每轮", "结束时"], every: ["每次", "每 2 次", "每 3 次", "每 5 次", "每 10 次"], wait: ["不等", "最多 30 秒", "等到审完"], wake: ["任何建议", "问题", "阻断"], off: "关闭", role: "顾问" },
-  "zh-TW": { names: ["顧問", "審查間隔", "等它審完", "叫回已結束的 Agent"], review: ["關閉", "每輪", "結束時"], every: ["每次", "每 2 次", "每 3 次", "每 5 次", "每 10 次"], wait: ["不等", "最多 30 秒", "等到審完"], wake: ["任何建議", "問題", "阻斷"], off: "關閉", role: "顧問" },
-  ja: { names: ["アドバイザー", "レビューの間隔", "レビューを待つ", "終了した agent を呼び戻す"], review: ["オフ", "毎ターン", "終了時"], every: ["毎回", "2 回ごと", "3 回ごと", "5 回ごと", "10 回ごと"], wait: ["待たない", "最大 30 秒", "完了まで"], wake: ["すべての指摘", "懸念", "ブロッカー"], off: "オフ", role: "アドバイザー" },
-  de: { names: ["Berater", "Prüfintervall", "Wartet auf seine Prüfung", "Holt einen fertigen Agenten zurück bei"], review: ["Aus", "Jede Runde", "Am Ende"], every: ["Jedes Mal", "Alle 2", "Alle 3", "Alle 5", "Alle 10"], wait: ["Nicht warten", "Bis zu 30 s", "Bis fertig"], wake: ["Jedem Hinweis", "Bedenken", "Blocker"], off: "aus", role: "Berater" },
+  en: { names: ["Advisor", "Review interval", "Waits for its review", "Calls a finished agent back on"], review: ["Off", "After a turn", "At the end"], every: ["Every time", "Every 2", "Every 3", "Every 5", "Every 10"], wait: ["Don't wait", "Up to 30s", "Until done"], wake: ["Any note", "Concern", "Blocker"], off: "off", role: "advisor" },
+  zh: { names: ["顾问", "审查间隔", "等它审完", "叫回已结束的 Agent"], review: ["关闭", "按轮", "结束时"], every: ["每次", "每 2 次", "每 3 次", "每 5 次", "每 10 次"], wait: ["不等", "最多 30 秒", "等到审完"], wake: ["任何建议", "问题", "阻断"], off: "关闭", role: "顾问" },
+  "zh-TW": { names: ["顧問", "審查間隔", "等它審完", "叫回已結束的 Agent"], review: ["關閉", "按輪", "結束時"], every: ["每次", "每 2 次", "每 3 次", "每 5 次", "每 10 次"], wait: ["不等", "最多 30 秒", "等到審完"], wake: ["任何建議", "問題", "阻斷"], off: "關閉", role: "顧問" },
+  ja: { names: ["アドバイザー", "レビューの間隔", "レビューを待つ", "終了した agent を呼び戻す"], review: ["オフ", "ターン単位", "終了時"], every: ["毎回", "2 回ごと", "3 回ごと", "5 回ごと", "10 回ごと"], wait: ["待たない", "最大 30 秒", "完了まで"], wake: ["すべての指摘", "懸念", "ブロッカー"], off: "オフ", role: "アドバイザー" },
+  de: { names: ["Berater", "Prüfintervall", "Wartet auf seine Prüfung", "Holt einen fertigen Agenten zurück bei"], review: ["Aus", "Rundenweise", "Am Ende"], every: ["Jedes Mal", "Alle 2", "Alle 3", "Alle 5", "Alle 10"], wait: ["Nicht warten", "Bis zu 30 s", "Bis fertig"], wake: ["Jedem Hinweis", "Bedenken", "Blocker"], off: "aus", role: "Berater" },
 };
 
 const omp = '.row.agent[data-id="omp"]';
