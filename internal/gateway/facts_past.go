@@ -44,6 +44,8 @@ type factsRead struct {
 	dir, git string // of the messages alone; the system prompt's is read again
 	summary  bool
 	summed   uint64 // which one, the last (summedOf)
+	asked    string // what the user said last (askedKept)
+	wordy    bool
 	// lead is where in the list the system's messages before the first
 	// reply are: the system prompt is made of them too.
 	lead [][2]int
@@ -355,7 +357,8 @@ func (t *factsTalk) readOn(past *factsRead, els [][]byte, end int) *factsRead {
 	return now
 }
 
-// read adds what msgs say of the turn and the folder. answered says the
+// read adds what msgs say of the turn, the folder and the user's last
+// words. answered says the
 // model spoke just before them.
 func (f *factsRead) read(msgs []Message, answered bool) {
 	turn := turnFold{turn: f.turn, within: f.within, answered: answered}
@@ -366,6 +369,9 @@ func (f *factsRead) read(msgs []Message, answered bool) {
 	place := placeSaid{dir: f.dir, git: f.git}
 	place.read(msgs)
 	f.dir, f.git = place.dir, place.git
+	if q := gatewayQuery(&Request{Messages: msgs}); q != "" {
+		f.asked, f.wordy = askedKept(q)
+	}
 }
 
 // last is the bodyFacts of the conversation whose first messages are past,
@@ -420,7 +426,7 @@ func (t *factsTalk) last(past *factsRead, el []byte) (bodyFacts, bool) {
 		now.dir, now.git = place.dir, place.git
 	}
 	now.read(msgs, true)
-	f := bodyFacts{turn: now.turn, within: now.within, dir: strings.Clone(now.dir), git: strings.Clone(now.git), compact: compacting(req), title: titling(req), summary: now.summary, summed: now.summed}
+	f := bodyFacts{turn: now.turn, within: now.within, dir: strings.Clone(now.dir), git: strings.Clone(now.git), compact: compacting(req), title: titling(req), asked: now.asked, wordy: now.wordy, summary: now.summary, summed: now.summed}
 	if summed := summedOf(req); summed != 0 {
 		f.summary, f.summed = true, summed
 	}

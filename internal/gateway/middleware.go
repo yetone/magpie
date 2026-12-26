@@ -176,9 +176,7 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 		return w, body, func() {}
 	}
 	info := plugin.GatewayContext{Valid: jsonValid(body), Origin: gatewayOrigin(r), Protocol: string(from), Model: modelOf(body), Stream: streamOf(body), Path: r.URL.Path, Agent: agentOf(r), Session: sessionOf(r.Header), Kind: hookKind(r, agentOf(r)), Caller: pluginCaller(r.Context()), Key: hookKey(r)}
-	if f := parsedOf(from, body, true, false); f.ok {
-		info.Cwd, info.Query = f.cwd, f.query
-	}
+	info.Cwd, info.Query = hookSaid(from, body)
 	// the plugin host, started for it if need be: a wait magpie knows of
 	// before a route is begun (unrouted.go)
 	waited := noteWait(r.Context(), "plugin hooks")
@@ -194,6 +192,21 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	}
 	w, done := gatewayResponse(w, r, from, run.Body, run)
 	return w, run.Body, func() { done(); run.Close() }
+}
+
+// hookSaid is the folder a request's agent works in and what the user said
+// last, as the hooks are told them. They were read from a parse of the
+// whole conversation, made for these two on every request while a plugin
+// had a hook; the facts, which the gateway asks for as well, have both
+// from the messages since the last request's. Words too long to keep with
+// them are still read so.
+func hookSaid(from provider.Protocol, body []byte) (cwd, query string) {
+	f := factsOf(from, body)
+	if !f.wordy {
+		return f.dir, f.asked
+	}
+	p := parsedOf(from, body, true, false)
+	return p.cwd, p.query
 }
 
 // gatewayQuery uses the same user-authored words as routing, excluding

@@ -48,6 +48,13 @@ credentials are not forwarded to the hook. Query extraction keeps original model
 input intact while excluding client environment/instruction notices from recall.
 Empty identity fields must not be interpreted as authenticated user identity.
 
+`cwd` and `query` come with the facts the gateway reads of a request for
+itself (`hookSaid`), which are read on from the conversation's last request
+(`facts_past.go`, [gateway sessions](gateway-sessions.md)), so a hook costs no
+parse of the whole conversation (`TestHookSaidReadsLittle`). Words of the user
+longer than 16 KB (`factsAsked`) aren't kept with the facts; that request is
+parsed for them.
+
 `caller` is `{agent, name, via}`, the agent the request came from through
 any magpies that passed it on: the JS middleware's `ctx.caller` and
 `chat.headers`' `input.caller`, from one function (`pluginCaller` in

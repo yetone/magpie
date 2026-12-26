@@ -788,12 +788,12 @@ func TestFactsReadOnKeepWhatIsSaidOnce(t *testing.T) {
 			quiet = append(quiet, message(proto, "assistant", "b"))
 		}
 		cases := []asked{
-			{"a turn that goes on", plain, quiet, bodyFacts{turn: 1, within: true}, true},
-			{"turns that ended", plain, talk(), bodyFacts{turn: 13}, true},
+			{"a turn that goes on", plain, quiet, bodyFacts{turn: 1, within: true, wordy: true}, true},
+			{"turns that ended", plain, talk(), bodyFacts{turn: 13, asked: "and 11"}, true},
 		}
 		if proto != provider.Anthropic {
 			cases = append(cases, asked{"the folder of the system's message", plain,
-				talk(message(proto, "system", "<cwd>/Users/kim/lead</cwd>")), bodyFacts{turn: 13, dir: "/Users/kim/lead"}, true})
+				talk(message(proto, "system", "<cwd>/Users/kim/lead</cwd>")), bodyFacts{turn: 13, dir: "/Users/kim/lead", asked: "and 11"}, true})
 		}
 		if proto == provider.Responses {
 			cases = append(cases, asked{"no tool to choose", `{"input":@,"tools":[],"tool_choice":{"type":"allowed_tools","mode":"required","tools":[]}}`,

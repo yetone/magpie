@@ -2157,7 +2157,8 @@ names of the tools and files, not the text. 32 readings of at most 2 MB
 (`pastMost`, `TestPromptPastIsBounded`) are kept, and none in a gateway at
 rest. The last six messages, the system prompt and the tools are read every
 time (`TestPromptReadOnIsTheWholePrompt`). The facts a request is routed by
-(`bodyFacts`: its turn, folder, and whether it is a compaction) are read on
+(`bodyFacts`: its turn, folder, the user's last words, and whether it is a
+compaction) are read on
 the same way (`factsPast`,
 [`facts_past.go`](../../internal/gateway/facts_past.go)), from a place where
 the model had just spoken and the user or a tool speaks next. What can't be

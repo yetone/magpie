@@ -16,8 +16,9 @@ import (
 // works in and whether that is a git repository, as the text says
 // (dirOf, tellWorkPlace), and whether it is the agent compacting its
 // conversation (compacting), naming it (titling), or going on from the
-// summary of one it compacted (compactedAt). A body that doesn't parse
-// says none of them.
+// summary of one it compacted (compactedAt), and what the user said last
+// (gatewayQuery, for the gateway hooks). A body that doesn't parse says
+// none of them.
 type bodyFacts struct {
 	turn     int
 	within   bool
@@ -26,6 +27,22 @@ type bodyFacts struct {
 	title    bool
 	summary  bool
 	summed   uint64 // which one (summedOf)
+	asked    string // what the user said last
+	wordy    bool   // more than is kept: asked is left empty
+}
+
+// factsAsked is how long a user's words kept as asked may be. The facts
+// are kept, a conversation's and a body's; the words are the agent's to
+// send, a pasted log as well.
+const factsAsked = 16 << 10
+
+// askedKept is q, what the user said last, as the facts keep it: their
+// own copy, or that there was more of it than they keep.
+func askedKept(q string) (asked string, wordy bool) {
+	if len(q) > factsAsked {
+		return "", true
+	}
+	return strings.Clone(q), false
 }
 
 // factsOf is bodyFacts of body, read in protocol proto. Each of its
@@ -138,6 +155,7 @@ func wholeFacts(proto provider.Protocol, body []byte) bodyFacts {
 	f.title = titling(req)
 	f.summed = summedOf(req)
 	f.summary = f.summed != 0
+	f.asked, f.wordy = askedKept(gatewayQuery(req))
 	return f
 }
 
