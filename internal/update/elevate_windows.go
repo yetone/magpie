@@ -73,10 +73,14 @@ func RunElevated(ctx context.Context, dir string, env []string, argv ...string) 
 		return nil, err
 	}
 	verb, _ := windows.UTF16PtrFromString("runas")
-	file, _ := windows.UTF16PtrFromString(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"))
-	if os.Getenv("SystemRoot") == "" {
-		file, _ = windows.UTF16PtrFromString("cmd.exe")
+	// Windows' own cmd.exe by its whole path, asked of Windows and not of
+	// %SystemRoot%: by name alone, one beside magpie.exe or in its current
+	// folder would be run, as an administrator
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNoAdmin, err)
 	}
+	file, _ := windows.UTF16PtrFromString(filepath.Join(sys, "cmd.exe"))
 	params, _ := windows.UTF16PtrFromString(`/d /s /c ""` + script + `""`)
 	info := shellExecuteInfo{
 		fMask:        seeMaskNoCloseProcess | seeMaskNoAsync | seeMaskFlagNoUI,
