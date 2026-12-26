@@ -82,6 +82,29 @@ func TestAgentModelsAPI(t *testing.T) {
 	}
 }
 
+// codexBackground are Codex's pickers of its background work's models, its
+// compaction's and its memories': the two that offer a model left out of
+// Codex's list (#11568).
+var codexBackground = []string{"compact_model", "memories"}
+
+// sessionFields are Codex's fields without those two.
+func sessionFields(a *agent.Agent) []fieldJSON {
+	return slices.DeleteFunc(slices.Clone(agentFields(a, a.Values())), func(f fieldJSON) bool {
+		return slices.Contains(codexBackground, f.Key)
+	})
+}
+
+// offering are the keys of a's pickers that offer the model id.
+func offering(a *agent.Agent, id string) (keys []string) {
+	vals := a.Values()
+	for _, f := range append(slices.Clone(agentFields(a, vals)), ownFields(a, vals)...) {
+		if slices.ContainsFunc(f.Options, func(o agent.Option) bool { return o.Ref == id }) {
+			keys = append(keys, f.Key)
+		}
+	}
+	return keys
+}
+
 // Every model taken out of an agent's lists leaves its pickers no catalog
 // entry, yet the line under its name stays, "Showing 0 / N", as the way to
 // put them back (#356).
@@ -101,7 +124,14 @@ func TestAgentModelLineAllHidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := func() *modelCountJSON { return agentModelCount(a, agentFields(a, a.Values())) }
+	// the line with every field, the same as with the session's alone
+	line := func() *modelCountJSON {
+		c, own := agentModelCount(a, agentFields(a, a.Values())), agentModelCount(a, sessionFields(a))
+		if !reflect.DeepEqual(c, own) {
+			t.Fatalf("with every field %+v, without the background work's %+v", c, own)
+		}
+		return c
+	}
 	c := line()
 	if c == nil || c.Shown != c.Listed || c.Listed < 2 {
 		t.Fatalf("all shown: %+v", c)
@@ -114,8 +144,15 @@ func TestAgentModelLineAllHidden(t *testing.T) {
 	if err := provider.SetHiddenModels("codex", all); err != nil {
 		t.Fatal(err)
 	}
-	if takesCatalog(agentFields(a, a.Values())) {
+	if takesCatalog(sessionFields(a)) {
 		t.Fatal("a picker still lists a catalog entry; the case isn't reached")
+	}
+	// its compaction's still offers each (its memories take magpie's models
+	// only once Codex is on magpie, below)
+	for _, id := range all {
+		if got := offering(a, id); !slices.Equal(got, codexBackground[:1]) {
+			t.Fatalf("all hidden: %s is offered by %v", id, got)
+		}
 	}
 	if c := line(); c == nil || c.Shown != 0 || c.Listed != len(all) {
 		t.Fatalf("all hidden: %+v", c)
@@ -123,6 +160,24 @@ func TestAgentModelLineAllHidden(t *testing.T) {
 	provider.SetHiddenModels("codex", nil)
 	if c := line(); c == nil || c.Shown != c.Listed {
 		t.Fatalf("put back: %+v", c)
+	}
+
+	// Codex on magpie: every picker of a model offers one shown, and the
+	// background work's two alone one left out
+	if err := a.Field("model").Set("relay/m1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := offering(a, "relay/m2"), []string{"model", "subagent", "subagent_model", "compact_model", "memories"}; !slices.Equal(got, want) {
+		t.Fatalf("shown: relay/m2 is offered by %v, want %v", got, want)
+	}
+	if err := provider.SetHiddenModels("codex", all); err != nil {
+		t.Fatal(err)
+	}
+	if got := offering(a, "relay/m2"); !slices.Equal(got, codexBackground) {
+		t.Fatalf("all hidden, on magpie: relay/m2 is offered by %v, want %v", got, codexBackground)
+	}
+	if c := line(); c == nil || c.Shown != 0 || c.Listed != len(all) {
+		t.Fatalf("all hidden, on magpie: %+v", c)
 	}
 }
 
@@ -244,11 +299,13 @@ func TestAgentModelsOnlyPicked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if takesCatalog(agentFields(a, a.Values())) {
+	if takesCatalog(sessionFields(a)) {
 		t.Fatal("a picker still lists a catalog entry; the case isn't reached")
 	}
-	if c := agentModelCount(a, agentFields(a, a.Values())); c == nil || c.Shown != 0 {
-		t.Fatalf("none picked: %+v", c)
+	for _, fields := range [][]fieldJSON{agentFields(a, a.Values()), sessionFields(a)} {
+		if c := agentModelCount(a, fields); c == nil || c.Shown != 0 {
+			t.Fatalf("none picked: %+v", c)
+		}
 	}
 
 	// off: what is shown stays, and a model that comes later shows
