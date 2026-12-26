@@ -70,12 +70,21 @@
       const tile = (n, label, sub, title) => {
         const k = el("div", "kpi");
         k.append(el("b", "", n), el("span", "", label));
-        if (sub) k.append(el("small", "", sub));
+        // a line in parts wraps between them, as the Overview's tiles do
+        if (Array.isArray(sub)) {
+          const s = el("small", "parts");
+          s.append(...usageParts(sub));
+          k.append(s);
+        } else if (sub) k.append(el("small", "", sub));
         if (title) k.title = title;
         stats.append(k);
       };
       tile(String(rc.calls), t(rc.calls === 1 ? "call" : "calls"));
-      tile(fmtN(usageTokens(rc)), t("tokens"), t("{a} in · {b} out", { a: fmtN(rc.input), b: fmtN(rc.output) }));
+      // the cache's tokens are said whether the total counts them or not:
+      // the tray panel's always does, so its 30 days can read as more than
+      // the year here (Sheldon43725597 on X)
+      const cache = cacheOf(rc), inOut = t("{a} in · {b} out", { a: fmtN(rc.input), b: fmtN(rc.output) });
+      tile(fmtN(usageTokens(rc)), t(cache && usageWithCache ? "tokens with cache" : "tokens"), cache ? [inOut, t("{a} cache", { a: fmtN(cache) })] : inOut);
       // a year of calls none of which has a price shows no cost, not $0
       const cost = fmtCost(rc);
       if (cost) tile(cost, t("cost"), rc.unpriced ? unpricedCalls(rc.unpriced) : "", rc.unpriced ? unpricedCallsWhy(rc.unpriced) : "");
