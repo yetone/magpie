@@ -11555,7 +11555,7 @@ function routingPage(part) {
     gSmartAbort = ctl;
     gSmartStep = null;
     gSmartT0 = performance.now();
-    gSmart = { ...was, busy: true };
+    gSmart = { ...was, busy: true, err: "" };
     renderGroups();
     const tick = async () => {
       if (gSmartAbort !== ctl) return;
@@ -11577,7 +11577,10 @@ function routingPage(part) {
       smartMore.value = "";
     } catch (e) {
       if (gSmartAbort !== ctl) return;
-      gSmart = { ...was, busy: false };
+      // why stays in the box until the next ask: the status line's words are
+      // gone in seconds, and the box then looked as if nothing had been
+      // asked (hhhhhhhhhhh on Discord)
+      gSmart = { ...was, busy: false, err: e.message || String(e) };
       status(e.message, "err");
     }
     gSmartAbort = null;
@@ -12066,6 +12069,7 @@ function routingPage(part) {
     };
     const acts = el("div", "acts");
     const parts = [];
+    const why = s.err && !s.busy ? [el("div", "note err rt-gsmart-missing rt-gsmart-why", t("No draft: {e}", { e: s.err }))] : [];
     if (!d) {
       gTry = null;
       smartText.setAttribute("aria-label", t("Smart create"));
@@ -12098,7 +12102,7 @@ function routingPage(part) {
           b.onclick = () => { smartText.value = t(idea); askSmart(smartText.value); };
           ideas.append(b);
         }
-        parts.push(ideas);
+        parts.push(ideas, ...why);
         acts.append(drafterPick(), el("span", "grow"), button("Cancel", "", closeSmart), button("Draft it", "primary", () => askSmart(smartText.value)));
         parts.push(acts);
       }
@@ -12157,7 +12161,7 @@ function routingPage(part) {
     more.append(smartMore);
     if (s.busy) more.append(busyLine(), button("Stop", "", stopSmart));
     else more.append(button("Change", "", () => askSmart(smartMore.value, g)));
-    parts.push(more);
+    parts.push(more, ...why);
     if (d.current && !s.busy) {
       const ideas = el("div", "rt-gsmart-ideas");
       for (const idea of SMART_EDIT_IDEAS) {

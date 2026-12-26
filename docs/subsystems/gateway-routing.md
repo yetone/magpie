@@ -412,7 +412,9 @@ A draft is
 given a job id; while it runs, `GET /api/groups/draft?job=` answers the
 model asked and which ask it is (`DraftAsk.Step`), so the box says which
 model drafts, that it is asked again after a refused answer, and for how
-long (`paintSmartBusy`), above the preview's shape. Once the draft is
+long (`paintSmartBusy`), above the preview's shape. A draft or a change
+that fails says why in the box (`gSmart.err`), until the next ask: the
+status line says it too, but only for seconds. Once the draft is
 shown, Allow and create has the focus, so Enter saves it.
 
 The box moves as the editor does (`morphSlots`): it grows out of the

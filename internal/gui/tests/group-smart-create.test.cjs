@@ -250,6 +250,49 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(posts.filter((p) => p[0] === "save").length, 0);
     assert.deepEqual(errors, []);
   });
+  // hhhhhhhhhhh on Discord: a draft that failed said why in the status line
+  // only, gone in seconds, and the box looked as if nothing had been asked
+  for (const lang of [...new Set([...LANGS, "ko"])]) {
+    test(`${engine} ${lang}: why a draft failed stays in the box until the next ask`, async (t) => {
+      const { page, errors, posts, say } = await open(t, engine, lang, 420);
+      await page.locator(".rt-gsmartbtn").click();
+      const box = page.locator(".rt-gsmart"), text = box.locator(".rt-gsmart-text"), why = box.locator(".rt-gsmart-why");
+      const words = await say("No draft: {e}", { e: "the model's group was refused 3 times" });
+      if (lang !== "en") assert.doesNotMatch(words, /^No draft/);
+      const failed = async () => {
+        await page.locator("#status", { hasText: "refused 3 times" }).waitFor();
+        await page.evaluate(() => status("")); // as its time running out does
+        assert.deepEqual(await why.allTextContents(), [words]);
+        await inside(page, 420, why);
+      };
+      await text.fill("fail");
+      await box.locator("button.primary").click();
+      await failed();
+      assert.equal(await text.inputValue(), "fail");
+      // the next ask takes it away, and Stop doesn't bring it back
+      await text.fill("slow one");
+      await box.locator("button.primary").click();
+      await box.locator(".rt-gsmart-busy").waitFor();
+      assert.equal(await why.count(), 0);
+      await box.locator("button", { hasText: await say("Stop") }).click();
+      await box.locator("button.primary").waitFor();
+      assert.equal(await why.count(), 0);
+      posts.release();
+      // a change to a draft that failed: the draft is still there, with why
+      await text.fill("big for code");
+      await box.locator("button.primary").click();
+      await box.locator(".rt-gf").waitFor();
+      const more = box.locator(".rt-gsmart-change input");
+      await more.fill("fail");
+      await more.press("Enter");
+      await failed();
+      assert.equal(await box.locator(".rt-gf").count(), 1);
+      await more.fill("cheaper");
+      await more.press("Enter");
+      await page.waitForFunction(() => !document.querySelector(".rt-gsmart-why") && !document.querySelector(".rt-gsmart-busy"));
+      assert.deepEqual(errors, []);
+    });
+  }
   test(`${engine}: the example in the empty box turns to the next, and goes under the first key typed`, async (t) => {
     const { page, errors, say } = await open(t, engine, "zh", 420);
     await page.locator(".rt-gsmartbtn").click();
