@@ -7,7 +7,8 @@ package usageapi
 // and the models, agents and providers with the most tokens, and the
 // heatmap's days (HeatmapContext) for the days used and the busiest one. A
 // day the heatmap's 53 weeks don't reach is read from a picked range of 60
-// days or fewer, which the index sums a day each.
+// days or fewer, which the index sums a day each, or an hour each when the
+// range is one day (#10721).
 
 import (
 	"context"
@@ -113,7 +114,8 @@ func RecapOf(ctx context.Context, year int, zone *time.Location) (Recap, error) 
 		out.Years = append(out.Years, year)
 	}
 	// the days the heatmap doesn't reach, a range of 60 days at most at a
-	// time: each point of its series is a day
+	// time: each point of its series is a day, or an hour of the one day
+	// left over, so points of one date are summed
 	if from := first.Format(time.DateOnly); h.From > from {
 		var early []usage.Day
 		end, _ := time.ParseInLocation(time.DateOnly, h.From, zone)
@@ -138,7 +140,15 @@ func RecapOf(ctx context.Context, year int, zone *time.Location) (Recap, error) 
 				if pt.Calls == 0 {
 					continue
 				}
-				early = append(early, usage.Day{Date: pt.Time.In(zone).Format(time.DateOnly), Calls: pt.Calls, Tokens: pt.AllTokens(), Cost: pt.Cost, Unpriced: pt.Unpriced})
+				date := pt.Time.In(zone).Format(time.DateOnly)
+				if len(early) == 0 || early[len(early)-1].Date != date {
+					early = append(early, usage.Day{Date: date})
+				}
+				d := &early[len(early)-1]
+				d.Calls += pt.Calls
+				d.Tokens += pt.AllTokens()
+				d.Cost += pt.Cost
+				d.Unpriced += pt.Unpriced
 			}
 		}
 		days = append(early, days...)

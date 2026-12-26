@@ -10,6 +10,18 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
+// recapHome gives a test a home of its own with no calls, and holds the
+// usage clock at now.
+func recapHome(t *testing.T, now time.Time) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	old := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = old })
+}
+
 // A year's recap (0x0717_ on X) sums that year's calls alone, starts at its
 // first day with a call when that is after January 1, names the models,
 // agents and providers with the most tokens, and counts the days used and
@@ -17,15 +29,8 @@ import (
 // the index's own sums of a picked range, and so is the year before, which
 // it offers once that year has a call.
 func TestRecapOfAYear(t *testing.T) {
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("USERPROFILE", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
 	zone := time.UTC
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, zone)
-	old := usage.Clock
-	usage.Clock = func() time.Time { return now }
-	t.Cleanup(func() { usage.Clock = old })
+	recapHome(t, time.Date(2026, 12, 19, 12, 0, 0, 0, zone))
 	at := func(y int, m time.Month, d, hour int) time.Time { return time.Date(y, m, d, hour, 0, 0, 0, zone) }
 	call := func(when time.Time, agent, prov, model string, in int) {
 		usage.Append(usage.Record{Time: when, Agent: agent, Provider: prov, Model: model, Input: in, Output: 10, Status: 200})
@@ -103,19 +108,44 @@ func TestRecapOfAYear(t *testing.T) {
 // A year with no call has no first day, no busiest day and nothing named,
 // and offers this year alone.
 func TestRecapOfAnEmptyYear(t *testing.T) {
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("USERPROFILE", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	old := usage.Clock
-	usage.Clock = func() time.Time { return now }
-	t.Cleanup(func() { usage.Clock = old })
+	recapHome(t, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
 	r, err := RecapOf(context.Background(), 0, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Calls != 0 || r.From != "" || r.Days != 0 || r.Busiest != nil || len(r.Models) != 0 || !slices.Equal(r.Years, []int{2026}) {
 		t.Errorf("an empty year's recap: %+v", r)
+	}
+}
+
+// A year's days before the heatmap's weeks are read a range at a time, and
+// a range of one day comes back an hour each: its hours are one day of the
+// recap, not one each (#10721). The heatmap starts 180, 61 and 362 days
+// into 2025 here, so the last range has 60 days, one and two.
+func TestRecapDayBeforeTheHeatmapIsOneDay(t *testing.T) {
+	for _, n := range []int{180, 61, 362} {
+		from := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC).AddDate(0, 0, n)
+		t.Run(from.Format(time.DateOnly), func(t *testing.T) {
+			recapHome(t, from.AddDate(0, 0, 364))
+			// three calls in as many hours of the last day before the
+			// heatmap's, two on its first
+			start := from.AddDate(0, 0, -1)
+			for day, calls := range []int{3, 2} {
+				for i := range calls {
+					usage.Append(usage.Record{Time: start.AddDate(0, 0, day).Add(time.Duration(i) * time.Hour), Agent: "codex", Provider: "openai", Model: "m", Input: 10, Status: 200})
+				}
+			}
+			if h := usage.HeatmapOf(usage.Filter{Zone: time.UTC}); h.From != from.Format(time.DateOnly) {
+				t.Fatalf("the heatmap starts %s, want %s for this case", h.From, from.Format(time.DateOnly))
+			}
+			r, err := RecapOf(context.Background(), 2025, time.UTC)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := start.Format(time.DateOnly)
+			if r.Days != 2 || r.From != want || r.Busiest == nil || r.Busiest.Date != want || r.Busiest.Calls != 3 || r.Busiest.Tokens != 30 {
+				t.Errorf("%d days from %s, busiest %+v; want 2 from %s, busiest with its 3 calls and 30 tokens", r.Days, r.From, r.Busiest, want)
+			}
+		})
 	}
 }
