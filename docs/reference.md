@@ -6114,15 +6114,16 @@ Kept for the window:
 - `start-menu-shortcut` — the Start menu shortcut was made (Windows)
 - `install-id`, `stats-sent` — the [user count](#counting-users)'s
   random id and the last day it went
-- `runtimes/bun/` — on an installed Linux, the Bun plugins run on, kept
-  out of the cache a cleaner empties (#8376); elsewhere it is in the cache
+- `runtimes/bun/` — on an installed Linux or macOS, the Bun plugins run on,
+  kept out of the cache, which gets emptied (#8376, #11615); on Windows and
+  in a portable magpie it is in the cache
 
 In `~/.cache/magpie`:
 
 - `bun/<version>/magpie-bun` — the Bun plugins run on, named
   so that a proxy app's PROCESS-NAME rule can match it (`magpie-bun.exe` on
-  Windows); on an installed Linux it is in `~/.config/magpie/runtimes/bun`
-  and moved there from here once
+  Windows); on an installed Linux or macOS it is in
+  `~/.config/magpie/runtimes/bun` and moved there from here once
 - `models.json` — models.dev catalog (OpenCode's cache at
   `~/.cache/opencode/models.json` is used when present)
 - `models/<provider>.json` — model lists fetched from vendors

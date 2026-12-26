@@ -10,24 +10,24 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 )
 
-// On an installed Linux, Bun and its state move out of the cache into
-// magpie's config folder and stay found after a cleaner empties the cache
-// (#8376). Linux is taken on every system, so the move is checked here
+// On an installed Linux or macOS, Bun and its state move out of the cache
+// into magpie's config folder and stay found after the cache is emptied
+// (#8376, #11615). The system is named, so both moves are checked here
 // whichever one runs the test.
 func TestBunPersistentStorage(t *testing.T) {
-	t.Cleanup(appdir.UseRuntimesOS("linux"))
 	for _, tc := range []struct {
-		name string
-		musl bool
-	}{{"glibc", false}, {"musl", true}} {
-		t.Run(tc.name, func(t *testing.T) { checkBunPersistentStorage(t, tc.musl) })
+		name, goos, arch string
+		musl             bool
+	}{{"glibc", "linux", "amd64", false}, {"musl", "linux", "amd64", true}, {"macOS", "darwin", "arm64", false}} {
+		t.Run(tc.name, func(t *testing.T) { checkBunPersistentStorage(t, tc.goos, tc.arch, tc.musl) })
 	}
 }
 
-func checkBunPersistentStorage(t *testing.T, musl bool) {
+func checkBunPersistentStorage(t *testing.T, goos, arch string, musl bool) {
 	t.Helper()
+	t.Cleanup(appdir.UseRuntimesOS(goos))
 	bunHome(t, "", time.Time{})
-	stubPlatform(t, "linux", "amd64", musl)
+	stubPlatform(t, goos, arch, musl)
 	old := filepath.Join(appdir.Cache(), "bun")
 	if musl {
 		old = filepath.Join(old, "musl")

@@ -10,19 +10,23 @@ import (
 )
 
 // Runtimes is the folder for the runtimes magpie downloads. On an
-// installed Linux it is Config()/runtimes, so it follows `magpie data
-// move` with the config folder, and a cleaner that empties ~/.cache
-// (BleachBit by default) no longer takes a ~100MB Bun with it (#8376).
-// A portable magpie and every other system keep them in Cache, as before.
+// installed Linux or macOS it is Config()/runtimes, so it follows `magpie
+// data move` with the config folder, and emptying ~/.cache (BleachBit does
+// by default, #8376; people do by hand on a Mac, #11615) no longer takes a
+// ~100MB Bun and every plugin's provider with it.
+//
+// A portable magpie keeps them in Cache, beside its other data. So does
+// Windows: a folder whose magpie-bun.exe is running can't be renamed there,
+// and an older magpie still running may hold it.
 func Runtimes() string {
-	if runtimesOS == "linux" && Portable() == "" {
+	if (runtimesOS == "linux" || runtimesOS == "darwin") && Portable() == "" {
 		return Join(Config(), "runtimes")
 	}
 	return Cache()
 }
 
 // runtimesOS is the system Runtimes judges, a variable so a test on any
-// system can check Linux's folder.
+// system can check another's folder.
 var runtimesOS = runtime.GOOS
 
 // UseRuntimesOS has Runtimes judge as if magpie ran on goos, until the

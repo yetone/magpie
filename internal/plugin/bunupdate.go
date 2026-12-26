@@ -48,8 +48,9 @@ type bunState struct {
 // moved from Debian to Alpine, or back) never runs the other one's build,
 // nor takes its state, whose Bad may list versions only the wrong build
 // failed (#1877). Everywhere else they stay in bun itself, where a Bun
-// downloaded before is. bun is appdir.Runtime's: on an installed Linux in
-// magpie's config folder, out of the cache a cleaner empties (#8376).
+// downloaded before is. bun is appdir.Runtime's: on an installed Linux or
+// macOS in magpie's config folder, out of the cache that gets emptied
+// (#8376, #11615).
 func bunRoot() string {
 	root := appdir.Runtime("bun")
 	if t, err := bunTarget(); err == nil && strings.Contains(t, "-musl") {
