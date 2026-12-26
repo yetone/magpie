@@ -2975,6 +2975,10 @@ func FilmsID(id string) bool {
 	return strings.Contains(bareID(id), "sora")
 }
 
+// NamesVideo is namesVideo for a caller choosing a model to talk to: one
+// whose name says video is asked last.
+func NamesVideo(id string) bool { return namesVideo(id) }
+
 // namesVideo is whether a model's id has the word video, t2v or i2v in
 // it: no image model, whatever else the id says. grok-imagine-video says
 // "imagine", which DrawsID and ImagesAPI read as an image model, so a Grok

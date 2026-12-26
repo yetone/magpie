@@ -1230,6 +1230,8 @@ const zenPublicNone = "no free model of OpenCode Zen is listed for this API: the
 // is served on, or none (z'x on Discord: Test asked public for
 // claude-fable-5 on Messages, gemini-3-flash on Gemini and big-pickle on
 // Responses, and every one failed, though big-pickle answers on chat).
+// One with an API of its own (testsApart) is asked only when nothing else
+// is left.
 func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 	k := q.first()
 	// a model the key's vendor lists it, and the user lets it serve
@@ -1246,9 +1248,10 @@ func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 		pools = append(pools, p.byProbeCost(ms))
 	}
 	pools = append(pools, p.byProbeCost(p.Available()))
+	apart := p.testsApart()
 	for _, want := range []func(string) bool{
 		func(id string) bool {
-			if p.drawsOnImages(id) {
+			if apart(id) {
 				return false
 			}
 			if apis := p.APIs(id); apis != nil {
@@ -1260,6 +1263,7 @@ func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 			}
 			return (proto != Anthropic || isClaude(id)) && !p.NamedOnlyOn(proto)
 		},
+		func(id string) bool { return !public && !apart(id) },
 		func(string) bool { return !public },
 	} {
 		for _, pool := range pools {
@@ -1289,6 +1293,30 @@ func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 		}
 	}
 	return ""
+}
+
+// testsApart is whether a model holds no conversation, having an API of
+// its own, so a test of a chat endpoint asks another: one that draws on an
+// images API, films, speaks, transcribes, embeds, ranks or decides, by the
+// preset's plan, the user's mark (ModelKind) or its name. Qwen's Token
+// Plan has models of all these kinds beside the ones that chat, every one
+// at $0 in the catalog, and no decision API set in magpie (DecidesModel
+// says no there), so Test could ask decision-model or a video model at
+// both of its endpoints, and show DashScope's "url error" for a key and
+// addresses that are right (wumengkang1989 on X).
+func (p Provider) testsApart() func(id string) bool {
+	plan := map[string]bool{}
+	for _, ms := range [][]catalog.Model{p.PlanDrawers(), p.PlanVideos(), p.PlanSpeakers(), p.PlanTranscribers(), p.PlanRetrieval("")} {
+		for _, m := range ms {
+			plan[m.ID] = true
+		}
+	}
+	kinds := p.modelKinds()
+	return func(id string) bool {
+		k := kinds(id)
+		return plan[id] || k != "" || p.servesOfKind(k, id) != "" || p.drawsOnImages(id) ||
+			catalog.FilmsID(id) || catalog.NamesVideo(id) || jevID(id) || isBailianDecision(id)
+	}
 }
 
 // probeTokens are about what a probe (tiny) costs: a short prompt with
@@ -1717,7 +1745,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	}
 	r.otherAPI = catalog.WrongEndpoint(res.StatusCode, b)
 	r.Unserved = catalog.APIRefused(res.StatusCode, b)
-	r.modelGone = !r.otherAPI && !r.Unserved && modelUnservedHere(res.StatusCode, b)
+	r.modelGone = !r.otherAPI && !r.Unserved && (modelUnservedHere(res.StatusCode, b) || modelNotAtURL(res.StatusCode, b))
 	r.Refused = keyLacksModel(res.StatusCode, b, r.otherAPI, r.Unserved)
 	return r
 }
@@ -1738,9 +1766,19 @@ func modelUnservedHere(status int, body []byte) bool {
 	return ModelUnserved.Match(words) && !signInWords.Match(words)
 }
 
+// modelNotAtURL is DashScope's 400 for a model asked at an API it isn't
+// on, "url error, please check url!": its error page lists it under
+// InvalidParameter as the model's name not fitting the endpoint. On the
+// Messages API it stands inside an "event:error" body. It is the test's
+// alone, to ask another model: the gateway has asked the one the user
+// picked, and tells them the vendor's words.
+func modelNotAtURL(status int, body []byte) bool {
+	return status == http.StatusBadRequest && bytes.Contains(bytes.ToLower(body), []byte("url error, please check url"))
+}
+
 // testModels is how many models a test of one endpoint asks at most, the
 // first and the next ones when each is refused as a model the key isn't
-// served (Result.modelGone).
+// served, or one that isn't on the endpoint's API (Result.modelGone).
 const testModels = 3
 
 // streams reports whether a request body asks for a stream.

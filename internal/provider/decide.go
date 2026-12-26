@@ -49,6 +49,13 @@ const BailianDecision = "decision-model"
 // decision model, and is asked as BailianDecision (DecideModelSent).
 const bailianDecisionPreview = "decision-model-preview"
 
+// isBailianDecision is whether id names Alibaba's decision model: its own
+// id, its preview's or a dated snapshot's.
+func isBailianDecision(id string) bool {
+	id = strings.ToLower(id[strings.LastIndex(id, "/")+1:])
+	return id == BailianDecision || strings.HasPrefix(id, BailianDecision+"-")
+}
+
 // DecideModelSent is the id p's decision API is sent for model: Bailian's
 // and the Qwen AI platform's decision model named by its preview id is
 // sent as the id their docs give (BailianDecision); any other as it is.
