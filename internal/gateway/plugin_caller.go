@@ -21,13 +21,18 @@ import (
 // never the magpie that passed it on. An agent that doesn't connect to
 // magpie directly on this computer (agentElsewhere) is said to be
 // elsewhere, whether or not the gateway knows which agent it is. Headers
-// the caller sent of these names are dropped first. The plugin host takes
-// them off whatever the plugin sends on (host.js), so no vendor is told.
+// the caller sent of these names are dropped first. The API the agent
+// speaks (clientAPI) is said whoever asked. The plugin host takes them off
+// whatever the plugin sends on (host.js), so no vendor is told.
 func tellCaller(ctx context.Context, h http.Header) {
 	h.Del(provider.CallerAgentHeader)
 	h.Del(provider.CallerNameHeader)
 	h.Del(provider.CallerViaHeader)
 	h.Del(provider.CallerElsewhereHeader)
+	h.Del(provider.CallerAPIHeader)
+	if api := clientAPI(ctx); api != "" {
+		h.Set(provider.CallerAPIHeader, string(api))
+	}
 	if askerElsewhere(ctx) {
 		h.Set(provider.CallerElsewhereHeader, "1")
 	}
@@ -44,6 +49,38 @@ func tellCaller(ctx context.Context, h http.Header) {
 		}
 		h.Set(provider.CallerViaHeader, strings.Join(via, ","))
 	}
+}
+
+type clientAPICtx struct{}
+
+// withClientAPI notes the API the client of this serve speaks, for a plugin
+// to be told (tellCaller) and for the next magpie (passOnCaller). A request
+// another magpie passed on may have been made over to another API there (a
+// Gemini agent's goes as Chat): the one that magpie named is the agent's.
+// A serve inside another is magpie's own ask, read here as from says.
+func withClientAPI(r *http.Request, from provider.Protocol) *http.Request {
+	if ctx := r.Context(); ctx.Value(clientAPICtx{}) == nil {
+		if c, _ := ctx.Value(callerCtx{}).(caller); c.api != "" {
+			from = c.api
+		}
+	}
+	return r.WithContext(context.WithValue(r.Context(), clientAPICtx{}, from))
+}
+
+// clientAPI is the API the client whose request ctx carries speaks, "" when
+// no serve has noted it.
+func clientAPI(ctx context.Context) provider.Protocol {
+	p, _ := ctx.Value(clientAPICtx{}).(provider.Protocol)
+	return p
+}
+
+// protocolNamed is the API a magpie named by v, "" for none it could be.
+func protocolNamed(v string) provider.Protocol {
+	switch p := provider.Protocol(v); p {
+	case provider.Chat, provider.Responses, provider.Anthropic, provider.Gemini:
+		return p
+	}
+	return ""
 }
 
 func init() { provider.AskerElsewhere = askerElsewhere }

@@ -11948,7 +11948,7 @@ OpenCode’s `chat.headers` hook runs for every request. Its `input.sessionID` i
 { agent: "claude", name: "Claude Code", via: ["MacBook-Pro"] }
 ```
 
-Your `fetch` gets the same as `x-magpie-caller-agent`, `x-magpie-caller-name` and `x-magpie-caller-via` (comma-separated) in `init.headers`, each percent-encoded (`decodeURIComponent`). It also gets `x-magpie-caller-elsewhere: 1` when the agent isn’t connected to magpie directly on this computer: a folder or a system your plugin reads here is then not the agent’s. magpie takes these headers off what your plugin sends, so the vendor never sees them, and the request it gets is the same whoever asked.
+Your `fetch` gets the same as `x-magpie-caller-agent`, `x-magpie-caller-name` and `x-magpie-caller-via` (comma-separated) in `init.headers`, each percent-encoded (`decodeURIComponent`). It also gets `x-magpie-caller-elsewhere: 1` when the agent isn’t connected to magpie directly on this computer: a folder or a system your plugin reads here is then not the agent’s. `x-magpie-caller-api` is the API the agent itself speaks: `chat`, `responses`, `anthropic` or `gemini`. Your request may be a Chat one that magpie made of another. When the vendor breaks a reply off, send an error unless this is `chat`: Claude Code and Codex ask again on it. magpie takes these headers off what your plugin sends, so the vendor never sees them, and the request it gets is the same whoever asked.
 
 ### One account, by its id
 

@@ -115,6 +115,17 @@ const (
 // the ones above.
 const CallerElsewhereHeader = "X-Magpie-Caller-Elsewhere"
 
+// CallerAPIHeader tells a plugin's fetch the API the agent itself speaks to
+// magpie, a Protocol ("chat", "responses", "anthropic" or "gemini"): the
+// request a plugin gets is often Chat that magpie made of another API's. A
+// reply its vendor broke off can then end the way that agent takes it: one
+// that speaks Messages or Responses asks again by itself on an error in the
+// stream, where many Chat clients drop what was said (jjaychen1e,
+// plugins#2685). Always sent, so a plugin that finds none is run by another
+// host or an older magpie. The plugin host takes it off whatever the plugin
+// sends on, as it does the ones above.
+const CallerAPIHeader = "X-Magpie-Caller-Api"
+
 // warmPlugin starts p's plugin host and runs its account's loader, which
 // may renew the sign-in, under ctx and through the account's proxy: what
 // a plugin's first fetch waits for besides its vendor. A failure is left

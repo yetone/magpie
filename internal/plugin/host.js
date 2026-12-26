@@ -1066,10 +1066,10 @@ function asked(input, init) {
 // subagent and parent subagent the agent named (SessionToPluginHeader,
 // SubagentToPluginHeader, ParentSubagentToPluginHeader), the effort asked
 // of a model with variants (EffortHeader), and the agent the request came
-// from (CallerAgentHeader and the three beside it): for the plugin to read,
+// from (CallerAgentHeader and the four beside it): for the plugin to read,
 // never for its vendor, so a plugin that sends on the headers it was given
 // sends them nowhere.
-const MAGPIE_ONLY = ["x-magpie-work-dir", "x-magpie-work-git", "x-magpie-fallback", "x-magpie-session", "x-magpie-subagent", "x-magpie-parent-subagent", "x-magpie-effort", "x-magpie-caller-agent", "x-magpie-caller-name", "x-magpie-caller-via", "x-magpie-caller-elsewhere"]
+const MAGPIE_ONLY = ["x-magpie-work-dir", "x-magpie-work-git", "x-magpie-fallback", "x-magpie-session", "x-magpie-subagent", "x-magpie-parent-subagent", "x-magpie-effort", "x-magpie-caller-agent", "x-magpie-caller-name", "x-magpie-caller-via", "x-magpie-caller-elsewhere", "x-magpie-caller-api"]
 
 function unsaid(input, init) {
   if (input instanceof Request && MAGPIE_ONLY.some((k) => input.headers.has(k))) {

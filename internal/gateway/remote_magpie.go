@@ -114,6 +114,10 @@ type caller struct {
 	// elsewhere: the agent is on another computer (agentElsewhere), and
 	// so is the folder it names
 	elsewhere bool
+	// api: the API the agent speaks, as the magpie that passed the request
+	// on named it (provider.CallerAPIHeader), "" when none did
+	// (withClientAPI)
+	api provider.Protocol
 }
 
 // agentElsewhere: the agent r is from works on another computer, c what
@@ -218,6 +222,7 @@ func withCaller(next http.Handler) http.Handler {
 		r.Header.Del(MaskedAsHeader)
 		r.Header.Del(ViaChainHeader)
 		r.Header.Del(provider.SelvesHeader)
+		r.Header.Del(provider.CallerAPIHeader)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -260,6 +265,7 @@ func callerFrom(r *http.Request) caller {
 		if v := strings.TrimSpace(r.Header.Get(MaskedAsHeader)); len(v) <= 128 {
 			c.maskedAs = v
 		}
+		c.api = protocolNamed(r.Header.Get(provider.CallerAPIHeader))
 		if a := label(r.Header.Get(AgentHeader)); a != "" {
 			c.agent = usage.AgentOf(a)
 			c.via = label(r.Header.Get(ViaHeader))
@@ -396,6 +402,11 @@ func passOnCaller(ctx context.Context, req *http.Request) {
 		// masked here already: the other magpie, masking by the same
 		// settings, doesn't again
 		req.Header.Set(MaskedAsHeader, fp)
+	}
+	req.Header.Del(provider.CallerAPIHeader)
+	if api := clientAPI(ctx); api != "" {
+		// the API the agent speaks, for a plugin there (withClientAPI)
+		req.Header.Set(provider.CallerAPIHeader, string(api))
 	}
 	if !ok {
 		return
