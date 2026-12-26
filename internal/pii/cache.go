@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/fileid"
 	"github.com/yetone/magpie/internal/redact"
 )
 
@@ -79,7 +80,7 @@ type leftFile struct {
 // that nothing is known when it isn't that long.
 func (l *leftFile) leave(p string, count, size int) {
 	*l = leftFile{}
-	if info, err := os.Stat(p); err == nil && info.Size() == int64(size) {
+	if info, err := fileid.Stat(p); err == nil && info.Size() == int64(size) {
 		*l = leftFile{p, count, info.Size(), info}
 	}
 }
@@ -111,7 +112,7 @@ func (bk *backend) loadCache() {
 		return // a file cut short or not ours: nothing is kept, the model asked again
 	}
 	if bytes.HasPrefix(b, []byte(cacheMagic)) {
-		if info, err := os.Stat(p); err == nil && info.Size() == int64(len(b)) {
+		if info, err := fileid.Stat(p); err == nil && info.Size() == int64(len(b)) {
 			disk.saving.Lock()
 			disk.file, disk.count, disk.size, disk.info = p, len(es), info.Size(), info
 			disk.saving.Unlock()

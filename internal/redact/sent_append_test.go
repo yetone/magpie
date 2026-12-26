@@ -248,15 +248,43 @@ func TestSentFileWrittenWholeAfterATurnover(t *testing.T) {
 // memo is written.
 func TestSentFileOthersWriteIsNotAddedTo(t *testing.T) {
 	cur, old := sentGens(100)
-	path := sentOnDisk(t, cur, old)
-	other := encodeSent(map[sentKey][]span{sentKeyOf(5): nil})
-	if err := writeSent(path, other); err != nil {
-		t.Fatal(err)
+	// the same texts by other keys: a file as long as ours
+	theirs := func(m map[sentKey][]span) map[sentKey][]span {
+		out := make(map[sentKey][]span, len(m))
+		for k, sp := range m {
+			k[14] = 9
+			out[k] = sp
+		}
+		return out
 	}
-	sendNew(1<<20, 1<<20+1)
-	FlushSent()
-	got := readSentFile(t, path)
-	if len(got) < len(cur) {
-		t.Fatalf("the file holds %d texts: added to another's file of 1", len(got))
+	var asLong []byte
+	t.Run("theirs", func(t *testing.T) {
+		b, err := os.ReadFile(sentOnDisk(t, theirs(cur), theirs(old)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		asLong = b
+	})
+	for name, other := range map[string][]byte{
+		"a shorter one": encodeSent(map[sentKey][]span{sentKeyOf(5): nil}),
+		"one as long":   asLong,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := sentOnDisk(t, cur, old)
+			if fi, err := os.Stat(path); err != nil || name == "one as long" && fi.Size() != int64(len(other)) {
+				t.Fatalf("ours isn't as long as theirs, %d: %v, %v", len(other), fi, err)
+			}
+			if err := writeSent(path, other); err != nil {
+				t.Fatal(err)
+			}
+			sendNew(1<<20, 1<<20+1)
+			FlushSent()
+			got := readSentFile(t, path)
+			for k := range cur {
+				if _, ok := got[k]; !ok {
+					t.Fatalf("the file holds %d texts and not ours: added to another's", len(got))
+				}
+			}
+		})
 	}
 }

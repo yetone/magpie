@@ -203,4 +203,11 @@ func copySelf(t *testing.T, dir, name string) {
 	if err := os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Before dir goes: Windows doesn't delete a program that runs.
+	t.Cleanup(func() {
+		rulePacks.Lock()
+		list := rulePacks.list
+		rulePacks.Unlock()
+		stopRulePacks(list)
+	})
 }

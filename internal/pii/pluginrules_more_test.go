@@ -33,14 +33,19 @@ func resetRulePacks(t *testing.T) {
 		ruleWatch.Lock()
 		ruleWatch.at, ruleWatch.key, ruleWatch.stamp = time.Time{}, "", ""
 		ruleWatch.Unlock()
-		seen := map[*externalModel]bool{}
-		for _, p := range list {
-			if p.model != nil && !seen[p.model] {
-				seen[p.model] = true
-				p.model.Stop()
-			}
-		}
+		stopRulePacks(list)
 	})
+}
+
+// stopRulePacks ends the helpers of list, and waits until they have.
+func stopRulePacks(list []*RulePack) {
+	seen := map[*externalModel]bool{}
+	for _, p := range list {
+		if p.model != nil && !seen[p.model] {
+			seen[p.model] = true
+			p.model.Stop()
+		}
+	}
 }
 
 func expireRuleWatch() {
