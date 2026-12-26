@@ -4823,6 +4823,48 @@ function ledReadMore(l) {
   }, 1500);
 }
 
+// ledPages draws the ledger's pager, a page at a time, the newest first:
+// the page either side and, between them, the requests shown, which opens
+// a list of every page to go straight to one (cxzlw on Discord, 100 pages
+// down). Its buttons outlive a redraw: the list may be open on one while
+// the ledger reads itself again.
+function ledPages(l) {
+  const pager = $("#ledPager");
+  pager.hidden = l.total <= LED_PAGE;
+  const open = pager.querySelector(".led-at.open");
+  if (pager.hidden) {
+    if (open) closeProtoMenu();
+    return pager.replaceChildren();
+  }
+  const go = (offset) => { ledOffset = offset; loadLedger().catch((e) => status(e.message, "err")); };
+  if (!pager.firstChild) {
+    const at = el("button", "text led-at");
+    at.setAttribute("aria-haspopup", "menu");
+    at.setAttribute("aria-expanded", "false");
+    at.append(el("span"), svg(CHEV, 11, 1.8));
+    pager.append(el("button", "text"), at, el("button", "text"));
+    for (const b of pager.children) b.type = "button";
+  }
+  const [prev, at, next] = pager.children;
+  prev.textContent = t("Newer");
+  next.textContent = t("Older");
+  prev.disabled = l.offset <= 0;
+  next.disabled = l.offset + l.rows.length >= l.total;
+  prev.onclick = () => go(Math.max(0, l.offset - LED_PAGE));
+  next.onclick = () => go(l.offset + LED_PAGE);
+  at.firstChild.textContent = t("{a}–{b} of {n}", { a: ledNum(l.offset + 1), b: ledNum(l.offset + l.rows.length), n: ledNum(l.total) });
+  at.title = t("Go to page");
+  at.onclick = (e) => {
+    e.stopPropagation();
+    if (at.classList.contains("open")) return closeProtoMenu();
+    const pages = Array.from({ length: Math.ceil(l.total / LED_PAGE) }, (_, i) => ({ v: String(i), name: t("Page {n}", { n: i + 1 }), literalName: true, note: "" }));
+    openProtoMenu(at, pages, String(Math.floor(l.offset / LED_PAGE)), (v) => go(+v * LED_PAGE), "Go to page", "sess-menu led-pages", "left", false, pages.length > 8 ? "Page number…" : "");
+    // the page shown, in the middle of a long list
+    const box = document.querySelector(".led-pages"), on = box?.querySelector(".pm-item.on");
+    if (on) box.scrollTop = on.offsetTop - (box.clientHeight - on.offsetHeight) / 2;
+  };
+}
+
 function renderLedger() {
   const l = ledger;
   ledReadMore(l);
@@ -5248,18 +5290,7 @@ function renderLedger() {
   ledGrow.disconnect();
   ledGrow.observe(table);
 
-  // a page at a time: the newest first
-  pager.hidden = l.total <= LED_PAGE;
-  pager.replaceChildren();
-  if (!pager.hidden) {
-    const prev = el("button", "text", t("Newer"));
-    const next = el("button", "text", t("Older"));
-    prev.disabled = l.offset <= 0;
-    next.disabled = l.offset + l.rows.length >= l.total;
-    prev.onclick = () => { ledOffset = Math.max(0, l.offset - LED_PAGE); loadLedger().catch((e) => status(e.message, "err")); };
-    next.onclick = () => { ledOffset = l.offset + LED_PAGE; loadLedger().catch((e) => status(e.message, "err")); };
-    pager.append(prev, el("span", "", t("{a}–{b} of {n}", { a: ledNum(l.offset + 1), b: ledNum(l.offset + l.rows.length), n: ledNum(l.total) })), next);
-  }
+  ledPages(l);
   $("#ledNote").textContent = (l.unread ? logUnread(l.unread) + " " : "") + t("Each request's tokens as its provider reported them; the cost estimated using effective model prices, including custom prices. Export CSV saves every page.");
 }
 

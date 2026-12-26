@@ -2390,6 +2390,9 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .led-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 8px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .led-pager[hidden] { display: none; }
 .led-pager .text { font-size: 12px; }
+.led-pager .led-at { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: inherit; font-variant-numeric: inherit; }
+.led-pager .led-at:hover, .led-pager .led-at.open { color: var(--fg); background: var(--pill); }
+.pop.proto-menu.sess-menu.led-pages { width: 180px; font-variant-numeric: tabular-nums; }
 
 /* ---- sessions, a segment of usage ------------------------------------------ */
 .sess-tools { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; flex: none; }

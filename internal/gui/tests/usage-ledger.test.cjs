@@ -232,7 +232,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await page.locator(".led thead th").allTextContents(), w.cols.map((c) => c === w.cols[7] && tight ? w.inAll : c));
         assert.equal(await page.locator(".led tbody tr").count(), 100, "a page of 100");
         assert.equal(await page.locator("#ledSum").textContent().then((s) => s.split(" · ")[0]), w.sum);
-        assert.equal((await page.locator("#ledPager > span").textContent()), w.pager);
+        assert.equal((await page.locator("#ledPager .led-at").textContent()), w.pager);
 
         // the first row: asked for sol, sent gpt-6-sol, served gpt-6-luna, amber
         const first = page.locator(".led tbody tr").first().locator("td");
@@ -289,7 +289,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelectorAll(".led tbody tr").length === 30);
         await page.waitForTimeout(200);
         assert(Math.abs(await pagerAt() - at) <= 1, "Older leaves the pager where it was, within pixel rounding");
-        assert.equal(await page.locator("#ledPager > span").textContent(), lang === "en" ? "101–130 of 130" : "第 101–130 条，共 130 条");
+        assert.equal(await page.locator("#ledPager .led-at").textContent(), lang === "en" ? "101–130 of 130" : "第 101–130 条，共 130 条");
         await click(page, page.locator("#ledPager button", { hasText: w.newer }));
         await lastAsked(page, asked, (q) => q.get("offset") === "0");
         await page.waitForFunction(() => document.querySelectorAll(".led tbody tr").length === 100);

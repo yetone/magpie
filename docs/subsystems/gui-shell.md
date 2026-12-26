@@ -484,6 +484,16 @@ filter only when that request is excluded. Usage's purpose picker remains a
 single choice sent to the ledger API. See `purpose-filter.test.cjs` and
 `routing-purpose-state.test.cjs`.
 
+### The request ledger's page list
+
+Usage › Requests shows 100 requests a page. Between Newer and Older, the
+range shown is a button (`ledPages` in [`plugins/usage/page.js`](../../internal/gui/assets/plugins/usage/page.js))
+that opens every page in the shared menu, the current one ticked and in
+sight; past eight pages it has a field to type the number into (cxzlw on
+Discord). The three buttons are made once and filled in again on each
+redraw, so a ledger that reads itself again leaves the open list alone.
+See `usage-ledger-pages.test.cjs`.
+
 ### Routing group lookup caches
 
 The routing script's `groupIndexOf` in
