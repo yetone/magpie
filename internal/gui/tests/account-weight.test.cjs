@@ -111,13 +111,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await using.textContent()).trim(), await say(page, lang, "Signed in"), `${at}: By weight still says First`);
       assert.equal(await using.getAttribute("title"), await say(page, lang, "By weight, each new conversation goes to an account by its weight and stays there"), at);
 
-      // each line one line, nothing past its row
+      // each line one line (on a phone two, who it is and then its controls:
+      // account-row-phone.test.cjs), nothing past its row
       const fit = await page.evaluate(() => [...document.querySelectorAll(".editor .accts .acc[data-account-id]")].map((r) => {
         const line = r.querySelector(".acc-line"), c = r.querySelector(".key-weight");
         return { who: r.dataset.accountId, h: Math.round(line.getBoundingClientRect().height), over: line.scrollWidth - line.clientWidth, out: c ? Math.round(c.getBoundingClientRect().right - r.getBoundingClientRect().right) : -1 };
       }));
       for (const f of fit) {
-        assert.ok(f.h <= (web ? 48 : 24), `${at}: ${f.who}'s line is one line (${f.h}px)`);
+        assert.ok(f.h <= (web ? 56 : 24), `${at}: ${f.who}'s line is ${web ? "two lines" : "one line"} (${f.h}px)`);
         assert.ok(f.over <= 1 && f.out <= 0, `${at}: ${f.who}'s line runs past its row (${f.over}, ${f.out})`);
       }
       if (process.env.ARTIFACT_DIR && lang === "en") {
