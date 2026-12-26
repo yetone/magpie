@@ -3,6 +3,7 @@ package usage
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -75,5 +76,91 @@ func TestLogDiskBlocksMapped(t *testing.T) {
 	restartLog()
 	if s := readLogSnapshot(); len(s.blocks) < 4 || s.blocks[3].mapped == nil {
 		t.Fatalf("%d blocks after the save, want 4 of the file written", len(s.blocks))
+	}
+}
+
+// The blocks a parse of the whole log made are of the pages of the file it
+// wrote, from that read on: they stayed in the heap until the next start,
+// and a start under new code parses the whole log (#11607). A later save
+// moves them all to its file, so the one before it is let go.
+func TestLogDiskSavedBlocksMapped(t *testing.T) {
+	pageHome(t)
+	settleLogClock(t)
+	letGo(t, logDiskPath())
+	t.Cleanup(restartLog)
+	most := logHeapMost
+	t.Cleanup(func() { logHeapMost = most })
+	logHeapMost = 1
+	if m, ok := mapLogFile(os.Args[0]); !ok || m == nil {
+		t.Skip("no file is mapped here")
+	}
+	restartLog()
+	logLines(t, 0, 2*logBlockRows+300)
+	s := readLogSnapshot()
+	one := func(s *logSnapshot) *diskMapping {
+		t.Helper()
+		n := s.full.n
+		if n < 2 || len(s.blocks) != n+1 {
+			t.Fatalf("%d full of %d blocks, want the last alone not full", n, len(s.blocks))
+		}
+		m := s.blocks[0].mapped
+		for i, c := range append(s.probes[:s.full.probes:s.full.probes], s.blocks[:n]...) {
+			if c.mapped == nil || c.mapped != m {
+				t.Fatalf("block %d: not of the file just written", i)
+			}
+			if c.serial == 0 {
+				t.Fatalf("block %d: lost its serial", i)
+			}
+		}
+		if s.blocks[n].mapped != nil {
+			t.Fatal("the last block, not full, is of the file")
+		}
+		return m
+	}
+	first := one(s)
+	got := logRead(t, s)
+	serial, held := s.blocks[0].serial, s.blocks[0]
+
+	save := func() {
+		logDiskWrote.Lock()
+		logDiskWrote.at = time.Time{} // logDiskEvery has passed
+		logDiskWrote.Unlock()
+	}
+	// too little to give back: the blocks stay the ones they were
+	logHeapMost = 1 << 30
+	logLines(t, 2*logBlockRows+300, logBlockRows)
+	save()
+	if s = readLogSnapshot(); s.blocks[0] != held || logHeapBytes(s) == 0 {
+		t.Fatal("moved with less than logHeapMost in the heap")
+	}
+	logHeapMost = 1
+	logLines(t, 3*logBlockRows+300, logBlockRows)
+	save()
+	s = readLogSnapshot()
+	if one(s) == first {
+		t.Fatal("still of the file before the save")
+	}
+	if s.blocks[0].serial != serial {
+		t.Fatal("a block moved to the file is another by its serial")
+	}
+	now := logRead(t, s)
+
+	// and what they read as is what a parse of the whole log does
+	restartLog()
+	if err := os.Remove(logDiskPath()); err != nil {
+		t.Fatal(err)
+	}
+	mapped := mapLogFile
+	mapLogFile = func(string) (*diskMapping, bool) { return nil, false }
+	t.Cleanup(func() { mapLogFile = mapped })
+	s = readLogSnapshot()
+	if s.blocks[0].mapped != nil {
+		t.Fatal("mapped with nothing to map")
+	}
+	if want := logRead(t, s); !reflect.DeepEqual(now, want) {
+		t.Fatal("the blocks of the file read otherwise than the parsed ones")
+	}
+	if a, b := len(got["rows"].([]string)), len(now["rows"].([]string)); a == 0 || b <= a {
+		t.Fatalf("%d rows, then %d", a, b)
 	}
 }

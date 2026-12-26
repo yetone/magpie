@@ -2,6 +2,7 @@ package usage
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"os"
@@ -217,7 +218,84 @@ func logDiskWrite(s *logSnapshot) {
 	}
 	if logDiskSave(s) == nil {
 		w.path, w.off, w.at = s.path, s.full.off, time.Now()
+		if logHeapBytes(s) >= logHeapMost {
+			logDiskMapped(s)
+		}
 	}
+}
+
+// logHeapMost is how much of the full blocks may stay in the heap after a
+// save. What is kept by a block's pointer (probeMemo, lastPrefix) is made
+// again once the blocks are others, so a save moves them only when there is
+// something to give back: after a parse of the whole log, and then each
+// ~13k calls.
+var logHeapMost = 1 << 20
+
+// logHeapBytes is what s's full blocks hold of the heap.
+func logHeapBytes(s *logSnapshot) int {
+	n := 0
+	for _, lane := range [][]*rowChunk{s.probes[:s.full.probes], s.blocks[:s.full.n]} {
+		for _, c := range lane {
+			if c.mapped == nil {
+				n += len(c.Archive)
+			}
+		}
+	}
+	return n
+}
+
+// logDiskMapped has s's full blocks be of the pages of the file logDiskSave
+// just wrote, as onDisk does for requests-v1.bin. A start under new code
+// parses the whole log, and its blocks stayed in the heap until the next
+// start: 28 MB of a long history's, after nearly every update, and the
+// collector let the heap grow by a quarter of it again. All of them move,
+// the ones of an older file too, or each save would leave one more
+// replaced file mapped. s is not handed out yet; its blocks may be, so
+// they are copied, each with its serial. Nothing changes where the file
+// can't be mapped or isn't what was written.
+func logDiskMapped(s *logSnapshot) {
+	m, ok := mapLogFile(logDiskPath())
+	if !ok {
+		return
+	}
+	var probes, blocks []*rowChunk
+	whole := false
+	if !readMapped(m, func() {
+		_, b, ok := cutDiskEntry(m.data) // the header
+		if !ok {
+			return
+		}
+		lane := func(from []*rowChunk) []*rowChunk {
+			to := make([]*rowChunk, 0, len(from))
+			for _, c := range from {
+				var raw, archive []byte
+				if raw, b, ok = cutDiskEntry(b); !ok {
+					return nil
+				}
+				if _, _, archive, ok = diskEntryArchive(raw); !ok || !bytes.Equal(archive, c.Archive) {
+					ok = false
+					return nil
+				}
+				next := *c
+				next.Archive, next.mapped = archive, m
+				to = append(to, &next)
+			}
+			return to
+		}
+		if probes = lane(s.probes[:s.full.probes]); !ok {
+			return
+		}
+		if _, b, ok = cutDiskEntry(b); !ok { // the probes after them
+			return
+		}
+		blocks = lane(s.blocks[:s.full.n])
+		whole = ok && len(b) == 0
+	}) || !whole {
+		return
+	}
+	logFileRead(m)
+	s.probes = append(probes, s.probes[s.full.probes:]...)
+	s.blocks = append(blocks, s.blocks[s.full.n:]...)
 }
 
 func logDiskSave(s *logSnapshot) error {
