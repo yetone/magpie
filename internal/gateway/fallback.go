@@ -5380,31 +5380,48 @@ func (h *holdWriter) keepQueued() func() {
 	if !h.streams || h.alive == nil || h.alive.proto == provider.Gemini {
 		return func() {}
 	}
-	done, over := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(over)
+	began := time.Now()
+	look := func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if (time.Since(began) >= h.heldAfter() || h.alive.sent) && (h.ctx == nil || h.ctx.Err() == nil) {
+			h.keepAlive()
+			if h.alive.sent {
+				h.hold = true
+			}
+		}
+	}
+	return onceIn(watchEvery, func(done <-chan struct{}) {
 		tick := time.NewTicker(watchEvery)
 		defer tick.Stop()
-		began := time.Now()
 		for {
+			look()
 			select {
 			case <-done:
 				return
 			case <-tick.C:
-				h.mu.Lock()
-				if (time.Since(began) >= h.heldAfter() || h.alive.sent) && (h.ctx == nil || h.ctx.Err() == nil) {
-					h.keepAlive()
-					if h.alive.sent {
-						h.hold = true
-					}
-				}
-				h.mu.Unlock()
 			}
 		}
-	}()
+	})
+}
+
+// onceIn runs f in a goroutine of its own once wait has passed, and the
+// returned func ends it: f is told by done, and has returned, or never
+// began, once that func has. Most tries are over before their first look
+// is due (watch, keepQueued): begun at once, each made two goroutines and
+// four handoffs between threads for a reply of a few milliseconds that
+// neither had anything to do for.
+func onceIn(wait time.Duration, f func(done <-chan struct{})) (end func()) {
+	done, over := make(chan struct{}), make(chan struct{})
+	t := time.AfterFunc(wait, func() {
+		defer close(over)
+		f(done)
+	})
 	return func() {
 		close(done)
-		<-over
+		if !t.Stop() { // begun: Stop says true only to one that never will be
+			<-over
+		}
 	}
 }
 
@@ -5439,50 +5456,61 @@ func (h *holdWriter) watch() func() {
 	if !first && !h.streams {
 		return func() {}
 	}
-	done, over := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(over)
+	start := time.Now()
+	var sent time.Duration
+	wait := watchEvery
+	if first {
+		if h.sending != nil {
+			sent = h.sending()
+		}
+		wait = min(wait, h.firstWait)
+	}
+	h.mu.Lock()
+	if h.heard.IsZero() {
+		h.heard = start // the request to the vendor, nothing heard yet
+	}
+	h.mu.Unlock()
+	return onceIn(wait, func(done <-chan struct{}) {
 		var deadline <-chan time.Time
 		var timer *time.Timer
-		var sent time.Duration
-		start := time.Now()
 		if first {
-			if h.sending != nil {
-				sent = h.sending()
-			}
-			timer = time.NewTimer(h.firstWait)
+			timer = time.NewTimer(h.firstWait - time.Since(start))
 			defer timer.Stop()
 			deadline = timer.C
 		}
 		tick := time.NewTicker(watchEvery)
 		defer tick.Stop()
-		h.mu.Lock()
-		began := time.Now()
-		if h.heard.IsZero() {
-			h.heard = began // the request to the vendor, nothing heard yet
+		// look is what is done each watchEvery, false once there is no more
+		// to look for
+		look := func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if first && h.started() {
+				first = false
+			}
+			if !first && !h.streams {
+				return false
+			}
+			// an agent already kept alive (keepQueued, an earlier try)
+			// goes on hearing one every keepaliveEvery: waiting
+			// keepHeldAfter again left it up to twice that with none
+			if time.Since(start) >= h.heldAfter() || h.alive != nil && h.alive.sent {
+				h.keepQuiet()
+			}
+			h.onClock()
+			return true
 		}
-		h.mu.Unlock()
+		if wait == watchEvery && !look() {
+			return
+		}
 		for {
 			select {
 			case <-done:
 				return
 			case <-tick.C:
-				h.mu.Lock()
-				if first && h.started() {
-					first = false
-				}
-				if !first && !h.streams {
-					h.mu.Unlock()
+				if !look() {
 					return
 				}
-				// an agent already kept alive (keepQueued, an earlier try)
-				// goes on hearing one every keepaliveEvery: waiting
-				// keepHeldAfter again left it up to twice that with none
-				if time.Since(began) >= h.heldAfter() || h.alive != nil && h.alive.sent {
-					h.keepQuiet()
-				}
-				h.onClock()
-				h.mu.Unlock()
 			case <-deadline:
 				if !first {
 					deadline = nil
@@ -5507,11 +5535,7 @@ func (h *holdWriter) watch() func() {
 				first = false
 			}
 		}
-	}()
-	return func() {
-		close(done)
-		<-over
-	}
+	})
 }
 
 // onClock reads a held stream's limits (scan: holdThinking, holdBuffered,
