@@ -980,6 +980,13 @@ their credits). A window of its card used up while the bar is a longer
 one is named in the status with when it is back ("5h used up · back in
 3 h 30 min", `spentSay`) and not listed again
 (`routing-plan-bar-alike.test.cjs`).
+The figures a row gives are those the request was weighed by, until its
+card is read after the request: from then on they are the card's
+(`readSince`, `planSeat`'s `since`), and what the row says of its place
+goes by them (`heldSeat`), so a usage refresh shows here at once and not
+with the next request (噜噜噜~ on Discord: "7d 95% used" beside a card at
+0%). An account the request found with room is never marked held back
+afterwards (`routing-refreshed-usage.test.cjs`).
 A seat routing didn't weigh (`known` false) says its card's windows
 itself, and the one beside its name is the bar's too (`leadPart`), the
 rest under the bar: chet030714 on X read "Gemini · 5h 98.3% left" over
