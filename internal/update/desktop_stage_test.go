@@ -187,13 +187,13 @@ func TestNoCompanionPutBackOnTheDesktop(t *testing.T) {
 	if err := EnsureCompanion(f.exe); err != nil || exists(com) {
 		t.Fatalf("magpie.com written on the Desktop: %v", err)
 	}
-	if _, err := writeCom([]byte("MZ older launcher"), f.exe); err != nil {
+	if _, err := writeCom([]byte("MZ older launcher"), filepath.Dir(f.exe), f.exe); err != nil {
 		t.Fatal(err)
 	}
 	if err := EnsureCompanion(f.exe); err != nil || !comRuns(com, f.exe) {
 		t.Fatalf("magpie.com there not kept: %v", err)
 	}
-	if b, _ := os.ReadFile(com); string(b) != string(comText(comLauncher, f.exe)) {
+	if b, _ := os.ReadFile(com); string(b) != string(comText(comLauncher, f.desktop, f.exe)) {
 		t.Fatal("magpie.com there not brought up to date")
 	}
 	os.Remove(com)

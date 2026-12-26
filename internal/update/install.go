@@ -503,7 +503,14 @@ func clearBeside(from string) {
 	// installed one updates itself
 	removeStaged(from)
 	dir := filepath.Dir(from)
-	if p := filepath.Join(dir, comName); comRuns(p, from) {
+	coms := []string{filepath.Join(dir, comName)}
+	if to := installTarget(); to != "" { // comDir's, of an app installed elsewhere since
+		coms = append(coms, filepath.Join(filepath.Dir(to), comName))
+	}
+	for _, p := range coms {
+		if !comRuns(p, from) {
+			continue
+		}
 		RemoveOld(p)
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			log.Println("install: removing", p+":", err)

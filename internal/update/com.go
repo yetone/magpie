@@ -24,8 +24,9 @@ import (
 //
 // It is written wherever a terminal runs magpie from: when the app's
 // folder is on PATH, where Settings › Command line puts it, or a magpie.com
-// or magpie.cmd is there already. On the Desktop or in Downloads only Add
-// writes it, and a start only keeps one there up to date. The app writes it again as it starts
+// or magpie.cmd is there already. For an app on the Desktop or in Downloads
+// Add writes it in a folder apart (comDir), and a start only keeps that
+// one, or one an older Add left beside the app, up to date. The app writes it again as it starts
 // when its bytes differ, so an update brings it along. They differ only
 // when the launcher does: it is built without the release's commit in it
 // (the Makefile's -buildvcs=false), or every update wrote a new magpie.com
@@ -48,9 +49,42 @@ const comMagic = "\x00magpie-com-target"
 // in any other build, which writes no magpie.com.
 var comLauncher []byte
 
-// comText is the magpie.com that runs the program exe in its folder.
-func comText(launcher []byte, exe string) []byte {
-	name := filepath.Base(strings.ReplaceAll(exe, `\`, "/"))
+// comDir is the folder the magpie command of the app at exe is kept in and
+// PATH names: the app's own, unless downloads land there. In PATH, Downloads
+// or the Desktop would have whatever is saved there next, a git.exe or a
+// claude.cmd, run as that command in every terminal, so the command of an
+// app there goes where the app would be installed (installTarget). It is ""
+// when that can't be: another magpie is installed there, or this build has
+// no launcher to put in it.
+func comDir(exe string) string {
+	dir := filepath.Dir(exe)
+	if !downloadFolder(dir) {
+		return dir
+	}
+	to := installTarget()
+	if to == "" || comLauncher == nil || downloadFolder(filepath.Dir(to)) {
+		return ""
+	}
+	if there, err := present(to); err != nil || there {
+		return ""
+	}
+	if len(exe) > maxTarget {
+		return ""
+	}
+	return filepath.Dir(to)
+}
+
+// maxTarget is the longest path a magpie.com can name: the launcher reads
+// the file's last 1024 bytes (launcher/args.go).
+const maxTarget = 1000
+
+// comText is the magpie.com that runs the program exe: by its name when it
+// is in the same folder, dir, else by its whole path.
+func comText(launcher []byte, dir, exe string) []byte {
+	name := exe
+	if samePath(dir, filepath.Dir(exe)) {
+		name = filepath.Base(strings.ReplaceAll(exe, `\`, "/"))
+	}
 	out := make([]byte, 0, len(launcher)+1+len(name)+len(comMagic))
 	out = append(out, launcher...)
 	out = append(out, 0)
@@ -58,8 +92,8 @@ func comText(launcher []byte, exe string) []byte {
 	return append(out, comMagic...)
 }
 
-// comTarget is the program name in a magpie.com's last bytes, "" when it
-// has none.
+// comTarget is the program in a magpie.com's last bytes, "" when it has
+// none.
 func comTarget(b []byte) string {
 	if !bytes.HasSuffix(b, []byte(comMagic)) {
 		return ""
@@ -68,9 +102,9 @@ func comTarget(b []byte) string {
 	return string(b[bytes.LastIndexByte(b, 0)+1:])
 }
 
-// comRuns says whether cmd is a magpie.com beside exe that runs it.
+// comRuns says whether cmd is a magpie.com that runs exe.
 func comRuns(cmd, exe string) bool {
-	if !strings.EqualFold(filepath.Base(cmd), comName) || !strings.EqualFold(filepath.Dir(cmd), filepath.Dir(exe)) {
+	if !strings.EqualFold(filepath.Base(cmd), comName) {
 		return false
 	}
 	f, err := os.Open(cmd)
@@ -87,7 +121,11 @@ func comRuns(cmd, exe string) bool {
 	if _, err := f.ReadAt(b, st.Size()-n); err != nil {
 		return false
 	}
-	return strings.EqualFold(comTarget(b), filepath.Base(exe))
+	to := comTarget(b)
+	if to != "" && !filepath.IsAbs(to) {
+		to = filepath.Join(filepath.Dir(cmd), to)
+	}
+	return to != "" && samePath(to, exe)
 }
 
 // comOwner says whether exe is the program a magpie.com in its folder
@@ -108,32 +146,40 @@ func comOwner(exe string) bool {
 func EnsureCompanion(exe string) error {
 	// a download that opens the installed magpie (Settle) leaves the
 	// command to that one, in its folder on PATH
-	if comLauncher == nil || !comOwner(exe) || forwards(exe) {
+	if comLauncher == nil || forwards(exe) {
 		return nil
 	}
 	dir := filepath.Dir(exe)
+	if d := comDir(exe); d != "" && d != dir && comRuns(filepath.Join(d, comName), exe) {
+		if _, err := writeCom(comLauncher, d, exe); err != nil {
+			return err
+		}
+	}
+	if !comOwner(exe) {
+		return nil
+	}
 	if downloadFolder(dir) {
 		// the Desktop or Downloads, which the user sees: one there is
 		// kept up to date, never put back once deleted (nianshou5 on
 		// Discord: it came back on every start, the Desktop being on
-		// PATH). Settings › Command line's Add still writes it.
+		// PATH).
 		if !exists(filepath.Join(dir, comName)) {
 			return nil
 		}
 	} else if !onPath(dir, os.Getenv("PATH")) && !exists(filepath.Join(dir, comName)) && !exists(filepath.Join(dir, shimName)) {
 		return nil
 	}
-	_, err := writeCom(comLauncher, exe)
+	_, err := writeCom(comLauncher, dir, exe)
 	return err
 }
 
-// writeCom writes the magpie.com that runs exe beside it, unless it is
+// writeCom writes the magpie.com that runs exe in dir, unless it is
 // there already, and is its path. A magpie.com running now (a `magpie
 // serve` in a terminal) can't be written over, but can be moved aside,
 // as an update moves the running app; the next run clears it.
-func writeCom(launcher []byte, exe string) (string, error) {
-	p := filepath.Join(filepath.Dir(exe), comName)
-	want := comText(launcher, exe)
+func writeCom(launcher []byte, dir, exe string) (string, error) {
+	p := filepath.Join(dir, comName)
+	want := comText(launcher, dir, exe)
 	// the one moved aside last time, running then, is let go of now
 	RemoveOld(p)
 	// one another account of this computer put there is that account's to

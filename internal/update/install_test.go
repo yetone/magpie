@@ -271,7 +271,7 @@ func TestSettledClearsOnlyMagpiesFiles(t *testing.T) {
 	f := newInstallFixture(t)
 	dir := f.downloads
 	com := filepath.Join(dir, comName)
-	if err := os.WriteFile(com, comText([]byte("MZ launcher"), f.exe), 0o755); err != nil {
+	if err := os.WriteFile(com, comText([]byte("MZ launcher"), dir, f.exe), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, shimName), []byte(shimText(f.exe)), 0o755); err != nil {
@@ -303,7 +303,7 @@ func TestSettledClearsOnlyMagpiesFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, shimName), own, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	other := comText([]byte("MZ launcher"), filepath.Join(dir, "magpie-windows-amd64 (1).exe"))
+	other := comText([]byte("MZ launcher"), dir, filepath.Join(dir, "magpie-windows-amd64 (1).exe"))
 	if err := os.WriteFile(com, other, 0o755); err != nil {
 		t.Fatal(err)
 	}

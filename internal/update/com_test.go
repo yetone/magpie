@@ -31,7 +31,7 @@ func TestWriteCom(t *testing.T) {
 		t.Fatal(err)
 	}
 	launcher := []byte("MZ launcher v1")
-	p, err := writeCom(launcher, exe)
+	p, err := writeCom(launcher, filepath.Dir(exe), exe)
 	if err != nil || p != filepath.Join(dir, "magpie.com") {
 		t.Fatalf("writeCom: %q, %v", p, err)
 	}
@@ -43,14 +43,14 @@ func TestWriteCom(t *testing.T) {
 		t.Fatal("magpie.com not read as running this app alone")
 	}
 	st1, _ := os.Stat(p)
-	if _, err := writeCom(launcher, exe); err != nil {
+	if _, err := writeCom(launcher, filepath.Dir(exe), exe); err != nil {
 		t.Fatal(err)
 	}
 	if st2, _ := os.Stat(p); !os.SameFile(st1, st2) {
 		t.Fatal("an up-to-date magpie.com written again")
 	}
 	// the next version's launcher
-	if _, err := writeCom([]byte("MZ launcher v2"), exe); err != nil {
+	if _, err := writeCom([]byte("MZ launcher v2"), filepath.Dir(exe), exe); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(p); !bytes.HasPrefix(b, []byte("MZ launcher v2")) {
@@ -60,7 +60,7 @@ func TestWriteCom(t *testing.T) {
 	if err := os.WriteFile(p+".old", []byte("MZ launcher v1"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeCom([]byte("MZ launcher v2"), exe); err != nil || exists(p+".old") {
+	if _, err := writeCom([]byte("MZ launcher v2"), filepath.Dir(exe), exe); err != nil || exists(p+".old") {
 		t.Fatalf("magpie.com.old left: %v", err)
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".magpie-com-*")); len(left) > 0 {

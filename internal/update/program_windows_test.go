@@ -44,7 +44,7 @@ func TestProgramInstalledOnAnotherDrive(t *testing.T) {
 	notOthers(t, dir, to)
 
 	// and the terminal's command, made there later
-	com, err := writeCom([]byte("MZ launcher"), to)
+	com, err := writeCom([]byte("MZ launcher"), filepath.Dir(to), to)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestProgramComFromAnotherAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	launcher := []byte("MZ launcher")
-	com, err := writeCom(launcher, exe)
+	com, err := writeCom(launcher, filepath.Dir(exe), exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestProgramComFromAnotherAccount(t *testing.T) {
 	if appdir.TrustBeside(exe, com) {
 		t.Fatal("the guest's magpie.com is trusted")
 	}
-	if _, err := writeCom(launcher, exe); err != nil {
+	if _, err := writeCom(launcher, filepath.Dir(exe), exe); err != nil {
 		t.Fatal(err)
 	}
 	if !appdir.TrustBeside(exe, com) {

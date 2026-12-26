@@ -14,6 +14,16 @@ const magic = "\x00magpie-com-target"
 // of 255 UTF-16 units is at most 765 bytes of UTF-8.
 const tail = 1024
 
+// targetPath is the app this runs: beside it, or, for one kept apart from an
+// app in Downloads (update.comDir), where its trailer says.
+func targetPath(self string) string {
+	name := targetName(self)
+	if filepath.IsAbs(name) {
+		return name
+	}
+	return filepath.Join(filepath.Dir(self), name)
+}
+
 // targetName is the app this runs: the name in its trailer, else the
 // file's own name with .exe.
 func targetName(self string) string {
@@ -23,7 +33,7 @@ func targetName(self string) string {
 			b := make([]byte, tail)
 			if _, err := f.ReadAt(b, st.Size()-tail); err == nil && bytes.HasSuffix(b, []byte(magic)) {
 				b = b[:len(b)-len(magic)]
-				if name := string(b[bytes.LastIndexByte(b, 0)+1:]); name != "" && filepath.Base(name) == name {
+				if name := string(b[bytes.LastIndexByte(b, 0)+1:]); name != "" && (filepath.Base(name) == name || filepath.IsAbs(name)) {
 					return name
 				}
 			}

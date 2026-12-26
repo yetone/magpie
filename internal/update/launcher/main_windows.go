@@ -18,7 +18,6 @@ package main
 import (
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"unsafe"
 
@@ -30,7 +29,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	target := filepath.Join(filepath.Dir(self), targetName(self))
+	target := targetPath(self)
 	line := windows.UTF16PtrToString(windows.GetCommandLine())
 	cmdline := `"` + target + `"`
 	if rest := argsOf(line); rest != "" {

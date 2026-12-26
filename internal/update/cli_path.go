@@ -149,6 +149,9 @@ func addCLI(shell string) (*CLI, error) {
 		if v.Ours {
 			return v, nil
 		}
+		if v.Dir == "" && v.Windows {
+			return nil, fmt.Errorf("downloads land in the folder magpie runs from (%s), so it isn't put on your PATH: move magpie to a folder of its own, open it from there, then add the command", filepath.Dir(exe))
+		}
 		if v.Dir == "" {
 			return nil, errors.New("no folder on your PATH can take the magpie command: add ~/.local/bin to a shell's profile below")
 		}

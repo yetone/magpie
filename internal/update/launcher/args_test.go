@@ -61,4 +61,13 @@ func TestTargetName(t *testing.T) {
 	if got := targetName(com); got != "magpie.exe" {
 		t.Fatalf("a path in the trailer: %q", got)
 	}
+	if got := targetPath(com); got != filepath.Join(dir, "magpie.exe") {
+		t.Fatalf("the app beside it: %q", got)
+	}
+	// an app in Downloads has its magpie.com kept apart, naming it whole
+	app := filepath.Join(t.TempDir(), "下载", "magpie-windows-amd64 (1).exe")
+	write(append(append(append(body, 0), app...), magic...))
+	if got := targetPath(com); got != app {
+		t.Fatalf("an app elsewhere: %q, want %q", got, app)
+	}
 }
