@@ -1995,6 +1995,17 @@ editor's head leads "‹ Providers" back to the list, or "‹ Add a provider"
 back to the sheet it was picked in; Back (Command-[ or Alt+←) closes the
 sheet; in both engines, every language, wide and narrow.
 
+`web-back.test.cjs` is a browser's own Back in magpie web (jimlee0824v2 on
+X: on Android it closed the installed web app at once): it closes a menu, a
+session's conversation, a request's page, the provider editor, a routing
+group's editor, Import and picking several before it goes to the page
+before, and only on the first page leaves; unsaved changes ask as on Escape,
+and Back on the question keeps them; Forward opens nothing; a reload keeps
+the page and the way back; `?view=…&tab=…` and a `#place` open as before; a
+list's scroll is where it was; a browser that passes over several entries at
+once still goes one step; and the app's own window adds no history and
+doesn't load webback.js; on a phone and at 1180px, both engines.
+
 `usage-ledger.test.cjs` opens the Usage page's Requests, a row per request
 from a faked `/api/usage/requests`: the columns, the model asked for, the
 provider and account, the model sent, "gpt-6-luna" amber by the one a vendor

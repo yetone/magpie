@@ -4,13 +4,13 @@
 // take). Command-[ and Command-] on the Mac, Alt+Left and Alt+Right
 // elsewhere, do the same.
 //
-// magpie keeps no history (app.js only replaces the address), so Back is
-// the back control the open page shows: the one marked data-back in sight,
-// else the header's Back to the page a settings link came from (#navBack,
-// app.js jumpFrom). Its own click handler runs with the reader's event, so
-// a page that asks before leaving unsaved work asks the same (show's
-// guards), and a list's place comes back as it does on a click
-// (scrollOnPurpose).
+// The app keeps no history (app.js only replaces the address; a browser's
+// own Back, in magpie web, is webback.js's), so Back here is the back
+// control the open page shows: the one marked data-back in sight, else the
+// header's Back to the page a settings link came from (#navBack, app.js
+// jumpFrom). Its own click handler runs with the reader's event, so a page
+// that asks before leaving unsaved work asks the same (show's guards), and
+// a list's place comes back as it does on a click (scrollOnPurpose).
 //
 // Forward opens again what Back closed, while the page is where Back left
 // it: a control's forward() gives, before it runs, how to open it again.
@@ -42,6 +42,7 @@
       if (!b) return null;
       return async (e) => {
         const from = here(), go = b.forward?.();
+        window.wentBack?.();
         await (b.onclick ? b.onclick(e) : b.click());
         const at = here();
         // a page that asked and was kept stays where it was
@@ -84,6 +85,7 @@
   };
 
   const web = document.body.classList.contains("web");
+  if (web) import("./webback.js").catch((err) => console.warn("magpie: back", err));
   const SIDE = { 3: -1, 4: 1 };
   // which side button an event is of; WebKitGTK's is told by the window
   function side(e) {

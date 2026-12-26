@@ -2405,9 +2405,10 @@ when no group is open and the search isn't focused
 The mouse's side buttons go Back and Forward through the window's sub-pages
 as a browser's do (xMopf7RF on X: Usage › Requests › a request, whose
 `‹ Requests` the Back button didn't take), and so do ⌘[ / ⌘] on the Mac and
-Alt+← / Alt+→ elsewhere, outside a text field. The app keeps no history
-(`show` only replaces the URL), so one handler, `backforward.js` (imported
-by app.js in the window, not the panel or a browser page), takes Back as
+Alt+← / Alt+→ elsewhere, outside a text field. The app's windows keep no
+history (`show` only replaces the URL), so one handler, `backforward.js`
+(imported by app.js in the window, not the panel; a browser's own Back is
+webback.js's, below), takes Back as
 the back control in sight: an element marked `data-back`, a page's own
 before the header's `#navBack` (a request's `.led-req-back`, a redaction's
 detail, Routing's `.rt-gback` and a shared group's). It runs the control's
@@ -2429,6 +2430,28 @@ connects to the web view's `button-press-event`, which runs before
 WebKit's, and sets `window.magpieSide` to which button it was for the
 auxclick that follows. The GTK 4 build and native WebView2 weren't tried.
 See `back-forward.test.cjs`.
+
+In magpie web the browser's own Back (Android's button and gesture, iOS's
+swipe, a browser's arrow) is [`webback.js`](../../internal/gui/assets/webback.js),
+which backforward.js imports in a browser only (jimlee0824v2 on X: Back
+closed the installed web app at once, whatever was open). One Back is one
+step: it closes the top of what is open, else goes to the page before, and
+on the first page leaves. What is open is read from the page (`layers`): a
+menu, `dialog`, `#modal`, then a page's own `data-back` control or the
+button that ends a routing group's editor, Import, Smart create or picking
+several (`SHUT`). Each closes by its own way out (Escape, a dialog's
+`cancel`, the button), so unsaved changes ask as they do there. A part that
+opens in the page itself and has none of these marks its way out
+`data-back`, or Back passes it by. The browser only tells the page where
+it landed, so while there are steps the page keeps entries of its own under
+Back, one a step and two over, and goes back to the first one (`move`) once
+nothing is left, so that the next Back leaves. They are pushed when
+something opens, on the reader's touch: Chrome, Safari and Firefox pass
+over entries added without one, which is also why a Back counts as one step
+however far it went. The state of each entry is `{mp, pages}`: how far it
+is from the first, and the pages before this one, so a reload keeps them.
+Forward opens nothing and comes back to where it was. A page keeps its own
+scroll (`scrollRestoration` is manual). See `web-back.test.cjs`.
 The page's New group goes through `newGroup`, which asks before replacing a
 dirty group draft; Cancel retains the draft and Discard opens the new editor.
 `newGroupWith` applies the same guard when creating a group from a model and
