@@ -564,6 +564,8 @@ when it is another than `model`: a name set for the model upstream, or the
 variant a plugin picked for the effort (Antigravity's
 `gemini-3.1-pro-high` for `gemini-3.1-pro` at high). A request's row shows it
 as Sent, and each try in `/v1/magpie/route` has it as `wire`.
+A cell of the CSV that a spreadsheet would run as a formula, which a relay's
+reply, a vendor's error or a caller's model name can hold, begins with a `'`.
 
 **Output speed** (tok/s on the Usage and Routing pages, `magpie usage`) is
 all output tokens the vendor counted, reasoning and tool calls included, over
