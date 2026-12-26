@@ -3,8 +3,10 @@ package gateway
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // A Responses API that knows OpenAI's first input items alone — messages,
@@ -47,6 +49,37 @@ func unnamedInput(b []byte) bool {
 }
 
 var unnamedInputWords = lazyre.New(`(?i)the provider rejected this request \((?:type: invalid_request_error|code: invalid_value), param: input(?:\[\d+\](?:\.type)?)?\)`)
+
+// unnamedRefusal reports whether b, the body of a 400 of the provider
+// called name, says nothing of what was wrong with the request: Command
+// Code's "The provider rejected this request. (type:
+// invalid_request_error)" (#11530), a bare "Bad Request" or "Invalid
+// request", or nothing at all. The provider's name may stand before it, as
+// may its vendor's, and the kind of error after it, but not a cause:
+// another code or type, or a param other than the input or one of its
+// items.
+func unnamedRefusal(name string, b []byte) bool {
+	words := strings.TrimPrefix(strings.TrimSpace(provider.VendorWords(b)), name+": ")
+	if !unnamedRefusalWords.MatchString(words) {
+		return false
+	}
+	e := topGet(b, "error")
+	for _, k := range []string{"type", "code", "param"} {
+		if !unnamedRefusalField.MatchString(e.Get(k).String()) {
+			return false
+		}
+	}
+	return true
+}
+
+// unnamedField is what an error's type, code or param holds when it names
+// no cause.
+const unnamedField = `(?:error|invalid_request(?:_error)?|bad_request(?:_error)?|invalid_value|400|input(?:\[\d+\](?:\.type|\.encrypted_content)?)?)`
+
+var (
+	unnamedRefusalWords = lazyre.New(`(?i)^(?:(?-i:\p{Lu})[\pL\pN -]{0,60}: )?(?:\{\}|the provider rejected this request|(?:400 )?bad request|invalid request)?\.?(?: \((?:(?:(?:type|code|param): )?` + unnamedField + `(?:, )?)+\))?\.?(?: \(HTTP 400(?:, ` + unnamedField + `)?\))?$`)
+	unnamedRefusalField = lazyre.New(`(?i)^` + unnamedField + `?$`)
+)
 
 // hasAgentMessage reports whether a Responses body's input carries the item
 // a Codex subagent is handed its task in.

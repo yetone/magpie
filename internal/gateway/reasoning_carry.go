@@ -189,15 +189,17 @@ type sealScopeKey struct{}
 
 // sealScope is whose refusals of carried reasoning a try's translation
 // reads: the conversation (stickKey), and the key or account
-// (candidate.vendor) of the provider it goes to.
+// (candidate.vendor) of the provider it goes to; and gone, what this try
+// leaves out besides (foreignSeals).
 type sealScope struct {
 	id, key, who string
+	gone         map[[sha256.Size]byte]bool
 }
 
 // withSealScope is ctx for a try to provider id, as who, in the
-// conversation key.
-func withSealScope(ctx context.Context, id, key, who string) context.Context {
-	return context.WithValue(ctx, sealScopeKey{}, sealScope{id: id, key: key, who: who})
+// conversation key, that leaves out gone.
+func withSealScope(ctx context.Context, id, key, who string, gone map[[sha256.Size]byte]bool) context.Context {
+	return context.WithValue(ctx, sealScopeKey{}, sealScope{id: id, key: key, who: who, gone: gone})
 }
 
 // sealerIn is who a try to p goes to as, for its seals: the key or account
@@ -223,8 +225,9 @@ func carriedSeal(p Part) ([sha256.Size]byte, bool) {
 }
 
 // withoutRefusedCarry leaves out of req the carried reasoning the key or
-// account of ctx's try to p refused earlier in the conversation. Nothing
-// else changes; a request with none goes as it is.
+// account of ctx's try to p refused earlier in the conversation, and what
+// the try leaves out itself (sealScope.gone). Nothing else changes; a
+// request with none goes as it is.
 func withoutRefusedCarry(ctx context.Context, p provider.Provider, req *Request) {
 	sc, ok := ctx.Value(sealScopeKey{}).(sealScope)
 	if !ok || sc.id != p.ID {
@@ -237,13 +240,13 @@ func withoutRefusedCarry(ctx context.Context, p provider.Provider, req *Request)
 		keepRefused(sc.key+"|"+sc.who, r, time.Now())
 	}
 	refusedSeals.Unlock()
-	if !ok {
+	if !ok && len(sc.gone) == 0 {
 		return
 	}
 	for i, m := range req.Messages {
 		gone := func(p Part) bool {
-			h, ok := carriedSeal(p)
-			return ok && r.seals[h]
+			h, sealed := carriedSeal(p)
+			return sealed && (ok && r.seals[h] || sc.gone[h])
 		}
 		if slices.ContainsFunc(m.Parts, gone) {
 			req.Messages[i].Parts = slices.DeleteFunc(slices.Clone(m.Parts), gone)
@@ -258,21 +261,7 @@ func withoutRefusedCarry(ctx context.Context, p provider.Provider, req *Request)
 // sent while another of the conversation was being refused carried it
 // still, and gets its own retry, which serve bounds (resealed; #8664).
 func refuseCarried(key, who string, from provider.Protocol, body []byte, others bool) bool {
-	if from == provider.Responses || !bodyHas(body, reasonTail) {
-		return false
-	}
-	req, err := parseRequest(from, body, false, true)
-	if err != nil {
-		return false
-	}
-	var ss [][sha256.Size]byte
-	for _, m := range req.Messages {
-		for _, p := range m.Parts {
-			if h, ok := carriedSeal(p); ok {
-				ss = append(ss, h)
-			}
-		}
-	}
+	ss := carriedSeals(from, body)
 	if others {
 		ss = othersSeals(who, ss)
 	}
@@ -291,4 +280,25 @@ func refuseCarried(key, who string, from provider.Protocol, body []byte, others 
 	}
 	noteRefused(key, who, ss)
 	return true
+}
+
+// carriedSeals are the seals of the reasoning body's calls carry, in a
+// request from a client of from.
+func carriedSeals(from provider.Protocol, body []byte) [][sha256.Size]byte {
+	if from == provider.Responses || !bodyHas(body, reasonTail) {
+		return nil
+	}
+	req, err := parseRequest(from, body, false, true)
+	if err != nil {
+		return nil
+	}
+	var ss [][sha256.Size]byte
+	for _, m := range req.Messages {
+		for _, p := range m.Parts {
+			if h, ok := carriedSeal(p); ok {
+				ss = append(ss, h)
+			}
+		}
+	}
+	return ss
 }

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -5220,6 +5221,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	repicked := 0    // times Copilot's Auto was asked again for a model the account is served
 	floored := false // the reply's length raised to what the provider takes
 	plainFor := ""   // the account and model asked again without effort updates (#617)
+	// what another account sealed, left out of a request asked again after
+	// a refusal that named nothing (foreignSeals), and the vendor asked
+	unsealed, unsealedFor := map[[sha256.Size]byte]bool(nil), ""
 	// the account and model asked again for a reply that fits the window
 	// the prompt leaves, and how long that is (roomCap)
 	roomFor, roomCap := "", 0
@@ -6140,6 +6144,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if b, ok := withoutRefused(stuck, c.vendor(), attemptBody); ok {
 				attemptBody = b
 			}
+			if c.vendor() == unsealedFor {
+				if b, ok := withoutTheseSeals(attemptBody, unsealed); ok {
+					attemptBody = b
+				}
+			}
 		}
 		if isGroup {
 			in := membersImageInput([]provider.Member{{Provider: c.p, Model: c.model}})
@@ -6666,7 +6675,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// the reasoning its calls carry that this one refused
 				// earlier in the conversation isn't sent to be refused
 				// again (reasoning_carry.go, #4798)
-				ctx = withSealScope(ctx, c.p.ID, stuck, c.vendor())
+				var gone map[[sha256.Size]byte]bool
+				if c.vendor() == unsealedFor {
+					gone = unsealed
+				}
+				ctx = withSealScope(ctx, c.p.ID, stuck, c.vendor(), gone)
 			}
 			// a key or account with a MaxConcurrency is asked once one of
 			// its slots is free, in turn; the agent gone while it waits,
@@ -7419,6 +7432,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			s.trace.update(tr, func(t *Route) { t.Fail = failForeign })
 			failTo(w, kept, from, call.Status, call.Error)
 			break
+		}
+		if unsealed == nil && call.To == provider.Responses && !hw.passing && hw.code() == http.StatusBadRequest && unnamedRefusal(c.p.Name, hw.errBody()) {
+			// refused without a word of why, and it carries what another
+			// is known to have sealed: Command Code says no more of
+			// reasoning it can't read (#11530). Asked once more without
+			// that, and only if it is answered then is it remembered as
+			// refused here (noteRefused, below): the cause may have been
+			// another
+			if unsealed = foreignSeals(stuck, c.vendor(), from, attemptBody); unsealed != nil {
+				unsealedFor = c.vendor()
+				try.Fail = failForeign
+				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+				i--
+				continue
+			}
+		}
+		if unsealedFor == c.vendor() && call.Status > 0 && call.Status < 400 {
+			noteRefused(stuck, unsealedFor, slices.Collect(maps.Keys(unsealed)))
 		}
 		if updated && !outgrew && !hw.passing && hw.code() == 400 {
 			// the upstream turned the update items away: asked again as

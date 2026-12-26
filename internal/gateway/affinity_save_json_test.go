@@ -47,8 +47,8 @@ func TestSavedStickAsJSONWritesIt(t *testing.T) {
 	var b []byte
 	for range 20000 {
 		st := stick{rest: str(), who: str(), model: str(), effort: str(), turn: num(), at: when(), cacheRead: num(), cacheWrite: num(),
-			hour: hourCache{tokens: num(), at: when()}, stoodIn: rng.IntN(2) == 0, probed: rng.IntN(2) == 0, pin: str(), turnFor: time.Duration(num()), summed: rng.Uint64N(3) * rng.Uint64()}
-		sv := savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin, st.probed, st.turnFor, st.summed}
+			hour: hourCache{tokens: num(), at: when()}, stoodIn: rng.IntN(2) == 0, probed: rng.IntN(2) == 0, pin: str(), turnFor: time.Duration(num()), summed: rng.Uint64N(3) * rng.Uint64(), moved: rng.IntN(2) == 0}
+		sv := savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin, st.probed, st.turnFor, st.summed, st.moved}
 		want, err := json.Marshal(&sv)
 		if err != nil {
 			t.Fatal(err)
