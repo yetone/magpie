@@ -286,7 +286,7 @@ magpie provider set openai additional-tools=off</pre></div>
     <p>一个 OpenAI 供应商可以放多个 Key：在它下面点 <span class="ui">添加另一个密钥</span>，也可以一次粘贴好几个。请求先走第一个开着的 Key，它用完或被限流时由下一个接替。如果想把 Key 分开（比如来自两个组织），就再添加一次供应商，第二个叫 <code>openai-2</code>。</p>
     <ul>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
-      <li><b>备用模型。</b><code>fallback</code> 指定 OpenAI 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由分组。</li>
+      <li><b>备用模型。</b><code>fallback</code> 指定 OpenAI 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由组。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider spend-cap openai &lt;key&gt; 20 month
 magpie provider key-balance openai &lt;key&gt; 25

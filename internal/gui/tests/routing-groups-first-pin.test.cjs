@@ -92,7 +92,7 @@ function fixture(lang, theme = "light", wall = false) {
 
 const said = {
   en: { acct: "An account in this group is pinned on Routing and used first. Click to unpin", group: "A provider group in this group is pinned on Routing and used first. Click to unpin", toast: "Pinned route unlocked", undo: "Undo" },
-  zh: { acct: "这个组里有账号在路由页已固定，优先使用。点击取消固定", group: "这个路由组里已在路由页固定了一个父模型组，优先在其组内路由。点击取消固定", toast: "已解锁固定路由", undo: "撤销" },
+  zh: { acct: "这个组里有账号在路由页已固定，优先使用。点击取消固定", group: "已固定一个成员，优先使用。点击取消固定", toast: "已解锁固定路由", undo: "撤销" },
 };
 // the muted control colour (--ctl-fg, matching the Show plans button) in the theme it shows
 const ctlColour = (page) => page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--ctl-fg)"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });

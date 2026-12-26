@@ -23,8 +23,8 @@ const routes = [["codex", true], ["opencode", false]].map(([agent, ultra], i) =>
 
 const W = {
   en: { fast: "fast", ultra: "Ultrafast", g: "Sent in its vendor's fast mode, as the group says", u: "Sent Ultrafast where the account offers it, as the group says" },
-  zh: { fast: "快速", ultra: "极速", g: "按分组设置，以供应商的快速模式发送", u: "按分组设置，账号支持极速就以极速发送" },
-  "zh-TW": { fast: "快速", ultra: "極速", g: "按分組設定，以供應商的快速模式傳送", u: "按分組設定，帳號支援極速就以極速傳送" },
+  zh: { fast: "快速", ultra: "极速", g: "按路由组设置，以供应商的快速模式发送", u: "按路由组设置，账号支持极速就以极速发送" },
+  "zh-TW": { fast: "快速", ultra: "極速", g: "按路由組設定，以供應商的快速模式傳送", u: "按路由組設定，帳號支援極速就以極速傳送" },
   ja: { fast: "高速", ultra: "超高速", g: "グループの設定どおり、ベンダーの高速モードで送ります", u: "グループの設定どおり、アカウントが対応していれば超高速で送ります" },
   de: { fast: "schnell", ultra: "Ultrafast", g: "Im Schnellmodus des Anbieters gesendet, gemäß Gruppe", u: "Ultrafast gesendet, wo das Konto es bietet, gemäß Gruppe" },
 };

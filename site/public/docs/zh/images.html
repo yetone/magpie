@@ -203,7 +203,7 @@
     <p>网关本身也提供 OpenAI 格式的图片接口，会转换成所选模型自己的图片 API：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="img-api">复制</button><pre id="img-api">/v1/images/generations
 /v1/images/edits</pre></div>
-    <p>OpenRouter、火山方舟等供应商的不同接口由 magpie 处理。ChatGPT 账号的 GPT Image、Grok 订阅的 Grok Imagine 和 WorkBuddy 计划的图片模型，不受账号模型列表的限制。名称指向路由分组时，按分组的顺序逐个尝试，一个失败就换下一个。</p>
+    <p>OpenRouter、火山方舟等供应商的不同接口由 magpie 处理。ChatGPT 账号的 GPT Image、Grok 订阅的 Grok Imagine 和 WorkBuddy 计划的图片模型，不受账号模型列表的限制。名称指向路由组时，按分组的顺序逐个尝试，一个失败就换下一个。</p>
     <h2 id="timeout"><a class="anchor" href="#timeout">生图超时</a></h2>
     <p><span class="ui">设置</span> › <span class="ui">模型</span> › <span class="ui">生图超时</span>：给供应商画图并返回的时间，1 到 60 分钟，默认 5 分钟。图片接口很慢时可以调长。</p>
 

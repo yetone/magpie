@@ -30,8 +30,8 @@ const groups = (members) => ({
 const words = {
   en: { edit: "Edit", save: "Save", several: "Several levels…", follow: "Follow the group", one: "high reasoning", two: "low / high reasoning", three: "low / high / xhigh reasoning", ends: "low / xhigh reasoning", fixed: "medium reasoning",
     title: "The agent picks among low / high reasoning, each sent at the model's nearest level" },
-  zh: { edit: "编辑", save: "保存", several: "多个强度…", follow: "跟随分组" },
-  "zh-TW": { edit: "編輯", save: "儲存", several: "多個強度…", follow: "跟隨分組" },
+  zh: { edit: "编辑", save: "保存", several: "多个强度…", follow: "跟随路由组" },
+  "zh-TW": { edit: "編輯", save: "儲存", several: "多個強度…", follow: "跟隨路由組" },
   ja: { edit: "編集", save: "保存", several: "複数のレベル…", follow: "グループに従う" },
   de: { edit: "Bearbeiten", save: "Speichern", several: "Mehrere Stufen…", follow: "Der Gruppe folgen" },
 };

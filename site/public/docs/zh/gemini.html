@@ -262,7 +262,7 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
     <ul>
       <li><b>思维签名。</b>Gemini 3 会给每一步的第一个函数调用签名；签名丢了，下一个请求就会失败，报 400「Function call is missing a thought_signature in functionCall parts」。工具本身不会保存签名，magpie 把它放进交给工具的调用 id 里（一个指向 magpie 目录中某个文件的简短引用），发往 Gemini 时再放回去。签名保留 90 天。</li>
       <li><b>Gemini 没签名的调用。</b>对话前面其他模型发出的调用，或者 id 被工具截短的调用，会带上 Google 文档里写明的 <code>skip_thought_signature_validator</code> 发送，所以对话中途换成 Gemini 也没问题。</li>
-      <li><b>签名只回到原供应商。</b>签名只会发回给出它的那个供应商。在同时有 Vertex AI 和 Gemini API 的路由分组里，另一个供应商收到的是不带签名的历史调用，而不会报「Corrupted thought signature」。</li>
+      <li><b>签名只回到原供应商。</b>签名只会发回给出它的那个供应商。在同时有 Vertex AI 和 Gemini API 的路由组里，另一个供应商收到的是不带签名的历史调用，而不会报「Corrupted thought signature」。</li>
       <li><b>工具的 schema。</b>magpie 会给工具里没写类型的 schema 补上类型（Vertex AI 要求必须有），并去掉布尔型 schema 和 <code>x-</code> 开头的关键字，比如 MCP 的 <code>x-mcp-header</code>。不需要处理的工具原样发送。</li>
       <li><b>流的结尾。</b>Gemini 的 OpenAI 兼容接口会把整个函数调用放在一个 chunk 里，<code>finish_reason</code> 放在下一个。如果用量已经收到而这个结束原因丢了，magpie 会补上；连用量都没收到，就把回复报告为被截断，而不是当作完整的交出去。</li>
     </ul>

@@ -277,8 +277,8 @@ magpie opencode xai/grok-4.7</pre></div>
     <p>一个 xAI 供应商可以放多个 Key：在它下面点 <span class="ui">添加另一个密钥</span>，也可以一次粘贴好几个。请求先走第一个开着的 Key，它用完或被限流时由下一个接替。</p>
     <ul>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
-      <li><b>备用模型。</b><code>fallback</code> 指定 xAI 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由分组。</li>
-      <li><b>xAI 读不懂的请求。</b>xAI 回 422「Failed to deserialize the JSON body … unknown item type」时，请求会交给路由分组里的下一个成员，这个 Key 不会因此暂停。</li>
+      <li><b>备用模型。</b><code>fallback</code> 指定 xAI 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由组。</li>
+      <li><b>xAI 读不懂的请求。</b>xAI 回 422「Failed to deserialize the JSON body … unknown item type」时，请求会交给路由组里的下一个成员，这个 Key 不会因此暂停。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider spend-cap xai &lt;key&gt; 20 month
 magpie provider key-balance xai &lt;key&gt; 25

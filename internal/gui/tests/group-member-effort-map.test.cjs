@@ -29,8 +29,8 @@ const groups = (members, effortMaps) => ({
 const words = {
   en: { edit: "Edit", save: "Save", map: "Map levels…", follow: "Follow the group", mapped: "Mapped reasoning", asked: "As asked",
     title: "Sent low → medium, high → xhigh; other levels as asked" },
-  zh: { edit: "编辑", save: "保存", map: "映射强度…", follow: "跟随分组", mapped: "映射推理强度", asked: "按要求" },
-  "zh-TW": { edit: "編輯", save: "儲存", map: "映射強度…", follow: "跟隨分組", mapped: "映射推理強度", asked: "按要求" },
+  zh: { edit: "编辑", save: "保存", map: "映射强度…", follow: "跟随路由组", mapped: "映射推理强度", asked: "按要求" },
+  "zh-TW": { edit: "編輯", save: "儲存", map: "映射強度…", follow: "跟隨路由組", mapped: "映射推理強度", asked: "按要求" },
   ja: { edit: "編集", save: "保存", map: "レベルを対応付け…", follow: "グループに従う", mapped: "推論レベルを対応付け", asked: "要求どおり" },
   de: { edit: "Bearbeiten", save: "Speichern", map: "Stufen zuordnen…", follow: "Der Gruppe folgen", mapped: "Zugeordnetes Reasoning", asked: "Wie angefragt" },
 };

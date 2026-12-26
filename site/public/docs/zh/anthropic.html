@@ -245,7 +245,7 @@ magpie opencode anthropic/claude-sonnet-5-5</pre></div>
     <ul>
       <li><b>提示缓存。</b>Anthropic 只缓存到标了 <code>cache_control</code> 的那个块为止，而从其他接口来的请求没有任何标记。magpie 会标记系统提示（没有系统提示时标记最后一个工具）和对话的最后一个块，最多两个标记，这样下一轮就能从缓存里读到之前的内容。自己带了 <code>cache_control</code> 的请求保留它自己的标记，magpie 不再添加。</li>
       <li><b>Codex 的一小时缓存。</b>Codex 的两轮之间常常隔了五分钟以上，所以 magpie 给它的请求加的标记保留一小时，除非 Codex 请求了 <code>prompt_cache_retention</code> <code>in_memory</code>。上游不接受一小时的 <code>ttl</code> 时，magpie 改用五分钟的标记重新请求，并记住这一点。</li>
-      <li><b>签名的思考。</b>Claude 会给自己的思考签名，并要求在工具调用循环的下一轮原样传回。Codex 在推理条目的 <code>encrypted_content</code> 里拿到每个思考块，签名也在里面，magpie 再原样发回给 Anthropic；被遮蔽的思考也原封不动地传回。没有签名的思考会被去掉，其他厂商签名的思考也会被去掉（比如路由分组里先用 DeepSeek 时留下的），因为 Claude 会拒绝它们。</li>
+      <li><b>签名的思考。</b>Claude 会给自己的思考签名，并要求在工具调用循环的下一轮原样传回。Codex 在推理条目的 <code>encrypted_content</code> 里拿到每个思考块，签名也在里面，magpie 再原样发回给 Anthropic；被遮蔽的思考也原封不动地传回。没有签名的思考会被去掉，其他厂商签名的思考也会被去掉（比如路由组里先用 DeepSeek 时留下的），因为 Claude 会拒绝它们。</li>
       <li><b>工具调用。</b>被中断的一轮留下没有回应的调用时，magpie 会补一个说明结果不可用的回应；回应了一个 Anthropic 从没见过的调用时，这个回应会变成文本，否则 Anthropic 会拒绝整个请求。历史里有调用、却没声明工具时，magpie 会声明这些工具，并设 <code>tool_choice</code> 为 none。必须调用工具时发 <code>any</code>，指定某个工具时发 <code>tool</code>，关掉并行调用时发 <code>disable_parallel_tool_use</code>。</li>
       <li><b>采样参数。</b>Opus 4.7 及以后、Sonnet 5 和 5.5、Haiku 5.5 以及 Fable 5 会拒绝 <code>temperature</code>、<code>top_p</code> 和 <code>top_k</code>，而 Claude Code 的自动模式分类器会发送它们。magpie 对这些模型不发送这几项。</li>
       <li><b>Beta。</b>工具在 <code>anthropic-beta</code> 里请求的 beta 会发给 Anthropic，只有 Claude Code 自己登录用的 beta（<code>oauth-…</code>）除外，它指向的凭据不会离开 magpie。</li>
@@ -274,7 +274,7 @@ magpie opencode anthropic/claude-sonnet-5-5</pre></div>
     <p>一个 Anthropic 供应商可以放多个 Key：在它下面点 <span class="ui">添加另一个密钥</span>，也可以一次粘贴好几个。请求先走第一个开着的 Key，它用完或被限流时由下一个接替。</p>
     <ul>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
-      <li><b>备用模型。</b><code>fallback</code> 指定 Anthropic 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由分组。</li>
+      <li><b>备用模型。</b><code>fallback</code> 指定 Anthropic 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由组。</li>
       <li><b>工作区。</b>能访问多个工作区的 Key，用 <code>anthropic-workspace-id</code> 请求头指定每个请求用哪个工作区。用另一个 id 再添加一次这个供应商，在它的请求头一栏或终端里设好这个请求头；它的模型就写作 <code>anthropic-ws2/…</code>。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider spend-cap anthropic &lt;key&gt; 20 month

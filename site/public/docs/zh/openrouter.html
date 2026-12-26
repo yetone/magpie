@@ -93,7 +93,7 @@
      "name": "怎么只用 OpenRouter 的免费模型？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "用 openrouter/*:free 这个模式建一个路由分组，比如 magpie group add my-free-pool models='openrouter/*:free' routing=order。它会包含 OpenRouter 列出的所有免费模型，以后新上的也算。标价为 0 美元的模型在 magpie 的模型选择器里会标上「免费」。"
+      "text": "用 openrouter/*:free 这个模式建一个路由组，比如 magpie group add my-free-pool models='openrouter/*:free' routing=order。它会包含 OpenRouter 列出的所有免费模型，以后新上的也算。标价为 0 美元的模型在 magpie 的模型选择器里会标上「免费」。"
      }
     },
     {
@@ -234,7 +234,7 @@ magpie provider test openrouter</pre></div>
       <li><b>工具能看到哪些模型。</b>OpenRouter 列出的模型有几百个。你没挑选时，magpie 给工具展示 OpenRouter 列表里的前 24 个（它按从新到旧排）。其余的可以在供应商的模型列表里勾选，也可以打开 <span class="ui">每系最新</span>，每个系列只留最新的一个。</li>
       <li><b>新模型。</b><code>auto-include</code> 规则会立刻加入匹配的模型，以后拉取列表时新出现的匹配模型也会自动加入；<code>refresh-every</code> 让 magpie 定期自己重新拉取列表。</li>
       <li><b>图像模型。</b>OpenRouter 的 <code>/models</code> 只列文本模型，所以 magpie 从 <code>/api/v1/models?output_modalities=image</code> 读取 FLUX、Seedream、Riverflow、Recraft、GPT Image 等图像模型及其免费版本。在 <span class="ui">设置 → 模型 → 图像</span> 里选用。</li>
-      <li><b>决策模型。</b>OpenRouter 的决策模型（<code>liquid/d1</code>、<code>cloudflare/clef</code>、<code>~typesafe/jev-latest</code>……）也会列出来，路由分组可以用同一个 Key 给每一轮做分类。</li>
+      <li><b>决策模型。</b>OpenRouter 的决策模型（<code>liquid/d1</code>、<code>cloudflare/clef</code>、<code>~typesafe/jev-latest</code>……）也会列出来，路由组可以用同一个 Key 给每一轮做分类。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-models">复制</button><pre id="ex-models">magpie provider models openrouter +anthropic/claude-opus-5.5   # 多展示一个
 magpie provider models openrouter best                          # 每个系列只留最新
@@ -276,10 +276,10 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
     <p>一个 OpenRouter 供应商可以放多个 Key：在它下面点 <span class="ui">添加另一个密钥</span>，也可以一次粘贴好几个。请求先走第一个开着的 Key，它用完或被限流时由下一个接替。也可以把供应商的路由方式改成轮流、按权重或用完一个再换下一个。再次添加这个预设会多出一个 OpenRouter 供应商；想把请求分摊到多个 Key，就把它们都放进同一个供应商里。</p>
     <ul>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
-      <li><b>备用模型。</b><code>fallback</code> 指定 OpenRouter 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由分组。</li>
+      <li><b>备用模型。</b><code>fallback</code> 指定 OpenRouter 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由组。</li>
       <li><b>免费模型。</b>OpenRouter 的免费模型每分钟只接受 20 个请求。<code>rpm</code> 给每个 Key 限速：超出的请求排队等空位，最多等 2 分钟，再等不到就返回带 <code>Retry-After</code> 的 429。</li>
       <li><b>免费模型的 429。</b>如果免费模型是被背后供应商的共享池拒绝的，magpie 只让这一个模型暂停，其他免费模型照常使用。免费模型的其他 429 是 OpenRouter 整个账号的免费额度到了，这时 Key 会暂停。</li>
-      <li><b>免费模型池。</b>路由分组可以用 <code>openrouter/*:free</code> 这个模式包含 OpenRouter 列出的所有免费模型，现在的和以后新上的都算。</li>
+      <li><b>免费模型池。</b>路由组可以用 <code>openrouter/*:free</code> 这个模式包含 OpenRouter 列出的所有免费模型，现在的和以后新上的都算。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider rpm openrouter 20
 magpie provider spend-cap openrouter &lt;key&gt; 20 month
@@ -308,7 +308,7 @@ magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude
     <h3>Gemini CLI 和 OpenCode 能用 OpenRouter 吗？</h3>
     <p>能。Gemini CLI 的请求和 Codex 一样做转换。OpenCode 说 Chat Completions，请求原样发给 OpenRouter；只有 Claude 模型例外，magpie 会改发到 Anthropic 接口，好让提示缓存生效。</p>
     <h3>怎么只用 OpenRouter 的免费模型？</h3>
-    <p>用 <code>openrouter/*:free</code> 这个模式建一个路由分组，比如 <code>magpie group add my-free-pool models='openrouter/*:free' routing=order</code>。它会包含 OpenRouter 列出的所有免费模型，以后新上的也算。标价为 0 美元的模型在 magpie 的模型选择器里会标上 <span class="ui">免费</span>。</p>
+    <p>用 <code>openrouter/*:free</code> 这个模式建一个路由组，比如 <code>magpie group add my-free-pool models='openrouter/*:free' routing=order</code>。它会包含 OpenRouter 列出的所有免费模型，以后新上的也算。标价为 0 美元的模型在 magpie 的模型选择器里会标上 <span class="ui">免费</span>。</p>
     <h3>OpenRouter 的免费模型为什么返回 429？</h3>
     <p>OpenRouter 的免费模型每分钟只接受 20 个请求。运行 <code>magpie provider rpm openrouter 20</code>，magpie 就会把请求压在这个速度以内。如果 429 来自某个免费模型背后供应商的共享池，magpie 只让这个模型暂停，其他免费模型照常使用。</p>
     <h3>magpie 能显示 OpenRouter 的余额吗？</h3>

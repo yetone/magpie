@@ -36,8 +36,8 @@ const groups = (members, held) => ({
 
 const words = {
   en: { edit: "Edit", save: "Save", any: "Any account", also: "Also on another account…", out: "not allowed in this group" },
-  zh: { edit: "编辑", save: "保存", any: "任意账号", also: "再加一个账号…", out: "不在本分组允许的账号里" },
-  "zh-TW": { edit: "編輯", save: "儲存", any: "任意帳號", also: "再加一個帳號…", out: "不在本分組允許的帳號裡" },
+  zh: { edit: "编辑", save: "保存", any: "任意账号", also: "再加一个账号…", out: "不在本路由组允许的账号里" },
+  "zh-TW": { edit: "編輯", save: "儲存", any: "任意帳號", also: "再加一個帳號…", out: "不在本路由組允許的帳號裡" },
   ja: { edit: "編集", save: "保存", any: "どのアカウントでも", also: "別のアカウントでも追加…", out: "このグループでは使えません" },
   de: { edit: "Bearbeiten", save: "Speichern", any: "Beliebiges Konto", also: "Auch mit einem anderen Konto…", out: "in dieser Gruppe nicht erlaubt" },
 };

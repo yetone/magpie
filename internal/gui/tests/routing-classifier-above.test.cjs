@@ -38,8 +38,8 @@ const routeOf = () => ({
 // what the group in it says, in each language
 const words = {
   en: "cc/cls wasn't asked how hard turn 2 is: the group above picked high reasoning for it.",
-  zh: "cc/cls 未被要求评估第 2 轮的难度：上一层分组已为这一轮选了 high 推理强度。",
-  "zh-TW": "cc/cls 未被要求評估第 2 輪的難度：上一層群組已為這一輪選了 high 推理強度。",
+  zh: "cc/cls 未被要求评估第 2 轮的难度：上一层路由组已为这一轮选了 high 推理强度。",
+  "zh-TW": "cc/cls 未被要求評估第 2 輪的難度：上一層路由組已為這一輪選了 high 推理強度。",
   ja: "cc/cls にはターン 2 の難しさを尋ねていません。上位のグループがこのターンの推論に high を選んだためです。",
   de: "cc/cls wurde nicht gefragt, wie schwer Runde 2 ist: Die Gruppe darüber hat für sie high als Reasoning gewählt.",
 };

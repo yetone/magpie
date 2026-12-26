@@ -93,7 +93,7 @@
      "name": "同一个对话里能在 Claude 和 DeepSeek 之间切换吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。DeepSeek 的 Anthropic 接口要求调用工具的轮次带思考块，而在 Claude 上开始的对话没有它能读的思考块。magpie 会补上，所以路由分组可以在对话中途从 Claude 切到 DeepSeek。"
+      "text": "能。DeepSeek 的 Anthropic 接口要求调用工具的轮次带思考块，而在 Claude 上开始的对话没有它能读的思考块。magpie 会补上，所以路由组可以在对话中途从 Claude 切到 DeepSeek。"
      }
     },
     {
@@ -230,7 +230,7 @@ magpie opencode deepseek/deepseek-v4-pro</pre></div>
 
     <h2 id="thinking"><a class="anchor" href="#thinking">思考、推理强度和缓存</a></h2>
     <ul>
-      <li><b>工具轮次的思考块。</b>DeepSeek 的 Anthropic 接口要求每个调用工具的助手轮次、以及只回传工具结果的轮次都带思考块。工具的历史里没有时，magpie 会补一个，并把 Claude 的 <code>redacted_thinking</code> 转成可用的思考块。所以路由分组可以在对话中途从 Claude 切到 DeepSeek。</li>
+      <li><b>工具轮次的思考块。</b>DeepSeek 的 Anthropic 接口要求每个调用工具的助手轮次、以及只回传工具结果的轮次都带思考块。工具的历史里没有时，magpie 会补一个，并把 Claude 的 <code>redacted_thinking</code> 转成可用的思考块。所以路由组可以在对话中途从 Claude 切到 DeepSeek。</li>
       <li><b>推理强度。</b>DeepSeek 只有 <code>low</code>、<code>high</code>、<code>max</code> 三档，写在 <code>output_config.effort</code> 里，不看 <code>budget_tokens</code>。工具给的 token 预算会对到这三档之一。</li>
       <li><b>缓存。</b>有多个 Key 时，magpie 会在对话最后一轮之后的一小时内，让它一直留在同一个 DeepSeek Key 上，下一轮就能读到 DeepSeek 的缓存，而不是不带缓存地发给另一个 Key。</li>
       <li><b>图片。</b>工具发给 DeepSeek API 的每张图，magpie 只上传一次，之后的轮次用文件 ID 指代。<code>magpie provider set deepseek image-files=off</code> 改成每轮都内联发送。</li>
@@ -248,7 +248,7 @@ magpie opencode deepseek/deepseek-v4-pro</pre></div>
     <h3>要自己把 ANTHROPIC_BASE_URL 设成 DeepSeek 吗？</h3>
     <p>不用。magpie 把 Claude Code 指向本地网关 <code>127.0.0.1:3425</code>，DeepSeek 的 Key 留在 magpie 里。重新选回 Claude Code 自己的模型，原来的设置就回来了。</p>
     <h3>同一个对话里能在 Claude 和 DeepSeek 之间切换吗？</h3>
-    <p>能。DeepSeek 的 Anthropic 接口要求调用工具的轮次带思考块，而在 Claude 上开始的对话没有它能读的思考块。magpie 会补上，所以路由分组可以在对话中途从 Claude 切到 DeepSeek。</p>
+    <p>能。DeepSeek 的 Anthropic 接口要求调用工具的轮次带思考块，而在 Claude 上开始的对话没有它能读的思考块。magpie 会补上，所以路由组可以在对话中途从 Claude 切到 DeepSeek。</p>
     <h3>DeepSeek 支持哪些推理强度？</h3>
     <p>DeepSeek 只有三档：low、high 和 max，写在 <code>output_config.effort</code> 里，不看 <code>budget_tokens</code>。工具要的档位或 token 预算，magpie 会对到这三档之一。</p>
     <h3>可以用多个 DeepSeek Key 吗？</h3>

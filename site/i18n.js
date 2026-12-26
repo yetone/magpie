@@ -554,7 +554,7 @@ const zhTW = {
   "subs.copilot": "Copilot 席位不再只屬於 VS Code，任何 Agent 都能用：<code>copilot/claude-sonnet-5</code>。",
   "subs.plans.t": "Coding Plan",
   "subs.plans": "GLM、Kimi Code、火山方舟、百煉、階躍星辰等：金鑰貼上一次，每個 Agent 都能用。",
-  "subs.pool": "<b>再把它們匯成一池。</b>路由群組把所有方案放在同一個模型名稱下，例如 <code>group/my-plans</code>。每個 Agent 只選這一個名稱，由 magpie 挑方案：一個額度快用完或被限流了，下一個就接上，你的 Agent 根本看不到錯誤。<a href=\"/docs/zh/routing-groups\">路由群組</a>",
+  "subs.pool": "<b>再把它們匯成一池。</b>路由組把所有方案放在同一個模型名稱下，例如 <code>group/my-plans</code>。每個 Agent 只選這一個名稱，由 magpie 挑方案：一個額度快用完或被限流了，下一個就接上，你的 Agent 根本看不到錯誤。<a href=\"/docs/zh/routing-groups\">路由組</a>",
   "rt.eyebrow": "智慧路由",
   "rt.h2": "每輪對話用對模型，額度永不斷供。",
   "rt.sub": "寫下每個模型的用途——「簡單提問」「編寫或修復測試」——每輪對話開始時，一個小而快的模型告訴 magpie 這輪屬於哪一類：這一輪就交給對應的模型，它的工具輪次也留在那裡。<a href=\"/docs/zh/intent\">原理說明</a>。再把你所有的金鑰和訂閱都加進來——幾個 Claude、ChatGPT、Copilot 或 Grok 帳號，同一廠商的多個金鑰——全部開啟。每個請求由 magpie 挑選該答的帳號；某個答不了，下一個會在你的 Agent 看到錯誤之前接上。",

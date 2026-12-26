@@ -96,7 +96,7 @@ const W = {
     moved: "Claude Desktop 请求了使用 fake/m1 的子代理；magpie 将其改用 fake/m2，即为它的子代理设定的模型。",
     kept: "Claude Desktop 请求了使用 fake/m1 的子代理，并保留在该模型上：它的子代理设为 fake/m2，但该模型在 magpie 中已停用。" },
   "zh-TW": { effortDefault: "子代理推理強度：預設\n跟隨 Claude Code 請求的推理強度", effortHigh: "子代理推理強度：高",
-    effortStory: "magpie 為子代理設定的推理強度是 高；仍按模型支援的等級適配，並保留路由群組成員的固定強度。",
+    effortStory: "magpie 為子代理設定的推理強度是 高；仍按模型支援的等級適配，並保留路由組成員的固定強度。",
     unset: "子代理模型：由主代理自選\n主代理為每個子代理指定 opus、sonnet、haiku 或 fable，子代理就用「檔位」裡為該檔設定的模型。在這裡選一個模型，就讓所有子代理都用它。", def: "由主代理自選", set: "子代理模型：M2\n所有子代理都用這個模型，主代理指定了別的也一樣。選「由主代理自選」就讓主代理重新選擇。",
     note: "主代理指定的檔位，用「檔位」裡為它設定的模型",
     moved: "Claude Desktop 請求了使用 fake/m1 的子代理；magpie 將其改用 fake/m2，即為它的子代理設定的模型。",
