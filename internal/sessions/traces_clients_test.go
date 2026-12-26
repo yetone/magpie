@@ -172,6 +172,26 @@ func TestOpenCodeTraceSQLiteIDsAndUpdates(t *testing.T) {
 					}
 				}
 			}
+			// Another database put in its place right after the first look
+			// is read from its start.
+			r = NewTraceReader(ms(now).Add(-time.Second))
+			r.pollOpenCode(false, &budget)
+			db.Close()
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path+".new", b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			later := time.Now().Add(time.Minute)
+			os.Chtimes(path+".new", later, later)
+			if err := os.Rename(path+".new", path); err != nil {
+				t.Fatal(err)
+			}
+			if roots, models, tools := spanKinds(r.pollOpenCode(false, &budget)); len(roots) != 1 || len(models) != 1 || len(tools) != 1 {
+				t.Fatalf("a replaced database gave %d turns, %d calls, %d tools", len(roots), len(models), len(tools))
+			}
 		})
 	}
 }

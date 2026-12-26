@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/fileid"
 )
 
 // traceOpenCodeWindow keeps the latest main sessions, newest first.
@@ -57,7 +59,7 @@ func (r *TraceReader) pollOpenCode(bodies bool, budget *int64) []TraceSpan {
 	// data_version would reset its baseline, so use both files' stat identities.
 	dbPath := openCodeDB()
 	if fileExists(dbPath) {
-		if info, err := os.Stat(dbPath); err == nil {
+		if info, err := fileid.Stat(dbPath); err == nil {
 			if r.ocInfo != nil && !os.SameFile(r.ocInfo, info) {
 				for key := range r.snapshots {
 					if strings.HasPrefix(key, "opencode:") {

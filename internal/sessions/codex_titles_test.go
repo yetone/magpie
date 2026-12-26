@@ -94,6 +94,29 @@ func TestCodexTitlesIncrementalApplications(t *testing.T) {
 	}
 }
 
+// An index replaced by a longer one right after it was first read isn't the
+// old one added to: Windows gave the old look the new file's number.
+func TestCodexTitlesReplacedAfterTheFirstRead(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "session_index.jsonl")
+	if err := os.WriteFile(path, []byte("{\"id\":\"gone\",\"thread_name\":\"Gone\"}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"gone", "first", "second"}
+	if got := codexTitlesAt(path, ids); len(got) != 1 || got["gone"] != "Gone" {
+		t.Fatalf("first read: %v", got)
+	}
+	if err := os.WriteFile(path+".new", []byte("{\"id\":\"first\",\"thread_name\":\"First chat\"}\n{\"id\":\"second\",\"thread_name\":\"Second chat\"}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+	if got := codexTitlesAt(path, ids); len(got) != 2 || got["first"] != "First chat" || got["second"] != "Second chat" {
+		t.Fatalf("the replaced index was read as the old one added to: %v", got)
+	}
+}
+
 func BenchmarkCodexTitleIndex(b *testing.B) {
 	b.Setenv("XDG_CONFIG_HOME", b.TempDir())
 	dir := b.TempDir()

@@ -284,7 +284,7 @@ jobs:
       # asked in time (internal/fileid), and deletes no program that runs.
       - name: Files replaced under magpie (Windows)
         if: runner.os == 'Windows'
-        run: go test -count=1 -timeout 5m ./internal/fileid ./internal/redact ./internal/pii -run '^Test(StatTells|SentFile|RulePack)'
+        run: go test -count=1 -timeout 5m ./internal/fileid ./internal/redact ./internal/pii ./internal/sessions -run '^Test(StatTells|SentFile|RulePack|CodexTitlesReplaced|OpenCodeTraceSQLite)'
 
       # One cache per part: the repo's 10GB of caches is shared with the
       # image builds' layers, so the part's older one is deleted first.

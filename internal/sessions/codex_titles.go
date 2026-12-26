@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/fileid"
 )
 
 // TitleApplication is an actual name write, not just a chat's current name.
@@ -405,7 +407,7 @@ func CodexTitleRecipients(digests []string) map[string][]TitleApplication {
 // Caller holds codexTitles. Truncation, replacement or same-size rewriting
 // rebuilds the cache; an incomplete last line waits for the next append.
 func loadCodexTitles(path string) bool {
-	info, err := os.Stat(path)
+	info, err := fileid.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
