@@ -222,7 +222,7 @@ func alertClockKo(at, now time.Time) string {
 func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now time.Time) (title, body string) {
 	title = a.Name
 	if a.User != "" {
-		title += " · " + provider.AccountShownOf(a.Provider, a.User) // as its card names it (#4416)
+		title += " · " + provider.AccountAlerted(a.Provider, a.User) // as its card names it (#4416), a phone number cut
 	}
 	if a.Kind != "" {
 		return title, reminderText(lang, a, now)
